@@ -1145,7 +1145,7 @@ class OrbitRepository private constructor(private val app: Context) {
         val name = resp.agentName.trim().filterNot { it.isISOControl() }.take(64).ifBlank { info.name }
         val old = s.agent(resp.agentId)
         if (old != null && !(confirmedReplace && resp.agentId == info.id)) {
-            return ActionOutcome(false, "${old.name} is already paired. To replace that pairing, scan its code in Orbit (Settings → Pair a PC)")
+            return ActionOutcome(false, "${old.name} is already paired. To replace that pairing, scan its code in Orbit (Settings → Pair a device)")
         }
         val peer = (old?.links ?: PeerLinks()).merge(info)
         // A QR without a Tailscale address (home-network pairing) keeps the Tailscale address already known.

@@ -509,7 +509,7 @@ private fun OrbitRoot(vm: MainViewModel) {
         ConfirmDialog(
             "Pair with ${p.name}?", "Pair", onConfirm = { vm.confirmPhonePair(p) }, onDismiss = vm::cancelPhonePair,
             text = "Only pair if this is your own phone and it shows “Pair a phone” right now. You'll control it from here, and " +
-                "${p.name} can control this phone as far as you allow in Settings → Paired phones.\n\n" +
+                "${p.name} can control this phone as far as you allow in Settings → Paired devices → Paired phones.\n\n" +
                 "${p.address} · key " + p.pin.take(8).chunked(4).joinToString(" ") + "…" + p.pin.takeLast(4),
             danger = false, secure = true,
         )

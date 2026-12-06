@@ -41,6 +41,8 @@ Settings → Notifications, and grant Accessibility again from Orbit (Open Setti
   and a simpler toolbar: the rarely used buttons are under More.
 - **Settings are easier to find your way around.** Grouped by what you want to do, with clearer wording; every
   setting is still there and search finds it.
+- **The phone's Settings match.** The Android app uses the same groups (Privacy & security, Devices, Notifications &
+  calls, Features, Advanced), screen sharing has its own page, and search finds more settings by other words.
 - **A phone's screen on your PC stays connected.** Another adb on the PC (Android Studio, an older one on PATH, or
   one in WSL) could restart adb and drop the phone right after it connected: "Connected" for a moment on the phone,
   then an error here. Orbit now runs its own adb server, reconnects when the connection drops, and says what went

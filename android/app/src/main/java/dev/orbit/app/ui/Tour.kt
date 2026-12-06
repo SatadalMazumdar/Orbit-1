@@ -313,7 +313,7 @@ private fun QuickStartPage(onPermissions: (() -> Unit)?, active: Boolean) {
                     Guide.Step.PERMISSIONS -> "Allow permissions" to
                         if (st.done) "Everything is allowed" else "$missing of ${perms.size} still off · grant them all at once"
                     Guide.Step.MODULES -> "Turn on Calls or Notifications" to
-                        if (st.done) "On" else "Settings → Modules: calls, texts and notifications on your PCs"
+                        if (st.done) "On" else "Settings → Calls & notifications: calls, texts and notifications on your PCs"
                 }
                 SettingRow(title, sub, icon = if (st.done) R.drawable.ic_check else R.drawable.ic_chevron_right)
             }

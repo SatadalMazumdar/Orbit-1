@@ -532,7 +532,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (external && _pendingPair.value != null) return
         val old = store.snapshot().agent(info.id)
         if (old != null && external) {
-            return toast("${old.name} is already paired. To replace that pairing, scan its code in Orbit (Settings → Pair a PC)", false)
+            return toast("${old.name} is already paired. To replace that pairing, scan its code in Orbit (Settings → Pair a device)", false)
         }
         if (confirmed && old == null) return confirmPair(PendingPair(info, null))
         _pendingPair.value = PendingPair(info, old)
@@ -602,7 +602,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setHidden(d: Device, hidden: Boolean) = viewModelScope.launch {
         repo.setHidden(d.id, hidden)
-        toast(if (hidden) "${d.name} hidden · Settings → This phone → Hidden devices" else "${d.name} shown")
+        toast(if (hidden) "${d.name} hidden · Settings → Paired devices → Hidden devices" else "${d.name} shown")
     }
 
     fun rename(d: Device, name: String) = viewModelScope.launch {
@@ -718,7 +718,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A phone's pairing QR: only from the in-app scanner (a link from another app never pairs, PROTOCOL 19.2). */
     private fun offerPhonePair(uri: String, external: Boolean) {
-        if (external) return toast("Scan the other phone's code in Orbit (Settings → Paired phones)", false)
+        if (external) return toast("Scan the other phone's code in Orbit (Settings → Paired devices → Paired phones)", false)
         val info = dev.orbit.shared.PhonePairUri.parse(uri) ?: return toast("Not an Orbit phone code (update Orbit on that phone?)", false)
         _pendingPhone.value = info
     }
