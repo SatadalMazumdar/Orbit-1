@@ -1336,8 +1336,10 @@ Android 11+) and Google's `adb` from Android platform-tools on the PC — Orbit 
 `connect <host:port>`, `disconnect <host:port>`, `devices -l`, `-s <serial> exec-out screenrecord …`,
 `-s <serial> shell pm path dev.orbit` (the APK's package), `-s <serial> shell CLASSPATH=<that path> app_process / dev.orbit.app.mirror.Injector`
 and `-s <serial> push <temp file in Orbit's data folder> /sdcard/Download/<name>` (a file dropped on the viewer, below),
-plus `-s <serial> shell pkill screenrecord` (v4.9.1: a recorder left running by a cut stream holds the phone's
-encoder and makes the next one crash). Nothing else, never an arbitrary shell command.
+plus `-s <serial> shell pkill screenrecord; pkill -f dev.orbit.app.mirror.Captur[e]` (v4.9.1: a recorder left
+running by a cut stream holds the phone's encoder and makes the next one crash) and, on phones whose `screenrecord`
+crashes or is missing, `-s <serial> exec-out CLASSPATH=<that path> app_process / dev.orbit.app.mirror.Capture <kbps>
+<w> <h>` (below). Nothing else, never an arbitrary shell command.
 
 **Orbit's own adb server (v4.9.1).** Every command runs with `ANDROID_ADB_SERVER_PORT=15037`, so Orbit talks to an
 adb server of its own instead of the shared one on 5037. Any other adb client on the PC whose version differs —
@@ -1372,6 +1374,12 @@ running`), the stream connects again, up to 3 times in a row, and restarts input
   ends). The config adds `"rot"` (0–3). `GET …/adb` also returns `"state"` (adb's word: `device` / `unauthorized` /
   `offline` / `""`) and `"mirroring"`; a remembered endpoint adb doesn't list is connected once by that GET.
   The adb path is set with `PUT /api/config {"adbPath":"…"}` (adb itself or its folder; `""` = look for it).
+  v4.9.1: when `screenrecord` crashes (some Realme / OPPO builds ship one that segfaults even for `--help`) or isn't
+  there, the agent records with the Orbit app's own capture instead — `app_process / dev.orbit.app.mirror.Capture
+  <kbps> <w> <h>` (0 0 = the display's size), run as the shell user like the injector: display 0 mirrored into a
+  virtual display (`DisplayManager.createVirtualDisplay(name, w, h, 0, surface)`, else `SurfaceControl`) feeding an
+  H.264 `MediaCodec`, the same Annex B stream on stdout. It's remembered per phone until the agent restarts; an app too
+  old to have it (`ClassNotFoundException`) ends the stream with "Update the Orbit app on the phone."
 - `POST /api/devices/{id}/mirror/input {"events":[…]}` (only while a mirror stream is open) → the injector, in order.
   Events: `{"t":"down"|"move"|"up","x","y"}` (0..1 of the phone screen, one finger), `{"t":"scroll","x","y","dy","dx"}`,
   `{"t":"key","k":"back"|"home"|"recents"|"power"|"volume_up"|"volume_down"|"enter"|"del"|"tab"|"esc"|"left"|"right"|"up"|"down"|"menu"|"notifications"}`,

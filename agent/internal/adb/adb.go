@@ -430,17 +430,30 @@ func (c Client) State(ctx context.Context, serial string) (string, error) {
 // RecordOpts are screenrecord's options.
 type RecordOpts struct {
 	Kbps      int
-	W, H      int  // 0 = the display's own size
-	TimeLimit bool // pass --time-limit 0 (no 3-minute limit; older Androids refuse it)
+	W, H      int    // 0 = the display's own size
+	TimeLimit bool   // pass --time-limit 0 (no 3-minute limit; older Androids refuse it)
+	APK       string // set: record with Orbit's own capture from this APK instead of screenrecord
 }
 
-// RecordArgs: `-s <serial> exec-out screenrecord --output-format=h264 --bit-rate N [--size WxH] [--time-limit 0] -`.
+// CaptureClass is Orbit's own screen capture inside its APK, for phones whose screenrecord is missing or crashes.
+const CaptureClass = "dev.orbit.app.mirror.Capture"
+
+// RecordArgs: `-s <serial> exec-out screenrecord --output-format=h264 --bit-rate N [--size WxH] [--time-limit 0] -`,
+// or with o.APK `-s <serial> exec-out CLASSPATH=<apk> app_process / dev.orbit.app.mirror.Capture <kbps> <w> <h>`
+// (the same H.264 Annex B stream on stdout).
 func RecordArgs(serial string, o RecordOpts) ([]string, error) {
 	if !ValidSerial(serial) {
 		return nil, errors.New("invalid serial")
 	}
 	if o.Kbps < 100 || o.Kbps > 100000 || o.W < 0 || o.H < 0 || o.W > 8192 || o.H > 8192 {
 		return nil, errors.New("invalid screenrecord options")
+	}
+	if o.APK != "" {
+		if !validAPK(o.APK) {
+			return nil, errors.New("invalid APK path")
+		}
+		return []string{"-s", serial, "exec-out", "CLASSPATH=" + o.APK, "app_process", "/", CaptureClass,
+			strconv.Itoa(o.Kbps), strconv.Itoa(o.W), strconv.Itoa(o.H)}, nil
 	}
 	args := []string{"-s", serial, "exec-out", "screenrecord", "--output-format=h264", "--bit-rate", strconv.Itoa(o.Kbps * 1000)}
 	if o.W > 0 && o.H > 0 {
@@ -465,11 +478,12 @@ func (c Client) ScreenRecord(ctx context.Context, serial string, o RecordOpts) (
 	return c.cmd(ctx, args...), nil
 }
 
-// StopRecorder runs `adb -s <serial> shell pkill screenrecord`: a screenrecord left running on the phone after its
-// stream was cut (it keeps the encoder) makes the next one fail. Errors are ignored; there may be none running.
+// StopRecorder runs `adb -s <serial> shell pkill screenrecord; pkill -f dev.orbit.app.mirror.Captur[e]`: a recorder
+// left running on the phone after its stream was cut (it keeps the encoder) makes the next one fail. Errors are
+// ignored; there may be none running. (The bracket keeps pkill -f from matching the shell running it.)
 func (c Client) StopRecorder(ctx context.Context, serial string) {
 	if ValidSerial(serial) {
-		c.run(ctx, timeoutQuick, "-s", serial, "shell", "pkill", "screenrecord")
+		c.run(ctx, timeoutQuick, "-s", serial, "shell", "pkill screenrecord; pkill -f "+CaptureClass[:len(CaptureClass)-1]+"[e]")
 	}
 }
 
@@ -492,6 +506,18 @@ func Lost(out string) bool {
 func Crashed(out string) bool {
 	l := strings.ToLower(out)
 	return strings.Contains(l, "segmentation fault") || strings.Contains(l, "aborted") || strings.Contains(l, "sigsegv")
+}
+
+// NoRecorder reports screenrecord output that means the phone has no working screenrecord: it crashed, or it
+// isn't there (some builds leave it out).
+func NoRecorder(out string) bool {
+	l := strings.ToLower(out)
+	return Crashed(out) || strings.Contains(l, "screenrecord: not found") || strings.Contains(l, "screenrecord: inaccessible or not found")
+}
+
+// CaptureMissing reports capture output that means the phone's Orbit app is too old to have the capture class.
+func CaptureMissing(out string) bool {
+	return strings.Contains(out, "ClassNotFoundException") || strings.Contains(out, "Could not find class")
 }
 
 // ErrNotInstalled: Orbit isn't installed on the phone (input needs its injector).

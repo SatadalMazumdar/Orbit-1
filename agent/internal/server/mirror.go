@@ -839,6 +839,10 @@ func (s *Server) mirrorStream(w http.ResponseWriter, r *http.Request) {
 	run.run(m.ctx)
 }
 
+// mirrorCapture: phones (by serial) whose screenrecord is broken, so streams record with Orbit's own capture from
+// the APK path stored here.
+var mirrorCapture sync.Map
+
 // mirrorRun is one viewer's stream.
 type mirrorRun struct {
 	m       *mirror
@@ -991,8 +995,12 @@ func (r *mirrorRun) run(ctx context.Context) {
 		return
 	}
 	timeLimit, noSize, fails, lost := true, false, 0, 0
+	apk := "" // set: this phone's screenrecord is broken, record with Orbit's own capture from the app
+	if v, ok := mirrorCapture.Load(r.m.serial); ok {
+		apk = v.(string)
+	}
 	for ctx.Err() == nil {
-		r.opts = adb.RecordOpts{Kbps: r.kbps, TimeLimit: timeLimit}
+		r.opts = adb.RecordOpts{Kbps: r.kbps, TimeLimit: timeLimit, APK: apk}
 		if !noSize {
 			r.opts.W, r.opts.H = fitWithin(r.sizeW, r.sizeH, r.maxSide)
 		}
@@ -1015,6 +1023,25 @@ func (r *mirrorRun) run(ctx context.Context) {
 				return
 			}
 			continue
+		case apk == "" && adb.NoRecorder(out): // the phone's screenrecord is broken or missing: use Orbit's own capture
+			r.c.StopRecorder(ctx, r.m.serial)
+			p, err := r.c.PackagePath(ctx, r.m.serial)
+			if err != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				r.fatal("The phone’s screen recorder doesn’t work. Install the Orbit app on the phone so Orbit can record the screen itself, then reconnect.", out+" / "+err.Error())
+				return
+			}
+			logf("mirror: the phone's screenrecord doesn't work (%s), using Orbit's own capture", firstText(out))
+			apk = p
+			mirrorCapture.Store(r.m.serial, p)
+			fails = 0
+			continue
+		case apk != "" && adb.CaptureMissing(out): // the phone's Orbit app predates the capture
+			mirrorCapture.Delete(r.m.serial)
+			r.fatal("Update the Orbit app on the phone. This phone’s screen recorder doesn’t work, and the newer app records the screen itself.", out)
+			return
 		case adb.Crashed(out): // screenrecord crashed on the phone: clear any left over and try again (counts)
 			r.c.StopRecorder(ctx, r.m.serial)
 		case time.Since(start) < mirrorQuickExit && timeLimit: // older Androids: --time-limit must be 1–180
@@ -1026,7 +1053,9 @@ func (r *mirrorRun) run(ctx context.Context) {
 		}
 		if fails++; fails >= 3 {
 			msg := "The phone’s screen recorder didn’t start."
-			if adb.Crashed(out) {
+			if apk != "" {
+				msg = "Orbit couldn’t record the phone’s screen. Unlock the phone, then reconnect."
+			} else if adb.Crashed(out) {
 				msg = "The phone’s screen recorder keeps crashing. Unlock the phone, close other screen recorders, then reconnect."
 			}
 			r.fatal(msg, out)

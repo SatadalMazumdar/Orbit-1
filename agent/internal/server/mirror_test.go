@@ -114,7 +114,7 @@ func (f fakeADB) calls() []string {
 func useFakeADB(t *testing.T) fakeADB {
 	f := fakeADB{dir: t.TempDir()}
 	oldF, oldE, oldFind := adbFinder, adbExec, adbFind
-	t.Cleanup(func() { adbFinder, adbExec, adbFind = oldF, oldE, oldFind })
+	t.Cleanup(func() { adbFinder, adbExec, adbFind = oldF, oldE, oldFind; mirrorCapture.Clear() })
 	adbFind = func(ctx context.Context, host string) (int, error) { // Wireless debugging moved to 41999
 		if _, err := os.Stat(f.path("moved")); err == nil {
 			return 41999, nil
@@ -261,7 +261,22 @@ func TestHelperFakeADB(t *testing.T) {
 		os.MkdirAll(f.path("phone"), 0o700)
 		os.WriteFile(filepath.Join(f.path("phone"), strings.TrimPrefix(args[4], adb.DownloadDir)), b, 0o600)
 		fmt.Println(args[3] + ": 1 file pushed, 0 skipped.")
+	case len(args) == 10 && args[2] == "exec-out" && args[3] == "CLASSPATH=/data/app/~~a==/dev.orbit-b==/base.apk" && strings.Join(args[4:7], " ") == "app_process / dev.orbit.app.mirror.Capture":
+		if _, err := os.Stat(f.path("oldapp")); err == nil {
+			fmt.Println("Exception in thread \"main\" java.lang.ClassNotFoundException: dev.orbit.app.mirror.Capture")
+			os.Exit(1)
+		}
+		w, _ := strconv.Atoi(args[8])
+		h, _ := strconv.Atoi(args[9])
+		if w == 0 || h == 0 {
+			w, h = 1080, 2400
+		}
+		fakeH264(f, w, h)
 	case len(args) > 4 && args[2] == "exec-out" && args[3] == "screenrecord":
+		if _, err := os.Stat(f.path("segv")); err == nil { // this phone's screenrecord is broken
+			fmt.Println("Segmentation fault")
+			os.Exit(139)
+		}
 		if _, err := os.Stat(f.path("drop")); err == nil { // another adb restarted the server: the phone is gone
 			os.Remove(f.path("drop"))
 			os.WriteFile(f.path("devices"), nil, 0o600)
@@ -281,25 +296,30 @@ func TestHelperFakeADB(t *testing.T) {
 			w, _ = strconv.Atoi(ws)
 			h, _ = strconv.Atoi(hs)
 		}
-		out := bufio.NewWriter(os.Stdout)
-		nal := func(b ...byte) { out.Write([]byte{0, 0, 0, 1}); out.Write(b) }
-		nal(testSPS(w, h)...)
-		nal(0x68, 0xce, 0x38, 0x80)
-		nal(0x65, 0x88, 0x84, 0x21)
-		out.Flush()
-		for i := range 3 {
-			time.Sleep(20 * time.Millisecond)
-			nal(0x41, 0x9a, byte(i+1))
-			out.Flush()
-		}
-		if _, err := os.Stat(f.path("short")); err == nil {
-			return // an old Android's 3-minute limit, quickly
-		}
-		time.Sleep(time.Minute)
+		fakeH264(f, w, h)
 	default:
 		fmt.Fprintln(os.Stderr, "error: unknown command "+line)
 		os.Exit(1)
 	}
+}
+
+// fakeH264 writes a w×h H.264 stream like screenrecord's: config, key frame, three frames, then waits.
+func fakeH264(f fakeADB, w, h int) {
+	out := bufio.NewWriter(os.Stdout)
+	nal := func(b ...byte) { out.Write([]byte{0, 0, 0, 1}); out.Write(b) }
+	nal(testSPS(w, h)...)
+	nal(0x68, 0xce, 0x38, 0x80)
+	nal(0x65, 0x88, 0x84, 0x21)
+	out.Flush()
+	for i := range 3 {
+		time.Sleep(20 * time.Millisecond)
+		nal(0x41, 0x9a, byte(i+1))
+		out.Flush()
+	}
+	if _, err := os.Stat(f.path("short")); err == nil {
+		return // an old Android's 3-minute limit, quickly
+	}
+	time.Sleep(time.Minute)
 }
 
 // ---- endpoints -------------------------------------------------------------------------------------------------
@@ -643,6 +663,73 @@ func TestMirrorFallbacks(t *testing.T) {
 	if first < 0 || !strings.HasSuffix(calls[first], "--bit-rate 6000000 --time-limit 0 -") ||
 		!slices.Contains(calls, "-s 100.64.9.1:41237 exec-out screenrecord --output-format=h264 --bit-rate 6000000 -") {
 		t.Errorf("time limit retry: %q", calls)
+	}
+}
+
+// The phone's screenrecord segfaults (some Realme builds): the stream switches to Orbit's own capture from the app,
+// remembers that for the phone, and tells the user to update the app when it's too old to have it.
+func TestMirrorCaptureFallback(t *testing.T) {
+	shortMirrorTimes(t)
+	e := newEnv(t, nil)
+	e.phone(t, "android-1")
+	f := useFakeADB(t)
+	connectFake(t, e)
+	f.touch("segv")
+	code, recs, stop := openMirror(t, e, "")
+	if code != 200 {
+		t.Fatalf("stream: %d", code)
+	}
+	var infos []map[string]any
+	var c struct{ W, H int }
+	cfg := mirrorNext(t, recs, recConfig, &infos)
+	if json.Unmarshal(cfg.body, &c) != nil || c.W == 0 || c.H == 0 {
+		t.Fatalf("config: %s", cfg.body)
+	}
+	mirrorNext(t, recs, recFrame, &infos)
+	if slices.ContainsFunc(infos, func(m map[string]any) bool { return m["fatal"] == true }) {
+		t.Fatalf("fatal: %v", infos)
+	}
+	stop()
+	calls := f.calls()
+	if !slices.ContainsFunc(calls, func(l string) bool { return strings.Contains(l, "app_process / dev.orbit.app.mirror.Capture 6000 ") }) {
+		t.Errorf("no capture: %q", calls)
+	}
+	// the next stream goes straight to the capture
+	n := len(slices.DeleteFunc(slices.Clone(calls), func(l string) bool { return !strings.Contains(l, "exec-out screenrecord") }))
+	f.touch("oldapp")
+	code, recs, stop = openMirror(t, e, "")
+	defer stop()
+	if code != 200 {
+		t.Fatalf("stream 2: %d", code)
+	}
+	infos = nil
+	tm := time.After(10 * time.Second)
+wait:
+	for {
+		select {
+		case r, ok := <-recs:
+			if !ok {
+				break wait
+			}
+			if r.typ == recInfo {
+				var m map[string]any
+				json.Unmarshal(r.body, &m)
+				if infos = append(infos, m); m["fatal"] == true {
+					break wait
+				}
+			}
+		case <-tm:
+			break wait
+		}
+	}
+	if !slices.ContainsFunc(infos, func(m map[string]any) bool {
+		return m["fatal"] == true && strings.Contains(fmt.Sprint(m["error"]), "Update the Orbit app")
+	}) {
+		t.Errorf("no update message: %v", infos)
+	}
+	calls = f.calls()
+	if m := len(slices.DeleteFunc(slices.Clone(calls), func(l string) bool { return !strings.Contains(l, "exec-out screenrecord") })); m != n {
+		t.Errorf("screenrecord tried again (%d, was %d)", m, n)
 	}
 }
 
