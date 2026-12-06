@@ -682,7 +682,7 @@ func TestMirrorCaptureFallback(t *testing.T) {
 	f := useFakeADB(t)
 	connectFake(t, e)
 	f.touch("segv")
-	code, recs, stop := openMirror(t, e, "")
+	code, recs, stop := openMirror(t, e, "?max=1920")
 	if code != 200 {
 		t.Fatalf("stream: %d", code)
 	}
@@ -698,8 +698,8 @@ func TestMirrorCaptureFallback(t *testing.T) {
 	}
 	stop()
 	calls := f.calls()
-	if !slices.ContainsFunc(calls, func(l string) bool { return strings.Contains(l, "app_process / dev.orbit.app.mirror.Capture 6000 ") }) {
-		t.Errorf("no capture: %q", calls)
+	if !slices.ContainsFunc(calls, func(l string) bool { return strings.HasSuffix(l, "app_process / dev.orbit.app.mirror.Capture 6000 720 1600") }) {
+		t.Errorf("no capture at 1600 at most: %q", calls)
 	}
 	// the next stream goes straight to the capture
 	n := len(slices.DeleteFunc(slices.Clone(calls), func(l string) bool { return !strings.Contains(l, "exec-out screenrecord") }))

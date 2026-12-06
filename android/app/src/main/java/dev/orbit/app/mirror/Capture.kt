@@ -55,6 +55,7 @@ object Capture {
             w = dw; h = dh
         }
         w = w and 1.inv(); h = h and 1.inv()
+        val stats = args.getOrNull(3) == "stats" // each second to stderr: pictures and the encoder's delay (for tuning)
         try { if (Looper.getMainLooper() == null) Looper.prepareMainLooper() } catch (_: Throwable) { /* already prepared */ }
 
         fun format(lowLatency: Boolean) = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
@@ -83,6 +84,7 @@ object Capture {
         val out = FileOutputStream(FileDescriptor.out)
         val info = MediaCodec.BufferInfo()
         var buf = ByteArray(256 * 1024)
+        var statN = 0; var statLag = 0L; var statMax = 0L; var statAt = System.nanoTime()
         try {
             while (true) {
                 val i = codec.dequeueOutputBuffer(info, 500_000)
@@ -99,6 +101,15 @@ object Capture {
                         // whole now, instead of when the next one comes (up to 100 ms on a still screen).
                         if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) out.write(AUD)
                         out.flush()
+                        if (stats && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                            val now = System.nanoTime()
+                            val lag = now / 1000 - info.presentationTimeUs // the picture's capture time, same clock
+                            statN++; statLag += lag; statMax = maxOf(statMax, lag)
+                            if (now - statAt >= 1_000_000_000L) {
+                                System.err.println("stats ${statN} fps, encoder delay avg ${statLag / statN / 1000} ms max ${statMax / 1000} ms")
+                                statN = 0; statLag = 0; statMax = 0; statAt = now
+                            }
+                        }
                     }
                 } else {
                     codec.releaseOutputBuffer(i, false)
