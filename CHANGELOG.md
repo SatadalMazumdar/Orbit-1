@@ -32,6 +32,9 @@ Settings → Notifications, and grant Accessibility again from Orbit (Open Setti
   PC until it's back on.
 - **Admin mode for screen sharing (Windows).** Phones and PCs that view this screen can see and use admin prompts
   and apps that run as administrator. Windows asks for permission once.
+- **Phone screen works on phones with a broken screen recorder.** Some Realme and OPPO phones ship a screen
+  recorder that crashes ("The phone’s screen recorder keeps crashing"). Orbit now records the screen with the Orbit
+  app instead; update the app on the phone to 4.9.1.
 - **Settings are easier to find your way around.** Grouped by what you want to do, with clearer wording; every
   setting is still there and search finds it.
 - **A phone's screen on your PC stays connected.** Another adb on the PC (Android Studio, an older one on PATH, or
