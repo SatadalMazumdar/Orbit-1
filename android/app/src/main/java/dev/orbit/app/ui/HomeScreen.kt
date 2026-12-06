@@ -327,7 +327,7 @@ internal fun connectionProblem(context: Context, state: OrbitState, settings: Se
     val tsAgents = agents.filter { it.host.isNotBlank() }
     val quiet = !tsOff && tsAgents.isNotEmpty() && tsAgents.all { state.agentErrors[it.id] == dev.orbit.shared.Steps.NO_ANSWER }
     return when {
-        !tsUsed && !fallbacks -> Problem("Home network is off", "Your PCs were paired without Tailscale. Turn on Home network in Settings → Paired PCs.", false)
+        !tsUsed && !fallbacks -> Problem("Home network is off", "Your PCs were paired without Tailscale. Turn on Home network in Settings → Connections.", false)
         tsOff && !fallbacks -> Problem("Tailscale is off on this phone", "Turn Tailscale on, or let Orbit use your home network when it's off.", true)
         tsOff -> Problem("Can't reach your PCs", (err?.let { "$it. " } ?: "") + "Tailscale is off; the home network only works near the PC.", true)
         quiet -> Problem("Your PCs don't answer over Tailscale",

@@ -298,7 +298,7 @@ private fun rememberCatValues(vm: MainViewModel, settings: SettingsData): Map<St
         SettingsCats.SYNC to (sync.ifEmpty { listOf("Off") }.joinToString(" · ") to muted),
         SettingsCats.CLIPS to ((if (settings.clipboardSync) "Sync on" else "Off") to muted),
         SettingsCats.LOCK to ((if (!settings.appLock) "Off" else if (settings.lockActions) "On · actions too" else "On") to muted),
-        SettingsCats.LABS to ((if (labs) "On" else "Off") to muted),
+        SettingsCats.SCREEN to ((if (labs) "On" else "Off") to muted),
         SettingsCats.ABOUT to (remember { appVersion(context) } to muted),
     )
 }
@@ -318,16 +318,12 @@ private fun CategoryPage(
                 SettingRow("Name", settings.phoneName, { dialog("name") }, icon = R.drawable.ic_phone,
                     trailing = { Glyph(R.drawable.ic_edit, c.muted, 16.dp) })
                 Divider()
-                SettingRow("Share battery and network", "Your PCs see this phone's state",
+                SettingRow("Share battery and network", "Your other devices see this phone's battery and network",
                     { vm.setReportEnabled(!settings.reportEnabled) }) { OrbitSwitch(settings.reportEnabled, vm::setReportEnabled) }
                 Divider()
-                SettingRow("Show Wi-Fi name", "Needs the location permission", { onShowSsid(!settings.showSsid) }) {
+                SettingRow("Show Wi-Fi name", "Shows which Wi-Fi this phone is on. Needs location access", { onShowSsid(!settings.showSsid) }) {
                     OrbitSwitch(settings.showSsid, onShowSsid)
                 }
-                // ---- Smart triggers (PROTOCOL 26) ----
-                Divider()
-                HomeWifiRow(settings)
-                // ---- end Smart triggers ----
             }
             SectionLabel("Background & battery")
             Panel { BackgroundPanel(vm, settings) }
@@ -345,7 +341,7 @@ private fun CategoryPage(
                     }
                 }
                 Divider()
-                SettingRow("Reduce motion", "Crossfades only, no loops (also follows Android's Remove animations)",
+                SettingRow("Reduce motion", "Fades instead of moving animations. Also follows Android's Remove animations",
                     { prefs.setReduceMotion(!reduce) }) { OrbitSwitch(reduce) { prefs.setReduceMotion(it) } }
                 Divider()
                 HomeStyleRow(prefs)
@@ -408,7 +404,7 @@ private fun CategoryPage(
         SettingsCats.PERMS -> LaunchedEffect(Unit) { onPermissions() } // its own screen; the list opens it directly
         SettingsCats.MODULES -> {
             val modules by vm.modules.collectAsStateWithLifecycle()
-            Text("Off until you turn them on; each asks for its permissions only then.",
+            Text("Each one stays off until you turn it on, and asks for its permissions only then.",
                 style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
             Panel {
                 ModuleRow(vm, ModuleIds.CALLS, "Calls & SMS", "Answer and place calls, reply to texts from your PCs", R.drawable.ic_phone,
@@ -417,16 +413,22 @@ private fun CategoryPage(
                 ModuleRow(vm, ModuleIds.NOTIFICATIONS, "Notifications", "Mirror this phone's notifications to your PCs", R.drawable.ic_bell,
                     on = ModuleIds.NOTIFICATIONS in modules || settings.sendNotifications) { NotificationSyncPanel(vm, settings) { dialog("excluded") } }
                 Divider()
-                ModuleRow(vm, ModuleIds.REMOTE, "Remote", "Trackpad and keyboard for your PCs", R.drawable.ic_mouse,
+                ModuleRow(vm, ModuleIds.REMOTE, "Remote control", "Use this phone as a trackpad and keyboard for your PCs", R.drawable.ic_mouse,
                     on = ModuleIds.REMOTE in modules) {
                     Hint("Open a PC and tap Remote. The PC asks before the first session unless you allowed it there.")
                 }
             }
             // PROTOCOL 33: what other devices send, whatever this phone sends
-            SectionLabel("From other devices")
+            SectionLabel("From your other devices")
             Panel { OtherNotificationsPanel(vm, settings, onAllowed = { dialog("popupapps") }, onList = { dialog("othernotifs") }) }
         }
-        SettingsCats.SYNC -> SyncSection(vm, settings, label = false) // docs/SYNC.md §1
+        SettingsCats.SYNC -> {
+            SyncSection(vm, settings, label = false) // docs/SYNC.md §1
+            // ---- Smart triggers (PROTOCOL 26) ----
+            SectionLabel("Automation")
+            Panel { HomeWifiRow(settings) }
+            // ---- end Smart triggers ----
+        }
         SettingsCats.CLIPS -> {
             Panel { ClipboardPanel(vm, settings) }
             PcMediaSection(settings) // PROTOCOL 29.5: screenshots, "Always allow"
@@ -438,21 +440,19 @@ private fun CategoryPage(
         }
         SettingsCats.CALENDAR -> CalendarSection(settings, label = false) // PROTOCOL 25.1
         SettingsCats.AGENT_CALLS -> AgentCallsSection(label = false) // docs/NOTES.md 6 "calls"
-        SettingsCats.CONN -> {
-            Panel { ConnectionsPanel(vm, state, settings) }
-            SectionLabel("Use this phone from your PC")
-            Panel { AdbHelpPanel(state) }
-        }
+        SettingsCats.CONN -> Panel { ConnectionsPanel(vm, state, settings) }
         SettingsCats.LOCK -> Panel { LockPanel(vm, settings) }
-        SettingsCats.LABS -> {
+        SettingsCats.SCREEN -> {
             val labs by vm.labsScreen.collectAsStateWithLifecycle()
             Panel {
                 SettingRow(
-                    "Screen view & control", if (labs) "On on a paired PC · Screen shows on that PC's page" else "Off · turn it on in Orbit on your PC (Settings → Labs)",
+                    "Screen view & control", if (labs) "On for a paired PC · open that PC here to see its screen" else "Off · turn it on in Orbit on your PC (Settings → Screen sharing)",
                     icon = R.drawable.ic_pc,
                 ) { Tag(if (labs) "On" else "Off", if (labs) c.live else c.muted) }
                 Hint("Experimental. Each session still asks on the PC unless you chose \"always allow\" there.")
             }
+            SectionLabel("Use this phone from your PC")
+            Panel { AdbHelpPanel(state) }
         }
         SettingsCats.ABOUT -> {
             Panel {
@@ -461,11 +461,11 @@ private fun CategoryPage(
                 // Orbit doesn't update itself: new versions come from the release page or Google Play.
                 SettingRow("Updates", "Install new versions from the release page or Google Play", icon = R.drawable.ic_restart)
                 Divider()
-                SettingRow("What's new & what Orbit can do", "This version's news, a short tour and Quick start", { dialog("guide") }, icon = R.drawable.tour_sparkles)
+                SettingRow("Tour and what's new", "This version's news, a short tour and Quick start", { dialog("guide") }, icon = R.drawable.tour_sparkles)
                 Divider()
                 SettingRow("All release notes", "Every version's changes", { dialog("whatsnew") }, icon = R.drawable.ic_orbit)
                 Divider()
-                SettingRow("Run setup again", "Welcome, pairing", onRunSetup, icon = R.drawable.ic_restart)
+                SettingRow("Run setup again", "Go through welcome and pairing again", onRunSetup, icon = R.drawable.ic_restart)
             }
         }
     }

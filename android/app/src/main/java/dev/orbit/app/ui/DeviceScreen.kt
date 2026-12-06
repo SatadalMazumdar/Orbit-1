@@ -410,7 +410,7 @@ private fun MoreSheet(d: Device, toast: Toast?, cb: DeviceCallbacks, onDismiss: 
             Spacer(Modifier.height(12.dp))
             Panel {
                 cb.rename?.let { r -> SettingRow("Rename", null, { onDismiss(); r(d) }, icon = R.drawable.ic_edit); Divider() }
-                SettingRow("Hide from Home", "Settings → This phone → Hidden devices shows it again", { onDismiss(); cb.hide(d) }, icon = R.drawable.ic_hide)
+                SettingRow("Hide from Home", "Settings → Paired devices → Hidden devices shows it again", { onDismiss(); cb.hide(d) }, icon = R.drawable.ic_hide)
                 d.trust?.let { t ->
                     Divider()
                     SettingRow("Trust", trustLabel(t) + " · change it in Orbit on ${d.name}", icon = R.drawable.ic_key)
