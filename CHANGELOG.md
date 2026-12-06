@@ -3,6 +3,44 @@
 What changed in each Orbit release. The same highlights show in the apps under **What's new**
 (`agent/web/ui/src/lib/shared/releases.json`); [docs/FEATURES.md](docs/FEATURES.md) lists everything Orbit does.
 
+## 4.9.1
+
+Mac fixes: macOS permissions and notifications now take, and phones stay connected over Tailscale IPv6.
+
+### Mac
+
+- **Accessibility, Screen Recording and notifications work.** The Mac app was signed only as `a.out`, so macOS
+  never matched a grant to Orbit: Accessibility showed on in System Settings and off in Orbit, and notifications
+  were refused without asking. The app is now signed as `dev.orbit.mac`.
+- **Open Settings puts this Orbit in the list.** Pressing it for Accessibility or Screen Recording now asks macOS
+  first, so the current Orbit shows up in System Settings instead of a row left by an older version.
+- **Turned it on and Orbit still says no?** macOS gives the running Orbit the new answer only after a restart. The
+  permission row now says to quit and reopen Orbit.
+- **No more dropped connections over IPv6.** Orbit took the Mac's own Tailscale IPv6 address for broken (macOS
+  never connects a Mac to itself over it) and reopened it every 30 seconds.
+
+**Updating from an older Mac version:** macOS remembers the refused notifications. Turn Orbit on once in System
+Settings → Notifications, and grant Accessibility again from Orbit (Open Settings, then quit and reopen Orbit).
+
+### Everywhere
+
+- **Privacy mode.** Turn it on from Settings → Privacy & security or a Home shortcut: phone notifications, texts,
+  codes and clipboard previews stop popping up on this PC and stay out of the dashboard until it's off. It turns on
+  by itself while you share your screen in Zoom, Teams, Meet and other apps, or with a device through Orbit; switch
+  that off if you'd rather not.
+- **Pause Orbit for 1, 6 or 8 hours.** Nothing pops up, rings or syncs, and your devices can't reach or control this
+  PC until it's back on.
+- **Admin mode for screen sharing (Windows).** Phones and PCs that view this screen can see and use admin prompts
+  and apps that run as administrator. Windows asks for permission once.
+- **Settings are easier to find your way around.** Grouped by what you want to do, with clearer wording; every
+  setting is still there and search finds it.
+- **A phone's screen on your PC stays connected.** Another adb on the PC (Android Studio, an older one on PATH, or
+  one in WSL) could restart adb and drop the phone right after it connected: "Connected" for a moment on the phone,
+  then an error here. Orbit now runs its own adb server, reconnects when the connection drops, and says what went
+  wrong when the phone's screen recorder fails.
+- A refused pairing (wrong or expired code, too many tries, a device id in use) is now logged on the PC with the
+  reason.
+
 ## 4.9.0
 
 Approve your agents from anywhere: Claude Code and Codex permission prompts on the island or your phone, status
