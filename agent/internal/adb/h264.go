@@ -125,7 +125,8 @@ func (s *Splitter) nal(n []byte, aus *[]AU) {
 			*aus = append(*aus, s.finish())
 		}
 		switch t {
-		case 7:
+		case 7: // made low delay for the viewer's decoder (LowDelaySPS)
+			n = LowDelaySPS(n)
 			s.sps = n
 		case 8:
 			s.pps = n
@@ -254,13 +255,27 @@ func unescape(b []byte) []byte {
 
 // SPSSize returns the picture size an SPS NAL unit (header byte first) describes, cropping applied.
 func SPSSize(sps []byte) (w, h int, err error) {
+	p, err := parseSPS(sps)
+	return p.w, p.h, err
+}
+
+// spsInfo is what the mirror needs from an SPS: the picture size, the reference frames and where the VUI starts.
+type spsInfo struct {
+	w, h    int
+	refs    uint
+	rbsp    []byte // the SPS without its header byte and emulation prevention bytes
+	vuiFlag int    // bit position of vui_parameters_present_flag in rbsp
+}
+
+func parseSPS(sps []byte) (p spsInfo, err error) {
 	if len(sps) < 4 || sps[0]&0x1f != 7 {
-		return 0, 0, errors.New("not an SPS")
+		return p, errors.New("not an SPS")
 	}
 	b := unescape(sps[1:])
 	if len(b) < 3 {
-		return 0, 0, errShort
+		return p, errShort
 	}
+	p.rbsp = b
 	r := &bitReader{b: b, pos: 24} // profile_idc, constraint flags, level_idc
 	profile := b[0]
 	chroma := uint(1)
@@ -328,14 +343,14 @@ func SPSSize(sps []byte) (w, h int, err error) {
 		se()   // offset_for_top_to_bottom_field
 		n := ue()
 		if n > 255 {
-			return 0, 0, errors.New("bad SPS")
+			return p, errors.New("bad SPS")
 		}
 		for range n {
 			se()
 		}
 	}
-	ue()   // max_num_ref_frames
-	flag() // gaps_in_frame_num_value_allowed_flag
+	p.refs = ue() // max_num_ref_frames
+	flag()        // gaps_in_frame_num_value_allowed_flag
 	wMbs := ue() + 1
 	hMap := ue() + 1
 	frameMbsOnly := flag()
@@ -347,11 +362,12 @@ func SPSSize(sps []byte) (w, h int, err error) {
 	if flag() == 1 {
 		cl, cr, ct, cb = ue(), ue(), ue(), ue()
 	}
+	p.vuiFlag = r.pos
 	if e != nil {
-		return 0, 0, e
+		return p, e
 	}
 	if wMbs > 1024 || hMap > 1024 || chroma > 3 {
-		return 0, 0, errors.New("bad SPS")
+		return p, errors.New("bad SPS")
 	}
 	cropX, cropY := uint(1), 2-frameMbsOnly
 	if chroma != 0 && sep == 0 {
@@ -364,10 +380,169 @@ func SPSSize(sps []byte) (w, h int, err error) {
 		}
 		cropX, cropY = subW, subH*(2-frameMbsOnly)
 	}
-	w = int(wMbs*16) - int((cl+cr)*cropX)
-	h = int((2-frameMbsOnly)*hMap*16) - int((ct+cb)*cropY)
-	if w <= 0 || h <= 0 {
-		return 0, 0, errors.New("bad SPS cropping")
+	p.w = int(wMbs*16) - int((cl+cr)*cropX)
+	p.h = int((2-frameMbsOnly)*hMap*16) - int((ct+cb)*cropY)
+	if p.w <= 0 || p.h <= 0 {
+		return p, errors.New("bad SPS cropping")
 	}
-	return w, h, nil
+	return p, nil
+}
+
+// LowDelaySPS returns the SPS with a VUI bitstream_restriction saying no picture is reordered
+// (max_num_reorder_frames 0), when it has none; otherwise (or when it can't be read) the SPS unchanged.
+// Without it decoders must assume a High-profile stream may reorder, and hardware ones (Chrome's on Windows) hold
+// back up to a whole DPB of pictures before showing the first: over a second behind on a still phone screen, which
+// sends a picture only every 100 ms. Phone encoders don't use B-frames for screen capture (the capture asks for
+// none), so 0 is true; Constrained Baseline streams decode with no delay anyway.
+func LowDelaySPS(sps []byte) []byte {
+	if len(sps) > 1 && sps[1] == 66 { // Baseline: no B-frames, decoders don't wait
+		return sps
+	}
+	p, err := parseSPS(sps)
+	if err != nil {
+		return sps
+	}
+	r := &bitReader{b: p.rbsp, pos: p.vuiFlag}
+	var e error
+	u := func(n int) uint {
+		v, err := r.bits(n)
+		e = errors.Join(e, err)
+		return v
+	}
+	ue := func() uint {
+		v, err := r.ue()
+		e = errors.Join(e, err)
+		return v
+	}
+	hrd := func() {
+		n := ue() + 1 // cpb_cnt_minus1
+		if n > 32 {
+			e = errors.Join(e, errors.New("bad HRD"))
+			return
+		}
+		u(8) // bit_rate_scale, cpb_size_scale
+		for range n {
+			ue()
+			ue()
+			u(1)
+		}
+		u(20) // four delay lengths
+	}
+	cut := 0 // bit position where the restriction (and, with no VUI, the VUI) gets written
+	if u(1) == 0 {
+		cut = p.vuiFlag
+	} else {
+		if u(1) == 1 && u(8) == 255 { // aspect_ratio_info_present_flag, aspect_ratio_idc == Extended_SAR
+			u(32)
+		}
+		if u(1) == 1 { // overscan_info_present_flag
+			u(1)
+		}
+		if u(1) == 1 { // video_signal_type_present_flag
+			u(4)
+			if u(1) == 1 {
+				u(24)
+			}
+		}
+		if u(1) == 1 { // chroma_loc_info_present_flag
+			ue()
+			ue()
+		}
+		if u(1) == 1 { // timing_info_present_flag
+			u(32)
+			u(32)
+			u(1)
+		}
+		nal := u(1) == 1
+		if nal {
+			hrd()
+		}
+		vcl := u(1) == 1
+		if vcl {
+			hrd()
+		}
+		if nal || vcl {
+			u(1) // low_delay_hrd_flag
+		}
+		u(1) // pic_struct_present_flag
+		cut = r.pos
+		if u(1) == 1 { // bitstream_restriction_flag: the encoder said already
+			return sps
+		}
+	}
+	if e != nil {
+		return sps
+	}
+	w := &spsWriter{}
+	for i := range cut {
+		w.bit(uint(p.rbsp[i/8]>>(7-i%8)) & 1)
+	}
+	if cut == p.vuiFlag { // no VUI: one with only a restriction
+		w.bit(1)     // vui_parameters_present_flag
+		w.bits(0, 8) // aspect ratio, overscan, video signal, chroma loc, timing, NAL HRD, VCL HRD, pic struct: absent
+	}
+	w.bit(1)             // bitstream_restriction_flag
+	w.bit(1)             // motion_vectors_over_pic_boundaries_flag
+	w.ue(2)              // max_bytes_per_pic_denom (the default)
+	w.ue(1)              // max_bits_per_mb_denom (the default)
+	w.ue(16)             // log2_max_mv_length_horizontal
+	w.ue(16)             // log2_max_mv_length_vertical
+	w.ue(0)              // max_num_reorder_frames
+	w.ue(max(p.refs, 1)) // max_dec_frame_buffering ≥ max_num_ref_frames
+	w.bit(1)             // rbsp_stop_one_bit
+	for w.n%8 != 0 {
+		w.bit(0)
+	}
+	return append([]byte{sps[0]}, escape(w.b)...)
+}
+
+type spsWriter struct {
+	b []byte
+	n int // bits written
+}
+
+func (w *spsWriter) bit(v uint) {
+	if w.n%8 == 0 {
+		w.b = append(w.b, 0)
+	}
+	if v&1 == 1 {
+		w.b[len(w.b)-1] |= 1 << (7 - w.n%8)
+	}
+	w.n++
+}
+
+func (w *spsWriter) bits(v uint, n int) {
+	for i := n - 1; i >= 0; i-- {
+		w.bit(v >> i)
+	}
+}
+
+// ue writes an unsigned exp-Golomb code.
+func (w *spsWriter) ue(v uint) {
+	v++
+	n := 0
+	for x := v; x > 1; x >>= 1 {
+		n++
+	}
+	w.bits(0, n)
+	w.bits(v, n+1)
+}
+
+// escape adds emulation prevention bytes (00 00 0x with x ≤ 3 → 00 00 03 0x).
+func escape(b []byte) []byte {
+	out := make([]byte, 0, len(b)+4)
+	zeros := 0
+	for _, c := range b {
+		if zeros >= 2 && c <= 3 {
+			out = append(out, 3)
+			zeros = 0
+		}
+		if c == 0 {
+			zeros++
+		} else {
+			zeros = 0
+		}
+		out = append(out, c)
+	}
+	return out
 }

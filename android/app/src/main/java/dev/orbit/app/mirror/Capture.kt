@@ -31,6 +31,7 @@ object Capture {
     private const val FPS = 60
     private const val IFRAME_SECONDS = 10
     private const val REPEAT_US = 100_000L // a still screen re-sends its picture every 100 ms
+    private val AUD = byteArrayOf(0, 0, 0, 1, 0x09, 0xF0.toByte()) // access unit delimiter, any slice types
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -56,15 +57,26 @@ object Capture {
         w = w and 1.inv(); h = h and 1.inv()
         try { if (Looper.getMainLooper() == null) Looper.prepareMainLooper() } catch (_: Throwable) { /* already prepared */ }
 
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
+        fun format(lowLatency: Boolean) = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, kbps * 1000)
             setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, IFRAME_SECONDS)
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, REPEAT_US)
+            if (lowLatency) { // each picture out as soon as it's encoded: real time, no B-frames, no look-ahead
+                setInteger(MediaFormat.KEY_PRIORITY, 0)
+                if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+                if (Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LATENCY, 1)
+            }
         }
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        var codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        try {
+            codec.configure(format(true), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        } catch (t: Throwable) { // an encoder that refuses the low-latency keys: without them
+            codec.release()
+            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            codec.configure(format(false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        }
         val surface = codec.createInputSurface()
         val mirror = Mirror.open(w, h, surface)
         codec.start()
@@ -83,6 +95,9 @@ object Capture {
                         bb.get(buf, 0, info.size)
                         codec.releaseOutputBuffer(i, false)
                         out.write(buf, 0, info.size) // an IOException here = the PC went away: done
+                        // An access unit delimiter after each picture: its start code tells the PC the picture is
+                        // whole now, instead of when the next one comes (up to 100 ms on a still screen).
+                        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) out.write(AUD)
                         out.flush()
                     }
                 } else {

@@ -4,6 +4,7 @@ package adb
 
 import (
 	"bytes"
+	"encoding/hex"
 	"testing"
 )
 
@@ -42,25 +43,6 @@ func (w *bitWriter) se(v int) {
 	} else {
 		w.ue(uint(-2 * v))
 	}
-}
-
-// escape inserts emulation prevention bytes.
-func escape(b []byte) []byte {
-	var out []byte
-	zeros := 0
-	for _, c := range b {
-		if zeros >= 2 && c <= 3 {
-			out = append(out, 3)
-			zeros = 0
-		}
-		if c == 0 {
-			zeros++
-		} else {
-			zeros = 0
-		}
-		out = append(out, c)
-	}
-	return out
 }
 
 type spsOpts struct {
@@ -327,5 +309,40 @@ func TestSplitterGarbageAndFlush(t *testing.T) {
 	}
 	if len(j.buf) > 2 {
 		t.Fatalf("junk kept: %d", len(j.buf))
+	}
+}
+
+// LowDelaySPS adds a bitstream_restriction (no reordering) to a High-profile SPS without one, keeps the picture
+// size, and leaves alone an SPS that has one already (a Realme RMX3395's encoder), Baseline and broken ones.
+func TestLowDelaySPS(t *testing.T) {
+	for name, sps := range map[string][]byte{
+		"high, no VUI":  makeSPS(spsOpts{profile: 100, chroma: 1, pocType: 0, wMbs: 68, hMap: 150, frameMbsOnly: true, cropR: 4}),
+		"scaling lists": makeSPS(spsOpts{profile: 100, chroma: 1, scaling: true, pocType: 1, wMbs: 40, hMap: 90, frameMbsOnly: true}),
+		"main, fields":  makeSPS(spsOpts{profile: 77, pocType: 0, wMbs: 45, hMap: 18, frameMbsOnly: false, cropB: 2}),
+	} {
+		w0, h0, err := SPSSize(sps)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		out := LowDelaySPS(sps)
+		if bytes.Equal(out, sps) {
+			t.Errorf("%s: unchanged", name)
+		}
+		if w, h, err := SPSSize(out); err != nil || w != w0 || h != h0 {
+			t.Errorf("%s: size %dx%d %v, want %dx%d", name, w, h, err, w0, h0)
+		}
+		if again := LowDelaySPS(out); !bytes.Equal(again, out) {
+			t.Errorf("%s: a restriction added twice", name)
+		}
+	}
+	realme, _ := hex.DecodeString("6764002aac1b1a80b40c9a6a0202020f08846a") // VUI with a restriction already
+	for name, sps := range map[string][]byte{
+		"has one":  realme,
+		"baseline": makeSPS(spsOpts{profile: 66, pocType: 2, wMbs: 45, hMap: 100, frameMbsOnly: true}),
+		"broken":   {0x67, 100, 1},
+	} {
+		if got := LowDelaySPS(sps); !bytes.Equal(got, sps) {
+			t.Errorf("%s: changed to % x", name, got)
+		}
 	}
 }

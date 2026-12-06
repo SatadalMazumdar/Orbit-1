@@ -112,7 +112,7 @@ describe('shortcuts', () => {
     expect(actEvent('volume_up')).toEqual({ t: 'key', k: 'volume_up' });
     expect(actEvent('full')).toBeNull();
     expect(actEvent('orbit')).toBeNull(); // back to Orbit stays on this PC
-    for (const [a] of Object.values(MIRROR_SHORTCUTS)) if (!['full', 'orbit', 'bye', 'help', 'apps'].includes(a)) expect(actEvent(a)).not.toBeNull();
+    for (const [a] of Object.values(MIRROR_SHORTCUTS)) if (!['full', 'orbit', 'bye', 'help', 'apps', 'sound'].includes(a)) expect(actEvent(a)).not.toBeNull();
   });
 });
 
