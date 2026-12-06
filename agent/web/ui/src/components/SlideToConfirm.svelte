@@ -14,6 +14,12 @@
 
   const KNOB = 44;
   function measure() { max = Math.max(1, track.clientWidth - KNOB - 8); }
+  $effect(() => { // the knob's travel follows the track's width (measured before any drag, so the fill starts at the knob)
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(track);
+    return () => ro.disconnect();
+  });
   function down(e: PointerEvent) {
     if (disabled || e.button !== 0) return;
     measure();
@@ -70,8 +76,8 @@
   }
   .slide.disabled { opacity: .5; }
   .fill {
-    position: absolute; inset: 0; border-radius: inherit; background: color-mix(in srgb, var(--danger) 22%, transparent);
-    transform-origin: left; transform: scaleX(calc((var(--x) * var(--max) + 48px) / (var(--max) + 52px)));
+    position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: color-mix(in srgb, var(--danger) 22%, transparent);
+    width: calc(var(--x) * var(--max) + 52px); /* up to the knob's right edge */
   }
   .lbl {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 4px; padding-left: 40px;
