@@ -1339,7 +1339,8 @@ and `-s <serial> push <temp file in Orbit's data folder> /sdcard/Download/<name>
 plus `-s <serial> shell pkill screenrecord; pkill -f dev.orbit.app.mirror.Captur[e]` (v4.9.1: a recorder left
 running by a cut stream holds the phone's encoder and makes the next one crash) and, on phones whose `screenrecord`
 crashes or is missing, `-s <serial> exec-out CLASSPATH=<that path> app_process / dev.orbit.app.mirror.Capture <kbps>
-<w> <h>` (below). Nothing else, never an arbitrary shell command.
+<w> <h>` (below), and for the phone's sound `-s <serial> exec-out CLASSPATH=<that path> app_process / dev.orbit.app.mirror.Audio`
+with `-s <serial> shell pkill -f dev.orbit.app.mirror.Audi[o]` (below). Nothing else, never an arbitrary shell command.
 
 **Orbit's own adb server (v4.9.1).** Every command runs with `ANDROID_ADB_SERVER_PORT=15037`, so Orbit talks to an
 adb server of its own instead of the shared one on 5037. Any other adb client on the PC whose version differs —
@@ -1380,6 +1381,18 @@ running`), the stream connects again, up to 3 times in a row, and restarts input
   virtual display (`DisplayManager.createVirtualDisplay(name, w, h, 0, surface)`, else `SurfaceControl`) feeding an
   H.264 `MediaCodec`, the same Annex B stream on stdout. It's remembered per phone until the agent restarts; an app too
   old to have it (`ClassNotFoundException`) ends the stream with "Update the Orbit app on the phone."
+  The capture asks its encoder for real-time priority, no B-frames and low latency, and writes an access unit
+  delimiter (`00 00 00 01 09 F0`) after each picture so the agent sends it at once instead of when the next one
+  starts. The agent adds a VUI `bitstream_restriction` with `max_num_reorder_frames = 0` to a non-Baseline SPS that
+  has none, so hardware decoders don't hold pictures back.
+- `GET /api/devices/{id}/mirror/audio` (local only, v4.9.1) → while the phone's screen is open, its sound:
+  `audio/L16;rate=48000;channels=2;endian=little`, raw PCM until the viewer or the screen closes. The Orbit app's
+  `dev.orbit.app.mirror.Audio` (Android 11+, shell user) records the phone's remote submix, which takes the sound off
+  the phone's speaker until it stops — the phone goes quiet while the PC plays it. Its stdout starts with `ORBA1\n`;
+  anything else is its error (409 not open / app missing, 502 with "Update the Orbit app…" or "needs Android 11").
+  App names and icons (`apps`, `icon`) now load on Android 12+ too: the injector gives its ActivityThread a
+  ConfigurationController, bound application and Application; the agent turns a class-name label from an older app
+  into a name from the package.
 - `POST /api/devices/{id}/mirror/input {"events":[…]}` (only while a mirror stream is open) → the injector, in order.
   Events: `{"t":"down"|"move"|"up","x","y"}` (0..1 of the phone screen, one finger), `{"t":"scroll","x","y","dy","dx"}`,
   `{"t":"key","k":"back"|"home"|"recents"|"power"|"volume_up"|"volume_down"|"enter"|"del"|"tab"|"esc"|"left"|"right"|"up"|"down"|"menu"|"notifications"}`,

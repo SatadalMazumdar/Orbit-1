@@ -362,15 +362,15 @@ object Injector {
         private const val AM_TIMEOUT_MS = 10_000L
         private const val LAUNCH_FLAGS = "0x10200000" // FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
 
-        private val context: Context? by lazy { runCatching { systemContext() }.getOrNull() }
+        private val context: Context? get() = ShellContext.system
         private val pm: PackageManager? get() = context?.let { c -> runCatching { c.packageManager }.getOrNull() }
 
-        private fun systemContext(): Context {
-            if (Looper.getMainLooper() == null) runCatching { Looper.prepareMainLooper() }
-            val at = Class.forName("android.app.ActivityThread")
-            val thread = at.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
-            at.getDeclaredField("sCurrentActivityThread").apply { isAccessible = true }.set(null, thread)
-            return at.getDeclaredMethod("getSystemContext").apply { isAccessible = true }.invoke(thread) as Context
+        /** The app's name: the launcher label, else the application's; null when only a class name comes back. */
+        private fun label(p: PackageManager, ri: ResolveInfo): String? {
+            val cls = ri.activityInfo?.name
+            val named = { s: CharSequence? -> s?.toString()?.trim()?.takeIf { it.isNotEmpty() && it != cls && it != ri.activityInfo?.packageName } }
+            return runCatching { named(ri.loadLabel(p)) }.getOrNull()
+                ?: runCatching { ri.activityInfo?.applicationInfo?.let { named(p.getApplicationLabel(it)) } }.getOrNull()
         }
 
         private fun launcherIntent() = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -387,7 +387,7 @@ object Injector {
                     for (ri in list) {
                         val pkg = ri.activityInfo?.packageName ?: continue
                         if (!MirrorCommands.validPackage(pkg) || !seen.add(pkg)) continue
-                        emit(MirrorCommands.app(pkg, runCatching { ri.loadLabel(p)?.toString() }.getOrNull()))
+                        emit(MirrorCommands.app(pkg, label(p, ri)))
                     }
                 } else {
                     for (pkg in launcherPackages()) if (MirrorCommands.validPackage(pkg) && seen.add(pkg)) emit(MirrorCommands.app(pkg, null))
@@ -423,7 +423,9 @@ object Injector {
         }
 
         /** The app's icon as base64 PNG, ICON_PX square; null when there's none (or no PackageManager). */
-        fun icon(pkg: String): String? = runCatching {
+        fun icon(pkg: String): String? = runCatching { iconOrThrow(pkg) }.onFailure { System.err.println("icon $pkg: " + describe(it)) }.getOrNull()
+
+        private fun iconOrThrow(pkg: String): String? = run {
             val d = pm?.getApplicationIcon(pkg) ?: return null
             val bmp = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
             d.setBounds(0, 0, ICON_PX, ICON_PX)
@@ -432,7 +434,7 @@ object Injector {
             bmp.compress(Bitmap.CompressFormat.PNG, 100, png)
             bmp.recycle()
             Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP)
-        }.getOrNull()
+        }
 
         /** Media scanner: the scan-file broadcast (Android 10 and older; newer ones index pushed files by themselves). */
         fun scan(path: String) {

@@ -104,8 +104,11 @@ func TestInjectorReplies(t *testing.T) {
 		}
 	}
 	for l, want := range map[string]phoneApp{
-		`app com.x.y "Mail"`: {"com.x.y", "Mail"}, `app com.x.y ""`: {"com.x.y", "com.x.y"}, `app com.x.y nojson`: {"com.x.y", "com.x.y"},
+		`app com.x.y "Mail"`: {"com.x.y", "Mail"}, `app com.x.y ""`: {"com.x.y", "com.x.y"}, `app com.x.yak nojson`: {"com.x.yak", "Yak"},
 		`app com.x.y "a\u0007b\n"`: {"com.x.y", "ab"},
+		`app com.google.android.keep "com.google.android.keep.activities.BrowseActivity"`: {"com.google.android.keep", "Keep"}, // an older Orbit app
+		`app ch.protonvpn.android "ch.protonvpn.android.ui.main.MainActivity"`:            {"ch.protonvpn.android", "Protonvpn"},
+		`app com.x.y "Dr. A. Smith"`: {"com.x.y", "Dr. A. Smith"},
 	} {
 		if got, ok := parseAppLine(l); !ok || got != want {
 			t.Errorf("%q: %+v %v", l, got, ok)
@@ -183,7 +186,7 @@ func TestMirrorAppsAndPush(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &apps) != nil {
 		t.Fatalf("apps: %d %s", w.Code, w.Body)
 	}
-	want := []phoneApp{{"com.android.calc", "calculator"}, {"com.android.chrome", "Chrome"}, {"com.example.nolabel", "com.example.nolabel"}, {"org.zed.app", `Zed "q"`}}
+	want := []phoneApp{{"com.android.calc", "calculator"}, {"com.android.chrome", "Chrome"}, {"com.example.nolabel", "Nolabel"}, {"org.zed.app", `Zed "q"`}}
 	if !slices.Equal(apps.Apps, want) {
 		t.Errorf("apps %+v", apps.Apps)
 	}

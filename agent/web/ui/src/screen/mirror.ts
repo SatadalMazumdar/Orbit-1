@@ -106,11 +106,11 @@ export function splitText(s: string, maxBytes = 4000): string[] {
 }
 
 // ---- shortcuts: Ctrl+Alt+<key>, like the PC viewer ----
-export type MAct = 'back' | 'home' | 'recents' | 'rotate' | 'volume_up' | 'volume_down' | 'power' | 'notifications' | 'full' | 'orbit' | 'bye' | 'help' | 'apps';
+export type MAct = 'back' | 'home' | 'recents' | 'rotate' | 'volume_up' | 'volume_down' | 'power' | 'notifications' | 'full' | 'orbit' | 'bye' | 'help' | 'apps' | 'sound';
 export const MIRROR_SHORTCUTS: Record<string, [MAct, string]> = {
   b: ['back', 'Back'], h: ['home', 'Home'], r: ['recents', 'Recent apps'], t: ['rotate', 'Rotate the phone'], u: ['volume_up', 'Volume up'],
   d: ['volume_down', 'Volume down'], p: ['power', 'Power (screen on / off)'], n: ['notifications', 'Notifications'], enter: ['full', 'Full screen on / off'],
-  a: ['apps', 'The phone’s apps'], o: ['orbit', 'Back to Orbit (the phone moves to a window of its own)'], x: ['bye', 'Close'], slash: ['help', 'Keyboard shortcuts'],
+  a: ['apps', 'The phone’s apps'], s: ['sound', 'Play the phone’s sound here (the phone goes quiet)'], o: ['orbit', 'Back to Orbit (the phone moves to a window of its own)'], x: ['bye', 'Close'], slash: ['help', 'Keyboard shortcuts'],
 };
 export const MIRROR_SHORTCUT_KEYS = Object.keys(MIRROR_SHORTCUTS);
 // mirrorShortcut: Ctrl+Alt+<key> → action, else null.

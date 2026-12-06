@@ -487,6 +487,31 @@ func (c Client) StopRecorder(ctx context.Context, serial string) {
 	}
 }
 
+// AudioClass is the Orbit app's capture of the phone's sound (Android 11+), for hearing the phone on the PC.
+const AudioClass = "dev.orbit.app.mirror.Audio"
+
+// AudioMagic starts the audio capture's stdout; raw PCM (48 kHz, stereo, s16le) follows. Anything else is its error.
+const AudioMagic = "ORBA1\n"
+
+// Audio returns `adb -s <serial> exec-out CLASSPATH=<apk> app_process / dev.orbit.app.mirror.Audio` (not started).
+func (c Client) Audio(ctx context.Context, serial, apk string) (*exec.Cmd, error) {
+	if !ValidSerial(serial) || !validAPK(apk) {
+		return nil, errors.New("invalid serial or APK path")
+	}
+	if c.Path == "" || c.Exec == nil {
+		return nil, errors.New("adb isn't on this PC")
+	}
+	return c.cmd(ctx, "-s", serial, "exec-out", "CLASSPATH="+apk, "app_process", "/", AudioClass), nil
+}
+
+// StopAudio runs `adb -s <serial> shell pkill -f dev.orbit.app.mirror.Audi[o]`: one left from a cut stream keeps
+// the phone's sound off its speaker. Errors are ignored.
+func (c Client) StopAudio(ctx context.Context, serial string) {
+	if ValidSerial(serial) {
+		c.run(ctx, timeoutQuick, "-s", serial, "shell", "pkill -f "+AudioClass[:len(AudioClass)-1]+"[o]")
+	}
+}
+
 // Lost reports adb output that means the connection to the phone dropped (not that the command failed on it):
 // adb's server was restarted, or the phone isn't connected any more.
 func Lost(out string) bool {

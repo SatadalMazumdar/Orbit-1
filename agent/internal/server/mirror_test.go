@@ -272,6 +272,13 @@ func TestHelperFakeADB(t *testing.T) {
 			w, h = 1080, 2400
 		}
 		fakeH264(f, w, h)
+	case len(args) == 7 && args[2] == "exec-out" && args[3] == "CLASSPATH=/data/app/~~a==/dev.orbit-b==/base.apk" && strings.Join(args[4:7], " ") == "app_process / dev.orbit.app.mirror.Audio":
+		if _, err := os.Stat(f.path("oldapp")); err == nil {
+			fmt.Println("Exception in thread \"main\" java.lang.ClassNotFoundException: dev.orbit.app.mirror.Audio")
+			os.Exit(1)
+		}
+		os.Stdout.Write(append([]byte(adb.AudioMagic), make([]byte, 3840)...))
+		os.Exit(0) // no "PASS" after the sound
 	case len(args) > 4 && args[2] == "exec-out" && args[3] == "screenrecord":
 		if _, err := os.Stat(f.path("segv")); err == nil { // this phone's screenrecord is broken
 			fmt.Println("Segmentation fault")
@@ -730,6 +737,35 @@ wait:
 	calls = f.calls()
 	if m := len(slices.DeleteFunc(slices.Clone(calls), func(l string) bool { return !strings.Contains(l, "exec-out screenrecord") })); m != n {
 		t.Errorf("screenrecord tried again (%d, was %d)", m, n)
+	}
+}
+
+// The phone's sound plays on the PC while its screen is open; an older app gets told to update.
+func TestMirrorAudio(t *testing.T) {
+	shortMirrorTimes(t)
+	e := newEnv(t, nil)
+	e.phone(t, "android-1")
+	f := useFakeADB(t)
+	connectFake(t, e)
+	if w := e.req("GET", "/api/devices/android-1/mirror/audio", local, testKey, ""); w.Code != 409 || !strings.Contains(w.Body.String(), "screen first") {
+		t.Fatalf("no screen: %d %s", w.Code, w.Body)
+	}
+	code, recs, stop := openMirror(t, e, "")
+	defer stop()
+	if code != 200 {
+		t.Fatalf("stream: %d", code)
+	}
+	mirrorNext(t, recs, recFrame, nil)
+	w := e.req("GET", "/api/devices/android-1/mirror/audio", local, testKey, "")
+	if w.Code != 200 || w.Body.Len() != 3840 || !strings.HasPrefix(w.Header().Get("Content-Type"), "audio/L16") {
+		t.Errorf("audio: %d %d bytes %q", w.Code, w.Body.Len(), w.Header().Get("Content-Type"))
+	}
+	f.touch("oldapp")
+	if w := e.req("GET", "/api/devices/android-1/mirror/audio", local, testKey, ""); w.Code != 502 || !strings.Contains(w.Body.String(), "Update the Orbit app") {
+		t.Errorf("old app: %d %s", w.Code, w.Body)
+	}
+	if !slices.ContainsFunc(f.calls(), func(l string) bool { return strings.HasSuffix(l, "shell pkill -f dev.orbit.app.mirror.Audi[o]") }) {
+		t.Error("no pkill of a leftover capture")
 	}
 }
 

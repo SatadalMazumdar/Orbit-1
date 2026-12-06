@@ -141,10 +141,31 @@ func parseAppLine(l string) (phoneApp, bool) {
 		return phoneApp{}, false
 	}
 	label, ok := unJSON(lab)
-	if label = cleanLabel(label, 80); !ok || label == "" {
-		label = pkg
+	if label = cleanLabel(label, 80); !ok || label == "" || label == pkg || classLike(label) {
+		label = pkgName(pkg)
 	}
 	return phoneApp{Pkg: pkg, Label: label}, true
+}
+
+// classLike: a label that is really a Java class name (older Orbit apps on Android 12+ couldn't read app names and
+// sent the launcher activity's class instead): dotted, no spaces.
+func classLike(s string) bool {
+	return strings.Count(s, ".") >= 2 && !strings.ContainsAny(s, " \t")
+}
+
+// pkgGeneric are package name parts that say nothing about the app.
+var pkgGeneric = map[string]bool{"com": true, "org": true, "net": true, "in": true, "co": true, "io": true, "dev": true, "app": true,
+	"apps": true, "android": true, "mobile": true, "google": true, "client": true, "main": true, "activity": true, "ui": true}
+
+// pkgName: a readable name from a package when the phone gave none ("com.google.android.keep" → "Keep").
+func pkgName(pkg string) string {
+	parts := strings.Split(pkg, ".")
+	for i := len(parts) - 1; i >= 0; i-- {
+		if p := parts[i]; len(p) > 1 && !pkgGeneric[strings.ToLower(p)] {
+			return strings.ToUpper(p[:1]) + p[1:]
+		}
+	}
+	return pkg
 }
 
 // sortApps: by label (case-insensitive), then package; each package once.

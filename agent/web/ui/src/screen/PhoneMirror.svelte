@@ -9,6 +9,8 @@
   // Files dropped on it go to the phone's Download folder; Apps (Ctrl+Alt+A) lists the phone's apps and starts one.
   import { onMount, tick } from 'svelte';
   import Icon from '../components/Icon.svelte';
+  import Menu, { type Item } from '../components/Menu.svelte';
+  import { pcmPlayer } from './phoneaudio';
   import { api, enc, hooks, post, type ApiError } from '../lib/api';
   import { pref, setPref, mirrorShortcut as pinIdOf, phoneAppShortcut, validPkg } from '../lib/prefs';
   import { notePhoneApp, phoneAppLabel, phoneLaunch, phoneRecents, pushFile } from './phoneapps.svelte';
@@ -95,7 +97,7 @@
   let status = $state(''), err = $state(false), live = $state(false), input = $state(false), why = $state(''), warn = $state('');
   let full = $state(false), help = $state(false), stats = $state(false), domFull = false, appShape = '';
   let st2 = $state({ fps: 0, kbps: 0, efps: 0, ekbps: 0, w: 0, h: 0, codec: '' });
-  let view = $state<HTMLElement>(), helpBtn = $state<HTMLElement>(), canvas = $state<HTMLCanvasElement>()!, kb = $state<HTMLTextAreaElement>()!;
+  let view = $state<HTMLElement>(), canvas = $state<HTMLCanvasElement>()!, kb = $state<HTMLTextAreaElement>()!;
   let ctl: AbortController | null = null, tickT = 0, rx = 0, nFrames = 0, nBytes = 0, sending = false, down = false;
   let dec: VideoDecoder | null = null, vcfg: VConfig | null = null, needKey = true, decErrs = 0, g: CanvasRenderingContext2D | null = null;
   const q = mirrorQueue(), wheel = wheelNotches();
@@ -107,7 +109,34 @@
     try { if (dec && dec.state !== 'closed') dec.close(); } catch { /* closed */ }
     dec = null; needKey = true;
   }
+  // ---- the phone's sound on this PC (PROTOCOL 24): the phone goes quiet while it plays here ----
+  let sound = $state(false), soundCtl: AbortController | null = null;
+  async function toggleSound() {
+    if (sound) return stopSound();
+    if (!live) return void toast('Sound starts once the phone’s screen shows');
+    const c = new AbortController(), player = pcmPlayer(); // made in the click: browsers start audio only after one
+    soundCtl = c; sound = true;
+    try {
+      const res = await fetch(`/api/devices/${enc(id)}/mirror/audio`, { cache: 'no-store', credentials: 'same-origin', signal: c.signal });
+      if (!res.ok) { const j = await res.json().catch(() => null); throw new Error(j?.error || `Request failed (${res.status})`); }
+      const reader = res.body!.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        player.push(value);
+      }
+      if (!c.signal.aborted) toast('The phone’s sound stopped. It plays on the phone again.');
+    } catch (e) {
+      if (!c.signal.aborted) toast((e as Error).name === 'TypeError' ? "Can't reach Orbit" : (e as Error).message, { error: true });
+    } finally {
+      player.close();
+      if (soundCtl === c) { soundCtl = null; sound = false; }
+    }
+  }
+  function stopSound() { soundCtl?.abort(); soundCtl = null; sound = false; }
+
   function stopStream() {
+    stopSound();
     ctl?.abort(); ctl = null; live = false; down = false;
     clearInterval(tickT); q.clear(); closeDecoder(); vcfg = null; g = null;
   }
@@ -303,8 +332,9 @@
     if (a === 'full') return toggleFull();
     if (a === 'bye') return void closeSheet();
     if (a === 'orbit') return void toOrbit();
-    if (a === 'help') { help = !help; if (help) tick().then(() => helpBtn?.focus()); else focusScreen(); return; }
+    if (a === 'help') { help = !help; if (help) tick().then(() => moreBtn?.focus()); else focusScreen(); return; }
     if (a === 'apps') return toggleApps();
+    if (a === 'sound') return void toggleSound();
     const e = actEvent(a);
     if (e && !noInput()) send(e);
     focusScreen();
@@ -425,6 +455,18 @@
   function cancelPush() { pushCtl?.abort(); }
 
   const pinId = $derived(pinIdOf(id));
+  // ---- the toolbar's More menu: what doesn't need a button of its own ----
+  let moreBtn = $state<HTMLElement>(), more = $state(false);
+  const moreItems = $derived<Item[]>([
+    { label: 'Rotate', icon: 'restart', run: () => act('rotate') },
+    { label: 'Volume up', icon: 'volume_up', run: () => act('volume_up') },
+    { label: 'Volume down', icon: 'volume_down', run: () => act('volume_down') },
+    { label: 'Power (screen on or off)', icon: 'power', run: () => act('power') },
+    { label: isPinned(pinId) ? 'Remove from Home' : 'Pin to Home', icon: isPinned(pinId) ? 'pin_off' : 'pin', sep: true, run: () => togglePin(pinId, `Phone screen · ${name}`) },
+    { label: pop ? 'Show Orbit' : 'Back to Orbit', icon: 'orbit', run: () => act('orbit') },
+    { label: 'Keyboard shortcuts', icon: 'help', run: () => act('help') },
+  ]);
+
   const capMods = $derived(host.mac ? ['⌃', '⌥'] : ['Ctrl', 'Alt']);
   const cap = (k: string) => (k === 'enter' ? 'Enter' : k === 'slash' ? '/' : k.toUpperCase());
   const tip = (label: string, k: string) => `${label} · ${capMods.join('+')}+${cap(k)}`;
@@ -538,16 +580,11 @@
       <button type="button" class="ib sm" onclick={() => act('back')} title={tip('Back', 'b')} aria-label="Back"><Icon name="chevron_left" size={16} /></button>
       <button type="button" class="ib sm" onclick={() => act('home')} title={tip('Home', 'h')} aria-label="Home"><Icon name="home" size={15} /></button>
       <button type="button" class="ib sm" onclick={() => act('recents')} title={tip('Recent apps', 'r')} aria-label="Recent apps"><Icon name="app_window" size={15} /></button>
-      <button type="button" class="ib sm" onclick={() => act('rotate')} title={tip('Rotate', 't')} aria-label="Rotate"><Icon name="restart" size={15} /></button>
-      <button type="button" class="ib sm" onclick={() => act('volume_down')} title={tip('Volume down', 'd')} aria-label="Volume down"><Icon name="volume_down" size={15} /></button>
-      <button type="button" class="ib sm" onclick={() => act('volume_up')} title={tip('Volume up', 'u')} aria-label="Volume up"><Icon name="volume_up" size={15} /></button>
-      <button type="button" class="ib sm" onclick={() => act('power')} title={tip('Power', 'p')} aria-label="Power"><Icon name="power" size={15} /></button>
       <button type="button" class="ib sm" class:on={appsOpen} onclick={() => act('apps')} title={tip('Apps', 'a')} aria-label="The phone’s apps"><Icon name="grip" size={15} /></button>
       <span class="sep"></span>
-      <button type="button" class="ib sm" class:on={isPinned(pinId)} onclick={() => togglePin(pinId, `Phone screen · ${name}`)} aria-label={isPinned(pinId) ? 'Remove from Home' : 'Pin to Home'} title={isPinned(pinId) ? 'On Home' : 'Pin to Home'}><Icon name={isPinned(pinId) ? 'pin' : 'pin_off'} size={14} /></button>
-      <button type="button" class="ib sm" bind:this={helpBtn} class:on={help} onclick={() => act('help')} title={tip('Keyboard shortcuts', 'slash')} aria-label="Keyboard shortcuts"><Icon name="help" size={15} /></button>
-      <button type="button" class="ib sm" onclick={toOrbit} title={tip(pop ? 'Show Orbit' : canPop ? 'Open in a new window, back to Orbit' : 'Close the phone’s screen, back to Orbit', 'o')}
-        aria-label={pop ? 'Show Orbit' : canPop ? 'Back to Orbit: open the phone’s screen in a new window' : 'Back to Orbit: close the phone’s screen'}><Icon name="orbit" size={15} /></button>
+      <button type="button" class="ib sm" class:on={sound} onclick={() => act('sound')} aria-pressed={sound}
+        title={tip(sound ? 'Play sound on the phone again' : 'Play the phone’s sound here', 's')} aria-label={sound ? 'Play sound on the phone again' : 'Play the phone’s sound here'}><Icon name={sound ? 'volume_up' : 'sound_off'} size={15} /></button>
+      <button type="button" class="ib sm" bind:this={moreBtn} class:on={more || help} onclick={() => (more = !more)} title="More" aria-label="More" aria-haspopup="menu" aria-expanded={more}><Icon name="ellipsis" size={16} /></button>
       <button type="button" class="ib sm" onclick={toggleFull} title={tip(full ? 'Exit full screen' : 'Full screen', 'enter')} aria-label={full ? 'Exit full screen' : 'Full screen'}><Icon name={full ? 'shrink' : 'expand'} size={15} /></button>
       <button type="button" class="ib sm bye" onclick={() => closeSheet()} title={tip('Close', 'x')} aria-label="Close"><Icon name="close" size={15} /></button>
     </div>
@@ -587,6 +624,7 @@
         </div>
       {/if}
     </div>
+    {#if more && moreBtn}<Menu anchor={moreBtn} items={moreItems} onclose={() => (more = false)} />{/if}
     {#if help}
       <div class="ovl" role="presentation" onpointerdown={(e) => { if (e.target === e.currentTarget) { help = false; focusScreen(); } }}>
         <div class="pbox" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
@@ -673,7 +711,7 @@
   }
   .bar.gone { translate: 0 -100%; }
   .bar.gone:hover, .bar.gone:focus-within { translate: 0 0; }
-  .nm { flex: 1; min-width: 0; padding: 0 6px; font-size: 12px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .nm { flex: 1; min-width: 48px; padding: 0 6px; font-size: 12px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .sep { width: 1px; height: 18px; margin: 0 4px; background: var(--line); }
   .bye:hover { color: var(--danger) !important; }
   .view { position: absolute; left: 0; right: 0; bottom: 0; display: grid; place-items: center; overflow: hidden; }
