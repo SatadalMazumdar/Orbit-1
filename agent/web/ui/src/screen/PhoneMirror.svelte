@@ -73,11 +73,11 @@
   }
   async function connect(e: SubmitEvent) {
     e.preventDefault();
-    const port = parsePort(connPort);
-    if (!port) { setupErr = 'The port is the number after the colon under “IP address & Port” on the Wireless debugging screen'; return; }
+    const port = connPort.trim() ? parsePort(connPort) : 0; // empty: Orbit finds the port itself
+    if (port === null) { setupErr = 'The port is the number after the colon under “IP address & Port” on the Wireless debugging screen'; return; }
     busy = 'connect'; setupErr = '';
     try {
-      await post(`/api/devices/${enc(id)}/adb/connect`, { port }, { timeout: 30000 });
+      await post(`/api/devices/${enc(id)}/adb/connect`, port ? { port } : {}, { timeout: 60000 });
       markPaired(true);
       await load(true);
     } catch (x) { setupErr = (x as Error).message; } finally { busy = ''; }
@@ -510,10 +510,10 @@
             <div>
               <b>Connect</b>
               {#if step === 'connect'}
-                <p>On the <i>Wireless debugging</i> screen, type the port under <i>IP address &amp; Port</i> (it changes each time debugging is turned on).</p>
+                <p>Turn on <i>Wireless debugging</i> on the phone (it needs Wi-Fi). Orbit finds its port, or type the number after the colon under <i>IP address &amp; Port</i>.</p>
                 <form onsubmit={connect}>
-                  <input class="input mono port" bind:value={connPort} inputmode="numeric" placeholder="Port, e.g. 41237" aria-label="Wireless debugging port" autocomplete="off" />
-                  <button class="btn sm primary press" disabled={busy === 'connect'}>{#if busy === 'connect'}<span class="spin"></span>{/if}Connect</button>
+                  <input class="input mono port" bind:value={connPort} inputmode="numeric" placeholder="Port (optional)" aria-label="Wireless debugging port" autocomplete="off" />
+                  <button class="btn sm primary press" disabled={busy === 'connect'}>{#if busy === 'connect'}<span class="spin"></span>Finding the phone…{:else}Connect{/if}</button>
                 </form>
                 {#if paired && !st?.serial}<button type="button" class="link" onclick={() => markPaired(false)}>Not paired yet? Pair first</button>{/if}
               {:else if step === 'ready'}

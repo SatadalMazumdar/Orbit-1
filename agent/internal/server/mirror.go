@@ -284,11 +284,7 @@ func (s *Server) getAdb(w http.ResponseWriter, r *http.Request) {
 		if st.Serial != "" {
 			state, err := c.State(r.Context(), st.Serial)
 			if err == nil && state == "" {
-				ctx, cancel := context.WithTimeout(r.Context(), mirrorReconnect)
-				if c.Connect(ctx, st.Serial) == nil {
-					state, err = c.State(r.Context(), st.Serial)
-				}
-				cancel()
+				st.Serial, state, err = s.adbReconnect(r.Context(), d, c, st.Serial)
 			}
 			if err != nil {
 				st.Error = err.Error()
@@ -312,6 +308,76 @@ func (s *Server) adbReady(w http.ResponseWriter, d model.Device) (adb.Client, st
 		return c, host, true
 	}
 	return c, "", false
+}
+
+// adbFindPort: how long looking for the phone's Wireless debugging port may take (adb.FindPort).
+var (
+	adbFindPort = 25 * time.Second
+	adbFind     = adb.FindPort // tests replace it
+)
+
+// adbReconnect connects to the phone again after its remembered endpoint stopped answering: the same port first, then
+// the port Wireless debugging uses now (it changes every time debugging is turned on), which is remembered. It returns
+// the serial in use and its state in `adb devices` ("device" = connected).
+func (s *Server) adbReconnect(ctx context.Context, d model.Device, c adb.Client, serial string) (string, string, error) {
+	cctx, cancel := context.WithTimeout(ctx, mirrorReconnect)
+	err := c.Connect(cctx, serial)
+	cancel()
+	if err == nil {
+		state, err := c.State(ctx, serial)
+		return serial, state, err
+	}
+	host := phoneHost(d)
+	if host == "" {
+		return serial, "", err
+	}
+	ep, err := s.adbFindAndConnect(ctx, d, c, host)
+	if err != nil {
+		return serial, "", err
+	}
+	state, err := c.State(ctx, ep)
+	return ep, state, err
+}
+
+// adbFindAndConnect looks for the phone's Wireless debugging port, connects to it and remembers it.
+func (s *Server) adbFindAndConnect(ctx context.Context, d model.Device, c adb.Client, host string) (string, error) {
+	fctx, cancel := context.WithTimeout(ctx, adbFindPort)
+	port, err := adbFind(fctx, host)
+	cancel()
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			err = adb.ErrNoPort
+		}
+		return "", err
+	}
+	ep, err := adb.Endpoint(host, port)
+	if err != nil {
+		return "", err
+	}
+	if err := c.Connect(ctx, ep); err != nil {
+		return "", err
+	}
+	logf("adb: found %s's Wireless debugging port", nameOrID(d))
+	return ep, s.rememberAdb(d.ID, ep, c)
+}
+
+// rememberAdb saves ep as the phone's endpoint and disconnects the one it replaces.
+func (s *Server) rememberAdb(id, ep string, c adb.Client) error {
+	old := ""
+	if _, err := s.cfg.Update(func(cf *config.Config) error {
+		old = cf.Adb[id]
+		if cf.Adb == nil {
+			cf.Adb = map[string]string{}
+		}
+		cf.Adb[id] = ep
+		return nil
+	}); err != nil {
+		return err
+	}
+	if old != "" && old != ep {
+		go c.Disconnect(context.Background(), old)
+	}
+	return nil
 }
 
 func nameOrID(d model.Device) string {
@@ -356,7 +422,8 @@ func (s *Server) postAdbPair(w http.ResponseWriter, r *http.Request) {
 	ok(w)
 }
 
-// postAdbConnect: {"port":41237} → adb connect <host>:<port>; remembered on success.
+// postAdbConnect: {"port":41237} → adb connect <host>:<port>; remembered on success. No port, or a port that refuses
+// (Wireless debugging was turned off and on, so it moved): Orbit looks for the port itself.
 func (s *Server) postAdbConnect(w http.ResponseWriter, r *http.Request) {
 	d, found := s.adbPhone(w, r)
 	if !found {
@@ -372,34 +439,34 @@ func (s *Server) postAdbConnect(w http.ResponseWriter, r *http.Request) {
 	if !ready {
 		return
 	}
-	ep, err := adb.Endpoint(host, in.Port)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+	var ep string
+	var err error
+	if in.Port != 0 {
+		if ep, err = adb.Endpoint(host, in.Port); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		err = c.Connect(r.Context(), ep)
 	}
-	if err := c.Connect(r.Context(), ep); err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
-		return
+	if in.Port == 0 || err != nil {
+		found, ferr := s.adbFindAndConnect(r.Context(), d, c, host)
+		if ferr != nil {
+			if err == nil || errors.Is(ferr, adb.ErrNoPort) {
+				err = ferr
+			}
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		ep = found
 	}
 	state, _ := c.State(r.Context(), ep)
 	if state == "unauthorized" {
 		writeErr(w, http.StatusBadGateway, "the phone hasn't allowed this PC — pair it first (Pair device with pairing code)")
 		return
 	}
-	old := ""
-	if _, err := s.cfg.Update(func(cf *config.Config) error {
-		old = cf.Adb[d.ID]
-		if cf.Adb == nil {
-			cf.Adb = map[string]string{}
-		}
-		cf.Adb[d.ID] = ep
-		return nil
-	}); err != nil {
+	if err := s.rememberAdb(d.ID, ep, c); err != nil {
 		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
 		return
-	}
-	if old != "" && old != ep {
-		go c.Disconnect(context.Background(), old)
 	}
 	logf("adb: connected to %s", nameOrID(d))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "serial": ep, "state": state})
@@ -738,16 +805,14 @@ func (s *Server) mirrorStream(w http.ResponseWriter, r *http.Request) {
 	}
 	state, err := c.State(r.Context(), serial)
 	if err == nil && state == "" {
-		ctx, cancel := context.WithTimeout(r.Context(), mirrorReconnect)
-		if c.Connect(ctx, serial) == nil {
-			state, err = c.State(r.Context(), serial)
-		}
-		cancel()
+		serial, state, err = s.adbReconnect(r.Context(), d, c, serial)
 	}
 	if err != nil || state != "device" {
 		msg := "not connected — check Wireless debugging on the phone"
 		if state == "unauthorized" {
 			msg = "the phone hasn't allowed this PC — pair it again"
+		} else if errors.Is(err, adb.ErrNoPort) {
+			msg = err.Error()
 		} else if err != nil {
 			msg = "adb: " + err.Error()
 		}

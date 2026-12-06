@@ -113,8 +113,14 @@ func (f fakeADB) calls() []string {
 
 func useFakeADB(t *testing.T) fakeADB {
 	f := fakeADB{dir: t.TempDir()}
-	oldF, oldE := adbFinder, adbExec
-	t.Cleanup(func() { adbFinder, adbExec = oldF, oldE })
+	oldF, oldE, oldFind := adbFinder, adbExec, adbFind
+	t.Cleanup(func() { adbFinder, adbExec, adbFind = oldF, oldE, oldFind })
+	adbFind = func(ctx context.Context, host string) (int, error) { // Wireless debugging moved to 41999
+		if _, err := os.Stat(f.path("moved")); err == nil {
+			return 41999, nil
+		}
+		return 0, adb.ErrNoPort
+	}
 	adbFinder = func() adb.Finder {
 		return adb.Finder{GOOS: "linux", LookPath: func(string) (string, error) { return "/fake/adb", nil }, IsFile: func(p string) bool { return p == "/fake/adb" }}
 	}
@@ -341,7 +347,7 @@ func TestAdbSetup(t *testing.T) {
 			t.Errorf("pair %s: %d %s", body, w.Code, w.Body)
 		}
 	}
-	if w := e.req("POST", "/api/devices/android-1/adb/connect", local, testKey, `{"port":1}`); w.Code != 502 || !strings.Contains(w.Body.String(), "couldn't connect") {
+	if w := e.req("POST", "/api/devices/android-1/adb/connect", local, testKey, `{"port":1}`); w.Code != 502 || !strings.Contains(w.Body.String(), "Wireless debugging isn't on") {
 		t.Errorf("connect refused: %d %s", w.Code, w.Body)
 	}
 	if e.cfg.Get().Adb["android-1"] != "" {
@@ -666,5 +672,23 @@ func TestMirrorReconnectsAfterDrop(t *testing.T) {
 	}
 	if p := f.read("port"); p != strconv.Itoa(adb.ServerPort) {
 		t.Errorf("adb server port %q, want %d", p, adb.ServerPort)
+	}
+}
+
+// Wireless debugging was turned off and on, so its port moved: connecting with the old port (or none) finds the new
+// one and remembers it.
+func TestAdbConnectFindsPort(t *testing.T) {
+	e := newEnv(t, nil)
+	e.phone(t, "android-1")
+	f := useFakeADB(t)
+	f.touch("moved")
+	for _, body := range []string{`{"port":1}`, `{}`} {
+		w := e.req("POST", "/api/devices/android-1/adb/connect", local, testKey, body)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"serial":"100.64.9.1:41999"`) {
+			t.Fatalf("connect %s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	if got := e.cfg.Get().Adb["android-1"]; got != "100.64.9.1:41999" {
+		t.Errorf("remembered %q", got)
 	}
 }

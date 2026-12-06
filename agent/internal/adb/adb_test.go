@@ -4,8 +4,11 @@ package adb
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -337,5 +340,57 @@ func TestLostCrashed(t *testing.T) {
 	}
 	if !Crashed("Segmentation fault ") || Crashed("Time limit must be between 1 and 180 seconds") {
 		t.Error("Crashed")
+	}
+}
+
+func TestFindPort(t *testing.T) {
+	oldLo, oldHi, oldFirst := findLo, findHi, findFirstLo
+	t.Cleanup(func() { findLo, findHi, findFirstLo = oldLo, oldHi, oldFirst })
+	// something that isn't adb, and a fake adbd that answers STLS
+	other, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer other.Close()
+	go func() {
+		for {
+			c, err := other.Accept()
+			if err != nil {
+				return
+			}
+			c.Write([]byte("HTTP/1.1 400 Bad Request\r\n\r\n"))
+			c.Close()
+		}
+	}()
+	adbd, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer adbd.Close()
+	go func() {
+		for {
+			c, err := adbd.Accept()
+			if err != nil {
+				return
+			}
+			h := make([]byte, 24)
+			io.ReadFull(c, h)
+			out := make([]byte, 24)
+			binary.LittleEndian.PutUint32(out[0:], aSTLS)
+			binary.LittleEndian.PutUint32(out[20:], aSTLS^0xffffffff)
+			c.Write(out)
+			c.Close()
+		}
+	}()
+	po, pa := other.Addr().(*net.TCPAddr).Port, adbd.Addr().(*net.TCPAddr).Port
+	findLo, findHi = min(po, pa), max(po, pa)
+	findFirstLo = findLo
+	if findHi-findLo > 2000 { // keep the test short
+		findLo, findHi, findFirstLo = pa-5, pa+5, pa-5
+	}
+	p, err := FindPort(context.Background(), "127.0.0.1")
+	if err != nil || p != pa {
+		t.Fatalf("FindPort = %d, %v; want %d", p, err, pa)
+	}
+	adbd.Close()
+	if _, err := FindPort(context.Background(), "127.0.0.1"); !errors.Is(err, ErrNoPort) {
+		t.Errorf("nothing listening: %v", err)
+	}
+	if !IsADBReply(cnxn()) || IsADBReply([]byte("HTTP/1.1 400 Bad Request\r\n\r\n")) {
+		t.Error("IsADBReply")
 	}
 }
