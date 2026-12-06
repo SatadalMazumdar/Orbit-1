@@ -37,7 +37,8 @@ Settings → Notifications, and grant Accessibility again from Orbit (Open Setti
 - **A phone's screen on your PC stays connected.** Another adb on the PC (Android Studio, an older one on PATH, or
   one in WSL) could restart adb and drop the phone right after it connected: "Connected" for a moment on the phone,
   then an error here. Orbit now runs its own adb server, reconnects when the connection drops, and says what went
-  wrong when the phone's screen recorder fails.
+  wrong when the phone's screen recorder fails. You no longer need to type the Wireless debugging port: Orbit finds it,
+  also after it changes, and tells you when Wireless debugging is off.
 - A refused pairing (wrong or expired code, too many tries, a device id in use) is now logged on the PC with the
   reason.
 

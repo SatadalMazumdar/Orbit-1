@@ -1355,6 +1355,11 @@ running`), the stream connects again, up to 3 times in a row, and restarts input
   phone; the port and six-digit code come from *Wireless debugging → Pair device with pairing code*).
 - `POST /api/devices/{id}/adb/connect {"port":41237}` → `adb connect <host>:<port>`; on success the endpoint is
   remembered (`config.adb`). The port is the one *Wireless debugging* shows (it changes when debugging is toggled).
+  v4.9.1: `port` may be left out, and a port that refuses isn't the end: the agent looks for the port itself by
+  connecting to the phone's TCP ports (30000–65535 first, then 1024–29999, 512 at a time, 25 s at most) and sending
+  each open one adb's `CNXN` header; adbd answers `STLS`/`AUTH`/`CNXN`. Found → connected and remembered; none →
+  502 "Wireless debugging isn't on…" (Android turns it off when the phone leaves Wi-Fi). `GET …/adb` and the stream do
+  the same when the remembered endpoint stops answering. mDNS (adb's own discovery) doesn't cross Tailscale.
 - `DELETE /api/devices/{id}/adb` → disconnect and forget.
 - `GET /api/devices/{id}/mirror/stream?kbps=6000&max=1600` → `application/x-orbit-video` records exactly as 20.6
   (config with the phone's size, frames, info; no cursor records): the agent runs `screenrecord --output-format=h264
