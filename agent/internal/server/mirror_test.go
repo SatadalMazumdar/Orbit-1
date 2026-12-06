@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -698,7 +699,9 @@ func TestMirrorCaptureFallback(t *testing.T) {
 	}
 	stop()
 	calls := f.calls()
-	if !slices.ContainsFunc(calls, func(l string) bool { return strings.HasSuffix(l, "app_process / dev.orbit.app.mirror.Capture 6000 720 1600") }) {
+	if !slices.ContainsFunc(calls, func(l string) bool {
+		return strings.HasSuffix(l, "app_process / dev.orbit.app.mirror.Capture 6000 720 1600")
+	}) {
 		t.Errorf("no capture at 1600 at most: %q", calls)
 	}
 	// the next stream goes straight to the capture
@@ -766,6 +769,43 @@ func TestMirrorAudio(t *testing.T) {
 	}
 	if !slices.ContainsFunc(f.calls(), func(l string) bool { return strings.HasSuffix(l, "shell pkill -f dev.orbit.app.mirror.Audi[o]") }) {
 		t.Error("no pkill of a leftover capture")
+	}
+}
+
+// A phone on the PC's own network streams over Wi-Fi directly (same Wireless debugging port), not through
+// Tailscale; the remembered endpoint stays the Tailscale one, and a phone elsewhere keeps using it.
+func TestMirrorPrefersHomeNetwork(t *testing.T) {
+	shortMirrorTimes(t)
+	e := newEnv(t, nil)
+	e.phone(t, "android-1")
+	ip, tok := e.phoneAuth(t, "android-1")
+	body, _ := json.Marshal(model.Report{ID: "android-1", Name: "Phone android-1", Kind: "phone", Network: model.Network{Type: "wifi", LanIP: "192.168.7.20"}})
+	if w := e.req("POST", "/api/report", ip+":1", tok, string(body)); w.Code != 200 {
+		t.Fatalf("report: %d %s", w.Code, w.Body)
+	}
+	f := useFakeADB(t)
+	connectFake(t, e)
+	old := adbLocalNets
+	t.Cleanup(func() { adbLocalNets = old })
+	for _, home := range []bool{false, true} {
+		adbLocalNets = func() []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")} }
+		if home {
+			adbLocalNets = func() []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix("192.168.7.0/24")} }
+		}
+		code, recs, stop := openMirror(t, e, "")
+		if code != 200 {
+			t.Fatalf("stream: %d", code)
+		}
+		mirrorNext(t, recs, recFrame, nil)
+		stop()
+		calls := f.calls()
+		viaHome := slices.ContainsFunc(calls, func(l string) bool { return strings.HasPrefix(l, "-s 192.168.7.20:41237 exec-out screenrecord") })
+		if viaHome != home {
+			t.Errorf("home network %v: streamed over it %v: %q", home, viaHome, calls)
+		}
+	}
+	if got := e.cfg.Get().Adb["android-1"]; got != "100.64.9.1:41237" {
+		t.Errorf("remembered %q", got)
 	}
 }
 

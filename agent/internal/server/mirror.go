@@ -12,8 +12,10 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -338,6 +340,68 @@ func (s *Server) adbReconnect(ctx context.Context, d model.Device, c adb.Client,
 	}
 	state, err := c.State(ctx, ep)
 	return ep, state, err
+}
+
+// adbLocalNets: this PC's own networks (not Tailscale, not loopback), for adbHome. A variable for tests.
+var adbLocalNets = func() []netip.Prefix {
+	addrs, _ := net.InterfaceAddrs()
+	var out []netip.Prefix
+	for _, a := range addrs {
+		n, ok := a.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		ip, ok := netip.AddrFromSlice(n.IP)
+		if !ok {
+			continue
+		}
+		ip = ip.Unmap()
+		if ip.IsLoopback() || ip.IsLinkLocalUnicast() || IsTailscale(ip) {
+			continue
+		}
+		ones, _ := n.Mask.Size()
+		out = append(out, netip.PrefixFrom(ip, ones).Masked())
+	}
+	return out
+}
+
+// adbHomeWait: how long connecting over the home network may take before Tailscale is used instead.
+var adbHomeWait = 3 * time.Second
+
+// adbHome: when the phone is on this PC's own network, its Wi-Fi address with the port of serial, connected — adb
+// straight over the home network is about twice as quick as through Tailscale (measured: 62 vs 123 ms a command,
+// 43 vs 25 Mbit/s), which a phone's screen needs. "" when the phone isn't on it or doesn't answer there; serial
+// stays the remembered endpoint either way.
+func (s *Server) adbHome(ctx context.Context, d model.Device, c adb.Client, serial string) string {
+	host, port, err := net.SplitHostPort(serial)
+	if err != nil {
+		return ""
+	}
+	if a, err := netip.ParseAddr(host); err != nil || !IsTailscale(a) || d.Network == nil {
+		return "" // already on the home network (or an mDNS name)
+	}
+	lan, err := netip.ParseAddr(strings.TrimSpace(d.Network.LanIP))
+	if err != nil || lan.Zone() != "" || IsTailscale(lan) || lan.IsLoopback() || lan.IsUnspecified() {
+		return ""
+	}
+	lan = lan.Unmap()
+	if !slices.ContainsFunc(adbLocalNets(), func(p netip.Prefix) bool { return p.Contains(lan) }) {
+		return ""
+	}
+	n, _ := strconv.Atoi(port)
+	ep, err := adb.Endpoint(lan.String(), n)
+	if err != nil {
+		return ""
+	}
+	cctx, cancel := context.WithTimeout(ctx, adbHomeWait)
+	defer cancel()
+	if c.Connect(cctx, ep) != nil {
+		return ""
+	}
+	if st, _ := c.State(cctx, ep); st != "device" {
+		return ""
+	}
+	return ep
 }
 
 // adbFindAndConnect looks for the phone's Wireless debugging port, connects to it and remembers it.
@@ -819,6 +883,10 @@ func (s *Server) mirrorStream(w http.ResponseWriter, r *http.Request) {
 		}
 		writeErr(w, http.StatusConflict, msg)
 		return
+	}
+	if home := s.adbHome(r.Context(), d, c, serial); home != "" {
+		logf("mirror: %s is on this network: streaming over Wi-Fi, not Tailscale", nameOrID(d))
+		serial = home
 	}
 	q := r.URL.Query()
 	m := s.startMirror(r.Context(), d.ID, serial)

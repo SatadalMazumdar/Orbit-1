@@ -1387,6 +1387,10 @@ running`), the stream connects again, up to 3 times in a row, and restarts input
   delay at 1920 on a Realme RMX3395, 20–30 ms at 1600); `… Capture <kbps> <w> <h> stats` prints the pictures per
   second and the encoder's delay to stderr each second, for tuning. The agent adds a VUI `bitstream_restriction` with `max_num_reorder_frames = 0` to a non-Baseline SPS that
   has none, so hardware decoders don't hold pictures back.
+- v4.9.1: when the phone's reported Wi-Fi address (`network.lanIp`) is on one of this PC's own networks and the
+  remembered endpoint is a Tailscale one, the stream first runs `adb connect <Wi-Fi address>:<same port>` (3 s at
+  most) and uses that connection — adb straight over the home network is about twice as quick as through Tailscale.
+  The remembered endpoint doesn't change; elsewhere it's used as before.
 - `GET /api/devices/{id}/mirror/audio` (local only, v4.9.1) → while the phone's screen is open, its sound:
   `audio/L16;rate=48000;channels=2;endian=little`, raw PCM until the viewer or the screen closes. The Orbit app's
   `dev.orbit.app.mirror.Audio` (Android 11+, shell user) records the phone's remote submix, which takes the sound off

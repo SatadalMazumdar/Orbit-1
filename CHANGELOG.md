@@ -37,7 +37,8 @@ Settings → Notifications, and grant Accessibility again from Orbit (Open Setti
   app instead; update the app on the phone to 4.9.1.
 - **Hear your phone on the PC.** In a phone's screen, the speaker button plays the phone's sound here and keeps the
   phone quiet (Android 11 or newer, Orbit app 4.9.1).
-- **A phone's screen is quicker and tidier.** Less delay between the phone and the PC, app names and icons in Apps,
+- **A phone's screen is quicker and tidier.** At home it goes straight over Wi-Fi instead of through Tailscale; less
+  delay between the phone and the PC, app names and icons in Apps,
   and a simpler toolbar: the rarely used buttons are under More.
 - **Settings are easier to find your way around.** Grouped by what you want to do, with clearer wording; every
   setting is still there and search finds it.
