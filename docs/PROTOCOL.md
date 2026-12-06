@@ -1383,7 +1383,9 @@ running`), the stream connects again, up to 3 times in a row, and restarts input
   old to have it (`ClassNotFoundException`) ends the stream with "Update the Orbit app on the phone."
   The capture asks its encoder for real-time priority, no B-frames and low latency, and writes an access unit
   delimiter (`00 00 00 01 09 F0`) after each picture so the agent sends it at once instead of when the next one
-  starts. The agent adds a VUI `bitstream_restriction` with `max_num_reorder_frames = 0` to a non-Baseline SPS that
+  starts. It records at most 1600 px on the long side (phone encoders fall behind on bigger pictures: 150 ms+ of
+  delay at 1920 on a Realme RMX3395, 20–30 ms at 1600); `… Capture <kbps> <w> <h> stats` prints the pictures per
+  second and the encoder's delay to stderr each second, for tuning. The agent adds a VUI `bitstream_restriction` with `max_num_reorder_frames = 0` to a non-Baseline SPS that
   has none, so hardware decoders don't hold pictures back.
 - `GET /api/devices/{id}/mirror/audio` (local only, v4.9.1) → while the phone's screen is open, its sound:
   `audio/L16;rate=48000;channels=2;endian=little`, raw PCM until the viewer or the screen closes. The Orbit app's

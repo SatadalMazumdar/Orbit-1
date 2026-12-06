@@ -48,6 +48,7 @@ var (
 const (
 	mirrorDefaultKbps = 6000
 	mirrorDefaultMax  = 1600
+	mirrorCaptureMax  = 1600 // the long side Orbit's own capture records at most
 	maxMirrorEvents   = 256
 	maxMirrorText     = 4096
 	maxNotches        = 20.0
@@ -1002,7 +1003,11 @@ func (r *mirrorRun) run(ctx context.Context) {
 	for ctx.Err() == nil {
 		r.opts = adb.RecordOpts{Kbps: r.kbps, TimeLimit: timeLimit, APK: apk}
 		if !noSize {
-			r.opts.W, r.opts.H = fitWithin(r.sizeW, r.sizeH, r.maxSide)
+			side := r.maxSide
+			if apk != "" { // phone encoders fall behind on bigger pictures: delay piles up (150 ms+ at 1920 on a Realme)
+				side = min(side, mirrorCaptureMax)
+			}
+			r.opts.W, r.opts.H = fitWithin(r.sizeW, r.sizeH, side)
 		}
 		start := time.Now()
 		end, frames, out := r.record(ctx)
