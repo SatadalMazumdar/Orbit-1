@@ -2,7 +2,7 @@
 // Settings categories, deep links and search (lib/settings.ts).
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { CATS, GROUPS, catOf, reflowText, searchSettings, settingsItems, trustedWith } from '../src/lib/settings';
+import { CATS, GROUPS, catOf, labelled, lanPCCode, reflowText, searchSettings, settingsItems, trustedWith, withoutNetwork } from '../src/lib/settings';
 
 const win = settingsItems({ mac: false, Here: 'This PC', login: 'Start with Windows', hello: 'Windows Hello' });
 const mac = settingsItems({ mac: true, Here: 'This Mac', login: 'Open at Login', hello: 'Touch ID' });
@@ -111,5 +111,28 @@ describe('licence text', () => {
       const t = readFileSync(new URL(f, import.meta.url), 'utf8');
       expect(words(reflowText(t))).toEqual(words(t));
     }
+  });
+});
+
+describe('several home networks', () => {
+  const home = 'gw 3c:84:6a:12:34:56 · 192.168.1.0/24', flat = 'gw 02:00:5e:00:00:01 · 10.0.0.0/24';
+  test('remove takes the network and its label, and leaves no empty label map', () => {
+    expect(withoutNetwork([home, flat], { [home]: 'Home', [flat]: 'Flat' }, flat)).toEqual({ networks: [home], labels: { [home]: 'Home' } });
+    expect(withoutNetwork([home], { [home]: 'Home' }, home)).toEqual({ networks: [], labels: undefined });
+    expect(withoutNetwork(undefined, undefined, home)).toEqual({ networks: [], labels: undefined });
+  });
+  test('rename sets, trims, caps and clears a label', () => {
+    expect(labelled(undefined, home, '  Home  ')).toEqual({ [home]: 'Home' });
+    expect(labelled({ [home]: 'Home' }, home, '')).toBeUndefined();
+    expect(labelled({ [home]: 'Home' }, flat, 'x'.repeat(60))).toEqual({ [home]: 'Home', [flat]: 'x'.repeat(40) });
+  });
+});
+
+describe('PC pairing code for the home network', () => {
+  test('16 Crockford characters, typed loosely', () => {
+    expect(lanPCCode('abcd-efgh-jkmn-pqrs')).toBe('ABCDEFGHJKMNPQRS');
+    expect(lanPCCode('ABCD EFGH OOII LLLL')).toBe('ABCDEFGH00111111');
+    expect(lanPCCode('ABCD-EFGH')).toBe('');
+    expect(lanPCCode('ABCD-EFGH-JKMN-PQRU')).toBe('');
   });
 });

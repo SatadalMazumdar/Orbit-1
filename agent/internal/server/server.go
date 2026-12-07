@@ -163,6 +163,7 @@ type Server struct {
 	outTok   map[string]string // OutToken → plaintext (DPAPI is slow-ish)
 	lns      *listenerSet
 	alt      alt          // home network + Bluetooth (transport.go)
+	lp       lanPeers     // paired PCs on the home network (lanpeers.go)
 	base     *http.Client // without the agent token transport (pairing)
 
 	screenMu sync.Mutex
@@ -316,12 +317,14 @@ func New(opt Options) *Server {
 		TrustTags: func() []string { return s.cfg.Get().TrustTags }}
 	s.fails.Window, s.pairHits.Window = time.Minute, time.Minute
 	s.base = opt.Client
-	s.opt.Client = &http.Client{Transport: &agentTransport{base: transportOf(opt.Client), token: s.agentToken},
+	s.opt.Client = &http.Client{Transport: &agentTransport{base: transportOf(opt.Client), token: s.agentToken, lan: s.lanRoundTrip},
 		Timeout: opt.Client.Timeout, CheckRedirect: noRedirects}
 	s.pw.demoVol = model.Volume{Level: 40}
 	if s.reg != nil {
 		s.reg.SetLive(s.live)
 		s.reg.SetAgentAuth(s.admit, s.agentToken)
+		s.reg.SetLAN(s.lanAgents, s.opt.Client)
+		s.reg.SetOnAgentStatus(s.learnPin)
 		s.reg.PruneReports(s.pairedPhone)
 		s.reg.SetOnChange(s.devicesChanged) // live event stream (v3_devices.go)
 	}

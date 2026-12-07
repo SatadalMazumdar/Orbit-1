@@ -105,9 +105,13 @@ func (s *Server) postPairCode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"code": code, "display": code[:4] + "-" + code[4:], "uri": uri,
+	out := map[string]any{"code": code, "display": code[:4] + "-" + code[4:], "uri": uri,
 		"qr": "data:image/png;base64," + base64.StdEncoding.EncodeToString(png), "expiresAt": exp.UTC(),
-		"host": ip, "dns": dns, "port": s.opt.Port})
+		"host": ip, "dns": dns, "port": s.opt.Port}
+	if conn != nil && conn.LAN != nil && len(conn.LAN.Pin) == pinLen {
+		out["lanCode"] = lanCode(code, conn.LAN.Pin) // typed on another PC on the home network (PROTOCOL 20.1b)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // newPairCode makes the one active pairing code (5 minutes), replacing any other.
@@ -240,8 +244,10 @@ func (s *Server) postPair(w http.ResponseWriter, r *http.Request) {
 	case in.Port < 0 || in.Port > 65535:
 		fail(http.StatusBadRequest, "invalid port")
 		return
-	case lan && auth.IsPC(in.Kind):
-		fail(http.StatusForbidden, "PCs pair with each other over Tailscale")
+	case lan && auth.IsPC(in.Kind) && (tlsPeerPin(r) == "" || in.Token == "" || !s.inTrustedSubnet(ip)):
+		// Over the home network a PC pairs with its own certificate, which this PC pins (PROTOCOL 20.1b); older
+		// versions send none.
+		fail(http.StatusForbidden, "update Orbit on that PC: PCs pair over the home network with their own key")
 		return
 	}
 	// The code of the pairing dialog is also the one typed on another PC, so it takes every kind.
@@ -258,6 +264,9 @@ func (s *Server) postPair(w http.ResponseWriter, r *http.Request) {
 	}
 	if auth.IsPC(in.Kind) {
 		dev.Port = cmp.Or(in.Port, model.DefaultPort)
+		if lan {
+			dev.Pin = tlsPeerPin(r)
+		}
 		if in.Token != "" {
 			enc, err := s.protect(in.Token)
 			if err != nil {
@@ -438,13 +447,20 @@ func (s *Server) agentToken(ctx context.Context, host string) (string, bool) {
 }
 
 // agentTransport adds the paired agent's token to every outgoing request and refuses hosts it isn't paired
-// with (forwarding, scenes, files, screen proxy: PROTOCOL 19.3).
+// with (forwarding, scenes, files, screen proxy: PROTOCOL 19.3). A paired PC found on the home network is reached
+// over pinned TLS instead (lan, PROTOCOL 20.1b).
 type agentTransport struct {
 	base  http.RoundTripper
 	token func(ctx context.Context, host string) (string, bool)
+	lan   func(req *http.Request) (*http.Response, bool, error)
 }
 
 func (t *agentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.lan != nil {
+		if resp, handled, err := t.lan(req); handled {
+			return resp, err
+		}
+	}
 	tok, ok := t.token(req.Context(), req.URL.Hostname())
 	if !ok {
 		if req.Body != nil {
@@ -649,13 +665,18 @@ func (s *Server) getPairAgents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string][]registry.Found{"agents": out})
 }
 
-// postPairAgent: POST /api/pair/agent {"id","code"} (local) — mutual pairing with the agent that shows code.
+// postPairAgent: POST /api/pair/agent {"id","code"} (local) — mutual pairing with the agent that shows code; without
+// an id, with the PC on the home network whose 16-character code it is (pairAgentLAN).
 func (s *Server) postPairAgent(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ID   string `json:"id"`
 		Code string `json:"code"`
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if strings.TrimSpace(in.ID) == "" { // no PC picked from the Tailscale list: one on the home network, by its code
+		s.pairAgentLAN(w, r, in.Code)
 		return
 	}
 	code := auth.NormalizeCode(in.Code)

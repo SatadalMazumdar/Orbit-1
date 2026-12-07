@@ -38,7 +38,7 @@ Connect, Phone Link, Coucou, CodeIsland and Claude Code Remote Control, includin
 
 ### Limits, up front
 
-- **Tailscale is required** between PCs. Phones can also use the home network (below).
+- **Tailscale or your home network** between your devices. Away from home, Tailscale is needed.
 - **Agent calls ring Android phones.** The iPhone app is experimental, works only while it is open, and has no
   agent calls.
 - **The island** is on Windows and macOS. On Linux, agent questions show as desktop notifications.
@@ -69,10 +69,12 @@ through them ([docs/NOTES.md](docs/NOTES.md#6-agent-messages-alerts-questions-re
 
 ## What you need
 
-- **[Tailscale](https://tailscale.com/download)** on every device, signed in to the same account. Orbit accepts only
-  devices owned by your own Tailscale account; shared-in and tagged devices are refused.
-- No Tailscale? Phones can also reach a PC over your **home network** (Wi-Fi/LAN, TLS 1.3, the PC's key pinned at
-  pairing). Turn it on in Orbit under *Settings → Connections*. PCs talk to each other over Tailscale only.
+- **Tailscale or your home network.** [Tailscale](https://tailscale.com/download) on every device, signed in to the
+  same account, works anywhere. Orbit accepts only devices owned by your own Tailscale account; shared-in and tagged
+  devices are refused.
+- No Tailscale? Phones and PCs reach each other over your **home network** (Wi-Fi/LAN, TLS 1.3, keys pinned at
+  pairing), only on networks you trust. Setup asks; or use *Settings → Connections*. AI agent machines and anything
+  away from home still need Tailscale.
 
 ## Install
 

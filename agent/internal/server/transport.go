@@ -337,7 +337,10 @@ func (s *Server) syncLAN(c config.Config) {
 	srv := &http.Server{Handler: refusalClose(s.Handler()), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
 		WriteTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10,
 		ConnContext: guard.connContext(viaLAN), ConnState: guard.connState, ErrorLog: quietLog(),
-		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{*cert}, NextProtos: []string{"http/1.1"}}}
+		// Client certificates are asked for, never required: phones send none; a PC sends its own certificate, which
+		// the gate compares with the pin stored for that PC (PROTOCOL 20.1b). TLS 1.3 proves the key behind it.
+		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{*cert}, NextProtos: []string{"http/1.1"},
+			ClientAuth: tls.RequestClientCert}}
 	// One connection limit for all addresses: the cap is per PC, not per adapter.
 	limit := newConnLimit(maxLANConns, maxLANPerIP, lanPeer)
 	var bound []netip.Addr
@@ -846,6 +849,8 @@ type altState struct {
 		// Legacy: trusted entries from before 4.9 that name no network on macOS / Linux (en0, wlan0); "Trust this
 		// network" replaces them (PROTOCOL 20.1).
 		Legacy []string `json:"legacy,omitempty"`
+		// Networks: the trusted home networks, in the user's order, with the one(s) this PC is on now.
+		Networks []homeNet `json:"networks"`
 	} `json:"lan"`
 	BT struct {
 		Active bool   `json:"active"`
@@ -856,6 +861,35 @@ type altState struct {
 		Active bool   `json:"active"`
 		IP     string `json:"ip,omitempty"`
 	} `json:"tailscale"`
+}
+
+// homeNet is one trusted home network as Settings → Connections lists it.
+type homeNet struct {
+	Name    string `json:"name"`            // the entry itself (what matches a network)
+	Label   string `json:"label,omitempty"` // the user's name for it
+	Show    string `json:"show,omitempty"`  // how name reads when it isn't fit to show (a GUID-keyed wired network)
+	Current bool   `json:"current"`         // one of this PC's adapters is on it now
+	Legacy  bool   `json:"legacy,omitempty"`
+}
+
+func homeNets(l config.LAN, nets []platform.LANNet) []homeNet {
+	out := []homeNet{}
+	old := legacyNetworks(l.Networks)
+	for _, e := range l.Networks {
+		h := homeNet{Name: e, Label: l.Labels[e], Legacy: slices.Contains(old, e)}
+		adapter := ""
+		for _, n := range nets {
+			if TrustedLAN([]string{e}, n) {
+				h.Current, adapter = true, n.Adapter
+				break
+			}
+		}
+		if l := platform.NetworkLabel(e, adapter); l != e {
+			h.Show = l
+		}
+		out = append(out, h)
+	}
+	return out
 }
 
 func (s *Server) getConnections(w http.ResponseWriter, r *http.Request) {
@@ -871,6 +905,7 @@ func (s *Server) getConnections(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	st.LAN.Legacy = legacyNetworks(c.LAN.Networks)
+	st.LAN.Networks = homeNets(c.LAN, s.opt.LANNets())
 	st.LAN.Port = c.LAN.Port
 	st.LAN.Auto = !c.LAN.Enabled && !c.LAN.Full && s.lanOn(c)
 	st.LAN.Full = c.LAN.Full
@@ -930,7 +965,7 @@ func (s *Server) tlsCert() (*tls.Certificate, error) {
 	now := time.Now()
 	tmpl := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Orbit " + s.cfg.ID()},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.AddDate(20, 0, 0),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
 		return nil, err

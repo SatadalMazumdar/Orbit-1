@@ -354,6 +354,9 @@ type LAN struct {
 	Port       int      `json:"port"`
 	Networks   []string `json:"networks"`   // trusted Wi-Fi names; "Ethernet" = any wired network
 	AnyNetwork bool     `json:"anyNetwork"` // every network, public Wi-Fi included (not recommended)
+	// Labels: the user's own names for entries of Networks (PROTOCOL 20.1); a label never changes which network an
+	// entry matches.
+	Labels map[string]string `json:"labels,omitempty"`
 	// Full: "Everything on the home network" (PROTOCOL 20.8, optional): the transport runs on trusted networks even
 	// while this PC has Tailscale, and paired devices coming in over it get every "ask" permission as allow.
 	Full bool `json:"full,omitempty"`
@@ -434,6 +437,11 @@ type Device struct {
 	Port      int                      `json:"port,omitempty"`   // agents: their API port
 	BtAddr    string                   `json:"btAddr,omitempty"` // phones: Bluetooth address, learnt from its authenticated RFCOMM requests
 	Push      *PushTarget              `json:"push,omitempty"`   // iPhones: where their push relay reaches them (PROTOCOL 44)
+
+	// Pin (agents): SHA-256 pin of the PC's home network certificate (PROTOCOL 20.1b). It checks that PC as the
+	// server of a home network connection and as its client; learnt at home network pairing from the connection
+	// itself, or from a status polled over Tailscale, never from a home network answer.
+	Pin string `json:"pin,omitempty"`
 }
 
 // PushTarget is how this PC reaches a paired iPhone through its push relay (PROTOCOL 44.6). The phone sends it

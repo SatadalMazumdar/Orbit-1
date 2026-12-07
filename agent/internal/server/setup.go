@@ -5,6 +5,8 @@ package server
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -397,7 +399,18 @@ func (s *Server) lanCheck(c config.Config) setupCheck {
 	s.alt.mu.Lock()
 	on, ips, port, lerr := s.alt.lan != nil, slices.Clone(s.alt.lanIPs), s.alt.lanPort, s.alt.lanErr
 	s.alt.mu.Unlock()
+	cur, trusted := "", c.LAN.AnyNetwork
+	for _, n := range s.opt.LANNets() { // the preferred adapter's network, as GET /api/connections names it
+		if n.Name != "" {
+			cur, trusted = n.Name, trusted || TrustedLAN(c.LAN.Networks, n)
+			break
+		}
+	}
 	switch {
+	case !on && cur != "" && !trusted && !platform.GenericNetworkName(cur) && !s.hasTailscale():
+		// no Tailscale: ask, never trust a network silently (the click names the network it trusts)
+		ch.State, ch.Detail, ch.Fix = stWarn, "No Tailscale here. Is “"+cur+"” your home network? Say yes only for your own network.",
+			fix("lan.trust."+netTag(cur), "Yes, it’s my home network")
 	case on:
 		var a []string
 		for _, ip := range ips {
@@ -442,6 +455,9 @@ func (s *Server) runSetupFix(ctx context.Context, id string) error {
 		}
 		return nil
 	}
+	if tag, ok := strings.CutPrefix(id, "lan.trust."); ok {
+		return s.trustCurrentNetwork(tag)
+	}
 	switch id {
 	case "tailscale.install", "tailscale.open", "tailscale.login", "firewall.allow", "firewall.open", "listen.restart",
 		"lan.on", "autostart.on":
@@ -485,6 +501,43 @@ func (s *Server) runSetupFix(ctx context.Context, id string) error {
 		return err
 	}
 	return errUnknownFix
+}
+
+// netTag names a network in a fix id (names hold "/" and spaces): 12 hex characters of its SHA-256.
+func netTag(name string) string {
+	h := sha256.Sum256([]byte(name))
+	return hex.EncodeToString(h[:6])
+}
+
+// trustCurrentNetwork: setup's "Yes, it’s my home network" (PROTOCOL 20.1). It trusts the network the question
+// named only while this PC is still on it, so a network that changed after the question was shown is never trusted.
+func (s *Server) trustCurrentNetwork(tag string) error {
+	name := ""
+	for _, n := range s.opt.LANNets() {
+		if n.Name != "" && netTag(n.Name) == tag {
+			name = n.Name
+		}
+	}
+	if name == "" || platform.GenericNetworkName(name) || len([]rune(name)) > 96 {
+		return errors.New("this PC is on another network now: check again")
+	}
+	if s.opt.Demo {
+		return nil
+	}
+	if _, err := s.cfg.Update(func(c *config.Config) error {
+		if !slices.Contains(c.LAN.Networks, name) {
+			if len(c.LAN.Networks) >= config.MaxLANNetworks {
+				return errors.New("too many home networks: remove one in Settings → Connections")
+			}
+			c.LAN.Networks = append(c.LAN.Networks, name)
+		}
+		c.LAN.Enabled, c.LAN.Allowed = true, true // the click is the consent the firewall prompt needs
+		return nil
+	}); err != nil {
+		return err
+	}
+	s.kickAlt()
+	return nil
 }
 
 // rebindTailscale re-reads this PC's Tailscale addresses and re-binds the listeners on them (closing and

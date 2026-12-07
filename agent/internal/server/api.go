@@ -254,6 +254,16 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		l.Networks = nets
+		labels := map[string]string{}
+		for n, lb := range l.Labels {
+			if lb = platform.CleanDisplay(lb, 40); lb != "" && slices.Contains(nets, n) {
+				labels[n] = lb
+			}
+		}
+		l.Labels = labels
+		if len(labels) == 0 {
+			l.Labels = nil
+		}
 		switch {
 		case l.Port <= 1024 || l.Port > 65535 || l.Port == s.opt.Port:
 			writeErr(w, http.StatusBadRequest, "home network port must be 1025–65535 and not the Tailscale port")

@@ -32,6 +32,10 @@
         "text": "iPhone: pairing works, plus media, scenes, sending text and agent questions"
       },
       {
+       "icon": "wifi",
+       "text": "No Tailscale at home? Phones and PCs work over your trusted home networks"
+      },
+      {
         "icon": "list_checks",
         "text": "Every permission on one first page, with what leaves the device"
       },

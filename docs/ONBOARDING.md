@@ -46,7 +46,7 @@ optional?:bool, fix?:{id, label}}`.
 | `tailscale.address` | this PC has a 100.x address; detail “100.101.102.103 · desk.tailnet.ts.net” | — |
 | `firewall` | Windows: Orbit's inbound rule exists and is enabled (allow TCP <port> for Orbit.exe; private + Tailscale's profile); macOS: application firewall off, or on and Orbit not blocked | Windows `firewall.allow` → adds the rule (one UAC prompt, the same helper the home-network transport uses); macOS `firewall.open` → System Settings → Network → Firewall |
 | `listen.tailscale` | Orbit answers `GET http://<100.x>:<port>/health` from itself | `listen.restart` → re-binds the listeners |
-| `lan` (optional) | home network transport on and listening | `lan.on` → turns it on (`lan.enabled`) |
+| `lan` (optional) | home network transport on and listening; with no Tailscale and an untrusted current network it asks “Is “<network>” your home network?” (5.0) | `lan.on` → turns it on (`lan.enabled`); `lan.trust.<tag>` → “Yes, it’s my home network”: trusts that network, only while the PC is still on it, and turns it on |
 | `os.<id>` | that OS permission granted | `os.<id>` → its System Settings page (existing `OpenOSPerm`) |
 | `autostart` | Orbit starts with the computer | `autostart.on` |
 | `phone.paired` | at least one phone paired | — (the slide pairs) |

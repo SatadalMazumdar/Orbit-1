@@ -59,6 +59,7 @@ export function settingsItems(h: SettingsHost): SettingsItem[] {
     { cat: 'perms', label: 'Permissions', words: 'allow ask deny accessibility screen recording microphone notifications' },
     { cat: 'pair', label: 'Pairing code', anchor: 'pair', words: 'qr code phone tablet scan' },
     { cat: 'pair', label: 'Other PCs on your Tailscale network', anchor: 'agents', words: 'pc mac computer tailscale tailnet' },
+    { cat: 'pair', label: 'Pair with a PC on your home network', anchor: 'agents-lan', words: 'pc mac computer lan wifi local code' },
     { cat: 'paired', label: 'Paired devices', anchor: 'paired', words: 'unpair remove rename label' },
     { cat: 'paired', label: 'Trust level', anchor: 'paired', words: 'trust full control ask' },
     { cat: 'paired', label: 'Hidden devices', anchor: 'hidden', words: 'hidden unhide show' },
@@ -122,6 +123,7 @@ export function settingsItems(h: SettingsHost): SettingsItem[] {
     { cat: 'conn', label: 'Use the home network automatically', anchor: 'c-auto', words: 'lan wifi local fallback' },
     { cat: 'conn', label: 'Full access on the home network', anchor: 'c-full', words: 'lan wifi trusted permissions everything' },
     { cat: 'conn', label: 'Trust this network', anchor: 'c-trust', words: 'lan wifi trusted home' },
+    { cat: 'conn', label: 'Home networks', anchor: 'c-nets', words: 'lan wifi trusted home rename label remove forget several' },
     { cat: 'conn', label: 'Tell me when a device leaves home', anchor: 'c-left', words: 'left behind wifi away notice' },
     { cat: 'integrations', label: 'Voice commands', anchor: 'voice', words: 'voice speech orbit say talk microphone mic wake word hey assistant offline' },
     { cat: 'integrations', label: 'Microphone for voice commands', anchor: 'voice-mic', words: 'mic microphone headset earbuds voice' },
@@ -209,4 +211,28 @@ export function reflowText(s: string): string {
     join = !/^\s*#/.test(line);
   }
   return out.join('\n').trim();
+}
+
+// withoutNetwork is the trusted list and labels after "Remove" on a home network (PROTOCOL 20.1): the network and
+// its label go together. The label map is undefined once empty, so the config keeps no empty object.
+export function withoutNetwork(networks: string[] | undefined, labels: Record<string, string> | undefined, net: string) {
+  const l = { ...(labels || {}) };
+  delete l[net];
+  return { networks: (networks || []).filter((x) => x !== net), labels: Object.keys(l).length ? l : undefined };
+}
+
+// labelled is the label map after renaming one trusted network ("" clears its label).
+export function labelled(labels: Record<string, string> | undefined, net: string, label: string): Record<string, string> | undefined {
+  const l = { ...(labels || {}) };
+  const t = label.trim().slice(0, 40);
+  if (t) l[net] = t;
+  else delete l[net];
+  return Object.keys(l).length ? l : undefined;
+}
+
+// lanPCCode: the 16-character code another PC shows for pairing over the home network (PROTOCOL 20.1b), as typed
+// (dashes, spaces, O for 0, I or L for 1) → 16 Crockford characters, or '' if it can't be one.
+export function lanPCCode(v: unknown): string {
+  const c = String(v || '').toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  return /^[0-9A-HJKMNP-TV-Z]{16}$/.test(c) ? c : '';
 }

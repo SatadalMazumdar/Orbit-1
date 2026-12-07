@@ -182,6 +182,9 @@ fun ConnectionsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsDat
             },
             { vm.setLanEnabled(!settings.lanEnabled) }, icon = R.drawable.ic_wifi,
         ) { OrbitSwitch(settings.lanEnabled, vm::setLanEnabled) }
+        Divider()
+        // the phone's list of home networks (also home / away for smart triggers); the PC keeps its own list
+        HomeWifiRow(settings, "Your home networks. Added when a PC answers over one, or by you")
         Hint(LAN_WARNING)
     }
 }

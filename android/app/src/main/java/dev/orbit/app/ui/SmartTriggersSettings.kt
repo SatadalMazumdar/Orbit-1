@@ -43,11 +43,14 @@ fun LeftBehindMasterRow(settings: SettingsData) {
 
 /** "Home Wi-Fi" row + its dialog (entries with remove, "This Wi-Fi is home"). */
 @Composable
-fun HomeWifiRow(settings: SettingsData) {
+fun HomeWifiRow(
+    settings: SettingsData,
+    subtitle: String = "Home / away for your PCs' smart triggers — from the Wi-Fi network only, no location",
+) {
     var open by rememberSaveable { mutableStateOf(false) }
     val n = settings.homeWifi.entries.size
     SettingRow(
-        "Home Wi-Fi", "Home / away for your PCs' smart triggers — from the Wi-Fi network only, no location",
+        "Home Wi-Fi", subtitle,
         { open = true }, icon = R.drawable.ic_wifi,
         trailing = { Text(if (n == 0) "None" else "$n", style = MaterialTheme.typography.labelLarge, color = Orbit.colors.muted) },
     )

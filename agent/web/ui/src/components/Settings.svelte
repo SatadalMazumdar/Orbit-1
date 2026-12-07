@@ -37,7 +37,7 @@
   import { openGuide, openSheet, reduced, toast, ui } from '../lib/ui.svelte';
   import type { Config, Device, Paired } from '../lib/types';
   import { PALETTES, applyTheme, paletteColor, sysAccent, themeOf, type ThemeMode } from '../lib/theme.svelte'; // PROTOCOL 34
-  import { CATS, DEFAULT_CAT, GROUPS, catOf, reflowText, searchSettings, settingsItems, trustedWith } from '../lib/settings';
+  import { CATS, DEFAULT_CAT, GROUPS, catOf, labelled, lanPCCode, reflowText, searchSettings, settingsItems, trustedWith, withoutNetwork } from '../lib/settings';
   import { MAX_POPUP_APPS, popupsOf, type Popups } from '../lib/popups'; // PROTOCOL 33
   import { MAX_ALLOW_APPS, filterApps, focusPrefsOf, meetingOf, normFocusApps, type FocusApp, type FocusPrefs } from '../lib/timers'; // --- meeting reminders + focus (PROTOCOL 25) ---
 
@@ -75,6 +75,24 @@
   async function trustNetwork(n: string) {
     const lan = cfg!.lan!;
     await put({ lan: { ...lan, networks: trustedWith(lan.networks, n, conn?.lan?.legacy) } }, 'Network trusted');
+    refreshConn();
+  }
+  // several home networks (PROTOCOL 20.1): "Trust this network" adds the current one; each can get a label or go
+  let netEdit = $state(''), netLabel = $state('');
+  async function labelNetwork(e: SubmitEvent, n: string) {
+    e.preventDefault();
+    const lan = cfg!.lan!;
+    await put({ lan: { ...lan, labels: labelled(lan.labels, n, netLabel) } }, 'Network renamed');
+    netEdit = '';
+    refreshConn();
+  }
+  async function forgetNetwork(n: string) {
+    const lan = cfg!.lan!;
+    await put({ lan: { ...lan, ...withoutNetwork(lan.networks, lan.labels, n) } }, 'Network removed');
+    refreshConn();
+  }
+  async function setHomeOn(on: boolean) {
+    await put({ lan: { ...cfg!.lan!, enabled: on, ...(on ? {} : { full: false }) } }, on ? 'Home network on' : 'Home network off');
     refreshConn();
   }
   const m = $derived(mods());
@@ -186,13 +204,14 @@
   }
 
   // ---- other PCs ----
+  // id "" = a PC on the home network: the 16-character code finds it and checks its key (PROTOCOL 20.1b)
   async function pairAgent(e: SubmitEvent, id: string) {
     e.preventDefault();
-    const code = normCode(agentCode);
-    if (!code) { agentMsg = 'Enter the 8-character code, like ABCD-EFGH.'; return; }
+    const code = id ? normCode(agentCode) : lanPCCode(agentCode);
+    if (!code) { agentMsg = id ? 'Enter the 8-character code, like ABCD-EFGH.' : 'Enter the 16-character code, like ABCD-EFGH-JKMN-PQRS.'; return; }
     agentBusy = true;
     try {
-      const dv = await post('/api/pair/agent', { id, code }, { timeout: 15000 });
+      const dv = await post('/api/pair/agent', id ? { id, code } : { code }, { timeout: 15000 });
       toast(`Paired with ${dv.name || 'that PC'}`);
       pairWith = '';
       agentCode = '';
@@ -558,6 +577,14 @@
       {/each}
     </div>
   {:else if agentErr}<p class="hint">{agentErr}</p>{/if}
+  <h3 class="label" id="s-agents-lan">Pair with a PC on your home network</h3>
+  <div class="group">
+    <form class="row pf" onsubmit={(e) => pairAgent(e, '')}>
+      <input class="input mono" bind:value={agentCode} onfocus={() => { if (pairWith) { pairWith = ''; agentCode = ''; agentMsg = ''; } }} maxlength="24" placeholder="ABCD-EFGH-JKMN-PQRS" aria-label="Code shown on the other PC" autocomplete="off" spellcheck="false" />
+      <button class="btn primary sm press" disabled={agentBusy}>{#if agentBusy}<span class="spin"></span>{/if}Pair</button>
+      <small class:err={!!agentMsg && !pairWith}>{(!pairWith && agentMsg) || 'No Tailscale needed. On the other PC, open Settings → Pair a device → Show pairing code, and type the longer code here. Both PCs must be on a trusted home network.'}</small>
+    </form>
+  </div>
 {/snippet}
 
 {#snippet paired()}
@@ -909,9 +936,10 @@
   <div class="group">
     <div class="row" id="s-c-ts"><Icon name="shield" /><span class="grow">Tailscale<small>{!conn ? 'Checking…' : conn.tailscale?.active ? `Connected · ${conn.tailscale.ip || ''}` : `Not connected on ${host.here}`}</small></span>
       <span class="pill" class:on={conn?.tailscale?.active}>{conn?.tailscale?.active ? 'On' : 'Off'}</span></div>
-    <div class="row" id="s-c-lan"><Icon name="wifi" /><span class="grow">Home network<small>{conn?.lan?.active ? `Listening on ${(conn.lan.ips || []).join(', ')}${conn.lan.network ? ` · ${conn.lan.label || conn.lan.network}` : ''}` : conn?.lan?.error || 'Phones use it when Tailscale is off, on trusted networks only.'}</small></span>
+    <div class="row" id="s-c-lan"><Icon name="wifi" /><span class="grow">Home network<small>{conn?.lan?.active ? `Listening on ${(conn.lan.ips || []).join(', ')}${conn.lan.network ? ` · ${conn.lan.label || conn.lan.network}` : ''}` : conn?.lan?.error || 'Your phones and PCs use it when Tailscale is off. Trusted networks only.'}</small></span>
       {#if conn?.lan?.prompt || live.config.lanPrompt}
         <button type="button" class="btn sm primary press" onclick={() => allowLan().then((ok) => { if (ok) setTimeout(() => api('/api/connections').then((r) => (conn = r)).catch(() => {}), 2000); })} title={host.lanAsk ? host.lanAsk[0].toUpperCase() + host.lanAsk.slice(1) : undefined}>Allow</button>
+      {:else if cfg?.lan}{@render sw(cfg.lan.enabled === true || cfg.lan.full === true, 'Home network', (v) => setHomeOn(v))}
       {:else}<span class="pill" class:on={conn?.lan?.active}>{conn?.lan?.active ? 'On' : 'Off'}</span>{/if}</div>
     {#if host.lanHint}<div class="row"><small class="grow">{host.lanHint}</small></div>{/if}
     {#if cfg && 'lanAuto' in cfg}
@@ -924,6 +952,21 @@
       {:else if conn?.lan?.legacy?.length && !conn?.lan?.trusted}
         <div class="row" id="s-c-trust"><span class="grow">Trust your home network again<small>Orbit now tells networks apart by their router, so {conn.lan.legacy.join(', ')} is no longer trusted.</small><small>Open this page on your home network and trust it here.</small></span></div>
       {/if}
+      <div class="row" id="s-c-nets"><span class="grow">Home networks<small>{conn?.lan?.networks?.length ? 'Orbit works without Tailscale on these. Remove one you no longer use.' : 'None yet. Trust your network above when you’re at home.'}</small></span></div>
+      {#each conn?.lan?.networks || [] as n (n.name)}
+        <div class="row">
+          <Icon name="wifi" />
+          <span class="grow">{n.label || n.show || n.name}<small>{[n.label && (n.show || n.name), n.current && 'On it now', n.legacy && 'From an older Orbit, matches no network'].filter(Boolean).join(' · ')}</small></span>
+          {#if !n.legacy}<button type="button" class="ib sm press" onclick={() => { netEdit = netEdit === n.name ? '' : n.name; netLabel = n.label || ''; }} aria-label={`Rename ${n.label || n.show || n.name}`} title="Rename"><Icon name="edit" size={15} /></button>{/if}
+          <HoldButton cls="ib sm" label={`remove ${n.label || n.show || n.name}`} onconfirm={() => forgetNetwork(n.name)}><Icon name="trash" size={15} /></HoldButton>
+        </div>
+        {#if netEdit === n.name}
+          <form class="row pf" onsubmit={(e) => labelNetwork(e, n.name)} transition:slide={{ duration: ms(200) }}>
+            <input class="input" bind:value={netLabel} maxlength="40" placeholder="Home" aria-label="Network name" autocomplete="off" />
+            <button class="btn primary sm press">Save name</button><button type="button" class="btn sm press" onclick={() => (netEdit = '')}>Cancel</button>
+          </form>
+        {/if}
+      {/each}
     {/if}
     {#if cfg && 'leftHomeNotice' in cfg}
       <div class="row" id="s-c-left"><span class="grow">Tell me when a device leaves home<small>Get a notification when a phone leaves your home Wi-Fi while {host.here} and your other devices stay. Trusted home networks only.</small></span>{@render sw(cfg.leftHomeNotice === true, 'Tell me when a device leaves home', (v) => put({ leftHomeNotice: v }))}</div>

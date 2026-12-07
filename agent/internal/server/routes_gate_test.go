@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -64,5 +65,34 @@ func TestEveryRouteNeedsAuth(t *testing.T) {
 	}
 	if n := len(e.srv.mux.patterns); n < 200 {
 		t.Fatalf("only %d routes registered", n)
+	}
+}
+
+// The same over the home network listener: every route that isn't open refuses a device on the Wi-Fi with no
+// token, and a PC's token that came without the certificate pinned for that PC (PROTOCOL 20.1b).
+func TestEveryRouteNeedsAuthOnLAN(t *testing.T) {
+	e := newEnv(t, nil)
+	for _, pat := range e.srv.mux.patterns {
+		if openRoutes[pat] {
+			continue
+		}
+		method, path, _ := strings.Cut(pat, " ")
+		path = routeParam.ReplaceAllString(path, "x")
+		for _, c := range []struct{ who, remote, key string }{
+			{"a device on the Wi-Fi", "192.168.1.66:50000", ""},
+			{"a PC token without its certificate", "192.168.1.67:50000", testKey},
+		} {
+			r := httptest.NewRequest(method, "https://192.168.1.20:17801"+path, strings.NewReader("{}"))
+			r = r.WithContext(context.WithValue(r.Context(), viaKey{}, viaLAN))
+			r.RemoteAddr = c.remote
+			if c.key != "" {
+				r.Header.Set("Authorization", "Bearer "+c.key)
+			}
+			w := httptest.NewRecorder()
+			e.srv.Handler().ServeHTTP(w, r)
+			if w.Code != http.StatusUnauthorized && w.Code != http.StatusForbidden && w.Code != http.StatusTooManyRequests {
+				t.Errorf("%s from %s: %d %s", pat, c.who, w.Code, strings.TrimSpace(w.Body.String()))
+			}
+		}
 	}
 }

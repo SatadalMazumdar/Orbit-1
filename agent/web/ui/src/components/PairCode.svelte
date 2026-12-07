@@ -14,7 +14,7 @@
 
   let { auto = false, onpaired }: { auto?: boolean; onpaired?: (name: string) => void } = $props();
 
-  let code = $state<{ display: string; qr?: string; expiresAt: string; host?: string; dns?: string } | null>(null);
+  let code = $state<{ display: string; qr?: string; expiresAt: string; host?: string; dns?: string; lanCode?: string } | null>(null);
   let err = $state(''), busy = $state(false), left = $state(0), total = $state(300), done = $state('');
   let tick = 0, poll = 0, seen = new Set<string>();
 
@@ -32,7 +32,7 @@
       code = null;
       // 503: Tailscale is off here, or Orbit can't read it (the agent's own sentence says which)
       const msg = (e as Error).message;
-      err = (e as ApiError).status === 503 && !/read Tailscale/.test(msg) ? `Tailscale isn’t connected on ${host.here}. Connect it, then try again.` : msg;
+      err = (e as ApiError).status === 503 && !/read Tailscale/.test(msg) ? `Tailscale isn’t connected on ${host.here}. Connect it, or turn on Home network in Settings → Connections, then try again.` : msg;
     }
     busy = false;
   }
@@ -88,6 +88,7 @@
       <div class="ttl" aria-hidden="true"><i style:--f={Math.max(0, Math.min(1, left / Math.max(total, 300)))}></i></div>
       <p class="hint">Expires in {countdown(left)} · works once</p>
       <p class="hint">Phone: Orbit → <b>Add</b> → <b>Scan QR</b> (iPhone: scan with the Camera app). Another PC: Orbit → Settings → Pair a device → type the code.</p>
+      {#if code.lanCode}<p class="hint">Another PC on your home network, without Tailscale: type <span class="mono">{code.lanCode}</span></p>{/if}
       {#if code.dns || code.host}<p class="hint">Typing it on the phone instead? This PC is <span class="mono">{code.dns || code.host}</span></p>{/if}
       <button type="button" class="btn sm press" onclick={cancel}><Icon name="close" size={14} />Cancel</button>
     </div>

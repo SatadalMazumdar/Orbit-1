@@ -76,7 +76,7 @@ func (s *Server) runCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := peerOf(r)
-	if !p.Local && !auth.IsPC(p.Kind) { // PC ↔ PC over Tailscale or the dashboard only (PROTOCOL 28): no phones, home network or Bluetooth
+	if !p.Local && !auth.IsPC(p.Kind) { // PC ↔ PC (Tailscale, or the pinned home network) or the dashboard only (PROTOCOL 28): no phones or Bluetooth
 		writeErr(w, http.StatusForbidden, "only paired PCs can run commands with output")
 		return
 	}

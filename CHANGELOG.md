@@ -40,6 +40,10 @@ its changes, listed under 4.9.1 below, reach you in 5.0.0 too.
 - **A calmer Android Home.** Home is the “Good morning” glance, in two views: a simple one, and one with your
   devices as rings. Battery rings fill and move. The swipe between two home pages is gone.
 - **Pin gaming mode as a shortcut**, on the PC and on the phone.
+- **Orbit without Tailscale at home.** PCs now pair and talk to each other over your home network too: type the
+  longer code another PC shows. Both PCs check each other’s key, so other devices on the Wi-Fi can’t get in. The PC
+  lists your home networks in *Settings → Connections* (rename, remove), and setup asks “Is this your home network?”
+  when there is no Tailscale. Older PCs keep working over Tailscale.
 - **iPhone: much more of Orbit (experimental).** Media and volume, scenes, send text or a link to your PCs, text and
   links from your PCs, ring the iPhone, and AI agent questions you can answer, all while the app is open. A first
   page explains that the app needs no iOS permission, only Tailscale, and what leaves the device.

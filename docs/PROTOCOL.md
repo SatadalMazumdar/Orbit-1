@@ -662,6 +662,7 @@ Existing installs must re-pair once.
 - PC ↔ PC: PC B's dashboard lists Orbit agents found on the tailnet (WhoIs-verified) with "Pair"; the user types the code
   shown on PC A; B sends `POST A/api/pair` including `"token"` = a token B minted for A (B stores A's record), A
   replies with its token for B → mutual in one step.
+- PC ↔ PC without Tailscale (5.0): PC B types the 16-character code PC A shows (`lanCode`); 20.1b.
 - Deep links never pair silently; hosts outside the tailnet ranges are refused.
 - Re-pairing (Android): a code for a PC id this phone is already paired with replaces its token and key only after
   an explicit "Replace pairing for <name>?" dialog that lists the old and new address and key fingerprint, and only
@@ -831,12 +832,14 @@ Permission per route (local session: everything):
 ## 20. Connections: Tailscale, home network, Bluetooth (v2.2)
 
 A phone reaches a PC over one of three transports. Same HTTP API, same device tokens and permissions on all of them.
-PC ↔ PC traffic (registry, relay, screen proxy) stays Tailscale-only.
+PC ↔ PC traffic (registry, relay, screen proxy, Orbit Notes sync) uses Tailscale, or the home network with both ends
+pinned (20.1b, 5.0); never Bluetooth. AI agent machines (`orba_` tokens) stay Tailscale-only.
 
 | Transport | Default | Encryption | Who gets in |
 |---|---|---|---|
 | Tailscale | always on | WireGuard | token pinned to the WhoIs node (19.3) |
 | Home network | off | TLS 1.3, server key pinned at pairing | paired token, private source IP, trusted network only |
+| Home network, PC ↔ PC (5.0) | with the home network | TLS 1.3, both keys pinned at pairing (client certificate) | PC token + its pinned client certificate, source in a trusted adapter's subnet |
 | Bluetooth | on (v2.7; PC: when it has a radio, phone: with the Nearby devices permission) | Bluetooth link encryption (bonded devices only) | paired token over RFCOMM |
 
 Tailscale stays the recommended path: the dashboard and the phone say so next to the other two switches.
@@ -844,7 +847,8 @@ Tailscale stays the recommended path: the dashboard and the phone say so next to
 ### 20.1 Home network (LAN)
 - Agent config `"lan": {"enabled": false, "port": 17801, "networks": ["Home-WiFi"], "anyNetwork": false}`.
   `networks` = trusted network names (Windows: Wi-Fi SSID, or the network profile name for Ethernet; macOS / Linux:
-  the gateway identity below; at most 16, each at most 96 characters). The LAN listener
+  the gateway identity below; at most 16, each at most 96 characters). `"labels": {"<network>": "Home"}` (5.0,
+  optional) names entries for the user (at most 40 characters, only for listed networks; dropped with them). The LAN listener
   runs only while `enabled` and (`anyNetwork` or the PC's active network is in `networks`); it is re-checked every
   10 s and closed as soon as the PC joins another network. `anyNetwork` is shown as "Any network (not recommended)".
 - Trust is judged **per adapter**: each connected physical Ethernet / Wi-Fi adapter is named on its own — Wi-Fi by
@@ -855,6 +859,14 @@ Tailscale stays the recommended path: the dashboard and the phone say so next to
   (`PUT /api/config` refuses it in `lan.networks`). A PC on a trusted Wi-Fi and an untrusted cable at once serves on
   the Wi-Fi's address only. `GET /api/connections` reports the preferred adapter's name as `network`, and as
   `label` what the dashboard shows instead of a `"Ethernet {<guid>}"` name: the adapter's own name ("Ethernet 2") or "Ethernet".
+- **Several home networks (5.0)**: `GET /api/connections` lists every trusted entry as `lan.networks`:
+  `[{"name","label"?,"current"?,"legacy"?}]` (`current`: a connected adapter is on it). Dashboard: Settings →
+  Connections → Home networks (label or name, "On it now", rename, remove; "Trust this network" adds the current
+  one), and a Home network switch (`enabled`) that is there whether or not Tailscale runs.
+- **Setup without Tailscale (5.0)**: `GET /api/setup`'s `lan` row asks "Is “<network>” your home network?" when the PC
+  has no Tailscale and its current network isn't trusted; nothing is trusted until the user answers. Its fix
+  `lan.trust.<tag>` (tag = 12 hex characters of SHA-256 of the name) trusts that network only while the PC is still
+  on it, and turns `enabled` on.
 - **macOS / Linux (4.9+)**: there is no network profile, and an interface name (`en0`, `wlan0`) is the same on every
   network the laptop joins. Each adapter's network is named after its **default gateway's MAC address and its
   subnet**: `"<SSID> · gw 3c:84:6a:12:34:56 · 192.168.1.0/24"`, or `"gw 3c:84:6a:12:34:56 · 192.168.1.0/24"` when
@@ -884,7 +896,8 @@ Tailscale stays the recommended path: the dashboard and the phone say so next to
   migrated onto an `"Ethernet {<guid>}"` name, nor onto a macOS / Linux gateway name; until then it matches nothing
   (unless a profile really is named "Ethernet").
 - Listener: HTTPS on `port` on each private address of the trusted adapters (RFC1918 IPv4, `fc00::/7`; never a
-  wildcard, never Tailscale or loopback). TLS 1.3 only, no client certificates. Remote address must be private
+  wildcard, never Tailscale or loopback). TLS 1.3 only; a client certificate is requested, never required (only PCs
+  send one, 20.1b; phones don't). Remote address must be private
   (RFC1918, `fc00::/7`, `fe80::/10`) or the connection is closed before the handshake. At most 64 connections at
   once, 6 per source address; a connection that has not carried a valid device token is closed 15 s after it
   opened (whatever it is doing) and as soon as it goes idle for 15 s (paired devices keep the 2 min keep-alive).
@@ -912,9 +925,38 @@ trusted adapter's subnet). Client sends
   user's OK for the firewall prompt, like `enabled`.
 - A paired phone authenticated over the home network gets every permission its table has as `ask` as `allow` (no
   consent prompt: clipboard, power, files, screen, commands, mic, listen…). `deny` stays (relay stays denied
-  for phones). Tailscale and Bluetooth requests keep the table as it is; PC tokens are still refused off Tailscale.
+  for phones). Tailscale and Bluetooth requests keep the table as it is. PC tokens follow 20.1b, never `full`.
 - `GET /api/connections` adds `lan.full`.
 - The phone still needs its own "Home network" switch on (20.4) and the PC's pin, learnt over Tailscale or pairing.
+
+### 20.1b PCs on the home network (5.0)
+- **Keys**: each PC uses its home network key (20.1, `tls.key` / `tls.crt`, stored as the server key) both as server
+  and, on its own outgoing connections, as client certificate (`ExtKeyUsageClientAuth` on new certificates). A PC
+  record holds one `pin` (config `devices[].pin`, 43 characters): it checks that PC's server key when this PC calls
+  it, and its client certificate when it calls this PC.
+- **Gate**: over the home network, a PC token (`kind` pc) counts only when the connection's client certificate has the
+  record's pin **and** the source is inside a trusted adapter's subnet. No pin on the record, no certificate, another
+  certificate, a source outside those subnets: 401, like a wrong token. Phone tokens are unchanged (no certificate).
+  Over Bluetooth PC tokens stay refused. `orba_` agent tokens never count off Tailscale.
+- **Where pins come from**: home network pairing (below, from the TLS connection itself), or a status read from that
+  PC over Tailscale (WhoIs node + token), whose `connect.lan.pin` is stored. Never from a discovery answer alone.
+- **Finding paired PCs**: every 30 s with the registry, a PC with an active listener broadcasts `{"orbit":"discover"}`
+  from each trusted IPv4 adapter (to `255.255.255.255` and the directed broadcast) and keeps answers only for paired
+  PC ids whose answer pin equals the stored pin, from a source in that adapter's subnet. Those PCs are listed with
+  `via:"lan"`; a reachable Tailscale copy of the same PC wins. Forgotten 2 min after the last answer.
+- **Outgoing**: requests to such a PC go to `https://<ip>:<port>` with TLS 1.3, `VerifyConnection` comparing the
+  server certificate with the record's pin (no CA, no host name), this PC's certificate sent when asked. The token is
+  written only after the pin matched. At most 2 connections per PC at once (its limit is 6 per address).
+- **Pairing without Tailscale**: `POST /api/pair/code` adds `lanCode` when the listener runs: the 8-character code plus
+  8 check characters, shown `ABCD-EFGH-JKMN-PQRS`. Check = Crockford base32 of the first 40 bits of
+  SHA-256(`"orbit-pc-pair\0" ‖ code ‖ "\0" ‖ pin`). On PC B, `POST /api/pair/agent {"code":"<16 characters>"}` (no
+  `id`) broadcasts, keeps only answers whose pin gives the typed check (none: 404; two different PCs: 409), and
+  sends `POST /api/pair {code, id, name, kind, token}` over TLS pinned to that pin with its client certificate.
+  PC A accepts a PC pairing over the home network only with a client certificate, B's token and a source in a
+  trusted subnet, and stores B's pin from that connection; B stores A's. The code is never sent to an unchecked key.
+  Codes keep 19.2's limits (5 wrong tries per address, 20 in total, single use, 5 min).
+- **Older versions**: a 4.x PC sends no client certificate: its token is refused over the home network (fails
+  closed) and works over Tailscale as before. A 4.x PC never answers a 16-character code.
 
 ### 20.2 Bluetooth (RFCOMM)
 - Agent config `"bluetooth": {"enabled": true, "userSet": false}`. **On by default since v2.7.** Configs of older
@@ -1870,7 +1912,8 @@ copy (`files/<id>.ref`, 43.2), a folder as its files (43.3), and a send to an of
 
 New permission (19.5): `commands`, **ask** by default for every device (like `screen_*`, "Always
 allow" keeps the trust level; `control` and `full` leave it on ask). Every endpoint below is PC ↔ PC over Tailscale
-or the local dashboard; nothing here is reachable over the home network or Bluetooth transports.
+or the home network with both keys pinned (20.1b; `lan.full` never applies to PCs), or the local dashboard; phones
+and Bluetooth never reach it.
 
 ### 28.1 Run a saved command with its output
 - Only commands in the **target** PC's `config.json` `commands` (`{"id","label","run","args"}`; config only, never over

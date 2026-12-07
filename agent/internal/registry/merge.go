@@ -86,9 +86,19 @@ func build(in input) []model.Device {
 	add(d)
 	hosts = append(hosts, host{d.ID, true, in.now, in.self.Accessories, slices.Contains(d.Actions, model.ActRing), true})
 
-	// agents; the most recently reachable copy wins if one id shows up under two addresses
+	// agents; if one id shows up under two addresses a reachable copy wins, over Tailscale before the home network
+	// (PROTOCOL 20), else the most recently reachable one
 	agents := slices.Clone(in.agents)
-	sort.SliceStable(agents, func(i, j int) bool { return agents[i].lastOK.After(agents[j].lastOK) })
+	reach := func(a agent) bool { return a.online && !a.unpaired }
+	sort.SliceStable(agents, func(i, j int) bool {
+		if ri, rj := reach(agents[i]), reach(agents[j]); ri != rj {
+			return ri
+		}
+		if agents[i].lan != agents[j].lan {
+			return !agents[i].lan
+		}
+		return agents[i].lastOK.After(agents[j].lastOK)
+	})
 	for _, a := range agents {
 		p := peerFor(a.host)
 		var d model.Device
@@ -108,8 +118,13 @@ func build(in input) []model.Device {
 		if p != nil {
 			d.DNS = p.DNSName
 		}
+		if a.lan {
+			d.Via = "lan"
+		}
 		if d.Network != nil {
-			d.Network.TailscaleIP = orDefault(d.Network.TailscaleIP, a.host)
+			if !a.lan {
+				d.Network.TailscaleIP = orDefault(d.Network.TailscaleIP, a.host)
+			}
 			d.Network.LatencyMs = 0
 			if a.online && !a.unpaired {
 				d.Network.LatencyMs = a.latency

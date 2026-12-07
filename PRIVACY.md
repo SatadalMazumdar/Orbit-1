@@ -32,7 +32,7 @@ features you turned on: notifications, texts, calls, contacts' names, files, cli
 calendar, what's playing, screen and sound. It travels:
 
 - **over Tailscale**, encrypted end to end (WireGuard). Orbit accepts only devices on your own Tailscale account;
-- **over your home Wi-Fi**, if you turn that on, encrypted (TLS 1.3, with a key checked at pairing). On it, Orbit
+- **over your home Wi-Fi**, if you turn that on, encrypted (TLS 1.3, with keys checked at pairing). On it, Orbit
   announces itself so your devices find each other; an unpaired device learns only that Orbit is there;
 - **over Bluetooth**, between devices next to each other.
 

@@ -110,7 +110,7 @@ func TestAltTransportAuth(t *testing.T) {
 		{viaLAN, "127.0.0.1:1", "/api/status", tok, 403},  // loopback never counts as local there
 		{viaLAN, lanPhone, "/api/config", tok, 403},       // dashboard-only routes
 		{viaBT, btPhone, "/api/config", tok, 403},         //
-		{viaLAN, lanPhone, "/api/status", testKey, 401},   // PCs use Tailscale only
+		{viaLAN, lanPhone, "/api/status", testKey, 401},   // a PC token without its pinned certificate
 		{viaBT, btPhone, "/api/connections", tok, 403},    // local only
 		{viaLAN, lanPhone, "/api/ping", "", 200},          // open
 	} {

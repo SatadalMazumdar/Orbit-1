@@ -95,7 +95,11 @@ internal fun connectionProblem(context: Context, state: OrbitState, settings: Se
     // (battery savers freeze the Tailscale app while its VPN icon stays).
     val tsAgents = agents.filter { it.host.isNotBlank() }
     val quiet = !tsOff && tsAgents.isNotEmpty() && tsAgents.all { state.agentErrors[it.id] == dev.orbit.shared.Steps.NO_ANSWER }
+    // every PC answered "not paired" (401): it removed this phone, whatever the connection
+    val unpaired = agents.all { state.agentErrors[it.id]?.startsWith("Not paired") == true }
     return when {
+        unpaired -> Problem(if (agents.size == 1) "${agents[0].name} removed this phone" else "Your PCs removed this phone",
+            "Pair again: on the PC, open Settings → Pair a device.", false)
         !tsUsed && !fallbacks -> Problem("Home network is off", "Your PCs were paired without Tailscale. Turn on Home network in Settings → Connections.", false)
         tsOff && !fallbacks -> Problem("Tailscale is off on this phone", "Turn Tailscale on, or let Orbit use your home network when it's off.", true)
         tsOff -> Problem("Can't reach your PCs", (err?.let { "$it. " } ?: "") + "Tailscale is off; the home network only works near the PC.", true)
