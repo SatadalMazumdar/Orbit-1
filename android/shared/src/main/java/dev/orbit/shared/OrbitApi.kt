@@ -628,6 +628,10 @@ class OrbitApi(
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/json")
                 if (auth && !token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
+                // Not kept alive: the PC closes the connection after its answer. disconnect() alone leaves a fully
+                // read connection idle in the pool, and a pool per Network keeps one per request open, so a phone
+                // ran into the home network's 6 connections per address (PROTOCOL 20.1) and couldn't reach the PC.
+                if (!(link.keepAlive || keepAlive)) setRequestProperty("Connection", "close")
                 link.headers.forEach { (k, v) -> setRequestProperty(k, v) }
                 headers.forEach { (k, v) -> setRequestProperty(k, v) }
             }

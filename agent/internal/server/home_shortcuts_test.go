@@ -64,3 +64,28 @@ func TestHomeShortcuts(t *testing.T) {
 		t.Fatalf("intent %s", w.Body)
 	}
 }
+
+// A pinned "Keep awake" (act:<dev>:keep_awake) is the dashboard's toggle, not an agent action: from the island it
+// turns keep awake on, then off again, instead of failing with "unknown action".
+func TestHomeShortcutKeepAwakeToggles(t *testing.T) {
+	defer func(g string) { goos = g }(goos)
+	goos = "windows" // where every built-in action is supported
+	var calls []bool
+	f := newFeat(t, func(o *Options) {
+		o.KeepAwake = func(on bool) error { calls = append(calls, on); return nil }
+	})
+	for i, want := range []bool{true, false} {
+		if err := f.srv.RunHomeShortcut("act:self1:keep_awake"); err != nil {
+			t.Fatalf("run %d: %v", i, err)
+		}
+		if len(calls) != i+1 || calls[i] != want {
+			t.Fatalf("keep awake calls %v, want %v last", calls, want)
+		}
+	}
+	if err := f.srv.RunHomeShortcut("act:self1:find"); err != nil {
+		t.Fatalf("find pin: %v", err)
+	}
+	if w := as(localPeer, f.srv.appIntent, "POST", "/api/app/intent", "", nil); !strings.Contains(w.Body.String(), `"open":"shortcut:act:self1:find"`) {
+		t.Fatalf("intent %s", w.Body)
+	}
+}

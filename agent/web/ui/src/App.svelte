@@ -28,7 +28,7 @@
   import { api, post } from './lib/api';
   import { vertStep } from './lib/core';
   import { isPhone, isSelf } from './lib/devices';
-  import { launcherShown, shouldShowWhatsNew } from './lib/guide';
+  import { launcherShown, setupState, shouldShowWhatsNew } from './lib/guide';
   import { DEVICE_SHEETS, INTENT_PALETTE, parseSheetIntent } from './lib/launcher';
   import { K, KG, load, save } from './lib/prefs';
   import { session, watchIdle } from './lib/session.svelte';
@@ -60,7 +60,13 @@
     loadAgentMsgs(); // the Agent inbox and its badge (docs/NOTES.md 6)
     if (session.popout || session.launcher) return; // a pop-out window shows its viewer only; the launcher its search
     checkIntent();
-    if (!load(K.onboarded, 0)) {
+    // setup done is the PC's (boot JSON "onboarded"), so a window or browser that didn't run it doesn't show it again
+    const here = !!load(K.onboarded, 0), setup = setupState(session.boot?.onboarded, here);
+    if (setup.done) {
+      // finished in another window or browser: no "New in" slides here for this version either
+      if (!here && !load(KG.seenVersion, '') && session.boot?.version) save(KG.seenVersion, session.boot.version);
+      setOnboarded(setup.tell);
+    } else {
       api('/api/paired').then((r) => {
         if (!(Array.isArray(r.devices) && r.devices.length)) { if (!ui.sheet) openSheet('onboarding'); }
         else { // paired during onboarding but closed before "Open Orbit": still a first run, no "New in" slides

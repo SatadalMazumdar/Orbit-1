@@ -65,6 +65,7 @@ describe('pinnable actions', () => {
     expect(pinActs(lap, SELF)).toContain('wake'); // offline: still pinnable
     expect(pinActs(desk, SELF)).not.toContain('ring');
     expect(pinActs(desk, SELF)).not.toContain('send_clip');
+    expect(pinActs({ ...desk, actions: PC_ACTS }, SELF)).not.toContain('wake'); // this PC can't wake itself
     expect(pinActs(phone, SELF)).toEqual(['ring', 'send_clip']);
     expect(pinActs(buds, SELF)).toEqual(['ring']);
     expect(pinActs(tag, SELF)).toEqual(['find']);

@@ -201,7 +201,7 @@ Clients MUST confirm destructive actions (dialog, "tap again", or hold) before s
 `POST /api/devices/{id}/action` routing on the agent:
 - id = self → same as `POST /api/action`.
 - device with `agent:true` → forward `POST http://<host>:<port>/api/action` with the same key (timeout 5 s); relay status and body.
-- action `wake` for any device with `wake` info → send magic packets locally (4.2), `200 {"ok":true,"action":"wake","message":"Magic packet sent"}`.
+- action `wake` for any device with `wake` info → send magic packets locally (4.2), `200 {"ok":true,"action":"wake","message":"Wake signal sent"}`.
 - otherwise `400 {"error":"device cannot run this action"}`.
 
 ### 4.2 Wake-on-LAN
@@ -799,7 +799,7 @@ Pairing (the other device: open, WhoIs must pass, 5/min per IP, loopback refused
   agent of the other kind uses it.
 
 Local session: `POST /api/app/session {"launch"}` (open, loopback + same Windows user) → cookie `orbit_session`,
-`{"ok","locked","lock"}`. Boot JSON in `index.html`: `{"id","port","version","lock"?,"mustChangePin"?}`.
+`{"ok","locked","lock"}`. Boot JSON in `index.html`: `{"id","port","version","lock"?,"mustChangePin"?,"onboarded"?}` (`onboarded`: setup was finished on this PC, set with `PUT /api/config {"onboarded":true}`).
 `POST /api/app/relock`, `POST /api/app/unlock`, `POST /api/app/hello` accept a locked session.
 
 Permission per route (local session: everything):
@@ -853,7 +853,8 @@ Tailscale stays the recommended path: the dashboard and the phone say so next to
   can't be read or is the generic "Unidentified network"; an adapter with no default gateway is never trusted, since
   every gateway-less network shares that generic profile; not yet identified = untrusted). "Unidentified network" is never trusted
   (`PUT /api/config` refuses it in `lan.networks`). A PC on a trusted Wi-Fi and an untrusted cable at once serves on
-  the Wi-Fi's address only. `GET /api/connections` reports the preferred adapter's name as `network`.
+  the Wi-Fi's address only. `GET /api/connections` reports the preferred adapter's name as `network`, and as
+  `label` what the dashboard shows instead of a `"Ethernet {<guid>}"` name: the adapter's own name ("Ethernet 2") or "Ethernet".
 - **macOS / Linux (4.9+)**: there is no network profile, and an interface name (`en0`, `wlan0`) is the same on every
   network the laptop joins. Each adapter's network is named after its **default gateway's MAC address and its
   subnet**: `"<SSID> · gw 3c:84:6a:12:34:56 · 192.168.1.0/24"`, or `"gw 3c:84:6a:12:34:56 · 192.168.1.0/24"` when

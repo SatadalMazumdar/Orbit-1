@@ -123,17 +123,19 @@ export function dndNote(d: Device, self: boolean, name: string): string {
     : 'macOS doesn’t let Orbit switch Focus there — Orbit only silences its own notifications';
   if (typeof d.dnd !== 'boolean') return pc ? `Update Orbit on ${name} to sync it` : `Update Orbit on ${name} to sync it, or it’s offline`;
   if (d.dndSettable === true) return 'Switches automatically';
+  const os = d.os === 'linux' ? 'Linux' : 'Windows';
   if (pc) return self
-    ? 'Windows can’t switch Do Not Disturb automatically on this PC — Orbit only silences its own notifications here, and still tells your other devices when you switch it'
-    : 'Windows can’t switch it automatically there — Orbit only silences its own notifications';
+    ? `${os} can’t switch Do Not Disturb automatically on this PC — Orbit only silences its own notifications here, and still tells your other devices when you switch it`
+    : `${os} can’t switch it automatically there — Orbit only silences its own notifications`;
   return `Allow Do Not Disturb access in Orbit on ${name} to sync it`;
 }
 
 // mediaNote: per-device note under the "Sync media" switch.
 export function mediaNote(d: Device, self: boolean): string {
   if (d.os === 'darwin' && (self || d.agent)) return self ? 'Pauses Music or Spotify on this Mac when another device starts playing' : 'Pauses its Music or Spotify';
-  if (self) return 'Pauses Windows media when another device starts playing';
-  if (d.agent) return 'Pauses its Windows media';
+  const os = d.os === 'linux' ? '' : 'Windows ';
+  if (self) return `Pauses ${os}media when another device starts playing`;
+  if (d.agent) return `Pauses its ${os}media`;
   return 'Pauses its media — needs Orbit for Android with media sync';
 }
 

@@ -271,8 +271,8 @@ func (s *Server) checkCharge() {
 	s.pw.mu.Unlock()
 	if notify {
 		logf("charge limit %d %% reached (%d %%)", cfg.ChargeLimit, b.Level)
-		s.opt.Desktop.Notify(platform.Note{Title: fmt.Sprintf("Unplug — %d %%", b.Level),
-			Text: fmt.Sprintf("%s reached its %d %% charge limit.", cfg.Name, cfg.ChargeLimit)})
+		s.opt.Desktop.Notify(platform.Note{Title: fmt.Sprintf("Unplug — %d%%", b.Level),
+			Text: fmt.Sprintf("%s reached its %d%% charge limit.", cfg.Name, cfg.ChargeLimit)})
 	}
 }
 

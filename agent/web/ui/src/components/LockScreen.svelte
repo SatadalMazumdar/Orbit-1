@@ -70,7 +70,7 @@
             await api('/api/app/lock', { method: 'PUT', body: { mode: 'pin', pin: p }, raw: true });
             session.lockMode = 'pin';
             session.mustChangePin = false;
-            toast(`New PIN saved · ${host.hello} isn’t available, so the PIN unlocks Orbit`);
+            toast(host.hello ? `New PIN saved · ${host.hello} isn’t available, so the PIN unlocks Orbit` : 'New PIN saved · the PIN unlocks Orbit');
             start();
           } catch (e2) { msg((e2 as Error).message); }
         } else msg((err as Error).message);

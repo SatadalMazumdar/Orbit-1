@@ -77,7 +77,7 @@ export class PaletteState {
       { label: 'Paired devices & trust', icon: 'shield', words: 'trust paired unpair', run: () => open('settings', 'paired') },
       { label: 'Permissions', icon: 'shield', words: 'permissions allow ask deny access privacy accessibility screen recording', run: () => open('settings', 'perms') },
       { label: 'Calls and notifications settings', icon: 'bell', words: 'modules calls notifications remote enable pop ups', run: () => open('settings', 'modules') },
-      { label: 'App lock', icon: 'lock', words: 'app lock pin hello touch id password', run: () => open('settings', 'lock') },
+      { label: 'Lock Orbit', icon: 'lock', words: 'lock orbit app lock pin hello touch id password', run: () => open('settings', 'lock') },
       { label: 'Edit shortcuts', icon: 'edit', words: 'shortcuts scenes quick buttons pin', run: () => open('shortcuts') },
       { label: 'Notes', icon: 'note', words: 'notes vault notebook obsidian markdown files share database databases inbox journal', run: () => open('notes') }, // docs/NOTES.md
       { label: 'Agent inbox', icon: 'sparkles', words: 'agent agents inbox messages questions reports alerts ask claude codex ai answer', run: () => { agents.inbox = true; } }, // docs/NOTES.md 6

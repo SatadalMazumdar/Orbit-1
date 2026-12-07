@@ -84,7 +84,7 @@ class QuickTest {
         assertEquals(listOf("lock", "wake"), Quick.deviceActions(off))
         val groups = Quick.candidates(devices, listOf(night)).toMap()
         assertEquals(listOf("clip", "all:lock", "all:power_saver"), groups.getValue("General").map { it.id })
-        assertEquals(listOf("scene:s:9"), groups.getValue("Scenes").map { it.id })
+        assertEquals(listOf("scene:s:9"), groups.getValue("Multi-step").map { it.id })
         assertEquals(listOf("dev:ring:acc:bt:AA:BB"), groups.getValue("Buds").map { it.id })
     }
 

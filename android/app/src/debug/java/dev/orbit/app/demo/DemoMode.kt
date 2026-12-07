@@ -98,7 +98,7 @@ private val PHRASES = mapOf(
     Actions.PREVIOUS to ("Previous track on %s" to null),
     Actions.RING to ("Ringing %s" to null),
     Actions.RING_STOP to ("Stopped ringing %s" to null),
-    Actions.WAKE to ("Magic packet sent to %s" to null),
+    Actions.WAKE to ("Wake signal sent to %s" to null),
     Actions.KEEP_AWAKE_ON to ("%s will stay awake" to null),
     Actions.KEEP_AWAKE_OFF to ("%s may sleep again" to null),
     Actions.MUTE_ON to ("Muted %s" to null),
@@ -317,7 +317,7 @@ private class DemoBackend(private val ctx: Context) : OrbitRepository.Demo {
             Actions.CANCEL -> pending.remove(deviceId)
             Actions.VOLUME_SET -> {
                 volume[deviceId] = Volume(value ?: 0, false)
-                return ActionOutcome(true, "Volume on ${d.name} set to ${value ?: 0} %")
+                return ActionOutcome(true, "Volume on ${d.name} set to ${value ?: 0}%")
             }
             Actions.MUTE_ON, Actions.MUTE_OFF -> volume[deviceId] = (volume[deviceId] ?: Volume()).copy(muted = action == Actions.MUTE_ON)
             Actions.KEEP_AWAKE_ON, Actions.KEEP_AWAKE_OFF -> keepAwake[deviceId] = action == Actions.KEEP_AWAKE_ON

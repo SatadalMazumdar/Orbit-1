@@ -90,6 +90,9 @@ type Config struct {
 	// elevated screen helper (PROTOCOL 48.4, Windows). The helper is set up once with the user's consent.
 	ScreenAdmin bool `json:"screenAdmin,omitempty"`
 	// --- end PROTOCOL 48 ---
+	// Onboarded: setup (the dashboard's first-run pages) was finished on this PC. Kept here, not in the browser, so
+	// every Orbit window and browser on this PC knows (boot JSON "onboarded", PUT /api/config).
+	Onboarded bool `json:"onboarded,omitempty"`
 }
 
 // Privacy is privacy mode and the pause (PROTOCOL 48). Privacy mode keeps personal content off this PC's screen and

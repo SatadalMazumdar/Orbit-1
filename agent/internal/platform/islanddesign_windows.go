@@ -8,6 +8,8 @@ import (
 	"math"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 // The Windows island in its design (island.design, islanddesign.go): its theme, the tucked-away bar's size and
@@ -26,13 +28,37 @@ func mediaBarTime(now time.Time) string {
 	if !mw.prefs.ShowTime || mediaLayout() == LayoutMinimal && (mw.item != nil || len(mw.cards) > 0) {
 		return ""
 	}
-	return islandClock(now)
+	return islandClock(now, mediaClockStyle(now))
 }
 
-// mediaBarTextW is the logical width the bar's time needs ("00:00": every time is as wide, so the bar never jumps
-// as the minutes change).
+// userClock caches the user's clock style; the bar reads it on every layout, the registry at most once a minute.
+var userClock struct {
+	at    time.Time
+	style clockStyle
+}
+
+// mediaClockStyle is the user's Windows time format (Settings → Time & language → Region: 12- or 24-hour), from
+// the short time format Windows keeps under HKCU\Control Panel\International; unreadable = the 24-hour clock.
+func mediaClockStyle(now time.Time) clockStyle {
+	if !userClock.at.IsZero() && now.Sub(userClock.at) < time.Minute && now.After(userClock.at) {
+		return userClock.style
+	}
+	f := ""
+	if k, err := registry.OpenKey(registry.CURRENT_USER, `Control Panel\International`, registry.QUERY_VALUE); err == nil {
+		f, _, _ = k.GetStringValue("sShortTime")
+		k.Close()
+	}
+	userClock.at, userClock.style = now, clockStyleOf(f)
+	return userClock.style
+}
+
+// mediaBarTextW is the logical width the bar's time needs: its widest ("00:00", "00:00 PM"), so the bar never
+// jumps as the minutes change.
 func mediaBarTextW() int32 {
-	w := mediaTextWidth(mfChip, "00:00")
+	var w int32
+	for _, s := range clockSamples(mediaClockStyle(time.Now())) {
+		w = max(w, mediaTextWidth(mfChip, s))
+	}
 	return int32((int64(w)*96 + int64(max(mw.dpi, 1)) - 1) / int64(max(mw.dpi, 1)))
 }
 

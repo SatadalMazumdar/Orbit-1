@@ -39,4 +39,9 @@ class SettingsIndexTest {
         assertEquals(listOf(SettingsCats.SYNC to "Home Wi-Fi"), labels("smart triggers"))
         assertEquals(listOf(SettingsCats.MODULES to "Remote control"), labels("trackpad"))
     }
+
+    // Home's notice says "Allow Nearby devices"; searching its words must lead to the permission.
+    @Test fun nearbyDevicesFindsPermissions() {
+        assertEquals(listOf(SettingsCats.PERMS to "Permissions"), labels("nearby"))
+    }
 }

@@ -104,11 +104,11 @@ func (s *Server) wol(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) wake(w http.ResponseWriter, mac, broadcast, name string) {
-	res := wakeResult{ActionResult: model.ActionResult{OK: true, Action: model.ActWake, Message: "Magic packet sent"}}
+	res := wakeResult{ActionResult: model.ActionResult{OK: true, Action: model.ActWake, Message: "Wake signal sent"}}
 	switch {
 	case s.opt.Demo:
 		if name != "" {
-			res.Message = "Magic packet sent to " + name
+			res.Message = "Wake signal sent to " + name
 		}
 	case s.opt.DryRun:
 		logf("dry-run: wake %s", mac)
@@ -213,6 +213,8 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		Focus   *focusPut  `json:"focus"`   // PROTOCOL 25.3 (sync_config.go)
 		Popups  *popupsPut `json:"popups"`  // PROTOCOL 33 (popups.go)
 		Theme   *themePut  `json:"theme"`   // PROTOCOL 34 (theme.go)
+		// setup finished (the dashboard's first-run pages): remembered by this PC for every window and browser
+		Onboarded *bool `json:"onboarded"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -369,6 +371,7 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		setBool(&c.LANAuto, in.LANAuto)
 		setBool(&c.LeftHomeNotice, in.LeftHomeNotice)
+		setBool(&c.Onboarded, in.Onboarded)
 		in.Island.apply(&c.Island)
 		in.Focus.apply(&c.Focus)                // PROTOCOL 25.3
 		in.Popups.apply(&c.Popups, s.opt.Now()) // PROTOCOL 33

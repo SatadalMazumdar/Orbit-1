@@ -3,7 +3,7 @@
 // window, a list you open on a narrow one. Every row of every category has an item here, so search finds it. Deep links (ui.sheetArg, "settings:<anchor>") name a category or a row
 // inside one; catOf maps either to its category.
 
-export interface SettingsHost { mac: boolean; Here: string; login: string; hello: string }
+export interface SettingsHost { mac: boolean; Here: string; login: string; hello: string; osName?: string }
 
 export interface SettingsCat { id: string; label: string; icon: string; group: string; words: string }
 
@@ -43,7 +43,7 @@ export const CATS: SettingsCat[] = [
 export const DEFAULT_CAT = 'general';
 
 export function settingsItems(h: SettingsHost): SettingsItem[] {
-  const os = h.mac ? 'macOS' : 'Windows';
+  const os = h.osName || (h.mac ? 'macOS' : 'Windows');
   return [
     { cat: 'general', label: 'Name', anchor: 'name', words: 'rename' },
     { cat: 'general', label: 'Type', anchor: 'type', words: 'pc laptop kind' },
@@ -190,4 +190,23 @@ export function searchSettings(query: string, items: SettingsItem[]): SettingsHi
 export function trustedWith(networks: string[] | undefined, net: string, legacy: string[] | undefined): string[] {
   const old = new Set(legacy || []);
   return [...(networks || []).filter((x) => x !== net && !old.has(x)), net];
+}
+
+// reflowText: hard-wrapped text (About's third-party notices and the GPL) as whole paragraphs, so the box wraps it
+// where it fits instead of at the file's line ends. A line continues the one before unless it starts a heading, a
+// list item or a new paragraph; centred titles lose their indent and Markdown's ``` fences drop out. The words stay.
+const BLOCK = /^\s*(#|[-*+]\s|\(?(\d{1,3}|[a-zA-Z])[.)]\s|\|)/;
+export function reflowText(s: string): string {
+  const out: string[] = [];
+  let join = false; // the line before is prose the next line may continue
+  for (const raw of s.replace(/\r\n?/g, '\n').split('\n')) {
+    let line = raw.trimEnd();
+    if (/^\s*```/.test(line)) { join = false; continue; }
+    if (!line.trim()) { if (out.length && out[out.length - 1] !== '') out.push(''); join = false; continue; }
+    if (/^\s{8}/.test(line)) line = line.trim(); // a centred title
+    if (join && !BLOCK.test(line)) out[out.length - 1] += ' ' + line.trim();
+    else out.push(line);
+    join = !/^\s*#/.test(line);
+  }
+  return out.join('\n').trim();
 }

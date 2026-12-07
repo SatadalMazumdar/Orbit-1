@@ -43,7 +43,7 @@ func LANNets() []LANNet {
 		if !n.up || n.virtual() || (n.ifType != ifTypeEthernet && n.ifType != ifTypeWiFi) {
 			continue
 		}
-		ln := LANNet{Type: netType(n.ifType)}
+		ln := LANNet{Type: netType(n.ifType), Adapter: n.name}
 		for _, a := range n.ipv4 {
 			if ip, ok := netip.AddrFromSlice(a.IP.To4()); ok && ip.IsPrivate() {
 				ones, _ := a.Mask.Size()

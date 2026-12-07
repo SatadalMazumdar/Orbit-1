@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
@@ -171,6 +172,9 @@ private fun QrScanner(accept: (String) -> Boolean, onCode: (String) -> Unit, onC
     val c = Orbit.colors
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ preview }, Modifier.fillMaxSize())
+        // Keeps Close, the title and the status bar readable over a bright picture.
+        Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent)))
+            .statusBarsPadding().height(88.dp))
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn(R.drawable.ic_close, "Close", onClose, tint = Color.White)

@@ -125,7 +125,7 @@
     </div>
     <div class="panel" id="se-panel" role="tabpanel" aria-labelledby={`se-t-${tab}`}>
       {#if tab === 'built'}
-        <p class="hint">Work across your devices.{#if builtins().some((b) => b.id === 'privacy')} Privacy mode works on {host.here}: <button type="button" class="link" onclick={() => openSheet('settings', 'privacy')}>Privacy mode settings</button>{/if}</p>
+        <p class="hint">Work across your devices.{#if builtins().some((b) => b.id === 'privacy')}{' '}Privacy mode works on {host.here}: <button type="button" class="link" onclick={() => openSheet('settings', 'privacy')}>Privacy mode settings</button>{/if}</p>
         <div class="add">
           {#each builtins() as b (b.id)}
             {@const on = isPinned(b.id)}

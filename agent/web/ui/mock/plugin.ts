@@ -35,7 +35,7 @@ export function orbitMock(): Plugin {
     publish('action', { actionId: id, device: d.id, action: a, state: 'pending' });
     let msg = `${d.name} · ${a}`, undoUntil: string | undefined;
     setTimeout(() => {
-      if (a === 'wake') { setTimeout(() => { d.online = true; d.lastSeen = undefined; pubDevices(); }, 1600); msg = 'Magic packet sent'; }
+      if (a === 'wake') { setTimeout(() => { d.online = true; d.lastSeen = undefined; pubDevices(); }, 1600); msg = 'Wake signal sent'; }
       if (a === 'keep_awake_on' || a === 'keep_awake_off') d.keepAwake = a === 'keep_awake_on';
       if (a === 'gaming_on' || a === 'gaming_off') { d.gaming = a === 'gaming_on'; d.gamingUntil = d.gaming ? new Date(Date.now() + 3 * 3600e3).toISOString() : undefined; } // PROTOCOL 18.1
       if (a === 'volume_set') d.volume = { level: Number(body.value) || 0, muted: false };
@@ -74,7 +74,9 @@ export function orbitMock(): Plugin {
     name: 'orbit-mock',
     apply: 'serve',
     transformIndexHtml(html) {
-      const boot = Buffer.from(JSON.stringify({ id: st.selfId, port: 17800, version: '3.0.0-dev' })).toString('base64');
+      // ORBIT_MOCK_OS words the page for that host (darwin, linux); setup done is the PC's, like the agent's boot JSON
+      const boot = Buffer.from(JSON.stringify({ id: st.selfId, port: 17800, version: '3.0.0-dev', os: process.env.ORBIT_MOCK_OS || undefined,
+        onboarded: st.config.onboarded === true || undefined })).toString('base64');
       // the dev server injects <style> tags: drop the CSP meta here only (the build keeps it)
       return html.replace('__ORBIT_BOOT__', boot).replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '');
     },

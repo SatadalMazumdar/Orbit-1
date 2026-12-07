@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { claudeLine, getVoice, heavyLine, hotkeyHint, installHeavy, KEEP_DAYS, meetLine, naturalLine, promptIntent, putVoice, quoted, rateLabel, recordLine,
+import { claudeLine, getVoice, heavyLine, hotkeyHint, installHeavy, KEEP_DAYS, meetLine, modelLine, naturalLine, promptIntent, putVoice, quoted, rateLabel, recordLine,
   recordMeeting, setMeeting, statusLine,
   type VoiceSettings } from '../src/lib/voice';
 
@@ -71,6 +71,15 @@ describe('voice', () => {
     expect(heavyLine(h)).toEqual({ text: '', tone: '' });
     expect(heavyLine({ ...h, installing: true, progress: 0.42 }).text).toBe('Downloading the heavy speech model… 42%');
     expect(heavyLine({ ...h, error: 'Couldn’t download the heavy speech model: server answered 404' }).tone).toBe('err');
+  });
+  it('says whether each speech model is on this PC yet', () => {
+    expect(modelLine('light', base({}, { installed: false }))).toBe('Gets about 1 word in 6 wrong in meetings. Not downloaded yet: 60 MB.');
+    expect(modelLine('light', base({}, { installed: false, installing: true }))).toBe('Gets about 1 word in 6 wrong in meetings. Downloading now.');
+    expect(modelLine('light', base())).toBe('Gets about 1 word in 6 wrong in meetings. Installed.');
+    const h = base().heavy;
+    expect(modelLine('heavy', base())).toBe('More accurate: about 1 word in 10 wrong. Not downloaded yet: 460 MB.');
+    expect(modelLine('heavy', base({ heavy: { ...h, installing: true } }))).toContain('Downloading now.');
+    expect(modelLine('heavy', base({ heavy: { ...h, installed: true } }))).toBe('More accurate: about 1 word in 10 wrong. Installed.');
   });
   it('names the hotkey that answers', () => {
     const m = base().meeting;

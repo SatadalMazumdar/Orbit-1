@@ -30,7 +30,7 @@
     <h1 id="lb-title">{a.item} left behind</h1>
     <p id="lb-text">
       {#if a.why}{a.why}<br />{/if}
-      Last seen {a.place || 'nearby'} · {ago(a.at)}{#if a.ownerName} · noticed by {a.ownerName}{/if}
+      Last seen {a.place || 'nearby'} · {ago(a.at)}{#if a.ownerName}{' '}· noticed by {a.ownerName}{/if}
       {#if lb.alerts.length > 1}<br />and {lb.alerts.length - 1} more{/if}
     </p>
     <div class="row">

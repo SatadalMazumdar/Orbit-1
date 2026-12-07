@@ -97,7 +97,7 @@
               {:else if s.phase === 'waiting' || s.phase === 'starting'}{waitText(k, name)}
               {:else if s.phase === 'stopping'}Stopping…
               {:else if s.phase === 'error'}<span class="bad" role="alert">{s.error}</span>
-              {:else if why}{why}{#if k === 'mic'} · <button type="button" class="lnk" onclick={() => openUrl(CABLE_URL)}>Get VB-CABLE</button>{/if}
+              {:else if why}{why}{#if k === 'mic'}{' '}· <button type="button" class="lnk" onclick={() => openUrl(CABLE_URL)}>Get VB-CABLE</button>{/if}
               {:else}{t.sub}{/if}
             </small>
           </span>

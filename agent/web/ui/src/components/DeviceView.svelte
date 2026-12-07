@@ -216,7 +216,7 @@
               <b>{TRUST_TEXT[lv][0]}</b><small>{trustHint(lv, thisHost.here)}</small>
             </button>
           {/each}
-          {#if level === 'custom' && paired}<p class="hint">Now: custom permissions from Orbit 2.</p>{/if}
+          {#if level === 'custom' && paired}<p class="hint">Now: custom, set for each permission.</p>{/if}
           <button type="button" class="btn sm ghost press" onclick={() => (panel = '')}>Done</button>
         </div>
       {/if}

@@ -27,7 +27,7 @@
   import { lockModeOf } from '../lib/boot';
   import { normCode, validNewPin } from '../lib/core';
   import { cleanDevices } from '../lib/events';
-  import { KIND_ICON, KIND_LABEL, TRUST_TEXT, ago, kindIcon, nameOf, trustHint } from '../lib/devices';
+  import { KIND_ICON, KIND_LABEL, TRUST_TEXT, ago, kindIcon, nameOf, pairedTitle, trustHint } from '../lib/devices';
   import { hotkeyKeys } from '../lib/host';
   import { setQuickKey } from '../lib/palette.svelte'; // the palette's "opens this from anywhere"
   import { levelOf, loadPaired, pairedState, renamePaired, revoke, setTrust } from '../lib/paired.svelte';
@@ -37,7 +37,7 @@
   import { openGuide, openSheet, reduced, toast, ui } from '../lib/ui.svelte';
   import type { Config, Device, Paired } from '../lib/types';
   import { PALETTES, applyTheme, paletteColor, sysAccent, themeOf, type ThemeMode } from '../lib/theme.svelte'; // PROTOCOL 34
-  import { CATS, DEFAULT_CAT, GROUPS, catOf, searchSettings, settingsItems, trustedWith } from '../lib/settings';
+  import { CATS, DEFAULT_CAT, GROUPS, catOf, reflowText, searchSettings, settingsItems, trustedWith } from '../lib/settings';
   import { MAX_POPUP_APPS, popupsOf, type Popups } from '../lib/popups'; // PROTOCOL 33
   import { MAX_ALLOW_APPS, filterApps, focusPrefsOf, meetingOf, normFocusApps, type FocusApp, type FocusPrefs } from '../lib/timers'; // --- meeting reminders + focus (PROTOCOL 25) ---
 
@@ -301,7 +301,7 @@
     go(h.cat.id, h.items[0]?.anchor || '');
   }
   function navVal(id: string) { // the narrow list shows a few current values, like a phone's settings
-    if (id === 'paired') return pairedState.list ? String(pairedState.list.length) : '';
+    if (id === 'paired') return !pairedState.list ? '' : pairedState.list.length ? String(pairedState.list.length) : 'None';
     if (id === 'privacy') return !priv.v ? '' : priv.v.paused ? 'Paused' : priv.v.on ? 'On' : 'Off';
     if (id === 'lock') return !cfg ? '' : lockMode === 'pin' ? 'PIN' : lockMode === 'hello' ? host.helloShort : 'Off';
     if (id === 'look') return th.mode === 'system' ? 'System' : th.mode === 'dark' ? 'Dark' : 'Light';
@@ -482,13 +482,13 @@
         {/each}
       </div>
     </div>
-    <div class="row pal" id="s-colour"><span class="grow">Colour<small>{th.palette === 'system' ? `Follows the ${host.mac ? 'macOS' : 'Windows'} accent colour.` : th.palette === 'mono' ? 'Orbit’s own black and white.' : PALETTES.find((p) => p.id === th.palette)?.label}</small></span>
+    <div class="row pal" id="s-colour"><span class="grow">Colour<small>{th.palette === 'system' ? `Follows the ${host.osName} accent colour.` : th.palette === 'mono' ? 'Orbit’s own black and white.' : PALETTES.find((p) => p.id === th.palette)?.label}</small></span>
       <div class="sw-row" role="radiogroup" aria-label="Accent colour">
         {#each PALETTES as p (p.id)}
           {@const c = p.id === 'system' ? sysAccent.color : p.color}
           {#if p.id !== 'system' || c}
             <button type="button" role="radio" class="swatch press" class:mono={p.id === 'mono'} aria-checked={th.palette === p.id}
-              aria-label={p.id === 'system' ? `${host.mac ? 'macOS' : 'Windows'} accent` : p.label} title={p.id === 'system' ? `${host.mac ? 'macOS' : 'Windows'} accent` : p.label}
+              aria-label={p.id === 'system' ? `${host.osName} accent` : p.label} title={p.id === 'system' ? `${host.osName} accent` : p.label}
               style:--c={c || null} onclick={() => setTheme({ palette: p.id }, `${p.id === 'system' ? 'System' : p.label} colour`)}>
               {#if p.id === 'system'}<Icon name={host.mac ? 'laptop' : 'monitor'} size={12} />{/if}
             </button>
@@ -561,10 +561,10 @@
 {/snippet}
 
 {#snippet paired()}
-  <h3 class="label first" id="s-paired">{pairedState.list ? `${pairedState.list.length} of ${pairedState.max} paired` : 'Paired'}</h3>
+  <h3 class="label first" id="s-paired">{pairedTitle(pairedState.list?.length ?? null, pairedState.max)}</h3>
   <div class="group">
     {#if !pairedState.list}<div class="row"><span class="spin"></span></div>
-    {:else if !pairedState.list.length}<div class="row"><small class="grow">Nothing is paired yet.</small><button type="button" class="btn sm primary press" onclick={() => go('pair')}><Icon name="qr" size={14} />Pair a device</button></div>{/if}
+    {:else if !pairedState.list.length}<div class="row"><small class="grow">Nothing is paired yet. Pair a phone or another PC to use it from here.</small><button type="button" class="btn sm primary press" onclick={() => go('pair')}><Icon name="qr" size={14} />Pair a device</button></div>{/if}
     {#each pairedState.list || [] as p (p.id)}
       {@const lv = levelOf(p)}
       <div class="pr">
@@ -632,7 +632,7 @@
     <div class="group" transition:slide={{ duration: ms(200) }}>
       <div class="row" id="s-popups-inorbit"><span class="grow">Notifications from other devices
         {#if pop.inOrbitOnly}<small>Your phones’ notifications stay in Orbit’s Notifications (bell, N) and off the island.</small><small>Texts, calls, codes and the apps below still pop up.</small>
-        {:else}<small>They pop up in {host.mac ? 'macOS' : 'Windows'} as set below.</small>{/if}</span>
+        {:else}<small>They pop up in {host.osName} as set below.</small>{/if}</span>
         <div class="seg" role="radiogroup" aria-label="Notifications from other devices">
           {#each [[false, 'Pop up'], [true, 'In Orbit only']] as const as [k, l] (l)}
             <button type="button" role="radio" aria-checked={pop.inOrbitOnly === k} onclick={() => setPopups({ inOrbitOnly: k }, k ? 'Notifications from other devices stay in Orbit' : 'Notifications from other devices pop up')}>{l}</button>
@@ -640,11 +640,11 @@
         </div>
       </div>
       {#if !pop.inOrbitOnly}
-      <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Pop up in {host.mac ? 'macOS' : 'Windows'}
+      <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Pop up in {host.osName}
         {#if pop.mode === 'important'}<small>Calls, messages, alarms, reminders, codes and the apps below.</small><small>Everything else stays in Orbit’s Notifications (bell, N).</small>
         {:else if pop.mode === 'all'}<small>Every phone notification pops up.</small>
         {:else}<small>Nothing pops up. Everything stays in Orbit’s Notifications (bell, N).</small>{/if}</span>
-        <div class="seg" role="radiogroup" aria-label={`Phone notifications that pop up in ${host.mac ? 'macOS' : 'Windows'}`}>
+        <div class="seg" role="radiogroup" aria-label={`Phone notifications that pop up in ${host.osName}`}>
           {#each [['important', 'Important'], ['all', 'All'], ['none', 'None']] as const as [k, l] (k)}
             <button type="button" role="radio" aria-checked={pop.mode === k} onclick={() => setPopups({ mode: k }, k === 'important' ? 'Only important notifications pop up' : k === 'all' ? 'Every notification pops up' : 'Notifications stay in Orbit')}>{l}</button>
           {/each}
@@ -752,7 +752,7 @@
     {/if}
   </div>
 
-  {#if isl.media || !host.mac}
+  {#if isl.media || host.win}
     <h3 class="label" transition:slide={{ duration: ms(200) }}>Look</h3>
     <div class="group" transition:slide={{ duration: ms(200) }}>
       {#if isl.media}<!-- the island's design (SYNC 2f), on Windows and the Mac -->
@@ -772,7 +772,7 @@
           <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Floating shortcuts<small>Shows your shortcuts in a small pill beside the open island. Off: a row inside it.</small></span>{@render sw(isl.floatShortcuts, 'Floating shortcuts', (v) => setIsland({ floatShortcuts: v }, v ? 'Shortcuts float beside the island' : 'Shortcuts inside the island'))}</div>
         {/if}
       {/if}
-      {#if !host.mac}<!-- the battery ring: on the Windows island, or Orbit's tray icon becomes it (SYNC 2e) -->
+      {#if host.win}<!-- the battery ring: on the Windows island, or Orbit's tray icon becomes it (SYNC 2e) -->
         <div class="row" id="s-i-batt"><Icon name="battery" /><span class="grow">Battery ring<small>{ringNote}</small>{#if ring === 'taskbar' && isl.media && isl.bar}<small>
               The island’s bar has nothing to show now. <button type="button" class="link" onclick={() => setIsland({ bar: false }, 'Bar off · the island shows only for songs, questions, calls and timers')}>Hide the bar</button></small>{/if}</span>
           <div class="seg" role="radiogroup" aria-label="Battery ring">
@@ -909,9 +909,9 @@
   <div class="group">
     <div class="row" id="s-c-ts"><Icon name="shield" /><span class="grow">Tailscale<small>{!conn ? 'Checking…' : conn.tailscale?.active ? `Connected · ${conn.tailscale.ip || ''}` : `Not connected on ${host.here}`}</small></span>
       <span class="pill" class:on={conn?.tailscale?.active}>{conn?.tailscale?.active ? 'On' : 'Off'}</span></div>
-    <div class="row" id="s-c-lan"><Icon name="wifi" /><span class="grow">Home network<small>{conn?.lan?.active ? `Listening on ${(conn.lan.ips || []).join(', ')}${conn.lan.network ? ` · ${conn.lan.network}` : ''}` : conn?.lan?.error || 'Phones use it when Tailscale is off, on trusted networks only.'}</small></span>
+    <div class="row" id="s-c-lan"><Icon name="wifi" /><span class="grow">Home network<small>{conn?.lan?.active ? `Listening on ${(conn.lan.ips || []).join(', ')}${conn.lan.network ? ` · ${conn.lan.label || conn.lan.network}` : ''}` : conn?.lan?.error || 'Phones use it when Tailscale is off, on trusted networks only.'}</small></span>
       {#if conn?.lan?.prompt || live.config.lanPrompt}
-        <button type="button" class="btn sm primary press" onclick={() => allowLan().then((ok) => { if (ok) setTimeout(() => api('/api/connections').then((r) => (conn = r)).catch(() => {}), 2000); })} title={host.lanAsk[0].toUpperCase() + host.lanAsk.slice(1)}>Allow</button>
+        <button type="button" class="btn sm primary press" onclick={() => allowLan().then((ok) => { if (ok) setTimeout(() => api('/api/connections').then((r) => (conn = r)).catch(() => {}), 2000); })} title={host.lanAsk ? host.lanAsk[0].toUpperCase() + host.lanAsk.slice(1) : undefined}>Allow</button>
       {:else}<span class="pill" class:on={conn?.lan?.active}>{conn?.lan?.active ? 'On' : 'Off'}</span>{/if}</div>
     {#if host.lanHint}<div class="row"><small class="grow">{host.lanHint}</small></div>{/if}
     {#if cfg && 'lanAuto' in cfg}
@@ -920,7 +920,7 @@
     {#if cfg && cfg.lan}
       <div class="row" id="s-c-full"><span class="grow">Full access on the home network<small>On a trusted home network, phones reach {host.here} without Tailscale and get every permission without asking.</small><small>Anything you set to Deny stays denied.</small></span>{@render sw(cfg.lan.full === true, 'Full access on the home network', (v) => setHomeFull(v))}</div>
       {#if conn?.lan?.network && !conn.lan.trusted}
-        <div class="row" id="s-c-trust"><span class="grow">{conn.lan.network}{#if conn.lan.legacy?.length}<small>Is this your home network? Orbit now tells networks apart by their router, so {conn.lan.legacy.join(', ')} is no longer trusted.</small>{:else}<small>Not a trusted home network yet.</small>{/if}<small>Trust it only if it’s your own network.</small></span><button type="button" class="btn sm press" onclick={() => trustNetwork(conn.lan.network)}>Trust this network</button></div>
+        <div class="row" id="s-c-trust"><span class="grow">{conn.lan.label || conn.lan.network}{#if conn.lan.legacy?.length}<small>Is this your home network? Orbit now tells networks apart by their router, so {conn.lan.legacy.join(', ')} is no longer trusted.</small>{:else}<small>Not a trusted home network yet.</small>{/if}<small>Trust it only if it’s your own network.</small></span><button type="button" class="btn sm press" onclick={() => trustNetwork(conn.lan.network)}>Trust this network</button></div>
       {:else if conn?.lan?.legacy?.length && !conn?.lan?.trusted}
         <div class="row" id="s-c-trust"><span class="grow">Trust your home network again<small>Orbit now tells networks apart by their router, so {conn.lan.legacy.join(', ')} is no longer trusted.</small><small>Open this page on your home network and trust it here.</small></span></div>
       {/if}
@@ -933,9 +933,9 @@
 
 {#snippet lock()}
   <div class="group">
-    <div class="row" id="s-lock"><span class="grow">Lock Orbit<small>Asks for a PIN or {host.hello} when this window opens, and after 5 minutes idle or hidden.</small></span>
+    <div class="row" id="s-lock"><span class="grow">Lock Orbit<small>Asks for a PIN{host.hello ? ` or ${host.hello}` : ''} when this window opens, and after 5 minutes idle or hidden.</small></span>
       <div class="seg" role="radiogroup" aria-label="Lock Orbit">
-        {#each [['off', 'Off'], ['pin', 'PIN'], ['hello', host.helloShort]] as [k, l] (k)}
+        {#each [['off', 'Off'], ['pin', 'PIN'], ['hello', host.helloShort]].filter(([k]) => k !== 'hello' || host.hello || lockMode === 'hello') as [k, l] (k)}
           <button type="button" role="radio" aria-checked={(lockEdit || lockMode) === k} onclick={() => setLock(k)}>{l}</button>
         {/each}
       </div>
@@ -974,7 +974,7 @@
       </span></div>
     {#if licShown && licences}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <pre class="lic mono" tabindex="0" aria-label={licShown === 'notices' ? 'Third-party notices' : 'GPL licence'}>{licShown === 'notices' ? licences.notices : licences.licence}</pre>
+      <pre class="lic mono" tabindex="0" aria-label={licShown === 'notices' ? 'Third-party notices' : 'GPL licence'}>{reflowText(licShown === 'notices' ? licences.notices : licences.licence)}</pre>
     {/if}
     <div class="row guide" id="s-privacy-page"><Icon name="shield" /><span class="grow">Privacy<small>What Orbit keeps, where, and every case where something leaves your devices.</small></span>
       <button type="button" class="btn sm press" onclick={() => openUrl(PRIVACY_URL)}><Icon name="external" size={14} />Read</button></div>
@@ -990,7 +990,7 @@
     <!-- docs/ONBOARDING.md: the first-run checks again (Tailscale, firewall, permissions, phone) -->
     <div class="row" id="s-setup"><span class="grow">Setup<small>Checks Tailscale, the firewall, permissions and your phone, with a fix for each.</small></span>
       <button type="button" class="btn sm press" onclick={() => openSheet('onboarding')}><Icon name="list_checks" size={14} />Run setup again</button></div>
-    <div class="row" id="s-keys"><span class="grow">Keyboard<small><kbd>{host.mod}</kbd> <kbd>K</kbd> or type: search and run · <kbd>1</kbd>–<kbd>9</kbd> shortcuts · <kbd>{host.mod}</kbd> <kbd>Z</kbd> undo · <kbd>Esc</kbd> back · <kbd>/</kbd> search settings{#if hotkey.length} · {#each hotkey as k, i (i)}<kbd>{k}</kbd>{' '}{/each}open Orbit{/if}</small></span></div>
+    <div class="row" id="s-keys"><span class="grow">Keyboard<small><kbd>{host.mod}</kbd> <kbd>K</kbd> or type: search and run · <kbd>1</kbd>–<kbd>9</kbd> shortcuts · <kbd>{host.mod}</kbd> <kbd>Z</kbd> undo · <kbd>Esc</kbd> back · <kbd>/</kbd> search settings{#if hotkey.length}{' '}· {#each hotkey as k, i (i)}<kbd>{k}</kbd>{' '}{/each}open Orbit{/if}</small></span></div>
     <div class="row" id="s-log"><span class="grow">Log<small class="mono">{host.log} · port {session.boot?.port || live.config.port || 17800}</small></span></div>
   </div>
 {/snippet}

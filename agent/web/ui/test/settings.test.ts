@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Settings categories, deep links and search (lib/settings.ts).
 import { describe, expect, test } from 'vitest';
-import { CATS, GROUPS, catOf, searchSettings, settingsItems, trustedWith } from '../src/lib/settings';
+import { readFileSync } from 'node:fs';
+import { CATS, GROUPS, catOf, reflowText, searchSettings, settingsItems, trustedWith } from '../src/lib/settings';
 
 const win = settingsItems({ mac: false, Here: 'This PC', login: 'Start with Windows', hello: 'Windows Hello' });
 const mac = settingsItems({ mac: true, Here: 'This Mac', login: 'Open at Login', hello: 'Touch ID' });
@@ -94,5 +95,21 @@ describe('trusted home networks', () => {
     expect(trustedWith(['en0', 'Office', 'wlan0'], home, ['en0', 'wlan0'])).toEqual(['Office', home]);
     expect(trustedWith([home], home, undefined)).toEqual([home]);
     expect(trustedWith(undefined, 'Home', [])).toEqual(['Home']);
+  });
+});
+
+describe('licence text', () => {
+  test('hard-wrapped lines become paragraphs; headings, list items and paragraphs stay apart', () => {
+    const notices = '# Third-party notices\n\nOrbit is licensed under GPL-3.0-or-later. The ones that need a\nnotice of their own are at the end.\n\n## Go\n\nLicense: BSD-3-Clause\n\n```\nCopyright 2009 The Go Authors.\n\n   * Redistributions of source code must retain the above copyright\nnotice, this list of conditions.\n   * Neither the name\n```\n';
+    expect(reflowText(notices)).toBe('# Third-party notices\n\nOrbit is licensed under GPL-3.0-or-later. The ones that need a notice of their own are at the end.\n\n## Go\n\nLicense: BSD-3-Clause\n\nCopyright 2009 The Go Authors.\n\n   * Redistributions of source code must retain the above copyright notice, this list of conditions.\n   * Neither the name');
+    const gpl = '                    GNU GENERAL PUBLIC LICENSE\n                       Version 3, 29 June 2007\n\n  0. Definitions.\n\n    a) The work must carry prominent notices stating that you modified\n    it, and giving a relevant date.\n    b) The work must';
+    expect(reflowText(gpl)).toBe('GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007\n\n  0. Definitions.\n\n    a) The work must carry prominent notices stating that you modified it, and giving a relevant date.\n    b) The work must');
+  });
+  test('the real notices keep every word', () => {
+    const words = (t: string) => t.replace(/```/g, '').split(/\s+/).filter(Boolean);
+    for (const f of ['../../../internal/notices/THIRD_PARTY_NOTICES.md', '../../../internal/notices/LICENSE']) {
+      const t = readFileSync(new URL(f, import.meta.url), 'utf8');
+      expect(words(reflowText(t))).toEqual(words(t));
+    }
   });
 });

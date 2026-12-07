@@ -556,7 +556,7 @@
   // ---- back to Orbit during a session: the screen moves to a window of its own (Windows) on the same session (the
   // other PC doesn't ask again), Orbit's window shows Orbit again; in that window the same button brings Orbit's
   // window up. A Mac has no such window yet: the screen closes. ----
-  const canPop = $derived(!host.mac);
+  const canPop = $derived(host.win);
   let handing = false; // letting go of the stream for the new window: its end is no error
   async function toOrbit() {
     if (pop) return void post('/api/app/popout', { show: 'orbit' }).catch(() => {});
@@ -676,7 +676,7 @@
     { label: isPinned(pinId) ? `Remove “${pinName}” from Home` : `Pin “${pinName}” to Home`, icon: isPinned(pinId) ? 'pin_off' : 'pin', run: () => togglePin(pinId, pinName) },
     ...(fmt === 'h264' && !win ? [{ label: `${tick1(area === 'work')}Hide ${name}’s taskbar`, icon: 'monitor', sep: true, run: toggleTaskbar }] : []),
     ...(win ? [{ label: `${tick1(match)}Match window to my screen`, icon: 'expand', run: toggleMatch }] : []),
-    ...(control && !host.mac && !pop ? ([['off', `Keys stay on ${host.here}`], ['win', `Windows key to ${name}`], ['all', `All keys to ${name} (Win, Alt+Tab…)`]] as [Grab, string][])
+    ...(control && host.win && !pop ? ([['off', `Keys stay on ${host.here}`], ['win', `Windows key to ${name}`], ['all', `All keys to ${name} (Win, Alt+Tab…)`]] as [Grab, string][])
       .map(([g, l], i) => ({ label: `${tick1(grabMode === g)}${l}${mode === 'screen' && i ? ' · full screen' : ''}`, icon: 'keyboard', sep: i === 0, run: () => setGrab(g) })) : []),
     ...(!immersive ? [
       { label: `${tick1(fit)}Fit to window`, icon: 'expand', sep: true, run: () => { fit = true; setPref('scrFit', true); sizeCanvas(); if (fmt === 'h264') scheduleFit(); else start(); } },

@@ -53,7 +53,7 @@ struct SettingsView: View {
                             .foregroundStyle(.orange)
                             .accessibilityLabel("Experimental")
                     }
-                    Text("While it is open it shows your devices with battery and online state, runs lock, sleep, media, volume, power, wake, ring and scenes, sends text and links to your PCs, shows what they send you, and answers your AI agents' questions.")
+                    Text("While it is open it shows your devices with battery and online state, runs lock, sleep, media, volume, power, wake, ring and shortcuts, sends text and links to your PCs, shows what they send you, and answers your AI agents' questions.")
                         .font(.footnote).foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Not available on iPhone").font(.footnote.weight(.semibold))

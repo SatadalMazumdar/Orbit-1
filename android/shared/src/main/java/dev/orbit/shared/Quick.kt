@@ -38,7 +38,7 @@ sealed interface QuickAction {
 
 /**
  * What the UI shows for a [QuickAction]: [title] ("Ring", "Lock all PCs", "Goodnight") and [subtitle] (device name,
- * "All PCs", "Scene", power-saver state). [hold] = needs hold-to-confirm (can't be undone); [undoable] = sent with
+ * "All PCs", "Multi-step", power-saver state). [hold] = needs hold-to-confirm (can't be undone); [undoable] = sent with
  * [Actions.UNDO_DELAY_SEC] and an Undo; [available] = can run now.
  */
 data class QuickInfo(
@@ -165,7 +165,7 @@ object Quick {
         is QuickAction.RunScene -> {
             val s = scenes.firstOrNull { it.id == q.sceneId }
             // Unknown (not loaded yet) scenes might be destructive: treat them so.
-            QuickInfo(q, s?.label ?: "Scene", if (s == null) "Not found" else "Scene", Scenes.iconRes(s?.icon),
+            QuickInfo(q, s?.label ?: "Shortcut", if (s == null) "Shortcut not found" else "Multi-step", Scenes.iconRes(s?.icon),
                 destructive = s?.destructive != false, hold = s?.destructive != false, undoable = false, available = s != null)
         }
         is QuickAction.AllPcs -> {
@@ -241,7 +241,7 @@ object Quick {
             a == Actions.LOCK || pcs.any { wire in it.actions }
         }.map { QuickAction.AllPcs(it) }
         val out = mutableListOf("General" to general)
-        if (scenes.isNotEmpty()) out += "Scenes" to scenes.map { QuickAction.RunScene(it.id) }
+        if (scenes.isNotEmpty()) out += "Multi-step" to scenes.map { QuickAction.RunScene(it.id) }
         devices.filter { !it.hidden && !it.isSelf }.forEach { d ->
             val ids = deviceActions(d)
             if (ids.isNotEmpty()) out += d.name to ids.map { QuickAction.OnDevice(d.id, it) }

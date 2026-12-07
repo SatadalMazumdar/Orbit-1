@@ -98,6 +98,10 @@ describe('Do Not Disturb', () => {
     expect(dndNote({ id: 'p', source: 'report', dnd: true }, false, 'Pixel')).toBe('Allow Do Not Disturb access in Orbit on Pixel to sync it');
     expect(dndNote({ id: 'p', source: 'report' }, false, 'Pixel')).toMatch(/^Update Orbit on /);
     expect(mediaNote({ id: 's' }, true)).toMatch(/Windows media/);
+    // a Linux PC names Linux, never Windows
+    expect(dndNote({ id: 's', os: 'linux', agent: true, dnd: false }, true, 'Box')).toMatch(/^Linux can’t switch Do Not Disturb/);
+    expect(mediaNote({ id: 's', os: 'linux' }, true)).toBe('Pauses media when another device starts playing');
+    expect(mediaNote({ id: 'b', os: 'linux', agent: true }, false)).toBe('Pauses its media');
   });
   test('Macs (os "darwin") only follow Do Not Disturb and pause Music or Spotify', () => {
     const mac = { id: 'm', agent: true, os: 'darwin' };

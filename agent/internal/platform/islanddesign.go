@@ -6,6 +6,8 @@ import (
 	"math"
 	"runtime"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -237,8 +239,90 @@ func (d IslandDesign) textBar(textW int32) (w, h int32) {
 	return max(d.BarW, textW+2*pad), d.TextH
 }
 
-// islandClock is the time the bar shows (island.showTime): "14:05", the 24-hour clock like the rest of the island.
-func islandClock(now time.Time) string { return now.Local().Format("15:04") }
+// clockStyle is how the user's clock shows the time: 12- or 24-hour, the hour with or without a leading zero, what
+// goes between hours and minutes ("" = ":"), and AM / PM (12-hour formats that name it) after the time or before it.
+type clockStyle struct {
+	h12, pad, ampm, ampmFirst bool
+	sep                       string
+}
+
+// clockStyleOf reads a Windows time format (Control Panel → Region, "sShortTime": "HH:mm", "H.mm", "h:mm tt",
+// "tt hh:mm", "HH 'h' mm"). Text in single quotes is literal. "" or no hour in it: the 24-hour clock, "09:05".
+func clockStyleOf(f string) clockStyle {
+	// text is f without the quotes; code is the same with quoted text masked, so the indexes match
+	var text, code strings.Builder
+	lit := false
+	for _, r := range f {
+		switch {
+		case r == '\'':
+			lit = !lit
+		case lit:
+			text.WriteRune(r)
+			code.WriteString(strings.Repeat("_", len(string(r))))
+		default:
+			text.WriteRune(r)
+			code.WriteRune(r)
+		}
+	}
+	cs := code.String()
+	i := strings.IndexAny(cs, "hH")
+	if i < 0 {
+		return clockStyle{pad: true}
+	}
+	t, j := strings.IndexByte(cs, 't'), i
+	for j < len(cs) && cs[j] == cs[i] {
+		j++
+	}
+	h12 := cs[i] == 'h'
+	c := clockStyle{h12: h12, pad: j-i > 1, ampm: h12 && t >= 0, ampmFirst: h12 && t >= 0 && t < i}
+	if m := strings.IndexByte(cs[j:], 'm'); m > 0 && m <= 8 {
+		c.sep = text.String()[j : j+m]
+	}
+	return c
+}
+
+// islandClock is the time the bar shows (island.showTime), in the user's clock style: "14:05", "9:05", "2:05 PM".
+func islandClock(now time.Time, c clockStyle) string {
+	now = now.Local()
+	h := now.Hour()
+	if c.h12 {
+		h = (h+11)%12 + 1
+	}
+	s := strconv.Itoa(h)
+	if c.pad && h < 10 {
+		s = "0" + s
+	}
+	sep := c.sep
+	if sep == "" {
+		sep = ":"
+	}
+	s += sep + now.Format("04")
+	if !c.ampm {
+		return s
+	}
+	ap := now.Format("PM")
+	if c.ampmFirst {
+		return ap + " " + s
+	}
+	return s + " " + ap
+}
+
+// clockSamples are the widest times the bar shows in style c ("00:00", "00:00 AM" and "00:00 PM"), so its width
+// never changes with the minutes.
+func clockSamples(c clockStyle) []string {
+	c.pad = true
+	zero := func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return '0'
+		}
+		return r
+	}
+	am, pm := time.Date(2000, 1, 1, 10, 0, 0, 0, time.Local), time.Date(2000, 1, 1, 22, 0, 0, 0, time.Local)
+	if !c.ampm {
+		return []string{strings.Map(zero, islandClock(am, c))}
+	}
+	return []string{strings.Map(zero, islandClock(am, c)), strings.Map(zero, islandClock(pm, c))}
+}
 
 // clockNextTick is how long until the bar's time changes (the next minute).
 func clockNextTick(now time.Time) time.Duration {

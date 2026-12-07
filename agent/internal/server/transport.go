@@ -842,6 +842,7 @@ type altState struct {
 		Auto    bool     `json:"auto,omitempty"`   // on because of "lanAuto" (no Tailscale here), not the switch
 		Full    bool     `json:"full,omitempty"`   // "Everything on the home network" (lan.full)
 		Prompt  bool     `json:"prompt,omitempty"` // auto, waiting for "Allow" (POST /api/connections/lan/allow)
+		Label   string   `json:"label,omitempty"`  // how network reads when its name isn't fit to show (a GUID-keyed wired network)
 		// Legacy: trusted entries from before 4.9 that name no network on macOS / Linux (en0, wlan0); "Trust this
 		// network" replaces them (PROTOCOL 20.1).
 		Legacy []string `json:"legacy,omitempty"`
@@ -863,6 +864,9 @@ func (s *Server) getConnections(w http.ResponseWriter, r *http.Request) {
 	for _, n := range s.opt.LANNets() { // the preferred adapter's network (what "Trust this network" adds)
 		if n.Name != "" {
 			st.LAN.Network, st.LAN.Trusted = n.Name, TrustedLAN(c.LAN.Networks, n)
+			if l := platform.NetworkLabel(n.Name, n.Adapter); l != n.Name {
+				st.LAN.Label = l
+			}
 			break
 		}
 	}

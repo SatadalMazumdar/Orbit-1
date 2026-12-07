@@ -292,3 +292,6 @@ export function vertStep(boxes: { left: number; top: number }[], i: number, dir:
 }
 // hexId: random lowercase hex of n characters (message and action ids).
 export const hexId = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(Math.ceil(n / 2))), (b) => b.toString(16).padStart(2, '0')).join('').slice(0, n);
+// holdHint: a hold-to-confirm button's hint, "Sign out" → "Hold to sign out". Only the leading verb is lowercased,
+// so a name after it keeps its capitals ("unpair Pixel 8" → "Hold to unpair Pixel 8").
+export const holdHint = (label: string) => `Hold to ${label.replace(/^\S+/, (w) => w.toLowerCase())}`;

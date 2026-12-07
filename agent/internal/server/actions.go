@@ -414,7 +414,7 @@ func (s *Server) forward(w http.ResponseWriter, ctx context.Context, dev model.D
 	case resp.StatusCode == http.StatusUnauthorized:
 		writeErr(w, http.StatusBadGateway, dev.Name+" no longer accepts this PC — pair them again")
 	case err != nil || !json.Valid(data):
-		writeErr(w, http.StatusBadGateway, "Bad answer from "+dev.Name)
+		writeErr(w, http.StatusBadGateway, "Unexpected reply from "+dev.Name)
 	default:
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -441,7 +441,7 @@ var phrases = map[string][2]string{ // [now, later]; %[1]s = device name, %[2]s 
 	model.ActPauseMedia: {"Paused media on %[1]s"},
 	model.ActRing:       {"Ringing %[1]s"},
 	model.ActRingStop:   {"Stopped ringing %[1]s"},
-	model.ActWake:       {"Magic packet sent to %[1]s"},
+	model.ActWake:       {"Wake signal sent to %[1]s"},
 	model.ActKeepAwake:  {"%[1]s will stay awake"},
 	model.ActAllowSleep: {"%[1]s may sleep again"},
 	model.ActMuteOn:     {"Muted %[1]s"},
@@ -459,7 +459,7 @@ var nouns = map[string]string{model.ActShutdown: "shutdown", model.ActRestart: "
 // actionMessage is Message plus the request's value (volume_set).
 func actionMessage(req model.ActionRequest, name, label string, delaySec int) string {
 	if req.Action == model.ActVolumeSet && req.Value != nil {
-		return fmt.Sprintf("Volume on %s set to %d %%", name, *req.Value)
+		return fmt.Sprintf("Volume on %s set to %d%%", name, *req.Value)
 	}
 	return Message(req.Action, name, label, delaySec)
 }

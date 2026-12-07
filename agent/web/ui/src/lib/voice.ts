@@ -185,9 +185,18 @@ export function heavyLine(h: HeavyModel): { text: string; tone: '' | 'err' } {
 
 // The speech models, as measured on meeting recordings (PROTOCOL 49.1, 49.8).
 export const SPEECH_MODELS: Record<SpeechModel, string> = {
-  light: 'Already installed. Gets about 1 word in 6 wrong in meetings.',
-  heavy: 'More accurate: about 1 word in 10 wrong. 460 MB download.',
+  light: 'Gets about 1 word in 6 wrong in meetings.',
+  heavy: 'More accurate: about 1 word in 10 wrong.',
 };
+
+// modelLine is the line under the speech model picker: how well it hears, then whether it's on this PC yet (the light
+// one is the voice commands' own download, the heavy one a download of its own).
+export function modelLine(model: SpeechModel, v: VoiceSettings): string {
+  const m = model === 'heavy' ? v.heavy : { ...v.status, downloadBytes: v.downloadBytes };
+  const size = m.downloadBytes > 0 ? `: ${mb(m.downloadBytes)}` : '';
+  const state = m.installed ? 'Installed.' : m.installing ? 'Downloading now.' : `Not downloaded yet${size}.`;
+  return `${SPEECH_MODELS[model]} ${state}`;
+}
 // HEAVY_RAM is what the heavy model holds: it's loaded while voice is on.
 export const HEAVY_RAM = 'Loaded while voice is on: about 1.1 GB of memory.';
 

@@ -643,7 +643,7 @@ class OrbitRepository private constructor(private val app: Context) {
     suspend fun runScene(sceneId: String): ActionOutcome {
         if (BuildConfig.DEBUG) demo?.let { return it.scene(sceneId) }
         val st = _state.value
-        val name = st.scene(sceneId)?.label ?: "Scene"
+        val name = st.scene(sceneId)?.label ?: "Shortcut"
         val online = st.devices.filter { it.agent && it.online }.mapTo(HashSet()) { it.id }
         val order = settings.snapshot().agents.map { it.id }.sortedBy { if (it in online) 0 else 1 }
         if (order.isEmpty()) return ActionOutcome(false, "No PC paired")

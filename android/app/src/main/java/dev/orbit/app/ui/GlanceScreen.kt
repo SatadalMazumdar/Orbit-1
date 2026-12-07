@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -173,6 +176,8 @@ fun GlanceScreen(data: HomeData, cb: HomeCallbacks, radial: RadialState, banner:
             // Room so the pinned player never covers the last row.
             item("end") { Spacer(Modifier.navigationBarsPadding().height(if (players.isNotEmpty()) PLAYER_ROOM else 16.dp)) }
         }
+        // Scrolled content goes under the status bar, not through its icons.
+        Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(c.bg))
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
             UndoSnackbar(data.undo, cb.undo)
             ToastHost(data.toast, Modifier.align(Alignment.CenterHorizontally))

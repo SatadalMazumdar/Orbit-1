@@ -297,7 +297,7 @@
   }
   // Back to Orbit while mirroring: the phone moves to a window of its own (Windows), Orbit's window shows Orbit again;
   // in that window the same button brings Orbit's window up. A Mac has no such window yet: the phone's screen closes.
-  const canPop = $derived(!host.mac);
+  const canPop = $derived(host.win);
   async function toOrbit() {
     if (pop) return void post('/api/app/popout', { show: 'orbit' }).catch(() => {});
     if (!canPop) { closeSheet(); return toast(`Closed ${name}’s screen · on ${host.here} it can’t stay open in a window of its own yet`); }
@@ -554,7 +554,7 @@
                   <button type="button" class="btn sm press" disabled={loading} onclick={() => load(true)}><Icon name="refresh" size={14} />Check again</button>
                 </div>
                 <form onsubmit={saveAdbPath}>
-                  <input class="input mono" bind:value={pathIn} placeholder={host.mac ? '/Users/you/Library/Android/sdk/platform-tools' : 'C:\\platform-tools\\adb.exe'} aria-label="Path to adb" autocomplete="off" spellcheck="false" />
+                  <input class="input mono" bind:value={pathIn} placeholder={host.mac ? '/Users/you/Library/Android/sdk/platform-tools' : host.win ? 'C:\\platform-tools\\adb.exe' : '/home/you/Android/Sdk/platform-tools/adb'} aria-label="Path to adb" autocomplete="off" spellcheck="false" />
                   <button class="btn sm press" disabled={!pathIn.trim() || busy === 'path'}>Use this adb</button>
                 </form>
               {/if}

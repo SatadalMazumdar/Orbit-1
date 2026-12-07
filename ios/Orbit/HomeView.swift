@@ -130,7 +130,7 @@ struct HomeView: View {
                 }
             }
             if !store.scenes.isEmpty {
-                Section("Scenes") {
+                Section("Shortcuts") {
                     ForEach(store.scenes) { s in
                         Button {
                             if s.scene.isDestructive { confirmScene = s } else { Task { await store.runScene(s) } }

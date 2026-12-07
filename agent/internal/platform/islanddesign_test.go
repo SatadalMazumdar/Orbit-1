@@ -142,8 +142,31 @@ func TestIslandDesignTextBar(t *testing.T) {
 		}
 	}
 	at := time.Date(2026, 12, 7, 9, 5, 42, 0, time.Local)
-	if islandClock(at) != "09:05" || islandClock(at.Add(10*time.Hour)) != "19:05" {
-		t.Fatalf("clock %q", islandClock(at))
+	for _, c := range []struct{ format, morning, evening string }{
+		{"", "09:05", "19:05"}, // unknown: the 24-hour clock
+		{"HH:mm", "09:05", "19:05"},
+		{"H:mm", "9:05", "19:05"},
+		{"h:mm tt", "9:05 AM", "7:05 PM"},
+		{"hh:mm tt", "09:05 AM", "07:05 PM"},
+		{"tt h:mm", "AM 9:05", "PM 7:05"},
+		{"h:mm", "9:05", "7:05"},      // 12-hour without AM / PM, as set
+		{"HH'h'mm", "09h05", "19h05"}, // quoted text is shown as it is
+		{"HH 'h' mm", "09 h 05", "19 h 05"},
+		{"'Uhr' H.mm", "9.05", "19.05"}, // its own separator
+	} {
+		s := clockStyleOf(c.format)
+		if m, e := islandClock(at, s), islandClock(at.Add(10*time.Hour), s); m != c.morning || e != c.evening {
+			t.Errorf("%q: %q / %q, want %q / %q", c.format, m, e, c.morning, c.evening)
+		}
+	}
+	if s := clockSamples(clockStyleOf("h:mm tt")); len(s) != 2 || s[0] != "00:00 AM" || s[1] != "00:00 PM" {
+		t.Errorf("12-hour samples %q", s)
+	}
+	if s := clockSamples(clockStyleOf("H:mm")); len(s) != 1 || s[0] != "00:00" {
+		t.Errorf("24-hour samples %q", s)
+	}
+	if islandClock(time.Date(2026, 12, 7, 0, 30, 0, 0, time.Local), clockStyleOf("h:mm tt")) != "12:30 AM" {
+		t.Error("half past midnight, 12-hour")
 	}
 	if d := clockNextTick(at); d < 18*time.Second || d > 18*time.Second+10*time.Millisecond {
 		t.Fatalf("next tick in %v, want just after the minute", d)

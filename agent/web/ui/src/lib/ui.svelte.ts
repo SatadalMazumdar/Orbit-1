@@ -2,6 +2,7 @@
 // UI state shared by components: which surface is open, the toast (with Undo), and navigation with View
 // Transitions (tile → device view shared element; crossfade with reduced motion).
 import { tick } from 'svelte';
+import { api } from './api';
 import { guideArg, normMarks, type GuideAt, type Mark } from './guide';
 import { K, KG, load, save } from './prefs';
 
@@ -108,7 +109,12 @@ export function markDone(id: Mark) {
 }
 // openGuide: the slideshow, opened on its New in / tour / Quick start part (prev: the version seen before an update)
 export const openGuide = (at: GuideAt = 'tour', prev?: string | null) => openSheet('tour', guideArg(at, prev));
-export function setOnboarded() { save(K.onboarded, 1); guide.onboarded = true; }
+// setOnboarded: setup is finished; the PC remembers it (config "onboarded") so no other window or browser shows it again.
+export function setOnboarded(tell = true) {
+  save(K.onboarded, 1);
+  guide.onboarded = true;
+  if (tell) api('/api/config', { method: 'PUT', body: { onboarded: true } }).catch(() => {});
+}
 export function hidePill() { guide.pillOff = true; save(KG.pillOff, 1); }
 // openPalette: the search-and-run palette, over Home (a sheet in the way closes first)
 export function openPalette(init = '') {

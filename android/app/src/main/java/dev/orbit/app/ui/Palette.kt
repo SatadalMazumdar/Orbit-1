@@ -66,7 +66,7 @@ val SettingsEntries: List<SettingEntry> = listOf(
     SettingEntry("calendar", "Calendar", listOf("meetings", "events")),
     SettingEntry("agent-calls", "AI agent calls", listOf("ai", "agents", "full screen", "priority")),
     SettingEntry("connections", "Connections", listOf("tailscale", "home network", "lan")),
-    SettingEntry("lock", "App lock", listOf("lock", "pin", "fingerprint", "security")),
+    SettingEntry("lock", "Lock Orbit", listOf("lock", "app lock", "pin", "fingerprint", "security")),
     SettingEntry("labs", "Screen sharing", listOf("screen", "screen view", "remote control", "wireless debugging", "adb", "labs", "experimental")),
     SettingEntry("appearance", "Appearance", listOf("theme", "dark", "light", "motion", "animations", "home style")),
     SettingEntry("about", "About Orbit", listOf("version", "update", "check for updates", "what's new", "tour", "quick start", "release notes")),

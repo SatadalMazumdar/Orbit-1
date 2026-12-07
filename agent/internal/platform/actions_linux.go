@@ -272,9 +272,19 @@ func SetKeepAwake(on bool) error {
 		}
 	}
 	if awake.inhibit == nil && awake.cookie == 0 {
-		return errors.Join(append(errs, errors.New("keep awake: neither logind nor the desktop accepted an inhibitor"))...)
+		return keepAwakeFailed(errs)
 	}
 	return nil
+}
+
+// errKeepAwake is what the user sees when nothing here holds sleep off: logind refused (as under WSL) and no
+// desktop session offers an inhibitor.
+var errKeepAwake = errors.New("Couldn't keep this PC awake: Linux didn't allow it")
+
+// keepAwakeFailed logs why (logind's error, a desktop without an inhibitor) and says it plainly in one sentence.
+func keepAwakeFailed(errs []error) error {
+	log.Printf("keep awake: neither logind nor the desktop accepted an inhibitor %v", errs)
+	return errKeepAwake
 }
 
 // ---- ring ----------------------------------------------------------------------------------------------------------

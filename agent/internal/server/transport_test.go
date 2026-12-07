@@ -309,7 +309,7 @@ func TestLANLifecycle(t *testing.T) {
 	// the dashboard view
 	w := e.req("GET", "/api/connections", local, "session", "")
 	var st altState
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &st) != nil || !st.LAN.Active || !st.LAN.Trusted || st.LAN.Network != "Home" || st.BT.Active {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &st) != nil || !st.LAN.Active || !st.LAN.Trusted || st.LAN.Network != "Home" || st.LAN.Label != "" || st.BT.Active {
 		t.Fatalf("connections: %d %s", w.Code, w.Body)
 	}
 	// status tells paired devices
@@ -318,6 +318,21 @@ func TestLANLifecycle(t *testing.T) {
 	var s model.Status
 	if json.Unmarshal(w.Body.Bytes(), &s) != nil || s.Connect == nil || s.Connect.LAN.Pin != pin {
 		t.Fatalf("status: %s", w.Body)
+	}
+}
+
+// A wired network Windows keys on its GUID keeps that key for "Trust this network" but reads as its adapter.
+func TestConnectionsLabelHidesGUID(t *testing.T) {
+	guid := "Ethernet {45DFB452-CDC7-11EC-AE03-806E6F6E6963}"
+	n := lanNet(guid, "ethernet", "192.168.1.20/24")
+	n.Adapter = "Ethernet 2"
+	e := newEnv(t, func(o *Options, _ *registry.Options) {
+		o.LANNets = func() []platform.LANNet { return []platform.LANNet{n} }
+	})
+	var st altState
+	if w := e.req("GET", "/api/connections", local, "session", ""); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &st) != nil ||
+		st.LAN.Network != guid || st.LAN.Label != "Ethernet 2" {
+		t.Fatalf("connections: %s", w.Body)
 	}
 }
 

@@ -234,9 +234,11 @@ export const TRUST_TEXT: Record<Trust, [string, string]> = {
   full: ['Full', 'Everything, including clipboard, files, calls and notifications. Screen control still asks.'],
   control: ['Control only', 'Power, media, ring, wake and shortcuts. No clipboard, files, calls or notifications.'],
   ask: ['Ask every time', 'A prompt on this PC for anything it asks to do.'],
-  custom: ['Custom', 'Set per permission in Orbit 2. Pick a level to replace it.'],
+  custom: ['Custom', 'Set for each permission. Pick a level to replace them all.'],
 };
 // trustHint: TRUST_TEXT's explanation, worded for this computer (host.here).
+// pairedTitle: Settings → Paired devices' heading; the count against the limit only once something is paired.
+export const pairedTitle = (n: number | null, max: number) => (n ? `${n} of ${max} paired` : 'Paired devices');
 export const trustHint = (l: Trust, here = 'this PC') => (l === 'ask' ? `A prompt on ${here} for anything it asks to do.` : TRUST_TEXT[l][1]);
 
 // homeList: Home's tiles in order — this PC, PCs, phones, others online, then offline (most recent first) — each
@@ -253,12 +255,13 @@ export const HOLD_PIN = new Set(['shutdown', 'restart', 'sleep', 'hibernate', 'l
 const MEDIA_PIN = new Set(['play_pause', 'next', 'previous']);
 
 // pinActs: d's one-tap actions that can be pinned, in the device view's order. Online or not (a pinned shortcut
-// still tries; wake is for offline PCs anyway).
+// still tries; wake is for offline PCs anyway, so never for this PC: it can't wake itself).
 export function pinActs(d: Device, selfId: string): string[] {
   if (unpaired(d)) return [];
   const a = new Set(acts(d)), self = isSelf(d, selfId), acc = isAcc(d), media = !acc && capsOf(d, selfId).has('media');
   const out = PIN_ACTS.filter((x) => {
     if (x === 'find') return isFindHub(d);
+    if (x === 'wake') return a.has('wake') && !self;
     if (x === 'ring') return a.has('ring') && !self;
     if (x === 'send_clip') return !self && !acc && (d.source === 'report' || !!d.agent);
     if (x === 'keep_awake') return a.has('keep_awake_on') || a.has('keep_awake_off');

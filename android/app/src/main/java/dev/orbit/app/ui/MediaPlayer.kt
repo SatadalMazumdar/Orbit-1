@@ -125,7 +125,8 @@ private fun MiniPlayer(d: Device, isSelf: Boolean, busy: Set<String>, cb: MediaC
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier.padding(horizontal = 12.dp).fillMaxWidth().heightIn(min = 64.dp).shadow(12.dp, IslandShape, clip = false)
-            .clip(IslandShape).background(c.glass)
+            // Light theme: opaque, because the shadow shows through the see-through glass as a grey strip.
+            .clip(IslandShape).background(if (c.isDark) c.glass else c.surface)
             .clickable(interaction, null, role = Role.Button, onClickLabel = "Open player", onClick = onExpand)
             .padding(start = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

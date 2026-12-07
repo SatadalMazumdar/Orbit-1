@@ -692,7 +692,8 @@ func (s *Server) indexPage(w http.ResponseWriter, r *http.Request) {
 			OS      string `json:"os"` // host wording in the dashboard ("darwin" = Mac); demo mode is "windows" like /api/ping
 			Lock    string `json:"lock,omitempty"`
 			Change  bool   `json:"mustChangePin,omitempty"` // a PIN shorter than 6 digits must be replaced
-		}{ID: cfg.ID, Port: s.opt.Port, Version: s.opt.Version, OS: goos}
+			Setup   bool   `json:"onboarded,omitempty"`     // setup was finished on this PC (in any window or browser)
+		}{ID: cfg.ID, Port: s.opt.Port, Version: s.opt.Version, OS: goos, Setup: cfg.Onboarded}
 		if s.opt.Demo {
 			b.OS = "windows"
 		}

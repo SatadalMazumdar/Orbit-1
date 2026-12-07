@@ -8,7 +8,7 @@
   import { answerMeeting, claudeLine, CONSENT_MAX, COST, getMics, getVoice, HEAVY_RAM, heavyLine, hotkeyHint, installHeavy, installNatural,
     installVoice, INSTRUCTIONS_MAX, KEEP_DAYS, learnVoice, mb, meetLine, NATURAL_RAM, naturalLine, promptIntent, putVoice, quoted, rateLabel,
     RECORD_HINT, recordLine, recordMeeting, sampleVoice, sayVoice, setMeeting, SPEAK_RATE, SYNC_WARNING,
-    SPEECH_MODELS, statusLine, uninstallHeavy, uninstallNatural, uninstallVoice, type Mic, type Sample, type SpeakEngine, type SpeechModel,
+    modelLine, statusLine, uninstallHeavy, uninstallNatural, uninstallVoice, type Mic, type Sample, type SpeakEngine, type SpeechModel,
     type VoicePatch, type VoiceSettings } from '../lib/voice';
   import { host } from '../lib/session.svelte';
   import { openUrl } from '../lib/store.svelte';
@@ -286,7 +286,7 @@
         <option value="light">Light</option>
         <option value="heavy">Heavy</option>
       </select>
-      <small>{SPEECH_MODELS[model]}</small>
+      <small>{modelLine(model, v)}</small>
       {#if model === 'heavy'}<small>The light model still spots “Orbit” and shows your words as you speak; the heavy one reads what runs and meetings. {HEAVY_RAM}</small>{/if}
       {#if heavyStatus.text}<small class:err={heavyStatus.tone === 'err'}>{heavyStatus.text}</small>{/if}
       {#if model === 'heavy' && v.heavy.note}<small>{v.heavy.note}.</small>{/if}</span>
@@ -341,16 +341,16 @@
   <div class="group">
     <div class="row"><span class="grow"><small>Say “Orbit” and anything quick search can do: “Orbit, open Steam”, “Orbit, lock the laptop”, “Orbit, movie night”. When Orbit isn’t sure, the island asks “Did you mean…?” once. Say “yes”, “the second one” or “no”, or click, and it remembers your answer here. You can also add your own phrases.</small></span></div>
     {#each v.custom as c, i (c.phrase + c.target)}
-      <div class="row own"><span class="grow">“{c.phrase}”<small>runs {c.label || c.target}{#if c.learned} · learned from your answer{/if}</small></span>
+      <div class="row own"><span class="grow">“{c.phrase}”<small>runs {c.label || c.target}{#if c.learned}{' '}· learned from your answer{/if}</small></span>
         <button type="button" class="btn sm ghost press" aria-label={`Remove “${c.phrase}”`} disabled={busy} onclick={() => removeCustom(i)}><Icon name="close" size={14} /></button></div>
     {/each}
     <form class="row add" onsubmit={addCustom}>
       <input class="input" bind:value={newPhrase} placeholder="Phrase, e.g. game time" maxlength="80" aria-label="Phrase" />
-      <select class="input" bind:value={newTarget} aria-label="What it runs">
+      <span class="pick"><select class="input" bind:value={newTarget} aria-label="What it runs">
         <option value="" disabled>Runs…</option>
         {#each v.targets as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
       </select>
-      <button class="btn sm primary press" disabled={busy || !newPhrase.trim() || !newTarget}>Add</button>
+      <button class="btn sm primary press" disabled={busy || !newPhrase.trim() || !newTarget}>Add</button></span>
     </form>
   </div>
 
@@ -465,7 +465,7 @@
   <h3 class="label" id="s-voice-cmds">What you can say</h3>
   <div class="group">
     {#each v.commands as c (c.intent)}
-      <div class="row"><span class="grow">{c.label}<small>{quoted(c)}{#if c.phrases.length > 1} · also {c.phrases.slice(1, 3).map((p) => `“${p}”`).join(', ')}{/if}{#if c.intent === 'sleep'} · off unless you turn it on{/if}</small></span>
+      <div class="row"><span class="grow">{c.label}<small>{quoted(c)}{#if c.phrases.length > 1}{' '}· also {c.phrases.slice(1, 3).map((p) => `“${p}”`).join(', ')}{/if}{#if c.intent === 'sleep'}{' '}· off unless you turn it on{/if}</small></span>
         <button type="button" class="switch" role="switch" aria-checked={commandOn(c.intent)} aria-label={c.label} disabled={busy}
           onclick={() => setCommand(c.intent, !commandOn(c.intent))}></button></div>
     {/each}
@@ -487,8 +487,11 @@
   .recent { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
   .recent li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .recent li span { font-size: var(--fs-meta); }
-  .add { gap: 8px; }
-  .add .input { flex: 1; min-width: 0; }
+  /* one line when there's room; in a narrow window the phrase gets a line of its own, so its placeholder isn't cut */
+  .add { gap: 8px; flex-wrap: wrap; }
+  .add .input { flex: 1 1 14em; min-width: 0; }
+  .add .pick { display: flex; gap: 8px; flex: 1 1 12em; min-width: 0; }
+  .add .pick .input { flex: 1 1 0; }
   .warn { display: flex; gap: 12px; margin: 4px 14px 10px; padding: 12px 14px; border-radius: 12px;
     border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 10%, transparent); }
   .warn > :global(svg) { color: var(--warn); flex: none; margin-top: 2px; }

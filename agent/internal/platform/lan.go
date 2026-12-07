@@ -4,6 +4,7 @@ package platform
 
 import (
 	"net/netip"
+	"regexp"
 	"strings"
 )
 
@@ -21,6 +22,8 @@ type LANNet struct {
 	Key   string
 	Type  string         // "wifi" | "ethernet"
 	Addrs []netip.Prefix // its private IPv4 addresses with their on-link prefix
+	// Adapter is the adapter's own name on Windows ("Ethernet 2"), for NetworkLabel; "" elsewhere.
+	Adapter string
 }
 
 // GenericNetworkName reports a profile name Windows gives every network it couldn't identify: it names no network
@@ -31,3 +34,18 @@ func GenericNetworkName(name string) bool {
 
 // GUIDNetworkName reports a wired network keyed on its network GUID rather than a profile name.
 func GUIDNetworkName(name string) bool { return strings.HasPrefix(name, "Ethernet {") }
+
+// guidRe finds a GUID ("45DFB452-CDC7-11EC-AE03-806E6F6E6963"), with or without braces.
+var guidRe = regexp.MustCompile(`[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}`)
+
+// NetworkLabel is how a network reads on screen. Its name stays the key the trusted list stores; a wired network
+// keyed on its GUID reads as its adapter's name ("Ethernet 2") instead, or plain "Ethernet": never the GUID.
+func NetworkLabel(name, adapter string) string {
+	if !GUIDNetworkName(name) {
+		return name
+	}
+	if a := CleanDisplay(adapter, 64); a != "" && !guidRe.MatchString(a) {
+		return a
+	}
+	return "Ethernet"
+}

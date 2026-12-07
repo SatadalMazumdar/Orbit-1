@@ -31,7 +31,7 @@ class AuthActivity : FragmentActivity() {
         val cached = OrbitRepository.cachedState(this)
         val title = when {
             action == PC_SHOT -> dev.orbit.app.quick.PcShotRunner.confirmText(cached.device(deviceId)?.name ?: "this PC")
-            Scenes.isSceneAction(action) -> "Run ${cached.scene(Scenes.idOf(action))?.label ?: "scene"}?"
+            Scenes.isSceneAction(action) -> "Run ${cached.scene(Scenes.idOf(action))?.label ?: "shortcut"}?"
             else -> Actions.confirmText(action, cached.device(deviceId)?.name ?: "this device")
         }
         // Re-created after a rotation: the prompt fragment survives and needs a callback again.

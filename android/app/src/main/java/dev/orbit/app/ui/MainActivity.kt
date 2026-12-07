@@ -78,7 +78,7 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) handle(intent)
         OrbitService.ensureRunning(this) // PROTOCOL 11: started on app launch (when "Run in background" is on)
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { vm.repo.refreshLoop() } }
-        setContent { OrbitTheme { LockGate { OrbitRoot(vm) } } }
+        setContent { OrbitTheme { SystemBarIcons(window); LockGate { OrbitRoot(vm) } } }
     }
 
     /** V3-API 1: the live event stream runs while Orbit is visible. */
@@ -244,7 +244,12 @@ private fun OrbitRoot(vm: MainViewModel) {
     }
     val scan: () -> Unit = {
         if (granted(context, Manifest.permission.CAMERA)) scanning = true
-        else permissionEntries(context).firstOrNull { it.id == "camera" }?.let { e -> camAsker.grant(e) { camLauncher.launch(it) } }
+        else permissionEntries(context).firstOrNull { it.id == "camera" }?.let { e ->
+            // Android no longer asks once the camera was refused for good: grant() opens its settings page, so say why
+            // (a system toast, since Orbit's own is hidden behind that page).
+            if (e.blocked) android.widget.Toast.makeText(context, "Allow Camera here to scan a pairing code", android.widget.Toast.LENGTH_LONG).show()
+            camAsker.grant(e) { camLauncher.launch(it) }
+        }
     }
     val pins = remember(settings, state) { vm.pins(settings, state) }
 

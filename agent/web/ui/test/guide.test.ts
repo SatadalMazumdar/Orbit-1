@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   MAX_NEW, RELEASES, STEP_IDS, TOUR_FEATURES, TOUR_IDS, TOUR_MS, TOUR_SCENES, cmpVersion, guideArg, guideSlides, hasOtherPC, hasPhone,
-  launcherShown, newReleases, normMarks, parseGuideArg, parseVersion, quickSteps, releaseSlides, shouldShowWhatsNew, startIndex, stepScene,
+  launcherShown, newReleases, normMarks, parseGuideArg, parseVersion, quickSteps, releaseSlides, setupState, shouldShowWhatsNew, startIndex, stepScene,
   swipeDir, tourCounter, tourScenes, tourTiming, unseen, type Release, type StepCtx,
 } from '../src/lib/guide';
 import { I } from '../src/lib/icons';
@@ -20,6 +20,16 @@ const buds: Device = { id: 'acc:b', name: 'Buds', kind: 'earbuds', source: 'acce
 const OFF = { calls: false, notifications: false, screen: false };
 const ctx = (o: Partial<StepCtx> = {}): StepCtx => ({ devices: [desk], selfId: SELF, mods: OFF, scenes: 0, marks: [], ...o });
 const state = (c: StepCtx) => Object.fromEntries(quickSteps(c).map((s) => [s.id, [s.done, s.need]]));
+
+describe('setup done', () => {
+  test('the PC remembers it for every window and browser', () => {
+    expect(setupState(true, false)).toEqual({ done: true, tell: false }); // finished in another window: skip setup here
+    expect(setupState(true, true)).toEqual({ done: true, tell: false });
+    expect(setupState(undefined, false)).toEqual({ done: false, tell: false }); // a fresh PC shows setup
+    expect(setupState(false, true)).toEqual({ done: true, tell: true }); // finished before the PC kept it: tell the PC
+    expect(setupState('true', false).done).toBe(false);
+  });
+});
 
 describe('versions', () => {
   test('parse', () => {

@@ -147,7 +147,7 @@ export function pin(id: string, label = '', quiet = false): boolean {
   if (order.ids.includes(id)) return true;
   if (!normShortcuts([id]).length) return false;
   if (order.ids.length >= MAX_SHORTCUTS || shortcutList().length >= MAX_SHORTCUTS) {
-    toast(`Home holds ${MAX_SHORTCUTS} shortcuts · remove one in Edit shortcuts first`, { error: true });
+    toast(`Home holds ${MAX_SHORTCUTS} shortcuts. Remove one in Edit shortcuts first.`, { error: true });
     return false;
   }
   setOrder([...order.ids, id]);

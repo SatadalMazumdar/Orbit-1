@@ -55,7 +55,7 @@ object SettingsCats {
     val ALL = listOf(
         SettingsCat(GENERAL, "General", R.drawable.ic_phone, "", "this phone device name battery background widget"),
         SettingsCat(LOOK, "Appearance", R.drawable.ic_show, "", "look theme colour color dark light"),
-        SettingsCat(LOCK, "App lock", R.drawable.ic_lock, "Privacy & security", "security pin fingerprint"),
+        SettingsCat(LOCK, "Lock Orbit", R.drawable.ic_lock, "Privacy & security", "security app lock pin fingerprint"),
         SettingsCat(PERMS, "Permissions", R.drawable.tour_shield, "Privacy & security", "privacy access allow grant"),
         SettingsCat(PAIR, "Pair a device", R.drawable.ic_qr, "Devices", "add new pc phone scan qr"),
         SettingsCat(PAIRED, "Paired devices", R.drawable.ic_link, "Devices", "trust unpair pcs phones computers"),
@@ -88,7 +88,7 @@ object SettingsCats {
         item(LOOK, "Home style", "home screen view layout simple cards rings greeting"),
         item(LOCK, "Lock Orbit", "pin password fingerprint face biometric"),
         item(LOCK, "Also for power actions & screen control", "shut down restart sign out", anchor = "Lock Orbit"),
-        item(PERMS, "Permissions", "allow grant access location microphone camera sms notification"),
+        item(PERMS, "Permissions", "allow grant access location microphone camera sms notification nearby bluetooth contacts calendar photos"),
         item(PAIR, "Scan a pairing code", "qr pc phone camera"),
         item(PAIR, "Show this phone's code", "pair phone qr"),
         item(PAIR, "Add a device", "bluetooth nas address earbuds watch tag other"),
