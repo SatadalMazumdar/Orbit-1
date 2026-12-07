@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import SwiftUI
+
+struct SettingsView: View {
+    /// What the iPhone app can't do (README "iPhone (experimental)" lists the same, with the reasons).
+    static let iPhoneLimits = [
+        "Runs only while open: no background status, widgets or rings while closed",
+        "No notification mirroring, SMS or calls from your PCs (iOS doesn't let apps read them)",
+        "No automatic clipboard sync: send it with Send, receive with Copy",
+        "No files, screen view or remote control yet",
+        "No left-behind alerts, location sharing or accessory battery",
+        "No Orbit Notes yet",
+    ]
+
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var showPermissions = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Paired PCs") {
+                    if store.agents.isEmpty { Text("None yet").foregroundStyle(.secondary) }
+                    ForEach(store.agents) { a in
+                        VStack(alignment: .leading) {
+                            Text(a.name)
+                            Text(store.health.needsPair.contains(a.id) ? "Removed on the PC: pair it again" : "\(a.host):\(String(a.port))")
+                                .font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                        .swipeActions {
+                            Button("Remove", role: .destructive) { store.unpair(a) }
+                        }
+                    }
+                }
+                Section {
+                    Button { showPermissions = true } label: { Label("Permissions and privacy", systemImage: "hand.raised") }
+                } footer: {
+                    Text(Privacy.line)
+                }
+                Section("This iPhone") {
+                    LabeledContent("Name", value: store.phoneName)
+                    LabeledContent("Orbit id", value: store.phoneId)
+                    LabeledContent("Version", value: Store.version)
+                }
+                Section {
+                    HStack {
+                        Text("Orbit for iPhone")
+                        Spacer()
+                        Text("Experimental")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Capsule().fill(Color.orange.opacity(0.18)))
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel("Experimental app")
+                    }
+                    Text("While it is open it shows your devices with battery and online state, runs lock, sleep, media, volume, power, wake, ring and scenes, sends text and links to your PCs, shows what they send you, and answers your AI agents' questions.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Not available on iPhone").font(.footnote.weight(.semibold))
+                        ForEach(SettingsView.iPhoneLimits, id: \.self) { l in
+                            Label(l, systemImage: "minus.circle").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    // Licence: Orbit's own code only (the iPhone app has no third-party code); a Markdown link in Text.
+                    Text("Licence: Orbit is free software under the GNU GPL, version 3 or later. [Source code](https://github.com/pyANSH/Orbit)")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } header: {
+                    Text("About")
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: $showPermissions) { PermissionsView(firstRun: false) }
+        }
+    }
+}

@@ -35,7 +35,7 @@ export const CATS: SettingsCat[] = [
   { id: 'notes', label: 'Notes', icon: 'note', group: 'features', words: 'vault obsidian markdown files databases' },
   { id: 'ai', label: 'AI agents', icon: 'sparkles', group: 'features', words: 'mcp claude codex ai' },
   { id: 'conn', label: 'Connections', icon: 'wifi', group: 'advanced', words: 'network' },
-  { id: 'integrations', label: 'Integrations', icon: 'puzzle', group: 'advanced', words: 'home assistant developer mqtt' },
+  { id: 'integrations', label: 'Integrations', icon: 'puzzle', group: 'advanced', words: 'developer voice speech microphone' },
   { id: 'labs', label: 'Labs', icon: 'sparkles', group: 'advanced', words: 'experimental' },
   { id: 'about', label: 'About', icon: 'help', group: 'end', words: 'version' },
 ];
@@ -74,10 +74,10 @@ export function settingsItems(h: SettingsHost): SettingsItem[] {
     { cat: 'modules', label: 'Pause phone notifications', anchor: 'popups-pause', words: 'snooze quiet mute silence hour tomorrow popup toast' },
     { cat: 'focus', label: 'Calls during focus', anchor: 'f-calls', words: 'starred contacts repeat callers' },
     { cat: 'focus', label: 'Apps allowed during focus', anchor: 'f-apps', words: 'allow quiet' },
-    { cat: 'island', label: 'Media island', anchor: 'i-media', words: 'now playing music song' },
+    { cat: 'island', label: 'Show the island', anchor: 'i-media', words: 'media island now playing music song off' },
     { cat: 'island', label: 'Hide after', anchor: 'i-hide', words: 'tuck timeout' },
     { cat: 'island', label: 'Snooze', anchor: 'i-snooze', words: 'pause hide' },
-    { cat: 'island', label: 'Layout', anchor: 'i-layout', words: 'look style minimal compact classic' },
+    { cat: 'island', label: 'Design', anchor: 'i-design', words: 'look style layout theme notch minimal compact classic time clock try' },
     { cat: 'island', label: 'Width', anchor: 'i-width', words: 'wide narrow size' },
     { cat: 'island', label: 'Shortcuts on the island', anchor: 'i-shortcuts', words: 'buttons floating' },
     { cat: 'island', label: 'Battery ring', anchor: 'i-batt', words: 'battery level taskbar tray' },
@@ -123,21 +123,39 @@ export function settingsItems(h: SettingsHost): SettingsItem[] {
     { cat: 'conn', label: 'Full access on the home network', anchor: 'c-full', words: 'lan wifi trusted permissions everything' },
     { cat: 'conn', label: 'Trust this network', anchor: 'c-trust', words: 'lan wifi trusted home' },
     { cat: 'conn', label: 'Tell me when a device leaves home', anchor: 'c-left', words: 'left behind wifi away notice' },
-    { cat: 'integrations', label: 'Home Assistant', anchor: 'ha', words: 'mqtt broker smart home power actions' },
-    { cat: 'integrations', label: 'Share local ports', anchor: 'dev', words: 'developer dev server localhost port' },
-    { cat: 'integrations', label: 'Tell my phones when a download finishes', anchor: 'dev-downloads', words: 'downloads watch finished' },
+    { cat: 'integrations', label: 'Voice commands', anchor: 'voice', words: 'voice speech orbit say talk microphone mic wake word hey assistant offline' },
+    { cat: 'integrations', label: 'Microphone for voice commands', anchor: 'voice-mic', words: 'mic microphone headset earbuds voice' },
+    { cat: 'integrations', label: 'Teach Orbit your voice', anchor: 'voice-train', words: 'train learn voice pronunciation accent' },
+    { cat: 'integrations', label: 'Speech model', anchor: 'voice-model', words: 'speech model light heavy parakeet accurate accuracy download transcription recognition memory' },
+    { cat: 'integrations', label: 'Commands in the middle of speech', anchor: 'voice-mid', words: 'voice middle speech dictating dictation talking call wake word anywhere' },
+    { cat: 'integrations', label: 'Ask Claude', anchor: 'voice-claude', words: 'claude code ai assistant question ask answer voice anthropic' },
+    { cat: 'integrations', label: 'Folder Claude works in', anchor: 'voice-claude-dir', words: 'claude code folder directory files working' },
+    { cat: 'integrations', label: 'Keep listening for a follow-up', anchor: 'voice-claude-follow', words: 'claude follow up question conversation listening' },
+    { cat: 'integrations', label: 'Read answers aloud', anchor: 'voice-claude-speak', words: 'claude read aloud speak speech voice text to speech tts narrator speed rate test' },
+    { cat: 'integrations', label: 'Voice that reads answers', anchor: 'voice-claude-engine', words: 'claude natural voice windows voice neural female male woman man download tts text to speech supertonic' },
+    { cat: 'integrations', label: 'Meetings', anchor: 'voice-meeting', words: 'meeting meetings call teams transcript transcription suggest answer reply what should i say claude' },
+    { cat: 'integrations', label: 'Start when a call starts', anchor: 'voice-meeting-auto', words: 'meeting call automatic automatically detect teams meet slack discord start listening cancel' },
+    { cat: 'integrations', label: 'The Orbit hotkey answers during a meeting', anchor: 'voice-meeting-hotkey', words: 'meeting hotkey shortcut alt space answer that launcher quick search key' },
+    { cat: 'integrations', label: 'Listen to this meeting', anchor: 'voice-meeting-listen', words: 'meeting listen start stop answer that transcript pc sound microphone' },
+    { cat: 'integrations', label: 'Instructions for Claude in meetings', anchor: 'voice-meeting-instructions', words: 'meeting instructions claude prompt role context about me notes' },
+    { cat: 'integrations', label: 'Record meetings', anchor: 'voice-record-on', words: 'record recording meeting audio images notes notetaker minutes summary action items' },
+    { cat: 'integrations', label: 'Ask before recording', anchor: 'voice-record-ask', words: 'record recording ask before consent permission start skip' },
+    { cat: 'integrations', label: 'Consent message', anchor: 'voice-record-consent', words: 'consent message recording notetaker copy chat permission' },
+    { cat: 'integrations', label: 'Delete recordings after', anchor: 'voice-record-keep', words: 'delete recordings retention keep days audio images storage' },
+    { cat: 'integrations', label: 'Tell my phones when a download finishes', anchor: 'dev-downloads', words: 'developer downloads watch finished' },
     { cat: 'labs', label: 'iPhone push', anchor: 'labs-iospush', words: 'ios iphone apns push relay notifications' },
     { cat: 'about', label: 'Updates', anchor: 'version', words: 'update version' },
     { cat: 'about', label: 'Tour and what’s new', anchor: 'guide', words: 'tour quick start changelog help' },
     { cat: 'about', label: 'Run setup again', anchor: 'setup', words: 'onboarding firewall check' },
     { cat: 'about', label: 'Keyboard shortcuts', anchor: 'keys', words: 'keys hotkeys' },
     { cat: 'about', label: 'Log', anchor: 'log', words: 'log file port' },
+    { cat: 'about', label: 'Open-source licences', anchor: 'licences', words: 'license licence gpl source code notices third party' },
   ];
 }
 
 // Deep-link anchors that name no category and no search item (the old one-page sections). Rows that moved keep
 // their anchors in the items above (s-i-share is in Privacy now, the n-* agent rows in AI agents), so catOf follows.
-const ANCHOR_CAT: Record<string, string> = { pc: 'general' };
+const ANCHOR_CAT: Record<string, string> = { pc: 'general', dev: 'integrations' };
 
 // catOf: the category a deep link opens; '' when it names nothing.
 export function catOf(anchor: string, items: SettingsItem[] = []): string {

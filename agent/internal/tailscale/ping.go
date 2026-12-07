@@ -14,8 +14,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-
-	"orbit/internal/platform"
 )
 
 // Pong is one answer of `tailscale ping` (docs/ONBOARDING.md 2, connection test).
@@ -63,7 +61,7 @@ func Ping(ctx context.Context, cli string, ip netip.Addr) (Pong, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := platform.HiddenCommandContext(ctx, cli, "ping", "--c", "1", "--timeout", "3s", ip.Unmap().WithZone("").String())
+	cmd := command(ctx, cli, "ping", "--c", "1", "--timeout", "3s", ip.Unmap().WithZone("").String())
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
@@ -88,7 +86,7 @@ func Login(cli string, open func(url string) error) error {
 		return ErrNotFound
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	cmd := platform.HiddenCommandContext(ctx, cli, "login")
+	cmd := command(ctx, cli, "login")
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 	if err := cmd.Start(); err != nil {

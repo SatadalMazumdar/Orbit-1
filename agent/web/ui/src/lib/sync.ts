@@ -32,6 +32,8 @@ export function islandOf(cfg: Config): Island {
     inShare: i.inShare === true,
     timerPill: i.timerPill !== false,
     layout: layoutOf(i.layout),
+    design: typeof i.design === 'string' && /^[a-z]+$/.test(i.design) ? i.design : layoutOf(i.layout), // an older agent: its layout
+    showTime: i.showTime === true,
     batteryRing: i.batteryRing !== false,
     batteryRingAt: i.batteryRingAt === 'island' ? 'island' : 'taskbar', // the taskbar by default (4.9)
     floatShortcuts: i.floatShortcuts !== false,
@@ -52,13 +54,9 @@ const sideOf = (v: unknown): Side => (SIDES.includes(v as Side) ? (v as Side) : 
 export const WIDTHS: readonly IslandWidth[] = ['normal', 'wide', 'wider'];
 const widthOf = (v: unknown): IslandWidth => (WIDTHS.includes(v as IslandWidth) ? (v as IslandWidth) : 'normal');
 
-// LAYOUTS are how the Windows island can look (island.layout, config.Layouts on the agent); Minimal is the default.
+// LAYOUTS are how the Windows island can be built (island.layout, config.Layouts on the agent; each design builds on
+// one, SYNC 2f); Minimal is the default.
 export const LAYOUTS: readonly IslandLayout[] = ['minimal', 'compact', 'classic'];
-export const LAYOUT_NOTES: Record<IslandLayout, string> = {
-  minimal: 'A slim, wide bar with your batteries; shortcuts float beside the open island.',
-  compact: 'Only a small battery ring until you open it.',
-  classic: 'The thin bar and the taller card from before, shortcuts inside it.',
-};
 // The battery ring's three choices (SYNC 2e): island.batteryRing turns it off, island.batteryRingAt says where it
 // shows while on — so "Off" keeps the place, and an older dashboard's on/off switch brings it back there.
 export type RingChoice = RingPlace | 'off';

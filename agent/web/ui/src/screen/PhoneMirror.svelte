@@ -22,8 +22,8 @@
   import { canvasBox, videoParser, type VConfig, type VRec } from './stream';
   import {
     BAR_H, MIRROR_SHORTCUTS, MIRROR_SHORTCUT_KEYS, actEvent, adbStatus, appLetter, appList, buttonAction, mirrorInfo, mirrorKey, mirrorQuery, mirrorQueue,
-    mirrorShortcut, parseCode, parsePort, phoneApps, phoneWindow, pushLine, pushPlan, setupStep, splitText, streamMax, touchAt, wheelNotches,
-    type AdbStatus, type MAct, type MEv, type PhoneApp,
+    mirrorShortcut, parseCode, parsePort, phoneApps, phoneWindow, pushLine, pushPlan, setupStep, splitText, statsLines, streamMax, touchAt, wheelNotches,
+    type AdbStatus, type MAct, type MEv, type MInfo, type PhoneApp,
   } from './mirror';
 
   // pop: this page is a pop-out window (POST /api/app/popout): no native window modes there
@@ -84,6 +84,14 @@
       await load(true);
     } catch (x) { setupErr = (x as Error).message; } finally { busy = ''; }
   }
+  // A phone on a USB cable (USB debugging on): no pairing, no Wi-Fi in the way.
+  async function useUsb() {
+    busy = 'usb'; setupErr = '';
+    try {
+      await post(`/api/devices/${enc(id)}/adb/connect`, { usb: true }, { timeout: 30000 });
+      await load(true);
+    } catch (x) { setupErr = (x as Error).message; } finally { busy = ''; }
+  }
   async function forget() {
     stopStream();
     busy = 'forget';
@@ -95,8 +103,11 @@
 
   // ---- stream ----
   let status = $state(''), err = $state(false), live = $state(false), input = $state(false), why = $state(''), warn = $state('');
-  let full = $state(false), help = $state(false), stats = $state(false), domFull = false, appShape = '';
-  let st2 = $state({ fps: 0, kbps: 0, efps: 0, ekbps: 0, w: 0, h: 0, codec: '' });
+  let full = $state(false), help = $state(false), stats = $state(pref<boolean>('mirStats', false) === true), domFull = false, appShape = '';
+  let st2 = $state({ fps: 0, kbps: 0, w: 0, h: 0, codec: '', decodeMs: 0, dropped: 0 });
+  let info = $state<MInfo>({}), stalled = $state(false), screenOff = $state(false);
+  const decAt = new Map<number, number>(); // a chunk's timestamp → when it went to the decoder
+  let decSum = 0, decN = 0, keyAsked = 0;
   let view = $state<HTMLElement>(), canvas = $state<HTMLCanvasElement>()!, kb = $state<HTMLTextAreaElement>()!;
   let ctl: AbortController | null = null, tickT = 0, rx = 0, nFrames = 0, nBytes = 0, sending = false, down = false;
   let dec: VideoDecoder | null = null, vcfg: VConfig | null = null, needKey = true, decErrs = 0, g: CanvasRenderingContext2D | null = null;
@@ -139,6 +150,7 @@
     stopSound();
     ctl?.abort(); ctl = null; live = false; down = false;
     clearInterval(tickT); q.clear(); closeDecoder(); vcfg = null; g = null;
+    stalled = false; screenOff = false; info = {}; decAt.clear(); st2.dropped = 0;
   }
   function toSetup() {
     stopStream();
@@ -171,6 +183,7 @@
         if (ctl !== c) return;
         if (Date.now() - rx > 8000) { stopStream(); say('The phone stopped sending its screen.', true); return; } // keep-alives every 2 s
         st2.fps = nFrames; st2.kbps = Math.round((nBytes * 8) / 1000); nFrames = 0; nBytes = 0;
+        st2.decodeMs = decN ? decSum / decN : 0; decSum = 0; decN = 0;
       }, 1000);
       for (;;) {
         const { done, value } = await reader.read();
@@ -210,11 +223,25 @@
   function onFrame(key: boolean, ms: number, data: Uint8Array) {
     if (!vcfg) return;
     if (!dec || dec.state !== 'configured') { if (!key) return; configure(); if (!dec) return; }
-    if (!key && needKey) return; // the next config brings a key frame (the agent restarts the recorder after an error)
-    try { dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: ms * 1000, data })); needKey = false; }
-    catch { closeDecoder(); }
+    // The decoder fell behind (a busy PC): pictures are skipped up to the next key frame instead of piling up in front
+    // of it, and Orbit's capture is asked for one now.
+    if (!key && !needKey && dec.decodeQueueSize > 3) { needKey = true; askKey(); }
+    if (!key && needKey) { st2.dropped++; return; } // a key frame comes with the next config, or when asked for
+    try {
+      const ts = ms * 1000;
+      decAt.set(ts, performance.now());
+      if (decAt.size > 120) decAt.delete(decAt.keys().next().value!);
+      dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: ts, data })); needKey = false;
+    } catch { closeDecoder(); }
+  }
+  function askKey() {
+    if (Date.now() - keyAsked < 1000) return;
+    keyAsked = Date.now();
+    post(`/api/devices/${enc(id)}/mirror/key`, {}).catch(() => {});
   }
   function onOutput(f: VideoFrame, dd: VideoDecoder) {
+    const at = decAt.get(f.timestamp);
+    if (at != null) { decAt.delete(f.timestamp); decSum += performance.now() - at; decN++; }
     try {
       if (dd !== dec || !canvas || !ctl) return;
       const w = f.displayWidth, h = f.displayHeight;
@@ -232,8 +259,9 @@
   }
   function onInfo(raw: unknown) {
     const i = mirrorInfo(raw);
-    if (i.fps != null) st2.efps = i.fps;
-    if (i.kbps != null) st2.ekbps = i.kbps;
+    if (i.fps != null) info = i; // the once-a-second report
+    if (i.stall != null) stalled = i.stall;
+    if (i.screen) screenOff = i.screen === 'off';
     if (i.input != null) { input = i.input; if (i.input) why = ''; }
     if (i.why) why = i.why;
     if (i.error) {
@@ -454,6 +482,7 @@
   }
   function cancelPush() { pushCtl?.abort(); }
 
+  function toggleStats() { stats = !stats; setPref('mirStats', stats); }
   const pinId = $derived(pinIdOf(id));
   // ---- the toolbar's More menu: what doesn't need a button of its own ----
   let moreBtn = $state<HTMLElement>(), more = $state(false);
@@ -462,6 +491,7 @@
     { label: 'Volume up', icon: 'volume_up', run: () => act('volume_up') },
     { label: 'Volume down', icon: 'volume_down', run: () => act('volume_down') },
     { label: 'Power (screen on or off)', icon: 'power', run: () => act('power') },
+    { label: stats ? 'Hide stats' : 'Show stats', icon: 'gauge', run: () => toggleStats() },
     { label: isPinned(pinId) ? 'Remove from Home' : 'Pin to Home', icon: isPinned(pinId) ? 'pin_off' : 'pin', sep: true, run: () => togglePin(pinId, `Phone screen · ${name}`) },
     { label: pop ? 'Show Orbit' : 'Back to Orbit', icon: 'orbit', run: () => act('orbit') },
     { label: 'Keyboard shortcuts', icon: 'help', run: () => act('help') },
@@ -542,6 +572,7 @@
                   <button class="btn sm primary press" disabled={busy === 'pair'}>{#if busy === 'pair'}<span class="spin"></span>{/if}Pair</button>
                 </form>
                 <button type="button" class="link" onclick={() => markPaired(true)}>Already paired with this PC? Skip</button>
+                <button type="button" class="link" disabled={busy === 'usb'} onclick={useUsb}>Phone on a USB cable? Use it instead</button>
               {:else if paired || st?.serial}
                 <p class="muted small">Paired.</p>
               {/if}
@@ -558,6 +589,7 @@
                   <button class="btn sm primary press" disabled={busy === 'connect'}>{#if busy === 'connect'}<span class="spin"></span>Finding the phone…{:else}Connect{/if}</button>
                 </form>
                 {#if paired && !st?.serial}<button type="button" class="link" onclick={() => markPaired(false)}>Not paired yet? Pair first</button>{/if}
+                <button type="button" class="link" disabled={busy === 'usb'} onclick={useUsb}>Phone on a USB cable? Use it instead</button>
               {:else if step === 'ready'}
                 <p class="muted small">Connected · {st?.serial}</p>
                 <div class="row"><button type="button" class="btn sm primary press" onclick={start}><Icon name="phone" size={14} />Show the screen</button></div>
@@ -590,10 +622,10 @@
     </div>
     <div class="view" bind:this={view} style:top={full ? '0' : `${BAR_H}px`} role="presentation" ondragover={onDragOver} ondragenter={onDragOver}
       ondragleave={onDragLeave} ondrop={onDrop}>
-      <div class="phone" class:live style:width={cw ? `${cw}px` : null} style:height={ch ? `${ch}px` : null}>
+      <div class="phone" class:live class:stale={live && (stalled || screenOff)} style:width={cw ? `${cw}px` : null} style:height={ch ? `${ch}px` : null}>
         <canvas bind:this={canvas} width="9" height="20" onpointerdown={pointer} onpointermove={pointer} onpointerup={pointer} onpointercancel={cancelTouch}
           onlostpointercapture={cancelTouch} oncontextmenu={(e) => e.preventDefault()} onauxclick={(e) => e.preventDefault()} onwheel={onWheel}
-          ondblclick={() => stats = !stats} aria-label={`${name}’s screen: click to touch, type to write`}></canvas>
+          ondblclick={toggleStats} aria-label={`${name}’s screen: click to touch, type to write`}></canvas>
       </div>
       <textarea class="kb" bind:this={kb} onkeydown={onKey} onpaste={onPaste} oninput={(e) => { if (!(e as unknown as InputEvent).isComposing) onText(); }}
         oncompositionend={onText} aria-label={`Keyboard for ${name}`} autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
@@ -603,7 +635,11 @@
           {#if err}<button type="button" class="btn sm press" onclick={start}>Reconnect</button><button type="button" class="btn sm press" onclick={() => { toSetup(); load(false); }}>Setup</button>{/if}
         </div>
       {/if}
-      {#if live && (warn || (!input && why))}
+      {#if live && stalled}
+        <div class="note" role="status"><span class="spin"></span> {name} isn’t sending its screen. Waiting for the connection…</div>
+      {:else if live && screenOff}
+        <div class="note" role="status">{name}’s screen is off · <button type="button" class="link on" onclick={() => act('power')}>Turn it on</button></div>
+      {:else if live && (warn || (!input && why))}
         <div class="note" role="status">{warn || `View only · ${why}`}</div>
       {/if}
       {#if dragOver}
@@ -618,9 +654,7 @@
       {/if}
       {#if stats}
         <div class="stats mono" aria-hidden="true">
-          <span>{st2.w}×{st2.h} · {st2.codec}</span>
-          <span>{st2.fps} fps shown · {st2.kbps} kbps · sent {st2.efps} fps</span>
-          <span>input {input ? 'on' : 'off'}</span>
+          {#each statsLines({ ...st2, info, input }) as l, i (i)}<span>{l}</span>{/each}
         </div>
       {/if}
     </div>
@@ -721,6 +755,8 @@
   .st { position: absolute; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--raised); font-size: 13px; max-width: calc(100% - 24px); }
   .st.err { color: var(--bad); }
   .note { position: absolute; bottom: 10px; left: 50%; translate: -50% 0; padding: 6px 12px; border-radius: 10px; background: #000c; color: #eee; font-size: 12px; max-width: calc(100% - 24px); text-align: center; }
+  .phone.stale canvas { opacity: .45; transition: opacity .3s; }
+  .link.on { color: inherit; font-size: inherit; display: inline; }
   .stats { position: absolute; top: 8px; left: 8px; display: flex; flex-direction: column; padding: 6px 9px; border-radius: 9px; background: #000b; color: #e6e6e6; font-size: 11px; pointer-events: none; }
   .ovl { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: #0007; }
   .pbox { display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 24px)); padding: 14px; border-radius: 16px; background: var(--raised); border: 1px solid var(--line); }

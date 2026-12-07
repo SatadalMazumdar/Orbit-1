@@ -181,21 +181,23 @@ func TestRenderMediaIslandFrames(t *testing.T) {
 	batts := []IslandBattery{{ID: "ph1", Name: "Pixel 8", Kind: "phone", Level: 82},
 		{ID: "self", Name: "This PC", Kind: "pc", Level: 54, Charging: true},
 		{ID: "buds", Name: "Buds Pro", Kind: "accessory", Level: 18}}
-	layouts := IslandLayouts
+	layouts := IslandLayouts // the designs to draw (ORBIT_RENDER_LAYOUT: ids from IslandDesignIDs, comma-separated)
 	if l := os.Getenv("ORBIT_RENDER_LAYOUT"); l != "" {
 		layouts = strings.Split(l, ",")
 	}
 	only := os.Getenv("ORBIT_RENDER_ONLY") // frames whose name contains it
 	for _, layout := range layouts {
 		prefs := DefaultIslandPrefs
-		prefs.Layout = layout
+		prefs.Design, prefs.Layout = layout, IslandDesignLayout(layout)
+		prefs.ShowTime = os.Getenv("ORBIT_RENDER_TIME") != "" // the tucked-away bar shows the time
 		for _, dark := range []bool{true, false} {
 			for _, dpi := range []uint32{96, 144} {
 				for _, f := range frames {
 					if only != "" && !strings.Contains(f.name, only) {
 						continue
 					}
-					mw.dpi, mw.dark, mw.anim, mw.fontDPI, mw.prefs = dpi, dark, true, 0, prefs
+					mw.dpi, mw.sysDark, mw.anim, mw.fontDPI, mw.prefs = dpi, dark, true, 0, prefs
+					mediaApplyTheme()
 					mw.batts = batts
 					ensureMediaFonts()
 					mw.item, mw.hover, mw.busy, mw.err = f.item, f.hover, "", ""
@@ -249,7 +251,7 @@ func TestRenderMediaIslandFrames(t *testing.T) {
 							img.SetRGBA(x+20, y+20, color.RGBA{ch(16, d.R), ch(8, d.G), ch(0, d.B), 255})
 						}
 					}
-					theme := map[bool]string{true: "dark", false: "light"}[dark]
+					theme := map[bool]string{true: "dark", false: "light"}[dark] // the system's (a design may keep its own)
 					name := filepath.Join(dir, layout+"-"+theme+"-"+map[uint32]string{96: "1x", 144: "15x"}[dpi]+"-"+f.name+".png")
 					out, err := os.Create(name)
 					if err != nil {

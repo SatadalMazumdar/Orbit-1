@@ -10,6 +10,7 @@
   import OrbitRing from '../OrbitRing.svelte';
   import PairCode from '../PairCode.svelte';
   import CheckRow from './CheckRow.svelte';
+  import FirstPerms from './FirstPerms.svelte';
   import PhoneSend from './PhoneSend.svelte';
   import { isPhone } from '../../lib/devices';
   import { loadPaired } from '../../lib/paired.svelte';
@@ -166,6 +167,7 @@
         </div>
         <h1>Welcome to Orbit</h1>
         <p class="muted">Let’s get {host.here} ready. About two minutes.</p>
+        <FirstPerms />
         <button type="button" class="btn primary wide press" onclick={next}>Start<Icon name="arrow_right" size={16} /></button>
       {:else if slide === 'done'}
         <div class="sum">

@@ -159,11 +159,9 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 	ok(w)
 }
 
-// publicConfig is the config as the API shows it: the PIN hash, the pairing tokens and the MQTT password never
-// leave config.json.
+// publicConfig is the config as the API shows it: the PIN hash and the pairing tokens never leave config.json.
 func publicConfig(c config.Config) config.Config {
 	c.Lock.PinHash = ""
-	c.MQTT.Password = "" // PROTOCOL 30: write-only
 	c.AgentLink = nil    // the AI agents' token hash; the dashboard reads GET /api/agentlink (docs/PROTOCOL.md 40)
 	c.RemoteAgents = nil // token hashes; the dashboard reads GET /api/agents/remote (PROTOCOL 46)
 	for i := range c.Devices {

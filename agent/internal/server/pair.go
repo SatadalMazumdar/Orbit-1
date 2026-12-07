@@ -86,8 +86,19 @@ func PairURI(id, name, host string, port int, code string, conn *model.Connect) 
 func (s *Server) postPairCode(w http.ResponseWriter, r *http.Request) {
 	ip, dns := s.reg.TailscaleSelf()
 	conn := s.connectInfo()
+	// Orbit listens only on the addresses Tailscale itself reports (tailscaleIPs). When it can't read Tailscale,
+	// TailscaleSelf still finds the address on the network card: a code for that address would never connect.
+	a, _ := netip.ParseAddr(ip)
+	unread := ip != "" && !s.opt.Demo && !slices.Contains(s.tailscaleIPs(), a)
+	if unread {
+		ip, dns = "", ""
+	}
 	if ip == "" && (conn == nil || conn.LAN == nil) {
-		writeErr(w, http.StatusServiceUnavailable, "Tailscale isn't connected on this PC (or turn on Home network in Settings → Connections)")
+		msg := "Tailscale isn't connected on this PC (or turn on Home network in Settings → Connections)"
+		if unread {
+			msg = "Orbit can't read Tailscale on this PC. Check that Tailscale is running and signed in, then try again."
+		}
+		writeErr(w, http.StatusServiceUnavailable, msg)
 		return
 	}
 	code, exp := s.newPairCode("qr")

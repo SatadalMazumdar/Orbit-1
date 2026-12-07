@@ -115,7 +115,13 @@ func (f fakeADB) calls() []string {
 func useFakeADB(t *testing.T) fakeADB {
 	f := fakeADB{dir: t.TempDir()}
 	oldF, oldE, oldFind := adbFinder, adbExec, adbFind
-	t.Cleanup(func() { adbFinder, adbExec, adbFind = oldF, oldE, oldFind; mirrorCapture.Clear() })
+	mirrorCapture.Clear()
+	mirrorNoCapture.Clear()
+	t.Cleanup(func() {
+		adbFinder, adbExec, adbFind = oldF, oldE, oldFind
+		mirrorCapture.Clear()
+		mirrorNoCapture.Clear()
+	})
 	adbFind = func(ctx context.Context, host string) (int, error) { // Wireless debugging moved to 41999
 		if _, err := os.Stat(f.path("moved")); err == nil {
 			return 41999, nil
@@ -211,6 +217,12 @@ func TestHelperFakeADB(t *testing.T) {
 		for _, d := range devices() {
 			fmt.Println(d + " device product:x model:Pixel_7 transport_id:1")
 		}
+		if f.has("usbphone") {
+			fmt.Println("R58M123ABCD            device usb:1-1 product:a52 model:SM_A525F transport_id:9")
+		}
+		if f.has("usbunauth") {
+			fmt.Println("0123456789ABCDEF       unauthorized usb:1-2 transport_id:10")
+		}
 	case strings.HasPrefix(line, "pair "):
 		if args[2] != "123456" {
 			fmt.Println("Failed: Wrong password or connection was dropped.")
@@ -242,11 +254,14 @@ func TestHelperFakeADB(t *testing.T) {
 			lf.Close()
 			switch in.Text() {
 			case "rotate":
+				f.touch("rotated") // a framed capture follows the rotation by itself
 				fmt.Println("size 2400 1080 1")
 			case "key power":
 				fmt.Println("error power unsupported here")
 			default:
-				fakeInjectorAsk(f, in.Text())
+				if !strings.HasPrefix(in.Text(), "capture ") { // the capture's control: only logged here
+					fakeInjectorAsk(f, in.Text())
+				}
 			}
 		}
 	case len(args) == 5 && args[2] == "push":
@@ -262,10 +277,15 @@ func TestHelperFakeADB(t *testing.T) {
 		os.MkdirAll(f.path("phone"), 0o700)
 		os.WriteFile(filepath.Join(f.path("phone"), strings.TrimPrefix(args[4], adb.DownloadDir)), b, 0o600)
 		fmt.Println(args[3] + ": 1 file pushed, 0 skipped.")
-	case len(args) == 10 && args[2] == "exec-out" && args[3] == "CLASSPATH=/data/app/~~a==/dev.orbit-b==/base.apk" && strings.Join(args[4:7], " ") == "app_process / dev.orbit.app.mirror.Capture":
-		if _, err := os.Stat(f.path("oldapp")); err == nil {
+	case len(args) >= 10 && args[2] == "exec-out" && args[3] == "CLASSPATH=/data/app/~~a==/dev.orbit-b==/base.apk" && strings.Join(args[4:7], " ") == "app_process / dev.orbit.app.mirror.Capture":
+		if f.has("oldapp") || f.has("nocapture") {
 			fmt.Println("Exception in thread \"main\" java.lang.ClassNotFoundException: dev.orbit.app.mirror.Capture")
 			os.Exit(1)
+		}
+		f.dropOnce(args[1])
+		if slices.Contains(args, "framed") && !f.has("legacycap") {
+			fakeFramed(f)
+			return
 		}
 		w, _ := strconv.Atoi(args[8])
 		h, _ := strconv.Atoi(args[9])
@@ -285,13 +305,7 @@ func TestHelperFakeADB(t *testing.T) {
 			fmt.Println("Segmentation fault")
 			os.Exit(139)
 		}
-		if _, err := os.Stat(f.path("drop")); err == nil { // another adb restarted the server: the phone is gone
-			os.Remove(f.path("drop"))
-			os.WriteFile(f.path("devices"), nil, 0o600)
-			fmt.Fprintln(os.Stderr, "* daemon not running; starting now at tcp:5037")
-			fmt.Fprintln(os.Stderr, "error: device '"+args[1]+"' not found")
-			os.Exit(1)
-		}
+		f.dropOnce(args[1])
 		if slices.Contains(args, "--time-limit") {
 			if _, err := os.Stat(f.path("notl")); err == nil {
 				fmt.Println("Time limit must be between 1 and 180 seconds")
@@ -309,6 +323,69 @@ func TestHelperFakeADB(t *testing.T) {
 		fmt.Fprintln(os.Stderr, "error: unknown command "+line)
 		os.Exit(1)
 	}
+}
+
+func (f fakeADB) has(n string) bool { _, err := os.Stat(f.path(n)); return err == nil }
+
+// dropOnce: with "drop", another adb restarted the server once: the phone is gone.
+func (f fakeADB) dropOnce(serial string) {
+	if f.has("drop") {
+		os.Remove(f.path("drop"))
+		os.WriteFile(f.path("devices"), nil, 0o600)
+		fmt.Fprintln(os.Stderr, "* daemon not running; starting now at tcp:5037")
+		fmt.Fprintln(os.Stderr, "error: device '"+serial+"' not found")
+		os.Exit(1)
+	}
+}
+
+// fakeFramed writes Orbit's framed capture stream: config, key frame and frames every 20 ms (with "lag", each
+// captured 60 ms earlier than the one before, relative to now: a growing queue), an info packet each second; it turns
+// to landscape when the injector rotated ("rotated"); with "hang" it goes quiet after the first pictures.
+func fakeFramed(f fakeADB) {
+	out := bufio.NewWriter(os.Stdout)
+	pkt := func(typ byte, us int64, b []byte) {
+		out.Write(adbHeader(typ, len(b), us))
+		out.Write(b)
+		out.Flush()
+	}
+	out.WriteString(adb.FramedMagic)
+	mono := func() int64 { return time.Now().UnixMicro() - 5_000_000_000 } // the phone's clock: another origin
+	w, h, rotated := 720, 1600, false
+	config := func() {
+		pkt(adb.PktConfig, 0, append(append([]byte{0, 0, 0, 1}, testSPS(w, h)...), 0, 0, 0, 1, 0x68, 0xce, 0x38, 0x80))
+		pkt(adb.PktKey, mono(), []byte{0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21})
+	}
+	config()
+	lag, sec := int64(0), time.Now()
+	for i := 0; ; i++ {
+		time.Sleep(20 * time.Millisecond)
+		if f.has("hang") && i >= 3 {
+			time.Sleep(time.Minute)
+			return
+		}
+		if f.has("rotated") && !rotated {
+			rotated, w, h = true, 1600, 720
+			config()
+			continue
+		}
+		if f.has("lag") {
+			lag += 60_000
+		}
+		pkt(adb.PktFrame, mono()-lag, []byte{0, 0, 0, 1, 0x41, 0x9a, byte(i + 1)})
+		if time.Since(sec) >= 300*time.Millisecond {
+			sec = time.Now()
+			pkt(adb.PktInfo, mono(), []byte(`{"enc":"c2.fake.avc.encoder","hw":true,"fps":60,"kbps":6000,"lag":12,"mono":`+
+				strconv.FormatInt(mono(), 10)+`,"wall":`+strconv.FormatInt(time.Now().UnixMilli(), 10)+`}`))
+		}
+	}
+}
+
+func adbHeader(typ byte, n int, us int64) []byte {
+	b := make([]byte, 16)
+	b[0] = typ
+	binary.BigEndian.PutUint32(b[4:8], uint32(n))
+	binary.BigEndian.PutUint64(b[8:], uint64(us))
+	return b
 }
 
 // fakeH264 writes a w×h H.264 stream like screenrecord's: config, key frame, three frames, then waits.
@@ -551,6 +628,7 @@ func TestMirrorStream(t *testing.T) {
 		t.Errorf("input without a stream: %d", w.Code)
 	}
 	connectFake(t, e)
+	f.touch("nocapture") // an Orbit app from before the capture: screenrecord
 	code, recs, stop := openMirror(t, e, "?kbps=4000&max=1600")
 	defer stop()
 	if code != 200 {
@@ -674,8 +752,9 @@ func TestMirrorFallbacks(t *testing.T) {
 	}
 }
 
-// The phone's screenrecord segfaults (some Realme builds): the stream switches to Orbit's own capture from the app,
-// remembers that for the phone, and tells the user to update the app when it's too old to have it.
+// With the Orbit app on the phone, its own capture records (at most 1600 px, framed — an older app ignores that and
+// sends a bare stream, which works as before); screenrecord never runs. The phone's screenrecord segfaults (some
+// Realme builds) and the app has no capture yet: the user is told to update the app.
 func TestMirrorCaptureFallback(t *testing.T) {
 	shortMirrorTimes(t)
 	e := newEnv(t, nil)
@@ -683,6 +762,7 @@ func TestMirrorCaptureFallback(t *testing.T) {
 	f := useFakeADB(t)
 	connectFake(t, e)
 	f.touch("segv")
+	f.touch("legacycap")
 	code, recs, stop := openMirror(t, e, "?max=1920")
 	if code != 200 {
 		t.Fatalf("stream: %d", code)
@@ -690,9 +770,10 @@ func TestMirrorCaptureFallback(t *testing.T) {
 	var infos []map[string]any
 	var c struct{ W, H int }
 	cfg := mirrorNext(t, recs, recConfig, &infos)
-	if json.Unmarshal(cfg.body, &c) != nil || c.W == 0 || c.H == 0 {
+	if json.Unmarshal(cfg.body, &c) != nil || c.W != 720 || c.H != 1600 {
 		t.Fatalf("config: %s", cfg.body)
 	}
+	mirrorNext(t, recs, recFrame, &infos)
 	mirrorNext(t, recs, recFrame, &infos)
 	if slices.ContainsFunc(infos, func(m map[string]any) bool { return m["fatal"] == true }) {
 		t.Fatalf("fatal: %v", infos)
@@ -700,13 +781,12 @@ func TestMirrorCaptureFallback(t *testing.T) {
 	stop()
 	calls := f.calls()
 	if !slices.ContainsFunc(calls, func(l string) bool {
-		return strings.HasSuffix(l, "app_process / dev.orbit.app.mirror.Capture 6000 720 1600")
-	}) {
-		t.Errorf("no capture at 1600 at most: %q", calls)
+		return strings.HasSuffix(l, "app_process / dev.orbit.app.mirror.Capture 6000 720 1600 framed max=1600 fps=60")
+	}) || slices.ContainsFunc(calls, func(l string) bool { return strings.Contains(l, "exec-out screenrecord") }) {
+		t.Errorf("not Orbit's capture at 1600 at most: %q", calls)
 	}
-	// the next stream goes straight to the capture
-	n := len(slices.DeleteFunc(slices.Clone(calls), func(l string) bool { return !strings.Contains(l, "exec-out screenrecord") }))
-	f.touch("oldapp")
+
+	f.touch("nocapture")
 	code, recs, stop = openMirror(t, e, "")
 	defer stop()
 	if code != 200 {
@@ -737,9 +817,161 @@ wait:
 	}) {
 		t.Errorf("no update message: %v", infos)
 	}
-	calls = f.calls()
-	if m := len(slices.DeleteFunc(slices.Clone(calls), func(l string) bool { return !strings.Contains(l, "exec-out screenrecord") })); m != n {
-		t.Errorf("screenrecord tried again (%d, was %d)", m, n)
+	if !slices.ContainsFunc(f.calls(), func(l string) bool { return strings.Contains(l, "exec-out screenrecord") }) {
+		t.Error("screenrecord not tried when the app has no capture")
+	}
+}
+
+// Orbit's framed capture: pictures come whole with their capture time; a growing queue cuts the bitrate through the
+// injector; it follows rotation without a restart; the viewer can ask for a key frame.
+func TestMirrorFramed(t *testing.T) {
+	shortMirrorTimes(t)
+	e := newEnv(t, nil)
+	e.phone(t, "android-1")
+	f := useFakeADB(t)
+	connectFake(t, e)
+	code, recs, stop := openMirror(t, e, "?kbps=6000")
+	defer stop()
+	if code != 200 {
+		t.Fatalf("stream: %d", code)
+	}
+	var infos []map[string]any
+	var c struct {
+		Encoder string
+		W, H    int
+	}
+	cfg := mirrorNext(t, recs, recConfig, &infos)
+	if json.Unmarshal(cfg.body, &c) != nil || c.Encoder != "Orbit capture" || c.W != 720 || c.H != 1600 {
+		t.Fatalf("config: %s", cfg.body)
+	}
+	key := mirrorNext(t, recs, recFrame, &infos)
+	if key.flags&1 == 0 || !strings.HasPrefix(string(key.body[4:]), "\x00\x00\x00\x01\x67") || !strings.Contains(string(key.body[4:]), "\x00\x00\x00\x01\x68\xce") {
+		t.Fatalf("key frame without SPS and PPS in front: % x", key.body)
+	}
+	if p := mirrorNext(t, recs, recFrame, &infos); p.flags&1 != 0 || string(p.body[4:]) != "\x00\x00\x00\x01\x41\x9a\x01" {
+		t.Fatalf("frame: % x", p.body)
+	}
+	// the once-a-second info: framed, the phone's encoder, a queue near zero
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		mirrorNext(t, recs, recInfo, &infos)
+		if slices.ContainsFunc(infos, func(m map[string]any) bool { return m["mode"] == "framed" && m["phone"] != nil }) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no framed info: %v", infos)
+		}
+	}
+	if w := e.req("POST", "/api/devices/android-1/mirror/key", local, testKey, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"sent":true`) {
+		t.Errorf("key frame request: %d %s", w.Code, w.Body)
+	}
+	// the link falls behind: the bitrate goes down, sent to the capture through the injector
+	f.touch("lag")
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(f.read("input"), "capture kbps "); {
+		mirrorNext(t, recs, recInfo, &infos)
+		if time.Now().After(deadline) {
+			t.Fatalf("no bitrate cut: %q %v", f.read("input"), infos)
+		}
+	}
+	if !strings.Contains(f.read("input"), "capture key\n") {
+		t.Errorf("no key frame request passed on: %q", f.read("input"))
+	}
+	os.Remove(f.path("lag"))
+	// rotation: the capture turns by itself (a new config, no new recorder)
+	if w := e.req("POST", "/api/devices/android-1/mirror/input", local, testKey, `{"events":[{"t":"rotate"}]}`); w.Code != 200 {
+		t.Fatalf("rotate: %d", w.Code)
+	}
+	cfg = mirrorNext(t, recs, recConfig, &infos)
+	if json.Unmarshal(cfg.body, &c) != nil || c.W != 1600 || c.H != 720 {
+		t.Fatalf("rotated config: %s", cfg.body)
+	}
+	if n := len(slices.DeleteFunc(f.calls(), func(l string) bool { return !strings.Contains(l, "mirror.Capture") })); n != 1 {
+		t.Errorf("capture started %d times", n)
+	}
+}
+
+// A framed capture that goes quiet (the Wi-Fi dropped under adb): the viewer is told, then the connection is dropped,
+// made again and the capture started again.
+func TestMirrorStall(t *testing.T) {
+	shortMirrorTimes(t)
+	old := [2]time.Duration{mirrorStallInfo, mirrorStallDead}
+	mirrorStallInfo, mirrorStallDead = 300*time.Millisecond, 900*time.Millisecond
+	t.Cleanup(func() { mirrorStallInfo, mirrorStallDead = old[0], old[1] })
+	e := newEnv(t, nil)
+	e.phone(t, "android-1")
+	f := useFakeADB(t)
+	connectFake(t, e)
+	f.touch("hang")
+	code, recs, stop := openMirror(t, e, "")
+	defer stop()
+	if code != 200 {
+		t.Fatalf("stream: %d", code)
+	}
+	var infos []map[string]any
+	mirrorNext(t, recs, recFrame, &infos)
+	for deadline := time.Now().Add(10 * time.Second); !slices.ContainsFunc(infos, func(m map[string]any) bool { return m["stall"] == true }); {
+		mirrorNext(t, recs, recInfo, &infos)
+		if time.Now().After(deadline) {
+			t.Fatalf("no stall info: %v", infos)
+		}
+	}
+	os.Remove(f.path("hang"))
+	mirrorNext(t, recs, recConfig, &infos) // started again
+	mirrorNext(t, recs, recFrame, &infos)
+	calls := f.calls()
+	if !slices.Contains(calls, "disconnect 100.64.9.1:41237") || len(slices.DeleteFunc(slices.Clone(calls), func(l string) bool { return !strings.Contains(l, "mirror.Capture") })) < 2 {
+		t.Errorf("no reconnect: %q", calls)
+	}
+}
+
+// A phone on a USB cable: remembered by its USB serial (exactly one plugged in, allowed), then streamed like any other.
+func TestMirrorUSB(t *testing.T) {
+	shortMirrorTimes(t)
+	e := newEnv(t, nil)
+	e.phone(t, "android-1")
+	f := useFakeADB(t)
+	usb := func() (int, string) {
+		w := e.req("POST", "/api/devices/android-1/adb/connect", local, testKey, `{"usb":true}`)
+		return w.Code, w.Body.String()
+	}
+	if code, body := usb(); code != 502 || !strings.Contains(body, "No phone on a USB cable") {
+		t.Errorf("none plugged in: %d %s", code, body)
+	}
+	f.touch("usbunauth")
+	if code, body := usb(); code != 502 || !strings.Contains(body, "Allow USB debugging") {
+		t.Errorf("not allowed yet: %d %s", code, body)
+	}
+	f.touch("usbphone")
+	if code, body := usb(); code != 409 || !strings.Contains(body, "More than one") {
+		t.Errorf("two plugged in: %d %s", code, body)
+	}
+	os.Remove(f.path("usbunauth"))
+	if code, body := usb(); code != 200 || !strings.Contains(body, `"serial":"R58M123ABCD"`) {
+		t.Fatalf("plugged in: %d %s", code, body)
+	}
+	if got := e.cfg.Get().Adb["android-1"]; got != "R58M123ABCD" {
+		t.Errorf("remembered %q", got)
+	}
+	code, recs, stop := openMirror(t, e, "")
+	defer stop()
+	if code != 200 {
+		t.Fatalf("stream: %d", code)
+	}
+	var infos []map[string]any
+	mirrorNext(t, recs, recFrame, &infos)
+	for deadline := time.Now().Add(10 * time.Second); !slices.ContainsFunc(infos, func(m map[string]any) bool { return m["link"] == "usb" }); {
+		mirrorNext(t, recs, recInfo, &infos)
+		if time.Now().After(deadline) {
+			t.Fatalf("no usb link info: %v", infos)
+		}
+	}
+	if !slices.ContainsFunc(f.calls(), func(l string) bool { return strings.HasPrefix(l, "-s R58M123ABCD exec-out ") }) {
+		t.Errorf("not streamed over USB: %q", f.calls())
+	}
+	stop()
+	os.Remove(f.path("usbphone")) // unplugged: told so, not "invalid address"
+	w := e.req("GET", "/api/devices/android-1/adb", local, testKey, "")
+	if !strings.Contains(w.Body.String(), "USB cable") {
+		t.Errorf("unplugged: %s", w.Body)
 	}
 }
 
@@ -799,7 +1031,7 @@ func TestMirrorPrefersHomeNetwork(t *testing.T) {
 		mirrorNext(t, recs, recFrame, nil)
 		stop()
 		calls := f.calls()
-		viaHome := slices.ContainsFunc(calls, func(l string) bool { return strings.HasPrefix(l, "-s 192.168.7.20:41237 exec-out screenrecord") })
+		viaHome := slices.ContainsFunc(calls, func(l string) bool { return strings.HasPrefix(l, "-s 192.168.7.20:41237 exec-out ") })
 		if viaHome != home {
 			t.Errorf("home network %v: streamed over it %v: %q", home, viaHome, calls)
 		}

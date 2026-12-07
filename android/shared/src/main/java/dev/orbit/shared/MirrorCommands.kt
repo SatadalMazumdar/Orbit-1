@@ -37,6 +37,11 @@ object MirrorCommands {
     data class Exists(val path: String) : Command
     /** Asks the media scanner to index [path] (directly in the Download folder): `scanned <JSON path>`. */
     data class Scan(val path: String) : Command
+    /**
+     * Passed on to Orbit's screen capture (`dev.orbit.app.mirror.Capture`, framed) over its control socket: [line] is
+     * `kbps N` (100–100000) or `key` (a key frame now). No answer; the capture's info packets show what it does.
+     */
+    data class Capture(val line: String) : Command
     /** Empty line: ignored. */
     data object Blank : Command
     data class Bad(val message: String) : Command
@@ -108,6 +113,11 @@ object MirrorCommands {
                 val path = decodeJsonString(rest) ?: return Bad("usage: $verb <JSON path>")
                 if (!validDownloadPath(path)) return Bad("bad path: only a file directly in $DOWNLOAD_DIR")
                 if (verb == "exists") Exists(path) else Scan(path)
+            }
+            "capture" -> when {
+                args.size == 1 && args[0] == "key" -> Capture("key")
+                args.size == 2 && args[0] == "kbps" && args[1].toIntOrNull()?.let { it in 100..100_000 } == true -> Capture("kbps ${args[1].toInt()}")
+                else -> Bad("usage: capture kbps N | capture key")
             }
             else -> Bad("unknown command: ${verb.clip()}")
         }
@@ -219,6 +229,9 @@ object MirrorCommands {
     const val PONG = "pong"
 
     fun size(width: Int, height: Int, rotation: Int): String = "size $width $height $rotation"
+
+    /** Whether the phone's screen shows anything (off and the always-on display = off). */
+    fun screen(on: Boolean): String = if (on) "screen on" else "screen off"
 
     const val APPS_END = "apps end"
 

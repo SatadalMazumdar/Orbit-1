@@ -5,8 +5,11 @@ import android.annotation.SuppressLint
 import android.graphics.Rect
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
+import android.net.LocalServerSocket
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
 import android.view.Surface
@@ -15,12 +18,15 @@ import java.io.FileOutputStream
 import java.lang.reflect.InvocationTargetException
 
 /**
- * Orbit's own screen capture for PROTOCOL 24, for phones whose `screenrecord` is missing or crashes (some Realme /
- * OPPO builds ship one that segfaults on start). Started by the PC's adb as the shell user:
- * `exec-out CLASSPATH=<this apk> app_process / dev.orbit.app.mirror.Capture <kbps> <width> <height>` (0 × 0 = the
- * display's own size). Mirrors display 0 into a virtual display backed by an H.264 encoder and writes the encoder's
- * output to stdout as an Annex B stream — the same bytes `screenrecord --output-format=h264 -` writes, so the PC
- * treats both alike. Messages go to stderr; stdout carries video only.
+ * Orbit's own screen capture for PROTOCOL 24. Started by the PC's adb as the shell user:
+ * `exec-out CLASSPATH=<this apk> app_process / dev.orbit.app.mirror.Capture <kbps> <width> <height> [options]`
+ * ([CapturePlan.parse]). Mirrors display 0 into a virtual display backed by an H.264 encoder.
+ *
+ * Without `framed` (what agents before v4.9.2 ask for) stdout is a bare Annex B stream, the bytes `screenrecord
+ * --output-format=h264 -` writes, with an access unit delimiter after each picture. With `framed`, stdout is
+ * [CapturePlan.MAGIC] and then packets that carry each picture's capture time, so the PC can see how far behind the
+ * link is, plus an info packet each second; a control socket ([CapturePlan.CONTROL], relayed by the injector) takes the
+ * PC's bitrate and key frame requests; with `max=N` it follows the screen's rotation by itself. Errors go to stderr.
  *
  * Like the Injector it runs outside any app: framework classes only (hidden APIs through reflection), no AndroidX,
  * no app code. Kept by R8 (proguard-rules.pro: dev.orbit.app.mirror.**).
@@ -28,15 +34,15 @@ import java.lang.reflect.InvocationTargetException
 @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "SoonBlockedPrivateApi", "WrongConstant")
 object Capture {
     private const val DISPLAY = 0
-    private const val FPS = 60
     private const val IFRAME_SECONDS = 10
-    private const val REPEAT_US = 100_000L // a still screen re-sends its picture every 100 ms
+    private const val REPEAT_US = 100_000L // a still screen re-sends its picture every 100 ms (the PC sees the link is alive)
+    private const val ROTATION_POLL_MS = 300L
     private val AUD = byteArrayOf(0, 0, 0, 1, 0x09, 0xF0.toByte()) // access unit delimiter, any slice types
 
     @JvmStatic
     fun main(args: Array<String>) {
         val code = try {
-            run(args)
+            run(CapturePlan.parse(args))
             0
         } catch (t: Throwable) {
             System.err.println("capture stopped: " + describe(t))
@@ -46,82 +52,296 @@ object Capture {
         System.exit(code)
     }
 
-    private fun run(args: Array<String>) {
-        val kbps = args.getOrNull(0)?.toIntOrNull()?.coerceIn(100, 100_000) ?: 6000
-        var w = args.getOrNull(1)?.toIntOrNull() ?: 0
-        var h = args.getOrNull(2)?.toIntOrNull() ?: 0
-        if (w <= 0 || h <= 0) {
-            val (dw, dh) = displaySize()
-            w = dw; h = dh
-        }
-        w = w and 1.inv(); h = h and 1.inv()
-        val stats = args.getOrNull(3) == "stats" // each second to stderr: pictures and the encoder's delay (for tuning)
-        try { if (Looper.getMainLooper() == null) Looper.prepareMainLooper() } catch (_: Throwable) { /* already prepared */ }
+    /** stdout: whole packets, one writer at a time; counts how long writes blocked (the link is full). */
+    private class Sink(private val framed: Boolean) {
+        private val out = FileOutputStream(FileDescriptor.out)
+        private var blockedNs = 0L
 
-        fun format(lowLatency: Boolean) = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
+        @Synchronized fun magic() = out.write(CapturePlan.MAGIC)
+
+        /** An IOException here = the PC went away: the capture ends. */
+        @Synchronized fun packet(type: Int, timeUs: Long, b: ByteArray, n: Int, delayMs: Long = 0) {
+            val t0 = System.nanoTime()
+            if (framed) {
+                out.write(CapturePlan.header(type, n, timeUs, delayMs))
+                out.write(b, 0, n)
+            } else {
+                out.write(b, 0, n)
+                // An access unit delimiter after each picture: its start code tells the PC the picture is whole now,
+                // instead of when the next one comes (up to 100 ms on a still screen).
+                if (type != CapturePlan.CONFIG) out.write(AUD)
+            }
+            out.flush()
+            blockedNs += System.nanoTime() - t0
+        }
+
+        @Synchronized fun takeBlockedMs(): Long = (blockedNs / 1_000_000).also { blockedNs = 0 }
+    }
+
+    /** What the PC asked for over the control socket; the encoder of the moment applies it. */
+    private class Steer(asked: Int) {
+        @Volatile var codec: MediaCodec? = null
+        @Volatile var pcKbps = asked
+        @Volatile var ctlError = "" // why there's no control socket (stderr would land inside the framed stream)
+        @Volatile var connected = false
+        val self = CapturePlan.SelfRate(asked)
+        var applied = asked
+
+        /** Sets the encoder's bitrate to the lower of the PC's wish and the capture's own brake. */
+        @Synchronized fun apply() {
+            val k = minOf(pcKbps, self.kbps)
+            if (k == applied) return
+            applied = k
+            try { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, k * 1000) }) } catch (_: Throwable) {}
+        }
+
+        fun keyFrame() {
+            try { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) } catch (_: Throwable) {}
+        }
+    }
+
+    private fun run(o: CapturePlan.Options) {
+        try { if (Looper.getMainLooper() == null) Looper.prepareMainLooper() } catch (_: Throwable) { /* already prepared */ }
+        val sink = Sink(o.framed)
+        val steer = Steer(o.kbps)
+        if (o.framed) {
+            sink.magic()
+            listen(steer)
+        }
+        val follow = o.framed && o.maxSide > 0
+        var failedSizes = 0 // the biggest sizes, which an encoder refused or failed at before its first picture
+        var step = 0 // the size in use (index into the sizes): stepped down and up by CapturePlan.Fit
+        val fit = CapturePlan.Fit(o.kbps)
+        while (true) {
+            val (dw, dh) = displaySize()
+            val all = when {
+                follow -> CapturePlan.sizes(dw, dh, o.maxSide)
+                o.w > 0 && o.h > 0 -> CapturePlan.sizes(o.w, o.h, 0)
+                else -> CapturePlan.sizes(dw, dh, 0)
+            }
+            if (failedSizes >= all.size) error("no encoder on this phone takes the screen at any size")
+            val at = maxOf(failedSizes, step).coerceAtMost(all.size - 1)
+            val enc = open(all.drop(at), steer.applied, o.fps)
+            val idx = all.indexOf(enc.w to enc.h)
+            if (at == failedSizes) failedSizes = idx // the sizes above the one that started refused it
+            step = idx
+            steer.codec = enc.codec
+            val rotation = if (follow) Thread({ watchRotation(dw, dh, enc.codec) }, "orbit-rotation").apply { isDaemon = true; start() } else null
+            val end = try {
+                pump(enc, sink, steer, o, fit, idx > failedSizes, idx < all.size - 1)
+            } finally {
+                rotation?.interrupt()
+                steer.codec = null
+                enc.close()
+            }
+            when (end) {
+                End.ROTATED -> continue // the screen turned: a new encoder at the new shape (a new config follows)
+                End.FAILED_EARLY -> { // the encoder broke before any picture: smaller
+                    if (idx == failedSizes || idx == all.size - 1) failedSizes = idx + 1 else step = idx + 1
+                    continue
+                }
+                End.SMALLER -> { step = idx + 1; continue } // the link or the encoder can't keep up (a new config follows)
+                End.BIGGER -> { step = idx - 1; continue }
+                End.STOPPED -> return
+            }
+        }
+    }
+
+    private enum class End { ROTATED, FAILED_EARLY, SMALLER, BIGGER, STOPPED }
+
+    /** Moves the encoder's output to the PC until the stream ends; info packets each second (framed). */
+    private fun pump(enc: Encoder, sink: Sink, steer: Steer, o: CapturePlan.Options, fit: CapturePlan.Fit, smaller: Boolean, canShrink: Boolean): End {
+        val info = MediaCodec.BufferInfo()
+        var buf = ByteArray(256 * 1024)
+        var pictures = 0L
+        var secN = 0; var secLag = 0L; var secMax = 0L; var secBytes = 0L; var secAt = System.nanoTime()
+        // Framed and steered (not `fixed`): late pictures are dropped instead of queueing behind each other.
+        val backlog = if (o.framed && !o.fixed) CapturePlan.Backlog() else null
+        var dropped = 0L
+        while (true) {
+            val i = try {
+                enc.codec.dequeueOutputBuffer(info, 100_000)
+            } catch (e: IllegalStateException) {
+                if (pictures == 0L) return End.FAILED_EARLY
+                throw e
+            }
+            if (i >= 0) {
+                val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                if (info.size > 0) {
+                    val bb = enc.codec.getOutputBuffer(i)
+                    if (bb != null) {
+                        if (buf.size < info.size) buf = ByteArray(info.size)
+                        bb.position(info.offset)
+                        bb.get(buf, 0, info.size)
+                    }
+                    enc.codec.releaseOutputBuffer(i, false)
+                    if (bb != null) {
+                        val type = when {
+                            info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0 -> CapturePlan.CONFIG
+                            info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0 -> CapturePlan.KEY
+                            else -> CapturePlan.FRAME
+                        }
+                        val nowUs = System.nanoTime() / 1000
+                        val lag = nowUs - info.presentationTimeUs // capture → encoded, same clock
+                        val verdict = if (type == CapturePlan.CONFIG || backlog == null) CapturePlan.Backlog.Verdict.SEND
+                            else backlog.picture(type == CapturePlan.KEY, lag, nowUs)
+                        if (verdict == CapturePlan.Backlog.Verdict.DROP_ASK_KEY) steer.keyFrame()
+                        if (verdict == CapturePlan.Backlog.Verdict.SEND) {
+                            sink.packet(type, info.presentationTimeUs, buf, info.size, if (type == CapturePlan.CONFIG) 0 else lag / 1000)
+                        }
+                        if (type != CapturePlan.CONFIG) {
+                            pictures++
+                            secN++; secLag += lag; secMax = maxOf(secMax, lag); secBytes += info.size
+                        }
+                    }
+                } else {
+                    enc.codec.releaseOutputBuffer(i, false)
+                }
+                if (eos) return End.ROTATED
+            }
+            val now = System.nanoTime()
+            if (now - secAt >= 1_000_000_000L) {
+                val blocked = sink.takeBlockedMs()
+                if (!o.fixed && steer.self.second(blocked)) steer.apply()
+                val made = (secBytes * 8 * 1_000_000_000L / (now - secAt) / 1000).toInt()
+                val resize = if (o.framed && !o.fixed) fit.second(made, steer.applied, blocked, smaller, if (secN > 0) secLag / secN / 1000 else 0) else null
+                val drops = (backlog?.dropped ?: 0) - dropped
+                dropped = backlog?.dropped ?: 0
+                if (o.framed) {
+                    val json = "{\"enc\":\"${enc.name}\",\"hw\":${enc.hw},\"w\":${enc.w},\"h\":${enc.h},\"fps\":${enc.fps}," +
+                        "\"kbps\":${steer.applied},\"out\":$secN,\"lag\":${if (secN > 0) secLag / secN / 1000 else 0}," +
+                        "\"lagMax\":${secMax / 1000},\"block\":$blocked,\"drop\":$drops,\"made\":$made,\"ctl\":${steer.connected}," +
+                        (if (steer.ctlError.isNotEmpty()) "\"ctlError\":\"${steer.ctlError}\"," else "") +
+                        "\"mono\":${now / 1000},\"wall\":${System.currentTimeMillis()}}"
+                    val b = json.toByteArray()
+                    sink.packet(CapturePlan.INFO, now / 1000, b, b.size)
+                } else if (o.stats && secN > 0) {
+                    System.err.println("stats $secN fps, encoder delay avg ${secLag / secN / 1000} ms max ${secMax / 1000} ms")
+                }
+                secN = 0; secLag = 0; secMax = 0; secBytes = 0; secAt = now
+                when (resize) { // a new encoder at the next size (a new config follows)
+                    CapturePlan.Fit.Resize.SMALLER -> if (canShrink) return End.SMALLER
+                    CapturePlan.Fit.Resize.BIGGER -> return End.BIGGER
+                    null -> Unit
+                }
+            }
+        }
+    }
+
+    /** Ends the encoder's input when the display's size turns (rotation): the pump sees end of stream. */
+    private fun watchRotation(w: Int, h: Int, codec: MediaCodec) {
+        while (true) {
+            try { Thread.sleep(ROTATION_POLL_MS) } catch (_: InterruptedException) { return }
+            val s = try { displaySize() } catch (_: Throwable) { continue }
+            if (s != w to h) {
+                try { codec.signalEndOfInputStream() } catch (_: Throwable) {}
+                return
+            }
+        }
+    }
+
+    /** The control socket: one connection at a time, a line each (`kbps N`, `key`); the injector relays the PC's. */
+    private fun listen(steer: Steer) {
+        val server = try { LocalServerSocket(CapturePlan.CONTROL) } catch (t: Throwable) {
+            steer.ctlError = describe(t).replace('"', '\'').replace('\\', '/'); return
+        }
+        Thread({
+            while (true) {
+                val s = try { server.accept() } catch (_: Throwable) { return@Thread }
+                // Only the injector (the shell user, like this process) steers it; an app on the phone can't.
+                if (runCatching { s.peerCredentials.uid }.getOrNull() != android.os.Process.myUid()) { runCatching { s.close() }; continue }
+                steer.connected = true
+                try {
+                    s.inputStream.bufferedReader().forEachLine { line ->
+                        when (val c = CapturePlan.control(line)) {
+                            is CapturePlan.Control.Kbps -> { steer.pcKbps = c.kbps; steer.apply() }
+                            CapturePlan.Control.Key -> steer.keyFrame()
+                            null -> Unit
+                        }
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    runCatching { s.close() }
+                }
+            }
+        }, "orbit-capture-control").apply { isDaemon = true }.start()
+    }
+
+    /** A running encoder and the display mirrored into it. */
+    private class Encoder(val codec: MediaCodec, val name: String, val hw: Boolean, val w: Int, val h: Int, val fps: Int,
+                          private val surface: Surface, private val mirror: Mirror) {
+        fun close() {
+            try { codec.stop() } catch (_: Throwable) {}
+            try { codec.release() } catch (_: Throwable) {}
+            mirror.close()
+            surface.release()
+        }
+    }
+
+    /**
+     * The first encoder that starts, at the first size it takes: hardware H.264 encoders first, then software ones; each
+     * with real-time and low-latency keys, then without them (some refuse those keys).
+     */
+    private fun open(sizes: List<Pair<Int, Int>>, kbps: Int, fps: Int): Encoder {
+        val errors = ArrayList<String>()
+        for ((w, h) in sizes) {
+            for (ci in encoders()) {
+                for (lowLatency in booleanArrayOf(true, false)) {
+                    var codec: MediaCodec? = null
+                    var surface: Surface? = null
+                    try {
+                        val cap = frameRateCap(ci, w, h, fps)
+                        codec = MediaCodec.createByCodecName(ci.name)
+                        codec.configure(format(w, h, kbps, cap, lowLatency), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                        surface = codec.createInputSurface()
+                        val mirror = Mirror.open(w, h, surface)
+                        try { codec.start() } catch (t: Throwable) { mirror.close(); throw t }
+                        return Encoder(codec, ci.name, hardware(ci), w, h, cap, surface, mirror)
+                    } catch (t: Throwable) {
+                        errors += "${ci.name} ${w}x$h: " + describe(t)
+                        surface?.release()
+                        try { codec?.release() } catch (_: Throwable) {}
+                    }
+                }
+            }
+        }
+        throw IllegalStateException(errors.takeLast(4).joinToString("; "))
+    }
+
+    private fun format(w: Int, h: Int, kbps: Int, fps: Int, lowLatency: Boolean) =
+        MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, kbps * 1000)
-            setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, IFRAME_SECONDS)
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, REPEAT_US)
+            // Frames beyond fps are skipped before the encoder (MediaFormat.KEY_MAX_FPS_TO_ENCODER, API 29; the key
+            // works on older Androids too): a 90 or 120 Hz screen never queues pictures in front of it.
+            setFloat("max-fps-to-encoder", fps.toFloat())
             if (lowLatency) { // each picture out as soon as it's encoded: real time, no B-frames, no look-ahead
                 setInteger(MediaFormat.KEY_PRIORITY, 0)
                 if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
                 if (Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LATENCY, 1)
             }
         }
-        var codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        try {
-            codec.configure(format(true), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        } catch (t: Throwable) { // an encoder that refuses the low-latency keys: without them
-            codec.release()
-            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            codec.configure(format(false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+
+    /** H.264 encoders, hardware first (the list's own order within each group). */
+    private fun encoders(): List<MediaCodecInfo> {
+        val all = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { ci ->
+            ci.isEncoder && ci.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) }
         }
-        val surface = codec.createInputSurface()
-        val mirror = Mirror.open(w, h, surface)
-        codec.start()
-        val out = FileOutputStream(FileDescriptor.out)
-        val info = MediaCodec.BufferInfo()
-        var buf = ByteArray(256 * 1024)
-        var statN = 0; var statLag = 0L; var statMax = 0L; var statAt = System.nanoTime()
-        try {
-            while (true) {
-                val i = codec.dequeueOutputBuffer(info, 500_000)
-                if (i < 0) continue
-                if (info.size > 0) {
-                    val bb = codec.getOutputBuffer(i) ?: run { codec.releaseOutputBuffer(i, false); null }
-                    if (bb != null) {
-                        if (buf.size < info.size) buf = ByteArray(info.size)
-                        bb.position(info.offset)
-                        bb.get(buf, 0, info.size)
-                        codec.releaseOutputBuffer(i, false)
-                        out.write(buf, 0, info.size) // an IOException here = the PC went away: done
-                        // An access unit delimiter after each picture: its start code tells the PC the picture is
-                        // whole now, instead of when the next one comes (up to 100 ms on a still screen).
-                        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) out.write(AUD)
-                        out.flush()
-                        if (stats && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                            val now = System.nanoTime()
-                            val lag = now / 1000 - info.presentationTimeUs // the picture's capture time, same clock
-                            statN++; statLag += lag; statMax = maxOf(statMax, lag)
-                            if (now - statAt >= 1_000_000_000L) {
-                                System.err.println("stats ${statN} fps, encoder delay avg ${statLag / statN / 1000} ms max ${statMax / 1000} ms")
-                                statN = 0; statLag = 0; statMax = 0; statAt = now
-                            }
-                        }
-                    }
-                } else {
-                    codec.releaseOutputBuffer(i, false)
-                }
-                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
-            }
-        } finally {
-            try { codec.stop() } catch (_: Throwable) {}
-            codec.release()
-            mirror.close()
-            surface.release()
-        }
+        return all.filter { hardware(it) } + all.filterNot { hardware(it) }
+    }
+
+    private fun hardware(ci: MediaCodecInfo): Boolean {
+        if (Build.VERSION.SDK_INT >= 29) return ci.isHardwareAccelerated
+        val n = ci.name.lowercase()
+        return !(n.startsWith("omx.google.") || n.startsWith("c2.android.") || n.contains(".sw."))
+    }
+
+    private fun frameRateCap(ci: MediaCodecInfo, w: Int, h: Int, fps: Int): Int {
+        val r = try { ci.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities?.getAchievableFrameRatesFor(w, h) } catch (_: Throwable) { null }
+        return CapturePlan.fpsCap(fps, r?.lower, r?.upper)
     }
 
     /** The default display's logical size, through DisplayManagerGlobal. */

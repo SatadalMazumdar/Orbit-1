@@ -28,6 +28,9 @@ const (
 	pairOfferTimeout = 4 * time.Second
 	offerReuseMin    = time.Minute // an active code with at least this long left is offered as is (the QR beside it keeps working)
 	errNoOrbitPhone  = "Orbit isn't open on that phone"
+	// The iPhone app can't listen for an offer (iOS runs it only while it is open, and it has no listener): it
+	// pairs by scanning the QR code with the Camera, which opens the orbit://pair link in Orbit.
+	errIPhoneOffer = "On an iPhone, scan the QR code with the Camera app instead"
 )
 
 type tailnetPhone struct {
@@ -106,7 +109,8 @@ func (s *Server) offerCode(ip string) string {
 }
 
 // postPairTailnet: POST /api/pair/tailnet {"ip"} (local) → {"ok":true} once the phone shows the question;
-// 400 not a tailnet phone, 409 {"error":"busy"}, 502 Orbit isn't open on that phone.
+// 400 not a tailnet phone, 422 an iPhone (it pairs from the QR code), 409 {"error":"busy"}, 502 Orbit isn't open
+// on that phone.
 func (s *Server) postPairTailnet(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		IP string `json:"ip"`
@@ -122,9 +126,14 @@ func (s *Server) postPairTailnet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip, err := netip.ParseAddr(strings.TrimSpace(in.IP))
-	if err != nil || !ip.Is4() || !IsTailscale(ip) ||
-		!slices.ContainsFunc(phonesOf(st, s.cfg.Get()), func(p tailnetPhone) bool { return p.IP == ip.String() }) {
+	phones := phonesOf(st, s.cfg.Get())
+	i := slices.IndexFunc(phones, func(p tailnetPhone) bool { return err == nil && p.IP == ip.String() })
+	if err != nil || !ip.Is4() || !IsTailscale(ip) || i < 0 {
 		writeErr(w, http.StatusBadRequest, "that address isn't a phone on your tailnet")
+		return
+	}
+	if strings.EqualFold(phones[i].OS, "ios") { // nothing is offered: no code is made or sent for it
+		writeErr(w, http.StatusUnprocessableEntity, errIPhoneOffer)
 		return
 	}
 	self := st.Self.IPv4

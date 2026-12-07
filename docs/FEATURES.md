@@ -15,7 +15,7 @@ listed per platform below; the details for macOS are in [MAC-FEATURES.md](MAC-FE
 | Android 8+ | Supported | GitHub APK (updated by hand) or Google Play build (Play updates it) |
 | Ubuntu 22.04 / 24.04 (amd64, arm64) | Supported | `.deb` or AppImage; see [LINUX.md](LINUX.md) and the [Linux feature matrix](#linux-feature-matrix) |
 | macOS 14+ | Limited | Untested on real hardware; no walk-away lock, no Bluetooth link, several features missing ([MAC.md](MAC.md), [MAC-FEATURES.md](MAC-FEATURES.md)) |
-| iPhone (iOS 17+) | Experimental | Works only while open: device list, battery, lock / sleep / media / power / wake / ring. Not in the App Store |
+| iPhone (iOS 17+) | Experimental | Works only while open: device list, battery, actions, media player and volume, scenes, send text / links, receive clipboard / links / alerts / ring, AI agent questions. Not in the App Store |
 
 Wear OS was dropped; a watch paired over Bluetooth is listed like any other accessory.
 
@@ -49,6 +49,42 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   connecting or a time of day runs actions [PC]
 
 ## Media, volume and audio
+
+- **Voice commands (Windows, off by default).** Say "Orbit, pause", "Hey Orbit, next track", "Orbit, mute and lock
+  the PC", "Orbit, find my phone" or anything the quick launcher can do ("Orbit, open Steam", "Orbit, movie night").
+  An offline speech model on the PC listens to one microphone you pick (earbuds that connect are never used) and acts
+  about half a second after you stop speaking; the island shows a mic and your words as you speak. Say just "Orbit"
+  and it waits for the command. "Orbit, pause" also works in the middle of other speech, while you dictate to another
+  app or talk on a call (only commands Orbit is sure of; a little more processor while someone speaks; can be turned
+  off). When Orbit isn't sure it asks "Did you mean…?" once (answer "yes" or "no", or click) and remembers. *Teach
+  Orbit your voice* learns how it hears you say "Orbit". Each command can be turned off.
+  **Ask Claude** (off by default, needs Claude Code): "Orbit, ask Claude what's the weather in Paris tomorrow?" sends
+  the question to Claude Code on the PC (read-only: it can read files in one folder and search the web) and the
+  answer streams onto the island and is read aloud as it comes, by Windows' own voice or by an optional natural
+  voice that runs offline (a separate download, five female and five male voices; pick the voice and speed, or turn
+  it off); ask a follow-up without "Orbit" for a few seconds after, or say "Orbit, stop".
+  **Speech model**: *Light* (the one voice commands download) or an optional, more accurate *Heavy* one (a 460 MB
+  download; about 1 word in 10 wrong in meetings instead of 1 in 6; about 1.1 GB of memory while voice is on). With
+  Heavy, the light model still does the instant work (spotting "Orbit", the words on the island) and Heavy gives the
+  final reading of each command and question, about 0.4 s later than Light alone, and reads meetings.
+  **Meetings** (never on after a restart): "Orbit, start meeting" and Orbit follows the call, writing down your
+  microphone ("Me") and what the PC plays ("Them") on the PC, with the speech model above. With *Start when a call
+  starts* (on by default, needs voice commands on), a call in Zoom, Teams, Slack, Discord, a browser and other call
+  apps that keeps the microphone 15 s starts it by itself, with "Meeting detected" and **Cancel** on the island; it
+  stops when the call ends. Dictation apps such as Wispr Flow never count. When someone asks you something, "Orbit,
+  answer that" (or *Answer that* in Settings or the quick launcher, or the Orbit hotkey, Alt+Space by default, during
+  a meeting; press it twice to open the launcher) sends the last few minutes to Claude Code and shows a reply you can
+  say, in one to three sentences, on the island; it's never read aloud. Claude looks in your Orbit notes first, then
+  in its folder, and never invents facts; *Instructions for Claude in meetings* (who you are, your role) go with every
+  answer. The transcript stays in memory and is dropped when the meeting ends; a steady pill on the island shows it's
+  listening.
+  **Recording and notes** (off by default; Settings → Voice commands → Recording): *Record meetings* also saves both
+  sides' audio, screenshots of the meeting window when it changes, and the transcript, in Orbit Notes under
+  `Meetings/<date> <time> <title>/`. The island first offers a consent message to copy into the meeting's chat, and with
+  *Ask before recording* (on by default) nothing is saved until you press **Start recording**; **Skip** deletes it.
+  After a meeting with at least a minute of speech, Claude Code writes notes (summary, decisions, action items, open
+  questions) that Orbit saves as `notes.md`, with "Meeting notes saved" and **Open** on the island. Audio and
+  screenshots are deleted after 30 days by default (*Delete recordings after*); the notes stay.
 
 - Play / pause, next, previous, volume, mute on any PC; now playing with art, progress and seek [All]
 - A PC's media is read from the system (Windows media controls; MPRIS on Linux; Music and Spotify on macOS) [PC]
@@ -151,7 +187,11 @@ banner shows while shared. Never over Bluetooth.
 - Control a PC from the phone over Tailscale or the home network: trackpad and touch modes, keyboard with sticky
   modifiers, paste, video off (touchpad only). Home or "Open Orbit" keeps it in a small window with an End button;
   out of sight (another app, phone locked) it ends by itself after 20 seconds [Phone → PC]
-- A phone's screen on a PC over your own adb (Wireless debugging), from the local dashboard only [PC]
+- A phone's screen on a PC over your own adb (Wireless debugging), from the local dashboard only [PC]. With the Orbit
+  app on the phone it records with Orbit's own capture: the quality follows what the Wi-Fi or Tailscale link carries so
+  the picture stays close to real time (on a slow link it drops late pictures, or shrinks the picture, rather than
+  falling seconds behind), it turns with the phone without restarting, and it says so when the phone stops sending or
+  its screen is off. A phone on a USB cable can be used instead of Wi-Fi. Stats (double-click the picture, or More → Show stats) show where the delay goes.
 - There is no phone-to-phone control, and the phone's own screen is never shared with another phone.
 
 ## Island (Windows and macOS)
@@ -170,7 +210,15 @@ charging). On Windows it lives in the taskbar by default: Orbit's tray icon (and
 it is open) is the ring, and the tooltip names the levels. By default the Windows island keeps nothing on screen —
 no tucked-away bar, no pop-up on new songs — and comes out for agents' questions, calls, timers, meetings and
 deliveries. Settings → Island: Battery ring (In the taskbar / On the island / Off), *Show the bar while tucked away*,
-*Pop up on new songs*; the island has three looks (Minimal, Compact, Classic).
+*Pop up on new songs*.
+
+Twenty designs, each on Windows and the Mac (Settings → Island → Design, with a preview of each and *Try it*):
+Minimal (the Windows default), Compact, Classic, Notch (the Mac default), Tab, Ink, Paper, Frost, Outline, Halo,
+Slate, Ember, Mint, Split, Underline, Capsule, Block, Double, Mono and Neon. Every idle bar is small; *Show the
+time* puts the clock in it (Windows, off by default), and *Show the island* turns the island off altogether
+(calls still show; meetings, timers and questions come as notifications). On a Mac with a notch the island stays
+in the notch's black and only widens it as far as its content needs; on other displays it is a small pill in the
+design's colour (docs/SYNC.md 2f).
 
 ## Orbit Notes
 
@@ -218,9 +266,7 @@ Details: [NOTES.md](NOTES.md).
 - iPhone push (Labs, preview, off by default): questions while you're away and calls go to a paired iPhone through
   a push relay, end-to-end encrypted ([PROTOCOL 44](PROTOCOL.md), [spikes/IOS-PUSH.md](spikes/IOS-PUSH.md)). The
   iPhone side isn't built yet [PC]
-- Home Assistant over MQTT: devices, battery and now playing; lock, sleep, media and ring (shutdown only if allowed)
-  [PC]
-- Share local ports: open another PC's `localhost` web app here; run and watch saved commands [PC]
+- Run and watch saved commands on another PC [PC]
 
 ## Dashboard and everyday use
 
@@ -228,6 +274,7 @@ Details: [NOTES.md](NOTES.md).
   typos and delays ("shutdown pc in 30") [PC/Phone]
 - Quick search from anywhere: Alt+Space (Windows) or ⌥Space (macOS) [PC]
 - Onboarding and setup checks (Tailscale, firewall, permissions); What's new; keyboard shortcuts [PC/Phone]
+- Android: every permission on first run's first page (and Settings → Permissions) with Allow all, each optional, under the privacy line (what leaves the phone: docs/TRANSPARENCY.md); no tab asks by itself later [Phone]
 - Theme System / Dark / Light and an accent colour; reduced motion [All]
 - App lock: PIN, Windows Hello or Touch ID on PCs; fingerprint / face / PIN on the phone [PC/Phone]
 

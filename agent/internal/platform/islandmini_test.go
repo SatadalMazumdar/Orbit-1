@@ -50,6 +50,11 @@ func TestTimerPillPhase(t *testing.T) {
 		if p := m.phase(at(13 * time.Second)); p == phaseMini {
 			t.Fatalf("mac %v: island.timerPill off: no pill", mac)
 		}
+		m.feedSteady(true) // listening to a meeting: the owner sees it whatever the setting
+		if p := m.phase(at(13 * time.Second)); p != phaseMini {
+			t.Fatalf("mac %v: a steady pill with island.timerPill off: phase %d", mac, p)
+		}
+		m.feedSteady(false)
 		m.setPrefs(prefs)
 		m.feedMini(false)
 		m.feedCards(at(14*time.Second), nil)

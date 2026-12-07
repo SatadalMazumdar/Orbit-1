@@ -1,7 +1,9 @@
 # Third-party dependency licenses
 
 Audit of every third-party component that Orbit builds with or ships, checked for compatibility with Orbit's
-license, **GPL-3.0-or-later**. Audited on **2026-11-21** against branch `open-source-prep`.
+license, **GPL-3.0-or-later**. Audited on **2026-11-21** against branch `open-source-prep`; re-checked on
+**2026-12-07** against `main` (Go linkage, run-time downloads and the AppImage runtime re-checked; the Android
+dependency tree was not re-resolved, its versions in the catalog are unchanged).
 
 This is an engineering inventory, not legal advice.
 
@@ -41,7 +43,9 @@ grep -rIl -i copyright --exclude-dir=node_modules --exclude-dir=.git .
 
 ### 1. Proprietary Google Play Services and ML Kit libraries in the Android app (conflict)
 
-The release APK links nine artifacts that are not free software:
+The release APK links nine artifacts that are not free software. Both flavours link them (`github`, the APK attached
+to GitHub releases, and `play`, the Google Play bundle): `android/app/build.gradle.kts` declares them with a plain
+`implementation(...)`, not per flavour.
 
 | Artifact | Version | License (from POM) | Why it is there |
 |---|---|---|---|
@@ -70,7 +74,14 @@ Ways to resolve it (pick one):
 - **Ship two flavors**: a `foss` flavor without Play libraries (what F-Droid would build) and a `play` flavor that
   keeps them under a section 7 exception.
 
-### 2. Third-party notices are not shipped with the binaries (attribution obligation)
+### 2. Third-party notices are not shipped with the binaries (attribution obligation; resolved in 5.0.0)
+
+Resolved in 5.0.0: `THIRD_PARTY_NOTICES.md` and `LICENSE` are embedded in the agent (`agent/internal/notices`, shown in
+the dashboard under Settings → About → Open-source licences), in `Orbit.app/Contents/Resources/`, in the .deb
+(`/usr/share/doc/orbit/`, the GPL itself being `/usr/share/common-licenses/GPL-3`) and the AppImage
+(`usr/share/doc/orbit/`), and attached to each GitHub release (`build.sh` copies both into `dist/`). The Android app
+carries `THIRD_PARTY_NOTICES.md` (which has the full Apache-2.0, BSD, MIT, ISC and OFL-1.1 texts), this file and
+`LICENSE` as assets, shown under Settings → About → Open-source licences. What it was:
 
 Not a license conflict, but MIT, BSD, ISC, Apache-2.0 and OFL-1.1 all require their copyright notice / license text
 to accompany binary distributions:
@@ -107,7 +118,8 @@ Not distributed with Orbit, so covered by the GPL-3.0 System Library exception; 
   WebView2 SDK headers. The go-webview2 MIT license covers the Go code; the provenance of the interface layouts was
   not checked further (interface definitions are generally treated as non-copyrightable facts, but this is unverified).
 - `agent/web/static/fonts/geist.woff2`: whether its metadata carries the OFL notice was not checked (the Android TTFs
-  do carry it in their name table). Shipping `GEIST-LICENSE.txt` with releases (item 2) settles it either way.
+  do carry it in their name table). Settled either way since 5.0.0: `THIRD_PARTY_NOTICES.md`, which has the OFL
+  text, ships with every build (item 2).
 - go-winres (build tool, item in Build-time tools): license read from v0.3.3 in the module cache; the version the
   release machine uses was not checked.
 
@@ -126,21 +138,43 @@ Not distributed with Orbit, so covered by the GPL-3.0 System Library exception; 
 
 **Overall verdict:** everything is GPL-3.0-compatible **except the Google Play services / ML Kit libraries in the
 Android app** (item 1). No GPL-2.0-only, AGPL, SSPL, BUSL, Commons Clause, CC-NC/ND, JSON-license, EPL or CDDL
-component was found, and no package without a license. Separately, notices need to ship with the binaries (item 2).
+component was found, and no package without a license. Separately, notices need to ship with the binaries (item 2,
+resolved in 5.0.0).
 
 ## Go modules
 
-From `agent/go.mod` (`go 1.26.0`). Linked per platform (`go list -deps`): Windows: systray, godbus, go-qrcode, x/sys;
-Linux: go-qrcode; macOS: purego, go-qrcode, x/sys.
+From `agent/go.mod` (`go 1.26.0`). Linked per platform (`go list -deps ./cmd/orbit`): Windows: systray, godbus,
+go-qrcode, x/sys; Linux: systray, godbus, go-qrcode, x/sys; macOS: purego, go-qrcode, x/sys.
 
 | Module | Version | License | Direct / indirect | Notes |
 |---|---|---|---|---|
-| `fyne.io/systray` | v1.12.2 | Apache-2.0 | direct | tray icon (Windows) |
+| `fyne.io/systray` | v1.12.2 | Apache-2.0 | direct | tray icon (Windows, Linux) |
 | `github.com/skip2/go-qrcode` | v0.0.0-20200617195104-da1b6568686e | MIT | direct | pairing QR codes, all platforms |
-| `golang.org/x/sys` | v0.49.0 | BSD-3-Clause (+ Google PATENTS grant) | direct | Windows / macOS |
+| `golang.org/x/sys` | v0.49.0 | BSD-3-Clause (+ Google PATENTS grant) | direct | Windows / Linux / macOS |
 | `github.com/ebitengine/purego` | v0.11.3 | Apache-2.0 | indirect | macOS: calls system frameworks without cgo |
-| `github.com/godbus/dbus/v5` | v5.1.0 | BSD-2-Clause | indirect | pulled in by systray; appears in the Windows dependency graph |
+| `github.com/godbus/dbus/v5` | v5.1.0 | BSD-2-Clause | indirect | pulled in by systray; appears in the Windows and Linux dependency graphs |
 | Go standard library / runtime | toolchain | BSD-3-Clause | n/a | compiled into every Go binary |
+
+## Downloaded at run time (not bundled)
+
+Optional voice features on Windows download these from `https://github.com/k2-fsa/sherpa-onnx/releases/download/`
+when the user turns them on, each archive pinned by SHA-256 (`agent/internal/voice/install.go`). None is in any
+Orbit binary; `THIRD_PARTY_NOTICES.md` credits each of them.
+
+| Name | Version / file | License | Notes |
+|---|---|---|---|
+| sherpa-onnx C API | 2.0.3, `sherpa-onnx-v2.0.3-win-x64-shared-MT-Release-lib.tar.bz2` → `sherpa-onnx-c-api.dll` | Apache-2.0 | loaded at run time |
+| ONNX Runtime | `onnxruntime.dll` from the same archive (version not recorded) | MIT | loaded at run time |
+| Parakeet TDT-CTC 110M (light speech model) | `sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8` | CC-BY-4.0 (NVIDIA NeMo and Suno.ai) | voice commands |
+| Silero VAD | v5, `silero_vad_v5.onnx` | MIT (Silero Team) | voice commands |
+| Parakeet TDT 0.6B v2 (heavy speech model) | `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` | CC-BY-4.0 (NVIDIA) | meetings, on request |
+| Supertonic 3 (natural voice) | `sherpa-onnx-supertonic-3-tts-int8-2026-05-11` | model OpenRAIL-M (use restrictions, not free software); code MIT (Supertone Inc.) | on request only; the dashboard names the licence before the download; never bundle it |
+
+The Linux AppImage also starts with the [AppImage type2-runtime](https://github.com/AppImage/type2-runtime), which
+appimagetool prepends at build time (fetched from its releases unless `APPIMAGE_RUNTIME_DIR` is set): MIT, statically
+linking musl (MIT), libfuse (LGPL-2.1), squashfuse (BSD-2-Clause), zstd (BSD-3-Clause) and zlib (zlib). A separate
+executable, not combined with Orbit's code; credited in `THIRD_PARTY_NOTICES.md`. The runtime release used is not
+pinned.
 
 ## npm: dashboard (`agent/web/ui`)
 
@@ -424,6 +458,7 @@ bundled). No custom fonts are bundled. XcodeGen (MIT) is a build tool only. Noth
 | `agent/internal/webview2/` (`edge/`, `internal/w32/`) | [jchv/go-webview2](https://github.com/jchv/go-webview2) at `v0.0.0-20260205173254-56598839c808` | MIT (Copyright 2020 John Chadwick, portions 2017 Serge Zaitsev); `LICENSE` kept in the folder | Orbit changes listed in `agent/internal/webview2/README.md`; `loader/` is Orbit's own code |
 | `agent/internal/webview2/edge/guid.go` | adapted from [go-ole/go-ole](https://github.com/go-ole/go-ole) | MIT (Copyright 2013-2017 Yasuhiro Matsumoto), full text kept in the file header | |
 | `android/gradlew`, `android/gradlew.bat`, `android/gradle/wrapper/gradle-wrapper.jar` | Gradle | Apache-2.0 (SPDX header) | build tooling |
+| `android/app/src/main/java/dev/orbit/app/mirror/ShellContext.kt` (part) | adapted from [scrcpy](https://github.com/Genymobile/scrcpy) `Workarounds.java` / `FakeContext.java` | Apache-2.0 (Copyright 2018 Genymobile, 2018-2026 Romain Vimont); header in the file, notice in `THIRD_PARTY_NOTICES.md` | the rest of `mirror/` uses the same platform APIs as scrcpy but is Orbit's own code (checked 2026-12-07) |
 
 No other third-party copyright headers or copied code were found (search covered `copyright`, `SPDX`, "adapted from",
 "ported from", "derived from", "vendored", "copied from").

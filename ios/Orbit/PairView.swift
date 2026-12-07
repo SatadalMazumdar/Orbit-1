@@ -18,14 +18,18 @@ struct PairView: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
-                Section("PC") {
-                    TextField("Tailscale address (100.x.y.z)", text: $host)
-                        .keyboardType(.numbersAndPunctuation)
+                Section {
+                    TextField("Tailscale address or name", text: $host)
+                        .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     TextField("Pairing code (ABCD-EFGH)", text: $code)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
+                } header: {
+                    Text("PC")
+                } footer: {
+                    Text("The PC's address (100.x.y.z) or name is in the Tailscale app on this iPhone, under the PC.")
                 }
                 if let error {
                     Section { Text(error).foregroundStyle(.red).font(.callout) }
@@ -50,7 +54,7 @@ struct PairView: View {
         }
     }
 
-    private func lookup() async {
+    @MainActor private func lookup() async {
         working = true
         defer { working = false }
         error = nil
@@ -106,67 +110,3 @@ struct ConfirmPairView: View {
     }
 }
 
-struct SettingsView: View {
-    /// What the experimental iPhone app can't do (README "iPhone (experimental)" lists the same).
-    static let iPhoneLimits = [
-        "Runs only while open: no background status, no widgets",
-        "No notification sync, clipboard, links or file sharing",
-        "No calls or SMS from your PCs",
-        "No screen view or remote control",
-        "No left-behind alerts or location sharing",
-        "No Orbit Notes, agent questions or agent calls",
-        "Not in the App Store: sideload it or build it with Xcode",
-    ]
-
-    @EnvironmentObject var store: Store
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section("Paired PCs") {
-                    if store.agents.isEmpty { Text("None yet").foregroundStyle(.secondary) }
-                    ForEach(store.agents) { a in
-                        VStack(alignment: .leading) {
-                            Text(a.name)
-                            Text(a.host).font(.caption.monospaced()).foregroundStyle(.secondary)
-                        }
-                        .swipeActions {
-                            Button("Remove", role: .destructive) { store.unpair(a) }
-                        }
-                    }
-                }
-                Section("This iPhone") {
-                    LabeledContent("Name", value: store.phoneName)
-                    LabeledContent("Orbit id", value: store.phoneId)
-                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                }
-                Section {
-                    HStack {
-                        Text("Orbit for iPhone")
-                        Spacer()
-                        Text("Experimental")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Capsule().fill(Color.orange.opacity(0.18)))
-                            .foregroundStyle(.orange)
-                            .accessibilityLabel("Experimental app")
-                    }
-                    Text("It shows your devices with battery and online state, and runs lock, sleep, media, power, wake and ring while it is open.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Not available on iPhone").font(.footnote.weight(.semibold))
-                        ForEach(SettingsView.iPhoneLimits, id: \.self) { l in
-                            Label(l, systemImage: "minus.circle").font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                } header: {
-                    Text("About")
-                }
-            }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
-    }
-}

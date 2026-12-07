@@ -194,8 +194,8 @@ export function normMac(s: unknown): string {
 
 // ---- trust levels (V3-API 6) ----
 const CONTROL_ALLOW = new Set(['power', 'media', 'ring', 'wake', 'scenes', 'relay']);
-// asked for at every level but "ask" (always allow keeps the level): the screen, and PROTOCOL 28's commands and bridge
-const SCREEN = new Set(['screen_view', 'screen_control', 'commands', 'bridge']);
+// asked for at every level but "ask" (always allow keeps the level): the screen, and PROTOCOL 28's commands
+const SCREEN = new Set(['screen_view', 'screen_control', 'commands']);
 
 // trustPerms: the per-permission table a level stands for (what PATCH /api/paired sends alongside `trust`, so
 // agents that predate trust levels get the same result).

@@ -37,7 +37,8 @@ Opening Orbit from the DMG or Downloads asks once: **Move to Applications** copi
 Orbit doesn't update itself. To update, open the new DMG the same way: Orbit offers to replace the installed app
 in one click.
 
-macOS asks for each permission the first time a feature needs it — never up front:
+Setup's first page lists them all at once, each with its state and **Allow** (macOS's own prompt, or the right
+pane of System Settings); nothing waits for them. Otherwise macOS asks the first time a feature needs one:
 
 | Prompt | When | What breaks without it |
 |---|---|---|
@@ -48,6 +49,7 @@ macOS asks for each permission the first time a feature needs it — never up fr
 | Accessibility | first Lock (and Labs screen control) | Lock falls back to display sleep; remote control |
 | Screen Recording | first Labs screen view | Screen view |
 | Location | first location request (laptops, config `location`) | Location in Find |
+| Local Network (macOS 15+) | first home-network connection, Wake-on-LAN or phone screen over Wi-Fi | Those; Tailscale still works |
 | Keychain | first pairing secret | (asks only for ad-hoc builds after an update) |
 | Touch ID | app lock set to "Touch ID" | PIN is used instead |
 
@@ -66,6 +68,9 @@ A Developer ID signed build keeps them.
 
 1. Open the DMG, drag or *Move to Applications*, launch: menu bar icon appears, window opens, title bar matches
    the dashboard in light and dark mode, window size/position survive a restart.
+   Setup's first page: every permission row shows a state; each **Allow** shows macOS's prompt or opens the pane.
+   Setup → Tailscale: all green with the App Store or Standalone Tailscale app (no `tailscale` CLI installed), and
+   `orbit.log` has `listener: serving on 100.x.y.z:17800`; an iPhone on the same tailnet pairs from the QR.
 2. Popover: click the icon (opens), click again or press Escape (closes), click outside (closes), ⌃⌥O.
 3. Menu: every item; *Open at Login* tick follows System Settings → Login Items.
 4. Pair a phone; from the phone: lock (Accessibility prompt), sleep, volume, mute, media with Music/Spotify open,

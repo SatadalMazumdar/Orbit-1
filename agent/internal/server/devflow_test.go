@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -16,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -248,91 +246,6 @@ func TestRunCommandOnOtherPC(t *testing.T) {
 	}
 }
 
-func TestPortBridge(t *testing.T) {
-	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "hello from %s", r.URL.Path)
-	}))
-	t.Cleanup(app.Close)
-	_, aps, _ := net.SplitHostPort(app.Listener.Addr().String())
-	appPort, _ := strconv.Atoi(aps)
-	a, b, id := twoPCs(t)
-
-	// nothing shared by default
-	w := a.req("GET", "/api/devices/"+id+"/bridge", local, "session", "")
-	var got struct {
-		Ports []int        `json:"ports"`
-		Open  []bridgeInfo `json:"open"`
-	}
-	if json.Unmarshal(w.Body.Bytes(), &got); w.Code != 200 || len(got.Ports) != 0 {
-		t.Fatalf("ports: %d %s", w.Code, w.Body)
-	}
-	if w := a.req("POST", "/api/devices/"+id+"/bridge", local, "session", fmt.Sprintf(`{"port":%d}`, appPort)); w.Code != 403 {
-		t.Errorf("unshared port: %d %s", w.Code, w.Body)
-	}
-	// b shares the port (its own dashboard only; never Orbit's own port)
-	if w := b.req("PUT", "/api/devflow", tsPeer, testKey, `{"bridgePorts":[1]}`); w.Code != 403 {
-		t.Errorf("PUT devflow by a device: %d", w.Code)
-	}
-	if w := b.req("PUT", "/api/devflow", local, "session", `{"bridgePorts":[47800]}`); w.Code != 400 {
-		t.Errorf("own port shared: %d", w.Code)
-	}
-	w = b.req("PUT", "/api/devflow", local, "session", fmt.Sprintf(`{"bridgePorts":[%d,%d]}`, appPort, appPort))
-	if w.Code != 200 || !slices.Equal(b.cfg.Get().Bridge.Ports, []int{appPort}) {
-		t.Fatalf("share: %d %s %v", w.Code, w.Body, b.cfg.Get().Bridge.Ports)
-	}
-
-	// b asks once per device and port, then lets a page open many connections
-	b.setPerm("peer1", auth.PermBridge, auth.Ask)
-	oldC := auth.Consent
-	var asks atomic.Int32
-	auth.Consent = func(peer, perm, detail string) (bool, bool) { asks.Add(1); return perm == auth.PermBridge, false }
-	t.Cleanup(func() { auth.Consent = oldC })
-
-	w = a.req("POST", "/api/devices/"+id+"/bridge", local, "session", fmt.Sprintf(`{"port":%d}`, appPort))
-	var br bridgeInfo
-	if json.Unmarshal(w.Body.Bytes(), &br); w.Code != 200 || br.Port != appPort || br.Local == 0 || br.Local == appPort || br.URL != fmt.Sprintf("http://127.0.0.1:%d", br.Local) {
-		t.Fatalf("open: %d %s", w.Code, w.Body)
-	}
-	cl := &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, Timeout: 10 * time.Second}
-	for i := range 3 {
-		resp, err := cl.Get(br.URL + "/page" + strconv.Itoa(i))
-		if err != nil {
-			t.Fatalf("through the bridge: %v", err)
-		}
-		data, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if string(data) != "hello from /page"+strconv.Itoa(i) {
-			t.Errorf("got %q", data)
-		}
-	}
-	if n := asks.Load(); n != 1 {
-		t.Errorf("asked %d times, want once", n)
-	}
-	// listed, then closed
-	w = a.req("GET", "/api/bridges", local, "session", "")
-	if !strings.Contains(w.Body.String(), fmt.Sprintf(`"local":%d`, br.Local)) {
-		t.Errorf("list: %s", w.Body)
-	}
-	if w := a.req("DELETE", fmt.Sprintf("/api/devices/%s/bridge/%d", id, appPort), local, "session", ""); w.Code != 200 {
-		t.Errorf("close: %d", w.Code)
-	}
-	if _, err := cl.Get(br.URL); err == nil {
-		t.Errorf("still listening after DELETE")
-	}
-
-	// the raw endpoint: PCs only, Upgrade required, shared ports only
-	if w := b.req("GET", fmt.Sprintf("/api/bridge/%d", appPort), tsPeer, testKey, ""); w.Code != http.StatusUpgradeRequired {
-		t.Errorf("no upgrade header: %d", w.Code)
-	}
-	if w := b.req("GET", "/api/bridge/9", tsPeer, testKey, ""); w.Code != 403 {
-		t.Errorf("unshared: %d", w.Code)
-	}
-	phone := b.pair(t, "ph1", "phone", "100.64.1.9")
-	if w := b.req("GET", fmt.Sprintf("/api/bridge/%d", appPort), "100.64.1.9:5000", phone, ""); w.Code != 403 {
-		t.Errorf("phone: %d", w.Code)
-	}
-}
-
 func TestShortcutCodeKind(t *testing.T) {
 	kind, dev, arg, ok := parseShortcutID("code:desk%3A1:VDMgQ29kZQ")
 	if !ok || kind != "code" || dev != "desk:1" || arg != "VDMgQ29kZQ" {
@@ -508,19 +421,17 @@ func TestJobDoneAndNotify(t *testing.T) {
 
 func TestDevFlowSettings(t *testing.T) {
 	e := newEnv(t, nil)
-	if w := e.req("GET", "/api/devflow", local, "session", ""); w.Body.String() != `{"bridgePorts":[],"watchDownloads":false}`+"\n" {
+	if w := e.req("GET", "/api/devflow", local, "session", ""); w.Body.String() != `{"watchDownloads":false}`+"\n" {
 		t.Errorf("defaults %q", w.Body)
 	}
-	for _, bad := range []string{`{"bridgePorts":[0]}`, `{"bridgePorts":[70000]}`} {
-		if w := e.req("PUT", "/api/devflow", local, "session", bad); w.Code != 400 {
-			t.Errorf("%s: %d", bad, w.Code)
-		}
+	if w := e.req("PUT", "/api/devflow", tsPeer, testKey, `{"watchDownloads":true}`); w.Code != 403 {
+		t.Errorf("PUT devflow by a device: %d", w.Code)
 	}
 	old := downloadsDir
 	downloadsDir = t.TempDir
 	t.Cleanup(func() { downloadsDir = old; e.srv.watchDownloads(false) })
-	w := e.req("PUT", "/api/devflow", local, "session", `{"bridgePorts":[3000,5173],"watchDownloads":true}`)
-	if w.Code != 200 || !e.cfg.Get().WatchDownloads || !slices.Equal(e.cfg.Get().Bridge.Ports, []int{3000, 5173}) {
+	w := e.req("PUT", "/api/devflow", local, "session", `{"watchDownloads":true}`)
+	if w.Code != 200 || !e.cfg.Get().WatchDownloads {
 		t.Errorf("put: %d %s", w.Code, w.Body)
 	}
 	if v, _ := downloadWatchOf.Load(e.srv); v == nil || v.(*downloadWatch).stop == nil {
@@ -531,11 +442,11 @@ func TestDevFlowSettings(t *testing.T) {
 func TestNewPermsAsk(t *testing.T) {
 	for _, kind := range []string{"pc", "phone"} {
 		m := auth.DefaultPerms(kind)
-		if m[auth.PermCommands] != auth.Ask || m[auth.PermBridge] != auth.Ask {
+		if m[auth.PermCommands] != auth.Ask {
 			t.Errorf("%s: %v", kind, m)
 		}
 		full := auth.TrustPerms(auth.TrustFull, kind)
-		full[auth.PermBridge] = auth.Allow // "Always allow" keeps the level
+		full[auth.PermCommands] = auth.Allow // "Always allow" keeps the level
 		if lv := auth.TrustOf(full, kind); lv != auth.TrustFull {
 			t.Errorf("%s: %s", kind, lv)
 		}

@@ -12,14 +12,14 @@ import (
 
 // AllPerms lists every permission in display order (PROTOCOL 19.5).
 var AllPerms = []string{PermPower, PermMedia, PermRing, PermWake, PermNotify, PermClipboard, PermFiles, PermTelephony,
-	PermLocation, PermScenes, PermRelay, PermScreenView, PermScreenControl, PermCommands, PermBridge,
+	PermLocation, PermScenes, PermRelay, PermScreenView, PermScreenControl, PermCommands,
 	PermMic, PermListen}
 
 // askFirst are the permissions every trust level but "ask" still asks for by default (screen, saved commands with
-// output, the port bridge, PROTOCOL 28; a phone's mic and listening to this PC, PROTOCOL 29); "Always allow" on the
+// output, PROTOCOL 28; a phone's mic and listening to this PC, PROTOCOL 29); "Always allow" on the
 // prompt sets them to allow without leaving the level.
 func askFirst(p string) bool {
-	return p == PermScreenView || p == PermScreenControl || p == PermCommands || p == PermBridge || p == PermMic ||
+	return p == PermScreenView || p == PermScreenControl || p == PermCommands || p == PermMic ||
 		p == PermListen
 }
 
@@ -39,8 +39,8 @@ func (d Decision) Valid() bool { return d == Allow || d == Ask || d == Deny }
 // IsPC reports whether a device kind is an Orbit agent (a PC), as opposed to a phone, tablet or watch.
 func IsPC(kind string) bool { return kind == "pc" || kind == "laptop" || kind == "server" }
 
-// DefaultPerms are the permissions a newly paired device gets: phones allow everything except screen, commands
-// and bridge (ask) and relay (deny); PCs allow everything except those (ask).
+// DefaultPerms are the permissions a newly paired device gets: phones allow everything except screen, commands,
+// mic and listen (ask) and relay (deny); PCs allow everything except those (ask).
 func DefaultPerms(kind string) map[string]Decision {
 	m := make(map[string]Decision, len(AllPerms))
 	for _, p := range AllPerms {

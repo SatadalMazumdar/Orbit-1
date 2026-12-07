@@ -451,3 +451,15 @@ func TestPairKindFollowsCodeSource(t *testing.T) {
 		t.Fatalf("PC pairing toast: %+v", last)
 	}
 }
+
+// With the Tailscale address only on the network card (Orbit can't read Tailscale itself, so nothing listens on
+// that address), no pairing code is made: the phone would get an address that never answers.
+func TestPairCodeTailscaleUnread(t *testing.T) {
+	e := newEnv(t, func(_ *Options, r *registry.Options) {
+		r.Network = func() model.Network { return model.Network{TailscaleIP: "100.64.0.9"} }
+	})
+	w := e.req("POST", "/api/pair/code", local, "session", "")
+	if w.Code != 503 || !strings.Contains(w.Body.String(), "can't read Tailscale") {
+		t.Fatalf("code with Tailscale unread: %d %s", w.Code, w.Body)
+	}
+}

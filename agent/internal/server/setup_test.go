@@ -298,12 +298,12 @@ func TestPairTailnetOffer(t *testing.T) {
 	dead, _ := net.Listen("tcp4", "127.0.0.1:0") // closed at once: nothing answers there
 	deadAddr := dead.Addr().String()
 	dead.Close()
-	offerTo := ""
+	offerTo, deadPhone := "", "100.64.5.6"
 	stubs := &setupStubs{backend: "Running", cli: "/usr/bin/tailscale"}
 	e := setupEnv(t, stubs, func(o *Options) {
 		o.Setup.PairOfferURL = func(ip string) string {
 			offerTo = ip
-			if ip == "100.64.5.6" { // the offline iPhone: nothing listens
+			if ip == deadPhone { // an offline phone: nothing listens
 				return "http://" + deadAddr + pairOfferPath
 			}
 			return phone.URL + pairOfferPath
@@ -372,7 +372,13 @@ func TestPairTailnetOffer(t *testing.T) {
 	if w := e.req("POST", "/api/pair/tailnet", local, "session", `{"ip":"100.64.5.5"}`); w.Code != 502 || errorOf(t, w) != errNoOrbitPhone {
 		t.Errorf("ignored: %d %s", w.Code, w.Body)
 	}
-	if w := e.req("POST", "/api/pair/tailnet", local, "session", `{"ip":"100.64.5.6"}`); w.Code != 502 || errorOf(t, w) != errNoOrbitPhone {
+	// An iPhone can't take an offer (its app has no listener): it is told to scan the QR code, and nothing is sent.
+	offerTo = ""
+	if w := e.req("POST", "/api/pair/tailnet", local, "session", `{"ip":"100.64.5.6"}`); w.Code != 422 || errorOf(t, w) != errIPhoneOffer || offerTo != "" {
+		t.Errorf("iPhone: %d %s → %q", w.Code, w.Body, offerTo)
+	}
+	deadPhone = "100.64.5.5"
+	if w := e.req("POST", "/api/pair/tailnet", local, "session", `{"ip":"100.64.5.5"}`); w.Code != 502 || errorOf(t, w) != errNoOrbitPhone {
 		t.Errorf("no answer: %d %s", w.Code, w.Body)
 	}
 	if w := e.req("POST", "/api/pair/tailnet", tsPeer, testKey, `{"ip":"100.64.5.5"}`); w.Code != 403 {

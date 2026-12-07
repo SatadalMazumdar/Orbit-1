@@ -382,10 +382,15 @@ func (p *islandPanel) addFill(view ID) {
 func (p *islandPanel) solidFill(c uint32) ID {
 	v := cocoa.Send(cocoa.Send(cocoa.Class("NSView"), "alloc"), "initWithFrame:", cocoa.Rect{})
 	cocoa.Send(v, "setWantsLayer:", true)
-	cocoa.Send(cocoa.Send(v, "layer"), "setBackgroundColor:", cocoa.Get[uintptr](mxColor(c, 1), "CGColor"))
+	setFillColor(v, c)
 	cocoa.Send(v, "setAlphaValue:", float64(0))
 	p.addFill(v)
 	return v
+}
+
+// setFillColor gives fill v (solidFill's) colour c.
+func setFillColor(v ID, c uint32) {
+	cocoa.Send(cocoa.Send(v, "layer"), "setBackgroundColor:", cocoa.Get[uintptr](mxColor(c, 1), "CGColor"))
 }
 
 // frameFills sizes the fills to three windows around the clip's origin.

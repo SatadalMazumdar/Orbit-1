@@ -361,8 +361,11 @@ func (s *Server) setupChecks(ctx context.Context) []setupCheck {
 	// Permissions
 	if !s.opt.Demo {
 		for _, p := range s.opt.OSPerms() {
-			c := setupCheck{ID: "os." + p.ID, Group: "permissions", Title: p.Label, Detail: p.Why, State: stOK}
-			if !p.Granted {
+			c := setupCheck{ID: "os." + p.ID, Group: "permissions", Title: p.Label, Detail: p.Why, State: stOK, Optional: p.Optional}
+			switch {
+			case p.Unknown: // the OS doesn't say: the button shows where to look
+				c.State, c.Fix = stUnknown, fix("os."+p.ID, "Open Settings")
+			case !p.Granted:
 				c.State, c.Fix = stBad, fix("os."+p.ID, "Open Settings")
 			}
 			add(c)

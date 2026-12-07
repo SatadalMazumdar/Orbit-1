@@ -4,12 +4,10 @@
 package dev.orbit.app.ui
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
@@ -47,7 +45,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -137,12 +134,6 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-@SuppressLint("InlinedApi") // only requested on 31+
-private const val BT = Manifest.permission.BLUETOOTH_CONNECT
-
-@SuppressLint("InlinedApi") // only requested on 33+
-private const val NOTIF = Manifest.permission.POST_NOTIFICATIONS
-
 private const val HOME = "home"
 private const val SETTINGS = "settings"
 private const val PERMISSIONS = "permissions"
@@ -181,6 +172,8 @@ private fun OrbitRoot(vm: MainViewModel) {
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     // Permissions (route) opened from Settings goes back there; from anywhere else, Home.
     var permsFromSettings by rememberSaveable { mutableStateOf(false) }
+    // The row Permissions opens at (a feature's notice), or null.
+    var permsFocus by rememberSaveable { mutableStateOf<String?>(null) }
     // Permissions over onboarding (a dialog: onboarding isn't part of the navigation).
     var onboardingPerms by rememberSaveable { mutableStateOf(false) }
     // The guide opened by itself after an update: the last version seen before it ("" = never recorded).
@@ -209,41 +202,29 @@ private fun OrbitRoot(vm: MainViewModel) {
         vm.haptic.collect { if (it == HapticKind.Confirm) haptics.confirm() else haptics.reject() }
     }
 
-    // Bluetooth (Android 12+): ask once on first launch, then a one-line card while denied. Notifications after it.
+    // Permissions are asked on first run's first page (and Settings → Permissions), never on their own when Home opens.
+    // Nearby devices (Android 12+) missing: one dismissible notice on Home that opens the Permissions page at its row.
+    // Adding a Bluetooth device still asks in place (requestBt): that screen can't do anything without it.
     val prefs = remember { UiPrefs.get(context) }
     var btGranted by remember { mutableStateOf(BluetoothCollector.hasPermission(context)) }
-    var btAsked by remember { mutableStateOf(prefs.flag("bt_asked")) }
-    var btCardDismissed by rememberSaveable { mutableStateOf(false) }
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    val askNotificationsOnce: () -> Unit = {
-        if (Build.VERSION.SDK_INT >= 33 && !prefs.flag("notif_asked") &&
-            ContextCompat.checkSelfPermission(context, NOTIF) != PackageManager.PERMISSION_GRANTED) {
-            prefs.setFlag("notif_asked")
-            notifLauncher.launch(NOTIF)
-        }
-    }
-    val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        btGranted = ok
-        if (ok) vm.refresh()
-        askNotificationsOnce()
+    var btNoticeDismissed by remember { mutableStateOf(prefs.flag("bt_notice_dismissed")) }
+    val btAsker = rememberPermAsker()
+    val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        btAsker.noteResults()
+        btGranted = BluetoothCollector.hasPermission(context)
+        if (btGranted) vm.refresh()
     }
     val requestBt: () -> Unit = {
-        if (btAsked && activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, BT)) openAppSettings(context)
-        else {
-            prefs.setFlag("bt_asked")
-            btAsked = true
-            btLauncher.launch(BT)
-        }
-    }
-    val s0 = settings
-    LaunchedEffect(s0?.onboardingDone) {
-        if (s0?.onboardingDone != true) return@LaunchedEffect
-        if (Build.VERSION.SDK_INT >= 31 && !btGranted && !btAsked) requestBt() else askNotificationsOnce()
+        permissionEntries(context).firstOrNull { it.id == "bluetooth" }?.let { e -> btAsker.grant(e) { btLauncher.launch(it) } }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { btGranted = BluetoothCollector.hasPermission(context) }
     val btBanner: (@Composable () -> Unit)? = when {
-        Build.VERSION.SDK_INT >= 31 && !btGranted && !btCardDismissed && btAsked -> {
-            { NoticeCard("Allow Nearby devices to show earbud and watch battery.", "Allow", requestBt, { btCardDismissed = true }) }
+        Build.VERSION.SDK_INT >= 31 && !btGranted && !btNoticeDismissed -> {
+            {
+                NoticeCard("Allow Nearby devices to show earbud and watch battery.", "Permissions",
+                    { permsFromSettings = false; permsFocus = "bluetooth"; route = PERMISSIONS },
+                    { prefs.setFlag("bt_notice_dismissed"); btNoticeDismissed = true })
+            }
         }
         else -> null
     }
@@ -310,7 +291,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                 "pair" -> scan()
                 "add" -> addMode = AddMode.Menu
                 "quick" -> pickShortcut = true
-                "permissions" -> { permsFromSettings = false; route = PERMISSIONS }
+                "permissions" -> { permsFromSettings = false; permsFocus = null; route = PERMISSIONS }
                 else -> { route = SETTINGS; settingsFocus = cmd.id }
             }
         }
@@ -336,6 +317,7 @@ private fun OrbitRoot(vm: MainViewModel) {
     val pendingPhoneNow by vm.pendingPhone.collectAsStateWithLifecycle()
     val current = remember { appVersion(context) }
     val releases = remember { loadReleases(context) }
+    val s0 = settings
     LaunchedEffect(s0?.onboardingDone, pendingPairNow == null && pendingPhoneNow == null) {
         val st = s0 ?: return@LaunchedEffect
         if (!st.onboardingDone) { prefs.setSeenVersion(current); return@LaunchedEffect }
@@ -410,10 +392,10 @@ private fun OrbitRoot(vm: MainViewModel) {
                         screen == SETTINGS && s != null -> SettingsScreen(
                             vm, state, s, onShowSsid, onBack = { route = HOME }, onScan = scan, onAdd = { addMode = AddMode.Menu },
                             onRunSetup = { route = HOME; vm.setOnboarding(false) },
-                            onPermissions = { permsFromSettings = true; route = PERMISSIONS },
+                            onPermissions = { permsFromSettings = true; permsFocus = null; route = PERMISSIONS },
                             focus = settingsFocus, onFocused = { settingsFocus = null },
                         )
-                        screen == PERMISSIONS -> PermissionsScreen(vm) { route = if (permsFromSettings) SETTINGS else HOME }
+                        screen == PERMISSIONS -> PermissionsScreen(vm, permsFocus) { route = if (permsFromSettings) SETTINGS else HOME }
                         else -> HomePager(
                             HomeData(state, s, signals, busy, feedback, pins, calls, ringing, consentList.filter { !TelConsent.expired(it.at) }, toast, undo, retrying),
                             HomeCallbacks(
@@ -471,7 +453,7 @@ private fun OrbitRoot(vm: MainViewModel) {
         val news = remember(since) { Releases.unseen(releases, since, current) }
         GuideDialog(news, { guideSince = null }, onPermissions = {
             guideSince = null
-            if (s?.onboardingDone == true) { permsFromSettings = false; route = PERMISSIONS } else onboardingPerms = true
+            if (s?.onboardingDone == true) { permsFromSettings = false; permsFocus = null; route = PERMISSIONS } else onboardingPerms = true
         })
     }
     if (onboardingPerms) PermissionsDialog(vm) { onboardingPerms = false }
@@ -554,11 +536,3 @@ private fun hasLocation(context: Context) = listOf(Manifest.permission.ACCESS_FI
 private fun hasContacts(context: Context) =
     ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
-private fun openAppSettings(context: Context) {
-    runCatching {
-        context.startActivity(
-            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
-}

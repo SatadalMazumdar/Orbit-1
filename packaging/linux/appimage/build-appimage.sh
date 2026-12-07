@@ -23,7 +23,7 @@ mkdir -p "$DIST"
 DIST="$(cd "$DIST" && pwd)"
 cd "$here/../../../agent"
 
-VERSION="${VERSION:-2.0.0}"
+VERSION="${VERSION:-$(tr -d '[:space:]' <../VERSION)}"
 GO="${GO:-$(command -v go || echo "$HOME/.local/go/bin/go")}"
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1767225600}" # 2026-01-01T00:00:00Z
 TOOL="${APPIMAGETOOL:-$(command -v appimagetool || true)}"
@@ -50,6 +50,9 @@ for arch in "${ARCHES[@]}"; do
   install -m 0644 "$here/../orbit.desktop" "$app/usr/share/applications/orbit.desktop"
   install -m 0644 assets/icon.png "$app/orbit.png"
   install -m 0644 assets/icon.png "$app/usr/share/icons/hicolor/256x256/apps/orbit.png"
+  # Orbit's licence and the licences of what the binary contains.
+  install -Dm 0644 ../LICENSE "$app/usr/share/doc/orbit/LICENSE"
+  install -Dm 0644 ../THIRD_PARTY_NOTICES.md "$app/usr/share/doc/orbit/THIRD_PARTY_NOTICES.md"
   ln -s orbit.png "$app/.DirIcon"
   find "$app" -type d -exec chmod 0755 {} +
   find "$app" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +

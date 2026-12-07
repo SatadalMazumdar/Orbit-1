@@ -2,8 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Every permission below says why Orbit holds it. Optional modules (Calls, Notifications) ask for theirs only
-         when the user turns the module on (OrbitRepository.permissionsFor). -->
+    <!-- Every permission below says why Orbit holds it. All are optional and asked on the Permissions page (first
+         run's first page, Settings → Permissions; ui/Permissions.kt) or when the user turns on the feature that needs
+         it (modules: OrbitRepository.permissionsFor). -->
 
     <!-- Talk to the user's own PCs (Tailscale or the home network). -->
     <uses-permission android:name="android.permission.INTERNET" />

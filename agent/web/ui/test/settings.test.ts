@@ -20,7 +20,7 @@ describe('deep links', () => {
   test('the links other screens use still open the right category', () => {
     // QuickSteps, Home, the palette, the island menu ("settings:island"), the launcher ("settings:pair")
     for (const [to, cat] of [['pair', 'pair'], ['paired', 'paired'], ['perms', 'perms'], ['modules', 'modules'], ['lock', 'lock'],
-      ['labs', 'labs'], ['island', 'island'], ['ha', 'integrations'], ['dev', 'integrations'],
+      ['labs', 'labs'], ['island', 'island'], ['dev', 'integrations'],
       ['pc', 'general'], ['quick', 'general'], ['look', 'look'], ['sync', 'sync'], ['focus', 'focus'], ['clips', 'clips'],
       ['shots', 'clips'], ['pcshots', 'clips'], ['conn', 'conn'], ['about', 'about'], ['notes', 'notes'], ['leave', 'leave'],
       ['popups', 'modules'], ['popups-inorbit', 'modules'], ['popups-quiet', 'modules'], ['i-media', 'island'], ['i-meet', 'island'],
@@ -48,7 +48,8 @@ describe('search', () => {
   test('finds a setting by its keywords and names its category', () => {
     expect(found('dark')).toEqual([['look', ['Theme']]]);
     expect(found('pin')).toEqual([['lock', ['Lock Orbit']]]);
-    expect(found('mqtt')).toEqual([['integrations', ['Home Assistant']]]);
+    expect(found('localhost')).toEqual([]);
+    expect(found('downloads')).toEqual([['integrations', ['Tell my phones when a download finishes']]]);
     expect(found('zoom')).toEqual([['privacy', ['Turn on while I share my screen']]]);
     expect(found('admin')).toEqual([['screen', ['Admin mode']]]);
   });

@@ -189,7 +189,8 @@ func TestMacappZip(t *testing.T) {
 	}
 	wantNames := []string{"Orbit.app/", "Orbit.app/Contents/", "Orbit.app/Contents/Info.plist",
 		"Orbit.app/Contents/MacOS/", "Orbit.app/Contents/MacOS/Orbit",
-		"Orbit.app/Contents/Resources/", "Orbit.app/Contents/Resources/Orbit.icns"}
+		"Orbit.app/Contents/Resources/", "Orbit.app/Contents/Resources/LICENSE", "Orbit.app/Contents/Resources/Orbit.icns",
+		"Orbit.app/Contents/Resources/THIRD_PARTY_NOTICES.md"}
 	if strings.Join(names, " ") != strings.Join(wantNames, " ") {
 		t.Errorf("entries %v\nwant    %v", names, wantNames)
 	}
@@ -198,6 +199,12 @@ func TestMacappZip(t *testing.T) {
 		t.Errorf("executable is not a 2-arch universal binary: %v", err)
 	}
 	readICNS(t, readZip(t, files["Orbit.app/Contents/Resources/Orbit.icns"]))
+	if b := readZip(t, files["Orbit.app/Contents/Resources/THIRD_PARTY_NOTICES.md"]); !bytes.HasPrefix(b, []byte("# Third-party notices")) {
+		t.Errorf("THIRD_PARTY_NOTICES.md starts %.30q", b)
+	}
+	if b := readZip(t, files["Orbit.app/Contents/Resources/LICENSE"]); !bytes.Contains(b, []byte("GNU GENERAL PUBLIC LICENSE")) {
+		t.Errorf("LICENSE starts %.30q", b)
+	}
 
 	plist := plistDict(t, readZip(t, files["Orbit.app/Contents/Info.plist"]))
 	for k, v := range map[string]string{

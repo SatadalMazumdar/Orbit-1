@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"orbit/assets"
+	"orbit/internal/notices"
 )
 
 // defaultEpoch is the build time when SOURCE_DATE_EPOCH isn't set (matches agent/build.sh).
@@ -31,7 +32,8 @@ type bundleFile struct {
 }
 
 // macapp writes out (Orbit-mac.zip): Orbit.app with a universal binary made of the two thin darwin builds, its
-// Info.plist and icon. The zip is reproducible: same inputs and mtime, same bytes. Unsigned; agent/mac/sign.sh
+// Info.plist and icon, and Orbit's licence and the third-party notices in Resources (the copies embedded in the agent,
+// internal/notices). The zip is reproducible: same inputs and mtime, same bytes. Unsigned; agent/mac/sign.sh
 // signs and notarizes it on a Mac.
 func macapp(arm64Path, amd64Path, version, out string, mtime time.Time) error {
 	num := numericVersion(version)
@@ -58,6 +60,8 @@ func macapp(arm64Path, amd64Path, version, out string, mtime time.Time) error {
 		{"Orbit.app/Contents/Info.plist", 0o644, infoPlist(num, os.Getenv("ORBIT_URL"))},
 		{"Orbit.app/Contents/MacOS/Orbit", 0o755, exe},
 		{"Orbit.app/Contents/Resources/Orbit.icns", 0o644, icns},
+		{"Orbit.app/Contents/Resources/LICENSE", 0o644, []byte(notices.Licence)},
+		{"Orbit.app/Contents/Resources/THIRD_PARTY_NOTICES.md", 0o644, []byte(notices.ThirdParty)},
 	}
 	z, err := zipBundle(files, mtime)
 	if err != nil {

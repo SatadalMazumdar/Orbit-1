@@ -1,3 +1,4 @@
 Orbit.xcodeproj/
 Orbit/Info.plist
 build/
+.build/

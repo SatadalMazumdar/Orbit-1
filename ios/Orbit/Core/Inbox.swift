@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Foundation
+
+/// Something a PC sent this iPhone (PROTOCOL 10), shown on Home until the user acts on it. Nothing is applied by
+/// itself: a clip is copied, a link opened, only when the user taps it.
+struct Received: Identifiable, Equatable {
+    enum Kind: Equatable { case clipboard, link, text, alert, file }
+    var id: String
+    var kind: Kind
+    var from: String
+    var title: String
+    var text: String
+    /// A one-time code or other secret: no preview, and the copy expires.
+    var sensitive: Bool
+    var time: Date
+}
+
+/// The iPhone's side of the PCs' message queue. iOS suspends the app in the background, so it reads the queue
+/// (`GET /api/inbox`) only while it is open; messages wait on the PC for up to 10 minutes (ring: 2 minutes).
+struct InboxState: Equatable {
+    private(set) var received: [Received] = []
+    private(set) var ringingFrom: String?
+    private(set) var ringUntil: Date?
+    private var seen: [String] = []
+
+    static let keep = 20
+    static let ringFor: TimeInterval = 30
+
+    /// Applies new messages (several PCs may deliver the same one: deduplicated by id).
+    mutating func apply(_ msgs: [Msg], now: Date) {
+        for m in msgs where !seen.contains(m.id) {
+            seen.append(m.id)
+            if seen.count > 500 { seen.removeFirst(seen.count - 500) }
+            let from = m.fromName?.isEmpty == false ? m.fromName! : "Your PC"
+            let time = IDs.parseDate(m.time) ?? now
+            let b = m.body ?? MsgBody()
+            switch m.type {
+            case "clipboard":
+                guard let t = b.text, !t.isEmpty else { continue }
+                add(Received(id: m.id, kind: .clipboard, from: from, title: "Clipboard", text: t, sensitive: b.sensitive ?? false, time: time))
+            case "share":
+                switch b.kind {
+                case "url":
+                    guard let u = b.url, Self.isWebLink(u) else { continue }
+                    add(Received(id: m.id, kind: .link, from: from, title: b.title ?? "Link", text: u, sensitive: false, time: time))
+                case "text":
+                    guard let t = b.text, !t.isEmpty else { continue }
+                    add(Received(id: m.id, kind: .text, from: from, title: "Text", text: t, sensitive: false, time: time))
+                case "file":
+                    add(Received(id: m.id, kind: .file, from: from, title: "File", text: "Files can't be received on iPhone yet. Send it to a PC instead.", sensitive: false, time: time))
+                default:
+                    continue
+                }
+            case "alert":
+                let title = b.title ?? "Alert"
+                add(Received(id: m.id, kind: .alert, from: from, title: title, text: b.text ?? "", sensitive: false, time: time))
+            case "ring":
+                guard b.target == nil, now.timeIntervalSince(time) < 120 else { continue } // an accessory's ring isn't ours
+                ringingFrom = from
+                ringUntil = now.addingTimeInterval(Self.ringFor)
+            case "ring_stop":
+                guard b.target == nil else { continue }
+                stopRinging()
+            default:
+                continue
+            }
+        }
+    }
+
+    mutating func stopRinging() {
+        ringingFrom = nil
+        ringUntil = nil
+    }
+
+    /// Whether the ring is still on at `now` (it stops by itself after 30 s, like on Android).
+    func isRinging(_ now: Date) -> Bool {
+        guard let u = ringUntil else { return false }
+        return now < u
+    }
+
+    mutating func remove(_ id: String) {
+        received.removeAll { $0.id == id }
+    }
+
+    private mutating func add(_ r: Received) {
+        received.insert(r, at: 0)
+        if received.count > Self.keep { received.removeLast(received.count - Self.keep) }
+    }
+
+    /// Links open only http(s) (PROTOCOL 19.6), and only when the user taps them.
+    static func isWebLink(_ s: String) -> Bool {
+        guard s.count <= 4096, let u = URL(string: s), let scheme = u.scheme?.lowercased(), let host = u.host, !host.isEmpty else { return false }
+        return scheme == "https" || scheme == "http"
+    }
+
+    /// A message from this iPhone (the agent fills in `from` and `fromName`; PROTOCOL 19.3).
+    static func outgoing(type: String, to: String, body: MsgBody, from: String, now: Date) -> Msg {
+        Msg(id: IDs.hex(8), type: type, from: from, fromName: nil, to: to, time: IDs.iso(now), body: body)
+    }
+
+    /// What the iPhone sends for a piece of text: a web link goes as a link (the PC offers to open it), anything
+    /// else as clipboard text.
+    static func outgoingText(_ text: String, to: String, from: String, now: Date) -> Msg {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.contains(where: { $0.isWhitespace }), isWebLink(t) {
+            return outgoing(type: "share", to: to, body: MsgBody(kind: "url", url: t), from: from, now: now)
+        }
+        return outgoing(type: "clipboard", to: to, body: MsgBody(text: text), from: from, now: now)
+    }
+}

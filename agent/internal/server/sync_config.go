@@ -11,6 +11,7 @@ import (
 
 	"orbit/internal/config"
 	"orbit/internal/model"
+	"orbit/internal/platform"
 )
 
 // islandPut is "island" in PUT /api/config (docs/SYNC.md 1). Absent members stay as they are;
@@ -36,7 +37,9 @@ type islandPut struct {
 	Deliveries     *bool           `json:"deliveries"`     // PROTOCOL 38
 	DeliveryStyle  *string         `json:"deliveryStyle"`  // PROTOCOL 38: bar | steps | wide
 	TimerPill      *bool           `json:"timerPill"`      // the timer pill (docs/SYNC.md 2d)
-	Layout         *string         `json:"layout"`         // the Windows island's look (config.Layouts)
+	Layout         *string         `json:"layout"`         // the Windows island's look before designs (config.Layouts)
+	Design         *string         `json:"design"`         // the island's look (config.Designs, docs/SYNC.md 2f)
+	ShowTime       *bool           `json:"showTime"`       // the tucked-away bar shows the time
 	BatteryRing    *bool           `json:"batteryRing"`    // the battery ring (docs/SYNC.md 2e)
 	BatteryRingAt  *string         `json:"batteryRingAt"`  // where it shows: island | taskbar (config.RingPlaces)
 	FloatShortcuts *bool           `json:"floatShortcuts"` // the shortcuts in their own pill beside the island
@@ -104,6 +107,9 @@ func (p *islandPut) check() string {
 	if p.Layout != nil && !config.ValidLayout(*p.Layout) {
 		return "island.layout must be one of " + strings.Join(config.Layouts, ", ")
 	}
+	if p.Design != nil && !config.ValidDesign(*p.Design) {
+		return "island.design must be one of " + strings.Join(config.Designs, ", ")
+	}
 	if p.BatteryRingAt != nil && !config.ValidRingPlace(*p.BatteryRingAt) {
 		return "island.batteryRingAt must be one of " + strings.Join(config.RingPlaces, ", ")
 	}
@@ -151,9 +157,13 @@ func (p *islandPut) apply(c *config.Island) {
 		on := *p.TimerPill
 		c.TimerPill = &on
 	}
-	if p.Layout != nil {
-		c.Layout = *p.Layout
+	switch { // the design and the layout it builds on go together; a layout alone (an older dashboard) is its design
+	case p.Design != nil:
+		c.Design, c.Layout = *p.Design, platform.IslandDesignLayout(*p.Design)
+	case p.Layout != nil:
+		c.Layout, c.Design = *p.Layout, *p.Layout
 	}
+	setBool(&c.ShowTime, p.ShowTime)
 	if p.BatteryRing != nil {
 		on := *p.BatteryRing
 		c.BatteryRing = &on

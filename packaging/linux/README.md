@@ -31,7 +31,7 @@ Orbit doesn't update itself: apt updates the package from a new `.deb`, an AppIm
 | `/usr/share/applications/orbit-dial.desktop` | hidden `tel:` handler: `orbit dial %u` places the call on the phone |
 | `/usr/share/icons/hicolor/*/apps/orbit.png` | icon |
 | `/usr/share/orbit/60-orbit-uinput.rules` | optional udev rule, not active (below) |
-| `/usr/share/doc/orbit/` | `copyright` (DEP-5, GPL-3), `changelog.Debian.gz` |
+| `/usr/share/doc/orbit/` | `copyright` (DEP-5, GPL-3+), `THIRD_PARTY_NOTICES.md`, `changelog.Debian.gz` |
 
 Depends only on `xdg-utils`. Recommends the portals, GStreamer + PipeWire, clipboard tools (`wl-clipboard`,
 `xclip`), `pipewire-pulse | pulseaudio-utils`, `wireplumber`, `zenity` and the AppIndicator extension (tray icon

@@ -17,8 +17,8 @@ import (
 // The island's slim layouts (island.layout minimal / compact, IslandLayouts; classic is mediaisland_windows.go's
 // own card):
 //
-//	minimal bar   ( ◉ Midnight City                    ◎ )      what plays, a waiting card or the date; the ring
-//	compact bar   ( ◎ )                                         just the battery ring
+//	minimal bar   ( ◉ Midnight City                    ◎ )      what plays or a waiting card; the ring
+//	any bar       ( 14:05 ◎ )   ( ◎ )   ( ━ )                    the time (island.showTime), the ring, or the plain bar
 //	open          (🔒 ☾ 🔔 ▢)  ( [art] Midnight City      ⏮ ⏯ ⏭  ◎ ⚙ )
 //	                           (       M83 · on Pixel 8              )
 //	                           (       ━━━━━━━━━━──────              )
@@ -150,21 +150,27 @@ func mediaRing(c *pillCanvas, px []uint32, r rect, lk islandLook) {
 	}
 }
 
-// mediaBarLayout draws the slim bar (minimal: what plays, a waiting card or the date, and the ring; compact: the
-// ring alone) and returns its labels, and the art's rect when what plays shows (drawn by mediaRender).
+// mediaBarLayout draws the bar while it holds something (mediaBarSlim) and returns its labels, and the art's rect
+// when what plays shows (drawn by mediaRender): a minimal-type bar shows what plays or a waiting card; with
+// island.showTime the time; the battery ring at the right (alone: centred).
 func mediaBarLayout(px []uint32, W, H int32, lk islandLook, now time.Time) ([]label, rect, bool) {
 	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
 	right := W - s(12)
+	t := mediaBarTime(now)
+	content := t != "" || mediaLayout() == LayoutMinimal && (mw.item != nil || len(mw.cards) > 0)
 	if mediaRingOn() {
 		d := H - 2*s(4)
 		r := rect{W - s(5) - d, (H - d) / 2, W - s(5), (H-d)/2 + d}
-		if mediaLayout() == LayoutCompact {
+		if !content {
 			r = rect{(W - d) / 2, (H - d) / 2, (W-d)/2 + d, (H-d)/2 + d}
 		}
 		mediaRing(&mw.pillCanvas, px, r, lk)
 		right = r.Left - s(8)
 	}
-	if mediaLayout() == LayoutCompact {
+	if t != "" { // the time, centred in what the ring leaves
+		return []label{{mfChip, lk.fg, t, rect{0, 0, right + s(12), H}, dtText | dtCenter}}, rect{}, false
+	}
+	if mediaLayout() != LayoutMinimal {
 		return nil, rect{}, false
 	}
 	it := mw.item
@@ -183,11 +189,7 @@ func mediaBarLayout(px []uint32, W, H int32, lk islandLook, now time.Time) ([]la
 		}
 		return []label{{mfChip, col, mediaName(it), rect{art.Right + s(8), 0, right, H}, dtText}}, art, true
 	}
-	if b, ok := batteryLowest(mw.batts); ok && mediaRingOn() { // nothing else to say: a battery running low
-		t := CleanDisplay(b.Name, 16) + " " + strconv.Itoa(b.Level) + "%"
-		return []label{{mfChip, batteryColor(b, lk), t, rect{s(12), 0, right, H}, dtText}}, rect{}, false
-	}
-	return []label{{mfChip, lk.sub, currentIslandIdle(now).Title, rect{s(12), 0, right, H}, dtText}}, rect{}, false
+	return nil, rect{}, false
 }
 
 // mediaSlimLayout lays the open island's media part out (mSlimExpH from oy): the art, the text column, ⏮ ⏯ ⏭,
@@ -329,7 +331,7 @@ func slimCardButtons(c IslandCard, W int32) ([]int32, bool) {
 // cardSlim: the card shows in the slim layout's one-line section (cards with progress keep their own).
 func cardSlim(c IslandCard) bool {
 	_, prog := cardProgress(c)
-	return mediaSlim() && !prog && !cardWide(c)
+	return mediaSlim() && !prog && !cardWide(c) && !cardAnswer(c)
 }
 
 // mediaSlimCardSection lays out and draws the first island card in a slim layout: a round icon, the title and

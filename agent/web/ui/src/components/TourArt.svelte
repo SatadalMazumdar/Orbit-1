@@ -980,50 +980,6 @@
         {@render feed(42, 66, 28, 42, false)}
       </g>
     </svg>
-  {:else if id === 'home'}
-    <!-- Works with Home Assistant: your Orbit devices flow into Home Assistant as entities; an automation flips
-         lock.desk and the desk PC locks -->
-    <svg viewBox="0 0 360 220">
-      {#each ['M126 62 C 150 62, 150 102, 168 104', 'M126 112 C 146 112, 150 108, 168 108', 'M126 162 C 150 162, 150 114, 168 112'] as d, k (k)}
-        <path class="link" {d} />
-      {/each}
-      {#each [['pc', 'Desk', ''], ['phone', 'Pixel', '82%'], ['headphones', 'Buds', 'In ear']] as [ic, nm, st], k (k)}
-        {@const y = 42 + k * 50}
-        <g class="home-t t{k}">
-          <rect class="rowbg" x="20" {y} width="104" height="40" rx="12" />
-          <circle class="btnc" cx="40" cy={y + 20} r="12" />
-          <g class="gl2">{@render ico(ic, 33, y + 13, 14)}</g>
-          <text class="rown" x="58" y={y + 18}>{nm}</text>
-          {#if st}<text class="nm" x="58" y={y + 31}>{st}</text>
-          {:else}<text class="nm home-s0" x="58" y={y + 31}>Online</text><text class="stx home-s1" x="58" y={y + 31}>Locked</text>{/if}
-        </g>
-      {/each}
-      {#each [0, 1, 2] as k (k)}<circle class="home-pk p{k}" cx="0" cy="0" r="3" />{/each}
-      <circle class="home-back" cx="0" cy="0" r="3" />
-
-      <circle class="home-glow" cx="198" cy="108" r="28" />
-      <g class="home-hub">
-        <circle class="glass" cx="198" cy="108" r="28" />
-        <g class="gl2">{@render ico('home', 184, 94, 28)}</g>
-      </g>
-      <text class="nm" x="198" y="152" text-anchor="middle">Home Assistant</text>
-      <path class="link" d="M228 108 H246" />
-
-      <rect class="glass" x="248" y="34" width="104" height="148" rx="12" />
-      <text class="chip2" x="258" y="51">Entities</text>
-      {#each ['lock.desk', 'sensor.pixel_battery', 'media_player.desk', 'button.ring_buds'] as e, k (k)}
-        {@const y = 60 + k * 28}
-        <g class="home-e e{k}">
-          <rect class="rowbg" x="254" {y} width="92" height="22" rx="7" />
-          <text class="home-et mono" x="259" y={y + 14}>{e}</text>
-          {#if k === 0}
-            <rect class="qoff" x="324" y={y + 6} width="17" height="10" rx="5" />
-            <rect class="qon home-on" x="324" y={y + 6} width="17" height="10" rx="5" />
-            <circle class="home-kn" cx="336" cy={y + 11} r="3.5" />
-          {/if}
-        </g>
-      {/each}
-    </svg>
   {:else if wall}
     <!-- And everything else: a wall of feature chips pops in, then gently breathes (HTML, for crisp text) -->
     <ul class="wall" aria-label="Also in Orbit">
@@ -1886,51 +1842,6 @@
     0%, 68% { opacity: 0; transform: translateY(8px) scale(.9); animation-timing-function: cubic-bezier(.34, 1.56, .64, 1); }
     76%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; }
   }
-
-  /* ---- home: works with Home Assistant ---- */
-  .home-t { animation-duration: var(--T); animation-iteration-count: infinite; animation-fill-mode: both; }
-  .home-t.t0 { animation-name: home-t0; } .home-t.t1 { animation-name: home-t1; } .home-t.t2 { animation-name: home-t2; }
-  @keyframes home-t0 { 0%, 1% { opacity: 0; transform: scale(.85); animation-timing-function: cubic-bezier(.34, 1.56, .64, 1); } 8%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-  @keyframes home-t1 { 0%, 4% { opacity: 0; transform: scale(.85); animation-timing-function: cubic-bezier(.34, 1.56, .64, 1); } 11%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-  @keyframes home-t2 { 0%, 7% { opacity: 0; transform: scale(.85); animation-timing-function: cubic-bezier(.34, 1.56, .64, 1); } 14%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-  .home-pk, .home-back { fill: var(--live); filter: drop-shadow(0 0 3px var(--live)); opacity: 0; animation-duration: var(--T); animation-timing-function: var(--io); animation-iteration-count: infinite; animation-fill-mode: both; }
-  .home-pk.p0 { animation-name: home-p0; } .home-pk.p1 { animation-name: home-p1; } .home-pk.p2 { animation-name: home-p2; }
-  .home-back { animation-name: home-back; }
-  @keyframes home-p0 {
-    0%, 14% { transform: translate(126px, 62px); opacity: 0; } 16% { transform: translate(126px, 62px); opacity: 1; }
-    23% { transform: translate(168px, 104px); opacity: 1; } 26%, 100% { transform: translate(168px, 104px) scale(2.5); opacity: 0; }
-  }
-  @keyframes home-p1 {
-    0%, 18% { transform: translate(126px, 112px); opacity: 0; } 20% { transform: translate(126px, 112px); opacity: 1; }
-    27% { transform: translate(168px, 108px); opacity: 1; } 30%, 100% { transform: translate(168px, 108px) scale(2.5); opacity: 0; }
-  }
-  @keyframes home-p2 {
-    0%, 22% { transform: translate(126px, 162px); opacity: 0; } 24% { transform: translate(126px, 162px); opacity: 1; }
-    31% { transform: translate(168px, 112px); opacity: 1; } 34%, 100% { transform: translate(168px, 112px) scale(2.5); opacity: 0; }
-  }
-  @keyframes home-back {
-    0%, 68% { transform: translate(168px, 104px); opacity: 0; } 70% { transform: translate(168px, 104px); opacity: 1; }
-    77% { transform: translate(126px, 62px); opacity: 1; } 80%, 100% { transform: translate(126px, 62px) scale(2.5); opacity: 0; }
-  }
-  .home-hub { animation: home-hub var(--T) infinite both; }
-  @keyframes home-hub { 0%, 29% { transform: none; } 33% { transform: scale(1.1); } 38%, 100% { transform: none; } }
-  .home-glow { fill: none; stroke: var(--live); stroke-width: 2; opacity: 0; animation: home-glow var(--T) var(--out) infinite both; }
-  @keyframes home-glow { 0%, 30% { opacity: 0; transform: scale(1); } 32% { opacity: .9; } 46%, 100% { opacity: 0; transform: scale(1.45); } }
-  .home-e { animation-duration: var(--T); animation-iteration-count: infinite; animation-fill-mode: both; }
-  .home-e.e0 { animation-name: home-e0; } .home-e.e1 { animation-name: home-e1; } .home-e.e2 { animation-name: home-e2; } .home-e.e3 { animation-name: home-e3; }
-  @keyframes home-e0 { 0%, 36% { opacity: 0; transform: translateX(-6px); animation-timing-function: cubic-bezier(.2, .8, .2, 1); } 42%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-  @keyframes home-e1 { 0%, 41% { opacity: 0; transform: translateX(-6px); animation-timing-function: cubic-bezier(.2, .8, .2, 1); } 47%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-  @keyframes home-e2 { 0%, 46% { opacity: 0; transform: translateX(-6px); animation-timing-function: cubic-bezier(.2, .8, .2, 1); } 52%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-  @keyframes home-e3 { 0%, 51% { opacity: 0; transform: translateX(-6px); animation-timing-function: cubic-bezier(.2, .8, .2, 1); } 57%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-  .home-et { fill: var(--text); font-size: 6.8px; }
-  .home-on { animation: home-on var(--T) var(--io) infinite both; }
-  @keyframes home-on { 0%, 64% { opacity: 0; } 68%, 100% { opacity: 1; } }
-  .home-kn { fill: var(--surface); stroke: var(--line); stroke-width: .8; animation: home-kn var(--T) var(--io) infinite both; }
-  @keyframes home-kn { 0%, 64% { transform: translateX(-6.5px); } 68%, 100% { transform: none; } }
-  .home-s0 { opacity: 0; animation: home-s0 var(--T) infinite both; }
-  @keyframes home-s0 { 0%, 77.9% { opacity: 1; } 78%, 100% { opacity: 0; } }
-  .home-s1 { animation: home-s1 var(--T) infinite both; }
-  @keyframes home-s1 { 0%, 77.9% { opacity: 0; } 78%, 100% { opacity: 1; } }
 
   /* ---- last: the feature wall (HTML chips: pop in once, staggered over ~40 % of a loop, then breathe) ---- */
   .wallart { display: grid; align-content: center; container-type: inline-size; }

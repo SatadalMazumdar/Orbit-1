@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Foundation
+
+// Wire models: the subset of docs/PROTOCOL.md 3, 10, 16, 22 and docs/V3-API.md 3 the iPhone app reads. Every field the
+// app doesn't strictly need is optional, so newer agents with more fields still decode. Foundation only: this folder
+// (Orbit/Core) also builds and runs its tests on Linux (ios/Package.swift).
+
+struct Battery: Codable, Hashable {
+    var level: Int?
+    var charging: Bool?
+    var plugged: Bool?
+}
+
+struct Network: Codable, Hashable {
+    var type: String?
+    var ssid: String?
+    var tailscaleIp: String?
+    var latencyMs: Int?
+}
+
+/// What a device is playing (PROTOCOL 22.1).
+struct Media: Codable, Hashable {
+    var app: String?
+    var title: String?
+    var artist: String?
+    var album: String?
+    var state: String?
+    var positionMs: Int?
+    var durationMs: Int?
+    var canPrev: Bool?
+    var canNext: Bool?
+    var canSeek: Bool?
+    var output: String?
+
+    var isPlaying: Bool { state == "playing" }
+    /// "Song · Artist", or the app's name when the track has no title.
+    var line: String {
+        let parts = [title, artist].compactMap { $0?.isEmpty == false ? $0 : nil }
+        return parts.isEmpty ? (app ?? "") : parts.joined(separator: " · ")
+    }
+}
+
+struct Volume: Codable, Hashable {
+    var level: Int
+    var muted: Bool?
+}
+
+struct Pending: Codable, Hashable {
+    var action: String
+    var at: String?
+}
+
+struct CustomAction: Codable, Hashable {
+    var id: String
+    var label: String
+}
+
+struct Device: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var kind: String?
+    var os: String?
+    var source: String?
+    var agent: Bool?
+    var online: Bool?
+    var host: String?
+    var port: Int?
+    var battery: Battery?
+    var network: Network?
+    var parentId: String?
+    var connected: Bool?
+    var actions: [String]?
+    var customActions: [CustomAction]?
+    var caps: [String]?
+    var primary: String?
+    var note: String?
+    var hidden: Bool?
+    var pending: Pending?
+    var keepAwake: Bool?
+    var powerSaver: Bool?
+    var volume: Volume?
+    var media: Media?
+
+    var isOnline: Bool { online ?? false }
+    var isAccessory: Bool { parentId != nil || source == "accessory" }
+    var isAgent: Bool { agent ?? false }
+}
+
+struct DevicesResponse: Codable {
+    var `self`: String?
+    var devices: [Device]
+}
+
+struct Ping: Codable {
+    var app: String
+    var id: String
+    var name: String?
+    var kind: String?
+    var os: String?
+    var version: String?
+}
+
+struct PairRequest: Codable {
+    var code: String
+    var id: String
+    var name: String
+    var kind: String
+    var os: String
+}
+
+struct PairResponse: Codable {
+    var token: String
+    var agentId: String
+    var agentName: String
+}
+
+struct ActionRequest: Codable {
+    var action: String
+    var value: Int?
+    var actionId: String
+}
+
+struct ActionResponse: Codable {
+    var ok: Bool?
+    var action: String?
+    var message: String?
+}
+
+/// `POST /api/media` (PROTOCOL 22.2).
+struct MediaRequest: Codable {
+    var action: String
+}
+
+struct Report: Codable {
+    var id: String
+    var name: String
+    var kind: String
+    var os: String
+    var version: String
+    var battery: Battery?
+    var time: String
+}
+
+/// Scenes (PROTOCOL 16): named lists of actions, merged from every online agent.
+struct SceneStep: Codable, Hashable {
+    var deviceId: String
+    var action: String
+    var delaySec: Int?
+}
+
+struct SceneInfo: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var icon: String?
+    var steps: [SceneStep]
+
+    /// A scene with a power-off step needs a confirmation as a whole (PROTOCOL 16).
+    var isDestructive: Bool { steps.contains { Actions.destructive.contains($0.action) } }
+}
+
+struct ScenesResponse: Codable {
+    var scenes: [SceneInfo]
+}
+
+/// AI agents' messages (docs/NOTES.md 6): alerts, questions the agent waits on, reports.
+struct AgentMsg: Codable, Hashable, Identifiable {
+    var id: String
+    var kind: String?
+    var agent: String?
+    var title: String?
+    var body: String?
+    var options: [String]?
+    var allowText: Bool?
+    var urgent: Bool?
+    var state: String?
+    var answer: String?
+    var answeredBy: String?
+    var expires: String?
+    var device: String?
+    var created: String?
+    var read: Bool?
+
+    var isQuestion: Bool { kind == "question" }
+    var isOpen: Bool { isQuestion && state == "open" }
+    /// A text box is offered when the agent allows it, and always for a question without answer buttons.
+    var takesText: Bool { (allowText ?? false) || (options ?? []).isEmpty }
+}
+
+struct AgentMsgList: Codable {
+    var messages: [AgentMsg]
+    var unread: Int?
+}
+
+struct AnswerRequest: Codable {
+    var answer: String
+}
+
+/// The body of a message (PROTOCOL 10). One flat struct: each type uses some of these fields.
+struct MsgBody: Codable, Hashable {
+    var text: String?
+    var sensitive: Bool?
+    var kind: String?
+    var url: String?
+    var title: String?
+    var target: String?
+}
+
+/// A message envelope (PROTOCOL 10). The agent sets `from`/`fromName` itself for messages a device posts.
+struct Msg: Codable, Hashable {
+    var id: String
+    var type: String
+    var from: String?
+    var fromName: String?
+    var to: String
+    var time: String?
+    var body: MsgBody?
+}
+
+struct InboxResponse: Codable {
+    var msgs: [Msg]
+}
+
+/// A PC or Mac this iPhone is paired with (its token lives in the Keychain, not here).
+struct PairedAgent: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var host: String
+    var port: Int
+}
+
+enum IDs {
+    /// `n` random bytes as lowercase hex (message ids are 16 hex, PROTOCOL 10).
+    static func hex(_ n: Int) -> String {
+        (0..<n).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+    }
+
+    static func iso(_ d: Date) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f.string(from: d)
+    }
+
+    static func parseDate(_ s: String?) -> Date? {
+        guard let s, !s.isEmpty else { return nil }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: s)
+    }
+}

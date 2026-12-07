@@ -93,8 +93,18 @@ const (
 	mxScBtn, mxScGap         = 32, 6    // its round buttons and the gap between them
 )
 
-// mxOpenW is the open island's width (the card and the settings, so the two morph by height only): island.width's.
-func mxOpenW() int32 { return islandWidthPx(currentIslandPrefs().Width) }
+// mxOpenW is the open island's width (the card and the settings, so the two morph by height only): island.width's,
+// narrower in a design that says so (the Notch's panel).
+func mxOpenW() int32 {
+	p := currentIslandPrefs()
+	return islandDesignOf(p.Design).openW(p.Width, true)
+}
+
+// mxDesign is the island's design now (island.design, islanddesign.go).
+func mxDesign() IslandDesign { return islandDesignOf(currentIslandPrefs().Design) }
+
+// mxCardRad is the open island's bottom corners in design d (its Rad; never more than the card's old corners).
+func mxCardRad(d IslandDesign) float64 { return float64(min(max(d.Rad, mxNotchRad), mxNotchCardRad)) }
 
 // An island card's section above the media part (docs/SYNC.md 2c), points.
 const (
@@ -723,7 +733,7 @@ func mxCallGreen(dark bool) uint32 {
 const (
 	mxNotchIn      = 2  // points: the resting shape is this far in from the notch's sides and bottom
 	mxNotchRad     = 8  // the resting shape's bottom corners
-	mxNotchCardRad = 24 // the card's bottom corners
+	mxNotchCardRad = 24 // the call card's bottom corners (and the most a design gives the media card: mxCardRad)
 	mxSwellW       = 16 // points first contact adds to the resting shape's width …
 	mxSwellH       = 4  // … and to its height
 )
@@ -859,10 +869,11 @@ func (t mxTuck) rest(swell bool) iRect {
 
 // The wings (SPEC 4, shapes): the compact pill, a waiting card and a folded call widen the notch sideways at its own
 // height, with something on either side of it. Nothing hangs below the menu bar until the card opens. A display
-// without a notch shows them as a black pill the menu bar's height, a virtual notch with its wings.
+// without a notch shows them as a small pill the menu bar's height in the design's Ink: a virtual notch with its
+// wings. The media island's wings are as wide as their content needs beside the notch the display reports (the
+// design's Wings at least): never a fixed bar.
 const (
-	mxWingsCmpW = 300 // points: the compact pill's wings
-	mxWingsW    = 250 // … a folded call's and a waiting card's
+	mxWingsW    = 250 // points: a folded call's wings
 	mxWingsSide = 40  // a wider notch still gets at least this much wing either side
 	mxWingsRad  = 10  // their bottom corners
 	mxWingsPad  = 12  // their content's inset from either end
@@ -870,6 +881,32 @@ const (
 	mxWingsGap  = 20  // on a virtual notch, a wing's content stops this far short of the middle
 	mxWingsText = 11  // the right wing's word or time, points
 )
+
+// What each of the media island's wings needs (points, from the notch's side or the virtual notch's gap): the art
+// or an icon and the playing indicator; a waiting card's icon and its word; a timer's icon and a time like 1:02:03.
+const (
+	mxWingArtRoom  = 2*mxWingsPad + mxWingsArt
+	mxWingWordRoom = 52
+	mxWingTimeRoom = 64
+)
+
+// mxWingsWidth is the width of wings that show room points either side on a display tucked as t: beside a real
+// notch the notch and room either side; a virtual notch (nothing hides behind it) only the room and the gap.
+func mxWingsWidth(t mxTuck, room int32) int32 {
+	if t.Pill {
+		return 2 * (room + mxWingsGap)
+	}
+	return t.Area.w() + 2*room
+}
+
+// mxInkOn is the island's colour on a display tucked as t: the notch's black beside a real notch (it has to look
+// like the notch), else the design's Ink.
+func mxInkOn(t mxTuck, d IslandDesign) uint32 {
+	if t.Pill {
+		return d.Ink
+	}
+	return 0x000000
+}
 
 // mxWingsRect is wings w wide on a display tucked as t: its notch widened sideways, centred on it, flush with the
 // top, at the notch's own height. A real notch keeps mxWingsSide either side; nothing hides behind a virtual one.
@@ -904,8 +941,8 @@ const (
 	mxLeave = 550 * time.Millisecond // the card (and the unfolded call island) stays this long after the pointer left
 )
 
-// mxOpening is one of the Mac's opening styles (island.opening, SPEC addendum; Windows keeps islandStretchLag,
-// mediaShrinkDur and its own spring): how the card grows open and folds closed. First contact (the swell and glow), the rest, the stay and the wings' motion are the same in
+// mxOpening is one of the Mac's opening styles (island.opening, SPEC addendum; Windows keeps islandStretchLag and
+// the design's own spring, winMotions): how the card grows open and folds closed. First contact (the swell and glow), the rest, the stay and the wings' motion are the same in
 // every style.
 type mxOpening struct {
 	Resp  float64       // s: the open spring's response (the undamped period)

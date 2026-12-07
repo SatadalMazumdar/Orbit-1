@@ -129,6 +129,7 @@
       }
       else if (open.startsWith('agent:')) { if (!(await showMsg(open.slice(6)))) agents.inbox = true; } // a toast's or the island's "Open" on an agent message (docs/NOTES.md 6)
       else if (open.startsWith('settings:')) openSheet('settings', open.slice(9)); // e.g. the media island menu (docs/SYNC.md 2)
+      else if (open.startsWith('note:')) openSheet('notes', open.slice(5)); // the island's "Open" on a meeting's notes (PROTOCOL 49.9)
       else if (open.startsWith('device:')) { await loadDevices(); if (byId(open.slice(7))) openDevice(open.slice(7)); }
       else if (open.startsWith('shortcut:')) { // a screen / app shortcut clicked on the island (SYNC 2b)
         await loadDevices();

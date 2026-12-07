@@ -85,7 +85,11 @@ func runGUI(f flags) int {
 	var shell *shellGlue
 	var shellOpt server.Shell
 	if !f.demo {
-		shell = newShellGlue(filepath.Join(platform.DataDir(), "shell.json"), flyout, launcher)
+		shell = newShellGlue(filepath.Join(platform.DataDir(), "shell.json"), flyout, func() {
+			if !srv.LauncherHotkey() { // during a meeting it asks Claude what to say instead (PROTOCOL 49.8)
+				launcher()
+			}
+		})
 		shell.onLauncherKey = tray.SetSearchKey // the hotkey next to "Quick search" in the menu
 		shellOpt = shell
 	}

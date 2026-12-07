@@ -11,7 +11,7 @@ DIST="${1:-$(dirname "$0")/../../dist}"
 mkdir -p "$DIST"
 DIST="$(cd "$DIST" && pwd)"
 cd "$(dirname "$0")/.." # agent/
-VERSION="${VERSION:-2.0.0}"
+VERSION="${VERSION:-$(tr -d '[:space:]' <../VERSION)}"
 GO="${GO:-$(command -v go || echo "$HOME/.local/go/bin/go")}"
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1767225600}" # 2026-01-01T00:00:00Z
 release() { env -u GOOS -u GOARCH "$GO" run ./cmd/orbit-release "$@"; }

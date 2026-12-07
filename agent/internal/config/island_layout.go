@@ -3,6 +3,7 @@
 package config
 
 import (
+	"runtime"
 	"slices"
 
 	"orbit/internal/platform"
@@ -23,6 +24,29 @@ func (i Island) LayoutName() string {
 		return i.Layout
 	}
 	return DefaultLayout
+}
+
+// Designs are the island's looks on Windows and the Mac (island.design, docs/SYNC.md 2f): twenty, the first three
+// the layouts' names. The island defines them (platform.IslandDesigns).
+var Designs = platform.IslandDesignIDs()
+
+// ValidDesign: id is one of Designs.
+func ValidDesign(id string) bool { return platform.ValidIslandDesign(id) }
+
+// DesignName is the island's design: island.design when it is one, else the layout it had before designs (Windows:
+// a stored compact or classic layout), else the platform's default (the notch on the Mac, minimal elsewhere). The
+// Mac never used island.layout, so a stored one doesn't count there.
+func (i Island) DesignName() string { return i.designOn(runtime.GOOS, platform.DefaultIslandDesign) }
+
+// designOn is DesignName on the OS goos, whose default design is def.
+func (i Island) designOn(goos, def string) string {
+	switch {
+	case ValidDesign(i.Design):
+		return i.Design
+	case goos != "darwin" && i.Layout != "" && ValidLayout(i.Layout):
+		return i.Layout
+	}
+	return def
 }
 
 // BatteryRingOn: the battery ring shows, on the island or in the taskbar (the default; docs/SYNC.md 2e).

@@ -3,6 +3,86 @@
 What changed in each Orbit release. The same highlights show in the apps under **What's new**
 (`agent/web/ui/src/lib/shared/releases.json`); [docs/FEATURES.md](docs/FEATURES.md) lists everything Orbit does.
 
+## 5.0.0
+
+Talk to your PC: voice commands, Ask Claude and a meeting helper that runs on your own PC. Twenty island designs, a
+rebuilt iPhone app, a Mac island that fits the notch, and one first page for permissions.
+
+### Voice (Windows, off until you turn it on)
+
+- **Voice commands.** Say “Orbit, pause”, “Orbit, lock”, “Orbit, next track” and more, also in the middle of a
+  sentence. Speech is turned into text on your PC by an open speech model (downloaded once when you turn voice on);
+  no audio leaves the PC. Pick the microphone, teach Orbit how you say its name, and switch off commands you don't
+  want. Turn *Commands in the middle of speech* off if Orbit reacts to ordinary talk.
+- **Ask Claude.** “Orbit, ask Claude …” sends your question (text only) to Claude Code on your own account. The
+  answer shows on the island and can be read aloud, with a natural voice if you install one. Claude can read the
+  folder you choose and your Orbit notes, and search the web; it can't change, run or delete anything.
+- **Meeting answers.** Orbit listens to a meeting (your microphone and the PC's sound) and, when you say “Orbit,
+  answer that” or press the quick launcher's hotkey, suggests what to say in one to three sentences on the island.
+  Claude looks in your Orbit notes first; when the answer isn't there it gives a safe, general one and never makes
+  up facts. Add your own *Instructions for Claude in meetings*: who you are, your role, how you like to answer.
+- **Meetings start by themselves.** When a call app (Zoom, Teams, Meet in a browser and others) holds the
+  microphone, Orbit starts listening and says so on the island, with Cancel. Switch it off in Settings.
+- **Record a meeting and get the notes (off by default).** With *Record meetings* on, Orbit shows a consent message
+  you can copy into the meeting chat and waits for **Start recording** (or **Skip**). It saves your microphone, the
+  PC's sound, the transcript and screenshots of the meeting window (only when it changes) under `Meetings/` in Orbit
+  Notes; when the meeting ends Claude writes the notes: summary, decisions, action items, open questions. Recording
+  other people usually needs their consent. If your notes folder is in a synced folder (Google Drive, iCloud…),
+  that sync uploads the recordings. Audio and screenshots are deleted after 30 days unless you change it.
+- **Light or Heavy speech model.** One choice for commands, questions and meetings. Light is quick and small; Heavy
+  (NVIDIA Parakeet 0.6B, a 460 MB download, about 1.1 GB of memory) gets about a third fewer words wrong.
+
+### The island
+
+- **Twenty designs.** Minimal, Notch, Tab, Ink, Paper, Frost, Halo, Neon and more: pick one in Settings → Island,
+  with a preview and **Try it**. Each has its own shape, colours and motion.
+- **A smaller idle bar (Windows).** The idle bar no longer shows the date, battery or the next meeting. *Show the
+  time* puts a small clock there if you want one, and *Show the island* turns the island off altogether.
+- **The Mac island fits the notch.** The wings beside the notch are only as wide as what they show, instead of a
+  fixed 300-point bar; without a notch it is a small pill. Nothing shows while nothing happens.
+
+### iPhone (experimental)
+
+- **Pairing works.** The iPhone refused every QR code made by current PCs and Macs. Scan the code with the Camera
+  app, or type the PC's Tailscale name and the code.
+- **Much more of Orbit.** Media and volume, scenes, send text or a link to your PCs, text and links from your PCs,
+  ring the iPhone, and AI agent questions you can answer, all while the app is open. A first page explains that
+  the app needs no iOS permission, only Tailscale, and what leaves the device.
+- **Clearer when something is wrong.** Tailscale off, a different Tailscale account, or a PC that removed this
+  iPhone each get their own message instead of a timeout. The app now shows its real version.
+- What an iPhone can't do, and why, is listed in the README.
+
+### Mac
+
+- **iPhones and Macs connect.** On a Mac with Tailscale from the App Store or the standalone app, Orbit couldn't read
+  Tailscale and refused every phone. Fixed.
+- **All macOS permissions on the first page** of setup, with their state: Accessibility, Screen Recording,
+  notifications, Bluetooth, Automation and Local Network.
+- The Mac app, like every build, now shows the release's real version.
+
+### Android
+
+- **All permissions on one first page.** What each one is for, its state and one button, with **Allow all** that
+  asks for each in turn and never nags after a no. Nothing is required. The same page is in Settings → Permissions.
+- **What leaves this device**, in plain words, on that first page.
+- **Phone screen that keeps up.** On a slow link (Tailscale away from home), the screen fell seconds behind. The
+  phone now drops late pictures and shrinks the picture until the link keeps up, and grows it back afterwards. A
+  USB cable works too. Needs the 5.0 app on the phone.
+- **Open-source licences** in Settings → About.
+
+### Everywhere
+
+- **Pairing dialog.** It shows this PC's Tailscale name for typing, tells iPhone users to scan with the Camera app,
+  and says so when Orbit can't read Tailscale instead of showing a code that can't work.
+- **Open-source licences** are inside every build: Settings → About on the PC, in the Mac app, the Linux packages
+  and the Android app.
+- **One version number** for every platform, from the `VERSION` file.
+
+### Removed
+
+- **Home Assistant over MQTT.** Voice commands take its place for controlling the PC by voice.
+- **Port bridge** (opening another PC's localhost web app). *Watch Downloads* stays.
+
 ## 4.9.1
 
 Mac fixes: macOS permissions and notifications now take, and phones stay connected over Tailscale IPv6.

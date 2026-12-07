@@ -42,6 +42,10 @@ of the phone next to the PC ([docs/PRESENCE.md](docs/PRESENCE.md)). Then it pick
 - **Phone and PC together.** Phone notifications, texts and calls on the PC; reply to a notification and press
   its buttons from the PC. Clipboard text and images, links, files and folders both ways (transfers resume, up to
   8 GB, and wait for a device that's offline). Your phone's photos on the PC, once you allow it.
+- **Voice on your PC (Windows, off until you turn it on).** Say “Orbit, pause” or “Orbit, lock”; ask Claude a
+  question and have the answer shown or read aloud. In a meeting Orbit can listen, suggest what to say when you
+  press the hotkey, and, if you choose, record the meeting and write its notes into Orbit Notes. Speech is turned
+  into text on your PC by an open speech model; nothing is recorded unless you turn recording on.
 - **Many PCs and phones at once.** Pair each phone with each PC; PCs pair with each other. Every device gets its
   own token and its own Allow / Ask / Deny switches.
 
@@ -52,8 +56,8 @@ Connect, Phone Link, Coucou, CodeIsland and Claude Code Remote Control, includin
 ### Limits, up front
 
 - **Tailscale is required** between PCs. Phones can also use the home network (below).
-- **Agent calls ring Android phones.** The iPhone app is experimental, sideloaded, and has no agent questions or
-  calls.
+- **Agent calls ring Android phones.** The iPhone app is experimental, works only while it is open, and has no
+  agent calls.
 - **The island** is on Windows and macOS. On Linux, agent questions show as desktop notifications.
 - **Desktop downloads aren't code-signed.** Windows shows SmartScreen and macOS asks once before opening (the
   Microsoft Store build is signed by the Store). Check every download against `SHA256SUMS`, or build it yourself.
@@ -67,7 +71,7 @@ Connect, Phone Link, Coucou, CodeIsland and Claude Code Remote Control, includin
 |---|---|
 | Desktop agent | Windows 10/11, Ubuntu 22.04/24.04 and macOS 14+. A tray or menu bar app with a dashboard window. It serves its API on TCP port 17800, only to your own devices |
 | Android app | Android 8+. The app, home-screen widgets, Quick Settings tiles and a share target |
-| iPhone app | Experimental. Device list and basic controls while the app is open |
+| iPhone app | Experimental. Device list, controls, sending and receiving text and links, and agent questions while the app is open |
 
 ## What you need
 
@@ -161,23 +165,46 @@ The Mac app is the same agent as on Windows, but it is limited, and nobody has t
   Bluetooth accessories.
 - Media control works with Music and Spotify only. The Wi-Fi name is blank on macOS 14.4+.
 - No phone-as-microphone, remote mic, or audio links between the phone and the Mac.
-- Screen view and control of the Mac use an API Apple has retired, so a future macOS may break them.
+- No voice commands, Ask Claude by voice, meeting answers or meeting recording: these are Windows only for now.
+  The island's clock (*Show the time*) is Windows only too.
+- Screen view and control of the Mac use an API ## iPhone (Experimental)
 
-## iPhone (Experimental)
+The iPhone app (iOS 17+) works **while it is open**: iOS suspends it in the background, and iPhone push isn't built
+yet. It needs no iOS permission, only Tailscale. Your data stays on your own devices, inside your Tailscale network.
 
-The iPhone app (iOS 17+) shows your devices with battery and online state, and runs lock, sleep, media, power,
-wake and ring **while it is open**. It can't do the following:
-
-- run in the background, or offer widgets;
-- sync notifications, clipboard, links or files;
-- make calls or send SMS from your PCs;
-- view or control a screen;
-- send left-behind alerts or share location;
-- use Orbit Notes, agent questions or agent calls.
+| Android feature | iPhone today | Could be built on iPhone | Not possible on iPhone, and why |
+|---|---|---|---|
+| Devices with battery, online state and delay | Yes | | |
+| PC actions: lock, sleep, shut down, keep awake, mute, wake, custom actions | Yes | | |
+| Media player and volume of a PC | Yes | | |
+| Scenes | Yes, with a confirmation for shut down and restart | | |
+| Send text or a link to one PC or all | Yes, from the app (Paste button) | Share sheet (share extension); not built | |
+| Text, links and alerts from a PC | Yes, while open | While closed, with iPhone push (PROTOCOL 44); not built | |
+| Find my phone (a PC rings the phone) | Yes, while open; follows the ring / silent switch | While closed, with push; not built | Ringing through silent mode needs Apple's Critical Alerts entitlement |
+| AI agent questions and messages | Yes, while open: answer or dismiss | Alerts while closed, with push; not built | |
+| Agent calls | No | Possible with push and CallKit, not built: App Review risk | |
+| The phone's battery on the PCs | Yes, while open | | |
+| Files to and from PCs | No | Possible, not built (share extension, Files picker, upload) | |
+| Home-screen widgets, quick actions | No | Possible, not built (WidgetKit, shared app group) | |
+| Orbit Notes | No | Possible, not built | |
+| Connect over the home network without Tailscale | No | Possible, not built (pinned TLS, Local Network permission) | |
+| QR scanner inside the app | No (the Camera app scans it) | Possible, not built (Camera permission) | |
+| Use the phone as a PC microphone | No | Possible while open, not built (Microphone permission) | |
+| View and control a PC screen | No | Possible, not built (video decoding and input) | |
+| Clipboard sync in the background | | | iOS lets only the app on screen read the clipboard, and apps don't run in the background |
+| The phone's notifications on the PC | | | iOS gives apps no access to other apps' notifications |
+| SMS, calls and call log from the PC | | | iOS has no API to read or send SMS, place calls or read the call log |
+| The phone's screen on the PC, and control | | | No input control on iOS; view-only screen broadcast needs the user to start it every time |
+| Bluetooth accessories' battery | | | iOS has no API for other devices' battery |
+| Left-behind alerts and location | | Possible but not built: needs Always location and Bluetooth in the background, an App Review risk | |
 
 It isn't in the App Store. `Orbit-iOS.ipa` on the release is unsigned. Install it with a sideloading tool that signs
-it with your Apple ID (AltStore, Sideloadly), or build and run it from Xcode ([docs/BUILDING.md](docs/BUILDING.md)).
-To pair, scan the PC's QR code with the iPhone **Camera** app, then tap **Open in Orbit** → **Pair**.
+it with your Apple ID (AltStore, Sideloadly), install it from TestFlight when you are invited, or build and run it
+from Xcode ([docs/BUILDING.md](docs/BUILDING.md)). To pair, scan the PC's QR code with the iPhone **Camera** app,
+then tap **Open in Orbit** → **Pair**. Or tap **+** → enter the PC's Tailscale address or name (from the Tailscale
+app) and the pairing code.
+
+Camera** app, then tap **Open in Orbit** → **Pair**.
 
 ## Using your phone as a PC microphone
 

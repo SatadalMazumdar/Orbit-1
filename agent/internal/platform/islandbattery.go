@@ -123,15 +123,3 @@ func batterySummaryN(list []IslandBattery, nameMax int) string {
 	}
 	return strings.Join(parts, " · ")
 }
-
-// batteryLowest is the lowest battery that isn't charging ("" when none is low): the bar's hint.
-func batteryLowest(list []IslandBattery) (IslandBattery, bool) {
-	var out IslandBattery
-	ok := false
-	for _, b := range list {
-		if !b.Charging && b.Level <= batteryLow && (!ok || b.Level < out.Level) {
-			out, ok = b, true
-		}
-	}
-	return out, ok
-}

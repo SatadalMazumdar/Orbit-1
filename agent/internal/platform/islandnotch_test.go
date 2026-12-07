@@ -214,7 +214,7 @@ func TestMxTuckSideCardsFit(t *testing.T) {
 	if r := left.grown(100, 50); r != (iRect{126, 0, 226, 74}) {
 		t.Fatalf("a small layout stays centred on the pill: %+v", r)
 	}
-	if r := mxWingsRect(left, mxWingsCmpW); r != (iRect{26, 0, 326, 24}) {
+	if r := mxWingsRect(left, 300); r != (iRect{26, 0, 326, 24}) {
 		t.Fatalf("wings %+v", r)
 	}
 	if r, _ := mxCallCard(left, []int32{64}); r.L != 0 || r.T != 0 || r.w() != mxMediaExpW {
@@ -224,7 +224,7 @@ func TestMxTuckSideCardsFit(t *testing.T) {
 	if r := right.grown(mxMediaSetW, mxMediaSetH); r.R != 800 || r.T != 0 || r.w() != mxMediaSetW {
 		t.Fatalf("settings card on the right %+v", r)
 	}
-	if r := mxWingsRect(right, mxWingsCmpW); r != (iRect{474, 0, 774, 24}) {
+	if r := mxWingsRect(right, 300); r != (iRect{474, 0, 774, 24}) {
 		t.Fatalf("wings on the right %+v", r)
 	}
 	// wider than the display: it sticks to the left

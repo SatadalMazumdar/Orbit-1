@@ -152,6 +152,7 @@ fun SettingsScreen(
         "popupapps" -> PopupAppsDialog(vm, settings) { dialog = null } // PROTOCOL 33
         "othernotifs" -> OtherNotificationsSheet(vm, settings) { dialog = null }
         "whatsnew" -> WhatsNewSheet(appVersion(context)) { dialog = null }
+        "licences" -> LicencesSheet { dialog = null }
         "pairphone" -> PairPhoneDialog(vm, onScan = { dialog = null; onScan() }) { dialog = null }
         "guide" -> {
             val news = remember { Releases.upTo(loadReleases(context), appVersion(context)).take(1) }
@@ -458,12 +459,11 @@ private fun CategoryPage(
             Panel {
                 SettingRow("Orbit ${remember { appVersion(context) }}", settings.phoneId.ifEmpty { null }, icon = R.drawable.ic_orbit)
                 Divider()
-                // Orbit doesn't update itself: new versions come from the release page or Google Play.
-                SettingRow("Updates", "Install new versions from the release page or Google Play", icon = R.drawable.ic_restart)
-                Divider()
                 SettingRow("Tour and what's new", "This version's news, a short tour and Quick start", { dialog("guide") }, icon = R.drawable.tour_sparkles)
                 Divider()
                 SettingRow("All release notes", "Every version's changes", { dialog("whatsnew") }, icon = R.drawable.ic_orbit)
+                Divider()
+                SettingRow("Open-source licences", "Orbit's licence, its source code and third-party notices", { dialog("licences") }, icon = R.drawable.ic_file)
                 Divider()
                 SettingRow("Run setup again", "Go through welcome and pairing again", onRunSetup, icon = R.drawable.ic_restart)
             }

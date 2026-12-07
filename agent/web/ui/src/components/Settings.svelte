@@ -9,12 +9,13 @@
   import { fade, slide } from 'svelte/transition';
   import HoldButton from './HoldButton.svelte';
   import Icon from './Icon.svelte';
+  import IslandDesigns from './IslandDesigns.svelte';
   import PairCode from './PairCode.svelte';
   import QuietRows from './QuietRows.svelte'; // quiet hours and pause for pop-ups (PROTOCOL 33)
   import Sheet from './Sheet.svelte';
   import DevFlowSettings from './DevFlowSettings.svelte'; // --- developer flow (PROTOCOL 28) ---
+  import VoiceSettings from './VoiceSettings.svelte'; // voice commands (PROTOCOL 49)
   import ClipSettings from './ClipSettings.svelte'; // PROTOCOL 27
-  import MqttSettings from './MqttSettings.svelte'; // Home Assistant bridge (PROTOCOL 30)
   import ScreenshotSettings from './ScreenshotSettings.svelte'; // PROTOCOL 29
   import PermsSettings from './PermsSettings.svelte'; // every permission of every paired device, OS permissions
   import LeaveSettings from './LeaveSettings.svelte'; // leave prep
@@ -31,8 +32,8 @@
   import { setQuickKey } from '../lib/palette.svelte'; // the palette's "opens this from anywhere"
   import { levelOf, loadPaired, pairedState, renamePaired, revoke, setTrust } from '../lib/paired.svelte';
   import { host, session } from '../lib/session.svelte';
-  import { allowLan, applyConfig, byId, devices, live, loadDevices, mods, now, selfId } from '../lib/store.svelte';
-  import { LAYOUTS, LAYOUT_NOTES, OPENINGS, RING_CHOICES, RING_SAID, SIDES, WIDTHS, SIDE_TITLES, dndNote, islandOf, mediaNote, snoozeText, ringChoice, ringPatch, snoozeUntil, syncDevices, syncOf, type SnoozeKind } from '../lib/sync';
+  import { allowLan, applyConfig, byId, devices, live, loadDevices, mods, now, openUrl, selfId } from '../lib/store.svelte';
+  import { OPENINGS, RING_CHOICES, RING_SAID, SIDES, WIDTHS, SIDE_TITLES, dndNote, islandOf, mediaNote, snoozeText, ringChoice, ringPatch, snoozeUntil, syncDevices, syncOf, type SnoozeKind } from '../lib/sync';
   import { openGuide, openSheet, reduced, toast, ui } from '../lib/ui.svelte';
   import type { Config, Device, Paired } from '../lib/types';
   import { PALETTES, applyTheme, paletteColor, sysAccent, themeOf, type ThemeMode } from '../lib/theme.svelte'; // PROTOCOL 34
@@ -339,6 +340,14 @@
       if (to !== c) setTimeout(() => go(c, to), 120); // after the sheet slides in
     });
   });
+  // About → Open-source licences: the third-party notices and the GPL, embedded in the agent (GET /api/app/licences).
+  const SOURCE_URL = 'https://github.com/pyANSH/Orbit';
+  let licences = $state<{ notices: string; licence: string } | null>(null), licShown = $state<'notices' | 'licence' | null>(null);
+  async function showLicence(which: 'notices' | 'licence') {
+    if (licShown === which) { licShown = null; return; }
+    try { licences ??= await api<{ notices: string; licence: string }>('/api/app/licences'); licShown = which; }
+    catch (e) { toast((e as ApiError).message, { error: true }); }
+  }
 </script>
 
 {#snippet sw(on: boolean, label: string, onchange: (v: boolean) => void, disabled = false)}
@@ -406,8 +415,8 @@
             {:else if shown === 'ai'}<AgentSettings />
             {:else if shown === 'conn'}{@render connections()}
             {:else if shown === 'integrations'}
-              <MqttSettings /><!-- Home Assistant (MQTT) bridge (PROTOCOL 30) -->
-              <DevFlowSettings /><!-- developer flow (PROTOCOL 28): shared ports, Downloads watch -->
+              <VoiceSettings /><!-- voice commands (PROTOCOL 49) -->
+              <DevFlowSettings /><!-- developer flow (PROTOCOL 28): Downloads watch -->
             {:else if shown === 'labs'}{@render labs()}
             {:else if shown === 'about'}{@render about()}
             {/if}
@@ -710,7 +719,7 @@
 <!-- the island: the media island first, then how it looks, where it sits, its cards, meetings -->
 {#snippet island()}
   <div class="group">
-    <div class="row" id="s-i-media"><Icon name="music" /><span class="grow">Show the media island<small>What’s playing on any of your devices, on top of {host.here}.</small><small>Drag it to the top or bottom of any screen.</small></span>{@render sw(isl.media, 'Show the media island', (v) => setIsland({ media: v }))}</div>
+    <div class="row" id="s-i-media"><Icon name="music" /><span class="grow">Show the island<small>What’s playing on any of your devices, cards and questions, on top of {host.here}.</small>{#if isl.media}<small>Drag it to the top or bottom of any screen.</small>{:else}<small>Off: calls still show in their own island; meetings, timers and questions come as notifications.</small>{/if}</span>{@render sw(isl.media, 'Show the island', (v) => setIsland({ media: v }))}</div>
     {#if isl.media}
       <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Include {host.here}<small>Also show media playing here.</small></span>{@render sw(isl.thisPc, `Include ${host.here}`, (v) => setIsland({ thisPc: v }))}</div>
       <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Pop up on new songs<small>Off: new songs don’t open it. Questions, calls, meetings and timers still do.</small></span>{@render sw(isl.popUp, 'Pop up on new songs', (v) => setIsland({ popUp: v }, v ? 'Pops up on new songs' : 'Opens only when you go to it'))}</div>
@@ -744,15 +753,8 @@
   {#if isl.media || !host.mac}
     <h3 class="label" transition:slide={{ duration: ms(200) }}>Look</h3>
     <div class="group" transition:slide={{ duration: ms(200) }}>
-      {#if isl.media && !host.mac}<!-- the Windows island's look; the Mac Island keeps its own -->
-        <div class="row" id="s-i-layout" transition:slide={{ duration: ms(200) }}><Icon name="grid" /><span class="grow">Layout<small>{LAYOUT_NOTES[isl.layout]}</small></span>
-          <div class="seg" role="radiogroup" aria-label="Island layout">
-            {#each LAYOUTS as k (k)}
-              {@const l = k[0].toUpperCase() + k.slice(1)}
-              <button type="button" role="radio" aria-checked={isl.layout === k} onclick={() => setIsland({ layout: k }, `Island layout: ${l}`)}>{l}</button>
-            {/each}
-          </div>
-        </div>
+      {#if isl.media}<!-- the island's design (SYNC 2f), on Windows and the Mac -->
+        <IslandDesigns {isl} mac={host.mac} set={setIsland} />
       {/if}
       {#if isl.media}
         <div class="row" id="s-i-width" transition:slide={{ duration: ms(200) }}><span class="grow">Width<small>How wide the island opens. Wider fits long titles and answers.</small></span>
@@ -961,7 +963,17 @@
 
 {#snippet about()}
   <div class="group">
-    <div class="row" id="s-version"><Icon name="orbit" /><span class="grow">Orbit {session.boot?.version || ''}<small>Orbit doesn’t update itself. Install new versions on each device from the release page, the Microsoft Store or Google Play.</small></span></div>
+    <div class="row" id="s-version"><Icon name="orbit" /><span class="grow">Orbit {session.boot?.version || ''}</span></div>
+    <div class="row guide" id="s-licences"><Icon name="file" /><span class="grow">Open-source licences<small>Orbit is free software under the GNU GPL, version 3 or later. It uses open-source components under their own licences.</small></span>
+      <span class="gl">
+        <button type="button" class="btn sm press" aria-pressed={licShown === 'notices'} onclick={() => showLicence('notices')}>Third-party notices</button>
+        <button type="button" class="btn sm press" aria-pressed={licShown === 'licence'} onclick={() => showLicence('licence')}>GPL licence</button>
+        <button type="button" class="btn sm press" onclick={() => openUrl(SOURCE_URL)}><Icon name="external" size={14} />Source code</button>
+      </span></div>
+    {#if licShown && licences}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <pre class="lic mono" tabindex="0" aria-label={licShown === 'notices' ? 'Third-party notices' : 'GPL licence'}>{licShown === 'notices' ? licences.notices : licences.licence}</pre>
+    {/if}
   </div>
   <h3 class="label">Help</h3>
   <div class="group">
@@ -1042,6 +1054,7 @@
   .notes b { font-weight: 500; color: var(--text); }
   .pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--raised); color: var(--muted); }
   .guide { flex-wrap: wrap; }
+  .lic { margin: 0; max-height: 360px; overflow: auto; padding: 12px 14px; border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
   .gl { display: flex; flex-wrap: wrap; gap: 6px; }
   .pill.on { background: color-mix(in srgb, var(--live) 18%, transparent); color: var(--live); }
   /* --- focus: allowed during focus (PROTOCOL 25.3) --- */

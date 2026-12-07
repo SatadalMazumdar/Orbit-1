@@ -308,7 +308,7 @@
 
     {#if isPhone(d) && !self && !acc}<PhoneLink {d} />{/if}<!-- phone ↔ PC media (PROTOCOL 29): mic, listen, speakers, camera -->
 
-    {#if pc}<DevFlow {d} />{/if}<!-- developer flow (PROTOCOL 28): commands, shared ports, notify when a program finishes -->
+    {#if pc}<DevFlow {d} />{/if}<!-- developer flow (PROTOCOL 28): commands, notify when a program finishes -->
 
     {#if acc && can(d, 'ring', sid)}
       <button type="button" class="btn wide press" class:primary={ringing} onclick={() => run(d, ringing ? 'ring_stop' : 'ring')}>

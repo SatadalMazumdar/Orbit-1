@@ -1,5 +1,65 @@
 [
   {
+    "v": "5.0",
+    "title": "Talk to your PC, twenty island designs, a rebuilt iPhone app",
+    "items": [
+      {
+        "icon": "mic",
+        "text": "Voice commands on Windows: “Orbit, pause”, “Orbit, lock”, also mid-sentence"
+      },
+      {
+        "icon": "message",
+        "text": "Ask Claude by voice; the answer shows on the island or is read aloud"
+      },
+      {
+        "icon": "users",
+        "text": "Meetings: Orbit listens and suggests what to say; record them and get the notes"
+      },
+      {
+        "icon": "sparkles",
+        "text": "Twenty island designs, a smaller idle bar, an optional clock"
+      },
+      {
+        "icon": "phone",
+        "text": "iPhone app: pairing fixed, media, scenes, send text, agent questions"
+      },
+      {
+        "icon": "laptop",
+        "text": "Mac: iPhones connect, the island fits the notch, permissions on one page"
+      },
+      {
+        "icon": "shield",
+        "text": "Android: every permission on one first page, and what leaves the device"
+      },
+      {
+        "icon": "monitor",
+        "text": "Phone screen keeps up on slow links, and works over USB"
+      }
+    ],
+    "slides": [
+      {
+        "icon": "mic",
+        "h": "Talk to your PC",
+        "p": "“Orbit, pause”, “Orbit, lock”, or ask Claude. Off until you turn it on."
+      },
+      {
+        "icon": "message",
+        "h": "Help in meetings",
+        "p": "Orbit listens and suggests what to say. It can record and write the notes."
+      },
+      {
+        "icon": "sparkles",
+        "h": "Twenty island designs",
+        "p": "Pick a look in Settings → Island. The idle bar is smaller; the clock is optional."
+      },
+      {
+        "icon": "shield",
+        "h": "Permissions on one page",
+        "p": "Android, Mac and iPhone ask on the first page and say what leaves the device."
+      }
+    ]
+  },
+  {
     "v": "4.9",
     "title": "Approve agents from your phone, reply to notifications, photos on your PC",
     "items": [

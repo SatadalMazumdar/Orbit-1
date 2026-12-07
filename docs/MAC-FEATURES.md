@@ -63,8 +63,25 @@ don't depend on the computer and work the same with a Mac.
 - ⚠️ Remote (phone as trackpad/keyboard for the Mac): needs Accessibility
 - ❌ Remote mic (virtual cable) in either direction
 
+## Voice, Ask Claude and meetings
+- ❌ Voice commands, Ask Claude (read aloud or not) and meetings: not built for the Mac. Possible: the speech runtime
+  (sherpa-onnx) ships macOS libraries that Orbit could load like the system frameworks (purego, no cgo), the
+  microphone through Core Audio, answers read aloud by macOS's own voice, Claude Code run as on Windows; meetings
+  would also need what the Mac plays (ScreenCaptureKit audio, Screen Recording permission). Each needs a run on a real
+  Mac first (microphone permission and `NSMicrophoneUsageDescription`, library signing under the hardened runtime)
+
+## Phone ↔ PC media links
+- ⚠️ A phone's screen on the Mac (over adb): the same code as Windows, with adb from Homebrew or the Android SDK;
+  not yet run on a Mac
+- ❌ Phone as the Mac's microphone, the Mac's sound on the phone, the phone's sound on the Mac's speakers: Windows
+  only (a virtual audio cable and audio capture/playback built on Windows' audio APIs; the Mac would need a virtual
+  audio driver and Core Audio capture)
+
 ## Day-to-day UX
 - ✅ Quick row, scenes (incl. Goodnight), command palette (⌘K), Undo, hold-to-confirm, inline feedback, shortcuts, onboarding, light/dark, reduced motion
+- ✅ Setup's first page lists every macOS permission Orbit uses with its state and a button (macOS's prompt, or the
+  right System Settings pane); Local Network can't be read by apps, so it says so
+- ✅ Orbit Notes, AI agents (MCP server, hooks, the agent inbox): the same code on every PC
 
 ## The app itself
 - ✅ "Move to Applications" install, Open at Login, single instance, reopening shows the window
@@ -78,7 +95,9 @@ don't depend on the computer and work the same with a Mac.
 - ✅ Updating: open the new DMG; Orbit offers Update in one click (no platform updates itself since 4.7)
 
 ## Connections & security
-- ✅ Tailscale (use the standalone Tailscale app; the App Store version's CLI is untested)
+- ✅ Tailscale: the App Store and Standalone apps (Orbit runs the app's own executable as the CLI with
+  `TAILSCALE_BE_CLI=1`; earlier builds opened the Tailscale app instead, so the Mac had no Tailscale address to
+  listen on and phones couldn't reach it unless the Standalone app's CLI was installed) and Homebrew's `tailscale`
 - ✅ Home network (macOS may ask to allow incoming connections). A trusted network is recognised by its router's MAC and address range (`netstat -rn`, `arp -an`), not by `en0`; trusted before 4.9 → trust it once more in Settings → Connections. ⚠️ Not yet run on a real Mac (parsers tested with recorded output)
 - ❌ Bluetooth link to the phone (RFCOMM fallback) — not built for Mac yet
 - ✅ Tailscale-only access + whois, per-device pairing/codes/QR, Allow/Ask/Deny, consent dialog, rate limits

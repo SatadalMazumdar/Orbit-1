@@ -129,6 +129,7 @@ object Injector {
                 is MirrorCommands.Icon -> emit(MirrorCommands.icon(c.pkg, Phone.icon(c.pkg)))
                 is MirrorCommands.Exists -> emit(MirrorCommands.exists(c.path, runCatching { File(c.path).exists() }.getOrDefault(true)))
                 is MirrorCommands.Scan -> { Phone.scan(c.path); emit(MirrorCommands.scanned(c.path)) }
+                is MirrorCommands.Capture -> CaptureLink.send(c.line)
             }
         }
 
@@ -226,9 +227,37 @@ object Injector {
         }
     }
 
-    /** The current logical size of the default display; prints `size` whenever it changes. */
+    /**
+     * The PC's `capture …` lines, passed on to Orbit's screen capture over its control socket (one connection, made
+     * again when it broke). Silent: the capture's own info packets tell the PC whether it is steered.
+     */
+    private object CaptureLink {
+        private var out: java.io.OutputStream? = null
+        private var sock: android.net.LocalSocket? = null
+
+        fun send(line: String) {
+            repeat(2) {
+                val o = out ?: try {
+                    android.net.LocalSocket().also {
+                        it.connect(android.net.LocalSocketAddress(CapturePlan.CONTROL))
+                        sock = it
+                    }.outputStream.also { out = it }
+                } catch (_: Throwable) { return }
+                try {
+                    o.write((line + "\n").toByteArray())
+                    o.flush()
+                    return
+                } catch (_: Throwable) {
+                    runCatching { sock?.close() }
+                    out = null; sock = null
+                }
+            }
+        }
+    }
+
+    /** The current logical size of the default display; prints `size` whenever it changes and `screen on|off` too. */
     private class Screen(private val source: DisplaySource?) {
-        data class Size(val w: Int, val h: Int, val rotation: Int)
+        data class Size(val w: Int, val h: Int, val rotation: Int, val on: Boolean? = null)
 
         @Volatile var current: Size? = null
             private set
@@ -236,10 +265,10 @@ object Injector {
         @Synchronized
         fun refresh(force: Boolean = false): Size? {
             val s = source?.read() ?: return current
-            if (s != current || force) {
-                current = s
-                emit(MirrorCommands.size(s.w, s.h, s.rotation))
-            }
+            val old = current
+            if (old == null || s.w != old.w || s.h != old.h || s.rotation != old.rotation || force) emit(MirrorCommands.size(s.w, s.h, s.rotation))
+            if (s.on != null && (s.on != old?.on || force)) emit(MirrorCommands.screen(s.on))
+            current = s
             return s
         }
     }
@@ -256,7 +285,9 @@ object Injector {
             val w = f.first.getInt(info)
             val h = f.second.getInt(info)
             if (w <= 0 || h <= 0) return null
-            return Screen.Size(w, h, f.third.getInt(info) and 3)
+            // DisplayInfo.state: Display.STATE_OFF (1), STATE_DOZE (3) and STATE_DOZE_SUSPEND (4) leave nothing to see
+            val on = try { info.javaClass.getField("state").getInt(info).let { it != 1 && it != 3 && it != 4 } } catch (_: Throwable) { null }
+            return Screen.Size(w, h, f.third.getInt(info) and 3, on)
         }
 
         companion object {

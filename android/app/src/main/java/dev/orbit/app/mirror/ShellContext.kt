@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Portions adapted from scrcpy (https://github.com/Genymobile/scrcpy), Copyright (C) 2018 Genymobile, Copyright (C)
+// 2018-2026 Romain Vimont, licensed under the Apache License, Version 2.0: the ActivityThread set-up in create()
+// follows scrcpy's Workarounds.java and the shell-package Context follows its FakeContext.java, translated to Kotlin
+// and changed for Orbit. See THIRD_PARTY_NOTICES.md.
 package dev.orbit.app.mirror
 
 import android.annotation.SuppressLint

@@ -50,7 +50,8 @@
     const ls = (pairedState.list || []).map(levelOf);
     return ls.length && ls.every((l) => l === ls[0]) ? ls[0] : null;
   });
-  const OS_ICON: Record<string, string> = { screen: 'monitor', accessibility: 'pointer', mic: 'mic', notifications: 'bell' };
+  const OS_ICON: Record<string, string> = { screen: 'monitor', accessibility: 'pointer', mic: 'mic', notifications: 'bell',
+    automation: 'power', bluetooth: 'bluetooth', localnet: 'wifi' };
   onMount(() => {
     if (ui.sheetArg === 'perms') done();
     loadOS();
@@ -65,7 +66,7 @@
   <div class="group">
     {#each os as p (p.id)}
       <div class="row"><Icon name={OS_ICON[p.id] || 'shield'} />
-        <span class="grow"><b>{p.label}</b><small>{p.why}{p.granted ? '' : `. Not allowed on ${host.here} yet.`}</small></span>
+        <span class="grow"><b>{p.label}</b><small>{p.why}{p.granted || p.unknown ? '' : `. Not allowed on ${host.here} yet.`}</small></span>
         {#if p.granted}<span class="ok"><Icon name="check" size={14} stroke={3} />On</span>
         {:else}<button type="button" class="btn sm primary press" onclick={() => openOS(p)}>Open {host.mac ? 'System Settings' : 'Settings'}</button>{/if}
       </div>

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"orbit/internal/model"
@@ -86,16 +87,21 @@ type IslandPrefs struct {
 	Width         string        // how wide the open island is (island.width: IslandWidths; "" = normal)
 	InShare       bool          // both islands show in screen shares, recordings and screenshots (island.inShare; off = hidden)
 	Mini          bool          // the timer pill: a small pill stays while a timer runs or focus is on (island.timerPill, SYNC 2d)
-	// Layout is how the Windows island looks (island.layout: IslandLayouts; "" = minimal); the Mac ignores it.
+	// Layout is the Windows island's structure (island.layout: IslandLayouts; "" = minimal): the design's
+	// (IslandDesignLayout); the Mac ignores it.
 	Layout    string
 	Batteries bool // the battery ring (island.batteryRing): one ring per device's battery on the island's right
 	FloatSc   bool // the shortcuts float in their own pill left of the open island (island.floatShortcuts)
+	// Design is the island's look on both platforms (island.design: IslandDesigns; "" = DefaultIslandDesign).
+	Design string
+	// ShowTime: the tucked-away bar shows the time (island.showTime), in every design; off, it is just the bar.
+	ShowTime bool
 }
 
 // DefaultIslandPrefs are config.Island's defaults (used until the agent sets them).
 var DefaultIslandPrefs = IslandPrefs{On: true, HideAfter: 10 * time.Second, Bar: true, Reveal: true, PopUp: true, Shortcuts: true,
-	Opening: DefaultOpening, Side: DefaultSide, Width: DefaultIslandWidth, Mini: true, Layout: DefaultIslandLayout,
-	Batteries: true, FloatSc: true}
+	Opening: DefaultOpening, Side: DefaultSide, Width: DefaultIslandWidth, Mini: true, Layout: IslandDesignLayout(DefaultIslandDesign),
+	Batteries: true, FloatSc: true, Design: DefaultIslandDesign}
 
 // Island layouts (island.layout, docs/SYNC.md 2a), in the order the settings show them:
 //
@@ -104,7 +110,7 @@ var DefaultIslandPrefs = IslandPrefs{On: true, HideAfter: 10 * time.Second, Bar:
 //	compact  a small pill with only the battery ring; the open island like minimal's at island.width
 //	classic  the thin bar and the tall card with the shortcut row inside (the look before 4.8)
 //
-// The Mac's island ignores the layout.
+// The Mac's island ignores the layout. Each design (islanddesign.go) builds on one of them.
 var IslandLayouts = []string{LayoutMinimal, LayoutCompact, LayoutClassic}
 
 const (
@@ -121,9 +127,6 @@ func islandLayoutOf(name string) string {
 	}
 	return DefaultIslandLayout
 }
-
-// islandSlimWidthPx is the open island's width in the minimal layout: wider than island.width's, lower.
-func islandSlimWidthPx(name string) int32 { return islandWidthPx(name) + 100 }
 
 // IslandWidths are how wide the open island can be (island.width), in the order the settings show them; their
 // logical widths are islandWidthPx's. DefaultIslandWidth is the one a missing or unknown name means.
@@ -269,7 +272,9 @@ type IslandCard struct {
 	Style string
 	Steps []string // the steps' names, in order (at most 6)
 	Step  int      // the current step (index into Steps)
-	Note  string   // a short extra line at the right of a wide card ("ETA 8:42 PM")
+	Note  string   // a short extra line at the right of a wide card ("ETA 8:42 PM"), or an answer card's title row
+	// Tail: the text is still coming (an answer card, streaming): its newest lines show rather than its first.
+	Tail bool
 }
 
 // Card styles (IslandCard.Style).
@@ -277,7 +282,194 @@ const (
 	CardStyleBar   = ""
 	CardStyleSteps = "steps"
 	CardStyleWide  = "wide"
+	// CardStyleVoice is a voice command's live transcript (Windows): while the card is there the island is a small
+	// pill — a mic in the accent's colour (it breathes while Accent is "live") and the words at its right, as wide as
+	// they need — in front of everything else. No title, buttons or progress. The Mac shows it as an ordinary card.
+	CardStyleVoice = "voice"
+	// CardStyleAnswer is Claude's answer to a question asked by voice (PROTOCOL 49.7; Windows): a wider island with a
+	// small icon, the title, Note at the title's right ("Listening…") and the text wrapped on up to answerLines lines
+	// — the newest of them while Tail, else the first with an ellipsis. It stays open while it is the first card,
+	// even over full screen (the user asked for it); the server takes it away. The Mac shows it as an ordinary card.
+	CardStyleAnswer = "answer"
 )
+
+// cardAnswer: the card is an answer (CardStyleAnswer).
+func cardAnswer(c IslandCard) bool { return c.Style == CardStyleAnswer }
+
+// cardsAnswer: the island's first card is an answer.
+func cardsAnswer(cards []IslandCard) bool { return len(cards) > 0 && cardAnswer(cards[0]) }
+
+const (
+	answerLines = 6    // an answer card shows at most this many lines
+	answerKeep  = 2000 // runes of an answer considered for them
+)
+
+// answerText is an answer card's text on one line (paragraphs run on).
+func answerText(c IslandCard) string { return CleanDisplay(c.Text, answerKeep) }
+
+// wrapText breaks text into lines at most maxW wide (measure: a string's width), at spaces; a word wider than a
+// line is broken where it must be.
+func wrapText(text string, maxW int32, measure func(string) int32) []string {
+	var lines []string
+	cur := ""
+	for _, w := range strings.Fields(text) {
+		try := w
+		if cur != "" {
+			try = cur + " " + w
+		}
+		if measure(try) <= maxW {
+			cur = try
+			continue
+		}
+		if cur != "" {
+			lines = append(lines, cur)
+		}
+		cur = w
+		for measure(cur) > maxW { // one word wider than a line
+			r := []rune(cur)
+			n := len(r) - 1
+			for n > 1 && measure(string(r[:n])) > maxW {
+				n--
+			}
+			lines = append(lines, string(r[:n]))
+			cur = string(r[n:])
+		}
+	}
+	if cur != "" {
+		lines = append(lines, cur)
+	}
+	return lines
+}
+
+// answerShown are the lines an answer card shows: all when they fit in n, else the newest n while the text is
+// still coming (tail), else the first n, the last ending in an ellipsis (shortened to fit maxW with it).
+func answerShown(lines []string, n int, tail bool, maxW int32, measure func(string) int32) []string {
+	if len(lines) <= n {
+		return lines
+	}
+	if tail {
+		return lines[len(lines)-n:]
+	}
+	out := slices.Clone(lines[:n])
+	last := out[n-1] + "…"
+	for f := strings.Fields(out[n-1]); measure(last) > maxW && len(f) > 1; {
+		f = f[:len(f)-1]
+		last = strings.Join(f, " ") + "…"
+	}
+	out[n-1] = last
+	return out
+}
+
+// cardVoice: the card is a voice command's transcript (CardStyleVoice).
+func cardVoice(c IslandCard) bool { return c.Style == CardStyleVoice }
+
+// splitVoice takes the first voice card out of cards: it shows on its own (phaseVoice), the others wait behind it
+// untouched, so the island goes back to just what it showed once the voice card is gone.
+func splitVoice(cards []IslandCard) (voice IslandCard, ok bool, rest []IslandCard) {
+	i := slices.IndexFunc(cards, cardVoice)
+	if i < 0 {
+		return IslandCard{}, false, cards
+	}
+	rest = make([]IslandCard, 0, len(cards)-1)
+	for j, c := range cards {
+		if j != i && !cardVoice(c) {
+			rest = append(rest, c)
+		}
+	}
+	return cards[i], true, rest
+}
+
+// cardsUntil is the earliest Until among cards (zero = none): the island wakes then to drop the card.
+func cardsUntil(cards []IslandCard) time.Time {
+	var at time.Time
+	for _, c := range cards {
+		if !c.Until.IsZero() && (at.IsZero() || c.Until.Before(at)) {
+			at = c.Until
+		}
+	}
+	return at
+}
+
+const (
+	voiceListening = "Listening…" // a voice card without words yet
+	voiceKeep      = 160          // runes of a transcript kept (its end: the newest words)
+)
+
+// voiceText is what a voice card says: its words (the newest voiceKeep runes of them), or voiceListening.
+func voiceText(c IslandCard) string {
+	t := CleanDisplay(c.Text, 0)
+	if r := []rune(t); len(r) > voiceKeep {
+		t = string(r[len(r)-voiceKeep:])
+	}
+	if t == "" {
+		return voiceListening
+	}
+	return t
+}
+
+// voicePillW is the voice pill's width (device px) for text textW wide with chrome px of icon and padding around
+// it: as wide as the words need, between minW and maxW.
+func voicePillW(textW, chrome, minW, maxW int32) int32 {
+	return min(max(textW+chrome, minW), max(maxW, minW))
+}
+
+// voiceTextX is where a voice card's text starts in its box [l, r): at l when it fits, else so that its end sits at
+// r (the newest words stay in view; the start runs under the fade at l). over: it doesn't fit.
+func voiceTextX(l, r, textW int32) (x int32, over bool) {
+	if textW <= r-l {
+		return l, false
+	}
+	return r - textW, true
+}
+
+// voiceFade is how much of the text shows at x when it runs past the box's left l (over): none left of l, rising
+// over fade px, all of it after. A text that fits shows all of it.
+func voiceFade(x, l, fade int32, over bool) float64 {
+	switch {
+	case !over || x >= l+fade:
+		return 1
+	case x < l:
+		return 0
+	}
+	t := float64(x-l) / float64(max(fade, 1))
+	return t * t * (3 - 2*t)
+}
+
+// Springs that keep their speed when their target moves (the voice pill follows its words several times a
+// second): each axis is critically damped from where it was, as fast as it was going, towards the new target.
+const voiceOmega = 21.0 // rad/s: settles (within 1%) in about 0.3 s
+
+// springAxis is one axis (the width or the height) of the voice pill's spring: off px from its target and going v
+// px/s at at.
+type springAxis struct {
+	off, v float64
+	at     time.Time
+}
+
+// springFrom starts an axis at pos px going v px/s at now towards target: what retargeting does, so the motion
+// carries on without a jolt when the target moves.
+func springFrom(now time.Time, pos, v, target float64) springAxis {
+	return springAxis{off: pos - target, v: v, at: now}
+}
+
+// state is the axis' offset from its target and its speed at now.
+func (s springAxis) state(now time.Time) (off, v float64) {
+	return critSpring(s.off, s.v, voiceOmega, max(now.Sub(s.at).Seconds(), 0))
+}
+
+// settled: within half a pixel of its target and nearly still at now.
+func (s springAxis) settled(now time.Time) bool {
+	off, v := s.state(now)
+	return math.Abs(off) < 0.5 && math.Abs(v) < 20
+}
+
+// critSpring is a critically damped spring's offset from its target and its speed, t s after it was x0 off the
+// target going v0 (px, px/s).
+func critSpring(x0, v0, omega, t float64) (x, v float64) {
+	e := math.Exp(-omega * t)
+	b := v0 + omega*x0
+	return (x0 + b*t) * e, (v0 - omega*b*t) * e
+}
 
 // cardWide: the card opens the island wide (a wide card with its steps).
 func cardWide(c IslandCard) bool {
@@ -317,7 +509,7 @@ func SetIslandCards(list []IslandCard) {
 	islandCards.list = list
 	islandCards.Unlock()
 	if !same {
-		islandPrefsChanged()
+		islandCardsChanged()
 	}
 }
 
@@ -337,6 +529,7 @@ func cardsEqual(a, b []IslandCard) bool {
 		return x.ID == y.ID && x.Kind == y.Kind && x.Icon == y.Icon && x.Title == y.Title && x.Text == y.Text &&
 			x.Accent == y.Accent && x.Until.Equal(y.Until) && x.Ends.Equal(y.Ends) && x.Sticky == y.Sticky &&
 			x.Secret == y.Secret && x.Progress == y.Progress && x.Style == y.Style && x.Step == y.Step && x.Note == y.Note &&
+			x.Tail == y.Tail &&
 			slices.Equal(x.Steps, y.Steps) && slices.Equal(x.Buttons, y.Buttons)
 	})
 }
@@ -364,6 +557,9 @@ type IslandMini struct {
 	Ends   time.Time // counts down to this (zero = no countdown: Text shows)
 	Text   string    // without a countdown, or once Ends passed: "12:00" (paused), "Focus"
 	Accent string    // "" | live | warn | bad (as a card's)
+	// Steady: it shows even with island.timerPill off (Windows): Orbit is listening to a meeting (PROTOCOL 49.8), which
+	// the owner must always be able to see
+	Steady bool
 }
 
 var islandMini struct {
@@ -970,6 +1166,7 @@ const (
 	phaseSettings                    // the card's settings
 	phaseWaiting                     // the Mac: an island card waits after its peek (its wings; Windows tints its bar)
 	phaseMini                        // the timer pill: a timer runs or focus is on (island.timerPill, SYNC 2d)
+	phaseVoice                       // Windows: a voice card (CardStyleVoice), the mic and the words, before all else
 )
 
 const (
@@ -1035,15 +1232,28 @@ type mediaMachine struct {
 	cardDue   bool      // the first card has not had its peek yet (it came over a full-screen app)
 	cardUrgnt bool      // the first card is urgent (a code, a meeting, an alert): on the Mac its wings beat the timer pill
 	mini      bool      // a timer runs or focus is on (SetIslandMini): the timer pill instead of the bar
+	steady    bool      // … and it shows even with island.timerPill off (IslandMini.Steady)
+	voice     bool      // Windows: a voice card is there (phaseVoice); the other cards wait behind it untouched
+	answer    bool      // Windows: the first card is an answer (CardStyleAnswer): the island stays open while it's there
+	until     time.Time // the earliest card's Until (zero = none): it is dropped then
 }
 
 // feedMini: a timer runs or focus is on (the timer pill shows while tucked away, with island.timerPill).
 func (m *mediaMachine) feedMini(on bool) { m.mini = on }
 
+// feedSteady: the pill shows even with island.timerPill off (IslandMini.Steady).
+func (m *mediaMachine) feedSteady(on bool) { m.steady = on }
+
 // cardUrgent: a card that matters more than the timer pill while it waits.
 func cardUrgent(c IslandCard) bool {
 	return c.Kind == "otp" || c.Kind == "meeting" || c.Kind == "alert"
 }
+
+// islandHover: the mouse is on the island (IslandPointerOn).
+var islandHover atomic.Bool
+
+// IslandPointerOn reports whether the mouse is on the island now (a card that should go waits while it's read).
+func IslandPointerOn() bool { return islandHover.Load() }
 
 // cardSig is what counts as a new card: another card first, or the first one changing its kind or title (a
 // Pomodoro going from focus to a break, a timer that is done) — not its countdown or buttons.
@@ -1061,10 +1271,15 @@ func cardSig(cards []IslandCard) string {
 // here, and every refresh comes here right after setQuiet. On the Mac a new card's peek starts over full screen too
 // (quiet is the last refresh's; the next one drops the peek again if the pointer's display is still busy).
 func (m *mediaMachine) feedCards(now time.Time, cards []IslandCard) {
+	m.until = cardsUntil(cards)
+	if !m.mac { // a voice card is not one of the cards: it shows while it is there, in front of them
+		_, m.voice, cards = splitVoice(cards)
+	}
 	sig := cardSig(cards)
 	m.card = len(cards) > 0
 	m.cardStick = m.card && cards[0].Sticky
 	m.cardUrgnt = m.card && cardUrgent(cards[0])
+	m.answer = !m.mac && m.card && cardAnswer(cards[0])
 	if !m.card {
 		m.cardPeek, m.cardDue = time.Time{}, false
 	}
@@ -1131,6 +1346,7 @@ func (m *mediaMachine) pointer(now time.Time, on bool) {
 		return
 	}
 	m.hover = on
+	islandHover.Store(on)
 	if on { // the card is seen: once the mouse leaves it goes like any other, a Sticky one too
 		m.leftAt, m.peekTill, m.cardPeek, m.cardDue = time.Time{}, time.Time{}, time.Time{}, false
 		return
@@ -1143,6 +1359,7 @@ func (m *mediaMachine) pointer(now time.Time, on bool) {
 
 // dismiss is × or a swipe: back to the bar, no peek for this track, and the mouse has to leave first.
 func (m *mediaMachine) dismiss() {
+	islandHover.Store(false)
 	m.dismissed, m.peekTill, m.leftAt, m.settings, m.hover, m.muted = m.start, time.Time{}, time.Time{}, false, false, true
 	m.cardPeek, m.cardDue = time.Time{}, false
 }
@@ -1182,6 +1399,9 @@ func (m *mediaMachine) phase(now time.Time) islandPhase {
 	if !m.prefs.On {
 		return phaseHidden
 	}
+	if m.voice { // someone talks to Orbit: what they say, for as long as the card is there (even over full screen)
+		return phaseVoice
+	}
 	left := !m.leftAt.IsZero() && now.Before(m.leftAt.Add(m.leaveFor()))
 	if m.settings && !m.hover && !left && !m.leftAt.IsZero() {
 		m.settings = false
@@ -1194,7 +1414,7 @@ func (m *mediaMachine) phase(now time.Time) islandPhase {
 	switch {
 	case m.settings:
 		return phaseSettings
-	case open:
+	case open, m.answer: // an answer the user asked for: open while it's there, even over full screen
 		return phaseExpanded
 	case m.quiet:
 		return phaseHidden
@@ -1205,7 +1425,7 @@ func (m *mediaMachine) phase(now time.Time) islandPhase {
 		return phaseExpanded
 	case m.mac && m.card && m.cardUrgnt: // a sign-in code matters more than the timer
 		return phaseWaiting
-	case m.mini && m.prefs.Mini: // the timer pill stays (SYNC 2d): before what plays, a waiting timer card or the bar
+	case m.mini && (m.prefs.Mini || m.steady): // the timer pill stays (SYNC 2d): before what plays, a waiting timer card or the bar
 		return phaseMini
 	case m.mac && m.card: // before the compact pill: a sign-in code matters more than what plays
 		return phaseWaiting
@@ -1240,6 +1460,7 @@ func (m *mediaMachine) next(now time.Time) time.Duration {
 		return 0
 	}
 	at(m.peekTill)
+	at(m.until) // a card's Until: it goes on time, not at the next unrelated wake
 	if m.card {
 		at(m.cardPeek)
 	}

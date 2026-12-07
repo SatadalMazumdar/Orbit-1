@@ -17,7 +17,7 @@ func TestIslandLayouts(t *testing.T) {
 			t.Errorf("islandLayoutOf(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if islandSlimWidthPx("normal") <= islandWidthPx("normal") || islandSlimWidthPx("wider") <= islandSlimWidthPx("wide") {
+	if m := islandDesignOf(LayoutMinimal); m.openW("normal", false) <= islandWidthPx("normal") || m.openW("wider", false) <= m.openW("wide", false) {
 		t.Fatal("the minimal island is wider than island.width's, and keeps its order")
 	}
 }
@@ -55,11 +55,5 @@ func TestBatteryRing(t *testing.T) {
 	list := []IslandBattery{{Name: "Pixel 8", Level: 82}, {Name: "This PC", Level: 54, Charging: true}, {Name: "Buds", Level: 20}, {Name: "Watch", Level: 12}}
 	if s := batterySummary(list); s != "Pixel 8 82% · This PC 54% charging · Buds 20% · Watch 12%" {
 		t.Fatalf("summary %q", s)
-	}
-	if b, ok := batteryLowest(list); !ok || b.Name != "Watch" {
-		t.Fatalf("lowest %+v %v", b, ok)
-	}
-	if _, ok := batteryLowest(list[:2]); ok {
-		t.Fatal("nothing low")
 	}
 }

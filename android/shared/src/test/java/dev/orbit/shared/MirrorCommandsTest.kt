@@ -51,6 +51,15 @@ class MirrorCommandsTest {
         assertIs<Bad>(parse("ping now"))
     }
 
+    @Test fun capture() {
+        assertEquals(MirrorCommands.Capture("key"), parse("capture key"))
+        assertEquals(MirrorCommands.Capture("kbps 2500"), parse("capture  kbps 2500"))
+        assertIs<Bad>(parse("capture kbps 50")) // below the floor
+        assertIs<Bad>(parse("capture kbps 1e6"))
+        assertIs<Bad>(parse("capture"))
+        assertIs<Bad>(parse("capture key now"))
+    }
+
     @Test fun text() {
         assertEquals(Text("hello world"), parse("text \"hello world\""))
         assertEquals(Text(""), parse("text \"\""))

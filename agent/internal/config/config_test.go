@@ -3,6 +3,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -373,6 +374,35 @@ func TestIslandLayout(t *testing.T) {
 		t.Fatalf("clone: %+v", cl.Island)
 	}
 
+	// the design (island.design, SYNC 2f): a stored design wins; before designs, Windows' stored layout is its
+	// design, the Mac's never counted (it ignored island.layout); else the platform's default. fix stores it once.
+	for _, tc := range []struct{ design, layout, goos, want string }{
+		{"ember", "classic", "windows", "ember"}, {"", "classic", "windows", "classic"}, {"", "", "windows", "minimal"},
+		{"", "compact", "darwin", "notch"}, {"neon", "", "darwin", "neon"}, {"gone", "compact", "linux", "compact"},
+	} {
+		def := map[bool]string{true: "notch", false: "minimal"}[tc.goos == "darwin"]
+		if got := (Island{Design: tc.design, Layout: tc.layout}).designOn(tc.goos, def); got != tc.want {
+			t.Errorf("design %q layout %q on %s: %q, want %q", tc.design, tc.layout, tc.goos, got, tc.want)
+		}
+	}
+	if len(Designs) != 20 || !ValidDesign("notch") || ValidDesign("") || ValidDesign("Minimal") {
+		t.Fatalf("designs %v", Designs)
+	}
+	var d Island
+	d.Layout = "classic"
+	if !d.fix() || d.Design != d.DesignName() || d.fix() {
+		t.Fatalf("fix: design %q", d.Design)
+	}
+	d.Design, d.ShowTime = "frost", true
+	b, _ := json.Marshal(d)
+	var back Island
+	if json.Unmarshal(b, &back) != nil || back.Design != "frost" || !back.ShowTime || !strings.Contains(string(b), `"design":"frost"`) || !strings.Contains(string(b), `"showTime":true`) {
+		t.Fatalf("round trip %s", b)
+	}
+	if b, _ := json.Marshal(Island{}); strings.Contains(string(b), "showTime") || strings.Contains(string(b), `"design"`) {
+		t.Fatalf("empty: %s", b)
+	}
+
 	// where the ring shows (island.batteryRingAt): the taskbar by default (4.9); batteryRing false is off wherever it
 	// points; an unknown place is the taskbar
 	var j Island
@@ -436,5 +466,116 @@ func TestMigrateRingTaskbar(t *testing.T) {
 		if s, _, _ = Load(path); s.Get().Island.BatteryRingPlace() != RingTaskbar || s.Get().Island.Bar == q || s.Get().Island.PopUp == q {
 			t.Fatalf("quiet %v: new install %+v", q, s.Get().Island)
 		}
+	}
+}
+
+// The port bridge (PROTOCOL 28.2) was removed: a config with its "bridge" key and a device's "bridge" permission
+// still loads, and the permission is dropped.
+func TestLoadRemovedPortBridge(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(path, []byte(`{"id":"0123456789abcdef","name":"Desk","bridge":{"ports":[3000]},"watchDownloads":true,`+
+		`"devices":[{"id":"pc1","name":"Laptop","kind":"pc","perms":{"bridge":"allow","power":"deny"}}]}`), 0o600)
+	s, _, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := s.Get()
+	if !c.WatchDownloads || len(c.Devices) != 1 {
+		t.Fatalf("%+v", c)
+	}
+	if p := c.Devices[0].Perms; p["power"] != auth.Deny || p["bridge"] != "" {
+		t.Errorf("perms %v", p)
+	}
+}
+
+// Reading answers aloud is on unless turned off; a speed out of range (a hand-edited file) goes back to normal.
+func TestVoiceClaudeSpeak(t *testing.T) {
+	var c Config
+	if !c.Voice.Claude.SpeakOn() {
+		t.Fatal("off by default")
+	}
+	off := false
+	c.Voice.Claude.Speak, c.Voice.Claude.SpeakRate, c.Voice.Claude.SpeakVoice = &off, MaxSpeakRate+1, strings.Repeat("x", MaxSpeakVoice+1)
+	d := c.clone()
+	*d.Voice.Claude.Speak = true
+	if c.Voice.Claude.SpeakOn() {
+		t.Fatal("clone shares speak")
+	}
+	if !c.Voice.fix() || c.Voice.Claude.SpeakRate != 0 || c.Voice.Claude.SpeakVoice != "" {
+		t.Fatalf("fix: %+v", c.Voice.Claude)
+	}
+	c.Voice.Claude.SpeakRate = MinSpeakRate
+	if c.Voice.fix() {
+		t.Fatal("fixed a good speed")
+	}
+	// the engine: an unknown one is the default (Windows); the natural voice's id is capped
+	c.Voice.Claude.SpeakEngine, c.Voice.Claude.NaturalVoice = "sapi6", strings.Repeat("x", MaxNaturalVoice+1)
+	if !c.Voice.fix() || c.Voice.Claude.SpeakEngine != "" || c.Voice.Claude.NaturalVoice != "" || c.Voice.Claude.Natural() {
+		t.Fatalf("fix engine: %+v", c.Voice.Claude)
+	}
+	c.Voice.Claude.SpeakEngine, c.Voice.Claude.NaturalVoice = SpeakNatural, "M3"
+	if c.Voice.fix() || !c.Voice.Claude.Natural() {
+		t.Fatal("fixed a good engine")
+	}
+}
+
+// "Orbit, <command>" in the middle of speech is on unless turned off; changing it restarts the listener.
+func TestVoiceMid(t *testing.T) {
+	var c Config
+	if !c.Voice.MidOn() {
+		t.Fatal("off by default")
+	}
+	c.Voice.Enabled, c.Voice.Mic = true, "mic1"
+	on := c.Voice.Key()
+	off := false
+	c.Voice.Mid = &off
+	if c.Voice.Key() == on {
+		t.Fatal("same key with it off")
+	}
+	d := c.clone()
+	*d.Voice.Mid = true
+	if c.Voice.MidOn() {
+		t.Fatal("clone shares mid")
+	}
+}
+
+// The speech model is the light one unless the heavy one is chosen; anything else is the light one. Choosing the
+// heavy one restarts the listener (it loads the model). The meeting's older choice is read as the fallback and moved
+// to voice.model by fix, so it's never written again. A meeting starts by itself and the hotkey answers unless
+// turned off.
+func TestVoiceModel(t *testing.T) {
+	var c Config
+	if c.Voice.Heavy() || c.Voice.Model != "" || !c.Voice.Meeting.AutoOn() || !c.Voice.Meeting.HotkeyOn() {
+		t.Fatalf("defaults: %+v", c.Voice)
+	}
+	c.Voice.Enabled, c.Voice.Mic = true, "mic1"
+	key := c.Voice.Key()
+	c.Voice.Model = SpeechHeavy
+	if !c.Voice.Heavy() || c.Voice.fix() || c.Voice.Key() == key {
+		t.Fatalf("heavy: %+v", c.Voice)
+	}
+	c.Voice.Model = "huge"
+	if !c.Voice.fix() || c.Voice.Model != "" || c.Voice.Heavy() {
+		t.Fatalf("fix: %+v", c.Voice)
+	}
+	// tonight's choice in voice.meeting.model survives
+	var old Config
+	if err := json.Unmarshal([]byte(`{"voice":{"meeting":{"model":"heavy"}}}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if !old.Voice.Heavy() || !old.Voice.fix() || old.Voice.Model != SpeechHeavy || old.Voice.Meeting.Model != "" || !old.Voice.Heavy() {
+		t.Fatalf("older choice: %+v", old.Voice)
+	}
+	if b, _ := json.Marshal(old.Voice.Meeting); string(b) != `{}` {
+		t.Fatalf("meeting written as %s", b)
+	}
+	// voice.model wins over the older place
+	old.Voice.Model, old.Voice.Meeting.Model = SpeechLight, SpeechHeavy
+	if old.Voice.Heavy() || !old.Voice.fix() || old.Voice.Model != SpeechLight {
+		t.Fatalf("both: %+v", old.Voice)
+	}
+	old.Voice.Meeting.AutoOff, old.Voice.Meeting.HotkeyOff = true, true
+	if old.Voice.Meeting.AutoOn() || old.Voice.Meeting.HotkeyOn() || old.Voice.fix() {
+		t.Fatalf("off: %+v", old.Voice.Meeting)
 	}
 }

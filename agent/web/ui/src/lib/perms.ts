@@ -26,7 +26,6 @@ export const PERM_TEXT: Record<string, PermText> = {
   screen_view: { label: 'View the screen', hint: 'See the screen of {here}.', icon: 'monitor' },
   screen_control: { label: 'Control the screen', hint: 'Move the pointer and type on {here}.', icon: 'pointer' },
   commands: { label: 'Run saved commands', hint: 'Run commands you saved on {here} and see their output.', icon: 'terminal', for: 'pc' },
-  bridge: { label: 'Open shared ports', hint: 'Open localhost apps {here} shares.', icon: 'link', for: 'pc' },
   mic: { label: 'Its microphone, here', hint: 'Use its microphone as the mic of {here}.', icon: 'mic', for: 'phone' },
   listen: { label: 'Listen to this computer', hint: 'Play what {here} plays on it.', icon: 'headphones', for: 'phone' },
 };
@@ -74,8 +73,10 @@ export function permSummary(rows: PermRow[]): string {
   return [c.allow && `${c.allow} allowed`, c.ask && `${c.ask} ask`, c.deny && `${c.deny} denied`].filter(Boolean).join(' · ') || 'Defaults';
 }
 
-// OS privacy permissions of this computer (GET /api/os/perms; macOS Accessibility and Screen Recording).
-export interface OSPerm { id: string; label: string; why: string; granted: boolean }
+// OS privacy permissions of this computer (GET /api/os/perms; macOS Accessibility, Screen Recording, Notifications,
+// Automation, Bluetooth, Local Network; Windows microphone, notifications). unknown: the OS doesn't let Orbit read it;
+// optional: only extras need it.
+export interface OSPerm { id: string; label: string; why: string; granted: boolean; unknown?: boolean; optional?: boolean }
 export const normOSPerms = (v: unknown): OSPerm[] =>
   (Array.isArray(v) ? v : []).filter((x) => x && typeof x.id === 'string' && typeof x.label === 'string')
-    .map((x) => ({ id: x.id, label: x.label, why: String(x.why || ''), granted: x.granted === true }));
+    .map((x) => ({ id: x.id, label: x.label, why: String(x.why || ''), granted: x.granted === true, unknown: x.unknown === true, optional: x.optional === true }));

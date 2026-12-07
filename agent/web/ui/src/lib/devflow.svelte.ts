@@ -103,24 +103,7 @@ export const runCommand = (dev: string, name: string, onChunk: (s: string) => vo
   stream(`/api/devices/${enc(dev)}/commands/${enc(name)}/run`, undefined, onChunk, signal, (h) => { const j = h.get('X-Orbit-Job'); if (j && onJob) onJob(j); });
 export const stopCommand = (dev: string, job: string) => post(`/api/devices/${enc(dev)}/commands/jobs/${enc(job)}/stop`);
 
-// ---- port bridge (28.2) ----
-
-export interface Bridge { device: string; name: string; port: number; local: number; url: string; error?: string }
-export const bridgeInfo = (dev: string) => api<{ ports: number[]; open: Bridge[] }>(`/api/devices/${enc(dev)}/bridge`, { timeout: 15000 });
-export const openBridge = (dev: string, port: number, local = 0) => post<Bridge>(`/api/devices/${enc(dev)}/bridge`, { port, local }, { timeout: 15000 });
-export const closeBridge = (dev: string, port: number) => api(`/api/devices/${enc(dev)}/bridge/${port}`, { method: 'DELETE' });
-
-// parsePorts: "3000, 5173 8080" → [3000, 5173, 8080]; null when something isn't a port.
-export function parsePorts(s: string): number[] | null {
-  const out: number[] = [];
-  for (const w of s.split(/[\s,;]+/).filter(Boolean)) {
-    if (!/^\d{1,5}$/.test(w) || +w < 1 || +w > 65535) return null;
-    if (!out.includes(+w)) out.push(+w);
-  }
-  return out;
-}
-
-export interface DevFlowSettings { bridgePorts: number[]; watchDownloads: boolean }
+export interface DevFlowSettings { watchDownloads: boolean }
 export const getDevFlow = () => api<DevFlowSettings>('/api/devflow');
 export const putDevFlow = (v: Partial<DevFlowSettings>) => api<DevFlowSettings>('/api/devflow', { method: 'PUT', body: v });
 

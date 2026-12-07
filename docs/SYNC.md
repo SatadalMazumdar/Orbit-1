@@ -70,7 +70,9 @@ Config (`island`, PUT partial like the rest; defaults in brackets):
 | `popUp` [true; Windows: false] | open by itself on a new song / play-start; off = only when you go to it. Songs only: cards (2c) always peek (since 4.9). Off by default on Windows since 4.9 (2e) |
 | `shortcuts` [true] | Home's shortcuts as a row on the open island (2b) |
 | `opening` ["swell"] | the Mac Island's opening style: `classic` (a slower, softer spring), `swell`, `bouncy` (a springier open that passes its size by about 12 %) or `snappy` (quick, with no overshoot). It sets only how the card grows open and folds closed (the open spring, the stretch lag and the close); first contact, the rest, the stay and the wings are the same in every style (`docs/wayfinder/island-smoothness/SPEC.md` addendum). Any other value is refused; a missing or unknown stored value is `swell`, including the retired `glow` and `instant`. Windows ignores it |
-| `layout` ["minimal"] | how the Windows island looks (2e): `minimal` (a slim, wide bar with the battery ring; the open island wider and lower, the shortcuts floating beside it), `compact` (the bar is just the battery ring) or `classic` (the thin bar and the taller card, as before 4.8). Any other value is refused; a missing or unknown stored value is `minimal`. Dashboard → Settings → Island → *Layout*, or the island's own settings. The Mac ignores it |
+| `layout` ["minimal"] | how the Windows island is built (2e): `minimal` (a slim, wide bar with the battery ring; the open island wider and lower, the shortcuts floating beside it), `compact` (the bar is just the battery ring) or `classic` (the thin bar and the taller card, as before 4.8). Since 4.10 it follows `design` (each design builds on one); a PUT with only `layout` also sets `design` to the design of that name, so an older dashboard keeps working. Any other value is refused; a missing or unknown stored value is `minimal`. The Mac ignores it |
+| `design` ["minimal"; Mac: "notch"] | the island's look (2f): one of the twenty designs. Sets `layout` to the design's. Any other value is refused; a missing or unknown stored value is the stored `layout`'s design on Windows and Linux, else the platform's default. Dashboard → Settings → Island → *Design*, or the island's own settings (Windows: Minimal, Compact, Classic and the current one) |
+| `showTime` [false] | the tucked-away bar shows the time (24-hour, "14:05"), every design (2f). Off: just the small bar. Windows only for now: the Mac ignores it |
 | `batteryRing` [true] | the battery ring (2e); `false` turns it off wherever `batteryRingAt` points |
 | `batteryRingAt` ["taskbar"] | where the battery ring shows (2e, Windows): `taskbar` (Orbit's notification-area icon becomes the ring; the default since 4.9) or `island` (the island's right in the minimal and compact layouts). Any other value is refused; a missing or unknown stored value is `taskbar`. Dashboard → Settings → Island → *Battery ring*: In the taskbar / On the island / Off (= `batteryRing` false, the place kept). The Mac and Linux ignore it |
 | `floatShortcuts` [true] | in the minimal and compact layouts, Home's shortcuts float in their own pill beside the open island; off = a row inside it |
@@ -80,7 +82,8 @@ Config (`island`, PUT partial like the rest; defaults in brackets):
 States of the media island (`platform/mediaisland.go`, `mediaMachine`, tested on every OS):
 
 - **off**: `island.media` off or snoozed — no window, no mouse polling.
-- **bar** (Windows): a 48 × 6 px rounded bar (dimmed) at the island's spot. Without `bar` the window stays hidden,
+- **bar** (Windows): the design's small rounded bar (2f; 48–96 × 4–12 px, dimmed) at the island's spot, or the time
+  in it with `showTime`. Without `bar` the window stays hidden,
   but with `reveal` the spot still answers the mouse. On the Mac the island tucks away into the notch or the
   invisible pill instead.
 - **peek**: the card, on a play-start / new track with `popUp`, for `hideAfter` s. The mouse on it pauses the timer;
@@ -116,12 +119,13 @@ stays out of its way (as before). On the Mac calls show in the card ("The Mac Is
 Quick use: a click on the art or title opens that device in the dashboard; a middle-click anywhere on the island
 plays / pauses; the mouse wheel does nothing. Every button answers within at least 32 px.
 
-Look: the card is tinted with the album art's dominant colour (computed once per cover; dark or light with the
+Look (the designs Minimal, Compact and Classic; the others in 2f): the card is tinted with the album art's dominant colour (computed once per cover; dark or light with the
 system theme, so text stays readable; grey covers stay neutral), with a hairline edge, a soft shadow on Windows, and
 the progress line, the playing bar and selected chips in that colour.
 
-Look on the Mac: a solid black card with square top corners and rounded bottom ones, flush with the top of the
-display. The progress line keeps the art's colour.
+Look on the Mac: a solid black card with square top corners and rounded bottom ones (the design's, 8–24 points),
+flush with the top of the display; on a display without a notch, the design's dark ink instead of black. The
+progress line keeps the art's colour.
 
 Animation: the card grows out of the bar with a spring (≈ 0.4 s, slight overshoot) and its content fades in once
 the shape has nearly arrived; closing is quicker (no overshoot). The Mac's motion is in "The Mac Island" below.
@@ -160,11 +164,15 @@ in `mediaisland_darwin.go`, `callisland_darwin.go` and `pill_darwin.go`.
   1.5 s.
 - **One card at a time.** Opening the card on another display closes the first one at once, without the stay.
   Peeks, the compact pill and a waiting card appear on the display the pointer is on.
-- **Wings.** Small shapes widen the notch sideways at its own height instead of hanging below the menu bar: the
-  compact pill (about 300 points: the art and a playing indicator), a folded call (about 250 points: a pulsing
-  green dot and the call time) and a waiting card (about 250 points: the card's icon and a short word such as
-  "Code"). On a display without a notch they are a black pill the menu bar's height. Clicks on the wings go
-  through to the menu bar.
+- **Wings.** Small shapes widen the notch sideways at its own height instead of hanging below the menu bar, each
+  wing as wide as what it holds (at least the design's Wings, 48–56 points): the compact pill (the art and a
+  playing indicator: 44 points a side, about 252–268 points in all beside a 156-point notch), a waiting card (the
+  card's icon and a short word such as "Code": 52 a side) and the timer pill (a time like 1:02:03: 64 a side); a
+  folded call keeps about 250 points (a pulsing green dot and the call time). On a display without a notch they
+  are a small pill the menu bar's height in the design's ink, only the two wings and a 20-point gap each (about
+  136–168 points, no longer a 300-point bar). Clicks on the wings go through to the menu bar. Before 5.0 the
+  wings were a fixed 250–300 points whatever the notch, a waiting card stayed as wings until dismissed, and on a
+  display without a notch that was a black 300 × 24 bar over the menu bar's centre: the "big bar".
 - **Calls in the card.** There is no separate call window. Ringing, answering, active, ended, the
   dial prompt and several calls show in the same 420-point black card, in place of the media card. A ringing call
   shows on every display at once; once answered, declined or folded, it stays on the display it was handled on
@@ -246,7 +254,7 @@ timer pill) is the same in all three. Sizes in logical px:
 
 | | tucked away | open | compact pill / timer pill |
 |---|---|---|---|
-| `minimal` | a 216 × 26 slim bar 8 px from its edge: what plays (round art and title), else a waiting card's icon and title, else a battery running low or the idle title; the battery ring at its right | island.width + 100 wide (520 / 600 / 680), the media part 64 high: art, title / sub / a thin progress line, ⏮ ⏯ ⏭, the ring, ⚙; a card is one 54-high row with its buttons inline at the right when they fit (else a row under it); cards with progress keep their own section | 280 × 32 / 104 × 26 |
+| `minimal` | a 216 × 26 slim bar 8 px from its edge: what plays (round art and title), else a waiting card's icon and title; the battery ring at its right. With nothing of these: the design's small bar, the time (`showTime`) or the ring alone | island.width + 100 wide (520 / 600 / 680), the media part 64 high: art, title / sub / a thin progress line, ⏮ ⏯ ⏭, the ring, ⚙; a card is one 54-high row with its buttons inline at the right when they fit (else a row under it); cards with progress keep their own section | 280 × 32 / 104 × 26 |
 | `compact` | a 40 × 26 pill with only the ring (the thin bar when there is no battery to show) | like minimal, at island.width | as minimal |
 | `classic` | the 48 × 6 bar | the 84-high card with the shortcut row inside (2, 2b) | 248 × 40 / 112 × 30 |
 
@@ -257,8 +265,7 @@ the text colour normally, amber at 30 % or less, red at 15 % or less, green whil
 mouse on the ring names them in the text column (a column per device: name, level, a bolt while charging); the
 window title (screen readers) lists them too. `island.batteryRing` off hides it.
 
-**In the taskbar.** With `island.batteryRingAt` `taskbar` the island doesn't draw the ring (nor its "battery running
-low" line in the minimal bar); Orbit's tray icon becomes it instead, whether or not the media island is on: the same
+**In the taskbar.** With `island.batteryRingAt` `taskbar` the island doesn't draw the ring; Orbit's tray icon becomes it instead, whether or not the media island is on: the same
 arcs, order and tones on a faint track around a small Orbit dot, the dot and normal arcs in the taskbar's text colour
 (white on a dark taskbar, near-black on a light one, from `SystemUsesLightTheme`). The tooltip's first line names the
 levels ("Pixel 8 64% · Buds 40% · This PC 81% charging"; names shortened, then left out, to fit the 127-character
@@ -290,6 +297,69 @@ It is drawn into the island's own layered window, so the mouse moving between th
 its buttons are hit-tested like the rest. A shortcut's name, "Click again to run" and how a run went show in the
 island's text column while it is there. Code: `platform/mediaisland_slim_windows.go`; the render test draws every
 frame in each layout (`<layout>-<theme>-<dpi>-<frame>.png`), frames 41–46 for the slim layouts.
+
+## 2f. Designs (5.0)
+
+`island.design` picks one of twenty looks for the island, on Windows and the Mac. A design is data
+(`platform/islanddesign.go`, `IslandDesign`) that both renderers read and the dashboard's previews are drawn from
+(`GET /api/island/designs`, this PC only: `{designs, default, current}`); behaviour (peeks, cards, calls, the edge,
+drag and drop, the timer pill) is the same in every design. Each design sets: its idle bar (always a small bar,
+48–96 × 4–12 px, round or squarer ends, grey, its own colour or the accent), whether it hangs from its edge like a
+notch (square corners there, no gap), its corners, theme (the system's, or always dark or light), fill (tinted by
+the art, flat, or a solid colour), edge (hairline, none, an accent ring, a line, two lines), glow, shadow, a band
+(a line of colour on one side, or a darker panel behind the art), opacity, greys only, the layout it builds on
+(2e), its motion and its width added to `island.width`; on the Mac, its wings and its ink.
+
+| design | look | layout | motion |
+|---|---|---|---|
+| Minimal | a short floating bar; opens wide and low, tinted by what plays (the default on Windows) | minimal | classic |
+| Compact | a thin line that opens into a neat card at your chosen width | compact | classic |
+| Classic | the thin line and taller card with the shortcuts inside it | classic | classic |
+| Notch | a black tab hanging from the top edge that grows down (the default on the Mac) | minimal | swell |
+| Tab | a small accent tab on the edge; an accent line on top of the card | minimal | snappy |
+| Ink | near-black in light and dark, crisp corners, a deep shadow | minimal | bouncy |
+| Paper | always light, soft corners, a grey line | classic | classic |
+| Frost | see-through (84 %), the desktop shows faintly behind it | minimal | swell |
+| Outline | an accent ring around a plain body, no shadow | compact | snappy |
+| Halo | dark with a soft glow of the accent | minimal | swell |
+| Slate | cool blue-grey, small corners | classic | classic |
+| Ember | warm and dark with an amber stripe down its left side | minimal | bouncy |
+| Mint | pale green with dark text | compact | swell |
+| Split | a darker panel behind the art and icons | minimal | classic |
+| Underline | a plain card with a thin accent line along its bottom | classic | snappy |
+| Capsule | round ends everywhere | minimal | bouncy |
+| Block | square corners, flat colours, a firm outline, no shadow | classic | snappy |
+| Double | two fine lines frame it | minimal | classic |
+| Mono | greys only: album art never colours it | compact | swell |
+| Neon | black with a bright accent outline and a faint glow | minimal | bouncy |
+
+Minimal, Compact and Classic are the 4.8 layouts, unchanged; their `layout` values stay valid. Solid bodies keep
+4.5:1 contrast for their text (tested).
+
+**Windows.** The motion is the open spring and the close: classic 0.38 s / 0.75 damping / 180 ms (as before),
+swell 0.30 / 0.70 / 170 ms, bouncy 0.34 / 0.55 / 200 ms, snappy 0.20 / critically damped / 120 ms. `showTime` puts
+the time in the bar (as wide as "00:00" in the bar's font plus at least 10 px a side, the design's text height,
+the ring beside it); it changes on the minute, and a minimal-type bar showing what plays or a waiting card shows
+that instead. Off, the bar is only the design's small bar; `bar` off still hides it. The island's own settings
+have a Design row (Minimal, Compact, Classic and the current one).
+
+**The Mac.** Beside a real notch every design stays the notch's black (it must look like the notch); the design sets
+the card's bottom corners (8–24 points: the Notch's 10 are the notch's own), its width (never wider than
+`island.width`; the Notch is 40 points narrower) and how wide its wings are (2a, The Mac Island). On a display
+without a notch the wings and the card are in the design's ink (always dark: the content is light). Tucked away
+nothing shows on any display, as before. Picking a design in the dashboard also sets `island.opening` to its
+motion. `showTime` is not drawn on the Mac yet.
+
+**"Show the island"** is `island.media`. Off, the media island doesn't show in any design. Calls still show in their
+own call island (Windows) or the notch (Mac); meeting reminders and Leave come as notifications, agent questions as
+their urgent notification, timers' ends as a notification; codes (OTP) don't show.
+
+**Dashboard.** Settings → Island → Look → *Design*: a grid of twenty previews (a radio group: arrows, Home and End
+move and pick), *Show the time* (Windows) and *Try it* (`POST /api/island/try`, this PC only: a sample card,
+"<Design> design", on the island for 8 s; 409 while the island is off or snoozed).
+
+**Proof.** `ORBIT_RENDER_DESIGNS=<dir> island.test.exe -test.run RenderIslandDesigns` draws every design with the
+real Windows renderer (idle with and without the time, a song, a card, an answer card, and the call island).
 
 ## 3. Sync messages (PROTOCOL `Msg`, `to: "*"`, relayed PC ↔ phones, and directly over the phone link)
 

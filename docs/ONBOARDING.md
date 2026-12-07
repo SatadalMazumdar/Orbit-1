@@ -9,7 +9,9 @@ Settings → About → **Run setup again**.
 
 Linux / `--demo`: the old three-step welcome stays (the checks answer `unknown` there anyway).
 
-1. **Welcome** — the rings animation, “Let’s get this PC ready. About two minutes.”, **Start**.
+1. **Welcome** — the rings animation, “Let’s get this PC ready. About two minutes.”, then every OS permission at
+   once (`setup/FirstPerms.svelte`, `GET /api/os/perms`): what each is for, its state and **Allow** (the OS prompt,
+   or its settings page) or **Check** where the OS can't say, and the privacy line; **Start** never waits for them.
 2. **Tailscale** — rows `tailscale.installed`, `tailscale.running`, `tailscale.login`, `tailscale.address`.
 3. **Network & firewall** — `firewall`, `listen.tailscale`, `lan` (optional).
 4. **Permissions** — one row per OS permission (`os.<id>`, from PROTOCOL `GET /api/os/perms`), then `autostart`.
@@ -93,14 +95,40 @@ Phone:
 
 ## 4. Android onboarding
 
-1. **Welcome** (existing rings).
-2. **Permissions** — one row per permission Orbit uses (the existing Permissions screen's list: notifications,
-   notification access, battery optimisation, phone & SMS, contacts, Bluetooth/nearby, location for left-behind,
-   display over other apps…), each with its status and **Allow**; core ones first, the rest marked optional.
-3. **Tailscale** — rows: Tailscale app installed (`com.tailscale.ipn`), VPN connected (an active VPN network with a
+1. **Welcome + permissions** — the first page asks for everything at once, so no tab has to ask later: “Welcome to
+   Orbit”, then the **Permissions page** (the same page as Settings → Permissions, `ui/Permissions.kt`):
+   - on top, the privacy line, the same words on Android, iPhone and Mac: “Your data stays on your own devices,
+     inside your Tailscale network or home Wi-Fi (or over Bluetooth between them). Nothing is sent to us or shared
+     with anyone else.” and one sentence naming the exceptions (Google Play services for the QR scanner and location,
+     Android's crash reports if the user allowed them, what the user sends to an AI agent on their PC), with **What
+     leaves this device** (the short list of docs/TRANSPARENCY.md *Android app*);
+   - **Allow all**: every runtime permission in one request (Android shows its dialogs one after another; location,
+     SMS and calls show Orbit's prominent disclosure first), background location on its own once location is
+     allowed, then each special access (unrestricted battery, notification access, full-screen alerts on 14+, Do Not
+     Disturb access) one at a time as “Next: …” with **Open Settings** / **Skip** / **Stop**; coming back moves on.
+     Nothing is asked twice in one run, and a permission Android stopped prompting for is left to its row;
+   - one row per permission and special access this Android version has (8–12: notifications are a settings page;
+     10+: location all the time; 12+: nearby devices; 13+: notifications prompt, videos; 14+: full-screen alerts;
+     Calls & SMS rows only with phone service): what Orbit uses it for and what stops working without it, its state
+     (**Allowed** / **Not allowed** / **Not asked yet**, re-read when the user comes back from Settings) and one
+     button: **Allow** (Android's prompt or battery dialog, after the disclosure where Play requires one), **Open
+     Settings** (the exact system page; for a runtime permission Android no longer prompts for, Orbit's notification
+     settings or App info);
+   - every row is optional: pairing and the device list need none of them; notifications and unrestricted battery
+     are only *Recommended*. **Continue** / **Skip for now** is always there.
+   Allowing SMS or Phone here turns on Calls & SMS, allowing notification access turns on Notifications (with a toast
+   saying where to turn them off); a module turned off later stays off.
+2. **Tailscale** — rows: Tailscale app installed (`com.tailscale.ipn`), VPN connected (an active VPN network with a
    100.64/10 address), this phone's address. Fixes: **Get Tailscale** (Play Store), **Open Tailscale**.
-4. **Pair** — **Scan QR** (existing) and, while Tailscale is up, “Waiting for your PC… In Orbit on your PC choose
+3. **Pair** — **Scan QR** (existing) and, while Tailscale is up, “Waiting for your PC… In Orbit on your PC choose
    *Send to my phone*”, with this phone's name and address; an offer that arrives shows the Pair question right
    there.
-5. **Connection test** — the paired PC(s) reached over the transport in use, time in ms, **Test again**.
-6. **Done** — the existing finish (Permissions, tour).
+4. **Connection test** — the paired PC(s) reached over the transport in use, time in ms, **Test again**.
+5. **Done** — **Review permissions**, the tour.
+
+After first run nothing asks for a permission by itself. A feature opened without its permission shows one
+dismissible notice whose button opens the Permissions page at that row (Home: “Allow Nearby devices to show earbud
+and watch battery.”). Asked in context, because the feature is useless without it or Android requires it then:
+turning on a module (Calls & SMS, Notifications), *Show Wi-Fi name*, the calendar, screenshot and photo switches,
+starting the microphone link, adding a Bluetooth device, a PC asking for the camera, *Play on PC speakers* (Android's
+screen-capture consent, every time) and picking a Bluetooth tag (Android's companion-device chooser).

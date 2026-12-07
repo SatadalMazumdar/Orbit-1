@@ -102,6 +102,29 @@ android {
     }
 }
 
+// Open-source licences (Settings → About, ui/Licences.kt): the repo's THIRD_PARTY_NOTICES.md, LICENSE and
+// docs/DEPENDENCY_LICENSES.md, copied into the assets (licences/) at build time so the app always carries the current
+// text. The META-INF excludes above stay: this replaces the libraries' scattered licence files with one readable copy.
+abstract class LicenceAssets : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val texts: ConfigurableFileCollection
+    @get:OutputDirectory abstract val out: DirectoryProperty
+
+    @TaskAction fun copy() {
+        val dir = out.get().asFile.resolve("licences")
+        dir.deleteRecursively()
+        dir.mkdirs()
+        texts.forEach { it.copyTo(dir.resolve(it.name)) }
+    }
+}
+val licenceAssets = tasks.register<LicenceAssets>("licenceAssets") {
+    val repo = rootProject.projectDir.parentFile
+    texts.from(repo.resolve("THIRD_PARTY_NOTICES.md"), repo.resolve("LICENSE"), repo.resolve("docs/DEPENDENCY_LICENSES.md"))
+    out.set(layout.buildDirectory.dir("generated/licences"))
+}
+androidComponents {
+    onVariants { it.sources.assets?.addGeneratedSourceDirectory(licenceAssets, LicenceAssets::out) }
+}
+
 kotlin { jvmToolchain(17) }
 
 dependencies {

@@ -40,8 +40,7 @@ var permTextMac = map[string]string{
 	auth.PermScenes:        "run scenes on this Mac",
 	auth.PermRelay:         "relay messages through this Mac",
 	auth.PermCommands:      "run a saved command on this Mac and see its output", // PROTOCOL 28
-	auth.PermBridge:        "open a local port this Mac shares",
-	auth.PermMic:           "use its microphone as a microphone on this Mac", // PROTOCOL 29
+	auth.PermMic:           "use its microphone as a microphone on this Mac",     // PROTOCOL 29
 	auth.PermListen:        "play this Mac's sound on it",
 }
 

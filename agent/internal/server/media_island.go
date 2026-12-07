@@ -148,7 +148,8 @@ func islandPrefs(isl config.Island, now time.Time) platform.IslandPrefs {
 	return platform.IslandPrefs{On: isl.Media && !isl.Snoozed(now), HideAfter: time.Duration(isl.HideAfter) * time.Second,
 		CallHideAfter: time.Duration(isl.CallHideAfter) * time.Second, Bar: isl.Bar, Reveal: isl.Reveal, PopUp: isl.PopUp,
 		Shortcuts: isl.Shortcuts, Opening: isl.Opening, Side: isl.Side, Width: isl.Width, InShare: isl.InShare,
-		Mini: isl.TimerPillOn(), Layout: isl.LayoutName(), Batteries: isl.BatteryRingPlace() == config.RingIsland, FloatSc: isl.FloatShortcutsOn()}
+		Mini: isl.TimerPillOn(), Layout: platform.IslandDesignLayout(isl.DesignName()), Batteries: isl.BatteryRingPlace() == config.RingIsland,
+		FloatSc: isl.FloatShortcutsOn(), Design: isl.DesignName(), ShowTime: isl.ShowTime}
 }
 
 // setIslandPrefs stores the settings the island itself changed (On is not one of them: Turn off is Off).
@@ -173,8 +174,8 @@ func (s *Server) setIslandPrefs(p platform.IslandPrefs) {
 		if config.ValidWidth(p.Width) { // likewise
 			c.Island.Width = p.Width
 		}
-		if config.ValidLayout(p.Layout) && p.Layout != c.Island.LayoutName() { // the Windows island's settings view
-			c.Island.Layout = p.Layout
+		if config.ValidDesign(p.Design) && p.Design != c.Island.DesignName() { // the Windows island's settings view
+			c.Island.Design, c.Island.Layout = p.Design, platform.IslandDesignLayout(p.Design)
 		}
 		return nil
 	})

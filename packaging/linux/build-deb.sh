@@ -6,7 +6,7 @@
 #
 #   packaging/linux/build-deb.sh [dist] [amd64] [arm64]     (defaults: ../../dist, both arches)
 #
-# Environment: VERSION (default 2.0.0; "-" becomes "~" in the Debian version, so 4.6.0-beta sorts before 4.6.0),
+# Environment: VERSION (default: the repo's VERSION file; "-" becomes "~" in the Debian version, so 4.6.0-beta sorts before 4.6.0),
 # SOURCE_DATE_EPOCH, GO, ORBIT_URL (Homepage), MAINTAINER. The root ./build.sh linux builds the dashboard first, then runs this.
 #
 # Reproducible like the other builds (docs/TRANSPARENCY.md): same source + Go + VERSION + SOURCE_DATE_EPOCH = same
@@ -22,7 +22,7 @@ mkdir -p "$DIST"
 DIST="$(cd "$DIST" && pwd)"
 cd "$here/../../agent"
 
-VERSION="${VERSION:-2.0.0}"
+VERSION="${VERSION:-$(tr -d '[:space:]' <../VERSION)}"
 GO="${GO:-$(command -v go || echo "$HOME/.local/go/bin/go")}"
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1767225600}" # 2026-01-01T00:00:00Z
 ORBIT_URL="${ORBIT_URL:-https://github.com/pyANSH/Orbit}"
@@ -113,6 +113,9 @@ for arch in "${ARCHES[@]}"; do
   # Optional, not active: users copy it to /etc/udev/rules.d (see the file).
   cp "$here/60-orbit-uinput.rules" "$root/usr/share/orbit/"
   sub "$here/copyright" >"$root/usr/share/doc/orbit/copyright"
+  # The licences of what the binary contains (MIT, BSD, Apache-2.0, ISC, OFL-1.1 ask for it to go with it). The GPL
+  # itself is /usr/share/common-licenses/GPL-3 on Debian and Ubuntu, so no second copy here.
+  cp ../THIRD_PARTY_NOTICES.md "$root/usr/share/doc/orbit/"
   changelog | gzip -9n >"$root/usr/share/doc/orbit/changelog.Debian.gz"
 
   # Modes: dirs and programs 0755, everything else 0644.

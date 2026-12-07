@@ -2,8 +2,9 @@
 
 Orbit is licensed under GPL-3.0-or-later (see LICENSE). The desktop agent (Orbit.exe, the Mac app and the Linux
 package) includes the following third-party components. Their licenses and notices follow. The Android app's
-third-party components are listed in docs/DEPENDENCY_LICENSES.md (Apache-2.0 / BSD; see that file for the
-Google Play services and ML Kit libraries). Regenerate this file after changing dependencies.
+third-party components are listed in docs/DEPENDENCY_LICENSES.md (Apache-2.0 / BSD, and the proprietary Google Play
+services / ML Kit libraries; see docs/DEPENDENCY_LICENSES.md item 1). Regenerate this file after changing
+dependencies, then copy it to agent/internal/notices/ (CONTRIBUTING.md).
 
 ## Go standard library (go.dev)
 
@@ -492,7 +493,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ```
 
-## github.com/skip2/go-qrcode
+## github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 
 License: MIT
 
@@ -583,6 +584,47 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ```
+
+## sherpa-onnx, ONNX Runtime, NVIDIA Parakeet and Silero VAD (voice commands, Windows; downloaded, not bundled)
+
+Not part of the Orbit exe. When voice commands are turned on, Orbit downloads these from sherpa-onnx's GitHub
+releases (https://github.com/k2-fsa/sherpa-onnx/releases):
+
+- **sherpa-onnx 2.0.3** (`sherpa-onnx-c-api.dll`, the build with speech generation, shared with the natural voice
+  below). Copyright Xiaomi Corporation and the k2-fsa authors. Licensed
+  under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Source:
+  https://github.com/k2-fsa/sherpa-onnx.
+- **ONNX Runtime** (`onnxruntime.dll`, shipped with sherpa-onnx). Copyright (c) Microsoft Corporation. MIT License.
+  Source: https://github.com/microsoft/onnxruntime.
+- **Parakeet TDT-CTC 110M** (English speech model, sherpa-onnx's 8-bit ONNX export
+  `sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8`). By NVIDIA and Suno.ai. Licensed under the Creative Commons
+  Attribution 4.0 International License (https://creativecommons.org/licenses/by/4.0/). Source:
+  https://huggingface.co/nvidia/parakeet-tdt_ctc-110m. Orbit uses the export unchanged.
+- **Silero VAD v5** (voice detector, `silero_vad.onnx`). Copyright (c) 2020-present Silero Team. MIT License.
+  Source: https://github.com/snakers4/silero-vad.
+
+## Supertonic 3 (natural voice for reading answers, Windows; downloaded on request, not bundled)
+
+Not part of the Orbit exe. Only when the user installs the natural voice (Settings → Integrations → Voice commands →
+Ask Claude), Orbit downloads sherpa-onnx's 8-bit ONNX export `sherpa-onnx-supertonic-3-tts-int8-2026-05-11` from
+sherpa-onnx's GitHub releases (https://github.com/k2-fsa/sherpa-onnx/releases) and keeps the model's `LICENSE` file
+with it. Orbit uses the export unchanged.
+
+- **Supertonic 3** (text-to-speech model). By Supertone Inc. The model is licensed under the OpenRAIL-M License
+  (BigScience Open RAIL-M; https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE), whose Attachment A
+  restricts how the model and its output may be used; those restrictions pass on to everyone who uses it. Its code
+  is under the MIT License, Copyright (c) 2025 Supertone Inc. Source: https://github.com/supertone-inc/supertonic.
+
+## NVIDIA Parakeet TDT 0.6B v2 (heavy speech model for meetings, Windows; downloaded on request, not bundled)
+
+Not part of the Orbit exe. Only when the user installs the heavy speech model (Settings → Integrations → Voice
+commands → Meetings), Orbit downloads sherpa-onnx's 8-bit ONNX export `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`
+from sherpa-onnx's GitHub releases (https://github.com/k2-fsa/sherpa-onnx/releases) and keeps the export's
+`README.md` with it. Orbit uses the export unchanged.
+
+- **Parakeet TDT 0.6B v2** (English speech model). By NVIDIA. Licensed under the Creative Commons Attribution 4.0
+  International License (https://creativecommons.org/licenses/by/4.0/). Source:
+  https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2.
 
 ## Svelte (dashboard runtime)
 
@@ -782,3 +824,40 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ```
 
+## AppImage type2-runtime (Linux AppImage only)
+
+The AppImage files start with the AppImage runtime (https://github.com/AppImage/type2-runtime), MIT License,
+Copyright (c) 2004-23 probonopd. It statically links musl libc (MIT), libfuse (LGPL-2.1,
+https://github.com/libfuse/libfuse), squashfuse (BSD-2-Clause), zstd (BSD-3-Clause) and zlib (zlib License).
+Their source is available from those projects; the exact runtime build used is the one published at
+https://github.com/AppImage/type2-runtime/releases for the release date.
+
+## scrcpy (Android app, phone mirroring; adapted code)
+
+`android/app/src/main/java/dev/orbit/app/mirror/ShellContext.kt` contains code adapted from scrcpy
+(https://github.com/Genymobile/scrcpy): the ActivityThread set-up of its `Workarounds.java` and the shell-package
+Context of its `FakeContext.java`, translated to Kotlin and changed for Orbit. scrcpy is licensed under the Apache
+License, Version 2.0 (full text above, under fyne.io/systray).
+
+The rest of the phone-screen capture (`dev.orbit.app.mirror.Capture` and its neighbours) follows techniques that
+scrcpy documents and uses (running from `app_process` as the shell user, mirroring the display into a MediaCodec
+input surface through a virtual display with a SurfaceControl fallback, `repeat-previous-frame-after`,
+`max-fps-to-encoder`, stepping down the picture size when an encoder refuses it, trying other encoders in turn,
+restarting the encoder when the screen rotates) but was written separately and contains no scrcpy code.
+
+```
+Copyright (C) 2018 Genymobile
+Copyright (C) 2018-2026 Romain Vimont
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```

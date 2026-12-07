@@ -145,12 +145,6 @@
       "p": "Your phone’s camera in a window on your PC. Screenshots land on the PC by themselves."
     },
     {
-      "id": "home",
-      "icon": "home",
-      "h": "Works with Home Assistant",
-      "p": "Your devices show up in Home Assistant, ready for automations."
-    },
-    {
       "id": "wall",
       "icon": "sparkles",
       "h": "And everything else",

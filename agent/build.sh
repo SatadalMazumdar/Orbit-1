@@ -11,7 +11,7 @@
 # ORBIT_SIGN_PASS, and have osslsigncode on PATH. Without them the exes are left unsigned. The Microsoft Store package builds separately: ../packaging/windows/msix/build.sh.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="${VERSION:-2.0.0}"
+VERSION="${VERSION:-$(tr -d '[:space:]' <../VERSION)}"
 GO="${GO:-$(command -v go || echo "$HOME/.local/go/bin/go")}"
 WINRES="${WINRES:-$(command -v go-winres || echo "$HOME/.local/go-tools/go-winres")}"
 # Fixed build time (only the version resource's notion of "now" could depend on it; Go itself writes no timestamp).

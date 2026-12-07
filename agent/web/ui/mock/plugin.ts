@@ -140,6 +140,10 @@ export function orbitMock(): Plugin {
         if (p === '/api/os/perms') return json(res, 200, { perms: process.env.ORBIT_MOCK_MAC ? [
           { id: 'accessibility', label: 'Accessibility', why: 'Lock this Mac exactly and control it from your other devices', granted: true },
           { id: 'screen', label: 'Screen & System Audio Recording', why: 'View this Mac’s screen and take screenshots from your other devices', granted: false },
+          { id: 'notifications', label: 'Notifications', why: 'Calls, alerts and messages from your devices pop up here', granted: true },
+          { id: 'automation', label: 'Automation: System Events', why: 'Shut down, restart or log out this Mac from your other devices', granted: false, unknown: true, optional: true },
+          { id: 'bluetooth', label: 'Bluetooth', why: 'Show which of your Bluetooth accessories are connected to this Mac', granted: false, optional: true },
+          { id: 'localnet', label: 'Local Network', why: 'Reach your phone over your home Wi-Fi and wake devices there. macOS doesn’t let Orbit check this one', granted: false, unknown: true, optional: true },
         ] : [] });
         if (/^\/api\/os\/perms\/[^/]+\/open$/.test(p)) return json(res, 200, { ok: true });
         if (pm && m === 'DELETE') { st.paired = st.paired.filter((q) => q.id !== decodeURIComponent(pm[1])); return json(res, 200, { ok: true }); }

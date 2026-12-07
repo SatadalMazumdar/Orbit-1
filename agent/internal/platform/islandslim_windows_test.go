@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// The slim layouts (island.layout): the sizes per layout, the battery ring as a target, and the floating shortcuts
+// The slim layouts (island.layout, the designs Minimal and Compact): the sizes per layout, the battery ring as a target, and the floating shortcuts
 // laid out beside the card — their targets and the window's hit area (mediaOnCard) match where they are drawn,
 // and the frame that goes on screen holds both.
 func TestIslandSlimLayout(t *testing.T) {
@@ -27,7 +27,7 @@ func TestIslandSlimLayout(t *testing.T) {
 	song := &MediaIslandItem{DeviceID: "ph1", Device: "Pixel 8", Title: "Song", Playing: true, At: time.Now(), CanPrev: true, CanNext: true}
 	setup := func(layout string, batts []IslandBattery, float bool) {
 		p := DefaultIslandPrefs
-		p.Layout, p.FloatSc = layout, float
+		p.Layout, p.Design, p.FloatSc = layout, layout, float
 		mw.dpi, mw.dark, mw.anim, mw.fontDPI, mw.prefs = 96, true, false, 0, p
 		mw.item, mw.hover, mw.cards, mw.mini, mw.batts, mw.pos, mw.mons = song, -1, nil, nil, batts, nil, nil
 		mw.shortcuts = scs
@@ -49,7 +49,7 @@ func TestIslandSlimLayout(t *testing.T) {
 	if w, h := mediaSizes(phaseBar); w != mSlimBarW || h != mSlimBarH {
 		t.Fatalf("minimal bar %dx%d", w, h)
 	}
-	if w, h := mediaSizes(phaseExpanded); w != islandSlimWidthPx("normal") || h != mSlimExpH {
+	if w, h := mediaSizes(phaseExpanded); w != islandWidthPx("normal")+100 || h != mSlimExpH {
 		t.Fatalf("minimal card %dx%d: wider, lower, no shortcut row inside", w, h)
 	}
 	setup(LayoutMinimal, batts, false)

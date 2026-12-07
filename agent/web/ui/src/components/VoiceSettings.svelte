@@ -1,0 +1,521 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<script lang="ts">
+  // Settings → Voice commands (docs/PROTOCOL.md 49): "Orbit, pause" and friends, heard offline on this PC from the
+  // one microphone picked here. The switch downloads the model the first time; "Teach Orbit your voice" asks for a
+  // few sentences and learns how this user's "Orbit" is heard. Windows only: hidden elsewhere.
+  import { onDestroy, onMount } from 'svelte';
+  import Icon from './Icon.svelte';
+  import { answerMeeting, claudeLine, CONSENT_MAX, COST, getMics, getVoice, HEAVY_RAM, heavyLine, hotkeyHint, installHeavy, installNatural,
+    installVoice, INSTRUCTIONS_MAX, KEEP_DAYS, learnVoice, mb, meetLine, NATURAL_RAM, naturalLine, promptIntent, putVoice, quoted, rateLabel,
+    RECORD_HINT, recordLine, recordMeeting, sampleVoice, sayVoice, setMeeting, SPEAK_RATE, SYNC_WARNING,
+    SPEECH_MODELS, statusLine, uninstallHeavy, uninstallNatural, uninstallVoice, type Mic, type Sample, type SpeakEngine, type SpeechModel,
+    type VoicePatch, type VoiceSettings } from '../lib/voice';
+  import { host } from '../lib/session.svelte';
+  import { openUrl } from '../lib/store.svelte';
+  import { toast } from '../lib/ui.svelte';
+
+  let v = $state<VoiceSettings | null>(null), mics = $state<Mic[]>([]);
+  let busy = $state(false), wantOn = $state(false);
+  let timer: ReturnType<typeof setInterval> | undefined;
+
+  // training
+  let training = $state(false), step = $state(0), samples = $state<Sample[]>([]), listening = $state(false);
+  let learned = $state<string[] | null>(null), stopTraining = false;
+
+  const load = () => getVoice().then((x) => { v = x; maybeEnable(); maybeNatural(); maybeHeavy(); }).catch(() => {});
+  const loadMics = () => getMics().then((m) => (mics = m)).catch(() => {});
+  onMount(() => {
+    load();
+    loadMics();
+    timer = setInterval(() => { if (!document.hidden && v && (v.enabled || v.status.installing || v.claude.natural.installing || v.heavy.installing)) load(); }, 1500);
+  });
+  onDestroy(() => { clearInterval(timer); stopTraining = true; });
+
+  const line = $derived(statusLine(v));
+  const micKnown = $derived(!!v?.mic && mics.some((m) => m.id === v!.mic));
+  const heardRight = $derived(samples.filter((s) => s.intent && s.intent === promptIntent(s.prompt, v?.commands ?? [])).length);
+
+  async function save(p: VoicePatch, msg?: string) {
+    busy = true;
+    try { v = await putVoice(p); if (msg) toast(msg); } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
+  }
+
+  // maybeEnable turns voice on once the download asked for by the switch is done.
+  function maybeEnable() {
+    if (wantOn && v && v.status.installed && !v.status.installing) {
+      wantOn = false;
+      if (v.status.error) return;
+      save({ enabled: true }, 'Voice commands on. Say “Orbit, pause”.');
+    }
+  }
+
+  // Turning on asks first: the model keeps memory and some CPU busy for as long as voice is on.
+  let warn = $state(false);
+
+  function toggle() {
+    if (!v) return;
+    if (v.enabled) return save({ enabled: false }, 'Voice commands off');
+    if (!v.mic) return toast('Choose the microphone Orbit should listen to first', { error: true });
+    warn = !warn;
+  }
+
+  async function turnOn() {
+    if (!v) return;
+    warn = false;
+    if (v.status.installed) return save({ enabled: true }, 'Voice commands on. Say “Orbit, pause”.');
+    busy = true;
+    try { v = await installVoice(); wantOn = true; } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
+  }
+
+  async function download() {
+    busy = true;
+    try { v = await installVoice(); } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
+  }
+
+  async function remove() {
+    if (!confirm('Delete the speech model? Voice commands turn off; turning them on again downloads it again.')) return;
+    busy = true;
+    try { v = await uninstallVoice(); toast('Speech model deleted'); } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
+  }
+
+  function pickMic(id: string) {
+    const m = mics.find((x) => x.id === id);
+    if (m) save({ mic: m.id, micName: m.name }, `Listening only to ${m.name}`);
+  }
+
+  function commandOn(intent: string) {
+    if (!v) return false;
+    if (intent === 'sleep') return !!v.allowSleep && !v.off.includes(intent);
+    return !v.off.includes(intent);
+  }
+  function setCommand(intent: string, on: boolean) {
+    if (!v) return;
+    const off = on ? v.off.filter((x) => x !== intent) : [...v.off, intent];
+    save(intent === 'sleep' ? { off, allowSleep: on } : { off });
+  }
+
+  async function train() {
+    if (!v) return;
+    training = true; step = 0; samples = []; learned = null; stopTraining = false;
+    for (const prompt of v.prompts) {
+      if (stopTraining) break;
+      listening = true;
+      try {
+        const r = await sampleVoice(prompt, v.mic);
+        samples = [...samples, { prompt, heard: r.heard, intent: r.intent }];
+      } catch (e) {
+        toast((e as Error).message, { error: true });
+        stopTraining = true;
+      } finally { listening = false; }
+      step++;
+    }
+    if (samples.length >= 2 && !stopTraining) {
+      try { learned = (await learnVoice(samples)).aliases; await load(); } catch (e) { toast((e as Error).message, { error: true }); }
+    }
+    training = false;
+  }
+
+  let newPhrase = $state(''), newTarget = $state('');
+  const customBody = (list: { phrase: string; target: string }[]) => list.map(({ phrase, target }) => ({ phrase, target }));
+  async function addCustom(e: SubmitEvent) {
+    e.preventDefault();
+    if (!v || !newPhrase.trim() || !newTarget) return;
+    await save({ custom: [...customBody(v.custom), { phrase: newPhrase.trim(), target: newTarget }] }, `Say “Orbit, ${newPhrase.trim()}”`);
+    newPhrase = ''; newTarget = '';
+  }
+  const removeCustom = (i: number) => v && save({ custom: customBody(v.custom.filter((_, j) => j !== i)) }, 'Voice command removed');
+
+  // Ask Claude (PROTOCOL 49.7): its folder is saved when the field is left; a folder that isn't there is refused and
+  // the field goes back.
+  const claudeStatus = $derived(v ? claudeLine(v.claude) : { text: '', tone: '' as const });
+  function toggleClaude() {
+    if (!v) return;
+    const on = !v.claude.enabled;
+    save({ claude: { enabled: on } }, on ? 'Say “Orbit, ask Claude” and your question' : 'Asking Claude off');
+  }
+  async function saveDir(e: Event) {
+    if (!v) return;
+    const el = e.currentTarget as HTMLInputElement, dir = el.value.trim();
+    if (dir === v.claude.dir) return;
+    busy = true;
+    try { v = await putVoice({ claude: { dir } }); toast(dir ? `Claude works in ${dir}` : 'Claude works in your home folder'); }
+    catch (err) { el.value = v.claude.dir; toast((err as Error).message, { error: true }); } finally { busy = false; }
+  }
+
+  // Reading answers aloud: the speed's label follows the slider; it's saved when let go. Test reads a sentence with
+  // what's saved.
+  let rateDraft = $state<number | null>(null), testing = $state(false);
+  const rateNow = $derived(rateDraft ?? v?.claude.speakRate ?? 0);
+  const voiceKnown = $derived(!v?.claude.speakVoice || v.claude.voices.some((x) => x.id === v!.claude.speakVoice));
+  async function saveRate(e: Event) {
+    await save({ claude: { speakRate: Number((e.currentTarget as HTMLInputElement).value) } });
+    rateDraft = null;
+  }
+  async function testVoice() {
+    testing = true;
+    try { await sayVoice(); } catch (e) { toast((e as Error).message, { error: true }); } finally { setTimeout(() => (testing = false), 1500); }
+  }
+
+  // The voice that reads answers: Windows' own, or the natural voice. Choosing the natural voice before it's
+  // downloaded only shows what it costs and its Install button (the agent refuses it until then); once the download
+  // is done it's saved as the choice.
+  let engineDraft = $state<SpeakEngine | null>(null), wantNatural = $state(false);
+  const engine = $derived<SpeakEngine>(engineDraft ?? v?.claude.speakEngine ?? 'windows');
+  const natStatus = $derived(v ? naturalLine(v.claude.natural) : { text: '', tone: '' as const });
+  function pickEngine(e: SpeakEngine) {
+    if (!v) return;
+    if (e === 'natural' && !v.claude.natural.installed) { engineDraft = e; return; }
+    engineDraft = null;
+    if (e !== v.claude.speakEngine) save({ claude: { speakEngine: e } }, e === 'natural' ? 'The natural voice reads answers' : 'Windows’ voice reads answers');
+  }
+  async function downloadNatural() {
+    busy = true;
+    try { v = await installNatural(); wantNatural = true; } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
+  }
+  function maybeNatural() {
+    if (!wantNatural || !v || v.claude.natural.installing) return;
+    wantNatural = false;
+    if (v.claude.natural.installed) { engineDraft = null; save({ claude: { speakEngine: 'natural' } }, 'The natural voice reads answers. Try Test.'); }
+  }
+  async function removeNatural() {
+    if (!confirm('Delete the natural voice? Windows’ voice reads answers again; choosing the natural voice later downloads it again.')) return;
+    busy = true;
+    try { v = await uninstallNatural(); engineDraft = null; toast('Natural voice deleted'); } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
+  }
+
+  // The speech model (PROTOCOL 49.1) works like the natural voice: choosing the heavy one before it's downloaded shows
+  // what it costs and its Install button; once downloaded it's saved as the choice.
+  let modelDraft = $state<SpeechModel | null>(null), wantHeavy = $state(false);
+  const model = $derived<SpeechModel>(modelDraft ?? v?.model ?? 'light');
+  const heavy = $derived(v?.heavy ?? { installed: false, installing: false, downloadBytes: 0, loaded: false });
+  const heavyStatus = $derived(heavyLine(heavy));
+  const heavyPicked = 'The heavy model reads your commands, questions and meetings';
+  function pickModel(m: SpeechModel) {
+    if (!v) return;
+    if (m === 'heavy' && !v.heavy.installed) { modelDraft = m; return; }
+    modelDraft = null;
+    if (m !== v.model) save({ model: m }, m === 'heavy' ? heavyPicked : 'The light model reads everything');
+  }
+  async function downloadHeavy() {
+    busy = true;
+    try { v = await installHeavy(); wantHeavy = true; } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
+  }
+  function maybeHeavy() {
+    if (!wantHeavy || !v || v.heavy.installing) return;
+    wantHeavy = false;
+    if (v.heavy.installed) { modelDraft = null; save({ model: 'heavy' }, heavyPicked); }
+  }
+  async function removeHeavy() {
+    if (!confirm('Delete the heavy speech model? The light one reads everything again; choosing Heavy later downloads it again.')) return;
+    busy = true;
+    try { v = await uninstallHeavy(); modelDraft = null; toast('Heavy speech model deleted'); } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
+  }
+
+  // Meetings (PROTOCOL 49.8): started here, by voice, or by itself when a call starts; never on after a restart.
+  const meetStatus = $derived(v ? meetLine(v.meeting) : { text: '', tone: '' as const });
+  async function toggleMeeting() {
+    if (!v) return;
+    busy = true;
+    try { v = await setMeeting(!v.meeting.on); } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
+  }
+  async function answer() {
+    try { await answerMeeting(); } catch (e) { toast((e as Error).message, { error: true }); }
+  }
+
+  // Recording (PROTOCOL 49.9): off by default; this meeting's can be started or skipped here as on the island.
+  const recStatus = $derived(v ? recordLine(v.meeting) : { text: '', tone: '' as const });
+  async function record(on: boolean) {
+    busy = true;
+    try { v = await recordMeeting(on); toast(on ? 'Recording this meeting' : 'Not recording this meeting'); }
+    catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
+  }
+  const saveConsent = (e: Event) => save({ meeting: { consent: (e.currentTarget as HTMLTextAreaElement).value } }, 'Consent message saved');
+  const saveInstructions = (e: Event) =>
+    save({ meeting: { instructions: (e.currentTarget as HTMLTextAreaElement).value } }, 'Instructions saved');
+
+  const forget = (a: string) => v && save({ aliases: v.aliases.filter((x) => x !== a) }, `Forgot “${a}”`);
+  const ago = (iso: string) => {
+    const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+    return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+  };
+</script>
+
+{#if v?.status.supported}
+  <h3 class="label first" id="s-voice">Voice commands</h3>
+  <div class="group">
+    <div class="row"><Icon name="mic" /><span class="grow">Voice commands<small class:ok={line.tone === 'ok'} class:err={line.tone === 'err'}>{line.text}</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={v.enabled || wantOn} aria-label="Voice commands" disabled={busy || v.status.installing}
+        onclick={toggle}></button></div>
+    {#if warn}
+      <div class="warn" role="alertdialog" aria-labelledby="vw-t" aria-describedby="vw-d">
+        <Icon name="alert" />
+        <div class="grow">
+          <b id="vw-t">Voice commands use memory and CPU all the time</b>
+          <ul id="vw-d">
+            <li>About <b>{COST.ram}</b> of RAM while they’re on, for the speech model.</li>
+            <li>{COST.cpu}, because Orbit is always listening to the microphone.</li>
+            {#if !v.status.installed}<li>A one-time <b>{mb(v.downloadBytes)}</b> download.</li>{/if}
+          </ul>
+          <small>Turn them off any time here; that frees the memory right away.</small>
+          <div class="bt">
+            <button type="button" class="btn sm ghost press" onclick={() => (warn = false)}>Cancel</button>
+            <button type="button" class="btn sm primary press" disabled={busy} onclick={turnOn}>{v.status.installed ? 'Turn on' : 'Download and turn on'}</button>
+          </div>
+        </div>
+      </div>
+    {/if}
+    {#if v.status.installing}
+      <div class="row"><span class="grow"><span class="bar"><span style:width="{Math.round((v.status.progress ?? 0) * 100)}%"></span></span></span></div>
+    {/if}
+    <div class="row"><span class="grow"><small>Say “Orbit” and a command, like “Orbit, pause” or “Hey Orbit, next track”. The island shows what it hears as you speak.</small>
+      <small>You can say several at once: “Orbit, mute and lock the PC”. Say just “Orbit” and it waits a few seconds for the command.</small>
+      <small>The speech model runs on {host.here}, offline. Orbit only acts on a command said after “Orbit”, and nothing you say is saved or sent anywhere.</small>
+      <small>While on, it uses about {COST.ram} of RAM and a little CPU.</small></span></div>
+
+    <div class="row" id="s-voice-mic"><Icon name="mic" /><span class="grow">Microphone<small>Orbit listens to this microphone only. Earbuds or a headset that connect later aren’t used.</small>
+      <select class="input field" aria-label="Microphone for voice commands" value={v.mic ?? ''} disabled={busy} onfocus={loadMics}
+        onchange={(e) => pickMic((e.currentTarget as HTMLSelectElement).value)}>
+        {#if !v.mic}<option value="" disabled>Choose…</option>{/if}
+        {#if v.mic && !micKnown}<option value={v.mic}>{v.micName || 'Microphone'} (not connected)</option>{/if}
+        {#each mics as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
+      </select></span></div>
+
+    <div class="row" id="s-voice-model"><Icon name="sparkles" /><span class="grow">Speech model
+      <select class="input field" aria-label="Speech model" value={model} disabled={busy || heavy.installing}
+        onchange={(e) => pickModel((e.currentTarget as HTMLSelectElement).value as SpeechModel)}>
+        <option value="light">Light</option>
+        <option value="heavy">Heavy</option>
+      </select>
+      <small>{SPEECH_MODELS[model]}</small>
+      {#if model === 'heavy'}<small>The light model still spots “Orbit” and shows your words as you speak; the heavy one reads what runs and meetings. {HEAVY_RAM}</small>{/if}
+      {#if heavyStatus.text}<small class:err={heavyStatus.tone === 'err'}>{heavyStatus.text}</small>{/if}
+      {#if model === 'heavy' && v.heavy.note}<small>{v.heavy.note}.</small>{/if}</span>
+      {#if model === 'heavy' && !heavy.installed && !heavy.installing}
+        <button type="button" class="btn sm primary press" disabled={busy} onclick={downloadHeavy}>Install</button>
+      {:else if model === 'heavy' && heavy.installed}
+        <button type="button" class="btn sm ghost press" disabled={busy || v.meeting.reading === 'heavy'} onclick={removeHeavy}>Delete</button>
+      {/if}</div>
+    {#if heavy.installing}
+      <div class="row"><span class="grow"><span class="bar"><span style:width="{Math.round((heavy.progress ?? 0) * 100)}%"></span></span></span></div>
+    {/if}
+
+    <div class="row" id="s-voice-mid"><Icon name="mic" /><span class="grow">Commands in the middle of speech<small>“Orbit, pause” also works while you’re dictating or talking. Uses a little more processor while someone is speaking.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={v.mid} aria-label="Commands in the middle of speech" disabled={busy}
+        onclick={() => v && save({ mid: !v.mid })}></button></div>
+
+    <div class="row" id="s-voice-train"><Icon name="sparkles" /><span class="grow">Teach Orbit your voice
+      <small>Say a few short sentences so Orbit learns how it hears you say “Orbit”.{#if v.aliases.length}{' '}It also listens for:{/if}</small>
+      {#if v.aliases.length}<span class="chips">{#each v.aliases as a (a)}<button type="button" class="chip" title="Forget" onclick={() => forget(a)}>“{a}” <Icon name="close" size={12} /></button>{/each}</span>{/if}
+      </span>
+      {#if !training}<button type="button" class="btn sm press" disabled={busy || !v.mic || !v.status.installed} title={!v.status.installed ? 'Download the speech model first' : ''} onclick={train}>{samples.length ? 'Again' : 'Start'}</button>{/if}
+    </div>
+    {#if training || samples.length}
+      <div class="train">
+        {#if training && step < v.prompts.length}
+          <div class="say" class:live={listening}><span class="dot"></span><span>Say <b>“{v.prompts[step]}”</b></span>
+            <button type="button" class="btn sm ghost" onclick={() => (stopTraining = true)}>Stop</button></div>
+        {/if}
+        <ul>
+          {#each samples as s (s.prompt)}
+            {@const right = !!s.intent && s.intent === promptIntent(s.prompt, v.commands)}
+            <li class:ok={right}><Icon name={right ? 'check' : 'close'} size={14} /><span>{s.prompt}</span><small>{s.heard[0] ? `heard “${s.heard[0]}”` : 'heard nothing'}</small></li>
+          {/each}
+        </ul>
+        {#if !training && samples.length}
+          <small>Orbit understood {heardRight} of {samples.length}.{#if learned?.length}{' '}Learned {learned.map((a) => `“${a}”`).join(', ')}.{:else if learned}{' '}Your “Orbit” already comes through clearly.{/if}</small>
+        {/if}
+      </div>
+    {/if}
+
+    {#if v.status.last}
+      <div class="row"><Icon name="clock" /><span class="grow">Recently heard
+        <ul class="recent">
+          {#each v.status.recent ?? [v.status.last] as r, i (i)}
+            <li><span>“{r.heard}”</span><small class:err={!r.ok}>{r.result} · {ago(r.at)}</small></li>
+          {/each}
+        </ul></span></div>
+    {/if}
+  </div>
+
+  <h3 class="label" id="s-voice-own">Your voice commands</h3>
+  <div class="group">
+    <div class="row"><span class="grow"><small>Say “Orbit” and anything the quick launcher can do: “Orbit, open Steam”, “Orbit, lock the laptop”, “Orbit, movie night”. When Orbit isn’t sure, the island asks “Did you mean…?” once. Say “yes”, “the second one” or “no”, or click, and it remembers your answer here. You can also add your own phrases.</small></span></div>
+    {#each v.custom as c, i (c.phrase + c.target)}
+      <div class="row own"><span class="grow">“{c.phrase}”<small>runs {c.label || c.target}{#if c.learned} · learned from your answer{/if}</small></span>
+        <button type="button" class="btn sm ghost press" aria-label={`Remove “${c.phrase}”`} disabled={busy} onclick={() => removeCustom(i)}><Icon name="close" size={14} /></button></div>
+    {/each}
+    <form class="row add" onsubmit={addCustom}>
+      <input class="input" bind:value={newPhrase} placeholder="Phrase, e.g. game time" maxlength="80" aria-label="Phrase" />
+      <select class="input" bind:value={newTarget} aria-label="What it runs">
+        <option value="" disabled>Runs…</option>
+        {#each v.targets as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
+      </select>
+      <button class="btn sm primary press" disabled={busy || !newPhrase.trim() || !newTarget}>Add</button>
+    </form>
+  </div>
+
+  <h3 class="label" id="s-voice-claude">Ask Claude</h3>
+  <div class="group">
+    <div class="row"><Icon name="message" /><span class="grow">Ask Claude<small class:ok={claudeStatus.tone === 'ok'} class:err={claudeStatus.tone === 'err'}>{claudeStatus.text}</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={v.claude.enabled} aria-label="Ask Claude"
+        disabled={busy || (!v.claude.found && !v.claude.enabled)} onclick={toggleClaude}></button></div>
+    <div class="row"><span class="grow"><small>Say “Orbit, ask Claude” and your question, like “Orbit, ask Claude what’s the weather in Paris tomorrow?”. Take your time: Orbit waits until you stop talking. The answer shows on the island; say “Orbit, stop” to stop it.</small>
+      <small>Claude Code answers with your own Claude account. It can read files in the folder below and in your Orbit notes, and search the web, but it can’t change, run or delete anything.</small></span></div>
+    <div class="row" id="s-voice-claude-dir"><Icon name="folder" /><span class="grow">Folder<small>Claude Code works here and can read the files in it. Leave it empty for your home folder.</small>
+      <input class="input field" value={v.claude.dir} placeholder={v.claude.home || 'Home folder'} maxlength="1024" spellcheck="false"
+        aria-label="Folder Claude works in" disabled={busy} onchange={saveDir} /></span></div>
+    <div class="row" id="s-voice-claude-follow"><Icon name="mic" /><span class="grow">Keep listening for a follow-up<small>For a few seconds after an answer, ask the next question without saying “Orbit”. The island shows “Listening…” while it waits.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={v.claude.followUp} aria-label="Keep listening for a follow-up" disabled={busy}
+        onclick={() => v && save({ claude: { followUp: !v.claude.followUp } })}></button></div>
+    <div class="row" id="s-voice-claude-speak"><Icon name="speaker" /><span class="grow">Read answers aloud<small>Orbit reads each answer on {host.here} as it comes. A long answer stops after a few sentences; the rest stays on the island. Say “Orbit, stop” to stop it, even while it reads.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={v.claude.speak} aria-label="Read answers aloud" disabled={busy}
+        onclick={() => v && save({ claude: { speak: !v.claude.speak } })}></button></div>
+    {#if v.claude.speak}
+      {@const nat = v.claude.natural}
+      <div class="row" id="s-voice-claude-engine"><Icon name="sparkles" /><span class="grow">Voice
+        <select class="input field" aria-label="Voice that reads answers" value={engine} disabled={busy || nat.installing}
+          onchange={(e) => pickEngine((e.currentTarget as HTMLSelectElement).value as SpeakEngine)}>
+          <option value="windows">Windows voice</option>
+          <option value="natural">Natural voice</option>
+        </select></span></div>
+      {#if engine === 'natural' && !nat.installed}
+        <div class="row"><span class="grow"><small>The natural voice sounds like a person: five female and five male voices to choose from. It’s a one-time {mb(nat.downloadBytes)} download and uses about {NATURAL_RAM} of memory while you talk to Claude. It runs on {host.here}; nothing is sent anywhere.</small>
+          <small>The voice is Supertonic 3 by Supertone Inc., under the <button type="button" class="link" onclick={() => openUrl('https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE')}>OpenRAIL-M licence</button>: installing it means you agree to its use restrictions (no impersonation, harassment, deception and the like).</small>
+          {#if nat.installing || nat.error}<small class:err={natStatus.tone === 'err'}>{natStatus.text}</small>{/if}</span>
+          {#if !nat.installing}<button type="button" class="btn sm primary press" disabled={busy} onclick={downloadNatural}>Install</button>{/if}</div>
+        {#if nat.installing}
+          <div class="row"><span class="grow"><span class="bar"><span style:width="{Math.round((nat.progress ?? 0) * 100)}%"></span></span></span></div>
+        {/if}
+      {:else}
+        {#if engine === 'natural'}
+          <div class="row" id="s-voice-claude-natural"><Icon name="users" /><span class="grow">Natural voice
+            <select class="input field" aria-label="Natural voice that reads answers" value={v.claude.naturalVoice} disabled={busy}
+              onchange={(e) => save({ claude: { naturalVoice: (e.currentTarget as HTMLSelectElement).value } })}>
+              {#each nat.voices as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+            </select></span></div>
+        {:else if v.claude.voices.length > 1 || !voiceKnown}
+          <div class="row" id="s-voice-claude-voice"><Icon name="users" /><span class="grow">Windows voice
+            <select class="input field" aria-label="Windows voice that reads answers" value={v.claude.speakVoice} disabled={busy}
+              onchange={(e) => save({ claude: { speakVoice: (e.currentTarget as HTMLSelectElement).value } })}>
+              <option value="">Windows’ default voice</option>
+              {#if !voiceKnown}<option value={v.claude.speakVoice}>A voice that isn’t installed any more</option>{/if}
+              {#each v.claude.voices as x (x.id)}<option value={x.id}>{x.name}{x.lang ? ` · ${x.lang}` : ''}</option>{/each}
+            </select></span></div>
+        {/if}
+        <div class="row" id="s-voice-claude-rate"><Icon name="gauge" /><span class="grow">Speed<small>{rateLabel(rateNow)}</small>
+          <input class="rate" type="range" min={SPEAK_RATE.min} max={SPEAK_RATE.max} step="1" value={v.claude.speakRate} disabled={busy}
+            aria-label="Reading speed" aria-valuetext={rateLabel(rateNow)}
+            oninput={(e) => (rateDraft = Number((e.currentTarget as HTMLInputElement).value))} onchange={saveRate} /></span>
+          <button type="button" class="btn sm press" disabled={busy || testing} onclick={testVoice}>Test</button></div>
+        {#if engine === 'natural'}
+          <div class="row"><span class="grow"><small>Natural voice downloaded. It’s loaded when you say “ask Claude” and uses about {NATURAL_RAM} of memory until the conversation ends.</small></span>
+            <button type="button" class="btn sm ghost press" disabled={busy} onclick={removeNatural}>Delete</button></div>
+        {/if}
+      {/if}
+    {/if}
+    <div class="row"><Icon name="shield" /><span class="grow"><small>Only what you say after “ask Claude” (or in a follow-up) goes to Claude, through Claude Code on {host.here}. Orbit keeps no copy of your questions or the answers, apart from “Recently heard” above until Orbit restarts, and one line per question in its log.</small></span></div>
+  </div>
+
+  <h3 class="label" id="s-voice-meeting">Meetings</h3>
+  <div class="group">
+    <div class="row"><span class="grow"><small>Orbit can follow a meeting and suggest what to say. The transcript stays in memory on this PC and is dropped when the meeting ends, unless you turn on Record meetings below.</small></span></div>
+    <div class="row" id="s-voice-meeting-auto"><Icon name="call" /><span class="grow">Start when a call starts<small>Orbit begins listening when a call app uses the microphone, and shows it on screen. You can cancel there.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={v.meeting.auto} aria-label="Start when a call starts" disabled={busy}
+        onclick={() => v && save({ meeting: { auto: !v.meeting.auto } })}></button></div>
+    <div class="row" id="s-voice-meeting-hotkey"><Icon name="keyboard" /><span class="grow">The Orbit hotkey answers during a meeting<small>{hotkeyHint(v.meeting)}</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={v.meeting.hotkey} aria-label="The Orbit hotkey answers during a meeting" disabled={busy}
+        onclick={() => v && save({ meeting: { hotkey: !v.meeting.hotkey } })}></button></div>
+    <div class="row" id="s-voice-meeting-listen"><Icon name="mic" /><span class="grow">Listen to this meeting<small class:ok={meetStatus.tone === 'ok'}>{meetStatus.text}</small>
+      {#if v.meeting.on && v.meeting.note}<small>{v.meeting.note}.</small>{/if}
+      {#if recStatus.text}<small class:ok={recStatus.tone === 'ok'} class:err={recStatus.tone === 'err'}>{recStatus.text}</small>{/if}</span>
+      {#if v.meeting.recording === 'asking'}<button type="button" class="btn sm primary press" disabled={busy} onclick={() => record(true)}>Start recording</button>{/if}
+      {#if v.meeting.recording === 'asking' || v.meeting.recording === 'on'}<button type="button" class="btn sm ghost press" disabled={busy} onclick={() => record(false)}>Skip</button>{/if}
+      <button type="button" class="btn sm press" disabled={!v.meeting.on} onclick={answer}>Answer that</button>
+      <button type="button" class="switch" role="switch" aria-checked={v.meeting.on} aria-label="Listen to this meeting" disabled={busy}
+        onclick={toggleMeeting}></button></div>
+    <div class="row"><span class="grow"><small>Say “Orbit, start meeting”, then “Orbit, answer that” when someone asks you something. The answer shows on screen and is not read aloud. Only the last few minutes are sent to Claude, and only when you ask. Claude looks in your Orbit notes first, then in its folder.</small></span></div>
+    <div class="row" id="s-voice-meeting-instructions"><Icon name="edit" /><span class="grow">Instructions for Claude in meetings<small>Who you are, your role, the project, how you like to answer. Sent to Claude before Orbit’s own instructions with every answer and with the notes; never logged.</small>
+      <textarea class="input field" rows="4" maxlength={INSTRUCTIONS_MAX} value={v.meeting.instructions} disabled={busy}
+        placeholder="I’m the product manager for Orbit. Answer briefly and never commit me to dates." aria-label="Instructions for Claude in meetings"
+        onchange={saveInstructions}></textarea></span></div>
+  </div>
+
+  <h3 class="label" id="s-voice-record">Recording</h3>
+  <div class="group">
+    <div class="row" id="s-voice-record-on"><Icon name="film" /><span class="grow">Record meetings<small>{RECORD_HINT}</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={v.meeting.record} aria-label="Record meetings" disabled={busy}
+        onclick={() => v && save({ meeting: { record: !v.meeting.record } }, v.meeting.record ? 'Meetings aren’t recorded' : 'Meetings Orbit listens to are recorded')}></button></div>
+    {#if v.meeting.record}
+      <div class="row" id="s-voice-record-ask"><Icon name="shield" /><span class="grow">Ask before recording<small>{v.meeting.ask ? 'Nothing is recorded until you press Start recording on the island. Listening for answers starts at once.' : 'Recording starts with the meeting; the island offers Copy and Skip for 20 seconds.'}</small></span>
+        <button type="button" class="switch" role="switch" aria-checked={v.meeting.ask} aria-label="Ask before recording" disabled={busy}
+          onclick={() => v && save({ meeting: { ask: !v.meeting.ask } })}></button></div>
+      <div class="row" id="s-voice-record-consent"><Icon name="message" /><span class="grow">Consent message<small>The island offers to copy it, to paste into the meeting’s chat. Recording other people usually needs their consent.</small>
+        <textarea class="input field" rows="2" maxlength={CONSENT_MAX} value={v.meeting.consent || v.meeting.consentDefault} disabled={busy}
+          aria-label="Consent message" onchange={saveConsent}></textarea></span></div>
+      <div class="row" id="s-voice-record-keep"><Icon name="trash" /><span class="grow">Delete recordings after<small>Audio and screenshots older than this are deleted; the notes and transcript stay.</small>
+        <select class="input field" aria-label="Delete recordings after" value={v.meeting.keepDays} disabled={busy}
+          onchange={(e) => save({ meeting: { keepDays: Number((e.currentTarget as HTMLSelectElement).value) } })}>
+          {#each KEEP_DAYS as k (k.days)}<option value={k.days}>{k.label}</option>{/each}
+        </select></span></div>
+      <div class="row"><Icon name="folder" /><span class="grow">Saved in<small>{v.meeting.folder}</small><small>{SYNC_WARNING}</small>
+        {#if !v.claude.enabled}<small>Turn on Ask Claude above for notes after each meeting; without it the recording and transcript are saved.</small>{/if}</span></div>
+    {/if}
+  </div>
+
+  <h3 class="label" id="s-voice-cmds">What you can say</h3>
+  <div class="group">
+    {#each v.commands as c (c.intent)}
+      <div class="row"><span class="grow">{c.label}<small>{quoted(c)}{#if c.phrases.length > 1} · also {c.phrases.slice(1, 3).map((p) => `“${p}”`).join(', ')}{/if}{#if c.intent === 'sleep'} · off unless you turn it on{/if}</small></span>
+        <button type="button" class="switch" role="switch" aria-checked={commandOn(c.intent)} aria-label={c.label} disabled={busy}
+          onclick={() => setCommand(c.intent, !commandOn(c.intent))}></button></div>
+    {/each}
+    {#if v.status.installed && !v.status.installing}
+      <div class="row"><span class="grow"><small>Speech model downloaded ({mb(v.downloadBytes)}).</small></span>
+        <button type="button" class="btn sm ghost press" disabled={busy} onclick={remove}>Delete</button></div>
+    {:else if !v.status.installing}
+      <div class="row"><span class="grow"><small>The speech model isn’t downloaded yet ({mb(v.downloadBytes)}, once).</small></span>
+        <button type="button" class="btn sm press" disabled={busy} onclick={download}>Download</button></div>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .label { padding: 14px 4px 2px; scroll-margin-top: 8px; }
+  .input.field { display: block; width: 100%; margin-top: 8px; }
+  textarea.field { resize: vertical; font: inherit; line-height: 1.4; }
+  .rate { display: block; width: 100%; margin-top: 8px; accent-color: var(--accent); }
+  .recent { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+  .recent li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .recent li span { font-size: var(--fs-meta); }
+  .add { gap: 8px; }
+  .add .input { flex: 1; min-width: 0; }
+  .warn { display: flex; gap: 12px; margin: 4px 14px 10px; padding: 12px 14px; border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+  .warn > :global(svg) { color: var(--warn); flex: none; margin-top: 2px; }
+  .warn ul { margin: 6px 0; padding-left: 18px; display: grid; gap: 2px; }
+  .warn .bt { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
+  .label.first { padding-top: 2px; }
+  small.ok { color: var(--ok); }
+  small.err { color: var(--bad, var(--err)); }
+  .link { all: unset; cursor: pointer; color: var(--live); text-decoration: underline; }
+  .link:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; border-radius: 2px; }
+  .bar { display: block; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: var(--accent); transition: width .4s ease; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line);
+    background: transparent; color: inherit; font-size: var(--fs-meta); cursor: pointer; }
+  .chip:hover { border-color: var(--muted); }
+  .train { display: grid; gap: 8px; padding: 4px 14px 12px 44px; }
+  .say { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--hover, rgba(127,127,127,.08)); }
+  .say > span:nth-child(2) { flex: 1; }
+  .say .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+  .say.live .dot { background: var(--accent); animation: pulse 1.1s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.5); opacity: .5; } }
+  @media (prefers-reduced-motion: reduce) { .say.live .dot { animation: none; } }
+  .train ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .train li { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .train li.ok { color: inherit; }
+  .train li :global(svg) { flex: none; }
+  .train li.ok :global(svg) { color: var(--ok); }
+  .train li small { margin-left: auto; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>

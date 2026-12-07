@@ -1,21 +1,87 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
+import Security
 import SwiftUI
 import UIKit
 
-/// App state: paired agents, the merged device list, and the action in flight.
+/// Device tokens, one per paired agent, in the Keychain (this device only, after first unlock).
+enum TokenStore {
+    private static let service = "dev.orbit.ios.token"
+
+    /// Stores the token; false when the Keychain refused it (the pairing is then not kept).
+    static func set(_ token: String, for agentId: String) -> Bool {
+        delete(agentId)
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: agentId,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            kSecValueData as String: Data(token.utf8),
+        ]
+        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func get(_ agentId: String) -> String? {
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: agentId,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+
+    static func delete(_ agentId: String) {
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: agentId,
+        ]
+        SecItemDelete(q as CFDictionary)
+    }
+}
+
+/// A scene with the paired PC that listed it (the one asked to run it).
+struct SceneItem: Identifiable, Hashable {
+    var scene: SceneInfo
+    var agentId: String
+    var id: String { scene.id }
+}
+
+/// An AI agent's message with the paired PC that owns it (ids are only unique per PC).
+struct AgentItem: Identifiable, Hashable {
+    var msg: AgentMsg
+    var agentId: String
+    var agentName: String
+    var id: String { agentId + "/" + msg.id }
+}
+
+/// App state: paired agents, the merged device list, scenes, agent messages and what PCs sent this iPhone.
 @MainActor
 final class Store: ObservableObject {
     @Published private(set) var agents: [PairedAgent] = []
     @Published private(set) var devices: [Device] = []
     @Published private(set) var lastError: String?
     @Published private(set) var refreshing = false
+    @Published private(set) var tailscaleUp = true
+    @Published private(set) var health = AgentHealth()
+    @Published private(set) var scenes: [SceneItem] = []
+    @Published private(set) var agentItems: [AgentItem] = []
+    @Published private(set) var inbox = InboxState()
     @Published var toast: String?
     @Published var pendingLink: PairLink?
     @Published var busy: Set<String> = [] // "<deviceId>/<action>"
+    /// The first page (permissions and privacy) has been seen.
+    @Published var welcomeDone: Bool {
+        didSet { defaults.set(welcomeDone, forKey: "welcomeDone") }
+    }
 
     /// Which paired agent listed each device (the one asked to run its actions).
     private var via: [String: String] = [:]
+    private var agentMsgsAt = Date.distantPast
     private let defaults = UserDefaults.standard
 
     /// This iPhone's Orbit id, generated once: "ios-" + 16 hex.
@@ -25,97 +91,168 @@ final class Store: ObservableObject {
         if let id = defaults.string(forKey: "phoneId") {
             phoneId = id
         } else {
-            let hex = (0..<8).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
-            phoneId = "ios-" + hex
+            phoneId = "ios-" + IDs.hex(8)
             defaults.set(phoneId, forKey: "phoneId")
         }
+        welcomeDone = defaults.bool(forKey: "welcomeDone")
         if let d = defaults.data(forKey: "agents"), let a = try? JSONDecoder().decode([PairedAgent].self, from: d) {
             agents = a
         }
         if let d = defaults.data(forKey: "devicesCache"), let c = try? JSONDecoder().decode([Device].self, from: d) {
             devices = c
         }
+        if let d = defaults.data(forKey: "health"), let h = try? JSONDecoder().decode(AgentHealth.self, from: d) {
+            health = h
+        }
         UIDevice.current.isBatteryMonitoringEnabled = true
     }
 
     var phoneName: String { UIDevice.current.name }
 
+    /// The version and build number from the app bundle (MARKETING_VERSION / CURRENT_PROJECT_VERSION in project.yml).
+    static var version: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        return "\(v) (\(b))"
+    }
+
     private func save() {
         defaults.set(try? JSONEncoder().encode(agents), forKey: "agents")
+        defaults.set(try? JSONEncoder().encode(health), forKey: "health")
     }
 
     func client(_ a: PairedAgent) -> AgentClient {
-        AgentClient(host: a.host, port: a.port, token: TokenStore.get(a.id))
+        AgentClient(host: a.host, port: a.port, token: TokenStore.get(a.id), name: a.name)
+    }
+
+    func agent(_ id: String) -> PairedAgent? { agents.first { $0.id == id } }
+
+    /// PCs that removed this iPhone and must be paired again.
+    var needsPair: [PairedAgent] { agents.filter { health.needsPair.contains($0.id) } }
+
+    func checkTailscale() {
+        tailscaleUp = Interfaces.tailscaleUp()
     }
 
     // MARK: pairing
 
     /// Manual entry: ask the PC who it is, then show the same confirmation as a scanned link.
     func lookup(host: String, code: String) async throws -> PairLink {
-        let h = host.trimmingCharacters(in: .whitespaces)
-        guard Tailnet.isTailnet(h) else {
-            throw APIError(message: "Use the PC's Tailscale address (100.x.y.z), shown under its pairing code.")
+        guard let input = HostInput.parse(host) else {
+            throw APIError(message: "Type the PC's Tailscale address (100.x.y.z) or its Tailscale name.", kind: .badAddress)
         }
-        let ping = try await AgentClient(host: h, port: 17800).ping()
-        guard ping.app == "orbit" else { throw APIError(message: "That address isn't running Orbit.") }
-        return PairLink(id: ping.id, name: ping.name, host: h, port: 17800, code: code)
+        var h = input.host
+        if input.isName {
+            let addrs = await Task.detached { HostInput.resolve(input.host) }.value
+            guard !addrs.isEmpty else {
+                throw APIError(message: "\(input.host) wasn't found. Is Tailscale connected on this iPhone?", kind: .badAddress)
+            }
+            guard let ip = HostInput.pick(addrs) else {
+                throw APIError(message: "\(input.host) isn't a device in your Tailscale network.", kind: .badAddress)
+            }
+            h = ip
+        }
+        let ping = try await AgentClient(host: h, port: input.port).ping()
+        guard ping.app == "orbit", PairLink.validID(ping.id) else {
+            throw APIError(message: "That address isn't running Orbit.", kind: .badAnswer)
+        }
+        return PairLink(id: ping.id, name: ping.name ?? ping.id, host: h, port: input.port,
+                        code: code.trimmingCharacters(in: .whitespaces))
     }
 
     func pair(_ link: PairLink) async throws {
         let req = PairRequest(code: link.code, id: phoneId, name: phoneName, kind: "phone", os: "ios")
-        let res = try await AgentClient(host: link.host, port: link.port).pair(req)
-        TokenStore.set(res.token, for: res.agentId)
+        let res = try await AgentClient(host: link.host, port: link.port, name: link.name).pair(req)
+        guard PairLink.validID(res.agentId), TokenStore.set(res.token, for: res.agentId) else {
+            throw APIError(message: "This iPhone couldn't save the pairing. Try again.", kind: .badAnswer)
+        }
         let a = PairedAgent(id: res.agentId, name: res.agentName, host: link.host, port: link.port)
         agents.removeAll { $0.id == a.id }
         agents.append(a)
+        health.paired(a.id)
         save()
         toast = "Paired with \(a.name)"
-        await refresh()
+        await refresh(force: true)
     }
 
     func unpair(_ a: PairedAgent) {
         TokenStore.delete(a.id)
         agents.removeAll { $0.id == a.id }
         devices.removeAll { via[$0.id] == a.id || $0.id == a.id }
+        scenes.removeAll { $0.agentId == a.id }
+        agentItems.removeAll { $0.agentId == a.id }
+        health.forget(a.id)
         save()
     }
 
     // MARK: sync (docs/PROTOCOL.md 8)
 
-    func refresh() async {
+    private struct Fetched {
+        var agent: PairedAgent
+        var devices: Result<[Device], Error>
+        var msgs: [Msg] = []
+        var scenes: [SceneInfo]?
+        var agentMsgs: [AgentMsg]?
+    }
+
+    /// force: a pull to refresh or a new pairing — PCs that answered 429 are asked again and agent messages are
+    /// read now, not on their 30-second turn.
+    func refresh(force: Bool = false) async {
+        checkTailscale()
         guard !agents.isEmpty, !refreshing else { return }
+        guard tailscaleUp else {
+            lastError = AgentClient.tailscaleOffText
+            return
+        }
         refreshing = true
         defer { refreshing = false }
+        if force { health.clearBackoff() }
+        let now = Date()
+        let wantAgentMsgs = force || now.timeIntervalSince(agentMsgsAt) >= 30
+        if wantAgentMsgs { agentMsgsAt = now }
         let rep = currentReport()
-        let paired = agents
-        var results: [(PairedAgent, Result<[Device], Error>)] = []
-        await withTaskGroup(of: (PairedAgent, Result<[Device], Error>).self) { g in
+        let paired = agents.filter { health.shouldAsk($0.id, now: now) }
+        var results: [Fetched] = []
+        await withTaskGroup(of: Fetched.self) { g in
             for a in paired {
-                let c = AgentClient(host: a.host, port: a.port, token: TokenStore.get(a.id))
+                let c = client(a)
                 g.addTask {
                     try? await c.report(rep)
-                    do { return (a, .success(try await c.devices().devices)) } catch { return (a, .failure(error)) }
+                    var f: Fetched
+                    do { f = Fetched(agent: a, devices: .success(try await c.devices().devices)) } catch {
+                        return Fetched(agent: a, devices: .failure(error))
+                    }
+                    // Optional parts: a PC that denies this iPhone "scenes" or "notify" just has none.
+                    f.msgs = (try? await c.inbox()) ?? []
+                    f.scenes = try? await c.scenes()
+                    if wantAgentMsgs { f.agentMsgs = try? await c.agentMessages().messages }
+                    return f
                 }
             }
             for await r in g { results.append(r) }
         }
-        merge(results)
+        merge(results, now: now)
     }
 
-    private func merge(_ results: [(PairedAgent, Result<[Device], Error>)]) {
+    private func merge(_ results: [Fetched], now: Date) {
         var byId: [String: Device] = [:]
         var order: [String] = []
         var newVia: [String: String] = [:]
         var errors: [String] = []
+        var sceneList: [SceneItem] = []
+        var items = agentItems
         // Paired agents in pairing order, so the first PC's view wins ties.
         let ranked = results.sorted { a, b in
-            (agents.firstIndex(of: a.0) ?? 0) < (agents.firstIndex(of: b.0) ?? 0)
+            (agents.firstIndex(of: a.agent) ?? 0) < (agents.firstIndex(of: b.agent) ?? 0)
         }
-        for (agent, r) in ranked {
-            switch r {
+        for f in ranked {
+            let agent = f.agent
+            switch f.devices {
             case .failure(let e):
-                errors.append("\(agent.name): \(e.localizedDescription)")
+                health.record(agent.id, e, now: now)
+                if !health.needsPair.contains(agent.id) { errors.append(e.localizedDescription) }
             case .success(let list):
+                health.record(agent.id, nil, now: now)
                 for d in list where d.id != phoneId && !(d.hidden ?? false) {
                     if let old = byId[d.id] {
                         // An agent describes itself best; otherwise prefer the copy that is online.
@@ -124,6 +261,14 @@ final class Store: ObservableObject {
                         byId[d.id] = d; order.append(d.id); newVia[d.id] = agent.id
                     }
                 }
+                inbox.apply(f.msgs, now: now)
+                for s in f.scenes ?? [] where !sceneList.contains(where: { $0.scene.id == s.id }) {
+                    sceneList.append(SceneItem(scene: s, agentId: agent.id))
+                }
+                if let msgs = f.agentMsgs {
+                    items.removeAll { $0.agentId == agent.id }
+                    items += msgs.map { AgentItem(msg: $0, agentId: agent.id, agentName: agent.name) }
+                }
             }
         }
         if !byId.isEmpty {
@@ -131,7 +276,12 @@ final class Store: ObservableObject {
             via = newVia
             defaults.set(try? JSONEncoder().encode(devices), forKey: "devicesCache")
         }
+        if ranked.contains(where: { if case .success = $0.devices { return true } else { return false } }) {
+            scenes = sceneList
+        }
+        agentItems = items.sorted { (IDs.parseDate($0.msg.created) ?? .distantPast) > (IDs.parseDate($1.msg.created) ?? .distantPast) }
         lastError = errors.isEmpty ? nil : errors.joined(separator: "\n")
+        save()
     }
 
     private func currentReport() -> Report {
@@ -142,7 +292,7 @@ final class Store: ObservableObject {
                                                        plugged: st == .charging || st == .full)
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         return Report(id: phoneId, name: phoneName, kind: "phone", os: "ios", version: version, battery: battery,
-                      time: ISO8601DateFormatter().string(from: Date()))
+                      time: IDs.iso(Date()))
     }
 
     // MARK: actions
@@ -152,33 +302,137 @@ final class Store: ObservableObject {
     /// The actions this app offers for a device. PCs the iPhone isn't paired with get only wake (any paired PC
     /// sends the magic packet); everything else is what the device itself lists.
     func actions(for d: Device) -> [String] {
-        let list = d.actions ?? []
+        let list = Actions.buttons(for: d)
         if d.isAgent && !isPaired(d) { return list.filter { $0 == "wake" } }
-        return Actions.sorted(list.filter { $0 != "cancel" || isPaired(d) })
+        return list.filter { $0 != "cancel" || isPaired(d) }
     }
 
-    func run(_ action: String, on d: Device) async {
+    /// The paired PC that runs an action on d, and the device id to name in the request (nil: the PC itself).
+    private func route(_ d: Device) -> (PairedAgent, String?)? {
+        if let self_ = agent(d.id) { return (self_, nil) } // the PC runs it on itself
+        guard let a = agents.first(where: { $0.id == via[d.id] }) ?? agents.first else { return nil }
+        return (a, d.id)
+    }
+
+    func run(_ action: String, on d: Device, value: Int? = nil) async {
         let key = "\(d.id)/\(action)"
         guard !busy.contains(key) else { return }
         busy.insert(key)
         defer { busy.remove(key) }
-        let target: PairedAgent?
-        let device: String?
-        if let self_ = agents.first(where: { $0.id == d.id }) {
-            target = self_; device = nil // the PC runs it on itself
-        } else {
-            target = agents.first { $0.id == via[d.id] } ?? agents.first
-            device = d.id
-        }
-        guard let target else { toast = "Pair a PC first"; return }
+        guard let r = route(d) else { toast = "Pair a PC first"; return }
+        let (target, device) = r
         do {
-            let r = try await client(target).action(action, device: device)
-            toast = r.message ?? "\(Actions.label(action)) sent"
+            let res = try await client(target).action(action, device: device, value: value)
+            if value == nil { toast = res.message ?? "\(Actions.label(action, custom: d.customActions)) sent" }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
-            toast = error.localizedDescription
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            show(error, from: target)
         }
         Task { try? await Task.sleep(nanoseconds: 1_500_000_000); await refresh() }
+    }
+
+    /// Media keys on a paired PC (PROTOCOL 22.2).
+    func media(_ action: String, on d: Device) async {
+        guard let a = agent(d.id) else { return }
+        do {
+            try await client(a).media(action)
+        } catch {
+            show(error, from: a)
+        }
+        Task { try? await Task.sleep(nanoseconds: 800_000_000); await refresh() }
+    }
+
+    func runScene(_ s: SceneItem) async {
+        guard let a = agent(s.agentId) else { return }
+        do {
+            try await client(a).runScene(s.scene.id)
+            toast = "\(s.scene.name) started"
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        } catch {
+            show(error, from: a)
+        }
+    }
+
+    /// Sends text to one PC (`to` = its id) or to every device ("*"), as clipboard text or, for a web link, as a
+    /// link the PC offers to open (PROTOCOL 10). "*" goes through the first paired PC that answers, which passes it
+    /// on to your other devices.
+    func send(_ text: String, to: String) async -> Bool {
+        guard !text.isEmpty else { return false }
+        let m = InboxState.outgoingText(text, to: to, from: phoneId, now: Date())
+        let targets = to == "*" ? agents.filter { !health.needsPair.contains($0.id) } : agents.filter { $0.id == to }
+        var last: Error?
+        for a in targets {
+            do {
+                try await client(a).post(m)
+                toast = to == "*" ? "Sent to your devices" : "Sent to \(a.name)"
+                return true
+            } catch {
+                last = error
+                // Refused by this PC (permission, pairing): don't try to get around it through another one.
+                if let e = error as? APIError, e.status != nil { break }
+            }
+        }
+        if let last, let a = targets.first { show(last, from: a) } else if targets.isEmpty { toast = "Pair a PC first" }
+        return false
+    }
+
+    func answer(_ item: AgentItem, _ text: String) async -> Bool {
+        guard let a = agent(item.agentId) else { return false }
+        do {
+            let m = try await client(a).answer(item.msg.id, text)
+            replace(item, with: m)
+            toast = "Answer sent"
+            return true
+        } catch {
+            show(error, from: a)
+            return false
+        }
+    }
+
+    func dismiss(_ item: AgentItem) async {
+        guard let a = agent(item.agentId) else { return }
+        do {
+            replace(item, with: try await client(a).dismiss(item.msg.id))
+        } catch {
+            show(error, from: a)
+        }
+    }
+
+    func loadAgentMessages() async {
+        agentMsgsAt = .distantPast
+        await refresh()
+    }
+
+    private func replace(_ item: AgentItem, with m: AgentMsg) {
+        if let i = agentItems.firstIndex(where: { $0.id == item.id }) { agentItems[i].msg = m }
+    }
+
+    var openQuestions: Int { agentItems.filter { $0.msg.isOpen }.count }
+
+    // MARK: received
+
+    func copy(_ r: Received) {
+        if r.sensitive {
+            // A code: kept on this iPhone only (not Handoff's universal clipboard) and gone after a minute.
+            UIPasteboard.general.setItems([["public.utf8-plain-text": r.text]],
+                                          options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)])
+        } else {
+            UIPasteboard.general.string = r.text
+        }
+        inbox.remove(r.id)
+        toast = "Copied"
+    }
+
+    func discard(_ r: Received) { inbox.remove(r.id) }
+
+    func stopRinging() { inbox.stopRinging() }
+
+    private func show(_ error: Error, from a: PairedAgent) {
+        if let e = error as? APIError, e.kind == .http(401) {
+            health.record(a.id, e, now: Date())
+            save()
+        }
+        toast = error.localizedDescription
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
     }
 }

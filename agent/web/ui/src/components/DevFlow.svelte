@@ -1,17 +1,16 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
   // Developer flow on a device view (docs/PROTOCOL.md 28): another PC's saved commands (Run → its output here,
-  // like a terminal), the localhost ports it shares (Open → the default browser here), and on this PC "Notify me
-  // when a program finishes".
+  // like a terminal), and on this PC "Notify me when a program finishes".
   import { tick } from 'svelte';
   import { slide } from 'svelte/transition';
   import Icon from './Icon.svelte';
   import { isSelf, nameOf } from '../lib/devices';
   import {
-    MAX_OUT, ansiSegments, bridgeInfo, closeBridge, keepTail, listProcs, openBridge, procWatches, runCommand, splitFinal, stopCommand,
-    unwatchProc, watchProc, type Bridge, type ProcWatch,
+    MAX_OUT, ansiSegments, keepTail, listProcs, procWatches, runCommand, splitFinal, stopCommand, unwatchProc, watchProc,
+    type ProcWatch,
   } from '../lib/devflow.svelte';
-  import { openUrl, selfId } from '../lib/store.svelte';
+  import { selfId } from '../lib/store.svelte';
   import { reduced, toast } from '../lib/ui.svelte';
   import type { Device } from '../lib/types';
 
@@ -65,30 +64,6 @@
   });
   const onScroll = () => { if (pre) stick = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24; };
 
-  // ---- port bridge: what it shares, what is open here ----
-  let ports = $state<number[] | null>(null), open = $state<Bridge[]>([]), bridgeBusy = $state(0);
-  $effect(() => {
-    const id = d.id, on = other && d.online;
-    ports = null; open = [];
-    if (!on) return;
-    let live = true;
-    bridgeInfo(id).then((r) => { if (live) { ports = r.ports || []; open = r.open || []; } }).catch(() => { if (live) ports = []; });
-    return () => { live = false; };
-  });
-  const openOf = (p: number) => open.find((b) => b.port === p);
-  async function openPort(p: number) {
-    bridgeBusy = p;
-    try {
-      const b = openOf(p) || (await openBridge(d.id, p));
-      if (!openOf(p)) open = [...open, b];
-      openUrl(b.url);
-    } catch (e) { toast((e as Error).message, { error: true }); }
-    bridgeBusy = 0;
-  }
-  async function closePort(p: number) {
-    try { await closeBridge(d.id, p); open = open.filter((b) => b.port !== p); } catch (e) { toast((e as Error).message, { error: true }); }
-  }
-
   // ---- this PC: notify me when a program finishes ----
   let procs = $state<{ name: string; count: number }[] | null>(null), watches = $state<ProcWatch[]>([]), pick = $state(''), procOpen = $state(false);
   $effect(() => { if (self) procWatches().then((r) => (watches = r.watches || [])).catch(() => {}); });
@@ -126,24 +101,6 @@
         <pre class="mono" bind:this={pre} onscroll={onScroll}>{#each segs as s, i (i)}<span class={s.c ? `c-${s.c}` : undefined} class:b={s.b}>{s.t}</span>{/each}</pre>
       </div>
     {/if}
-  </div>
-{/if}
-
-{#if other && d.online && ports?.length}
-  <div class="df">
-    <h3 class="label">Shared ports</h3>
-    <div class="ports">
-      {#each ports as p (p)}
-        {@const b = openOf(p)}
-        <span class="pt">
-          <button type="button" class="btn sm press" aria-busy={bridgeBusy === p} disabled={bridgeBusy === p} onclick={() => openPort(p)}
-            title={b ? `Here as ${b.url}` : `Open ${nameOf(d)}’s localhost:${p} in your browser`}>
-            {#if bridgeBusy === p}<span class="spin"></span>{:else}<Icon name="globe" size={14} />{/if}Open localhost:{p}{#if b && b.local !== p}<small> → :{b.local}</small>{/if}
-          </button>
-          {#if b}<button type="button" class="ib press" aria-label={`Close localhost:${p}`} title={b.error || 'Close'} onclick={() => closePort(p)}><Icon name="close" size={14} /></button>{/if}
-        </span>
-      {/each}
-    </div>
   </div>
 {/if}
 
@@ -185,7 +142,4 @@
   .c-blue { color: #79c0ff; } .c-magenta { color: #d2a8ff; } .c-cyan { color: #56d4dd; } .c-white { color: #e6edf3; }
   .c-bright-black { color: #8b949e; } .c-bright-red { color: #ffa198; } .c-bright-green { color: #aff5b4; } .c-bright-yellow { color: #f8e3a1; }
   .c-bright-blue { color: #a5d6ff; } .c-bright-magenta { color: #e2c5ff; } .c-bright-cyan { color: #b3f0ff; } .c-bright-white { color: #ffffff; }
-  .ports { display: flex; flex-wrap: wrap; gap: 6px; }
-  .pt { display: inline-flex; align-items: center; gap: 2px; }
-  .pt small { color: var(--muted); }
 </style>

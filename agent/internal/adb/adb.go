@@ -185,8 +185,30 @@ func Endpoint(host string, port int) (string, error) {
 	return netip.AddrPortFrom(a.Unmap(), uint16(port)).String(), nil
 }
 
-// ValidSerial: a remembered wireless serial, exactly as Endpoint writes it.
+// ValidSerial: a phone's serial Orbit passes to adb -s: a wireless endpoint (ValidEndpoint), or a phone on a USB
+// cable as adb lists it (letters, digits, '.', '_' and '-', not starting with '-'; 4–64 characters).
 func ValidSerial(s string) bool {
+	return ValidEndpoint(s) || validUSB(s)
+}
+
+func validUSB(s string) bool {
+	if len(s) < 4 || len(s) > 64 || !isAlnum(s[0]) {
+		return false
+	}
+	for i := range len(s) {
+		if c := s[i]; !isAlnum(c) && c != '.' && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func isAlnum(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// ValidEndpoint: a wireless serial, exactly as Endpoint writes it.
+func ValidEndpoint(s string) bool {
 	ap, err := netip.ParseAddrPort(s)
 	if err != nil || ap.Port() == 0 || ap.Addr().Zone() != "" || ap.Addr().IsUnspecified() {
 		return false
@@ -318,7 +340,7 @@ func errWith(err error, out string) error {
 
 // Pair runs `adb pair <host:port> <code>` (Wireless debugging → Pair device with pairing code).
 func (c Client) Pair(ctx context.Context, endpoint, code string) error {
-	if !ValidSerial(endpoint) || !ValidCode(code) {
+	if !ValidEndpoint(endpoint) || !ValidCode(code) {
 		return errors.New("invalid address or pairing code")
 	}
 	out, err := c.run(ctx, timeoutPair, "pair", endpoint, code)
@@ -342,7 +364,7 @@ func (c Client) Pair(ctx context.Context, endpoint, code string) error {
 
 // Connect runs `adb connect <host:port>`; adb exits 0 on failure too, so its answer is read.
 func (c Client) Connect(ctx context.Context, endpoint string) error {
-	if !ValidSerial(endpoint) {
+	if !ValidEndpoint(endpoint) {
 		return errors.New("invalid address")
 	}
 	out, err := c.run(ctx, timeoutConnect, "connect", endpoint)
@@ -368,7 +390,7 @@ func (c Client) Connect(ctx context.Context, endpoint string) error {
 
 // Disconnect runs `adb disconnect <host:port>`.
 func (c Client) Disconnect(ctx context.Context, endpoint string) error {
-	if !ValidSerial(endpoint) {
+	if !ValidEndpoint(endpoint) { // a USB cable isn't disconnected by adb
 		return errors.New("invalid address")
 	}
 	out, err := c.run(ctx, timeoutQuick, "disconnect", endpoint)
@@ -383,6 +405,7 @@ type Device struct {
 	Serial string `json:"serial"`
 	State  string `json:"state"` // device | offline | unauthorized | …
 	Model  string `json:"model,omitempty"`
+	USB    bool   `json:"usb,omitempty"` // on a USB cable (`usb:` in the listing)
 }
 
 // ParseDevices reads `adb devices -l`.
@@ -397,6 +420,9 @@ func ParseDevices(out string) []Device {
 		for _, kv := range f[2:] {
 			if m, ok := strings.CutPrefix(kv, "model:"); ok {
 				d.Model = strings.ReplaceAll(m, "_", " ")
+			}
+			if strings.HasPrefix(kv, "usb:") {
+				d.USB = true
 			}
 		}
 		list = append(list, d)
@@ -433,6 +459,10 @@ type RecordOpts struct {
 	W, H      int    // 0 = the display's own size
 	TimeLimit bool   // pass --time-limit 0 (no 3-minute limit; older Androids refuse it)
 	APK       string // set: record with Orbit's own capture from this APK instead of screenrecord
+	Framed    bool   // with APK: ask for the framed stream (framed.go; an older app ignores it)
+	MaxSide   int    // with Framed: the capture fits the screen within this itself and follows rotation (0 = W × H)
+	FPS       int    // with Framed: frames per second at most (0 = the capture's default, 60)
+	Fixed     bool   // with Framed: no bitrate brake of the capture's own (for measuring a link)
 }
 
 // CaptureClass is Orbit's own screen capture inside its APK, for phones whose screenrecord is missing or crashes.
@@ -440,20 +470,33 @@ const CaptureClass = "dev.orbit.app.mirror.Capture"
 
 // RecordArgs: `-s <serial> exec-out screenrecord --output-format=h264 --bit-rate N [--size WxH] [--time-limit 0] -`,
 // or with o.APK `-s <serial> exec-out CLASSPATH=<apk> app_process / dev.orbit.app.mirror.Capture <kbps> <w> <h>`
-// (the same H.264 Annex B stream on stdout).
+// (the same H.264 Annex B stream on stdout), plus `framed [max=N] [fps=N]` with o.Framed (framed.go).
 func RecordArgs(serial string, o RecordOpts) ([]string, error) {
 	if !ValidSerial(serial) {
 		return nil, errors.New("invalid serial")
 	}
-	if o.Kbps < 100 || o.Kbps > 100000 || o.W < 0 || o.H < 0 || o.W > 8192 || o.H > 8192 {
+	if o.Kbps < 100 || o.Kbps > 100000 || o.W < 0 || o.H < 0 || o.W > 8192 || o.H > 8192 || o.MaxSide < 0 || o.MaxSide > 8192 || o.FPS < 0 || o.FPS > 240 {
 		return nil, errors.New("invalid screenrecord options")
 	}
 	if o.APK != "" {
 		if !validAPK(o.APK) {
 			return nil, errors.New("invalid APK path")
 		}
-		return []string{"-s", serial, "exec-out", "CLASSPATH=" + o.APK, "app_process", "/", CaptureClass,
-			strconv.Itoa(o.Kbps), strconv.Itoa(o.W), strconv.Itoa(o.H)}, nil
+		args := []string{"-s", serial, "exec-out", "CLASSPATH=" + o.APK, "app_process", "/", CaptureClass,
+			strconv.Itoa(o.Kbps), strconv.Itoa(o.W), strconv.Itoa(o.H)}
+		if o.Framed {
+			args = append(args, "framed")
+			if o.MaxSide > 0 {
+				args = append(args, "max="+strconv.Itoa(o.MaxSide))
+			}
+			if o.FPS > 0 {
+				args = append(args, "fps="+strconv.Itoa(o.FPS))
+			}
+			if o.Fixed {
+				args = append(args, "fixed")
+			}
+		}
+		return args, nil
 	}
 	args := []string{"-s", serial, "exec-out", "screenrecord", "--output-format=h264", "--bit-rate", strconv.Itoa(o.Kbps * 1000)}
 	if o.W > 0 && o.H > 0 {

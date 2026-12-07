@@ -136,6 +136,7 @@ object SettingsCats {
         item(ABOUT, "Updates", "update version new release play store"),
         item(ABOUT, "Tour and what's new", "tour quick start guide help"),
         item(ABOUT, "All release notes", "changelog"),
+        item(ABOUT, "Open-source licences", "license licence gpl source code notices third party"),
         item(ABOUT, "Run setup again", "onboarding welcome"),
     )
 

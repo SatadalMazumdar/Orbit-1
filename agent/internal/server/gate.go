@@ -345,8 +345,9 @@ var permNames = map[string]string{auth.PermPower: "power controls", auth.PermMed
 	auth.PermClipboard: "the clipboard", auth.PermFiles: "files", auth.PermTelephony: "calls and messages",
 	auth.PermLocation: "location", auth.PermScenes: "scenes", auth.PermRelay: "relaying",
 	auth.PermScreenView: "viewing the screen", auth.PermScreenControl: "controlling the screen",
-	auth.PermCommands: "running saved commands", auth.PermBridge: "opening shared ports", // PROTOCOL 28
-	auth.PermMic: "using its microphone here", auth.PermListen: "listening to this PC"} // PROTOCOL 29
+	auth.PermCommands: "running saved commands",    // PROTOCOL 28
+	auth.PermMic:      "using its microphone here", // PROTOCOL 29
+	auth.PermListen:   "listening to this PC"}
 
 func permMessage(p *auth.Peer, perm string) string {
 	return p.Name + " isn't allowed " + nonEmpty(permNames[perm], perm) + " on this PC"

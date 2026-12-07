@@ -502,6 +502,31 @@ func TestIslandConfigAPI(t *testing.T) {
 	if put(`{"island":{"layout":"tall"}}`) != 400 {
 		t.Fatal("island.layout tall accepted")
 	}
+	// the designs (island.design, 2f): one sets its layout too; a layout alone picks the design of that name
+	for _, d := range platform.IslandDesignIDs() {
+		if put(`{"island":{"design":"`+d+`"}}`) != 200 || e.cfg.Get().Island.Design != d || e.cfg.Get().Island.Layout != platform.IslandDesignLayout(d) {
+			t.Fatalf("island.design %s refused", d)
+		}
+		if p := islandPrefs(e.cfg.Get().Island, time.Now()); p.Design != d || p.Layout != platform.IslandDesignLayout(d) {
+			t.Fatalf("island.design %s: prefs %+v", d, p)
+		}
+	}
+	if put(`{"island":{"design":"dynamic"}}`) != 400 || put(`{"island":{"design":""}}`) != 400 {
+		t.Fatal("island.design: an unknown design accepted")
+	}
+	if put(`{"island":{"layout":"compact"}}`) != 200 || e.cfg.Get().Island.Design != "compact" {
+		t.Fatalf("island.layout alone left the design at %q", e.cfg.Get().Island.Design)
+	}
+	if put(`{"island":{"design":"ember","layout":"classic"}}`) != 200 || e.cfg.Get().Island.Layout != platform.IslandDesignLayout("ember") {
+		t.Fatal("island.design and a layout: the design's layout wins")
+	}
+	if put(`{"island":{"showTime":true}}`) != 200 || !islandPrefs(e.cfg.Get().Island, time.Now()).ShowTime {
+		t.Fatal("island.showTime refused")
+	}
+	if put(`{"island":{"showTime":false}}`) != 200 || islandPrefs(e.cfg.Get().Island, time.Now()).ShowTime {
+		t.Fatal("island.showTime stays on")
+	}
+	put(`{"island":{"design":"minimal"}}`)
 	if put(`{"island":{"batteryRing":false,"floatShortcuts":false}}`) != 200 {
 		t.Fatal("island.batteryRing / floatShortcuts refused")
 	}
@@ -529,7 +554,7 @@ func TestIslandConfigAPI(t *testing.T) {
 	put(`{"island":{"hideAfter":10,"callHideAfter":0,"bar":true,"popUp":true,"shortcuts":true}}`)
 	ev := e.srv.configEvent(e.cfg.Get())
 	b, _ := json.Marshal(ev)
-	if !strings.Contains(string(b), `"island":{"media":true,"thisPc":false,"snoozeUntil":null,"snoozedDevices":["android-1"],"pos":null,"hideAfter":10,"callHideAfter":0,"bar":true,"reveal":true,"popUp":true,"shortcuts":true,"opening":"swell","side":"center","width":"normal","inShare":false,"layout":"minimal","batteryRing":true,"batteryRingAt":"island","floatShortcuts":true}`) ||
+	if !strings.Contains(string(b), `"island":{"media":true,"thisPc":false,"snoozeUntil":null,"snoozedDevices":["android-1"],"pos":null,"hideAfter":10,"callHideAfter":0,"bar":true,"reveal":true,"popUp":true,"shortcuts":true,"opening":"swell","side":"center","width":"normal","inShare":false,"layout":"minimal","design":"minimal","batteryRing":true,"batteryRingAt":"island","floatShortcuts":true}`) ||
 		!strings.Contains(string(b), `"sync":{"media":false,"dnd":false}`) {
 		t.Fatalf("config event %s", b)
 	}

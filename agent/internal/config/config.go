@@ -72,18 +72,15 @@ type Config struct {
 	Rules []Rule `json:"rules"` // this PC's rules (rules.go), at most MaxRules
 	// --- end PROTOCOL 26 ---
 	// --- developer flow (PROTOCOL 28) ---
-	Bridge         Bridge `json:"bridge"`                   // localhost ports other PCs may open (devflow.go)
-	WatchDownloads bool   `json:"watchDownloads,omitempty"` // tell phones when a long download finishes (default off)
+	WatchDownloads bool `json:"watchDownloads,omitempty"` // tell phones when a long download finishes (default off)
 	// --- end PROTOCOL 28 ---
-	// --- Home Assistant (MQTT) bridge (PROTOCOL 30) ---
-	MQTT MQTT `json:"mqtt"` // off by default (mqtt.go)
-	// --- end PROTOCOL 30 ---
 	Screenshots Screenshots `json:"screenshots"`         // screenshots from phones (PROTOCOL 29, screenshots.go)
 	PCShots     PCShots     `json:"pcShots"`             // this PC's screenshots to phones and PCs (PROTOCOL 31, pcshots.go)
 	AgentLink   *AgentLink  `json:"agentLink,omitempty"` // Orbit's own MCP server, allowed to use this Orbit (docs/PROTOCOL.md 40); never sent anywhere
 	// RemoteAgents are the machines whose AI agents reach the user through this PC (PROTOCOL 46); never sent anywhere.
 	RemoteAgents []RemoteAgent `json:"remoteAgents,omitempty"`
 	Vault        Vault         `json:"vault"`                 // Orbit Notes (docs/NOTES.md)
+	Voice        Voice         `json:"voice"`                 // voice commands (PROTOCOL 49, voice.go)
 	AgentCalls   AgentCalls    `json:"agentCalls"`            // AI agents escalating an unanswered question into a call (docs/NOTES.md 6)
 	Agents       AgentPrefs    `json:"agents,omitzero"`       // when AI agents stay quiet, and which ones always do (docs/NOTES.md 6)
 	MeetingWake  *MeetingWake  `json:"meetingWake,omitempty"` // wake me before meetings (PROTOCOL 39); nil = the defaults
@@ -232,8 +229,10 @@ type Island struct {
 	Deliveries    *bool  `json:"deliveries,omitempty"`    // a live card while an order from the phone is on its way (PROTOCOL 38); nil = on
 	DeliveryStyle string `json:"deliveryStyle,omitempty"` // how it looks: "bar" | "steps" | "wide"; "" = wide
 	TimerPill     *bool  `json:"timerPill,omitempty"`     // a small pill with the time left stays while a timer runs or focus is on (docs/SYNC.md 2d); nil = on
-	// --- the island's look (docs/SYNC.md 2a, 2e; Windows) ---
-	Layout         string `json:"layout,omitempty"`         // minimal | compact | classic (Layouts); "" = minimal
+	// --- the island's look (docs/SYNC.md 2a, 2e, 2f; the layout and the ring: Windows) ---
+	Layout         string `json:"layout,omitempty"`         // minimal | compact | classic (Layouts); "" = minimal; follows design
+	Design         string `json:"design,omitempty"`         // the island's look on Windows and the Mac (Designs); "" = DesignName's
+	ShowTime       bool   `json:"showTime,omitempty"`       // the tucked-away bar shows the time (every design; default off)
 	BatteryRing    *bool  `json:"batteryRing,omitempty"`    // one ring with every device's battery; nil = on (false = off wherever it shows)
 	BatteryRingAt  string `json:"batteryRingAt,omitempty"`  // where it shows: "island" | "taskbar" (RingPlaces); "" = taskbar
 	FloatShortcuts *bool  `json:"floatShortcuts,omitempty"` // the shortcuts float in their own pill left of the open island; nil = on
@@ -859,8 +858,6 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 	if c.Scenes == nil {
 		c.Scenes = []model.Scene{}
 	}
-	set(c.Bridge.fix(), func() {}) // PROTOCOL 28
-	set(c.MQTT.fix(), func() {})   // PROTOCOL 30
 	if c.Devices == nil {
 		c.Devices = []Device{}
 	}
@@ -875,6 +872,7 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 		c.WalkAwayLock.GraceSec = DefaultGraceSec
 	})
 	set(c.Island.fix(), func() {})
+	set(c.Voice.fix(), func() {})   // PROTOCOL 49
 	set(c.PCShots.fix(), func() {}) // PROTOCOL 31.4: phone → targets
 	set(c.AgentLink != nil && c.AgentLink.Token == "", func() { c.AgentLink = nil })
 	set(c.fixRemoteAgents(), func() {}) // PROTOCOL 46
@@ -893,8 +891,8 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 }
 
 // fix validates the island settings in place and reports whether anything changed: a zero snooze is no
-// snooze, the hidden-for list is deduplicated, trimmed and capped, an unusable position is dropped, and an unknown
-// opening style or side is the default.
+// snooze, the hidden-for list is deduplicated, trimmed and capped, an unusable position is dropped, an unknown
+// opening style or side is the default, and the design is always one of Designs (DesignName).
 func (i *Island) fix() (changed bool) {
 	if i.SnoozeUntil != nil && i.SnoozeUntil.IsZero() {
 		i.SnoozeUntil, changed = nil, true
@@ -932,6 +930,9 @@ func (i *Island) fix() (changed bool) {
 	}
 	if i.Layout != "" && !ValidLayout(i.Layout) {
 		i.Layout, changed = "", true
+	}
+	if !ValidDesign(i.Design) {
+		i.Design, changed = i.DesignName(), true
 	}
 	if i.BatteryRingAt != "" && !ValidRingPlace(i.BatteryRingAt) {
 		i.BatteryRingAt, changed = RingTaskbar, true
@@ -979,7 +980,6 @@ func (c Config) clone() Config {
 	out.HomeShortcuts = slices.Clone(c.HomeShortcuts)
 	out.Leave.Keywords = slices.Clone(c.Leave.Keywords)
 	out.Leave.Checklist = slices.Clone(c.Leave.Checklist)
-	out.Bridge.Ports = slices.Clone(c.Bridge.Ports) // PROTOCOL 28
 	out.Island.SnoozedDevices = slices.Clone(c.Island.SnoozedDevices)
 	out.PCShots.Targets = slices.Clone(c.PCShots.Targets)
 	if c.Island.SnoozeUntil != nil {
@@ -1015,6 +1015,12 @@ func (c Config) clone() Config {
 	out.Island.Deliveries = cloneBool(c.Island.Deliveries)
 	out.Island.TimerPill = cloneBool(c.Island.TimerPill)
 	out.Island.BatteryRing, out.Island.FloatShortcuts = cloneBool(c.Island.BatteryRing), cloneBool(c.Island.FloatShortcuts)
+	// PROTOCOL 49: the lists are edited in Update (a learned phrase replaces an older one)
+	out.Voice.Aliases, out.Voice.Off = slices.Clone(c.Voice.Aliases), slices.Clone(c.Voice.Off)
+	out.Voice.Custom = slices.Clone(c.Voice.Custom)
+	out.Voice.Mid = cloneBool(c.Voice.Mid)
+	// PROTOCOL 49.7
+	out.Voice.Claude = c.Voice.Claude.clone()
 	if c.MeetingWake != nil { // PROTOCOL 39
 		w := *c.MeetingWake
 		w.WorkWords = slices.Clone(w.WorkWords)
