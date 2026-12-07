@@ -310,7 +310,9 @@ build a fork with your own signing key: [CONTRIBUTING.md](CONTRIBUTING.md). The 
 
 Orbit is free software under the **GNU General Public License v3.0 or later** ([LICENSE](LICENSE)). Third-party
 components and their licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
-[docs/DEPENDENCY_LICENSES.md](docs/DEPENDENCY_LICENSES.md).
+[docs/DEPENDENCY_LICENSES.md](docs/DEPENDENCY_LICENSES.md). The Android app is built with Google Play services and ML
+Kit libraries, which are not free software; an additional permission under section 7 of the GPL allows conveying
+it with them: [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md).
 
 ## Trademark
 
