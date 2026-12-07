@@ -87,4 +87,32 @@ class QuickTest {
         assertEquals(listOf("scene:s:9"), groups.getValue("Scenes").map { it.id })
         assertEquals(listOf("dev:ring:acc:bt:AA:BB"), groups.getValue("Buds").map { it.id })
     }
+
+    /** Gaming mode (PROTOCOL 18.1): a per-PC toggle the "+" sheet offers where the PC lists gaming_on. */
+    @Test fun gamingToggle() {
+        val zone = java.time.ZoneOffset.UTC
+        val now = java.time.Instant.parse("2026-12-08T10:00:00Z")
+        val pc = laptop.copy(actions = laptop.actions + listOf(Actions.GAMING_ON, Actions.GAMING_OFF))
+        val q = QuickAction.OnDevice("a2", Actions.GAMING)
+        assertEquals(q, Quick.parse(q.id))
+        assertEquals("dev:gaming:a2", q.id)
+        assertTrue(Actions.GAMING in Quick.deviceActions(pc))
+        assertFalse(Actions.GAMING in Quick.deviceActions(laptop))
+        assertFalse(Actions.GAMING_ON in Actions.forDevice(pc).map { it.id }) // never a grid tile
+        assertTrue(Quick.candidates(listOf(pc), emptyList()).toMap().getValue("Laptop").contains(q))
+        // off → on; on by hand → off; on for a game → on by hand (it stays on after the game)
+        assertEquals(listOf("a2" to "gaming_on"), Quick.targets(q, listOf(pc)))
+        val byHand = pc.copy(gaming = true, gamingUntil = "2026-12-08T13:00:00Z")
+        assertEquals(listOf("a2" to "gaming_off"), Quick.targets(q, listOf(byHand)))
+        assertEquals(listOf("a2" to "gaming_on"), Quick.targets(q, listOf(pc.copy(gaming = true))))
+        assertEquals("Laptop", Quick.gamingSubtitle(pc, now, zone))
+        assertEquals("Laptop · on until 13:00", Quick.gamingSubtitle(byHand, now, zone))
+        assertEquals("Laptop · on while a game runs", Quick.gamingSubtitle(pc.copy(gaming = true), now, zone))
+        val info = Quick.describe(q, listOf(pc), emptyList())
+        assertTrue(info.available); assertFalse(info.hold); assertFalse(info.destructive)
+        assertEquals("Gaming mode · Laptop", info.name)
+        assertEquals(R.drawable.ic_gamepad, info.iconRes)
+        assertFalse(Quick.describe(q, listOf(laptop), emptyList()).available)
+        assertFalse(Quick.describe(q, listOf(pc.copy(online = false)), emptyList()).available)
+    }
 }

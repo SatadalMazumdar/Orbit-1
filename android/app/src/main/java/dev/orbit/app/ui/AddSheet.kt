@@ -2,7 +2,6 @@
 package dev.orbit.app.ui
 
 import android.app.Activity
-import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,7 +35,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,10 +46,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.google.mlkit.common.MlKitException
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import dev.orbit.app.R
 import dev.orbit.app.data.ActionOutcome
 import dev.orbit.app.data.SettingsData
@@ -72,21 +66,6 @@ import kotlinx.coroutines.launch
 
 enum class AddMode { Menu, Address, Bluetooth, Other, Tag, FindHubTag, BluetoothTag }
 
-/** Google code scanner (QR only). Cancel is silent; failures go to [onError]. */
-fun scanPairQr(context: Context, onResult: (String) -> Unit, onError: (String) -> Unit) {
-    val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build()
-    runCatching {
-        GmsBarcodeScanning.getClient(context, options).startScan()
-            .addOnSuccessListener { b -> b.rawValue?.takeIf { it.isNotBlank() }?.let(onResult) ?: onError("That QR code is empty") }
-            .addOnFailureListener { e ->
-                onError(
-                    if ((e as? MlKitException)?.errorCode == MlKitException.UNAVAILABLE) "Scanner is still downloading, try again in a moment"
-                    else "Can't open the scanner: ${e.message ?: "unknown error"}",
-                )
-            }
-    }.onFailure { onError("Can't open the scanner: ${it.message}") }
-}
-
 @Composable
 fun AddSheet(
     vm: MainViewModel, settings: SettingsData?, start: AddMode, toast: Toast?, btGranted: Boolean,
@@ -94,17 +73,10 @@ fun AddSheet(
 ) {
     var mode by rememberSaveable { mutableStateOf(start) }
     val back = { if (start == AddMode.Menu) mode = AddMode.Menu else onDismiss() }
-    // ONBOARDING 3: a PC can offer pairing while this sheet is open (the question shows as MainActivity's dialog).
-    HoldPairOffers(dev.orbit.app.phonelink.PairOfferListener.HOLD_ADD)
-    val context = LocalContext.current
-    val offerAddr by remember { dev.orbit.app.phonelink.PairOfferListener.get(context).address }.collectAsStateWithLifecycle()
     OrbitSheet(onDismiss, toast) {
         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
             when (mode) {
-                AddMode.Menu -> {
-                    AddMenu(onScan = { onDismiss(); onScan() }, onPick = { mode = it })
-                    offerAddr?.let { Hint("Or in Orbit on your PC choose Send to my phone · ${settings?.phoneName.orEmpty().ifEmpty { "this phone" }} · $it") }
-                }
+                AddMode.Menu -> AddMenu(onScan = { onDismiss(); onScan() }, onPick = { mode = it })
                 AddMode.Address -> AddressForm(vm, settings, back, onDismiss)
                 AddMode.Bluetooth -> BluetoothChooser(vm, settings, btGranted, onRequestBluetooth, back)
                 AddMode.Other -> OtherForm(vm, back, onDismiss)
@@ -130,11 +102,11 @@ private fun AddMenu(onScan: () -> Unit, onPick: (AddMode) -> Unit) {
     Panel {
         SettingRow("Scan QR from PC", "Orbit on your PC → Pair a device", onScan, R.drawable.ic_qr)
         Divider()
-        SettingRow("Enter address and code", "Tailscale IP of a PC + the code it shows", { onPick(AddMode.Address) }, R.drawable.ic_link)
+        SettingRow("Enter address and code", "A PC's Tailscale address and the code it shows", { onPick(AddMode.Address) }, R.drawable.ic_link)
         Divider()
         SettingRow("Bluetooth device", "Earbuds, watch, mouse… with battery", { onPick(AddMode.Bluetooth) }, R.drawable.ic_bluetooth)
         Divider()
-        SettingRow("Other device", "Anything on your tailnet, checked by ping", { onPick(AddMode.Other) }, R.drawable.ic_globe)
+        SettingRow("Other device", "Anything on your Tailscale network, checked by ping", { onPick(AddMode.Other) }, R.drawable.ic_globe)
         Divider()
         SettingRow("Tag", "Find Hub tags and Bluetooth tags", { onPick(AddMode.Tag) }, R.drawable.ic_tag)
     }
@@ -158,7 +130,7 @@ private fun AddressForm(vm: MainViewModel, settings: SettingsData?, onBack: () -
         val p = port.trim().toIntOrNull()?.takeIf { it in 1..65535 }
         error = when {
             host.isBlank() -> "Enter an address"
-            !Tailnet.isAcceptableHost(host.trim()) -> "Use the PC's Tailscale address (100.x.y.z) or MagicDNS name"
+            !Tailnet.isAcceptableHost(host.trim()) -> "Use the PC's Tailscale address (100.x.y.z) or its Tailscale name"
             p == null -> "Port must be 1–65535"
             !PairCode.isValid(code) -> "Enter the 8-character code from Orbit on your PC → Pair a device"
             else -> null
@@ -173,7 +145,7 @@ private fun AddressForm(vm: MainViewModel, settings: SettingsData?, onBack: () -
     }
 
     SheetTitle("Enter address and code", onBack)
-    Text("A PC running Orbit on your tailnet. Each PC is paired separately.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+    Text("A PC running Orbit on your Tailscale network. Each PC is paired separately.", style = MaterialTheme.typography.bodySmall, color = c.muted)
     Spacer(Modifier.height(12.dp))
     Field(
         host, { host = it; error = null }, "Address", placeholder = "100.64.100.16 or desk-pc",
@@ -265,14 +237,14 @@ private fun BluetoothChooser(
     val items = list
     when {
         !granted -> {
-            Text("Orbit needs the Nearby devices permission to see Bluetooth devices.", style = MaterialTheme.typography.bodyMedium, color = c.text)
+            Text("Allow Nearby devices so Orbit can see your Bluetooth devices.", style = MaterialTheme.typography.bodyMedium, color = c.text)
             Spacer(Modifier.height(12.dp))
             PrimaryButton("Allow", onRequest, Modifier.fillMaxWidth())
         }
         items == null -> ProgressLine(true)
         items.isEmpty() -> {
             val context = androidx.compose.ui.platform.LocalContext.current
-            Text("No paired devices. Is Bluetooth on?", style = MaterialTheme.typography.bodyMedium, color = c.muted)
+            Text("No paired devices. Check that Bluetooth is on.", style = MaterialTheme.typography.bodyMedium, color = c.muted)
             Spacer(Modifier.height(12.dp))
             GhostButton("Bluetooth settings", {
                 runCatching {
@@ -452,7 +424,7 @@ private fun BluetoothTagFlow(vm: MainViewModel, granted: Boolean, onRequest: () 
     val st = step
     when {
         !granted -> {
-            Text("Orbit needs the Nearby devices permission to talk to the tag.", style = MaterialTheme.typography.bodyMedium, color = c.text)
+            Text("Allow Nearby devices so Orbit can connect to the tag.", style = MaterialTheme.typography.bodyMedium, color = c.text)
             Spacer(Modifier.height(12.dp))
             PrimaryButton("Allow", onRequest, Modifier.fillMaxWidth())
         }

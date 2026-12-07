@@ -168,7 +168,7 @@ func (s *Server) demoApply(req model.ActionRequest, delay int) {
 	}
 }
 
-// live adds pending, keepAwake and volume to this agent's Status (registry.SetLive).
+// live adds pending, keepAwake, gaming mode and volume to this agent's Status (registry.SetLive).
 func (s *Server) live(st *model.Status) {
 	now := s.opt.Now()
 	s.pw.mu.Lock()
@@ -184,6 +184,14 @@ func (s *Server) live(st *model.Status) {
 	}
 	if slices.Contains(st.Actions, model.ActSaverOn) && !s.opt.Demo {
 		st.PowerSaver = s.opt.PowerSaver.Active()
+	}
+	if slices.Contains(st.Actions, model.ActGamingOn) { // PROTOCOL 18.1
+		p := s.cfg.Get().Agents
+		st.Gaming = s.gamingNow(p, now)
+		if p.Gaming.On(now) {
+			u := p.Gaming.Until.UTC()
+			st.GamingUntil = &u
+		}
 	}
 	st.Media = s.nowPlaying()   // PROTOCOL 22.1 (media.go)
 	st.DNDState = s.dndStatus() // docs/SYNC.md 4 (sync.go)

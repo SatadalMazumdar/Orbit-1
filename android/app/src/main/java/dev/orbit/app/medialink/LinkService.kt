@@ -156,7 +156,7 @@ abstract class LinkService : Service() {
                 setStatus(myGen, "On ${st.output ?: outName ?: "your earbuds"} straight from ${a.name}", on = true)
                 awaitCancellation()
             }
-            if (st.stream.isEmpty()) return fail(myGen, "Bad answer from ${a.name}", tell = true)
+            if (st.stream.isEmpty()) return fail(myGen, "Unexpected reply from ${a.name}", tell = true)
             setStatus(myGen, runningText(st), on = true)
             val r = stream(client, st, low)
             if (!stopped && myGen == gen && r is ApiResult.Err) {
@@ -190,7 +190,7 @@ abstract class LinkService : Service() {
 
     private fun startError(r: ApiResult.Err, pc: String): String = when (r.code) {
         403 -> if (r.message == "Forbidden") "$pc said no" else r.message
-        404 -> "$pc needs a newer Orbit"
+        404 -> "Update Orbit on $pc to use this"
         409 -> r.message.takeIf { it.isNotBlank() && !it.startsWith("HTTP") }
             ?: if (kind == MediaLinks.MIC) MediaLinks.noCableHint(pc) else "Not available on $pc"
         else -> r.message
@@ -541,11 +541,11 @@ class SpeakersLinkService : LinkService() {
 
     @SuppressLint("MissingPermission") // RECORD_AUDIO checked by LinkService.run
     override suspend fun stream(api: OrbitApi, st: PhoneLinkStream, low: Boolean): ApiResult<Unit> {
-        if (Build.VERSION.SDK_INT < 29) return ApiResult.Err(-1, "Needs Android 10 or later")
-        val data = projData ?: return ApiResult.Err(-1, "Screen-capture consent missing")
+        if (Build.VERSION.SDK_INT < 29) return ApiResult.Err(-1, "Needs Android 10 or newer")
+        val data = projData ?: return ApiResult.Err(-1, "Audio capture wasn't allowed on the phone")
         projData = null // a consent is good for one projection
         val mpm = getSystemService(MediaProjectionManager::class.java) ?: return ApiResult.Err(-1, "Not supported here")
-        val proj = runCatching { mpm.getMediaProjection(projCode, data) }.getOrNull() ?: return ApiResult.Err(-1, "Screen-capture consent expired")
+        val proj = runCatching { mpm.getMediaProjection(projCode, data) }.getOrNull() ?: return ApiResult.Err(-1, "Audio capture permission expired: start again")
         projection = proj
         // The user ended the capture from the system (status bar chip, lock screen): the link stops.
         val onEnd = object : MediaProjection.Callback() {

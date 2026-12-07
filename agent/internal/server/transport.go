@@ -391,7 +391,7 @@ func (s *Server) lanPrompt() bool {
 // remember it and bring the transport up now (Windows shows its UAC prompt for the firewall rule).
 func (s *Server) postLANAllow(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.cfg.Update(func(c *config.Config) error { c.LAN.Allowed = true; return nil }); err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	s.kickAlt()

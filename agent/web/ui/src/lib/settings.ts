@@ -21,7 +21,7 @@ export const CATS: SettingsCat[] = [
   { id: 'general', label: 'General', icon: 'settings', group: '', words: 'this pc this mac computer' },
   { id: 'look', label: 'Appearance', icon: 'sun', group: '', words: 'look theme colour color' },
   { id: 'privacy', label: 'Privacy mode & pause', icon: 'hide', group: 'privacy', words: 'private screen share sharing presenting meeting pause break' },
-  { id: 'lock', label: 'App lock', icon: 'lock', group: 'privacy', words: 'security' },
+  { id: 'lock', label: 'Lock Orbit', icon: 'lock', group: 'privacy', words: 'security app lock' },
   { id: 'perms', label: 'Permissions', icon: 'shield', group: 'privacy', words: 'privacy access allow' },
   { id: 'pair', label: 'Pair a device', icon: 'qr', group: 'devices', words: 'add new phone' },
   { id: 'paired', label: 'Paired devices', icon: 'link', group: 'devices', words: 'trust unpair' },
@@ -58,7 +58,7 @@ export function settingsItems(h: SettingsHost): SettingsItem[] {
     { cat: 'lock', label: 'Lock Orbit', anchor: 'lock', words: `pin password ${h.hello}` },
     { cat: 'perms', label: 'Permissions', words: 'allow ask deny accessibility screen recording microphone notifications' },
     { cat: 'pair', label: 'Pairing code', anchor: 'pair', words: 'qr code phone tablet scan' },
-    { cat: 'pair', label: 'Other PCs on your tailnet', anchor: 'agents', words: 'pc mac computer tailscale' },
+    { cat: 'pair', label: 'Other PCs on your Tailscale network', anchor: 'agents', words: 'pc mac computer tailscale tailnet' },
     { cat: 'paired', label: 'Paired devices', anchor: 'paired', words: 'unpair remove rename label' },
     { cat: 'paired', label: 'Trust level', anchor: 'paired', words: 'trust full control ask' },
     { cat: 'paired', label: 'Hidden devices', anchor: 'hidden', words: 'hidden unhide show' },
@@ -150,6 +150,7 @@ export function settingsItems(h: SettingsHost): SettingsItem[] {
     { cat: 'about', label: 'Keyboard shortcuts', anchor: 'keys', words: 'keys hotkeys' },
     { cat: 'about', label: 'Log', anchor: 'log', words: 'log file port' },
     { cat: 'about', label: 'Open-source licences', anchor: 'licences', words: 'license licence gpl source code notices third party' },
+    { cat: 'about', label: 'Privacy', anchor: 'privacy-page', words: 'privacy policy data what leaves tracking analytics' },
   ];
 }
 
@@ -167,7 +168,7 @@ export function catOf(anchor: string, items: SettingsItem[] = []): string {
 const words = (s: string) => s.toLowerCase().replace(/[’']/g, '').split(/[^a-z0-9]+/).filter(Boolean);
 
 // Every query word must start a word of the setting, its category, or their keywords: "dark" finds Theme,
-// "pin" finds App lock, "scr rec" finds Permissions.
+// "pin" finds Lock Orbit, "scr rec" finds Permissions.
 const hits = (q: string[], hay: string) => { const w = words(hay); return q.every((x) => w.some((y) => y.startsWith(x))); };
 
 export interface SettingsHit { cat: SettingsCat; items: SettingsItem[] }

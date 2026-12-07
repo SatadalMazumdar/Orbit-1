@@ -145,7 +145,7 @@ final class Store: ObservableObject {
         if input.isName {
             let addrs = await Task.detached { HostInput.resolve(input.host) }.value
             guard !addrs.isEmpty else {
-                throw APIError(message: "\(input.host) wasn't found. Is Tailscale connected on this iPhone?", kind: .badAddress)
+                throw APIError(message: "\(input.host) wasn't found. Check that Tailscale is connected on this iPhone.", kind: .badAddress)
             }
             guard let ip = HostInput.pick(addrs) else {
                 throw APIError(message: "\(input.host) isn't a device in your Tailscale network.", kind: .badAddress)

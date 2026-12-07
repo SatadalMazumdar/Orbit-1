@@ -183,13 +183,6 @@ fun ConnectionsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsDat
             { vm.setLanEnabled(!settings.lanEnabled) }, icon = R.drawable.ic_wifi,
         ) { OrbitSwitch(settings.lanEnabled, vm::setLanEnabled) }
         Hint(LAN_WARNING)
-        Divider()
-        // ONBOARDING 3: the pair-offer listener on the Tailscale address while Orbit runs in the background.
-        SettingRow(
-            "Pairing requests from PCs",
-            if (settings.pairOffers) "On · a PC on your tailnet can offer to pair; you choose Pair or Ignore" else "Off · pair by scanning the PC's QR",
-            { vm.setPairOffers(!settings.pairOffers) }, icon = R.drawable.ic_qr,
-        ) { OrbitSwitch(settings.pairOffers, vm::setPairOffers) }
     }
 }
 
@@ -275,14 +268,14 @@ fun AlertsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsData) {
         .map { (id, m) -> Triple(id, m.name.ifBlank { id }, m.kind) }
     val accessories = (own + remembered).distinctBy { it.first }
     Column {
-        SettingRow("Low battery", "Any device at 15 % or less",
+        SettingRow("Low battery", "Any device at 15% or less",
             { vm.setLowBatteryAlerts(!settings.lowBatteryAlerts) }) { OrbitSwitch(settings.lowBatteryAlerts, vm::setLowBatteryAlerts) }
         Divider()
-        SettingRow("Fully charged", "Any device at 100 % while plugged in",
+        SettingRow("Fully charged", "Any device at 100% while plugged in",
             { vm.setFullChargeAlerts(!settings.fullChargeAlerts) }) { OrbitSwitch(settings.fullChargeAlerts, vm::setFullChargeAlerts) }
         Divider()
         Text(
-            "LEFT BEHIND · alert when you leave its Wi-Fi or go 200 m away while it stayed disconnected",
+            "Left behind · alert when you leave its Wi-Fi or go 200 m away while it stayed disconnected",
             style = MaterialTheme.typography.labelSmall, color = c.muted,
             modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 2.dp),
         )
@@ -388,7 +381,7 @@ fun TelephonyPanel(vm: MainViewModel, settings: SettingsData) {
                 }
             }
         }
-        Hint("Calls are always answered on this phone. Orbit carries the texts and call controls, only inside your tailnet.")
+        Hint("Calls are always answered on this phone. Orbit carries the texts and call controls, only between your own devices.")
     }
 }
 

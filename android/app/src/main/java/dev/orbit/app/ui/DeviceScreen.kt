@@ -242,8 +242,8 @@ private fun ToolChips(
     val showScreen = d.agent
     val screenWhy: String? = when {
         !d.online -> "${d.name} is offline: screen view needs it online"
-        !DeviceUi.hasCap(d, Caps.SCREEN) -> "${d.name} isn't offering screen view: turn on Screen (and Labs › Screen view) in Orbit on that PC"
-        !labsScreen -> "Screen view is off: turn on Labs › Screen view in Orbit on ${d.name}"
+        !DeviceUi.hasCap(d, Caps.SCREEN) -> "${d.name} isn't offering screen view: turn on Screen (and Labs → Screen view) in Orbit on that PC"
+        !labsScreen -> "Screen view is off: turn on Labs → Screen view in Orbit on ${d.name}"
         else -> null
     }
     if (!canSend && !canRing && !remote && !showScreen && !canShot) return

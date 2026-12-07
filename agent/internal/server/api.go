@@ -387,7 +387,7 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	if in.LAN != nil || in.Bluetooth != nil {
@@ -480,7 +480,7 @@ func (s *Server) patchDevice(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	if d, found := s.reg.Device(id); found {
@@ -520,7 +520,7 @@ func (s *Server) addManual(w http.ResponseWriter, r *http.Request) {
 		m.MAC = mac
 	}
 	if _, err := s.cfg.Update(func(c *config.Config) error { c.Manual = append(c.Manual, m); return nil }); err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	s.reg.ProbeManualNow()
@@ -545,7 +545,7 @@ func (s *Server) deleteManual(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errNotFound):
 		writeErr(w, http.StatusNotFound, "unknown device")
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 	default:
 		ok(w)
 	}

@@ -63,7 +63,7 @@ class AgentInbox private constructor(private val app: Context) {
         perPc.keys.filter { it !in paired }.forEach { perPc.remove(it) }
         val ids = if (only != null) listOfNotNull(only.takeIf { it in paired }) else paired.keys.toList()
         if (ids.isEmpty()) {
-            _state.value = State(merged(), loaded = true, error = if (paired.isEmpty()) "Pair a PC to hear from the agents on it" else null, at = System.currentTimeMillis())
+            _state.value = State(merged(), loaded = true, error = if (paired.isEmpty()) "Pair a PC to hear from its AI agents" else null, at = System.currentTimeMillis())
             return@withContext
         }
         _state.update { it.copy(loading = true) }

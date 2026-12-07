@@ -27,6 +27,6 @@ Before recording:
 | 7 | 0:45–0:53 | Settings → Notes → For AI agents: Orbit MCP connected, quiet hours 22:00–07:00, gaming mode, a muted agent, "Priority calls get through quiet time" | You set when they may reach you. |
 | 8 | 0:53–1:03 | Dashboard home: PCs, phone, earbuds with batteries. Lock a PC from the phone, wake another with Wake-on-LAN. A left-behind card for the earbuds | Every device you own on one screen. |
 | 9 | 1:03–1:07 | Orbit Notes: the agent's report in `Agents/Reports`, open on the phone | Agents keep notes and reports in your vault. |
-| 10 | 1:07–1:10 | End card: `github.com/pyANSH/Orbit` | GPL-3.0 · over your own Tailscale · no account. Android calls; iPhone app experimental. |
+| 10 | 1:07–1:10 | End card: `github.com/pyANSH/Orbit` | GPL-3.0-or-later · over your own Tailscale · no account. Android calls; iPhone app experimental. |
 
 Cut list if it runs long: drop shot 9 first, then shorten shot 7 to 4 seconds.

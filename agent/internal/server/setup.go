@@ -47,7 +47,6 @@ type SetupHooks struct {
 	FirewallFix     string // the firewall row's fix id ("firewall.allow", "firewall.open", "" = none)
 	FixFirewall     func(port int) error
 	Health          func(ctx context.Context, hostport string) error // GET http://hostport/health answers "ok"
-	PairOfferURL    func(ip string) string                           // the phone's pair-offer endpoint (pair_tailnet.go)
 }
 
 func (h SetupHooks) withDefaults(cfg *config.Store) SetupHooks {
@@ -92,11 +91,6 @@ func (h SetupHooks) withDefaults(cfg *config.Store) SetupHooks {
 				return fmt.Errorf("HTTP %d", resp.StatusCode)
 			}
 			return nil
-		}
-	}
-	if h.PairOfferURL == nil {
-		h.PairOfferURL = func(ip string) string {
-			return "http://" + net.JoinHostPort(ip, strconv.Itoa(pairOfferPort)) + pairOfferPath
 		}
 	}
 	return h
@@ -580,6 +574,10 @@ func (s *Server) testTargets(ctx context.Context) []setupResult {
 	return out
 }
 
+func isPhoneOS(os string) bool {
+	return strings.EqualFold(os, "android") || strings.EqualFold(os, "ios")
+}
+
 func (s *Server) testOne(ctx context.Context, r *setupResult) {
 	ip, err := netip.ParseAddr(r.IP)
 	if err != nil || !IsTailscale(ip) {
@@ -624,6 +622,13 @@ func (s *Server) testOne(ctx context.Context, r *setupResult) {
 	case err != nil:
 		r.Error = "not reachable"
 	}
+}
+
+// plainClient is the client without the agent token (s.base) that never follows a redirect.
+func (s *Server) plainClient() *http.Client {
+	c := *s.base
+	c.CheckRedirect = noRedirects
+	return &c
 }
 
 // postSetupTest: POST /api/setup/test (local) → {"results":[…]}, every target in parallel, within 8 s.

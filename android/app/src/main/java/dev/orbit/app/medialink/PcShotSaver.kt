@@ -166,12 +166,12 @@ object PcShotSaver {
         val tag = "pcshot:${shot.body.sha256.take(16)}"
         val s = OrbitRepository.get(ctx).settings.snapshot()
         if (via == null || fileId == null || fileId.length > 128 || !s.isPaired(via)) {
-            failed(ctx, tag, "Screenshot from $fromName", "Missing file reference"); return
+            failed(ctx, tag, "Screenshot from $fromName", "The file is missing"); return
         }
         val name = PcShots.fileName(shot.body.name, shot.body.mime) ?: return
         val r = OrbitRepository.get(ctx).callAgentById(via, CONNECT_TIMEOUT) {
             downloadFile(fileId) { input, meta ->
-                if (meta.size != null && meta.size != shot.body.size) throw IOException("Not the announced screenshot")
+                if (meta.size != null && meta.size != shot.body.size) throw IOException("Not the expected screenshot")
                 save(ctx, name, shot.body.mime, input, shot.body.size, shot.body.sha256)
             }
         }
@@ -226,7 +226,7 @@ object PcShotSaver {
                 val k = input.read(buf)
                 if (k < 0) break
                 total += k
-                if (total > cap) throw IOException("Bigger than announced")
+                if (total > cap) throw IOException("Larger than expected")
                 out.write(buf, 0, k); digest.update(buf, 0, k)
             }
             if (sha256 != null && !Hashes.hex(digest.digest()).equals(sha256, ignoreCase = true)) throw IOException("The screenshot didn't arrive intact")

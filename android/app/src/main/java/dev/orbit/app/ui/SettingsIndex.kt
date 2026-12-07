@@ -85,7 +85,7 @@ object SettingsCats {
         item(GENERAL, "Widget devices", "widget home screen order"),
         item(LOOK, "Theme", "dark light system mode"),
         item(LOOK, "Reduce motion", "animations"),
-        item(LOOK, "Home style", "home screen layout minimal ring detailed glance classic"),
+        item(LOOK, "Home style", "home screen view layout simple cards rings greeting"),
         item(LOCK, "Lock Orbit", "pin password fingerprint face biometric"),
         item(LOCK, "Also for power actions & screen control", "shut down restart sign out", anchor = "Lock Orbit"),
         item(PERMS, "Permissions", "allow grant access location microphone camera sms notification"),
@@ -132,11 +132,11 @@ object SettingsCats {
         item(AGENT_CALLS, "Try a priority call", "test ring alarm"),
         item(CONN, "Tailscale", "vpn tailnet"),
         item(CONN, "Home network", "lan wifi local"),
-        item(CONN, "Pairing requests from PCs", "offer pair"),
         item(ABOUT, "Updates", "update version new release play store"),
         item(ABOUT, "Tour and what's new", "tour quick start guide help"),
         item(ABOUT, "All release notes", "changelog"),
         item(ABOUT, "Open-source licences", "license licence gpl source code notices third party"),
+        item(ABOUT, "Privacy", "privacy policy data what leaves tracking analytics"),
         item(ABOUT, "Run setup again", "onboarding welcome"),
     )
 

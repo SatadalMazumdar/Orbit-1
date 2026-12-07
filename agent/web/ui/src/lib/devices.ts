@@ -26,6 +26,7 @@ export const ACT: Record<string, [string, string]> = {
   volume_set: ['Set volume', 'volume_up'], mute_on: ['Mute', 'mute'], mute_off: ['Unmute', 'volume_up'], pause_media: ['Pause media', 'pause'],
   send_clip: ['Send clipboard', 'clipboard'], send_file: ['Send file', 'upload'], screen: ['Remote', 'monitor'], mirror: ['Phone screen', 'phone'],
   find: ['Find', 'radar'], screenshot: ['Screenshot', 'camera'], // PROTOCOL 31.2
+  gaming_on: ['Gaming mode on', 'gamepad'], gaming_off: ['Gaming mode off', 'gamepad'], // PROTOCOL 18.1
 };
 // Extra words the palette matches for an action.
 export const ALIAS: Record<string, string> = {
@@ -61,6 +62,13 @@ export const telephony = (d: Partial<Device> | null | undefined) => d?.source ==
 export const actLabel = (d: Partial<Device> | null | undefined, a: string) => (a.startsWith('custom:')
   ? (Array.isArray(d?.customActions) ? d!.customActions! : []).find((c) => c && `custom:${c.id}` === a)?.label || a.slice(7)
   : own(ACT, a)?.[0] || a);
+// gamingText: a PC's gaming mode (PROTOCOL 18.1) as a shortcut's second line; '' when it has none.
+export function gamingText(d: Partial<Device> | null | undefined, now = Date.now()): string {
+  if (!acts(d).includes('gaming_on')) return '';
+  if (!d?.gaming) return 'Off';
+  const c = d.gamingUntil ? clock(d.gamingUntil, now) : '';
+  return c ? `On until ${c}` : 'On while a game runs';
+}
 export const actIcon = (a: string) => (a.startsWith('custom:') ? 'terminal' : own(ACT, a)?.[1] || 'other');
 
 // capsOf: the device's capabilities (V3-API 3). Agents that predate caps get them derived from `actions`.

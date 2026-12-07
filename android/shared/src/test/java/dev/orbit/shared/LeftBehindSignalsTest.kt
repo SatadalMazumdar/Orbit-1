@@ -71,6 +71,16 @@ class LeftBehindSignalsTest {
         assertEquals(Wifi.UNKNOWN, LeftBehindSignals.wifi("aa:01", null, null, office))
     }
 
+    @Test fun watchWaitsWhileOnThatWifi() {
+        // On the Wi-Fi of the disconnect and network changes are heard: wait for the phone to leave it.
+        assertFalse(LeftBehindSignals.watchNow(Wifi.SAME, hearsNetworkChanges = true))
+        // Left it, or no known Wi-Fi: watch now.
+        assertTrue(LeftBehindSignals.watchNow(Wifi.LEFT, hearsNetworkChanges = true))
+        assertTrue(LeftBehindSignals.watchNow(Wifi.UNKNOWN, hearsNetworkChanges = true))
+        // Leaving the Wi-Fi would go unnoticed: watch now, whatever the Wi-Fi.
+        for (w in Wifi.entries) assertTrue(LeftBehindSignals.watchNow(w, hearsNetworkChanges = false))
+    }
+
     @Test fun away() {
         assertEquals("350 m", LeftBehindSignals.away(349.6))
         assertEquals("1.2 km", LeftBehindSignals.away(1234.0))

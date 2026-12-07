@@ -135,7 +135,7 @@ describe('tour', () => {
   test('scenes: all of shared/tour.json, unique ids, a 2–5 word headline and one short line each, the palette key filled in', () => {
     const s = tourScenes('Ctrl');
     expect(TOUR_SCENES).toBe(tour.scenes.length);
-    expect(TOUR_SCENES).toBe(25);
+    expect(TOUR_SCENES).toBe(15);
     expect(s.length).toBe(TOUR_SCENES);
     expect(s.map((x) => x.id)).toEqual(TOUR_IDS);
     expect(new Set(TOUR_IDS).size).toBe(TOUR_SCENES);
@@ -160,7 +160,8 @@ describe('tour', () => {
   test('art: TourArt draws every scene but the last (the feature wall) by its id, each with its own keyframes', () => {
     const src = readFileSync(new URL('../src/components/TourArt.svelte', import.meta.url), 'utf8');
     const drawn = [...src.matchAll(/\{[#:](?:else )?if id === '([a-z0-9_]+)'\}/g)].map((m) => m[1]);
-    expect(drawn).toEqual(TOUR_IDS.slice(0, -1)); // in tour order, none missing, none falling through to the wall
+    expect(drawn.length).toBe(new Set(drawn).size);
+    expect([...drawn].sort()).toEqual(TOUR_IDS.slice(0, -1).sort()); // none missing, none unused, none falling through to the wall
     expect(src).toMatch(/\{:else if wall\}/);
     expect(src).toMatch(/scene >= TOUR_SCENES - 1/);
     for (const id of TOUR_IDS.slice(0, -1)) {

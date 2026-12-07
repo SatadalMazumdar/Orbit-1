@@ -60,7 +60,7 @@
       {:else}
         <span class="done"><Icon name="check" size={30} stroke={3} /></span>
         <h1>{paired ? `${paired} is in orbit` : 'You’re set'}</h1>
-        <p class="muted">Press <kbd>{host.mod}</kbd> <kbd>K</kbd> or just type to run anything (“lock laptop”, “sleep desk in 30”). Calls, notifications and remote are modules: turn them on in Settings when you want them.</p>
+        <p class="muted">Press <kbd>{host.mod}</kbd> <kbd>K</kbd> or type to run anything (“lock laptop”, “sleep desk in 30”). Calls, notifications and remote control stay off until you turn them on in Settings.</p>
         <button type="button" class="btn primary wide press" onclick={finish}>Open Orbit</button>
         <button type="button" class="btn ghost wide press" onclick={quick}><Icon name="play" size={16} />See what Orbit can do</button>
       {/if}

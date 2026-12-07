@@ -139,7 +139,7 @@ object PcMedia {
 
     private suspend fun startFromPc(ctx: Context, m: Msg, b: MediaLinkBody, pc: AgentEntry) {
         val low = b.low == true
-        if (b.kind == MediaLinks.SPEAKERS && !speakersSupported) return refuse(ctx, pc.id, pc.name, b.kind, "Needs Android 10 or later")
+        if (b.kind == MediaLinks.SPEAKERS && !speakersSupported) return refuse(ctx, pc.id, pc.name, b.kind, "Needs Android 10 or newer")
         val s = OrbitRepository.get(ctx).settings.snapshot()
         val always = MediaLinks.allowKey(pc.id, b.kind) in s.mediaAllow
         val front = withContext(Dispatchers.Main) { ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }

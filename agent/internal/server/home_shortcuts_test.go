@@ -12,7 +12,7 @@ import (
 
 func TestValidShortcutID(t *testing.T) {
 	for id, want := range map[string]bool{
-		"find": true, "lockall": true, "clip": true, "scene:abc123": true, "screen:bab21d64fc454acf": true, "mirror:bab21d64fc454acf": true, "mirror:": false, "mirror:a b": false,
+		"find": true, "lockall": true, "clip": true, "gaming": true, "scene:abc123": true, "screen:bab21d64fc454acf": true, "mirror:bab21d64fc454acf": true, "mirror:": false, "mirror:a b": false,
 		"act:bab21d64fc454acf:lock": true, "act:node%3Awith%3Acolons:sleep": true, "act:node:with:colons:sleep": false, "screen:a%3Ab": true, "screen:a%3ab": false, "app:bab21d64fc454acf:VDMgQ29kZQ": true,
 		"": false, "nope": false, "screen:": false, "screen:bad id": false, "act:dev": false, "act::lock": false,
 		"act:dev:": false, "app:dev:has space": false, "scene:\x00": false, "screen:" + string(make([]byte, 70)): false,

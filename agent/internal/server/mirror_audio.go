@@ -35,7 +35,7 @@ func init() {
 func audioErr(out string) string {
 	switch {
 	case adb.CaptureMissing(out):
-		return "Update the Orbit app on the phone to hear it here."
+		return "Update Orbit on the phone to hear it here."
 	case strings.Contains(out, "Android 11"):
 		return "Hearing the phone here needs Android 11 or newer."
 	default:
@@ -62,7 +62,7 @@ func (s *Server) mirrorAudio(w http.ResponseWriter, r *http.Request) {
 	apk, err := c.PackagePath(ctx, m.serial)
 	if err != nil {
 		if errors.Is(err, adb.ErrNotInstalled) {
-			writeErr(w, http.StatusConflict, "Install the Orbit app on the phone to hear it here.")
+			writeErr(w, http.StatusConflict, "Install Orbit on the phone to hear it here.")
 		} else {
 			writeErr(w, http.StatusBadGateway, "adb: "+err.Error())
 		}

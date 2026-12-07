@@ -58,6 +58,25 @@ func (s *Server) gamingNow(p config.AgentPrefs, now time.Time) bool {
 	return p.Gaming.On(now) || p.Gaming.Auto && s.opt.GameRunning != nil && s.opt.GameRunning()
 }
 
+// gamingHours is how long gaming mode lasts when it is switched on without a time: Settings' "Turn on for 3 hours",
+// a Home shortcut, a phone's pin (PROTOCOL 18.1).
+const gamingHours = 3
+
+// setGaming switches gaming mode on by hand for gamingHours, or off. Off ends only the hand-set time: a full-screen
+// game still turns it on while the auto switch is on.
+func (s *Server) setGaming(on bool) error {
+	var until *time.Time
+	if on {
+		u := s.opt.Now().Add(gamingHours * time.Hour).UTC()
+		until = &u
+	}
+	if _, err := s.cfg.Update(func(c *config.Config) error { c.Agents.Gaming.Until = until; return nil }); err != nil {
+		return err
+	}
+	s.agentQuietEnd() // the quiet time may have ended or moved
+	return nil
+}
+
 // untilText is until as the user reads a clock: "07:00", with the weekday when it is more than a day away.
 func untilText(until, now time.Time) string {
 	until = until.In(now.Location())

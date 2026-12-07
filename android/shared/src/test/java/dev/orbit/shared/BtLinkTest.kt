@@ -18,9 +18,9 @@ class BtLinkTest {
     fun classifiesEveryBranch() {
         val r = BtStatus.classify(ready)
         assertEquals(BtStatus.Kind.READY, r.kind)
-        assertEquals("Ready (bonded, AA:BB:CC:DD:EE:FF)", r.text)
+        assertEquals("Ready (paired, AA:BB:CC:DD:EE:FF)", r.text)
         assertTrue(r.ok)
-        assertEquals("In use (bonded, AA:BB:CC:DD:EE:FF)", BtStatus.classify(ready.copy(inUse = true)).text)
+        assertEquals("In use (paired, AA:BB:CC:DD:EE:FF)", BtStatus.classify(ready.copy(inUse = true)).text)
         assertTrue(BtStatus.classify(ready.copy(inUse = true)).ok)
 
         // Phone-side problems come first, with their fix.
@@ -52,7 +52,7 @@ class BtLinkTest {
         assertEquals(BtStatus.Kind.NO_ADDRESS, kind(ready.copy(addr = null, bonded = false, inUse = true)))
         val unbonded = BtStatus.classify(ready.copy(bonded = false))
         assertEquals(BtStatus.Kind.NOT_BONDED, unbonded.kind)
-        assertEquals("Not bonded — pair this phone with Desk in Bluetooth settings", unbonded.text)
+        assertEquals("Not paired over Bluetooth — pair this phone with Desk in Bluetooth settings", unbonded.text)
         assertEquals(BtStatus.Fix.BLUETOOTH_SETTINGS, unbonded.fix)
         assertEquals("Bluetooth is off on the PC", BtStatus.classify(ready.copy(pcName = " ", btOff = true)).text)
     }

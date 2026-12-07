@@ -36,6 +36,13 @@ import dev.orbit.app.R
 
 private const val SOURCE_URL = "https://github.com/pyANSH/Orbit"
 
+/** Settings → About → Privacy: the privacy page (PRIVACY.md in the repository), opened in the browser. */
+internal const val PRIVACY_URL = "https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md"
+
+internal fun openPrivacy(context: Context) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, PRIVACY_URL.toUri())) }
+}
+
 private val LICENCE_TEXTS = listOf(
     "Notices" to "licences/THIRD_PARTY_NOTICES.md",
     "Android libraries" to "licences/DEPENDENCY_LICENSES.md",
@@ -59,7 +66,8 @@ fun LicencesSheet(onDismiss: () -> Unit) {
                 Column(Modifier.padding(top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Open-source licences", style = MaterialTheme.typography.titleLarge, color = c.text)
                     Text(
-                        "Orbit is free software under the GNU General Public License, version 3 or later. " +
+                        "Copyright © Orbit contributors. Orbit is free software under the GNU General Public License, " +
+                            "version 3 or later, and comes with no warranty. " +
                             "It uses the open-source components listed here, under their own licences.",
                         style = MaterialTheme.typography.bodyMedium, color = c.muted,
                     )

@@ -37,6 +37,7 @@ export function orbitMock(): Plugin {
     setTimeout(() => {
       if (a === 'wake') { setTimeout(() => { d.online = true; d.lastSeen = undefined; pubDevices(); }, 1600); msg = 'Magic packet sent'; }
       if (a === 'keep_awake_on' || a === 'keep_awake_off') d.keepAwake = a === 'keep_awake_on';
+      if (a === 'gaming_on' || a === 'gaming_off') { d.gaming = a === 'gaming_on'; d.gamingUntil = d.gaming ? new Date(Date.now() + 3 * 3600e3).toISOString() : undefined; } // PROTOCOL 18.1
       if (a === 'volume_set') d.volume = { level: Number(body.value) || 0, muted: false };
       if (a === 'mute_on' || a === 'mute_off') d.volume = { level: d.volume?.level ?? 0, muted: a === 'mute_on' };
       if (a === 'shutdown' || a === 'restart') {

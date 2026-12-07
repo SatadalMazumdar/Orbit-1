@@ -30,7 +30,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,9 +53,9 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import dev.orbit.app.lock.AppLock
 import dev.orbit.app.media.PhoneMedia
-import dev.orbit.app.phonelink.PairOfferListener
 import dev.orbit.app.service.OrbitService
 import dev.orbit.app.sync.BluetoothCollector
+import dev.orbit.app.sync.granted
 import dev.orbit.app.tel.TelConsent
 import dev.orbit.shared.Actions
 import dev.orbit.shared.Command
@@ -104,14 +103,6 @@ class MainActivity : FragmentActivity() {
         if (i == null) return
         val data = i.data
         if (i.action == Intent.ACTION_VIEW && data?.scheme == "orbit") vm.pair(data.toString(), external = true)
-        // ONBOARDING 3: Pair on the offer notification. Only the offer showing right now counts (this activity is exported).
-        // One tap in the notification shade must not pair a PC: it opens the name + address confirmation, like a
-        // scanned code. Any tailnet node can send an offer and call itself by the name of the user's own PC.
-        i.getStringExtra(EXTRA_PAIR_OFFER)?.let { uri ->
-            val l = PairOfferListener.get(this)
-            l.pending(uri)?.let { o -> l.answer(o.id, pair = true)?.let { vm.pair(it.uri) } }
-            i.removeExtra(EXTRA_PAIR_OFFER)
-        }
         i.getStringExtra(EXTRA_DEVICE)?.let { vm.openDevice.value = it }
         // docs/NOTES.md 6: an agent's alert (or a missed call) was tapped.
         i.getStringExtra(EXTRA_AGENT)?.let { key ->
@@ -123,8 +114,6 @@ class MainActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_DEVICE = "deviceId"
-        /** The offered `orbit://pair?...` URI of the notification's Pair button (ONBOARDING 3). */
-        const val EXTRA_PAIR_OFFER = "pairOffer"
         /** v2 "open on this tab"; only "Settings" still means something. */
         const val EXTRA_TAB = "tab"
         internal const val ROUTE_SETTINGS = "\u0000settings"
@@ -180,9 +169,9 @@ private fun OrbitRoot(vm: MainViewModel) {
     var guideSince by rememberSaveable { mutableStateOf<String?>(null) }
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val radial = remember { RadialState() }
-    // Home's pager (HomePager): here, outside the screen transition, so Back from a device screen returns to the page
-    // the user left; a new start opens on the glance page.
-    val homePager = rememberPagerState(initialPage = HomePages.GLANCE) { HomePages.COUNT }
+    // Home's scroll position and opening motion (HomeMemory): here, outside the screen transition, so Back from a device
+    // screen returns to where the user left and the opening plays once per start.
+    val homeMemory = rememberHomeMemory()
 
     LaunchedEffect(openRequest) {
         val id = openRequest ?: return@LaunchedEffect
@@ -244,7 +233,19 @@ private fun OrbitRoot(vm: MainViewModel) {
         }
     }
 
-    val scan: () -> Unit = { scanPairQr(activity ?: context, vm::pair) { vm.toast(it, false) } }
+    // Pairing QR scan (QrScanner.kt): Orbit's own scanner needs the camera, asked here when it is missing (also on the
+    // Permissions page). Refused: one sentence pointing to the other way to pair.
+    var scanning by rememberSaveable { mutableStateOf(false) }
+    val camAsker = rememberPermAsker()
+    val camLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        camAsker.noteResults()
+        if (granted(context, Manifest.permission.CAMERA)) scanning = true
+        else vm.toast("Scanning needs the camera. Or pair with Enter address and code.", false)
+    }
+    val scan: () -> Unit = {
+        if (granted(context, Manifest.permission.CAMERA)) scanning = true
+        else permissionEntries(context).firstOrNull { it.id == "camera" }?.let { e -> camAsker.grant(e) { camLauncher.launch(it) } }
+    }
     val pins = remember(settings, state) { vm.pins(settings, state) }
 
     // "Lock Orbit → also for power actions & screen control" asks for biometrics first.
@@ -396,7 +397,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                             focus = settingsFocus, onFocused = { settingsFocus = null },
                         )
                         screen == PERMISSIONS -> PermissionsScreen(vm, permsFocus) { route = if (permsFromSettings) SETTINGS else HOME }
-                        else -> HomePager(
+                        else -> GlanceScreen(
                             HomeData(state, s, signals, busy, feedback, pins, calls, ringing, consentList.filter { !TelConsent.expired(it.at) }, toast, undo, retrying),
                             HomeCallbacks(
                                 tiles = TileCallbacks(
@@ -431,7 +432,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                                 notes = { route = NOTES },
                                 agents = { route = AGENTS },
                             ),
-                            radial, btBanner, homePager,
+                            radial, btBanner, homeMemory,
                         )
                     }
                 }
@@ -457,6 +458,11 @@ private fun OrbitRoot(vm: MainViewModel) {
         })
     }
     if (onboardingPerms) PermissionsDialog(vm) { onboardingPerms = false }
+    if (scanning) QrScannerDialog(
+        accept = { dev.orbit.shared.PhonePairUri.isPhone(it) || dev.orbit.shared.PairUri.parse(it) != null },
+        onCode = { scanning = false; vm.pair(it) },
+        onClose = { scanning = false },
+    )
     addMode?.let { m -> AddSheet(vm, settings, m, toast, btGranted, requestBt, scan, onDismiss = { addMode = null }) }
     if (pickShortcut) ShortcutPicker(pins, state, toast, onAdd = { vm.toggleQuick(it) }, onDismiss = { pickShortcut = false })
     renaming?.let(state::device)?.let { d ->
@@ -477,13 +483,6 @@ private fun OrbitRoot(vm: MainViewModel) {
             "Send over Bluetooth?", "Send", onConfirm = { vm.shareFiles(sh.to, sh.toName, sh.uris, confirmed = true) },
             onDismiss = vm::cancelSlowShare, text = sh.text, danger = false,
         )
-    }
-    // ONBOARDING 3: a PC's pair offer while Orbit is open (onboarding's pair slide asks inline instead).
-    val offers = remember { PairOfferListener.get(context) }
-    val offer by offers.offer.collectAsStateWithLifecycle()
-    val offerInline by offers.inline.collectAsStateWithLifecycle()
-    offer?.takeIf { !offerInline }?.let { o ->
-        PairOfferDialog(o, onPair = { offers.answer(o.id, pair = true)?.let { addMode = null; vm.pairOffer(it) } }, onIgnore = { offers.answer(o.id, pair = false) })
     }
     // PHONE-LINK 2: a scanned phone code stops here until the user confirms.
     val pendingPhone by vm.pendingPhone.collectAsStateWithLifecycle()
@@ -510,7 +509,7 @@ private fun OrbitRoot(vm: MainViewModel) {
         ) else ConfirmDialog(
             "Replace pairing for ${old.name}?", "Replace",
             onConfirm = { addMode = null; vm.confirmPair(pp) }, onDismiss = vm::cancelPair,
-            text = "This phone is already paired with ${old.name}. Replacing swaps its token and key for the ones in this code.\n\n" +
+            text = "This phone is already paired with ${old.name}. Replacing swaps its saved pairing and key for the ones in this code.\n\n" +
                 "Now: " + pairingLine(old.host, old.links.lanIps, old.links.pin) + "\n" +
                 "New: " + pairingLine(p.host.ifEmpty { old.host }, p.lanIps.ifEmpty { old.links.lanIps }, p.pin ?: old.links.pin) + "\n\n" +
                 "Only continue if you just opened “Pair a device” on that PC.",

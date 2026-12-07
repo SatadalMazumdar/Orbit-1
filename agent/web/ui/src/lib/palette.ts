@@ -113,7 +113,7 @@ export function palItems(q: string, c: PalCtx, remote = false, shots = remote): 
   // --- end timers/focus ---
   if (c.leave) {
     const L = c.leave, lc = leaveCmd(text, delaySec), words = 'leave leaving going out head out heading trip depart travel';
-    const label = (m: number) => (m ? `I'm leaving in ${humanDelay(m * 60)}` : "I'm leaving now");
+    const label = (m: number) => (m ? `I’m leaving in ${humanDelay(m * 60)}` : 'I’m leaving now');
     const sub = 'Checklist before you go: low batteries, your own items';
     if (lc) add({ k: 'Action', id: `l|${lc.minutes}`, label: label(lc.minutes), sub, icon: 'map_pin', text: `${words} ${text}`, boost: 9, run: () => L.start(lc.minutes) });
     else if (delaySec == null) {

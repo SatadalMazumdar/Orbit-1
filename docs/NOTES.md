@@ -45,7 +45,9 @@ Two mounts with the same handlers:
 - `/api/x/v1/vault/…` — Orbit's MCP server (`Orbit mcp`, docs/PROTOCOL.md 40) with its token: reads and writes.
 
 Paths go in the `path` query parameter (URL-encoded). Errors are `{"error": "…"}` with 400 (bad path / input), 404,
-409 (`ifHash` mismatch, or the name is taken), 413 (too big).
+409 (`ifHash` mismatch, or the name is taken), 413 (too big). A bad path: absolute, `.` / `..` or hidden (dot)
+segments, control or bidi characters, `<>:"|?*`, a trailing space or dot, or a Windows device name (`con`, `nul`,
+`com1`, `conin$`, … also with spaces after it).
 
 | Method | Path | Body | Answer |
 |---|---|---|---|

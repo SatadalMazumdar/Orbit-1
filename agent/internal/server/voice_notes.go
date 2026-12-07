@@ -82,6 +82,7 @@ func (v *voiceState) notesWrite(d recDone) (string, error) {
 		return "", err
 	}
 	o.Prompt = filepath.Join(claudeDir(), "notes-prompt.txt")
+	o.NoWeb = true // the transcript holds other people's words: no web, so they can't have Claude send files out
 	if err := os.WriteFile(o.Prompt, []byte(notesPrompt), 0o600); err != nil {
 		return "", err
 	}

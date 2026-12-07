@@ -129,7 +129,7 @@
     soundCtl = c; sound = true;
     try {
       const res = await fetch(`/api/devices/${enc(id)}/mirror/audio`, { cache: 'no-store', credentials: 'same-origin', signal: c.signal });
-      if (!res.ok) { const j = await res.json().catch(() => null); throw new Error(j?.error || `Request failed (${res.status})`); }
+      if (!res.ok) { const j = await res.json().catch(() => null); throw new Error(j?.error || `Orbit couldn’t do that (${res.status}). Try again.`); }
       const reader = res.body!.getReader();
       for (;;) {
         const { done, value } = await reader.read();
@@ -138,7 +138,7 @@
       }
       if (!c.signal.aborted) toast('The phone’s sound stopped. It plays on the phone again.');
     } catch (e) {
-      if (!c.signal.aborted) toast((e as Error).name === 'TypeError' ? "Can't reach Orbit" : (e as Error).message, { error: true });
+      if (!c.signal.aborted) toast((e as Error).name === 'TypeError' ? 'Can’t reach Orbit' : (e as Error).message, { error: true });
     } finally {
       player.close();
       if (soundCtl === c) { soundCtl = null; sound = false; }
@@ -161,7 +161,7 @@
   async function start() {
     stopStream();
     mode = 'stream'; warn = ''; why = ''; input = false;
-    if (typeof VideoDecoder === 'undefined') { say('This window can’t decode H.264 video (WebCodecs is missing).', true); return; }
+    if (typeof VideoDecoder === 'undefined') { say('This window can’t play video, so the phone’s screen can’t show here.', true); return; }
     const c = new AbortController();
     ctl = c;
     say('Connecting…');
@@ -174,7 +174,7 @@
         if (ctl !== c) return;
         if (res.status === 401 && j?.error === 'unauthorized') hooks.lost();
         if (res.status === 409) { ctl = null; setupErr = j?.error || 'Not connected'; toSetup(); load(false); return; }
-        throw new Error(j?.error || `Request failed (${res.status})`);
+        throw new Error(j?.error || `Orbit couldn’t do that (${res.status}). Try again.`);
       }
       const reader = res.body!.getReader(), feed = videoParser((r) => onRec(r, c));
       rx = Date.now();
@@ -193,7 +193,7 @@
       }
       if (!c.signal.aborted && ctl === c) { ctl = null; live = false; if (!err) say('The phone’s screen closed.', true); }
     } catch (e) {
-      if (!c.signal.aborted && ctl === c) { ctl = null; live = false; say((e as Error).name === 'TypeError' ? "Can't reach Orbit" : (e as Error).message, true); }
+      if (!c.signal.aborted && ctl === c) { ctl = null; live = false; say((e as Error).name === 'TypeError' ? 'Can’t reach Orbit' : (e as Error).message, true); }
     } finally { if (ctl === c || !ctl) clearInterval(tickT); }
   }
 
@@ -254,7 +254,7 @@
   function onDecErr(dd: VideoDecoder | null) {
     if (dd && dd !== dec) return;
     dec = null; needKey = true;
-    if (++decErrs > 5) { stopStream(); say('This window couldn’t decode the phone’s video.', true); return; }
+    if (++decErrs > 5) { stopStream(); say('This window couldn’t play the phone’s video.', true); return; }
     start(); // a fresh recorder: a new config and key frame
   }
   function onInfo(raw: unknown) {
@@ -536,7 +536,7 @@
         <Icon name="phone" size={20} /><h2>{name}’s screen on {host.here}</h2>
         <button type="button" class="ib sm" onclick={() => closeSheet()} aria-label="Close"><Icon name="close" size={16} /></button>
       </header>
-      <p class="lead">Orbit shows and controls an Android phone through Google’s <b>adb</b> and the phone’s <b>Wireless debugging</b> (Android 11 or newer). Nothing is installed on this PC by Orbit.</p>
+      <p class="lead">Orbit shows and controls an Android phone through Google’s <b>adb</b> and the phone’s <b>Wireless debugging</b> (Android 11 or newer). Orbit installs nothing on this PC for it.</p>
       {#if loading && !st}
         <p class="muted"><span class="spin"></span> Checking…</p>
       {:else}

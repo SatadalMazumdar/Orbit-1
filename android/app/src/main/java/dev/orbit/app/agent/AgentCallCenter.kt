@@ -124,7 +124,7 @@ object AgentCallCenter {
         val now = Instant.now()
         apply(context.applicationContext, AgentCalls.Event.Incoming(AgentCallBody(
             TEST + now.toEpochMilli(), "", "this phone", "Orbit", if (priority) "This is how a priority call looks" else "This is how a call looks",
-            "An agent calls you with a **question** when it can't wait for a message.\n\n- A call respects Silent and Do Not Disturb.\n- A priority call (and every call in the PC's alarm mode) rings through them.",
+            "An AI agent calls you with a **question** when it can't wait for a message.\n\n- A call respects Silent and Do Not Disturb.\n- A priority call (and every call in the PC's alarm mode) rings through them.",
             "A test from Settings", listOf("Sounds good", "Too loud"), true, priority, Times.format(now.plusSeconds(120)),
         )))
     }

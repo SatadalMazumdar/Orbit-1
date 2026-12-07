@@ -167,9 +167,9 @@ object AgentMsgs {
     /** What to tell the user for an error answer from the agent-messages API. */
     fun errorText(code: Int, message: String, pcName: String): String = when {
         code == 0 -> "$pcName isn't in reach"
-        code == 403 -> "$pcName doesn't share notifications with this phone. On $pcName: Orbit › Settings › Paired devices › this phone › allow Notifications."
+        code == 403 -> "$pcName doesn't share notifications with this phone. On $pcName: Orbit → Settings → Paired devices → this phone → allow Notifications."
         code == 404 && message.contains("no such message", ignoreCase = true) -> "That message is gone"
-        code == 404 || code == 405 -> "$pcName needs a newer Orbit for agent messages."
+        code == 404 || code == 405 -> "Update Orbit on $pcName to see agent messages."
         code == 409 -> message.replaceFirstChar { it.uppercase() }.ifBlank { "It was answered already" }
         else -> message
     }

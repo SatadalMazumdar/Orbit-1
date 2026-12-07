@@ -34,8 +34,8 @@ targets (output in dist/):
              Orbit-phone-play.aab, the Google Play bundle. Never part of `release`.
   linux      orbit_<version>_amd64.deb + orbit_<version>_arm64.deb for Ubuntu 22.04/24.04, and
              dist/SHA256SUMS-linux (packaging/linux/README.md). Linux/WSL; needs dpkg-deb. Not in release yet.
-  release    (default) everything above except windows-store, android-play, iOS and linux, plus the signed
-             update manifest, SHA256SUMS, LICENSE and THIRD_PARTY_NOTICES.md (attach them to the release too).
+  release    (default) everything above except windows-store, android-play, iOS and linux, plus
+             SHA256SUMS, LICENSE and THIRD_PARTY_NOTICES.md (attach them to the release too).
   help       this text
 
 options:

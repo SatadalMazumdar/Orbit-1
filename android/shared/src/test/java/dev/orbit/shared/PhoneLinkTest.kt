@@ -27,6 +27,26 @@ class PhoneLinkTest {
     }
 
     @Test
+    fun homeNetworkListenerOnlyAtHome() {
+        val home = WifiPrint("192.168.1.0/24", "192.168.1.1", "192.168.1.1")
+        val cafe = WifiPrint("10.20.0.0/16", "10.20.0.1")
+        val entries = listOf(HomeWifi(home, "Home", auto = true))
+        val atHome = Rules.atHome(entries, listOf(home.copy(dhcp = null)))
+        val atCafe = Rules.atHome(entries, listOf(cafe))
+        assertTrue(atHome)
+        assertFalse(atCafe)
+        assertTrue(PhoneLan.listen(lanSwitch = true, atHome = atHome, pairing = false))
+        // A café's Wi-Fi, or a phone that never learnt a home Wi-Fi: closed...
+        assertFalse(PhoneLan.listen(lanSwitch = true, atHome = atCafe, pairing = false))
+        assertFalse(PhoneLan.listen(lanSwitch = true, atHome = Rules.atHome(emptyList(), listOf(home)), pairing = false))
+        // ...except while a pairing code is shown here, "Home network" on or off.
+        assertTrue(PhoneLan.listen(lanSwitch = true, atHome = atCafe, pairing = true))
+        assertTrue(PhoneLan.listen(lanSwitch = false, atHome = false, pairing = true))
+        // "Home network" off: never at home either.
+        assertFalse(PhoneLan.listen(lanSwitch = false, atHome = atHome, pairing = false))
+    }
+
+    @Test
     fun pairUriRefusesWhatItCantTrust() {
         val ok = PhonePairUri.build(info)
         assertNull(PhonePairUri.parse(ok.replace("tsIp=100.101.102.103", "tsIp=8.8.8.8")))

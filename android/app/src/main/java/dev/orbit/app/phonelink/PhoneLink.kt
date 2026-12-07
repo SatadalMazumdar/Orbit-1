@@ -116,6 +116,10 @@ class PhoneLink private constructor(private val app: Context) {
     private fun tailnet(): Network? = NetworkCollector.tailnetNetwork(app)?.net
     private fun lanNet(): Network? = NetworkCollector.lanNetwork(app)?.first
 
+    /** On one of the home Wi-Fi networks (PHONE-LINK 1, [dev.orbit.shared.PhoneLan]). */
+    private suspend fun atHomeWifi(): Boolean = dev.orbit.shared.Rules.atHome(
+        OrbitSettings.get(app).snapshot().homeWifi.entries, listOfNotNull(dev.orbit.app.rules.HomeAway.currentPrint(app)))
+
     private fun client(p: PairedPhone, t: Transport, host: String, token: String?, timeoutMs: Int, net: Network): OrbitApi {
         // Pooled: rapid taps reuse one TLS connection (the phone's server keeps it ~6 min, PHONE-LINK 1).
         val link = Link(pin = p.pin, connectTimeoutMs = STEP_MS, keepAlive = true, open = { url -> net.openConnection(url) }, lookup = { h -> net.getAllByName(h) })
@@ -128,7 +132,7 @@ class PhoneLink private constructor(private val app: Context) {
      * home-network address, then one found by NSD. A request that reached the phone never moves on (no duplicates).
      */
     suspend fun <T> call(p: PairedPhone, timeoutMs: Int, block: suspend OrbitApi.() -> ApiResult<T>): Pair<Transport?, ApiResult<T>> {
-        val token = p.token() ?: return null to ApiResult.Err(401, "Pair ${p.name} again (token unreadable)")
+        val token = p.token() ?: return null to ApiResult.Err(401, "Pair ${p.name} again (its pairing can't be read)")
         val steps = buildList<Pair<Transport, String>> {
             if (p.tsIp.isNotEmpty()) add(Transport.TAILSCALE to p.tsIp)
             p.lanIps.take(2).forEach { add(Transport.LAN to it) }
@@ -145,8 +149,8 @@ class PhoneLink private constructor(private val app: Context) {
             if (r !is ApiResult.Err || !r.unreachable) return remember(p.id, t, r)
             last = r
         }
-        // The stored home-network address may be stale: ask NSD (at most every 30 s per phone).
-        val net = lanNet()
+        // The stored home-network address may be stale: ask NSD (at most every 30 s per phone; only on a home Wi-Fi).
+        val net = lanNet()?.takeIf { atHomeWifi() }
         if (net != null) discover(p, net)?.let { ip ->
             if (ip !in p.lanIps) store.editPhone(p.id) { it.copy(lanIps = (listOf(ip) + it.lanIps).distinct().take(4)) }
             val r = client(p, Transport.LAN, ip, token, timeoutMs, net).block()
@@ -418,8 +422,8 @@ class PhoneLink private constructor(private val app: Context) {
                 else -> "Can't reach ${info.name}: ${r.message}"
             })
         }
-        if (resp.id != info.id || !Tokens.plausible(resp.token)) return ActionOutcome(false, "Bad reply from ${info.name}")
-        val sealed = SecretBox.seal(resp.token) ?: return ActionOutcome(false, "Can't store the token securely on this phone")
+        if (resp.id != info.id || !Tokens.plausible(resp.token)) return ActionOutcome(false, "Unexpected reply from ${info.name}")
+        val sealed = SecretBox.seal(resp.token) ?: return ActionOutcome(false, "This phone can't save the pairing securely")
         val old = store.value.phone(info.id)
         store.upsert(PairedPhone(
             id = info.id, name = dev.orbit.shared.PhonePairUri.cleanName(resp.name) ?: info.name, pin = info.pin, outToken = sealed,

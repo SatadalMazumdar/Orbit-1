@@ -51,6 +51,8 @@ import java.time.Instant
  *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op pair        # "pair" both PCs now
  *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op call|nocall # call island: Mom ringing on the Pixel
  *   (Answer / End on the island then play the v3 call states: answering → active → ended.)
+ *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op size:3     # Home with 3 devices (size:all = every one)
+ *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op offline    # every PC and phone offline (online = back)
  *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op off
  *
  * Survives process restarts (marker file, re-installed by [DemoInit]).
@@ -110,6 +112,10 @@ object DemoMode {
 
     fun active(ctx: Context) = marker(ctx).exists()
 
+    /** Home screenshots: show only this phone and the first [size] other devices (null = all); [offline]: nothing answers. */
+    @Volatile var size: Int? = null
+    @Volatile var offline = false
+
     fun install(ctx: Context) {
         val repo = OrbitRepository.get(ctx)
         if (repo.demo == null) repo.demo = DemoBackend(ctx.applicationContext)
@@ -137,6 +143,8 @@ object DemoMode {
                 install(ctx)
             }
             "pair" -> pairAll(s)
+            "offline", "online" -> offline = op == "offline"
+            "size:all" -> size = null
             "call" -> UiOverrides.calls.value = listOf(demoCall())
             "nocall" -> {
                 UiOverrides.calls.value = null
@@ -148,6 +156,7 @@ object DemoMode {
                 OrbitRepository.get(ctx).demo = null
                 s.editAgents { emptyList() }
             }
+            else -> if (op.startsWith("size:")) size = op.removePrefix("size:").toIntOrNull()
         }
         OrbitRepository.get(ctx).refresh(manual = true)
     }
@@ -281,7 +290,13 @@ private class DemoBackend(private val ctx: Context) : OrbitRepository.Demo {
                 location = Location(12.9716, 77.6412, 40, ago(5400), "disconnect")).takeIf { pcs.any { it.id == LAPTOP } },
         )
         val hidden = s.hiddenIds
-        val all = (listOf(self) + own + demoTags(selfId, now) + pcs + pcAccessories + pixel).map { if (it.id in hidden) it.copy(hidden = true) else it }
+        var all = (listOf(self) + own + demoTags(selfId, now) + pcs + pcAccessories + pixel).map { if (it.id in hidden) it.copy(hidden = true) else it }
+        // Home screenshots: the devices that show off a state first (charging, offline, a badge), then the rest.
+        DemoMode.size?.let { n ->
+            val first = listOf(DESK, LAPTOP, PIXEL, GAMING, WATCH, BUDS)
+            all = listOf(self) + all.filter { it.id != selfId }.sortedBy { first.indexOf(it.id).let { i -> if (i < 0) first.size else i } }.take(n)
+        }
+        if (DemoMode.offline) all = all.map { if (it.id == selfId || it.isAccessory) it else it.copy(online = false, media = null) }
         return OrbitState(Devices.sorted(all, selfId), selfId, lastSyncAt = now, scenes = if (pcs.isEmpty()) emptyList() else scenes).withCounts()
     }
 

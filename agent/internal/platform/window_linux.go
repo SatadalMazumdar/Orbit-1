@@ -146,7 +146,7 @@ var permTextLinux = map[string]string{
 	auth.PermPower:         "shut down, restart or sleep this computer",
 	auth.PermMedia:         "control media and volume on this computer",
 	auth.PermNotify:        "show notifications on this computer",
-	auth.PermScenes:        "run scenes on this computer",
+	auth.PermScenes:        "run shortcuts on this computer",
 	auth.PermRelay:         "relay messages through this computer",
 	auth.PermCommands:      "run a saved command on this computer and see its output",
 	auth.PermMic:           "use its microphone as a microphone on this computer",

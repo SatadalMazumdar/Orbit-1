@@ -67,8 +67,8 @@ export function describeTrigger(t: RuleTrigger, devs: Device[] = []): string {
     case 'leave_home': return `${dn(t.device, 'A phone')} leaves home`;
     case 'arrive_home': return `${dn(t.device, 'A phone')} comes home`;
     case 'active_on': return `You sit down here after ${t.idleMin || 5} min away`;
-    case 'battery_below': return `${t.device ? dn(t.device) : 'Any battery'} drops below ${t.percent || 20} %`;
-    case 'battery_full': return `${t.device ? dn(t.device) : 'Any battery'} reaches ${t.percent || 100} % while charging`;
+    case 'battery_below': return `${t.device ? dn(t.device) : 'Any battery'} drops below ${t.percent || 20}%`;
+    case 'battery_full': return `${t.device ? dn(t.device) : 'Any battery'} reaches ${t.percent || 100}% while charging`;
     case 'accessory_connected':
     case 'accessory_disconnected': {
       const what = t.device ? dn(t.device) : t.kind ? `${t.kind[0].toUpperCase()}${t.kind.slice(1)}` : 'An accessory';
@@ -108,7 +108,7 @@ export function describeAction(a: RuleAction, devs: Device[] = [], scenes: Scene
       const d = devs.find((x) => x.id === a.deviceId);
       const verb = actLabel(d || { id: '' }, a.action || '');
       const later = a.delaySec && DELAYABLE.has(a.action || '') ? ` after ${delayText(a.delaySec)}` : '';
-      return `${verb} ${dev(a.deviceId)}${a.action === 'volume_set' ? ` to ${a.value ?? 0} %` : ''}${later}`;
+      return `${verb} ${dev(a.deviceId)}${a.action === 'volume_set' ? ` to ${a.value ?? 0}%` : ''}${later}`;
     }
     case 'scene': return `Run ${scenes.find((s) => s.id === a.sceneId)?.name || 'a shortcut'}`;
     case 'island_alert': return `Alert: “${a.text || ''}”`;
@@ -189,9 +189,9 @@ export function templates(devs: Device[], selfId: string, scenes: Scene[]): Temp
       make: () => [rule(`When I sit at ${self ? nameOf(self) : 'this PC'}`, { type: 'active_on', idleMin: 5 }, [{ type: 'notifications_here' }])],
     },
     {
-      id: 'battery', label: 'Battery low / full', icon: 'battery_low', hint: 'Below 20 %: alert on the island. Full: remind you to unplug',
+      id: 'battery', label: 'Battery low / full', icon: 'battery_low', hint: 'Below 20%: alert on the island. Full: remind you to unplug',
       make: () => [
-        rule('Battery low', { type: 'battery_below', percent: 20 }, [{ type: 'island_alert', text: '{device} is at {level} % — charge it soon' }]),
+        rule('Battery low', { type: 'battery_below', percent: 20 }, [{ type: 'island_alert', text: '{device} is at {level}% — charge it soon' }]),
         rule('Battery full', { type: 'battery_full', percent: 100 }, [{ type: 'island_alert', text: '{device} is charged — unplug it' }]),
       ],
     },

@@ -39,7 +39,7 @@
   async function open() {
     stopStream();
     cfg = null; seen = false; say('Connecting…');
-    if (typeof VideoDecoder === 'undefined') { say('This window can’t decode H.264 video (WebCodecs is missing).', true); return; }
+    if (typeof VideoDecoder === 'undefined') { say('This window can’t play video, so the camera can’t show here.', true); return; }
     try {
       const cam = linkStateOf(await api(linkUrl(), { timeout: 8000 })).links.camera;
       if (!cam?.on && !cam?.waiting) await post(linkUrl(), linkBody('camera', 'start'), { timeout: 15000 });
@@ -81,7 +81,7 @@
         if (res.status === 401 && j?.error === 'unauthorized') hooks.lost();
         ctl = null;
         if (res.status === 404) { after('gone'); return; } // no camera stream yet
-        say(j?.error || `Request failed (${res.status})`, true);
+        say(j?.error || `Orbit couldn’t do that (${res.status}). Try again.`, true);
         return;
       }
       const reader = res.body!.getReader(), feed = videoParser((r) => onRec(r, c));
@@ -97,7 +97,7 @@
     } catch (e) {
       if (!c.signal.aborted && ctl === c) {
         stopStream();
-        if ((e as Error).name === 'TypeError') { say("Can't reach Orbit", true); return; }
+        if ((e as Error).name === 'TypeError') { say('Can’t reach Orbit', true); return; }
         say((e as Error).message, true);
       }
     }
@@ -152,7 +152,7 @@
   function onDecErr(dd: VideoDecoder | null) {
     if (dd && dd !== dec) return;
     dec = null; needKey = true;
-    if (++decErrs > 5) { stopStream(); say('This window couldn’t decode the camera’s video.', true); return; }
+    if (++decErrs > 5) { stopStream(); say('This window couldn’t play the camera’s video.', true); return; }
     connect(); // the PC replays the config and starts from the next key frame
   }
 
@@ -214,7 +214,7 @@
       {#if pending === 'switch'}<span class="spin"></span>{:else}<Icon name="camera_switch" size={16} />{/if}</button>
     {#if cfg?.torchAvailable}
       <button type="button" class="ib sm" class:on={cfg.torch} disabled={!!pending} aria-busy={pending === 'torch'} aria-pressed={cfg.torch} onclick={() => send('torch')}
-        title={`${cfg.torch ? 'Torch off' : 'Torch on'} · T`} aria-label="Torch">
+        title={`${cfg.torch ? 'Flashlight off' : 'Flashlight on'} · T`} aria-label="Flashlight">
         {#if pending === 'torch'}<span class="spin"></span>{:else}<Icon name={cfg.torch ? 'flashlight' : 'flashlight_off'} size={16} />{/if}</button>
     {/if}
     <button type="button" class="ib sm" disabled={!live} onclick={snapshot} title="Snapshot (PNG) · S" aria-label="Save a snapshot"><Icon name="image" size={16} /></button>

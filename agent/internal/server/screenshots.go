@@ -469,7 +469,7 @@ func (s *Server) putScreenshots(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	s.syncShotPin("") // saving off or another folder: Orbit's Quick Access pin goes (PROTOCOL 31.3)

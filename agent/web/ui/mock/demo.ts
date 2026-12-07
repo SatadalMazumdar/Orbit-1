@@ -8,7 +8,7 @@ const min = 60000;
 const ART1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mMQ2MjwHwAEYQIKHGiI9gAAAABJRU5ErkJggg==';
 const ART2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4H8FQDwAFhAI+PZzvPwAAAABJRU5ErkJggg==';
 const PC_ACTS = ['shutdown', 'restart', 'sleep', 'hibernate', 'lock', 'logoff', 'screen_off', 'cancel', 'mute', 'volume_down', 'volume_up', 'play_pause',
-  'next', 'previous', 'pause_media', 'ring', 'ring_stop', 'keep_awake_on', 'keep_awake_off', 'volume_set', 'mute_on', 'mute_off', 'screen'];
+  'next', 'previous', 'pause_media', 'ring', 'ring_stop', 'keep_awake_on', 'keep_awake_off', 'volume_set', 'mute_on', 'mute_off', 'screen', 'gaming_on', 'gaming_off'];
 
 export function demo() {
   const selfId = 'a1b2c3d4e5f60718';
@@ -98,17 +98,17 @@ export function demo() {
   };
 }
 
-// First-run setup (docs/ONBOARDING.md 2, 3): GET /api/setup, POST /api/setup/fix/{fix}, POST /api/setup/test,
-// GET/POST /api/pair/tailnet. Windows by default (ORBIT_MOCK_MAC=1: macOS, ORBIT_MOCK_SETUP=linux: the old welcome,
-// ORBIT_MOCK_SETUP=404: an agent without the setup API). The firewall row's fix flips it to ok after a "UAC" second;
-// a pair offer to the unpaired phone pairs it 2 s later. changed() republishes the devices.
+// First-run setup (docs/ONBOARDING.md 2): GET /api/setup, POST /api/setup/fix/{fix}, POST /api/setup/test.
+// Windows by default (ORBIT_MOCK_MAC=1: macOS, ORBIT_MOCK_SETUP=linux: the old welcome, ORBIT_MOCK_SETUP=404: an
+// agent without the setup API). The firewall row's fix flips it to ok after a "UAC" second; a pairing code shown
+// (POST /api/pair/code, answered by plugin.ts) is "scanned" by the Galaxy S24 4 s later. changed() republishes the
+// devices.
 type St = ReturnType<typeof demo>;
 export function setupMock(st: St, changed: () => void) {
   const mac = !!process.env.ORBIT_MOCK_MAC, mode = process.env.ORBIT_MOCK_SETUP || '';
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const on = { firewall: false, lan: false, autostart: false, screen: false };
-  const S24 = { id: 'android-77a0c4e19b2d3f58', name: 'Galaxy S24', host: 'galaxy-s24', ip: '100.64.100.9' };
-  const isPaired = (ip: string) => ip === '100.64.100.5' || (ip === S24.ip && st.paired.some((p) => p.id === S24.id));
+  const S24 = { id: 'android-77a0c4e19b2d3f58', name: 'Galaxy S24', ip: '100.64.100.9' };
   const checks = () => [
     { id: 'tailscale.installed', group: 'tailscale', title: 'Tailscale is installed', detail: 'Version 1.88.3', state: 'ok' },
     { id: 'tailscale.running', group: 'tailscale', title: 'Tailscale is running', detail: 'Connected', state: 'ok' },
@@ -133,12 +133,14 @@ export function setupMock(st: St, changed: () => void) {
     { id: 'phone.paired', group: 'phone', title: 'A phone is paired', detail: st.paired.filter((p) => p.kind === 'phone').map((p) => p.name).join(', ') || 'No phone yet',
       state: st.paired.some((p) => p.kind === 'phone') ? 'ok' : 'bad' },
   ];
-  const phones = () => [
-    { name: 'Pixel 8', host: 'pixel-8', ip: '100.64.100.5', os: 'android', online: true, paired: isPaired('100.64.100.5') },
-    { name: S24.name, host: S24.host, ip: S24.ip, os: 'android', online: true, paired: isPaired(S24.ip) },
-  ];
-  return async (p: string, m: string, b: any): Promise<[number, unknown] | null> => {
-    if (!p.startsWith('/api/setup') && p !== '/api/pair/tailnet') return null;
+  return async (p: string, m: string, _b: unknown): Promise<[number, unknown] | null> => {
+    if (p === '/api/pair/code' && m === 'POST' && mode !== '404' && !st.paired.some((x) => x.id === S24.id)) setTimeout(() => {
+      if (st.paired.some((x) => x.id === S24.id)) return;
+      st.paired.push({ id: S24.id, name: S24.name, kind: 'phone', os: 'android', agent: false, perms: { ...st.paired[0].perms }, pairedAt: new Date().toISOString(), lastSeen: new Date().toISOString() } as St['paired'][number]);
+      st.devices.push({ id: S24.id, name: S24.name, kind: 'phone', os: 'android', source: 'report', online: true, host: S24.ip, battery: { level: 66 }, network: { type: 'wifi', ssid: 'Home' }, actions: ['ring', 'ring_stop'], updatedAt: new Date().toISOString() });
+      changed();
+    }, 4000);
+    if (!p.startsWith('/api/setup')) return null;
     if (mode === '404') return [404, { error: 'not found' }];
     if (p === '/api/setup' && m === 'GET') { await sleep(300); return [200, { platform: mode || (mac ? 'darwin' : 'windows'), checks: checks() }]; }
     const fx = /^\/api\/setup\/fix\/([^/]+)$/.exec(p);
@@ -161,19 +163,8 @@ export function setupMock(st: St, changed: () => void) {
         { id: '5e6f7a8b9c0d1e2f', name: 'Laptop', ip: '100.64.100.42', kind: 'pc', paired: true, ok: true, ms: 84, via: 'relay' },
         { id: 'android-9b1c4e7f20a35d68', name: 'Pixel', ip: '100.64.100.31', kind: 'phone', paired: true, ok: false, error: 'no answer in 3 s' },
         s24 ? { id: S24.id, name: S24.name, ip: S24.ip, kind: 'phone', paired: true, ok: true, ms: 23, via: 'direct' }
-          : { name: S24.name, ip: S24.ip, kind: 'phone', paired: false, ok: false, error: 'Orbit isn’t open on that phone' },
+          : { name: S24.name, ip: S24.ip, kind: 'phone', paired: false, ok: false, error: 'not reachable' },
       ] }];
-    }
-    if (p === '/api/pair/tailnet' && m === 'GET') return [200, { phones: phones() }];
-    if (p === '/api/pair/tailnet' && m === 'POST') {
-      if (!phones().some((x) => x.ip === b?.ip)) return [400, { error: 'not a phone on your tailnet' }];
-      await sleep(700);
-      if (b.ip === S24.ip && !st.paired.some((x) => x.id === S24.id)) setTimeout(() => {
-        st.paired.push({ id: S24.id, name: S24.name, kind: 'phone', os: 'android', agent: false, perms: { ...st.paired[0].perms }, pairedAt: new Date().toISOString(), lastSeen: new Date().toISOString() } as St['paired'][number]);
-        st.devices.push({ id: S24.id, name: S24.name, kind: 'phone', os: 'android', source: 'report', online: true, host: S24.ip, battery: { level: 66 }, network: { type: 'wifi', ssid: 'Home' }, actions: ['ring', 'ring_stop'], updatedAt: new Date().toISOString() });
-        changed();
-      }, 2000);
-      return [200, { ok: true }];
     }
     return [405, { error: 'method not allowed' }];
   };

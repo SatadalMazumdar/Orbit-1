@@ -70,9 +70,11 @@ struct DeviceRow: View {
         case "pc": return "desktopcomputer"
         case "laptop": return "laptopcomputer"
         case "server": return "server.rack"
-        case "phone": return "iphone"
-        case "tablet": return "ipad"
-        case "watch": return "applewatch"
+        // Generic symbols: Apple allows "iphone", "ipad" and "applewatch" only for its own products, and these may be
+        // anyone's phone, tablet or watch.
+        case "phone": return "candybarphone"
+        case "tablet": return "rectangle.portrait"
+        case "watch": return "watch.analog"
         case "earbuds": return "earbuds"
         case "headphones": return "headphones"
         case "speaker": return "hifispeaker"

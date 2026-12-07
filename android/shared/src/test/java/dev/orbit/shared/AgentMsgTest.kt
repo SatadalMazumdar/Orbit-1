@@ -130,7 +130,7 @@ class AgentMsgTest {
         assertEquals("Desk isn't in reach", AgentMsgs.errorText(0, "timeout", "Desk"))
         assertEquals("This question is answered", AgentMsgs.errorText(409, "this question is answered", "Desk"))
         assertEquals("That message is gone", AgentMsgs.errorText(404, "no such message", "Desk"))
-        assertTrue("newer Orbit" in AgentMsgs.errorText(404, "404 page not found", "Desk"))
+        assertTrue("Update Orbit on Desk" in AgentMsgs.errorText(404, "404 page not found", "Desk"))
     }
 
     @Test fun togglesTasksWhereTheReaderShowsThem() {

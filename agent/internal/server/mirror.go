@@ -240,7 +240,8 @@ func (s *Server) adbPhone(w http.ResponseWriter, r *http.Request) (model.Device,
 	return model.Device{}, false
 }
 
-// phoneHost: the phone's Tailscale IP, else its home-network IP, else "".
+// phoneHost: the phone's Tailscale IP, else its home-network IP, else "". Only addresses of those two kinds: the
+// phone reports them itself, and adb pair / connect go there with this PC's pairing code and files.
 func phoneHost(d model.Device) string {
 	ip := func(s string) string {
 		a, err := netip.ParseAddr(strings.TrimSpace(s))
@@ -260,10 +261,13 @@ func phoneHost(d model.Device) string {
 			lan = h
 		}
 	}
-	if ts != "" {
+	if a, err := netip.ParseAddr(ts); err == nil && IsTailscale(a) {
 		return ts
 	}
-	return lan
+	if a, err := netip.ParseAddr(lan); err == nil && lanSource(a) {
+		return lan
+	}
+	return ""
 }
 
 // ---- setup: GET / DELETE …/adb, POST …/adb/pair, …/adb/connect ---------------------------------------------
@@ -410,6 +414,15 @@ func (s *Server) adbHome(ctx context.Context, d model.Device, c adb.Client, seri
 	if st, _ := c.State(cctx, ep); st != "device" {
 		return ""
 	}
+	// Whatever answers adb at that address is listed as "device" (adb proves this PC to the phone, not the phone to
+	// this PC), and the address is only what the phone last reported: an unpaired device on this network could hold
+	// it now and would get the typed text, the dropped files and show its own screen. Only the phone reached through
+	// Tailscale can hand back the value written there.
+	if !c.SameDevice(cctx, serial, ep) {
+		logf("mirror: %s: couldn't confirm the device at its Wi-Fi address is this phone; streaming over Tailscale", nameOrID(d))
+		c.Disconnect(ctx, ep)
+		return ""
+	}
 	return ep
 }
 
@@ -545,7 +558,7 @@ func (s *Server) postAdbConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.rememberAdb(d.ID, ep, c); err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	logf("adb: connected to %s", nameOrID(d))
@@ -581,7 +594,7 @@ func (s *Server) adbUseUSB(w http.ResponseWriter, r *http.Request, d model.Devic
 		return
 	}
 	if err := s.rememberAdb(d.ID, list[0].Serial, c); err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	logf("adb: using %s on USB", nameOrID(d))
@@ -617,7 +630,7 @@ func (s *Server) deleteAdb(w http.ResponseWriter, r *http.Request) {
 	}
 	if serial != "" {
 		if _, err := s.cfg.Update(func(cf *config.Config) error { delete(cf.Adb, d.ID); return nil }); err != nil {
-			writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+			writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 			return
 		}
 	}
@@ -783,7 +796,7 @@ func injectorGone(lastErr, stderr string, readyOK bool) string {
 	low := strings.ToLower(stderr + " " + lastErr)
 	switch {
 	case strings.Contains(low, "classnotfound") || strings.Contains(low, "could not find class") || strings.Contains(low, "could not find or load"):
-		return "the Orbit app on the phone is too old for input — update it (the screen still shows)"
+		return "Orbit on the phone is too old for input — update it (the screen still shows)"
 	case lastErr != "" && !readyOK:
 		return "input didn't start on the phone: " + lastErr
 	case !readyOK:
@@ -828,7 +841,7 @@ func (m *mirror) runInjector(c adb.Client) {
 			return
 		}
 		if errors.Is(err, adb.ErrNotInstalled) {
-			gone("the Orbit app isn't on the phone, so this is view only — install it for touch and keys")
+			gone("Orbit isn't on the phone, so this is view only — install it for touch and keys")
 		} else {
 			gone("input isn't available: " + err.Error())
 		}
@@ -1275,7 +1288,7 @@ func (r *mirrorRun) run(ctx context.Context) {
 				if ctx.Err() != nil {
 					return
 				}
-				r.fatal("The phone’s screen recorder doesn’t work. Install the Orbit app on the phone so Orbit can record the screen itself, then reconnect.", out+" / "+err.Error())
+				r.fatal("The phone’s screen recorder doesn’t work. Install Orbit on the phone so it can record the screen itself, then reconnect.", out+" / "+err.Error())
 				return
 			}
 			logf("mirror: the phone's screenrecord doesn't work (%s), using Orbit's own capture", firstText(out))
@@ -1287,7 +1300,7 @@ func (r *mirrorRun) run(ctx context.Context) {
 		case apk != "" && adb.CaptureMissing(out): // the phone's Orbit app predates the capture
 			if recorderBroken {
 				mirrorCapture.Delete(r.m.serial)
-				r.fatal("Update the Orbit app on the phone. This phone’s screen recorder doesn’t work, and the newer app records the screen itself.", out)
+				r.fatal("Update Orbit on the phone. This phone’s screen recorder doesn’t work, and the newer Orbit records the screen itself.", out)
 				return
 			}
 			logf("mirror: the Orbit app on the phone has no capture, using screenrecord")

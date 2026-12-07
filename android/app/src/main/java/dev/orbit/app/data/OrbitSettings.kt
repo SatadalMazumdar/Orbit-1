@@ -151,8 +151,6 @@ data class SettingsData(
     // --- v2.2 connections (PROTOCOL 20.4) ---
     /** "Home network": reach PCs over the LAN (HTTPS, pinned key) when Tailscale doesn't answer. Off by default. */
     val lanEnabled: Boolean = false,
-    /** "Pairing requests from PCs" (ONBOARDING 3): listen for pair offers on the Tailscale address while the service runs. On by default. */
-    val pairOffers: Boolean = true,
     /**
      * "Bluetooth": reach bonded PCs over RFCOMM when neither Tailscale nor the home network answers. On by default
      * once Nearby devices is allowed ([OrbitSettings.enableBtByDefault]); an explicit choice ([btUserSet]) wins.
@@ -406,7 +404,6 @@ class OrbitSettings private constructor(private val app: Context) {
     suspend fun setOnboardingDone(done: Boolean) = edit { it[ONBOARDED] = done }
     suspend fun setInboxSeenAt(at: Long) = edit { it[INBOX_SEEN] = at }
     suspend fun setLanEnabled(on: Boolean) = edit { it[LAN_ON] = on }
-    suspend fun setPairOffers(on: Boolean) = edit { it[PAIR_OFFERS] = on }
     /** The user's own choice (switch, or the Home card's "Turn on"). */
     suspend fun setBtEnabled(on: Boolean) = edit { it[BT_ON] = on }
 
@@ -601,7 +598,6 @@ class OrbitSettings private constructor(private val app: Context) {
         onboardingDone = p[ONBOARDED] ?: agents.isNotEmpty(),
         inboxSeenAt = p[INBOX_SEEN] ?: 0L,
         lanEnabled = p[LAN_ON] ?: false,
-        pairOffers = p[PAIR_OFFERS] ?: true,
         // Parked in v3: the Bluetooth data transport never turns on.
         btEnabled = Parked.BT_DATA_TRANSPORT && (p[BT_ON] ?: p[BT_AUTO] ?: false),
         btUserSet = p[BT_ON] != null,
@@ -682,7 +678,6 @@ class OrbitSettings private constructor(private val app: Context) {
         private val ONBOARDED = booleanPreferencesKey("onboarding_done")
         private val INBOX_SEEN = longPreferencesKey("inbox_seen_at")
         private val LAN_ON = booleanPreferencesKey("lan_enabled")
-        private val PAIR_OFFERS = booleanPreferencesKey("pair_offers")
         /** Present = the user's explicit choice (also for installs from before the default turned on). */
         private val BT_ON = booleanPreferencesKey("bt_enabled")
         /** Turned on by default (permission granted, no user choice). */

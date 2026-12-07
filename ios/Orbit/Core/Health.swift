@@ -53,9 +53,9 @@ enum Privacy {
 
     /// "What leaves this device": every exception, plainly.
     static let details: [Item] = [
-        Item(title: "Your PCs and Macs", text: "The app talks only to the computers you pair it with, over Tailscale's encrypted connection. It has no server of its own, no account, no analytics and no ads."),
+        Item(title: "Your PCs and Macs", text: "Orbit talks only to the PCs and Macs you pair it with, over Tailscale's encrypted connection. It has no server of its own, no account, no analytics and no ads."),
         Item(title: "Tailscale", text: "Tailscale's service keeps your devices connected: it knows their names and addresses, but it can't read what Orbit sends between them."),
-        Item(title: "Apple", text: "If you turned on sharing with app developers in iOS Settings, or test the app in TestFlight, Apple can pass crash reports to the developer. Orbit adds nothing to them."),
+        Item(title: "Apple", text: "If you turned on sharing with app developers in iOS Settings, or test Orbit in TestFlight, Apple can pass crash reports to the developer. Orbit adds nothing to them."),
         Item(title: "Links you open", text: "A link a PC sends you opens in your browser only when you tap it."),
     ]
 }

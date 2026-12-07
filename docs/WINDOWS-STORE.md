@@ -178,6 +178,7 @@ direct download's firewall rule `Orbit` is removed by its uninstall; the Store p
    for the user's own devices). It needs full trust to run as a desktop app.*
 3. **Store listing**: policy 10.2.4 — disclose at the **beginning of the description** that Orbit needs
    Tailscale (a separate app and account) to reach your other devices.
+   Privacy policy URL: <https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md> ([PRIVACY.md](../PRIVACY.md)).
 4. **Certification notes**: Orbit works only between devices on the tester's own tailnet; without Tailscale it
    starts and shows its setup checks. No account or server of Orbit's own.
 5. Upload `dist/Orbit-<ver>.msixbundle`. The Store signs it.

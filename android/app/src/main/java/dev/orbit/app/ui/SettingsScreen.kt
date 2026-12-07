@@ -166,7 +166,7 @@ fun SettingsScreen(
         else -> dialog?.takeIf { it.startsWith("unpair:") }?.let { d -> settings.agent(d.removePrefix("unpair:")) }?.let { a ->
             ConfirmDialog(
                 "Unpair ${a.name}?", "Unpair", onConfirm = { vm.removeAgent(a.id, a.name); dialog = null }, onDismiss = { dialog = null },
-                text = "This phone forgets its token for ${a.name}. To use it again, pair it from the PC's “Pair a device”.",
+                text = "This phone forgets its pairing with ${a.name}. To use it again, pair it from the PC's “Pair a device”.",
             )
         }
     }
@@ -450,7 +450,7 @@ private fun CategoryPage(
                     "Screen view & control", if (labs) "On for a paired PC · open that PC here to see its screen" else "Off · turn it on in Orbit on your PC (Settings → Screen sharing)",
                     icon = R.drawable.ic_pc,
                 ) { Tag(if (labs) "On" else "Off", if (labs) c.live else c.muted) }
-                Hint("Experimental. Each session still asks on the PC unless you chose \"always allow\" there.")
+                Hint("Experimental. Each session still asks on the PC unless you chose “Always allow” there.")
             }
             SectionLabel("Use this phone from your PC")
             Panel { AdbHelpPanel(state) }
@@ -464,6 +464,8 @@ private fun CategoryPage(
                 SettingRow("All release notes", "Every version's changes", { dialog("whatsnew") }, icon = R.drawable.ic_orbit)
                 Divider()
                 SettingRow("Open-source licences", "Orbit's licence, its source code and third-party notices", { dialog("licences") }, icon = R.drawable.ic_file)
+                Divider()
+                SettingRow("Privacy", "What Orbit keeps, where, and what leaves your devices", { openPrivacy(context) }, icon = R.drawable.tour_shield)
                 Divider()
                 SettingRow("Run setup again", "Go through welcome and pairing again", onRunSetup, icon = R.drawable.ic_restart)
             }

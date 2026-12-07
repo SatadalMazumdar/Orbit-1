@@ -1,61 +1,86 @@
 [
   {
     "v": "5.0",
-    "title": "Talk to your PC, twenty island designs, a rebuilt iPhone app",
+    "title": "Talk to your PC, get help in meetings, make the island yours",
     "items": [
       {
         "icon": "mic",
-        "text": "Voice commands on Windows: “Orbit, pause”, “Orbit, lock”, also mid-sentence"
-      },
-      {
-        "icon": "message",
-        "text": "Ask Claude by voice; the answer shows on the island or is read aloud"
+        "text": "Say “Orbit, pause” or ask Claude a question (Windows, off until you turn it on)"
       },
       {
         "icon": "users",
-        "text": "Meetings: Orbit listens and suggests what to say; record them and get the notes"
+        "text": "In a call, Orbit suggests what to say and can write the notes afterwards"
       },
       {
         "icon": "sparkles",
-        "text": "Twenty island designs, a smaller idle bar, an optional clock"
-      },
-      {
-        "icon": "phone",
-        "text": "iPhone app: pairing fixed, media, scenes, send text, agent questions"
-      },
-      {
-        "icon": "laptop",
-        "text": "Mac: iPhones connect, the island fits the notch, permissions on one page"
+        "text": "Twenty island designs; on a Mac the island fits around the notch"
       },
       {
         "icon": "shield",
-        "text": "Android: every permission on one first page, and what leaves the device"
+        "text": "Privacy mode keeps texts and codes off a shared screen; pause Orbit for hours"
       },
       {
         "icon": "monitor",
-        "text": "Phone screen keeps up on slow links, and works over USB"
+        "text": "Your phone’s screen on the PC keeps up, plays the phone’s sound, uses home Wi-Fi"
+      },
+      {
+        "icon": "home",
+        "text": "Android Home: a calm glance with battery rings, in a simple or a rings view"
+      },
+      {
+        "icon": "phone",
+        "text": "iPhone: pairing works, plus media, scenes, sending text and agent questions"
+      },
+      {
+        "icon": "list_checks",
+        "text": "Every permission on one first page, with what leaves the device"
+      },
+      {
+        "icon": "gamepad",
+        "text": "Pin gaming mode as a shortcut on the PC and the phone"
+      },
+      {
+        "icon": "lock",
+        "text": "Security fixes: unpaired devices learn only that Orbit is there"
+      },
+      {
+        "icon": "trash",
+        "text": "Gone: Home Assistant over MQTT, the port bridge and Send to my phone"
       }
     ],
     "slides": [
       {
         "icon": "mic",
-        "h": "Talk to your PC",
-        "p": "“Orbit, pause”, “Orbit, lock”, or ask Claude. Off until you turn it on."
+        "h": "Hands full? Just say it",
+        "p": "“Orbit, pause”, “Orbit, lock”, or ask Claude. On Windows, off until you turn it on.",
+        "art": "s4"
       },
       {
-        "icon": "message",
-        "h": "Help in meetings",
-        "p": "Orbit listens and suggests what to say. It can record and write the notes."
+        "icon": "users",
+        "h": "Help in every meeting",
+        "p": "Orbit suggests what to say when you’re asked, and can write the notes afterwards.",
+        "art": "meetings"
       },
       {
         "icon": "sparkles",
-        "h": "Twenty island designs",
-        "p": "Pick a look in Settings → Island. The idle bar is smaller; the clock is optional."
+        "h": "An island that suits you",
+        "p": "Twenty designs to pick from. On a Mac it fits around the notch and hides when idle."
       },
       {
         "icon": "shield",
-        "h": "Permissions on one page",
-        "p": "Android, Mac and iPhone ask on the first page and say what leaves the device."
+        "h": "Sharing your screen?",
+        "p": "Privacy mode keeps texts and codes off it. Or pause Orbit for a few hours."
+      },
+      {
+        "icon": "monitor",
+        "h": "Your phone’s screen, quicker",
+        "p": "It keeps up on slow links, plays the phone’s sound on the PC and uses your home Wi-Fi.",
+        "art": "phone_mirror"
+      },
+      {
+        "icon": "home",
+        "h": "A calmer Android home",
+        "p": "A good-morning glance with what needs you, and your devices as battery rings."
       }
     ]
   },

@@ -37,7 +37,7 @@ var permTextMac = map[string]string{
 	auth.PermPower:         "shut down, restart or sleep this Mac",
 	auth.PermMedia:         "control media and volume on this Mac",
 	auth.PermNotify:        "show notifications on this Mac",
-	auth.PermScenes:        "run scenes on this Mac",
+	auth.PermScenes:        "run shortcuts on this Mac",
 	auth.PermRelay:         "relay messages through this Mac",
 	auth.PermCommands:      "run a saved command on this Mac and see its output", // PROTOCOL 28
 	auth.PermMic:           "use its microphone as a microphone on this Mac",     // PROTOCOL 29

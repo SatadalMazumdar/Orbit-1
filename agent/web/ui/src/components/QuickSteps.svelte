@@ -22,9 +22,9 @@
     perms: { icon: 'shield', title: 'Set all permissions at once', hint: `What each phone and PC may do on ${host.here}: allow, ask or deny.`, go: 'Open' },
     ring: { icon: 'bell', title: 'Ring your phone', hint: 'For when it’s under a cushion somewhere.', go: 'Ring' },
     palette: { icon: 'search', title: `Press ${host.mod} K`, hint: 'Type “lock laptop” or “sleep desk in 30”.', go: 'Try it' },
-    modules: { icon: 'call', title: 'Turn on calls & notifications', hint: 'Modules stay off until you want them.', go: 'Open' },
+    modules: { icon: 'call', title: 'Turn on calls & notifications', hint: 'They stay off until you want them.', go: 'Open' },
     shortcut: { icon: 'sleep', title: 'Make a shortcut', hint: 'One tap for “Goodnight”: lock, mute, sleep.', go: 'Create' },
-    remote: { icon: 'monitor', title: 'Use another PC from here', hint: 'Its whole screen, or just one app window.', go: 'Open' },
+    remote: { icon: 'monitor', title: 'Use another PC from here', hint: 'Its whole screen, or one window.', go: 'Open' },
   });
   const NEED: Record<string, string> = { phone: 'Pair your phone first.', pc: 'Pair another PC that runs Orbit first.', labs: 'Turn on Screen view in Settings → Screen sharing.' };
   const NEED_GO: Record<string, string> = { pc: 'Pair', labs: 'Turn on' };

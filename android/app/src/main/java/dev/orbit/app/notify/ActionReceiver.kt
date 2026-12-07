@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Notification buttons (not exported): Stop ringing, stop the earbuds tone, "They're with me", other phone's call,
- * other devices' media controls and its Snooze 1 h, Ignore on a PC's pair offer.
+ * other devices' media controls and its Snooze 1 h.
  */
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -100,10 +100,6 @@ class ActionReceiver : BroadcastReceiver() {
                     try { dev.orbit.app.media.OtherMedia.snooze(app) } finally { pending.finish() }
                 }
             }
-            // ONBOARDING 3: "Ignore" on a PC's pair offer (that PC is refused for 60 s)
-            PAIR_OFFER_IGNORE -> intent.getStringExtra(EXTRA_ID)?.toLongOrNull()?.let {
-                dev.orbit.app.phonelink.PairOfferListener.get(context).answer(it, pair = false)
-            }
             CALL_ACTION -> {
                 val to = intent.getStringExtra(EXTRA_TO) ?: return
                 val action = intent.getStringExtra(EXTRA_ACTION) ?: return
@@ -133,7 +129,6 @@ class ActionReceiver : BroadcastReceiver() {
         const val COPY_IMAGE = "dev.orbit.COPY_IMAGE"
         const val OTHER_MEDIA = "dev.orbit.OTHER_MEDIA"
         const val OTHER_MEDIA_SNOOZE = "dev.orbit.OTHER_MEDIA_SNOOZE"
-        const val PAIR_OFFER_IGNORE = "dev.orbit.PAIR_OFFER_IGNORE"
         const val EXTRA_SIZE = "size"
         const val EXTRA_FROM = "from"
         const val EXTRA_TAG = "tag"

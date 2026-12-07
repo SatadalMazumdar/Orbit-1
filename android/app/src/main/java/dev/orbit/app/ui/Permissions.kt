@@ -168,7 +168,7 @@ internal fun permissionCatalog(sdk: Int, telephony: Boolean): List<PermSpec> = b
 
     add(PermSpec("mic", G_MEDIA, "Microphone", "Use this phone as a PC's microphone. Without it, that can't start.",
         R.drawable.ic_mic, listOf(Manifest.permission.RECORD_AUDIO)))
-    add(PermSpec("camera", G_MEDIA, "Camera", "Use this phone as a PC's camera, when you say yes. Without it, that can't start.",
+    add(PermSpec("camera", G_MEDIA, "Camera", "Scan the pairing code, and use this phone as a PC's camera when you say yes. Without it, neither.",
         R.drawable.ic_camera, listOf(Manifest.permission.CAMERA)))
     add(PermSpec("photos", G_MEDIA, "Photos", "Send new screenshots, browse your photos from a PC. Without it, both stay off.",
         R.drawable.ic_file, listOf(if (sdk >= 33) IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE)))
@@ -543,7 +543,8 @@ internal const val PRIVACY_LINE =
     "Your data stays on your own devices, inside your Tailscale network or home Wi-Fi (or over Bluetooth between them). " +
         "Nothing is sent to us or shared with anyone else."
 internal const val PRIVACY_EXCEPTIONS =
-    "The exceptions: Google Play services runs the QR scanner and location, Android sends crash reports if you allowed it, " +
+    "The exceptions: this phone's location comes from Android's location service (Google's, on phones with Google services), " +
+        "Android sends crash reports if you allowed it, " +
         "and what you send to an AI agent on your PC goes wherever that agent sends it."
 
 /** "What leaves this device": the short list from docs/TRANSPARENCY.md (Android app). */
@@ -556,9 +557,10 @@ internal val LEAVES: List<Triple<Int, String, String>> = listOf(
     Triple(R.drawable.ic_globe, "Tailscale",
         "Tailscale's service connects your devices and relays traffic it can't send directly. That traffic stays " +
             "end-to-end encrypted: Tailscale can't read it. Tailscale's own privacy policy applies to your account."),
-    Triple(R.drawable.ic_qr, "Google Play services",
-        "The QR scanner and this phone's location (Locate, left-behind alerts) come from Google Play services, which " +
-            "follows Google's own terms. Orbit sends nothing to Google itself."),
+    Triple(R.drawable.ic_map_pin, "Location",
+        "Locate and left-behind alerts ask Android for this phone's location. On phones with Google services, Android's " +
+            "location service is Google's and follows Google's own terms. Orbit sends nothing to Google itself, and " +
+            "the QR scanner works on this phone alone."),
     Triple(R.drawable.ic_sparkles, "AI agents on your PC",
         "Answers and messages you send to an AI agent on your PC (Claude Code, Codex …) go to that agent, which may " +
             "send them to its provider (for Claude, Anthropic). Without an agent, nothing goes anywhere."),
@@ -594,7 +596,7 @@ private fun LeavesScreen(onClose: () -> Unit) {
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "The full list, for every Orbit app: docs/TRANSPARENCY.md in Orbit's source.",
+                    "The full list, for Orbit on every device: docs/TRANSPARENCY.md in Orbit's source code.",
                     style = MaterialTheme.typography.bodySmall, color = c.faint, modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
@@ -659,7 +661,7 @@ private fun DevicePermissions(vm: MainViewModel) {
                     }
                 }
             }
-            if (s.agents.isNotEmpty()) Hint("What a PC allows this phone is set on that PC: Orbit → Settings → Devices → this phone. Each PC asks before starting your mic or camera unless you chose Always allow.")
+            if (s.agents.isNotEmpty()) Hint("What a PC allows this phone is set on that PC: Orbit → Settings → Paired devices → this phone. Each PC asks before starting your mic or camera unless you chose Always allow.")
             phones.phones.forEachIndexed { i, p ->
                 if (i > 0 || s.agents.isNotEmpty()) Divider()
                 SettingRow(p.name, "What ${p.name} may do on this phone", icon = R.drawable.ic_phone)

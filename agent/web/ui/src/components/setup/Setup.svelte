@@ -11,7 +11,6 @@
   import PairCode from '../PairCode.svelte';
   import CheckRow from './CheckRow.svelte';
   import FirstPerms from './FirstPerms.svelte';
-  import PhoneSend from './PhoneSend.svelte';
   import { isPhone } from '../../lib/devices';
   import { loadPaired } from '../../lib/paired.svelte';
   import { KG, save } from '../../lib/prefs';
@@ -148,7 +147,7 @@
     tailscale: `Orbit talks to your phones and other PCs over Tailscale, a private network only your devices are on.`,
     network: `Let your other devices reach Orbit on ${host.here}.`,
     permissions: `What ${host.osName} needs to allow so Orbit can lock, show the screen and start with ${host.here}.`,
-    phone: `Pair your phone: scan the code, or have ${host.here} send the request straight to it.`,
+    phone: `Pair your phone: scan the code with Orbit on it, or type the code there.`,
     test: `Orbit tries to reach each of your devices now.`,
   };
 </script>
@@ -158,7 +157,7 @@
     {#each SLIDES as s, k (s)}<i class:on={k <= i} class:cur={k === i}></i>{/each}
   </div>
   {#key i}
-    <div class="pane" class:wide={slide === 'phone'} in:fly={{ x: 30 * dir, duration: ms(300), delay: ms(120) }} out:fade={{ duration: ms(100) }}>
+    <div class="pane" in:fly={{ x: 30 * dir, duration: ms(300), delay: ms(120) }} out:fade={{ duration: ms(100) }}>
       {#if slide === 'welcome'}
         <div class="rings">
           <OrbitRing ring={demo(lit > 0, 1)} icon="pc" size={64} />
@@ -174,7 +173,7 @@
           <OrbitRing ring={sumRing} icon={host.mac ? 'laptop' : 'pc'} size={96} hero />
         </div>
         <h1>{sum.remaining.length ? `${sum.ready} of ${sum.total} ready` : paired ? `${paired} is in orbit` : 'You’re set'}</h1>
-        <p class="muted">{sum.remaining.length ? 'Orbit works now; these can be fixed any time from here or Settings.' : `Press ${host.mod} K or just type to run anything (“lock laptop”, “sleep desk in 30”).`}</p>
+        <p class="muted">{sum.remaining.length ? 'Orbit works now; these can be fixed any time from here or Settings.' : `Press ${host.mod} K or type to run anything (“lock laptop”, “sleep desk in 30”).`}</p>
         {#if sum.remaining.length}
           <div class="card list">
             {#each sum.remaining as c (c.id)}
@@ -191,17 +190,7 @@
           {#if paired}
             <div class="paired"><span class="done"><Icon name="check" size={30} stroke={3} /></span><p><b>{paired}</b> is paired.</p></div>
           {:else}
-            <div class="two">
-              <section class="card">
-                <h2><Icon name="qr" size={16} />Scan the QR</h2>
-                <PairCode auto onpaired={gotPhone} />
-              </section>
-              <section class="card">
-                <h2><Icon name="send" size={16} />Send to my phone</h2>
-                <p class="hint">Your phone asks to pair with {host.here}. Orbit must be open on it.</p>
-                <PhoneSend />
-              </section>
-            </div>
+            <div class="card"><PairCode auto onpaired={gotPhone} /></div>
           {/if}
         {:else if slide === 'test'}
           <div class="card list" aria-live="polite">
@@ -234,7 +223,7 @@
     </div>
   {/key}
   {#if slide !== 'welcome'}
-    <nav class="bar" class:wide={slide === 'phone'}>
+    <nav class="bar">
       <button type="button" class="btn ghost press" onclick={back}><Icon name="chevron_left" size={16} />Back</button>
       <span class="sp"></span>
       {#if slide === 'test'}
@@ -263,22 +252,15 @@
   .dots i.on { background: color-mix(in srgb, var(--live) 45%, var(--line)); }
   .dots i.cur { background: var(--live); width: 18px; }
   .pane { grid-row: 1; grid-column: 1; align-self: center; width: min(420px, 100%); display: grid; justify-items: center; gap: 14px; text-align: center; padding: 8px 0 16px; }
-  .pane.wide { width: min(760px, 100%); }
   .rings { display: flex; align-items: center; gap: 18px; margin-bottom: 8px; }
   .sum { margin-bottom: 4px; }
   h1 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
-  h2 { display: flex; align-items: center; gap: 8px; font-size: var(--fs-label); font-weight: 600; }
-  h2 :global(.icon) { color: var(--live); }
   .muted { font-size: 14px; line-height: 1.5; max-width: 46ch; }
   .card { width: 100%; border-radius: var(--r-card); background: var(--surface); }
   .list { overflow: hidden; }
-  .two { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; align-items: start; }
-  .two section { display: grid; gap: 8px; padding: 16px 16px 8px; text-align: center; justify-items: stretch; }
-  .two section h2 { justify-content: center; }
   .paired { display: grid; justify-items: center; gap: 10px; }
   .done { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--live); color: var(--accent-text); animation: pop var(--dur-bouncy) var(--ease-bouncy); }
   .bar { grid-row: 2; width: min(420px, 100%); display: flex; align-items: center; gap: 6px; padding-top: 8px; }
-  .bar.wide { width: min(760px, 100%); }
   .sp { flex: 1; }
   @media (max-width: 380px) { .bar :global(.btn) { padding: 0 10px; } }
   @keyframes pop { from { transform: scale(.3); opacity: 0; } }

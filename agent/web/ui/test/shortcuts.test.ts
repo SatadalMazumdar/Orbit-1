@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Device shortcuts on Home: id encoding and parsing, normalisation, labels, gone devices, suggestions.
 import { describe, expect, test } from 'vitest';
-import { HOLD_PIN, describePin, pinActs, pinOptions, pinSuggestions } from '../src/lib/devices';
+import { HOLD_PIN, actIcon, actLabel, describePin, gamingText, pinActs, pinOptions, pinSuggestions } from '../src/lib/devices';
 import { MAX_SHORTCUTS, actShortcut, appShortcut, decApp, encApp, normShortcuts, parseShortcut, screenShortcut } from '../src/lib/prefs';
 import { rememberedWindow, winList } from '../src/screen/stream';
 import type { Device } from '../src/lib/types';
@@ -127,4 +127,24 @@ test('viewer re-pick: a typed app name matches any case, then part of the name',
   expect(rememberedWindow(list, { app: 'chrome' })?.id).toBe('2b');
   expect(rememberedWindow(list, { app: 'Slack' })).toBeNull();
   expect(rememberedWindow(list, { app: '  ' })).toBeNull();
+});
+
+describe('gaming mode (PROTOCOL 18.1)', () => {
+  const now = Date.parse('2026-12-08T10:00:00');
+  const pc = (x: Partial<Device>): Device => ({ ...desk, actions: [...(desk.actions || []), 'gaming_on', 'gaming_off'], ...x });
+  test('a built-in shortcut the island runs by the same id', () => {
+    expect(parseShortcut('gaming')).toEqual({ t: 'builtin', id: 'gaming' });
+    expect(normShortcuts(['gaming', 'gaming'])).toEqual(['gaming']);
+  });
+  test('its line says off, on until a time, or on for a game; nothing for an agent without it', () => {
+    expect(gamingText(desk, now)).toBe('');
+    expect(gamingText(pc({}), now)).toBe('Off');
+    expect(gamingText(pc({ gaming: true, gamingUntil: new Date(now + 3 * 3600e3).toISOString() }), now)).toMatch(/^On until \d/);
+    expect(gamingText(pc({ gaming: true }), now)).toBe('On while a game runs');
+  });
+  test('the actions have names, and are not one-tap device pins', () => {
+    expect(actLabel(desk, 'gaming_on')).toBe('Gaming mode on');
+    expect(actIcon('gaming_off')).toBe('gamepad');
+    expect(pinActs(pc({}), SELF)).not.toContain('gaming_on');
+  });
 });

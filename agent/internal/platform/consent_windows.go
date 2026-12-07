@@ -58,7 +58,7 @@ var permText = map[string]string{
 	auth.PermPower:         "shut down, restart or sleep this PC",
 	auth.PermMedia:         "control media and volume on this PC",
 	auth.PermNotify:        "show notifications on this PC",
-	auth.PermScenes:        "run scenes on this PC",
+	auth.PermScenes:        "run shortcuts on this PC",
 	auth.PermRelay:         "relay messages through this PC",
 	auth.PermCommands:      "run a saved command on this PC and see its output", // PROTOCOL 28
 	auth.PermMic:           "use its microphone as a microphone on this PC",     // PROTOCOL 29

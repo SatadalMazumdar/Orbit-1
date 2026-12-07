@@ -125,6 +125,42 @@ androidComponents {
     onVariants { it.sources.assets?.addGeneratedSourceDirectory(licenceAssets, LicenceAssets::out) }
 }
 
+// Free software only: Orbit is GPL-3.0-or-later, so Google's closed-source Play services, ML Kit and Firebase client
+// libraries (and the logging stack they bring) must never be compiled into the APK. Each variant's build fails when
+// anything from those groups is on its runtime classpath, however it got there (docs/DEPENDENCY_LICENSES.md item 1).
+abstract class FreeDependencies : DefaultTask() {
+    @get:Input abstract val modules: ListProperty<String>
+
+    @TaskAction fun check() {
+        val closed = listOf("com.google.android.gms", "com.google.mlkit", "com.google.android.odml", "com.google.firebase",
+            "com.google.android.datatransport")
+        val found = modules.get().filter { m -> closed.any { m.startsWith("$it:") } }
+        if (found.isNotEmpty()) throw GradleException(
+            "Closed-source Google libraries on the runtime classpath: ${found.joinToString()}. Orbit ships only free " +
+                "software; see docs/DEPENDENCY_LICENSES.md (item 1) for why and for the free replacements.",
+        )
+    }
+}
+androidComponents {
+    onVariants { v ->
+        val name = v.name.replaceFirstChar { it.uppercase() }
+        val check = tasks.register<FreeDependencies>("check${name}FreeDependencies") {
+            modules.set(v.runtimeConfiguration.incoming.resolutionResult.rootComponent.map { root ->
+                val seen = mutableSetOf<String>()
+                fun walk(c: org.gradle.api.artifacts.result.ResolvedComponentResult) {
+                    c.dependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>().forEach { d ->
+                        val id = d.selected.moduleVersion?.let { "${it.group}:${it.name}:${it.version}" } ?: return@forEach
+                        if (seen.add(id)) walk(d.selected)
+                    }
+                }
+                walk(root)
+                seen.sorted()
+            })
+        }
+        tasks.matching { it.name == "pre${name}Build" }.configureEach { dependsOn(check) }
+    }
+}
+
 kotlin { jvmToolchain(17) }
 
 dependencies {
@@ -145,9 +181,11 @@ dependencies {
     implementation(libs.glance.material3)
     implementation(libs.work.runtime.ktx)
     implementation(libs.datastore.preferences)
-    implementation(libs.coroutines.play.services)
-    implementation(libs.code.scanner)
-    implementation(libs.play.services.location)
+    // QR pairing scan (ui/QrScanner.kt): CameraX for the preview and frames, ZXing for decoding (both Apache-2.0)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
+    implementation(libs.zxing.core)
     implementation(libs.biometric)
     implementation(libs.fragment.ktx)
     testImplementation(kotlin("test"))

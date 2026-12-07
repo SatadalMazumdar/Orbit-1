@@ -27,6 +27,11 @@ var ErrNotFound = errors.New("Claude Code isn't installed on this PC")
 // Tools are the only tools Claude Code gets: reading files and searching the web. Nothing that writes or runs.
 const Tools = "Read,Glob,Grep,WebSearch,WebFetch"
 
+// ReadTools are the tools of a conversation that carries other people's words (a meeting's transcript, Options.NoWeb):
+// reading files only. With the web too, words said in the meeting could have Claude read a file and send it to a web
+// address of their choosing (a fetch's URL carries what it reads).
+const ReadTools = "Read,Glob,Grep"
+
 // Prompt is appended to Claude Code's system prompt (from a file Orbit writes: see Options.Prompt).
 const Prompt = `The user's question was spoken and written down by a small speech model, so some words may be misheard or misspelt. ` +
 	`Answer what was most likely meant, and if a name is unclear, say which reading you assumed. ` +
@@ -43,6 +48,8 @@ type Options struct {
 	Prompt string // the file with Prompt in it (--append-system-prompt-file)
 	// AddDirs are more folders it may read (--add-dir): the Orbit Notes vault, a recorded meeting's folder. Absolute.
 	AddDirs []string
+	// NoWeb: no web search or fetch (ReadTools), for text that isn't the owner's own: a meeting's transcript.
+	NoWeb bool
 }
 
 var modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$`)
@@ -70,9 +77,13 @@ func Args(o Options) ([]string, error) {
 	if o.Prompt == "" || !filepath.IsAbs(o.Prompt) {
 		return nil, errors.New("no prompt file")
 	}
+	tools := Tools
+	if o.NoWeb {
+		tools = ReadTools
+	}
 	a := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--permission-mode", "dontAsk", "--permission-prompts", "none",
-		"--tools", Tools, "--allowedTools", Tools, "--strict-mcp-config", "--append-system-prompt-file", o.Prompt}
+		"--tools", tools, "--allowedTools", tools, "--strict-mcp-config", "--append-system-prompt-file", o.Prompt}
 	if o.Model != "" {
 		a = append(a, "--model", o.Model)
 	}

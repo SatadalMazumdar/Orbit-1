@@ -12,8 +12,8 @@
     <string name="shortcut_ring_pc_long">Ring your main PC</string>
     <!-- widget pack -->
     <string name="wm_battery_orbit_description">Nested battery rings of your devices; the lowest one in the middle</string>
-    <string name="wm_battery_bars_description">Every battery as a bar, charging ones pulse</string>
-    <string name="wm_now_playing_description">What any device plays, live time and controls</string>
+    <string name="wm_battery_bars_description">Every battery as a bar; charging ones pulse</string>
+    <string name="wm_now_playing_description">What\'s playing on any device, with live time and controls</string>
     <string name="wm_ticker_description">One line that slides through alerts, media, batteries and network</string>
     <string name="wm_clock_description">Live clock, the most important status and every device\'s ring</string>
     <string name="wm_power_pad_description">Your main PC: lock, sleep, restart, shut down, wake, live countdown</string>

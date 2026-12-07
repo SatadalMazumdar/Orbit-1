@@ -3,8 +3,9 @@
 // Package adb runs Google's Android Debug Bridge for "a phone's screen on a PC" (PROTOCOL 24). Orbit never ships
 // or downloads adb: it is found on this PC (config "adbPath", PATH, the standard SDK folders) and run only with the
 // fixed argument lists below — version, pair, connect, disconnect, devices -l, exec-out screenrecord, shell pm path,
-// the injector's app_process, pkill of a stuck screenrecord and push of one file into the phone's Download folder —
-// never a shell string here and never an arbitrary command there.
+// the injector's app_process, pkill of a stuck screenrecord, push of one file into the phone's Download folder and the
+// same-device check (a random hex value written to and read back from /data/local/tmp) — never a shell string here
+// and never an arbitrary command there.
 //
 // Orbit runs its own adb server on ServerPort, not adb's shared 5037: any other adb on this PC (Android Studio, an
 // older platform-tools on PATH, or one inside WSL, which shares Windows' loopback) whose version differs kills the
@@ -15,6 +16,8 @@ package adb
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -589,7 +592,7 @@ func CaptureMissing(out string) bool {
 }
 
 // ErrNotInstalled: Orbit isn't installed on the phone (input needs its injector).
-var ErrNotInstalled = errors.New("the Orbit app isn't installed on the phone")
+var ErrNotInstalled = errors.New("Orbit isn't installed on the phone")
 
 // ParsePackagePath picks base.apk (else the first APK) from `pm path` output; "" when there's none or it looks odd.
 func ParsePackagePath(out string) string {
@@ -607,6 +610,34 @@ func ParsePackagePath(out string) string {
 		}
 	}
 	return first
+}
+
+// checkFile: where SameDevice leaves its one-time value on the phone (the shell user's own folder, which apps can't
+// read).
+const checkFile = "/data/local/tmp/.orbit-same-device"
+
+// SameDevice tells whether other (an endpoint just connected over the home network) reaches the same phone as
+// trusted (the endpoint reached through Tailscale). adb proves the PC to the phone, never the phone to the PC: any
+// device at that address that answers adb's handshake is listed as "device". So a random value is written on the
+// phone through trusted and must be read back through other; the read also deletes it.
+func (c Client) SameDevice(ctx context.Context, trusted, other string) bool {
+	if !ValidSerial(trusted) || !ValidSerial(other) || trusted == other {
+		return false
+	}
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return false
+	}
+	want := hex.EncodeToString(b)
+	if _, err := c.run(ctx, timeoutQuick, "-s", trusted, "shell", "echo", want, ">", checkFile); err != nil {
+		return false
+	}
+	out, err := c.run(ctx, timeoutQuick, "-s", other, "shell", "cat", checkFile, ";", "rm", "-f", checkFile)
+	if err != nil || strings.TrimSpace(out) != want {
+		c.run(ctx, timeoutQuick, "-s", trusted, "shell", "rm", "-f", checkFile) // best effort
+		return false
+	}
+	return true
 }
 
 // PackagePath runs `adb -s <serial> shell pm path dev.orbit`.

@@ -77,7 +77,7 @@ function xhrSend<T>(url: string, body: Blob, o: { name?: string; onp?: (loaded: 
       if (x.status >= 200 && x.status < 300 && o.ok(j)) resolve(j);
       else reject(new ApiError(j?.error || (x.status === 413 ? 'Too big for the vault (512 MB at most)' : `Upload failed (${x.status})`), { status: x.status }));
     };
-    x.onerror = () => { done(); reject(new ApiError("Can't reach Orbit", { network: true })); };
+    x.onerror = () => { done(); reject(new ApiError('Can’t reach Orbit', { network: true })); };
     x.onabort = () => { done(); reject(new ApiError('Cancelled', { cancelled: true })); };
     x.send(body);
   });

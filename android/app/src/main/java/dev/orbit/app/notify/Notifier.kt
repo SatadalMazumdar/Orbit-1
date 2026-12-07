@@ -41,6 +41,7 @@ object Notifier {
     const val CH_CONFIRM = "confirm"
     /** "Orbit 2.4.0 is ready — tap to install" (PROTOCOL 21.3). */
     private const val CH_UPDATES = "updates" // removed in 4.7 (no self-updater)
+    private const val CH_PAIR = "pair_offers" // removed in 5.0 (PCs no longer offer pairing over Tailscale)
     /** "Playing on Desk PC" with controls (docs/SYNC.md: phones show other devices' media; low, no sound). */
     const val CH_OTHER_MEDIA = "other_media"
     // --- calendar/timers/focus (PROTOCOL 25) ---
@@ -53,8 +54,6 @@ object Notifier {
     const val CH_LEFT_BEHIND = "left_behind"
     /** "Orbit is using your mic for Desk PC" and the other running PC media links (PROTOCOL 29.5; low, no sound). */
     const val CH_LINKS = "media_links"
-    /** ONBOARDING 3: "Pair with DESK?" offered by a PC over Tailscale while Orbit isn't open (high, Pair / Ignore). */
-    const val CH_PAIR = "pair_offers"
 
     // Fixed notification ids; tags separate the per-item ones.
     const val ID_SERVICE = 1
@@ -64,7 +63,6 @@ object Notifier {
     const val ID_CALL = 5
     const val ID_UPDATE = 6
     const val ID_OTHER_MEDIA = 7
-    const val ID_PAIR_OFFER = 8
     const val ID_ITEM = 10
     /** PROTOCOL 29.5: one per running link (mic, listen, speakers, camera). */
     const val ID_LINK_MIC = 21
@@ -96,6 +94,8 @@ object Notifier {
         ))
         // Orbit up to 4.6 updated itself and had an "App updates" channel: gone.
         nm.deleteNotificationChannel(CH_UPDATES)
+        // Orbit before 5.0 had a "Pairing requests" channel for a PC's pair offer: gone.
+        nm.deleteNotificationChannel(CH_PAIR)
         // --- calendar/timers/focus (PROTOCOL 25) ---
         nm.createNotificationChannels(listOf(
             ch(CH_TIMERS, "Timers", NotificationManager.IMPORTANCE_LOW, "Running timers and Pomodoros from your devices", silent = true)
@@ -115,9 +115,6 @@ object Notifier {
         nm.createNotificationChannel(
             ch(CH_LINKS, "PC media", NotificationManager.IMPORTANCE_LOW,
                 "Shown while your mic, camera or audio is linked with a PC, with Stop", silent = true),
-        )
-        nm.createNotificationChannel(
-            ch(CH_PAIR, "Pairing requests", NotificationManager.IMPORTANCE_HIGH, "A PC on your tailnet asks to pair with this phone"),
         )
     }
 

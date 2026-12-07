@@ -87,6 +87,10 @@ func TestFitWithinAndHost(t *testing.T) {
 		{model.Device{Host: "100.64.102.1", Network: &model.Network{LanIP: "192.168.1.5"}}, "100.64.102.1"},
 		{model.Device{Host: "phone.tail.net"}, ""},
 		{model.Device{Network: &model.Network{TailscaleIP: "1.2.3.4;reboot", LanIP: "127.0.0.1"}}, ""},
+		// a phone reporting an address on the internet as its Tailscale or home-network address gets neither
+		{model.Device{Network: &model.Network{TailscaleIP: "8.8.8.8", LanIP: "192.168.1.5"}}, "192.168.1.5"},
+		{model.Device{Network: &model.Network{TailscaleIP: "8.8.8.8", LanIP: "1.1.1.1"}}, ""},
+		{model.Device{Host: "203.0.113.7"}, ""},
 	} {
 		if got := phoneHost(c.d); got != c.want {
 			t.Errorf("phoneHost(%+v) = %q", c.d, got)
@@ -264,6 +268,18 @@ func TestHelperFakeADB(t *testing.T) {
 				}
 			}
 		}
+	// adb.SameDevice: the value written through one endpoint is read back through the other. With "impostor", another
+	// device holds the phone's Wi-Fi address: it answers adb but knows nothing of the value.
+	case len(args) == 7 && args[2] == "shell" && args[3] == "echo" && args[5] == ">":
+		os.WriteFile(f.path("check"), []byte(args[4]+"\n"), 0o600)
+	case len(args) == 9 && args[2] == "shell" && args[3] == "cat" && strings.Join(args[5:8], " ") == "; rm -f":
+		if !(f.has("impostor") && strings.HasPrefix(args[1], "192.168.")) {
+			fmt.Print(f.read("check"))
+			os.Remove(f.path("check"))
+		}
+		os.Exit(0) // no "PASS" after the value
+	case len(args) == 6 && args[2] == "shell" && strings.Join(args[3:5], " ") == "rm -f":
+		os.Remove(f.path("check"))
 	case len(args) == 5 && args[2] == "push":
 		if _, err := os.Stat(f.path("nospace")); err == nil {
 			fmt.Println("adb: error: failed to copy '" + args[3] + "' to '" + args[4] + "': remote No space left on device")
@@ -813,7 +829,7 @@ wait:
 		}
 	}
 	if !slices.ContainsFunc(infos, func(m map[string]any) bool {
-		return m["fatal"] == true && strings.Contains(fmt.Sprint(m["error"]), "Update the Orbit app")
+		return m["fatal"] == true && strings.Contains(fmt.Sprint(m["error"]), "Update Orbit on the phone")
 	}) {
 		t.Errorf("no update message: %v", infos)
 	}
@@ -996,7 +1012,7 @@ func TestMirrorAudio(t *testing.T) {
 		t.Errorf("audio: %d %d bytes %q", w.Code, w.Body.Len(), w.Header().Get("Content-Type"))
 	}
 	f.touch("oldapp")
-	if w := e.req("GET", "/api/devices/android-1/mirror/audio", local, testKey, ""); w.Code != 502 || !strings.Contains(w.Body.String(), "Update the Orbit app") {
+	if w := e.req("GET", "/api/devices/android-1/mirror/audio", local, testKey, ""); w.Code != 502 || !strings.Contains(w.Body.String(), "Update Orbit on the phone") {
 		t.Errorf("old app: %d %s", w.Code, w.Body)
 	}
 	if !slices.ContainsFunc(f.calls(), func(l string) bool { return strings.HasSuffix(l, "shell pkill -f dev.orbit.app.mirror.Audi[o]") }) {
@@ -1038,6 +1054,43 @@ func TestMirrorPrefersHomeNetwork(t *testing.T) {
 	}
 	if got := e.cfg.Get().Adb["android-1"]; got != "100.64.9.1:41237" {
 		t.Errorf("remembered %q", got)
+	}
+}
+
+// An unpaired device holding the phone's reported Wi-Fi address answers adb like a phone, but can't read back the
+// value written through Tailscale: the stream stays on Tailscale and the impostor is disconnected.
+func TestMirrorHomeNetworkImpostor(t *testing.T) {
+	shortMirrorTimes(t)
+	e := newEnv(t, nil)
+	e.phone(t, "android-1")
+	ip, tok := e.phoneAuth(t, "android-1")
+	body, _ := json.Marshal(model.Report{ID: "android-1", Name: "Phone android-1", Kind: "phone", Network: model.Network{Type: "wifi", LanIP: "192.168.7.20"}})
+	if w := e.req("POST", "/api/report", ip+":1", tok, string(body)); w.Code != 200 {
+		t.Fatalf("report: %d %s", w.Code, w.Body)
+	}
+	f := useFakeADB(t)
+	connectFake(t, e)
+	f.touch("impostor")
+	old := adbLocalNets
+	t.Cleanup(func() { adbLocalNets = old })
+	adbLocalNets = func() []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix("192.168.7.0/24")} }
+	code, recs, stop := openMirror(t, e, "")
+	if code != 200 {
+		t.Fatalf("stream: %d", code)
+	}
+	mirrorNext(t, recs, recFrame, nil)
+	stop()
+	calls := f.calls()
+	if slices.ContainsFunc(calls, func(l string) bool {
+		return strings.HasPrefix(l, "-s 192.168.7.20:41237 exec-out ") || strings.HasPrefix(l, "-s 192.168.7.20:41237 shell CLASSPATH")
+	}) {
+		t.Errorf("streamed through the impostor: %q", calls)
+	}
+	if !slices.Contains(calls, "disconnect 192.168.7.20:41237") {
+		t.Errorf("impostor left connected: %q", calls)
+	}
+	if !slices.ContainsFunc(calls, func(l string) bool { return strings.HasPrefix(l, "-s 100.64.9.1:41237 exec-out ") }) {
+		t.Errorf("not streamed over Tailscale: %q", calls)
 	}
 }
 

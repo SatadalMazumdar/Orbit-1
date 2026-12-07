@@ -98,6 +98,13 @@ func TestArgs(t *testing.T) {
 			t.Errorf("%q in %s", bad, line)
 		}
 	}
+	// a conversation with other people's words in it (a meeting) reads files only: no web to send them out through
+	o.NoWeb = true
+	if a, _ := Args(o); !strings.Contains(strings.Join(a, " "), "--tools "+ReadTools+" --allowedTools "+ReadTools+" ") ||
+		strings.Contains(strings.Join(a, " "), "Web") {
+		t.Errorf("NoWeb: %q", a)
+	}
+	o.NoWeb = false
 	o.Model = "haiku"
 	if a, _ := Args(o); !slices.Contains(a, "haiku") {
 		t.Error("no model")

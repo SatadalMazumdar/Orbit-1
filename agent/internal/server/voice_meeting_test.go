@@ -373,6 +373,17 @@ func TestVoiceMeetingListen(t *testing.T) {
 	if r.t.Lines() != nil {
 		t.Fatal("the transcript stayed after the meeting")
 	}
+	// The meeting's words (other people's) went to a conversation without the web; the next plain question gets one
+	// with the web again, never the meeting's.
+	me.v.claudeAsk("what's two and two?")
+	meetWait(t, "a plain question", func() bool { me.mu.Lock(); defer me.mu.Unlock(); return len(me.convs) == 2 })
+	meetWait(t, "the answer ends", func() bool { return !me.v.claudeBusy() })
+	me.mu.Lock()
+	opts := slices.Clone(me.opts)
+	me.mu.Unlock()
+	if !opts[0].NoWeb || opts[1].NoWeb || me.conv(0).Alive() {
+		t.Fatalf("meeting conversation NoWeb %v (alive %v), plain one NoWeb %v", opts[0].NoWeb, me.conv(0).Alive(), opts[1].NoWeb)
+	}
 }
 
 // A meeting stops by itself after a while with no speech, and after the longest it may last; the island says so.

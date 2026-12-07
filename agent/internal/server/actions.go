@@ -35,7 +35,7 @@ var Builtins = []string{model.ActShutdown, model.ActRestart, model.ActSleep, mod
 	model.ActLogoff, model.ActScreenOff, model.ActCancel, model.ActMute, model.ActVolumeDown, model.ActVolumeUp,
 	model.ActPlayPause, model.ActNext, model.ActPrevious, model.ActPauseMedia, model.ActRing, model.ActRingStop,
 	model.ActKeepAwake, model.ActAllowSleep, model.ActVolumeSet, model.ActMuteOn, model.ActMuteOff,
-	model.ActSaverOn, model.ActSaverOff}
+	model.ActSaverOn, model.ActSaverOff, model.ActGamingOn, model.ActGamingOff}
 
 // deferred actions take the session, power or display away: answer first, act 300 ms later.
 var deferred = map[string]bool{model.ActShutdown: true, model.ActRestart: true, model.ActSleep: true,
@@ -50,7 +50,7 @@ var macBuiltins = map[string]bool{model.ActShutdown: true, model.ActRestart: tru
 	model.ActVolumeDown: true, model.ActVolumeUp: true, model.ActPlayPause: true, model.ActNext: true,
 	model.ActPrevious: true, model.ActPauseMedia: true, model.ActRing: true, model.ActRingStop: true,
 	model.ActKeepAwake: true, model.ActAllowSleep: true, model.ActVolumeSet: true, model.ActMuteOn: true,
-	model.ActMuteOff: true}
+	model.ActMuteOff: true, model.ActGamingOn: true, model.ActGamingOff: true}
 
 // linuxSkip are the built-ins a Linux machine may lack: hibernate (logind says whether it can), and power saver
 // (power-profiles-daemon). Everything else runs through logind, the desktop and the sound server (actions_linux.go).
@@ -152,6 +152,11 @@ func (s *Server) runLocal(req model.ActionRequest) (res model.ActionResult, then
 	}
 	res = model.ActionResult{OK: true, Action: req.Action, Message: actionMessage(req, s.cfg.Name(), label, delay)}
 	switch {
+	case req.Action == model.ActGamingOn || req.Action == model.ActGamingOff: // only Orbit's own setting: demo and dry-run too
+		if err := s.setGaming(req.Action == model.ActGamingOn); err != nil {
+			return res, nil, &apiError{http.StatusInternalServerError, err.Error()}
+		}
+		return res, nil, nil
 	case s.opt.Demo:
 		s.demoApply(req, delay)
 		return res, nil, nil
@@ -443,6 +448,8 @@ var phrases = map[string][2]string{ // [now, later]; %[1]s = device name, %[2]s 
 	model.ActMuteOff:    {"Unmuted %[1]s"},
 	model.ActSaverOn:    {"Power saver on for %[1]s"},
 	model.ActSaverOff:   {"Power saver off for %[1]s"},
+	model.ActGamingOn:   {"%[1]s is in gaming mode for 3 hours"},
+	model.ActGamingOff:  {"Gaming mode off for %[1]s"},
 }
 
 // nouns name a pending action in "Cancelled … on Desk PC".

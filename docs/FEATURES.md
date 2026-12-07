@@ -39,6 +39,8 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
 - Undo instead of "Are you sure?": shutdown and restart wait with Undo; sign out and hibernate need press-and-hold [All]
 - Keep awake on / off [All]
 - Power saver on / off: switches the power plan and restores your exact previous settings [PC]
+- Gaming mode on / off as a shortcut: Home's shortcuts and the island's row, the quick launcher, a PC's pin in the
+  phone's Shortcuts; on for 3 hours, it shows until when (or that a game turned it on) [All]
 - Custom commands, defined only in the PC's local `config.json`, never sent over the network; they run visibly [PC]
 - Wake-on-LAN: sent by a device on the same LAN (your phone on home Wi-Fi, or any other PC running Orbit); PC MACs
   are learned automatically [All]
@@ -281,10 +283,11 @@ Details: [NOTES.md](NOTES.md).
 ## Android app
 
 - Home, Messages, Calls, Settings; swipe a card left to lock or sleep, right to ring
-- Glance home: greeting and one status line, what needs you, the main PC with big Lock / Sleep / Screen /
-  Clipboard buttons, the player, Shortcuts and a one-line row per device; swipe right for the classic grid
-- Home styles (Settings → Appearance): Minimal (device count and one chip per device), Ring (devices around Orbit
-  with attention badges) or Detailed; the first two keep the full page one scroll down and a slim player at the bottom
+- Home: the greeting, one status line (tap: the devices it talks about) and what needs you, then your devices as
+  battery rings; one scroll down: what needs you, the main PC with big Lock / Sleep / Screen / Clipboard buttons,
+  Shortcuts and a one-line row per device. The player floats at the bottom; pull down to search
+- Two Home views (Settings → Appearance → Home style, or the switch in Home's bar): Simple (a card per device) or
+  Rings (devices around Orbit); both show charging, offline (dashed ring) and a badge when something needs you
 - Widgets: Status, Battery orbit, Battery bars, Now playing, Ticker, Clock & devices, Power pad, Quick pins,
   Accessories, Find, PC volume
 - Quick Settings tiles: Send clipboard, Screenshot PC; app shortcuts: Lock PC, Goodnight, Send clipboard, Ring PC

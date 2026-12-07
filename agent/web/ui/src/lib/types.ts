@@ -20,6 +20,7 @@ export interface Device {
   wake?: { mac?: string; broadcast?: string }; actions?: string[]; customActions?: { id: string; label: string; output?: boolean }[];
   via?: string; note?: string; hidden?: boolean; updatedAt?: string; media?: Media;
   volume?: { level: number; muted?: boolean }; keepAwake?: boolean; pending?: { action: string; at: string };
+  gaming?: boolean; gamingUntil?: string; // gaming mode (PROTOCOL 18.1): gamingUntil = on by hand until then, absent = a full-screen game
   // v3 (docs/V3-API.md 3)
   caps?: string[]; trust?: Trust; primary?: string;
   // Do Not Disturb (docs/SYNC.md 4): dndSettable = Orbit can switch it (caps "dnd"); dndFollowing = this PC can't

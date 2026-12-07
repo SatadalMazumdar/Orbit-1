@@ -172,7 +172,23 @@ func randomHex(n int) string {
 
 // ---- paths ------------------------------------------------------------------------------------------------
 
-var reserved = map[string]bool{"con": true, "prn": true, "aux": true, "nul": true, "clock$": true}
+var reserved = map[string]bool{"con": true, "prn": true, "aux": true, "nul": true, "clock$": true, "conin$": true,
+	"conout$": true}
+
+// reservedName: base (a name before its first dot, lower case) is a Windows device name, which Windows also finds
+// with spaces after it ("nul .md") and COM / LPT with a superscript digit.
+func reservedName(base string) bool {
+	base = strings.TrimRight(base, " ")
+	if reserved[base] {
+		return true
+	}
+	for _, dev := range []string{"com", "lpt"} {
+		if n, ok := strings.CutPrefix(base, dev); ok && (len(n) == 1 && n[0] >= '0' && n[0] <= '9' || n == "¹" || n == "²" || n == "³") {
+			return true
+		}
+	}
+	return false
+}
 
 // CleanPath checks and normalises a vault path: slash separated, relative, no "." or ".." segments, no hidden
 // (dot) segments, nothing Windows or macOS can't store. "" is the vault root.
@@ -194,7 +210,8 @@ func CleanPath(p string) (string, error) {
 			return "", ErrBadPath
 		}
 		for _, r := range s {
-			if r < 0x20 || r == 0x7f || strings.ContainsRune(`<>:"|?*`, r) {
+			// bidi controls make a name show other than it is ("invoice<U+202E>fdp.exe" shows as "invoiceexe.pdf")
+			if r < 0x20 || r == 0x7f || unicode.Is(unicode.Bidi_Control, r) || strings.ContainsRune(`<>:"|?*`, r) {
 				return "", ErrBadPath
 			}
 		}
@@ -202,7 +219,7 @@ func CleanPath(p string) (string, error) {
 		if j := strings.IndexByte(base, '.'); j >= 0 {
 			base = base[:j]
 		}
-		if reserved[base] || len(base) == 4 && (strings.HasPrefix(base, "com") || strings.HasPrefix(base, "lpt")) && unicode.IsDigit(rune(base[3])) {
+		if reservedName(base) {
 			return "", ErrBadPath
 		}
 		segs[i] = s

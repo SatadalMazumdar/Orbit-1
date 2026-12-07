@@ -45,7 +45,7 @@ object BatteryAlerts {
             if (!b.charging && !b.plugged) { next = next - d.id; continue } // session over
             val limit = s.chargeLimits[d.id] ?: continue
             if (d.hidden || d.id in next || b.level < limit) continue
-            post(context, d, "Unplug ${d.name} — ${b.level} %", "Charge limit $limit % reached", "charge")
+            post(context, d, "Unplug ${d.name} — ${b.level}%", "Charge limit $limit% reached", "charge")
             next = next + d.id
         }
         if (next != notified) prefs.edit { putStringSet(KEY_CHARGE, next) }

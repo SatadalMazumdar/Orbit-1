@@ -92,7 +92,7 @@ describe('photos', () => {
   it('explains errors', () => {
     expect(photosError(403, "Pixel doesn't share its photos with Desk.", 'Pixel')).toEqual({ text: "Pixel doesn't share its photos with Desk.", retry: true });
     expect(photosError(404, 'not a paired phone', 'Pixel').retry).toBe(false);
-    expect(photosError(504, '', 'Pixel').text).toBe('Pixel didn’t answer.'.replace('’', "'"));
+    expect(photosError(504, '', 'Pixel').text).toBe('Pixel didn’t answer.');
     expect(photosError(501, 'Deleting needs Android 11', 'Pixel').retry).toBe(false);
     expect(photosError(0, "Can't reach Orbit", 'Pixel')).toEqual({ text: "Can't reach Orbit", retry: true });
   });

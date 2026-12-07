@@ -207,6 +207,8 @@ second click within 3 s; any other click, or the mouse leaving the island, disar
 menu runs it at once (the menu is the confirmation). `island.shortcuts` (the *Shortcuts* chip in the island's
 settings, or right-click → *Hide shortcuts* / *Show shortcuts*) hides the row; without shortcuts there is no row.
 The Mac island has the same row with SF Symbols.
+Built-in ids: `find`, `lockall`, `clip`, `focus`, `leave`, `leave:<minutes>`, `privacy`, and `gaming` (gaming mode on
+this PC for 3 hours, or off when it was switched on by hand; PROTOCOL 18.1).
 
 ## 2c. Cards on the island
 

@@ -429,7 +429,7 @@ func (s *Server) postShotTo(ctx context.Context, d config.Device, name string, d
 	case http.StatusUnauthorized:
 		return resp.StatusCode, "this PC isn't paired with " + label + " — pair them again"
 	case http.StatusNotFound, http.StatusMethodNotAllowed:
-		return resp.StatusCode, label + " needs a newer Orbit for screenshots"
+		return resp.StatusCode, "Update Orbit on " + label + " to send it screenshots"
 	}
 	return resp.StatusCode, cmp.Or(cleanLabel(e.Error, 200), label+" refused the screenshot")
 }
@@ -611,7 +611,7 @@ func (s *Server) putPCShots(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	st := s.pcs()

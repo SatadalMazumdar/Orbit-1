@@ -96,7 +96,7 @@ describe('Do Not Disturb', () => {
     expect(dndNote({ id: 'l', agent: true, dnd: false }, false, 'Laptop')).toMatch(/^Windows can’t switch it/);
     expect(dndNote({ id: 'p', source: 'report', dnd: false, dndSettable: true }, false, 'Pixel')).toBe('Switches automatically');
     expect(dndNote({ id: 'p', source: 'report', dnd: true }, false, 'Pixel')).toBe('Allow Do Not Disturb access in Orbit on Pixel to sync it');
-    expect(dndNote({ id: 'p', source: 'report' }, false, 'Pixel')).toMatch(/newer Orbit/);
+    expect(dndNote({ id: 'p', source: 'report' }, false, 'Pixel')).toMatch(/^Update Orbit on /);
     expect(mediaNote({ id: 's' }, true)).toMatch(/Windows media/);
   });
   test('Macs (os "darwin") only follow Do Not Disturb and pause Music or Spotify', () => {
@@ -104,7 +104,7 @@ describe('Do Not Disturb', () => {
     expect(dndNote({ ...mac, source: 'self' }, true, 'MacBook')).toBe('macOS doesn’t let Orbit read or switch Focus (Do Not Disturb) on this Mac — Orbit only silences its own notifications here');
     expect(dndNote({ ...mac, dnd: true, dndFollowing: 'Pixel' }, true, 'MacBook')).toMatch(/on this Mac/); // following, still not settable
     expect(dndNote(mac, false, 'MacBook')).toMatch(/^macOS doesn’t let Orbit switch Focus there/); // not "needs a newer Orbit"
-    expect(dndNote({ id: 'p', source: 'report', os: 'darwin' }, false, 'iPad')).toMatch(/newer Orbit/); // not an agent
+    expect(dndNote({ id: 'p', source: 'report', os: 'darwin' }, false, 'iPad')).toMatch(/^Update Orbit on /); // not an agent
     expect(mediaNote(mac, true)).toBe('Pauses Music or Spotify on this Mac when another device starts playing');
     expect(mediaNote(mac, false)).toBe('Pauses its Music or Spotify');
     expect(mediaNote({ id: 'w', agent: true, os: 'windows' }, false)).toBe('Pauses its Windows media');

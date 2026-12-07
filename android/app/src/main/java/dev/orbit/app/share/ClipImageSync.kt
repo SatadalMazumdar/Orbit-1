@@ -87,7 +87,7 @@ object ClipImageSync {
             if (hash != null && ClipSync.isLast(hash)) return@launch
             val r = OrbitRepository.get(app).callAgentById(ref.via, CONNECT_TIMEOUT) {
                 downloadFile(ref.fileId) { input, meta ->
-                    if (meta.size != null && meta.size != ref.size) throw IOException("Not the announced image")
+                    if (meta.size != null && meta.size != ref.size) throw IOException("Not the expected image")
                     readChecked(input, ref)
                 }
             }
@@ -112,13 +112,13 @@ object ClipImageSync {
         while (true) {
             val n = input.read(buf)
             if (n < 0) break
-            if (out.size() + n > ref.size) throw IOException("Not the announced image")
+            if (out.size() + n > ref.size) throw IOException("Not the expected image")
             out.write(buf, 0, n)
         }
         val data = out.toByteArray()
-        if (data.size.toLong() != ref.size || !ClipImages.isPng(data)) throw IOException("Not the announced image")
+        if (data.size.toLong() != ref.size || !ClipImages.isPng(data)) throw IOException("Not the expected image")
         if (ref.sha256.isNotEmpty() && !Hashes.hex(MessageDigest.getInstance("SHA-256").digest(data)).equals(ref.sha256, ignoreCase = true)) {
-            throw IOException("Not the announced image")
+            throw IOException("Not the expected image")
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, bounds)

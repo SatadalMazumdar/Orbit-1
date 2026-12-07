@@ -47,7 +47,7 @@ fun AgentCallsSection(label: Boolean = true) {
             SettingRow("Try a priority call", "Alarm sound, also on Silent, for up to a minute", icon = R.drawable.ic_ring) {
                 TextBtn("Call", { AgentCallCenter.test(context, priority = true) })
             }
-            Hint("An agent can only call about a question it already asked and you haven't answered. Which agents may call, and whether priority calls are on, is set on the PC: Settings › AI agents.")
+            Hint("An agent can only call about a question it already asked and you haven't answered. Which agents may call, and whether priority calls are on, is set on the PC: Settings → AI agents.")
         }
     }
 }

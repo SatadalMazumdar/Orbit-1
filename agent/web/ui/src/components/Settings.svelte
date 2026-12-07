@@ -215,7 +215,7 @@
     session.lockMode = lockModeOf(cfg.lock?.mode);
     if (body.pin) session.mustChangePin = false;
     lockEdit = '';
-    toast(session.lockMode ? (body.pin ? 'PIN saved' : 'App lock on') : 'App lock off');
+    toast(session.lockMode ? (body.pin ? 'PIN saved' : 'Orbit lock on') : 'Orbit lock off');
   }
   async function setLock(v: string) {
     if (v === (lockEdit || lockMode)) return;
@@ -342,6 +342,8 @@
   });
   // About → Open-source licences: the third-party notices and the GPL, embedded in the agent (GET /api/app/licences).
   const SOURCE_URL = 'https://github.com/pyANSH/Orbit';
+  // About → Privacy: the privacy page in the repository (PRIVACY.md).
+  const PRIVACY_URL = 'https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md';
   let licences = $state<{ notices: string; licence: string } | null>(null), licShown = $state<'notices' | 'licence' | null>(null);
   async function showLicence(which: 'notices' | 'licence') {
     if (licShown === which) { licShown = null; return; }
@@ -537,7 +539,7 @@
 {#snippet pair()}
   <div class="group" id="s-pair"><PairCode auto={ui.sheetArg === 'pair'} /></div>
   {#if agents?.length}
-    <h3 class="label" id="s-agents">Other PCs on your tailnet</h3>
+    <h3 class="label" id="s-agents">Other PCs on your Tailscale network</h3>
     <div class="group">
       {#each agents as g (g.id)}
         <div class="row">
@@ -840,7 +842,7 @@
   <h3 class="label">Meetings</h3>
   <div class="group">
     <!-- --- meeting reminders (PROTOCOL 25.1) --- -->
-    <div class="row" id="s-i-meet"><Icon name="bell" /><span class="grow">Meeting reminders<small>A card with a Join button before each meeting starts.</small><small>Uses your phone’s calendar. In the Orbit phone app, turn on “Show my calendar on my PCs”.</small></span>{@render sw(meet.meetings, 'Meeting reminders', (v) => setMeet({ meetings: v }, v ? 'Meeting reminders on' : 'Meeting reminders off'))}</div>
+    <div class="row" id="s-i-meet"><Icon name="bell" /><span class="grow">Meeting reminders<small>A card with a Join button before each meeting starts.</small><small>Uses your phone’s calendar. In Orbit on your phone, turn on “Show my calendar on my PCs”.</small></span>{@render sw(meet.meetings, 'Meeting reminders', (v) => setMeet({ meetings: v }, v ? 'Meeting reminders on' : 'Meeting reminders off'))}</div>
     {#if meet.meetings}
       <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Remind me before</span>
         <div class="seg" role="radiogroup" aria-label="Minutes before a meeting">
@@ -932,7 +934,7 @@
 {#snippet lock()}
   <div class="group">
     <div class="row" id="s-lock"><span class="grow">Lock Orbit<small>Asks for a PIN or {host.hello} when this window opens, and after 5 minutes idle or hidden.</small></span>
-      <div class="seg" role="radiogroup" aria-label="App lock">
+      <div class="seg" role="radiogroup" aria-label="Lock Orbit">
         {#each [['off', 'Off'], ['pin', 'PIN'], ['hello', host.helloShort]] as [k, l] (k)}
           <button type="button" role="radio" aria-checked={(lockEdit || lockMode) === k} onclick={() => setLock(k)}>{l}</button>
         {/each}
@@ -956,7 +958,7 @@
 {#snippet labs()}
   <p class="hint lead">Early features. They work, but may change or go away. Screen view moved to Screen sharing.</p>
   <div class="group">
-    <div class="row" id="s-labs-iospush"><Icon name="phone" /><span class="grow">iPhone push<small>AI agents’ questions and calls reach a paired iPhone through its push relay. Only the iPhone can read them.</small><small>Needs an Orbit iPhone app with push, which isn’t released yet.</small></span>
+    <div class="row" id="s-labs-iospush"><Icon name="phone" /><span class="grow">iPhone push<small>AI agents’ questions and calls reach a paired iPhone through its push relay. Only the iPhone can read them.</small><small>Needs Orbit for iPhone with push, which isn’t released yet.</small></span>
       {@render sw(cfg?.labs?.iosPush === true, 'iPhone push', (v) => put({ labs: { ...(cfg?.labs || {}), iosPush: v } }, v ? 'iPhone push on' : 'iPhone push off'))}</div>
   </div>
 {/snippet}
@@ -964,7 +966,7 @@
 {#snippet about()}
   <div class="group">
     <div class="row" id="s-version"><Icon name="orbit" /><span class="grow">Orbit {session.boot?.version || ''}</span></div>
-    <div class="row guide" id="s-licences"><Icon name="file" /><span class="grow">Open-source licences<small>Orbit is free software under the GNU GPL, version 3 or later. It uses open-source components under their own licences.</small></span>
+    <div class="row guide" id="s-licences"><Icon name="file" /><span class="grow">Open-source licences<small>Copyright © Orbit contributors. Orbit is free software under the GNU GPL, version 3 or later, and comes with no warranty. It uses open-source components under their own licences.</small></span>
       <span class="gl">
         <button type="button" class="btn sm press" aria-pressed={licShown === 'notices'} onclick={() => showLicence('notices')}>Third-party notices</button>
         <button type="button" class="btn sm press" aria-pressed={licShown === 'licence'} onclick={() => showLicence('licence')}>GPL licence</button>
@@ -974,6 +976,8 @@
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <pre class="lic mono" tabindex="0" aria-label={licShown === 'notices' ? 'Third-party notices' : 'GPL licence'}>{licShown === 'notices' ? licences.notices : licences.licence}</pre>
     {/if}
+    <div class="row guide" id="s-privacy-page"><Icon name="shield" /><span class="grow">Privacy<small>What Orbit keeps, where, and every case where something leaves your devices.</small></span>
+      <button type="button" class="btn sm press" onclick={() => openUrl(PRIVACY_URL)}><Icon name="external" size={14} />Read</button></div>
   </div>
   <h3 class="label">Help</h3>
   <div class="group">
@@ -986,7 +990,7 @@
     <!-- docs/ONBOARDING.md: the first-run checks again (Tailscale, firewall, permissions, phone) -->
     <div class="row" id="s-setup"><span class="grow">Setup<small>Checks Tailscale, the firewall, permissions and your phone, with a fix for each.</small></span>
       <button type="button" class="btn sm press" onclick={() => openSheet('onboarding')}><Icon name="list_checks" size={14} />Run setup again</button></div>
-    <div class="row" id="s-keys"><span class="grow">Keyboard<small><kbd>{host.mod}</kbd> <kbd>K</kbd> or just type: search and run · <kbd>1</kbd>–<kbd>9</kbd> shortcuts · <kbd>{host.mod}</kbd> <kbd>Z</kbd> undo · <kbd>Esc</kbd> back · <kbd>/</kbd> search settings{#if hotkey.length} · {#each hotkey as k, i (i)}<kbd>{k}</kbd>{' '}{/each}open Orbit{/if}</small></span></div>
+    <div class="row" id="s-keys"><span class="grow">Keyboard<small><kbd>{host.mod}</kbd> <kbd>K</kbd> or type: search and run · <kbd>1</kbd>–<kbd>9</kbd> shortcuts · <kbd>{host.mod}</kbd> <kbd>Z</kbd> undo · <kbd>Esc</kbd> back · <kbd>/</kbd> search settings{#if hotkey.length} · {#each hotkey as k, i (i)}<kbd>{k}</kbd>{' '}{/each}open Orbit{/if}</small></span></div>
     <div class="row" id="s-log"><span class="grow">Log<small class="mono">{host.log} · port {session.boot?.port || live.config.port || 17800}</small></span></div>
   </div>
 {/snippet}

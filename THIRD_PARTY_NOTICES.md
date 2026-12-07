@@ -2,8 +2,8 @@
 
 Orbit is licensed under GPL-3.0-or-later (see LICENSE). The desktop agent (Orbit.exe, the Mac app and the Linux
 package) includes the following third-party components. Their licenses and notices follow. The Android app's
-third-party components are listed in docs/DEPENDENCY_LICENSES.md (Apache-2.0 / BSD, and the proprietary Google Play
-services / ML Kit libraries; see docs/DEPENDENCY_LICENSES.md item 1). Regenerate this file after changing
+third-party components are listed in docs/DEPENDENCY_LICENSES.md (all Apache-2.0 or BSD); the ones that need a
+notice of their own are at the end of this file. Regenerate this file after changing
 dependencies, then copy it to agent/internal/notices/ (CONTRIBUTING.md).
 
 ## Go standard library (go.dev)
@@ -594,8 +594,11 @@ releases (https://github.com/k2-fsa/sherpa-onnx/releases):
   below). Copyright Xiaomi Corporation and the k2-fsa authors. Licensed
   under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Source:
   https://github.com/k2-fsa/sherpa-onnx.
-- **ONNX Runtime** (`onnxruntime.dll`, shipped with sherpa-onnx). Copyright (c) Microsoft Corporation. MIT License.
-  Source: https://github.com/microsoft/onnxruntime.
+  `sherpa-onnx-c-api.dll` also contains, linked in by sherpa-onnx, kaldi-native-fbank, kaldi-decoder, kaldifst and
+  OpenFst, kaldi-hmm-gmm, kaldi-native-io and simple-sentencepiece (Apache License 2.0) and nlohmann/json (MIT
+  License). Since sherpa-onnx 2.0 it no longer contains espeak-ng.
+- **ONNX Runtime 1.28.2** (`onnxruntime.dll`, shipped with sherpa-onnx). Copyright (c) Microsoft Corporation. MIT
+  License. Source: https://github.com/microsoft/onnxruntime.
 - **Parakeet TDT-CTC 110M** (English speech model, sherpa-onnx's 8-bit ONNX export
   `sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8`). By NVIDIA and Suno.ai. Licensed under the Creative Commons
   Attribution 4.0 International License (https://creativecommons.org/licenses/by/4.0/). Source:
@@ -607,8 +610,9 @@ releases (https://github.com/k2-fsa/sherpa-onnx/releases):
 
 Not part of the Orbit exe. Only when the user installs the natural voice (Settings → Integrations → Voice commands →
 Ask Claude), Orbit downloads sherpa-onnx's 8-bit ONNX export `sherpa-onnx-supertonic-3-tts-int8-2026-05-11` from
-sherpa-onnx's GitHub releases (https://github.com/k2-fsa/sherpa-onnx/releases) and keeps the model's `LICENSE` file
-with it. Orbit uses the export unchanged.
+sherpa-onnx's GitHub releases (https://github.com/k2-fsa/sherpa-onnx/releases) and keeps the export's `LICENSE` file
+with it. That file is Supertone's MIT License for its code, not the model's licence below; the dashboard links the
+model's licence before the download. Orbit uses the export unchanged.
 
 - **Supertonic 3** (text-to-speech model). By Supertone Inc. The model is licensed under the OpenRAIL-M License
   (BigScience Open RAIL-M; https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE), whose Attachment A
@@ -676,6 +680,9 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 ## Lucide icons (design/icons)
 
 License: ISC (Feather-derived icons: MIT)
+
+The Orbit logo and app icons (`design/logo.svg`, `agent/assets/`, the Android launcher icon, the iPhone app icon and
+the Microsoft Store tiles) are Lucide's "orbit" icon on a rounded square.
 
 ```
 ISC License
@@ -861,3 +868,49 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 ```
+
+## CameraX and libyuv (Android app, QR pairing scanner)
+
+The Android app's pairing scanner uses AndroidX CameraX (`androidx.camera:camera-core`, `camera-camera2`,
+`camera-lifecycle`, `camera-view`, `camera-video`; https://developer.android.com/jetpack/androidx/releases/camera),
+Copyright The Android Open Source Project, licensed under the Apache License, Version 2.0 (full text above, under
+fyne.io/systray). `camera-core` includes libyuv (https://chromium.googlesource.com/libyuv/libyuv) in its native
+library, under the following license:
+
+```
+Copyright 2011 The LibYuv Project Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+
+  * Neither the name of Google nor the names of its contributors may
+    be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## ZXing (Android app, QR pairing scanner)
+
+The Android app decodes pairing QR codes with ZXing's core library (`com.google.zxing:core`,
+https://github.com/zxing/zxing), Copyright ZXing authors, licensed under the Apache License, Version 2.0 (full text
+above, under fyne.io/systray).

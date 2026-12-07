@@ -163,7 +163,7 @@ permission is denied (check `NotificationManager.canUseFullScreenIntent()` handl
 - Play counts data "collected" when it leaves the device, even to the user's own devices; decide with Google's
   current guidance whether a direct device-to-device transfer counts. Mark: encrypted in transit; not shared with
   third parties; user can request deletion (unpair / uninstall removes it).
-- A privacy policy URL is required. It should say the above.
+- Privacy policy URL: <https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md> ([PRIVACY.md](../PRIVACY.md)).
 
 ## Open items for the maintainer
 
@@ -172,7 +172,7 @@ permission is denied (check `NotificationManager.canUseFullScreenIntent()` handl
    location requests from another phone), removed in "Android: no phone-to-phone control".
 2. Reviewers need a way to test without a PC: a demo video for each declaration, or a review build of the
    desktop agent plus a test Tailscale account.
-3. Privacy policy URL.
+3. Privacy policy URL: enter <https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md> in the Play Console.
 4. Decide `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` and `USE_FULL_SCREEN_INTENT` against current policy.
 5. Photo and video permissions policy (`READ_MEDIA_IMAGES` / `READ_MEDIA_VIDEO`): Play allows them only for apps whose
    core use needs broad access, and asks for a declaration form. "Share photos with <PC>" (browse the phone's

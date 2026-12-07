@@ -1,53 +1,36 @@
 # Orbit
 
-**Your agents know where you are.**
+**Your PCs and phones, working as one.**
 
-When an AI agent needs you, Orbit decides how to reach you. At your desk, the question shows as a small card on
-the island at the top of your screen. Walked away, your Android phone rings with the question. You answer from the
-phone or from any of your PCs, and the agent carries on. It works with any MCP agent (Claude Code, Codex, Cursor and
-others) on every PC that runs Orbit. The same app puts all your devices on one screen: batteries (earbuds
-included), power, wake, files, clipboard and notifications. Your devices talk to each other directly over your own
-Tailscale network. There is no Orbit server, no account and no telemetry.
-
-## Why
-
-A coding agent can run for an hour and then stop on one question. A desktop island only helps while you're looking
-at the screen. A push service buzzes your phone whether you're at the desk or not, and screen lock or idle time are
-poor guesses (you read, you think, you leave the screen unlocked). Orbit measures where you are: keyboard and mouse
-input on the PC, plus your phone's Wi-Fi signal, access point and Bluetooth reach compared with a one-time reading
-of the phone next to the PC ([docs/PRESENCE.md](docs/PRESENCE.md)). Then it picks the island or the phone call.
+Phone ringing in the other room? Earbuds left at the café? An AI agent stuck on a question while you make coffee?
+Orbit connects your own PCs and phones so the answer is on whichever device is in front of you. Your devices talk to
+each other directly, over your own Tailscale network or your home Wi-Fi. There is no Orbit server, no account and no
+tracking ([PRIVACY.md](PRIVACY.md)).
 
 ## What you get
 
-- **One tool that finds you.** The MCP tool `reach_me` asks on the island and as a notification while you're at
-  the PC, and rings your phone with the question when you're away. `ask`, `call_me`, `alert`, `report` and
-  `notify` are there when the agent wants to choose itself. (With Forge installed on the same PC, questions go
-  through Forge's `ask` instead; see [below](#ai-agents-mcp).)
-- **Approve Claude Code from anywhere.** With `orbit hook install claude`, a command or file edit Claude wants
-  to make shows Allow / Deny on the island at your PC and on your phone when you're away; long or multi-line input
-  opens in full before you can allow it. "Claude finished" and "needs you" follow you the same way, and the Agent
-  inbox lists every running session. Agents on your other machines (a server, a VM, a Pi) reach you through your PC.
-- **Calls that get through, within limits.** An agent's call rings through Silent and Do Not Disturb, once per
-  question and at most 2 in 10 minutes and 4 an hour. Quiet hours, a pause, gaming mode and muting one agent keep
-  everything in the Agent inbox; you decide whether a call may ring through them, and *Calls break through* off
-  makes calls respect Silent and DND ([docs/NOTES.md](docs/NOTES.md#6-agent-messages-alerts-questions-reports-call-me)).
-- **Orbit Notes for agents.** A Markdown vault (Obsidian compatible) synced between your PCs, with an offline copy
-  on the phone. Agents search, read and write notes, keep small databases, share files and file their reports
-  there.
-- **Every device on one screen.** PCs, phones and the Bluetooth accessories paired with them (earbuds, headphones,
-  mice, controllers, watches) with battery, network and last seen. Lock, sleep, shut down and Wake-on-LAN your
-  PCs, control media, ring a lost phone.
-- **Left-behind alerts.** Walk off without your earbuds and every device tells you, with where they were last
-  connected.
-- **Phone and PC together.** Phone notifications, texts and calls on the PC; reply to a notification and press
-  its buttons from the PC. Clipboard text and images, links, files and folders both ways (transfers resume, up to
-  8 GB, and wait for a device that's offline). Your phone's photos on the PC, once you allow it.
-- **Voice on your PC (Windows, off until you turn it on).** Say “Orbit, pause” or “Orbit, lock”; ask Claude a
-  question and have the answer shown or read aloud. In a meeting Orbit can listen, suggest what to say when you
-  press the hotkey, and, if you choose, record the meeting and write its notes into Orbit Notes. Speech is turned
-  into text on your PC by an open speech model; nothing is recorded unless you turn recording on.
-- **Many PCs and phones at once.** Pair each phone with each PC; PCs pair with each other. Every device gets its
-  own token and its own Allow / Ask / Deny switches.
+- **An AI agent needs you.** It asks on the island while you're at the PC, and rings your Android phone with the
+  question when you've walked away. Answer from either; approve or deny Claude Code's next step the same way. Works
+  with any MCP agent (Claude Code, Codex, Cursor and others) and with their hooks ([below](#ai-agents-mcp)).
+- **Your phone is in another room.** Answer its calls, reply to texts and notifications, and clear them from your PC
+  (Android).
+- **Your hands are full (Windows).** Say “Orbit, pause” or “Orbit, lock”, or ask Claude a question and hear the
+  answer. Off until you turn it on; speech is turned into text on your PC.
+- **“What did we decide in that call?” (Windows).** Orbit follows the meeting, suggests what to say when you're
+  asked, and, if you turn recording on, writes the notes into Orbit Notes.
+- **You can't find your phone, or your earbuds.** Ring the phone from any PC and see where it was last. Walk off
+  without your earbuds and every device tells you where they were.
+- **It's on the other device.** Clipboard text and images, links, files and folders go both ways (up to 8 GB; a
+  transfer resumes, and waits for a device that's offline). Your phone's photos and screen on the PC, once you allow
+  it.
+- **Your PC is across the house.** Wake, lock, sleep or shut it down, control its music, or see and use its screen
+  from your phone or another PC.
+- **You need quiet.** One switch quiets every device. Privacy mode keeps texts and codes off a screen you share, and
+  you can pause Orbit for a few hours.
+- **Every device at a glance.** PCs, phones and their Bluetooth accessories (earbuds, mice, controllers, watches)
+  with battery and last seen; on Windows and Mac, an island at the top of the screen in one of twenty designs.
+- **Notes for you and your agents.** Orbit Notes is a Markdown vault (Obsidian compatible) synced between your PCs,
+  with an offline copy on the phone. Agents search, read and write it.
 
 Everything Orbit does: [docs/FEATURES.md](docs/FEATURES.md). How it compares with NectarLink, TwinDesk, KDE
 Connect, Phone Link, Coucou, CodeIsland and Claude Code Remote Control, including where Orbit is behind:
@@ -72,6 +55,17 @@ Connect, Phone Link, Coucou, CodeIsland and Claude Code Remote Control, includin
 | Desktop agent | Windows 10/11, Ubuntu 22.04/24.04 and macOS 14+. A tray or menu bar app with a dashboard window. It serves its API on TCP port 17800, only to your own devices |
 | Android app | Android 8+. The app, home-screen widgets, Quick Settings tiles and a share target |
 | iPhone app | Experimental. Device list, controls, sending and receiving text and links, and agent questions while the app is open |
+
+## How Orbit knows where you are
+
+A coding agent can run for an hour and then stop on one question. A desktop island only helps while you're looking
+at the screen. A push service buzzes your phone whether you're at the desk or not, and screen lock or idle time are
+poor guesses (you read, you think, you leave the screen unlocked). Orbit measures where you are: keyboard and mouse
+input on the PC, plus your phone's Wi-Fi signal, access point and Bluetooth reach compared with a one-time reading
+of the phone next to the PC ([docs/PRESENCE.md](docs/PRESENCE.md)). Then it picks the island or the phone call. An
+agent's call rings through Silent and Do Not Disturb, at most 2 in 10 minutes and 4 an hour; quiet hours, a pause,
+gaming mode and muting one agent keep everything in the Agent inbox, and you decide whether a call may ring
+through them ([docs/NOTES.md](docs/NOTES.md#6-agent-messages-alerts-questions-reports-call-me)).
 
 ## What you need
 
@@ -113,6 +107,8 @@ loopback and your Tailscale addresses ([docs/WINDOWS-STORE.md](docs/WINDOWS-STOR
 - **Google Play**: install *Orbit* from Play. Play updates it.
 
 Both builds share one app id (`dev.orbit`), so a phone has one or the other. To switch, uninstall first.
+Neither build contains Google's libraries: the QR scanner is Orbit's own, and location comes from Android's own
+location service.
 
 ### Ubuntu
 
@@ -167,7 +163,9 @@ The Mac app is the same agent as on Windows, but it is limited, and nobody has t
 - No phone-as-microphone, remote mic, or audio links between the phone and the Mac.
 - No voice commands, Ask Claude by voice, meeting answers or meeting recording: these are Windows only for now.
   The island's clock (*Show the time*) is Windows only too.
-- Screen view and control of the Mac use an API ## iPhone (Experimental)
+- Screen view and control of the Mac use an API Apple has retired, so a future macOS may break them.
+
+## iPhone (Experimental)
 
 The iPhone app (iOS 17+) works **while it is open**: iOS suspends it in the background, and iPhone push isn't built
 yet. It needs no iOS permission, only Tailscale. Your data stays on your own devices, inside your Tailscale network.
@@ -203,8 +201,6 @@ it with your Apple ID (AltStore, Sideloadly), install it from TestFlight when yo
 from Xcode ([docs/BUILDING.md](docs/BUILDING.md)). To pair, scan the PC's QR code with the iPhone **Camera** app,
 then tap **Open in Orbit** → **Pair**. Or tap **+** → enter the PC's Tailscale address or name (from the Tailscale
 app) and the pairing code.
-
-Camera** app, then tap **Open in Orbit** → **Pair**.
 
 ## Using your phone as a PC microphone
 
@@ -315,6 +311,7 @@ Details: [docs/NOTES.md](docs/NOTES.md), [docs/PRESENCE.md](docs/PRESENCE.md). W
   and a banner shows while the screen is shared.
 - Orbit never updates itself. You install each new version yourself from the Releases page (check it against
   `SHA256SUMS`), the Microsoft Store or Google Play.
+- [PRIVACY.md](PRIVACY.md) says what Orbit keeps, where, and every case where something leaves your devices.
 - [docs/TRANSPARENCY.md](docs/TRANSPARENCY.md) lists everything Orbit changes on your PC, why, and how to undo it.
   <!-- TODO(maintainer): link the published security audit here once it is in the repository. -->
 - Found a vulnerability? Report it privately as described in [SECURITY.md](SECURITY.md). Don't open a public issue.

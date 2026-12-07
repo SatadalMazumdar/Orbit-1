@@ -290,7 +290,7 @@ func (s *Server) startMic(w http.ResponseWriter, r *http.Request) {
 		case http.StatusUnauthorized:
 			writeErr(w, http.StatusBadGateway, "this PC isn't paired with "+dev.Name+" — pair them first")
 		case http.StatusNotFound, http.StatusMethodNotAllowed:
-			writeErr(w, http.StatusNotImplemented, dev.Name+" needs a newer Orbit for the remote mic")
+			writeErr(w, http.StatusNotImplemented, "Update Orbit on "+dev.Name+" to use its microphone")
 		default:
 			writeErr(w, cmp.Or(resp.StatusCode, http.StatusBadGateway), cmp.Or(e.Error, "the mic was refused"))
 		}

@@ -246,10 +246,10 @@ export function fmtSize(n: number): string {
   while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
   return `${i && v < 10 ? v.toFixed(1) : Math.round(v)} ${u[i]}`;
 }
-// pushLine: one file's progress ("2/3 · photo.jpg · 45 % · 12 MB of 26 MB"; "… · Saving on the phone…" once sent).
+// pushLine: one file's progress ("2/3 · photo.jpg · 45% · 12 MB of 26 MB"; "… · Saving on the phone…" once sent).
 export function pushLine(name: string, sent: number, total: number, n = 1, of = 1): string {
   const head = of > 1 ? `${n}/${of} · ${name}` : name;
   if (total > 0 && sent >= total) return `${head} · Saving on the phone…`;
   const pct = total > 0 ? Math.floor((sent / total) * 100) : 0;
-  return `${head} · ${pct} % · ${fmtSize(sent)} of ${fmtSize(total)}`;
+  return `${head} · ${pct}% · ${fmtSize(sent)} of ${fmtSize(total)}`;
 }

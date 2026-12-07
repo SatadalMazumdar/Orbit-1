@@ -51,7 +51,7 @@ object FileSaver {
         val fileId = b.fileId
         val label = Msgs.safeFileName(b.name) ?: "file"
         val tag = "file:${fileId ?: m.id}"
-        if (via == null || fileId == null || fileId.length > 128) return failed(context, tag, label, from, "Missing file reference")
+        if (via == null || fileId == null || fileId.length > 128) return failed(context, tag, label, from, "The file is missing")
         val size = b.size
         if (size == null || size < 0) return failed(context, tag, label, from, "Unknown size")
         if (size > Msgs.MAX_FILE) return failed(context, tag, label, from, "Larger than ${Format.bytes(Msgs.MAX_FILE)}")
@@ -275,10 +275,10 @@ object FileSaver {
     /** Fails the read past [max] bytes so a sender can't fill the disk beyond what it announced. */
     private class CappedInput(private val input: InputStream, private val max: Long) : InputStream() {
         private var count = 0L
-        override fun read(): Int = input.read().also { if (it >= 0 && ++count > max) throw IOException("Bigger than announced") }
+        override fun read(): Int = input.read().also { if (it >= 0 && ++count > max) throw IOException("Larger than expected") }
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             val n = input.read(b, off, len)
-            if (n > 0) { count += n; if (count > max) throw IOException("Bigger than announced") }
+            if (n > 0) { count += n; if (count > max) throw IOException("Larger than expected") }
             return n
         }
         override fun close() = input.close()

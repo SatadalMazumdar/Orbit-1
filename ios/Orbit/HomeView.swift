@@ -63,7 +63,7 @@ struct HomeView: View {
         List {
             if !store.tailscaleUp {
                 Section {
-                    Label("Tailscale isn't connected on this iPhone. Open the Tailscale app and turn it on.", systemImage: "network.slash")
+                    Label("Tailscale isn't connected on this iPhone. Open Tailscale and turn it on.", systemImage: "network.slash")
                         .font(.footnote)
                         .foregroundStyle(.orange)
                     Link("Open Tailscale", destination: PermissionsView.tailscaleURL)

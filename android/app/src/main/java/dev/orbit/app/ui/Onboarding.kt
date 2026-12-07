@@ -47,11 +47,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.orbit.app.R
 import dev.orbit.app.data.OrbitState
 import dev.orbit.app.data.SettingsData
-import dev.orbit.app.phonelink.PairOfferListener
 import dev.orbit.app.sync.NetworkCollector
 import dev.orbit.shared.ApiResult
 import kotlinx.coroutines.coroutineScope
@@ -98,7 +96,7 @@ fun OnboardingScreen(
             when (s) {
                 WELCOME -> WelcomeStep(vm)
                 TAILSCALE -> TailscaleStep()
-                PAIR -> PairStep(vm, settings, onScan, onCode)
+                PAIR -> PairStep(onScan, onCode)
                 TEST -> TestStep(vm, settings)
                 else -> Centered {
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -202,7 +200,7 @@ private fun TailscaleStep() {
             SettingRow("Tailscale app", if (installed) "Installed" else "Not installed", icon = R.drawable.ic_globe,
                 subtitleColor = if (installed) c.muted else c.warn) { Tag(if (installed) "OK" else "Missing", if (installed) c.live else c.warn) }
             Divider()
-            SettingRow("VPN connected", if (ip != null) "Connected to your tailnet" else "Off · turn it on in the Tailscale app", icon = R.drawable.ic_key,
+            SettingRow("VPN connected", if (ip != null) "Connected to your Tailscale network" else "Off · turn it on in the Tailscale app", icon = R.drawable.ic_key,
                 subtitleColor = if (ip != null) c.muted else c.warn) { Tag(if (ip != null) "OK" else "Off", if (ip != null) c.live else c.warn) }
             Divider()
             SettingRow("This phone's address", ip ?: "None yet", icon = R.drawable.ic_phone, subtitleColor = if (ip != null) c.text else c.muted)
@@ -223,18 +221,10 @@ private fun TailscaleStep() {
     }
 }
 
-/**
- * ONBOARDING 4.4: Scan QR (as before) and, while Tailscale is up, "Waiting for your PC…" — the pair-offer listener
- * runs while this slide shows and an offer is asked right here.
- */
+/** ONBOARDING 4.4: Scan QR, or type the PC's address and code. */
 @Composable
-private fun PairStep(vm: MainViewModel, settings: SettingsData, onScan: () -> Unit, onCode: () -> Unit) {
+private fun PairStep(onScan: () -> Unit, onCode: () -> Unit) {
     val c = Orbit.colors
-    val context = LocalContext.current
-    HoldPairOffers(PairOfferListener.HOLD_ONBOARDING)
-    val listener = remember { PairOfferListener.get(context) }
-    val address by listener.address.collectAsStateWithLifecycle()
-    val offer by listener.offer.collectAsStateWithLifecycle()
     Scrolling {
         Box(Modifier.size(96.dp).clip(CircleShape).background(c.surface), contentAlignment = Alignment.Center) {
             Glyph(R.drawable.ic_qr, c.text, 40.dp)
@@ -243,21 +233,9 @@ private fun PairStep(vm: MainViewModel, settings: SettingsData, onScan: () -> Un
         Title("Pair your PC")
         Body("On your PC open Orbit → Pair a device and scan its code. Each PC is paired separately and only trusts this phone after you pair it.")
         Spacer(Modifier.height(16.dp))
-        offer?.let { o ->
-            PairOfferInline(o, onPair = { listener.answer(o.id, pair = true)?.let(vm::pairOffer) }, onIgnore = { listener.answer(o.id, pair = false) })
-            Spacer(Modifier.height(16.dp))
-        }
         PrimaryButton("Scan QR", onScan, Modifier.fillMaxWidth(), icon = R.drawable.ic_qr)
         Spacer(Modifier.height(8.dp))
         GhostButton("Enter address and code", onCode, Modifier.fillMaxWidth())
-        Spacer(Modifier.height(16.dp))
-        val a = address
-        if (a == null) {
-            Text(
-                "Turn on Tailscale and your PC can send the pairing to this phone instead.",
-                style = MaterialTheme.typography.bodySmall, color = c.muted, textAlign = TextAlign.Center,
-            )
-        } else if (offer == null) WaitingForPc(settings.phoneName, a)
     }
 }
 

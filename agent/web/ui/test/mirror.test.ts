@@ -239,8 +239,8 @@ describe('files dropped on the phone', () => {
     expect(fmtSize(1536)).toBe('1.5 KB');
     expect(fmtSize(26 * 1024 ** 2)).toBe('26 MB');
     expect(fmtSize(2 * 1024 ** 3)).toBe('2.0 GB');
-    expect(pushLine('photo.jpg', 12 * 1024 ** 2, 26 * 1024 ** 2)).toBe('photo.jpg · 46 % · 12 MB of 26 MB');
+    expect(pushLine('photo.jpg', 12 * 1024 ** 2, 26 * 1024 ** 2)).toBe('photo.jpg · 46% · 12 MB of 26 MB');
     expect(pushLine('photo.jpg', 5, 5, 2, 3)).toBe('2/3 · photo.jpg · Saving on the phone…');
-    expect(pushLine('x', 0, 0)).toBe('x · 0 % · 0 B of 0 B');
+    expect(pushLine('x', 0, 0)).toBe('x · 0% · 0 B of 0 B');
   });
 });

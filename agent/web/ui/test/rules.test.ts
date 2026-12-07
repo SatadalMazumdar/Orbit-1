@@ -34,7 +34,7 @@ describe('rules', () => {
   test('descriptions read like the examples', () => {
     expect(describeTrigger({ type: 'leave_home' })).toBe('A phone leaves home');
     expect(describeTrigger({ type: 'arrive_home', device: 'px' }, devs)).toBe('Pixel 8 comes home');
-    expect(describeTrigger({ type: 'battery_below', percent: 20 })).toBe('Any battery drops below 20 %');
+    expect(describeTrigger({ type: 'battery_below', percent: 20 })).toBe('Any battery drops below 20%');
     expect(describeTrigger({ type: 'accessory_connected', kind: 'earbuds' })).toBe('Earbuds connect');
     expect(describeTrigger({ type: 'accessory_connected', device: 'bt:AA' }, devs)).toBe('Buds connects');
     expect(describeTrigger({ type: 'time', at: '23:30', days: [1, 2, 3, 4, 5], windowMin: 120 })).toBe('At 23:30 (Mon–Fri) · until 01:30');

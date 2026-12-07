@@ -87,7 +87,7 @@ var (
 		url:    releases + "tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
 		sha256: "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
 		size:   128_774_318,
-		keep: func(name string) string { // the files of its one folder (the licence kept with the model)
+		keep: func(name string) string { // its files + LICENSE (the code's MIT; the model's licence is linked in the UI)
 			if b := path.Base(name); (slices.Contains(NaturalFiles, b) || b == "LICENSE") && strings.Count(name, "/") == 1 {
 				return b
 			}

@@ -19,6 +19,8 @@ import { startTimer, stopTimer, tf, toggleFocus } from './timers.svelte';
 import { cancelLeave, lv, startLeave } from './leave.svelte'; // leave prep
 import { loadPrivacy, pause, priv, resume, togglePrivacy } from './privacy.svelte'; // Privacy mode and Pause Orbit
 import { PAUSE_HOURS, hoursLabel, pausedText } from './privacy';
+import { toggleGaming } from './shortcuts.svelte'; // gaming mode (PROTOCOL 18.1)
+import { gamingText } from './devices';
 import type { Device } from './types';
 import type { Sheet } from './ui.svelte';
 
@@ -68,7 +70,7 @@ export class PaletteState {
 
   // The settings and screens the palette finds ("pair", "permissions", "triggers"…), opened by the host.
   settings = $derived.by(() => {
-    const open = this.h.sheet;
+    const open = this.h.sheet, self = devices().find((d) => d.id === selfId());
     return [
       { label: 'Pair a device', icon: 'qr', words: 'pair phone tablet pc add new code qr', run: () => open('settings', 'pair') },
       { label: 'Settings', icon: 'settings', words: 'settings preferences options config', run: () => open('settings') },
@@ -93,6 +95,8 @@ export class PaletteState {
           ? [{ label: `Resume Orbit · ${pausedText(priv.v)}`, icon: 'play', words: 'resume unpause pause orbit back on', run: resume }]
           : PAUSE_HOURS.map((h) => ({ label: `Pause Orbit for ${hoursLabel(h)}`, icon: 'pause', words: `pause orbit off break stop ${h} hours hour`, run: () => pause(h) }))),
       ] : []),
+      // gaming mode on this PC (PROTOCOL 18.1), where the agent has it
+      ...(gamingText(self) ? [{ label: self?.gaming ? (self.gamingUntil ? 'Turn off gaming mode' : 'Gaming mode settings') : 'Turn on gaming mode for 3 hours', icon: 'gamepad', words: 'gaming mode game play quiet agents calls', run: toggleGaming }] : []),
       // a meeting (PROTOCOL 49.8): the answer, or why there's none, shows on the island
       ...(host.os === 'windows' ? [{ label: 'Answer that', icon: 'message', words: 'meeting answer reply suggest what should i say help me answer claude', run: () => post('/api/voice/meeting/answer').catch(() => {}) }] : []),
       { label: 'Smart triggers', icon: 'sparkles', words: 'triggers rules automation automate when leave home battery bedtime', run: () => open('rules') }, // PROTOCOL 26

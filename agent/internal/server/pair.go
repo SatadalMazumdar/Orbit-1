@@ -47,13 +47,9 @@ const (
 // pairCode is the one active pairing code (a new one replaces it).
 type pairCode struct {
 	code  string
-	src   string // "qr" (POST /api/pair/code) or "tailnet" (offered to a phone, pair_tailnet.go)
 	exp   time.Time
 	tries int            // wrong codes, all sources
 	by    map[string]int // wrong codes per source address
-	// offered: tailnet addresses this code was sent to as a phone's pairing question (pair_tailnet.go). The dialog's
-	// own code is reused for that, so its src stays "qr": from these addresses it still pairs a phone only.
-	offered map[string]bool
 }
 
 // pairKinds are the kinds a device may pair as.
@@ -101,7 +97,7 @@ func (s *Server) postPairCode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, msg)
 		return
 	}
-	code, exp := s.newPairCode("qr")
+	code, exp := s.newPairCode()
 	cfg := s.cfg.Get()
 	uri := PairURI(cfg.ID, cfg.Name, ip, s.opt.Port, code, conn)
 	png, err := qrcode.Encode(uri, qrcode.Medium, 320)
@@ -115,10 +111,10 @@ func (s *Server) postPairCode(w http.ResponseWriter, r *http.Request) {
 }
 
 // newPairCode makes the one active pairing code (5 minutes), replacing any other.
-func (s *Server) newPairCode(src string) (string, time.Time) {
+func (s *Server) newPairCode() (string, time.Time) {
 	code, exp := auth.NewCode(), s.opt.Now().Add(codeTTL)
 	s.authMu.Lock()
-	s.code = &pairCode{code: code, src: src, exp: exp, by: map[string]int{}}
+	s.code = &pairCode{code: code, exp: exp, by: map[string]int{}}
 	s.authMu.Unlock()
 	return code, exp
 }
@@ -133,10 +129,8 @@ func (s *Server) deletePairCode(w http.ResponseWriter, r *http.Request) {
 
 // useCode consumes the active code if typed matches it. Wrong guesses count per source address (src): after
 // codeTries that source can't use the code any more, so one device on the network can't burn the code the user
-// is about to type on the phone; codeTriesAll wrong guesses in total burn it. made is where the code came from
-// (pairCode.src). pc: the device wants to pair as a PC, which a code that was only ever sent to a phone
-// ("tailnet") doesn't allow: that counts as a wrong guess and leaves the code for the phone.
-func (s *Server) useCode(typed, src string, pc bool) (made string, ok bool) {
+// is about to type on the phone; codeTriesAll wrong guesses in total burn it.
+func (s *Server) useCode(typed, src string) bool {
 	typed = auth.NormalizeCode(typed)
 	now := s.opt.Now()
 	s.authMu.Lock()
@@ -144,15 +138,14 @@ func (s *Server) useCode(typed, src string, pc bool) (made string, ok bool) {
 	c := s.code
 	if c == nil || now.After(c.exp) {
 		s.code = nil
-		return "", false
+		return false
 	}
 	if c.by[src] >= codeTries {
-		return "", false
+		return false
 	}
-	if len(typed) == auth.CodeLen && subtle.ConstantTimeCompare([]byte(typed), []byte(c.code)) == 1 &&
-		!(pc && (c.src == "tailnet" || c.offered[src])) {
+	if len(typed) == auth.CodeLen && subtle.ConstantTimeCompare([]byte(typed), []byte(c.code)) == 1 {
 		s.code = nil // single use
-		return c.src, true
+		return true
 	}
 	if c.by == nil {
 		c.by = map[string]int{}
@@ -161,7 +154,7 @@ func (s *Server) useCode(typed, src string, pc bool) (made string, ok bool) {
 	if c.tries++; c.tries >= codeTriesAll {
 		s.code = nil
 	}
-	return "", false
+	return false
 }
 
 // ---- POST /api/pair (the other device) -----------------------------------------------------------------
@@ -251,11 +244,8 @@ func (s *Server) postPair(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusForbidden, "PCs pair with each other over Tailscale")
 		return
 	}
-	// A code offered to a phone over the tailnet pairs a phone: whoever holds it can't come in as a PC, which
-	// would get "relay" and the PC-only routes. The code of the pairing dialog ("qr") is also the one typed on
-	// another PC, so it takes every kind.
-	made, ok := s.useCode(in.Code, ip.String(), auth.IsPC(in.Kind))
-	if !ok {
+	// The code of the pairing dialog is also the one typed on another PC, so it takes every kind.
+	if !s.useCode(in.Code, ip.String()) {
 		s.opt.Sleep(failDelay)
 		fail(http.StatusUnauthorized, "wrong or expired code — make a new one on the PC")
 		return
@@ -285,7 +275,7 @@ func (s *Server) postPair(w http.ResponseWriter, r *http.Request) {
 		fail(code, err.Error()+" — remove one in Orbit on the PC first")
 		return
 	}
-	logf("paired %s (%s, %s code)", dev.Name, dev.Kind, made)
+	logf("paired %s (%s)", dev.Name, dev.Kind)
 	note := platform.Note{Security: true, Device: dev.Name, Title: "Paired", Text: "It can now use this PC. Change what it may do in Orbit.",
 		Silent: true}
 	if auth.IsPC(dev.Kind) {
@@ -580,7 +570,7 @@ func (s *Server) patchPaired(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errNotFound):
 		writeErr(w, http.StatusNotFound, "unknown device")
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 	default:
 		writeJSON(w, http.StatusOK, s.view(dev))
 	}
@@ -631,7 +621,7 @@ func (s *Server) deletePaired(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "unknown device")
 		return
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	s.authMu.Lock()
@@ -674,12 +664,12 @@ func (s *Server) postPairAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.reg == nil {
-		writeErr(w, http.StatusNotFound, "that PC isn't on the tailnet")
+		writeErr(w, http.StatusNotFound, "that PC isn't on your Tailscale network")
 		return
 	}
 	found, ok := s.reg.Agent(strings.TrimSpace(in.ID))
 	if !ok {
-		writeErr(w, http.StatusNotFound, "that PC isn't on the tailnet")
+		writeErr(w, http.StatusNotFound, "that PC isn't on your Tailscale network")
 		return
 	}
 	host, err := netip.ParseAddr(found.Host)

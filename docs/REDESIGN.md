@@ -77,8 +77,9 @@ Decision needed: see §9.
 Each device is drawn as a glyph inside a ring.
 
 - Ring arc = battery level, colored by level; AC devices show a full thin ring.
-- Online = ring is lit; offline = dimmed ring + "seen 2 h ago".
-- Charging = a small dot orbits the ring (slow, 4 s period; static bolt with reduced motion).
+- Online = ring is lit; offline = dimmed ring on a dashed track + "seen 2 h ago" (readable without colour).
+- Charging = a small dot orbits the ring (slow, 4 s period; static bolt with reduced motion). On Home the dot runs
+  one lap when charging starts and a bolt chip stays on the ring: nothing loops while Home just sits there.
 - Busy (action in flight) = ring sweeps; done = ring flashes and settles; error = shake + red tick.
 - Wake = ring "ignites" from the bottom as the device comes online.
 - Shut down = ring drains and dims.
@@ -89,31 +90,36 @@ One component, same on PC, phone and widget. It replaces the separate dot, batte
 ### 4.2 Phone app — two screens
 
 ```
-Home                                   Device (shared-element expand from the tile)
+Home (Simple view)                     Device (shared-element expand from the ring)
 ┌──────────────────────────────┐       ┌──────────────────────────────┐
-│ Orbit                 4 / 5 ●│       │ ←        Desk PC          ⋯   │
-│                              │       │          ( ◯ big ring )       │
-│  Shortcuts (horizontal)      │       │      Ethernet · 6 ms · AC    │
-│  [Lock all] [Goodnight] [+]  │       │                              │
-│                              │       │  [ Lock ][ Sleep ][ Screen ] │
-│  ┌──────────┐ ┌──────────┐   │       │  ─── volume ──────●─────     │
-│  │ (◯) Desk │ │ (◯)Laptop│   │       │  ▶ Now playing card           │
-│  │  [Lock]  │ │  [Wake]  │   │       │  [ Send ][ Ring ][ Remote ]  │
-│  └──────────┘ └──────────┘   │       │                              │
-│  ┌──────────┐ ┌──────────┐   │       │  ◁ slide to shut down ▷       │
-│  │ (◯) S24  │ │ (◯) Buds │   │       │    restart in menu            │
-│  └──────────┘ └──────────┘   │       └──────────────────────────────┘
+│ ⌕              ◎  ✦  ✎  ⚙   │       │ ←        Desk PC          ⋯   │
+│ Good morning                 │       │          ( ◯ big ring )       │
+│ ● Laptop is offline        › │       │      Ethernet · 6 ms · AC    │
+│ ! 1 thing needs you        › │       │                              │
+│ ┌────────────┐┌────────────┐ │       │  [ Lock ][ Sleep ][ Screen ] │
+│ │(◯) Desk PC ││(◌) Laptop  │ │       │  ─── volume ──────●─────     │
+│ │    Online  ││    Offline │ │       │  ▶ Now playing card           │
+│ └────────────┘└────────────┘ │       │  [ Send ][ Ring ][ Remote ]  │
+│ ┌────────────┐┌────────────┐ │       │                              │
+│ │(◯⚡) Watch  ││(◯¹) Buds   │ │       │  ◁ slide to shut down ▷       │
+│ └────────────┘└────────────┘ │       │    restart in menu            │
+│           More ⌄             │       └──────────────────────────────┘
 │ ┌──────────────────────────┐ │
 │ │ ♪ Desk PC · Song   ⏮ ⏯ ⏭│ │  ← floating mini player, morphs into full player
 │ └──────────────────────────┘ │
 └──────────────────────────────┘
 ```
 
-- **Home**: Shortcuts row, then a 2-column grid of device tiles (ring, name, one contextual primary button:
-  offline → Wake, playing → Play/Pause, PC → Lock, phone → Ring). Accessories (every Bluetooth device paired with a phone or a PC: buds,
-  mouse, controller, a watch…) are tiles too, sorted after their host. No tab bar. Pull down → search/palette ("lock laptop", "call mom").
-- **Long-press a tile** → radial action menu around the ring (4–6 actions, haptic ticks, drag-to-select or tap).
-  Accessible alternative: TalkBack custom actions.
+- **Home** (5.0): one page, no swipe. A screen-high top: the greeting ("Good morning"), one status line that leads to
+  the devices it names, "N things need you" when something does, then the devices in one of two views: **Simple**
+  (a card per device: ring, name, one line) or **Rings** (the devices around Orbit). Rings carry the battery arc, a
+  bolt chip while charging, a dashed track offline and a count badge. "More" scrolls to the rest: what needs you, the
+  main PC with big buttons, Shortcuts, a one-line row per device (one contextual button: offline → Wake, playing →
+  Play/Pause, PC → Lock, phone → Ring), Agents and Notes. Accessories (every Bluetooth device paired with a phone or
+  a PC: buds, mouse, controller, a watch…) are listed after the rest. No tab bar. Pull down → search/palette ("lock
+  laptop", "call mom"). The top settles in once per start (40 ms stagger, arcs draw to their value).
+- **Long-press a device** → radial action menu around the ring (4–6 actions, haptic ticks, drag-to-select or tap).
+  Accessible alternative: TalkBack custom actions. A tip under the devices says so until the first long-press.
 - **Device view**: control deck. Big targets, real sliders, slide-to-shut-down with Undo snackbar, `⋯` for rename/
   hide/trust level/remove.
 - **Settings**: one sheet from the header: This phone, Paired devices, Modules (Calls, Notifications, Remote),

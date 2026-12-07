@@ -14,7 +14,7 @@ struct PairView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Easiest: on the PC open **Pair a device** and scan the QR code with this iPhone's Camera app. Or type what the PC shows:")
+                    Text("Quickest: in Orbit on the PC, open **Pair a device** and scan the QR code with this iPhone's Camera. Or type what the PC shows:")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }

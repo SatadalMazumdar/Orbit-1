@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # XcodeGen spec for the Orbit iPhone app. `ios/build.sh` generates Orbit.xcodeproj from this file
 # (the .xcodeproj is not committed). Docs: https://github.com/yonaskolb/XcodeGen
 name: Orbit

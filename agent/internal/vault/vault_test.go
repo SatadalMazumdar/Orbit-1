@@ -28,7 +28,8 @@ func TestCleanPath(t *testing.T) {
 			t.Errorf("CleanPath(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{"../x.md", "a/../../x", ".obsidian/x", "a/.git", "a:b.md", "con.md", "LPT1", "a /b", "a./b", "x\x00y"} {
+	for _, bad := range []string{"../x.md", "a/../../x", ".obsidian/x", "a/.git", "a:b.md", "con.md", "LPT1", "a /b", "a./b", "x\x00y",
+		"Files/invoice\u202efdp.exe", "a\u2066b.md", "x\u200f.md", "nul .md", "CONIN$", "conout$.md", "COM¹.md", "lpt³"} {
 		if _, err := CleanPath(bad); err == nil {
 			t.Errorf("CleanPath(%q) accepted", bad)
 		}

@@ -69,6 +69,7 @@ var (
 type claudeState struct {
 	mu       sync.Mutex
 	conv     claudeConv  // the conversation (nil = none)
+	noWeb    bool        // conv was started without the web (claudecode.Options.NoWeb): it has had a meeting's words
 	idle     *time.Timer // ends it after claudeIdle
 	run      *claudeRun  // the question being answered (nil = none)
 	runs     int         // questions asked (a run's id)
@@ -153,28 +154,31 @@ func (v *voiceState) notesDir() string {
 	return d
 }
 
-// claudeConvNow is the conversation's process: the one running, else a new one.
-func (v *voiceState) claudeConvNow() (claudeConv, error) {
+// claudeConvNow is the conversation's process: the one running, else a new one. noWeb: the question carries a
+// meeting's words (other people's): it goes to a conversation without the web, never to one that has it, and a
+// conversation that had them never gets the web back (a new one starts for the next plain question).
+func (v *voiceState) claudeConvNow(noWeb bool) (claudeConv, error) {
 	c := &v.claude
 	c.startMu.Lock()
 	defer c.startMu.Unlock()
 	c.mu.Lock()
-	conv := c.conv
+	conv, convNoWeb := c.conv, c.noWeb
 	c.mu.Unlock()
-	if conv != nil && conv.Alive() {
+	if conv != nil && conv.Alive() && convNoWeb == noWeb {
 		return conv, nil
 	}
 	o, err := v.claudeOptions()
 	if err != nil {
 		return nil, err
 	}
+	o.NoWeb = noWeb
 	conv, err = claudeStart(o)
 	if err != nil {
 		return nil, errors.New("couldn't start Claude Code: " + err.Error())
 	}
 	c.mu.Lock()
 	old := c.conv
-	c.conv = conv
+	c.conv, c.noWeb = conv, noWeb
 	c.mu.Unlock()
 	if old != nil {
 		old.Close()
@@ -211,8 +215,8 @@ func (v *voiceState) claudeWarm() {
 	if !v.claudeOn() {
 		return
 	}
-	go v.claudeConvNow()
-	if !v.meetOn() { // a meeting's answers are silent
+	go v.claudeConvNow(v.meetOn()) // during a meeting the question takes the meeting's words along (meetQuestion)
+	if !v.meetOn() {               // a meeting's answers are silent
 		go v.talkWarm()
 	}
 }
@@ -317,7 +321,7 @@ func (v *voiceState) current(r *claudeRun) bool {
 func (v *voiceState) claudeAnswer(ctx context.Context, r *claudeRun) {
 	defer r.cancel()
 	started := time.Now()
-	conv, err := v.claudeConvNow()
+	conv, err := v.claudeConvNow(r.send != nil) // send: the run carries a meeting's words
 	if ctx.Err() != nil {
 		v.claudeLog(r, "cancelled")
 		return

@@ -112,7 +112,7 @@
     try {
       const r = reuse ? { session: reuse } : await post(`/api/devices/${enc(id)}/screen/session`, { monitor: mon, control }, { timeout: 55000, signal: a.signal });
       if (ask !== a) return;
-      if (!r.session) throw new Error('No session');
+      if (!r.session) throw new Error('The screen didn’t open. Try again.');
       session = r.session;
       const m = memory();
       if (useVideo() && caps.windows && m.app) {
@@ -163,7 +163,7 @@
         if (video && res.status === 404 && win) { const a = win.app; clearWin(); toast(`${a || 'That window'} isn’t open on ${name} any more`); return void stream(s, again, takeover); }
         if (res.status === 401 && j?.error === 'unauthorized') hooks.lost();
         if (again && [403, 404, 410].includes(res.status)) return void start(); // the session ended with the last stream
-        throw new Error(j?.error || `Request failed (${res.status})`);
+        throw new Error(j?.error || `Orbit couldn’t do that (${res.status}). Try again.`);
       }
       const reader = res.body!.getReader(), ct = res.headers.get('content-type') || '';
       let first: ReadableStreamReadResult<Uint8Array> | null = await reader.read(); // the format by its type, else by its first bytes (an older relay may relabel it)
@@ -196,7 +196,7 @@
         ctl = null; session = ''; live = false; say('The screen session ended.', { err: true, retry: 'Reconnect' });
       }
     } catch (e) {
-      if (!c.signal.aborted && !handing) { if (ctl === c) ctl = null; session = ''; live = false; say((e as Error).name === 'TypeError' ? "Can't reach Orbit" : (e as Error).message, { err: true, retry: 'Reconnect' }); }
+      if (!c.signal.aborted && !handing) { if (ctl === c) ctl = null; session = ''; live = false; say((e as Error).name === 'TypeError' ? 'Can’t reach Orbit' : (e as Error).message, { err: true, retry: 'Reconnect' }); }
     } finally { if (ctl === c || !ctl) clearInterval(tickT); }
   }
   function ready() {
@@ -273,7 +273,7 @@
   function onDecErr(dd: VideoDecoder | null) {
     if (dd && dd !== dec) return;
     dec = null; needKey = true; swDecode = true; st.drop++;
-    if (++decErrs > 5) { noVideo = true; toast(`H.264 doesn’t decode here — using tiles for ${name}`, { error: true }); return restream(); }
+    if (++decErrs > 5) { noVideo = true; toast(`Video doesn’t play here — showing ${name} in a slower mode`, { error: true }); return restream(); }
     wantKey(true);
   }
   function onCursor(c: VCursor) {

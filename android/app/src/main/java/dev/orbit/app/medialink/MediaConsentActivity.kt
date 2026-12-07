@@ -76,7 +76,7 @@ class MediaConsentActivity : ComponentActivity() {
             decided = true
             if (!PcMedia.startSpeakers(applicationContext, pcId, pcName, ticket, r.resultCode, data)) deny("Android didn't allow it")
             else finish()
-        } else deny("Screen-capture consent declined")
+        } else deny("Audio capture declined on the phone")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -168,7 +168,7 @@ class MediaConsentActivity : ComponentActivity() {
             val app = applicationContext
             PcMedia.scope.launch { OrbitSettings.get(app).setMediaAllow(MediaLinks.allowKey(pcId, kind), true) }
         }
-        if (kind == MediaLinks.SPEAKERS && !PcMedia.speakersSupported) return deny("Needs Android 10 or later")
+        if (kind == MediaLinks.SPEAKERS && !PcMedia.speakersSupported) return deny("Needs Android 10 or newer")
         val p = PcMedia.permissionFor(kind)
         if (p != null && !granted(this, p)) permission.launch(p) else afterPermission()
     }

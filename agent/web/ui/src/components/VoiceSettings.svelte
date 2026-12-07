@@ -268,7 +268,7 @@
       <div class="row"><span class="grow"><span class="bar"><span style:width="{Math.round((v.status.progress ?? 0) * 100)}%"></span></span></span></div>
     {/if}
     <div class="row"><span class="grow"><small>Say “Orbit” and a command, like “Orbit, pause” or “Hey Orbit, next track”. The island shows what it hears as you speak.</small>
-      <small>You can say several at once: “Orbit, mute and lock the PC”. Say just “Orbit” and it waits a few seconds for the command.</small>
+      <small>You can say several at once: “Orbit, mute and lock the PC”. Say “Orbit” on its own and it waits a few seconds for the command.</small>
       <small>The speech model runs on {host.here}, offline. Orbit only acts on a command said after “Orbit”, and nothing you say is saved or sent anywhere.</small>
       <small>While on, it uses about {COST.ram} of RAM and a little CPU.</small></span></div>
 
@@ -339,7 +339,7 @@
 
   <h3 class="label" id="s-voice-own">Your voice commands</h3>
   <div class="group">
-    <div class="row"><span class="grow"><small>Say “Orbit” and anything the quick launcher can do: “Orbit, open Steam”, “Orbit, lock the laptop”, “Orbit, movie night”. When Orbit isn’t sure, the island asks “Did you mean…?” once. Say “yes”, “the second one” or “no”, or click, and it remembers your answer here. You can also add your own phrases.</small></span></div>
+    <div class="row"><span class="grow"><small>Say “Orbit” and anything quick search can do: “Orbit, open Steam”, “Orbit, lock the laptop”, “Orbit, movie night”. When Orbit isn’t sure, the island asks “Did you mean…?” once. Say “yes”, “the second one” or “no”, or click, and it remembers your answer here. You can also add your own phrases.</small></span></div>
     {#each v.custom as c, i (c.phrase + c.target)}
       <div class="row own"><span class="grow">“{c.phrase}”<small>runs {c.label || c.target}{#if c.learned} · learned from your answer{/if}</small></span>
         <button type="button" class="btn sm ghost press" aria-label={`Remove “${c.phrase}”`} disabled={busy} onclick={() => removeCustom(i)}><Icon name="close" size={14} /></button></div>

@@ -464,11 +464,11 @@ object Geo {
 object Alerts {
     const val LOW_BATTERY = 15
     const val LEFT_BEHIND_M = 200.0
-    /** How long after a disconnect walking away still alerts. Long because the geofence costs no extra fixes. */
+    /** How long after a disconnect walking away still alerts. Long because the watch costs only cheap network fixes. */
     const val LEFT_BEHIND_WINDOW_MS = 2 * 60 * 60_000L
-    /** Fallback polling step when no geofence can be registered (no background location / Play services). */
+    /** Fallback polling step when no location watch can run (no background location, no network location). */
     const val LEFT_BEHIND_STEP_MS = 5 * 60_000L
-    /** Fallback polling stops earlier than the geofence: each step costs a fix. */
+    /** Fallback polling stops earlier than the watch: each step costs a fix. */
     const val LEFT_BEHIND_POLL_MS = 30 * 60_000L
 
     private fun low(b: Battery?) = b != null && !b.charging && b.level <= LOW_BATTERY
@@ -487,8 +487,15 @@ object Alerts {
     fun leftBehind(spot: Location, now: Location): Boolean =
         Geo.distanceM(spot, now) > LEFT_BEHIND_M + (now.accuracyM ?: 0).coerceAtMost(100)
 
-    /** Geofence radius around a disconnect [spot]: 200 m plus the spot's own accuracy (capped at 100 m). */
+    /** Left-behind watch radius around a disconnect [spot]: 200 m plus the spot's own accuracy (capped at 100 m). */
     fun fenceRadiusM(spot: Location): Float = (LEFT_BEHIND_M + (spot.accuracyM ?: 0).coerceIn(0, 100)).toFloat()
+
+    /**
+     * The watch's exit: fix [now] is outside the circle around [spot] ([fenceRadiusM]) by more than its own accuracy
+     * (capped at 100 m), so one jumpy network fix next to the spot doesn't count.
+     */
+    fun outsideFence(spot: Location, now: Location): Boolean =
+        Geo.distanceM(spot, now) > fenceRadiusM(spot) + (now.accuracyM ?: 0).coerceIn(0, 100)
 
     /**
      * The device that has [accessoryId] connected right now when that is not this phone ([selfId]): buds that moved

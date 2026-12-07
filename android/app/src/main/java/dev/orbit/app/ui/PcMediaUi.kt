@@ -121,7 +121,7 @@ fun PcMediaCard(d: Device) {
         LinkRow(d, MediaLinks.SPEAKERS, running, "Play on ${d.name} speakers", R.drawable.ic_speaker,
             idle = "What this phone plays comes out of ${d.name}",
             unavailable = when {
-                !PcMedia.speakersSupported -> "Needs Android 10 or later"
+                !PcMedia.speakersSupported -> "Needs Android 10 or newer"
                 k != null && !k.speakers -> "${d.name} has no speakers right now"
                 else -> null
             },

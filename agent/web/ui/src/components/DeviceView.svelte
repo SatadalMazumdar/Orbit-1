@@ -278,7 +278,7 @@
           <button type="button" class="btn press" onclick={() => takeShot(d)} title={`Save a screenshot of ${nameOf(d)}’s screen on ${thisHost.here}`}><Icon name="camera" size={16} />Screenshot</button>
         {/if}
         {#if mirror}
-          <button type="button" class="btn press" data-pin="mirror" onclick={() => openSheet('mirror', d.id)} title="See and control it from here (adb, Wireless debugging)"><Icon name="phone" size={16} />Phone screen</button>
+          <button type="button" class="btn press" data-pin="mirror" onclick={() => openSheet('mirror', d.id)} title="See and control it from here, over Wireless debugging"><Icon name="phone" size={16} />Phone screen</button>
         {/if}
         {#if photos}
           <button type="button" class="btn press" onclick={() => openSheet('photos', d.id)} title={`Browse ${nameOf(d)}’s photos and videos`}><Icon name="image" size={16} />Photos</button>

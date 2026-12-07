@@ -646,7 +646,7 @@ class OrbitRepository private constructor(private val app: Context) {
         val name = st.scene(sceneId)?.label ?: "Scene"
         val online = st.devices.filter { it.agent && it.online }.mapTo(HashSet()) { it.id }
         val order = settings.snapshot().agents.map { it.id }.sortedBy { if (it in online) 0 else 1 }
-        if (order.isEmpty()) return ActionOutcome(false, "No PC with Orbit paired")
+        if (order.isEmpty()) return ActionOutcome(false, "No PC paired")
         var last: ApiResult<SceneRunResult> = ApiResult.Err(0, "No PC reachable")
         for (id in order) {
             last = callAgentById(id, SCENE_TIMEOUT) { runScene(sceneId) }
@@ -666,7 +666,7 @@ class OrbitRepository private constructor(private val app: Context) {
     suspend fun setFocus(on: Boolean): ActionOutcome {
         val online = _state.value.devices.filter { it.agent && it.online }.mapTo(HashSet()) { it.id }
         val order = settings.snapshot().agents.map { it.id }.sortedBy { if (it in online) 0 else 1 }
-        if (order.isEmpty()) return ActionOutcome(false, "No PC with Orbit paired")
+        if (order.isEmpty()) return ActionOutcome(false, "No PC paired")
         var last: ApiResult<dev.orbit.shared.FocusResponse> = ApiResult.Err(0, "No PC reachable")
         for (id in order) {
             last = callAgentById(id, SCENE_TIMEOUT) { focus(on) }
@@ -1099,7 +1099,7 @@ class OrbitRepository private constructor(private val app: Context) {
             }
         }
         val paths = listOfNotNull(local.await()) + remote.awaitAll().filterNotNull()
-        if (paths.isEmpty()) ActionOutcome(false, "Wake failed: no agent online and not on the home network")
+        if (paths.isEmpty()) ActionOutcome(false, "Can't wake it: no PC with Orbit is online, and this phone isn't on the home network")
         else ActionOutcome(true, "Wake sent via " + paths.joinToString(" + "))
     }
 
@@ -1111,12 +1111,12 @@ class OrbitRepository private constructor(private val app: Context) {
      */
     suspend fun probe(host: String, port: Int, code: String): Pair<PairInfo?, String?> {
         val h = host.trim().removeSuffix(".")
-        if (!Tailnet.isAcceptableHost(h)) return null to "Use the PC's Tailscale address (100.x.y.z) or its MagicDNS name"
+        if (!Tailnet.isAcceptableHost(h)) return null to "Use the PC's Tailscale address (100.x.y.z) or its Tailscale name"
         val ping = links.tailnetPing(h, port, PING_TIMEOUT)
         if (ping is ApiResult.Err) return null to "Can't reach Orbit at $h: ${ping.message}"
         val p: Ping = (ping as ApiResult.Ok).value
         // The id decides whether this replaces an existing pairing ("Replace pairing" dialog): it must be a real one.
-        if (p.id.isBlank() || p.id.length > 64) return null to "$h answered without a valid Orbit id (update Orbit on the PC?)"
+        if (p.id.isBlank() || p.id.length > 64) return null to "$h didn't answer as Orbit. If it runs Orbit, update it there."
         return PairInfo(p.id, p.name.ifBlank { h }, h, port, code) to null
     }
 
@@ -1139,9 +1139,9 @@ class OrbitRepository private constructor(private val app: Context) {
             is ApiResult.Err -> return ActionOutcome(false, if (r.code == 401 || r.code == 403 || r.code == 400)
                 "${info.name} refused the code: ${r.message}" else "Can't reach ${info.name}: ${r.message}")
         }
-        if (resp.token.isBlank() || resp.agentId.isBlank() || resp.agentId.length > 64) return ActionOutcome(false, "Bad reply from ${info.name}")
-        if (info.id.isNotBlank() && resp.agentId != info.id) return ActionOutcome(false, "${info.name} answered with a different id")
-        val sealed = SecretBox.seal(resp.token) ?: return ActionOutcome(false, "Can't store the token securely on this phone")
+        if (resp.token.isBlank() || resp.agentId.isBlank() || resp.agentId.length > 64) return ActionOutcome(false, "Unexpected reply from ${info.name}")
+        if (info.id.isNotBlank() && resp.agentId != info.id) return ActionOutcome(false, "${info.name} answered as a different device")
+        val sealed = SecretBox.seal(resp.token) ?: return ActionOutcome(false, "This phone can't save the pairing securely")
         val name = resp.agentName.trim().filterNot { it.isISOControl() }.take(64).ifBlank { info.name }
         val old = s.agent(resp.agentId)
         if (old != null && !(confirmedReplace && resp.agentId == info.id)) {

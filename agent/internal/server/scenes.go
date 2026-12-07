@@ -172,7 +172,7 @@ func (s *Server) putScenes(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, string(bad))
 		return
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	if s.opt.OnScenes != nil {

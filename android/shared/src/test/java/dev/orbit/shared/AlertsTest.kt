@@ -22,6 +22,14 @@ class AlertsTest {
         assertEquals(200f, Alerts.fenceRadiusM(spot.copy(accuracyM = null)))
     }
 
+    @Test fun watchExitNeedsTheWholeFixOutside() {
+        assertFalse(Alerts.outsideFence(spot, Location(12.9735, 77.5946, accuracyM = 10))) // ~210 m, inside 230 m
+        assertTrue(Alerts.outsideFence(spot, Location(12.9740, 77.5946, accuracyM = 10))) // ~270 m
+        assertTrue(Alerts.outsideFence(spot, Location(12.9740, 77.5946))) // no accuracy given
+        assertFalse(Alerts.outsideFence(spot, Location(12.9740, 77.5946, accuracyM = 500))) // ~270 m, coarse fix
+        assertTrue(Alerts.outsideFence(spot, Location(12.9760, 77.5946, accuracyM = 500))) // ~490 m, cap 100 m
+    }
+
     @Test fun heldElsewhereFindsTheOtherHost() {
         val laptop = Device(id = "pc-1", name = "Laptop", agent = true)
         val buds = Device(id = "acc:bt:AA", parentId = "pc-1", connected = true, source = "accessory")

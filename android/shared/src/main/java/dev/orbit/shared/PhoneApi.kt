@@ -130,13 +130,11 @@ class PhoneApi(
         if (seg.size < 2 || seg[0] != "api") return HttpResponse.error(404, "Not found")
         // Open routes.
         when (seg.drop(1)) {
-            listOf("ping") -> return if (req.method == "GET") HttpResponse.ok(Ping("orbit", 3, backend.selfId, backend.selfName, Kinds.PHONE, "android", backend.version.orEmpty()))
-                else HttpResponse.error(405, "Method not allowed")
+            listOf("ping") -> return if (req.method == "GET") HttpResponse.ok(ping(req, ip)) else HttpResponse.error(405, "Method not allowed")
             listOf("pair") -> return if (req.method == "POST") pair(req, ip) else HttpResponse.error(405, "Method not allowed")
         }
         if (badTokens.over(ip)) return HttpResponse.error(429, "Too many failed attempts, try again in a minute")
-        val token = req.header("authorization")?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)?.trim()
-        val peer = token?.takeIf { Tokens.plausible(it) }?.let { backend.peerByHash(Tokens.hash(it)) }
+        val peer = peer(req)
         if (peer == null) {
             badTokens.hit(ip)
             sleep(badTokenDelayMs)
@@ -153,6 +151,26 @@ class PhoneApi(
             rest == listOf("msg") -> post(req) { msg(peer, req) }
             else -> HttpResponse.error(404, "Not found")
         }
+    }
+
+    private fun peer(req: HttpRequest): PhonePeer? {
+        val token = req.header("authorization")?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)?.trim()
+        return token?.takeIf { Tokens.plausible(it) }?.let { backend.peerByHash(Tokens.hash(it)) }
+    }
+
+    /**
+     * `GET /api/ping`: "Orbit runs here" and this phone's id for anyone who reaches the port (a device on the home
+     * network, any tailnet node); its name, kind, OS and version only for a paired phone's token, like the PC's
+     * unauthenticated ping (PROTOCOL 20.1). A wrong token counts towards the address's bad-token limit.
+     */
+    private fun ping(req: HttpRequest, ip: String): Ping {
+        val open = Ping("orbit", 3, backend.selfId)
+        if (req.header("authorization") == null || badTokens.over(ip)) return open
+        if (peer(req) == null) {
+            badTokens.hit(ip)
+            return open
+        }
+        return Ping("orbit", 3, backend.selfId, backend.selfName, Kinds.PHONE, "android", backend.version.orEmpty())
     }
 
     private inline fun get(req: HttpRequest, block: () -> HttpResponse) =

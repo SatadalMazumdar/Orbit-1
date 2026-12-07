@@ -89,6 +89,7 @@ final class ClientTests: XCTestCase {
             (401, #"{"error":"wrong or expired code — make a new one on the PC"}"#, "Wrong or expired code — make a new one on the PC."),
             (403, #"{"error":"permission denied: media"}"#, "Permission denied: media."),
             (500, "", "MacBook answered with an error (500)."),
+            (302, "", "MacBook tried to send this iPhone to another address (302). Orbit doesn’t follow that."),
         ] {
             let t = FakeTransport([.success((status, body))])
             do {
@@ -128,6 +129,20 @@ final class ClientTests: XCTestCase {
             XCTAssertEqual(t.count, 1, "a timeout isn't retried")
             XCTAssertTrue(e.message.contains("No answer from MacBook"))
         }
+    }
+
+    /// The app's session never follows a redirect: the request (and its token) stays with the PC.
+    func testRedirectRefused() throws {
+        let session = URLSessionTransport.session
+        XCTAssertTrue(session.delegate is NoRedirects)
+        let url = try XCTUnwrap(URL(string: "http://100.101.102.103:17800/api/devices"))
+        let elsewhere = try XCTUnwrap(URL(string: "http://203.0.113.9/api/devices"))
+        let resp = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1",
+                                                 headerFields: ["Location": elsewhere.absoluteString]))
+        var next: URLRequest? = URLRequest(url: elsewhere)
+        NoRedirects().urlSession(session, task: session.dataTask(with: url), willPerformHTTPRedirection: resp,
+                                 newRequest: URLRequest(url: elsewhere)) { next = $0 }
+        XCTAssertNil(next)
     }
 
     func testBadAnswer() async {

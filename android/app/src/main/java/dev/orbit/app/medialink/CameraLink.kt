@@ -146,9 +146,9 @@ class CameraLink(
             val caps = codec.codecInfo.getCapabilitiesForType(MIME).videoCapabilities
             val sizes = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(MediaCodec::class.java)
                 .orEmpty().map { it.width to it.height }.filter { (w, h) -> caps?.isSizeSupported(w, h) != false }
-            val (w, h) = CameraStream.pickSize(sizes) ?: run { codec.release(); return fail("No camera size to encode") }
+            val (w, h) = CameraStream.pickSize(sizes) ?: run { codec.release(); return fail("The camera has no usable size") }
             codec.setCallback(codecCallback(myGen), handler)
-            if (!configure(codec, w, h)) { codec.release(); return fail("The video encoder couldn't start") }
+            if (!configure(codec, w, h)) { codec.release(); return fail("The video couldn't start") }
             surface = codec.createInputSurface()
             codec.start()
             encoder = codec
@@ -258,7 +258,7 @@ class CameraLink(
             }
         }
 
-        override fun onError(c: MediaCodec, e: MediaCodec.CodecException) { if (myGen == gen) fail("Video encoder error") }
+        override fun onError(c: MediaCodec, e: MediaCodec.CodecException) { if (myGen == gen) fail("Video error") }
     }
 
     private fun learnParameterSets(b: ByteArray) {
@@ -331,18 +331,18 @@ class CameraLinkService : LinkService() {
     fun switchCamera(to: String?) { cam?.switch(to) }
     fun setTorch(on: Boolean) { torchWanted = on; cam?.setTorch(on) }
 
-    override fun runningText(st: PhoneLinkStream) = "Showing in the dashboard"
+    override fun runningText(st: PhoneLinkStream) = "Showing in Orbit on the PC"
 
     override fun extraActions(b: NotificationCompat.Builder) {
         b.addAction(R.drawable.ic_refresh, "Switch camera", servicePending(ACTION_SWITCH))
-        b.addAction(R.drawable.ic_flashlight, if (torchOn) "Torch off" else "Torch", servicePending(ACTION_TORCH))
+        b.addAction(R.drawable.ic_flashlight, if (torchOn) "Flashlight off" else "Flashlight", servicePending(ACTION_TORCH))
     }
 
     override suspend fun stream(api: OrbitApi, st: PhoneLinkStream, low: Boolean): ApiResult<Unit> {
         val q = VideoOutQueue()
         val c = CameraLink(this, q, facing, torchWanted) { cfg ->
             facing = cfg.facing
-            setStatus(text = (if (cfg.facing == MediaLinks.FRONT) "Front camera" else "Back camera") + if (cfg.torch) " · torch on" else "")
+            setStatus(text = (if (cfg.facing == MediaLinks.FRONT) "Front camera" else "Back camera") + if (cfg.torch) " · flashlight on" else "")
         }
         cam = c
         val job = coroutineContext.job

@@ -13,6 +13,16 @@ The license covers the code. It does **not** cover:
 
 These belong to the maintainer of the official Orbit repository.
 
+The logo's drawing is Lucide's "orbit" icon (ISC licence, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)), so
+the icon itself stays free for anyone under that licence. What is reserved is using it, with or without the name, to
+present a build as the official Orbit app.
+
+## Other companies' names
+
+Orbit names other products only to say what it works with or compares itself to: Tailscale, Claude and Claude Code,
+Windows, macOS, Android, iPhone, Google's Find Hub, VB-CABLE and others. They are trademarks of their owners. Orbit
+is an independent project, not affiliated with or endorsed by any of them.
+
 ## What this means for forks
 
 You're welcome to fork Orbit. If you **distribute** a modified version (a download, a store listing, a package in a

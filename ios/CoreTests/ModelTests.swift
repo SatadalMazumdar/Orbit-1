@@ -52,6 +52,15 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(Actions.label("keep_awake_off"), "Allow sleep")
     }
 
+    /// Gaming mode (PROTOCOL 18.1): one button, the one that changes it.
+    func testGamingModeButton() {
+        var d = Device(id: "p", name: "PC", actions: ["lock", "gaming_on", "gaming_off"])
+        XCTAssertEqual(Actions.buttons(for: d), ["lock", "gaming_on"])
+        d.gaming = true
+        XCTAssertEqual(Actions.buttons(for: d), ["lock", "gaming_off"])
+        XCTAssertEqual(Actions.label("gaming_on"), "Gaming mode")
+    }
+
     func testOlderAgentKeepsPlainMute() {
         let d = Device(id: "p", name: "PC", actions: ["mute", "lock"], volume: Volume(level: 10, muted: false))
         XCTAssertEqual(Actions.buttons(for: d), ["lock", "mute"])

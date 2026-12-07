@@ -489,7 +489,7 @@ func TestRuleBattery(t *testing.T) {
 		report(l)
 	}
 	runs := re.runs(t)
-	if len(runs) != 2 || !strings.Contains(runs[0].Trigger, "is at 15 %") || !strings.Contains(runs[1].Trigger, "is at 19 %") {
+	if len(runs) != 2 || !strings.Contains(runs[0].Trigger, "is at 15%") || !strings.Contains(runs[1].Trigger, "is at 19%") {
 		t.Fatalf("runs %+v", runs)
 	}
 	if len(re.cards) != 1 || re.cards[0].Icon != "battery_low" || !strings.HasSuffix(re.cards[0].Text, " 15") {

@@ -88,7 +88,7 @@
   {/if}
   {#if lists.other.length}
     <button type="button" class="more press" aria-expanded={showOther} onclick={() => (showOther = !showOther)}>
-      Other on your tailnet ({lists.other.length})<Icon name={showOther ? 'chevron_up' : 'chevron_down'} size={14} />
+      Other devices on your Tailscale network ({lists.other.length})<Icon name={showOther ? 'chevron_up' : 'chevron_down'} size={14} />
     </button>
     {#if showOther}
       <ul class="other" transition:fade={{ duration: ms(160) }}>

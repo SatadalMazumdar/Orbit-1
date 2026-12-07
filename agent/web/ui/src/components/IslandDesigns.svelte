@@ -70,7 +70,7 @@
   <span class="grow">Design<small>{cur ? cur.desc : 'How the island looks, tucked away and open.'}</small>
     {#if mac}<small>On a notch, the island stays the notch’s black; the design sets its corners, width and colour on other displays.</small>{/if}</span>
   {#if failed}
-    <small class="note">This Orbit doesn’t list designs. Update it to pick one.</small>
+    <small class="note">Update Orbit on this PC to pick a design.</small>
   {:else if !list}
     <small class="note">Loading designs…</small>
   {:else}
@@ -97,7 +97,7 @@
   {/if}
 </div>
 {#if !mac}
-  <div class="row"><span class="grow">Show the time<small>The tucked-away bar shows the clock. Off: just the small bar.</small></span>
+  <div class="row"><span class="grow">Show the time<small>The tucked-away bar shows the clock. Off: only the small bar.</small></span>
     <button type="button" class="switch" role="switch" aria-checked={isl.showTime} aria-label="Show the time" onclick={() => set({ showTime: !isl.showTime }, isl.showTime ? 'Time off the island' : 'Time on the island')}></button></div>
 {/if}
 <div class="row"><span class="grow">Try it<small>Shows a sample card on this PC’s island for a few seconds.</small></span>

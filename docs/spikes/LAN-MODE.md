@@ -39,7 +39,7 @@ phones on one home network. It needs no new protocol and no new cryptography.
 | PC discovery | `agent/internal/registry/registry.go` `discover` (l. 571), `sameOwner` (l. 633), `SetAgentAuth` (l. 650) | Every 30 s `tailscale status --json`. Online peers that pass the WhoIs gate get `GET /api/ping`. An agent that "left the tailnet" is dropped. |
 | PC → PC token | `server/pair.go` `agentToken` (l. 416) | An outgoing token is sent only if WhoIs says the host is still the node the agent was paired on. |
 | PC ↔ PC pairing | `pair.go` `postPairAgent` (l. 646, refuses non-Tailscale hosts at l. 669); `postPair` refuses PCs over the home network (l. 234); `gate.go` l. 144 refuses PC tokens on any transport other than Tailscale | PCs pair and talk only over Tailscale (PROTOCOL 20, "PC ↔ PC traffic … stays Tailscale-only"). |
-| "Send to my phone" | `server/pair_tailnet.go`; Android `phonelink/PairOfferListener.kt` (listens on the phone's Tailscale IPv4 only) | Pair offers go to the phones in `tailscale status`, over plain HTTP inside WireGuard. |
+| "Send to my phone" (removed in 5.0.0) | `server/pair_tailnet.go`; Android `phonelink/PairOfferListener.kt` (listens on the phone's Tailscale IPv4 only) | Pair offers go to the phones in `tailscale status`, over plain HTTP inside WireGuard. |
 | Firewall (installer) | `platform/platform.go` l. 160: rule **Orbit**, TCP 17800, `remoteip=100.64.0.0/10,fd7a:115c:a1e0::/48`, `profile=any` | The rule lets in only tailnet addresses. Linux: the `.deb` adds `ufw allow in on tailscale0` (`platform/firewall_linux.go`). |
 | Setup / onboarding | PROTOCOL 37; `docs/ONBOARDING.md` 1–4 | Slide 2 is "Tailscale", with four rows that show red without it. The connection test uses `tailscale ping` (`via:"lan"` is "not produced yet"). Android onboarding has a Tailscale step (`ui/Onboarding.kt`). |
 | iPhone | `ios/Orbit/API.swift` l. 113/126, `PairView.swift` l. 22 | Manual pairing with a typed `100.x` address. Plain HTTP over Tailscale only. |
@@ -206,7 +206,7 @@ Proposal:
 | Phone ↔ PC by QR (exists) | `POST https://<lan>:17801/api/pair`, pin from QR | The pin comes from the PC's screen. Phase 3 adds `cpin`: the phone presents its Keystore certificate during this POST. |
 | Phone ↔ PC by typed code (Android manual entry) | Over the LAN the phone has no pin, so this would be trust on first use | **Don't offer it in Local mode**; QR only. Alternatively the PC shows a 6-digit check number (next row). |
 | PC ↔ PC (phase 2) | PC B lists PCs found by mDNS/broadcast, the user types A's code on B | **A typed code alone isn't enough over a LAN.** B can't check A's pin, so a MITM could relay the handshake. A code-based MAC doesn't help either: an observer could brute-force the 40-bit code offline from the MAC. Use **numeric comparison** as Bluetooth does. Over mutual TLS, B commits to a nonce, then both sides show `SAS = 6 digits of SHA-256("orbit-pair-sas" ‖ pinA ‖ pinB ‖ nA ‖ nB)` and the user confirms "Does DESK show **482 913**?". A MITM holds two different TLS sessions and gets two different numbers (≥ 1 − 10⁻⁶). The code still decides *who* may pair (rate limits as 19.2). Alternative: a PAKE (CPace) bound to the TLS exporter. It is a better fit for crypto purists, but it needs a new dependency, and the user still has to cross-check. |
-| "Send to my phone" | Tailscale only | Hidden in Local mode: the phone would have to listen on the LAN unauthenticated. QR replaces it. |
+| "Send to my phone" (removed in 5.0.0) | Tailscale only | Hidden in Local mode: the phone would have to listen on the LAN unauthenticated. QR replaces it. |
 | iPhone | none | Phase 3: QR scan (the app needs a camera view), pinned TLS through `URLSessionDelegate` server-trust evaluation against the pin. |
 
 A pairing code is 8 characters of Crockford base32, about 40 bits: single use, 5 minutes, 5 wrong tries per source,
@@ -316,7 +316,7 @@ Slide 2 becomes **"How should your devices connect?"**, two cards:
   the network), `lan.profile` (Windows), Linux ufw.
 
 The choice stores `network`. Both cards remain reachable later under Settings → Connections ("Add Tailscale later:
-nothing to re-pair"). Slide 5 shows only the QR in Local mode ("Send to my phone" needs Tailscale). Slide 6's test
+nothing to re-pair"). Slide 5 shows only the QR in Local mode ("Send to my phone" needs Tailscale; removed in 5.0.0). Slide 6's test
 reports `via:"lan"` from the paired phones' last home network contact: phones don't serve, so the PC can't ping
 them, and the test reads "Pixel 9 · home network · seen 4 s ago".
 

@@ -219,7 +219,8 @@ Client wake strategy (phone, dashboard):
 
 `orbit://pair?v=1&id=<agentId>&name=<urlenc name>&host=<tailscale IPv4>&dns=<magicdns>&port=17800&key=<key without dashes>`
 
-The phone app scans it (Google code scanner), stores the agent + key, then calls `GET /api/devices` on it and
+The phone app scans it (Orbit's own scanner, `ui/QrScanner.kt`: CameraX + ZXing, QR codes only, needs the camera
+permission; a QR code that isn't an Orbit pairing link is named as such and scanning goes on), stores the agent + key, then calls `GET /api/devices` on it and
 automatically adds every other device with `agent:true` (same key).
 
 ## 5. Agent config (`%APPDATA%\Orbit\config.json`)
@@ -389,16 +390,27 @@ Agent config additions: `"notify": true` (toast phone notifications), `"location
   notification with *Stop*, 30 s max. **Ring an earbud/headphone accessory**: play a loud tone on `STREAM_MUSIC`
   while it is the connected A2DP output.
 - **Last seen**: on Bluetooth `ACL_DISCONNECTED` of a bonded accessory, store
-  `location` (source `disconnect`, current fused location if permission) + `lastConnected`. Shown as
+  `location` (source `disconnect`, a current balanced-power fix from Android's `LocationManager` if permission:
+  its fused provider on Android 12+, else the network provider, GPS only when nothing else is on) + `lastConnected`. Shown as
   "Last seen 10:42 · map" (opens `geo:` / `https://maps.google.com/?q=lat,lon`).
 - **Left-behind alert** (per accessory toggle, default on for earbuds/headphones): on a watched accessory's
-  disconnect the phone stores the spot and its Wi-Fi BSSID and registers an exit geofence (200 m + fix accuracy capped
-  at 100 m, 2 h, responsiveness 2 min). On exit it decides with free signals first, then the trigger's own fix:
+  disconnect the phone stores the spot and its Wi-Fi BSSID and starts a location watch (`LeftBehindWatch`: Android's
+  own location updates to a PendingIntent from the fused provider on 12+, else the network provider, never GPS; one
+  balanced-power fix about every 2 min, handed over after 50 m of movement, for 2 h). An exit is a fix farther than
+  200 m + the spot's accuracy + the fix's own (each capped at 100 m). Android delivers these fixes every 2 min only
+  while Orbit counts as in the foreground (its background service running); otherwise at most every 30 min, so the
+  5-min check below runs as well. On exit it decides with free signals first, then that exit fix:
   reconnected / muted / older than 2 h → done; phone still on the same BSSID → not left (drift); accessory now
   connected to another Orbit device (merged list: a laptop, the other phone) → done; phone > 200 m (+ accuracy) from
   the spot → notification "Realme Buds left behind?" with *Map* and *They're with me* (mute until next connect).
-  An undecided exit, and phones without fine + background location (no geofence), fall back to a check every 5 min
-  for 30 min that skips the fix while on the same BSSID.
+  An undecided exit, and phones without fine + background location or without a fused / network provider (no
+  watch), fall back to a check every 5 min for 30 min that skips the fix while on the same BSSID. The watch ends on
+  reconnect, mute, the alert turned off, a decision, or after 2 h.
+  Still on the Wi-Fi of the disconnect no fix can raise the alert, so while the background service runs (it hears
+  network changes) the watch waits: it starts when the phone leaves that Wi-Fi, for the rest of the 2 h, and pauses
+  when the phone is back on it. Without the service (or without a known Wi-Fi) it starts at the disconnect as above;
+  when the service stops, waiting watches start then (a check every 15 min also catches a service Android ended
+  without notice), and when it starts it catches up with the Wi-Fi at once.
 - One fresh fix is shared by everything asking within 60 s (two accessories dropping together cost one fix).
 - **Low battery**: when any device in the list crosses ≤ 15 % (not charging) → notification once per crossing;
   optional "Fully charged" at 100 % while plugged. Setting toggles.
@@ -602,6 +614,20 @@ Actions `power_saver_on` / `power_saver_off` on agents; `Status.powerSaver` bool
 - Off: restore exactly the remembered values (delete the file). Survives restarts (state read from the file).
 - No admin required (per-user power APIs); if a step fails, apply the rest and report which parts failed in `message`.
 - Clients: toggle on PC panels (dashboard, phone device sheet), available as a scene step.
+
+### 18.1 Gaming mode as an action
+
+Actions `gaming_on` / `gaming_off` on every agent that runs built-ins (Windows, macOS, Linux; demo and dry-run too,
+since they only change Orbit's own setting): gaming mode (docs/NOTES.md 6, `agents.gaming` in config) on by hand for
+3 hours (the Settings row's default; `PUT /api/agent/settings` `{"gaming":{"on":true}}` is the same), or off. Off
+ends only the hand-set time; while `auto` is on, a full-screen game still turns it on. Permission: `power`, like keep
+awake and power saver. `Status.gaming` (bool, on right now) and `Status.gamingUntil` (RFC3339, only while it is on by
+hand) → Device `gaming` / `gamingUntil`; `gaming` without `gamingUntil` = on because a full-screen game runs.
+- Clients: a toggle, never a grid tile. Dashboard: built-in shortcut `gaming` for this PC (Home's shortcuts, the
+  island runs it by the same id, SYNC.md 2b), and the quick launcher. Android: the client-side pin
+  `dev:gaming:<pcId>` (Shortcuts "+" sheet, launcher shortcuts) sends `gaming_off` when it is on by hand, else
+  `gaming_on`. iPhone: the device's button that changes it. Older clients ignore the two ids or show them as plain
+  buttons.
 
 Notes (v1.4 as built): `GET /api/bluetooth` (key 🔒) lists this PC's paired BT devices (walk-away picker); agents fetch
 each other's own scenes with `GET /api/scenes?local=1`. Scenes carry `updatedAt`; icons `moon sun power film gamepad
@@ -1360,7 +1386,9 @@ running`), the stream connects again, up to 3 times in a row, and restarts input
 
 **Dashboard (local only).**
 - `GET /api/devices/{id}/adb` → `{"adb":"C:\\…\\adb.exe"|"","version":"…","serial":"100.64.100.21:41237"|"",
-  "connected":bool,"host":"<phone IP to use>"}` — `host` = the phone's Tailscale IP (else its home-network IP).
+  "connected":bool,"host":"<phone IP to use>"}` — `host` = the phone's Tailscale IP (else its home-network IP). The
+  phone reports them itself, so only a Tailscale address and a private or link-local home-network one count: never
+  an address on the internet.
   `serial` is the remembered `config.adb[<deviceId>]` endpoint.
 - `POST /api/devices/{id}/adb/pair {"port":37099,"code":"123456"}` → runs `adb pair <host>:<port> <code>` (once per
   phone; the port and six-digit code come from *Wireless debugging → Pair device with pairing code*).
@@ -1453,7 +1481,10 @@ running`), the stream connects again, up to 3 times in a row, and restarts input
 - v4.9.1: when the phone's reported Wi-Fi address (`network.lanIp`) is on one of this PC's own networks and the
   remembered endpoint is a Tailscale one, the stream first runs `adb connect <Wi-Fi address>:<same port>` (3 s at
   most) and uses that connection — adb straight over the home network is about twice as quick as through Tailscale.
-  The remembered endpoint doesn't change; elsewhere it's used as before.
+  The remembered endpoint doesn't change; elsewhere it's used as before. adb only proves the PC to the phone, so before
+  using that connection the agent writes a random value to `/data/local/tmp/.orbit-same-device` through the Tailscale
+  endpoint and reads (and deletes) it through the Wi-Fi one; any other answer (another device holding that address)
+  disconnects the Wi-Fi endpoint and the stream stays on Tailscale.
 - `GET /api/devices/{id}/mirror/audio` (local only, v4.9.1) → while the phone's screen is open, its sound:
   `audio/L16;rate=48000;channels=2;endian=little`, raw PCM until the viewer or the screen closes. The Orbit app's
   `dev.orbit.app.mirror.Audio` (Android 11+, shell user) records the phone's remote submix, which takes the sound off
@@ -1725,6 +1756,8 @@ Wi-Fi, or added with "This Wi-Fi is home" (phone Settings → Home Wi-Fi; removi
 again). **Home** as soon as a connected Wi-Fi matches; **away** after 2 min without a match. No entries → no decision,
 nothing sent. The label shows the Wi-Fi name only when the phone already may read it ("Show Wi-Fi name"); otherwise
 "Wi-Fi 192.168.1.0/24". Weakness: common router defaults (192.168.1.0/24, gateway .1) look alike.
+The same list decides where the phone link (PHONE-LINK 1) listens on Wi-Fi and announces `_orbit._tcp`: only on a
+home Wi-Fi (with the "Home network" switch on), or on any Wi-Fi while a pairing code is shown.
 
 ### 26.3 PC → phone
 
@@ -2264,7 +2297,7 @@ this PC's and phone notifications are managed in Orbit.
   on both islands (album art still tints the media island's body; cards and settings take the accent). macOS
   islands keep following the system for now.
 
-## 37. First-run setup and pairing over Tailscale (v4.2)
+## 37. First-run setup and pairing over Tailscale (v4.2; the pair offer removed in 5.0.0)
 
 The contract is [ONBOARDING.md](ONBOARDING.md) sections 2 and 3; this section records what the agent settled.
 All routes are local dashboard session only (403 for paired devices).
@@ -2318,21 +2351,15 @@ http://<ip>:<port>/api/ping` (`app` = `orbit`): if Tailscale answers but Orbit d
 `"error":"Tailscale reaches it, but Orbit doesn't answer"`; if only Orbit answers (no CLI) → ok with the HTTP round
 trip as `ms` and no `via`. Unreachable → `"error":"not reachable"`. `via:"lan"` is not produced yet.
 
-**GET /api/pair/tailnet** → `{"phones":[{name, host, ip, os, online, paired}]}`: peers whose `OS` is
-android/iOS (case-insensitive), never this PC; `name` = HostName, `host` = MagicDNS name, `ip` = the peer's IPv4;
-online first, then by name; `paired` when a paired phone was last seen at one of its addresses or has its node id.
-Tailscale not answering → `{"phones":[],"error":"Tailscale isn't running"}`.
-
-**POST /api/pair/tailnet** `{"ip"}` → 400 unless `ip` is the IPv4 of one of those phones; 503 while Tailscale
-doesn't answer; 422 `{"error":"On an iPhone, scan the QR code with the Camera app instead"}` when that phone's OS is
-iOS (the iPhone app has no pair-offer listener), before any code is made. The code offered is the active pairing code when it has ≥ 60 s left and no wrong tries (so a QR
-shown beside the list keeps working), else a fresh one (5 min, single use, `src` = `tailnet`) — the one-active-code
-rule of 19.2 still holds, so a new code replaces the QR's. The address a code was offered to can pair only as a
-phone with it (a PC kind from there is refused, also when the code is the dialog's own). The URI is `PairURI` with host = this PC's Tailscale IPv4
-(plus `lan`/`bt` when on, as in the QR). The agent sends `POST http://<ip>:17801/orbit/pair-offer`
-`{"v":1,"uri":…,"name":<PC name>,"kind":"pc"}` with a 4 s timeout, no proxy, no redirects. Phone 202/200 →
-`{"ok":true}`; 409 → 409 `{"error":"busy"}`; 429, any other answer, or none → 502 `{"error":"Orbit isn't open on
-that phone"}`.
+**Pair offer (removed in 5.0.0).** Up to 4.x the dashboard's **Send to my phone** listed the tailnet's phones
+(`GET /api/pair/tailnet`) and offered one a pairing code (`POST /api/pair/tailnet {"ip"}`: the agent sent the QR's
+`orbit://pair` URI to `POST http://<phone 100.x>:17801/orbit/pair-offer`, where the Android app listened). From 5.0.0
+both routes are gone (`GET` 404, `POST` 405), no code is made for an offer (every code is the pairing dialog's, which
+takes any kind, 19.2), and the Android app has no listener and no *Pairing requests from PCs* setting; its stored
+value is no longer read and its notification channel is deleted. A phone pairs by scanning the QR or by typing the
+PC's address and code. Mixed versions: a 5.0 PC never offers, so an older phone's listener simply gets nothing. An
+older PC offering to a 5.0 phone finds nothing listening on that port (connection refused, or no answer within its
+4 s timeout) and shows its existing 502 `{"error":"Orbit isn't open on that phone"}`; nothing is paired.
 
 ## 36. Extensions (v4.2, removed in 4.8)
 
@@ -3532,6 +3559,9 @@ claude -p --input-format stream-json --output-format stream-json --verbose --inc
   [--add-dir <vault>]
 ```
 
+(a conversation that carries a meeting's words, 49.8 and 49.9, gets `--tools Read,Glob,Grep --allowedTools
+Read,Glob,Grep` instead: no web).
+
 in `dir`, with no console window (`CREATE_NO_WINDOW`), in a job object that kills the whole process tree when Orbit
 ends it. What was said only ever goes on stdin (`{"type":"user","message":{"role":"user","content":"…"}}`); the
 arguments are fixed strings, the checked model name, the prompt file's path and, when the Orbit Notes vault folder
@@ -3707,9 +3737,12 @@ and its numbers of lines, echoes left out and stretches dropped), and dropped wh
 **Answering.** "Orbit, answer that" (also "answer this", "what should i say", "help me answer"), Settings' *Answer
 that*, the quick launcher's *Answer that*, or `POST /api/voice/meeting/answer`. It needs a meeting ("Start a meeting
 first") and asking Claude on (49.7; "Turn on “Ask Claude” in Settings"), and something heard ("Nothing was heard
-yet"); these show on the voice pill for 4 s (the API also answers 409 with them). It is asked through the same
+yet"); these show on the voice pill for 4 s (the API also answers 409 with them). It is asked through a
 Claude Code conversation as a question (49.7: Windows only, never WSL, read-only tools, `--strict-mcp-config`, in
-`dir`), the meeting's words only on stdin: a fixed instruction (a live meeting written down by a speech model on the
+`dir`), but one without the web (`--tools Read,Glob,Grep`): the meeting's words are other people's, and with a web
+fetch they could have Claude read a file and send it to an address of their choosing. A conversation that had a
+meeting's words is never used for a question without them (the next one starts a new conversation with the web).
+The meeting's words go only on stdin: a fixed instruction (a live meeting written down by a speech model on the
 owner's PC, so there may be mishearings; "Me" is the owner, "Them" everyone else; find the latest question or request
 put to the owner and give what they can say: one to three short plain first-person sentences; look for the answer in
 the owner's Orbit notes first (the vault folder, when it exists), then in the files in `dir`; if they don't have it,
@@ -3815,7 +3848,8 @@ until at most 1920 px wide), at most 240 per meeting. A window that's gone is lo
 
 **Notes.** When a recorded meeting stops and its transcript has at least a minute of speech (the lines' lengths
 added up), and asking Claude is on (49.7), Orbit asks Claude Code for notes in a conversation of its own (the same
-rules as 49.7: Windows, never WSL, read-only tools, `--strict-mcp-config`, in `dir`, the vault as `--add-dir`, and the
+rules as 49.7: Windows, never WSL, read-only tools without the web as in 49.8, `--strict-mcp-config`, in `dir`, the
+vault as `--add-dir`, and the
 meeting's folder too when it's outside both, so the screenshots can be read; the appended prompt
 `<data dir>\claude\notes-prompt.txt` says to reply with the notes in Markdown only and create no files, documents or
 artifacts; 5 min at most). On stdin only: the owner's instructions (49.8), a fixed instruction (the transcript was

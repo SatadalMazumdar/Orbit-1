@@ -39,7 +39,7 @@ struct SettingsView: View {
                 }
                 Section("This iPhone") {
                     LabeledContent("Name", value: store.phoneName)
-                    LabeledContent("Orbit id", value: store.phoneId)
+                    LabeledContent("Orbit ID", value: store.phoneId)
                     LabeledContent("Version", value: Store.version)
                 }
                 Section {
@@ -51,7 +51,7 @@ struct SettingsView: View {
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background(Capsule().fill(Color.orange.opacity(0.18)))
                             .foregroundStyle(.orange)
-                            .accessibilityLabel("Experimental app")
+                            .accessibilityLabel("Experimental")
                     }
                     Text("While it is open it shows your devices with battery and online state, runs lock, sleep, media, volume, power, wake, ring and scenes, sends text and links to your PCs, shows what they send you, and answers your AI agents' questions.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -62,8 +62,12 @@ struct SettingsView: View {
                         }
                     }
                     // Licence: Orbit's own code only (the iPhone app has no third-party code); a Markdown link in Text.
-                    Text("Licence: Orbit is free software under the GNU GPL, version 3 or later. [Source code](https://github.com/pyANSH/Orbit)")
+                    Text("Copyright © Orbit contributors. Orbit is free software under the GNU GPL, version 3 or later, and comes with no warranty. [Licence](https://www.gnu.org/licenses/gpl-3.0.html) · [Source code](https://github.com/pyANSH/Orbit)")
                         .font(.footnote).foregroundStyle(.secondary)
+                    // Privacy: the privacy page (PRIVACY.md in the repository), in the browser.
+                    Link(destination: URL(string: "https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md")!) {
+                        Label("Privacy", systemImage: "hand.raised")
+                    }
                 } header: {
                     Text("About")
                 }

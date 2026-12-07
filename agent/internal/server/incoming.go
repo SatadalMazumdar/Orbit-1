@@ -428,7 +428,7 @@ func (s *Server) fetchJob(ctx context.Context, r *inRun) error {
 	switch {
 	case errors.Is(err, errOverQuota):
 		os.Remove(part)
-		return permanent{errors.New("the file is larger than announced, or than this PC accepts right now")}
+		return permanent{errors.New("the file is larger than expected, or than this PC accepts right now")}
 	case err != nil:
 		if ctx.Err() != nil {
 			return context.Canceled

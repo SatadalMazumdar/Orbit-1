@@ -121,7 +121,7 @@ export function dndNote(d: Device, self: boolean, name: string): string {
   if (pc && d.os === 'darwin') return self
     ? 'macOS doesn’t let Orbit read or switch Focus (Do Not Disturb) on this Mac — Orbit only silences its own notifications here'
     : 'macOS doesn’t let Orbit switch Focus there — Orbit only silences its own notifications';
-  if (typeof d.dnd !== 'boolean') return pc ? `${name} needs a newer Orbit` : `${name} needs a newer Orbit, or it’s offline`;
+  if (typeof d.dnd !== 'boolean') return pc ? `Update Orbit on ${name} to sync it` : `Update Orbit on ${name} to sync it, or it’s offline`;
   if (d.dndSettable === true) return 'Switches automatically';
   if (pc) return self
     ? 'Windows can’t switch Do Not Disturb automatically on this PC — Orbit only silences its own notifications here, and still tells your other devices when you switch it'

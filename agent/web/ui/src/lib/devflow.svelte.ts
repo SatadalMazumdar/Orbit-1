@@ -20,13 +20,13 @@ export async function stream(path: string, body: unknown, onChunk: (s: string) =
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new StreamError(signal?.aborted ? 'Stopped' : "Can't reach Orbit");
+    throw new StreamError(signal?.aborted ? 'Stopped' : 'Can’t reach Orbit');
   }
   if (!res.ok) {
     const data = await res.json().catch(() => null);
     if (res.status === 401 && data?.error === 'unauthorized') hooks.lost();
     if (res.status === 423) hooks.locked();
-    throw new StreamError(typeof data?.error === 'string' ? data.error : `Request failed (${res.status})`, res.status);
+    throw new StreamError(typeof data?.error === 'string' ? data.error : `Orbit couldn’t do that (${res.status}). Try again.`, res.status);
   }
   onHead?.(res.headers);
   const rd = res.body?.getReader();

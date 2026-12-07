@@ -38,12 +38,21 @@ struct URLSessionTransport: HTTPTransport {
         #endif
         c.httpShouldSetCookies = false
         c.urlCache = nil
-        return URLSession(configuration: c)
+        return URLSession(configuration: c, delegate: NoRedirects(), delegateQueue: nil)
     }()
 
     func send(_ req: URLRequest) async throws -> (Int, Data) {
         let (data, resp) = try await Self.session.data(for: req)
         return ((resp as? HTTPURLResponse)?.statusCode ?? 0, data)
+    }
+}
+
+/// Refuses every HTTP redirect: an answer from the PC must never send the request, with its token, to another host.
+/// The 3xx answer itself then ends the request, and AgentClient treats it as an error.
+final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }
 
@@ -176,7 +185,7 @@ struct AgentClient {
             do {
                 return try JSONDecoder().decode(Out.self, from: data)
             } catch {
-                throw APIError(message: "\(name ?? host) sent an answer this app doesn't understand. Update Orbit on both.", kind: .badAnswer)
+                throw APIError(message: "Orbit on this iPhone can't read the reply from \(name ?? host). Update Orbit on both.", kind: .badAnswer)
             }
         }
     }
@@ -204,15 +213,15 @@ struct AgentClient {
         }
         switch code {
         case .some(.timedOut):
-            return "No answer from \(pc) over Tailscale. Is it on and connected to Tailscale?"
+            return "No answer from \(pc) over Tailscale. Check that it's on and connected to Tailscale."
         case .some(.cannotConnectToHost):
-            return "\(pc) refused the connection. Is Orbit running on it? On a Mac, check that the firewall lets Orbit in."
+            return "\(pc) refused the connection. Check that Orbit is running on it. On a Mac, also check that the firewall lets Orbit in."
         case .some(.notConnectedToInternet), .some(.dataNotAllowed):
             return "This iPhone is offline."
         case .some(.networkConnectionLost):
             return "The connection to \(pc) dropped. Try again."
         default:
-            return "Can't reach \(pc). Check that Tailscale is connected on this iPhone and on it."
+            return "Can't reach \(pc). Check that Tailscale is connected on both."
         }
     }
 
@@ -224,7 +233,9 @@ struct AgentClient {
         case 403 where m.isEmpty || m == "forbidden":
             return "\(pc) refused this iPhone. Sign in to Tailscale with the same account on both (shared and tagged devices are refused)."
         case 429:
-            return m.isEmpty ? "Too many tries. Wait a minute." : capitalized(m)
+            return m.isEmpty ? "Too many tries. Wait a minute, then try again." : capitalized(m)
+        case 300..<400:
+            return "\(pc) tried to send this iPhone to another address (\(status)). Orbit doesn't follow that."
         default:
             return m.isEmpty ? "\(pc) answered with an error (\(status))." : capitalized(m)
         }
