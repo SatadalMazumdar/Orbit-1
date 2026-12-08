@@ -541,7 +541,7 @@ func TestVoiceMid(t *testing.T) {
 
 // The speech model is the light one unless the heavy one is chosen; anything else is the light one. Choosing the
 // heavy one restarts the listener (it loads the model). The meeting's older choice is read as the fallback and moved
-// to voice.model by fix, so it's never written again. A meeting starts by itself and the hotkey answers unless
+// to voice.model by fix, so it's never written again. Calls are watched for and the hotkey answers unless
 // turned off.
 func TestVoiceModel(t *testing.T) {
 	var c Config
@@ -554,8 +554,13 @@ func TestVoiceModel(t *testing.T) {
 	if !c.Voice.Heavy() || c.Voice.fix() || c.Voice.Key() == key {
 		t.Fatalf("heavy: %+v", c.Voice)
 	}
+	heavyKey := c.Voice.Key()
+	c.Voice.Model = "whisper-turbo"
+	if !c.Voice.Heavy() || c.Voice.Speech() != "whisper-turbo" || c.Voice.fix() || c.Voice.Key() == heavyKey {
+		t.Fatalf("whisper: %+v", c.Voice)
+	}
 	c.Voice.Model = "huge"
-	if !c.Voice.fix() || c.Voice.Model != "" || c.Voice.Heavy() {
+	if !c.Voice.fix() || c.Voice.Model != "" || c.Voice.Heavy() || c.Voice.Speech() != SpeechLight {
 		t.Fatalf("fix: %+v", c.Voice)
 	}
 	// tonight's choice in voice.meeting.model survives

@@ -221,7 +221,7 @@ feature hears `""`). The first card shows above the media card; more wait behind
 meeting, alert) go first. At most 8.
 
 As built (3.8, Windows + Mac; logic in `platform/mediaisland.go`, tested on every OS): a card is "new" when the first
-card's ID, kind or title changes (a Pomodoro going to its break, a timer that is done re-open the island; its
+card's ID, kind or title changes (a focus timer going to its break, a timer that is done re-open the island; its
 countdown, text or buttons changing don't). It peeks for `hideAfter` (6 s with "keep showing"); a `Sticky` one for 20 s
 (`islandStickyPeek`; `hideAfter` when that is longer). After its peek every card waits tucked away (Windows tints
 the bar, the Mac shows its wings) until × on the island, a swipe, or the card going; hovering a card ends its peek
@@ -238,11 +238,11 @@ the cards. The render test draws card frames 23–30 (`mediaisland_render_window
 
 ## 2d. The timer pill
 
-While a timer runs or is paused, a Pomodoro runs, or focus is on (PROTOCOL 25), the tucked-away island stays a small
+While a timer runs or is paused, a focus timer runs, or focus is on (PROTOCOL 25), the tucked-away island stays a small
 pill instead of the bar (Windows: 112 × 30 px at the island's spot) or the notch (the Mac: wings beside it, the icon
 left and the time right), on top of everything, until the timer or focus ends. It shows a round icon in the accent
 colour and the time left ("12:34", "1:02:03"), ticking every second on the island itself: the running timer that
-ends first; else a paused one (⏸ and its time left); else "Focus". A Pomodoro's focus phase and focus are green
+ends first; else a paused one (⏸ and its time left); else "Focus". A focus timer's focus phase and focus are green
 (`live`). The mouse on it opens the island as usual (the timer's card with Pause / +5 min / Stop); × on that card
 doesn't hide the pill. It goes before the compact pill and a waiting card, except on the Mac, where a waiting
 sign-in code, meeting or alert shows its wings first. None over a full-screen app. Agent: `server/timer_pill.go`

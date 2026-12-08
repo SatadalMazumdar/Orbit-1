@@ -204,6 +204,18 @@ struct MsgBody: Codable, Hashable {
     var url: String?
     var title: String?
     var target: String?
+    // A file (`share` kind file, PROTOCOL 10 and 43): its name and size, the file's id on agent `via`, and for a
+    // folder send the folder, the path inside it, the send's id, how many files and bytes it has.
+    var name: String?
+    var size: Int64?
+    var fileId: String?
+    var via: String?
+    var sha256: String?
+    var folder: String?
+    var rel: String?
+    var batch: String?
+    var count: Int?
+    var total: Int64?
 }
 
 /// A message envelope (PROTOCOL 10). The agent sets `from`/`fromName` itself for messages a device posts.

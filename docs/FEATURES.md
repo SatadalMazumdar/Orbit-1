@@ -65,15 +65,17 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   answer streams onto the island and is read aloud as it comes, by Windows' own voice or by an optional natural
   voice that runs offline (a separate download, five female and five male voices; pick the voice and speed, or turn
   it off); ask a follow-up without "Orbit" for a few seconds after, or say "Orbit, stop".
-  **Speech model**: *Light* (the one voice commands download) or an optional, more accurate *Heavy* one (a 460 MB
-  download; about 1 word in 10 wrong in meetings instead of 1 in 6; about 1.1 GB of memory while voice is on). With
-  Heavy, the light model still does the instant work (spotting "Orbit", the words on the island) and Heavy gives the
-  final reading of each command and question, about 0.4 s later than Light alone, and reads meetings.
+  **Speech model**: *Light* (the one voice commands download) or one of the optional downloads: *Heavy* (Parakeet
+  0.6B, 460 MB; about 1 word in 10 wrong in meetings instead of 1 in 6; about 1.1 GB of memory while voice is on), or
+  Whisper distil-large-v3.5, large-v3-turbo (about a second per command on a fast PC, 2.4–2.5 GB of memory) or
+  large-v3 (the most careful, several seconds per command, 4.8 GB). Download any, keep several, use one, delete
+  (hold) the others. With one of them, the light model still does the instant work (spotting "Orbit", the words on
+  the island) and the chosen one gives the final reading of each command and question and reads meetings.
   **Meetings** (never on after a restart): "Orbit, start meeting" and Orbit follows the call, writing down your
-  microphone ("Me") and what the PC plays ("Them") on the PC, with the speech model above. With *Start when a call
-  starts* (on by default, needs voice commands on), a call in Zoom, Teams, Slack, Discord, a browser and other call
-  apps that keeps the microphone 15 s starts it by itself, with "Meeting detected" and **Cancel** on the island; it
-  stops when the call ends. Dictation apps such as Wispr Flow never count. When someone asks you something, "Orbit,
+  microphone ("Me") and what the PC plays ("Them") on the PC, with the speech model above. With *When a call
+  starts* (*Ask* by default, needs voice commands on), a call in Zoom, Teams, Slack, Discord, a browser and other call
+  apps that keeps the microphone 15 s shows "Meeting detected" on the island: **Start** or the Orbit hotkey within 15 s
+  starts it (*Start by itself* starts it at once, with **Cancel**; *Off* does nothing); it stops when the call ends. Dictation apps such as Wispr Flow never count. When someone asks you something, "Orbit,
   answer that" (or *Answer that* in Settings or the quick launcher, or the Orbit hotkey, Alt+Space by default, during
   a meeting; press it twice to open the launcher) sends the last few minutes to Claude Code and shows a reply you can
   say, in one to three sentences, on the island; it's never read aloud. Claude looks in your Orbit notes first, then
@@ -137,7 +139,7 @@ Each link runs only while you use it, with a notification and Stop on the phone.
   [Phone]
 - Do Not Disturb sync between your devices (where the OS allows it) and a shared Focus switch that pauses media and
   lets only allowed apps and calls through [All]
-- Timers and Pomodoro shared across your devices [All]
+- Timers and focus timers shared across your devices [All]
 
 ## Clipboard, links, files and screenshots
 
@@ -202,10 +204,10 @@ A small always-on-top strip (Windows) or the notch area (macOS) that opens for:
 
 - now playing on any device, with controls and "Play on …" hand-off;
 - calls: ringing, on the phone, ended (Answer on phone, Decline, Hang up);
-- timers and Pomodoro, one-time codes, meetings ("wake me before meetings"), leaving, agent questions and cards.
+- timers and focus timers, one-time codes, meetings ("wake me before meetings"), leaving, agent questions and cards.
 
 Cards never get stuck: sticky ones tuck away after 20 seconds, and cards that came during a full-screen app wait for
-it to close. While a timer, Pomodoro or focus runs, a small timer pill shows the time left (Settings → Island).
+it to close. While a timer, focus timer or focus runs, a small timer pill shows the time left (Settings → Island).
 
 The battery ring has an arc per device (phones, this PC, earbuds; amber when low, red when very low, green while
 charging). On Windows it lives in the taskbar by default: Orbit's tray icon (and the dashboard's taskbar button while

@@ -1549,7 +1549,7 @@ func swipeFlyAt(from, dist int32, t float64) (off int32, done bool) {
 
 const islandStretchLag = 60 * time.Millisecond
 
-// islandStretch splits a morph's progress e (t s in) between width and height, Dynamic Island style: growing, the
+// islandStretch splits a morph's progress e (t s in) between width and height, like Apple's island: growing, the
 // width leads and the height follows a beat later, so it swells sideways out of the bar and then drops open;
 // shrinking, the height folds up first and the width follows it in.
 func islandStretch(grow bool, t float64, ease func(float64) float64) (ew, eh float64) {

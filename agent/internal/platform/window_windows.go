@@ -925,7 +925,9 @@ func raise(hwnd uintptr) {
 		procShowWindow.Call(hwnd, swShow)
 	}
 	procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize)
-	procSetWindowPos.Call(hwnd, hwndNoTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize)
+	if !keptOnTop(hwnd) { // a window kept on top (ontop_windows.go) stays there
+		procSetWindowPos.Call(hwnd, hwndNoTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize)
+	}
 	procSetForegroundWindow.Call(hwnd)
 }
 

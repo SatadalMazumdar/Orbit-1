@@ -28,8 +28,8 @@ import (
 // the last few minutes go to Claude Code like a question (voice_claude.go), and the answer shows on the island's answer
 // card, never read aloud.
 //
-// Never on after a restart: it is started by hand, or by itself when a call app holds the microphone
-// (voice_call.go), and stops when asked (or cancelled on the island), when the call that started it ends, after 10
+// Never on after a restart: it is started by hand, or when a call app holds the microphone (voice_call.go: by
+// itself, or when its offer is taken), and stops when asked (or cancelled on the island), when the call that started it ends, after 10
 // minutes without speech, after 3 hours, when voice is turned off, when Orbit pauses and when Orbit stops. The
 // transcript is in memory only (unless the meeting is recorded, PROTOCOL 49.9: voice_record.go): never written to disk
 // and never logged (the log says that a meeting started or stopped and how many lines it had); a stopped meeting's
@@ -106,8 +106,8 @@ type meetRun struct {
 	v      *voiceState
 	start  time.Time
 	call   string // started by itself for this call app's call ("Zoom"; "": by hand)
-	model  string // the model reading it (config.SpeechLight or SpeechHeavy)
-	why    string // the heavy model is chosen but the light one reads: why
+	model  string // the model reading it (an id of voice.Models)
+	why    string // another model is chosen but the light one reads: why
 	eng    voiceEngine
 	heavy  heavyReader     // nil: the light model reads
 	ctx    context.Context // ends when it stops
@@ -220,8 +220,8 @@ func (v *voiceState) meetOpen(c config.Voice) (*meetRun, error) {
 	}
 	r.mic = &voice.Cutter{VAD: r.micVAD, Who: voice.Me, Out: r.queue}
 	if c.Heavy() {
-		if r.heavy, r.why = v.heavyAcquire(); r.heavy != nil {
-			r.model = config.SpeechHeavy
+		if r.heavy, r.why = v.heavyAcquire(c.Speech()); r.heavy != nil {
+			r.model = c.Speech()
 		}
 	}
 	return r, nil
@@ -583,14 +583,14 @@ func (r *meetRun) prompt(conv claudeConv, q string) string {
 // meetView is the meeting's state for Settings (GET /api/voice's meeting).
 type meetView struct {
 	Supported bool       `json:"supported"`
-	Auto      bool       `json:"auto"`       // a call starts one by itself (config voice.meeting.autoOff unset)
+	Auto      bool       `json:"auto"`       // calls are watched for (AutoMode isn't off; for older dashboards)
 	Hotkey    bool       `json:"hotkey"`     // the quick launcher's hotkey asks for an answer (voice.meeting.hotkeyOff unset)
 	HotkeyKey string     `json:"hotkeyName"` // that hotkey ("Alt+Space"; "": none is registered)
 	On        bool       `json:"on"`
 	Call      string     `json:"call,omitempty"`    // it started by itself for this app's call
 	Reading   string     `json:"reading,omitempty"` // the model reading the meeting now
 	Sound     bool       `json:"sound"`             // the PC's sound is heard (else the microphone only)
-	Note      string     `json:"note,omitempty"`    // the heavy model is chosen but the light one reads: why
+	Note      string     `json:"note,omitempty"`    // another model is chosen but the light one reads: why
 	Since     *time.Time `json:"since,omitempty"`
 	Lines     int        `json:"lines"`
 	Dropped   int        `json:"dropped"` // stretches dropped because reading fell behind
@@ -605,13 +605,14 @@ type meetView struct {
 	Recording    string `json:"recording,omitempty"` // this meeting's: asking | on | skipped | failed
 	RecWhy       string `json:"recordingError,omitempty"`
 	RecFolder    string `json:"recordingFolder,omitempty"`
+	AutoMode     string `json:"autoMode"` // what a call does: off | ask | start (config voice.meeting.auto)
 }
 
 func (v *voiceState) meetView() meetView {
 	c := v.s.cfg.Get().Voice.Meeting
 	mv := meetView{Supported: meetSupported(), Auto: c.AutoOn(), Hotkey: c.HotkeyOn(), HotkeyKey: v.s.launcherKeyName(),
 		Record: c.Record, Ask: c.AskOn(), Consent: c.Consent, ConsentDef: config.DefaultMeetConsent, KeepDays: c.Keep(),
-		Instructions: c.Instructions, Folder: recDataDir()}
+		Instructions: c.Instructions, Folder: recDataDir(), AutoMode: c.AutoMode()}
 	if d := v.notesDir(); d != "" {
 		mv.Folder = filepath.Join(d, recMeetings)
 	}

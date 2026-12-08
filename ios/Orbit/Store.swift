@@ -74,6 +74,8 @@ final class Store: ObservableObject {
     @Published var toast: String?
     @Published var pendingLink: PairLink?
     @Published var busy: Set<String> = [] // "<deviceId>/<action>"
+    /// The home network link (PROTOCOL 20.1): its switch, each PC's address and key, where PCs answered.
+    let home = HomeNetwork()
     /// The first page (permissions and privacy) has been seen.
     @Published var welcomeDone: Bool {
         didSet { defaults.set(welcomeDone, forKey: "welcomeDone") }
@@ -121,8 +123,19 @@ final class Store: ObservableObject {
         defaults.set(try? JSONEncoder().encode(health), forKey: "health")
     }
 
+    /// The client for a paired PC: over the home network when it answered there in the last minute, when Tailscale
+    /// is off or when it was paired without Tailscale (and the home network can reach it now); else over Tailscale.
     func client(_ a: PairedAgent) -> AgentClient {
+        if home.preferred(a.id) || !tailscaleUp || !Tailnet.isTailnet(a.host), let c = homeClient(a) { return c }
+        return tailscaleClient(a)
+    }
+
+    func tailscaleClient(_ a: PairedAgent) -> AgentClient {
         AgentClient(host: a.host, port: a.port, token: TokenStore.get(a.id), name: a.name)
+    }
+
+    func homeClient(_ a: PairedAgent) -> AgentClient? {
+        home.client(for: a, token: TokenStore.get(a.id))
     }
 
     func agent(_ id: String) -> PairedAgent? { agents.first { $0.id == id } }
@@ -160,18 +173,61 @@ final class Store: ObservableObject {
                         code: code.trimmingCharacters(in: .whitespaces))
     }
 
+    /// Redeems the code at the PC: over Tailscale when the link has a tailnet address, else (or when Tailscale can't
+    /// reach it) over the home network, TLS pinned to the key in the link (PROTOCOL 20.3), so the code and the
+    /// answer's token never go to another device.
     func pair(_ link: PairLink) async throws {
         let req = PairRequest(code: link.code, id: phoneId, name: phoneName, kind: "phone", os: "ios")
-        let res = try await AgentClient(host: link.host, port: link.port, name: link.name).pair(req)
+        var res: PairResponse?
+        var overHome = false
+        var failure: Error?
+        if Tailnet.isTailnet(link.host) {
+            do {
+                res = try await AgentClient(host: link.host, port: link.port, name: link.name).pair(req)
+            } catch {
+                // The PC answered (wrong code, refused): don't try it again another way.
+                if let e = error as? APIError, e.status != nil { throw e }
+                failure = error
+            }
+        }
+        if res == nil, let pin = link.pin, let lport = link.lanPort {
+            let ips = Lan.reachable(link.lanIPs, Lan.currentNets())
+            if ips.isEmpty && failure == nil {
+                failure = APIError(message: "Connect this iPhone to the same Wi-Fi as \(link.name), then scan the code again.", kind: .unreachable)
+            }
+            for ip in ips where res == nil {
+                do {
+                    res = try await HomeNetwork.client(ip: ip, port: lport, pin: pin, token: nil, name: link.name).pair(req)
+                    overHome = true
+                } catch {
+                    if let e = error as? APIError, e.status != nil { throw e }
+                    failure = error
+                }
+            }
+        }
+        guard let res else {
+            throw failure ?? APIError(message: PairLink.explain(.noTailscale), kind: .badAddress)
+        }
+        guard res.agentId == link.id else {
+            throw APIError(message: "\(link.name) answered as a different device. Show a new code on the PC.", kind: .badAnswer)
+        }
         guard PairLink.validID(res.agentId), TokenStore.set(res.token, for: res.agentId) else {
             throw APIError(message: "This iPhone couldn't save the pairing. Try again.", kind: .badAnswer)
         }
-        let a = PairedAgent(id: res.agentId, name: res.agentName, host: link.host, port: link.port)
+        // A code without a Tailscale address (home network pairing) keeps the Tailscale address already known.
+        let old = agent(res.agentId)
+        let keep = link.host.isEmpty ? old.flatMap { Tailnet.isTailnet($0.host) ? $0 : nil } : nil
+        let a = PairedAgent(id: res.agentId, name: res.agentName, host: keep?.host ?? link.host, port: keep?.port ?? link.port)
         agents.removeAll { $0.id == a.id }
         agents.append(a)
         health.paired(a.id)
+        home.learn(a.id, from: link)
+        // Paired over the home network without a Tailscale address: that is the only way to reach it, so turn it on.
+        let homeOn = overHome && !Tailnet.isTailnet(a.host) && !home.enabled
+        if homeOn { home.enabled = true }
+        if overHome { home.remember(a.id, overHome: true) }
         save()
-        toast = "Paired with \(a.name)"
+        toast = homeOn ? "Paired with \(a.name) · Home network turned on" : "Paired with \(a.name)"
         await refresh(force: true)
     }
 
@@ -182,6 +238,7 @@ final class Store: ObservableObject {
         scenes.removeAll { $0.agentId == a.id }
         agentItems.removeAll { $0.agentId == a.id }
         health.forget(a.id)
+        home.forget(a.id)
         save()
     }
 
@@ -193,6 +250,11 @@ final class Store: ObservableObject {
         var msgs: [Msg] = []
         var scenes: [SceneInfo]?
         var agentMsgs: [AgentMsg]?
+        /// The devices came over the home network (nil: no step answered).
+        var overHome: Bool?
+        /// The PC's `connect` (PROTOCOL 20.3) and whether it was asked for this time.
+        var connect: ConnectInfo?
+        var statusRead = false
     }
 
     /// force: a pull to refresh or a new pairing — PCs that answered 429 are asked again and agent messages are
@@ -200,7 +262,7 @@ final class Store: ObservableObject {
     func refresh(force: Bool = false) async {
         checkTailscale()
         guard !agents.isEmpty, !refreshing else { return }
-        guard tailscaleUp else {
+        guard tailscaleUp || home.enabled else {
             lastError = AgentClient.tailscaleOffText
             return
         }
@@ -215,12 +277,39 @@ final class Store: ObservableObject {
         var results: [Fetched] = []
         await withTaskGroup(of: Fetched.self) { g in
             for a in paired {
-                let c = client(a)
+                // Tailscale first, then the home network (PROTOCOL 20.4); the home network first while it answered
+                // lately or Tailscale is off.
+                let ts = Tailnet.isTailnet(a.host) ? tailscaleClient(a) : nil
+                let lan = homeClient(a)
+                let steps = (home.preferred(a.id) || !tailscaleUp ? [lan, ts] : [ts, lan]).compactMap { $0 }
+                let noRoute = APIError(message: home.enabled ? "\(a.name) isn't on this network. Join its Wi-Fi or connect Tailscale."
+                                       : "Turn on Home network in Settings to reach \(a.name).", kind: .unreachable)
+                let wantStatus = home.statusDue(a.id, now: now)
                 g.addTask {
-                    try? await c.report(rep)
-                    var f: Fetched
-                    do { f = Fetched(agent: a, devices: .success(try await c.devices().devices)) } catch {
-                        return Fetched(agent: a, devices: .failure(error))
+                    var f = Fetched(agent: a, devices: .failure(noRoute))
+                    var shown: Error?
+                    var c = steps.first ?? AgentClient(host: a.host, port: a.port)
+                    for step in steps {
+                        c = step
+                        try? await c.report(rep)
+                        do {
+                            f.devices = .success(try await c.devices().devices)
+                            f.overHome = c.pin != nil
+                            shown = nil
+                            break
+                        } catch {
+                            // The PC answered (refused, unpaired): that is the answer, whichever way it came.
+                            if let e = error as? APIError, e.status != nil { shown = e; break }
+                            // Otherwise Tailscale's failure is the one shown when it was tried and is on (PROTOCOL 20.4).
+                            let tsOn = c.pin == nil && (error as? APIError)?.kind != .tailscaleOff
+                            if shown == nil || tsOn || (shown as? APIError)?.kind == .tailscaleOff { shown = error }
+                        }
+                    }
+                    if let shown { f.devices = .failure(shown) }
+                    guard case .success = f.devices else { return f }
+                    if wantStatus {
+                        f.statusRead = true
+                        f.connect = (try? await c.connectInfo())?.connect
                     }
                     // Optional parts: a PC that denies this iPhone "scenes" or "notify" just has none.
                     f.msgs = (try? await c.inbox()) ?? []
@@ -253,6 +342,9 @@ final class Store: ObservableObject {
                 if !health.needsPair.contains(agent.id) { errors.append(e.localizedDescription) }
             case .success(let list):
                 health.record(agent.id, nil, now: now)
+                if let overHome = f.overHome { home.remember(agent.id, overHome: overHome, now: now) }
+                // Only a status over Tailscale may change the PC's key; over the home network only its addresses.
+                if f.statusRead { home.learn(agent.id, f.connect, trusted: f.overHome == false, now: now) }
                 for d in list where d.id != phoneId && !(d.hidden ?? false) {
                     if let old = byId[d.id] {
                         // An agent describes itself best; otherwise prefer the copy that is online.

@@ -33,6 +33,7 @@ var sherpa struct {
 var sherpaFuncs = []string{
 	"SherpaOnnxCreateOfflineRecognizer", "SherpaOnnxDestroyOfflineRecognizer", "SherpaOnnxCreateOfflineStream",
 	"SherpaOnnxDestroyOfflineStream", "SherpaOnnxAcceptWaveformOffline", "SherpaOnnxDecodeOfflineStream",
+	"SherpaOnnxOfflineStreamSetOption",
 	"SherpaOnnxGetOfflineStreamResult", "SherpaOnnxDestroyOfflineRecognizerResult",
 	"SherpaOnnxCreateVoiceActivityDetector", "SherpaOnnxDestroyVoiceActivityDetector",
 	"SherpaOnnxVoiceActivityDetectorAcceptWaveform", "SherpaOnnxVoiceActivityDetectorEmpty",
@@ -86,25 +87,43 @@ func at(p uintptr, off uintptr) unsafe.Pointer {
 }
 
 // SherpaOnnxOfflineRecognizerConfig: its size and the fields set here (the rest stay zero = the library's
-// defaults). Both models run on one thread: with two, the runtime's second thread spins for about a third of a second after every
-// reading, so a reading of 3 s cost about 0.43 s of CPU instead of 0.08 s (measured on an i7-13700KF), for 25 ms less
-// wait; with continuous speech the whole listener took about 55% of a core with two threads and about 11% with one.
+// defaults). The Parakeet models run on one thread (Model.threads): with two, the runtime's second thread spins for
+// about a third of a second after every reading, so a reading of 3 s cost about 0.43 s of CPU instead of 0.08 s
+// (measured on an i7-13700KF), for 25 ms less wait; with continuous speech the whole listener took about 55% of a core
+// with two threads and about 11% with one. That cost is per reading, and the light model reads many times a second
+// while someone speaks. A Whisper model reads only a finished stretch (one reading per command or meeting stretch, one
+// at a time: heavyGate in the server), so its four threads' spin after each is a fraction of a second of CPU once per
+// stretch, against readings three times quicker than on one thread.
 const (
-	recSize          = 624
-	recSampleRate    = 0   // feat_config.sample_rate   int32
-	recFeatureDim    = 4   // feat_config.feature_dim   int32
-	recTransEncoder  = 8   // model_config.transducer.encoder  char* (the heavy model)
-	recTransDecoder  = 16  // model_config.transducer.decoder  char*
-	recTransJoiner   = 24  // model_config.transducer.joiner   char*
-	recNemoCtcModel  = 40  // model_config.nemo_ctc.model  char* (the light model)
-	recTokens        = 104 // model_config.tokens       char*
-	recNumThreads    = 112 // model_config.num_threads  int32
-	recProvider      = 120 // model_config.provider     char*
-	recModelType     = 128 // model_config.model_type   char*
-	recDecoding      = 528 // decoding_method           char*
-	recMaxActive     = 536 // max_active_paths          int32
-	recognizeThreads = 1
+	recSize            = 624
+	recSampleRate      = 0  // feat_config.sample_rate   int32
+	recFeatureDim      = 4  // feat_config.feature_dim   int32
+	recTransEncoder    = 8  // model_config.transducer.encoder  char* (Parakeet 0.6B)
+	recTransDecoder    = 16 // model_config.transducer.decoder  char*
+	recTransJoiner     = 24 // model_config.transducer.joiner   char*
+	recNemoCtcModel    = 40 // model_config.nemo_ctc.model  char* (the light model)
+	recWhisperEncoder  = 48 // model_config.whisper.encoder   char*
+	recWhisperDecoder  = 56 // model_config.whisper.decoder   char*
+	recWhisperLanguage = 64 // model_config.whisper.language  char*
+	recWhisperTask     = 72 // model_config.whisper.task      char*
+	// model_config.whisper.tail_paddings, enable_token_timestamps and enable_segment_timestamps (int32 at 80, 84, 88)
+	// stay 0: the library's defaults
+	recTokens     = 104 // model_config.tokens       char*
+	recNumThreads = 112 // model_config.num_threads  int32
+	recProvider   = 120 // model_config.provider     char*
+	recModelType  = 128 // model_config.model_type   char*
+	recDecoding   = 528 // decoding_method           char*
+	recMaxActive  = 536 // max_active_paths          int32
 )
+
+// whisperLongest is the most a Whisper model reads at once: it reads 30 s windows and drops what's beyond (sherpa-onnx
+// keeps 29.5 s); a longer clip is read in pieces.
+const whisperLongest = Rate * 28
+
+// whisperTokens is the most words-and-punctuation pieces a Whisper reading may have per second of audio (the stream
+// option max_tokens_per_second): the library's 6 cut "you can jiggery-pokery it around and make it work" (3.2 s) short
+// of its last word on Windows; it only bounds a reading that loops on a phrase.
+const whisperTokens = "12"
 
 // vadConfig is SherpaOnnxVadModelConfig (88 bytes).
 type vadConfig struct {
@@ -140,9 +159,11 @@ const (
 
 // Engine is the loaded speech model. Safe for concurrent use (one reading at a time).
 type Engine struct {
-	mu  sync.Mutex
-	rec uintptr
-	vad string // the voice detector's model file ("" = none: the heavy model)
+	mu      sync.Mutex
+	rec     uintptr
+	vad     string // the voice detector's model file ("" = none: a model of the catalogue other than the light one)
+	longest int    // the most it reads at once (0 = any length)
+	whisper bool
 }
 
 // Load loads the runtime and the speech model (under a second; about 250 MB of memory).
@@ -150,22 +171,34 @@ func Load(p Paths) (*Engine, error) {
 	if strings.ContainsRune(p.Model+p.Tokens+p.VAD, 0) {
 		return nil, errors.New("bad model path")
 	}
-	return load(p.Runtime, p.VAD, map[uintptr]string{recNemoCtcModel: p.Model, recTokens: p.Tokens})
+	return load(p.Runtime, p.VAD, 1, map[uintptr]string{recNemoCtcModel: p.Model, recTokens: p.Tokens})
 }
 
-// LoadHeavy loads the runtime and the heavy speech model for meetings (PROTOCOL 49.8; Parakeet TDT 0.6B v2, a NeMo
-// transducer): a few seconds and about 1.1 GB of memory. It has no voice detector (NewVAD fails).
-func LoadHeavy(p Paths) (*Engine, error) {
-	if strings.ContainsRune(p.Heavy, 0) {
+// LoadModel loads the runtime (from runtimeDir) and a model of the catalogue other than the light one from its folder
+// (m.Folder): a few seconds, and m.Memory. It has no voice detector (NewVAD fails).
+func LoadModel(runtimeDir string, m Model, folder string) (*Engine, error) {
+	if strings.ContainsRune(runtimeDir+folder, 0) {
 		return nil, errors.New("bad model path")
 	}
-	f := func(i int) string { return filepath.Join(p.Heavy, HeavyFiles[i]) }
-	return load(p.Runtime, "", map[uintptr]string{recTransEncoder: f(0), recTransDecoder: f(1), recTransJoiner: f(2),
-		recTokens: f(3), recModelType: "nemo_transducer"})
+	f := func(i int) string { return filepath.Join(folder, m.Files[i]) }
+	switch m.Kind {
+	case KindNemoTransducer: // Parakeet TDT 0.6B v2
+		return load(runtimeDir, "", m.threads, map[uintptr]string{recTransEncoder: f(0), recTransDecoder: f(1),
+			recTransJoiner: f(2), recTokens: f(3), recModelType: "nemo_transducer"})
+	case KindWhisper:
+		e, err := load(runtimeDir, "", m.threads, map[uintptr]string{recWhisperEncoder: f(0), recWhisperDecoder: f(1),
+			recTokens: f(2), recWhisperLanguage: "en", recWhisperTask: "transcribe"})
+		if e != nil {
+			e.longest, e.whisper = whisperLongest, true
+		}
+		return e, err
+	}
+	return nil, fmt.Errorf("%s isn't loaded on its own", m.Name)
 }
 
-// load makes a recogniser with the given strings set (by offset) and the settings both models share.
-func load(runtimeDir, vad string, set map[uintptr]string) (*Engine, error) {
+// load makes a recogniser with the given strings set (by offset), threads, and the settings all models share (Whisper
+// takes its own number of mel bins from the model whatever feature_dim says).
+func load(runtimeDir, vad string, threads int32, set map[uintptr]string) (*Engine, error) {
 	if err := loadRuntime(runtimeDir); err != nil {
 		return nil, err
 	}
@@ -185,7 +218,7 @@ func load(runtimeDir, vad string, set map[uintptr]string) (*Engine, error) {
 	for off, v := range set {
 		*(**byte)(unsafe.Add(base, off)) = c(v)
 	}
-	*(*int32)(unsafe.Add(base, recNumThreads)) = recognizeThreads
+	*(*int32)(unsafe.Add(base, recNumThreads)) = threads
 	*(**byte)(unsafe.Add(base, recProvider)) = c("cpu")
 	*(**byte)(unsafe.Add(base, recDecoding)) = c("greedy_search")
 	*(*int32)(unsafe.Add(base, recMaxActive)) = 4
@@ -198,7 +231,8 @@ func load(runtimeDir, vad string, set map[uintptr]string) (*Engine, error) {
 	return &Engine{rec: h, vad: vad}, nil
 }
 
-// Transcribe writes down the speech in samples (16 kHz mono, -1..1): about 25 ms for a second of speech.
+// Transcribe writes down the speech in samples (16 kHz mono, -1..1): about 25 ms for a second of speech with the
+// light model. A clip longer than the model reads at once is read in equal pieces, joined.
 func (e *Engine) Transcribe(samples []float32) (string, error) {
 	if len(samples) == 0 {
 		return "", nil
@@ -208,11 +242,37 @@ func (e *Engine) Transcribe(samples []float32) (string, error) {
 	if e.rec == 0 {
 		return "", errors.New("the speech model is closed")
 	}
+	if e.longest == 0 || len(samples) <= e.longest {
+		return e.read(samples)
+	}
+	n := (len(samples) + e.longest - 1) / e.longest
+	var parts []string
+	for i := range n {
+		t, err := e.read(samples[i*len(samples)/n : (i+1)*len(samples)/n])
+		if err != nil {
+			return "", err
+		}
+		if t != "" {
+			parts = append(parts, t)
+		}
+	}
+	return strings.Join(parts, " "), nil
+}
+
+// read reads one clip (e.mu held).
+func (e *Engine) read(samples []float32) (string, error) {
 	st := call("SherpaOnnxCreateOfflineStream", e.rec)
 	if st == 0 {
 		return "", errors.New("the speech model failed")
 	}
 	defer call("SherpaOnnxDestroyOfflineStream", st)
+	if e.whisper {
+		key, _ := cstr("max_tokens_per_second")
+		val, _ := cstr(whisperTokens)
+		call("SherpaOnnxOfflineStreamSetOption", st, uintptr(unsafe.Pointer(key)), uintptr(unsafe.Pointer(val)))
+		runtime.KeepAlive(key)
+		runtime.KeepAlive(val)
+	}
 	call("SherpaOnnxAcceptWaveformOffline", st, Rate, uintptr(unsafe.Pointer(&samples[0])), uintptr(len(samples)))
 	runtime.KeepAlive(samples)
 	call("SherpaOnnxDecodeOfflineStream", e.rec, st)

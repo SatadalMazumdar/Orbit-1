@@ -1,17 +1,24 @@
 # Orbit name and official releases
 
 Orbit's source code is free software under the **GNU General Public License v3.0 or later** ([LICENSE](LICENSE)). You
-may use, study, change and share it under that license.
+may use, study, change and share it under that license. The iPhone app may also be published through Apple's App
+Store and TestFlight under the additional permission in [LICENSE-APPSTORE.md](LICENSE-APPSTORE.md).
 
 The license covers the code. It does **not** cover:
 
 - **The name "Orbit"** as the name of this app, together with its logo and icons in `design/` and `agent/assets/`
-  when they identify the official app.
+  when they identify the official app. "Orbit" is an unregistered mark of the maintainer, used for this app since
+  its first public release; it is not a registered trademark.
 - **Official signed releases**: the builds published on this repository's GitHub Releases page and in the official
-  store listings (Microsoft Store, Google Play), signed with the maintainer's keys: the Android app
-  signing key and the Apple / Microsoft signing identities.
+  store listings (Microsoft Store, Google Play, Apple's App Store and TestFlight), signed with the maintainer's keys:
+  the Android app signing key and the Apple / Microsoft signing identities.
 
-These belong to the maintainer of the official Orbit repository.
+These belong to the maintainer of the official Orbit repository. The name, and the logo as the mark of the official app,
+may not be used to sell or advertise a product or service, other than referring to Orbit itself as described below.
+
+**Official** means built from this repository and published by the maintainer: on this repository's Releases page
+or in a store listing the maintainer runs, signed with the maintainer's keys. Anything else, including an unchanged
+build from someone else, is not the official app.
 
 The logo's drawing is Lucide's "orbit" icon (ISC licence, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)), so
 the icon itself stays free for anyone under that licence. What is reserved is using it, with or without the name, to
@@ -20,7 +27,8 @@ present a build as the official Orbit app.
 ## Other companies' names
 
 Orbit names other products only to say what it works with or compares itself to: Tailscale, Claude and Claude Code,
-Windows, macOS, Android, iPhone, Google's Find Hub, VB-CABLE and others. They are trademarks of their owners. Orbit
+Windows, macOS, Android, iPhone, Apple's App Store and TestFlight, Microsoft Store, Google Play, Google's Find Hub,
+VB-CABLE and others. They are trademarks of their owners. Orbit
 is an independent project, not affiliated with or endorsed by any of them.
 
 ## What this means for forks
@@ -39,6 +47,9 @@ repository):
    (`ORBIT_URL`).
 4. Keep the GPL obligations: ship the license, give your users the source of your version, and keep the existing
    copyright and license notices.
+5. **Apple's App Store and TestFlight** are open to forks of the iPhone app under
+   [LICENSE-APPSTORE.md](LICENSE-APPSTORE.md), with your own name, logo, bundle identifier and Apple developer
+   account.
 
 ## What you can do without asking
 

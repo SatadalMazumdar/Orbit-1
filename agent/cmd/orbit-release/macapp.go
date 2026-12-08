@@ -265,9 +265,11 @@ const infoPlistTmpl = `<?xml version="1.0" encoding="UTF-8"?>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Orbit reads and controls what Music or Spotify is playing, and asks System Events to shut down or restart when you choose that from your phone.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Orbit shows which of your Bluetooth accessories are connected to this Mac.</string>
+	<string>Orbit reaches your phone over Bluetooth when there is no network, and shows which of your Bluetooth accessories are connected to this Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Orbit finds your phone and talks to it over your local network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Orbit uses your microphone only when you send it to another computer as a remote mic.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>Orbit records where your Mac is when you turn on Location in Orbit's settings, so you can find it from your other devices.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

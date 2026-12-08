@@ -96,10 +96,8 @@
     </div>
   {/if}
 </div>
-{#if !mac}
-  <div class="row"><span class="grow">Show the time<small>The tucked-away bar shows the clock. Off: only the small bar.</small></span>
-    <button type="button" class="switch" role="switch" aria-checked={isl.showTime} aria-label="Show the time" onclick={() => set({ showTime: !isl.showTime }, isl.showTime ? 'Time off the island' : 'Time on the island')}></button></div>
-{/if}
+<div class="row"><span class="grow">Show the time<small>{#if mac}The clock shows beside the notch (a small pill on other displays). Off: nothing until the island opens.{:else}The tucked-away bar shows the clock. Off: only the small bar.{/if}</small></span>
+  <button type="button" class="switch" role="switch" aria-checked={isl.showTime} aria-label="Show the time" onclick={() => set({ showTime: !isl.showTime }, isl.showTime ? 'Time off the island' : 'Time on the island')}></button></div>
 <div class="row"><span class="grow">Try it<small>Shows a sample card on this PC’s island for a few seconds.</small></span>
   <button type="button" class="btn sm press" disabled={trying || !isl.media} onclick={tryIt}>Try it</button></div>
 

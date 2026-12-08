@@ -97,7 +97,7 @@ func TestRenderMediaIslandFrames(t *testing.T) {
 	meeting := IslandCard{ID: "meet:1", Kind: "meeting", Title: "Standup in 5 min", Text: "10:00 – 10:15 · Google Meet",
 		Ends:    now.Add(4*time.Minute + 59*time.Second + 500*time.Millisecond),
 		Buttons: []IslandButton{{ID: "join", Label: "Join", Primary: true}, {ID: "snooze", Label: "Snooze 2 min"}}}
-	timer := IslandCard{ID: "timer:a", Kind: "timer", Title: "Focus 2/4 · Write report", Text: "Pomodoro",
+	timer := IslandCard{ID: "timer:a", Kind: "timer", Title: "Focus 2/4 · Write report", Text: "Focus timer",
 		Ends: now.Add(24*time.Minute + 13*time.Second + 500*time.Millisecond), Accent: "live",
 		Buttons: []IslandButton{{ID: "pause", Label: "Pause"}, {ID: "add", Label: "+5 min"}, {ID: "stop", Label: "Stop"}}}
 	steps := []string{"Placed", "Preparing", "On the way", "Arriving", "Delivered"}

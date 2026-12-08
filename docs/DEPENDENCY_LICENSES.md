@@ -180,6 +180,8 @@ Orbit binary; `THIRD_PARTY_NOTICES.md` credits each of them.
 | Parakeet TDT-CTC 110M (light speech model) | `sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8` | CC-BY-4.0 (NVIDIA NeMo and Suno.ai) | voice commands |
 | Silero VAD | v5, `silero_vad_v5.onnx` | MIT (Silero Team) | voice commands |
 | Parakeet TDT 0.6B v2 (heavy speech model) | `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` | CC-BY-4.0 (NVIDIA) | meetings, on request |
+| Whisper large-v3, large-v3-turbo (speech models) | `sherpa-onnx-whisper-large-v3`, `sherpa-onnx-whisper-turbo` | MIT (OpenAI); ONNX export by sherpa-onnx (Apache-2.0) | on request only; never bundle |
+| Whisper distil-large-v3.5 (speech model) | `sherpa-onnx-whisper-distil-large-v3.5` | MIT (Hugging Face, Distil-Whisper); ONNX export by sherpa-onnx (Apache-2.0) | on request only; never bundle |
 | Supertonic 3 (natural voice) | `sherpa-onnx-supertonic-3-tts-int8-2026-05-11` | model OpenRAIL-M (use restrictions, not free software); code MIT (Supertone Inc.) | on request only; the dashboard names the licence before the download; never bundle it. The `LICENSE` file Orbit keeps from the export is the MIT code licence, not the model's |
 
 The Linux AppImage also starts with the [AppImage type2-runtime](https://github.com/AppImage/type2-runtime), which
@@ -455,6 +457,11 @@ The Swift sources import only Apple frameworks (`Foundation`, `SwiftUI`, `UIKit`
 (system-provided, not bundled; usable only in apps for Apple platforms, and the Apple-product symbols such as
 `iphone`, `ipad` and `applewatch` only for those products, so device rows use generic ones). No custom fonts are
 bundled. XcodeGen (MIT) is a build tool only. Nothing to flag.
+
+Apple's App Store and TestFlight terms restrict copying and devices, which GPL-3.0 section 10 would not allow a
+distributor to add. [LICENSE-APPSTORE.md](../LICENSE-APPSTORE.md) gives a section 7 additional permission for the
+iPhone app (`ios/`) so that it, and forks of it, may be published there; contributions to `ios/` are accepted under
+it (`CONTRIBUTING.md`). It covers no other part of Orbit.
 
 ## Vendored and copied code
 

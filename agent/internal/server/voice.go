@@ -260,7 +260,7 @@ func (v *voiceState) manage(ctx context.Context) {
 		switch {
 		case key != "" && !voice.Installed(voiceDir()):
 			key = ""
-		case key != "" && c.Heavy() && heavyInstalled(): // the heavy model was installed: the listener loads it
+		case key != "" && c.Heavy() && heavyInstalled(c.Speech()): // the chosen model was installed: the listener loads it
 			key += "\x00installed"
 		}
 		if key != cur {
@@ -294,8 +294,8 @@ func (v *voiceState) listen(ctx context.Context) {
 		return
 	}
 	defer v.release()
-	if v.s.cfg.Get().Voice.Heavy() { // loaded while voice is on: the final reading of what's said to Orbit (49.1)
-		if h, why := v.heavyAcquire(); h != nil {
+	if c := v.s.cfg.Get().Voice; c.Heavy() { // loaded while voice is on: the final reading of what's said to Orbit (49.1)
+		if h, why := v.heavyAcquire(c.Speech()); h != nil {
 			defer v.heavyRelease()
 		} else {
 			logf("voice: %s", why)
@@ -324,8 +324,9 @@ func (v *voiceState) listenOnce(ctx context.Context, eng voiceEngine) error {
 		return err
 	}
 	defer vad.Close()
-	// each packet says whether Orbit was speaking aloud when it was captured: the listener may be behind
-	pcm := make(chan voicePacket, 512)
+	// each packet says whether Orbit was speaking aloud when it was captured: the listener may be behind (about 20 s of
+	// the capture's 10 ms packets: a slow model's reading of a command, up to 10 s, drops nothing)
+	pcm := make(chan voicePacket, 2048)
 	st, err := audioCapture(c.Mic, func(b []byte) {
 		select {
 		case pcm <- voicePacket{b, v.talkPlaying()}:
@@ -647,8 +648,9 @@ type voiceView struct {
 	Off      []string              `json:"off"`
 	Custom   []config.VoiceCommand `json:"custom"`
 	Mid      bool                  `json:"mid"`     // "Orbit, <command>" in the middle of speech runs (config's nil = on)
-	Model    string                `json:"model"`   // the speech model chosen: light | heavy (49.1)
-	Heavy    heavyView             `json:"heavy"`   // the heavy model: installed, loaded, why it doesn't read
+	Model    string                `json:"model"`   // the speech model chosen: an id of voice.Models (49.1)
+	Models   []modelView           `json:"models"`  // the catalogue: each one's cost and state here
+	Heavy    heavyView             `json:"heavy"`   // Parakeet 0.6B's part of models, as older dashboards read it
 	Targets  []voiceTargetView     `json:"targets"` // what a voice command can run (the custom-command picker)
 	Status   voiceStatus           `json:"status"`
 	Commands []voice.Command       `json:"commands"`
@@ -706,11 +708,8 @@ func (s *Server) voiceView() voiceView {
 	if voice.Supported() {
 		cl.Found, cl.Version = s.voice().claudeStatus()
 	}
-	model := config.SpeechLight
-	if c.Heavy() {
-		model = config.SpeechHeavy
-	}
-	return voiceView{Voice: c, Aliases: c.Aliases, Off: c.Off, Custom: c.Custom, Mid: c.MidOn(), Model: model, Heavy: s.voice().heavyView(),
+	models := s.voice().modelViews()
+	return voiceView{Voice: c, Aliases: c.Aliases, Off: c.Off, Custom: c.Custom, Mid: c.MidOn(), Model: c.Speech(), Models: models, Heavy: heavyOf(models),
 		Targets: ts, Status: s.voice().status(), Commands: voice.Commands, Prompts: voice.Prompts, Download: voice.DownloadSize(), Claude: cl,
 		Meeting: s.voice().meetView()}
 }
@@ -725,7 +724,7 @@ type voicePut struct {
 	MicName    *string   `json:"micName"`
 	AllowSleep *bool     `json:"allowSleep"`
 	Mid        *bool     `json:"mid"`   // "Orbit, <command>" in the middle of speech
-	Model      *string   `json:"model"` // the speech model: light | heavy
+	Model      *string   `json:"model"` // the speech model: an id of voice.Models
 	Off        *[]string `json:"off"`
 	Aliases    *[]string `json:"aliases"` // only a subset of the learned ones (forget some or all)
 	Custom     *[]struct {
@@ -744,7 +743,8 @@ type voicePut struct {
 		NatVoice   *string `json:"naturalVoice"`
 	} `json:"claude"` // asking Claude (PROTOCOL 49.7)
 	Meeting *struct {
-		Auto         *bool   `json:"auto"`         // a call starts one by itself
+		Auto         *bool   `json:"auto"`         // calls are watched for (older dashboards: true keeps or picks ask)
+		AutoMode     *string `json:"autoMode"`     // what a call does: off | ask | start (wins over auto)
 		Hotkey       *bool   `json:"hotkey"`       // the quick launcher's hotkey asks for an answer during one
 		Record       *bool   `json:"record"`       // record meetings (PROTOCOL 49.9)
 		Ask          *bool   `json:"ask"`          // … only after Start recording on the island
@@ -832,8 +832,13 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if m := in.Model; m != nil && *m != config.SpeechLight && *m != config.SpeechHeavy {
-		writeErr(w, http.StatusBadRequest, "the speech model is either light or heavy")
+	if m := in.Model; m != nil && !slices.Contains(config.SpeechModels, *m) {
+		writeErr(w, http.StatusBadRequest, "there's no such speech model")
+		return
+	}
+	if run := s.voice().meetNow(); in.Model != nil && *in.Model != config.SpeechLight && run != nil && run.heavy != nil &&
+		run.model != *in.Model { // one model besides the light one in memory: the meeting's stays till it ends
+		writeErr(w, http.StatusConflict, "stop the meeting first: it is read with "+modelName(run.model))
 		return
 	}
 	if m := in.Meeting; m != nil {
@@ -848,6 +853,10 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 			t := strings.TrimSpace(strings.ReplaceAll(*m.Instructions, "\r\n", "\n"))
 			m.Instructions = &t
 		}
+		if a := m.AutoMode; a != nil && *a != config.MeetAutoOff && *a != config.MeetAutoAsk && *a != config.MeetAutoStart {
+			writeErr(w, http.StatusBadRequest, "autoMode is off, ask or start")
+			return
+		}
 		if err := recConfigOK(m.Consent, m.Instructions, m.KeepDays); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
@@ -856,12 +865,17 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 	var bad string
 	_, err := s.cfg.Update(func(c *config.Config) error {
 		v := c.Voice
-		if m := in.Model; m != nil { // the heavy one may be chosen before it's installed: the light one reads till then
+		if m := in.Model; m != nil { // one may be chosen before it's installed: the light one reads till then
 			v.Model, v.Meeting.Model = *m, ""
 		}
 		if m := in.Meeting; m != nil {
-			if m.Auto != nil {
-				v.Meeting.AutoOff = !*m.Auto
+			switch {
+			case m.AutoMode != nil:
+				v.Meeting.SetAuto(*m.AutoMode)
+			case m.Auto != nil && !*m.Auto:
+				v.Meeting.SetAuto(config.MeetAutoOff)
+			case m.Auto != nil && !v.Meeting.AutoOn():
+				v.Meeting.SetAuto(config.MeetAutoAsk)
 			}
 			if m.Hotkey != nil {
 				v.Meeting.HotkeyOff = !*m.Hotkey

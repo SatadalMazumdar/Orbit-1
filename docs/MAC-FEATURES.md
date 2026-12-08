@@ -23,21 +23,25 @@ don't depend on the computer and work the same with a Mac.
 - ✅ Custom commands, Wake-on-LAN sending, wake routing, learned MACs
 - ⚠️ Waking a Mac by Wake-on-LAN: only with "Wake for network access" on, reliable mainly on Ethernet/desktops
 - ✅ Menu bar Lock / Sleep, "Lock all PCs"
-- ⚠️ Walk-away lock: phones rarely stay Bluetooth-connected to a Mac (no Orbit Bluetooth link on Mac), so it can misfire — leave off until tested
+- ⚠️ Walk-away lock: phones rarely stay Bluetooth-connected to a Mac unless Orbit's Bluetooth link (below; built, not yet tried on a real Mac) holds one open, so it can misfire — leave off until tested
 - ✅ Charge-limit reminder
 
 ## Media, volume & audio
 - ✅ Volume up/down/set, mute, "Mute this PC" toggle
 - ⚠️ Play/pause/next/previous/seek and Now playing of the Mac: Music and Spotify only (no public API for browsers, YouTube, other apps); album art for Music only; asks once per app
 - ⚠️ Pause media on an incoming call / media sync: Music and Spotify only
-- ⚠️ Audio devices: choose the Mac's output device ✅; microphones ❌
+- ⚠️ Audio devices: choose the Mac's output device ✅; microphones (the default input, `GET /api/audio`, `PUT /api/audio/default`): built, not yet tried on a real Mac
 - ✅ Island: lives in the notch (an invisible pill at the top centre on a display without one) on every display, opens when the pointer rests there or on a new song, auto-hide, swipe up to tuck away, settings inside it, opening style, snooze; play/pause flips on the click; Music and Spotify changes show at once; calls show in the card and fold beside the notch. No bar and no dragging on the Mac
+- ⚠️ Island clock ("Show the time", Settings → Island): built, not yet tried on a real Mac. Tucked away, the time
+  sits in a wing beside the notch (on a display without one, a small pill the menu bar's height), in the Mac's 12- or
+  24-hour setting; off, nothing shows until the island opens
 - ✅ Controlling other devices' media from the Mac
 
 ## Find, ring & location
 - ✅ Ring the Mac (looping sound + notification with Stop)
 - ✅ Find my phone from the menu bar, ⌃⌥O, palette
-- ❌ Ring headphones/speakers connected to the Mac (not built; Windows-only audio routing)
+- ⚠️ Ring headphones/speakers connected to the Mac: built, not yet tried on a real Mac (the find tone on that
+  device's own output through Audio Queue; the default output, volume and mute stay as they are)
 - ✅ Laptop location (asks once for Location)
 - ⚠️ "Last seen" location of an accessory that disconnected from the Mac: works only if location is on
 
@@ -61,7 +65,9 @@ don't depend on the computer and work the same with a Mac.
 - ⚠️ See / control the Mac from a phone or PC: asks for Screen Recording and Accessibility; uses an API Apple retired in the macOS 15 SDK (may show a recurring macOS alert; future macOS may break it)
 - ✅ Use the Mac to view/control another computer (window grows to ~85 %), consent dialog, "Screen shared · Stop" banner, control switch
 - ⚠️ Remote (phone as trackpad/keyboard for the Mac): needs Accessibility
-- ❌ Remote mic (virtual cable) in either direction
+- ⚠️ Remote mic (virtual cable) in either direction: built, not yet tried on a real Mac. Sending the Mac's mic asks
+  for Microphone; receiving needs a virtual cable you install yourself (BlackHole, free, GPL-3.0; VB-CABLE for Mac
+  or Loopback work too), made the default microphone while it plays. Orbit never installs a driver
 
 ## Voice, Ask Claude and meetings
 - ❌ Voice commands, Ask Claude (read aloud or not) and meetings: not built for the Mac. Possible: the speech runtime
@@ -73,9 +79,10 @@ don't depend on the computer and work the same with a Mac.
 ## Phone ↔ PC media links
 - ⚠️ A phone's screen on the Mac (over adb): the same code as Windows, with adb from Homebrew or the Android SDK;
   not yet run on a Mac
-- ❌ Phone as the Mac's microphone, the Mac's sound on the phone, the phone's sound on the Mac's speakers: Windows
-  only (a virtual audio cable and audio capture/playback built on Windows' audio APIs; the Mac would need a virtual
-  audio driver and Core Audio capture)
+- ⚠️ Phone as the Mac's microphone, the Mac's sound on the phone, the phone's sound on the Mac's speakers: built, not
+  yet tried on a real Mac. The phone's mic needs BlackHole (as above); the Mac's sound is captured with
+  ScreenCaptureKit (asks for Screen & System Audio Recording; macOS 15 may remind you monthly that Orbit records the
+  screen); the phone's sound plays on the default output through Audio Queue
 
 ## Day-to-day UX
 - ✅ Quick row, scenes (incl. Goodnight), command palette (⌘K), Undo, hold-to-confirm, inline feedback, shortcuts, onboarding, light/dark, reduced motion
@@ -99,6 +106,8 @@ don't depend on the computer and work the same with a Mac.
   `TAILSCALE_BE_CLI=1`; earlier builds opened the Tailscale app instead, so the Mac had no Tailscale address to
   listen on and phones couldn't reach it unless the Standalone app's CLI was installed) and Homebrew's `tailscale`
 - ✅ Home network (macOS may ask to allow incoming connections). A trusted network is recognised by its router's MAC and address range (`netstat -rn`, `arp -an`), not by `en0`; trusted before 4.9 → trust it once more in Settings → Connections. ⚠️ Not yet run on a real Mac (parsers tested with recorded output)
-- ❌ Bluetooth link to the phone (RFCOMM fallback) — not built for Mac yet
+- ⚠️ Bluetooth link to the phone (RFCOMM fallback): built, not yet tried on a real Mac. The same service, handshake
+  and limits as Windows (IOBluetooth: an SDP record and RFCOMM channel; a device not paired with the Mac is turned
+  away); asks for Bluetooth
 - ✅ Tailscale-only access + whois, per-device pairing/codes/QR, Allow/Ask/Deny, consent dialog, rate limits
 - ✅ Secrets encrypted with a Keychain key, same-user check for the dashboard, per-user control socket, locked-down web view, quarantine on received files

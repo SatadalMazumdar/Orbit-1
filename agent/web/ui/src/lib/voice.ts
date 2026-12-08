@@ -2,6 +2,7 @@
 // Settings → Voice commands (docs/PROTOCOL.md 49): "Orbit, pause", heard by an offline speech model on this PC, from
 // one chosen microphone. The model is downloaded once; training learns how this user's "Orbit" is heard.
 import { api, post } from './api';
+import type { MeetAuto } from './meetauto';
 
 export interface VoiceCommand { intent: string; label: string; phrases: string[] }
 export interface VoiceHeard { heard: string; intent: string; result: string; ok: boolean; at: string }
@@ -26,36 +27,38 @@ export interface VoiceClaude {
   speakEngine: SpeakEngine; naturalVoice: string; natural: NaturalVoice;
 }
 export const SPEAK_RATE = { min: -5, max: 5 };
-// SpeechModel is the speech model for everything voice reads (PROTOCOL 49.1): the light one alone, or the heavy one
-// too (a download of its own) for what runs and for meetings. heavy is that download; loaded: it's in memory now;
-// note: it's chosen, but the light one reads everything (not installed, or couldn't be loaded).
-export type SpeechModel = 'light' | 'heavy';
-export interface HeavyModel {
-  installed: boolean; installing: boolean; progress?: number; error?: string; downloadBytes: number; loaded: boolean; note?: string;
+// SpeechModel is the id of the speech model for everything voice reads (PROTOCOL 49.1): 'light' alone, or one of the
+// catalogue's others too (each a download of its own) for what runs and for meetings. SpeechModelView is one model of
+// the catalogue: what it is and costs (from the agent, never from this page) and its state on this PC; loaded: it's
+// in memory now; note: it's chosen, but the light one reads everything (not installed, or couldn't be loaded).
+export type SpeechModel = string;
+export interface SpeechModelView {
+  id: SpeechModel; name: string; kind: string; line: string; licence: string; downloadBytes: number; memoryBytes: number;
+  installed: boolean; installing: boolean; progress?: number; error?: string; chosen: boolean; loaded: boolean; note?: string;
 }
-// VoiceMeeting is listening to a meeting (PROTOCOL 49.8): never on after a restart. auto: a call starts it by itself
-// (call is then the app whose call did); hotkey: the quick launcher's hotkey (hotkeyName, '' when none is set) asks
-// for an answer during one. reading is the model reading the meeting now (note: why the light one does although the
-// heavy one is chosen); sound: the PC's sound is heard too, not only the microphone.
+// VoiceMeeting is listening to a meeting (PROTOCOL 49.8): never on after a restart. autoMode: what a call does
+// (meetauto.ts; auto: it isn't off; call is the app whose call started it); hotkey: the quick launcher's hotkey (hotkeyName, '' when none is set) asks
+// for an answer during one. reading is the model reading the meeting now (note: why the light one does although
+// another one is chosen); sound: the PC's sound is heard too, not only the microphone.
 // Recording (PROTOCOL 49.9): record (off by default), ask (wait for Start recording on the island), consent (the
 // message to copy; '' = consentDefault), keepDays (-1 never deleted), instructions (the owner's own, for Claude in
 // meetings), folder (where recordings go); recording is this meeting's (recordingFolder: where it goes).
 export type Recording = 'asking' | 'on' | 'skipped' | 'failed';
 export interface VoiceMeeting {
-  supported: boolean; auto: boolean; hotkey: boolean; hotkeyName: string; on: boolean; call?: string; reading?: SpeechModel;
+  supported: boolean; auto: boolean; autoMode?: MeetAuto; hotkey: boolean; hotkeyName: string; on: boolean; call?: string; reading?: SpeechModel;
   sound: boolean; note?: string; since?: string; lines: number; dropped: number;
   record: boolean; ask: boolean; consent: string; consentDefault: string; keepDays: number; instructions: string; folder: string;
   recording?: Recording; recordingError?: string; recordingFolder?: string;
 }
 export interface VoiceSettings {
   enabled: boolean; mic?: string; micName?: string; aliases: string[]; allowSleep?: boolean; mid: boolean; off: string[];
-  model: SpeechModel; heavy: HeavyModel;
+  model: SpeechModel; models: SpeechModelView[];
   custom: VoiceCustom[]; targets: VoiceTarget[]; claude: VoiceClaude; meeting: VoiceMeeting;
   status: VoiceStatus; commands: VoiceCommand[]; prompts: string[]; downloadBytes: number;
 }
 export type VoicePatch = Partial<Pick<VoiceSettings, 'enabled' | 'mic' | 'micName' | 'allowSleep' | 'mid' | 'off' | 'aliases' | 'model'>>
   & { custom?: { phrase: string; target: string }[]; claude?: Partial<Pick<VoiceClaude, 'enabled' | 'dir' | 'followUp' | 'model' | 'speak' | 'speakVoice' | 'speakRate' | 'speakEngine' | 'naturalVoice'>>;
-    meeting?: Partial<Pick<VoiceMeeting, 'auto' | 'hotkey' | 'record' | 'ask' | 'consent' | 'keepDays' | 'instructions'>> };
+    meeting?: Partial<Pick<VoiceMeeting, 'auto' | 'autoMode' | 'hotkey' | 'record' | 'ask' | 'consent' | 'keepDays' | 'instructions'>> };
 export interface Mic { id: string; name: string }
 export interface Sample { prompt: string; heard: string[]; intent: string }
 
@@ -67,7 +70,7 @@ const fill = (v: VoiceSettings): VoiceSettings =>
       speakEngine: 'windows', naturalVoice: 'F1',
       ...(v.claude as Partial<VoiceClaude> | undefined), voices: v.claude?.voices ?? [],
       natural: { installed: false, installing: false, downloadBytes: 0, ...(v.claude?.natural as Partial<NaturalVoice> | undefined), voices: v.claude?.natural?.voices ?? [] } },
-    heavy: { installed: false, installing: false, downloadBytes: 0, loaded: false, ...(v.heavy as Partial<HeavyModel> | undefined) },
+    models: v.models ?? [],
     meeting: { supported: false, auto: true, hotkey: true, hotkeyName: '', on: false, sound: false, lines: 0, dropped: 0,
       record: false, ask: true, consent: '', consentDefault: '', keepDays: 30, instructions: '', folder: '',
       ...(v.meeting as Partial<VoiceMeeting> | undefined) } });
@@ -82,9 +85,10 @@ export const sampleVoice = (prompt: string, mic?: string) =>
 export const sayVoice = () => post<{ ok: boolean }>('/api/voice/claude/say');
 export const installNatural = () => post<VoiceSettings>('/api/voice/natural/install').then(fill);
 export const uninstallNatural = () => api<VoiceSettings>('/api/voice/natural/install', { method: 'DELETE', timeout: 15000 }).then(fill);
-// The heavy speech model's download.
-export const installHeavy = () => post<VoiceSettings>('/api/voice/heavy/install').then(fill);
-export const uninstallHeavy = () => api<VoiceSettings>('/api/voice/heavy/install', { method: 'DELETE', timeout: 15000 }).then(fill);
+// A speech model's own download (not the light one's: that's installVoice), one at a time; deleting one keeps the others.
+export const installModel = (id: SpeechModel) => post<VoiceSettings>(`/api/voice/models/${encodeURIComponent(id)}/install`).then(fill);
+export const uninstallModel = (id: SpeechModel) =>
+  api<VoiceSettings>(`/api/voice/models/${encodeURIComponent(id)}/install`, { method: 'DELETE', timeout: 15000 }).then(fill);
 // A meeting: start or stop listening; ask Claude what to say (the answer shows on the island).
 export const setMeeting = (on: boolean) => post<VoiceSettings>('/api/voice/meeting', { on }).then(fill);
 export const answerMeeting = () => post<{ ok: boolean }>('/api/voice/meeting/answer');
@@ -176,29 +180,21 @@ export const CONSENT_MAX = 500;
 export const hotkeyHint = (m: VoiceMeeting) =>
   `While a meeting is on, ${m.hotkeyName || 'the Orbit hotkey'} shows what to say. Press it twice to open the launcher.`;
 
-// heavyLine is the line under the heavy model while it isn't ready: downloading or failed (else '').
-export function heavyLine(h: HeavyModel): { text: string; tone: '' | 'err' } {
-  if (h.installing) return { text: `Downloading the heavy speech model… ${Math.round((h.progress ?? 0) * 100)}%`, tone: '' };
-  if (h.error) return { text: h.error, tone: 'err' };
-  return { text: '', tone: '' };
+// modelState is a speech model's state on this PC: Not downloaded · Downloading 42% · Downloaded · In use, or why it
+// isn't (its download failed; it's chosen but the light one reads).
+export function modelState(m: SpeechModelView): { text: string; tone: '' | 'ok' | 'err' } {
+  if (m.installing) return { text: `Downloading ${Math.round((m.progress ?? 0) * 100)}%`, tone: '' };
+  if (m.error) return { text: m.error, tone: 'err' };
+  if (m.chosen && m.note) return { text: `${m.note}.`, tone: 'err' };
+  if (!m.installed) return { text: 'Not downloaded', tone: '' };
+  return m.chosen ? { text: 'In use', tone: 'ok' } : { text: 'Downloaded', tone: '' };
 }
 
-// The speech models, as measured on meeting recordings (PROTOCOL 49.1, 49.8).
-export const SPEECH_MODELS: Record<SpeechModel, string> = {
-  light: 'Gets about 1 word in 6 wrong in meetings.',
-  heavy: 'More accurate: about 1 word in 10 wrong.',
-};
+// modelCost is what a speech model takes: its download, and its memory while it's in use (loaded while voice is on).
+export const modelCost = (m: SpeechModelView) => `${size(m.downloadBytes)} download · about ${size(m.memoryBytes)} of memory in use`;
 
-// modelLine is the line under the speech model picker: how well it hears, then whether it's on this PC yet (the light
-// one is the voice commands' own download, the heavy one a download of its own).
-export function modelLine(model: SpeechModel, v: VoiceSettings): string {
-  const m = model === 'heavy' ? v.heavy : { ...v.status, downloadBytes: v.downloadBytes };
-  const size = m.downloadBytes > 0 ? `: ${mb(m.downloadBytes)}` : '';
-  const state = m.installed ? 'Installed.' : m.installing ? 'Downloading now.' : `Not downloaded yet${size}.`;
-  return `${SPEECH_MODELS[model]} ${state}`;
-}
-// HEAVY_RAM is what the heavy model holds: it's loaded while voice is on.
-export const HEAVY_RAM = 'Loaded while voice is on: about 1.1 GB of memory.';
+// size is a number of bytes in MB, or in GB from 1 GB.
+export const size = (n: number) => n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : mb(n);
 
 // NATURAL_RAM is what the natural voice holds while it's loaded (measured on Windows: about 240 MB), from "ask
 // Claude" until the conversation ends.

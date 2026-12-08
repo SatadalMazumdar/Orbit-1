@@ -4,24 +4,19 @@ import SwiftUI
 struct DeviceRow: View {
     @EnvironmentObject var store: Store
     let device: Device
+    /// Opens the device's page (DevicePage) when its name is tapped; nil on the page itself.
+    var open: (() -> Void)? = nil
     @State private var confirm: String?
 
     var body: some View {
         let actions = store.actions(for: device)
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                Image(systemName: Self.icon(device.kind))
-                    .font(.title3)
-                    .frame(width: 32)
-                    .foregroundStyle(device.isOnline ? .primary : .secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(device.name).font(.body.weight(.semibold))
-                    Text(meta).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                if let b = device.battery, let lvl = b.level {
-                    BatteryBadge(level: lvl, charging: b.charging ?? false)
-                }
+            if let open {
+                Button(action: open) { header(chevron: true) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens \(device.name)")
+            } else {
+                header(chevron: false)
             }
             if !actions.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -49,6 +44,27 @@ struct DeviceRow: View {
         }
     }
 
+    @MainActor private func header(chevron: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: Self.icon(device.kind))
+                .font(.title3)
+                .frame(width: 32)
+                .foregroundStyle(device.isOnline ? .primary : .secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(device.name).font(.body.weight(.semibold))
+                Text(meta).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let b = device.battery, let lvl = b.level {
+                BatteryBadge(level: lvl, charging: b.charging ?? false)
+            }
+            if chevron {
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
     @MainActor private var meta: String {
         var parts: [String] = []
         if let n = device.note, !n.isEmpty { parts.append(n) }
@@ -62,6 +78,7 @@ struct DeviceRow: View {
         }
         if device.isAgent && !store.isPaired(device) && device.id != "" { parts.append("not paired") }
         if let ms = device.network?.latencyMs { parts.append("\(ms) ms") }
+        if store.isPaired(device) && store.home.preferred(device.id) { parts.append("Home network") }
         return parts.joined(separator: " · ")
     }
 

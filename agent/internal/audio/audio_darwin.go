@@ -4,7 +4,8 @@ package audio
 
 // macOS: volume, mute and the playback device through the Core Audio HAL (AudioObject* C API, in-process, no
 // permission needed), with `osascript` `set volume` as the fallback for devices whose volume the HAL doesn't expose.
-// The virtual mic and ringing accessories are Windows only.
+// The devices, the virtual cable and the audio streams are in devices_darwin.go, queue_darwin.go and
+// loopback_darwin.go.
 
 import (
 	"context"
@@ -25,21 +26,6 @@ var errUnsupported = errors.New("audio: not supported on this Mac")
 
 // ErrUnknownEndpoint: an endpoint id that isn't one of this PC's active endpoints.
 var ErrUnknownEndpoint = errors.New("audio: unknown endpoint")
-
-func Groups() ([]Group, error)   { return nil, nil }
-func SetDefault(id string) error { return errUnsupported }
-
-func VirtualMic() (id, name string)                              { return "", "" }
-func MicName() string                                            { return "" }
-func StartCapture(id string, onPCM func([]byte)) (Stream, error) { return nil, errUnsupported }
-func StartPlayback(id string) (Player, error)                    { return nil, errUnsupported }
-func UseCableMic(renderID string) (release func())               { return func() {} }
-func InitCableMic(file string)                                   {}
-func FlushCableMic()                                             {}
-
-func Renders() []Render                          { return nil }
-func Ring(key, id string, d time.Duration) error { return errUnsupported }
-func StopRing(key string) bool                   { return false }
 
 // ---- Core Audio ----------------------------------------------------------------------------------------
 

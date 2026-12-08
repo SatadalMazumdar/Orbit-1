@@ -10,6 +10,7 @@
   import { onMount, tick } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import Menu, { type Item } from '../components/Menu.svelte';
+  import { onTop } from './ontop.svelte';
   import { pcmPlayer } from './phoneaudio';
   import { api, enc, hooks, post, type ApiError } from '../lib/api';
   import { pref, setPref, mirrorShortcut as pinIdOf, phoneAppShortcut, validPkg } from '../lib/prefs';
@@ -483,6 +484,7 @@
   function cancelPush() { pushCtl?.abort(); }
 
   function toggleStats() { stats = !stats; setPref('mirStats', stats); }
+  const top = onTop('mirror', () => pop); // Keep on top: only in a window of Orbit's that can stay on top (ontop.svelte.ts)
   const pinId = $derived(pinIdOf(id));
   // ---- the toolbar's More menu: what doesn't need a button of its own ----
   let moreBtn = $state<HTMLElement>(), more = $state(false);
@@ -504,6 +506,7 @@
   onMount(() => {
     paired = pairedAll()[id] === true;
     load(true);
+    top.open();
     const fs = () => { if (!document.fullscreenElement && full && domFull) { domFull = false; toggleFull(); } sizeCanvas(); };
     const vis = () => { if (document.visibilityState !== 'visible' && ctl) { stopStream(); say('Paused while the window was hidden.'); } };
     document.addEventListener('fullscreenchange', fs);
@@ -515,6 +518,7 @@
       document.removeEventListener('visibilitychange', vis);
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       if (!pop) post('/api/app/window', { mode: 'normal' }).catch(() => {}); // a pop-out window closes instead (App)
+      top.close();
     };
   });
   $effect(() => {
@@ -616,6 +620,8 @@
       <span class="sep"></span>
       <button type="button" class="ib sm" class:on={sound} onclick={() => act('sound')} aria-pressed={sound}
         title={tip(sound ? 'Play sound on the phone again' : 'Play the phone’s sound here', 's')} aria-label={sound ? 'Play sound on the phone again' : 'Play the phone’s sound here'}><Icon name={sound ? 'volume_up' : 'sound_off'} size={15} /></button>
+      {#if top.can}<button type="button" class="ib sm" class:on={top.on} onclick={() => top.toggle()} aria-pressed={top.on}
+        title={top.on ? 'Stop keeping on top' : 'Keep on top'} aria-label={top.on ? 'Stop keeping on top' : 'Keep on top'}><Icon name="pin" size={15} /></button>{/if}
       <button type="button" class="ib sm" bind:this={moreBtn} class:on={more || help} onclick={() => (more = !more)} title="More" aria-label="More" aria-haspopup="menu" aria-expanded={more}><Icon name="ellipsis" size={16} /></button>
       <button type="button" class="ib sm" onclick={toggleFull} title={tip(full ? 'Exit full screen' : 'Full screen', 'enter')} aria-label={full ? 'Exit full screen' : 'Full screen'}><Icon name={full ? 'shrink' : 'expand'} size={15} /></button>
       <button type="button" class="ib sm bye" onclick={() => closeSheet()} title={tip('Close', 'x')} aria-label="Close"><Icon name="close" size={15} /></button>

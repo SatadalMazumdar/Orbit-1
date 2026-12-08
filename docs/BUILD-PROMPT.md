@@ -173,7 +173,7 @@ then code, then tests, then docs again.
     physics, and is positioned per monitor.
 14. **Calendar, timers and focus:**
     - Phone calendar → PC meeting cards.
-    - Timers and Pomodoro synced everywhere.
+    - Timers and focus timers synced everywhere.
     - **Focus:** `GET/POST /api/focus`, allowed from the local session or a paired device with `media` permission.
       Starting focus anywhere turns it on everywhere and turns on **Windows Do Not Disturb**. See the gotcha in §5.
     - The phone has a "Focus / End focus" chip.

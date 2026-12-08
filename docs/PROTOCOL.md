@@ -776,12 +776,12 @@ Pairing and devices (dashboard: local):
   name one permission (Settings → Permissions); the others keep their values.
 - `GET /api/os/perms` → `{"perms":[{"id":"accessibility"|"screen"|"notifications"|"automation"|"bluetooth"|"localnet"|"mic","label","why","granted","unknown"?,"optional"?}]}`:
   this computer's OS privacy permissions (macOS Accessibility, Screen Recording, Notifications, Automation of System
-  Events, Bluetooth, and from macOS 15 Local Network; Windows microphone access for desktop apps, notifications
+  Events, Bluetooth, Microphone, and from macOS 15 Local Network; Windows microphone access for desktop apps, notifications
   (4.1.7); `[]` elsewhere). Checking never prompts. `unknown`: the OS doesn't let Orbit read it (macOS Local Network;
   Automation while System Events isn't running); `optional`: only extras need it. First-run setup shows the list on
   its first page.
-  `POST /api/os/perms/{id}/open` shows the OS's own prompt for a macOS Notifications, Automation or Bluetooth
-  permission that was never asked (Automation also while unknown), else opens its System Settings / Settings page
+  `POST /api/os/perms/{id}/open` shows the OS's own prompt for a macOS Notifications, Automation, Bluetooth or
+  Microphone permission that was never asked (Automation also while unknown), else opens its System Settings / Settings page
   (404 for an unknown id or elsewhere).
 - `DELETE /api/paired/{id}` → `{"ok":true}`; its token stops at once; a phone's report, inbox and caches are dropped.
 - `GET /api/pair/agents` → `{"agents":[{"id","name","kind","os","version","host","port","online"}]}` (agents found
@@ -1003,6 +1003,14 @@ trusted adapter's subnet). Client sends
   On quit, home network and Bluetooth requests in flight are waited for like on the main listener (bounded).
 - When the RFCOMM listener fails (any accept error ends it on Windows) the agent forgets it and listens again on
   its next check (≤ 10 s); until then `connect.bt` says `"state": "error"` and `/api/connections` shows the error.
+- **Mac (5.0, not yet tried on a real Mac)**: the same service UUID, name, limits and handshake, through
+  IOBluetooth on the main thread (so the app's event loop must run; `--headless` answers "error"): an SDP record
+  (`IOBluetoothSDPServiceRecord publishedServiceRecordWithDictionary:`, RFCOMM on the channel macOS assigns) and
+  `registerForChannelOpenNotifications…` on it; a channel whose device `isPaired` is false is closed at once
+  (`bluetooth: refused a link from an unpaired device …`). The radio is `IOBluetoothHostController
+  defaultController` (`powerState`, `addressAsString`); off → "radio_off" with "System Settings → Bluetooth".
+  macOS asks for Bluetooth the first time. Each channel is bridged to a pipe (writes of at most the channel's MTU),
+  so the HTTP side is the same code as Windows'.
 - Phone side: only the bonded device at the agent's stored Bluetooth address (from the pairing QR's `bt`, or
   `connect.bt.addr` of a status answered over Tailscale or the pinned home-network channel) is ever sent a token;
   there is no search among bonded computers (an unauthenticated `/api/ping` id proves nothing). The app's loopback
@@ -1083,6 +1091,16 @@ trusted adapter's subnet). Client sends
   Turn this on only on networks you trust, never forward the port on your router, and prefer Tailscale whenever you
   can."* Bluetooth: *"Works when the PC is in Bluetooth range, even with no internet. Slow — screen sharing is limited
   to Touchpad mode."*
+- **iPhone (5.0)**: Tailscale → home network only (no Bluetooth: iOS apps can't open RFCOMM to a PC). The "Home
+  network" switch (Settings, off by default) gates the home network step; pairing from a QR without `host` turns it
+  on. The iPhone stores `ips`, `port` and `pin` per PC from the QR and from `GET /api/status` (`connect.lan`; a new
+  pin only over Tailscale, read at most every 2 min), and tries an address only while one of its own Wi-Fi / Ethernet
+  (`en…`) IPv4 networks contains it. Requests are HTTPS with TLS 1.3, the leaf certificate's SHA-256 compared with
+  the pin before anything is written (no CA, no host name); a client certificate is never sent. A PC that answered
+  there is asked there first for 60 s. Two differences from Android, both because of iOS: no UDP discovery
+  (broadcasts need Apple's multicast entitlement, so a PC whose address changed is found again over Tailscale or by
+  scanning its code), and no trusted-network list (the Wi-Fi name needs location access plus an entitlement and
+  proves nothing; the pinned key is the trust). The first connection triggers iOS's Local Network prompt.
 
 ### 20.5 Screen stream: changed tiles (v2.2)
 - `GET /api/screen/stream?…&fmt=tiles` → `200`, `Content-Type: application/x-orbit-tiles`. Without `fmt` the
@@ -1189,6 +1207,13 @@ in a WebView2 window of its own ("Back to Orbit", Ctrl+Alt+O), opened at a fresh
 share the cookie jar). `session` = the screen session the Orbit window released: the pop-out streams on it with
 `takeover=1`. `{"close":true}` closes it, `{"show":"orbit"}` brings the Orbit window up. `native:false` (no WebView2,
 other OSes): no pop-out; on a Mac "Back to Orbit" closes the viewer.
+`POST /api/app/ontop {"on":bool,"pop"?:bool}` → `{"ok":true,"native":bool}` (5.0.0): keep on top. The Orbit window
+(`pop`: the pop-out window) stays above other windows without being activated (Windows: `HWND_TOPMOST`, kept when
+Orbit raises the window; Mac: the floating window level), or is a normal window again. Full-screen games, the secure
+desktop and Mac apps in full screen may still cover it. `native:false` = no such window, or a browser window (Linux):
+the page shows no button. The phone's screen (24) shows the button; the choice is remembered on this PC per kind of
+screen (`orbit.onTop` in local storage), applied when the viewer opens, and the Orbit window goes back to normal when
+it closes.
 `POST /api/app/keys {"grab":true,"keys":"all"|"win","device":"<id>","session":"…"}` / `{"grab":false}`: while
 grabbed and the Orbit window is in front, keys are sent to that session as `vk` events instead of acting here (a
 low-level keyboard hook, installed only then). `all` (default): every key (Win, Alt+Tab, Ctrl+Esc, Alt+F4 … — not
@@ -1595,7 +1620,7 @@ reason otherwise: no mirror open / view only / still starting); an injector from
   finger, text as key events from the virtual key character map (characters it can't type are skipped and reported).
   It exits when stdin closes.
 
-## 25. Calendar on the island, timers & Pomodoro, focus (v3.8)
+## 25. Calendar on the island, timers & focus timers, focus (v3.8)
 
 Three small features that meet on the PC's island (docs/SYNC.md 2c: cards). Everything here is in memory only —
 nothing below is written to disk, except the two island settings in 25.1.
@@ -1645,7 +1670,7 @@ notch instead, which open when the pointer rests on them. Go: `IslandPrefs.Meeti
 `GET /api/calendar` (local) → `{"events":[…merged, upcoming…],"next":{…}|null}`; the `calendar` event carries the
 same body when it changes; `hello.calendar` too.
 
-### 25.2 Timers and Pomodoro
+### 25.2 Timers and focus timers
 
 A timer is the same object on every device:
 
@@ -1654,11 +1679,11 @@ A timer is the same object on every device:
  "ends":"2026-11-05T10:04:00Z","left":0,"by":"<device id>","at":"2026-11-05T10:00:00Z","focus":false}
 ```
 
-- `minutes` 1–600: the timer's length, or a Pomodoro's focus length (default 25). A Pomodoro is 8 phases: even
+- `minutes` 1–600: the timer's length, or a focus timer's rounds (default 25). A focus timer is 8 phases: even
   `phase` (0, 2, 4, 6) = focus (round `phase/2 + 1` of 4), 1, 3, 5 = a 5 min break, 7 = a 15 min long break; a
   plain timer has phase 0 only.
 - `state`: `running` (`ends` = when the current phase ends), `paused` (`left` = ms left in the current phase,
-  `ends` omitted), `done` (`ends` = when the last phase ended). `label` ≤ 48 (empty = "Timer" / "Pomodoro").
+  `ends` omitted), `done` (`ends` = when the last phase ended). `label` ≤ 48 (empty = "Timer" / "Focus timer").
 - Rolling forward is the same everywhere, without messages: while `running` and now ≥ `ends`: the next phase
   starts at the old `ends` (`ends` += its length), or after the last one `state` = `done`. Each device notices phase
   ends itself (card + sound on PCs, a notification on phones).
@@ -1679,7 +1704,7 @@ one 10 min after it ended.
 - Event `timers` `{"timers":[…]}` on every change; `hello.timers`.
 
 **Island (PC).** A running or paused timer is a `timer` card `timer:<id>`: title = the label ("Focus 2/4 · Write
-report", "Break 2/4", "Long break" for a Pomodoro), `Ends` = the phase end (mm:ss countdown), text "Paused · 12:30
+report", "Break 2/4", "Long break" for a focus timer), `Ends` = the phase end (mm:ss countdown), text "Paused · 12:30
 left" when paused, buttons **Pause**/**Resume**, **+5 min**, **Stop**. When a phase ends, the card changes (and
 opens again) and the PC posts a notification with the system sound ("Time's up", "Break time", "Back to focus");
 when the timer is done, an `alert` card "Time's up" with **+5 min** and **Done** that stays for 2 min (Sticky: open
@@ -1693,10 +1718,10 @@ the change); a phase end posts a notification with sound.
 
 One switch for every device: `POST /api/focus {"on":true,"minutes"?:25,"pomodoro"?:true}` (local session, or a paired
 device with permission `media` — the phone's Home "Focus" chip) starts a focus
-session — a timer with `focus: true` (a Pomodoro by default, else a plain timer of `minutes`) — and `{"on":false}`
+session — a timer with `focus: true` (a focus timer by default, else a plain timer of `minutes`) — and `{"on":false}`
 ends it. `GET /api/focus` → `{"focus":{"on":bool,"device":"<who started it>","since":RFC3339,"timer":"<id>"}}`;
 event `focus` with the same body; `hello.focus`. The Home shortcut and island shortcut id `focus` toggles it (starts
-a 25 min Pomodoro).
+a 25 min focus timer).
 
 `focus`, to `*`, body `{"on":bool,"device":"<id>","timer":"<id>","at":RFC3339,"calls":"starred",
 "repeatCallers":true,"allowApps":["com.Slack"]}` (the last three: the starting PC's "Allowed during focus", below);
@@ -2118,13 +2143,25 @@ to one phone, expires from the inbox after 2 min (like `ring`). The phone acts o
   `public.png`. 413 > 25 MB, 429/507 quota or disk (19.6), 415 not an image. The island card lasts 2 min; with
   `save` off Copy uses the bytes in memory. Config `screenshots: {"off","noClipboard","noSave","folder"}` (all
   false/"" = the defaults); PUT folder must be absolute (400), its default = `<Pictures>\Orbit Screenshots`.
-- Island: **Play on this PC** needs a default output, **Play on <phone>** WASAPI loopback, so neither shows on a Mac
-  (no loopback or render path there yet). Only paired phones that report and are online count.
+- Island: **Play on this PC** needs a default output, **Play on <phone>** loopback (WASAPI, or ScreenCaptureKit on
+  a Mac). Only paired phones that report and are online count.
+- **Mac (5.0, not yet tried on a real Mac)**: Listen captures the main display's sound with ScreenCaptureKit
+  (`capturesAudio`, Orbit's own sound excluded, a 2×2 picture nobody reads), 48 kHz stereo PCM16, and
+  needs *Screen & System Audio Recording*. Speakers play on the default output
+  through Audio Queue (≤ 160 ms queued). Mic plays into a virtual cable the user installed (BlackHole 2ch first,
+  then VB-CABLE for Mac, Loopback, any virtual device with an input and an output); while it plays the cable is the
+  default input and the previous one comes back 5 s after the last stop (kept in `cable-mic.json` across a crash).
+  The 409 hint names BlackHole (existential.audio/blackhole) and “BlackHole 2ch”. Orbit never installs a driver.
 - Phone side, as built: "Always allow <PC>" is remembered per PC **and per kind** (allowing the mic doesn't allow
   the camera); `switch` without `facing` flips to the other camera; `listen` takes the format from the response's
   `Content-Type` (falling back to the `POST /api/phone/link` reply); `speakers` (AudioPlaybackCapture) also needs
   RECORD_AUDIO, so the phone asks for it along with the screen-capture consent; the "handoff" kind gated on Bluetooth
   is `speakers`; camera `captureMs` is the phone encoder's timestamp (wrapping at 32 bits), not the agent's clock.
+- iPhone (5.0.0): only `mic`, started from the PC's page ("Use as microphone"). AVAudioEngine with the voiceChat
+  audio mode (echo cancelling), converted to 16 kHz mono PCM16 and sent in one chunked upload; at most 0.5 s waits
+  when the network is slow (the oldest goes). It stops when the screen closes or Orbit leaves the screen: iOS would
+  allow an audio background mode, but a microphone that keeps going after you leave is not what anyone expects.
+  PC-started links (`media_link`) are not handled on the iPhone.
 <!-- §29 phone-pc-media: end -->
 
 ### 29.7 Earbuds on both the phone and the PC (v4.1.5)
@@ -2886,6 +2923,12 @@ Permission `files` (like `POST /api/files`); an upload belongs to the device tha
   > 25 MB "Save" rule (FEATURES) is unchanged; Save goes on from a part too. A folder send of more than 50 files or
   200 MB waits for **one** Save for the whole folder (its files wait with it, in `files/incoming/folders.json`, for a
   day), and must fit as a whole (twice its size plus 256 MB free); smaller folders go file by file.
+- **iPhone** (5.0, only while the app or its share sheet is open): sends into an upload on the PC it sends to
+  (`to` = `via` = that PC) in parts of 256 KB to 16 MB, each sized for about 5 s, going on from the offset `GET`
+  reports (8 tries, 2 s … 60 s); the SHA-256 goes with `/done` and the `share` Msg. Receives like the phone above
+  into the app's private `incoming/<via>-<fileId>.part` (kept 24 h), in ranges of the same sizes, then saves into
+  Files › On My iPhone › Orbit (a folder send in its own folder). iOS stops a transfer about 30 s after the app
+  leaves the screen; **Retry** goes on from the bytes that arrived.
 
 ### 43.3 Folders
 
@@ -3016,8 +3059,8 @@ them first).
 
 ### 44.5 Message (the plaintext)
 
-JSON with short keys: `{v: 1, k: question|call, id, pc, pn, a, t, b?, cut?, o?, x?, r?, p?, e?, s, n?}` = version,
-kind, agent message id, PC device id, PC name, agent, title, body (cut to fit, `cut: true`; the full text is on the
+JSON with short keys: `{v: 1, k: question|call|ring|link|text|file, id, pc, pn, a, t, b?, cut?, o?, x?, r?, p?, e?, s, n?}` = version,
+kind, agent message id (for `ring|link|text|file`: the id of the Msg the PC sent, and `b` = the URL, the text or the file name), PC device id, PC name, agent, title, body (cut to fit, `cut: true`; the full text is on the
 PC), options, allowText, call reason, priority call, expires (unix s), sent (unix s), ring number (calls). The
 phone answers with `POST /api/agent/messages/{id}/answer` on PC `pc` over Tailscale, as today (docs/NOTES.md 6).
 
@@ -3043,6 +3086,10 @@ message, so a later push replaces the shown one, but not linkable to the message
   input for 2 minutes → `alert`; every agent **call** (`agent_call`, also when a question is escalated) → `call`.
   Collapse id as in 44.5; ttl = until the question expires (1 minute to 24 hours). Devices with `os: android`
   are never pushed to.
+- Also (5.0.0): a Msg this PC itself sends to one iPhone with a push target → `alert` with `k` `ring` (Msg `ring`
+  without a `target`), `link` / `text` (Msg `share` kind `url` / `text`) or `file` (Msg `share` kind `file`, not the
+  files of a folder send), `e` = 30 minutes later, ttl 30 minutes, collapse id from the Msg id. Broadcasts (`to: "*"`)
+  and messages from other devices are never pushed. The Msg still waits in the phone's inbox.
   With Forge installed (and "Questions from AI agents" on its default) agents ask through Forge, so an iPhone
   gets Orbit's calls (`call_me`, `reach_me` while away) and only the questions that still come to Orbit. A call
   is a priority call unless the agent or the user made it a normal one (40, docs/NOTES.md 6): `p: true` in the
@@ -3054,7 +3101,17 @@ message, so a later push replaces the shown one, but not linkable to the message
   went out is final. 410 drops the target until the phone registers again. The message is in the Agent inbox and the
   phone's inbox either way, and the app shows it when it next opens.
 
-### 44.7 The phone (not built yet)
+### 44.7 The phone (built in 5.0.0, preview: never run against Apple's servers)
+
+Settings → *Notifications while closed* (off by default) takes the relay's `https://` address, asks for the
+notification permission, and registers as below. The box key, the address → PC map and the shown pushes live in the
+keychain group the app shares with its Notification Service Extension (`ios/OrbitPush`), which exists only in a
+build signed with `ios/Orbit/Push.entitlements`; the pair keys stay in the app's own keychain. A PC that answers
+409 or `on: false` is listed in Settings ("Turn on iPhone push in Orbit on <PC>"). PCs no longer paired are removed
+from the relay on the next sync (each time the app comes to the front, at most daily unless something changed).
+Answers: an option button sends its text, Reply sends what was typed, both to `pc` after the iPhone is unlocked. A
+`ring` uses the system ringtone once and `timeSensitive`; there is no PushKit or Live Activity token yet, so calls
+arrive as time-sensitive alerts.
 
 At pairing (right after `POST /api/pair`) and whenever APNs gives it a new token, for each paired PC: make (or
 reuse) the pair key, `PUT /v1/devices` on its relay, then `PUT /api/push` on the PC. On unpair: `DELETE
@@ -3449,33 +3506,58 @@ on two minutes of continuous talk the whole listener took about 14% of a core wi
 nothing in quiet. The model is freed when voice is turned off. Settings warns with these numbers before
 turning voice on.
 
-**Speech model.** Config `voice.model`, Settings → *Speech model* (first group): `light` (default, the model above) or
-`heavy`, one choice for everything voice reads. The heavy model (NVIDIA Parakeet TDT 0.6B v2; its numbers and download
-are in 49.8) is never downloaded unless *Install* is pressed. With it chosen and installed, the small model still does
+**Speech model.** Config `voice.model`, Settings → *Speech model* (first group): one id of the catalogue
+(`voice.Models` in `agent/internal/voice/install.go`), one choice for everything voice reads:
+
+| id | Model | Loaded as | Download | Memory while loaded | Licence |
+|---|---|---|---|---|---|
+| `light` (default) | the model above, Parakeet TDT-CTC 110M | NeMo CTC | listening's own | about 0.3 GB | CC-BY-4.0 |
+| `heavy` | NVIDIA Parakeet TDT 0.6B v2 (numbers in 49.8) | NeMo transducer | 482,440,461 bytes | about 1.1 GB | CC-BY-4.0 |
+| `whisper-distil` | Whisper distil-large-v3.5 (Hugging Face's distillation of large-v3) | Whisper | 528,659,059 bytes | about 2.4 GB | MIT |
+| `whisper-turbo` | Whisper large-v3-turbo (OpenAI) | Whisper | 563,790,207 bytes | about 2.5 GB | MIT |
+| `whisper-large` | Whisper large-v3 (OpenAI) | Whisper | 1,068,482,488 bytes | about 4.8 GB | MIT |
+
+Every model but `light` is never downloaded unless its *Download* is pressed; each goes into a folder of its own under
+`<data dir>/voice/` (`parakeet-tdt-0.6b-v2-int8`, `whisper-distil-large-v3.5-int8`, `whisper-large-v3-turbo-int8`,
+`whisper-large-v3-int8`), so downloading one never touches another. Each archive is
+`asr-models/<archive>` of sherpa-onnx's GitHub releases, checked against the SHA-256 built into Orbit (heavy
+`6fc4426b…f714`, distil `ec874c73…187b1d`, turbo `b11acbbc…544f22`, large `2d0e134b…df7a03`; in full in
+`install.go`); a Whisper archive's `<name>-encoder.int8.onnx`, `<name>-decoder.int8.onnx` and `<name>-tokens.txt` are
+kept, its `test_wavs/` not. The Whispers are loaded as `model_config.whisper` {encoder, decoder, language `en`, task
+`transcribe`, tail paddings at the library's default} with four threads (one is three times slower, eight gain
+little; the Parakeet models keep one, see the comment in `sherpa_windows.go`), and read at most 28 s at once (longer
+stretches in pieces). On a fast PC (i7-13700KF, processor only) the two smaller Whispers read a command in about a
+second and large-v3 in several; a Whisper reads a 30 s window however short the clip, which is why it only ever reads
+finished stretches, never the always-on paths below, and it can write words nobody said ("Thank you.") into silence,
+which is why the voice detector stays in front of it. With a model other than `light` chosen and installed, the small model still does
 all that must be instant: the voice detector, spotting the wake word, the words on the island while someone speaks
 (49.3), commands in the middle of speech (49.2 step 6), "Orbit, stop" over Orbit's voice (49.7), training (49.4) and
 the answer to "Did you mean…?". When a stretch said to Orbit ends (it starts with the wake word, or follows "Orbit"
 alone), the heavy model reads it once more and that reading is the command that runs or the question for Claude
 (`voice.Session.Final`), unless it lost the wake word or the sure command the small model's reading had; when it isn't
 a sure command, the small model's extra readings of 49.2 step 3 still compete with it. A reading that fails or isn't
-done within 1.5 s (a question longer than 10 s gets 0.2 s more for each second beyond) is dropped and the small
+done within the model's wait (1.5 s for `heavy`, 4 s for the two smaller Whispers, 10 s for large-v3; a question
+longer than 10 s gets 0.2 s more for each second beyond) is dropped and the small
 model's stands. It also reads meetings (49.8): one loaded copy serves both, its readings take turns, and a command's
 reading goes ahead of meeting stretches waiting (not of one already being read).
 
-The heavy model is loaded while voice is on and it's chosen: about 1.1 GB of memory more, on top of the above (Settings
-says so under the choice). It is loaded when listening starts (about 2 s, while the light one already listens) and freed
-when voice is turned off or `light` is chosen. Measured on this PC (i7-13700KF; the real listener fed two synthetic
+The chosen model is loaded while voice is on: the memory of the table, on top of the above (Settings shows it under each
+model). Only one such model is in memory at a time. It is loaded when listening starts (about 2 s, while the light one
+already listens) and freed when voice is turned off or another model is chosen. Measured on this PC (i7-13700KF; the real listener fed two synthetic
 voices from a file at real speed): a command of 1.3–1.7 s was read in 270–360 ms and ran 0.3–0.5 s later than with
 the light model alone; a 4 s question was read in about 0.8 s and reached Claude about 0.8 s later. Chosen but not
-installed, or failing to load, the light model reads everything and GET `/api/voice` says why (`heavy.note`). A choice
+installed, or failing to load (a missing file, not enough memory), the light model reads everything and GET
+`/api/voice` says why (the model's `note` in `models`). Deleting the model in use sets `light` again; `light` and the
+voice detector go only with the whole of voice (`DELETE /api/voice/install`), and the runtime stays while any model or
+the natural voice is installed. A choice
 made before in `voice.meeting.model` is read when `voice.model` is unset (and moved there on load); it's no longer
 written.
 
 ### 49.2 Listening
 
-Config `voice` = `{enabled, mic, micName, aliases[], allowSleep, mid, off[], custom[], model, meeting{autoOff, hotkeyOff,
+Config `voice` = `{enabled, mic, micName, aliases[], allowSleep, mid, off[], custom[], model, meeting{auto, autoOff, hotkeyOff,
 instructions, record, askOff, consent, keepDays}}` (`model`: 49.1; `meeting`: 49.8 and 49.9, both switches on while unset,
-recording off). All of `voice` is off in a fresh config, and so are asking Claude, meetings and recording. `mic` is a WASAPI capture endpoint
+`auto` ask, recording off). All of `voice` is off in a fresh config, and so are asking Claude, meetings and recording. `mic` is a WASAPI capture endpoint
 id and is required to turn voice on: only that microphone is captured (16 kHz mono PCM16, `audio.StartCapture`). A
 missing microphone is retried every 5 s; Orbit never falls back to the default device, so earbuds or a headset that
 connect don't start it listening elsewhere.
@@ -3547,15 +3629,16 @@ recorded.
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/voice` | config + `status` {supported, installed, installing, progress, listening, micMissing, error, last} + `commands` + `prompts` + `downloadBytes` + `model` (`light`/`heavy`, chosen) + `heavy` {installed, installing, progress?, error?, downloadBytes, loaded, note?} |
-| PUT | `/api/voice` | `{enabled?, mic?, micName?, allowSleep?, mid?, off?, aliases?, model?, meeting?}`; 400 without a microphone, for an unknown one, off Windows, or for a model other than `light`/`heavy` |
+| GET | `/api/voice` | config + `status` {supported, installed, installing, progress, listening, micMissing, error, last} + `commands` + `prompts` + `downloadBytes` + `model` (an id of 49.1's catalogue, chosen) + `models` [{id, name, kind, line, licence, downloadBytes, memoryBytes, installed, installing, progress?, error?, chosen, loaded, note?}] + `heavy` {installed, installing, progress?, error?, downloadBytes, loaded, note?} (`heavy`'s entry, for older dashboards) |
+| PUT | `/api/voice` | `{enabled?, mic?, micName?, allowSleep?, mid?, off?, aliases?, model?, meeting?}`; 400 without a microphone, for an unknown one, off Windows, or for a model not in the catalogue |
 | POST / DELETE | `/api/voice/install` | download (202, progress in status) / delete the models (turns voice off) |
 | POST | `/api/voice/sample` | one training sentence → `{heard[], intent}` (the model's readings, the best first) |
 | POST | `/api/voice/learn` | `{samples:[{prompt, heard[]}]}` → `{aliases}` (saved) |
 | POST | `/api/voice/meeting` | `{on}`: listen to a meeting or stop (49.8) |
 | POST | `/api/voice/meeting/answer` | ask Claude what to say in the meeting (49.8) |
 | POST | `/api/voice/meeting/record` | `{on}`: start recording this meeting, or skip it (49.9) |
-| POST / DELETE | `/api/voice/heavy/install` | download / delete the heavy speech model (49.1, 49.8) |
+| POST / DELETE | `/api/voice/models/{id}/install` | download / delete one speech model of the catalogue (49.1, 49.8) |
+| POST / DELETE | `/api/voice/heavy/install` | the same for `heavy` (older dashboards and the phone) |
 
 GET also returns `custom` (the user's voice commands), `targets` [{id, label}] (what they can run), `mid` (true or
 false; unset in config is true) and `status.recent` (the last 8 things said to Orbit). Changing `mid` restarts the
@@ -3720,8 +3803,10 @@ is turned off, when Orbit pauses (PROTOCOL 48) and when Orbit stops. While it's 
 shows even with `island.timerPill` off; it takes no focus); starting and stopping show "Meeting: listening" and
 "Meeting ended" on the voice pill for 3 s.
 
-**A call starts it.** Config `voice.meeting.autoOff` unset (default), Settings → Meetings → *Start when a call starts*;
-it needs voice commands on. Every 2 s, only while voice and this setting are on, Orbit lists the programs holding a
+**A call starts it.** Config `voice.meeting.auto`, Settings → Meetings → *When a call starts*: `off` (*Off*), `ask`
+(*Ask*, the default) or `start` (*Start by itself*). Unset, it is read from the older switch `voice.meeting.autoOff`:
+unset (on) reads as `ask`, `true` as `off`; choosing one writes both, `autoOff` true only for `off`, so an older Orbit
+reads the same. It needs voice commands on. Every 2 s, only while voice and this setting are on, Orbit lists the programs holding a
 microphone: the active capture sessions (WASAPI `IAudioSessionManager2`) of the default console and communications
 capture devices and of the voice microphone, each session's process id and that program's file name
 (`audio.MicUsers`, `agent/internal/audio/micusers_windows.go`). Listing opens no device and records nothing, so it
@@ -3734,8 +3819,21 @@ voice typing and Voice Access, Dragon), Orbit, OBS and `audiodg`. A call app tha
 every look with no gap longer than 3 s, is a call (a burst of dictation in a browser isn't one); its call ends when it
 let go of the microphone for 30 s.
 
-When a call starts and no meeting is on, Orbit starts listening to it as above (the steady pill too) and the island
-shows `{id:"voice-meeting", icon:"mic", title:"Meeting detected", text:"Orbit is listening", accent:"live", sticky}`
+**Ask.** When a call starts and no meeting is on, nothing is listened to, written down or recorded: the island shows
+`{id:"voice-meeting", icon:"mic", title:"Meeting detected", text:"Press Alt+Space to listen", sticky}` with **Not
+now** and **Start** (primary) for 15 s. The text names the quick launcher's real hotkey and says "record" instead of
+"listen" when *Record meetings* is on (49.9); without a hotkey registered, or with *The Orbit hotkey answers during a
+meeting* off, it is "Orbit can listen to it" ("Orbit can record it"). For those 15 s **Start**, or one press of the
+hotkey, starts the meeting as "Orbit, start meeting" does ("Meeting: listening", the steady pill, and the recording's
+consent card and its rules, 49.9), except that it belongs to the call: it stops when the call ends ("Meeting ended"),
+and "Orbit, stop meeting" stops it as any other. As during a meeting, a second press within 2 s of the first opens the
+launcher (the meeting goes on). **Not now**, closing the card, or 15 s passing lets the call go: the card closes and
+the hotkey opens the launcher again; a meeting started by hand, Orbit pausing, or turning the setting off take the
+offer away too. A call is offered once: not again until its app let go of the microphone for 30 s. The log says which
+app's call was offered and whether it was started, never anything said.
+
+**Start by itself.** When a call starts and no meeting is on, Orbit starts listening to it as above (the steady pill
+too) and the island shows `{id:"voice-meeting", icon:"mic", title:"Meeting detected", text:"Orbit is listening", accent:"live", sticky}`
 with a **Cancel** button for 20 s. Cancel stops it and drops the transcript ("Stopped listening"); closing the card
 leaves it on. That call never starts one again, and neither does a call whose meeting was stopped any other way, or
 that came while a meeting started by hand was on; the next call (after its app let go for 30 s) does. A meeting a call
@@ -3766,20 +3864,22 @@ audio waits, the oldest stretches are dropped and counted (`dropped`).
 |---|---|---|---|---|---|
 | `light` (default) | the listening model, Parakeet TDT-CTC 110M (49.1) | 15.6% | 39× real time | about 0.4 GB, shared with listening | none |
 | `heavy` | NVIDIA Parakeet TDT 0.6B v2, English, 8-bit | 9.7% | 9.5× real time: about 10% of one core while people speak | about 1.1 GB while voice is on (49.1) | 460 MB |
+| `whisper-distil`, `whisper-turbo` | Whisper, 8-bit (49.1) | not measured on this set | about 3× real time on four threads | about 2.4–2.5 GB | 504–538 MB |
+| `whisper-large` | Whisper large-v3, 8-bit (49.1) | not measured on this set | slower than real time on a processor: a long meeting falls behind and its oldest waiting stretches are dropped | about 4.8 GB | 1019 MB |
 
 The share of words wrong was measured on meeting recordings (AMI corpus close-talk clips), on an i7-13700KF. The
-heavy model isn't part of Orbit: Settings' *Install* (`POST /api/voice/heavy/install`) downloads
+models other than `light` aren't part of Orbit (49.1). The heavy one: Settings' *Download* (`POST /api/voice/models/heavy/install`) downloads
 `asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2` from sherpa-onnx's GitHub releases (482,440,461
 bytes, SHA-256 `6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714`, and the runtime too if it isn't
 there yet), checks it and keeps `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt` and
 `README.md` (its license) in `<data dir>/voice/parakeet-tdt-0.6b-v2-int8` (about 660 MB). It's a NeMo transducer
 (`model_config.transducer.{encoder, decoder, joiner}`, `model_type: "nemo_transducer"`, greedy search, one thread)
-in the shared runtime; the meeting uses the copy the listener has loaded (49.1), loading it itself only if the
+in the shared runtime. Whichever model is chosen, the meeting uses the copy the listener has loaded (49.1), loading it itself only if the
 listener hasn't (freed when neither needs it). Chosen but not installed, or failing to load, the light model reads the
 meeting and `note` says why. The light model is the one listening already has loaded; while it reads a 15 s stretch a
-command may wait up to about 0.4 s for it. With the heavy one, a command's final reading goes ahead of the meeting's
-waiting stretches but waits for one being read (a 15 s stretch takes about 1.6 s), so then the 1.5 s limit of 49.1 may
-leave the light model's reading of the command.
+command may wait up to about 0.4 s for it. With another one, a command's final reading goes ahead of the meeting's
+waiting stretches but waits for one being read (with `heavy` a 15 s stretch takes about 1.6 s, with a Whisper several
+seconds), so then the model's wait of 49.1 may leave the light model's reading of the command.
 
 **The transcript.** Each reading becomes a line `{who: Me | Them, from, to, text}`, ordered by when it was said. It is
 in memory only unless the meeting is recorded (49.9): never written to disk, never logged (the log says when a meeting starts and stops, with the model
@@ -3821,7 +3921,7 @@ set, every answer's and question's text during a meeting, and the notes' (49.9),
 meetings:" and these, before Orbit's instruction, on stdin only; they are never logged and never on a command line.
 
 **The hotkey.** Config `voice.meeting.hotkeyOff` unset (default), Settings → Meetings → *The Orbit hotkey answers during
-a meeting*: while a meeting is on, the quick launcher's hotkey (Alt+Space unless changed; Settings names the real one,
+a meeting*: while a call is offered (*Ask*, above) a press starts its meeting; while a meeting is on, the quick launcher's hotkey (Alt+Space unless changed; Settings names the real one,
 GET's `meeting.hotkeyName`) asks for an answer as above instead of opening the launcher, and why there's none shows on
 the voice pill. A press within 2 s of the previous one opens the launcher (the answer goes on); a press later than
 that answers again. With no meeting, or the setting off, the hotkey opens the launcher as always; the tray's *Quick
@@ -3837,12 +3937,13 @@ only that excerpt, to Claude Code; and for a recorded meeting's notes (49.9).
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/voice` | also `meeting` {supported, auto (a call starts it), hotkey (the hotkey answers), hotkeyName ("" when no hotkey is registered), on, call? (the app whose call started it), reading? (the model reading now), sound, note?, since?, lines, dropped}; the model and its install are `model` and `heavy` (49.5; `heavy.downloadBytes`: what *Install* fetches, the runtime included if it's missing) |
-| PUT | `/api/voice` | also `meeting` {auto?, hotkey?} and `model?` (49.1): `light` or `heavy` (400 otherwise); the heavy one may be chosen before it's installed (the light one reads until then); a meeting already on keeps its model |
+| GET | `/api/voice` | also `meeting` {supported, auto (calls are watched for: `autoMode` isn't `off`), autoMode (`off`, `ask` or `start`), hotkey (the hotkey answers), hotkeyName ("" when no hotkey is registered), on, call? (the app whose call started it), reading? (the model reading now), sound, note?, since?, lines, dropped}; the model and the downloads are `model` and `models` (49.5; a model's `downloadBytes`: what *Download* fetches, the runtime included if it's missing) |
+| PUT | `/api/voice` | also `meeting` {autoMode?, auto?, hotkey?} (`autoMode`: `off`, `ask` or `start`, 400 otherwise, and it wins over `auto`; the older `auto`: `false` is `off`, `true` is `ask` unless `ask` or `start` is already chosen) and `model?` (49.1): an id of the catalogue (400 otherwise); a model may be chosen before it's installed (the light one reads until then); a meeting already on keeps its model |
 | POST | `/api/voice/meeting` | `{on}`: start or stop listening → GET's body; 400 without `on` or off Windows, 409 when voice is off or Orbit is paused |
 | POST | `/api/voice/meeting/answer` | 202 `{ok}`: asks Claude what to say (the answer on the island); 409 with why (above); 400 off Windows |
-| POST | `/api/voice/heavy/install` | 202: downloads the heavy model in the background (progress in GET's `heavy`); 400 off Windows |
-| DELETE | `/api/voice/heavy/install` | deletes it (the model goes back to `light`, so the listener lets go of it; the runtime stays while listening or the natural voice uses it); 409 while it downloads or while a meeting is read with it |
+| POST | `/api/voice/models/{id}/install` | 202: downloads that model in the background (progress in GET's `models`), one at a time (409 while another downloads); `light` is listening's own download (`/api/voice/install`); 404 for an id not in the catalogue, 400 off Windows |
+| DELETE | `/api/voice/models/{id}/install` | deletes it, the others stay (if it's chosen, the model goes back to `light`, so the listener lets go of it; the runtime stays while listening or the natural voice uses it); 409 while it downloads or while a meeting is read with it; 400 for `light` |
+| POST / DELETE | `/api/voice/heavy/install` | the same for `heavy` |
 
 ### 49.9 Recording meetings and notes
 

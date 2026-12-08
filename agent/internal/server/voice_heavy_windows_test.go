@@ -6,6 +6,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"net/http"
 	"os"
@@ -17,39 +18,50 @@ import (
 	"orbit/internal/audio"
 	"orbit/internal/claudecode"
 	"orbit/internal/config"
+	"orbit/internal/platform"
 	"orbit/internal/voice"
 )
 
 // TestVoiceHeavyWAV runs the real listener with the real models (ORBIT_VOICE_DIR, a voice folder) on a "microphone"
-// that plays ORBIT_VOICE_WAV (16 kHz mono PCM16) at real speed, with the speech model ORBIT_VOICE_MODEL (light or
-// heavy) and asking Claude on (a fake Claude Code that answers "Answer to: <question>"). It logs every heavy reading
-// with how long it took, what was heard, what ran and when (seconds since the audio began), so the same WAV can be
-// timed with either model. ORBIT_HEAVY_INSTALL=1 first installs the heavy model in that folder if it isn't there.
+// that plays ORBIT_VOICE_WAV (16 kHz mono PCM16) at real speed, with the speech model ORBIT_VOICE_MODEL (an id of the
+// catalogue; light when unset) and asking Claude on (a fake Claude Code that answers "Answer to: <question>"). It logs
+// every reading of the chosen model with how long it took, what was heard, what ran and when (seconds since the audio
+// began), so the same WAV can be timed with each model. ORBIT_HEAVY_INSTALL=1 first downloads the chosen model into
+// that folder if it isn't there.
 func TestVoiceHeavyWAV(t *testing.T) {
 	dir, wav := os.Getenv("ORBIT_VOICE_DIR"), os.Getenv("ORBIT_VOICE_WAV")
 	if dir == "" || wav == "" {
 		t.Skip("ORBIT_VOICE_DIR / ORBIT_VOICE_WAV not set")
 	}
-	if os.Getenv("ORBIT_HEAVY_INSTALL") == "1" && !voice.HeavyInstalled(dir) {
+	model := cmp.Or(os.Getenv("ORBIT_VOICE_MODEL"), config.SpeechLight)
+	m, ok := voice.ModelByID(model)
+	if !ok {
+		t.Fatal("no model ", model)
+	}
+	heavy := !m.Light()
+	if os.Getenv("ORBIT_HEAVY_INSTALL") == "1" && heavy && !m.Installed(dir) {
 		t0 := time.Now()
-		if err := voice.InstallHeavy(context.Background(), dir, &http.Client{Timeout: 30 * time.Minute}, nil); err != nil {
+		if err := voice.InstallModel(context.Background(), dir, model, &http.Client{Timeout: time.Hour}, nil); err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("heavy model installed in %s", time.Since(t0).Round(time.Second))
+		t.Logf("%s installed in %s", m.Name, time.Since(t0).Round(time.Second))
 	}
-	heavy := os.Getenv("ORBIT_VOICE_MODEL") == config.SpeechHeavy
 	oldDir, oldCap, oldOS, oldStart, oldCDir, oldLoad := voiceDir, audioCapture, goos, claudeStart, claudeDir, heavyLoad
+	oldCards, oldMini := islandCardsSet, islandMiniSet
+	islandCardsSet = func([]platform.IslandCard) {} // nothing on the screen
+	islandMiniSet = func(*platform.IslandMini) {}
 	voiceDir = func() string { return dir }
 	goos = "windows"
 	cdir := t.TempDir()
 	claudeDir = func() string { return cdir }
 	t.Cleanup(func() {
 		voiceDir, audioCapture, goos, claudeStart, claudeDir, heavyLoad = oldDir, oldCap, oldOS, oldStart, oldCDir, oldLoad
+		islandCardsSet, islandMiniSet = oldCards, oldMini
 	})
 	voiceRuntime(t)
 	start := time.Now()
-	heavyLoad = func() (heavyReader, error) {
-		e, err := oldLoad()
+	heavyLoad = func(id string) (heavyReader, error) {
+		e, err := oldLoad(id)
 		if err != nil {
 			return nil, err
 		}
@@ -71,13 +83,9 @@ func TestVoiceHeavyWAV(t *testing.T) {
 	}
 	pcm := append(b[i+8:], make([]byte, 64000)...)
 	e := newEnv(t, nil)
-	model := config.SpeechLight
-	if heavy {
-		model = config.SpeechHeavy
-	}
 	e.cfg.Update(func(c *config.Config) error {
 		c.Voice = config.Voice{Enabled: true, Mic: "mic1", MicName: "Desk mic", Model: model,
-			Claude: config.VoiceClaude{Enabled: true, Dir: t.TempDir()}}
+			Claude: config.VoiceClaude{Enabled: true, Dir: t.TempDir(), Speak: new(bool)}} // answers aren't read aloud
 		return nil
 	})
 	v := e.srv.voice()
@@ -89,12 +97,12 @@ func TestVoiceHeavyWAV(t *testing.T) {
 	defer v.release()
 	if heavy {
 		t0 := time.Now()
-		h, why := v.heavyAcquire()
+		h, why := v.heavyAcquire(model)
 		if h == nil {
 			t.Fatal(why)
 		}
 		defer v.heavyRelease()
-		t.Logf("heavy model loaded in %d ms", time.Since(t0).Milliseconds())
+		t.Logf("%s loaded in %d ms", m.Name, time.Since(t0).Milliseconds())
 	}
 	start = time.Now()
 	fed := make(chan struct{})
@@ -146,7 +154,7 @@ func TestVoiceHeavyWAV(t *testing.T) {
 	}
 }
 
-// timedHeavy logs each reading of the heavy model and how long it took.
+// timedHeavy logs each reading of the chosen model and how long it took.
 type timedHeavy struct {
 	heavyReader
 	start *time.Time // the audio began
@@ -159,7 +167,7 @@ func (h *timedHeavy) Transcribe(samples []float32) (string, error) {
 	text, err := h.heavyReader.Transcribe(samples)
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.t.Logf("%6.2fs heavy read %.2f s in %d ms: %q (%v)", time.Since(*h.start).Seconds(),
+	h.t.Logf("%6.2fs the chosen model read %.2f s in %d ms: %q (%v)", time.Since(*h.start).Seconds(),
 		float64(len(samples))/voice.Rate, time.Since(t0).Milliseconds(), text, err)
 	return text, err
 }

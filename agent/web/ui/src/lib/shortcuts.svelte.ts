@@ -42,7 +42,7 @@ export interface Shortcut {
 
 const builtSub = (id: string, devs: Device[]) => {
   if (id === 'find') { const p = devs.find((d) => d.kind === 'phone' && !d.parentId && d.id === pref('phone', '')) || devs.find((d) => d.kind === 'phone' && !d.parentId); return p ? nameOf(p) : 'Pair a phone first'; }
-  if (id === 'focus') return tf.focus.on ? 'On · tap to end' : '25 min Pomodoro'; // --- timers/focus (PROTOCOL 25) ---
+  if (id === 'focus') return tf.focus.on ? 'On · tap to end' : '25 min focus timer'; // --- timers/focus (PROTOCOL 25) ---
   if (id === 'leave' || id === 'leave:30') return 'Checklist before you go';
   if (id === 'privacy') return priv.v?.on ? 'On · tap to turn off' : 'Off';
   if (id === 'gaming') return gamingText(byId(selfId())) || 'Off';

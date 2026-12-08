@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//go:build !windows
+//go:build !windows && !darwin
 
 package platform
 
@@ -15,16 +15,16 @@ type BTAddr string
 func (a BTAddr) Network() string { return "bluetooth" }
 func (a BTAddr) String() string  { return string(a) }
 
-// ListenRFCOMM: Bluetooth serving exists on Windows only.
+// ListenRFCOMM: Bluetooth serving exists on Windows and the Mac only.
 func ListenRFCOMM(uuid, name string) (net.Listener, error) {
 	return nil, ErrUnsupported
 }
 
-// BluetoothRadioAddr: no radio outside Windows.
+// BluetoothRadioAddr: no radio here.
 func BluetoothRadioAddr() string { return "" }
 
-// BluetoothRadio: no radio outside Windows.
+// BluetoothRadio: no radio here.
 func BluetoothRadio() BTRadio { return BTRadio{} }
 
-// BondedPhones: none outside Windows.
+// BondedPhones: none here.
 func BondedPhones(ctx context.Context) ([]BTDevice, error) { return nil, ErrUnsupported }

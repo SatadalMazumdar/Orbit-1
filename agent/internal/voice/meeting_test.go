@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"orbit/internal/config"
 )
 
 // cutRig is a Cutter on the fake detector; audio as in the session tests (an utterance is a run of its number / 100).
@@ -306,9 +308,10 @@ func TestSessionForOrbit(t *testing.T) {
 	}
 }
 
-// The heavy model is an install of its own, like the natural voice: the runtime only when it's missing, the
-// listening models untouched; removing either keeps the runtime while the other needs it.
-func TestInstallHeavy(t *testing.T) {
+// Each model of the catalogue but the light one is an install of its own, like the natural voice: the runtime only
+// when it's missing, the listening models and the other models untouched; removing one keeps the runtime while
+// anything else needs it. The light one goes only with the whole of voice.
+func TestInstallModels(t *testing.T) {
 	rt, _ := base64.StdEncoding.DecodeString(rtArchive)
 	hv, _ := base64.StdEncoding.DecodeString(heavyArchive)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -316,44 +319,52 @@ func TestInstallHeavy(t *testing.T) {
 	}))
 	defer srv.Close()
 	sum := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
-	oldHeavy, oldNat := heavyPkgs, naturalPkgs
-	defer func() { heavyPkgs, naturalPkgs = oldHeavy, oldNat }()
-	a, h := runtimePkg, heavyPkg
-	a.url, a.sha256 = srv.URL+"/rt", sum(rt)
-	h.url, h.sha256 = srv.URL+"/heavy", "bad"
-	heavyPkgs, naturalPkgs = []pkg{a, h}, []pkg{a, naturalPkg}
+	oldRT, oldModels := runtimePkg, Models
+	defer func() { runtimePkg, Models = oldRT, oldModels }()
+	runtimePkg.url, runtimePkg.sha256 = srv.URL+"/rt", sum(rt)
+	Models = slices.Clone(Models)
+	i := slices.IndexFunc(Models, func(m Model) bool { return m.ID == config.SpeechHeavy })
+	Models[i].pkg.url, Models[i].pkg.sha256 = srv.URL+"/heavy", "bad"
+	heavy := Models[i]
 
 	dir := t.TempDir()
-	if HeavyDownloadSize(dir) != runtimePkg.size+heavyPkg.size {
-		t.Fatalf("download without the runtime: %d", HeavyDownloadSize(dir))
+	if heavy.DownloadSize(dir) != runtimePkg.size+heavy.pkg.size {
+		t.Fatalf("download without the runtime: %d", heavy.DownloadSize(dir))
 	}
-	if err := InstallHeavy(context.Background(), dir, srv.Client(), nil); err == nil || !strings.Contains(err.Error(), "SHA-256") || HeavyInstalled(dir) {
+	if err := InstallModel(context.Background(), dir, "heavy", srv.Client(), nil); err == nil || !strings.Contains(err.Error(), "SHA-256") || heavy.Installed(dir) {
 		t.Fatalf("bad hash: %v", err)
 	}
-	heavyPkgs[1].sha256 = sum(hv)
+	Models[i].pkg.sha256 = sum(hv)
+	turbo, _ := ModelByID("whisper-turbo")
+	os.MkdirAll(turbo.Folder(dir), 0o755) // another model, already there: never touched
+	os.WriteFile(filepath.Join(turbo.Folder(dir), okMark), nil, 0o644)
 	var last, total int64
-	if err := InstallHeavy(context.Background(), dir, srv.Client(), func(d, tot int64) { last, total = d, tot }); err != nil {
+	if err := InstallModel(context.Background(), dir, "heavy", srv.Client(), func(d, tot int64) { last, total = d, tot }); err != nil {
 		t.Fatal(err)
 	}
-	if !HeavyInstalled(dir) || Installed(dir) || last != total || HeavyDownloadSize(dir) != heavyPkg.size {
+	if !heavy.Installed(dir) || Installed(dir) || last != total || heavy.DownloadSize(dir) != heavy.pkg.size || !turbo.Installed(dir) {
 		t.Fatal("not installed", last, total)
 	}
-	p := PathsIn(dir)
-	for _, f := range HeavyFiles {
-		if b, _ := os.ReadFile(filepath.Join(p.Heavy, f)); string(b) != f[:3] {
+	for _, f := range heavy.Files {
+		if b, _ := os.ReadFile(filepath.Join(heavy.Folder(dir), f)); string(b) != f[:3] {
 			t.Errorf("%s = %q", f, b)
 		}
 	}
-	if b, _ := os.ReadFile(filepath.Join(p.Heavy, "README.md")); !strings.Contains(string(b), "cc-by-4.0") {
+	if b, _ := os.ReadFile(filepath.Join(heavy.Folder(dir), "README.md")); !strings.Contains(string(b), "cc-by-4.0") {
 		t.Error("the licence isn't kept with the model")
 	}
-	if _, err := os.Stat(filepath.Join(p.Heavy, "test.wav")); err == nil {
+	if _, err := os.Stat(filepath.Join(heavy.Folder(dir), "test.wav")); err == nil {
 		t.Error("kept a file the model doesn't need")
 	}
-	// the natural voice shares the runtime: removing the heavy model keeps it
+	// another model shares the runtime: removing this one keeps it and the other
+	if err := RemoveModel(dir, "heavy"); err != nil || heavy.Installed(dir) || !turbo.Installed(dir) {
+		t.Fatal("remove", err)
+	}
+	// … and so does the natural voice
+	p := PathsIn(dir)
 	os.MkdirAll(filepath.Join(p.Natural), 0o755)
 	os.WriteFile(filepath.Join(p.Natural, okMark), nil, 0o644)
-	if err := RemoveHeavy(dir); err != nil || HeavyInstalled(dir) || !NaturalInstalled(dir) {
+	if err := RemoveModel(dir, "whisper-turbo"); err != nil || turbo.Installed(dir) || !NaturalInstalled(dir) {
 		t.Fatal("remove", err)
 	}
 	if err := RemoveNatural(dir); err != nil {
@@ -362,9 +373,55 @@ func TestInstallHeavy(t *testing.T) {
 	if _, err := os.Stat(p.Runtime); err == nil {
 		t.Error("the runtime stayed with nothing needing it")
 	}
-	if heavyPkg.keep("x/encoder.int8.onnx") != "encoder.int8.onnx" || heavyPkg.keep("x/test_wavs/0.wav") != "" ||
-		heavyPkg.keep("a/b/joiner.int8.onnx") != "" {
+	for _, id := range []string{"light", "huge"} {
+		if InstallModel(context.Background(), dir, id, srv.Client(), nil) == nil || RemoveModel(dir, id) == nil {
+			t.Errorf("%s installed or removed on its own", id)
+		}
+	}
+	if k := heavy.pkg.keep; k("x/encoder.int8.onnx") != "encoder.int8.onnx" || k("x/test_wavs/0.wav") != "" || k("a/b/joiner.int8.onnx") != "" {
 		t.Error("the heavy model keeps the wrong files")
+	}
+}
+
+// The catalogue: the ids config takes, a folder of its own each, what each keeps is what the engine loads, and the
+// cap on one unpacked file is the package's own (large-v3's decoder is 1,008 MB).
+func TestModels(t *testing.T) {
+	ids := []string{}
+	folders := map[string]bool{}
+	for _, m := range Models {
+		ids = append(ids, m.ID)
+		if folders[m.pkg.name] || m.pkg.name == runtimePkg.name || m.pkg.name == vadPkg.name || m.pkg.name == naturalPkg.name {
+			t.Errorf("%s: folder %s isn't its own", m.ID, m.pkg.name)
+		}
+		folders[m.pkg.name] = true
+		if m.Name == "" || m.Line == "" || m.Licence == "" || m.Memory <= 0 || m.pkg.size <= 0 || m.threads < 1 {
+			t.Errorf("%s: %+v", m.ID, m)
+		}
+		if m.Light() != (m.ID == config.SpeechLight) || !m.Light() && (m.Wait <= 0 || len(m.pkg.sha256) != 64) {
+			t.Errorf("%s: light %v, wait %v", m.ID, m.Light(), m.Wait)
+		}
+		for _, f := range m.Files {
+			if m.pkg.keep("sherpa-onnx-"+m.ID+"/"+f) != f || m.pkg.keep("sherpa-onnx-"+m.ID+"/test_wavs/"+f) != "" {
+				t.Errorf("%s: %s isn't kept", m.ID, f)
+			}
+		}
+		if want := map[string]int{KindNemoCTC: 2, KindNemoTransducer: 4, KindWhisper: 3}[m.Kind]; len(m.Files) != want {
+			t.Errorf("%s: %d files for %s", m.ID, len(m.Files), m.Kind)
+		}
+	}
+	if !slices.Equal(ids, config.SpeechModels) {
+		t.Fatalf("catalogue %v, config %v", ids, config.SpeechModels)
+	}
+	large, _ := ModelByID("whisper-large")
+	if large.pkg.largest < 1_008_000_000 || large.threads != whisperThreads {
+		t.Errorf("large-v3: %+v", large.pkg)
+	}
+	dir := t.TempDir()
+	if err := extract(strings.NewReader("abcd"), filepath.Join(dir, "a"), 3); err == nil {
+		t.Error("a file over its package's cap was unpacked")
+	}
+	if err := extract(strings.NewReader("abcd"), filepath.Join(dir, "b"), 0); err != nil {
+		t.Error(err)
 	}
 }
 

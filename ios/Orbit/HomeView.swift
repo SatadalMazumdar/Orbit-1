@@ -8,9 +8,12 @@ struct HomeView: View {
     @State private var showSettings = false
     @State private var showSend = false
     @State private var confirmScene: SceneItem?
+    @State private var path = NavigationPath()
+    @AppStorage("homeStyle") private var style: HomeGlance.Style = .simple
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if store.agents.isEmpty {
                     WelcomeView(showPair: $showPair)
@@ -18,7 +21,9 @@ struct HomeView: View {
                     deviceList
                 }
             }
-            .navigationTitle("Orbit")
+            // "Good morning" once a PC is paired (the time of day is read whenever Home redraws, every refresh).
+            .navigationTitle(store.agents.isEmpty ? "Orbit" : HomeGlance.greeting(hour: Calendar.current.component(.hour, from: Date())))
+            .navigationDestination(for: DeviceRoute.self) { DevicePage(id: $0.id) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
@@ -59,9 +64,40 @@ struct HomeView: View {
         }
     }
 
+    private func open(_ d: Device) { path.append(DeviceRoute(id: d.id)) }
+
     private var deviceList: some View {
+        ScrollViewReader { proxy in
         List {
-            if !store.tailscaleUp {
+            Section {
+                HomeStatusLine(status: HomeGlance.status(store.devices, noPCs: store.agents.isEmpty, loading: store.refreshing))
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 4, trailing: 4))
+            }
+            let topDevices = HomeGlance.topDevices(store.devices)
+            if !topDevices.isEmpty {
+                Section {
+                    // "+N more" scrolls to the full list below.
+                    let more = {
+                        if let first = store.devices.first(where: { !$0.isAccessory }) {
+                            withAnimation { proxy.scrollTo("row-" + first.id, anchor: .top) }
+                        }
+                    }
+                    if style == .rings && !typeSize.isAccessibilitySize {
+                        let main = HomeGlance.main(store.devices)
+                        RingsView(devices: topDevices,
+                                  centre: HomeGlance.centre(store.devices, noPCs: false, loading: store.refreshing),
+                                  online: main.isEmpty ? 0 : Double(main.filter(\.isOnline).count) / Double(main.count),
+                                  open: { open($0) }, more: more)
+                    } else {
+                        SimpleGrid(devices: topDevices, open: { open($0) }, more: more)
+                    }
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
+            // The home network (when on) stands in for Tailscale: the error then says what failed.
+            if !store.tailscaleUp && !store.home.enabled {
                 Section {
                     Label("Tailscale isn't connected on this iPhone. Open Tailscale and turn it on.", systemImage: "network.slash")
                         .font(.footnote)
@@ -93,6 +129,13 @@ struct HomeView: View {
                     ForEach(store.inbox.received) { ReceivedRow(item: $0) }
                 }
             }
+            Section {
+                NavigationLink {
+                    NotesView()
+                } label: {
+                    Label("Notes", systemImage: "note.text")
+                }
+            }
             if store.openQuestions > 0 || !store.agentItems.isEmpty {
                 Section {
                     NavigationLink {
@@ -114,7 +157,8 @@ struct HomeView: View {
             let top = store.devices.filter { !$0.isAccessory }
             ForEach(top) { d in
                 Section {
-                    DeviceRow(device: d)
+                    DeviceRow(device: d, open: { open(d) })
+                        .id("row-" + d.id)
                     if store.isPaired(d), d.media != nil || d.volume != nil {
                         PlayerRow(device: d)
                     }
@@ -147,6 +191,7 @@ struct HomeView: View {
         }
         .listStyle(.insetGrouped)
         .refreshable { await store.refresh(force: true) }
+        }
     }
 }
 
@@ -165,7 +210,7 @@ struct WelcomeView: View {
                 .foregroundStyle(.secondary)
             Text("Control your PCs and Macs")
                 .font(.title2.weight(.semibold))
-            Text("Install Orbit on a Windows PC or Mac and connect this iPhone to the same Tailscale account. Then open **Pair a device** in Orbit on the PC and scan its QR code with this iPhone's Camera.")
+            Text("Install Orbit on a Windows PC or Mac and connect this iPhone to the same Tailscale account. Then open **Pair a device** in Orbit on the PC and scan its QR code here or with this iPhone's Camera.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             Button { showPair = true } label: {

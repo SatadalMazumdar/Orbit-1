@@ -106,8 +106,8 @@ export function palItems(q: string, c: PalCtx, remote = false, shots = remote): 
   if (c.time) {
     const t = c.time, tm = parseTimerCmd(text);
     if (tm) add({ k: 'Action', id: `t|start|${tm.minutes}|${tm.label}`, label: `Start a ${tm.minutes} min timer${tm.label ? ` · ${tm.label}` : ''}`, icon: 'timer', text: `timer countdown ${text}`, boost: 9, run: () => t.start(tm.minutes, tm.label, false) });
-    add({ k: 'Action', id: 't|pomodoro', label: 'Start a Pomodoro', sub: '25 min focus, then a 5 min break · 4 rounds', icon: 'timer', text: 'pomodoro timer tomato', run: () => t.start(25, '', true) });
-    add({ k: 'Action', id: 't|focus', label: t.focus ? 'End focus' : 'Focus', sub: t.focus ? 'Ends the focus session on every device' : '25 min Pomodoro · Do Not Disturb on your devices', icon: 'moon', text: 'focus mode do not disturb dnd concentrate', run: t.focusToggle });
+    add({ k: 'Action', id: 't|pomodoro', label: 'Start a focus timer', sub: '25 min focus, then a 5 min break · 4 rounds', icon: 'timer', text: 'focus timer pomodoro tomato', run: () => t.start(25, '', true) });
+    add({ k: 'Action', id: 't|focus', label: t.focus ? 'End focus' : 'Focus', sub: t.focus ? 'Ends the focus session on every device' : '25 min focus timer · Do Not Disturb on your devices', icon: 'moon', text: 'focus mode do not disturb dnd concentrate', run: t.focusToggle });
     for (const a of t.active) add({ k: 'Action', id: `t|stop|${a.id}`, label: `Stop ${a.title}`, sub: 'Timer', icon: 'stop', text: `stop end cancel timer ${a.title}`, run: () => t.stop(a.id) });
   }
   // --- end timers/focus ---

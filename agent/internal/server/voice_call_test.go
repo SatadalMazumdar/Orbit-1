@@ -24,6 +24,11 @@ func newCallClock(me *meetEnv) *callClock {
 	return &callClock{me: me, now: time.Date(2026, 12, 7, 20, 0, 0, 0, time.UTC)}
 }
 
+// callStarts makes a call start its meeting by itself (Start by itself; Ask is the default: voice_call_ask_test.go).
+func callStarts(me *meetEnv) {
+	me.cfg.Update(func(cf *config.Config) error { cf.Voice.Meeting.SetAuto(config.MeetAutoStart); return nil })
+}
+
 // hold has apps hold the microphone for d (none: nobody does), looked at every 2 s.
 func (c *callClock) hold(d time.Duration, apps ...string) {
 	for end := c.now.Add(d); c.now.Before(end); {
@@ -37,6 +42,7 @@ func (c *callClock) hold(d time.Duration, apps ...string) {
 // Shorter holds and holds with breaks (a burst of dictation) start nothing.
 func TestVoiceCallStarts(t *testing.T) {
 	me := newMeetEnv(t, nil)
+	callStarts(me)
 	c := newCallClock(me)
 	c.hold(16*time.Second, "Zoom") // seen from 2 s to 16 s: held 14 s
 	if me.v.meetOn() {
@@ -103,6 +109,7 @@ func TestVoiceCallHolders(t *testing.T) {
 		}
 	}
 	me := newMeetEnv(t, nil)
+	callStarts(me)
 	c := newCallClock(me)
 	c.hold(time.Minute, callHolders([]audio.MicUser{{PID: 1, Exe: "Wispr Flow.exe"}})...)
 	if me.v.meetOn() {
@@ -114,6 +121,7 @@ func TestVoiceCallHolders(t *testing.T) {
 // 30 s) the next call does. A meeting stopped any other way during the call doesn't come back either.
 func TestVoiceCallCancel(t *testing.T) {
 	me := newMeetEnv(t, nil)
+	callStarts(me)
 	c := newCallClock(me)
 	c.hold(18*time.Second, "Teams")
 	r := me.v.meetNow()
@@ -162,6 +170,7 @@ func TestVoiceCallCancel(t *testing.T) {
 // A meeting started by hand is never stopped by a call ending, and a call during it starts nothing.
 func TestVoiceCallManual(t *testing.T) {
 	me := newMeetEnv(t, nil)
+	callStarts(me)
 	c := newCallClock(me)
 	if err := me.v.meetStart(); err != nil {
 		t.Fatal(err)
@@ -190,6 +199,7 @@ func TestVoiceCallManual(t *testing.T) {
 // only while voice and the setting are on, and asks about the voice microphone too.
 func TestVoiceCallSetting(t *testing.T) {
 	me := newMeetEnv(t, nil)
+	callStarts(me)
 	c := newCallClock(me)
 	until := time.Now().Add(time.Hour)
 	me.cfg.Update(func(cf *config.Config) error { cf.Privacy.PausedUntil = &until; return nil })
@@ -218,13 +228,16 @@ func TestVoiceCallSetting(t *testing.T) {
 	polls := func() int { mu.Lock(); defer mu.Unlock(); return len(asked) }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	me.cfg.Update(func(cf *config.Config) error { cf.Voice.Meeting.AutoOff = true; return nil })
+	me.cfg.Update(func(cf *config.Config) error { cf.Voice.Meeting.SetAuto(config.MeetAutoOff); return nil })
 	go me.v.callLoop(ctx)
 	time.Sleep(60 * time.Millisecond)
 	if polls() != 0 {
 		t.Fatal("listed with the setting off")
 	}
-	me.cfg.Update(func(cf *config.Config) error { cf.Voice.Meeting.AutoOff, cf.Voice.Enabled = false, false; return nil })
+	me.cfg.Update(func(cf *config.Config) error {
+		cf.Voice.Meeting.Auto, cf.Voice.Enabled = config.MeetAutoStart, false
+		return nil
+	})
 	time.Sleep(60 * time.Millisecond)
 	if polls() != 0 {
 		t.Fatal("listed with voice off")

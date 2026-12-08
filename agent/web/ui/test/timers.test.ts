@@ -109,7 +109,7 @@ describe('palette', () => {
     a[0].run();
     expect(time.start).toHaveBeenCalledWith(10, 'tea', false);
     const p = palItems('pomodoro', ctx(time));
-    expect(p[0].label).toBe('Start a Pomodoro');
+    expect(p[0].label).toBe('Start a focus timer');
     p[0].run();
     expect(time.start).toHaveBeenCalledWith(25, '', true);
     const f = palItems('focus', ctx(time));

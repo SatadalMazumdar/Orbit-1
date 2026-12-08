@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 
-/// Manual pairing: the PC's Tailscale address and the code from its *Pair a device* screen.
+/// Pairing: scan the PC's QR code in Orbit, or type the PC's Tailscale address and the code from its *Pair a device*
+/// screen.
 struct PairView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -9,14 +10,17 @@ struct PairView: View {
     @State private var code = ""
     @State private var working = false
     @State private var error: String?
+    @State private var showScan = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Quickest: in Orbit on the PC, open **Pair a device** and scan the QR code with this iPhone's Camera. Or type what the PC shows:")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                    Button { showScan = true } label: {
+                        Label("Scan the QR code", systemImage: "qrcode.viewfinder")
+                    }
+                } footer: {
+                    Text("Quickest: in Orbit on the PC, open **Pair a device** and scan its QR code here or with this iPhone's Camera. Or type what the PC shows:")
                 }
                 Section {
                     TextField("Tailscale address or name", text: $host)
@@ -51,6 +55,17 @@ struct PairView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
+            .fullScreenCover(isPresented: $showScan) {
+                ScanView { link in
+                    showScan = false
+                    dismiss()
+                    Task { @MainActor in
+                        // Let the scanner and this sheet finish closing before the confirmation sheet opens.
+                        try? await Task.sleep(nanoseconds: 700_000_000)
+                        store.pendingLink = link
+                    }
+                }
+            }
         }
     }
 
@@ -82,7 +97,8 @@ struct ConfirmPairView: View {
         VStack(spacing: 18) {
             Image(systemName: "desktopcomputer").font(.system(size: 44)).padding(.top, 28)
             Text("Pair with \(link.name)?").font(.title2.weight(.semibold)).multilineTextAlignment(.center)
-            Text(link.host).font(.body.monospaced()).foregroundStyle(.secondary)
+            Text(link.host.isEmpty ? "\(link.lanIPs.first ?? "") · Home network" : link.host)
+                .font(.body.monospaced()).foregroundStyle(.secondary)
             if store.agents.contains(where: { $0.id == link.id }) {
                 Text("This iPhone is already paired with \(link.name). Pairing again replaces the old pairing.")
                     .font(.callout).foregroundStyle(.orange).multilineTextAlignment(.center)

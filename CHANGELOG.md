@@ -23,8 +23,9 @@ its changes, listed under 4.9.1 below, reach you in 5.0.0 too.
   “Orbit, answer that” or press the quick launcher's hotkey, suggests what to say in one to three sentences on the
   island. Claude looks in your Orbit notes first; when the answer isn't there it gives a safe, general one and never
   makes up facts. Add your own *Instructions for Claude in meetings*: who you are, your role, how you like to answer.
-- **Meetings start by themselves (Windows).** When a call app (Zoom, Teams, Meet in a browser and others) holds the
-  microphone, Orbit starts listening and says so on the island, with Cancel. Switch it off in Settings.
+- **Orbit offers to follow a call (Windows).** When a call app (Zoom, Teams, Meet in a browser and others) holds the
+  microphone, the island shows “Meeting detected”: press the Orbit hotkey (Alt+Space) or Start within 15 seconds and
+  Orbit follows it; nothing is heard before. In Settings, *When a call starts* can also be Start by itself or Off.
 - **Record a meeting and get the notes (Windows, off by default).** With *Record meetings* on, Orbit shows a consent
   message you can copy into the meeting chat and waits for **Start recording** (or **Skip**). It saves your
   microphone, the PC's sound, the transcript and screenshots of the meeting window (only when it changes) under
@@ -32,9 +33,10 @@ its changes, listed under 4.9.1 below, reach you in 5.0.0 too.
   questions. Recording other people usually needs their consent. If your notes folder is in a synced folder (Google
   Drive, iCloud…), that sync uploads the recordings. Audio and screenshots are deleted after 30 days unless you
   change it.
-- **Light or Heavy speech model (Windows).** One choice for commands, questions and meetings. Light is quick and
+- **A choice of speech models (Windows).** One choice for commands, questions and meetings. Light is quick and
   small; Heavy (NVIDIA Parakeet 0.6B, a 460 MB download, about 1.1 GB of memory) gets about a third fewer words
-  wrong.
+  wrong; three Whisper models (distil-large-v3.5, large-v3-turbo, large-v3) often hear accents better but are slower.
+  Download any of them, keep several and delete the ones you don't want.
 - **Twenty island designs (Windows and Mac).** Minimal, Notch, Tab, Ink, Paper, Frost, Halo, Neon and more: pick
   one in Settings → Island, with a preview and **Try it**. Each has its own shape, colours and motion.
 - **A calmer Android Home.** Home is the “Good morning” glance, in two views: a simple one, and one with your
@@ -47,6 +49,24 @@ its changes, listed under 4.9.1 below, reach you in 5.0.0 too.
 - **iPhone: much more of Orbit (experimental).** Media and volume, scenes, send text or a link to your PCs, text and
   links from your PCs, ring the iPhone, and AI agent questions you can answer, all while the app is open. A first
   page explains that the app needs no iOS permission, only Tailscale, and what leaves the device.
+- **iPhone Home like Android's**: “Good morning” and how your devices are doing, then the devices as **Simple** cards
+  or **Rings** with their batteries (Settings → Home view). Tap a device for its page.
+- **iPhone: scan the pairing code in Orbit** (+ → Scan the QR code). The camera is asked for only then; the Camera
+  app and typing the code still work.
+- **iPhone over the home network, without Tailscale** (Settings → Home network, off by default): encrypted, and only
+  to the key the PC showed at pairing. A PC without Tailscale pairs by scanning its code on the same Wi-Fi.
+- **iPhone: Orbit Notes.** Capture a thought to today’s Inbox note, browse, search, read, edit, rename and delete the
+  notes on your PCs, and tick to-dos, while the app is open.
+- **iPhone: files to and from PCs.** Pick files in Files or use Share → Orbit in any app (files, photos, text,
+  links); big files go in parts and go on after a drop. Files a PC sends are saved in Files › On My iPhone › Orbit.
+- **iPhone: widgets and quick actions.** Home-screen widgets for your devices and battery, Lock, Mute and scene
+  buttons (also in Shortcuts and Siri), and quick actions on the app icon.
+- **iPhone: see and control a PC's screen** (experimental): the PC's picture full width, touch or trackpad as the
+  mouse, the keyboard with Ctrl / Alt / Shift / Win and shortcuts, and Paste, as on Android.
+- **iPhone as a PC's microphone** (experimental) while that screen is open, into the PC's virtual cable (VB-CABLE).
+- **iPhone notifications while Orbit is closed** (preview, off by default): agent questions with answer buttons,
+  agent calls, links, text, files and Find my phone, end-to-end encrypted through a relay you run. PCs push links,
+  text, files and rings they send an iPhone too.
 - **Every permission on one first page.** Android: what each one is for, its state and one button, with **Allow
   all** that asks for each in turn and never nags after a no. Nothing is required, and the same page is in Settings
   → Permissions, with **What leaves this device** in plain words. Mac: all macOS permissions with their state
@@ -56,6 +76,19 @@ its changes, listed under 4.9.1 below, reach you in 5.0.0 too.
   devices. Settings → About links to it on the PC, Android and iPhone.
 - **Open-source licences inside every build**: Settings → About on the PC and on Android, in the Mac app and in the
   Linux packages.
+- **Keep a phone's screen on top (Windows, Mac).** The pin in its toolbar keeps the window above your other windows
+  without taking the focus; Orbit remembers your choice for the next time.
+- **The iPhone app may be published in Apple's App Store and TestFlight**, by Orbit and by forks, under an extra
+  permission to the GPL ([LICENSE-APPSTORE.md](LICENSE-APPSTORE.md)). Orbit's license stays GPL-3.0-or-later.
+- **The island's clock on the Mac (not yet tried on a real Mac).** *Show the time* puts the time beside the notch,
+  or in a small pill on a display without one, in your Mac's 12- or 24-hour format.
+- **Bluetooth link on the Mac (not yet tried on a real Mac).** A phone paired with the Mac reaches Orbit over
+  Bluetooth when there is no network, as on Windows. macOS asks for Bluetooth.
+- **Audio between the phone and the Mac (not yet tried on a real Mac).** Play the Mac's sound on the phone (macOS
+  asks for Screen & System Audio Recording), the phone's sound on the Mac, and use the phone or another computer as
+  the Mac's microphone with BlackHole, a free virtual cable you install yourself. The Mac's own mic works as a remote
+  mic (macOS asks for the Microphone).
+- **Ring headphones and speakers connected to a Mac, and pick its microphone (not yet tried on a real Mac).**
 
 ### Changed
 
@@ -76,6 +109,8 @@ its changes, listed under 4.9.1 below, reach you in 5.0.0 too.
 - **Settings rows on the PC** no longer squeeze their labels.
 - **One version number** for every platform, from the `VERSION` file; the iPhone and Mac apps show the release's
   real version.
+- **Focus timer** is the new name of the 25-minute timer with breaks: “Start a focus timer” in the search, with
+  Focus and Break rounds as before. Typing its old name still finds it.
 
 ### Fixed
 
@@ -297,7 +332,7 @@ reach you.
   Settings → Modules → From other devices). Another device's notifications stay in Orbit's own list instead of
   popping up; texts, calls, one-time codes, Orbit's own alerts and the apps you allow still pop up. Allow an app
   from the list ("Allow pop-ups") or from Settings.
-- **Timer pill.** While a timer, Pomodoro or focus runs, a small pill on the island shows the time left.
+- **Timer pill.** While a timer, focus timer or focus runs, a small pill on the island shows the time left.
 - **Microsoft Store build** (MSIX) and a **Google Play build** of the Android app, next to the GitHub downloads.
 - **iPhone app (Experimental):** devices, battery and basic controls while the app is open.
 - **Home styles on the phone** (Settings → Appearance → Home style). **Minimal** (the default): how many devices,

@@ -5,11 +5,13 @@
   // few sentences and learns how this user's "Orbit" is heard. Windows only: hidden elsewhere.
   import { onDestroy, onMount } from 'svelte';
   import Icon from './Icon.svelte';
-  import { answerMeeting, claudeLine, CONSENT_MAX, COST, getMics, getVoice, HEAVY_RAM, heavyLine, hotkeyHint, installHeavy, installNatural,
+  import { answerMeeting, claudeLine, CONSENT_MAX, COST, getMics, getVoice, hotkeyHint, installModel, installNatural,
     installVoice, INSTRUCTIONS_MAX, KEEP_DAYS, learnVoice, mb, meetLine, NATURAL_RAM, naturalLine, promptIntent, putVoice, quoted, rateLabel,
     RECORD_HINT, recordLine, recordMeeting, sampleVoice, sayVoice, setMeeting, SPEAK_RATE, SYNC_WARNING,
-    modelLine, statusLine, uninstallHeavy, uninstallNatural, uninstallVoice, type Mic, type Sample, type SpeakEngine, type SpeechModel,
-    type VoicePatch, type VoiceSettings } from '../lib/voice';
+    modelCost, modelState, statusLine, uninstallModel, uninstallNatural, uninstallVoice, type Mic, type Sample, type SpeakEngine, type SpeechModel,
+    type SpeechModelView, type VoicePatch, type VoiceSettings } from '../lib/voice';
+  import HoldButton from './HoldButton.svelte';
+  import { MEET_AUTO, meetAuto, meetAutoHint, type MeetAuto } from '../lib/meetauto';
   import { host } from '../lib/session.svelte';
   import { openUrl } from '../lib/store.svelte';
   import { toast } from '../lib/ui.svelte';
@@ -22,12 +24,12 @@
   let training = $state(false), step = $state(0), samples = $state<Sample[]>([]), listening = $state(false);
   let learned = $state<string[] | null>(null), stopTraining = false;
 
-  const load = () => getVoice().then((x) => { v = x; maybeEnable(); maybeNatural(); maybeHeavy(); }).catch(() => {});
+  const load = () => getVoice().then((x) => { v = x; maybeEnable(); maybeNatural(); maybeModel(); }).catch(() => {});
   const loadMics = () => getMics().then((m) => (mics = m)).catch(() => {});
   onMount(() => {
     load();
     loadMics();
-    timer = setInterval(() => { if (!document.hidden && v && (v.enabled || v.status.installing || v.claude.natural.installing || v.heavy.installing)) load(); }, 1500);
+    timer = setInterval(() => { if (!document.hidden && v && (v.enabled || v.status.installing || v.claude.natural.installing || v.models.some((m) => m.installing))) load(); }, 1500);
   });
   onDestroy(() => { clearInterval(timer); stopTraining = true; });
 
@@ -183,32 +185,28 @@
     try { v = await uninstallNatural(); engineDraft = null; toast('Natural voice deleted'); } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
   }
 
-  // The speech model (PROTOCOL 49.1) works like the natural voice: choosing the heavy one before it's downloaded shows
-  // what it costs and its Install button; once downloaded it's saved as the choice.
-  let modelDraft = $state<SpeechModel | null>(null), wantHeavy = $state(false);
-  const model = $derived<SpeechModel>(modelDraft ?? v?.model ?? 'light');
-  const heavy = $derived(v?.heavy ?? { installed: false, installing: false, downloadBytes: 0, loaded: false });
-  const heavyStatus = $derived(heavyLine(heavy));
-  const heavyPicked = 'The heavy model reads your commands, questions and meetings';
-  function pickModel(m: SpeechModel) {
-    if (!v) return;
-    if (m === 'heavy' && !v.heavy.installed) { modelDraft = m; return; }
-    modelDraft = null;
-    if (m !== v.model) save({ model: m }, m === 'heavy' ? heavyPicked : 'The light model reads everything');
+  // The speech models (PROTOCOL 49.1): one list from the agent's catalogue. Each one but Light (listening's own) is a
+  // download of its own, one at a time; a download never deletes another, and one downloaded from here is used once
+  // it's done. Use switches between downloaded ones; Delete (held) removes one, and Light reads again if it was in use.
+  let wantModel = $state<SpeechModel | null>(null);
+  const downloading = $derived(v?.models.some((m) => m.installing) ?? false);
+  const usedMsg = (m: SpeechModelView) => m.id === 'light' ? 'The light model reads everything' : `${m.name} reads your commands, questions and meetings`;
+  function useModel(m: SpeechModelView) {
+    if (v && m.id !== v.model) save({ model: m.id }, usedMsg(m));
   }
-  async function downloadHeavy() {
+  async function downloadModel(m: SpeechModelView) {
     busy = true;
-    try { v = await installHeavy(); wantHeavy = true; } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
+    try { v = await installModel(m.id); wantModel = m.id; } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
   }
-  function maybeHeavy() {
-    if (!wantHeavy || !v || v.heavy.installing) return;
-    wantHeavy = false;
-    if (v.heavy.installed) { modelDraft = null; save({ model: 'heavy' }, heavyPicked); }
+  function maybeModel() {
+    const m = v?.models.find((x) => x.id === wantModel);
+    if (!m || m.installing) return;
+    wantModel = null;
+    if (m.installed) useModel(m);
   }
-  async function removeHeavy() {
-    if (!confirm('Delete the heavy speech model? The light one reads everything again; choosing Heavy later downloads it again.')) return;
+  async function removeModel(m: SpeechModelView) {
     busy = true;
-    try { v = await uninstallHeavy(); modelDraft = null; toast('Heavy speech model deleted'); } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
+    try { v = await uninstallModel(m.id); toast(`${m.name} deleted`); } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
   }
 
   // Meetings (PROTOCOL 49.8): started here, by voice, or by itself when a call starts; never on after a restart.
@@ -281,23 +279,25 @@
       </select></span></div>
 
     <div class="row" id="s-voice-model"><Icon name="sparkles" /><span class="grow">Speech model
-      <select class="input field" aria-label="Speech model" value={model} disabled={busy || heavy.installing}
-        onchange={(e) => pickModel((e.currentTarget as HTMLSelectElement).value as SpeechModel)}>
-        <option value="light">Light</option>
-        <option value="heavy">Heavy</option>
-      </select>
-      <small>{modelLine(model, v)}</small>
-      {#if model === 'heavy'}<small>The light model still spots “Orbit” and shows your words as you speak; the heavy one reads what runs and meetings. {HEAVY_RAM}</small>{/if}
-      {#if heavyStatus.text}<small class:err={heavyStatus.tone === 'err'}>{heavyStatus.text}</small>{/if}
-      {#if model === 'heavy' && v.heavy.note}<small>{v.heavy.note}.</small>{/if}</span>
-      {#if model === 'heavy' && !heavy.installed && !heavy.installing}
-        <button type="button" class="btn sm primary press" disabled={busy} onclick={downloadHeavy}>Install</button>
-      {:else if model === 'heavy' && heavy.installed}
-        <button type="button" class="btn sm ghost press" disabled={busy || v.meeting.reading === 'heavy'} onclick={removeHeavy}>Delete</button>
-      {/if}</div>
-    {#if heavy.installing}
-      <div class="row"><span class="grow"><span class="bar"><span style:width="{Math.round((heavy.progress ?? 0) * 100)}%"></span></span></span></div>
-    {/if}
+      <small>Light always listens for “Orbit” and shows your words as you speak; the one in use reads what runs, questions and meetings. Each one is loaded while voice is on.</small></span></div>
+    {#each v.models as m (m.id)}
+      {@const st = modelState(m)}
+      <div class="row"><span class="grow">{m.name}
+        <small>{m.line}</small>
+        <small>{modelCost(m)}</small>
+        <small class:ok={st.tone === 'ok'} class:err={st.tone === 'err'}>{st.text}</small></span>
+        {#if m.installed && !m.chosen && !m.installing}
+          <button type="button" class="btn sm primary press" disabled={busy} onclick={() => useModel(m)}>Use</button>
+        {/if}
+        {#if m.id !== 'light' && !m.installed && !m.installing}
+          <button type="button" class="btn sm press" disabled={busy || downloading} title={downloading ? 'One download at a time' : ''} onclick={() => downloadModel(m)}>Download</button>
+        {:else if m.id !== 'light' && m.installed}
+          <HoldButton cls="btn sm ghost press" label={`Delete ${m.name}`} disabled={busy || v.meeting.reading === m.id} onconfirm={() => removeModel(m)}>Delete</HoldButton>
+        {/if}</div>
+      {#if m.installing}
+        <div class="row"><span class="grow"><span class="bar"><span style:width="{Math.round((m.progress ?? 0) * 100)}%"></span></span></span></div>
+      {/if}
+    {/each}
 
     <div class="row" id="s-voice-mid"><Icon name="mic" /><span class="grow">Commands in the middle of speech<small>“Orbit, pause” also works while you’re dictating or talking. Uses a little more processor while someone is speaking.</small></span>
       <button type="button" class="switch" role="switch" aria-checked={v.mid} aria-label="Commands in the middle of speech" disabled={busy}
@@ -419,9 +419,11 @@
   <h3 class="label" id="s-voice-meeting">Meetings</h3>
   <div class="group">
     <div class="row"><span class="grow"><small>Orbit can follow a meeting and suggest what to say. The transcript stays in memory on this PC and is dropped when the meeting ends, unless you turn on Record meetings below.</small></span></div>
-    <div class="row" id="s-voice-meeting-auto"><Icon name="call" /><span class="grow">Start when a call starts<small>Orbit begins listening when a call app uses the microphone, and shows it on screen. You can cancel there.</small></span>
-      <button type="button" class="switch" role="switch" aria-checked={v.meeting.auto} aria-label="Start when a call starts" disabled={busy}
-        onclick={() => v && save({ meeting: { auto: !v.meeting.auto } })}></button></div>
+    <div class="row" id="s-voice-meeting-auto"><Icon name="call" /><span class="grow">When a call starts<small>{meetAutoHint(v.meeting)}</small>
+      <select class="input field" aria-label="When a call starts" value={meetAuto(v.meeting)} disabled={busy}
+        onchange={(e) => save({ meeting: { autoMode: (e.currentTarget as HTMLSelectElement).value as MeetAuto } })}>
+        {#each MEET_AUTO as a (a.mode)}<option value={a.mode}>{a.label}</option>{/each}
+      </select></span></div>
     <div class="row" id="s-voice-meeting-hotkey"><Icon name="keyboard" /><span class="grow">The Orbit hotkey answers during a meeting<small>{hotkeyHint(v.meeting)}</small></span>
       <button type="button" class="switch" role="switch" aria-checked={v.meeting.hotkey} aria-label="The Orbit hotkey answers during a meeting" disabled={busy}
         onclick={() => v && save({ meeting: { hotkey: !v.meeting.hotkey } })}></button></div>

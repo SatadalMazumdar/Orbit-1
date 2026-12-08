@@ -7,7 +7,7 @@ struct SettingsView: View {
         "Runs only while open: no background status, widgets or rings while closed",
         "No notification mirroring, SMS or calls from your PCs (iOS doesn't let apps read them)",
         "No automatic clipboard sync: send it with Send, receive with Copy",
-        "No files, screen view or remote control yet",
+        "No files yet",
         "No left-behind alerts, location sharing or accessory battery",
         "No Orbit Notes yet",
     ]
@@ -15,6 +15,7 @@ struct SettingsView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var showPermissions = false
+    @AppStorage("homeStyle") private var homeStyle: HomeGlance.Style = .simple
 
     var body: some View {
         NavigationStack {
@@ -24,7 +25,8 @@ struct SettingsView: View {
                     ForEach(store.agents) { a in
                         VStack(alignment: .leading) {
                             Text(a.name)
-                            Text(store.health.needsPair.contains(a.id) ? "Removed on the PC: pair it again" : "\(a.host):\(String(a.port))")
+                            Text(store.health.needsPair.contains(a.id) ? "Removed on the PC: pair it again"
+                                 : a.host.isEmpty ? "Home network" : "\(a.host):\(String(a.port))")
                                 .font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
                         .swipeActions {
@@ -32,11 +34,18 @@ struct SettingsView: View {
                         }
                     }
                 }
+                Section("Home") {
+                    Picker("Home view", selection: $homeStyle) {
+                        ForEach(HomeGlance.Style.allCases) { Text($0.label).tag($0) }
+                    }
+                }
+                HomeNetworkSection(home: store.home)
                 Section {
                     Button { showPermissions = true } label: { Label("Permissions and privacy", systemImage: "hand.raised") }
                 } footer: {
                     Text(Privacy.line)
                 }
+                PushSettingsSection()
                 Section("This iPhone") {
                     LabeledContent("Name", value: store.phoneName)
                     LabeledContent("Orbit ID", value: store.phoneId)
@@ -62,7 +71,7 @@ struct SettingsView: View {
                         }
                     }
                     // Licence: Orbit's own code only (the iPhone app has no third-party code); a Markdown link in Text.
-                    Text("Copyright © Orbit contributors. Orbit is free software under the GNU GPL, version 3 or later, and comes with no warranty. [Licence](https://www.gnu.org/licenses/gpl-3.0.html) · [Source code](https://github.com/pyANSH/Orbit)")
+                    Text("Copyright © Orbit contributors. Orbit is free software under the GNU GPL, version 3 or later, and comes with no warranty. [Licence](https://www.gnu.org/licenses/gpl-3.0.html) · [App Store permission](https://github.com/pyANSH/Orbit/blob/main/LICENSE-APPSTORE.md) · [Source code](https://github.com/pyANSH/Orbit)")
                         .font(.footnote).foregroundStyle(.secondary)
                     // Privacy: the privacy page (PRIVACY.md in the repository), in the browser.
                     Link(destination: URL(string: "https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md")!) {

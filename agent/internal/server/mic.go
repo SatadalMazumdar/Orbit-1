@@ -86,7 +86,7 @@ func (s *Server) screenMic(w http.ResponseWriter, r *http.Request) {
 	id, name := s.virtualMic()
 	if id == "" {
 		writeErr(w, http.StatusConflict, "no virtual microphone on "+s.cfg.Get().Name+
-			". Install VB-CABLE there (free, vb-audio.com/Cable), then pick “CABLE Output” as the microphone in Wispr Flow or your call app")
+			". Install "+cableInstall("there")+" as the microphone in Wispr Flow or your call app")
 		return
 	}
 	ctx, cancel := context.WithCancel(r.Context())

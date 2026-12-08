@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import AVFoundation
 import SwiftUI
 import UIKit
 
 /// The first page (and Settings → Permissions and privacy): everything the iPhone app needs, in one place, with
 /// what it is for and its state, and the privacy promise. Nothing is forced: Continue is always there.
 ///
-/// On iPhone, Orbit needs no system permission: it talks to your PCs over Tailscale, which iOS treats as a VPN, not
-/// the local network (so no Local Network prompt), it shows nothing while closed (so no notifications), and it reads
-/// the clipboard only through the system Paste button (so no paste prompt). The one thing it needs is Tailscale.
+/// On iPhone, Orbit needs Tailscale and nothing else up front: Tailscale is a VPN to iOS, not the local network, it
+/// shows nothing while closed unless you turn on push, and it reads the clipboard only through the system Paste
+/// button (so no paste prompt). Other permissions are asked only when a feature needs them: the camera when the
+/// pairing scanner opens, Local Network when Home network is turned on (or a home network code is scanned), the
+/// microphone when the iPhone is used as a PC's microphone, and notifications when push is turned on.
 struct PermissionsView: View {
     /// The Tailscale app on the App Store (it shows Open when it is installed).
     static let tailscaleURL = URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!
@@ -43,14 +46,25 @@ struct PermissionsView: View {
                     } actionTitle: {
                         store.tailscaleUp ? nil : "Open Tailscale"
                     }
+                    MicPushPermissionRows()
                 } header: {
                     Text("What Orbit needs")
+                }
+                Section {
+                    AskedRow(icon: "camera", title: "Camera",
+                             why: "Only to scan the pairing code your PC shows. Asked when you open the scanner.",
+                             state: cameraState)
+                    AskedRow(icon: "wifi", title: "Local Network",
+                             why: "Only for Home network, to reach your PCs over your Wi-Fi without Tailscale. Asked the first time Orbit connects there.",
+                             state: store.home.enabled ? "Home network on" : "Home network off")
+                } header: {
+                    Text("Asked when needed")
                 }
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("No other permissions")
                             .font(.subheadline.weight(.semibold))
-                        Text("Orbit for iPhone doesn't ask for notifications, location, contacts, photos, camera, microphone, Bluetooth or Local Network. It reads your clipboard only when you tap Paste.")
+                        Text("Orbit for iPhone doesn't ask for location, contacts, photos or Bluetooth. It reads your clipboard only when you tap Paste.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 2)
@@ -87,11 +101,43 @@ struct PermissionsView: View {
     }
 }
 
+/// A permission iOS asks for only when its feature is used: what it is for and where it stands (iOS doesn't tell
+/// apps whether Local Network was allowed, so that row says what Orbit knows).
+struct AskedRow: View {
+    let icon: String
+    let title: String
+    let why: String
+    let state: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(title, systemImage: icon).font(.body.weight(.semibold))
+                Spacer()
+                Text(state).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            Text(why).font(.footnote).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+extension PermissionsView {
+    var cameraState: String {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: return "Allowed"
+        case .denied, .restricted: return "Not allowed"
+        default: return "Not asked"
+        }
+    }
+}
+
 /// One row: what it is, what it is for, its state, and a button when there is something to do.
 struct PermissionRow: View {
     enum Status: Equatable {
         case on
         case off(onText: String)
+        case allowed
     }
 
     let icon: String
@@ -113,6 +159,9 @@ struct PermissionRow: View {
                 case .off(let text):
                     Label(text, systemImage: "exclamationmark.circle.fill")
                         .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                case .allowed:
+                    Label("Allowed", systemImage: "checkmark.circle.fill")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.green)
                 }
             }
             Text(why).font(.footnote).foregroundStyle(.secondary)

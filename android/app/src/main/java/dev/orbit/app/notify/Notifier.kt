@@ -98,7 +98,7 @@ object Notifier {
         nm.deleteNotificationChannel(CH_PAIR)
         // --- calendar/timers/focus (PROTOCOL 25) ---
         nm.createNotificationChannels(listOf(
-            ch(CH_TIMERS, "Timers", NotificationManager.IMPORTANCE_LOW, "Running timers and Pomodoros from your devices", silent = true)
+            ch(CH_TIMERS, "Timers", NotificationManager.IMPORTANCE_LOW, "Running timers and focus timers from your devices", silent = true)
                 .apply { setShowBadge(false) },
             ch(CH_TIMER_ALERTS, "Timer alerts", NotificationManager.IMPORTANCE_HIGH, "Time's up, break time and back to focus").apply {
                 setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION),

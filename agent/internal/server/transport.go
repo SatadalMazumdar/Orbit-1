@@ -472,7 +472,7 @@ func (s *Server) syncBT(c config.Config) {
 	case !radio.Present:
 		state, reason = btNoRadio, "no Bluetooth adapter on this PC"
 	case !radio.On:
-		state, reason = btRadioOff, "Bluetooth is turned off on this PC (Windows Settings → Bluetooth & devices)"
+		state, reason = btRadioOff, btRadioOffReason()
 	}
 	moved := s.alt.bt != nil && radio.Addr != "" && s.alt.btAddr != "" && radio.Addr != s.alt.btAddr
 	if s.alt.bt != nil && (state != btOn || moved) {

@@ -52,7 +52,8 @@ func TestVoiceOffByDefault(t *testing.T) {
 		recWindows, recCapture, claudeStart, callTick, recDataDir, voiceDir = oldWins, oldShot, oldClaude, oldTick, oldData, oldVoiceDir
 	})
 	vdir := t.TempDir() // the models "installed": voice off still loads none
-	for _, d := range []string{"sherpa-onnx-2.0.3-tts", "parakeet-tdt-ctc-110m-en-int8", "silero-vad-5", "parakeet-tdt-0.6b-v2-int8"} {
+	for _, d := range []string{"sherpa-onnx-2.0.3-tts", "parakeet-tdt-ctc-110m-en-int8", "silero-vad-5", "parakeet-tdt-0.6b-v2-int8",
+		"whisper-large-v3-turbo-int8"} {
 		os.MkdirAll(filepath.Join(vdir, d), 0o700)
 		os.WriteFile(filepath.Join(vdir, d, ".installed"), nil, 0o600)
 	}
@@ -65,7 +66,7 @@ func TestVoiceOffByDefault(t *testing.T) {
 		return nil, errors.New("no")
 	}
 	voiceLoad = func() (voiceEngine, error) { use("the speech model loaded"); return nil, errors.New("no") }
-	heavyLoad = func() (heavyReader, error) { use("the heavy model loaded"); return nil, errors.New("no") }
+	heavyLoad = func(string) (heavyReader, error) { use("the heavy model loaded"); return nil, errors.New("no") }
 	micUsers = func(...string) ([]audio.MicUser, error) { use("calls looked for"); return nil, nil }
 	meetHasOutput = func() bool { return true }
 	meetLoopback = func(func([]byte)) (audio.Stream, error) { use("the PC's sound captured"); return nil, errors.New("no") }
@@ -87,7 +88,7 @@ func TestVoiceOffByDefault(t *testing.T) {
 	if w := e.req("POST", "/api/voice/meeting/record", local, testKey, `{"on":true}`); w.Code != 409 {
 		t.Fatalf("record with voice off: %d", w.Code)
 	}
-	if !voice.Installed(vdir) || !voice.HeavyInstalled(vdir) {
+	if heavy, _ := voice.ModelByID(config.SpeechHeavy); !voice.Installed(vdir) || !heavy.Installed(vdir) {
 		t.Fatal("the fake models aren't installed")
 	}
 	if st := v.status(); st.Listening {

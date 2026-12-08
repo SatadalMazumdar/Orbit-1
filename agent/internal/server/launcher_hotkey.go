@@ -9,8 +9,10 @@ import "time"
 // voice.meeting.hotkeyOff is unset (the default), a press asks Claude what to say, as "Orbit, answer that" does, and
 // the answer shows on the island; the launcher doesn't open. A second press within hotkeyTwice opens the launcher (the
 // answer asked for goes on), and so does each press within hotkeyTwice of the one before, so a third closes it again.
-// With no meeting, or the setting off, every press opens the launcher as always. Meetings are Windows only, so on
-// macOS the hotkey always opens the launcher.
+// While a call is offered with "Meeting detected" (voice_call.go, callAskFor) a press starts its meeting instead, as
+// Start does, and the same two quick presses open the launcher. With no meeting and no offer, or the setting off,
+// every press opens the launcher as always. Meetings are Windows only, so on macOS the hotkey always opens the
+// launcher.
 
 const hotkeyTwice = 2 * time.Second
 
@@ -23,19 +25,36 @@ type hotkeyState struct {
 }
 
 // LauncherHotkey is told about each press of the quick launcher's hotkey (cmd/orbit). true: it asked for an answer in
-// the meeting and the launcher stays as it is; false: open (or close) the launcher.
+// the meeting, or started the meeting of the call offered, and the launcher stays as it is; false: open (or close)
+// the launcher.
 func (s *Server) LauncherHotkey() bool {
 	v := s.voice()
-	if !s.cfg.Get().Voice.Meeting.HotkeyOn() || !v.meetOn() {
+	if !s.cfg.Get().Voice.Meeting.HotkeyOn() {
 		return false
 	}
+	on := v.meetOn()
 	now := hotkeyNow()
 	v.meet.mu.Lock()
+	ask := v.meet.call.ask
+	if on || ask != nil && !now.Before(ask.until) {
+		ask = nil
+	}
+	if !on && ask == nil {
+		v.meet.mu.Unlock()
+		return false
+	}
 	again := !v.meet.hot.last.IsZero() && now.Sub(v.meet.hot.last) < hotkeyTwice
 	v.meet.hot.last = now
+	if !again && ask != nil {
+		v.meet.call.ask = nil
+	}
 	v.meet.mu.Unlock()
 	if again {
 		return false
+	}
+	if ask != nil {
+		v.callAccept(ask.app, "the hotkey")
+		return true
 	}
 	if err := v.meetAnswer(); err != nil {
 		v.meetCard(err.Error(), "bad")

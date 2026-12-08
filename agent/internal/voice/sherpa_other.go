@@ -15,7 +15,7 @@ func Supported() bool { return false }
 type Engine struct{}
 
 func Load(p Paths) (*Engine, error)                            { return nil, errUnsupported }
-func LoadHeavy(p Paths) (*Engine, error)                       { return nil, errUnsupported }
+func LoadModel(string, Model, string) (*Engine, error)         { return nil, errUnsupported }
 func (e *Engine) Transcribe(samples []float32) (string, error) { return "", errUnsupported }
 func (e *Engine) NewVAD() (*VAD, error)                        { return nil, errUnsupported }
 func (e *Engine) Close()                                       {}

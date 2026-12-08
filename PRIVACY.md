@@ -27,6 +27,10 @@ Settings, pairings, logs, clipboard history, Orbit Notes, meeting recordings and
 device they belong to. Logs leave out message text, phone numbers and tokens; on a PC with voice on, they do note
 the commands and questions you say to Orbit.
 
+On iPhone, the app shares your paired PCs, the last device list and a copy of each PC's pairing token with its own
+widgets and share extension, on that iPhone only, so they can reach your PCs while the app is closed. Files your PCs
+send to it are saved in Files › On My iPhone › Orbit.
+
 What one of your devices shares with another goes only to the devices you paired yourself, and only for the
 features you turned on: notifications, texts, calls, contacts' names, files, clipboard, photos, battery, location,
 calendar, what's playing, screen and sound. It travels:
@@ -51,7 +55,7 @@ Each of these is listed with what is sent and to whom. Everything not listed her
 | **A notes vault in a cloud folder** | Only if you put Orbit Notes in Google Drive, OneDrive, iCloud or another synced folder | That app uploads the folder, including any meeting recordings saved in it. Orbit itself sends nothing to it. |
 | **Phone location** (Android) | Only with location allowed (Locate, left-behind alerts) | Orbit asks Android for the location. On phones with Google services, Android's location service is Google's and follows Google's terms. Orbit sends nothing to Google itself and contains no Google library. While your phone is still on the same Wi-Fi, the left-behind watch asks for no location at all. |
 | **Find Hub tags** (Android) | When you tap Find on a Find Hub tag | Orbit opens Google's Find Hub app or its website. Orbit can't ring or locate those tags itself. |
-| **iPhone push** (preview) | Only with Settings → Labs → *iPhone push* on, and only for an iPhone that registered for it | An AI agent's question or call would go through a push relay to Apple's push service, sealed so the relay can't read it. The current iPhone app doesn't register for push, so today nothing is sent. |
+| **iPhone push** (preview) | Only with Settings → Labs → *iPhone push* on, and only for an iPhone that registered for it | An AI agent's question or call, and links, text, files and Find my phone a PC sends that iPhone, go through the push relay the iPhone registered to Apple's push service, sealed so the relay and Apple can't read them. On the iPhone it is off until you turn on *Notifications while closed* and type a relay's address. |
 | **Links you open** | Only when you click or tap one | A map of a location (Google Maps), Find Hub, the Play Store or Tailscale's download page opens in your browser or that app. |
 | **Crash reports** | Only if you let your phone share diagnostics | Orbit has no crash reporting of its own. If you allowed it, Android (Google) or iOS (Apple, also in TestFlight) can pass a crash report to us: where in the code it crashed, the device model and the system version. Not your data. |
 | **App stores** | If you install from Google Play or the Microsoft Store | The store installs and updates Orbit under its own privacy policy and gives us its usual statistics, such as install counts. Downloads from GitHub show us only a download count. |
@@ -77,7 +81,10 @@ that needs it stays off. You can take any of them back in Android's settings.
 | Screen capture (asked each time) | Your phone's screen, or its sound, on your PC |
 | Unrestricted battery, full-screen alerts | Rings and calls that arrive while the phone sleeps |
 
-The iPhone app needs no iOS permission: you scan a PC's pairing code with the Camera app. On a PC, what Orbit asks
+The iPhone app asks for the camera only when you open its pairing scanner (the Camera app scans the code too), for
+Local Network only when you turn on Home network or scan a code from a PC without Tailscale, for the microphone only
+when you use the iPhone as a PC's microphone (the sound goes only to that PC, and only while that screen is open),
+and for notifications only when you turn on *Notifications while closed*. On a PC, what Orbit asks
 for (microphone for voice, Accessibility and Screen Recording on a Mac, one firewall rule on Windows) and why is in
 [docs/TRANSPARENCY.md](docs/TRANSPARENCY.md).
 

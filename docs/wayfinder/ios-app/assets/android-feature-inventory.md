@@ -242,7 +242,7 @@ turned on. Remote is on by default (`shared/Modules.kt`).
 | # | feature | Android API / permission / background mechanism | evidence |
 |---|---|---|---|
 | DAY-01 | "Show my calendar on my PCs": next 24 h of events to paired PCs for meeting cards with Join | CalendarContract Instances; READ_CALENDAR; ContentObserver; WorkManager refresh | `app/calendar/PhoneCalendar.kt`, P 25.1 |
-| DAY-02 | Timers and Pomodoro from any device as ongoing notifications with countdown, Pause / Resume, +5 min, Stop | Notification chronometer; channel `timers` | `app/timers/PhoneTimers.kt`, P 25.2 |
+| DAY-02 | Timers and focus timers from any device as ongoing notifications with countdown, Pause / Resume, +5 min, Stop | Notification chronometer; channel `timers` | `app/timers/PhoneTimers.kt`, P 25.2 |
 | DAY-03 | Phase-end alerts "Time's up" / "Break time" / "Back to focus" even with the process gone | AlarmManager inexact alarm; channel `timer_alerts` (alarm category) | `app/timers/PhoneTimers.kt`, `app/timers/TimerReceiver.kt` |
 | DAY-04 | Focus chip: start or end focus on every device from the phone | `focus` via a PC | `app/ui/Shortcuts.kt`, `app/ui/MainViewModel.kt` toggleFocus |
 | DAY-05 | Focus applied on the phone: DND priority with the call policy, ringer to vibrate, media paused; restored on end or after 4 h | NotificationManager policy; AudioManager; AlarmManager | `app/timers/PhoneFocus.kt`, P 25.3 |

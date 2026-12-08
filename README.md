@@ -156,21 +156,24 @@ The Mac app is the same agent as on Windows, but it is limited, and nobody has t
 ([docs/MAC.md](docs/MAC.md), [docs/MAC-FEATURES.md](docs/MAC-FEATURES.md)):
 
 - **No reliable walk-away lock.** Phones rarely stay connected to a Mac over Bluetooth, so leave it off.
-- **No Bluetooth link** to the phone.
+- The **Bluetooth link** to the phone is built but not yet tried on a real Mac.
 - The release build isn't notarized. The first time, right-click Orbit → **Open** (or *System Settings → Privacy &
   Security → Open Anyway*).
 - No hibernate and no power saver. Orbit can't read or switch Focus / Do Not Disturb, and it shows no battery for
   Bluetooth accessories.
 - Media control works with Music and Spotify only. The Wi-Fi name is blank on macOS 14.4+.
-- No phone-as-microphone, remote mic, or audio links between the phone and the Mac.
+- Phone-as-microphone, remote mic and the audio links between the phone and the Mac are built but not yet tried on a
+  real Mac; the microphone ones need BlackHole, a free virtual cable you install yourself.
 - No voice commands, Ask Claude by voice, meeting answers or meeting recording: these are Windows only for now.
-  The island's clock (*Show the time*) is Windows only too.
+  The island's clock (*Show the time*) is built for the Mac but not yet tried on one.
 - Screen view and control of the Mac use an API Apple has retired, so a future macOS may break them.
 
 ## iPhone (Experimental)
 
-The iPhone app (iOS 17+) works **while it is open**: iOS suspends it in the background, and iPhone push isn't built
-yet. It needs no iOS permission, only Tailscale. Your data stays on your own devices, inside your Tailscale network.
+The iPhone app (iOS 17+) works **while it is open**: iOS suspends it in the background. Notifications while it is
+closed come through iPhone push, a preview that is off by default and needs a relay and a build signed for push
+(PROTOCOL 44). It needs Tailscale (or the home network); other iOS permissions are asked only when a feature needs
+them. Your data stays on your own devices.
 
 | Android feature | iPhone today | Could be built on iPhone | Not possible on iPhone, and why |
 |---|---|---|---|
@@ -178,19 +181,20 @@ yet. It needs no iOS permission, only Tailscale. Your data stays on your own dev
 | PC actions: lock, sleep, shut down, keep awake, mute, wake, custom actions | Yes | | |
 | Media player and volume of a PC | Yes | | |
 | Scenes | Yes, with a confirmation for shut down and restart | | |
-| Send text or a link to one PC or all | Yes, from the app (Paste button) | Share sheet (share extension); not built | |
-| Text, links and alerts from a PC | Yes, while open | While closed, with iPhone push (PROTOCOL 44); not built | |
-| Find my phone (a PC rings the phone) | Yes, while open; follows the ring / silent switch | While closed, with push; not built | Ringing through silent mode needs Apple's Critical Alerts entitlement |
-| AI agent questions and messages | Yes, while open: answer or dismiss | Alerts while closed, with push; not built | |
-| Agent calls | No | Possible with push and CallKit, not built: App Review risk | |
+| Send text or a link to one PC or all | Yes, from the app (Paste button) and from any app's Share → Orbit (to one PC) | | |
+| Text, links and alerts from a PC | Yes, while open; while closed as notifications through iPhone push (a preview: needs a relay and a build signed for push) | | |
+| Find my phone (a PC rings the phone) | Yes, while open; follows the ring / silent switch. While closed, a time-sensitive notification with the ringtone, through push (preview) | | Ringing through silent mode, or for longer than one notification sound, needs Apple's Critical Alerts entitlement |
+| AI agent questions and messages | Yes, while open: answer or dismiss. While closed, notifications with answer buttons through push (preview) | | |
+| Agent calls | A time-sensitive notification through push (preview), with answer buttons | A ringing call screen with PushKit and CallKit, not built: App Review risk | |
 | The phone's battery on the PCs | Yes, while open | | |
-| Files to and from PCs | No | Possible, not built (share extension, Files picker, upload) | |
-| Home-screen widgets, quick actions | No | Possible, not built (WidgetKit, shared app group) | |
-| Orbit Notes | No | Possible, not built | |
-| Connect over the home network without Tailscale | No | Possible, not built (pinned TLS, Local Network permission) | |
-| QR scanner inside the app | No (the Camera app scans it) | Possible, not built (Camera permission) | |
-| Use the phone as a PC microphone | No | Possible while open, not built (Microphone permission) | |
-| View and control a PC screen | No | Possible, not built (video decoding and input) | |
+| Files to and from PCs | Yes: pick in Files or Share → Orbit, in parts that go on after a drop; received while open, saved in Files › Orbit | In the background (a background upload session); not built | iOS stops a transfer about half a minute after the app or the share sheet closes |
+| Home-screen widgets, quick actions | Yes: devices and battery, Lock / Mute / scene buttons, Shortcuts and Siri, quick actions on the app icon | | Widgets refresh when iOS lets them (about every 15 minutes or more) |
+| Orbit Notes | Yes: capture to Inbox, browse, search, read, edit, rename, delete, tick to-dos | A copy to read offline; not built | |
+| Connect over the home network without Tailscale | Yes, with the PC's key pinned (Local Network permission); addresses come from the pairing code or the PC, and the iPhone tries them only on the same subnet | | Telling Wi-Fi networks apart needs location access and a special entitlement, and finding a PC whose address changed needs Apple's multicast entitlement: scan the code again then |
+| QR scanner inside the app | Yes (Camera permission, asked when the scanner opens); the Camera app and a typed code work too | | |
+| Home with Simple and Rings views | Yes, with a greeting and gentle motion (none with Reduce Motion) | | |
+| Use the phone as a PC microphone | Yes, while that screen is open (Microphone permission); the PC needs VB-CABLE | | Keeping it on after you leave Orbit: not done on purpose (see PROTOCOL 29) |
+| View and control a PC screen | Yes: H.264 (Windows) or the basic picture (Mac), touch or trackpad as the mouse, keyboard with shortcuts, Paste | | |
 | Clipboard sync in the background | | | iOS lets only the app on screen read the clipboard, and apps don't run in the background |
 | The phone's notifications on the PC | | | iOS gives apps no access to other apps' notifications |
 | SMS, calls and call log from the PC | | | iOS has no API to read or send SMS, place calls or read the call log |
@@ -200,9 +204,10 @@ yet. It needs no iOS permission, only Tailscale. Your data stays on your own dev
 
 It isn't in the App Store. `Orbit-iOS.ipa` on the release is unsigned. Install it with a sideloading tool that signs
 it with your Apple ID (AltStore, Sideloadly), install it from TestFlight when you are invited, or build and run it
-from Xcode ([docs/BUILDING.md](docs/BUILDING.md)). To pair, scan the PC's QR code with the iPhone **Camera** app,
-then tap **Open in Orbit** → **Pair**. Or tap **+** → enter the PC's Tailscale address or name (from the Tailscale
-app) and the pairing code.
+from Xcode ([docs/BUILDING.md](docs/BUILDING.md)). To pair, tap **+** → **Scan the QR code** and scan the PC's
+code, or scan it with the iPhone **Camera** app and tap **Open in Orbit**, then **Pair**. Or tap **+** → enter the
+PC's Tailscale address or name (from the Tailscale app) and the pairing code. A PC without Tailscale can be paired by
+scanning its code while the iPhone is on the same Wi-Fi; Orbit then turns on **Home network** (Settings).
 
 ## Using your phone as a PC microphone
 
@@ -338,11 +343,17 @@ Orbit is free software under the **GNU General Public License v3.0 or later** ([
 components and their licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
 [docs/DEPENDENCY_LICENSES.md](docs/DEPENDENCY_LICENSES.md).
 
+What this means for you and for forks: you may use, change and share Orbit. If you share a changed version, you share
+its source too, under the same license. Nobody can make Orbit, or a fork of it, closed. The iPhone app may also be
+published through Apple's App Store and TestFlight, under an extra permission in
+[LICENSE-APPSTORE.md](LICENSE-APPSTORE.md).
+
 ## Trademark
 
 The license covers the code. The name **"Orbit"**, its logo, and the official signed releases belong to the
 maintainer. Official releases are the builds on this repository's Releases page and in the official store
-listings, signed with the maintainer's keys.
+listings, signed with the maintainer's keys. "Orbit" is not a registered trademark; the name and logo may not be used
+to sell or advertise a product or service.
 
 You're welcome to fork Orbit. If you distribute a modified version, use a different name and logo, and sign it with
 your own keys. Android won't install an APK signed with another key over the app, so a fork can't replace the

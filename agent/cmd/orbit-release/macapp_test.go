@@ -217,7 +217,7 @@ func TestMacappZip(t *testing.T) {
 		}
 	}
 	for _, k := range []string{"NSBluetoothAlwaysUsageDescription", "NSAppleEventsUsageDescription",
-		"NSLocalNetworkUsageDescription", "NSHumanReadableCopyright", "CFBundleURLTypes"} {
+		"NSLocalNetworkUsageDescription", "NSMicrophoneUsageDescription", "NSHumanReadableCopyright", "CFBundleURLTypes"} {
 		if plist[k] == "" {
 			t.Errorf("Info.plist: %s missing", k)
 		}

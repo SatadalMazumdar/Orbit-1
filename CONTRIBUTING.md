@@ -7,6 +7,8 @@ Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 By contributing you agree that your contribution is licensed under the project's license, the GNU General Public
 License v3.0 or later ([LICENSE](LICENSE)). No CLA and no `Signed-off-by` line are required.
+Contributions to `ios/` are also accepted under the additional permission in [LICENSE-APPSTORE.md](LICENSE-APPSTORE.md),
+so the iPhone app can stay in Apple's App Store and TestFlight.
 
 ## The repository
 

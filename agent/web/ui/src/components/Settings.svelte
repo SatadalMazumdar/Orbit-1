@@ -863,7 +863,7 @@
         </div>
       </div>
     {/if}
-    <div class="row" id="s-i-timer"><Icon name="timer" /><span class="grow">Timer pill<small>While a timer, Pomodoro or focus runs, a small pill shows the time left.</small><small>Point at it for the timer’s buttons.</small></span>{@render sw(isl.timerPill, 'Timer pill', (v) => setIsland({ timerPill: v }, v ? 'Timer pill on' : 'Timer pill off'))}</div>
+    <div class="row" id="s-i-timer"><Icon name="timer" /><span class="grow">Timer pill<small>While a timer, focus timer or focus runs, a small pill shows the time left.</small><small>Point at it for the timer’s buttons.</small></span>{@render sw(isl.timerPill, 'Timer pill', (v) => setIsland({ timerPill: v }, v ? 'Timer pill on' : 'Timer pill off'))}</div>
   </div>
 
   <h3 class="label">Meetings</h3>

@@ -619,16 +619,40 @@ model's licence before the download. Orbit uses the export unchanged.
   restricts how the model and its output may be used; those restrictions pass on to everyone who uses it. Its code
   is under the MIT License, Copyright (c) 2025 Supertone Inc. Source: https://github.com/supertone-inc/supertonic.
 
-## NVIDIA Parakeet TDT 0.6B v2 (heavy speech model for meetings, Windows; downloaded on request, not bundled)
+## NVIDIA Parakeet TDT 0.6B v2 (heavy speech model, Windows; downloaded on request, not bundled)
 
-Not part of the Orbit exe. Only when the user installs the heavy speech model (Settings → Integrations → Voice
-commands → Meetings), Orbit downloads sherpa-onnx's 8-bit ONNX export `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`
+Not part of the Orbit exe. Only when the user downloads the heavy speech model (Settings → Integrations → Voice
+commands → Speech model), Orbit downloads sherpa-onnx's 8-bit ONNX export `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`
 from sherpa-onnx's GitHub releases (https://github.com/k2-fsa/sherpa-onnx/releases) and keeps the export's
 `README.md` with it. Orbit uses the export unchanged.
 
 - **Parakeet TDT 0.6B v2** (English speech model). By NVIDIA. Licensed under the Creative Commons Attribution 4.0
   International License (https://creativecommons.org/licenses/by/4.0/). Source:
   https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2.
+
+## Whisper large-v3, large-v3-turbo and distil-large-v3.5 (optional speech models, Windows; downloaded on request, not bundled)
+
+Not part of the Orbit exe. Only when the user downloads one of them (Settings → Integrations → Voice commands →
+Speech model), Orbit downloads sherpa-onnx's 8-bit ONNX export of it (`sherpa-onnx-whisper-large-v3`,
+`sherpa-onnx-whisper-turbo`, `sherpa-onnx-whisper-distil-large-v3.5`) from sherpa-onnx's GitHub releases
+(https://github.com/k2-fsa/sherpa-onnx/releases). Orbit uses the exports unchanged; the export scripts are part of
+sherpa-onnx (Apache-2.0, above).
+
+- **Whisper large-v3** and **Whisper large-v3-turbo** (speech models). By OpenAI. MIT License, Copyright (c) 2022
+  OpenAI. Source: https://github.com/openai/whisper, https://huggingface.co/openai/whisper-large-v3,
+  https://huggingface.co/openai/whisper-large-v3-turbo.
+- **distil-large-v3.5** (a distillation of Whisper large-v3). By Hugging Face (Distil-Whisper). MIT License.
+  Source: https://huggingface.co/distil-whisper/distil-large-v3.5.
+
+The MIT License: Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction, including without
+limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
+Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The
+above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT
+OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## Svelte (dashboard runtime)
 

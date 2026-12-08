@@ -43,11 +43,12 @@ pane of System Settings); nothing waits for them. Otherwise macOS asks the first
 | Prompt | When | What breaks without it |
 |---|---|---|
 | Notifications | first start | No notifications (phone notifications, rings, calls) |
-| Bluetooth | listing accessories | Accessories don't show |
+| Bluetooth | listing accessories, the Bluetooth link to the phone | Accessories don't show; no Bluetooth link |
 | Automation → System Events | first shutdown / restart / log out from another device | Those three actions |
 | Automation → Music, Spotify | first media read or control while that app runs | Media info and controls for it |
 | Accessibility | first Lock (and Labs screen control) | Lock falls back to display sleep; remote control |
-| Screen Recording | first Labs screen view | Screen view |
+| Screen Recording | first Labs screen view, first *Play on <phone>* (the Mac's sound) | Screen view; the Mac's sound on the phone |
+| Microphone | first remote mic from this Mac | Remote mic from this Mac |
 | Location | first location request (laptops, config `location`) | Location in Find |
 | Local Network (macOS 15+) | first home-network connection, Wake-on-LAN or phone screen over Wi-Fi | Those; Tailscale still works |
 | Keychain | first pairing secret | (asks only for ad-hoc builds after an update) |
@@ -60,8 +61,9 @@ A Developer ID signed build keeps them.
 
 - **Reading or switching Focus / Do Not Disturb.** No public API. When your other devices go quiet, Orbit only
   silences its own notifications here (like Windows, which can read but not switch it).
-- **Bluetooth accessory battery and ringing a headset.** No public API for battery levels of other accessories.
-- **The Bluetooth fallback link** (RFCOMM) between the Mac and a phone: not yet; Tailscale and the home network work.
+- **Bluetooth accessory battery.** No public API for battery levels of other accessories.
+- **A microphone without a driver.** macOS has no virtual microphone built in, and Orbit ships no driver: the
+  phone's mic and a remote mic play into BlackHole (or another virtual cable) you install yourself.
 - **Hibernate, power saver.** Not macOS concepts an app can switch without admin rights.
 
 ## Testing checklist (nobody has run it on a real Mac yet)
@@ -81,6 +83,13 @@ A Developer ID signed build keeps them.
 8. Media island and calls: the notch and the invisible pill on each display, opening, controls, a ringing call on
    every display; Labs screen view/control from a phone.
 9. Log out of macOS while Orbit runs: logout must not be blocked.
+10. Built but never run (5.0): Settings → Island → *Show the time* (the time beside the notch and on an external
+    display, 12/24-hour from System Settings, it ticks on the minute); with Tailscale and Wi-Fi off, the paired phone
+    reaches the Mac over Bluetooth (`bluetooth: serving RFCOMM` and `link from … opened` in `orbit.log`); on the
+    phone's card *Play <Mac>'s audio on <phone>* (Screen & System Audio Recording prompt), *Play <phone>'s audio
+    here*, and with BlackHole 2ch installed *Use <phone> as <Mac>'s mic* (BlackHole becomes the default input, and
+    the old one comes back 5 s after Stop); ringing connected AirPods / headphones from their card; a remote mic
+    from this Mac into another PC (Microphone prompt).
 
 Logs: `~/Library/Application Support/Orbit/data/` (`orbit.log`, and `crash.log` if the Go runtime crashed).
 Run from Terminal for live output: `/Applications/Orbit.app/Contents/MacOS/Orbit --portable` (logs go to the file;

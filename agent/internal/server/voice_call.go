@@ -10,18 +10,22 @@ import (
 	"time"
 
 	"orbit/internal/audio"
+	"orbit/internal/config"
 	"orbit/internal/platform"
 )
 
-// Meetings that start by themselves (PROTOCOL 49.8, Windows; config voice.meeting.autoOff unset, the default, and
-// voice on). Every callTick Orbit lists who holds a microphone open (audio.MicUsers: the active capture sessions of
-// the default microphones and the voice microphone, with their programs; listing opens no stream, so nothing is
-// recorded and no device is kept awake). A call app (callApps) holding it for callHold without a break longer than
-// callBreak is a call: Orbit starts listening to the meeting and shows "Meeting detected" with a Cancel button on the
-// island. Cancel stops it and drops the transcript, and that call never starts one again; nor does a call whose
-// meeting was stopped any other way, or that was already being listened to when it was noticed. The call ends when its
-// app let go of the microphone for callEnd: a meeting it started stops then ("Meeting ended"); one started by hand
-// never does. Dictation tools hold the microphone in bursts and are never call apps (callIgnore).
+// Meetings that start with a call (PROTOCOL 49.8, Windows; config voice.meeting.auto not off, and voice on). Every
+// callTick Orbit lists who holds a microphone open (audio.MicUsers: the active capture sessions of the default
+// microphones and the voice microphone, with their programs; listing opens no stream, so nothing is recorded and no
+// device is kept awake). A call app (callApps) holding it for callHold without a break longer than callBreak is a
+// call. With Ask (the default) the island shows "Meeting detected" with Start and Not now for callAskFor, and for that
+// long the quick launcher's hotkey starts it too (launcher_hotkey.go); nothing is listened to before that. With Start
+// by itself Orbit starts listening to the meeting and shows "Meeting detected" with a Cancel button. Cancel stops it
+// and drops the transcript, and that call never starts one again; nor is a call offered again once it was offered, nor
+// does one whose meeting was stopped any other way, or that was already being listened to when it was noticed. The
+// call ends when its app let go of the microphone for callEnd: a meeting it started (by itself or accepted) stops then
+// ("Meeting ended"); one started by hand never does. Dictation tools hold the microphone in bursts and are never call
+// apps (callIgnore).
 
 // callApps are the programs whose holding a microphone is a call, by file name (lowercase, without ".exe"), with the
 // name shown for them: meeting and chat apps, and browsers (Google Meet, or Teams and Zoom on the web). Chromium-based
@@ -54,8 +58,9 @@ const (
 	callHold   = 15 * time.Second // a call app holding a microphone this long is a call …
 	callBreak  = 3 * time.Second  // … with no break longer than this (a burst of dictation isn't one)
 	callEnd    = 30 * time.Second // a call is over when its app let go of the microphone this long
-	callCardID = "voice-meeting"  // "Meeting detected" with Cancel
+	callCardID = "voice-meeting"  // "Meeting detected" with Cancel, or with Start and Not now
 	callCardOn = 20 * time.Second
+	callAskFor = 15 * time.Second // Start and the hotkey start an offered call's meeting this long
 	// meetCallStop is meetStop's reason when the call that started a meeting ended
 	meetCallStop = "call ended"
 )
@@ -69,6 +74,13 @@ var (
 // callWatch is what's known about the call apps holding a microphone. Not safe for concurrent use (meetState.mu).
 type callWatch struct {
 	apps map[string]*callHeld // by call app name
+	ask  *callAsk             // the call offered now (nil: none)
+}
+
+// callAsk is a call offered with "Meeting detected": until then Start or the hotkey starts its meeting.
+type callAsk struct {
+	app   string
+	until time.Time
 }
 
 type callHeld struct {
@@ -153,8 +165,12 @@ func (v *voiceState) callLoop(ctx context.Context) {
 		c := v.s.cfg.Get().Voice
 		if !c.Enabled || !c.Meeting.AutoOn() {
 			v.meet.mu.Lock()
+			asked := v.meet.call.ask != nil
 			v.meet.call = callWatch{}
 			v.meet.mu.Unlock()
+			if asked {
+				v.s.HideCard(callCardID)
+			}
 			continue
 		}
 		users, err := micUsers(c.Mic)
@@ -176,20 +192,35 @@ func callHolders(users []audio.MicUser) []string {
 	return apps
 }
 
-// callStep takes the call apps holding a microphone at now, and starts or stops a meeting.
+// callStep takes the call apps holding a microphone at now, and starts, offers or stops a meeting.
 func (v *voiceState) callStep(now time.Time, apps []string) {
 	m := &v.meet
+	r := v.meetNow()
+	paused := v.s.paused()
 	m.mu.Lock()
 	m.call.see(now, apps)
 	fresh, on := m.call.fresh(), m.call.inCall()
+	ask := m.call.ask
+	if ask != nil && (!now.Before(ask.until) || r != nil || paused) { // over: in time, a meeting is on, or paused
+		m.call.ask = nil
+	} else {
+		ask = nil
+	}
 	m.mu.Unlock()
-	r := v.meetNow()
+	if ask != nil {
+		v.s.HideCard(callCardID)
+		logf("voice: the %s call wasn't started", ask.app)
+	}
+	mode := v.s.cfg.Get().Voice.Meeting.AutoMode()
 	switch {
 	case r != nil && r.call != "" && !on:
 		v.meetStop(meetCallStop)
-	case fresh == "" || v.s.paused(): // paused: it may start once Orbit isn't
+	case fresh == "" || paused || mode == config.MeetAutoOff: // paused: it may start once Orbit isn't
 	case r != nil: // already listened to (started by hand): it stays as it is
 		v.callHandled()
+	case mode == config.MeetAutoAsk:
+		v.callHandled()
+		v.callOffer(now, fresh)
 	default:
 		err := v.meetBegin(fresh)
 		v.callHandled()
@@ -219,4 +250,61 @@ func (v *voiceState) callCard(r *meetRun) {
 				v.meetCard("Stopped listening", "")
 			}
 		})
+}
+
+// callOffer shows "Meeting detected" for a call in app: Start (or the hotkey, named on the card when it's on) starts
+// its meeting until callAskFor from now; Not now, or a dismissal, lets it go. Nothing is listened to before.
+func (v *voiceState) callOffer(now time.Time, app string) {
+	a := &callAsk{app: app, until: now.Add(callAskFor)}
+	v.meet.mu.Lock()
+	v.meet.call.ask = a
+	v.meet.mu.Unlock()
+	mc := v.s.cfg.Get().Voice.Meeting
+	does, text := "listen", "Orbit can listen to it" // what a started meeting does (recorded: PROTOCOL 49.9)
+	if mc.Record {
+		does, text = "record", "Orbit can record it"
+	}
+	if k := v.s.launcherKeyName(); k != "" && mc.HotkeyOn() {
+		text = "Press " + k + " to " + does
+	}
+	logf("voice: a %s call: asked whether to start", app)
+	v.s.ShowCard(platform.IslandCard{ID: callCardID, Kind: "info", Icon: "mic", Title: "Meeting detected", Text: text,
+		Sticky: true, Until: time.Now().Add(callAskFor),
+		Buttons: []platform.IslandButton{{ID: "later", Label: "Not now"}, {ID: "start", Label: "Start", Primary: true}}},
+		func(b string) {
+			if !v.callTake(a, hotkeyNow()) {
+				return
+			}
+			if b != "start" {
+				logf("voice: the %s call: not now", app)
+				return
+			}
+			go v.callAccept(app, "Start")
+		})
+}
+
+// callTake takes offer a if it's still the one offered and in time at now (the hotkey's clock): false when it isn't.
+func (v *voiceState) callTake(a *callAsk, now time.Time) bool {
+	v.meet.mu.Lock()
+	defer v.meet.mu.Unlock()
+	if v.meet.call.ask != a || !now.Before(a.until) {
+		return false
+	}
+	v.meet.call.ask = nil
+	return true
+}
+
+// callAccept starts the meeting of the call in app that was offered, as "Orbit, start meeting" does (the consent card
+// when it's recorded), except that it ends with the call; how ("Start", "the hotkey") is for the log.
+func (v *voiceState) callAccept(app, how string) {
+	v.s.HideCard(callCardID)
+	if err := v.meetBegin(app); err != nil {
+		logf("voice: a %s call: couldn't start listening: %v", app, err)
+		v.meetCard(err.Error(), "bad")
+		return
+	}
+	if r := v.meetNow(); r != nil && r.call == app {
+		logf("voice: the %s call: started with %s", app, how)
+		v.meetCard("Meeting: listening", "live")
+	}
 }

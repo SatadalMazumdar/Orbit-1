@@ -45,11 +45,22 @@ const (
 	SpeakNatural = "natural" // the natural voice, an offline neural voice downloaded on request
 )
 
-// Speech models (Voice.Model, PROTOCOL 49.1).
+// What a call does (VoiceMeeting.Auto, PROTOCOL 49.8).
+const (
+	MeetAutoOff   = "off"   // nothing
+	MeetAutoAsk   = "ask"   // "Meeting detected" offers to start it: Start, or the launcher's hotkey, for 15 s
+	MeetAutoStart = "start" // it starts by itself, with Cancel on the island
+)
+
+// Speech models (Voice.Model, PROTOCOL 49.1): the ids of voice.Models, the catalogue.
 const (
 	SpeechLight = "light" // the small model alone (the default; "" too)
-	SpeechHeavy = "heavy" // the heavy model too, downloaded on request: the small one while it isn't installed
+	SpeechHeavy = "heavy" // Parakeet 0.6B too, downloaded on request: the small one while it isn't installed
 )
+
+// SpeechModels are the ids voice.model takes: SpeechLight, and the models downloaded on request that read what's
+// said to Orbit and meetings (the small one while the chosen one isn't installed).
+var SpeechModels = []string{SpeechLight, SpeechHeavy, "whisper-distil", "whisper-turbo", "whisper-large"}
 
 // VoiceCommand is the user's own voice command: Phrase (as typed, or as heard when Orbit asked "Did you mean…?" and
 // was told) runs Target (voice.Target ID). Learned: added by answering Orbit, not typed.
@@ -73,7 +84,7 @@ type Voice struct {
 	Custom     []VoiceCommand `json:"custom,omitempty"`
 	// Mid: "Orbit, <command>" in the middle of other speech runs too (PROTOCOL 49.2); nil = on
 	Mid *bool `json:"mid,omitempty"`
-	// Model is the speech model for everything voice reads (PROTOCOL 49.1): SpeechLight ("" too) or SpeechHeavy
+	// Model is the speech model for everything voice reads (PROTOCOL 49.1): one of SpeechModels ("" = SpeechLight)
 	Model   string       `json:"model,omitempty"`
 	Claude  VoiceClaude  `json:"claude"`  // "Orbit, ask Claude …" (PROTOCOL 49.7)
 	Meeting VoiceMeeting `json:"meeting"` // listening to a meeting (PROTOCOL 49.8)
@@ -85,7 +96,10 @@ type VoiceMeeting struct {
 	// Model is where the speech model was chosen before Voice.Model (meetings only): read as its fallback, moved
 	// there by fix, never written.
 	Model string `json:"model,omitempty"`
-	// AutoOff: a call app using the microphone doesn't start a meeting by itself (on by default)
+	// Auto is what a call does (MeetAutoOff, MeetAutoAsk or MeetAutoStart; "" or anything else: read from AutoOff)
+	Auto string `json:"auto,omitempty"`
+	// AutoOff is the older switch: a call doesn't start a meeting by itself (on by default). Read when Auto is unset,
+	// where on means MeetAutoAsk; kept in step with Auto so an older Orbit reads the same.
 	AutoOff bool `json:"autoOff,omitempty"`
 	// HotkeyOff: the quick launcher's hotkey always opens the launcher, also during a meeting (by default it asks for an
 	// answer then)
@@ -124,16 +138,38 @@ func (m VoiceMeeting) Keep() int {
 	return m.KeepDays
 }
 
-// Heavy: the heavy speech model is chosen (Model, or the meeting's older choice).
-func (v Voice) Heavy() bool {
-	if v.Model != "" {
-		return v.Model == SpeechHeavy
+// Speech is the speech model chosen (Model, or the meeting's older choice): one of SpeechModels.
+func (v Voice) Speech() string {
+	m := v.Model
+	if m == "" && v.Meeting.Model == SpeechHeavy {
+		m = SpeechHeavy
 	}
-	return v.Meeting.Model == SpeechHeavy
+	if m == "" || !slices.Contains(SpeechModels, m) {
+		return SpeechLight
+	}
+	return m
 }
 
-// AutoOn: a call starts a meeting by itself (the default).
-func (m VoiceMeeting) AutoOn() bool { return !m.AutoOff }
+// Heavy: a model other than the light one is chosen (a download of its own that reads what's said to Orbit and
+// meetings).
+func (v Voice) Heavy() bool { return v.Speech() != SpeechLight }
+
+// AutoMode is what a call does: MeetAutoOff, MeetAutoAsk (the default, and the older switch on) or MeetAutoStart.
+func (m VoiceMeeting) AutoMode() string {
+	switch {
+	case m.Auto == MeetAutoOff || m.Auto == MeetAutoAsk || m.Auto == MeetAutoStart:
+		return m.Auto
+	case m.AutoOff:
+		return MeetAutoOff
+	}
+	return MeetAutoAsk
+}
+
+// SetAuto chooses what a call does (one of AutoMode's), keeping the older switch in step.
+func (m *VoiceMeeting) SetAuto(mode string) { m.Auto, m.AutoOff = mode, mode == MeetAutoOff }
+
+// AutoOn: calls are watched for (asked about or started by themselves; the default).
+func (m VoiceMeeting) AutoOn() bool { return m.AutoMode() != MeetAutoOff }
 
 // HotkeyOn: the quick launcher's hotkey asks for an answer while a meeting is on (the default).
 func (m VoiceMeeting) HotkeyOn() bool { return !m.HotkeyOff }
@@ -200,8 +236,8 @@ func (v Voice) Key() string {
 	if !v.MidOn() { // … and "Orbit, <command>" in the middle of speech only while this is on
 		k += "\x00nomid"
 	}
-	if v.Heavy() { // … and loads the heavy model only while it's chosen
-		k += "\x00heavy"
+	if v.Heavy() { // … and loads the chosen model only while it's chosen
+		k += "\x00" + v.Speech()
 	}
 	return k
 }
@@ -257,7 +293,7 @@ func (v *Voice) fix() (changed bool) {
 	if len(v.Claude.NaturalVoice) > MaxNaturalVoice {
 		v.Claude.NaturalVoice, changed = "", true
 	}
-	if m := v.Model; m != "" && m != SpeechLight && m != SpeechHeavy {
+	if m := v.Model; m != "" && !slices.Contains(SpeechModels, m) {
 		v.Model, changed = "", true
 	}
 	if m := v.Meeting.Model; m != "" { // the older place of the choice: moved to Model

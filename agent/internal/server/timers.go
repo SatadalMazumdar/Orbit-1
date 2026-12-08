@@ -389,7 +389,7 @@ func (s *Server) timerNotice(t model.Timer) {
 	}
 	text := timerTitle(t)
 	if t.State == model.TimerDone {
-		text = cmp.Or(t.Label, map[bool]string{true: "Pomodoro done", false: "Timer"}[t.Pomodoro])
+		text = cmp.Or(t.Label, map[bool]string{true: "Focus timer done", false: "Timer"}[t.Pomodoro])
 	}
 	s.notify(platform.Note{Title: title, Text: text})
 }
@@ -415,7 +415,7 @@ func timerCard(t model.Timer, now time.Time) (platform.IslandCard, string) {
 			{ID: "stop", Label: "Stop"}}
 	case model.TimerDone:
 		c.Kind, c.Title, c.Accent, c.Sticky, c.Until = "alert", "Time's up", "warn", true, t.Ends.Add(timerDoneCard)
-		c.Text = cmp.Or(t.Label, map[bool]string{true: "Pomodoro done", false: "Timer"}[t.Pomodoro])
+		c.Text = cmp.Or(t.Label, map[bool]string{true: "Focus timer done", false: "Timer"}[t.Pomodoro])
 		c.Buttons = []platform.IslandButton{{ID: "add", Label: "+5 min"}, {ID: "done", Label: "Done", Primary: true}}
 	}
 	return c, key

@@ -320,11 +320,11 @@
   },
   {
     "v": "4.2.1",
-    "title": "The Mac Island, right at the top",
+    "title": "The island on a Mac, right at the top",
     "items": [
       {
         "icon": "expand",
-        "text": "Mac Island sits flush with the top edge, no longer under the menu bar"
+        "text": "On a Mac the island sits flush with the top edge, no longer under the menu bar"
       },
       {
         "icon": "grip",
@@ -335,7 +335,7 @@
       {
         "icon": "expand",
         "h": "Right at the top",
-        "p": "The Mac Island now sits flush with the top edge, never under the menu bar."
+        "p": "On a Mac the island now sits flush with the top edge, never under the menu bar."
       },
       {
         "icon": "grip",
@@ -346,7 +346,7 @@
   },
   {
     "v": "4.2",
-    "title": "Extensions, a guided setup, the Mac Island in the notch",
+    "title": "Extensions, a guided setup, the island in the Mac’s notch",
     "items": [
       {
         "icon": "puzzle",
@@ -374,7 +374,7 @@
       },
       {
         "icon": "expand",
-        "text": "The Mac Island lives in the notch, or at the top centre of other displays"
+        "text": "On a Mac the island lives in the notch, or at the top centre of other displays"
       },
       {
         "icon": "pointer",
@@ -676,7 +676,7 @@
       },
       {
         "icon": "timer",
-        "text": "Timers and Pomodoro on the island, synced to your phones"
+        "text": "Timers and focus timers on the island, synced to your phones"
       },
       {
         "icon": "bell",

@@ -47,6 +47,12 @@ struct URLSessionTransport: HTTPTransport {
     }
 }
 
+/// A transport that finishes a TLS handshake only with the certificate whose pin is `pin` (PROTOCOL 20.1;
+/// Orbit/HomeNetwork.swift). AgentClient sends a home network request only through one with the PC's pin.
+protocol PinnedHTTPTransport: HTTPTransport {
+    var pin: String { get }
+}
+
 /// Refuses every HTTP redirect: an answer from the PC must never send the request, with its token, to another host.
 /// The 3xx answer itself then ends the request, and AgentClient treats it as an error.
 final class NoRedirects: NSObject, URLSessionTaskDelegate {
@@ -56,7 +62,7 @@ final class NoRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
-/// HTTP client for one Orbit agent (docs/PROTOCOL.md 19.7) over Tailscale.
+/// HTTP client for one Orbit agent (docs/PROTOCOL.md 19.7) over Tailscale, or over the home network when `pin` is set.
 struct AgentClient {
     var host: String
     var port: Int
@@ -66,11 +72,19 @@ struct AgentClient {
     var transport: HTTPTransport = URLSessionTransport()
     /// Whether Tailscale is connected on this iPhone, checked before every request (PROTOCOL 19.3).
     var tailscaleUp: @Sendable () -> Bool = { Interfaces.tailscaleUp() }
+    /// Home network (PROTOCOL 20.1): `host` is the PC's private address, requests go over HTTPS, and the transport
+    /// must be a PinnedHTTPTransport with this pin. nil: Tailscale.
+    var pin: String?
 
-    /// The request URL; nil unless host is a tailnet address literal.
+    /// The request URL; nil unless host is a tailnet address literal (or, on the home network, a private one).
     func url(_ path: String) -> URL? {
-        guard Tailnet.isTailnet(host), path.hasPrefix("/") else { return nil }
+        guard path.hasPrefix("/") else { return nil }
         let h = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        if pin != nil {
+            guard Lan.isPrivateLiteral(host) else { return nil }
+            return URL(string: "https://\(h):\(port)\(path)")
+        }
+        guard Tailnet.isTailnet(host) else { return nil }
         return URL(string: "http://\(h):\(port)\(path)")
     }
 
@@ -143,7 +157,9 @@ struct AgentClient {
     }
 
     func request(_ method: String, _ path: String, body: Data?) throws -> URLRequest {
-        guard let url = url(path) else { throw APIError(message: "That isn't a Tailscale address.", kind: .badAddress) }
+        guard let url = url(path) else {
+            throw APIError(message: pin == nil ? "That isn't a Tailscale address." : "That isn't a home network address.", kind: .badAddress)
+        }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -162,9 +178,15 @@ struct AgentClient {
     /// retry: send once more after a dropped connection (default: GET only; also callers whose request carries an
     /// id the agent deduplicates).
     func send<In: Encodable, Out: Decodable>(_ method: String, _ path: String, body: In?, retry: Bool? = nil) async throws -> Out {
-        // Checked on every request, not only when pairing: the token goes to a tailnet address over Tailscale, or
-        // nowhere.
-        guard tailscaleUp() else { throw APIError(message: Self.tailscaleOffText, kind: .tailscaleOff) }
+        // Checked on every request, not only when pairing: the token goes to a tailnet address over Tailscale, or into
+        // a TLS connection that proved the PC's pinned key, or nowhere.
+        if let pin {
+            guard Pin.isValid(pin), let t = transport as? PinnedHTTPTransport, Pin.same(t.pin, pin) else {
+                throw APIError(message: "Orbit can't check the key of \(name ?? host). Pair it again.", kind: .badAddress)
+            }
+        } else {
+            guard tailscaleUp() else { throw APIError(message: Self.tailscaleOffText, kind: .tailscaleOff) }
+        }
         let req = try request(method, path, body: try body.map { try JSONEncoder().encode($0) })
         let canRetry = retry ?? (method == "GET")
         var attempt = 0
@@ -176,7 +198,9 @@ struct AgentClient {
             } catch {
                 let kind = Self.classify(error)
                 if kind == .dropped && canRetry && attempt == 1 { continue }
-                throw APIError(message: Self.networkText(error, kind: kind, pc: name ?? host), kind: kind)
+                let text = pin == nil ? Self.networkText(error, kind: kind, pc: name ?? host)
+                    : Self.lanText(error, kind: kind, pc: name ?? host)
+                throw APIError(message: text, kind: kind)
             }
             guard (200..<300).contains(status) else {
                 let msg = (try? JSONDecoder().decode([String: String].self, from: data))?["error"]
@@ -222,6 +246,29 @@ struct AgentClient {
             return "The connection to \(pc) dropped. Try again."
         default:
             return "Can't reach \(pc). Check that Tailscale is connected on both."
+        }
+    }
+
+    /// Human text for a failure on the home network.
+    static func lanText(_ error: Error, kind: APIError.Kind, pc: String) -> String {
+        let code = (error as? URLError)?.code
+        let ns = error as NSError
+        let texts = ["\(error)", ns.description] + ns.userInfo.values.map { "\($0)" }
+        if texts.contains(where: { $0.localizedCaseInsensitiveContains("local network prohibited") }) {
+            return "iOS blocked the connection to \(pc). Allow Local Network for Orbit in Settings."
+        }
+        switch code {
+        case .some(.cancelled), .some(.secureConnectionFailed), .some(.serverCertificateUntrusted),
+             .some(.serverCertificateHasBadDate), .some(.serverCertificateHasUnknownRoot), .some(.serverCertificateNotYetValid):
+            return "The device at \(pc)'s home network address didn't show the key it was paired with, so Orbit sent it nothing."
+        case .some(.timedOut), .some(.cannotConnectToHost):
+            return "No answer from \(pc) on the home network. Check that it's on and that Home network is on in Orbit on it."
+        case .some(.notConnectedToInternet), .some(.dataNotAllowed):
+            return "This iPhone is offline."
+        case .some(.networkConnectionLost):
+            return "The connection to \(pc) dropped. Try again."
+        default:
+            return "Can't reach \(pc) on the home network."
         }
     }
 

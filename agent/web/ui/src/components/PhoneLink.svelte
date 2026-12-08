@@ -9,7 +9,7 @@
   import { api, enc, post, type ApiError } from '../lib/api';
   import { nameOf } from '../lib/devices';
   import {
-    CABLE_URL, LINK_KINDS, LINK_OFF, active, busy, linkBody, linkStateOf, linkStep, linkText, pollEvery, unavailable, waitText,
+    BLACKHOLE_URL, CABLE_URL, LINK_KINDS, LINK_OFF, active, busy, linkBody, linkStateOf, linkStep, linkText, pollEvery, unavailable, waitText,
     type LinkEv, type LinkKind, type LinkState, type LinkUi,
   } from '../lib/medialink';
   import { pref, setPref } from '../lib/prefs';
@@ -87,8 +87,8 @@
     <div class="group">
       {#each LINK_KINDS as k (k)}
         {@const s = ls[k]}
-        {@const t = linkText(k, name, host.here)}
-        {@const why = unavailable(k, st, pcName)}
+        {@const t = linkText(k, name, host.here, host.mac)}
+        {@const why = unavailable(k, st, pcName, host.mac)}
         <div class="row" class:on={s.phase === 'on'} class:wait={s.phase === 'waiting' || s.phase === 'starting'} class:err={s.phase === 'error'}>
           <span class="ic"><Icon name={t.icon} /></span>
           <span class="grow">{t.label}
@@ -97,7 +97,7 @@
               {:else if s.phase === 'waiting' || s.phase === 'starting'}{waitText(k, name)}
               {:else if s.phase === 'stopping'}Stopping…
               {:else if s.phase === 'error'}<span class="bad" role="alert">{s.error}</span>
-              {:else if why}{why}{#if k === 'mic'}{' '}· <button type="button" class="lnk" onclick={() => openUrl(CABLE_URL)}>Get VB-CABLE</button>{/if}
+              {:else if why}{why}{#if k === 'mic'}{' '}· <button type="button" class="lnk" onclick={() => openUrl(host.mac ? BLACKHOLE_URL : CABLE_URL)}>{host.mac ? 'Get BlackHole' : 'Get VB-CABLE'}</button>{/if}
               {:else}{t.sub}{/if}
             </small>
           </span>

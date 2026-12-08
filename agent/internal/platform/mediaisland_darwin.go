@@ -437,6 +437,9 @@ func mxMediaRefresh() {
 		}
 		mxw.phase, d.cur = phase, r
 		mxMediaMorph(r, kind)
+	case p.visible() && phase == phaseHidden && mxClockStale(d): // the clock came, went or changed (island.showTime)
+		mxw.phase, d.cur = phase, r
+		mxMediaMorph(r, mxMotionSwell)
 	case p.visible() && phase == phaseHidden: // resting: first contact swells it, leaving springs it back
 		mxRestMove(d, r)
 	case p.visible() && !p.moving && (r.w() != d.cur.w() || r.h() != d.cur.h()): // the shortcut row came or went
@@ -459,6 +462,7 @@ func mxMediaRefresh() {
 	mxMediaProgress(now)
 	mxCardTick(now)
 	mxMiniTick(now)
+	mxClockTick(now)
 	mxMediaCaption(now)
 	mxMediaTimers(now, next)
 }
@@ -618,6 +622,10 @@ func mxMediaRestOn(d *mxDisp) {
 		mxRestBuild(d)
 		d.cur = r
 		d.p.place(mxGoalOn(d, phaseHidden, r))
+	case mxClockStale(d): // the clock came, went or changed (island.showTime)
+		mxRestBuild(d)
+		d.cur = r
+		d.p.motion(mxGoalOn(d, phaseHidden, r), mxMotionSwell)
 	default:
 		mxRestMove(d, r)
 	}
@@ -643,7 +651,12 @@ func mxRestMove(d *mxDisp, r iRect) {
 func mxRestBuild(d *mxDisp) ID {
 	r := d.tuck.rest(false)
 	cocoa.Send(d.p.panel, "setTitle:", cocoa.String("Orbit now playing (tucked away)"))
-	return d.p.newContent(r.w(), r.h())
+	if mxClockShows(d) { // the clock's shape, with the time in it
+		r = mxRestShape(d)
+	}
+	box := d.p.newContent(r.w(), r.h())
+	mxClockFill(d, box)
+	return box
 }
 
 // mxMediaHide takes every display's island off screen, except where the call is.
@@ -702,6 +715,7 @@ func mxMediaTimers(now time.Time, next time.Duration) {
 		want(mxw.errAt.Add(mxMediaErrShow).Sub(now))
 	}
 	want(mxw.sc.next(now)) // an arm or a ✓ / ✕ runs out
+	want(mxClockNext(now)) // the clock's minute
 	if mxw.phase == phaseExpanded && len(mxw.cards) > 0 {
 		want(cardNextTick(mxw.cards[0], now)) // the card's countdown
 	}
@@ -845,6 +859,8 @@ func mxGoalOn(d *mxDisp, phase islandPhase, r iRect) mxGoal {
 	if phase == phaseHidden {
 		g.Rad, g.NoShadow = mxNotchRad, true
 		switch {
+		case mxClockShows(d): // the clock's wings (or its pill), opaque
+			g.Rad = mxWingsRad
 		case d.tuck.Pill:
 			g.Fills[0].Alpha = 0
 		case d.zone.resting():
@@ -915,7 +931,7 @@ func mxMediaRect(d *mxDisp, phase islandPhase, w, h int32) (iRect, bool) {
 	r := d.tuck.grown(w, h)
 	switch {
 	case phase == phaseHidden:
-		r = d.tuck.rest(d.zone.resting())
+		r = mxRestShape(d)
 	case mxMediaWingRoom(phase) > 0:
 		r = mxWingsRect(d.tuck, mxMediaWings(d.tuck, phase))
 	}
@@ -946,8 +962,8 @@ func mxSetArt(src string, a mxArtPrep) {
 // mxMediaSig is what the layout of phase depends on (it is rebuilt when this changes).
 func mxMediaSig(phase islandPhase) string {
 	dark := mxw.p.dark()
-	if phase == phaseHidden { // behind the notch: nothing in it
-		return fmt.Sprintf("%d %v", phase, dark)
+	if phase == phaseHidden { // behind the notch: nothing in it, or the clock
+		return fmt.Sprintf("%d %v %q", phase, dark, mxClockSig(mxw.at))
 	}
 	if mxMediaCard(phase) { // the card is the same layout in every phase that draws it
 		phase = phaseExpanded

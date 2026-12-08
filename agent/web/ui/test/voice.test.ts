@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { claudeLine, getVoice, heavyLine, hotkeyHint, installHeavy, KEEP_DAYS, meetLine, modelLine, naturalLine, promptIntent, putVoice, quoted, rateLabel, recordLine,
-  recordMeeting, setMeeting, statusLine,
-  type VoiceSettings } from '../src/lib/voice';
+import { claudeLine, getVoice, hotkeyHint, installModel, KEEP_DAYS, meetLine, modelCost, modelState, naturalLine, promptIntent, putVoice, quoted, rateLabel, recordLine,
+  recordMeeting, setMeeting, statusLine, uninstallModel,
+  type SpeechModelView, type VoiceSettings } from '../src/lib/voice';
 
 const commands = [
   { intent: 'pause', label: 'Pause', phrases: ['pause', 'stop'] },
@@ -12,7 +12,12 @@ const base = (o: Partial<VoiceSettings> = {}, st: Partial<VoiceSettings['status'
   enabled: false, mid: true, aliases: [], off: [], custom: [], targets: [], commands, prompts: [], downloadBytes: 60 << 20,
   claude: { enabled: false, dir: '', home: 'C:\\Users\\me', followUp: true, model: '', found: false, speak: true, speakVoice: '', speakRate: 0, voices: [],
     speakEngine: 'windows', naturalVoice: 'F1', natural: { installed: false, installing: false, downloadBytes: 128_774_318, voices: [] } },
-  model: 'light', heavy: { installed: false, installing: false, downloadBytes: 482_440_461, loaded: false },
+  model: 'light', models: [
+    { id: 'light', name: 'Light', kind: 'nemo-ctc', line: 'The quickest.', licence: 'CC-BY-4.0', downloadBytes: 60 << 20, memoryBytes: 300 << 20,
+      installed: true, installing: false, chosen: true, loaded: false },
+    { id: 'whisper-large', name: 'Whisper large-v3', kind: 'whisper', line: 'The most careful, and slow.', licence: 'MIT',
+      downloadBytes: 1_068_482_488, memoryBytes: 4.8 * (1 << 30), installed: false, installing: false, chosen: false, loaded: false },
+  ],
   meeting: { supported: true, auto: true, hotkey: true, hotkeyName: 'Alt+Space', on: false, sound: false, lines: 0, dropped: 0,
     record: false, ask: true, consent: '', consentDefault: 'I’m using a notetaker…', keepDays: 30, instructions: '', folder: 'C:\\Notes\\Meetings' },
   status: { supported: true, installed: true, installing: false, listening: false, ...st }, ...o,
@@ -66,20 +71,22 @@ describe('voice', () => {
     expect(meetLine({ ...m, on: true }).text).toBe('Listening: microphone only (PC sound not available)');
     expect(meetLine({ ...m, on: true, sound: true, call: 'Zoom' }).text).toBe('Listening to the Zoom call: Me and PC sound');
   });
-  it('says what the heavy model is doing', () => {
-    const h = base().heavy;
-    expect(heavyLine(h)).toEqual({ text: '', tone: '' });
-    expect(heavyLine({ ...h, installing: true, progress: 0.42 }).text).toBe('Downloading the heavy speech model… 42%');
-    expect(heavyLine({ ...h, error: 'Couldn’t download the heavy speech model: server answered 404' }).tone).toBe('err');
+  it('says each speech model’s state on this PC', () => {
+    const w: SpeechModelView = base().models[1];
+    expect(modelState(w)).toEqual({ text: 'Not downloaded', tone: '' });
+    expect(modelState({ ...w, installing: true, progress: 0.42 }).text).toBe('Downloading 42%');
+    expect(modelState({ ...w, error: 'Couldn’t download Whisper large-v3: server answered 404' }).tone).toBe('err');
+    expect(modelState({ ...w, installed: true })).toEqual({ text: 'Downloaded', tone: '' });
+    expect(modelState({ ...w, installed: true, chosen: true, loaded: true })).toEqual({ text: 'In use', tone: 'ok' });
+    expect(modelState({ ...w, installed: true, chosen: true, note: 'Whisper large-v3 couldn’t be loaded: the light model reads everything' }))
+      .toEqual({ text: 'Whisper large-v3 couldn’t be loaded: the light model reads everything.', tone: 'err' });
+    expect(modelState(base().models[0])).toEqual({ text: 'In use', tone: 'ok' });
   });
-  it('says whether each speech model is on this PC yet', () => {
-    expect(modelLine('light', base({}, { installed: false }))).toBe('Gets about 1 word in 6 wrong in meetings. Not downloaded yet: 60 MB.');
-    expect(modelLine('light', base({}, { installed: false, installing: true }))).toBe('Gets about 1 word in 6 wrong in meetings. Downloading now.');
-    expect(modelLine('light', base())).toBe('Gets about 1 word in 6 wrong in meetings. Installed.');
-    const h = base().heavy;
-    expect(modelLine('heavy', base())).toBe('More accurate: about 1 word in 10 wrong. Not downloaded yet: 460 MB.');
-    expect(modelLine('heavy', base({ heavy: { ...h, installing: true } }))).toContain('Downloading now.');
-    expect(modelLine('heavy', base({ heavy: { ...h, installed: true } }))).toBe('More accurate: about 1 word in 10 wrong. Installed.');
+  it('says what a speech model costs, from the agent’s numbers', () => {
+    const [l, w] = base().models;
+    expect(modelCost(l)).toBe('60 MB download · about 300 MB of memory in use');
+    expect(modelCost(w)).toBe('1019 MB download · about 4.8 GB of memory in use');
+    expect(modelCost({ ...w, downloadBytes: 1.2 * (1 << 30) })).toBe('1.2 GB download · about 4.8 GB of memory in use');
   });
   it('names the hotkey that answers', () => {
     const m = base().meeting;
@@ -87,22 +94,24 @@ describe('voice', () => {
     expect(hotkeyHint({ ...m, hotkeyName: '' })).toBe('While a meeting is on, the Orbit hotkey shows what to say. Press it twice to open the launcher.');
   });
   it('fills what an older agent leaves out of meeting and the model', async () => {
-    const { meeting: _, model: _m, heavy: _h, ...old } = base();
+    const { meeting: _, model: _m, models: _h, ...old } = base();
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(old), { status: 200 })));
     const v = await getVoice();
     expect(v.meeting).toEqual({ supported: false, auto: true, hotkey: true, hotkeyName: '', on: false, sound: false, lines: 0, dropped: 0,
       record: false, ask: true, consent: '', consentDefault: '', keepDays: 30, instructions: '', folder: '' });
     expect(v.model).toBe('light');
-    expect(v.heavy).toEqual({ installed: false, installing: false, downloadBytes: 0, loaded: false });
+    expect(v.models).toEqual([]);
   });
   it('chooses the speech model for everything and the meeting switches', async () => {
     const f = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(base()), { status: 200 }));
     vi.stubGlobal('fetch', f);
-    await putVoice({ model: 'heavy' });
+    await putVoice({ model: 'whisper-turbo' });
     await putVoice({ meeting: { auto: false } });
-    await installHeavy();
+    await installModel('whisper-turbo');
+    await uninstallModel('heavy');
     expect(f.mock.calls.map((c) => [String(c[0]).replace(/^.*\/api/, '/api'), c[1]?.method, c[1]?.body ? JSON.parse(String(c[1].body)) : undefined])).toEqual([
-      ['/api/voice', 'PUT', { model: 'heavy' }], ['/api/voice', 'PUT', { meeting: { auto: false } }], ['/api/voice/heavy/install', 'POST', {}]]);
+      ['/api/voice', 'PUT', { model: 'whisper-turbo' }], ['/api/voice', 'PUT', { meeting: { auto: false } }],
+      ['/api/voice/models/whisper-turbo/install', 'POST', {}], ['/api/voice/models/heavy/install', 'DELETE', undefined]]);
   });
   it('starts a meeting', async () => {
     const f = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ ...base(), meeting: { ...base().meeting, on: true, sound: true } }), { status: 200 }));

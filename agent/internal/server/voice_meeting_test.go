@@ -41,6 +41,7 @@ type fakeHeavy struct {
 	own    *fakeVoiceEngine
 	delay  time.Duration
 	loads  int
+	ids    []string // the models loaded, in order
 	closed int
 	reads  int
 }
@@ -106,13 +107,14 @@ func newMeetEnv(t *testing.T, texts map[int]string) *meetEnv {
 		}
 		return st, nil
 	}
-	heavyLoad = func() (heavyReader, error) {
+	heavyLoad = func(id string) (heavyReader, error) {
 		me.heavy.mu.Lock()
+		me.heavy.ids = append(me.heavy.ids, id)
 		me.heavy.loads++
 		me.heavy.mu.Unlock()
 		return me.heavy, nil
 	}
-	heavyInstalled = func() bool { me.mu.Lock(); defer me.mu.Unlock(); return me.heavyThere }
+	heavyInstalled = func(string) bool { me.mu.Lock(); defer me.mu.Unlock(); return me.heavyThere }
 	islandMiniSet = func(m *platform.IslandMini) { me.mu.Lock(); me.pill = m; me.mu.Unlock() }
 	return me
 }

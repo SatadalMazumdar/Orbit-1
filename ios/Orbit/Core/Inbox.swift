@@ -21,6 +21,8 @@ struct InboxState: Equatable {
     private(set) var received: [Received] = []
     private(set) var ringingFrom: String?
     private(set) var ringUntil: Date?
+    /// Files PCs sent (newest last); the app fetches them (TransferCenter), so they aren't in `received`.
+    private(set) var files: [IncomingShare] = []
     private var seen: [String] = []
 
     static let keep = 20
@@ -47,7 +49,9 @@ struct InboxState: Equatable {
                     guard let t = b.text, !t.isEmpty else { continue }
                     add(Received(id: m.id, kind: .text, from: from, title: "Text", text: t, sensitive: false, time: time))
                 case "file":
-                    add(Received(id: m.id, kind: .file, from: from, title: "File", text: "Files can't be received on iPhone yet. Send it to a PC instead.", sensitive: false, time: time))
+                    guard let f = IncomingShare.parse(m) else { continue }
+                    files.append(f)
+                    if files.count > 200 { files.removeFirst(files.count - 200) }
                 default:
                     continue
                 }

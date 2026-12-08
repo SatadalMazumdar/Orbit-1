@@ -2,20 +2,25 @@
 import Foundation
 
 /// An `orbit://pair?v=3&id=…&name=…&host=…&port=…&code=…` link (docs/PROTOCOL.md 19.2, 20.3) from the PC's QR code.
-/// Agents since v2.2 write `v=3` (plus `lan`/`lport`/`pin`/`bt`, which the iPhone doesn't use); `v=2` is the older
-/// form. The iPhone pairs over Tailscale only, so a link without a tailnet `host` is refused.
+/// Agents since v2.2 write `v=3` (plus `lan`/`lport`/`pin` for the home network and `bt`, which the iPhone doesn't
+/// use); `v=2` is the older form. `host` is a tailnet address, or empty when the PC has no Tailscale: the link then
+/// needs the home network part (private addresses and the PC's key pin), and pairing goes over TLS pinned to it.
 struct PairLink: Equatable {
     var id: String
     var name: String
     var host: String
     var port: Int
     var code: String
+    /// Home network (PROTOCOL 20.3): the PC's private addresses, its port and its key pin; empty / nil without.
+    var lanIPs: [String] = []
+    var lanPort: Int?
+    var pin: String?
 
     enum Problem: Error, Equatable {
         case notPairing      // not an orbit://pair link at all
         case newerVersion    // a link format this app doesn't know
         case incomplete      // id or code missing or malformed
-        case noTailscale     // the PC made the code without Tailscale (home-network pairing only)
+        case noTailscale     // no tailnet host and no usable home network part
         case notTailnet      // host isn't a Tailscale address
     }
 
@@ -36,15 +41,32 @@ struct PairLink: Equatable {
         guard let id = q("id"), validID(id), let code = q("code"), !code.isEmpty, code.count <= 32 else {
             return .failure(.incomplete)
         }
-        guard let host = q("host"), !host.isEmpty else { return .failure(.noTailscale) }
-        guard Tailnet.isTailnet(host) else { return .failure(.notTailnet) }
+        // The home network part counts only whole: a valid pin and at least one private address.
+        var lanIPs: [String] = [], lanPort: Int?, pin: String?
+        if let p = q("pin"), Pin.isValid(p) {
+            let ips = Lan.privateIPs((q("lan") ?? "").split(separator: ",").map(String.init))
+            if !ips.isEmpty {
+                guard let lp = Int(q("lport") ?? String(Lan.defaultPort)), (1...65535).contains(lp) else {
+                    return .failure(.incomplete)
+                }
+                lanIPs = ips; lanPort = lp; pin = p
+            }
+        }
+        let host = q("host") ?? ""
+        if host.isEmpty {
+            guard pin != nil else { return .failure(.noTailscale) }
+        } else {
+            guard Tailnet.isTailnet(host) else { return .failure(.notTailnet) }
+        }
         var port = 17800
         if let p = q("port") {
             guard let n = Int(p), (1...65535).contains(n) else { return .failure(.incomplete) }
             port = n
         }
         let name = q("name").flatMap { $0.isEmpty ? nil : String($0.prefix(64)) } ?? id
-        return .success(PairLink(id: id, name: name, host: host, port: port, code: code))
+        var link = PairLink(id: id, name: name, host: host, port: port, code: code)
+        link.lanIPs = lanIPs; link.lanPort = lanPort; link.pin = pin
+        return .success(link)
     }
 
     /// A device id is `[A-Za-z0-9_-]{1,64}` (PROTOCOL 19.7).
@@ -59,7 +81,7 @@ struct PairLink: Equatable {
         switch p {
         case .notPairing, .incomplete: return "That pairing code isn't valid. Show a new code on the PC."
         case .newerVersion: return "That code is from a newer Orbit. Update Orbit on this iPhone."
-        case .noTailscale: return "That code is for the home network only. Connect Tailscale on the PC, then show a new code."
+        case .noTailscale: return "That code has no address this iPhone can use. Turn on Tailscale or Home network on the PC, then show a new code."
         case .notTailnet: return "That code points outside your Tailscale network, so Orbit won't use it."
         }
     }
