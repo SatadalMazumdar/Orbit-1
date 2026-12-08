@@ -20,9 +20,10 @@ may not be used to sell or advertise a product or service, other than referring 
 or in a store listing the maintainer runs, signed with the maintainer's keys. Anything else, including an unchanged
 build from someone else, is not the official app.
 
-The logo's drawing is Lucide's "orbit" icon (ISC licence, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)), so
-the icon itself stays free for anyone under that licence. What is reserved is using it, with or without the name, to
-present a build as the official Orbit app.
+The logo (a ring with Orbit's island, the pill, riding it; `design/logo*.svg`, made by `design/gen-logo.py`) is
+Orbit's own drawing, made for it, and belongs to the maintainer like the name. Its files are part of Orbit's source
+under the GPL, so a fork may keep them in its source tree; what is reserved is using the logo, with or without the
+name, to present a build as the official Orbit app. A fork that distributes its builds uses its own logo (below).
 
 ## Other companies' names
 

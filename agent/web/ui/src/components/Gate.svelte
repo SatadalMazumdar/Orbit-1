@@ -23,7 +23,8 @@
 <style>
   .gate { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
   .card { width: min(340px, 100%); display: grid; justify-items: center; gap: 12px; text-align: center; }
-  .logo { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 18px; background: var(--surface); color: var(--live); }
+  .logo { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 18px; background: var(--surface); color: var(--text); }
+  .logo :global(.pill) { fill: var(--live); } /* Orbit's logo in its colours: the ring in text colour, the pill green */
   h1 { font-size: 20px; font-weight: 600; }
   .muted { font-size: 13px; }
 </style>

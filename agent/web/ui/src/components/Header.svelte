@@ -72,7 +72,8 @@
 
 <style>
   .hd { display: flex; align-items: center; gap: 4px; padding: 14px 0 10px; }
-  .logo { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--surface); color: var(--live); margin-right: 8px; flex: none; }
+  .logo { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--surface); color: var(--text); margin-right: 8px; flex: none; }
+  .logo :global(.pill) { fill: var(--live); } /* Orbit's logo in its colours: the ring in text colour, the pill green */
   .ttl { flex: 1; min-width: 0; }
   h1 { font-size: 17px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sub { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-meta); height: 17px; }

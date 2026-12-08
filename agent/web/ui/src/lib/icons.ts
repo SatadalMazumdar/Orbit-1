@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Lucide icons (ISC, https://lucide.dev): inner markup of design/icons/*.svg (and a few more lucide glyphs), drawn
 // by Icon.svelte inside a 24×24 stroke viewBox. Constant strings only — never device data.
+// Except "orbit": Orbit's own logo, filled, written by design/gen-logo.py (its pill has class "pill" for colouring).
 export const I: Record<string, string> = {
   package: '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/><path d="m7.5 4.27 9 5.15"/>',
-  orbit: '<path d="M20.341 6.484A10 10 0 0 1 10.266 21.85"/><path d="M3.659 17.516A10 10 0 0 1 13.74 2.152"/><circle cx="12" cy="12" r="3"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/>',
+  orbit: '<path fill="currentColor" stroke="none" d="M21.97 11.22A10 10 0 1 1 12.78 2.03A4.1 4.1 0 0 0 12.22 5A7 7 0 1 0 19 11.78A4.1 4.1 0 0 0 21.97 11.22Z"/><path class="pill" fill="currentColor" stroke="none" d="M21.55 5.99A2.5 2.5 0 0 1 18.01 9.53L14.47 5.99A2.5 2.5 0 0 1 18.01 2.45L21.55 5.99Z"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   settings: '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
   chevron_left: '<path d="m15 18-6-6 6-6"/>',

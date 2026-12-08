@@ -112,6 +112,9 @@ its changes, listed under 4.9.1 below, reach you in 5.0.0 too.
 
 ### Changed
 
+- **Orbit has a logo of its own**: a ring with Orbit's island riding it. It's on every app and Store icon, the tray
+  and menu bar, Android's launcher (with a themed icon) and notifications, the iPhone and the dashboard, which now
+  has a tab icon too.
 - **A smaller idle bar (Windows).** The idle bar no longer shows the date, battery or the next meeting. *Show the
   time* puts a small clock there if you want one, and *Show the island* turns the island off altogether.
 - **The Mac island fits the notch.** The wings beside the notch are only as wide as what they show, instead of a

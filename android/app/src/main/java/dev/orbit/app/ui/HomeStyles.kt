@@ -194,7 +194,7 @@ private fun HomeBar(unread: Int, showPlaces: Boolean, style: String, onStyle: (S
         Spacer(Modifier.weight(1f))
         // The other view's icon: rings ↔ cards. Same choice as Settings → Appearance → Home style.
         IconBtn(
-            if (rings) R.drawable.ic_table else R.drawable.ic_orbit, if (rings) "Show devices as cards" else "Show devices as rings",
+            if (rings) R.drawable.ic_table else R.drawable.ic_rings, if (rings) "Show devices as cards" else "Show devices as rings",
             { onStyle(if (rings) UiPrefs.HOME_SIMPLE else UiPrefs.HOME_RING) }, tint = c.text,
         )
         if (showPlaces) {

@@ -31,7 +31,8 @@ VERSION=4.7.0 ./build.sh windows-store
   `C:\Users\Public\orbit-msix.*` (removed afterwards). On Windows it runs from Git Bash.
 - `makeappx pack` validates the manifest against the package schema; a manifest error fails the build.
 - The script checks that each `Orbit.exe` it packs is a `-tags store` build (`go version -m`).
-- Logos: `packaging/windows/msix/Assets/` is generated from `agent/assets/icon.png` / `macicon.png` by
+- Logos: `packaging/windows/msix/Assets/` is generated from `agent/assets/icon.ico` (16 to 64 px, drawn for their
+  pixel grid), `icon.png` and `macicon.png` (all made by `design/gen-logo.py`) by
   `packaging/windows/msix/gen-assets.sh` (ImageMagick) and committed; `makepri` indexes the scale and targetsize
   variants into `resources.pri`.
 

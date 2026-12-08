@@ -705,8 +705,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 
 License: ISC (Feather-derived icons: MIT)
 
-The Orbit logo and app icons (`design/logo.svg`, `agent/assets/`, the Android launcher icon, the iPhone app icon and
-the Microsoft Store tiles) are Lucide's "orbit" icon on a rounded square.
+The Orbit logo and app icons are not Lucide's: they are Orbit's own drawing (see `TRADEMARK.md`).
 
 ```
 ISC License

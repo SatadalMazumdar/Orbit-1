@@ -42,15 +42,21 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 sub() { sed -e "s|@ORBIT_URL@|$ORBIT_URL|g" -e "s|@MAINTAINER@|$MAINTAINER|g" "$1"; }
 
-# Icons (arch-independent): hicolor sizes from the 256x256 PNG.
+# Icons (arch-independent): hicolor sizes from the 256x256 PNG, or icon.ico's own image where it has the size (16 to
+# 64 px, drawn for their pixel grid by design/gen-logo.py).
 icons="$work/icons"
 mkdir -p "$icons/256x256"
 cp assets/icon.png "$icons/256x256/orbit.png"
 if command -v convert >/dev/null; then
+  convert assets/icon.ico "$work/ico-%d.png"
   for s in 16 22 24 32 48 64 128; do
     mkdir -p "$icons/${s}x$s"
+    src=assets/icon.png
+    for f in "$work"/ico-*.png; do
+      if [ "$(identify -format '%w' "$f")" = "$s" ]; then src="$f"; fi
+    done
     # -strip and no date/time chunks: the PNGs carry no build time.
-    convert assets/icon.png -resize "${s}x$s" -strip -define png:exclude-chunks=date,time "$icons/${s}x$s/orbit.png"
+    convert "$src" -resize "${s}x$s" -strip -define png:exclude-chunks=date,time "$icons/${s}x$s/orbit.png"
   done
 else
   echo "ImageMagick (convert) not found: icon in 256x256 only"
