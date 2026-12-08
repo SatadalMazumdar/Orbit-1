@@ -58,8 +58,9 @@ const (
 // recDataDir is where recordings go when the vault can't be opened (a variable for tests).
 var recDataDir = func() string { return filepath.Join(platform.DataDir(), "meetings") }
 
-// recPill is the island's steady sign while a meeting is recorded (meetPill while it's only listened to).
-var recPill = &platform.IslandMini{Icon: "mic", Title: "Orbit is recording the meeting", Text: "Recording", Accent: "bad", Steady: true}
+// recPill is the island's steady sign while a meeting is recorded (meetPill while it's only listened to): red with the
+// record dot, where meetPill is a green mic, so the two are never confused.
+var recPill = &platform.IslandMini{Icon: "record", Title: "Orbit is recording the meeting", Text: "Recording", Accent: "bad", Steady: true}
 
 // A recording's states.
 const (
@@ -126,7 +127,7 @@ func (v *voiceState) recCard(r *meetRun, asking bool) {
 	if asking {
 		c.Buttons = append(c.Buttons, platform.IslandButton{ID: "start", Label: "Start recording", Primary: true})
 	} else {
-		c.Title, c.Accent, c.Until = "Recording this meeting", "bad", time.Now().Add(recCardOn)
+		c.Title, c.Icon, c.Accent, c.Until = "Recording this meeting", "record", "bad", time.Now().Add(recCardOn)
 	}
 	var on func(string)
 	on = func(b string) {
@@ -323,7 +324,8 @@ func (v *voiceState) recFinish(r *meetRun, end int, lines []voice.Line) {
 		}
 	}
 	m.me, m.them = nil, nil
-	rec := recDone{dir: m.dir, note: m.note, at: m.at, call: r.call, from: m.from, shots: m.shots.files(), why: m.why}
+	rec := recDone{dir: m.dir, note: m.note, at: m.at, call: r.call, from: m.from, shots: m.shots.files(), why: m.why,
+		shotsWhy: m.shots.why}
 	m.mu.Unlock()
 	if len(errs) > 0 {
 		logf("voice: recording: %s", strings.Join(errs, "; "))
@@ -336,7 +338,11 @@ func (v *voiceState) recFinish(r *meetRun, end int, lines []voice.Line) {
 	if err := v.recWriteTranscript(&rec); err != nil {
 		logf("voice: couldn't save the transcript: %v", err)
 	}
-	logf("voice: meeting recorded: %d lines, %d screenshots", len(rec.lines), len(rec.shots))
+	if len(rec.shots) == 0 && rec.shotsWhy != "" {
+		logf("voice: meeting recorded: %d lines, 0 screenshots (%s)", len(rec.lines), rec.shotsWhy)
+	} else {
+		logf("voice: meeting recorded: %d lines, %d screenshots", len(rec.lines), len(rec.shots))
+	}
 	v.meet.notes.Add(1)
 	go func() { defer v.meet.notes.Done(); v.recNotes(rec) }()
 }
@@ -350,6 +356,7 @@ type recDone struct {
 	lines     []voice.Line
 	shots     []recShot
 	why       string // recording stopped early: why
+	shotsWhy  string // why no screenshot was being taken at the end ("" = they were)
 }
 
 // stamp is a line's time since recording started, "mm:ss" (or "h:mm:ss").

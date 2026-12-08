@@ -39,6 +39,7 @@ import (
 //	POST   /api/voice/meeting                 (local) {on} → GET /api/voice (its meeting)
 //	POST   /api/voice/meeting/answer          (local) asks Claude what to say → 202 {ok}
 //	POST   /api/voice/meeting/record          (local) {on}: start recording it, or skip (voice_record.go)
+//	POST   /api/voice/meeting/toggle          (local) {record?}: as the meeting shortcuts do (meeting_keys.go)
 
 const (
 	meetCardFor    = 3 * time.Second        // "Meeting: listening" / "Meeting ended"
@@ -156,7 +157,11 @@ func (v *voiceState) meetStart() error { return v.meetBegin("") }
 
 // meetBegin starts listening to a meeting: by itself for a call in app call ("Zoom"), or by hand (""); nothing when
 // one is on.
-func (v *voiceState) meetBegin(call string) error {
+func (v *voiceState) meetBegin(call string) error { return v.meetBeginRec(call, false) }
+
+// meetBeginRec is meetBegin; record: the meeting is recorded even with Record meetings off (the record shortcut,
+// meeting_keys.go), with the same consent card.
+func (v *voiceState) meetBeginRec(call string, record bool) error {
 	c := v.s.cfg.Get()
 	switch {
 	case !meetSupported():
@@ -179,7 +184,7 @@ func (v *voiceState) meetBegin(call string) error {
 	m.busy = false
 	if err == nil {
 		r.call = call
-		if c.Voice.Meeting.Record { // PROTOCOL 49.9: asked for (or started) below
+		if c.Voice.Meeting.Record || record { // PROTOCOL 49.9: asked for (or started) below
 			r.rec = &meetRec{}
 		}
 		m.run = r
@@ -606,13 +611,20 @@ type meetView struct {
 	RecWhy       string `json:"recordingError,omitempty"`
 	RecFolder    string `json:"recordingFolder,omitempty"`
 	AutoMode     string `json:"autoMode"` // what a call does: off | ask | start (config voice.meeting.auto)
+
+	// the screenshots: what they are of (config voice.meeting.shots), and this recording's: how many kept, in which
+	// folder, why none are being taken now
+	Shots     string `json:"shots"`
+	ShotsKept int    `json:"shotsKept,omitempty"`
+	ShotsDir  string `json:"shotsFolder,omitempty"`
+	ShotsWhy  string `json:"shotsNote,omitempty"`
 }
 
 func (v *voiceState) meetView() meetView {
 	c := v.s.cfg.Get().Voice.Meeting
 	mv := meetView{Supported: meetSupported(), Auto: c.AutoOn(), Hotkey: c.HotkeyOn(), HotkeyKey: v.s.launcherKeyName(),
 		Record: c.Record, Ask: c.AskOn(), Consent: c.Consent, ConsentDef: config.DefaultMeetConsent, KeepDays: c.Keep(),
-		Instructions: c.Instructions, Folder: recDataDir(), AutoMode: c.AutoMode()}
+		Instructions: c.Instructions, Folder: recDataDir(), AutoMode: c.AutoMode(), Shots: c.ShotsMode()}
 	if d := v.notesDir(); d != "" {
 		mv.Folder = filepath.Join(d, recMeetings)
 	}
@@ -622,6 +634,10 @@ func (v *voiceState) meetView() meetView {
 		m.mu.Lock()
 		mv.Recording = [...]string{"asking", "on", "skipped", "on", "failed"}[m.state]
 		mv.RecWhy, mv.RecFolder = m.why, m.dir
+		if m.state == recOn || m.state == recEnded || m.state == recFailed {
+			mv.ShotsKept, mv.ShotsWhy = len(m.shots.kept), m.shots.why
+			mv.ShotsDir = filepath.Join(m.dir, recShotsDir)
+		}
 		m.mu.Unlock()
 	}
 	if r != nil {

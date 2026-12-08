@@ -751,6 +751,7 @@ type voicePut struct {
 		Consent      *string `json:"consent"`      // the consent message to copy ("" = the default)
 		KeepDays     *int    `json:"keepDays"`     // audio and screenshots deleted after: -1 never, 7, 30, 90
 		Instructions *string `json:"instructions"` // the owner's own instructions for Claude in meetings
+		Shots        *string `json:"shots"`        // a recording's screenshots: window | screen | off
 	} `json:"meeting"` // listening to a meeting (PROTOCOL 49.8)
 }
 
@@ -861,6 +862,10 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if sh := m.Shots; sh != nil && *sh != config.MeetShotsWindow && *sh != config.MeetShotsScreen && *sh != config.MeetShotsOff {
+			writeErr(w, http.StatusBadRequest, "shots is window, screen or off")
+			return
+		}
 	}
 	var bad string
 	_, err := s.cfg.Update(func(c *config.Config) error {
@@ -897,6 +902,12 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 			}
 			if m.Instructions != nil {
 				v.Meeting.Instructions = *m.Instructions
+			}
+			if m.Shots != nil {
+				v.Meeting.Shots = *m.Shots
+				if *m.Shots == config.MeetShotsWindow {
+					v.Meeting.Shots = "" // the default
+				}
 			}
 		}
 		if cl := in.Claude; cl != nil {

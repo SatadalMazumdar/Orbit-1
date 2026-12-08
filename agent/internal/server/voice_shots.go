@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -13,15 +14,28 @@ import (
 	"slices"
 	"time"
 
+	"orbit/internal/config"
 	"orbit/internal/platform"
 )
 
-// Screenshots of a recorded meeting's window (PROTOCOL 49.9). The window is the call app's (the one whose call
-// started the meeting, or any call app's for one started by hand): its windows the Alt+Tab list has, for a browser
-// only those whose title looks like a call. One left is the meeting's; with more, the island asks once which (None:
-// no screenshots); with none, Orbit looks again each time. Every recShotEvery it is drawn on its own
-// (platform.CaptureWindow: never other windows or the screen, never while it's minimised) and kept as a JPEG in
-// shots/ when it differs noticeably from the last one kept, at most recShotsMax per meeting.
+// Screenshots of a recorded meeting (PROTOCOL 49.9), of its window by default (config voice.meeting.shots; the whole
+// screen it is on, or none, when Settings says so). The meeting's window, from the Alt+Tab list (meetWindow):
+//   - one titled like the call of the call app whose call started the meeting (for one started by hand, of any call
+//     app): "Zoom Meeting", Teams' "Meeting with Alex | Microsoft Teams" or "Call with …" (the new Teams, ms-teams,
+//     and the classic one, Teams), Meet or Teams in a browser; else a browser's page of a call app ("… | Microsoft
+//     Teams - Google Chrome"). Never a toolbar (Teams' "Sharing control bar"). With several, the island asks once
+//     which (None: no screenshots). While it is minimised, its app's window in front stands in (Teams' compact
+//     view or main window; never another page of a browser);
+//   - else, for a call's meeting, that app's window in front (the one used last) that isn't minimised: a browser
+//     whose Meet tab isn't the one showing, a call app whose call window has another title;
+//   - else, for a meeting started by hand, the window in front (at the first look, soon after recording starts) when it
+//     is a call app's or a browser's, else the island asks which of the two windows in front it is (or None).
+//
+// With none yet, Orbit looks again each time. The first look is recShotFirst after recording starts, then every recShotEvery the
+// window is drawn on its own (platform.CaptureWindow: never other windows or the screen, never while it's minimised)
+// or the whole screen is grabbed (platform.CaptureScreen), and kept as a JPEG in shots/ when it differs noticeably
+// from the last one kept, at most recShotsMax per meeting. Why none is being taken is logged once per reason
+// ("voice: screenshots: …", never a window's title) and shown in Settings.
 
 const (
 	recShotsMax = 240
@@ -36,20 +50,41 @@ const (
 // The screenshots' parts that tests replace.
 var (
 	recShotEvery  = 10 * time.Second
+	recShotFirst  = 2 * time.Second
 	recWindows    = platform.ListWindows
 	recWindowProc = platform.WindowProcess
 	recCapture    = platform.CaptureWindow
+	recScreen     = platform.CaptureScreen
+	recLocked     = platform.ScreenLocked
 )
 
 // callBrowsers are the call apps that are browsers: only a window titled like a call counts.
 var callBrowsers = []string{"Chrome", "Edge", "Firefox", "Brave", "Arc", "Opera", "Vivaldi"}
 
-// callTitle is a browser window's title that looks like a call (Google Meet, Teams or Zoom on the web, Webex, Jitsi…).
+// callTitle is a browser window's title that may be a call's (Google Meet, Teams or Zoom on the web, Webex, Jitsi…).
 var callTitle = regexp.MustCompile(`(?i)\b(meet|meeting|teams|zoom|webex|jitsi|whereby|huddle|call|discord|slack)\b`)
 
-// callWindow is a call app's own window's title that looks like the call rather than the app ("Zoom Meeting", not
-// "Zoom Workplace").
+// callWindow is a title that looks like the call itself rather than the app ("Zoom Meeting", not "Zoom Workplace";
+// Teams' "Meeting with Alex | Microsoft Teams" or "Call with Alex", not "Chat | Microsoft Teams" or "Calls").
 var callWindow = regexp.MustCompile(`(?i)\b(meeting|meet|call|huddle)\b`)
+
+// callToolbar is a title of a call app's small window that isn't the meeting: the toolbar while sharing the screen
+// (Teams' "Sharing control bar", Zoom's), a notification.
+var callToolbar = regexp.MustCompile(`(?i)\b(sharing control bar|control bar|toolbar|notification)\b`)
+
+// callScore is how much a window of call app app looks like the meeting: 2 titled like the call, 1 a browser's
+// titled like a call app's page ("Chat | Microsoft Teams - Google Chrome"), 0 not at all, -1 never (a toolbar).
+func callScore(app, title string) int {
+	switch {
+	case callToolbar.MatchString(title):
+		return -1
+	case callWindow.MatchString(title):
+		return 2
+	case slices.Contains(callBrowsers, app) && callTitle.MatchString(title):
+		return 1
+	}
+	return 0
+}
 
 // Whether the meeting's window is known.
 const (
@@ -65,6 +100,18 @@ type shotState struct {
 	id    uint64 // the window (winKnown)
 	kept  []recShot
 	thumb []float32 // the last kept one's thumbnail
+	why   string    // why none is being taken now ("" = they are): logged when it changes, shown in Settings
+}
+
+// shotNote says why no screenshot is being taken (logged once per reason; "" = they are again). m.mu not held.
+func (m *meetRec) shotNote(why string) {
+	m.mu.Lock()
+	same := m.shots.why == why
+	m.shots.why = why
+	m.mu.Unlock()
+	if !same && why != "" {
+		logf("voice: screenshots: %s", why)
+	}
 }
 
 // recShot is a screenshot kept: its file in the meeting's folder ("shots/0001.jpg") and when (the meeting's clock).
@@ -82,19 +129,26 @@ func (m *meetRec) startShots(v *voiceState, r *meetRun) {
 	m.mu.Lock()
 	m.stopShot = cancel
 	m.mu.Unlock()
-	every := recShotEvery
+	first, every := recShotFirst, recShotEvery
 	m.shotDone.Add(1)
 	go func() {
 		defer m.shotDone.Done()
+		wait := time.NewTimer(first) // soon after recording starts: the window in front then is the one meant
+		defer wait.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-wait.C:
+		}
 		tick := time.NewTicker(every)
 		defer tick.Stop()
 		for {
+			m.shot(ctx, v, r)
 			select {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
 			}
-			m.shot(ctx, v, r)
 		}
 	}()
 }
@@ -111,35 +165,73 @@ func (m *meetRec) stopShots() {
 	m.shotDone.Wait()
 }
 
-// shot finds the meeting's window if it isn't known yet, then takes a screenshot of it, kept when it's new enough.
+// shot finds the meeting's window if it isn't known yet, then takes a screenshot of it (or of its screen), kept when
+// it's new enough.
 func (m *meetRec) shot(ctx context.Context, v *voiceState, r *meetRun) {
+	mode := v.s.cfg.Get().Voice.Meeting.ShotsMode()
 	m.mu.Lock()
 	win, id, n, dir := m.shots.win, m.shots.id, len(m.shots.kept), m.dir
 	m.mu.Unlock()
-	if ctx.Err() != nil || n >= recShotsMax || win == winAsking || win == winNone || !m.recording() {
+	if ctx.Err() != nil || n >= recShotsMax || !m.recording() {
+		return
+	}
+	switch {
+	case mode == config.MeetShotsOff:
+		m.shotNote("off in Settings")
+		return
+	case mode == config.MeetShotsWindow && win == winAsking:
+		m.shotNote("waiting for the island's answer: which window is the meeting")
+		return
+	case mode == config.MeetShotsWindow && win == winNone:
+		m.shotNote("no meeting window (None was picked)")
 		return
 	}
 	if win == winLook {
-		found, cands := meetWindow(r.call)
+		found, cands, why := meetWindow(r.call)
 		switch {
 		case found != 0:
 			m.mu.Lock()
 			m.shots.win, m.shots.id = winKnown, found
 			m.mu.Unlock()
 			id = found
-		case len(cands) > 1:
+		case mode == config.MeetShotsScreen: // its screen isn't known: the main one, and look again next time
+		case len(cands) > 0:
 			m.mu.Lock()
 			m.shots.win = winAsking
 			m.mu.Unlock()
 			v.recAskWindow(r, cands)
+			m.shotNote("waiting for the island's answer: which window is the meeting")
 			return
 		default:
-			return // none yet: look again next time
+			m.shotNote("no meeting window found (" + why + ")")
+			return // look again next time
 		}
 	}
-	img, err := recCapture(id)
+	var img *image.RGBA
+	var err error
+	note := ""
+	if mode == config.MeetShotsScreen {
+		if recLocked() { // the lock screen isn't the meeting
+			m.shotNote("the screen is locked")
+			return
+		}
+		img, err = recScreen(id)
+	} else {
+		img, err = recCapture(id)
+	}
 	switch {
-	case err == platform.ErrWindowMinimized:
+	case errors.Is(err, platform.ErrWindowMinimized) && mode == config.MeetShotsWindow:
+		// its app's window in front stands in until it's back (Teams' compact meeting view, its main window)
+		if s, app := standInWindow(id); s != 0 {
+			if img, err = recCapture(s); err == nil {
+				note = "the meeting window is minimised: another " + app + " window instead"
+				break
+			}
+		}
+		m.shotNote("the meeting window is minimised")
+		return
+	case errors.Is(err, platform.ErrWindowMinimized):
+		m.shotNote("the meeting window is minimised")
 		return
 	case err != nil: // gone (the call's window closed and another may open): look for it again
 		m.mu.Lock()
@@ -147,8 +239,10 @@ func (m *meetRec) shot(ctx context.Context, v *voiceState, r *meetRun) {
 			m.shots.win, m.shots.id = winLook, 0
 		}
 		m.mu.Unlock()
+		m.shotNote("couldn't capture it: " + err.Error())
 		return
 	}
+	m.shotNote(note) // "" unless a window stands in
 	at := r.pos()
 	thumb := shotThumb(img)
 	m.mu.Lock()
@@ -169,35 +263,90 @@ func (m *meetRec) shot(ctx context.Context, v *voiceState, r *meetRun) {
 	m.mu.Unlock()
 }
 
-// meetWindow is the meeting's window for a call in app call ("" : any call app's): found when one is left, else the
-// candidates (front to back).
-func meetWindow(call string) (found uint64, cands []platform.WindowInfo) {
+// meetWindow is the meeting's window for a call in app call ("": one started by hand), as the comment at the top
+// says: found, else the candidates to ask about (front to back), else why there is none (never a window's title).
+// Titled windows that aren't minimised go first.
+func meetWindow(call string) (found uint64, cands []platform.WindowInfo, why string) {
 	list, err := recWindows()
 	if err != nil {
-		return 0, nil
+		return 0, nil, "couldn't list the windows: " + err.Error()
 	}
-	var titled []platform.WindowInfo
-	for _, w := range list {
+	appOf := func(w platform.WindowInfo) string {
 		_, exe := recWindowProc(w.ID)
-		app := callApp(exe)
-		if app == "" || call != "" && app != call {
+		return callApp(exe)
+	}
+	var titled, open []platform.WindowInfo // the best titled (any, then those not minimised); the app's not minimised
+	best, mine := 0, 0
+	for _, w := range list {
+		a := appOf(w)
+		if a == "" || call != "" && a != call {
 			continue
 		}
-		if slices.Contains(callBrowsers, app) && !callTitle.MatchString(w.Title) {
+		mine++
+		sc := callScore(a, w.Title)
+		if sc < 0 {
 			continue
 		}
-		cands = append(cands, w)
-		if callWindow.MatchString(w.Title) {
+		if !w.Minimized {
+			open = append(open, w)
+		}
+		switch {
+		case sc == 0 || sc < best:
+		case sc > best:
+			best, titled = sc, []platform.WindowInfo{w}
+		default:
 			titled = append(titled, w)
 		}
 	}
-	if len(titled) > 0 && len(titled) < len(cands) { // an app's call window over its main one ("Zoom Meeting")
-		cands = titled
+	shown := slices.DeleteFunc(slices.Clone(titled), func(w platform.WindowInfo) bool { return w.Minimized })
+	switch {
+	case len(shown) == 1:
+		return shown[0].ID, nil, ""
+	case len(shown) > 1:
+		return 0, shown, ""
+	case len(titled) > 0:
+		return titled[0].ID, nil, "" // minimised: its app's window in front stands in meanwhile (standInWindow)
+	case call != "" && len(open) > 0: // the call's app, the window used last
+		return open[0].ID, nil, ""
+	case call != "" && mine > 0:
+		return 0, nil, "only minimised " + call + " windows"
+	case call != "":
+		return 0, nil, "no " + call + " window open"
+	case len(list) > 0 && !list[0].Minimized && appOf(list[0]) != "": // by hand, over a call app or a browser
+		return list[0].ID, nil, ""
+	}
+	for _, w := range list { // by hand, nothing like a call: ask which of the two in front
+		if !w.Minimized && len(cands) < 2 {
+			cands = append(cands, w)
+		}
 	}
 	if len(cands) == 1 {
-		return cands[0].ID, nil
+		return 0, cands, "" // asked all the same: one window isn't a meeting by itself
 	}
-	return 0, cands
+	return 0, cands, "no window open"
+}
+
+// standInWindow is the window that stands in for the meeting's window id while it is minimised: its app's in front that
+// isn't minimised (not a toolbar), with the app's name; 0 when there is none, and always for a browser.
+func standInWindow(id uint64) (uint64, string) {
+	_, exe := recWindowProc(id)
+	app := callApp(exe)
+	if app == "" || slices.Contains(callBrowsers, app) { // a browser's other windows are other pages, not the call
+		return 0, ""
+	}
+	list, err := recWindows()
+	if err != nil {
+		return 0, ""
+	}
+	for _, w := range list {
+		if w.ID == id || w.Minimized || callScore(app, w.Title) < 0 {
+			continue
+		}
+		if _, e := recWindowProc(w.ID); callApp(e) == app {
+			return w.ID, app
+		}
+	}
+	return 0, ""
 }
 
 // recAskWindow asks once on the island which window is the meeting (two of the candidates, or None).

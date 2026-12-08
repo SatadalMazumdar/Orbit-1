@@ -149,11 +149,13 @@ func notesFile(d recDone, notes string) string {
 		}
 	}
 	if len(d.shots) > 0 {
-		b.WriteString("- Screenshots:")
+		fmt.Fprintf(&b, "- Screenshots (%d, in %s/):", len(d.shots), recShotsDir)
 		for _, s := range d.shots {
 			b.WriteString(" [" + d.stamp(s.at) + "](" + s.name + ")")
 		}
 		b.WriteString("\n")
+	} else if d.shotsWhy != "" {
+		b.WriteString("- No screenshots: " + d.shotsWhy + "\n")
 	}
 	if d.why != "" {
 		b.WriteString("\nRecording stopped early: " + d.why + "\n")

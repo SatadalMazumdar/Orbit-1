@@ -186,6 +186,10 @@ var mxw struct {
 
 	cards []IslandCard // the island's cards (SetIslandCards): the first shows above the media part
 	mini  *IslandMini  // the timer pill's contents (SetIslandMini; the last one kept while it folds away)
+	// miniRoom and miniWords: what mini's wings need either side and whether its words show (mxMiniRoom), measured
+	// when mini changes
+	miniRoom  int32
+	miniWords bool
 
 	mons     []islandMonitor // the displays at the last refresh
 	primaryH float64
@@ -369,6 +373,9 @@ func mxMediaRefresh() {
 	mxw.scList = currentIslandShortcuts()
 	mxw.cards = cards
 	if mini != nil { // the last one is kept: the wings fold away with its time when the timer ends
+		if mxw.mini == nil || *mxw.mini != *mini { // its words' room: a countdown always fits mxWingTimeRoom
+			mxw.miniRoom, mxw.miniWords = mxMiniRoom(mxTextWidth(miniText(*mini, now), mxWingsText, mxSemibold))
+		}
 		mxw.mini = mini
 	}
 	for _, e := range done {
@@ -900,7 +907,7 @@ func mxMediaWingRoom(phase islandPhase) int32 {
 	case phase == phaseWaiting:
 		need = mxWingWordRoom
 	case phase == phaseMini:
-		need = mxWingTimeRoom
+		need = max(mxw.miniRoom, mxWingTimeRoom)
 	default:
 		return 0
 	}
@@ -982,7 +989,7 @@ func mxMediaSig(phase islandPhase) string {
 		s += fmt.Sprintf("|%q %q %q %q", c.Kind, c.Icon, c.Accent, cardTitle(c))
 	}
 	if m := mxw.mini; phase == phaseMini && m != nil { // its time ticks without a rebuild (mxMiniTick)
-		s += fmt.Sprintf("|%q %q %q", m.Icon, m.Accent, m.Title)
+		s += fmt.Sprintf("|%q %q %q %q", m.Icon, m.Accent, m.Title, m.Text)
 	}
 	if mxMediaCard(phase) {
 		btns, looks, _ := mxMediaRow(time.Now())
@@ -1323,9 +1330,11 @@ func mxMediaWingsLayout(box ID, w, h int32, dark bool) {
 		acc := cardAccent(mc, dark, mxMediaAccent(dark))
 		mxChip(box, left, acc, 0.2, float64(s)/2)
 		mxSymbolView(box, left, islandSymbol(cardIcon(mc)), "•", 11, mxColor(acc, 1))
-		room := mxWingRoom(mxw.at.tuck, w)
-		mxw.lay.miniTime = mxLabel(box, mxFr(w-room+2, (h-16)/2, room-2-pad, 16), miniText(*m, time.Now()), mxWingsText,
-			mxSemibold, mxColor(acc, 1), true, 1)
+		if mxw.miniWords { // else only the icon: never cut-off words
+			room := mxWingRoom(mxw.at.tuck, w)
+			mxw.lay.miniTime = mxLabel(box, mxFr(w-room+2, (h-16)/2, room-2-pad, 16), miniText(*m, time.Now()), mxWingsText,
+				mxSemibold, mxColor(acc, 1), true, 1)
+		}
 		t := "Orbit: Timer"
 		if n := CleanDisplay(m.Title, 80); n != "" {
 			t = "Orbit: " + n

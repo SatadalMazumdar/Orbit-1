@@ -39,6 +39,13 @@ var MeetKeepDays = []int{-1, 7, 30, 90}
 
 const MeetKeepDefault = 30
 
+// What a recorded meeting's screenshots are of (VoiceMeeting.Shots, PROTOCOL 49.9).
+const (
+	MeetShotsWindow = "window" // the meeting's window only (the default; "" in config)
+	MeetShotsScreen = "screen" // the whole screen the meeting's window is on (or the main one)
+	MeetShotsOff    = "off"    // none
+)
+
 // Engines that read Claude's answers aloud (VoiceClaude.SpeakEngine).
 const (
 	SpeakWindows = "windows" // Windows' own speech engine (the default)
@@ -117,6 +124,16 @@ type VoiceMeeting struct {
 	// Instructions are the owner's own words for Claude in meetings (who they are, their role, the project, how they
 	// like to answer): sent before Orbit's instruction with every answer and with the notes. Never logged.
 	Instructions string `json:"instructions,omitempty"`
+	// Shots is what a recording's screenshots are of: MeetShotsScreen, MeetShotsOff, else ("") the meeting's window
+	Shots string `json:"shots,omitempty"`
+}
+
+// ShotsMode is what a recording's screenshots are of: MeetShotsWindow, MeetShotsScreen or MeetShotsOff.
+func (m VoiceMeeting) ShotsMode() string {
+	if m.Shots == MeetShotsScreen || m.Shots == MeetShotsOff {
+		return m.Shots
+	}
+	return MeetShotsWindow
 }
 
 // AskOn: recording waits for Start recording on the island (the default).

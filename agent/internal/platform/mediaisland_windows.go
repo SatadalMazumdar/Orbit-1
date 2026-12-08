@@ -73,7 +73,10 @@ const (
 	dtRight          = 0x2     // DT_RIGHT
 	mRowH            = 44      // the shortcut row under it
 	mCmpW, mCmpH     = 248, 40 // compact
-	mMiniW, mMiniH   = 112, 30 // the timer pill (docs/SYNC.md 2d)
+	mMiniW, mMiniH   = 112, 30 // the timer pill (docs/SYNC.md 2d): at least this wide, wider for longer words
+	mMiniIcon        = 16      // … its icon
+	mMiniGap         = 7       // … between the icon and the words
+	mMiniPad         = 10      // … at either end
 	mSetH            = 282     // settings (as wide as the card)
 	mRad             = 22      // the card's corner radius
 	mArtRad          = 10      // the art's
@@ -713,15 +716,34 @@ func mediaSizes(phase islandPhase) (int32, int32) {
 		}
 		return mCmpW, mCmpH
 	case phaseMini:
+		w, _ := mediaMiniPx(time.Now())
+		h := int32(mMiniH)
 		if mediaSlim() {
-			return mSlimMiniW, mSlimMiniH
+			h = mSlimMiniH
 		}
-		return mMiniW, mMiniH
+		return int32((int64(w)*96 + int64(max(mw.dpi, 1)) - 1) / int64(max(mw.dpi, 1))), h // rounded up: the words keep their room
 	case phaseVoice:
 		w, _ := mediaVoicePx()
 		return int32(int64(w) * 96 / int64(max(mw.dpi, 1))), mVoiceH
 	}
 	return mediaBarSize()
+}
+
+// mediaMiniPx is the timer pill's width in device px at now (miniPillW): its words in the title font with the icon
+// and the padding mediaMiniLayout gives them, at least mMiniW (mSlimMiniW), at most island.width's; words false:
+// they don't fit and only the icon shows.
+func mediaMiniPx(now time.Time) (w int32, words bool) {
+	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
+	minW := s(mMiniW)
+	if mediaSlim() {
+		minW = s(mSlimMiniW)
+	}
+	if mw.mini == nil {
+		return minW, false
+	}
+	ensureMediaFonts()
+	tw := mediaTextWidth(mfTitle, miniText(*mw.mini, now))
+	return miniPillW(tw, s(mMiniIcon)+s(mMiniGap)+2*s(mMiniPad), minW, s(islandWidthPx(mw.prefs.Width)))
 }
 
 // mediaVoicePx is the voice pill's size in device px: the mic, the words and the padding, between mVoiceMinW and
@@ -1278,7 +1300,10 @@ func pillH() int32 {
 }
 
 // mediaMiniLayout draws the timer pill (docs/SYNC.md 2d): ( ◷ 12:34 ) — the icon in the accent's colour, the time
-// left beside it, the two centred together. The mouse on it opens the island (its timer card); nothing is a button.
+// left beside it, the two centred together. The pill is as wide as its words need (mediaMiniPx); words that can't
+// fit don't show at all, only the icon. A meeting being recorded (Icon "record") has a solid dot in the accent's
+// red instead of a glyph, so "Recording" and "Meeting" (a green mic) differ at a glance. The mouse on it opens the
+// island (its timer card); nothing is a button.
 func mediaMiniLayout(px []uint32, W, H int32, lk islandLook, now time.Time) []label {
 	m := mw.mini
 	if m == nil {
@@ -1287,14 +1312,28 @@ func mediaMiniLayout(px []uint32, W, H int32, lk islandLook, now time.Time) []la
 	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
 	acc := cardAccent(miniCard(*m), mw.dark, lk.accent)
 	text := miniText(*m, now)
-	iw, gap := s(16), s(7)
-	tw := min(mediaTextWidth(mfTitle, text), W-iw-gap-s(20))
+	iw, gap := s(mMiniIcon), s(mMiniGap)
+	tw := int32(0)
+	if _, words := mediaMiniPx(now); words {
+		tw = min(mediaTextWidth(mfTitle, text), W-iw-gap-2*s(mMiniPad)) // narrower only while it morphs
+	} else {
+		gap = 0
+	}
 	x := (W - iw - gap - tw) / 2
 	dot := rect{x, (H - iw) / 2, x + iw, (H + iw) / 2}
 	mid := mix(lk.body0, lk.body1, 0.5)
 	mw.fillRound(px, grow(dot, s(3), s(3)), float64(iw)/2+float64(s(3)), mix(mid, acc, 0.24), false)
-	return []label{{mfIcon, acc, islandGlyph(cardIcon(miniCard(*m))), dot, dtText | dtCenter},
-		{mfTitle, lk.fg, text, rect{dot.Right + gap, 0, dot.Right + gap + tw + s(2), H}, dtText}}
+	var labels []label
+	if m.Icon == "record" { // the record sign: a solid round, not a font glyph
+		r := s(5)
+		mw.fillRound(px, grow(dot, r-iw/2, r-iw/2), float64(r), acc, false)
+	} else {
+		labels = append(labels, label{mfIcon, acc, islandGlyph(cardIcon(miniCard(*m))), dot, dtText | dtCenter})
+	}
+	if tw > 0 {
+		labels = append(labels, label{mfTitle, lk.fg, text, rect{dot.Right + gap, 0, dot.Right + gap + tw + s(2), H}, dtText})
+	}
+	return labels
 }
 
 // mediaVoiceLayout draws the voice pill (CardStyleVoice): ( (mic) what was said ) — the mic in a round tinted with

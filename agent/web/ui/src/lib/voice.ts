@@ -42,13 +42,17 @@ export interface SpeechModelView {
 // another one is chosen); sound: the PC's sound is heard too, not only the microphone.
 // Recording (PROTOCOL 49.9): record (off by default), ask (wait for Start recording on the island), consent (the
 // message to copy; '' = consentDefault), keepDays (-1 never deleted), instructions (the owner's own, for Claude in
-// meetings), folder (where recordings go); recording is this meeting's (recordingFolder: where it goes).
+// meetings), folder (where recordings go); recording is this meeting's (recordingFolder: where it goes). shots is
+// what its screenshots are of (Windows); shotsKept, shotsFolder and shotsNote are this recording's: how many were
+// kept, the shots/ folder they are in, and why none are being taken now (or which window stands in).
 export type Recording = 'asking' | 'on' | 'skipped' | 'failed';
+export type MeetShots = 'window' | 'screen' | 'off';
 export interface VoiceMeeting {
   supported: boolean; auto: boolean; autoMode?: MeetAuto; hotkey: boolean; hotkeyName: string; on: boolean; call?: string; reading?: SpeechModel;
   sound: boolean; note?: string; since?: string; lines: number; dropped: number;
   record: boolean; ask: boolean; consent: string; consentDefault: string; keepDays: number; instructions: string; folder: string;
   recording?: Recording; recordingError?: string; recordingFolder?: string;
+  shots?: MeetShots; shotsKept?: number; shotsFolder?: string; shotsNote?: string;
 }
 export interface VoiceSettings {
   enabled: boolean; mic?: string; micName?: string; aliases: string[]; allowSleep?: boolean; mid: boolean; off: string[];
@@ -58,7 +62,7 @@ export interface VoiceSettings {
 }
 export type VoicePatch = Partial<Pick<VoiceSettings, 'enabled' | 'mic' | 'micName' | 'allowSleep' | 'mid' | 'off' | 'aliases' | 'model'>>
   & { custom?: { phrase: string; target: string }[]; claude?: Partial<Pick<VoiceClaude, 'enabled' | 'dir' | 'followUp' | 'model' | 'speak' | 'speakVoice' | 'speakRate' | 'speakEngine' | 'naturalVoice'>>;
-    meeting?: Partial<Pick<VoiceMeeting, 'auto' | 'autoMode' | 'hotkey' | 'record' | 'ask' | 'consent' | 'keepDays' | 'instructions'>> };
+    meeting?: Partial<Pick<VoiceMeeting, 'auto' | 'autoMode' | 'hotkey' | 'record' | 'ask' | 'consent' | 'keepDays' | 'instructions' | 'shots'>> };
 export interface Mic { id: string; name: string }
 export interface Sample { prompt: string; heard: string[]; intent: string }
 
@@ -156,11 +160,35 @@ export function recordLine(m: VoiceMeeting): { text: string; tone: '' | 'ok' | '
   if (!m.on) return { text: '', tone: '' };
   switch (m.recording) {
     case 'asking': return { text: 'Not recording yet: press Start recording on the island, or here.', tone: '' };
-    case 'on': return { text: 'Recording', tone: 'ok' };
+    case 'on': return { text: ['Recording', ...shotsParts(m)].join(' · '), tone: 'ok' };
     case 'failed': return { text: `Recording stopped: ${m.recordingError || 'it couldn’t be written'}`, tone: 'err' };
     case 'skipped': return { text: 'Not recording this meeting', tone: '' };
   }
   return { text: '', tone: '' };
+}
+
+// shotsParts is what recordLine says about the screenshots: how many are in shots/, and why none are being taken
+// now (or which window stands in). Nothing while they're off.
+function shotsParts(m: VoiceMeeting): string[] {
+  if (!m.shots || m.shots === 'off') return [];
+  const n = m.shotsKept ?? 0;
+  const parts = [n ? `${n} screenshot${n === 1 ? '' : 's'} in shots/` : 'no screenshots yet'];
+  if (m.shotsNote) parts.push(m.shotsNote);
+  return parts;
+}
+
+// SHOTS are the choices for what a recording's screenshots are of (Windows; every 10 seconds, kept when it changed).
+export const SHOTS: { id: MeetShots; label: string }[] = [
+  { id: 'window', label: 'Meeting window' }, { id: 'screen', label: 'Whole screen' }, { id: 'off', label: 'Off' },
+];
+
+// shotsHint is the hint under Screenshots.
+export function shotsHint(s: MeetShots | undefined): string {
+  if (s === 'off') return 'No screenshots are taken.';
+  const where = 'kept when it changed, in the recording’s shots/ folder (at most 240).';
+  if (s === 'screen') return `Every 10 seconds, the whole screen the meeting window is on (or the main one), ${where} ` +
+    'Everything on that screen is in them, other apps too. None while the screen is locked.';
+  return `Every 10 seconds, the meeting window only, ${where} If Orbit can’t tell which window it is, the island asks.`;
 }
 
 // KEEP_DAYS are the choices for how long a recording's audio and screenshots stay.

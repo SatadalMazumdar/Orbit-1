@@ -888,7 +888,20 @@ const (
 	mxWingArtRoom  = 2*mxWingsPad + mxWingsArt
 	mxWingWordRoom = 52
 	mxWingTimeRoom = 64
+	mxWingsMax     = 120 // the most a timer pill's wing grows for its words (mxMiniRoom)
 )
+
+// mxMiniRoom is what the timer pill's wings need either side (points) for its words textW wide in the right wing
+// (mxMediaWingsLayout: they start 2 points into the wing and stop mxWingsPad short of its end): a time like 1:02:03
+// at least, more for longer words ("Recording"). words false: even mxWingsMax isn't enough, the right wing stays
+// empty and the left wing's icon alone tells what it is (never cut-off words).
+func mxMiniRoom(textW int32) (room int32, words bool) {
+	need := textW + 2 + mxWingsPad + 2 // 2 more: the label's own inset
+	if need > mxWingsMax {
+		return mxWingTimeRoom, false
+	}
+	return max(need, mxWingTimeRoom), true
+}
 
 // mxWingsWidth is the width of wings that show room points either side on a display tucked as t: beside a real
 // notch the notch and room either side; a virtual notch (nothing hides behind it) only the room and the gap.

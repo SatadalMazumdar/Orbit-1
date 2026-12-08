@@ -1411,6 +1411,7 @@ Windows and macOS only (Linux has none; the Android app has nothing like it).
   - `PUT /api/app/shell` takes any of `{"hotkeyOn":bool,"launcherOn":bool,"launcherKey":string}`, at least one (400
     otherwise); `launcherKey` must be `""` or a preset id of this OS (400 otherwise). Answers like `GET`. No shell glue
     → 501.
+  - The meeting shortcuts add `"meeting"` and `"record"` to `GET` and `meetingKey` / `recordKey` to `PUT` (49.10).
   - `POST /api/app/launcher` → `{"ok":true}`; any other `op` or a malformed field → 400:
     - `{"op":"hide"}`: hides the window.
     - `{"op":"size","h":<1–16384 CSS px>}`: the page's content height (clamped to 64–560).
@@ -3642,6 +3643,7 @@ recorded.
 | POST | `/api/voice/meeting` | `{on}`: listen to a meeting or stop (49.8) |
 | POST | `/api/voice/meeting/answer` | ask Claude what to say in the meeting (49.8) |
 | POST | `/api/voice/meeting/record` | `{on}`: start recording this meeting, or skip it (49.9) |
+| POST | `/api/voice/meeting/toggle` | `{record?}`: what the meeting shortcuts do (49.10) |
 | POST / DELETE | `/api/voice/models/{id}/install` | download / delete one speech model of the catalogue (49.1, 49.8) |
 | POST / DELETE | `/api/voice/heavy/install` | the same for `heavy` (older dashboards and the phone) |
 
@@ -3816,7 +3818,9 @@ voice commands first") and Orbit not paused. It stops by itself after 10 minutes
 is turned off, when Orbit pauses (PROTOCOL 48) and when Orbit stops. While it's on the island keeps a steady pill
 `{icon:"mic", text:"Meeting", accent:"live", steady:true}` in the timer pill's place (it wins over a timer's pill and
 shows even with `island.timerPill` off; it takes no focus); starting and stopping show "Meeting: listening" and
-"Meeting ended" on the voice pill for 3 s.
+"Meeting ended" on the voice pill for 3 s. The pill is as wide as its words in every design (Windows: at least the
+timer pill's width, measured in the font it is drawn in; the Mac: its wings grow); words that can't fit don't show at
+all, only the icon, never cut off.
 
 **A call starts it.** Config `voice.meeting.auto`, Settings → Meetings → *When a call starts*: `off` (*Off*), `ask`
 (*Ask*, the default) or `start` (*Start by itself*). Unset, it is read from the older switch `voice.meeting.autoOff`:
@@ -3986,7 +3990,8 @@ Orbit's other private copies are (`setPrivateClip`): Orbit's clipboard sync and 
 and cloud clipboard leave it alone, so it doesn't reach the other devices; the card stays. **Skip**, at any time during
 the meeting (the card, or Settings' *Skip*), stops recording and deletes that meeting's folder (only a folder Orbit
 made: it holds the marker `.orbit-meeting`); listening goes on. While recording, the steady pill (49.8) says
-`{icon:"mic", text:"Recording", accent:"bad"}` instead of "Meeting". Settings shows *Start recording* / *Skip* next to
+`{icon:"record", text:"Recording", accent:"bad"}` instead of "Meeting": red with a solid record dot (the Mac:
+`record.circle.fill`), where listening is a green mic, so the two never look alike. Settings shows *Start recording* / *Skip* next to
 *Listen to this meeting* too; `POST /api/voice/meeting/record {on}` does the same.
 
 **Where.** A folder `Meetings/<yyyy-mm-dd hh-mm> <title>/` in the Orbit Notes vault (`vault.dir`, else the default
@@ -3996,7 +4001,7 @@ made: it holds the marker `.orbit-meeting`); listening goes on. While recording,
 | File | |
 |---|---|
 | `audio-me.wav`, `audio-them.wav` | the microphone and the PC's sound, 16 kHz mono PCM16, on the meeting's clock from when recording started (both as long as the meeting; quiet where a source had nothing) |
-| `shots/0001.jpg`… | screenshots of the meeting window (below) |
+| `shots/0001.jpg`… | screenshots of the meeting window or its screen (below) |
 | `transcript.md` | `[mm:ss] Me:` / `Them:` lines from when recording started (the whole meeting, not only 30 minutes) |
 | `notes.md` | the notes (below), with links to the others |
 | `.orbit-meeting` | `{start, call}`: marks the folder as Orbit's recording |
@@ -4016,18 +4021,43 @@ marker only, and deletes `audio-me.wav`, `audio-them.wav` and `shots/` of record
 start); the notes and the transcript stay. The meeting being recorded is never touched. It also names the audio files
 a crash left with their hidden names.
 
-**Screenshots** (Windows; a Mac takes none, not built). Of the meeting window only, drawn on its own with `PrintWindow(PW_RENDERFULLCONTENT)` into a bitmap
-of the window's size (cropped to its visible frame; `platform.CaptureWindow`): never the screen or other windows,
-and nothing while it's minimised. The window: among the Alt+Tab windows (`platform.ListWindows`, Orbit's own left
-out) those whose program is the call's app (49.8's `callApps`; any call app for a meeting started by hand); for a
-browser only a window whose title has a call word (meet, meeting, teams, zoom, webex, jitsi, whereby, huddle, call,
-discord, slack); of an app's windows, the ones titled like a call (meeting, meet, call, huddle) when some are and some
-aren't ("Zoom Meeting" over "Zoom Workplace"). One left is the meeting's. More than one: the island asks once `{id:
-"voice-record-window"}` "Which window is the meeting?" with the first two and **None** (closing it means None: no
-screenshots for this meeting). None: Orbit looks again next time. Every 10 s from when recording starts the window is
-drawn; it's kept only when its 64×36 grey thumbnail differs from the last one kept by a mean of at least 0.02 (a
-moving pointer or caret stays below that, a new slide goes above: `TestRecShotDiff`), as a JPEG (quality 80, halved
-until at most 1920 px wide), at most 240 per meeting. A window that's gone is looked for again.
+**Screenshots** (Windows; a Mac takes none, not built). Setting *Screenshots* under Recording, config
+`voice.meeting.shots`: **Meeting window** (`window`, stored as "", the default), **Whole screen** (`screen`) or **Off**
+(`off`). Every 10 s from 2 s after recording starts, a picture is taken; it's kept only when its 64×36 grey thumbnail
+differs from the last one kept by a mean of at least 0.02 (a moving pointer or caret stays below that, a new slide
+goes above: `TestRecShotDiff`), as a JPEG (quality 80, halved until at most 1920 px wide) in the recording's `shots/`,
+at most 240 per meeting.
+
+- *Meeting window*: the window only, drawn on its own with `PrintWindow(PW_RENDERFULLCONTENT)` into a bitmap of its
+  size (cropped to its visible frame; `platform.CaptureWindow`): never the screen or other windows. *Whole screen*:
+  the monitor the meeting window is on (its centre), else the main one, without the pointer (`platform.CaptureScreen`;
+  Orbit's islands aren't in it), and nothing while the session is locked (the lock screen isn't the meeting).
+- The meeting window (`meetWindow`), among the Alt+Tab windows (`platform.ListWindows`, Orbit's own left out) whose
+  program is the call's app (49.8's `callApps`; any call app for a meeting started by hand), each scored by its
+  title: a toolbar is never picked (`sharing control bar`, `control bar`, `toolbar`, `notification`: Teams' sharing
+  toolbar); titled like a call (`meeting`, `meet`, `call`, `huddle`: "Zoom Meeting", Teams' "Meeting with Alex |
+  Microsoft Teams", "Meeting in General | Microsoft Teams", "Call with Sam | Microsoft Teams", Meet's "Meet – abc –
+  Google Chrome") beats a browser page with a call word (meet, meeting, teams, zoom, webex, jitsi, whereby, huddle,
+  call, discord, slack: Teams on the web's "Chat | Microsoft Teams – Microsoft Edge"), which beats the rest. Teams is
+  the new one (`ms-teams.exe`, its meeting window and compact view top-level windows of their own), the classic one
+  (`Teams.exe`) and Teams on the web in a browser. Of the best-scored windows, the shown ones count before minimised
+  ones: one is the meeting's; more than one, the island asks once `{id:"voice-record-window"}` "Which window is the
+  meeting?" with the first two and **None** (closing it means None: no screenshots for this meeting).
+- None titled like a call: for a call's app, its most recently active window that isn't minimised (a Meet tab that
+  isn't showing); for a meeting started by hand, the window in front when it's a call app's or a browser's, else the
+  island asks about the two in front. Still none: Orbit looks again next time.
+- The meeting window minimised: its app's window in front stands in for that picture (Teams' main window or compact
+  view while its meeting window is minimised), never another window of a browser (it could be any page); none: no
+  picture. A window that's gone is looked for again.
+- Why none are being taken is logged once each time it changes, as `voice: screenshots: <why>` ("no meeting window
+  found (no Chrome window open)", "only minimised Chrome windows", "the meeting window is minimised: another Teams
+  window instead", "the screen is locked", "off in Settings", "waiting for the island's answer: which window is the
+  meeting"; an app's name, never a window's title), shown in GET's `shotsNote` and Settings, and the log's "meeting
+  recorded: N lines, 0 screenshots (<why>)". `notes.md`'s `## Recording` lists "Screenshots (N, in shots/)" with a
+  link per screenshot, or "No screenshots: <why>".
+- Tested end to end on a real desktop by `TestShotsE2E` (`ORBIT_WINDOW_TESTS=1`, CI's Windows job): real windows
+  titled like Meet and Teams calls in a child process, the real window list and capture, a recorded meeting started
+  and stopped through the API.
 
 **Notes.** When a recorded meeting stops and its transcript has at least a minute of speech (the lines' lengths
 added up), and asking Claude is on (49.7), Orbit asks Claude Code for notes in a conversation of its own (the same
@@ -4051,6 +4081,37 @@ Not done: merging Wispr Flow's notes of the same meeting (the optional step of t
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/voice` | also in `meeting`: `record`, `ask` (Ask before recording), `consent` ("" = the default), `consentDefault`, `keepDays` (-1, 7, 30, 90), `instructions`, `folder` (where recordings go now), and during a recorded meeting `recording` (`asking`, `on`, `skipped`, `failed`), `recordingError?`, `recordingFolder?` |
-| PUT | `/api/voice` | also `meeting` {record?, ask?, consent?, keepDays?, instructions?}: blanks in `consent` are collapsed (the default stored as ""), `instructions` trimmed; 400 for a consent over 500 or instructions over 4000 characters, or `keepDays` other than -1, 7, 30, 90 |
+| GET | `/api/voice` | also in `meeting`: `record`, `ask` (Ask before recording), `consent` ("" = the default), `consentDefault`, `keepDays` (-1, 7, 30, 90), `instructions`, `folder` (where recordings go now), `shots` (`window`, `screen`, `off`), and during a recorded meeting `recording` (`asking`, `on`, `skipped`, `failed`), `recordingError?`, `recordingFolder?`, `shotsKept?` (screenshots kept), `shotsFolder?` (its `shots/`), `shotsNote?` (why none are being taken now, or which window stands in) |
+| PUT | `/api/voice` | also `meeting` {record?, ask?, consent?, keepDays?, instructions?, shots?}: blanks in `consent` are collapsed (the default stored as ""), `instructions` trimmed; 400 for a consent over 500 or instructions over 4000 characters, or `keepDays` other than -1, 7, 30, 90, or `shots` other than `window`, `screen`, `off` |
 | POST | `/api/voice/meeting/record` | `{on}`: `true` starts recording the meeting on (as *Start recording*), `false` skips it (deletes what was recorded) → GET's body; 400 without `on`; 409 with no meeting, a meeting that isn't recorded ("turn on “Record meetings” before it starts") or one whose recording was skipped or stopped; 500 when the folder can't be made |
+
+### 49.10 Meeting shortcuts
+
+Two global shortcuts (Windows and macOS), each off until a preset is picked in Settings → Voice commands → Meetings
+(*Meeting shortcut*, *Recording shortcut*); `shell.json` keeps them as `meetingKey` / `recordKey` (absent or `""` =
+off; an id this OS doesn't know reads as off). They are registered like the quick launcher's hotkey (23.4):
+`RegisterHotKey` on the hotkey thread on Windows (ids 3 and 4), a Carbon hot key on macOS (the same exclusive probe
+first, so a combination macOS or another app holds shows as taken). A taken one shows "<keys> is used by another app"
+under it in Settings and stays unregistered.
+
+| Action | Windows | macOS |
+|---|---|---|
+| `meeting` | Ctrl+Alt+Shift+M, Win+Ctrl+Shift+M | ⌃⌥M, ⌃⌥⌘M |
+| `record` | Ctrl+Alt+Shift+R, Win+Ctrl+Shift+R | ⌃⌥R, ⌃⌥⌘R |
+
+Ctrl+Alt+a letter alone isn't offered on Windows (AltGr types characters with it on many keyboards), nor Win+Alt+M /
+R (the Game Bar's), nor Win+Ctrl+M (often taken).
+
+- **Meeting** starts listening to a meeting ("Meeting: listening") or ends the one on ("Meeting ended"), as Settings'
+  switch does; why it can't (voice off, Orbit paused) shows on the voice pill in red.
+- **Recording**, with no meeting on, starts one that is recorded even with *Record meetings* off, with the consent
+  card of 49.9 as always: with *Ask before recording* on nothing is written until *Start recording*, and a press while
+  the card asks is that *Start recording*. While it records, a press ends the meeting, so the recording is saved and
+  its notes written ("Meeting ended: recording saved"). A press never skips (Skip deletes; it stays a button). A
+  meeting started without recording can't be recorded later ("This meeting isn’t being recorded. End it, then start
+  recording"); one whose recording was skipped or stopped says so.
+
+The command palette and the quick launcher have the same two (*Start or end listening to a meeting*, *Start or stop
+recording the meeting*): `POST /api/voice/meeting/toggle` (local) `{record?}` does what the shortcut does and answers
+`GET /api/voice`'s body; 409 `{error}` when it couldn't (400 off Windows and macOS), shown on the island too. The
+phone has neither: the meeting endpoints are local only.

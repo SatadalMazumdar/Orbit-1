@@ -49,11 +49,13 @@ func newRecEnv(t *testing.T) *recEnv {
 	me := newMeetEnv(t, nil)
 	re := &recEnv{meetEnv: me, desk: &meetDesk{fakeDesktop: me.desk}, data: filepath.Join(t.TempDir(), "meetings")}
 	me.srv.opt.Desktop = re.desk
-	oldData, oldWins, oldEvery, oldOpen := recDataDir, recWindows, recShotEvery, recOpenPath
-	t.Cleanup(func() { recDataDir, recWindows, recShotEvery, recOpenPath = oldData, oldWins, oldEvery, oldOpen })
+	oldData, oldWins, oldEvery, oldOpen, oldFirst := recDataDir, recWindows, recShotEvery, recOpenPath, recShotFirst
+	t.Cleanup(func() {
+		recDataDir, recWindows, recShotEvery, recOpenPath, recShotFirst = oldData, oldWins, oldEvery, oldOpen, oldFirst
+	})
 	recDataDir = func() string { return re.data }
 	recWindows = func() ([]platform.WindowInfo, error) { return nil, nil }
-	recShotEvery = time.Hour
+	recShotEvery, recShotFirst = time.Hour, time.Hour
 	me.cfg.Update(func(c *config.Config) error { c.Voice.Meeting.Record = true; return nil })
 	return re
 }
@@ -450,13 +452,13 @@ func TestRecordShots(t *testing.T) {
 	t.Cleanup(func() { recWindowProc, recCapture = oldProc, oldCap })
 	recWindows = func() ([]platform.WindowInfo, error) { return wins, nil }
 	recWindowProc = func(id uint64) (uint32, string) { return uint32(id), exes[id] }
-	if id, _ := meetWindow("Zoom"); id != 4 {
+	if id, _, _ := meetWindow("Zoom"); id != 4 {
 		t.Fatalf("Zoom's call window: %d", id)
 	}
-	if id, _ := meetWindow("Chrome"); id != 5 {
+	if id, _, _ := meetWindow("Chrome"); id != 5 {
 		t.Fatalf("Meet in Chrome: %d", id)
 	}
-	if id, cands := meetWindow(""); id != 0 || len(cands) != 2 {
+	if id, cands, _ := meetWindow(""); id != 0 || len(cands) != 2 {
 		t.Fatalf("by hand: %d %+v", id, cands)
 	}
 

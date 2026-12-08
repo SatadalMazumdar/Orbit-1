@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { claudeLine, getVoice, hotkeyHint, installModel, KEEP_DAYS, meetLine, modelCost, modelState, naturalLine, promptIntent, putVoice, quoted, rateLabel, recordLine,
-  RECORD_HINT, recordHint, recordMeeting, setMeeting, statusLine, systemVoice, uninstallModel,
+  RECORD_HINT, recordHint, recordMeeting, setMeeting, SHOTS, shotsHint, statusLine, systemVoice, uninstallModel,
   type SpeechModelView, type VoiceSettings } from '../src/lib/voice';
 
 const commands = [
@@ -146,6 +146,27 @@ describe('voice', () => {
     expect(recordLine({ ...m, recording: 'skipped' }).text).toBe('Not recording this meeting');
     expect(recordLine({ ...m, recording: 'failed', recordingError: 'the disk is full' })).toEqual({ text: 'Recording stopped: the disk is full', tone: 'err' });
     expect(KEEP_DAYS.map((k) => k.days)).toEqual([7, 30, 90, -1]);
+  });
+  it('says how many screenshots a recording has, where, and why none are taken', () => {
+    const m = { ...base().meeting, on: true, recording: 'on' as const };
+    expect(recordLine({ ...m, shots: 'window', shotsKept: 0 }).text).toBe('Recording · no screenshots yet');
+    expect(recordLine({ ...m, shots: 'window', shotsKept: 1 }).text).toBe('Recording · 1 screenshot in shots/');
+    expect(recordLine({ ...m, shots: 'screen', shotsKept: 12, shotsNote: 'the screen is locked' }).text)
+      .toBe('Recording · 12 screenshots in shots/ · the screen is locked');
+    expect(recordLine({ ...m, shots: 'window', shotsNote: 'no meeting window found (no Chrome window open)' }).text)
+      .toBe('Recording · no screenshots yet · no meeting window found (no Chrome window open)');
+    expect(recordLine({ ...m, shots: 'off', shotsKept: 3 }).text).toBe('Recording');
+    expect(SHOTS.map((o) => o.id)).toEqual(['window', 'screen', 'off']);
+    expect(shotsHint(undefined)).toContain('the meeting window only');
+    expect(shotsHint('screen')).toContain('other apps too');
+    expect(shotsHint('off')).toBe('No screenshots are taken.');
+  });
+  it('sets what the screenshots are of', async () => {
+    const f = vi.fn(async () => new Response(JSON.stringify(base()), { status: 200 }));
+    vi.stubGlobal('fetch', f);
+    await putVoice({ meeting: { shots: 'screen' } });
+    const [, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect([init.method, JSON.parse(String(init.body))]).toEqual(['PUT', { meeting: { shots: 'screen' } }]);
   });
   it('says a reading speed in words', () => {
     expect([-5, -3, -1, 0, 2, 4, 5].map(rateLabel)).toEqual(['Much slower', 'Slower', 'A little slower', 'Normal', 'A little faster', 'Faster', 'Much faster']);

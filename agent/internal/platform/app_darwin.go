@@ -374,7 +374,8 @@ func SetTaskbarBadge(unread int) {
 
 // Carbon's hot keys are still the only public global shortcut API that needs no Accessibility permission. One
 // handler serves every Orbit hot key: it reads which one fired (its EventHotKeyID) and calls that one's onPress —
-// id 1 the flyout's ⌃⌥O (SetHotkey), id 2 the quick launcher's preset (SetLauncherHotkey, launcher.go).
+// id 1 the flyout's ⌃⌥O (SetHotkey), id 2 the quick launcher's preset (SetLauncherHotkey, launcher.go), ids 3 and 4
+// the meeting shortcuts (SetActionHotkey, hotkeyaction_darwin.go).
 var hotkey struct {
 	sync.Mutex
 	ref      uintptr // EventHotKeyRef of the flyout's hot key, 0 = not registered
@@ -429,6 +430,8 @@ func loadCarbon() bool {
 					f = hotkey.onPress
 				case hotkeyLauncher:
 					f = hotkey.onLaunch
+				default:
+					f = actionHotkeys.onPress[id.ID]
 				}
 				hotkey.Unlock()
 				if f != nil {
@@ -472,7 +475,7 @@ func carbonHotKey(code, mods, id, opts uint32) (uintptr, error) {
 // already holds the combination (and, while held, blocks others from registering it).
 const kEventHotKeyExclusive = 1
 
-// launcherHotKey registers the launcher's combination, ErrHotkeyTaken when it is in use elsewhere. A plain Carbon
+// launcherHotKey registers the launcher's combination (or a meeting shortcut's: id), ErrHotkeyTaken when it is in use elsewhere. A plain Carbon
 // registration succeeds even when another app (Alfred, Raycast: MASShortcut / HotKey style, no options) registered
 // the same keys — both then get every press — so automatic mode's fallback would never run. So:
 //   - a combination macOS itself has (System Settings ▸ Keyboard Shortcuts: Spotlight, input sources, Mission
@@ -484,16 +487,16 @@ const kEventHotKeyExclusive = 1
 // Not detectable: apps that read keys with a CGEventTap or other non-Carbon hooks, and (should exclusivity only see
 // other exclusive holders on some macOS version) an app registered without options — PROTOCOL 23.4 tells the user to
 // pick another preset when the launcher doesn't open. Main thread, hotkey locked.
-func launcherHotKey(code, mods uint32) (uintptr, error) {
+func launcherHotKey(code, mods, id uint32) (uintptr, error) {
 	if symbolicHotKeyTaken(code, mods) {
 		return 0, ErrHotkeyTaken
 	}
-	ref, err := carbonHotKey(code, mods, hotkeyLauncher, kEventHotKeyExclusive)
+	ref, err := carbonHotKey(code, mods, id, kEventHotKeyExclusive)
 	if err != nil {
 		return 0, err
 	}
 	carbonUnregister(ref)
-	return carbonHotKey(code, mods, hotkeyLauncher, 0)
+	return carbonHotKey(code, mods, id, 0)
 }
 
 var (
@@ -595,7 +598,7 @@ func SetLauncherHotkey(id string, onPress func()) (string, error) {
 		if id == "" {
 			return
 		}
-		hotkey.launcher, err = launcherHotKey(k.code, k.mods)
+		hotkey.launcher, err = launcherHotKey(k.code, k.mods, hotkeyLauncher)
 	})
 	if err != nil || id == "" {
 		return "", err

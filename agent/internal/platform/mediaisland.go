@@ -613,6 +613,16 @@ func miniNextTick(m *IslandMini, now time.Time) time.Duration {
 	return cardNextTick(IslandCard{Ends: m.Ends}, now)
 }
 
+// miniPillW is the timer pill's width (device px) for words textW wide: what the icon, the words and the padding
+// (chrome) need, at least minW. Where even that is wider than maxW the words don't show at all (words false): the
+// pill keeps minW with only its icon, never cut-off words ("Recording" is told by its red record dot alone).
+func miniPillW(textW, chrome, minW, maxW int32) (w int32, words bool) {
+	if textW+chrome > max(maxW, minW) {
+		return minW, false
+	}
+	return max(textW+chrome, minW), true
+}
+
 // miniCard is the pill as a card, for its accent and icon (cardAccent, cardIcon).
 func miniCard(m IslandMini) IslandCard {
 	return IslandCard{Kind: "timer", Icon: m.Icon, Accent: m.Accent}
@@ -983,6 +993,7 @@ var islandGlyphs = map[string]rune{
 	"calendar": 0xE787, "video": 0xE714, "info": 0xE946, "alert": 0xE7BA, "focus": 0xE708,
 	"puzzle":  0xEA86, // integrations
 	"package": 0xE7B8,
+	"record":  0xE7C8, // a meeting being recorded (the timer pill draws its own solid dot)
 }
 
 const islandGlyphDefault = 0xE945 // a lightning bolt: an icon the island doesn't know
@@ -1021,6 +1032,7 @@ var islandSymbols = map[string]string{
 	"ethernet": "network", "cellular": "antenna.radiowaves.left.and.right", "radar": "dot.radiowaves.left.and.right",
 	"calendar": "calendar", "video": "video.fill", "info": "info.circle.fill", "alert": "exclamationmark.triangle.fill",
 	"focus": "moon.circle.fill", "puzzle": "puzzlepiece.fill", "package": "shippingbox.fill",
+	"record": "record.circle.fill",
 }
 
 const islandSymbolDefault = "bolt.fill"

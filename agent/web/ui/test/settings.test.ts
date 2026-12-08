@@ -61,7 +61,7 @@ describe('search', () => {
     expect(anchors('island screen share')).toEqual(['i-share']);
   });
   test('every word has to match the start of a word', () => {
-    expect(found('scr rec')).toEqual([['perms', ['Permissions']]]);
+    expect(found('scr rec')).toEqual([['perms', ['Permissions']], ['integrations', ['Meeting screenshots']]]);
     expect(found('ark')).toEqual([]);
   });
   test('a category name lists what is in it', () => {

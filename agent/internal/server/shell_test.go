@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"orbit/internal/model"
+	"orbit/internal/platform"
 	"orbit/internal/registry"
 )
 
@@ -19,7 +20,8 @@ type fakeShell struct {
 	err      error
 	lOff     bool
 	lKey     string
-	launches int // SetLauncher calls
+	launches int      // SetLauncher calls
+	actions  []string // SetActionKey calls: "meeting=<key>"
 }
 
 func (f *fakeShell) State() ShellState {
@@ -37,6 +39,10 @@ func (f *fakeShell) SetLauncher(on *bool, key *string) ShellState {
 	if key != nil {
 		f.lKey = *key
 	}
+	return f.State()
+}
+func (f *fakeShell) SetActionKey(action, key string) ShellState {
+	f.actions = append(f.actions, action+"="+key)
 	return f.State()
 }
 func (f *fakeShell) OpenSettings(page string) error {
@@ -72,6 +78,19 @@ func TestShellEndpoints(t *testing.T) {
 	}
 	if w := e.req("PUT", "/api/app/shell", local, testKey, `{"hotkeyOn":false}`); w.Code != 200 || sh.on || !strings.Contains(w.Body.String(), `"hotkeyOn":false`) {
 		t.Fatalf("put: %d %s", w.Code, w.Body)
+	}
+	// the meeting shortcuts (PROTOCOL 49.10): "" turns one off, an unknown preset is refused
+	if w := e.req("PUT", "/api/app/shell", local, testKey, `{"meetingKey":"","recordKey":""}`); w.Code != 200 ||
+		!slices.Equal(sh.actions, []string{"meeting=", "record="}) || !strings.Contains(w.Body.String(), `"meeting":{"supported":`) {
+		t.Fatalf("meeting keys off: %d %v %s", w.Code, sh.actions, w.Body)
+	}
+	if w := e.req("PUT", "/api/app/shell", local, testKey, `{"recordKey":"ctrl+alt+del"}`); w.Code != 400 || len(sh.actions) != 2 {
+		t.Fatalf("unknown record key: %d %v", w.Code, sh.actions)
+	}
+	if ks := platform.ActionKeys[platform.HotkeyRecord]; len(ks) > 0 {
+		if w := e.req("PUT", "/api/app/shell", local, testKey, `{"recordKey":"`+ks[0].ID+`"}`); w.Code != 200 || sh.actions[2] != "record="+ks[0].ID {
+			t.Fatalf("record key: %d %v", w.Code, sh.actions)
+		}
 	}
 	for _, page := range []string{"ms-settings:privacy", "../x", ""} {
 		if w := e.req("POST", "/api/app/shell/open", local, testKey, `{"page":"`+page+`"}`); w.Code != 400 {

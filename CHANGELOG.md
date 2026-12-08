@@ -33,6 +33,15 @@ its changes, listed under 4.9.1 below, reach you in 5.0.0 too.
   questions. Recording other people usually needs their consent. If your notes folder is in a synced folder (Google
   Drive, iCloud…), that sync uploads the recordings. Audio and screenshots are deleted after 30 days unless you
   change it.
+- **Shortcuts for meetings (Windows and Mac, off until you pick one).** In Settings → Voice commands → Meetings,
+  pick a key for *Meeting* (start or end listening) and one for *Recording* (start recording, asking first as
+  always; press again to end the meeting and save it). Both are in Ctrl+K and quick search too. While recording, the
+  island shows a red dot and the whole word “Recording”; while only listening, a green mic and “Meeting”.
+- **Screenshots of recorded meetings you can find (Windows).** Every 10 seconds Orbit keeps a picture of the meeting
+  when it changed, in the recording's `shots` folder; Settings shows how many, and the notes link each one. It finds
+  the meeting window of Meet, Zoom and Microsoft Teams (new, classic and on the web: the meeting window, not the chat
+  or the sharing toolbar) even when the call's tab isn't showing, and asks on the island when it can't tell. New under
+  Recording: *Screenshots*: Meeting window, Whole screen or Off. When none are taken, Settings and the log say why.
 - **A choice of speech models (Windows).** One choice for commands, questions and meetings. Light is quick and
   small; Heavy (NVIDIA Parakeet 0.6B, a 460 MB download, about 1.1 GB of memory) gets about a third fewer words
   wrong; three Whisper models (distil-large-v3.5, large-v3-turbo, large-v3) often hear accents better but are slower.

@@ -91,3 +91,39 @@ func CaptureWindow(id uint64) (*image.RGBA, error) {
 	}
 	return img, nil
 }
+
+// CaptureScreen grabs the whole monitor window id is on (0, or one that is gone: the main monitor), without the
+// pointer, for a recorded meeting's screenshots when Settings asks for the whole screen. Windows hidden from
+// captures (Orbit's islands) aren't in it.
+func CaptureScreen(id uint64) (*image.RGBA, error) {
+	mons, err := Monitors()
+	if err != nil || len(mons) == 0 {
+		return nil, errors.New("no screen to capture")
+	}
+	mon := mons[0]
+	for _, m := range mons {
+		if m.Primary {
+			mon = m
+		}
+	}
+	var wr rect
+	if ok, _, _ := procIsWindow.Call(uintptr(id)); id != 0 && ok != 0 {
+		if ok, _, _ := procGetWindowRect.Call(uintptr(id), uintptr(unsafe.Pointer(&wr))); ok != 0 {
+			c := image.Pt(int(wr.Left+wr.Right)/2, int(wr.Top+wr.Bottom)/2)
+			for _, m := range mons {
+				if c.In(image.Rect(m.X, m.Y, m.X+m.Width, m.Y+m.Height)) {
+					mon = m
+				}
+			}
+		}
+	}
+	g, err := OpenScreen(mon, 1)
+	if err != nil {
+		return nil, err
+	}
+	defer g.Close()
+	if h, ok := g.(interface{ HideCursor(bool) }); ok {
+		h.HideCursor(true)
+	}
+	return g.Grab()
+}

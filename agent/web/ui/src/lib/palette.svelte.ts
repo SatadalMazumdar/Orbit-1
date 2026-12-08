@@ -21,6 +21,7 @@ import { loadPrivacy, pause, priv, resume, togglePrivacy } from './privacy.svelt
 import { PAUSE_HOURS, hoursLabel, pausedText } from './privacy';
 import { toggleGaming } from './shortcuts.svelte'; // gaming mode (PROTOCOL 18.1)
 import { gamingText } from './devices';
+import { toggleMeet } from './meetkeys'; // the meeting shortcuts' actions (PROTOCOL 49.10)
 import type { Device } from './types';
 import type { Sheet } from './ui.svelte';
 
@@ -99,6 +100,11 @@ export class PaletteState {
       ...(gamingText(self) ? [{ label: self?.gaming ? (self.gamingUntil ? 'Turn off gaming mode' : 'Gaming mode settings') : 'Turn on gaming mode for 3 hours', icon: 'gamepad', words: 'gaming mode game play quiet agents calls', run: toggleGaming }] : []),
       // a meeting (PROTOCOL 49.8): the answer, or why there's none, shows on the island
       ...(host.os !== 'linux' ? [{ label: 'Answer that', icon: 'message', words: 'meeting answer reply suggest what should i say help me answer claude', run: () => post('/api/voice/meeting/answer').catch(() => {}) }] : []),
+      // the meeting shortcuts' actions (PROTOCOL 49.10): the island shows what happened
+      ...(host.os !== 'linux' ? [
+        { label: 'Start or end listening to a meeting', icon: 'mic', words: 'meeting start stop end listen listening follow transcript', run: () => toggleMeet(false).catch(() => {}) },
+        { label: 'Start or stop recording the meeting', icon: 'film', words: 'meeting record recording start stop save notetaker', run: () => toggleMeet(true).catch(() => {}) },
+      ] : []),
       { label: 'Smart triggers', icon: 'sparkles', words: 'triggers rules automation automate when leave home battery bedtime', run: () => open('rules') }, // PROTOCOL 26
       { label: 'Refresh devices', icon: 'refresh', words: 'refresh reload rescan', run: () => loadDevices(true) },
     ];

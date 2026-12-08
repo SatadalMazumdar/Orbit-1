@@ -35,6 +35,27 @@ jobs:
           cache-dependency-path: agent/go.sum
       - run: go test ./...
 
+  # A recorded meeting's screenshots end to end on a real Windows desktop (PROTOCOL 49.9): real windows titled like
+  # Meet and Teams calls, the real window list and capture (TestShotsE2E). The rest of the Windows suite isn't run
+  # here yet.
+  windows-shots:
+    name: Meeting screenshots (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - run: go test ./internal/server -v -run "TestShotsE2E|TestMeetWindow|TestRecordShots|TestRecShot|TestShotsNotes"
+        env:
+          ORBIT_WINDOW_TESTS: "1"
+
   dashboard:
     name: Dashboard
     runs-on: ubuntu-latest

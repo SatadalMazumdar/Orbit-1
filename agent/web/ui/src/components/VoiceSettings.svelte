@@ -7,11 +7,13 @@
   import Icon from './Icon.svelte';
   import { answerMeeting, claudeLine, CONSENT_MAX, COST, getMics, getVoice, hotkeyHint, installModel, installNatural,
     installVoice, INSTRUCTIONS_MAX, KEEP_DAYS, learnVoice, mb, meetLine, NATURAL_RAM, naturalLine, promptIntent, putVoice, quoted, rateLabel,
-    recordHint, recordLine, recordMeeting, sampleVoice, sayVoice, setMeeting, SPEAK_RATE, SYNC_WARNING, systemVoice,
+    recordHint, recordLine, recordMeeting, sampleVoice, sayVoice, setMeeting, SHOTS, shotsHint, SPEAK_RATE, SYNC_WARNING, systemVoice,
     modelCost, modelState, statusLine, uninstallModel, uninstallNatural, uninstallVoice, type Mic, type Sample, type SpeakEngine, type SpeechModel,
-    type SpeechModelView, type VoicePatch, type VoiceSettings } from '../lib/voice';
+    type SpeechModelView, type MeetShots, type VoicePatch, type VoiceSettings } from '../lib/voice';
   import HoldButton from './HoldButton.svelte';
   import { MEET_AUTO, meetAuto, meetAutoHint, type MeetAuto } from '../lib/meetauto';
+  import { api } from '../lib/api';
+  import { MEET_KEY_LABEL, meetKeyHint, meetKeysOf, setMeetKey, type MeetKeyAction } from '../lib/meetkeys';
   import { host } from '../lib/session.svelte';
   import { openUrl } from '../lib/store.svelte';
   import { toast } from '../lib/ui.svelte';
@@ -29,6 +31,7 @@
   onMount(() => {
     load();
     loadMics();
+    api('/api/app/shell').then((r) => (shell = r)).catch(() => {}); // the meeting shortcuts (PROTOCOL 49.10)
     timer = setInterval(() => { if (!document.hidden && v && (v.enabled || v.status.installing || v.claude.natural.installing || v.models.some((m) => m.installing))) load(); }, 1500);
   });
   onDestroy(() => { clearInterval(timer); stopTraining = true; });
@@ -219,6 +222,18 @@
   }
   async function answer() {
     try { await answerMeeting(); } catch (e) { toast((e as Error).message, { error: true }); }
+  }
+
+  // The meeting shortcuts (PROTOCOL 49.10): global shortcuts, off until one is picked.
+  let shell = $state<any>(null);
+  const meetKeys = $derived(meetKeysOf(shell));
+  async function pickMeetKey(a: MeetKeyAction, key: string) {
+    try {
+      shell = await setMeetKey(a, key);
+      const k = meetKeysOf(shell)[a];
+      if (k?.error) toast(k.error, { error: true });
+      else toast(key ? `${MEET_KEY_LABEL[a]}: ${k?.name || key}` : `${MEET_KEY_LABEL[a]} off`);
+    } catch (e) { toast((e as Error).message, { error: true }); }
   }
 
   // Recording (PROTOCOL 49.9): off by default; this meeting's can be started or skipped here as on the island.
@@ -436,6 +451,16 @@
       <button type="button" class="btn sm press" disabled={!v.meeting.on} onclick={answer}>Answer that</button>
       <button type="button" class="switch" role="switch" aria-checked={v.meeting.on} aria-label="Listen to this meeting" disabled={busy}
         onclick={toggleMeeting}></button></div>
+    {#each (['meeting', 'record'] as const) as a (a)}
+      {@const k = meetKeys[a]}
+      {#if k}
+        <div class="row" id="s-voice-meeting-key-{a}"><Icon name="keyboard" /><span class="grow">{MEET_KEY_LABEL[a]}<small class:err={!!k.error}>{meetKeyHint(a, k)}</small></span>
+          <select class="input" aria-label={MEET_KEY_LABEL[a]} value={k.key} onchange={(e) => pickMeetKey(a, (e.currentTarget as HTMLSelectElement).value)}>
+            <option value="">Off</option>
+            {#each k.keys as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
+          </select></div>
+      {/if}
+    {/each}
     <div class="row"><span class="grow"><small>Say “Orbit, start meeting”, then “Orbit, answer that” when someone asks you something. The answer shows on screen and is not read aloud. Only the last few minutes are sent to Claude, and only when you ask. Claude looks in your Orbit notes first, then in its folder.</small></span></div>
     <div class="row" id="s-voice-meeting-instructions"><Icon name="edit" /><span class="grow">Instructions for Claude in meetings<small>Who you are, your role, the project, how you like to answer. Sent to Claude before Orbit’s own instructions with every answer and with the notes; never logged.</small>
       <textarea class="input field" rows="4" maxlength={INSTRUCTIONS_MAX} value={v.meeting.instructions} disabled={busy}
@@ -460,6 +485,13 @@
           onchange={(e) => save({ meeting: { keepDays: Number((e.currentTarget as HTMLSelectElement).value) } })}>
           {#each KEEP_DAYS as k (k.days)}<option value={k.days}>{k.label}</option>{/each}
         </select></span></div>
+      {#if !host.mac}
+        <div class="row" id="s-voice-record-shots"><Icon name="image" /><span class="grow">Screenshots<small>{shotsHint(v.meeting.shots)}</small>
+          <select class="input field" aria-label="Screenshots" value={v.meeting.shots ?? 'window'} disabled={busy}
+            onchange={(e) => save({ meeting: { shots: (e.currentTarget as HTMLSelectElement).value as MeetShots } })}>
+            {#each SHOTS as o (o.id)}<option value={o.id}>{o.label}</option>{/each}
+          </select></span></div>
+      {/if}
       <div class="row"><Icon name="folder" /><span class="grow">Saved in<small>{v.meeting.folder}</small><small>{SYNC_WARNING}</small>
         {#if !v.claude.enabled}<small>Turn on Ask Claude above for notes after each meeting; without it the recording and transcript are saved.</small>{/if}</span></div>
     {/if}

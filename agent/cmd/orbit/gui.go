@@ -91,6 +91,11 @@ func runGUI(f flags) int {
 			}
 		})
 		shell.onLauncherKey = tray.SetSearchKey // the hotkey next to "Quick search" in the menu
+		// the meeting shortcuts (PROTOCOL 49.10)
+		shell.onAction = map[string]func(){
+			platform.HotkeyMeeting: func() { srv.MeetingHotkey() },
+			platform.HotkeyRecord:  func() { srv.RecordHotkey() },
+		}
 		shellOpt = shell
 	}
 
