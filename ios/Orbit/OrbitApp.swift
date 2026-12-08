@@ -5,7 +5,6 @@ import SwiftUI
 struct OrbitApp: App {
     @UIApplicationDelegateAdaptor(OrbitAppDelegate.self) private var appDelegate
     @StateObject private var store = Store()
-    @UIApplicationDelegateAdaptor(OrbitAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {

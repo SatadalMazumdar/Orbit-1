@@ -247,19 +247,3 @@ final class PushCenter: NSObject, ObservableObject, UNUserNotificationCenterDele
         }
     }
 }
-
-/// The app delegate, only for push: the notification delegate at launch and the APNs token.
-final class OrbitAppDelegate: NSObject, UIApplicationDelegate {
-    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        MainActor.assumeIsolated { PushCenter.shared.launch() }
-        return true
-    }
-
-    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        Task { @MainActor in PushCenter.shared.gotToken(deviceToken) }
-    }
-
-    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
-        Task { @MainActor in PushCenter.shared.failedToken(error) }
-    }
-}

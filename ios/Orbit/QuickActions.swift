@@ -4,7 +4,22 @@ import UIKit
 
 /// Quick actions on the app icon (long press): iOS hands them to a scene delegate, which SwiftUI apps get through
 /// an app delegate. The app sets the list itself (WidgetBridge): Notes, Send, Lock the first PC, scenes.
+/// The same app delegate handles iPhone push: the notification delegate at launch and the APNs token
+/// (Push/PushCenter.swift).
 final class OrbitAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        MainActor.assumeIsolated { PushCenter.shared.launch() }
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Task { @MainActor in PushCenter.shared.gotToken(deviceToken) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Task { @MainActor in PushCenter.shared.failedToken(error) }
+    }
+
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         // Opened from a quick action while Orbit wasn't running.
