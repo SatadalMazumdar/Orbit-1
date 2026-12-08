@@ -125,11 +125,11 @@ conflict copy (never lost, never overwriting).
   config and cache folders. The temporary folder is allowed.)
 - `notes_import` (local folder or .zip → vault folder): bulk import (an Obsidian vault, a Notion export, a folder of files)
 
-The first call of any tool asks Orbit to connect (an "Orbit MCP" approval in Orbit, once; Revoke in Settings → Notes
-→ For AI agents). Agents with file access can also read and write the vault folder directly; Orbit picks changes up by itself.
+The first call of any tool asks Orbit to connect (an "Orbit MCP" approval in Orbit, once; Revoke in Settings
+→ AI agents). Agents with file access can also read and write the vault folder directly; Orbit picks changes up by itself.
 
 **Agents on other machines** (PROTOCOL 46): `orbit mcp --remote <pc>` on a server or VM of the same tailnet uses this
-vault through the PC only when that machine's *Orbit Notes* switch is on (Settings → Notes → For AI agents → Agents
+vault through the PC only when that machine's *Orbit Notes* switch is on (Settings → AI agents → Agents
 on other machines); its messages land in the same Agent inbox, named by the machine. `files_put` there reads files of
 that machine, not the PC.
 
@@ -159,7 +159,7 @@ Beyond `notify`, agents (through Orbit's MCP server, docs/PROTOCOL.md 40) can:
   - **alarm mode** (bypass, opt-in): every call is an alarm and an unanswered question may ring again every 2 min
     while the user is away (no input for 2 min); these re-rings don't count against the limits. Each ring keeps the
     question open 30 more minutes.
-  Settings → Notes → For AI agents: "Agents can call me", "Calls break through" (on by default) and "Alarm mode
+  Settings → AI agents: "Agents can call me", "Calls break through" (on by default) and "Alarm mode
   (bypass)" (off by default).
   - **normal call** (`priority: false`, or "Calls break through" off): respects Silent / DND / Focus. Phones show a full-screen incoming call and ring with the ringtone unless
     the phone is silent or in DND (then a quiet notification); this PC shows an urgent "Calling your phones" island
@@ -178,7 +178,7 @@ through their own hooks (`Orbit hook`: Claude Code, Codex): a short status when 
 tool permission requests as questions with Allow once / Deny / Allow for this session / Ask in terminal
 (docs/PROTOCOL.md 42).
 
-**Quiet hours, pause, gaming mode and mute** (Settings → Notes → For AI agents; per PC, not synced). The user decides when
+**Quiet hours, pause, gaming mode and mute** (Settings → AI agents; per PC, not synced). The user decides when
 agents may show things:
 
 - **Quiet hours** (daily, default 22:00 to 07:00 on this PC's clock; "to" earlier than "from" = past midnight) and

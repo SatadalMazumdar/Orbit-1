@@ -23,7 +23,8 @@ import (
 // stays for follow-ups (asked without "Orbit" for a few seconds after an answer, with config voice.claude.followUp),
 // and ends after claudeIdle without a question, when asking (or voice) is turned off and when Orbit stops. Nothing
 // here ever runs on the listening loop: the listener only hands questions over. While a meeting is on (PROTOCOL 49.8,
-// voice_meeting.go) answers are silent and nothing is asked without "Orbit".
+// voice_meeting.go) answers are silent, nothing is asked without "Orbit", and questions go to the meeting's own
+// session (meet_session.go) instead.
 
 const (
 	claudeCardID    = "voice-claude"
@@ -83,6 +84,8 @@ type claudeState struct {
 	foundOK  bool
 	version  string
 	pillMine bool // the voice pill says what Claude does ("Claude is thinking…")
+
+	meet *meetSess // the meeting's session (meet_session.go; nil = none)
 }
 
 type claudeRun struct {
@@ -92,9 +95,12 @@ type claudeRun struct {
 	done   chan struct{} // closed when its answer is over: the next question waits for it (one at a time)
 	// send is what goes to Claude, made once its conversation is known (nil: q); a meeting's answer sends the
 	// meeting's words, which are never shown in the recent list or logged
-	send   func(conv claudeConv) string
-	silent bool          // never read aloud, and no follow-up window after it (a meeting)
-	stay   time.Duration // the done answer stays this long (0: by its length)
+	send func(conv claudeConv) string
+	// conv is the conversation it goes to (nil: the running one, claudeConvNow): a meeting's session
+	conv    func() (claudeConv, error)
+	meeting bool          // asked in a meeting: logged without its words
+	silent  bool          // never read aloud, and no follow-up window after it (a meeting)
+	stay    time.Duration // the done answer stays this long (0: by its length)
 }
 
 // claudeOn: asking Claude is turned on.
@@ -108,10 +114,11 @@ func claudeKey(c config.Voice) string {
 	if !c.Enabled || !c.Claude.Enabled {
 		return ""
 	}
-	return c.Claude.Dir + "\x00" + c.Claude.Model
+	return c.Claude.Dir + "\x00" + c.Claude.Model + "\x00" + strings.Join(c.Claude.MCP, ",")
 }
 
-// claudeOptions is how to start Claude Code now: the program, the folder (checked), the model, the prompt file
+// claudeOptions is how to start Claude Code now: the program, the folder (checked), the model (Opus unless another is
+// chosen), the prompt file
 // (written each time: it's tiny, and the data folder may have been cleaned), and the Orbit Notes vault as a folder it
 // may also read.
 func (v *voiceState) claudeOptions() (claudecode.Options, error) {
@@ -137,7 +144,7 @@ func (v *voiceState) claudeOptions() (claudecode.Options, error) {
 	if err := os.WriteFile(prompt, []byte(claudecode.Prompt), 0o600); err != nil {
 		return claudecode.Options{}, err
 	}
-	o := claudecode.Options{Exe: exe, Dir: dir, Model: c.Model, Prompt: prompt}
+	o := claudecode.Options{Exe: exe, Dir: dir, Model: c.ModelName(), Prompt: prompt}
 	if nd := v.notesDir(); nd != "" && !inDirs(nd, []string{dir}) { // the Orbit Notes vault too, read-only
 		o.AddDirs = []string{nd}
 	}
@@ -215,10 +222,16 @@ func (v *voiceState) claudeWarm() {
 	if !v.claudeOn() {
 		return
 	}
-	go v.claudeConvNow(v.meetOn()) // during a meeting the question takes the meeting's words along (meetQuestion)
-	if !v.meetOn() {               // a meeting's answers are silent
-		go v.talkWarm()
+	if r := v.meetNow(); r != nil { // during a meeting the question goes to its session (meetQuestion), silently
+		v.claude.answers.Add(1)
+		go func() {
+			defer v.claude.answers.Done()
+			v.meetSessGet(r)
+		}()
+		return
 	}
+	go v.claudeConvNow(false)
+	go v.talkWarm()
 }
 
 // claudeBusy reports whether a question is being answered.
@@ -321,7 +334,13 @@ func (v *voiceState) current(r *claudeRun) bool {
 func (v *voiceState) claudeAnswer(ctx context.Context, r *claudeRun) {
 	defer r.cancel()
 	started := time.Now()
-	conv, err := v.claudeConvNow(r.send != nil) // send: the run carries a meeting's words
+	var conv claudeConv
+	var err error
+	if r.conv != nil {
+		conv, err = r.conv()
+	} else {
+		conv, err = v.claudeConvNow(r.send != nil) // send: the run carries other people's words
+	}
 	if ctx.Err() != nil {
 		v.claudeLog(r, "cancelled")
 		return
@@ -591,8 +610,16 @@ func (v *voiceState) claudeFailed(r *claudeRun, err error) {
 		Accent: "bad", Until: time.Now().Add(claudeErrShow)}, nil)
 }
 
-// claudeLog is the one log line of a question (as commands are logged: what was said, and how it went).
+// claudeLog is the one log line of a question (as commands are logged: what was said, and how it went). A meeting's
+// questions are logged without words: neither the question nor anything Claude said.
 func (v *voiceState) claudeLog(r *claudeRun, how string) {
+	if r.meeting {
+		if strings.HasPrefix(how, "failed: Claude: ") {
+			how = "failed: Claude said it couldn't answer"
+		}
+		logf("voice: asked Claude in a meeting: %s", how)
+		return
+	}
 	logf("voice: asked Claude %q: %s", r.q, how)
 }
 
@@ -603,8 +630,10 @@ func (v *voiceState) claudeShutdown() {
 	v.talkClose()
 }
 
-// claudeEnd ends the conversation's process (its folder or model changed; shutting down).
+// claudeEnd ends the conversation's process, and a meeting's session (its folder, model or servers changed; shutting
+// down).
 func (v *voiceState) claudeEnd() {
+	v.meetSessEnd()
 	c := &v.claude
 	c.mu.Lock()
 	conv := c.conv

@@ -113,15 +113,15 @@ func TestRecordMeeting(t *testing.T) {
 	r := re.v.meetNow()
 	card, ok := re.card(recCardID)
 	if !ok || !slices.Equal(buttons(card), []string{"copy", "skip", "start"}) || !strings.Contains(card.Text, config.DefaultMeetConsent) ||
-		!strings.Contains(card.Text, recReminder) || !card.Sticky || !card.Until.IsZero() {
+		!strings.Contains(card.Text, recReminder) || !card.Sticky || card.Until.IsZero() || time.Until(card.Until) > recAskFor {
 		t.Fatalf("card %+v", card)
 	}
 	re.srv.cardClicked(recCardID, "copy")
 	if re.desk.priv == nil || re.desk.priv[0] != config.DefaultMeetConsent || re.desk.sets != 0 {
 		t.Fatalf("copied %q (plain clipboard %d times)", re.desk.priv, re.desk.sets)
 	}
-	if c, ok := re.card(recCardID); !ok || len(c.Buttons) != 3 {
-		t.Fatal("the card went after Copy")
+	if c, ok := re.card(recCardID); !ok || len(c.Buttons) != 3 || c.Buttons[0].Label != "Copied" || !c.Until.Equal(card.Until) {
+		t.Fatal("the card went after Copy, or its time was re-armed")
 	}
 	meetSpeak(r, 1, 0.5) // before Start: not recorded
 	if p := re.island(); p != meetPill || re.meetings(t) != nil {
@@ -213,7 +213,7 @@ func chunks(b []byte) []int16 {
 
 // Skip, before or after Start: nothing stays on disk (the meeting's folder goes), the meeting is still listened to,
 // and its end writes nothing. With Ask before recording off recording starts at once, the card offering Copy and Skip
-// for 20 s; the API starts and skips too.
+// for 3 s; the API starts and skips too.
 func TestRecordSkip(t *testing.T) {
 	re := newRecEnv(t)
 	re.v.meetStart()
@@ -234,7 +234,7 @@ func TestRecordSkip(t *testing.T) {
 	r := re.v.meetNow()
 	c, _ := re.card(recCardID)
 	if len(re.meetings(t)) != 1 || re.island() != recPill || !slices.Equal(buttons(c), []string{"copy", "skip"}) ||
-		c.Until.Sub(time.Now()) > recCardOn {
+		c.Until.Sub(time.Now()) > recConsentFor || c.Sticky {
 		t.Fatalf("Ask off: %q, card %+v", re.meetings(t), c)
 	}
 	meetSpeak(r, 1, 0.5)
@@ -423,16 +423,15 @@ func TestRecordSettings(t *testing.T) {
 	}
 	re.cfg.Update(func(c *config.Config) error { c.Voice.Enabled = true; return nil })
 	re.v.meetStart()
-	r := re.v.meetNow()
-	if p := r.prompt(&fakeClaude{}, ""); !strings.HasPrefix(p, meetMine+"\nI lead QA.\n\n") {
-		t.Fatalf("prompt %q", p)
+	if s := meetSkill(re.cfg.Get().Voice.Meeting.Instructions, re.v.notesDir(), nil); !strings.HasSuffix(s, "## The user's own instructions for meetings\n\nI lead QA.\n") {
+		t.Fatalf("skill %q", s)
 	}
-	// the vault, once it's there, is where answers look first, and Claude may read it
+	// the vault, once it's there, is where the meeting's session looks too, and Claude may read it
 	if _, err := re.srv.vaultOpen(); err != nil {
 		t.Fatal(err)
 	}
-	if p := r.prompt(&fakeClaude{}, ""); !strings.Contains(p, "Look for the answer in my Orbit notes first (the folder "+re.srv.vaultDir()+")") {
-		t.Fatalf("prompt %q", p)
+	if s := meetSkill("", re.v.notesDir(), nil); !strings.Contains(s, "The same notes are the files in "+re.srv.vaultDir()+",") {
+		t.Fatalf("skill %q", s)
 	}
 	if o, err := re.v.claudeOptions(); err != nil || !slices.Equal(o.AddDirs, []string{re.srv.vaultDir()}) {
 		t.Fatalf("options %+v %v", o, err)

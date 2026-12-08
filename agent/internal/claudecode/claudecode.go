@@ -5,7 +5,9 @@
 // conversation: it starts while the question is still being said (Claude Code takes a few seconds to get ready),
 // gets each question as a line of JSON on its standard input — never on its command line — and answers as lines of
 // JSON on its standard output, which Parse reads. It may only read: its tools are limited to reading files in its
-// working folder and searching the web, and anything else is denied without asking.
+// working folder and searching the web, and anything else is denied without asking. A meeting's session (PROTOCOL
+// 49.8) also gets MCP servers from a file Orbit writes (Options.MCPConfig): Orbit's own meeting tools and the servers
+// the user allowed, each allowed by name.
 //
 // The process handling is Windows only (proc_windows.go); elsewhere Start and Find fail.
 package claudecode
@@ -32,6 +34,9 @@ const Tools = "Read,Glob,Grep,WebSearch,WebFetch"
 // address of their choosing (a fetch's URL carries what it reads).
 const ReadTools = "Read,Glob,Grep"
 
+// MeetingServer is the name of Orbit's own MCP server in a meeting's session (`Orbit meeting-mcp`).
+const MeetingServer = "orbit-meeting"
+
 // Prompt is appended to Claude Code's system prompt (from a file Orbit writes: see Options.Prompt).
 const Prompt = `The user's question was spoken and written down by a small speech model, so some words may be misheard or misspelt. ` +
 	`Answer what was most likely meant, and if a name is unclear, say which reading you assumed. ` +
@@ -50,6 +55,10 @@ type Options struct {
 	AddDirs []string
 	// NoWeb: no web search or fetch (ReadTools), for text that isn't the owner's own: a meeting's transcript.
 	NoWeb bool
+	// MCPConfig is a file of MCP servers (--mcp-config; with --strict-mcp-config no other server loads). Absolute.
+	MCPConfig string
+	// MCPServers are the servers in MCPConfig whose tools Claude may use, each allowed as mcp__<name> (ValidServer).
+	MCPServers []string
 }
 
 var modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$`)
@@ -57,6 +66,11 @@ var modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$`)
 // ValidModel reports whether m can be passed as --model: "" (the default), or a name like "haiku",
 // "claude-sonnet-4-5" or "sonnet[1m]" — nothing a command line could read as anything else.
 func ValidModel(m string) bool { return m == "" || modelRe.MatchString(m) }
+
+var serverRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// ValidServer reports whether n can be an MCP server's name in --allowedTools (mcp__<n>).
+func ValidServer(n string) bool { return serverRe.MatchString(n) }
 
 var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
@@ -81,9 +95,24 @@ func Args(o Options) ([]string, error) {
 	if o.NoWeb {
 		tools = ReadTools
 	}
+	allowed := tools
+	for _, n := range o.MCPServers {
+		if !ValidServer(n) {
+			return nil, errors.New("not an MCP server's name: " + n)
+		}
+		allowed += ",mcp__" + n // that server's tools, and no other's
+	}
 	a := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--permission-mode", "dontAsk", "--permission-prompts", "none",
-		"--tools", tools, "--allowedTools", tools, "--strict-mcp-config", "--append-system-prompt-file", o.Prompt}
+		"--tools", tools, "--allowedTools", allowed, "--strict-mcp-config", "--append-system-prompt-file", o.Prompt}
+	if o.MCPConfig != "" {
+		if !filepath.IsAbs(o.MCPConfig) {
+			return nil, errors.New("not a full path: " + o.MCPConfig)
+		}
+		a = append(a, "--mcp-config", o.MCPConfig)
+	} else if len(o.MCPServers) > 0 {
+		return nil, errors.New("MCP servers without their file")
+	}
 	if o.Model != "" {
 		a = append(a, "--model", o.Model)
 	}
@@ -122,6 +151,14 @@ func UserLine(question string) []byte {
 	return append(b, '\n')
 }
 
+// InterruptLine asks Claude Code to stop the turn it is on (a control request on standard input; id comes back in
+// its control_response). The turn ends with a result, and the conversation goes on.
+func InterruptLine(id string) []byte {
+	b, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id,
+		"request": map[string]string{"subtype": "interrupt"}})
+	return append(b, '\n')
+}
+
 // ---- what Claude Code says ------------------------------------------------------------------------------------
 
 // Kind is what a line of Claude Code's output is, as far as an answer goes.
@@ -134,6 +171,7 @@ const (
 	Text                // a piece of the answer (Text)
 	Tool                // a tool starts (Tool: its name)
 	Result              // the answer is complete (Result)
+	Control             // the answer to a control request (Request: its id)
 )
 
 // Line is one line of output.
@@ -143,6 +181,7 @@ type Line struct {
 	Text      string
 	Tool      string
 	Result    ResultInfo
+	Request   string
 }
 
 // ResultInfo is how an answer ended.
@@ -175,6 +214,9 @@ func Parse(line []byte) (Line, error) {
 		Result          string  `json:"result"`
 		IsError         bool    `json:"is_error"`
 		DurationMs      int64   `json:"duration_ms"`
+		Response        *struct {
+			RequestID string `json:"request_id"`
+		} `json:"response"`
 	}
 	if err := json.Unmarshal(line, &o); err != nil {
 		return Line{}, err
@@ -199,6 +241,10 @@ func Parse(line []byte) (Line, error) {
 			(e.ContentBlock.Type == "tool_use" || e.ContentBlock.Type == "server_tool_use"):
 			l.Kind, l.Tool = Tool, e.ContentBlock.Name
 		}
+	case "control_response":
+		if o.Response != nil {
+			l.Kind, l.Request = Control, o.Response.RequestID
+		}
 	case "result":
 		l.Kind = Result
 		l.Result = ResultInfo{Text: o.Result, IsError: o.IsError, Subtype: o.Subtype, Duration: o.DurationMs}
@@ -215,6 +261,9 @@ func ToolStatus(tool string) string {
 		return "Reading a web page…"
 	case "Read", "Glob", "Grep":
 		return "Reading files…"
+	}
+	if strings.HasPrefix(tool, "mcp__"+MeetingServer+"__") {
+		return "Looking at the meeting…"
 	}
 	return "Working…"
 }

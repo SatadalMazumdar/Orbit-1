@@ -214,6 +214,9 @@ func newClaudeEnv(t *testing.T) *claudeEnv {
 	})
 	oldFind, oldStart, oldDir, oldSpeak, oldVoices := claudeFind, claudeStart, claudeDir, speakNew, speakVoices
 	oldFollow, oldStay, oldIdle := claudeFollowFor, claudeStay, claudeIdle
+	oldClaudeCfg := claudeConfigFile
+	claudeCfg := filepath.Join(t.TempDir(), ".claude.json") // Claude Code's own file (never the owner's)
+	claudeConfigFile = func() string { return claudeCfg }
 	oldNat, oldNatIn, oldNatSup, oldNatInstall, oldVoiceDir := speakNatural, naturalInstalled, naturalSupported, voiceNaturalInstall, voiceDir
 	dir, vdir := t.TempDir(), t.TempDir()
 	claudeDir = func() string { return dir }
@@ -241,6 +244,7 @@ func newClaudeEnv(t *testing.T) *claudeEnv {
 		goos = oldOS
 		claudeFind, claudeStart, claudeDir, speakNew, speakVoices = oldFind, oldStart, oldDir, oldSpeak, oldVoices
 		claudeFollowFor, claudeStay, claudeIdle = oldFollow, oldStay, oldIdle
+		claudeConfigFile = oldClaudeCfg
 		speakNatural, naturalInstalled, naturalSupported, voiceNaturalInstall, voiceDir = oldNat, oldNatIn, oldNatSup, oldNatInstall, oldVoiceDir
 	})
 	return ce
@@ -321,7 +325,7 @@ func TestVoiceClaudeListen(t *testing.T) {
 	if !ok || c.Text != "Four." || c.Tail || c.Style != platform.CardStyleAnswer || c.Title != "Claude" {
 		t.Fatalf("card %+v", c)
 	}
-	if ce.opts[0].Dir != ce.cfg.Get().Voice.Claude.Dir || ce.opts[0].Prompt == "" || ce.opts[0].Model != "" {
+	if ce.opts[0].Dir != ce.cfg.Get().Voice.Claude.Dir || ce.opts[0].Prompt == "" || ce.opts[0].Model != config.ClaudeModelDefault {
 		t.Fatalf("started with %+v", ce.opts[0])
 	}
 }

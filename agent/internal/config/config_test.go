@@ -586,3 +586,27 @@ func TestVoiceModel(t *testing.T) {
 		t.Fatalf("off: %+v", old.Voice.Meeting)
 	}
 }
+
+// Ask Claude's model is Opus unless another is chosen; the MCP servers allowed in meetings are names only, at most
+// MaxClaudeMCP, never twice.
+func TestVoiceClaudeModelAndMCP(t *testing.T) {
+	var c VoiceClaude
+	if c.ModelName() != "opus" {
+		t.Fatalf("default model %q", c.ModelName())
+	}
+	if c.Model = "fable"; c.ModelName() != "fable" {
+		t.Fatalf("model %q", c.ModelName())
+	}
+	v := Voice{Claude: VoiceClaude{MCP: []string{"github", "a b", "github", "linear", strings.Repeat("x", MaxClaudeMCPLen+1), "x,y"}}}
+	if !v.fix() || strings.Join(v.Claude.MCP, ",") != "github,linear" {
+		t.Fatalf("fix: %q", v.Claude.MCP)
+	}
+	if v.fix() {
+		t.Fatal("fixed twice")
+	}
+	d := v.Claude.clone()
+	d.MCP[0] = "changed"
+	if v.Claude.MCP[0] != "github" {
+		t.Fatal("clone shares the list")
+	}
+}

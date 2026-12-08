@@ -9,7 +9,7 @@ import { leaveCmd } from './leave';
 import type { Device, Scene } from './types';
 
 export interface PalItem {
-  k: 'Action' | 'Device' | 'Shortcut' | 'Settings' | 'Call' | 'Contact' | 'Clip'; // Clip: clipboard history (lib/clips.ts)
+  k: 'Action' | 'Device' | 'Shortcut' | 'Settings' | 'Call' | 'Contact' | 'Clip' | 'Claude'; // Clip: clipboard history (lib/clips.ts); Claude: Ask Claude (lib/intent.ts)
   id: string; label: string; sub?: string; icon: string; text: string; hold?: boolean; boost?: number; score?: number;
   run: () => unknown; // a promise when it does something async (the launcher waits for it, Launcher.svelte)
 }

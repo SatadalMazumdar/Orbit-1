@@ -59,12 +59,16 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   and it waits for the command. "Orbit, pause" also works in the middle of other speech, while you dictate to another
   app or talk on a call (only commands Orbit is sure of; a little more processor while someone speaks; can be turned
   off). When Orbit isn't sure it asks "Did you mean…?" once (answer "yes" or "no", or click) and remembers. *Teach
-  Orbit your voice* learns how it hears you say "Orbit". Each command can be turned off.
+  Orbit your voice* learns how it hears you say "Orbit". Each command can be turned off. Open the island for
+  **Pause** (the microphone is let go until you resume or Orbit restarts; the pill says "Voice paused") and **Turn off**.
+  Plain sentences work too, timers and delays included: "Orbit, set a timer for 25 minutes", "Orbit, lock the desk in
+  10 minutes" (sleep on this PC only with *Allow sleep by voice*; never shut down, restart or sign out by voice).
   **Ask Claude** (off by default, needs Claude Code): "Orbit, ask Claude what's the weather in Paris tomorrow?" sends
   the question to Claude Code on the PC (read-only: it can read files in one folder and search the web) and the
   answer streams onto the island and is read aloud as it comes, by Windows' or the Mac's own voice or by an optional natural
   voice that runs offline (a separate download, five female and five male voices; pick the voice and speed, or turn
-  it off); ask a follow-up without "Orbit" for a few seconds after, or say "Orbit, stop".
+  it off); ask a follow-up without "Orbit" for a few seconds after, or say "Orbit, stop". *Model*: Opus by default, or
+  Fable, Sonnet, Haiku or another model; it answers meetings and writes meeting notes too. Codex isn't supported yet.
   **Speech model**: *Light* (the one voice commands download) or one of the optional downloads: *Heavy* (Parakeet
   0.6B, 460 MB; about 1 word in 10 wrong in meetings instead of 1 in 6; about 1.1 GB of memory while voice is on), or
   Whisper distil-large-v3.5, large-v3-turbo (about a second per command on a fast PC, 2.4–2.5 GB of memory) or
@@ -77,16 +81,23 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   apps that keeps the microphone 15 s shows "Meeting detected" on the island: **Start** or the Orbit hotkey within 15 s
   starts it (*Start by itself* starts it at once, with **Cancel**; *Off* does nothing); it stops when the call ends. Dictation apps such as Wispr Flow never count. When someone asks you something, "Orbit,
   answer that" (or *Answer that* in Settings or the quick launcher, or the Orbit hotkey, Alt+Space by default, during
-  a meeting; press it twice to open the launcher) sends the last few minutes to Claude Code and shows a reply you can
-  say, in one to three sentences, on the island; it's never read aloud. Claude looks in your Orbit notes first, then
-  in its folder, and never invents facts; *Instructions for Claude in meetings* (who you are, your role) go with every
-  answer. The transcript stays in memory and is dropped when the meeting ends; a steady pill on the island shows it's
-  listening.
+  a meeting; press it twice to open the launcher) asks Claude and shows a reply you can say, in one to three
+  sentences, on the island; it's never read aloud. With Ask Claude on, Claude follows the whole meeting in one
+  conversation: when it starts, Claude reads up on your Orbit notes and earlier meetings; every few minutes and with
+  each question it gets what was said; it remembers what you asked, can read the whole transcript, your earlier
+  recorded meetings and your notes, and never invents facts. A question never waits: one asked while Claude reads up
+  goes first. *Instructions for Claude in meetings* (who you are, your role) are part of its instructions, and Claude
+  Code's own MCP servers can be allowed one by one (none by default). The transcript stays in memory and is dropped
+  when the meeting ends; a steady pill on the island shows it's listening. Hover or tap the pill for **Pause** /
+  **Resume** (nothing is heard meanwhile; the transcript says how long it was paused; Claude's conversation stays) and
+  **Stop**.
   **Recording and notes** (off by default; Settings → Voice commands → Recording): *Record meetings* also saves both
   sides' audio, screenshots of the meeting window when it changes, and the transcript, in Orbit Notes under
   `Meetings/<date> <time> <title>/`. The island first offers a consent message to copy into the meeting's chat, and with
-  *Ask before recording* (on by default) nothing is saved until you press **Start recording**; **Skip** deletes it.
-  After a meeting with at least a minute of speech, Claude Code writes notes (summary, decisions, action items, open
+  *Ask before recording* (on by default, the question waits up to a minute) nothing is saved until you press **Start
+  recording**; **Skip** deletes it. Once recording, the message shows for 3 s and the pill keeps **Copy** for it, with
+  **Pause** / **Resume** (nothing is written; the audio leaves the pause out) and **Stop**.
+  After a meeting with at least a minute of speech, Claude Code writes notes with the chosen model (summary, decisions, action items, open
   questions) that Orbit saves as `notes.md`, with "Meeting notes saved" and **Open** on the island. Audio and
   screenshots are deleted after 30 days by default (*Delete recordings after*); the notes stay.
 
@@ -181,9 +192,9 @@ The call itself always stays on the phone. Answering on the PC answers on the ph
 - Remote dial or SMS asks on the phone unless you started it at the PC itself [Phone]
 - Off by default: Settings → Calls & SMS on the phone, after a disclosure screen [Phone]
 
-## Screen view and control (Labs)
+## Screen view and control
 
-Turned on in Settings → Labs. Each session asks on the viewed PC (Allow / Deny, optional "Always allow") and a
+Turned on in Settings → Screen sharing. Each session asks on the viewed PC (Allow / Deny, optional "Always allow") and a
 banner shows while shared. Never over Bluetooth.
 
 - View and control another PC from a PC: window, full screen, monitor picker, quality, view only, keyboard
@@ -235,8 +246,8 @@ Details: [NOTES.md](NOTES.md).
 
 - `orbit mcp`: an MCP server for Claude Code, Codex and other local agents. Tools: `notify`, `island`, `alert`,
   `ask`, `get_answer`, `report`, `call_me`, `presence`, `calibrate_presence`, `reach_me`, and the Notes tools
-  (`notes_*`, `db_*`, `files_put`, `files_get`). The first use asks you to Allow "Orbit MCP" once; Settings → Notes →
-  For AI agents shows it connected, with Revoke ([PROTOCOL.md](PROTOCOL.md) 40) [PC]
+  (`notes_*`, `db_*`, `files_put`, `files_get`). The first use asks you to Allow "Orbit MCP" once; Settings → AI agents →
+  *Orbit MCP connection* shows it connected, with Revoke ([PROTOCOL.md](PROTOCOL.md) 40) [PC]
 - Orbit and Forge are separate apps. With Forge installed, agents ask their questions through Forge's `ask` and
   Orbit's `ask` is not offered; "Questions from AI agents: Always Orbit" keeps them in Orbit [PC]
 - Agent calls (`call_me`) are priority calls: they ring through Silent and Do Not Disturb, at most a few an hour;
@@ -252,7 +263,7 @@ Details: [NOTES.md](NOTES.md).
   (started, needs you, finished, steps); you approve in the agent ([PROTOCOL 42.5](PROTOCOL.md)) [PC]
 - Agents on other machines: `orbit agent-pair <pc> <code>` on a server, VM, laptop or Raspberry Pi of your tailnet
   (no Orbit app there), then `orbit mcp --remote <pc>` / `orbit hook --remote <pc>`. Agent-only token, pinned to that
-  machine; per machine: may ring my phone, Orbit Notes; last used, remove (Settings → Notes → For AI agents)
+  machine; per machine: may ring my phone, Orbit Notes; last used, remove (Settings → AI agents)
   ([PROTOCOL 46](PROTOCOL.md)) [PC]
 - Running now: the agent sessions Orbit hears from (hooks and MCP), with working / needs you / done, at the top of
   the Agent inbox; each hook session's last 20 steps (your prompts, the tools that ran: one line each, never file
@@ -277,6 +288,10 @@ Details: [NOTES.md](NOTES.md).
 - Quick row of pinned big buttons (keys 1–9); command palette (Ctrl+K or just type) that understands synonyms,
   typos and delays ("shutdown pc in 30") [PC/Phone]
 - Quick search from anywhere: Alt+Space (Windows) or ⌥Space (macOS) [PC]
+- Plain sentences in quick search and the PC's command palette: "set a timer for 25 minutes", "timer for an hour and a
+  half called tea", "put the desk to sleep in half an hour", "lock my laptop", "I'm leaving in 20 minutes", "call mom".
+  What it understood is the top row; Enter runs it. Offline, on the PC. With Ask Claude on, text it doesn't understand
+  can go to Claude (*Ask Claude: …*; the answer shows on the island) [PC]
 - Onboarding and setup checks (Tailscale, firewall, permissions); What's new; keyboard shortcuts [PC/Phone]
 - Android: every permission on first run's first page (and Settings → Permissions) with Allow all, each optional, under the privacy line (what leaves the phone: docs/TRANSPARENCY.md); no tab asks by itself later [Phone]
 - Theme System / Dark / Light and an accent colour; reduced motion [All]

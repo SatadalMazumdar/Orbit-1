@@ -5,10 +5,8 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,8 +23,8 @@ import (
 // its own voice detector and is cut into stretches (voice.Cutter); one worker reads them in order with the chosen
 // speech model (the light one commands use, or the heavy one the listener has loaded too: voice_heavy.go) into a
 // voice.Transcript. When the owner asks ("Orbit, answer that", the quick launcher's hotkey, the API, Settings' button)
-// the last few minutes go to Claude Code like a question (voice_claude.go), and the answer shows on the island's answer
-// card, never read aloud.
+// the meeting's own Claude session (meet_session.go) gets what was said since its last turn, and the answer shows on
+// the island's answer card, never read aloud.
 //
 // Never on after a restart: it is started by hand, or when a call app holds the microphone (voice_call.go: by
 // itself, or when its offer is taken), and stops when asked (or cancelled on the island), when the call that started it ends, after 10
@@ -34,13 +32,15 @@ import (
 // by hand (none starts in gaming mode: gaming.go) and when Orbit stops. The
 // transcript is in memory only (unless the meeting is recorded, PROTOCOL 49.9: voice_record.go): never written to disk
 // and never logged (the log says that a meeting started or stopped and how many lines it had); a stopped meeting's
-// transcript is dropped. Its words leave the PC only when the owner asks for an answer, and then only the excerpt sent
-// to Claude Code (and a recorded meeting's transcript for its notes).
+// transcript is dropped. Its words leave the PC only to the meeting's Claude session while asking Claude is on: the
+// new lines with each of its turns, and what its meeting tools read (and a recorded meeting's transcript for its
+// notes).
 //
 //	POST   /api/voice/meeting                 (local) {on} → GET /api/voice (its meeting)
 //	POST   /api/voice/meeting/answer          (local) asks Claude what to say → 202 {ok}
 //	POST   /api/voice/meeting/record          (local) {on}: start recording it, or skip (voice_record.go)
 //	POST   /api/voice/meeting/toggle          (local) {record?}: as the meeting shortcuts do (meeting_keys.go)
+//	POST   /api/voice/meeting/pause, …/resume (local) pauses it (and its recording) from the island (voice_pause.go)
 
 const (
 	meetCardFor    = 3 * time.Second        // "Meeting: listening" / "Meeting ended"
@@ -73,24 +73,9 @@ func (v *voiceState) meetPillNow() *platform.IslandMini {
 
 var errMeetWindows = errors.New("listening to a meeting needs Windows or a Mac")
 
-// The instructions that go with a meeting's words (on stdin, as the question; meetLook is filled with where to look).
-const (
-	meetAsk = `This is a live meeting I'm in. The lines below were written down by a speech model on my PC as people ` +
-		`spoke, so they may contain mishearings. "Me" is me; "Them" is everyone else. Find the latest question or request ` +
-		`put to me and give what I can say in reply: one to three short, plain sentences in the first person, ready to say. ` +
-		`%s If they don't have it, give a safe, general answer I can build on, one that commits me to nothing that may be ` +
-		`false; never invent facts, numbers, dates or names. If there is no clear question, give the single most useful ` +
-		`fact for the topic being discussed. No Markdown.`
-	meetAskMore = `Again, give what I can say now, the same way: one to three short, plain sentences in the first person, ` +
-		`%s never invent facts, numbers, dates or names; no Markdown.`
-	meetContext = `I'm in a live meeting. For context, the lines below were written down by a speech model on my PC as ` +
-		`people spoke (they may contain mishearings; "Me" is me, "Them" is everyone else).`
-	meetLookNotes = `Look for the answer in my Orbit notes first (the folder %s), then in the files in this folder.`
-	meetLookHere  = `Look for the answer in the files in this folder.`
-	// meetMine comes before the owner's own instructions (config voice.meeting.instructions), with every answer and
-	// the notes
-	meetMine = `My own instructions for meetings:`
-)
+// meetMine comes before the owner's own instructions (config voice.meeting.instructions) with a recorded meeting's
+// notes (a meeting's session has them in its skill: meet_skill.go).
+const meetMine = `My own instructions for meetings:`
 
 // meetState is the meeting's part of voiceState.
 type meetState struct {
@@ -117,6 +102,7 @@ type meetRun struct {
 	done   sync.WaitGroup // the clock and the worker
 	wake   chan struct{}
 	rec    *meetRec // recording it (voice_record.go); nil: it isn't
+	hold   meetHold // paused from the island (voice_pause.go)
 
 	// the microphone: fed on the listener's goroutine (meetMic)
 	micMu  sync.Mutex
@@ -131,7 +117,7 @@ type meetRun struct {
 	t       voice.Transcript
 	wait    voice.Backlog
 	sound   bool       // the PC's sound is heard
-	sent    claudeConv // the conversation the transcript was last sent to …
+	sent    claudeConv // the conversation the transcript was last sent to (its session) …
 	sentSeq int        // … up to this line
 }
 
@@ -171,6 +157,8 @@ func (v *voiceState) meetBeginRec(call string, record bool) error {
 		return errors.New("Orbit is paused")
 	case !c.Voice.Enabled:
 		return errors.New("Turn on voice commands first")
+	case v.voiceHeld(): // the microphone was let go (voice_pause.go)
+		return errVoiceHeld
 	}
 	m := &v.meet
 	m.mu.Lock()
@@ -213,6 +201,7 @@ func (v *voiceState) meetBeginRec(call string, record bool) error {
 		logf("voice: %s", r.why)
 	}
 	v.recOffer(r)
+	v.meetSessBegin(r) // its Claude session (meet_session.go)
 	return nil
 }
 
@@ -248,8 +237,10 @@ func (v *voiceState) meetStop(why string) bool {
 	if r == nil {
 		return false
 	}
+	v.meetSessEnd() // its Claude session (meet_session.go)
 	r.cancel()
 	r.done.Wait()
+	r.holdStop()   // stopped while paused: the pause counts like any other (voice_pause.go)
 	r.micMu.Lock() // the listener may be feeding it
 	r.closed = true
 	r.micVAD.Close()
@@ -325,7 +316,7 @@ func (v *voiceState) meetMic(pos, n int) *meetRun {
 	}
 	r.micMu.Lock()
 	defer r.micMu.Unlock()
-	if r.closed {
+	if r.closed || r.held() { // paused: it hears nothing (voice_pause.go)
 		return nil
 	}
 	if gap := r.pos() - n - r.mic.Pos(); gap > voice.Rate/2 {
@@ -384,8 +375,12 @@ func (r *meetRun) clock(ctx context.Context) {
 			st = nil
 		}
 	}
+	defer func() { // the capture may have been stopped and started again by a pause
+		if st != nil {
+			st.Stop()
+		}
+	}()
 	if st != nil {
-		defer st.Stop()
 		if vad, err := r.eng.Detector(); err == nil {
 			defer vad.Close()
 			them = &voice.Cutter{VAD: vad, Who: voice.Them, Out: r.queue}
@@ -401,6 +396,8 @@ func (r *meetRun) clock(ctx context.Context) {
 	tick := time.NewTicker(meetTick)
 	defer tick.Stop()
 	flushed := 0 // the recording's audio was written out at this clock
+	// paused (voice_pause.go): the PC's sound isn't captured, the microphone is let go
+	held := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -414,6 +411,18 @@ func (r *meetRun) clock(ctx context.Context) {
 		case <-tick.C:
 		}
 		now := r.pos()
+		if h := r.held(); h != held {
+			held = h
+			if st, gone = r.holdSound(held, st, them != nil, q); !held && them != nil && st == nil {
+				them = nil // couldn't capture it again: the microphone alone from now on
+				r.mu.Lock()
+				r.sound = false
+				r.mu.Unlock()
+			}
+		}
+		if held {
+			r.holdMic(now)
+		}
 		if them != nil {
 			if due := now - int(meetLag.Seconds()*voice.Rate) - them.Pos(); due > 0 {
 				samples, played := q.take(due)
@@ -426,7 +435,8 @@ func (r *meetRun) clock(ctx context.Context) {
 			r.rec.flush()
 			flushed = now
 		}
-		if why := voice.MeetOver(now, int(max(r.heardMe.Load(), r.heardThem.Load()))); why != "" {
+		heard := max(int(max(r.heardMe.Load(), r.heardThem.Load())), r.quietFrom()) // a pause isn't silence
+		if why := voice.MeetOver(now, heard); why != "" && (!held || why == voice.MeetLongStop) {
 			go r.v.meetStop(why)
 			return
 		}
@@ -511,9 +521,9 @@ func (r *meetRun) work(ctx context.Context) {
 
 // ---- answers --------------------------------------------------------------------------------------------------
 
-// meetAnswer asks Claude what to say ("Orbit, answer that", the API, Settings): the meeting's last few minutes go
-// with a fixed instruction; the answer shows on the island and is never read aloud. A follow-up in the same
-// conversation sends only what was said since. An error is for the caller to show.
+// meetAnswer asks Claude what to say ("Orbit, answer that", the API, Settings): the meeting's session gets what was
+// said since its last turn with the ask; the answer shows on the island and is never read aloud. An error is for the
+// caller to show.
 func (v *voiceState) meetAnswer() error {
 	r := v.meetNow()
 	err := error(nil)
@@ -528,65 +538,27 @@ func (v *voiceState) meetAnswer() error {
 	if err != nil {
 		return err
 	}
-	v.claudeStart(&claudeRun{q: meetAnswerQ, silent: true, stay: meetAnswerStay,
-		send: func(conv claudeConv) string { return r.prompt(conv, "") }})
+	v.claudeStart(&claudeRun{q: meetAnswerQ, silent: true, stay: meetAnswerStay, meeting: true,
+		conv: func() (claudeConv, error) { return v.meetSessFor(r) },
+		send: func(conv claudeConv) string { return r.prompt(conv, meetAnswerAsk, "") }})
 	return nil
 }
 
-// meetQuestion is a question for Claude: while a meeting is on, the meeting so far goes with it and the answer is
-// silent.
+// meetQuestion is a question for Claude: while a meeting is on, it goes to the meeting's session with what was said
+// since its last turn, and the answer is silent.
 func (v *voiceState) meetQuestion(q string) *claudeRun {
 	r := v.meetNow()
 	if r == nil {
 		return &claudeRun{q: q}
 	}
-	return &claudeRun{q: q, silent: true, send: func(conv claudeConv) string { return r.prompt(conv, q) }}
+	return &claudeRun{q: q, silent: true, meeting: true, conv: func() (claudeConv, error) { return v.meetSessFor(r) },
+		send: func(conv claudeConv) string { return r.prompt(conv, "", q) }}
 }
 
 func (r *meetRun) empty() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.t.Lines()) == 0
-}
-
-// prompt is what goes to conv: the meeting's excerpt (only what's new when conv already had it) with the instruction
-// for an answer, or with question q.
-func (r *meetRun) prompt(conv claudeConv, q string) string {
-	r.mu.Lock()
-	after := 0
-	if conv == r.sent {
-		after = r.sentSeq
-	}
-	text, last := r.t.Excerpt(r.pos(), after)
-	r.sent, r.sentSeq = conv, last
-	r.mu.Unlock()
-	var b strings.Builder
-	if in := strings.TrimSpace(r.v.s.cfg.Get().Voice.Meeting.Instructions); in != "" {
-		b.WriteString(meetMine + "\n" + in + "\n\n")
-	}
-	look := meetLookHere
-	if d := r.v.notesDir(); d != "" {
-		look = fmt.Sprintf(meetLookNotes, d)
-	}
-	switch {
-	case after == 0 && q == "":
-		b.WriteString(fmt.Sprintf(meetAsk, look) + "\n\n" + text)
-	case q == "":
-		b.WriteString("The meeting went on. ")
-		if text == "" {
-			b.WriteString("Nothing new was said since your last answer.")
-		} else {
-			b.WriteString("New lines since your last answer:\n\n" + text)
-		}
-		b.WriteString("\n\n" + fmt.Sprintf(meetAskMore, look))
-	case text == "":
-		b.WriteString(q)
-	case after == 0:
-		b.WriteString(meetContext + " " + look + "\n\n" + text + "\n\nMy question: " + q)
-	default:
-		b.WriteString("The meeting went on. New lines:\n\n" + text + "\n\nMy question: " + q)
-	}
-	return b.String()
 }
 
 // ---- API (local) ---------------------------------------------------------------------------------------------------
@@ -605,6 +577,9 @@ type meetView struct {
 	Since     *time.Time `json:"since,omitempty"`
 	Lines     int        `json:"lines"`
 	Dropped   int        `json:"dropped"` // stretches dropped because reading fell behind
+	// paused from the island (voice_pause.go), and since when
+	Paused   bool       `json:"paused"`
+	PausedAt *time.Time `json:"pausedSince,omitempty"`
 	// recording (PROTOCOL 49.9): the settings, where recordings go, and this meeting's
 	Record       bool   `json:"record"`
 	Ask          bool   `json:"ask"`                 // wait for Start recording (voice.meeting.askOff unset)
@@ -649,6 +624,8 @@ func (v *voiceState) meetView() meetView {
 	if r != nil {
 		since := r.start
 		mv.On, mv.Call, mv.Reading, mv.Note, mv.Since = true, r.call, r.model, r.why, &since
+		mv.PausedAt = r.heldSince()
+		mv.Paused = mv.PausedAt != nil
 		r.mu.Lock()
 		mv.Sound, mv.Lines, mv.Dropped = r.sound, len(r.t.Lines()), r.wait.Dropped
 		r.mu.Unlock()

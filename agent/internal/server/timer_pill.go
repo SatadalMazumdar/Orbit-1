@@ -18,8 +18,9 @@ var islandMiniSet = platform.SetIslandMini
 // pushTimerPill gives the island the pill for the timers and focus now (nil = neither). While Orbit listens to a
 // meeting (PROTOCOL 49.8) the pill says so instead, whatever island.timerPill says: the owner must always see it.
 func (s *Server) pushTimerPill() {
-	if s.voice().meetOn() {
-		islandMiniSet(s.voice().meetPillNow()) // listening, or recording (PROTOCOL 49.8, 49.9)
+	s.voice().controls() // the island's controls for a meeting or voice commands (voice_pause.go)
+	if p := s.voice().steadyPill(); p != nil {
+		islandMiniSet(p) // listening, recording or paused (PROTOCOL 49.8, 49.9, 49.12)
 		return
 	}
 	st := s.p25()

@@ -5,7 +5,6 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -84,8 +83,10 @@ func newMeetEnv(t *testing.T, texts map[int]string) *meetEnv {
 		meetSupported, voiceLoad, meetLoopback, meetHasOutput, heavyLoad, heavyInstalled, heavyInstall, islandMiniSet, meetTick =
 			oldSup, oldLoad, oldLoop, oldOut, oldHeavy, oldHeavyIn, oldInstall, oldMini, oldTick
 		voice.MeetQuiet, voice.MeetLongest, heavySupported, heavyWait, hotkeyNow = oldQuiet, oldLongest, oldHeavySup, oldWait, oldHot
+		meetPrepOn = true
 	})
 	meetSupported, heavySupported = func() bool { return true }, func() bool { return true }
+	meetPrepOn = false // the session's silent first turn: TestMeetSession
 	voiceLoad = func() (voiceEngine, error) { return me.eng, nil }
 	meetHasOutput = func() bool { return true }
 	meetLoopback = func(on func([]byte)) (audio.Stream, error) {
@@ -302,9 +303,9 @@ func TestVoiceMeetingAPI(t *testing.T) {
 }
 
 // The whole way: the microphone (through the listener, which still runs commands) and the PC's sound make the
-// transcript, Me and Them in the order said, commands left out; "answer that" sends it to Claude with the instruction
-// and shows the answer silently for 45 s; the next answer in the same conversation sends only what's new; a question
-// for Claude during the meeting gets the meeting with it.
+// transcript, Me and Them in the order said, commands left out; "answer that" sends it to the meeting's session with
+// the ask and shows the answer silently for 45 s; the next answer in the same session sends only what's new; a
+// question for Claude during the meeting goes to the same session with the new lines.
 func TestVoiceMeetingListen(t *testing.T) {
 	me := newMeetEnv(t, map[int]string{1: "I can take that one.", 2: "Orbit, volume up", 3: "Can you take the release?"})
 	claudeStay = 50 * time.Millisecond // an answer's usual stay; a meeting's is meetAnswerStay
@@ -333,7 +334,7 @@ func TestVoiceMeetingListen(t *testing.T) {
 	}
 	meetWait(t, "the answer", func() bool { c, _ := me.card(claudeCardID); return c.Text == "Four." })
 	q := me.conv(0).questions()
-	if len(q) != 1 || q[0] != fmt.Sprintf(meetAsk, meetLookHere)+"\n\n"+strings.Join(want, "\n") {
+	if len(q) != 1 || q[0] != meetNewLines+"\n\n"+strings.Join(want, "\n")+"\n\n"+meetAnswerAsk {
 		t.Fatalf("asked %q", q)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -348,7 +349,7 @@ func TestVoiceMeetingListen(t *testing.T) {
 
 	me.v.meetAnswer()
 	meetWait(t, "the next answer", func() bool { return len(me.conv(0).questions()) == 2 })
-	if q := me.conv(0).questions()[1]; !strings.Contains(q, "Nothing new was said since your last answer.") || strings.Contains(q, "take") {
+	if q := me.conv(0).questions()[1]; q != meetNoLines+"\n\n"+meetAnswerAsk {
 		t.Fatalf("asked %q", q)
 	}
 	meetWait(t, "the answer ends", func() bool { return !me.v.claudeBusy() })
@@ -359,15 +360,15 @@ func TestVoiceMeetingListen(t *testing.T) {
 	r.mu.Unlock()
 	me.v.claudeAsk("when is the release?")
 	meetWait(t, "the question", func() bool { return len(me.conv(0).questions()) == 3 })
-	if q := me.conv(0).questions()[2]; q != "The meeting went on. New lines:\n\nThem: Friday works for us.\n\nMy question: when is the release?" {
+	if q := me.conv(0).questions()[2]; q != meetNewLines+"\n\nThem: Friday works for us.\n\nMy question: when is the release?" {
 		t.Fatalf("asked %q", q)
 	}
 	meetWait(t, "the answer ends", func() bool { return !me.v.claudeBusy() })
 	if s := me.speech.spoken(); len(s) != 0 {
 		t.Fatalf("spoken %q", s)
 	}
-	// in a new conversation the meeting goes with the question in full
-	if p := r.prompt(&fakeClaude{}, "who is Them?"); !strings.HasPrefix(p, meetContext+" "+meetLookHere+"\n\n"+want[0]+"\n") ||
+	// a new session gets the meeting's recent lines with its first question
+	if p := r.prompt(&fakeClaude{}, "", "who is Them?"); !strings.HasPrefix(p, meetNewLines+"\n\n"+want[0]+"\n") ||
 		!strings.HasSuffix(p, "Them: Friday works for us.\n\nMy question: who is Them?") {
 		t.Fatalf("prompt %q", p)
 	}
@@ -378,11 +379,11 @@ func TestVoiceMeetingListen(t *testing.T) {
 	// The meeting's words (other people's) went to a conversation without the web; the next plain question gets one
 	// with the web again, never the meeting's.
 	me.v.claudeAsk("what's two and two?")
-	meetWait(t, "a plain question", func() bool { me.mu.Lock(); defer me.mu.Unlock(); return len(me.convs) == 2 })
+	meetWait(t, "a plain question", func() bool { me.claudeEnv.mu.Lock(); defer me.claudeEnv.mu.Unlock(); return len(me.convs) == 2 })
 	meetWait(t, "the answer ends", func() bool { return !me.v.claudeBusy() })
-	me.mu.Lock()
+	me.claudeEnv.mu.Lock()
 	opts := slices.Clone(me.opts)
-	me.mu.Unlock()
+	me.claudeEnv.mu.Unlock()
 	if !opts[0].NoWeb || opts[1].NoWeb || me.conv(0).Alive() {
 		t.Fatalf("meeting conversation NoWeb %v (alive %v), plain one NoWeb %v", opts[0].NoWeb, me.conv(0).Alive(), opts[1].NoWeb)
 	}

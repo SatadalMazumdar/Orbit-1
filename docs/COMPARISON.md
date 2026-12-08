@@ -66,7 +66,7 @@ text box and has no voice.
 | Clipboard | ✓ text and images; Android sends while Orbit is open or from a tile | ✓ text and images | ✓ text and images | ✓ text | ✓ | – (not stated) |
 | Files | ✓ with resume, folders up to 8 GB, queued for offline devices; browse the phone's photos | ✓ with resume | ✓ | ✓ | ✓ | partial: photos |
 | Phone screen on the PC | partial: over your own adb, local dashboard only | ✓ up to 120 fps, phone apps in windows | ✓ | – | ✓ through scrcpy | ✓ some phones |
-| PC screen and control from the phone | ✓ (Labs; the PC asks before each session) | ✓ | ✓ | partial: touchpad and keyboard | – | – |
+| PC screen and control from the phone | ✓ (the PC asks before each session) | ✓ | ✓ | partial: touchpad and keyboard | – | – |
 | One mouse and keyboard across computers | – | – | ✓ | partial: a `shareinputdevices` plugin (not in the README) | – | – |
 | Phone as webcam | partial: camera view in the PC dashboard (Windows) | ✓ | ✓ | – | – | – (not stated) |
 | Phone as microphone | ✓ Windows, with VB-CABLE | ✓ with VB-CABLE | ✓ | – | – | – |

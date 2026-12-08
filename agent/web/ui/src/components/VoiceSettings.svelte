@@ -7,13 +7,14 @@
   import Icon from './Icon.svelte';
   import { answerMeeting, claudeLine, CONSENT_MAX, COST, getMics, getVoice, hotkeyHint, installModel, installNatural,
     installVoice, INSTRUCTIONS_MAX, KEEP_DAYS, learnVoice, mb, meetLine, NATURAL_RAM, naturalLine, promptIntent, putVoice, quoted, rateLabel,
-    recordHint, recordLine, recordMeeting, sampleVoice, sayVoice, setMeeting, SHOTS, shotsHint, SPEAK_RATE, SYNC_WARNING, systemVoice,
+    pauseMeeting, recordHint, recordLine, recordMeeting, sampleVoice, sayVoice, setMeeting, SHOTS, shotsHint, SPEAK_RATE, SYNC_WARNING, systemVoice,
     modelCost, modelState, statusLine, uninstallModel, uninstallNatural, uninstallVoice, type Mic, type Sample, type SpeakEngine, type SpeechModel,
     type SpeechModelView, type MeetShots, type VoicePatch, type VoiceSettings } from '../lib/voice';
   import HoldButton from './HoldButton.svelte';
   import VoiceSetup from './VoiceSetup.svelte';
   import { removeVoice } from '../lib/voicesetup';
   import { MEET_AUTO, meetAuto, meetAutoHint, type MeetAuto } from '../lib/meetauto';
+  import { CLAUDE_MODELS, getClaudeMCP, MODEL_OTHER, modelChoice, modelToSave, putClaudeMCP, toggled, type ClaudeMCP } from '../lib/claudeagent';
   import { api } from '../lib/api';
   import { MEET_KEY_LABEL, meetKeyHint, meetKeysOf, setMeetKey, type MeetKeyAction } from '../lib/meetkeys';
   import { host } from '../lib/session.svelte';
@@ -34,6 +35,7 @@
     load();
     loadMics();
     api('/api/app/shell').then((r) => (shell = r)).catch(() => {}); // the meeting shortcuts (PROTOCOL 49.10)
+    getClaudeMCP().then((m) => (mcp = m)).catch(() => {}); // Claude Code's MCP servers for meetings (PROTOCOL 49.8)
     timer = setInterval(() => { if (!document.hidden && v && (v.enabled || v.status.installing || v.claude.natural.installing || v.models.some((m) => m.installing))) load(); }, 1500);
   });
   onDestroy(() => { clearInterval(timer); stopTraining = true; });
@@ -156,6 +158,33 @@
     catch (err) { el.value = v.claude.dir; toast((err as Error).message, { error: true }); } finally { busy = false; }
   }
 
+  // The model Claude answers with (questions, meeting answers and notes): an alias, or a name typed in (saved when the
+  // field is left; the agent refuses what isn't a model name). Opus is saved as '' (the default).
+  let modelOther = $state(false);
+  const modelSel = $derived(modelOther ? MODEL_OTHER : modelChoice(v?.claude.model ?? ''));
+  function pickModel(e: Event) {
+    const c = (e.currentTarget as HTMLSelectElement).value;
+    modelOther = c === MODEL_OTHER;
+    if (!modelOther) save({ claude: { model: modelToSave(c) } }, `Claude answers with ${CLAUDE_MODELS.find((x) => x.id === c)?.label ?? c}`);
+  }
+  async function saveModel(e: Event) {
+    if (!v) return;
+    const el = e.currentTarget as HTMLInputElement, m = el.value.trim();
+    if (!m || m === v.claude.model) return;
+    busy = true;
+    try { v = await putVoice({ claude: { model: m } }); modelOther = false; toast(`Claude answers with ${m}`); }
+    catch (err) { el.value = v.claude.model; toast((err as Error).message, { error: true }); } finally { busy = false; }
+  }
+
+  // Claude Code's own MCP servers a meeting's Claude may use: none until ticked.
+  let mcp = $state<ClaudeMCP | null>(null);
+  async function tickMCP(name: string, on: boolean) {
+    if (!mcp) return;
+    busy = true;
+    try { mcp = await putClaudeMCP(toggled(mcp, name, on)); toast(on ? `Claude can use ${name} in meetings` : `Claude won’t use ${name} in meetings`); }
+    catch (err) { toast((err as Error).message, { error: true }); } finally { busy = false; }
+  }
+
   // Reading answers aloud: the speed's label follows the slider; it's saved when let go. Test reads a sentence with
   // what's saved.
   let rateDraft = $state<number | null>(null), testing = $state(false);
@@ -231,6 +260,10 @@
   }
   async function answer() {
     try { await answerMeeting(); } catch (e) { toast((e as Error).message, { error: true }); }
+  }
+  async function hold(on: boolean) {
+    busy = true;
+    try { v = await pauseMeeting(on); } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
   }
 
   // The meeting shortcuts (PROTOCOL 49.10): global shortcuts, off until one is picked.
@@ -390,6 +423,20 @@
     <div class="row" id="s-voice-claude-dir"><Icon name="folder" /><span class="grow">Folder<small>Claude Code works here and can read the files in it. Leave it empty for your home folder.</small>
       <input class="input field" value={v.claude.dir} placeholder={v.claude.home || 'Home folder'} maxlength="1024" spellcheck="false"
         aria-label="Folder Claude works in" disabled={busy} onchange={saveDir} /></span></div>
+    <div class="row" id="s-voice-claude-agent"><Icon name="terminal" /><span class="grow">Agent<small>Answers your questions, meeting answers and meeting notes. Codex isn’t supported yet: its tools can’t be limited to reading files the way Claude Code’s can.</small>
+      <select class="input field" aria-label="Agent that answers" value="claude" disabled={busy}>
+        <option value="claude">Claude Code</option>
+        <option value="codex" disabled>Codex (not supported yet)</option>
+      </select></span></div>
+    <div class="row" id="s-voice-claude-model"><Icon name="sparkles" /><span class="grow">Model<small>Opus unless you choose another. Each choice follows the latest model of its kind.</small>
+      <select class="input field" aria-label="Model Claude answers with" value={modelSel} disabled={busy} onchange={pickModel}>
+        {#each CLAUDE_MODELS as m (m.id)}<option value={m.id}>{m.label}{m.id === 'opus' ? ' (default)' : ''}</option>{/each}
+        <option value={MODEL_OTHER}>Another model…</option>
+      </select>
+      {#if modelSel === MODEL_OTHER}
+        <input class="input field" value={modelChoice(v.claude.model) === MODEL_OTHER ? v.claude.model : ''} placeholder="claude-sonnet-4-5" maxlength="64"
+          spellcheck="false" aria-label="Model name" disabled={busy} onchange={saveModel} />
+      {/if}</span></div>
     <div class="row" id="s-voice-claude-follow"><Icon name="mic" /><span class="grow">Keep listening for a follow-up<small>For a few seconds after an answer, ask the next question without saying “Orbit”. The island shows “Listening…” while it waits.</small></span>
       <button type="button" class="switch" role="switch" aria-checked={v.claude.followUp} aria-label="Keep listening for a follow-up" disabled={busy}
         onclick={() => v && save({ claude: { followUp: !v.claude.followUp } })}></button></div>
@@ -439,7 +486,7 @@
         {/if}
       {/if}
     {/if}
-    <div class="row"><Icon name="shield" /><span class="grow"><small>Only what you say after “ask Claude” (or in a follow-up) goes to Claude, through Claude Code on {host.here}. Orbit keeps no copy of your questions or the answers, apart from “Recently heard” above until Orbit restarts, and one line per question in its log.</small></span></div>
+    <div class="row"><Icon name="shield" /><span class="grow"><small>Only what you say after “ask Claude” (or in a follow-up), and during a meeting what Orbit hears of it, goes to Claude, through Claude Code on {host.here}. Orbit keeps no copy of your questions or the answers, apart from “Recently heard” above until Orbit restarts, and one line per question in its log.</small></span></div>
   </div>
 
   <h3 class="label" id="s-voice-meeting">Meetings</h3>
@@ -458,6 +505,7 @@
       {#if recStatus.text}<small class:ok={recStatus.tone === 'ok'} class:err={recStatus.tone === 'err'}>{recStatus.text}</small>{/if}</span>
       {#if v.meeting.recording === 'asking'}<button type="button" class="btn sm primary press" disabled={busy} onclick={() => record(true)}>Start recording</button>{/if}
       {#if v.meeting.recording === 'asking' || v.meeting.recording === 'on'}<button type="button" class="btn sm ghost press" disabled={busy} onclick={() => record(false)}>Skip</button>{/if}
+      {#if v.meeting.on}<button type="button" class="btn sm ghost press" disabled={busy} onclick={() => v && hold(!v.meeting.paused)}>{v.meeting.paused ? 'Resume' : 'Pause'}</button>{/if}
       <button type="button" class="btn sm press" disabled={!v.meeting.on} onclick={answer}>Answer that</button>
       <button type="button" class="switch" role="switch" aria-checked={v.meeting.on} aria-label="Listen to this meeting" disabled={busy}
         onclick={toggleMeeting}></button></div>
@@ -471,11 +519,21 @@
           </select></div>
       {/if}
     {/each}
-    <div class="row"><span class="grow"><small>Say “Orbit, start meeting”, then “Orbit, answer that” when someone asks you something. The answer shows on screen and is not read aloud. Only the last few minutes are sent to Claude, and only when you ask. Claude looks in your Orbit notes first, then in its folder.</small></span></div>
-    <div class="row" id="s-voice-meeting-instructions"><Icon name="edit" /><span class="grow">Instructions for Claude in meetings<small>Who you are, your role, the project, how you like to answer. Sent to Claude before Orbit’s own instructions with every answer and with the notes; never logged.</small>
+    <div class="row"><span class="grow"><small>Say “Orbit, start meeting”, then “Orbit, answer that” when someone asks you something. The answer shows on screen and is not read aloud.</small>
+      <small>With Ask Claude on, Claude follows the whole meeting in one conversation: it reads up on your notes and earlier meetings when the meeting starts, gets what was said every few minutes and with each question, and remembers what you asked. It can read the transcript so far, your earlier recorded meetings and your Orbit notes, but no web pages.</small></span></div>
+    <div class="row" id="s-voice-meeting-instructions"><Icon name="edit" /><span class="grow">Instructions for Claude in meetings<small>Who you are, your role, the project, how you like to answer. Claude gets them when a meeting starts (a change reaches it with your next question) and with the notes; never logged.</small>
       <textarea class="input field" rows="4" maxlength={INSTRUCTIONS_MAX} value={v.meeting.instructions} disabled={busy}
         placeholder="I’m the product manager for Orbit. Answer briefly and never commit me to dates." aria-label="Instructions for Claude in meetings"
         onchange={saveInstructions}></textarea></span></div>
+    {#if mcp && v.claude.found}
+      <div class="row" id="s-voice-meeting-mcp"><Icon name="puzzle" /><span class="grow">Claude Code’s MCP servers in meetings
+        <small>{mcp.servers.length ? 'Claude can use the tools of a ticked server during meetings, to look things up for you. Tick only servers you trust with what’s said in your meetings: Orbit tells Claude never to send or change anything, but can’t stop a server’s tools from doing so. Orbit copies a ticked server’s settings from Claude Code into a private file while the meeting runs.' : mcp.found ? 'Claude Code has no MCP servers of its own on this PC.' : 'Orbit couldn’t read Claude Code’s MCP servers on this PC.'}</small></span></div>
+      {#each mcp.servers as m (m.name)}
+        <div class="row"><Icon name="plug" /><span class="grow">{m.name}</span>
+          <button type="button" class="switch" role="switch" aria-checked={m.on} aria-label={`Claude can use ${m.name} in meetings`} disabled={busy}
+            onclick={() => tickMCP(m.name, !m.on)}></button></div>
+      {/each}
+    {/if}
   </div>
 
   <h3 class="label" id="s-voice-record">Recording</h3>

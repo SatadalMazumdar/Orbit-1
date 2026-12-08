@@ -41,7 +41,8 @@ import (
 const (
 	recCardID     = "voice-record" // consent, Copy / Skip / Start recording
 	recWinCardID  = "voice-record-window"
-	recCardOn     = 20 * time.Second // the card with Copy / Skip once recording runs
+	recConsentFor = 3 * time.Second // the consent card once recording runs (its Copy stays on the controls)
+	recAskFor     = time.Minute     // the question when asking first (it holds the island open; then Record on the controls)
 	recReminder   = "Recording other people usually needs their consent."
 	recFlushEvery = 2 * time.Second
 	recSweepEvery = 6 * time.Hour
@@ -84,6 +85,11 @@ type meetRec struct {
 	shots    shotState
 	stopShot func()         // ends the screenshots (nil = none running)
 	shotDone sync.WaitGroup // the screenshots' goroutine
+	// paused (voice_pause.go): nothing is written; the pauses are left out of the audio
+	held   bool
+	heldAt int      // the meeting's clock when it was paused
+	skip   int      // samples of pauses left out since recording started
+	gaps   [][2]int // those pauses on the meeting's clock, for transcript.md's times
 }
 
 func (m *meetRec) now() int {
@@ -95,14 +101,40 @@ func (m *meetRec) now() int {
 	return m.state
 }
 
-// recording: audio is being written.
-func (m *meetRec) recording() bool { return m.now() == recOn }
+// recording: audio is being written (not paused).
+func (m *meetRec) recording() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.state == recOn && !m.held
+}
+
+// hold pauses the recording at the meeting's clock at (on) or resumes it: the pause is left out of the audio.
+func (m *meetRec) hold(on bool, at int) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case on && !m.held:
+		m.held, m.heldAt = true, at
+	case !on && m.held:
+		m.held = false
+		if from := max(m.heldAt, m.from); (m.state == recOn || m.state == recFailed) && at > from {
+			m.skip += at - from
+			m.gaps = append(m.gaps, [2]int{from, at})
+		}
+	}
+}
 
 // ---- starting, skipping, finishing -----------------------------------------------------------------------------
 
 // recOffer shows the consent card when a recorded meeting starts: with Ask before recording on it waits for Start
-// recording (sticky, until answered or the meeting ends); with it off recording starts now and the card offers
-// Copy / Skip for recCardOn.
+// recording (sticky, until answered, recAskFor or the meeting ends); with it off recording starts now and the card
+// shows the consent message with Copy / Skip for recConsentFor (Copy stays on the meeting's controls).
 func (v *voiceState) recOffer(r *meetRun) {
 	if r.rec == nil {
 		return
@@ -122,12 +154,12 @@ func (v *voiceState) recOffer(r *meetRun) {
 func (v *voiceState) recCard(r *meetRun, asking bool) {
 	consent := v.s.cfg.Get().Voice.Meeting.ConsentText()
 	c := platform.IslandCard{ID: recCardID, Kind: "info", Icon: "mic", Title: "Record this meeting?", Style: platform.CardStyleAnswer,
-		Text: "“" + consent + "” " + recReminder, Accent: "warn", Sticky: true,
+		Text: "“" + consent + "” " + recReminder, Accent: "warn", Sticky: true, Until: time.Now().Add(recAskFor),
 		Buttons: []platform.IslandButton{{ID: "copy", Label: "Copy"}, {ID: "skip", Label: "Skip"}}}
 	if asking {
 		c.Buttons = append(c.Buttons, platform.IslandButton{ID: "start", Label: "Start recording", Primary: true})
-	} else {
-		c.Title, c.Icon, c.Accent, c.Until = "Recording this meeting", "record", "bad", time.Now().Add(recCardOn)
+	} else { // a moment only, never re-armed: the controls keep Copy while it records
+		c.Title, c.Icon, c.Accent, c.Until, c.Sticky = "Recording this meeting", "record", "bad", time.Now().Add(recConsentFor), false
 	}
 	var on func(string)
 	on = func(b string) {
@@ -135,15 +167,11 @@ func (v *voiceState) recCard(r *meetRun, asking bool) {
 			return
 		}
 		switch b {
-		case "copy": // on this PC only: marked private, so clipboard sync and history leave it alone
-			if !v.s.opt.Demo {
-				v.s.clip.remember(clipHash(consent))
-				if err := v.s.setPrivateClip(consent); err != nil {
-					logf("voice: couldn't copy the consent message: %v", err)
-				}
-			}
-			if st := r.rec.now(); st == recAsking || st == recOn && time.Now().Before(c.Until) {
-				v.s.ShowCard(c, on) // a click takes a card away: put it back
+		case "copy": // on this PC only (recCopy)
+			v.recCopy(r)
+			if r.rec.now() == recAsking { // a click takes a card away: the question comes back, until its own time
+				c.Buttons[0].Label = "Copied"
+				v.s.ShowCard(c, on)
 			}
 		case "skip":
 			v.recSkip(r)
@@ -312,7 +340,7 @@ func (v *voiceState) recFinish(r *meetRun, end int, lines []voice.Line) {
 	}
 	m.state = recEnded
 	var errs []string
-	n := end - m.from // both as long as the meeting, or as the longer one (its clock ran ahead)
+	n := end - m.from - m.skip // both as long as the meeting less its pauses, or as the longer one (its clock ran ahead)
 	for _, t := range []*wavTrack{m.me, m.them} {
 		if t != nil {
 			n = max(n, t.n)
@@ -325,7 +353,7 @@ func (v *voiceState) recFinish(r *meetRun, end int, lines []voice.Line) {
 	}
 	m.me, m.them = nil, nil
 	rec := recDone{dir: m.dir, note: m.note, at: m.at, call: r.call, from: m.from, shots: m.shots.files(), why: m.why,
-		shotsWhy: m.shots.why}
+		shotsWhy: m.shots.why, gaps: slices.Clone(m.gaps)}
 	m.mu.Unlock()
 	if len(errs) > 0 {
 		logf("voice: recording: %s", strings.Join(errs, "; "))
@@ -357,11 +385,19 @@ type recDone struct {
 	shots     []recShot
 	why       string // recording stopped early: why
 	shotsWhy  string // why no screenshot was being taken at the end ("" = they were)
+	// the pauses on the meeting's clock (left out of the audio)
+	gaps [][2]int
 }
 
-// stamp is a line's time since recording started, "mm:ss" (or "h:mm:ss").
+// stamp is a line's time in the audio (since recording started, less the pauses before it), "mm:ss" (or "h:mm:ss").
 func (d *recDone) stamp(at int) string {
-	s := max(0, (at-d.from)/voice.Rate)
+	p := at - d.from
+	for _, g := range d.gaps {
+		if at > g[0] {
+			p -= min(at, g[1]) - g[0]
+		}
+	}
+	s := max(0, p/voice.Rate)
 	if s >= 3600 {
 		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
 	}
@@ -427,14 +463,14 @@ func (m *meetRec) recAudio(me bool, at int, samples []float32) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.state != recOn {
+	if m.state != recOn || m.held {
 		return
 	}
 	t := m.them
 	if me {
 		t = m.me
 	}
-	if err := t.write(at-m.from, samples); err != nil {
+	if err := t.write(at-m.from-m.skip, samples); err != nil { // the pauses left out
 		m.fail(err)
 	}
 }

@@ -53,6 +53,7 @@ export interface VoiceMeeting {
   sound: boolean; note?: string; since?: string; lines: number; dropped: number;
   record: boolean; ask: boolean; consent: string; consentDefault: string; keepDays: number; instructions: string; folder: string;
   recording?: Recording; recordingError?: string; recordingFolder?: string;
+  paused?: boolean; pausedSince?: string; // paused from the island or here (PROTOCOL 49.12)
   shots?: MeetShots; shotsKept?: number; shotsFolder?: string; shotsNote?: string;
 }
 export interface VoiceSettings {
@@ -99,6 +100,8 @@ export const setMeeting = (on: boolean) => post<VoiceSettings>('/api/voice/meeti
 export const answerMeeting = () => post<{ ok: boolean }>('/api/voice/meeting/answer');
 // Recording this meeting: start (as Start recording on the island), or skip (what was recorded is deleted).
 export const recordMeeting = (on: boolean) => post<VoiceSettings>('/api/voice/meeting/record', { on }).then(fill);
+// Pausing this meeting (and its recording): nothing is heard until it's resumed.
+export const pauseMeeting = (on: boolean) => post<VoiceSettings>(`/api/voice/meeting/${on ? 'pause' : 'resume'}`).then(fill);
 export const learnVoice = (samples: Sample[]) =>
   post<{ aliases: string[] }>('/api/voice/learn', { samples: samples.map(({ prompt, heard }) => ({ prompt, heard })) });
 
@@ -153,6 +156,7 @@ export function naturalLine(n: NaturalVoice): { text: string; tone: '' | 'err' }
 // meetLine is the line under "Listen to this meeting".
 export function meetLine(m: VoiceMeeting): { text: string; tone: '' | 'ok' } {
   if (!m.on) return { text: 'Off', tone: '' };
+  if (m.paused) return { text: 'Paused: nothing is heard until you resume', tone: '' };
   const what = m.sound ? 'Me and PC sound' : 'microphone only (PC sound not available)';
   return { text: m.call ? `Listening to the ${m.call} call: ${what}` : `Listening: ${what}`, tone: 'ok' };
 }

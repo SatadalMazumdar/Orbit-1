@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,10 @@ var (
 	FirstWait = 60 * time.Second // no answer started by then: it ends with an error
 	RunMax    = 3 * time.Minute  // an answer still going then is stopped
 )
+
+// InterruptWait is how long an interrupted turn may take to end before the process is ended instead (a variable for
+// tests).
+var InterruptWait = 5 * time.Second
 
 const (
 	maxLine   = 8 << 20 // a longer line of output (a huge file's contents read by a tool) is skipped
@@ -71,10 +76,13 @@ type Proc struct {
 	done  chan struct{} // closed once the process is gone
 	stder *tailWriter
 
+	writeMu sync.Mutex // one line at a time on standard input
+
 	mu      sync.Mutex
 	busy    bool
 	session string
 	closed  bool
+	reqs    int // control requests sent (their ids)
 }
 
 // Start starts Claude Code for a conversation. It gets ready by itself (hooks, settings: a few seconds) and then
@@ -166,6 +174,17 @@ func (p *Proc) SessionID() string {
 // ends the process when ctx ends, when no answer starts within FirstWait or when it runs past RunMax: the
 // conversation is over then, and the next question needs a new Proc.
 func (p *Proc) Ask(ctx context.Context, question string, on func(Line)) (ResultInfo, error) {
+	return p.ask(ctx, question, on, false)
+}
+
+// Turn is Ask for a conversation that outlives its turns (a meeting's session): when ctx ends, or the answer is
+// late, the turn is interrupted and the process stays for the next one. Only a turn that doesn't end within
+// InterruptWait ends the process.
+func (p *Proc) Turn(ctx context.Context, question string, on func(Line)) (ResultInfo, error) {
+	return p.ask(ctx, question, on, true)
+}
+
+func (p *Proc) ask(ctx context.Context, question string, on func(Line), keep bool) (ResultInfo, error) {
 	p.mu.Lock()
 	if p.busy || p.closed {
 		p.mu.Unlock()
@@ -185,8 +204,16 @@ drain: // what came between two answers (status lines)
 			break drain
 		}
 	}
-	if _, err := p.stdin.Write(UserLine(question)); err != nil {
+	if err := p.write(UserLine(question)); err != nil {
 		return ResultInfo{}, p.stopped()
+	}
+	end := func(err error) (ResultInfo, error) { // the turn is given up
+		if keep {
+			p.interrupt()
+		} else {
+			p.Close()
+		}
+		return ResultInfo{}, err
 	}
 	first := time.NewTimer(FirstWait)
 	defer first.Stop()
@@ -195,14 +222,11 @@ drain: // what came between two answers (status lines)
 	for {
 		select {
 		case <-ctx.Done():
-			p.Close()
-			return ResultInfo{}, ctx.Err()
+			return end(ctx.Err())
 		case <-first.C:
-			p.Close()
-			return ResultInfo{}, errors.New("Claude didn't answer in time")
+			return end(errors.New("Claude didn't answer in time"))
 		case <-total.C:
-			p.Close()
-			return ResultInfo{}, errors.New("Claude took too long")
+			return end(errors.New("Claude took too long"))
 		case l, ok := <-p.lines:
 			if !ok {
 				return ResultInfo{}, p.stopped()
@@ -221,6 +245,48 @@ drain: // what came between two answers (status lines)
 			first.Stop()
 			if on != nil {
 				on(l)
+			}
+		}
+	}
+}
+
+// write writes a line to standard input.
+func (p *Proc) write(line []byte) error {
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	_, err := p.stdin.Write(line)
+	return err
+}
+
+// interrupt stops the turn being answered and waits for its end: its result and the request's answer, in either
+// order (a turn that ended just before the request still says so first). One that doesn't end in time, or a process
+// that goes away, is ended.
+func (p *Proc) interrupt() {
+	p.mu.Lock()
+	p.reqs++
+	id := "orbit-" + strconv.Itoa(p.reqs)
+	p.mu.Unlock()
+	if p.write(InterruptLine(id)) != nil {
+		p.Close()
+		return
+	}
+	t := time.NewTimer(InterruptWait)
+	defer t.Stop()
+	for res, ack := false, false; !res || !ack; {
+		select {
+		case <-t.C:
+			p.Close()
+			return
+		case l, ok := <-p.lines:
+			if !ok {
+				p.Close()
+				return
+			}
+			switch {
+			case l.Kind == Result:
+				res = true
+			case l.Kind == Control && l.Request == id:
+				ack = true
 			}
 		}
 	}

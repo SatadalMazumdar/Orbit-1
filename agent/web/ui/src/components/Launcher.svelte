@@ -210,6 +210,7 @@
 
   async function enter() {
     if (checking) await checking; // a session that relocked while hidden shows the PIN field, not a device error
+    if (session.view === 'app') await pal.settle(); // a sentence typed fast: what the agent understands of it (PROTOCOL 49.11)
     if (session.view === 'app') runAt(pal.sel);
   }
 
@@ -348,7 +349,7 @@
   </div>
   {#if session.view === 'app'}
     <PaletteList {pal} id="lr-list" opt="lo" lg {busy} bind:list={listEl} onrun={runAt}
-      empty={pal.q.trim() ? `Nothing matches “${pal.q.trim()}”.` : 'Try “lock laptop”, “sleep desk in 30”, “timer 25 tea” or “clip”.'} />
+      empty={pal.q.trim() ? `Nothing matches “${pal.q.trim()}”.` : 'Try “set a timer for 25 minutes”, “lock my laptop”, “sleep desk in 30” or “clip”.'} />
   {:else if locked}
     <ul id="lr-list" role="listbox" aria-label="Unlock" class="one">
       {#each lockRows as row, i (row.id)}

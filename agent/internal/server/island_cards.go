@@ -90,7 +90,7 @@ func (s *Server) Cards() []platform.IslandCard {
 }
 
 // cardClicked runs a card's button (the island's host.Card); a dismissal or a button removes the card unless its
-// handler shows it again.
+// handler shows it again, or it's Quiet (controls).
 func (s *Server) cardClicked(id, button string) {
 	st := s.cardState()
 	st.mu.Lock()
@@ -98,7 +98,9 @@ func (s *Server) cardClicked(id, button string) {
 	var on func(string)
 	if i >= 0 {
 		on = st.list[i].on
-		st.list = slices.Delete(st.list, i, i+1)
+		if !st.list[i].card.Quiet { // controls stay: their handler updates them
+			st.list = slices.Delete(st.list, i, i+1)
+		}
 	}
 	st.mu.Unlock()
 	s.pushCards()

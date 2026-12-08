@@ -46,8 +46,8 @@ pane of System Settings); nothing waits for them. Otherwise macOS asks the first
 | Bluetooth | listing accessories, the Bluetooth link to the phone | Accessories don't show; no Bluetooth link |
 | Automation → System Events | first shutdown / restart / log out from another device | Those three actions |
 | Automation → Music, Spotify | first media read or control while that app runs | Media info and controls for it |
-| Accessibility | first Lock (and Labs screen control) | Lock falls back to display sleep; remote control |
-| Screen Recording | first Labs screen view, first *Play on <phone>* (the Mac's sound), first meeting | Screen view; the Mac's sound on the phone; the others' side of a meeting |
+| Accessibility | first Lock (and screen control) | Lock falls back to display sleep; remote control |
+| Screen Recording | first screen view, first *Play on <phone>* (the Mac's sound), first meeting | Screen view; the Mac's sound on the phone; the others' side of a meeting |
 | Microphone | first remote mic from this Mac, *Set up voice* (or voice commands turned on) | Remote mic from this Mac; voice commands and meetings hear nothing |
 | Location | first location request (laptops, config `location`) | Location in Find |
 | Local Network (macOS 15+) | first home-network connection, Wake-on-LAN or phone screen over Wi-Fi | Those; Tailscale still works |
@@ -83,7 +83,7 @@ A Developer ID signed build keeps them.
 6. Send a file from the phone (lands in ~/Downloads/Orbit, quarantined); send files from the dashboard (file picker).
 7. Clipboard sync both ways; app lock with Touch ID; a tel: link in Safari (asks before dialling).
 8. Media island and calls: the notch and the invisible pill on each display, opening, controls, a ringing call on
-   every display; Labs screen view/control from a phone.
+   every display; screen view/control from a phone.
 9. Log out of macOS while Orbit runs: logout must not be blocked.
 10. Built but never run (5.0): Settings → Island → *Show the time* (the time beside the notch and on an external
     display, 12/24-hour from System Settings, it ticks on the minute); with Tailscale and Wi-Fi off, the paired phone

@@ -119,6 +119,7 @@ type voiceStatus struct {
 	Listening  bool         `json:"listening"`
 	MicMissing bool         `json:"micMissing,omitempty"` // the chosen microphone isn't connected
 	Gaming     bool         `json:"gaming,omitempty"`     // off for gaming mode until it ends (gaming.go)
+	Paused     bool         `json:"paused,omitempty"`     // paused from the island until resumed or a restart (voice_pause.go)
 	Error      string       `json:"error,omitempty"`
 	Last       *voiceHeard  `json:"last,omitempty"`
 	Recent     []voiceHeard `json:"recent,omitempty"` // the last few things said to Orbit, newest first
@@ -231,6 +232,8 @@ func (s *Server) startVoice(ctx context.Context) {
 		if !new.Voice.Enabled && old.Voice.Enabled { // a meeting needs the listener (PROTOCOL 49.8)
 			go v.meetStop("voice turned off")
 		}
+		// a pause ends with the setting; the island's controls follow (voice_pause.go)
+		go v.voiceHoldConfig(old, new)
 		if new.Privacy.Paused(s.opt.Now()) && !old.Privacy.Paused(s.opt.Now()) { // PROTOCOL 48: nothing listens for Orbit then
 			go v.meetStop("Orbit paused")
 		}
@@ -264,7 +267,7 @@ func (v *voiceState) manage(ctx context.Context) {
 		key := c.Key()
 		rest := v.gameRest() // gaming mode: nothing listens or stays loaded (gaming.go)
 		switch {
-		case key != "" && (rest || !voice.Installed(voiceDir())):
+		case key != "" && (rest || !voice.Installed(voiceDir()) || v.micHeld()): // paused: the microphone is let go (voice_pause.go)
 			key = ""
 		case key != "" && c.Heavy() && heavyInstalled(c.Speech()): // the chosen model was installed: the listener loads it
 			key += "\x00installed"
@@ -282,6 +285,7 @@ func (v *voiceState) manage(ctx context.Context) {
 				stop = func() { cancel(); <-done }
 			}
 		}
+		v.controls() // the island's controls follow (voice_pause.go)
 		select {
 		case <-ctx.Done():
 			stop()
@@ -629,7 +633,12 @@ func (s *Server) voiceRing(on bool) (string, error) {
 // voiceAction runs an action through POST /api/devices/{id}/action's handler as voicePeer: the same routing,
 // validation and permission check as any other caller.
 func (s *Server) voiceAction(id, action string) (string, error) {
-	body, _ := json.Marshal(model.ActionRequest{Action: action})
+	return s.voiceActionIn(id, action, 0)
+}
+
+// voiceActionIn is voiceAction delaySec later (a delayable action, PROTOCOL 4.1; a plain sentence, 49.11).
+func (s *Server) voiceActionIn(id, action string, delaySec int) (string, error) {
+	body, _ := json.Marshal(model.ActionRequest{Action: action, DelaySec: delaySec})
 	ctx, cancel := context.WithTimeout(auth.WithPeer(context.Background(), voicePeer()), voiceActWait)
 	defer cancel()
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "/api/devices/"+url.PathEscape(id)+"/action", bytes.NewReader(body))

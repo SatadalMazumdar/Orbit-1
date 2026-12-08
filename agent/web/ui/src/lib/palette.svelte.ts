@@ -8,10 +8,11 @@
 // launcher can wait for the outcome; the palette ignores it.
 // Construct it while a component initialises: its effects (debounced searches) belong to that component.
 import { agents } from './agentmsg.svelte'; // docs/NOTES.md 6
-import { api, enc, post } from './api';
+import { api, enc, post, type ApiError } from './api';
 import { clipPalItems, clipQuery, fetchClips, type Clip } from './clips';
 import { parseCommand } from './core';
-import { contactQuery, delayHint, palItems, type Contact, type PalItem } from './palette';
+import { contactQuery, delayHint, palItems, type Contact, type PalCtx, type PalItem } from './palette';
+import { callQuery, normIntent, saidHint, saidItems, withSaid, type IntentAnswer } from './intent'; // plain sentences (PROTOCOL 49.11)
 import { host } from './session.svelte';
 import { callAct, defaultPhone, devices, extra, loadDevices, media, mods, openLatestShot, run, runScene, selfId, sendClip, takeShot } from './store.svelte';
 import { rollForward, timerTitle } from './timers'; // --- timers/focus (PROTOCOL 25) ---
@@ -23,7 +24,7 @@ import { toggleGaming } from './shortcuts.svelte'; // gaming mode (PROTOCOL 18.1
 import { gamingText } from './devices';
 import { toggleMeet } from './meetkeys'; // the meeting shortcuts' actions (PROTOCOL 49.10)
 import type { Device } from './types';
-import type { Sheet } from './ui.svelte';
+import { toast, type Sheet } from './ui.svelte';
 
 export interface PaletteHost {
   device: (id: string) => unknown; // open a device's view
@@ -38,6 +39,8 @@ export class PaletteState {
   clipMode = $state(false); // Ctrl+Shift+V: the results are the clipboard history
   contacts = $state<{ q: string; items: Contact[] } | null>(null);
   clipRes = $state<{ q: string; items: Clip[] } | null>(null);
+  said = $state.raw<IntentAnswer | null>(null); // what the agent understood of a query (GET /api/intent)
+  saidOff = false; // an agent without GET /api/intent: don't ask again
   h: PaletteHost;
 
   constructor(h: PaletteHost, init = '') {
@@ -46,8 +49,8 @@ export class PaletteState {
     loadPrivacy(); // the Privacy mode and Pause commands (also in the quick launcher's own window)
     $effect(() => { void this.items.length; if (this.sel >= this.items.length) this.sel = Math.max(0, this.items.length - 1); });
     $effect(() => {
-      // contacts come from the phone's cached list on the agent (debounced)
-      const cq = contactQuery(parseCommand(this.q).text), phone = this.phone;
+      // contacts come from the phone's cached list on the agent (debounced); "can you call mom" asks for "mom"
+      const cq = callQuery(this.saidNow) || contactQuery(parseCommand(this.q).text), phone = this.phone;
       if (!phone || cq.length < 2 || /^\+?[\d\s\-().]+$/.test(cq) || this.contacts?.q === cq) return;
       const id = phone.id;
       const t = window.setTimeout(async () => {
@@ -58,6 +61,14 @@ export class PaletteState {
           this.contacts = { q: cq, items: list };
         } catch { this.contacts = { q: cq, items: [] }; }
       }, 160);
+      return () => clearTimeout(t);
+    });
+    // plain sentences (PROTOCOL 49.11): what the agent understands of the query, a moment after typing stops. The
+    // rows never wait for it; an answer for an older query is dropped.
+    $effect(() => {
+      const q = this.q.trim();
+      if (!q || q.length > 2000 || this.clipQ != null || this.saidOff || this.said?.q === q) return; // 2000: Ask Claude’s most
+      const t = window.setTimeout(() => this.fetchSaid(q), 90);
       return () => clearTimeout(t);
     });
     // --- clipboard history (PROTOCOL 27) ---
@@ -122,7 +133,7 @@ export class PaletteState {
     return run(d, a, x, { toast: true });
   };
 
-  base: PalItem[] = $derived(palItems(this.q, {
+  ctx: PalCtx = $derived({
     devices: devices(), selfId: selfId(), here: host.Here, scenes: extra.scenes || [], ringing: extra.ringing, phone: this.phone, contacts: this.contacts, act: this.act, latestShot: openLatestShot,
     settings: this.settings,
     openDevice: (d) => this.h.device(d.id), runScene: (s) => runScene(s),
@@ -133,19 +144,47 @@ export class PaletteState {
       active: tf.timers.map((t) => rollForward(t, Date.now())).filter((t) => t.state !== 'done').map((t) => ({ id: t.id, title: timerTitle(t) })),
     } : null,
     leave: lv.ok ? { on: !!lv.plan, start: (m) => startLeave(m), cancel: cancelLeave } : null, // leave prep (lib/leave.svelte.ts)
-  }, mods().screen && mods().remote, mods().screen));
-  hint = $derived(delayHint(this.q));
+  });
+  base: PalItem[] = $derived(palItems(this.q, this.ctx, mods().screen && mods().remote, mods().screen));
+  // plain sentences (PROTOCOL 49.11): the agent's answer while it's for the query in the field
+  saidNow = $derived(this.said && this.said.q === this.q.trim() ? this.said : null);
+  saidRows: PalItem[] = $derived(saidItems(this.saidNow, this.ctx, {
+    remote: mods().screen && mods().remote, shots: mods().screen,
+    meet: host.os !== 'linux' ? (record) => toggleMeet(record) : null,
+    answer: host.os !== 'linux' ? () => post('/api/voice/meeting/answer').catch(() => {}) : null,
+    ask: (text) => post('/api/intent/ask', { text }).catch((e) => toast((e as Error).message, { error: true })),
+  }));
+  hint = $derived(delayHint(this.q) || saidHint(this.saidNow));
 
   // --- clipboard history (PROTOCOL 27): "clip …" / "v …", or Ctrl+Shift+V switches the results to clips ---
   clipQ = $derived(this.clipMode ? this.q.trim() : clipQuery(this.q));
-  items: PalItem[] = $derived(this.clipQ == null ? this.base
+  items: PalItem[] = $derived(this.clipQ == null ? withSaid(this.base, this.saidRows)
     : clipPalItems(this.clipRes?.q === this.clipQ ? this.clipRes.items : [], { here: host.Here, copy: (c) => this.h.copy(c), open: () => this.h.sheet('clips', this.clipQ ?? '') }));
+
+  // fetchSaid asks the agent what it understands of q (GET /api/intent); the answer stands only while q is the query.
+  // Rows it puts on top move the choice down with them, so the row chosen meanwhile stays chosen.
+  async fetchSaid(q: string) {
+    try {
+      const r = await api(`/api/intent?q=${enc(q)}`, { timeout: 4000, raw: true });
+      if (this.q.trim() !== q) return;
+      const had = new Set(this.items.map((i) => i.id));
+      this.said = normIntent(q, r);
+      const k = this.items.findIndex((i) => had.has(i.id));
+      if (this.sel > 0 && k > 0) this.sel += k;
+    } catch (e) { if ((e as ApiError).status === 404) this.saidOff = true; }
+  }
+  // settle: Enter on an empty list (a sentence typed fast) waits for what the agent understands of it.
+  async settle() {
+    const q = this.q.trim();
+    if (this.items.length || !q || this.saidOff || this.saidNow || this.clipQ != null) return;
+    await this.fetchSaid(q);
+  }
 
   // typed: the query changed (the input's oninput).
   typed() { this.sel = 0; this.confirm = ''; }
   hover(i: number) { if (this.sel !== i) { this.sel = i; this.confirm = ''; } }
   // reset: a fresh search (the launcher, each time it shows).
-  reset() { this.q = ''; this.sel = 0; this.confirm = ''; this.clipMode = false; this.contacts = null; this.clipRes = null; }
+  reset() { this.q = ''; this.sel = 0; this.confirm = ''; this.clipMode = false; this.contacts = null; this.clipRes = null; this.said = null; }
 
   // pick: Enter (or a click) on row i — the item to run, or null: nothing there, or the first Enter on an action
   // that can't be undone (it asks for a second one).

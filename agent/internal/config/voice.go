@@ -22,6 +22,8 @@ const (
 	MaxVoiceTarget  = 600
 	MaxClaudeDir    = 1024
 	MaxClaudeModel  = 64
+	MaxClaudeMCP    = 32 // MCP servers allowed in meetings (VoiceClaude.MCP)
+	MaxClaudeMCPLen = 64 // … each name's length
 	MaxSpeakVoice   = 512
 	MinSpeakRate    = -5 // speak.MinRate..MaxRate: how much slower or faster than normal answers are read
 	MaxSpeakRate    = 5
@@ -200,13 +202,40 @@ type VoiceClaude struct {
 	Enabled    bool   `json:"enabled"`
 	Dir        string `json:"dir,omitempty"`        // the folder Claude works in ("" = the user's home folder)
 	FollowUp   *bool  `json:"followUp,omitempty"`   // listen for a follow-up question after an answer; nil = on
-	Model      string `json:"model,omitempty"`      // "" = Claude Code's own default
+	Model      string `json:"model,omitempty"`      // "" = ClaudeModelDefault; else an alias or a model's full name
 	Speak      *bool  `json:"speak,omitempty"`      // read answers aloud; nil = on
 	SpeakVoice string `json:"speakVoice,omitempty"` // the Windows voice's id ("" = the system's default voice)
 	SpeakRate  int    `json:"speakRate,omitempty"`  // MinSpeakRate..MaxSpeakRate, 0 = normal (both engines)
 	// SpeakEngine reads them: SpeakWindows ("" too) or SpeakNatural
 	SpeakEngine  string `json:"speakEngine,omitempty"`
 	NaturalVoice string `json:"naturalVoice,omitempty"` // the natural voice's id ("F1"…"M5"; "" = F1)
+	// MCP are the user's own Claude Code MCP servers (by name) a meeting's Claude session may use; none by default
+	MCP []string `json:"mcp,omitempty"`
+}
+
+// ClaudeModelDefault is the model Claude answers with when none is chosen: Claude Code's alias for the latest Opus.
+const ClaudeModelDefault = "opus"
+
+// ModelName is the model to pass to Claude Code: Model, else ClaudeModelDefault.
+func (c VoiceClaude) ModelName() string {
+	if c.Model == "" {
+		return ClaudeModelDefault
+	}
+	return c.Model
+}
+
+// ClaudeMCPName reports whether n can be an allowed MCP server's name: what Claude Code's tool names
+// (mcp__<name>__<tool>) can carry, and nothing a command line or a settings file could read as anything else.
+func ClaudeMCPName(n string) bool {
+	if n == "" || len(n) > MaxClaudeMCPLen {
+		return false
+	}
+	for _, r := range n {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 // Natural: the natural voice reads answers (when it's installed).
@@ -221,6 +250,7 @@ func (c VoiceClaude) SpeakOn() bool { return c.Speak == nil || *c.Speak }
 func (c VoiceClaude) clone() VoiceClaude {
 	c.FollowUp = cloneBool(c.FollowUp)
 	c.Speak = cloneBool(c.Speak)
+	c.MCP = slices.Clone(c.MCP)
 	return c
 }
 
@@ -297,6 +327,15 @@ func (v *Voice) fix() (changed bool) {
 	}
 	if len(v.Claude.Model) > MaxClaudeModel {
 		v.Claude.Model, changed = "", true
+	}
+	var mcp []string
+	for _, n := range v.Claude.MCP {
+		if ClaudeMCPName(n) && !slices.Contains(mcp, n) && len(mcp) < MaxClaudeMCP {
+			mcp = append(mcp, n)
+		}
+	}
+	if len(mcp) != len(v.Claude.MCP) {
+		v.Claude.MCP, changed = mcp, true
 	}
 	if len(v.Claude.SpeakVoice) > MaxSpeakVoice {
 		v.Claude.SpeakVoice, changed = "", true

@@ -74,7 +74,7 @@ before 4.9, trust it once more there (PROTOCOL 20.1).
 
 ## 5. Screen view and remote control: the permission prompts
 
-Screen view is in **Settings → Labs**; another device viewing or controlling this PC also needs *Allow screen
+Screen view is in **Settings → Screen sharing**; another device viewing or controlling this PC also needs *Allow screen
 control* on. Each session asks you on this PC first (Allow / Deny), and a notification shows while the screen is
 shared.
 
