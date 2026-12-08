@@ -208,4 +208,13 @@ class VideoTest {
         assertEquals(png, list[0].icon)
         assertEquals("", list[1].icon)
     }
+
+    @Test fun infoHeldAndBlocked() {
+        val held = OrbitJson.decodeFromString<VideoInfo>("""{"fps":30,"held":true}""")
+        assertEquals(true, held.held)
+        assertNull(held.blocked)
+        val old = OrbitJson.decodeFromString<VideoInfo>("""{"fps":30,"blocked":true}""")
+        assertNull(old.held)
+        assertEquals(true, old.blocked)
+    }
 }

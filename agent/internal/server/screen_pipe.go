@@ -242,8 +242,12 @@ func (s *Server) applyInput(p *auth.Peer, tok string, raw []rawEvent) *apiError 
 		vs.FocusWindow(window)
 	}
 	if err := s.inject(s.screenFor(admin), m, evs); err != nil {
-		if vc != nil && errors.Is(err, platform.ErrInputBlocked) {
+		switch {
+		case vc == nil:
+		case errors.Is(err, platform.ErrInputBlocked):
 			vc.blocked.Store(time.Now().UnixNano())
+		case errors.Is(err, platform.ErrPointerHeld):
+			vc.held.Store(time.Now().UnixNano())
 		}
 		return execError(err)
 	}

@@ -78,6 +78,8 @@ func (c *Client) call(op byte, payload []byte) ([]byte, error) {
 		return p, nil
 	case stBlocked:
 		return nil, fmt.Errorf("%w: %s", platform.ErrInputBlocked, p)
+	case stHeld:
+		return nil, fmt.Errorf("%w: %s", platform.ErrPointerHeld, p)
 	default:
 		return nil, errors.New(string(p))
 	}

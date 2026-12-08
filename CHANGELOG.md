@@ -87,6 +87,8 @@ its changes, listed under 4.9.1 below, reach you in 5.0.0 too.
   their own message instead of a timeout. What an iPhone can't do, and why, is listed in the README.
 - **Security fixes** from an audit: a phone's screen over the home Wi-Fi now proves it is the same phone; the phone
   tells unpaired devices nothing but that Orbit is there; the phone link over the home network runs only at home.
+- **A game that holds the pointer.** When a full-screen game (one with an anti-cheat) ignores Orbit's clicks and moves,
+  Orbit notices, stops sending, and the phone says why. Control comes back by itself once the game is closed.
 
 ### Removed
 

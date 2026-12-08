@@ -1141,6 +1141,10 @@ window asks for a session of its own.
   the shared window's title changes; `{"closed":true}` when the shared window closed (the stream goes on with its
   monitor: a config follows). `"blocked":true` in the per-second info (4.1.7) while input was refused in the last 3 s
   (Windows: locked, or an admin window in front of a non-admin Orbit): the viewer tells the user why clicks do nothing.
+  `"held":true` (5.0.0) while input was refused in the last 3 s because a program holds the pointer (Windows: a
+  full-screen game whose anti-cheat drops injected input, though `SendInput` succeeds; see 48.4, "Held pointer"): the
+  viewer says "A game or another program on <PC> is holding the pointer, so Orbit can't control it. Close it there to
+  go on." at most every 20 s. Older viewers ignore it.
   `{"locked":true}` (4.1.7) while the stream waits for the desktop (the PC is locked, or a UAC prompt / secure desktop
   is up; also a stream started then): once when the wait starts, then about every 2 s with the keep-alives. The viewer
   shows "<name> is locked or showing an admin prompt · waiting for it" until the next config or frame.
@@ -3385,6 +3389,18 @@ also sees and answers admin windows and UAC prompts. Off by default; macOS, Linu
   stream for one answers 409 and the viewer uses the basic stream). Each admin session start is logged, and the
   "Can see and control this screen" notice says "as administrator". If the helper can't start or stops, capture and
   input fall back to the normal way (logged); the dashboard's view shows the last error.
+- **Held pointer** (5.0.0, Windows, normal and admin input alike: the check lives in `SendInputEvents`, which the
+  helper runs too). A program that holds the pointer (a full-screen game with a kernel anti-cheat) drops injected
+  input while `SendInput` still reports success. Orbit never tries to get around it (no driver, no virtual device, no
+  other way in); it notices that the pointer doesn't follow and stands down. After an absolute move it remembers the
+  target, and at the start of the next batch (30 ms to 2 s later) reads `GetCursorPos` in the same physical pixels: within
+  3 px is a hit and resets, farther is a miss. 4 misses in a row with the pointer in the same spot (a person moving the
+  real mouse puts it somewhere new each time, which starts over), then one read 40 ms after the next move, make it
+  held. While held, no pointer or key event is sent (only button and key releases, so nothing stays pressed) and input
+  answers with the error (the info record carries `"held":true`); after 5 s the next batch goes out and its absolute
+  move is checked once more, so control comes back by itself once the game is closed. Relative moves and key-only
+  batches carry no target and are never counted. The helper answers a held pointer with status 3 on the pipe; an
+  Orbit older than that reads it as an ordinary error (the pipe version stays 1).
 
 API:
 

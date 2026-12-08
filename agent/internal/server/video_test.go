@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"io"
 	"math/rand/v2"
@@ -636,24 +637,36 @@ func TestVideoStartsLocked(t *testing.T) {
 	}
 }
 
-// Input the OS refuses (an admin window in front): the next info record says so, so the viewer can tell the user.
+// Input the OS refuses (an admin window in front), or refused while a program holds the pointer (a game): the next
+// info record says which, so the viewer can tell the user.
 func TestVideoInputBlocked(t *testing.T) {
-	_, fv, srv, tok := videoEnv(t)
-	fv.fakeScreen.err = platform.ErrInputBlocked
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/screen/stream?fmt=h264&session="+tok, nil)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil || resp.StatusCode != 200 {
-		t.Fatalf("stream: %v %v", resp, err)
+	for _, c := range []struct {
+		err        error
+		field, not string
+	}{{platform.ErrInputBlocked, "blocked", "held"}, {fmt.Errorf("SendInput: %w", platform.ErrPointerHeld), "held", "blocked"}} {
+		_, fv, srv, tok := videoEnv(t)
+		fv.fakeScreen.err = c.err
+		ctx, cancel := context.WithCancel(context.Background())
+		req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/screen/stream?fmt=h264&session="+tok, nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("stream: %v %v", resp, err)
+		}
+		recs := readRecs(resp.Body)
+		nextRec(t, recs, recFrame)
+		r, _ := http.Post(srv.URL+"/api/screen/input?session="+tok, "application/json", strings.NewReader(`{"events":[{"t":"click"}]}`))
+		if r.StatusCode != 500 {
+			t.Fatalf("%s input: %d", c.field, r.StatusCode)
+		}
+		waitUntil(t, func() bool {
+			info := nextRec(t, recs, recInfo).json(t)
+			if info[c.not] != nil {
+				t.Fatalf("%s input reported as %s", c.field, c.not)
+			}
+			return info[c.field] == true
+		})
+		cancel()
 	}
-	recs := readRecs(resp.Body)
-	nextRec(t, recs, recFrame)
-	r, _ := http.Post(srv.URL+"/api/screen/input?session="+tok, "application/json", strings.NewReader(`{"events":[{"t":"click"}]}`))
-	if r.StatusCode != 500 {
-		t.Fatalf("blocked input: %d", r.StatusCode)
-	}
-	waitUntil(t, func() bool { return nextRec(t, recs, recInfo).json(t)["blocked"] == true })
 }
 
 // A view-only session may send acks and rate changes but no input; a fitted window is put back at the end.

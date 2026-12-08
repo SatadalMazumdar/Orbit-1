@@ -11,6 +11,7 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -278,8 +279,75 @@ var buttonFlags = map[string][2]uint32{"left": {0x02, 0x04}, "right": {0x08, 0x1
 
 func sysMetric(i uintptr) int { r, _, _ := procGetSystemMetrics.Call(i); return int(int32(r)) }
 
-// SendInputEvents injects evs as one SendInput batch, so they are not interleaved with other input.
+// pointer watches whether absolute moves still move the pointer (see pointerWatch); one per process, so the admin
+// helper watches its own input the same way.
+var pointer struct {
+	sync.Mutex
+	w pointerWatch
+}
+
+// SendInputEvents injects evs as one SendInput batch, so they are not interleaved with other input. While something
+// holds the pointer (a full-screen game whose anti-cheat drops injected input: SendInput still succeeds) it sends
+// only releases and returns ErrPointerHeld; see pointerWatch.
 func SendInputEvents(m Monitor, evs []InputEvent) error {
+	pointer.Lock()
+	defer pointer.Unlock()
+	now := time.Now()
+	if pointer.w.due(now) {
+		pos, ok := pointerPos()
+		pointer.w.observe(now, pos, ok)
+	}
+	if !pointer.w.allow(now) {
+		if up := releases(evs); len(up) > 0 {
+			sendInputs(m, up)
+		}
+		return fmt.Errorf("SendInput: %w", ErrPointerHeld)
+	}
+	if err := sendInputs(m, evs); err != nil {
+		return err
+	}
+	a, at := aimOf(m, evs)
+	pointer.w.sent(now, a, at)
+	if pointer.w.confirming() {
+		time.Sleep(watchConfirm)
+		pos, ok := pointerPos()
+		if pointer.w.settle(time.Now(), pos, ok) {
+			return fmt.Errorf("SendInput: %w", ErrPointerHeld)
+		}
+	}
+	return nil
+}
+
+// pointerPos reads the pointer in physical pixels (the process is per-monitor DPI aware, like the move targets); false
+// when it can't (a thread not on the input desktop, e.g. the admin helper while the desktop switches).
+func pointerPos() (image.Point, bool) {
+	var pt struct{ X, Y int32 }
+	if r, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); r == 0 {
+		return image.Point{}, false
+	}
+	return image.Pt(int(pt.X), int(pt.Y)), true
+}
+
+// movePoint is where a move event sends the pointer, in physical pixels.
+func movePoint(m Monitor, e InputEvent) image.Point {
+	return image.Pt(m.X+int(math.Round(e.X*float64(m.Width-1))), m.Y+int(math.Round(e.Y*float64(m.Height-1))))
+}
+
+// aimOf: where evs leave the pointer, as far as pointerWatch can tell.
+func aimOf(m Monitor, evs []InputEvent) (aim, image.Point) {
+	for i := len(evs) - 1; i >= 0; i-- {
+		switch evs[i].Kind {
+		case "move":
+			return aimAt, movePoint(m, evs[i])
+		case "rel":
+			return aimLost, image.Point{}
+		}
+	}
+	return aimNone, image.Point{}
+}
+
+// sendInputs builds the INPUT records for evs and sends them in one SendInput call.
+func sendInputs(m Monitor, evs []InputEvent) error {
 	var ins []input
 	mouse := func(flags uint32, dx, dy int32, data uint32) {
 		var in input
@@ -335,9 +403,8 @@ func SendInputEvents(m Monitor, evs []InputEvent) error {
 	for _, e := range evs {
 		switch e.Kind {
 		case "move":
-			px := m.X + int(math.Round(e.X*float64(m.Width-1)))
-			py := m.Y + int(math.Round(e.Y*float64(m.Height-1)))
-			mouse(mouseMove|mouseAbsolute|mouseVirtualDesk, norm(px, vx, vw), norm(py, vy, vh), 0)
+			p := movePoint(m, e)
+			mouse(mouseMove|mouseAbsolute|mouseVirtualDesk, norm(p.X, vx, vw), norm(p.Y, vy, vh), 0)
 		case "rel":
 			mouse(mouseMove, int32(e.DX), int32(e.DY), 0)
 		case "down", "up":

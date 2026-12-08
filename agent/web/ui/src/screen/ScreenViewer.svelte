@@ -283,7 +283,7 @@
     const keep = c.shape === 'image' && !c.png && cur?.shape === 'image' ? { png: cur.png, hx: cur.hx, hy: cur.hy } : {};
     cur = { ...c, ...keep, x, y, on: c.on !== false, shape: String(c.shape || 'default') };
   }
-  let blockedTold = 0, locked = false;
+  let blockedTold = 0, heldTold = 0, locked = false;
   function onInfo(i: VInfo) {
     if (i.locked === true && !locked) { // locked, or a UAC prompt: nothing to capture until it's answered (PROTOCOL 20.6)
       locked = true;
@@ -292,6 +292,10 @@
     if (i.blocked === true && Date.now() - blockedTold > 20_000) { // Windows drops input into an admin window from a non-admin Orbit
       blockedTold = Date.now();
       toast(`${name} ignores clicks and keys: it’s locked, or an admin window is in front. Someone there has to close or answer it.`, { error: true });
+    }
+    if (i.held === true && Date.now() - heldTold > 20_000) { // a game holds the pointer: Orbit stops sending (PROTOCOL 48.4)
+      heldTold = Date.now();
+      toast(`A game or another program on ${name} is holding the pointer, so Orbit can’t control it. Close it there to go on.`, { error: true });
     }
     if (typeof i.lat === 'number') st.lat = Math.round(i.lat);
     if (typeof i.fps === 'number') st.efps = Math.round(i.fps);

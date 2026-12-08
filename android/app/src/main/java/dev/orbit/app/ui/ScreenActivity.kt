@@ -436,6 +436,7 @@ private fun ScreenRoot(
     var fitGen by remember { mutableIntStateOf(0) }
     var note by remember { mutableStateOf<String?>(null) }
     val blockedTold = remember { longArrayOf(0L) }
+    val heldTold = remember { longArrayOf(0L) }
     /** When the PC last said it is locked / on a secure desktop (type-4 `locked`); 0 = not waiting. */
     var lockedAt by remember { mutableLongStateOf(0L) }
     val mods = remember { Mods() }
@@ -568,6 +569,10 @@ private fun ScreenRoot(
         if (i.blocked == true && System.currentTimeMillis() - blockedTold[0] > 20_000) {
             blockedTold[0] = System.currentTimeMillis()
             note = "$name ignores taps and keys: it's locked, or an admin window is in front. Someone there has to close or answer it."
+        }
+        if (i.held == true && System.currentTimeMillis() - heldTold[0] > 20_000) {
+            heldTold[0] = System.currentTimeMillis()
+            note = "A game or another program on $name is holding the pointer, so Orbit can't control it. Close it there to go on."
         }
         if (i.locked == true) lockedAt = SystemClock.elapsedRealtime()
         if (i.closed == true && video.window.isNotEmpty()) {
