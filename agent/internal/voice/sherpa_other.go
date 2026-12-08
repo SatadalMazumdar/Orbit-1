@@ -26,3 +26,6 @@ func (v *VAD) Accept(samples []float32) {}
 func (v *VAD) Speaking() bool           { return false }
 func (v *VAD) Reset()                   {}
 func (v *VAD) Close()                   {}
+
+func (e *Engine) TranscribeLang([]float32, string) (string, error)    { return "", errUnsupported }
+func (e *Engine) TranscribeWords([]float32) (string, []WordAt, error) { return "", nil, errUnsupported }

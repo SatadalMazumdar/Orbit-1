@@ -119,8 +119,14 @@ func (v *voiceState) meetSessEnd() {
 	c := &v.claude
 	c.mu.Lock()
 	s, run := c.meet, c.run
+	c.chatSync()
+	if c.meetChat != nil { // its record goes to the past list (voice_claude_chat.go)
+		c.chatEnd(c.meetChat)
+		c.meetChat = nil
+	}
 	c.meet = nil
 	c.mu.Unlock()
+	defer v.chatSave()
 	if s == nil {
 		return
 	}
@@ -158,9 +164,11 @@ func (v *voiceState) meetSessGet(r *meetRun) (s *meetSess, fresh bool, err error
 	if s, err = v.meetSessStart(r); err != nil {
 		return nil, false, err
 	}
+	place := v.claudePlaceNow()
 	c.mu.Lock()
 	old := c.meet
 	c.meet = s
+	c.chatMeet(s, place) // the meeting's record (voice_claude_chat.go)
 	c.mu.Unlock()
 	if old != nil {
 		old.Close()
@@ -219,7 +227,7 @@ func (v *voiceState) meetSessStart(r *meetRun) (*meetSess, error) {
 	if err := os.WriteFile(o.Prompt, []byte(meetSkill(s.instr, v.notesDir(), servers)), 0o600); err != nil {
 		return fail(err)
 	}
-	cfg, err := v.meetMCPConfig(s.token, defs)
+	cfg, err := v.meetMCPConfig(s.token, defs, o.WSL)
 	if err != nil {
 		return fail(err)
 	}
@@ -258,6 +266,9 @@ func (s *meetSess) Ask(ctx context.Context, q string, on func(claudecode.Line)) 
 	defer s.turned()
 	return s.conv.Ask(ctx, q, on)
 }
+
+// SessionID is Claude Code's id for the session ("" until it said it).
+func (s *meetSess) SessionID() string { return s.conv.SessionID() }
 
 func (s *meetSess) Alive() bool {
 	s.mu.Lock()

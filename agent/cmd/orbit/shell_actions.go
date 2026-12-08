@@ -10,9 +10,9 @@ import (
 	"orbit/internal/server"
 )
 
-// The meeting shortcuts (PROTOCOL 49.10): shell.json keeps the preset picked for each (off by default), registered
-// at start and after every change like the quick launcher's hotkey; a press goes to the server
-// (server.MeetingHotkey, RecordHotkey: meeting_keys.go).
+// The meeting shortcuts (PROTOCOL 49.10) and Ask Claude's (49.16): shell.json keeps the preset picked for each (off
+// by default), registered at start and after every change like the quick launcher's hotkey; a press goes to the
+// server (server.MeetingHotkey, RecordHotkey: meeting_keys.go; server.ClaudeHotkey: voice_claude_keys.go).
 
 // setActionHotkey registers a meeting shortcut; tests replace it.
 var setActionHotkey = platform.SetActionHotkey
@@ -21,16 +21,37 @@ var setActionHotkey = platform.SetActionHotkey
 // chosen.
 type actionState struct{ name, err string }
 
+// actionField is where shell.json keeps action's preset (nil: an action without one).
+func (g *shellGlue) actionField(action string) *string {
+	switch action {
+	case platform.HotkeyMeeting:
+		return &g.st.MeetingKey
+	case platform.HotkeyRecord:
+		return &g.st.RecordKey
+	case platform.HotkeyClaude:
+		return &g.st.ClaudeKey
+	case platform.HotkeyClaudeChat:
+		return &g.st.ClaudeChatKey
+	case platform.HotkeyClaudeNew:
+		return &g.st.ClaudeNewKey
+	case platform.HotkeyClaudeTerminal:
+		return &g.st.ClaudeTerminalKey
+	case platform.HotkeyClaudeLang:
+		return &g.st.ClaudeLangKey
+	}
+	return nil
+}
+
 // actionKeyLocked is action's chosen preset, "" (off) when shell.json names none of this OS's. Caller holds mu.
 func (g *shellGlue) actionKeyLocked(action string) string {
-	k := g.st.MeetingKey
-	if action == platform.HotkeyRecord {
-		k = g.st.RecordKey
-	}
-	if _, known := platform.ActionKeyByID(action, k); !known {
+	p := g.actionField(action)
+	if p == nil {
 		return ""
 	}
-	return k
+	if _, known := platform.ActionKeyByID(action, *p); !known {
+		return ""
+	}
+	return *p
 }
 
 // actionStateLocked is action's part of ShellState. Caller holds mu.
@@ -39,14 +60,19 @@ func (g *shellGlue) actionStateLocked(action string) server.ActionKeyState {
 	return server.ActionKeyState{Key: g.actionKeyLocked(action), Name: a.name, Err: a.err}
 }
 
+// claudeStatesLocked is the Ask Claude shortcuts' part of ShellState. Caller holds mu.
+func (g *shellGlue) claudeStatesLocked() map[string]server.ActionKeyState {
+	m := map[string]server.ActionKeyState{}
+	for _, a := range platform.ClaudeHotkeys {
+		m[a] = g.actionStateLocked(a)
+	}
+	return m
+}
+
 // SetActionKey picks action's preset (the server checked key; "" = off), saves that and registers it again.
 func (g *shellGlue) SetActionKey(action, key string) server.ShellState {
 	g.mu.Lock()
-	p := &g.st.MeetingKey
-	if action == platform.HotkeyRecord {
-		p = &g.st.RecordKey
-	}
-	if *p != key {
+	if p := g.actionField(action); p != nil && *p != key {
 		*p = key
 		g.saveLocked()
 	}
@@ -55,9 +81,9 @@ func (g *shellGlue) SetActionKey(action, key string) server.ShellState {
 	return g.State()
 }
 
-// applyActions registers both meeting shortcuts as shell.json says.
+// applyActions registers the meeting shortcuts and Ask Claude's as shell.json says.
 func (g *shellGlue) applyActions() {
-	for _, a := range []string{platform.HotkeyMeeting, platform.HotkeyRecord} {
+	for _, a := range platform.HotkeyActions {
 		g.applyAction(a)
 	}
 }

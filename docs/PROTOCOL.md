@@ -1438,6 +1438,8 @@ Plain sentences ("set a timer for 25 minutes", "put the desk to sleep in half an
     otherwise); `launcherKey` must be `""` or a preset id of this OS (400 otherwise). Answers like `GET`. No shell glue
     → 501.
   - The meeting shortcuts add `"meeting"` and `"record"` to `GET` and `meetingKey` / `recordKey` to `PUT` (49.10).
+  - The Ask Claude shortcuts add `"claude"` to `GET` and `claudeKey`, `claudeChatKey`, `claudeNewKey`,
+    `claudeTerminalKey`, `claudeLangKey` to `PUT` (49.16).
   - `POST /api/app/launcher` → `{"ok":true}`; any other `op` or a malformed field → 400:
     - `{"op":"hide"}`: hides the window.
     - `{"op":"size","h":<1–16384 CSS px>}`: the page's content height (clamped to 64–560).
@@ -3659,7 +3661,8 @@ Every model but `light` is never downloaded unless its *Download* is pressed; ea
 `6fc4426b…f714`, distil `ec874c73…187b1d`, turbo `b11acbbc…544f22`, large `2d0e134b…df7a03`; in full in
 `install.go`); a Whisper archive's `<name>-encoder.int8.onnx`, `<name>-decoder.int8.onnx` and `<name>-tokens.txt` are
 kept, its `test_wavs/` not. The Whispers are loaded as `model_config.whisper` {encoder, decoder, language `en`, task
-`transcribe`, tail paddings at the library's default} with four threads (one is three times slower, eight gain
+`transcribe`, tail paddings at the library's default}, and every reading is in English, except a question for Claude
+with Hindi and English chosen (49.15) with four threads (one is three times slower, eight gain
 little; the Parakeet models keep one, see the comment in `sherpa_windows.go`), and read at most 28 s at once (longer
 stretches in pieces). On a fast PC (i7-13700KF, processor only) the two smaller Whispers read a command in about a
 second and large-v3 in several; a Whisper reads a 30 s window however short the clip, which is why it only ever reads
@@ -3690,8 +3693,8 @@ written.
 
 ### 49.2 Listening
 
-Config `voice` = `{enabled, mic, micName, aliases[], allowSleep, mid, off[], custom[], model, meeting{auto, autoOff, hotkeyOff,
-instructions, record, askOff, consent, keepDays}}` (`model`: 49.1; `meeting`: 49.8 and 49.9, both switches on while unset,
+Config `voice` = `{enabled, mic, micName, aliases[], allowSleep, mid, off[], custom[], model, language, meeting{auto, autoOff, hotkeyOff,
+instructions, record, askOff, consent, keepDays}}` (`model`: 49.1; `language`: 49.15; `meeting`: 49.8 and 49.9, both switches on while unset,
 `auto` ask, recording off). All of `voice` is off in a fresh config, and so are asking Claude, meetings and recording. `mic` is a WASAPI capture endpoint
 id (on a Mac a Core Audio device's, recorded through an Audio Queue) and is required to turn voice on: only that microphone is captured (16 kHz mono PCM16, `audio.StartCapture`). A
 missing microphone is retried every 5 s; Orbit never falls back to the default device, so earbuds or a headset that
@@ -3777,6 +3780,7 @@ recorded.
 | POST | `/api/voice/meeting/answer` | ask Claude what to say in the meeting (49.8) |
 | POST | `/api/voice/meeting/record` | `{on}`: start recording this meeting, or skip it (49.9) |
 | POST | `/api/voice/meeting/toggle` | `{record?}`: what the meeting shortcuts do (49.10) |
+| POST | `/api/voice/claude/key` | `{action}`: what an Ask Claude shortcut does (49.16) |
 | POST | `/api/voice/pause`, `/api/voice/resume` | pause voice commands (the microphone is let go) or resume them (49.12) |
 | POST | `/api/voice/meeting/pause`, `/api/voice/meeting/resume` | pause the meeting and its recording, or resume it (49.12) |
 | POST / DELETE | `/api/voice/models/{id}/install` | download / delete one speech model of the catalogue (49.1, 49.8) |
@@ -3810,7 +3814,7 @@ Claude Code's working folder (empty: the user's home folder), `followUp` (defaul
 follow-up, `model` is the model for questions, meeting answers and meeting notes: Claude Code's alias `opus`
 (empty, the default: the latest Opus), `fable`, `sonnet`, `haiku`, or any other model name (letters, digits, `.`, `_`,
 `-`, `[`, `]`; at most 64), Settings → Integrations → Ask Claude → *Model*; `mcp` lists the user's own Claude Code MCP
-servers a meeting's session may use (49.8; none by default); `speak` (default on) reads
+servers a meeting's session may use (49.8; none by default); `mcpAsk` which ones the plain conversation may use (49.17); `speak` (default on) reads
 answers aloud with `speakEngine`: `windows` (the default; empty too) with the voice `speakVoice` (a SAPI voice token
 id; empty: Windows' default voice), or `natural` (the natural voice, below) with `naturalVoice` (`F1`…`F5`,
 `M1`…`M5`; empty: `F1`); `speakRate` (-5…5 steps, 0 normal) is for both.
@@ -3833,13 +3837,13 @@ answer card away ("Stopped"); otherwise "stop" keeps its meaning. A question ask
 it.
 
 **Claude Code.** Found on the `PATH`, else `%APPDATA%\npm\claude.cmd`, else `%USERPROFILE%\.local\bin\claude.exe`;
-an npm shim gives way to the `claude.exe` in its package so no `cmd.exe` sits in between. Never WSL. On a Mac: the
+an npm shim gives way to the `claude.exe` in its package so no `cmd.exe` sits in between. Never WSL's here (with `where: "wsl"` it runs inside WSL instead: 49.13). On a Mac: the
 `PATH`, else `~/.local/bin/claude`, `~/.claude/local/claude`, `/opt/homebrew/bin/claude`, `/usr/local/bin/claude`,
 `~/.npm-global/bin/claude`; it runs with its own folder and Homebrew's added to its `PATH` (an app opened from the
 Finder has only the system's, and the npm install needs `node`). Settings shows
 `claude --version`. One process is one conversation: it starts as soon as "ask Claude" is heard (while the question
 is still being said), is asked each question on stdin and keeps the conversation for follow-ups. It ends after 5 min
-without a question, when asking (or voice) is turned off or its folder, model or allowed MCP servers change, when it
+without a question (the conversation goes on: the next question resumes it, 49.14), when asking (or voice) is turned off or its folder, model or allowed MCP servers change, when it
 crashes (the next question starts a new one) and when Orbit stops. During a meeting questions go to the meeting's own
 session instead (49.8). The only agent is Claude Code (Settings' *Agent*): Codex isn't supported yet, because its
 built-in tools (a shell that can read any file on the PC, browser and computer use, apps) can't be limited to
@@ -3863,7 +3867,7 @@ stops). What was said only ever goes on stdin (`{"type":"user","message":{"role"
 arguments are fixed strings, the checked model name, the prompt file's path and, when the Orbit Notes vault folder
 exists and isn't inside `dir`, that folder's absolute path as `--add-dir` (an extra folder it may read, nothing more;
 it ends the conversation when the vault folder changes). Claude Code can only read files
-and search or read the web: no editing, no commands, no MCP servers, and no permission prompts (`dontAsk` refuses
+and search or read the web: no editing, no commands, no MCP servers (unless chosen, 49.17), and no permission prompts (`dontAsk` refuses
 what isn't allowed). The appended prompt says the question was spoken and written down by a small speech model, so
 words may be misheard or misspelt ("gitub" for GitHub): Claude answers what was most likely meant and, when a name is
 unclear, says which reading it assumed. It asks for one to three short plain sentences. No output within 60 s, or no
@@ -3872,7 +3876,7 @@ answer within 3 min, ends the process with an error.
 **The island.** While Claude works the voice pill says "Claude is thinking…", then what it does ("Searching the
 web…", "Reading a web page…", "Reading files…"). The answer streams into a card `{id:"voice-claude",
 style:"answer", icon:"message", title:"Claude"}`: wider than the media card, wrapped to at most 6 lines, the newest
-lines while it comes (`tail`) and from the start with an ellipsis once done, with *Copy* and *Close* (Close, or
+lines while it comes (`tail`) and from the start with an ellipsis once done, with *Reply* (49.14), *Copy* and *Close* (Close, or
 dismissing it, stops an answer that is coming). It shows over full-screen apps like a ringing call. A done answer
 stays 20 s (a long one up to a minute), longer while the mouse is on the island. With `followUp`, for 8 s after an
 answer the card says "Listening…" in the live colour and the next question needs no "Orbit". Errors (Claude Code
@@ -3881,7 +3885,7 @@ missing, not signed in, a timeout) show on the pill for 4 s.
 Each question is one entry in `status.recent` (`intent: "claude"`, the answer's first 200 characters) and one log
 line (`voice: asked Claude "…": answered in 2.1s` / `failed: …` / `cancelled`); a meeting's questions are logged
 without words (`voice: asked Claude in a meeting: answered in 2.1s`, never the question or anything Claude said).
-Nothing else of it is kept or logged.
+Nothing else of it is logged; the chat's past list keeps ids and titles (49.14).
 
 **Reading answers aloud** (`speak`, Windows and macOS). Two engines behind one small interface (`internal/speak`), on
 the default playback device; Orbit changes no volume or other audio setting. On a Mac the system's engine is macOS's
@@ -4146,7 +4150,7 @@ A tool's answer is at most 60,000 characters. With no meeting any more, or a wro
 and the tools say "the meeting has ended".
 
 **The user's own MCP servers.** Settings → Meetings → *Claude Code's MCP servers in meetings* lists, by name only, the
-MCP servers Claude Code knows on this PC: its user servers and the local ones of Claude's folder, from Claude Code's
+MCP servers Claude Code knows on this PC (or inside WSL: 49.13): its user servers and the local ones of Claude's folder, from Claude Code's
 own file (`%USERPROFILE%\.claude.json`, `~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json`); names that aren't
 1–64 letters, digits, `-` or `_`, and `orbit-meeting`, are left out. Each has a switch; none is on until the user
 turns it on (config `voice.claude.mcp`, at most 32 names). An allowed server's definition is copied as Claude Code has
@@ -4428,3 +4432,291 @@ on it never takes it away; its handler updates it. Code: `agent/internal/server/
 endpoints) do the same and answer `GET /api/voice`'s body (409 `{error}`: no meeting; voice off; a meeting on for
 voice's pause). `GET`'s `meeting` has `paused` and `pausedSince?`; Settings' *Listen to this meeting* row has
 **Pause** / **Resume** while a meeting is on.
+
+### 49.13 Claude Code inside WSL
+
+On Windows, Ask Claude, a meeting's session and the meeting notes can use the Claude Code installed **inside WSL**
+instead of one on Windows: the user's Claude Code there, with its sign-in, its folders and its MCP servers, so a
+conversation Orbit started can be continued there (`claude --resume <id>`, 49.14). Config `voice.claude` gains
+`where` (`""`: on this computer, 49.7; `"wsl"`: inside WSL; anything else is dropped), `distro` (`""`: WSL's default
+distribution; else a name of 1–64 letters, digits, `.`, `_`, `-`, starting with a letter or digit) and `wslDir` (the
+folder Claude works in there: an absolute, clean Linux path of at most 1024 bytes without control characters; `""`:
+the Linux user's home). `dir` keeps meaning the folder on Windows. Off Windows `where: "wsl"` is refused. Everything
+else is as in 49.7 and 49.8: the same arguments, the question only on stdin, the same read-only tools, the same
+allow-list of MCP servers, no web for a conversation that has carried a meeting's words.
+
+**Finding it.** Orbit runs only `%SystemRoot%\System32\wsl.exe` (never one the `PATH` names), hidden
+(`CREATE_NO_WINDOW`) and in a job object like Claude Code itself, each call ended after 30 s:
+
+- `wsl.exe -l -v` lists the distributions (UTF-16 as wsl.exe writes it, or UTF-8 with `WSL_UTF8`): the first line is
+  a header in the PC's language, the default one is marked `*`. Names that don't fit the rule above, and Docker's and
+  Rancher Desktop's own (`docker-desktop`, `docker-desktop-data`, `rancher-desktop`, `rancher-desktop-data`), are
+  left out. No distribution, or a `wsl.exe` that fails (WSL not installed: the inbox `wsl.exe` only says so), means
+  WSL isn't available. Kept 30 s.
+- in the chosen distribution only (it starts if it was stopped), `wsl.exe [-d <distro>] --cd / --exec /bin/sh -c
+  <fixed script>`: the distribution's name, `$HOME`, the user's login shell from `getent passwd` (used when it is
+  bash, zsh, sh, dash, ksh or mksh, else `/bin/sh`), whether Windows programs can be started from it
+  (`/proc/sys/fs/binfmt_misc/WSLInterop`), `/proc/mounts`, and, asked of that login shell (`-lc`, so `~/.profile` and
+  the like set its `PATH`), `command -v claude` (else `~/.local/bin/claude`, `~/.claude/local/claude`,
+  `~/.npm-global/bin/claude`), `CLAUDE_CONFIG_DIR` and `claude --version`. Only lines starting with `@orbit ` are
+  read; values that aren't safe absolute paths are dropped. Kept 10 min (a failure 30 s); choosing WSL in Settings
+  asks again.
+
+**Starting it** (one process per conversation, as in 49.7):
+
+```
+wsl.exe [-d <distro>] --cd <wslDir or home> --exec <login shell> -lc 'exec "$0" "$@"' <claude>
+  -p --input-format stream-json … (exactly the arguments of 49.7 / 49.8)
+```
+
+The login shell is given one fixed line that only runs its positional parameters as they are (quoted: no splitting,
+no globbing, nothing evaluated). It is there so Claude Code gets the `PATH` and settings a terminal there gives it:
+`node` for an npm install and for the user's own MCP servers (`npx`, `uvx` under nvm, mise or `~/.local/bin`),
+`CLAUDE_CONFIG_DIR`. Plain `--exec <claude>` would give it WSL's bare `PATH`, where those aren't found. No argument
+ever passes through `cmd.exe`, and none is the user's words.
+
+**Paths.** The files Orbit writes for a conversation (the prompt or skill file, a meeting's `mcp.json`) and the folders
+it adds (`--add-dir`: the Orbit Notes vault, a recorded meeting's folder) are Windows paths; Claude Code gets each as
+the distribution mounts it, from its own `/proc/mounts` (`C:\…` under the mount of `C:`, wherever `automount` puts
+it; a share mounted with `drvfs` under its mount; `\\wsl.localhost\<distro>\…` and `\\wsl$\<distro>\…` as that
+distribution's own path). A path with no WSL path (a drive or share WSL doesn't mount, another distribution's files,
+`..`) is refused plainly: a conversation that needs it doesn't start ("Z:\… isn't reachable from WSL (its drive isn't
+mounted there)"), except the vault, which is then left out of the folders Claude may read (logged once per start).
+
+**A meeting's session.** Orbit's meeting server is started from inside WSL through WSL's Windows interop: in
+`mcp.json` its `command` is Orbit's own `.exe` as WSL mounts it, `args` `["meeting-mcp"]`, and `env` has
+`ORBIT_MEETING_URL`, `ORBIT_MEETING_TOKEN` and `WSLENV=ORBIT_MEETING_URL/w:ORBIT_MEETING_TOKEN/w` (variables don't
+cross to a Windows program by themselves; `/w`: only from WSL to Windows). So the token is still only in that file
+and in the user's own processes' environments, never on a command line. The server runs on Windows, so
+`127.0.0.1` is Windows' loopback, where Orbit listens. Without interop the session doesn't start ("Windows programs
+can't be started from <distro>, so Orbit's meeting tools can't run there"). The user's own MCP servers (49.8) are read
+from Claude Code's file in the distribution (`$CLAUDE_CONFIG_DIR/.claude.json` from the login shell, else
+`~/.claude.json`), through `wsl.exe [-d <distro>] --cd / --exec /bin/cat -- <file>` (never shown or logged), with its
+folders matched as Linux paths, and run inside WSL as they are defined there. `GET` / `PUT /api/voice/claude/mcp`
+list and allow those.
+
+**Ending it.** As on Windows, Orbit closes Claude Code's stdin first; in WSL it then waits up to 2 s for it to end by
+itself (it does, ending its MCP servers on the way out: about 0.5–0.8 s measured), and then ends `wsl.exe`'s job.
+Ending `wsl.exe` also ends the Linux process and the children in its session (measured); only a process that left
+the session (`setsid`) would outlive it, which Claude Code's MCP servers, ended by Claude Code itself, don't need to.
+A conversation ends when the place changes: `where`, `distro` and `wslDir` are part of what restarts it (49.7).
+
+**Errors people read:** "WSL isn't installed on this PC", "<distro> isn't installed in WSL", "<distro> in WSL didn't
+answer", "Claude Code isn't installed in <distro>", "Claude's folder isn't there in <distro>", "Orbit's data folder
+isn't reachable from <distro>".
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/voice` | `claude` also has `where`, `distro`, `wslDir`, `wslHome` (the folder an empty `wslDir` means; `""` unless WSL is chosen and answered) and `wsl` {`available`, `distros`: [names], `default`} (`available: false`, `distros: []` off Windows and without WSL). `found` and `version` are for the chosen place |
+| PUT | `/api/voice` | `claude` also takes `where` (`""`, `"pc"` for the same, or `"wsl"`), `distro`, `wslDir` (trimmed, cleaned); 400 with a sentence: `where` isn't one of those, not Windows, WSL isn't installed, a distribution that isn't installed or can't be a name, a folder that isn't a full Linux path or isn't there in that distribution. Nothing is saved then |
+
+### 49.14 The Ask Claude chat
+
+Asking Claude (49.7) is also a two-way chat: questions typed in the Orbit window's chat sheet (`claude`), answers as
+they're written, the conversation's Claude Code session id, and a line to continue it in a terminal.
+
+**The conversation and its id.** A conversation outlives its Claude Code process. The process still ends after
+5 min without a question (it frees the memory), but the conversation stays the running one: the next question
+(typed or spoken) starts Claude Code again with `--resume <id>` in the folder and place it ran in, and the
+conversation goes on. Claude Code 2.1.337 keeps the same session id when it resumes in `-p` stream-json mode (and
+`--fork-session`, which exists, gives a new one); the record follows whatever id Claude Code says in its `init`
+line. A conversation ends (and goes to the past list) when *New conversation* is chosen, when another is continued,
+when asking Claude is turned off or its folder, model, place, vault or allowed servers change, when gaming mode
+starts, when Orbit stops, and when its process ended more than 2 h before the next question (a question asked hours
+later is a new subject: it starts afresh). When a resumed process can't load the conversation (Claude Code says "No
+conversation found with session ID: …" and an error result before any work), the conversation ends and the island
+says "Couldn't continue the conversation. Ask again to start a new one."; the next question starts a new one.
+Every rule of 49.7 / 49.8 stays: `--resume <id>` is a validated UUID like every other argument, questions go on
+stdin, and a conversation that has carried a meeting's words never gets the web.
+
+A meeting's session (49.8) has a record of its own while the meeting lasts: its questions (spoken, typed, *Answer
+that*) are its turns; the silent turns Orbit writes (reading up, the new lines) never are. It ends with the meeting
+(or with its session) and goes to the past list titled "Meeting" and its time ("Meeting 8 Dec 14:05"). Continued
+later, it runs as a plain conversation without the web and without the meeting's tools or MCP servers
+(`--tools Read,Glob,Grep`, no `--mcp-config`), and its questions are logged without words, like a meeting's.
+
+**Turns.** A question's turn shows at once (`asking`); its text grows as the answer streams (a preamble before a tool
+is dropped, as on the card), `status` says what Claude does ("Searching the web…", the words of 49.7), and it ends
+`done` with the whole answer, `stopped` (stop, a newer question, *Close*) with what came so far, or `error` with
+why. At most 100 turns are kept, in memory only. Typed questions in the chat are never read aloud and open no
+follow-up window; spoken ones are read aloud as before, and Quick search's *Ask Claude* is unchanged (read aloud). The
+answer still shows on the island's card.
+
+**The past list.** At most 20 conversations, newest first (by their last question), kept in
+`<data dir>/claude/conversations.json` (0600; written whole through a temporary file): each one's session id, title
+(the first question on one line, at most 80 characters, or "Meeting" and its time), the time of its last question,
+whether it was a meeting's, its place (`pc` | `wsl`, the distribution) and folder. Never an answer, never a meeting's
+words. The conversations going on are kept too, so the next Orbit (after a restart or a crash) lists them as past
+ones. A broken file is ignored (and the log says so), and entries that aren't right (an id that isn't a UUID, a
+place that isn't `pc` or `wsl`, a WSL folder that isn't a Linux path) are left out.
+
+**Continuing elsewhere.** `resume` is a line to paste in a terminal: on Windows PowerShell's
+`cd '<dir>'; claude --resume <id> --fork-session` (single quotes doubled, also the typographic ones), on a Mac and
+in WSL `cd '<dir>' && claude --resume <id> --fork-session` (POSIX quoting). `--fork-session` because Orbit's own
+process may still hold the conversation: the terminal's copy gets an id of its own. A meeting's conversation adds
+`--strict-mcp-config --disallowedTools WebSearch,WebFetch`, so it gets neither the web nor other MCP servers there
+either. *Open in terminal* (Windows only for now) runs a fixed argument list, no shell reading anything typed:
+
+```
+on this PC:  wt.exe new-tab -d <dir> -- <claude.exe> --resume <id> --fork-session
+in WSL:      wt.exe new-tab -- wsl.exe [-d <distro>] --cd <dir> --exec bash -lic "exec claude --resume <id> --fork-session"
+```
+
+without Windows Terminal (or when anything in it has a `;`, Windows Terminal's separator) the same program after
+`--` starts in a console window of its own (`CREATE_NEW_CONSOLE`; on this PC in `<dir>`). In WSL a login shell
+starts Claude Code, because `wsl.exe` without one has neither `~/.local/bin` on its `PATH` and may find Windows'
+`claude` instead. The id is a validated UUID, the folder and distribution are the record's (a distribution name
+`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`, a WSL folder an absolute Linux path), each its own argument. A window opens only
+by this click. The log says `voice: opened a terminal with a Claude conversation`, nothing more.
+
+**The island.** The answer card's buttons are *Reply*, *Copy* and *Close* (three short labels fit the 540 px answer
+card). *Reply* opens the Orbit window on the chat sheet (the app intent `sheet:claude`, as other island buttons open
+sheets) and keeps the card.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/voice/claude/chat` | `{on, busy, meeting, session, where: "pc"\|"wsl", distro?, dir, web, resume, turns: [{id, q, a, state: "asking"\|"done"\|"stopped"\|"error", status, error, at, voice}], past: [{session, title, at, meeting, where, distro?, dir, resume}]}`: the running conversation (the meeting's while one is on; `session` `""` until Claude Code said it and when none runs; `where`, `dir`: the conversation's place, else where a new one would run) |
+| POST | `/api/voice/claude/chat` | `{q}` (1–2000 characters after trimming; line breaks kept, other control characters as spaces) → `{ok, turn}`: asks in the running conversation or starts one (in a meeting: the meeting's, silently). 400 "Type a question first." / "That’s too long to ask."; 409 "Orbit is paused.", "Ask Claude is off.", "Claude Code isn’t installed on this PC.", "Ask again once voice training is done." |
+| POST | `/api/voice/claude/chat/stop` | `{ok}`: stops the answer being written, as "Orbit, stop" (also when nothing is) |
+| POST | `/api/voice/claude/chat/new` | `{ok}`: ends the running conversation (to the past list; an answer being written stops); 409 "Not while a meeting is on: questions go to the meeting’s conversation until it ends." |
+| POST | `/api/voice/claude/chat/continue` | `{session}` → `{ok}`: makes a past conversation the running one (the running one goes to the past list; an answer being written stops; the next question resumes it). 404 "That conversation isn’t in the list any more." (also for an id that isn't one); 409: in a meeting (as above), "Ask Claude is off.", "This conversation ran in WSL. Choose WSL in Settings to continue it here.", "This conversation ran on this PC. Choose “On this PC” in Settings to continue it here.", "This conversation ran in <distro> in WSL. Choose it in Settings to continue it here.", "This conversation ran in <dir> in WSL. Choose that folder in Settings to continue it here.", "This conversation’s folder isn’t there any more." |
+| POST | `/api/voice/claude/chat/terminal` | `{session}` (the running conversation, the meeting's or a past one) → `{ok}`: opens a terminal with it (above). 404 as above; 409 "Opening a terminal works on Windows only for now. Copy the line instead.", "Claude Code isn’t installed on this PC.", "This conversation’s folder isn’t there any more.", "WSL isn’t installed on this PC.", "This conversation’s place in WSL can’t be opened."; 500 "Couldn’t open a terminal." |
+
+All local only, like the other `/api/voice` routes. The page polls `GET` (every 400 ms while `busy`, 3 s otherwise);
+no event is pushed.
+
+### 49.15 Hindi and English
+
+Questions for Claude can be said in Hindi, English or both in one sentence ("Orbit, ask Claude, कल मौसम कैसा रहेगा?",
+"Orbit, ask Claude, mail icon पर click कैसे करें?"). Config `voice.language`: `en` (unset, the default; older configs
+stay English) or `hi-en`; anything else is dropped on load, and `PUT /api/voice` `{language}` answers 400 "the language
+is en or hi-en". `GET /api/voice` has `language` and `hindi` = `{models[], voice}`: the speech models that can read
+Hindi (`voice.Model.Hindi`: `whisper-turbo` and `whisper-large`, the multilingual Whispers; no extra download), and
+the voice that reads answers in Hindi aloud (`""`: none). Settings → Voice → *Languages*, under *Speech model*.
+
+Hindi needs one of those models chosen and loaded (`config.Voice.Hindi()`; choosing the language or another model
+restarts the listener). Until then everything is read in English as before, and Settings says so. With it:
+
+- **What stays English.** The light model still spots "Orbit" and reads "ask Claude", every command ("Orbit, pause"
+  stays English), commands in the middle of speech, "Orbit, stop" and the words on the island while someone speaks (for
+  Hindi those are Latin letters that mean little). Commands are read by the chosen model in English as before
+  (`voice.Session.Final`). Meetings stay English: their transcript, echo check and notes keep only words in Latin
+  letters, and reading them in two languages would need its own work.
+- **The question** (`voice.Session.Question`). When a stretch is a question for Claude, the light model's word times
+  (`Engine.TranscribeWords`, from the token timestamps) place "Claude" (or the end of a learned "ask" phrase); the
+  question's own audio, from 0.2 s before the next word but at least 0.4 s after "Claude" (0.4 s after it when the
+  light model heard nothing after it), is read by the chosen model in Hindi or English (`Engine.TranscribeLang`: per
+  stream `language` "" and `language_candidates` "en,hi", so Whisper picks one of the two; at most 32 tokens a second
+  instead of 12, as Hindi in Devanagari takes several a word). Reading the whole stretch doesn't work: the English
+  "Orbit, ask Claude" makes Whisper translate the Hindi into English, drop the prefix or write it in Devanagari. A
+  follow-up said without "Orbit" (49.7) is read whole the same way. Less than 0.5 s of audio left, a reading that
+  fails, is empty or isn't done in time keeps the light model's reading (`voice.HasWords` counts Devanagari as words).
+  The wait is the model's (49.1) once more for every 4 s of the question, at most 15 s.
+- **What Whisper writes.** Hindi in Devanagari; English words in a mixed sentence mostly in Latin letters ("get mail
+  icon पर click करें"), some in Devanagari ("थंडर बर्ड शॉटकट"); Indian English stays English. Misreadings
+  happen in both.
+- **Claude** is told (`claudecode.PromptHindiEnglish`, after Orbit's prompt) that the question may be Hindi, English or
+  both, possibly misspelt, and to answer in its language: English for English, Hindi for Hindi, the same mix for a
+  mixed one, Hindi in Devanagari and English words in Latin letters.
+- **The answer** shows on the island card and in the recent list as it is (Devanagari through the font fallback of
+  Segoe UI on Windows, Core Text on a Mac). It is split into sentences at the danda "।" too. A sentence with
+  Devanagari in it is read aloud only by a Hindi voice (language `hi`, `hi-*` or `hi_*`): the chosen voice when it is
+  one, or with the system's default voice chosen, the first Hindi voice installed (Windows: a desktop SAPI voice such
+  as Microsoft Hemant or Kalpana from the Hindi speech pack; the newer OneCore voices aren't seen); English sentences
+  keep the chosen voice. The natural voice reads English only. With no Hindi voice, the answer is shown and from its
+  first Hindi sentence not read aloud, and Settings says why ("Answers in Hindi are shown, not read aloud: this PC has
+  no Hindi voice.").
+- Known limits: stop words ("Orbit, stop", "cancel") are English only; a question longer than one stretch (10 s) is
+  read in pieces as before.
+
+### 49.16 Ask Claude shortcuts
+
+Five global shortcuts (Windows and macOS) for Ask Claude, each off until a preset is picked in Settings → Voice → Ask
+Claude, stored and registered exactly as the meeting shortcuts are (49.10): `shell.json` keeps `claudeKey`,
+`claudeChatKey`, `claudeNewKey`, `claudeTerminalKey`, `claudeLangKey` (absent or `""` = off; an id this OS doesn't know
+reads as off); `RegisterHotKey` on the hotkey thread on Windows (ids 5 to 9), a Carbon hot key with the exclusive probe
+on macOS (EventHotKeyIDs 5 to 9). A taken one shows "<keys> is used by another app" under it and stays unregistered.
+
+| Action | Windows | macOS |
+|---|---|---|
+| `claude` (Ask Claude) | Ctrl+Alt+Shift+Q, Win+Ctrl+Shift+Q | ⌃⌥Q, ⌃⌥⌘Q |
+| `claudeChat` (the chat) | Ctrl+Alt+Shift+Y, Win+Ctrl+Shift+Y | ⌃⌥Y, ⌃⌥⌘Y |
+| `claudeNew` (new conversation) | Ctrl+Alt+Shift+D, Win+Ctrl+Shift+D | ⌃⌥D, ⌃⌥⌘D |
+| `claudeTerminal` (continue in a terminal) | Ctrl+Alt+Shift+W, Win+Ctrl+Shift+W | none (a terminal opens on Windows only, 49.14) |
+| `claudeLang` (Hindi and English / English) | Ctrl+Alt+Shift+G, Win+Ctrl+Shift+G | ⌃⌥G, ⌃⌥⌘G |
+
+The rules of 49.10 hold (no Ctrl+Alt+a letter alone, no Win+Alt). The letters are none of quick search's or the
+meeting shortcuts' combinations, none of Orbit's own (Win+Alt+O, ⌃⌥O, ⌃⌥K), none JetBrains IDEs use with
+Ctrl+Alt+Shift (C, J, L, N, S, T, U, V), none of PowerToys' Win+Ctrl+Shift ones (M, R, T) nor Win+Ctrl+Shift+B
+(restarts the graphics driver), and none that AltGr+Shift types a capital with on common layouts (Polish Ą Ę Ó Ś Ł Ż
+Ź Ć Ń). With VoiceOver on, ⌃⌥ is its own key, as for the meeting shortcuts.
+
+- **Ask Claude** waits for a question at once, as after "Orbit, ask Claude" alone (49.7): the island shows the
+  listening card, the question needs no wake word and may take 6 s to start; Claude Code gets ready meanwhile. A
+  stretch of speech that started at most 1 s before the press is the question (the listener reads the press when it
+  gets to it); one under way longer stays what it is. A press while it waits or while the question is said takes it
+  back (the question is dropped, nothing is asked, the card goes); a press while an answer is written stops it
+  ("Stopped"), as "Orbit, stop" does. A press also stops an answer being read aloud. It goes through the listener
+  (`voice.Session.AskKey`, on the listener's goroutine), so it works only while it listens; why not shows on the voice
+  pill in red: "Orbit is paused", "Turn on voice commands first", "Turn on Ask Claude first", "Voice commands are
+  paused: resume them first", "Gaming mode: voice commands are off", "Ask again once voice training is done", "The
+  microphone isn’t connected", "Voice commands aren’t listening yet". During a meeting the question goes to the
+  meeting's conversation, as a spoken one does.
+- **Chat** opens the Orbit window on the chat sheet (`sheet:claude`, as the island's *Reply*). It only opens: Orbit
+  doesn't know which sheet is in front.
+- **New conversation** does what the chat's *New conversation* does and says "New conversation"; "Turn on Ask Claude
+  first", "Not while a meeting is on".
+- **Continue in a terminal** opens the running conversation (the meeting's while one is on) as the chat's *Open in
+  terminal* does and says "Opened in a terminal"; without a conversation id yet: "There’s no conversation to continue
+  yet"; otherwise that route's reasons.
+- **Language** switches `voice.language` (49.15) between `hi-en` and `en` and says "Ask Claude: Hindi and English" or
+  "Ask Claude: English". To Hindi and English only when the chosen speech model reads Hindi and is downloaded; else
+  nothing changes and the island says "Hindi needs Whisper large-v3-turbo or Whisper large-v3 as the speech model:
+  choose one in Settings" or "<model> isn’t downloaded yet: download it in Settings".
+
+`GET /api/app/shell` adds `"claude": {"claude", "claudeChat", "claudeNew", "claudeTerminal", "claudeLang": {supported,
+key, name, error?, keys}}` (`supported` false for an action this OS has no presets for); `PUT` takes `claudeKey`,
+`claudeChatKey`, `claudeNewKey`, `claudeTerminalKey`, `claudeLangKey` like `meetingKey` (400 for a preset that isn't
+that action's). `POST /api/voice/claude/key` (local) `{action}` does what the shortcut does → `{ok}`; 400 for another
+action, 409 `{error}` when it couldn't (the island says so too).
+
+**Quick search and the command palette** (Windows and macOS) have the same actions next to *Ask Claude chat*: *Ask
+Claude by voice*, *New Claude conversation*, *Stop Claude’s answer* (`POST /api/voice/claude/chat/stop`), *Copy the
+command to continue this conversation* (the chat's `resume` line; "There’s no conversation to continue yet." without
+one), *Continue the Claude conversation in a terminal* (Windows), *Ask Claude in Hindi and English* / *Ask Claude in
+English only* (from `GET /api/voice`'s `language`, read when the palette opens), and on a PC with WSL *Claude Code runs
+in WSL* / *Claude Code runs on this PC* (`PUT /api/voice` `{claude: {where}}`, 49.13). Rows don't show shortcuts.
+
+**Keys in the chat sheet** (49.14): Enter sends, Shift+Enter starts a new line; Esc stops an answer being written
+(else it closes the sheet as before); Ctrl+Shift+O (⇧⌘O) starts a new conversation (Ctrl+N is WebView2's own key for a
+new window, which Orbit's window refuses); Ctrl+Shift+C (⇧⌘C) copies the command that continues the conversation; Up
+in an empty box brings back the last question typed. Not while the palette, the notifications or the agent inbox are
+over the sheet. The line under the box lists them.
+
+### 49.17 MCP servers outside meetings
+
+By default the plain conversation (questions by voice, in Quick search and in the chat; not a meeting's) gets no MCP
+servers. Settings → Integrations → Voice commands → Meetings → *MCP servers outside meetings* (config
+`voice.claude.mcpAsk`) can give it some: `""` none (the default), `"ticked"` the servers ticked for meetings
+(`voice.claude.mcp`, 49.8), `"all"` every server Claude Code has where it runs (the list `GET /api/voice/claude/mcp`
+shows: its user servers and the folder's own, on this PC or in WSL, 49.13). A server switched off for the folder in
+Claude Code (`/mcp`, the folder's `disabledMcpServers` in its `~/.claude.json`) stays out either way. `GET /api/voice`
+has `claude.mcpAsk`; `PUT /api/voice` takes `{"claude":{"mcpAsk":"all"}}` (another value: 400 `mcpAsk is "" (none),
+"ticked" or "all"`); clean-up turns any other value in `config.json` into `""`.
+
+As in a meeting's session, the servers' definitions, as Claude Code has them (they may hold keys), go into an MCP file
+only the user can read (0600) in a folder of its own, `<data>/claude/ask-<random>/mcp.json` (given as WSL mounts it in
+WSL), deleted when the conversation's process ends; folders a crash left are deleted when the next one starts. Claude
+Code gets `--strict-mcp-config --mcp-config <file>` and each server allowed by name (`--allowedTools
+Read,Glob,Grep,WebSearch,WebFetch,mcp__<name>…`), still with `--permission-mode dontAsk` and the same built-in tools:
+it uses those servers' tools without asking anyone, so they can do whatever those servers can (read mail and
+documents, change things where a server can), and a web page it reads could steer it. Settings says so under the
+choice while it is on. A conversation without the web (one with other people's words: a meeting's, or a meeting's
+continued in the chat) never gets them: a meeting's session keeps the ticked servers only (49.8), a continued one none.
+
+When the servers the conversation would start with change (the setting, the ticks, Claude Code's list; Claude Code's
+file is read again after 15 s at most), the running process ends at the next question and the conversation goes on
+(`--resume`, same id) with the new ones. `GET /api/voice/claude/chat` has `mcp`: the names the running (or next) plain
+conversation may use (`[]` during a meeting and for a conversation without the web); the chat shows "Can use 12 MCP
+servers" under the box. The log says `voice: Claude's conversation started (MCP servers: N)` when the setting is on,
+never names or definitions.

@@ -3,6 +3,8 @@
 // one chosen microphone. The model is downloaded once; training learns how this user's "Orbit" is heard.
 import { api, post } from './api';
 import type { MeetAuto } from './meetauto';
+import { placeName, wslOf, type ClaudeWhere, type ClaudeWSL } from './claudewhere';
+import { mcpAskOf, type MCPAsk } from './claudeagent';
 
 export interface VoiceCommand { intent: string; label: string; phrases: string[] }
 export interface VoiceHeard { heard: string; intent: string; result: string; ok: boolean; at: string }
@@ -26,6 +28,10 @@ export interface VoiceClaude {
   enabled: boolean; dir: string; home: string; followUp: boolean; model: string; found: boolean; version?: string;
   speak: boolean; speakVoice: string; speakRate: number; voices: SpeakVoice[];
   speakEngine: SpeakEngine; naturalVoice: string; natural: NaturalVoice;
+  // where Claude Code runs (PROTOCOL 49.13, lib/claudewhere.ts): '' this computer, 'wsl' inside WSL in distro ('' the
+  // default one) and wslDir ('' = wslHome); found and version are the chosen place's. Missing from an older agent.
+  where?: ClaudeWhere; distro?: string; wslDir?: string; wslHome?: string; wsl?: ClaudeWSL;
+  mcpAsk?: MCPAsk; // the MCP servers outside meetings (PROTOCOL 49.17, lib/claudeagent.ts); missing from an older agent
 }
 export const SPEAK_RATE = { min: -5, max: 5 };
 // SpeechModel is the id of the speech model for everything voice reads (PROTOCOL 49.1): 'light' alone, or one of the
@@ -33,6 +39,9 @@ export const SPEAK_RATE = { min: -5, max: 5 };
 // the catalogue: what it is and costs (from the agent, never from this page) and its state on this PC; loaded: it's
 // in memory now; note: it's chosen, but the light one reads everything (not installed, or couldn't be loaded).
 export type SpeechModel = string;
+// VoiceLanguage is what questions for Claude are said in (PROTOCOL 49.15); hindi.models are the speech models that can
+// read Hindi, hindi.voice the voice that reads answers in Hindi ('' = none: they're shown, not read).
+export type VoiceLanguage = 'en' | 'hi-en';
 export interface SpeechModelView {
   id: SpeechModel; name: string; kind: string; line: string; licence: string; downloadBytes: number; memoryBytes: number;
   installed: boolean; installing: boolean; progress?: number; error?: string; chosen: boolean; loaded: boolean; note?: string;
@@ -59,11 +68,12 @@ export interface VoiceMeeting {
 export interface VoiceSettings {
   enabled: boolean; mic?: string; micName?: string; aliases: string[]; allowSleep?: boolean; mid: boolean; off: string[];
   model: SpeechModel; models: SpeechModelView[];
+  language: VoiceLanguage; hindi: { models: SpeechModel[]; voice: string };
   custom: VoiceCustom[]; targets: VoiceTarget[]; claude: VoiceClaude; meeting: VoiceMeeting;
   status: VoiceStatus; commands: VoiceCommand[]; prompts: string[]; downloadBytes: number;
 }
-export type VoicePatch = Partial<Pick<VoiceSettings, 'enabled' | 'mic' | 'micName' | 'allowSleep' | 'mid' | 'off' | 'aliases' | 'model'>>
-  & { custom?: { phrase: string; target: string }[]; claude?: Partial<Pick<VoiceClaude, 'enabled' | 'dir' | 'followUp' | 'model' | 'speak' | 'speakVoice' | 'speakRate' | 'speakEngine' | 'naturalVoice'>>;
+export type VoicePatch = Partial<Pick<VoiceSettings, 'enabled' | 'mic' | 'micName' | 'allowSleep' | 'mid' | 'off' | 'aliases' | 'model' | 'language'>>
+  & { custom?: { phrase: string; target: string }[]; claude?: Partial<Pick<VoiceClaude, 'enabled' | 'dir' | 'followUp' | 'model' | 'speak' | 'speakVoice' | 'speakRate' | 'speakEngine' | 'naturalVoice' | 'where' | 'distro' | 'wslDir' | 'mcpAsk'>>;
     meeting?: Partial<Pick<VoiceMeeting, 'auto' | 'autoMode' | 'hotkey' | 'record' | 'ask' | 'consent' | 'keepDays' | 'instructions' | 'shots'>> };
 export interface Mic { id: string; name: string }
 export interface Sample { prompt: string; heard: string[]; intent: string }
@@ -75,8 +85,11 @@ const fill = (v: VoiceSettings): VoiceSettings =>
     claude: { enabled: false, dir: '', home: '', followUp: true, model: '', found: false, speak: true, speakVoice: '', speakRate: 0,
       speakEngine: 'windows', naturalVoice: 'F1',
       ...(v.claude as Partial<VoiceClaude> | undefined), voices: v.claude?.voices ?? [],
-      natural: { installed: false, installing: false, downloadBytes: 0, ...(v.claude?.natural as Partial<NaturalVoice> | undefined), voices: v.claude?.natural?.voices ?? [] } },
+      natural: { installed: false, installing: false, downloadBytes: 0, ...(v.claude?.natural as Partial<NaturalVoice> | undefined), voices: v.claude?.natural?.voices ?? [] },
+      where: v.claude?.where === 'wsl' ? 'wsl' : '', distro: v.claude?.distro ?? '', wslDir: v.claude?.wslDir ?? '', wslHome: v.claude?.wslHome ?? '', wsl: wslOf(v.claude?.wsl),
+      mcpAsk: mcpAskOf(v.claude?.mcpAsk) },
     models: v.models ?? [],
+    language: v.language ?? 'en', hindi: { models: v.hindi?.models ?? [], voice: v.hindi?.voice ?? '' },
     meeting: { supported: false, auto: true, hotkey: true, hotkeyName: '', on: false, sound: false, lines: 0, dropped: 0,
       record: false, ask: true, consent: '', consentDefault: '', keepDays: 30, instructions: '', folder: '',
       ...(v.meeting as Partial<VoiceMeeting> | undefined) } });
@@ -137,13 +150,18 @@ export function statusLine(v: VoiceSettings | null): { text: string; tone: '' | 
   return { text: 'Starting…', tone: '' };
 }
 
-// claudeLine is the line under "Ask Claude": whether Claude Code is there, and what to do if it isn't.
+// claudeLine is the line under "Ask Claude": whether Claude Code is there, and what to do if it isn't. In WSL it
+// names the distribution.
 export function claudeLine(c: VoiceClaude): { text: string; tone: '' | 'ok' | 'err' } {
+  const wsl = c.where === 'wsl' ? placeName(c, '') : '';
+  if (!c.found && wsl) {
+    return { text: `Claude Code isn’t installed in ${wsl}. Install it there, sign in once in a WSL terminal (run claude), then come back.`, tone: c.enabled ? 'err' : '' };
+  }
   if (!c.found) {
     return { text: 'Claude Code isn’t installed on this PC. Install it, sign in once in a terminal (run claude), then come back.', tone: c.enabled ? 'err' : '' };
   }
   const ver = (c.version ?? '').replace(/\s*\(Claude Code\)\s*$/, '');
-  return { text: `Claude Code ${ver}`.trim() + (c.enabled ? ' · on' : ''), tone: c.enabled ? 'ok' : '' };
+  return { text: `Claude Code ${ver}`.trim() + (wsl ? ` in ${wsl}` : '') + (c.enabled ? ' · on' : ''), tone: c.enabled ? 'ok' : '' };
 }
 
 // naturalLine is the line under the natural voice while it isn't ready: downloading, failed, or what it costs.

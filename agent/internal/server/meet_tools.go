@@ -392,7 +392,7 @@ func utf8Start(b byte) bool { return b&0xC0 != 0x80 }
 
 // meetMCPConfig is the session's MCP file: Orbit's meeting server (this program's `meeting-mcp`, told where Orbit
 // listens and the token in its environment) and the user's allowed servers' definitions (defs, by name).
-func (v *voiceState) meetMCPConfig(token string, defs map[string]json.RawMessage) ([]byte, error) {
+func (v *voiceState) meetMCPConfig(token string, defs map[string]json.RawMessage, wsl *claudecode.WSL) ([]byte, error) {
 	exe, err := meetExe()
 	if err != nil {
 		return nil, err
@@ -401,8 +401,13 @@ func (v *voiceState) meetMCPConfig(token string, defs map[string]json.RawMessage
 	for n, d := range defs {
 		servers[n] = d
 	}
-	servers[claudecode.MeetingServer] = map[string]any{"type": "stdio", "command": exe, "args": []string{"meeting-mcp"},
-		"env": map[string]string{"ORBIT_MEETING_URL": "http://127.0.0.1:" + strconv.Itoa(v.s.opt.Port), "ORBIT_MEETING_TOKEN": token}}
+	env := map[string]string{"ORBIT_MEETING_URL": "http://127.0.0.1:" + strconv.Itoa(v.s.opt.Port), "ORBIT_MEETING_TOKEN": token}
+	if wsl != nil { // Claude Code in WSL starts this program through WSL's Windows interop
+		if exe, err = meetWSLServer(wsl, exe, env); err != nil {
+			return nil, err
+		}
+	}
+	servers[claudecode.MeetingServer] = map[string]any{"type": "stdio", "command": exe, "args": []string{"meeting-mcp"}, "env": env}
 	return json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  ")
 }
 

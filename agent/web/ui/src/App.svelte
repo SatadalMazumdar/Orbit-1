@@ -57,6 +57,7 @@
   const photos = $derived(ui.sheet === 'photos' ? import('./components/PhotosView.svelte') : null);
   // Orbit Notes (docs/NOTES.md): its own chunk
   const notes = $derived(ui.sheet === 'notes' ? import('./notes/Notes.svelte') : null);
+  const claude = $derived(ui.sheet === 'claude' ? import('./components/ClaudeChat.svelte') : null); // the Ask Claude chat (PROTOCOL 49.14)
 
   $effect(() => {
     if (session.view !== 'app') { stopLive(); return; }
@@ -268,6 +269,8 @@
     {#await photos then m}{#key ui.sheetArg}<m.default id={ui.sheetArg} />{/key}{/await}
   {:else if notes}
     {#await notes then m}<m.default />{/await}
+  {:else if claude}
+    {#await claude then m}<m.default />{/await}
   {/if}
   {#if ui.notifs && mods().notifications}<Notifications />{/if}
   {#if agents.inbox}<AgentInbox />{/if}

@@ -65,7 +65,7 @@ export const callQuery = (a: IntentAnswer | null) => {
 export function saidItems(a: IntentAnswer | null, c: PalCtx, x: SaidCtx): PalItem[] {
   if (!a || !a.q) return [];
   const it = a.intent;
-  if (!it) return a.claude ? [{ k: 'Claude', id: 'i|claude', label: `Ask Claude: ${a.q}`, sub: 'Sends this to Claude Code on this PC', icon: 'message', text: a.q, run: () => x.ask(a.q) }] : [];
+  if (!it) return a.claude ? [{ k: 'Claude', id: 'i|claude', label: `Ask Claude: ${a.q}`, sub: 'Sends this to Claude Code', icon: 'message', text: a.q, run: () => x.ask(a.q) }] : [];
   const row = (r: Omit<PalItem, 'k' | 'label' | 'text'> & { label?: string }): PalItem => ({ k: 'Action', label: it.text, text: a.q, ...r });
   const dev = (id = it.device) => c.devices.find((d) => d.id === id) || null;
   const sub = (d: Device) => [isSelf(d, c.selfId) ? c.here || 'This PC' : KIND_LABEL[d.kind || ''] || 'Device', metaLine(d)].join(' · ');

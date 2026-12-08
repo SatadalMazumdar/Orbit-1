@@ -33,3 +33,27 @@ export function toggled(m: ClaudeMCP, name: string, on: boolean): string[] {
   const rest = m.allowed.filter((n) => n !== name);
   return on ? [...rest, name] : rest;
 }
+
+// Which MCP servers Claude may use outside meetings (PROTOCOL 49.17, config voice.claude.mcpAsk): none (the
+// default), the ones ticked for meetings, or all that Claude Code has. Claude answers without asking, so the
+// warning stays in view while servers are on.
+export type MCPAsk = '' | 'ticked' | 'all';
+export const MCP_ASK: { id: MCPAsk; label: string }[] = [
+  { id: '', label: 'None' },
+  { id: 'ticked', label: 'The ones ticked below' },
+  { id: 'all', label: 'All of them' },
+];
+export const mcpAskOf = (v: unknown): MCPAsk => (v === 'ticked' || v === 'all' ? v : '');
+export const mcpAskBody = (a: MCPAsk) => ({ claude: { mcpAsk: a } });
+
+// mcpAskHint: the line under the choice; place is where Claude Code runs ("on this PC", "in WSL (Ubuntu)").
+export function mcpAskHint(a: MCPAsk, place: string): string {
+  if (a === 'all') return `When you ask Claude outside a meeting, it can use every MCP server Claude Code has ${place}.`;
+  if (a === 'ticked') return 'When you ask Claude outside a meeting, it can use the servers ticked below.';
+  return 'When you ask Claude outside a meeting, it uses no MCP servers.';
+}
+export const MCP_ASK_WARN = 'Claude answers without asking you first, so it can do anything these servers can: read your mail and documents, and change things where a server can. A web page it reads could steer it too.';
+
+// mcpAskSaved: the toast after a change.
+export const mcpAskSaved = (a: MCPAsk) =>
+  a === 'all' ? 'Claude can use all MCP servers outside meetings' : a === 'ticked' ? 'Claude can use the ticked MCP servers outside meetings' : 'Claude uses no MCP servers outside meetings';

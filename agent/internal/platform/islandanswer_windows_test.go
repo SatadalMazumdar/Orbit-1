@@ -24,6 +24,9 @@ const (
 		"a second to cross it, and the Apollo astronauts took about three days. The Moon is also slowly drifting away, by " +
 		"about 3.8 centimetres a year, as tides move energy from Earth's spin into its orbit. That is why eclipses will " +
 		"look different in a few hundred million years, when the Moon will be too far away to cover the whole Sun."
+	// an answer in Hindi and English (PROTOCOL 49.15): Devanagari comes from GDI's fallback font, Segoe UI has none
+	answerHindi = "कल पेरिस में बारिश हो सकती है, तापमान लगभग 12°C रहेगा। Weather app में hourly forecast देख लीजिए, " +
+		"और बाहर जाते समय छाता साथ रखें।"
 )
 
 var answerBtns = []IslandButton{{ID: "copy", Label: "Copy"}, {ID: "close", Label: "Close"}}
@@ -81,6 +84,7 @@ func TestAnswerCardRender(t *testing.T) {
 	}{
 		{"short", answerCard(answerShort, false, "", "")},
 		{"long", answerCard(answerLong, false, "", "")},
+		{"hindi", answerCard(answerHindi, false, "", "")},
 		{"streaming", answerCard(answerLong[:330], true, "", "")},
 		{"streaming-tool", answerCard("Let me check the forecast for Paris.", true, "", "Searching the web…")},
 		{"listening", answerCard(answerShort+" It has been since the 10th century.", false, "live", "Listening…")},

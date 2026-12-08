@@ -17,7 +17,8 @@ import (
 )
 
 // The user's own MCP servers in meetings (PROTOCOL 49.8). Settings lists the MCP servers Claude Code knows on this PC
-// (its user servers, and its local ones for Claude's folder, from Claude Code's own file ~/.claude.json) by name only,
+// (its user servers, and its local ones for Claude's folder, from Claude Code's own file ~/.claude.json; in WSL its file
+// there, voice_claude_where.go) by name only,
 // each with a tick; none is ticked until the user ticks it (config voice.claude.mcp). A ticked server goes into a
 // meeting's session: its definition is copied, as Claude Code has it, into the session's MCP file (only the user can
 // read it; deleted when the session ends), and its tools are allowed by name (mcp__<name>). The definition may hold
@@ -48,18 +49,10 @@ type claudeMCPFile struct {
 	} `json:"projects"`
 }
 
-// claudeMCPDefs are the MCP servers Claude Code knows for folder dir, by name (a folder's own wins over the user's,
-// as in Claude Code). Only names Orbit can allow are kept, and never Orbit's own meeting server's. found: the file
-// was read.
-func claudeMCPDefs(dir string) (defs map[string]json.RawMessage, found bool) {
-	p := claudeConfigFile()
-	if p == "" {
-		return nil, false
-	}
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return nil, false
-	}
+// claudeMCPParse is the MCP servers Claude Code's file b holds for folder dir, by name (a folder's own wins over the
+// user's, as in Claude Code). Only names Orbit can allow are kept, and never Orbit's own meeting server's. same tells
+// whether a folder as the file writes it is dir (Claude Code in WSL writes Linux paths: voice_claude_where.go).
+func claudeMCPParse(b []byte, dir string, same func(a, b string) bool) (defs map[string]json.RawMessage, found bool) {
 	var f claudeMCPFile
 	if json.Unmarshal(b, &f) != nil {
 		return nil, false
@@ -74,7 +67,7 @@ func claudeMCPDefs(dir string) (defs map[string]json.RawMessage, found bool) {
 	}
 	add(f.MCPServers)
 	for k, pr := range f.Projects {
-		if sameDir(k, dir) {
+		if same(k, dir) {
 			add(pr.MCPServers)
 		}
 	}
@@ -93,14 +86,8 @@ func sameDir(a, b string) bool {
 	return a == b
 }
 
-// claudeDirNow is the folder Claude works in ("" = the home folder).
-func (v *voiceState) claudeDirNow() string {
-	d := v.s.cfg.Get().Voice.Claude.Dir
-	if d == "" {
-		d, _ = os.UserHomeDir()
-	}
-	return d
-}
+// claudeDirNow is the folder Claude works in, where it runs (claudePlaceNow).
+func (v *voiceState) claudeDirNow() string { return v.claudePlaceNow().Dir }
 
 // claudeMCPAllowed are the allowed servers Claude Code knows for dir, sorted, and their definitions.
 func (v *voiceState) claudeMCPAllowed(dir string) ([]string, map[string]json.RawMessage) {
@@ -108,7 +95,7 @@ func (v *voiceState) claudeMCPAllowed(dir string) ([]string, map[string]json.Raw
 	if len(allowed) == 0 {
 		return nil, nil
 	}
-	defs, _ := claudeMCPDefs(dir)
+	defs, _ := v.claudeMCPDefsFor(dir)
 	var names []string
 	out := map[string]json.RawMessage{}
 	for n, d := range defs {
@@ -133,7 +120,7 @@ type claudeMCPServer struct {
 
 func (s *Server) claudeMCPView() claudeMCPView {
 	allowed := s.cfg.Get().Voice.Claude.MCP
-	defs, found := claudeMCPDefs(s.voice().claudeDirNow())
+	defs, found := s.voice().claudeMCPDefsFor(s.voice().claudeDirNow())
 	view := claudeMCPView{Servers: []claudeMCPServer{}, Allowed: append([]string{}, allowed...), Found: found}
 	for n := range defs {
 		view.Servers = append(view.Servers, claudeMCPServer{Name: n, On: slices.Contains(allowed, n)})

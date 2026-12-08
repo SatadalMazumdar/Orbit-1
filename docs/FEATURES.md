@@ -69,12 +69,36 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   voice that runs offline (a separate download, five female and five male voices; pick the voice and speed, or turn
   it off); ask a follow-up without "Orbit" for a few seconds after, or say "Orbit, stop". *Model*: Opus by default, or
   Fable, Sonnet, Haiku or another model; it answers meetings and writes meeting notes too. Codex isn't supported yet.
+  **Ask Claude chat** (*Ask Claude chat* in Quick search, *Open chat* in Settings, or **Reply** on an answer on the
+  island): the running conversation, oldest first, with what you asked by voice, in Quick search or there. Type the
+  next question (Enter sends, Shift+Enter a new line), **Stop** an answer as it's written, or start a **New
+  conversation**. Each conversation has a *Conversation id*: **Copy command** copies the line that continues it in
+  Claude Code in a terminal (`claude --resume …`, in its folder), **Open in terminal** opens one
+  (Windows). *Earlier conversations* (the last 20) can be continued in Orbit or copied; Orbit keeps their id, first
+  question, time and place, never the answers. During a meeting, questions go to the meeting's conversation and
+  answers stay silent. *Claude Code runs* (Windows with WSL): on the PC or **in WSL**, in the distribution and Linux
+  folder you choose (your WSL home by default), with that Claude Code's own sign-in and MCP servers. Limits: Orbit's
+  own conversation stays read-only and never uses more than the MCP servers you allowed; continued in a terminal it's
+  your full Claude Code, with whatever you allow there; from then on the terminal's copy and Orbit's conversation go
+  separate ways. Questions and answers stay in memory only, until the conversation ends or Orbit restarts.
+  *MCP servers outside meetings*: none (the default), the ones ticked for meetings, or all of Claude Code's; Claude
+  uses their tools without asking you first, so Settings says what that allows while it's on.
   **Speech model**: *Light* (the one voice commands download) or one of the optional downloads: *Heavy* (Parakeet
   0.6B, 460 MB; about 1 word in 10 wrong in meetings instead of 1 in 6; about 1.1 GB of memory while voice is on), or
   Whisper distil-large-v3.5, large-v3-turbo (about a second per command on a fast PC, 2.4–2.5 GB of memory) or
   large-v3 (the most careful, several seconds per command, 4.8 GB). Download any, keep several, use one, delete
   (hold) the others. With one of them, the light model still does the instant work (spotting "Orbit", the words on
   the island) and the chosen one gives the final reading of each command and question and reads meetings.
+  **Languages**: *English*, or *Hindi and English* (with Whisper large-v3-turbo or large-v3): ask Claude in Hindi,
+  English or both in one sentence, and it answers the same way; commands and meetings stay English.
+  **Ask Claude shortcuts** (Settings → Voice → Ask Claude, each off until you pick one; Windows and Mac): ask Claude
+  without the wake word (Ctrl+Alt+Shift+Q / ⌃⌥Q: speak your question, press again to cancel or to stop an answer),
+  open the chat (Ctrl+Alt+Shift+Y / ⌃⌥Y), start a new conversation (Ctrl+Alt+Shift+D / ⌃⌥D), continue it in a
+  terminal (Ctrl+Alt+Shift+W, Windows), switch between Hindi and English, and English only (Ctrl+Alt+Shift+G / ⌃⌥G);
+  each also with Win+Ctrl+Shift / ⌃⌥⌘. The island says what happened. Quick search has the same actions, plus
+  *Stop Claude’s answer*, *Copy the command to continue this conversation* and *Claude Code runs in WSL* / *on this
+  PC*. In the chat: Esc stops an answer, Ctrl+Shift+O (⇧⌘O) starts a new conversation, Ctrl+Shift+C (⇧⌘C) copies the
+  command, Up brings back your last question.
   **Meetings** (never on after a restart): "Orbit, start meeting" and Orbit follows the call, writing down your
   microphone ("Me") and what the PC plays ("Them") on the PC, with the speech model above. With *When a call
   starts* (*Ask* by default, needs voice commands on), a call in Zoom, Teams, Slack, Discord, a browser and other call

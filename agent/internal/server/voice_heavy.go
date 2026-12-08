@@ -190,10 +190,14 @@ type heavyCommand struct {
 	v    *voiceState
 	eng  heavyReader
 	wait time.Duration
+	lang string // "": English; voice.LangHindiEnglish: a question in Hindi and English (voice_hindi.go)
 }
 
 func (c heavyCommand) Transcribe(samples []float32) (string, error) {
 	wait := c.wait + time.Duration(max(0, len(samples)-heavyLong))*heavyPer/voice.Rate
+	if c.lang == voice.LangHindiEnglish {
+		wait = hindiWait(c.wait, len(samples))
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	samples = slices.Clone(samples) // the session's buffer moves on if this is given up on
@@ -203,7 +207,7 @@ func (c heavyCommand) Transcribe(samples []float32) (string, error) {
 	}
 	done := make(chan reading, 1)
 	go func() {
-		t, err := c.v.heavyRead(ctx, c.eng, samples, true)
+		t, err := c.v.heavyReadIn(ctx, c.eng, samples, true, c.lang)
 		done <- reading{t, err}
 	}()
 	select {

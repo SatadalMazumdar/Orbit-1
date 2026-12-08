@@ -35,6 +35,11 @@ const (
 	closeWait = 3 * time.Second
 )
 
+// WSLQuitWait is how long Claude Code in WSL gets to end by itself once its standard input is closed, before wsl.exe
+// is ended (a variable for tests). Ending wsl.exe ends the Linux process and the children in its session, but not
+// one that left it (setsid); Claude Code itself, told by the end of its input, ends its MCP servers on its way out.
+var WSLQuitWait = 2 * time.Second
+
 // Version is what `claude --version` says ("2.1.326 (Claude Code)").
 func Version(exe string) (string, error) {
 	cmd := exec.Command(exe, "--version")
@@ -75,6 +80,7 @@ type Proc struct {
 	quit  chan struct{} // closed by Close: nobody reads lines any more
 	done  chan struct{} // closed once the process is gone
 	stder *tailWriter
+	wsl   bool // in WSL: Close lets it end by itself first
 
 	writeMu sync.Mutex // one line at a time on standard input
 
@@ -95,9 +101,17 @@ func Start(o Options) (*Proc, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(o.Exe, args...)
-	cmd.Dir = o.Dir
-	p := &Proc{cmd: cmd, lines: make(chan Line, 256), quit: make(chan struct{}), done: make(chan struct{}), stder: &tailWriter{}}
+	name, dir := o.Exe, o.Dir
+	if o.WSL != nil { // wsl.exe starts it in its folder there (wsl.go)
+		if args, err = o.WSL.command(o.Exe, o.Dir, args); err != nil {
+			return nil, err
+		}
+		name, dir = o.WSL.Exe, ""
+	}
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	p := &Proc{cmd: cmd, lines: make(chan Line, 256), quit: make(chan struct{}), done: make(chan struct{}), stder: &tailWriter{},
+		wsl: o.WSL != nil}
 	if p.stdin, err = cmd.StdinPipe(); err != nil {
 		return nil, err
 	}
@@ -310,6 +324,12 @@ func (p *Proc) Close() {
 	if first {
 		close(p.quit)
 		p.stdin.Close()
+		if p.wsl {
+			select {
+			case <-p.done:
+			case <-time.After(WSLQuitWait):
+			}
+		}
 		p.grp.end()
 	}
 	select {
@@ -338,7 +358,7 @@ func (w *tailWriter) Write(b []byte) (int, error) {
 func (w *tailWriter) last() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	lines := strings.Split(strings.TrimSpace(string(w.b)), "\n")
+	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(w.b), "\x00", "")), "\n") // wsl.exe's own words are UTF-16
 	t := strings.TrimSpace(lines[len(lines)-1])
 	if r := []rune(t); len(r) > 120 {
 		t = string(r[:119]) + "…"

@@ -59,6 +59,12 @@ type Options struct {
 	MCPConfig string
 	// MCPServers are the servers in MCPConfig whose tools Claude may use, each allowed as mcp__<name> (ValidServer).
 	MCPServers []string
+	// WSL: run it inside WSL (wsl.go; Windows only). Exe and Dir are Linux paths then; Prompt, MCPConfig and AddDirs
+	// stay Windows paths, given to it as WSL mounts them.
+	WSL *WSL
+	// Resume is a conversation to continue (--resume): the session id Claude Code gave it (ValidSession). Claude Code
+	// keeps that id, and finds the conversation only in the folder it ran in.
+	Resume string
 }
 
 var modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$`)
@@ -88,7 +94,12 @@ func Args(o Options) ([]string, error) {
 	if !ValidModel(o.Model) {
 		return nil, errors.New("not a model name: " + o.Model)
 	}
-	if o.Prompt == "" || !filepath.IsAbs(o.Prompt) {
+	path := hostPath // a path Orbit gives it, as Claude Code sees it
+	if o.WSL != nil {
+		path = o.WSL.Mounts.Linux
+	}
+	prompt, err := path(o.Prompt)
+	if o.Prompt == "" || err != nil {
 		return nil, errors.New("no prompt file")
 	}
 	tools := Tools
@@ -104,12 +115,13 @@ func Args(o Options) ([]string, error) {
 	}
 	a := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--permission-mode", "dontAsk", "--permission-prompts", "none",
-		"--tools", tools, "--allowedTools", allowed, "--strict-mcp-config", "--append-system-prompt-file", o.Prompt}
+		"--tools", tools, "--allowedTools", allowed, "--strict-mcp-config", "--append-system-prompt-file", prompt}
 	if o.MCPConfig != "" {
-		if !filepath.IsAbs(o.MCPConfig) {
-			return nil, errors.New("not a full path: " + o.MCPConfig)
+		mcp, err := path(o.MCPConfig)
+		if err != nil {
+			return nil, err
 		}
-		a = append(a, "--mcp-config", o.MCPConfig)
+		a = append(a, "--mcp-config", mcp)
 	} else if len(o.MCPServers) > 0 {
 		return nil, errors.New("MCP servers without their file")
 	}
@@ -117,12 +129,19 @@ func Args(o Options) ([]string, error) {
 		a = append(a, "--model", o.Model)
 	}
 	for _, d := range o.AddDirs {
-		if !filepath.IsAbs(d) {
-			return nil, errors.New("not a full path: " + d)
+		ld, err := path(d)
+		if err != nil {
+			return nil, err
 		}
-		a = append(a, "--add-dir", d)
+		a = append(a, "--add-dir", ld)
 	}
-	if batch(o.Exe) {
+	if o.Resume != "" {
+		if !ValidSession(o.Resume) {
+			return nil, errors.New("not a session id: " + o.Resume)
+		}
+		a = append(a, "--resume", o.Resume)
+	}
+	if o.WSL == nil && batch(o.Exe) { // cmd.exe never reads the arguments of Claude Code in WSL
 		for _, s := range a {
 			if strings.ContainsAny(s, cmdUnsafe) {
 				return nil, errors.New("Orbit's data folder has a character Claude Code's launcher can't take")
@@ -130,6 +149,14 @@ func Args(o Options) ([]string, error) {
 		}
 	}
 	return a, nil
+}
+
+// hostPath is p, which must be absolute: Claude Code runs on this computer.
+func hostPath(p string) (string, error) {
+	if !filepath.IsAbs(p) {
+		return "", errors.New("not a full path: " + p)
+	}
+	return p, nil
 }
 
 // batch: exe is a batch file (an npm shim), run through cmd.exe.

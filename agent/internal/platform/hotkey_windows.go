@@ -18,7 +18,7 @@ import (
 // registering thread's queue, and neither the tray's message loop (fyne systray) nor the dashboard window (closed
 // while hidden) is around for the whole run. The thread only waits in GetMessage. It holds the registrations:
 // id 1 = Win+Alt+O (the tray flyout, SetHotkey), id 2 = the quick launcher's preset (PROTOCOL 23.4,
-// SetLauncherHotkey), ids 3 and 4 = the meeting shortcuts (PROTOCOL 49.10, SetActionHotkey). Every change is a control message carrying a sequence number; the request itself waits in
+// SetLauncherHotkey), ids 3 and 4 = the meeting shortcuts (PROTOCOL 49.10, SetActionHotkey), 5 to 9 Ask Claude's (49.16). Every change is a control message carrying a sequence number; the request itself waits in
 // hotkey.pend (never in the message: any same-user process can post thread messages, and those are ignored).
 
 const (

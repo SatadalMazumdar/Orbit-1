@@ -27,6 +27,31 @@ What changed in each Orbit release. The same highlights show in the apps under *
   (Wireless debugging or USB), the new Orbit app on the phone and Android 11 or newer. Protected video shows black,
   some apps don't run outside the phone's screen, and the sound is the whole phone's. An app already open on the
   phone moves into the window and closes with it. Tried on an emulator only so far.
+- **Ask Claude chat.** A conversation you can type in: Quick search → **Ask Claude chat**, or **Reply** on the
+  island's answer. Spoken questions, Quick search and the chat share one conversation; typed questions aren't read
+  aloud. The conversation goes on after a pause (a new one starts after 2 hours of silence, or with **New
+  conversation**), and earlier conversations can be continued.
+- **Continue a conversation elsewhere.** The chat shows the conversation's id. **Copy command** gives the line to
+  paste in a terminal (`claude --resume …`), **Open in terminal** opens one (Windows). There it is your full Claude
+  Code, as a copy: it and Orbit's conversation go separate ways from then on. Open in terminal hasn't been tried in
+  a real window yet.
+- **Claude Code inside WSL.** Ask Claude's settings → **Claude Code runs**: on this PC or in WSL (Windows), with the
+  distribution and the folder there. Questions, meeting answers and meeting notes then use the Claude Code, sign-in,
+  folders and MCP servers of your WSL. Tried with a native install in Ubuntu; not with an npm or nvm install, nor
+  with the Store package of Orbit.
+- **MCP servers outside meetings.** Ask Claude's settings → **MCP servers outside meetings**: None (the default),
+  the ones ticked for meetings, or all the servers your Claude Code has. Claude answers without asking you first, so
+  it can use anything those servers can do, and a web page it reads could steer it: choose with that in mind. A
+  meeting's conversation never gets them (only the ticked ones, and no web).
+- **Ask Claude shortcuts.** Five global shortcuts, each off until you pick one in Ask Claude's settings: ask a
+  question without saying “Orbit, ask Claude”, open the chat, start a new conversation, continue in a terminal
+  (Windows) and switch between English and Hindi + English. Quick search has a row for each, and the chat has its
+  own keys (Esc stops an answer, Ctrl+Shift+O new conversation, Ctrl+Shift+C copies the continue command, Up brings
+  back your last question). No real key press has been tried yet.
+- **Hindi and English.** Settings → Voice → **Languages**: with Whisper large-v3-turbo or large-v3 chosen, questions
+  to Claude can be in Hindi, English or both in one sentence, and Claude answers in the language you asked in.
+  “Orbit, ask Claude” and all commands stay English, and so do meetings. A Hindi answer is read aloud only when
+  Windows has a Hindi voice; otherwise it is shown. Tried on recordings only, not yet with a microphone.
 
 ### Changed
 

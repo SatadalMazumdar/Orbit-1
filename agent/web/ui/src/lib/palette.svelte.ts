@@ -24,6 +24,7 @@ import { toggleGaming } from './shortcuts.svelte'; // gaming mode (PROTOCOL 18.1
 import { canMirror, gamingText, pkgLabel } from './devices';
 import { openPhoneAppWin, phoneAppLabel, phoneAppsOpen, phoneRecents } from '../screen/phoneapps.svelte'; // a phone's apps (PROTOCOL 24)
 import { toggleMeet } from './meetkeys'; // the meeting shortcuts' actions (PROTOCOL 49.10)
+import { claudePalRows, loadClaudePal } from './claudepal.svelte'; // the Ask Claude shortcuts' actions (PROTOCOL 49.16)
 import type { Device } from './types';
 import { toast, type Sheet } from './ui.svelte';
 
@@ -48,6 +49,7 @@ export class PaletteState {
     this.h = h;
     this.q = init;
     loadPrivacy(); // the Privacy mode and Pause commands (also in the quick launcher's own window)
+    loadClaudePal(); // the Ask Claude rows' language and place
     $effect(() => { void this.items.length; if (this.sel >= this.items.length) this.sel = Math.max(0, this.items.length - 1); });
     $effect(() => {
       // contacts come from the phone's cached list on the agent (debounced); "can you call mom" asks for "mom"
@@ -93,6 +95,9 @@ export class PaletteState {
       { label: 'Lock Orbit', icon: 'lock', words: 'lock orbit app lock pin hello touch id password', run: () => open('settings', 'lock') },
       { label: 'Edit shortcuts', icon: 'edit', words: 'shortcuts scenes quick buttons pin', run: () => open('shortcuts') },
       { label: 'Notes', icon: 'note', words: 'notes vault notebook obsidian markdown files share database databases inbox journal', run: () => open('notes') }, // docs/NOTES.md
+      // the Ask Claude chat (PROTOCOL 49.14), where voice and Ask Claude exist
+      ...(host.os !== 'linux' ? [{ label: 'Ask Claude chat', icon: 'message', words: 'claude chat conversation reply continue session ask resume terminal', run: () => open('claude') }] : []),
+      ...claudePalRows(), // the Ask Claude shortcuts' actions (PROTOCOL 49.16): the island shows what happened
       { label: 'Agent inbox', icon: 'sparkles', words: 'agent agents inbox messages questions reports alerts ask claude codex ai answer', run: () => { agents.inbox = true; } }, // docs/NOTES.md 6
       ...(import.meta.env?.DEV ? [ // dev mock only (mock/agentmsg.ts): a new message arrives a moment later
         { label: 'Mock: an agent asks a question', icon: 'help', words: 'mock dev agent question ask incoming', run: () => { post('/api/dev/agentmsg', { kind: 'question' }).catch(() => {}); } },
@@ -195,7 +200,7 @@ export class PaletteState {
   typed() { this.sel = 0; this.confirm = ''; }
   hover(i: number) { if (this.sel !== i) { this.sel = i; this.confirm = ''; } }
   // reset: a fresh search (the launcher, each time it shows).
-  reset() { this.q = ''; this.sel = 0; this.confirm = ''; this.clipMode = false; this.contacts = null; this.clipRes = null; this.said = null; }
+  reset() { this.q = ''; this.sel = 0; this.confirm = ''; this.clipMode = false; this.contacts = null; this.clipRes = null; this.said = null; loadClaudePal(); }
 
   // pick: Enter (or a click) on row i — the item to run, or null: nothing there, or the first Enter on an action
   // that can't be undone (it asks for a second one).

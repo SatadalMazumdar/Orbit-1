@@ -87,7 +87,7 @@ func (s *Server) postIntentAsk(w http.ResponseWriter, r *http.Request) {
 	case !s.claudeAsks():
 		writeErr(w, http.StatusConflict, "Ask Claude is off")
 	default:
-		s.voice().claudeAsk(text)
+		s.voice().claudeType(text, false)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	}
 }
