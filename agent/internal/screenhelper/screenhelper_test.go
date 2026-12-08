@@ -4,6 +4,7 @@ package screenhelper
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"net"
 	"reflect"
@@ -107,6 +108,10 @@ func TestInputAndMonitors(t *testing.T) {
 	if err := c.Input(platform.Monitor{}, evs); !errors.Is(err, platform.ErrInputBlocked) {
 		t.Fatalf("blocked: %v", err)
 	}
+	b.err = fmt.Errorf("SendInput: %w", platform.ErrPointerHeld)
+	if err := c.Input(platform.Monitor{}, evs); !errors.Is(err, platform.ErrPointerHeld) || errors.Is(err, platform.ErrInputBlocked) {
+		t.Fatalf("held: %v", err)
+	}
 	b.err = errors.New("boom")
 	if err := c.Input(platform.Monitor{}, evs); err == nil || errors.Is(err, ErrGone) {
 		t.Fatalf("error: %v", err)
@@ -145,4 +150,53 @@ func TestVersionMismatch(t *testing.T) {
 		t.Fatalf("serve: %v", err)
 	}
 	c.Close()
+}
+
+// A helper and an Orbit of different ages work together: the helper answers a held pointer with stHeld, which an
+// Orbit older than it reads like any status it doesn't know (an ordinary error, the connection stays up); an older
+// helper never sends it.
+func TestHeldStatusAcrossVersions(t *testing.T) {
+	// a new helper: stHeld on the wire, with the error's text
+	c, h := net.Pipe()
+	b := &fakeBackend{err: fmt.Errorf("SendInput: %w", platform.ErrPointerHeld)}
+	go func(h net.Conn) { Serve(h, b); h.Close() }(h) // its own h: the variable is reused for the second pipe below
+	go writeJSON(c, opHello, hello{V: Version})
+	if st, _, err := readMsg(c, maxAnswer, nil); err != nil || st != stOK {
+		t.Fatalf("hello %d %v", st, err)
+	}
+	go writeJSON(c, opInput, inputReq{Events: []platform.InputEvent{{Kind: "click"}}})
+	if st, p, err := readMsg(c, maxAnswer, nil); err != nil || st != stHeld || string(p) != b.err.Error() {
+		t.Fatalf("held answer %d %q %v", st, p, err)
+	}
+	c.Close()
+
+	// a client meeting a status it doesn't know (what an older Orbit does with stHeld): an ordinary error
+	c, h = net.Pipe()
+	go func() {
+		defer h.Close()
+		if _, _, err := readMsg(h, maxRequest, nil); err != nil {
+			return
+		}
+		writeJSON(h, stOK, hello{V: Version})
+		if _, _, err := readMsg(h, maxRequest, nil); err != nil {
+			return
+		}
+		writeMsg(h, 9, []byte("something new"))
+		if _, _, err := readMsg(h, maxRequest, nil); err != nil {
+			return
+		}
+		writeJSON(h, stOK, []platform.Monitor{{Primary: true}})
+	}()
+	cl, err := NewClient(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	err = cl.Input(platform.Monitor{}, nil)
+	if err == nil || err.Error() != "something new" || errors.Is(err, ErrGone) || errors.Is(err, platform.ErrInputBlocked) {
+		t.Fatalf("unknown status: %v", err)
+	}
+	if mons, err := cl.Monitors(); err != nil || len(mons) != 1 || cl.Broken() {
+		t.Fatalf("after an unknown status: %v %v", mons, err)
+	}
 }

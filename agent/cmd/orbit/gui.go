@@ -85,8 +85,17 @@ func runGUI(f flags) int {
 	var shell *shellGlue
 	var shellOpt server.Shell
 	if !f.demo {
-		shell = newShellGlue(filepath.Join(platform.DataDir(), "shell.json"), flyout, launcher)
+		shell = newShellGlue(filepath.Join(platform.DataDir(), "shell.json"), flyout, func() {
+			if !srv.LauncherHotkey() { // during a meeting it asks Claude what to say instead (PROTOCOL 49.8)
+				launcher()
+			}
+		})
 		shell.onLauncherKey = tray.SetSearchKey // the hotkey next to "Quick search" in the menu
+		// the meeting shortcuts (PROTOCOL 49.10)
+		shell.onAction = map[string]func(){
+			platform.HotkeyMeeting: func() { srv.MeetingHotkey() },
+			platform.HotkeyRecord:  func() { srv.RecordHotkey() },
+		}
 		shellOpt = shell
 	}
 
@@ -286,7 +295,7 @@ func runTrayScene(srv *server.Server, reg *registry.Registry, id string) {
 	defer cancel()
 	sc, ok := srv.FindScene(ctx, id)
 	if !ok {
-		platform.Notify(platform.Note{Title: "Scene not found", Text: "It may have been deleted on another PC.", Silent: true})
+		platform.Notify(platform.Note{Title: "Shortcut not found", Text: "It may have been deleted on another PC.", Silent: true})
 		return
 	}
 	if sc.Destructive() {
@@ -300,7 +309,7 @@ func runTrayScene(srv *server.Server, reg *registry.Registry, id string) {
 				lines = append(lines, "• "+server.Message(st.Action, name, "", st.DelaySec))
 			}
 		}
-		if !platform.Confirm("Run "+sc.Name, "Run the scene \""+sc.Name+"\"?\n\n"+strings.Join(lines, "\n")) {
+		if !platform.Confirm("Run "+sc.Name, "Run the shortcut “"+sc.Name+"”?\n\n"+strings.Join(lines, "\n")) {
 			return
 		}
 	}

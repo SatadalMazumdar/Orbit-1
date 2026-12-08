@@ -13,10 +13,10 @@ WINRES="${WINRES:-$(command -v go-winres || echo "$HOME/.local/go-tools/go-winre
 
 # Version resource + application manifest (asInvoker, Windows 10+, per-monitor DPI, common controls v6).
 NUMVER="${VERSION%%[-+]*}" # the fixed (numeric) version fields take no "-beta" suffix
-cp assets/icon.png "$res/icon.png"
+cp assets/icon.ico "$res/icon.ico" # every size drawn for its pixel grid (design/gen-logo.py)
 cat >"$res/winres.json" <<EOF
 {
-  "RT_GROUP_ICON": {"APP": {"0000": "icon.png"}},
+  "RT_GROUP_ICON": {"APP": {"0000": "icon.ico"}},
   "RT_MANIFEST": {"#1": {"0409": {
     "identity": {"name": "Orbit", "version": "$NUMVER"},
     "description": "Orbit — control your own devices",

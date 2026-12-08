@@ -667,6 +667,36 @@ func TestBootInjection(t *testing.T) {
 	}
 }
 
+// Setup finished in one window or browser is remembered by the PC: every later page load (any window, any browser
+// profile) gets "onboarded" in its boot JSON and skips the first-run pages.
+func TestOnboardedRememberedByThePC(t *testing.T) {
+	defer func(g string) { goos = g }(goos)
+	goos = "darwin"
+	e := newEnv(t, nil)
+	boot := func(onboarded bool) string {
+		j := `{"id":"self1","port":47800,"version":"1.2.3","os":"darwin"}`
+		if onboarded {
+			j = `{"id":"self1","port":47800,"version":"1.2.3","os":"darwin","onboarded":true}`
+		}
+		return base64.StdEncoding.EncodeToString([]byte(j))
+	}
+	if w := e.req("GET", "/", local, "", ""); !strings.Contains(w.Body.String(), boot(false)) {
+		t.Fatalf("fresh PC: %s", w.Body)
+	}
+	if w := e.req("PUT", "/api/config", local, testKey, `{"onboarded":true}`); w.Code != 200 || !e.cfg.Get().Onboarded {
+		t.Fatalf("PUT onboarded: %d %s", w.Code, w.Body)
+	}
+	if w := e.req("PUT", "/api/config", local, testKey, `{"name":"Desk"}`); w.Code != 200 || !e.cfg.Get().Onboarded {
+		t.Fatal("another setting cleared onboarded")
+	}
+	if w := e.req("GET", "/", local, "", ""); !strings.Contains(w.Body.String(), boot(true)) {
+		t.Fatalf("after setup: %s", w.Body)
+	}
+	if w := e.req("PUT", "/api/config", tsPeer, testKey, `{"onboarded":false}`); w.Code == 200 || !e.cfg.Get().Onboarded {
+		t.Fatalf("a paired device changed onboarded: %d", w.Code)
+	}
+}
+
 func TestActionValidation(t *testing.T) {
 	defer func(g string) { goos = g }(goos)
 	goos = "windows"
@@ -786,7 +816,7 @@ func TestDryRunAndDemo(t *testing.T) {
 		t.Fatalf("demo forward: %d %s", w.Code, w.Body)
 	}
 	w = d.req("POST", "/api/devices/m:0a1b2c3d/action", local, "session", `{"action":"wake"}`)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Magic packet sent to Old PC") || len(d.woken) != 0 {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Wake signal sent to Old PC") || len(d.woken) != 0 {
 		t.Fatalf("demo wake: %d %s", w.Code, w.Body)
 	}
 	w = d.req("POST", "/api/pair/code", local, "session", "")
@@ -882,7 +912,7 @@ func TestDeviceActionRouting(t *testing.T) {
 	}
 
 	w = e.req("POST", "/api/devices/m:1/action", tsPeer, testKey, `{"action":"wake"}`)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"message":"Magic packet sent"`) ||
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"message":"Wake signal sent"`) ||
 		!slices.Equal(e.woken, []string{"AA:BB:CC:DD:EE:FF@192.168.1.255"}) {
 		t.Fatalf("wake manual: %d %s %v", w.Code, w.Body, e.woken)
 	}

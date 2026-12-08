@@ -88,16 +88,21 @@ export function linkBody(kind: LinkKind, op: 'start' | 'switch' | 'torch', o: { 
 }
 
 // ---- wording ----
-// cableHint: the VB-CABLE install hint (29.2), for this PC's name.
-export const cableHint = (pc: string) => `Install VB-CABLE on ${pc || 'this PC'} (free, vb-audio.com/Cable), then pick “CABLE Output” as the microphone in your call app`;
+// cableHint: the virtual cable's install hint (29.2), for this PC's name: VB-CABLE, or BlackHole on a Mac.
+export const cableHint = (pc: string, mac = false) => mac
+  ? `Install BlackHole on ${pc || 'this Mac'} (free, existential.audio/blackhole), then pick “BlackHole 2ch” as the microphone in your call app`
+  : `Install VB-CABLE on ${pc || 'this PC'} (free, vb-audio.com/Cable), then pick “CABLE Output” as the microphone in your call app`;
 export const CABLE_URL = 'https://vb-audio.com/Cable/';
+export const BLACKHOLE_URL = 'https://existential.audio/blackhole/';
+// cableMic: the microphone apps pick while the phone's mic plays into the cable.
+const cableMic = (mac: boolean) => (mac ? '“BlackHole 2ch”' : '“CABLE Output”');
 
 export interface LinkText { label: string; icon: string; sub: string; on: string }
 // linkText: a row's label and lines, for the phone's and this PC's names.
-export function linkText(kind: LinkKind, phone: string, pc: string): LinkText {
+export function linkText(kind: LinkKind, phone: string, pc: string, mac = false): LinkText {
   const p = phone || 'the phone', h = pc || 'this PC';
   switch (kind) {
-    case 'mic': return { label: `Use ${p} as ${h}’s mic`, icon: 'mic', sub: 'For calls and recordings here: apps pick “CABLE Output” as their microphone', on: `${p}’s mic is ${h}’s “CABLE Output”` };
+    case 'mic': return { label: `Use ${p} as ${h}’s mic`, icon: 'mic', sub: `For calls and recordings here: apps pick ${cableMic(mac)} as their microphone`, on: `${p}’s mic is ${h}’s ${cableMic(mac)}` };
     case 'listen': return { label: `Play ${h}’s audio on ${p}`, icon: 'headphones', sub: `What ${h} plays, on ${p}’s speaker or headphones`, on: `${h}’s audio plays on ${p}` };
     case 'speakers': return { label: `Play ${p}’s audio here`, icon: 'speaker', sub: `${p}’s sound on ${h}’s speakers (Android 10+; the phone asks once)`, on: `${p}’s audio plays on ${h}` };
     default: return { label: `Open ${p}’s camera`, icon: 'camera', sub: `In a window here (other apps can’t use it as a webcam)`, on: `${p}’s camera is open` };
@@ -107,9 +112,9 @@ export function linkText(kind: LinkKind, phone: string, pc: string): LinkText {
 export const waitText = (kind: LinkKind, phone: string) =>
   kind === 'listen' ? `Starting on ${phone}…` : kind === 'speakers' ? `Waiting for ${phone} · allow sharing its audio there` : `Waiting for ${phone} · allow it on the phone`;
 // unavailable: why a kind can't start on this PC ('' = it can).
-export function unavailable(kind: LinkKind, st: Pick<LinkState, 'cable' | 'loopback'> | null, pc: string): string {
+export function unavailable(kind: LinkKind, st: Pick<LinkState, 'cable' | 'loopback'> | null, pc: string, mac = false): string {
   if (!st) return '';
-  if (kind === 'mic' && !st.cable) return cableHint(pc);
+  if (kind === 'mic' && !st.cable) return cableHint(pc, mac);
   if (kind === 'listen' && !st.loopback) return `${pc || 'This PC'} can’t capture what it plays`;
   return '';
 }

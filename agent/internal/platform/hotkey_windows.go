@@ -16,9 +16,9 @@ import (
 
 // The global hotkeys live on a small locked thread of their own: RegisterHotKey(NULL, …) posts WM_HOTKEY to the
 // registering thread's queue, and neither the tray's message loop (fyne systray) nor the dashboard window (closed
-// while hidden) is around for the whole run. The thread only waits in GetMessage. It holds two registrations:
-// id 1 = Win+Alt+O (the tray flyout, SetHotkey) and id 2 = the quick launcher's preset (PROTOCOL 23.4,
-// SetLauncherHotkey). Every change is a control message carrying a sequence number; the request itself waits in
+// while hidden) is around for the whole run. The thread only waits in GetMessage. It holds the registrations:
+// id 1 = Win+Alt+O (the tray flyout, SetHotkey), id 2 = the quick launcher's preset (PROTOCOL 23.4,
+// SetLauncherHotkey), ids 3 and 4 = the meeting shortcuts (PROTOCOL 49.10, SetActionHotkey). Every change is a control message carrying a sequence number; the request itself waits in
 // hotkey.pend (never in the message: any same-user process can post thread messages, and those are ignored).
 
 const (
@@ -49,7 +49,7 @@ type hotkeyReq struct {
 }
 
 var hotkey struct {
-	req     sync.Mutex // one SetHotkey / SetLauncherHotkey at a time
+	req     sync.Mutex // one SetHotkey / SetLauncherHotkey / SetActionHotkey at a time
 	mu      sync.Mutex // guards the fields below
 	tid     uint32
 	onPress map[uintptr]func() // per id
@@ -150,7 +150,7 @@ func startHotkeyThread() uint32 {
 				return
 			}
 			switch {
-			case m.Hwnd == 0 && m.Message == wmHotkey && (m.WParam == idHotkey || m.WParam == idLauncher):
+			case m.Hwnd == 0 && m.Message == wmHotkey: // any of ours (onPress and registered are per id)
 				hotkey.mu.Lock()
 				f := hotkey.onPress[m.WParam]
 				hotkey.mu.Unlock()

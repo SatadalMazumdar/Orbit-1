@@ -18,9 +18,11 @@ import (
 // local-only endpoints the dashboard uses for them.
 //
 //	GET  /api/app/shell → {"supported", "hotkey", "hotkeyOn", "hotkeyError",
-//	                       "launcher": {"supported", "on", "key", "name", "error"?, "keys": [{"id","name"}]}}
-//	PUT  /api/app/shell {"hotkeyOn"?, "launcherOn"?, "launcherKey"?} → the same (at least one; launcherKey "" =
-//	                       automatic, else a preset id of this OS)
+//	                       "launcher": {"supported", "on", "key", "name", "error"?, "keys": [{"id","name"}]},
+//	                       "meeting": {"supported", "key", "name", "error"?, "keys"}, "record": {…the same}}
+//	PUT  /api/app/shell {"hotkeyOn"?, "launcherOn"?, "launcherKey"?, "meetingKey"?, "recordKey"?} → the same (at
+//	                       least one; launcherKey "" = automatic, meetingKey / recordKey "" = off, else a preset id
+//	                       of this OS)
 //	POST /api/app/shell/open {"page":"taskbar"|"start"} → opens that Windows Settings page
 
 // Shell is the desktop shell glue (cmd/orbit); nil = not available (Linux, headless, demo).
@@ -30,6 +32,9 @@ type Shell interface {
 	// SetLauncher turns the quick launcher's hotkey on / off and / or picks its preset (nil = unchanged; key ""
 	// = automatic, else a platform.LauncherKeys id the server checked) and registers it again.
 	SetLauncher(on *bool, key *string) ShellState
+	// SetActionKey picks a meeting shortcut's preset (action: platform.HotkeyMeeting or HotkeyRecord; key "" = off,
+	// else an id of platform.ActionKeys[action] the server checked) and registers it again (PROTOCOL 49.10).
+	SetActionKey(action, key string) ShellState
 	OpenSettings(page string) error
 }
 
@@ -39,6 +44,20 @@ type ShellState struct {
 	HotkeyOn  bool          `json:"hotkeyOn"`              // the user wants it
 	HotkeyErr string        `json:"hotkeyError,omitempty"` // why it isn't active although wanted
 	Launcher  LauncherState `json:"launcher"`
+
+	// the meeting shortcuts (PROTOCOL 49.10)
+	Meeting ActionKeyState `json:"meeting"`
+	Record  ActionKeyState `json:"record"`
+}
+
+// ActionKeyState is a meeting shortcut (PROTOCOL 49.10). The Shell fills Key, Name and Err; the server adds
+// Supported and Keys.
+type ActionKeyState struct {
+	Supported bool                   `json:"supported"`       // this OS has these shortcuts (and the shell glue runs)
+	Key       string                 `json:"key"`             // the chosen preset id; "" = off (the default)
+	Name      string                 `json:"name"`            // the active shortcut; "" = none registered
+	Err       string                 `json:"error,omitempty"` // why none is active although one is chosen
+	Keys      []platform.LauncherKey `json:"keys"`            // this OS's presets
 }
 
 // LauncherState is the quick launcher's hotkey (PROTOCOL 23.4). The Shell fills On, Key, Name and Err; the server
@@ -72,6 +91,13 @@ func shellOut(sh Shell, st ShellState) shellJSON {
 	if st.Launcher.Keys == nil {
 		st.Launcher.Keys = []platform.LauncherKey{} // [] rather than null
 	}
+	for a, k := range map[string]*ActionKeyState{platform.HotkeyMeeting: &st.Meeting, platform.HotkeyRecord: &st.Record} {
+		k.Keys = platform.ActionKeys[a]
+		k.Supported = sh != nil && len(k.Keys) > 0
+		if k.Keys == nil {
+			k.Keys = []platform.LauncherKey{}
+		}
+	}
 	return shellJSON{sh != nil, st}
 }
 
@@ -88,6 +114,8 @@ func (s *Server) putShell(w http.ResponseWriter, r *http.Request) {
 		HotkeyOn    *bool   `json:"hotkeyOn"`
 		LauncherOn  *bool   `json:"launcherOn"`
 		LauncherKey *string `json:"launcherKey"`
+		MeetingKey  *string `json:"meetingKey"`
+		RecordKey   *string `json:"recordKey"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -96,9 +124,18 @@ func (s *Server) putShell(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotImplemented, "not supported on this machine")
 		return
 	}
-	if in.HotkeyOn == nil && in.LauncherOn == nil && in.LauncherKey == nil {
-		writeErr(w, http.StatusBadRequest, "hotkeyOn, launcherOn or launcherKey is required")
+	if in.HotkeyOn == nil && in.LauncherOn == nil && in.LauncherKey == nil && in.MeetingKey == nil && in.RecordKey == nil {
+		writeErr(w, http.StatusBadRequest, "hotkeyOn, launcherOn, launcherKey, meetingKey or recordKey is required")
 		return
+	}
+	actions := map[string]*string{platform.HotkeyMeeting: in.MeetingKey, platform.HotkeyRecord: in.RecordKey}
+	for a, k := range actions {
+		if k != nil && *k != "" {
+			if _, known := platform.ActionKeyByID(a, *k); !known {
+				writeErr(w, http.StatusBadRequest, "unknown "+a+"Key")
+				return
+			}
+		}
 	}
 	if in.LauncherKey != nil && *in.LauncherKey != "" {
 		if _, known := platform.LauncherKeyByID(*in.LauncherKey); !known {
@@ -111,6 +148,11 @@ func (s *Server) putShell(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.LauncherOn != nil || in.LauncherKey != nil {
 		s.opt.Shell.SetLauncher(in.LauncherOn, in.LauncherKey)
+	}
+	for _, a := range []string{platform.HotkeyMeeting, platform.HotkeyRecord} {
+		if k := actions[a]; k != nil {
+			s.opt.Shell.SetActionKey(a, *k)
+		}
 	}
 	writeJSON(w, http.StatusOK, shellOut(s.opt.Shell, s.opt.Shell.State()))
 }

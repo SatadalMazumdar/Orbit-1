@@ -315,7 +315,7 @@ func TestMxShortcutRow(t *testing.T) {
 	if top := int32(44 + 28*len(mxSettingsRows(DefaultIslandPrefs))); top > mxMediaSetH-12-22-4 {
 		t.Fatalf("settings rows end at %d, the bottom chips start at %d", top, mxMediaSetH-12-22)
 	}
-	if mxMediaCardH(false) != mxMediaExpH || mxMediaCardH(true) != mxMediaExpH+mxMediaRowH {
+	if mxMediaCardH(false) != mxPlayerH(mxStyle()) || mxMediaCardH(true) != mxPlayerH(mxStyle())+mxMediaRowH {
 		t.Fatal("card height")
 	}
 	xs := islandRowXs(islandRowMax, 10, mxScBtn, mxScGap)

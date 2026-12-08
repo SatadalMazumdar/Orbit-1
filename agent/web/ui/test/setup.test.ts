@@ -2,7 +2,7 @@
 // First-run setup (docs/ONBOARDING.md): the slides' pure helpers.
 import { describe, expect, test } from 'vitest';
 import {
-  SLIDES, checksFor, desktopSetup, mergeChecks, newPhone, normChecks, normPhones, normResults, offerError, shouldPoll, slideComplete,
+  SLIDES, checksFor, desktopSetup, mergeChecks, newPhone, normChecks, normResults, shouldPoll, slideComplete,
   slideGroup, summary, testRow, type Check,
 } from '../src/lib/setup';
 
@@ -103,12 +103,9 @@ describe('setup', () => {
     expect(testRow({ name: '', ip: '100.1.1.4', kind: 'phone', paired: false, ok: false }).detail).toBe('not reachable');
     expect(testRow({ name: 'X', ip: '1', kind: 'phone', paired: false, ok: true, via: 'lan' }).detail).toBe('home network');
   });
-  test('normResults / normPhones keep valid entries only', () => {
+  test('normResults keeps valid entries only', () => {
     expect(normResults([{ name: 'P', ip: '1', kind: 'pc', ok: 1, ms: 3, via: 'bogus' }, {}, null])).toEqual([
       { name: 'P', ip: '1', kind: 'pc', paired: false, ok: true, ms: 3 },
-    ]);
-    expect(normPhones([{ host: 'pixel', ip: '100.2.2.2', os: 'android', online: true }, { name: 'no ip' }])).toEqual([
-      { name: 'pixel', host: 'pixel', ip: '100.2.2.2', os: 'android', online: true, paired: false },
     ]);
   });
   test('newPhone finds a phone that just paired', () => {
@@ -116,10 +113,5 @@ describe('setup', () => {
     expect(newPhone(['a'], list)?.id).toBe('c');
     expect(newPhone(['a', 'c'], list)).toBeNull();
     expect(newPhone([], null)).toBeNull();
-  });
-  test('offer errors read as sentences', () => {
-    expect(offerError({ status: 409, message: 'busy' })).toMatch(/another request/);
-    expect(offerError({ status: 502, message: 'Orbit isn’t open on that phone' })).toBe('Orbit isn’t open on that phone');
-    expect(offerError({ status: 429 })).toMatch(/minute/);
   });
 });

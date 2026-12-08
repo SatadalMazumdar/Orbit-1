@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.orbit.shared
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 /**
  * v2 UX quick actions (DESIGN "v2 UX"): what a Quick button, Quick widget pin, app shortcut, QS tile or palette entry
  * runs. Encoded as short strings ([id]) so they persist and travel in intents:
@@ -8,7 +13,8 @@ package dev.orbit.shared
  *  - `all:<action>`            the action on every online PC that offers it ("Lock all PCs")
  *  - `scene:<sceneId>`         run a scene (same prefix as [Scenes.ACTION_PREFIX])
  *  - `clip`                    send this phone's clipboard to every device
- * [Actions.POWER_SAVER] is a client-side toggle: it becomes `power_saver_on` / `power_saver_off` per target.
+ * [Actions.POWER_SAVER] is a client-side toggle: it becomes `power_saver_on` / `power_saver_off` per target;
+ * [Actions.GAMING] the same with `gaming_on` / `gaming_off` (PROTOCOL 18.1).
  */
 sealed interface QuickAction {
     val id: String
@@ -32,7 +38,7 @@ sealed interface QuickAction {
 
 /**
  * What the UI shows for a [QuickAction]: [title] ("Ring", "Lock all PCs", "Goodnight") and [subtitle] (device name,
- * "All PCs", "Scene", power-saver state). [hold] = needs hold-to-confirm (can't be undone); [undoable] = sent with
+ * "All PCs", "Multi-step", power-saver state). [hold] = needs hold-to-confirm (can't be undone); [undoable] = sent with
  * [Actions.UNDO_DELAY_SEC] and an Undo; [available] = can run now.
  */
 data class QuickInfo(
@@ -49,7 +55,7 @@ data class QuickInfo(
 ) {
     /** "Ring Desk PC", "Lock all PCs", "Goodnight". */
     val name: String get() = when (action) {
-        is QuickAction.OnDevice -> if (action.action == Actions.POWER_SAVER) "Power saver · $subtitle" else "$title $subtitle"
+        is QuickAction.OnDevice -> if (Actions.isToggle(action.action)) "$title · $subtitle" else "$title $subtitle"
         else -> title
     }
 }
@@ -107,10 +113,28 @@ object Quick {
     fun saverAction(targets: List<Device>): String =
         if (targets.isNotEmpty() && targets.all { it.powerSaver == true }) Actions.POWER_SAVER_OFF else Actions.POWER_SAVER_ON
 
+    /**
+     * Gaming mode toggle (PROTOCOL 18.1): off when it was switched on by hand, else on (for its usual 3 hours, also
+     * while a full-screen game has it on, so it stays on after the game).
+     */
+    fun gamingAction(d: Device): String =
+        if (d.gaming == true && d.gamingUntil != null) Actions.GAMING_OFF else Actions.GAMING_ON
+
+    /** "Desk PC · on until 23:40", "Desk PC · on while a game runs", or just the name while off. */
+    fun gamingSubtitle(d: Device, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+        if (d.gaming != true) return d.name
+        val until = d.gamingUntil?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            ?: return "${d.name} · on while a game runs"
+        val t = until.atZone(zone)
+        val pattern = if (t.toLocalDate() == now.atZone(zone).toLocalDate()) "HH:mm" else "EEE HH:mm"
+        return "${d.name} · on until ${t.format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))}"
+    }
+
     /** Whether [d] can run [action] now (wake: when offline with wake info; toggles: their on action). */
     fun canRun(d: Device, action: String): Boolean = when (action) {
         Actions.WAKE -> d.canWake && !d.online
         Actions.POWER_SAVER -> d.online && Actions.POWER_SAVER_ON in d.actions
+        Actions.GAMING -> d.online && Actions.GAMING_ON in d.actions
         Actions.TOUCHPAD -> d.online && Actions.SCREEN in d.actions
         else -> d.online && action in d.actions
     }
@@ -122,6 +146,7 @@ object Quick {
             when {
                 d == null -> emptyList()
                 q.action == Actions.POWER_SAVER -> listOf(d.id to saverAction(listOf(d)))
+                q.action == Actions.GAMING -> listOf(d.id to gamingAction(d))
                 else -> listOf(d.id to q.action)
             }
         }
@@ -140,7 +165,7 @@ object Quick {
         is QuickAction.RunScene -> {
             val s = scenes.firstOrNull { it.id == q.sceneId }
             // Unknown (not loaded yet) scenes might be destructive: treat them so.
-            QuickInfo(q, s?.label ?: "Scene", if (s == null) "Not found" else "Scene", Scenes.iconRes(s?.icon),
+            QuickInfo(q, s?.label ?: "Shortcut", if (s == null) "Shortcut not found" else "Multi-step", Scenes.iconRes(s?.icon),
                 destructive = s?.destructive != false, hold = s?.destructive != false, undoable = false, available = s != null)
         }
         is QuickAction.AllPcs -> {
@@ -165,6 +190,7 @@ object Quick {
             val sub = when {
                 d == null -> "Removed device"
                 q.action == Actions.POWER_SAVER && d.powerSaver == true -> "${d.name} · on"
+                q.action == Actions.GAMING -> gamingSubtitle(d)
                 else -> d.name
             }
             QuickInfo(q, info.label, sub, info.iconRes, destructive = info.destructive, hold = Actions.needsHold(q.action),
@@ -215,7 +241,7 @@ object Quick {
             a == Actions.LOCK || pcs.any { wire in it.actions }
         }.map { QuickAction.AllPcs(it) }
         val out = mutableListOf("General" to general)
-        if (scenes.isNotEmpty()) out += "Scenes" to scenes.map { QuickAction.RunScene(it.id) }
+        if (scenes.isNotEmpty()) out += "Multi-step" to scenes.map { QuickAction.RunScene(it.id) }
         devices.filter { !it.hidden && !it.isSelf }.forEach { d ->
             val ids = deviceActions(d)
             if (ids.isNotEmpty()) out += d.name to ids.map { QuickAction.OnDevice(d.id, it) }
@@ -235,6 +261,7 @@ object Quick {
             }
         }
         val saver = if (Actions.POWER_SAVER_ON in ids) listOf(Actions.POWER_SAVER) else emptyList()
-        return builtIn + saver + d.actions.filter { Actions.isCustom(it) }
+        val gaming = if (Actions.GAMING_ON in ids) listOf(Actions.GAMING) else emptyList()
+        return builtIn + saver + gaming + d.actions.filter { Actions.isCustom(it) }
     }
 }

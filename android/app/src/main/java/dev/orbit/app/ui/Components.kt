@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -478,14 +479,17 @@ fun MenuItem(text: String, icon: Int, danger: Boolean = false, onClick: () -> Un
 @Composable
 fun NoticeCard(text: String, action: String, onAction: () -> Unit, onDismiss: (() -> Unit)? = null, icon: Int = R.drawable.ic_bluetooth, warn: Boolean = false) {
     val c = Orbit.colors
+    // Big fonts: the button goes under the text, which beside it shrank to a word per line.
+    val stacked = LocalDensity.current.fontScale > 1.3f
     Panel {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
             Glyph(icon, if (warn) c.warn else c.muted, 18.dp)
             Spacer(Modifier.width(12.dp))
             Text(text, style = MaterialTheme.typography.bodySmall, color = c.text, modifier = Modifier.weight(1f))
-            TextBtn(action, onAction)
+            if (!stacked) TextBtn(action, onAction)
             onDismiss?.let { IconBtn(R.drawable.ic_close, "Dismiss", it) }
         }
+        if (stacked) Row(Modifier.padding(start = 34.dp, bottom = 4.dp)) { TextBtn(action, onAction) }
     }
 }
 

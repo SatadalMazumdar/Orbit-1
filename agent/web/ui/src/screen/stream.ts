@@ -193,7 +193,7 @@ export function tileParser(onFrame: (f: Frame) => void) {
 export interface VTarget { monitor: number; window: string; title: string; area: Area }
 export interface VConfig { codec: string; w: number; h: number; fps?: number; kbps?: number; encoder?: string; hw?: boolean; target?: VTarget; color?: string }
 export interface VCursor { x: number; y: number; on: boolean; shape: string; png?: string; hx?: number; hy?: number }
-export interface VInfo { fps?: number; kbps?: number; lat?: number; q?: string; title?: string; closed?: boolean; blocked?: boolean; locked?: boolean }
+export interface VInfo { fps?: number; kbps?: number; lat?: number; q?: string; title?: string; closed?: boolean; blocked?: boolean; held?: boolean; locked?: boolean }
 export type VRec = { type: 0; size: number } | { type: 1; size: number; config: VConfig } | { type: 2; size: number; key: boolean; ms: number; data: Uint8Array }
   | { type: 3; size: number; cursor: VCursor } | { type: 4; size: number; info: VInfo };
 const MAX_REC = 64 << 20;

@@ -242,7 +242,7 @@ object PhoneMedia {
             val am = ctx.getSystemService(AudioManager::class.java) ?: return ActionOutcome(false, "No audio")
             val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             return runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, (v.coerceIn(0, 100) * max + 50) / 100, 0) }
-                .fold({ ActionOutcome(true, "Volume ${v.coerceIn(0, 100)} %") }, { ActionOutcome(false, "Can't change the volume") })
+                .fold({ ActionOutcome(true, "Volume ${v.coerceIn(0, 100)}%") }, { ActionOutcome(false, "Can't change the volume") })
         }
         if (action !in MediaControl.TRANSPORT) return ActionOutcome(false, "Unknown media action")
         val c = controller

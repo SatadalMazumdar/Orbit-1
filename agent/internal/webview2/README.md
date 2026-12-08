@@ -12,3 +12,4 @@ Orbit's changes:
   it finds the installed WebView2 Runtime and calls `EmbeddedBrowserWebView.dll` loaded normally from its installed
   path (see `loader/loader_windows.go` and docs/TRANSPARENCY.md).
 - Import paths rewritten; `//go:build windows` added to every file; gofmt.
+- `edge/probe_windows_test.go` is new, Orbit's own code (GPL-3.0-or-later): a manual probe of the loader.

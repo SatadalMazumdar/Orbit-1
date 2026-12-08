@@ -20,9 +20,13 @@ sent to the developer or any third party. On the PC the user sees the phone's ba
 calls, and can reply to texts, answer or decline calls, send files and links, and ring the phone. From the phone the
 user can lock, sleep, wake and control their PCs.
 
-Every sensitive permission is optional, off until the user turns on the feature that needs it, and asked for only
-after an in-app prominent disclosure ("Before you allow": what Orbit accesses, where it goes, why, and how to turn it
-off), followed by Android's own prompt.
+Every permission is optional (pairing and the device list need none). They are asked on the Permissions page (first
+run's first page and Settings → Permissions: one row each with what it is for, **Allow** per row or **Allow all**, a
+**Skip for now** that is always there) or when the user turns on the feature that needs it. A sensitive one (SMS,
+call log, phone, contacts, location, background location, notification access) is asked for only after an in-app
+prominent disclosure ("Before you allow": what Orbit accesses, where it goes, why, and how to turn it off), followed
+by Android's own prompt; "Not now" there skips it. Allowing SMS or Phone on the Permissions page turns on Calls & SMS
+(notification access: Notifications), which the user can turn off in Settings.
 
 Test instructions for review: the features need a paired PC. Provide a review build of the desktop agent and a test
 Tailscale account, or a demo video (see "Open items").
@@ -139,7 +143,7 @@ permission is denied (check `NotificationManager.canUseFullScreenIntent()` handl
 |---|---|---|
 | `READ_CONTACTS` | Caller names on the PC, and "call mom" from the PC's search | Part of Calls & SMS; same disclosure |
 | `READ_PHONE_STATE`, `CALL_PHONE`, `ANSWER_PHONE_CALLS` | Show, answer, decline, hang up and place calls from the user's PCs; a call placed from anywhere but that PC's own screen asks on the phone first | Same disclosure |
-| `READ_CALENDAR` | Opt-in "Show my calendar on my PCs": the next 24 h of events | Asked only when that switch is turned on; declare in Data safety |
+| `READ_CALENDAR` | Opt-in "Show my calendar on my PCs": the next 24 h of events | Asked when that switch is turned on or on the Permissions page; declare in Data safety |
 | `READ_MEDIA_IMAGES` | Opt-in "Send new screenshots to <PC>" and "Share photos with <PC>" (both off by default) | Data safety: photos (screenshots; with "Share photos with", the photos the user browses from their own paired PC) |
 | `READ_MEDIA_VIDEO` (Android 13+) | Opt-in "Share photos with <PC>" (off by default): the user's own paired PC shows the phone's videos next to its photos, plays or saves one when the user asks there. Core to the feature (a gallery of the phone on the user's PC); the photo picker can't serve it, since the user browses from the PC, not the phone | Data safety: videos (sent only to the user's own paired PCs over their Tailscale network, never to a server) |
 | `RECORD_AUDIO`, `CAMERA` | Microphone and camera links above | Data safety: audio, camera, not stored |
@@ -159,7 +163,7 @@ permission is denied (check `NotificationManager.canUseFullScreenIntent()` handl
 - Play counts data "collected" when it leaves the device, even to the user's own devices; decide with Google's
   current guidance whether a direct device-to-device transfer counts. Mark: encrypted in transit; not shared with
   third parties; user can request deletion (unpair / uninstall removes it).
-- A privacy policy URL is required. It should say the above.
+- Privacy policy URL: <https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md> ([PRIVACY.md](../PRIVACY.md)).
 
 ## Open items for the maintainer
 
@@ -168,7 +172,7 @@ permission is denied (check `NotificationManager.canUseFullScreenIntent()` handl
    location requests from another phone), removed in "Android: no phone-to-phone control".
 2. Reviewers need a way to test without a PC: a demo video for each declaration, or a review build of the
    desktop agent plus a test Tailscale account.
-3. Privacy policy URL.
+3. Privacy policy URL: enter <https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md> in the Play Console.
 4. Decide `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` and `USE_FULL_SCREEN_INTENT` against current policy.
 5. Photo and video permissions policy (`READ_MEDIA_IMAGES` / `READ_MEDIA_VIDEO`): Play allows them only for apps whose
    core use needs broad access, and asks for a declaration form. "Share photos with <PC>" (browse the phone's

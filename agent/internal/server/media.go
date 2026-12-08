@@ -468,9 +468,9 @@ func (s *Server) relay(w http.ResponseWriter, ctx context.Context, dev model.Dev
 	case resp.StatusCode == http.StatusUnauthorized:
 		writeErr(w, http.StatusBadGateway, dev.Name+" no longer accepts this PC — pair them again")
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed:
-		writeErr(w, http.StatusNotImplemented, dev.Name+" needs a newer Orbit for media controls")
+		writeErr(w, http.StatusNotImplemented, "Update Orbit on "+dev.Name+" to control its media")
 	case err != nil || !json.Valid(data):
-		writeErr(w, http.StatusBadGateway, "Bad answer from "+dev.Name)
+		writeErr(w, http.StatusBadGateway, "Unexpected reply from "+dev.Name)
 	default:
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")

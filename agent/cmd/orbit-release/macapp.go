@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"orbit/assets"
+	"orbit/internal/notices"
 )
 
 // defaultEpoch is the build time when SOURCE_DATE_EPOCH isn't set (matches agent/build.sh).
@@ -31,7 +32,8 @@ type bundleFile struct {
 }
 
 // macapp writes out (Orbit-mac.zip): Orbit.app with a universal binary made of the two thin darwin builds, its
-// Info.plist and icon. The zip is reproducible: same inputs and mtime, same bytes. Unsigned; agent/mac/sign.sh
+// Info.plist and icon, and Orbit's licence and the third-party notices in Resources (the copies embedded in the agent,
+// internal/notices). The zip is reproducible: same inputs and mtime, same bytes. Unsigned; agent/mac/sign.sh
 // signs and notarizes it on a Mac.
 func macapp(arm64Path, amd64Path, version, out string, mtime time.Time) error {
 	num := numericVersion(version)
@@ -58,6 +60,8 @@ func macapp(arm64Path, amd64Path, version, out string, mtime time.Time) error {
 		{"Orbit.app/Contents/Info.plist", 0o644, infoPlist(num, os.Getenv("ORBIT_URL"))},
 		{"Orbit.app/Contents/MacOS/Orbit", 0o755, exe},
 		{"Orbit.app/Contents/Resources/Orbit.icns", 0o644, icns},
+		{"Orbit.app/Contents/Resources/LICENSE", 0o644, []byte(notices.Licence)},
+		{"Orbit.app/Contents/Resources/THIRD_PARTY_NOTICES.md", 0o644, []byte(notices.ThirdParty)},
 	}
 	z, err := zipBundle(files, mtime)
 	if err != nil {
@@ -261,9 +265,11 @@ const infoPlistTmpl = `<?xml version="1.0" encoding="UTF-8"?>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Orbit reads and controls what Music or Spotify is playing, and asks System Events to shut down or restart when you choose that from your phone.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Orbit shows which of your Bluetooth accessories are connected to this Mac.</string>
+	<string>Orbit reaches your phone over Bluetooth when there is no network, and shows which of your Bluetooth accessories are connected to this Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Orbit finds your phone and talks to it over your local network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Orbit uses your microphone only for voice commands and meetings when you turn them on, and when you send it to another computer as a remote mic.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>Orbit records where your Mac is when you turn on Location in Orbit's settings, so you can find it from your other devices.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

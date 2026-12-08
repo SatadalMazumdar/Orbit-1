@@ -54,7 +54,7 @@
     try {
       const [e, d, t, r, i] = await Promise.all([vault.tree(), vault.dbs(), vault.tags(), vault.recent(8), vault.info()]);
       entries = e; dbs = d; tags = t; recent = r; info = i; err = ''; loaded = true; now = Date.now();
-    } catch (e) { err = (e as ApiError).status === 404 ? 'This Orbit has no Notes yet — update Orbit.' : (e as Error).message; loaded = true; }
+    } catch (e) { err = (e as ApiError).status === 404 ? 'Update Orbit on this PC to use Notes.' : (e as Error).message; loaded = true; }
   }
   let reloadT = 0;
   let seen = vaultLive.tick;

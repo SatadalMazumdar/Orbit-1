@@ -65,22 +65,33 @@ Config (`island`, PUT partial like the rest; defaults in brackets):
 |---|---|
 | `hideAfter` [10] | seconds a new song / play-start shows the card before it tucks into the bar. `0` = keep showing: the card for 6 s, then the compact pill while something plays (the 3.1 behaviour). Allowed `0` or `3..60`; the island offers 5 / 10 / 15 / 30 / Never |
 | `callHideAfter` [0] | seconds the call island stays open before it folds into a bar; `0` = open until the call ends. Allowed `0` or `5..60`; offered: Keep showing / 10 s |
-| `bar` [true; Windows: false] | show the small bar where the island lives while it is tucked away. Windows only: the Mac has no bar and ignores it. Off by default on Windows since 4.9 (2e) |
+| `bar` [true] | show the resting shape (2f) while the island is tucked away; off is *Hidden* at rest. A PUT of `rest` sets it (`hidden` off, any shape on). Since 5.0 new installs have it on, on both OSes; a config from before 5.0 keeps its value, and on the Mac one moved from the old designs is off (it had nothing there) |
 | `reveal` [true] | rest the mouse against that screen edge (above / below the bar) to open the island. On the Mac: point at the notch or the invisible pill |
 | `popUp` [true; Windows: false] | open by itself on a new song / play-start; off = only when you go to it. Songs only: cards (2c) always peek (since 4.9). Off by default on Windows since 4.9 (2e) |
 | `shortcuts` [true] | Home's shortcuts as a row on the open island (2b) |
-| `opening` ["swell"] | the Mac Island's opening style: `classic` (a slower, softer spring), `swell`, `bouncy` (a springier open that passes its size by about 12 %) or `snappy` (quick, with no overshoot). It sets only how the card grows open and folds closed (the open spring, the stretch lag and the close); first contact, the rest, the stay and the wings are the same in every style (`docs/wayfinder/island-smoothness/SPEC.md` addendum). Any other value is refused; a missing or unknown stored value is `swell`, including the retired `glow` and `instant`. Windows ignores it |
-| `layout` ["minimal"] | how the Windows island looks (2e): `minimal` (a slim, wide bar with the battery ring; the open island wider and lower, the shortcuts floating beside it), `compact` (the bar is just the battery ring) or `classic` (the thin bar and the taller card, as before 4.8). Any other value is refused; a missing or unknown stored value is `minimal`. Dashboard → Settings → Island → *Layout*, or the island's own settings. The Mac ignores it |
+| `opening` ["swell"] | how the island opens: `classic` (a slower, softer spring), `swell`, `bouncy` (a springier open that passes its size by about 12 %) or `snappy` (quick, with no overshoot). It sets only how the card grows open and folds closed (the open spring, the stretch lag and the close); first contact, the rest, the stay and the wings are the same in every style (`docs/wayfinder/island-smoothness/SPEC.md` addendum). Since 5.0 both islands follow it (2f). Any other value is refused; a missing or unknown stored value is `swell`, including the retired `glow` and `instant` |
+| `layout` ["minimal"] | the 4.8 layouts (2e), kept for older Orbits: written from the look (`compact` for the Compact player, `classic` for the Card, else `minimal`). A PUT with only `layout` (an older dashboard) puts on the nearest look (2f). Any other value is refused |
+| `design` ["notch"] | the 5.0 designs, kept for older Orbits: written from the look (`notch` when it rests as the Notch, else as `layout`). A config without `rest` takes the nearest look from it once (2f, the table); a PUT with only `design` does the same. Any other value is refused |
+| `rest` ["notch"] | the shape at rest (2f): `notch`, `pill`, `line` or `hidden` (= `bar` off; `rest` wins over `bar` when both are sent). Any other value is refused |
+| `player` ["card"] | the open island's player (2f): `compact`, `card`, `wide` or `cover` |
+| `shortcutStyle` ["icons"] | the shortcuts as `icons` or `tiles` (2f; Windows only for now) |
+| `background` ["art"] | `art` (follows the music), `dark`, `light`, `system` or `glass` (see-through) (2f) |
+| `outline` ["thin"] | `none`, `thin`, `accent` (a ring in the accent) or `glow` (2f; Windows only for now) |
+| `corners` ["round"] | `round`, `soft` or `square` (2f) |
+| `accent` [""] | the island's accent as `"#rrggbb"`; `""` is Same as Orbit (2f). Any other value is refused |
+| `showTime` [false] | the resting shape shows the time (24-hour, "14:05") in every look (2f). Off: just the small bar. Windows only for now: the Mac ignores it |
+| `showDate` [false] | with `showTime`, the date before the time, short and in the user's own words and order ("Tue 8 Dec · 21:15", "Tue, Dec 8 · 9:15 PM"); on the Mac in the left wing beside a notch (2f). Ignored without `showTime` |
 | `batteryRing` [true] | the battery ring (2e); `false` turns it off wherever `batteryRingAt` points |
-| `batteryRingAt` ["taskbar"] | where the battery ring shows (2e, Windows): `taskbar` (Orbit's notification-area icon becomes the ring; the default since 4.9) or `island` (the island's right in the minimal and compact layouts). Any other value is refused; a missing or unknown stored value is `taskbar`. Dashboard → Settings → Island → *Battery ring*: In the taskbar / On the island / Off (= `batteryRing` false, the place kept). The Mac and Linux ignore it |
-| `floatShortcuts` [true] | in the minimal and compact layouts, Home's shortcuts float in their own pill beside the open island; off = a row inside it |
+| `batteryRingAt` ["taskbar"] | where the battery ring shows (2e, Windows): `taskbar` (Orbit's notification-area icon becomes the ring; the default since 4.9) or `island` (the island's right, in every look). Any other value is refused; a missing or unknown stored value is `taskbar`. Dashboard → Settings → Island → *Battery ring*: In the taskbar / On the island / Off (= `batteryRing` false, the place kept). The Mac and Linux ignore it |
+| `floatShortcuts` [true] | Home's shortcuts float in their own pill beside the open island, in every player (2f: *Beside it*); off = in the island (*In the island*). Windows only for now |
 | `timerPill` [true] | the timer pill (2d): a small pill with the time left stays on the island while a timer runs or is paused, or focus is on. Dashboard → Settings → Island → *Timer pill* |
 | `side` ["center"] | where on the top edge the Mac Island sits: `center` (the notch, or the invisible pill at the top centre), `left` or `right` (always the invisible pill, flush with the top at 22 % / 78 % of the display's width, 8 points clear of a notch; whatever opens grows out of it and stays on the display). The menu bar stays usable (the hover area takes no clicks). Set from the island's own settings (Position) or the dashboard (Position on the top edge). Any other value is refused; a missing or unknown stored value is `center`. Windows ignores it (its island uses `pos`) |
 
 States of the media island (`platform/mediaisland.go`, `mediaMachine`, tested on every OS):
 
 - **off**: `island.media` off or snoozed — no window, no mouse polling.
-- **bar** (Windows): a 48 × 6 px rounded bar (dimmed) at the island's spot. Without `bar` the window stays hidden,
+- **bar** (Windows): the look's resting shape (2f; 48–96 × 4–10 px, dimmed) at the island's spot, or the time
+  in it with `showTime`. Without `bar` the window stays hidden,
   but with `reveal` the spot still answers the mouse. On the Mac the island tucks away into the notch or the
   invisible pill instead.
 - **peek**: the card, on a play-start / new track with `popUp`, for `hideAfter` s. The mouse on it pauses the timer;
@@ -116,12 +127,13 @@ stays out of its way (as before). On the Mac calls show in the card ("The Mac Is
 Quick use: a click on the art or title opens that device in the dashboard; a middle-click anywhere on the island
 plays / pauses; the mouse wheel does nothing. Every button answers within at least 32 px.
 
-Look: the card is tinted with the album art's dominant colour (computed once per cover; dark or light with the
+Look (with the background *Follows the music*; the other choices in 2f): the card is tinted with the album art's dominant colour (computed once per cover; dark or light with the
 system theme, so text stays readable; grey covers stay neutral), with a hairline edge, a soft shadow on Windows, and
 the progress line, the playing bar and selected chips in that colour.
 
-Look on the Mac: a solid black card with square top corners and rounded bottom ones, flush with the top of the
-display. The progress line keeps the art's colour.
+Look on the Mac: a solid black card with square top corners and rounded bottom ones (the look's, 8–24 points),
+flush with the top of the display; on a display without a notch, the look's dark ink instead of black. The
+progress line keeps the art's colour.
 
 Animation: the card grows out of the bar with a spring (≈ 0.4 s, slight overshoot) and its content fades in once
 the shape has nearly arrived; closing is quicker (no overshoot). The Mac's motion is in "The Mac Island" below.
@@ -160,11 +172,15 @@ in `mediaisland_darwin.go`, `callisland_darwin.go` and `pill_darwin.go`.
   1.5 s.
 - **One card at a time.** Opening the card on another display closes the first one at once, without the stay.
   Peeks, the compact pill and a waiting card appear on the display the pointer is on.
-- **Wings.** Small shapes widen the notch sideways at its own height instead of hanging below the menu bar: the
-  compact pill (about 300 points: the art and a playing indicator), a folded call (about 250 points: a pulsing
-  green dot and the call time) and a waiting card (about 250 points: the card's icon and a short word such as
-  "Code"). On a display without a notch they are a black pill the menu bar's height. Clicks on the wings go
-  through to the menu bar.
+- **Wings.** Small shapes widen the notch sideways at its own height instead of hanging below the menu bar, each
+  wing as wide as what it holds (at least the look's Wings, 48–56 points): the compact pill (the art and a
+  playing indicator: 44 points a side, about 252–268 points in all beside a 156-point notch), a waiting card (the
+  card's icon and a short word such as "Code": 52 a side) and the timer pill (a time like 1:02:03: 64 a side); a
+  folded call keeps about 250 points (a pulsing green dot and the call time). On a display without a notch they
+  are a small pill the menu bar's height in the look's ink, only the two wings and a 20-point gap each (about
+  136–168 points, no longer a 300-point bar). Clicks on the wings go through to the menu bar. Before 5.0 the
+  wings were a fixed 250–300 points whatever the notch, a waiting card stayed as wings until dismissed, and on a
+  display without a notch that was a black 300 × 24 bar over the menu bar's centre: the "big bar".
 - **Calls in the card.** There is no separate call window. Ringing, answering, active, ended, the
   dial prompt and several calls show in the same 420-point black card, in place of the media card. A ringing call
   shows on every display at once; once answered, declined or folded, it stays on the display it was handled on
@@ -199,6 +215,8 @@ second click within 3 s; any other click, or the mouse leaving the island, disar
 menu runs it at once (the menu is the confirmation). `island.shortcuts` (the *Shortcuts* chip in the island's
 settings, or right-click → *Hide shortcuts* / *Show shortcuts*) hides the row; without shortcuts there is no row.
 The Mac island has the same row with SF Symbols.
+Built-in ids: `find`, `lockall`, `clip`, `focus`, `leave`, `leave:<minutes>`, `privacy`, and `gaming` (gaming mode on
+this PC for 3 hours, or off when it was switched on by hand; PROTOCOL 18.1).
 
 ## 2c. Cards on the island
 
@@ -211,7 +229,7 @@ feature hears `""`). The first card shows above the media card; more wait behind
 meeting, alert) go first. At most 8.
 
 As built (3.8, Windows + Mac; logic in `platform/mediaisland.go`, tested on every OS): a card is "new" when the first
-card's ID, kind or title changes (a Pomodoro going to its break, a timer that is done re-open the island; its
+card's ID, kind or title changes (a focus timer going to its break, a timer that is done re-open the island; its
 countdown, text or buttons changing don't). It peeks for `hideAfter` (6 s with "keep showing"); a `Sticky` one for 20 s
 (`islandStickyPeek`; `hideAfter` when that is longer). After its peek every card waits tucked away (Windows tints
 the bar, the Mac shows its wings) until × on the island, a swipe, or the card going; hovering a card ends its peek
@@ -228,11 +246,11 @@ the cards. The render test draws card frames 23–30 (`mediaisland_render_window
 
 ## 2d. The timer pill
 
-While a timer runs or is paused, a Pomodoro runs, or focus is on (PROTOCOL 25), the tucked-away island stays a small
+While a timer runs or is paused, a focus timer runs, or focus is on (PROTOCOL 25), the tucked-away island stays a small
 pill instead of the bar (Windows: 112 × 30 px at the island's spot) or the notch (the Mac: wings beside it, the icon
 left and the time right), on top of everything, until the timer or focus ends. It shows a round icon in the accent
 colour and the time left ("12:34", "1:02:03"), ticking every second on the island itself: the running timer that
-ends first; else a paused one (⏸ and its time left); else "Focus". A Pomodoro's focus phase and focus are green
+ends first; else a paused one (⏸ and its time left); else "Focus". A focus timer's focus phase and focus are green
 (`live`). The mouse on it opens the island as usual (the timer's card with Pause / +5 min / Stop); × on that card
 doesn't hide the pill. It goes before the compact pill and a waiting card, except on the Mac, where a waiting
 sign-in code, meeting or alert shows its wings first. None over a full-screen app. Agent: `server/timer_pill.go`
@@ -241,12 +259,13 @@ The render test draws it in frames 36–40.
 
 ## 2e. Layouts and the battery ring (4.8, Windows)
 
-`island.layout` picks how the Windows island looks; behaviour (peeks, cards, calls, the edge, drag and drop, the
+Since 5.0 the look's choices (2f) replace these layouts; `layout` is still written for older Orbits, and the
+battery ring works in every look. `island.layout` picked how the Windows island looks; behaviour (peeks, cards, calls, the edge, drag and drop, the
 timer pill) is the same in all three. Sizes in logical px:
 
 | | tucked away | open | compact pill / timer pill |
 |---|---|---|---|
-| `minimal` | a 216 × 26 slim bar 8 px from its edge: what plays (round art and title), else a waiting card's icon and title, else a battery running low or the idle title; the battery ring at its right | island.width + 100 wide (520 / 600 / 680), the media part 64 high: art, title / sub / a thin progress line, ⏮ ⏯ ⏭, the ring, ⚙; a card is one 54-high row with its buttons inline at the right when they fit (else a row under it); cards with progress keep their own section | 280 × 32 / 104 × 26 |
+| `minimal` | a 216 × 26 slim bar 8 px from its edge: what plays (round art and title), else a waiting card's icon and title; the battery ring at its right. With nothing of these: the design's small bar, the time (`showTime`) or the ring alone | island.width + 100 wide (520 / 600 / 680), the media part 64 high: art, title / sub / a thin progress line, ⏮ ⏯ ⏭, the ring, ⚙; a card is one 54-high row with its buttons inline at the right when they fit (else a row under it); cards with progress keep their own section | 280 × 32 / 104 × 26 |
 | `compact` | a 40 × 26 pill with only the ring (the thin bar when there is no battery to show) | like minimal, at island.width | as minimal |
 | `classic` | the 48 × 6 bar | the 84-high card with the shortcut row inside (2, 2b) | 248 × 40 / 112 × 30 |
 
@@ -257,8 +276,7 @@ the text colour normally, amber at 30 % or less, red at 15 % or less, green whil
 mouse on the ring names them in the text column (a column per device: name, level, a bolt while charging); the
 window title (screen readers) lists them too. `island.batteryRing` off hides it.
 
-**In the taskbar.** With `island.batteryRingAt` `taskbar` the island doesn't draw the ring (nor its "battery running
-low" line in the minimal bar); Orbit's tray icon becomes it instead, whether or not the media island is on: the same
+**In the taskbar.** With `island.batteryRingAt` `taskbar` the island doesn't draw the ring; Orbit's tray icon becomes it instead, whether or not the media island is on: the same
 arcs, order and tones on a faint track around a small Orbit dot, the dot and normal arcs in the taskbar's text colour
 (white on a dark taskbar, near-black on a light one, from `SystemUsesLightTheme`). The tooltip's first line names the
 levels ("Pixel 8 64% · Buds 40% · This PC 81% charging"; names shortened, then left out, to fit the 127-character
@@ -290,6 +308,97 @@ It is drawn into the island's own layered window, so the mouse moving between th
 its buttons are hit-tested like the rest. A shortcut's name, "Click again to run" and how a run went show in the
 island's text column while it is there. Code: `platform/mediaisland_slim_windows.go`; the render test draws every
 frame in each layout (`<layout>-<theme>-<dpi>-<frame>.png`), frames 41–46 for the slim layouts.
+
+## 2f. The island's look (5.0)
+
+The island's look is a few separate choices, on Windows and the Mac. One compose function
+(`platform/islanddesign.go`, `composeIsland`) turns them into what both renderers draw, and one layout function
+(`playerLayout`) places the player's pieces; the dashboard's previews are drawn from the same data
+(`GET /api/island/look`, this PC only: `{choices: {rest, player, shortcutsAt, shortcutStyle, background, outline,
+corners: [{id, name, desc, preview}], openings, widths, sampleArt}, default}`), so it hard-codes no geometry.
+Behaviour (peeks, cards, calls, the edge, drag and drop, the timer pill) is the same in every look.
+
+| key | values [default] | |
+|---|---|---|
+| `rest` | `notch`, `pill`, `line`, `hidden` [`notch`] | the shape at rest. Notch: a black tab hanging from the top edge (96 × 8), the open island hangs from it too. Pill: a floating capsule (64 × 10, 8 px from the edge) that shows what plays or a waiting card. Line: a thin short line (48 × 4). Hidden is `bar` off: nothing until there is news (a PUT of `rest: "hidden"` turns `bar` off and keeps the stored shape; any other shape turns it on; `rest` wins when both are sent). On a Mac display with a notch the notch itself is the rest shape |
+| `player` | `compact`, `card`, `wide`, `cover` [`card`] | the open island's media part. Compact (56 high): one row, small art, title over artist, ⏮ ⏯ ⏭ at the right, the progress as a ring round ⏯. Card (128): big art at the left, title, artist, a progress line with the times, the controls centred under it. Wide (48, island.width + 100): low and wide, "title · artist" on one line, a thin progress line along the bottom. Cover (104, + 40): the art edge to edge at the left, the rest on its tint, the controls in a row from the left |
+| `shortcutStyle` | `icons`, `tiles` [`icons`] | the shortcuts as round buttons, or rounded squares (64 × 52; narrower when six share the row) with their names. Where they are is `shortcuts` (off) and `floatShortcuts` (beside the island, else in it): the settings call these *In the island*, *Beside it* and *Off* |
+| `background` | `art`, `dark`, `light`, `system`, `glass` [`art`] | Follows the music (tinted by the album art), Dark, Light, Same as system, See-through (82 %; Cover always takes the art's tint) |
+| `outline` | `none`, `thin`, `accent`, `glow` [`thin`] | none, a hairline a shade off the body, a 2 px ring in the accent, a soft glow of the accent |
+| `corners` | `round`, `soft`, `square` [`round`] | the open island's corners: 20, 12 or 4 px (the Mac: its bottom ones, 8 to 24 points), and the bar's ends |
+| `accent` | `"#rrggbb"` or `""` [`""`] | the accent: `""` is Same as Orbit (Settings → Appearance's colour, else the album art's). It colours what the accent colours (progress, the bar while something plays, rings, glows), moved towards white or black until it reads at 3:1 on the island and its chip text at 4.5:1 |
+
+`island.width` and `island.opening` (how it opens: `classic`, `swell`, `bouncy`, `snappy`; both islands follow it
+since 5.0) are as before. Cards, calls' folded wings, voice and the recording pill take the look's corners,
+colours and outline; the incoming call's own island (Windows) is not restyled yet. Text keeps 4.5:1 and icons 3:1
+against what is under them in every combination (the render tests check every label, below).
+
+**From the twenty designs.** A config written before these keys (no `rest`) takes the nearest combination of its
+`design` (or, before designs, of `layout`) by this table, once, when it loads; `design` and `layout` stay as they
+were. Changing a choice writes the nearest old `design` and `layout` back (`notch`, `minimal`, `compact` or
+`classic`), so an older Orbit reading the same config or a synced one draws something close and ignores the new
+keys. A PUT with only `design` or `layout` (an older dashboard) puts on the table's look and keeps `bar`. On the Mac
+the migrated look rests Hidden (`bar` off): it had nothing there before. New installs get Notch, Card, Follows the
+music, Thin line, Round, with `bar` on.
+
+| design | rest | player | background | outline | corners | accent |
+|---|---|---|---|---|---|---|
+| minimal | pill | wide | art | thin | round | |
+| compact | line | compact | art | thin | round | |
+| classic | line | card | art | thin | round | |
+| notch | notch | wide | dark | none | soft | |
+| tab | notch | wide | system | thin | soft | |
+| ink | pill | wide | dark | thin | soft | |
+| paper | line | card | light | thin | soft | |
+| frost | pill | wide | glass | thin | round | |
+| outline | line | compact | system | accent | round | |
+| halo | pill | wide | dark | glow | round | |
+| slate | line | card | dark | thin | soft | |
+| ember | pill | wide | dark | thin | round | #f59e0b |
+| mint | pill | compact | light | thin | round | #10b981 |
+| split | pill | cover | system | thin | soft | |
+| underline | line | card | system | none | soft | |
+| capsule | pill | wide | art | thin | round | |
+| block | line | card | system | thin | square | |
+| double | pill | wide | system | thin | round | |
+| mono | line | compact | system | thin | round | #71717a |
+| neon | pill | wide | dark | accent | round | |
+
+**Windows.** The motion is `island.opening`'s spring: classic 0.38 s / 0.75 damping / 180 ms close, swell 0.30 /
+0.70 / 170 ms, bouncy 0.34 / 0.55 / 200 ms, snappy 0.20 / critically damped / 120 ms. `showTime` puts the time in
+the bar (as wide as "00:00" in the bar's font plus at least 10 px a side, the shape's text height, the ring beside
+it); it changes on the minute, and the Pill showing what plays or a waiting card shows that instead. The Notch keeps
+its own black with the time on it. `showDate` puts the date before the time: the order from the long date format
+(Region settings) without the year, the weekday and month abbreviated in the user's language (GetDateFormatEx "ddd"
+/ "MMM"), the weekday in front when the format has none; the bar is as wide as its widest names, so it never
+changes size with the date, and the date changes at midnight. The battery ring and floating shortcuts work in every
+player. The island's own settings have a Layout row (Compact, Card, Wide, Cover).
+
+**The Mac.** Beside a real notch the island stays the notch's black (it must look like the notch); the look sets the
+card's bottom corners, its width (never wider than `island.width`) and how wide its wings are (2a, The Mac Island).
+On a display without a notch the rest shape is the look's: the Notch hangs from the top edge, the Pill and the Line
+sit in the middle of the menu bar, in the look's ink (always dark: the content is light); Hidden is the see-through
+pill, as before. The open card lays its media part out in the player layout (the same places as Windows); its
+progress is a line (Compact's ring is a line under the text) and the Card shows no times. The accent follows
+`accent`. Outlines, tiles and the shortcuts beside the island are Windows only for now; the Mac's settings card
+has no Layout row (the dashboard sets it).
+
+**"Show the island"** is `island.media`. Off, the media island doesn't show in any look. Calls still show in their
+own call island (Windows) or the notch (Mac); meeting reminders and Leave come as notifications, agent questions as
+their urgent notification, timers' ends as a notification; codes (OTP) don't show.
+
+**Dashboard.** Settings → Island: a live preview of the look (at rest and open) with *Try it* (`POST
+/api/island/try`, this PC only: a sample card, "Your island", for 8 s; 409 while the island is off or snoozed), then
+three groups, each choice a row of small previews with its name (a radio group: arrows, Home and End move and
+pick): *At rest* (Shape, Show the time, Show the date, the battery ring on Windows, How it opens), *Open* (Player,
+Shortcuts, Shortcut style, Width) and *Colour* (Accent: Same as Orbit, the theme's swatches or your own colour;
+Background, Outline, Corners).
+
+**Proof.** The Windows render tests run offscreen (`platform.test.exe`): `TestIslandLookLegibility` draws every
+player × background × corners at 96 and 144 dpi in both themes (with each rest shape, outline, shortcut place and
+style, custom accents and three album covers in turn), a long title and artist, the longest date and the battery
+ring, and fails when a label is cut by its box or by the island's edge or corners, or reads below 4.5:1 (icons
+3:1); `ORBIT_RENDER_LOOKS=<dir> platform.test.exe -test.run RenderIslandLooks` writes the contact sheets' frames.
 
 ## 3. Sync messages (PROTOCOL `Msg`, `to: "*"`, relayed PC ↔ phones, and directly over the phone link)
 

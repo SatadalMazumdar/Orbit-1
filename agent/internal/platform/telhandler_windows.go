@@ -48,7 +48,7 @@ func RegisterTelHandler(exePath string) error {
 		path   string
 		values map[string]string
 	}{
-		{telProgKey, map[string]string{"": "Orbit phone link", "FriendlyTypeName": "Orbit phone link", "URL Protocol": ""}},
+		{telProgKey, map[string]string{"": "Orbit calls", "FriendlyTypeName": "Orbit calls", "URL Protocol": ""}},
 		{telProgKey + `\DefaultIcon`, map[string]string{"": `"` + exePath + `",0`}},
 		{telProgKey + `\Application`, map[string]string{"ApplicationName": "Orbit", "ApplicationCompany": "Orbit",
 			"ApplicationDescription": "Call phone numbers with your phone"}},

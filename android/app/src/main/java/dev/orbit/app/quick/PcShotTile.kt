@@ -149,7 +149,7 @@ class PcShotActivity : ComponentActivity() {
                     if (s != null && pcs.isEmpty()) Hint("Pair a PC in Orbit first.")
                     pcs.forEachIndexed { i, pc ->
                         if (i > 0) Divider()
-                        SettingRow(pc.name, listOfNotNull(if (pc.online) "Online" else "Offline", "Tile's PC".takeIf { pc.id == current?.id }).joinToString(" · "),
+                        SettingRow(pc.name, listOfNotNull(if (pc.online) "Online" else "Offline", "Used by the tile".takeIf { pc.id == current?.id }).joinToString(" · "),
                             onClick = {
                                 // Exported (QS_TILE_PREFERENCES): nothing runs without this tap, and Lock Orbit still asks.
                                 if (AppLock.needsActionAuth(this@PcShotActivity, s, Actions.SCREEN)) startActivity(PcShotRunner.authIntent(this@PcShotActivity, pc))

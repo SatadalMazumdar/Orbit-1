@@ -35,6 +35,9 @@ const (
 	stOK      byte = 0
 	stErr     byte = 1
 	stBlocked byte = 2 // the OS refused the input (platform.ErrInputBlocked)
+	// stHeld: a program holds the pointer, input is refused (platform.ErrPointerHeld). An Orbit older than this
+	// status reads it like any status it doesn't know, as an ordinary error, so Version stays the same.
+	stHeld byte = 3
 )
 
 const (

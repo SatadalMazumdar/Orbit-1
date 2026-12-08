@@ -113,13 +113,13 @@ class HomeSectionsTest {
     }
 
     @Test fun chargeStatus() {
-        assertEquals("Charging · 64 %", Format.chargeStatus(Battery(64, charging = true, plugged = true)))
+        assertEquals("Charging · 64%", Format.chargeStatus(Battery(64, charging = true, plugged = true)))
         assertEquals("Full", Format.chargeStatus(Battery(100, charging = false, plugged = true)))
         assertEquals("Full", Format.chargeStatus(Battery(100, charging = true, plugged = true)))
-        assertEquals("Unplug — 80 %", Format.chargeStatus(Battery(80, charging = true, plugged = true), limit = 80))
-        assertEquals("Charging · 79 %", Format.chargeStatus(Battery(79, charging = true, plugged = true), limit = 80))
-        assertEquals("Plugged in · 70 %", Format.chargeStatus(Battery(70, plugged = true)))
-        assertEquals("42 %", Format.chargeStatus(Battery(42), limit = 40))
+        assertEquals("Unplug — 80%", Format.chargeStatus(Battery(80, charging = true, plugged = true), limit = 80))
+        assertEquals("Charging · 79%", Format.chargeStatus(Battery(79, charging = true, plugged = true), limit = 80))
+        assertEquals("Plugged in · 70%", Format.chargeStatus(Battery(70, plugged = true)))
+        assertEquals("42%", Format.chargeStatus(Battery(42), limit = 40))
         assertEquals("", Format.chargeStatus(null))
     }
 

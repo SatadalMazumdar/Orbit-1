@@ -12,7 +12,7 @@ import (
 
 func TestValidShortcutID(t *testing.T) {
 	for id, want := range map[string]bool{
-		"find": true, "lockall": true, "clip": true, "scene:abc123": true, "screen:bab21d64fc454acf": true, "mirror:bab21d64fc454acf": true, "mirror:": false, "mirror:a b": false,
+		"find": true, "lockall": true, "clip": true, "gaming": true, "scene:abc123": true, "screen:bab21d64fc454acf": true, "mirror:bab21d64fc454acf": true, "mirror:": false, "mirror:a b": false,
 		"act:bab21d64fc454acf:lock": true, "act:node%3Awith%3Acolons:sleep": true, "act:node:with:colons:sleep": false, "screen:a%3Ab": true, "screen:a%3ab": false, "app:bab21d64fc454acf:VDMgQ29kZQ": true,
 		"": false, "nope": false, "screen:": false, "screen:bad id": false, "act:dev": false, "act::lock": false,
 		"act:dev:": false, "app:dev:has space": false, "scene:\x00": false, "screen:" + string(make([]byte, 70)): false,
@@ -61,6 +61,31 @@ func TestHomeShortcuts(t *testing.T) {
 		t.Fatalf("screen shortcut: %v", err)
 	}
 	if w := as(localPeer, f.srv.appIntent, "POST", "/api/app/intent", "", nil); !strings.Contains(w.Body.String(), `"open":"shortcut:screen:dev1"`) {
+		t.Fatalf("intent %s", w.Body)
+	}
+}
+
+// A pinned "Keep awake" (act:<dev>:keep_awake) is the dashboard's toggle, not an agent action: from the island it
+// turns keep awake on, then off again, instead of failing with "unknown action".
+func TestHomeShortcutKeepAwakeToggles(t *testing.T) {
+	defer func(g string) { goos = g }(goos)
+	goos = "windows" // where every built-in action is supported
+	var calls []bool
+	f := newFeat(t, func(o *Options) {
+		o.KeepAwake = func(on bool) error { calls = append(calls, on); return nil }
+	})
+	for i, want := range []bool{true, false} {
+		if err := f.srv.RunHomeShortcut("act:self1:keep_awake"); err != nil {
+			t.Fatalf("run %d: %v", i, err)
+		}
+		if len(calls) != i+1 || calls[i] != want {
+			t.Fatalf("keep awake calls %v, want %v last", calls, want)
+		}
+	}
+	if err := f.srv.RunHomeShortcut("act:self1:find"); err != nil {
+		t.Fatalf("find pin: %v", err)
+	}
+	if w := as(localPeer, f.srv.appIntent, "POST", "/api/app/intent", "", nil); !strings.Contains(w.Body.String(), `"open":"shortcut:act:self1:find"`) {
 		t.Fatalf("intent %s", w.Body)
 	}
 }

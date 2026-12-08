@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package server
 
 import (
@@ -13,8 +15,13 @@ import (
 // islandMiniSet hands the pill to the island; tests replace it.
 var islandMiniSet = platform.SetIslandMini
 
-// pushTimerPill gives the island the pill for the timers and focus now (nil = neither).
+// pushTimerPill gives the island the pill for the timers and focus now (nil = neither). While Orbit listens to a
+// meeting (PROTOCOL 49.8) the pill says so instead, whatever island.timerPill says: the owner must always see it.
 func (s *Server) pushTimerPill() {
+	if s.voice().meetOn() {
+		islandMiniSet(s.voice().meetPillNow()) // listening, or recording (PROTOCOL 49.8, 49.9)
+		return
+	}
 	st := s.p25()
 	st.mu.Lock()
 	focus := st.focus.on

@@ -311,7 +311,7 @@ private fun QuickStartPage(onPermissions: (() -> Unit)?, active: Boolean) {
                     Guide.Step.PAIR -> "Pair a PC" to
                         if (st.done) "Paired with ${s?.agents?.joinToString(", ") { it.name }}" else "On your PC: Orbit → Pair a device, then scan its code"
                     Guide.Step.PERMISSIONS -> "Allow permissions" to
-                        if (st.done) "Everything is allowed" else "$missing of ${perms.size} still off · grant them all at once"
+                        if (st.done) "Everything is allowed" else "$missing of ${perms.size} still off · allow them all at once"
                     Guide.Step.MODULES -> "Turn on Calls or Notifications" to
                         if (st.done) "On" else "Settings → Calls & notifications: calls, texts and notifications on your PCs"
                 }

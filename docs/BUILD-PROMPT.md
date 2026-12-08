@@ -173,12 +173,12 @@ then code, then tests, then docs again.
     physics, and is positioned per monitor.
 14. **Calendar, timers and focus:**
     - Phone calendar → PC meeting cards.
-    - Timers and Pomodoro synced everywhere.
+    - Timers and focus timers synced everywhere.
     - **Focus:** `GET/POST /api/focus`, allowed from the local session or a paired device with `media` permission.
       Starting focus anywhere turns it on everywhere and turns on **Windows Do Not Disturb**. See the gotcha in §5.
     - The phone has a "Focus / End focus" chip.
 15. **Smart rules:** triggers (phone arrives home, call starts, BT connects, …) → actions, with JSON config + editor.
-16. **Developer flow:** run saved commands with streamed output, a port bridge, watch a long job and notify when it
+16. **Developer flow:** run saved commands with streamed output, watch a long job and notify when it
     finishes, wake-to-coding scene.
 17. **Phone↔PC media links:**
     - Phone mic → PC.
@@ -187,11 +187,9 @@ then code, then tests, then docs again.
     - Phone camera as a PC source; screenshots.
     - **One tap "Play on this phone"** headphones button in the player and the Now-playing widget toggles it (it
       starts a foreground service with `ACTION_TOGGLE`).
-18. **Home Assistant:** an MQTT bridge (own tiny MQTT 3.1.1 client) publishing discovery entities per device and
-    accepting commands.
-19. **Screenshots:** PC screenshots go to the phone automatically, the phone can grab any PC's screen, and any device
+18. **Screenshots:** PC screenshots go to the phone automatically, the phone can grab any PC's screen, and any device
     can send to any device with "Copy first".
-20. **Left-behind alerts on every device:**
+19. **Left-behind alerts on every device:**
     - **Message:** `left_behind` sent to `"*"` with body `{id, on, item, kind, owner, ownerName, place, lat, lon, at,
       by, snoozeUntil}`.
     - **Every PC:**

@@ -19,7 +19,7 @@ turned on. Remote is on by default (`shared/Modules.kt`).
 
 | # | feature | Android API / permission / background mechanism | evidence |
 |---|---|---|---|
-| APP-01 | First-run onboarding: welcome, scan the PC's QR or enter address and code, done (re-runnable from Settings) | Compose UI; ML Kit code scanner | `app/ui/Onboarding.kt`, `app/ui/SettingsScreen.kt` "Run setup again" |
+| APP-01 | First-run onboarding: welcome, scan the PC's QR or enter address and code, done (re-runnable from Settings) | Compose UI; Orbit's QR scanner (CameraX + ZXing) | `app/ui/Onboarding.kt`, `app/ui/SettingsScreen.kt` "Run setup again" |
 | APP-02 | Home: header with live "N of M online" count, Shortcuts row, 2-column device tile grid, floating mini player | Compose; live SSE stream while visible | `app/ui/HomeScreen.kt`, V3 1 |
 | APP-03 | Home "Can't reach your PCs" / "Tailscale is off" card with Open Tailscale, Retry and Connections | ConnectivityManager; `<queries>` for `com.tailscale.ipn` | `app/ui/HomeScreen.kt` Problem, `manifest` queries |
 | APP-04 | Empty state "Pair a PC to get started" with Scan QR / Enter code | Compose | `app/ui/HomeScreen.kt` |
@@ -45,7 +45,7 @@ turned on. Remote is on by default (`shared/Modules.kt`).
 
 | # | feature | Android API / permission / background mechanism | evidence |
 |---|---|---|---|
-| SEC-01 | Pair a PC by scanning its QR | ML Kit Google code scanner (no CAMERA permission) | `app/ui/AddSheet.kt`, P 19.2 |
+| SEC-01 | Pair a PC by scanning its QR | Orbit's QR scanner, CameraX + ZXing (CAMERA permission) | `app/ui/AddSheet.kt`, P 19.2 |
 | SEC-02 | Pair a PC by Tailscale address + port + 8-character code | HTTPS / HTTP to agent | `app/ui/AddSheet.kt`, P 19.2 |
 | SEC-03 | `orbit://pair` deep link opens the pair confirm (not browsable) | Intent filter VIEW, scheme `orbit` | `manifest` MainActivity, `app/ui/MainActivity.kt` |
 | SEC-04 | Paired PCs list with online state, trust label, Unpair | DataStore | `app/ui/SettingsScreen.kt` Paired PCs |
@@ -173,8 +173,8 @@ turned on. Remote is on by default (`shared/Modules.kt`).
 | FIND-02 | Show this phone's Bluetooth accessories (bonded, chosen or every connected one with battery) with battery level | BLUETOOTH_CONNECT; hidden BluetoothDevice battery via reflection; profile proxies | `app/sync/Collectors.kt`, `app/ui/AddSheet.kt` |
 | FIND-03 | Ring earbuds / headphones: loud chirp routed to the earbuds, volume restored after, 30 s max | AudioTrack pinned to A2DP / LE audio output | `app/find/AccessoryRinger.kt`, `app/find/ToneTrack.kt` |
 | FIND-04 | Open the earbuds' companion app (realme Link, HeyTap, OPPO Melody, else Play Store) | `<queries>` package visibility | `app/find/CompanionApp.kt` |
-| FIND-05 | Last seen: position, time and Wi-Fi access point stored when an accessory disconnects; map card | Fused location (balanced power); ACCESS_FINE/COARSE_LOCATION; ACL_DISCONNECTED receiver | `app/find/LastSeen.kt`, `app/find/Locator.kt` |
-| FIND-06 | Left-behind alert per accessory: geofence exit 200 m around the drop spot; fallback polling worker without background location | Play services Geofencing; ACCESS_BACKGROUND_LOCATION; WorkManager | `app/find/LastSeen.kt`, `app/find/GeofenceReceiver` in `manifest` |
+| FIND-05 | Last seen: position, time and Wi-Fi access point stored when an accessory disconnects; map card | Framework LocationManager (balanced power); ACCESS_FINE/COARSE_LOCATION; ACL_DISCONNECTED receiver | `app/find/LastSeen.kt`, `app/find/Locator.kt` |
+| FIND-06 | Left-behind alert per accessory: exit 200 m around the drop spot; fallback polling worker without background location | Framework location updates to a PendingIntent (LeftBehindWatch); ACCESS_BACKGROUND_LOCATION; WorkManager | `app/find/LastSeen.kt`, `app/find/LeftBehindWatchReceiver` in `manifest` |
 | FIND-07 | "They're with me": mute an alert until the accessory reconnects | DataStore memo | `app/ui/DeviceScreen.kt` FindSection |
 | FIND-08 | Left-behind master switch (PCs' smart triggers can switch it) | DataStore | `app/ui/SmartTriggersSettings.kt`, P 26.3 |
 | FIND-09 | Full-screen left-behind alert on every device, beeps and vibrates until answered anywhere; "It's with me" and "Snooze all 1 h" | USE_FULL_SCREEN_INTENT, show-when-locked activity, alarm stream | `app/find/LeftBehindAlert.kt`, `app/find/LeftBehindActivity.kt`, P 32 |
@@ -223,13 +223,13 @@ turned on. Remote is on by default (`shared/Modules.kt`).
 |---|---|---|---|
 | PL-01 | HTTPS server on port 17802 (Tailscale IP, and Wi-Fi IP on the home network or while pairing), only while the service runs | SSLServerSocket TLS 1.3, Keystore ECDSA key; inside the specialUse FGS | `app/phonelink/PhoneHost.kt`, `app/phonelink/PhoneTls.kt`, PL 1 |
 | PL-02 | LAN discovery as `_orbit._tcp` | NsdManager | `app/phonelink/PhoneHost.kt`, PL 1 |
-| PL-03 | Pair a phone: show a QR with a 5-minute code, or scan the other phone's code | QR rendering, ML Kit scanner | `app/ui/PhoneLinkSettings.kt`, PL 2 |
+| PL-03 | Pair a phone: show a QR with a 5-minute code, or scan the other phone's code | QR rendering, Orbit's QR scanner | `app/ui/PhoneLinkSettings.kt`, PL 2 |
 | PL-04 | Trust levels per paired phone: full / control / ask; ask = Allow / Deny notification, 30 s default Deny | Notification actions | `app/phonelink/PhoneConsent.kt`, PL 2 |
 | PL-05 | Phone deck for another phone: sound mode ring / vibrate / silent | AudioManager.ringerMode; ACCESS_NOTIFICATION_POLICY for silent | `app/ui/PhoneDeck.kt`, `app/phonelink/PhoneControls.kt`, PL 3 |
 | PL-06 | Do Not Disturb on another phone | NotificationManager interruption filter | same |
 | PL-07 | Flashlight on another phone | CameraManager.setTorchMode (no CAMERA permission) | same |
 | PL-08 | Media and volume of another phone | MediaController via listener; AudioManager | same |
-| PL-09 | Ring another phone and locate it, last fix as a map card | Fused location; ACCESS_BACKGROUND_LOCATION on the target | `app/ui/PhoneDeck.kt`, PL 3 |
+| PL-09 | Ring another phone and locate it, last fix as a map card | Framework location; ACCESS_BACKGROUND_LOCATION on the target | `app/ui/PhoneDeck.kt`, PL 3 |
 | PL-10 | "Let my other phones control this phone" with a checklist (DND access, notification access, location all the time) | Settings intents | `app/ui/PhoneLinkSettings.kt` |
 | PL-11 | "Share location with my phones" (coarse, full trust only) | Location | `app/ui/PhoneLinkSettings.kt` |
 | PL-12 | Left-behind between phones, per-phone switch | Free signals then location fixes | `app/phonelink/PhoneLeftBehind.kt`, PL 4 |
@@ -242,7 +242,7 @@ turned on. Remote is on by default (`shared/Modules.kt`).
 | # | feature | Android API / permission / background mechanism | evidence |
 |---|---|---|---|
 | DAY-01 | "Show my calendar on my PCs": next 24 h of events to paired PCs for meeting cards with Join | CalendarContract Instances; READ_CALENDAR; ContentObserver; WorkManager refresh | `app/calendar/PhoneCalendar.kt`, P 25.1 |
-| DAY-02 | Timers and Pomodoro from any device as ongoing notifications with countdown, Pause / Resume, +5 min, Stop | Notification chronometer; channel `timers` | `app/timers/PhoneTimers.kt`, P 25.2 |
+| DAY-02 | Timers and focus timers from any device as ongoing notifications with countdown, Pause / Resume, +5 min, Stop | Notification chronometer; channel `timers` | `app/timers/PhoneTimers.kt`, P 25.2 |
 | DAY-03 | Phase-end alerts "Time's up" / "Break time" / "Back to focus" even with the process gone | AlarmManager inexact alarm; channel `timer_alerts` (alarm category) | `app/timers/PhoneTimers.kt`, `app/timers/TimerReceiver.kt` |
 | DAY-04 | Focus chip: start or end focus on every device from the phone | `focus` via a PC | `app/ui/Shortcuts.kt`, `app/ui/MainViewModel.kt` toggleFocus |
 | DAY-05 | Focus applied on the phone: DND priority with the call policy, ringer to vibrate, media paused; restored on end or after 4 h | NotificationManager policy; AudioManager; AlarmManager | `app/timers/PhoneFocus.kt`, P 25.3 |
@@ -330,7 +330,7 @@ Channels from `app/notify/Notifier.kt`; each row is a notification the user sees
 | RPT-02 | Battery level and charging | ACTION_BATTERY_CHANGED sticky broadcast | `app/sync/Collectors.kt` |
 | RPT-03 | Network: type, signal, LAN IP, Tailscale IP, Wi-Fi name (optional "Show Wi-Fi name") | ConnectivityManager, WifiManager; location for SSID | `app/sync/Collectors.kt`, `app/ui/SettingsScreen.kt` |
 | RPT-04 | Accessories: Bluetooth devices and tags with battery, connected, last connected, drop location, ringable flag, Find Hub source | See FIND rows | `shared/Model.kt` Accessory |
-| RPT-05 | Last known location (when permitted) | Fused location | `shared/Model.kt` Report.location |
+| RPT-05 | Last known location (when permitted) | Framework location | `shared/Model.kt` Report.location |
 | RPT-06 | Bluetooth name and telephony capability | BluetoothAdapter; TelephonyManager | `shared/Model.kt` Report |
 | RPT-07 | Now playing with art (when notification access is on) | MediaSession via listener | `app/media/PhoneMedia.kt`, P 22.1 |
 | RPT-08 | DND state and whether a PC may switch it | NotificationManager | `shared/Model.kt` Report.dnd, SYNC 4 |

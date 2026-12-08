@@ -216,7 +216,7 @@ object PhonePhotos {
 
     private suspend fun delete(ctx: Context, m: Msg, pc: AgentEntry, b: PhotosReqBody) {
         if (Build.VERSION.SDK_INT < 30) {
-            reply(ctx, pc.id, b.req, PhotosReply(error = "Deleting from a PC needs Android 11 or later on the phone", status = 501))
+            reply(ctx, pc.id, b.req, PhotosReply(error = "Deleting from a PC needs Android 11 or newer on the phone", status = 501))
             return
         }
         val ids = b.ids.orEmpty()

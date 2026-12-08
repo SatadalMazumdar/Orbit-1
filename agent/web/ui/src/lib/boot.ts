@@ -4,7 +4,7 @@
 // only when served to the dashboard on this PC. Pure parsing here; the flow is in session.svelte.ts.
 import { safeDecode } from './core';
 
-export interface Boot { id: string; port?: number; version?: string; os?: string; lock?: string; mustChangePin?: boolean }
+export interface Boot { id: string; port?: number; version?: string; os?: string; lock?: string; mustChangePin?: boolean; onboarded?: boolean }
 
 // readBoot: the base64 JSON in <meta name="orbit-boot">; null when missing ("__ORBIT_BOOT__" not replaced, i.e. not
 // served by the agent to this PC) or malformed.

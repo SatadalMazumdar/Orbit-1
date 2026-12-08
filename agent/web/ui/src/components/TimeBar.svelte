@@ -36,7 +36,7 @@
       <p class="nx">Next up: <b>{next.title}</b> · {hm(next.start)}</p>
     {/if}
     <button type="button" class="btn sm ghost press fo" class:on={tf.focus.on} aria-pressed={tf.focus.on} disabled={tf.busy}
-      title={tf.focus.on ? 'End the focus session on every device' : 'A 25 min Pomodoro with Do Not Disturb on your devices'} onclick={toggleFocus}>
+      title={tf.focus.on ? 'End the focus session on every device' : 'A 25 min focus timer with Do Not Disturb on your devices'} onclick={toggleFocus}>
       <Icon name="moon" size={14} />{tf.focus.on ? 'Focus on' : 'Focus'}
     </button>
   </div>

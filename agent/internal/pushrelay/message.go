@@ -13,7 +13,7 @@ import (
 // Message is the plaintext inside a box (PROTOCOL 44.5). Short keys keep it inside APNs' 4 KB.
 type Message struct {
 	V         int      `json:"v"`  // 1
-	Kind      string   `json:"k"`  // question | call | alert
+	Kind      string   `json:"k"`  // question | call (agent messages), ring | link | text | file (this PC to one iPhone)
 	ID        string   `json:"id"` // the agent message id (answer with POST /api/agent/messages/{id}/answer)
 	PC        string   `json:"pc"` // the PC's device id (which paired PC to answer)
 	PCName    string   `json:"pn,omitempty"`

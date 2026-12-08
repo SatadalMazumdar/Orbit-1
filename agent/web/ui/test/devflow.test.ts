@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Developer flow (PROTOCOL 28): command output parsing, ANSI colours, ports, the code: shortcut.
+// Developer flow (PROTOCOL 28): command output parsing, ANSI colours, the code: shortcut.
 import { describe, expect, test } from 'vitest';
-import { ansiSegments, codeText, keepTail, parsePorts, splitFinal } from '../src/lib/devflow.svelte';
+import { ansiSegments, codeText, keepTail, splitFinal } from '../src/lib/devflow.svelte';
 import { describePin, trustOf, trustPerms } from '../src/lib/devices';
 import { appShortcut, codeShortcut, normShortcuts, parseShortcut } from '../src/lib/prefs';
 import type { Device } from '../src/lib/types';
@@ -23,13 +23,6 @@ describe('command output', () => {
     expect(ansiSegments('\x1b[1;92mPASS\x1b[22m done\x1b[39m')).toEqual([{ t: 'PASS', c: 'bright-green', b: true }, { t: ' done', c: 'bright-green' }]);
     expect(ansiSegments('\x1b[2K\x1b[1Gprogress\x1b]0;title\x07 end')).toEqual([{ t: 'progress end' }]);
     expect(ansiSegments('plain')).toEqual([{ t: 'plain' }]);
-  });
-  test('parsePorts', () => {
-    expect(parsePorts('3000, 5173 3000')).toEqual([3000, 5173]);
-    expect(parsePorts('0')).toBeNull();
-    expect(parsePorts('70000')).toBeNull();
-    expect(parsePorts('abc')).toBeNull();
-    expect(parsePorts('')).toEqual([]);
   });
   test('codeText', () => {
     expect(codeText({ step: 'wait', sec: 12 })).toBe('Waiting for it · 12 s');
@@ -58,9 +51,9 @@ describe('code: shortcut (wake to coding)', () => {
   });
 });
 
-test('commands and bridge ask at every level but ask', () => {
-  const names = ['power', 'files', 'screen_view', 'commands', 'bridge'];
+test('commands ask at every level but ask', () => {
+  const names = ['power', 'files', 'screen_view', 'commands'];
   expect(trustPerms('full', names).commands).toBe('ask');
-  expect(trustPerms('control', names).bridge).toBe('ask');
-  expect(trustOf({ perms: { ...trustPerms('full', names), bridge: 'allow' } })).toBe('full');
+  expect(trustPerms('control', names).commands).toBe('ask');
+  expect(trustOf({ perms: { ...trustPerms('full', names), commands: 'allow' } })).toBe('full');
 });

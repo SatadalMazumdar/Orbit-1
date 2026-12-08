@@ -834,7 +834,7 @@ func (s *Server) agentPutSettings(w http.ResponseWriter, r *http.Request) {
 	if g := in.Gaming; g != nil && g.On != nil && *g.On {
 		d := time.Duration(g.Hours * float64(time.Hour))
 		if d == 0 {
-			d = 3 * time.Hour
+			d = gamingHours * time.Hour
 		}
 		if d < 0 || d > config.MaxGaming {
 			writeErr(w, http.StatusBadRequest, "gaming mode lasts at most 12 hours")

@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -51,8 +50,6 @@ var (
 	linkLoopbackOK = audio.LoopbackAvailable
 	linkHasOutput  = audio.HasOutput
 )
-
-const cableHint = "Install VB-CABLE on %s (free, vb-audio.com/Cable), then pick “CABLE Output” as the microphone in your call app"
 
 type linkTicket struct {
 	phone, kind string
@@ -193,11 +190,11 @@ func (s *Server) linkCapable(kind string) *apiError {
 	switch kind {
 	case model.LinkMic:
 		if id, _ := s.virtualMic(); id == "" {
-			return &apiError{http.StatusConflict, fmt.Sprintf(cableHint, name)}
+			return &apiError{http.StatusConflict, cableHint(name)}
 		}
 	case model.LinkListen:
 		if !s.loopbackOK() {
-			return &apiError{http.StatusConflict, name + " can't share what it plays (Windows only)"}
+			return &apiError{http.StatusConflict, name + " can't share what it plays (Windows and Mac only)"}
 		}
 	case model.LinkSpeakers:
 		if !s.hasOutput() {
@@ -454,7 +451,7 @@ func (s *Server) getPhoneLink(w http.ResponseWriter, r *http.Request) {
 func linkDetail(kind, phone string) string {
 	switch kind {
 	case model.LinkMic:
-		return "Use " + phone + "'s microphone as a microphone on this PC (“CABLE Output”)"
+		return "Use " + phone + "'s microphone as a microphone on this PC (" + cableMicName() + ")"
 	case model.LinkListen:
 		return "Play what this PC plays on " + phone
 	case model.LinkSpeakers:
@@ -672,7 +669,7 @@ func (s *Server) phoneMicStream(w http.ResponseWriter, r *http.Request) {
 	}
 	id, name := s.virtualMic()
 	if id == "" {
-		writeErr(w, http.StatusConflict, fmt.Sprintf(cableHint, s.cfg.Name()))
+		writeErr(w, http.StatusConflict, cableHint(s.cfg.Name()))
 		return
 	}
 	player, err := audioPlayback(id)

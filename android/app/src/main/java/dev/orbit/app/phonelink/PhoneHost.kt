@@ -13,6 +13,7 @@ import dev.orbit.app.find.AccessoryRinger
 import dev.orbit.app.find.Locator
 import dev.orbit.app.media.PhoneMedia
 import dev.orbit.app.msg.MessageHandler
+import dev.orbit.app.rules.HomeAway
 import dev.orbit.app.sync.BatteryCollector
 import dev.orbit.app.sync.NetworkCollector
 import dev.orbit.shared.ActionRequest
@@ -20,6 +21,7 @@ import dev.orbit.shared.ActionResult
 import dev.orbit.shared.Actions
 import dev.orbit.shared.Decision
 import dev.orbit.shared.Device
+import dev.orbit.shared.HomeWifi
 import dev.orbit.shared.HttpError
 import dev.orbit.shared.Kinds
 import dev.orbit.shared.Lan
@@ -30,6 +32,7 @@ import dev.orbit.shared.PHONE_NSD_TYPE
 import dev.orbit.shared.PHONE_PORT
 import dev.orbit.shared.PairCodeBook
 import dev.orbit.shared.PhoneActions
+import dev.orbit.shared.PhoneLan
 import dev.orbit.shared.PhoneApi
 import dev.orbit.shared.PhoneScope
 import dev.orbit.shared.PhoneBackend
@@ -40,6 +43,7 @@ import dev.orbit.shared.PhonePairResponse
 import dev.orbit.shared.PhonePeer
 import dev.orbit.shared.PhonePerm
 import dev.orbit.shared.PhoneTrust
+import dev.orbit.shared.Rules
 import dev.orbit.shared.Status
 import dev.orbit.shared.Tailnet
 import dev.orbit.shared.Times
@@ -65,8 +69,9 @@ import java.net.InetAddress
 /**
  * This phone's side of the phone link (PHONE-LINK 1): the HTTPS server other paired phones talk to. Runs **only while
  * Orbit's foreground service runs** ([start] / [stop] from OrbitService), and only listens while a phone is paired or
- * a pairing code is shown — on the Tailscale address (tailnet peers only) and, with the Home network switch on or while
- * pairing, on the Wi-Fi address (private peers only), advertised there as `_orbit._tcp`. TLS 1.3 with a Keystore key
+ * a pairing code is shown — on the Tailscale address (tailnet peers only) and, with the Home network switch on and the
+ * phone on a home Wi-Fi, or while pairing, on the Wi-Fi address (private peers only), advertised there as
+ * `_orbit._tcp` ([PhoneLan]). TLS 1.3 with a Keystore key
  * ([PhoneTls]). Implements [PhoneBackend] for [PhoneApi], which does auth, limits and trust.
  */
 class PhoneHost private constructor(private val app: Context) : PhoneBackend {
@@ -78,6 +83,7 @@ class PhoneHost private constructor(private val app: Context) : PhoneBackend {
     @Volatile private var id: String = ""
     @Volatile private var name: String = ""
     @Volatile private var lanSwitch = false
+    @Volatile private var homeWifi = emptyList<HomeWifi>()
     @Volatile private var running = false
     private var scope: CoroutineScope? = null
     private var jobs = emptyList<Job>()
@@ -124,8 +130,8 @@ class PhoneHost private constructor(private val app: Context) : PhoneBackend {
         jobs = listOf(
             scope.launch {
                 id = settings.phoneId()
-                settings.data.map { it.phoneName to it.lanEnabled }.distinctUntilChanged().collect { (n, lan) ->
-                    name = n; lanSwitch = lan; kick()
+                settings.data.map { Triple(it.phoneName, it.lanEnabled, it.homeWifi.entries) }.distinctUntilChanged().collect { (n, lan, home) ->
+                    name = n; lanSwitch = lan; homeWifi = home; kick()
                 }
             },
             scope.launch {
@@ -200,7 +206,9 @@ class PhoneHost private constructor(private val app: Context) : PhoneBackend {
         if (!running || !PhoneTls.supported) return
         val want = store.value.phones.isNotEmpty() || _pairing.value != null
         val ts = if (want) NetworkCollector.tailscaleIp(app)?.let { runCatching { InetAddress.getByName(it) }.getOrNull() } else null
-        val lan = if (want && (lanSwitch || _pairing.value != null)) lanAddress() else null
+        // The Wi-Fi only at home (or while pairing): elsewhere nothing listens or advertises there.
+        val atHome = Rules.atHome(homeWifi, listOfNotNull(HomeAway.currentPrint(app)))
+        val lan = if (want && PhoneLan.listen(lanSwitch, atHome, pairing = _pairing.value != null)) lanAddress() else null
         tsAddr = ts; lanAddr = lan
         val addrs = listOfNotNull(ts, lan, loopback.takeIf { want })
         if (addrs.isEmpty() || id.isEmpty()) {
@@ -344,7 +352,7 @@ class PhoneHost private constructor(private val app: Context) : PhoneBackend {
         // A phone taking a paired PC's id would be named and trusted as that PC wherever a lookup goes by id.
         if (runBlocking(Dispatchers.IO) { settings.snapshot() }.agent(req.id) != null) throw HttpError(400, "Bad id")
         val mine = Tokens.newToken()
-        val sealed = SecretBox.seal(req.token) ?: throw HttpError(500, "Can't store the token securely on this phone")
+        val sealed = SecretBox.seal(req.token) ?: throw HttpError(500, "This phone can't save the pairing securely")
         val lan = listOfNotNull(req.lanIp?.takeIf { Lan.isPrivateLiteral(it) }, remoteIp.takeIf { Lan.isPrivateLiteral(it) }).distinct()
         val old = store.value.phone(req.id)
         store.upsert(PairedPhone(

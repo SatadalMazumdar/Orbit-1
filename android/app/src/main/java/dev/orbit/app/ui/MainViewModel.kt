@@ -295,7 +295,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun act(d: Device, action: String, delaySec: Int = 0, value: Int? = null) {
         if (action == Actions.PLAY_PAUSE && d.media != null) return mediaControl(d, MediaControl.PLAY_PAUSE)
-        if (delaySec == 0 && value == null && action != Actions.POWER_SAVER) {
+        if (delaySec == 0 && value == null && !Actions.isToggle(action)) {
             // Live path: the repository emits pending → done | failed (with undoUntil for shutdown / restart).
             val id = newActionId()
             inflight[id] = d.id to action
@@ -315,7 +315,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 return@launchBusy
             }
             signal(d.id, RingPulse.Pending)
-            if (action == Actions.POWER_SAVER || Actions.isUndoable(action)) {
+            if (Actions.isToggle(action) || Actions.isUndoable(action)) {
                 val r = repo.runQuick(QuickAction.OnDevice(d.id, action), delaySec)
                 resolved(d.id, action, r.ok, r.message)
                 if (r.ok) toast(r.message)
@@ -514,32 +514,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * orbit://pair?v=2… from the in-app QR scanner, or a VIEW intent ([external]): never pairs by itself, only asks.
      * An already-paired PC id is replaced only after an explicit dialog, and never from an external link (PROTOCOL 19.2).
      */
-    fun pair(uri: String, external: Boolean = false, confirmed: Boolean = false) {
+    fun pair(uri: String, external: Boolean = false) {
         if (dev.orbit.shared.PhonePairUri.isPhone(uri)) return offerPhonePair(uri, external)
         val info = PairUri.parse(uri) ?: return toast("Not an Orbit pairing code (update Orbit on the PC?)", false)
         if (_pairing.value) return
-        viewModelScope.launch { offerPair(info, external, confirmed) }
+        viewModelScope.launch { offerPair(info, external) }
     }
 
-    /**
-     * ONBOARDING 3: Pair on a PC's offer in the app (dialog or inline question, which show the sender's name and
-     * address) — the scanned-QR path ([pair]) with the user's Pair as the confirmation. Replacing an existing pairing
-     * still asks. The notification's button is not this: it goes through the confirmation ([pair], MainActivity).
-     */
-    fun pairOffer(o: dev.orbit.shared.PairOffer) = pair(o.uri, confirmed = true)
-
-    private suspend fun offerPair(info: PairInfo, external: Boolean, confirmed: Boolean = false) {
+    private suspend fun offerPair(info: PairInfo, external: Boolean) {
         if (external && _pendingPair.value != null) return
         val old = store.snapshot().agent(info.id)
         if (old != null && external) {
             return toast("${old.name} is already paired. To replace that pairing, scan its code in Orbit (Settings → Pair a device)", false)
         }
-        if (confirmed && old == null) return confirmPair(PendingPair(info, null))
         _pendingPair.value = PendingPair(info, old)
     }
-
-    /** "Pairing requests from PCs" (ONBOARDING 3). */
-    fun setPairOffers(on: Boolean) = viewModelScope.launch { store.setPairOffers(on) }
 
     fun cancelPair() { _pendingPair.value = null }
 

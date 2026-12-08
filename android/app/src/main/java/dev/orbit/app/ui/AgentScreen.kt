@@ -178,7 +178,7 @@ private fun InboxList(state: AgentInbox.State, filter: AgentFilter, onFilter: (A
         when {
             items.isNotEmpty() -> items(items, key = { it.key }, contentType = { "msg" }) { item -> MessageRow(item, now) { onOpen(item) } }
             state.items.isNotEmpty() -> item("none") { NotesEmpty(kindIconFor(filter), "No ${filter.label.lowercase()} yet") }
-            state.error != null -> item("error") { NotesEmpty(R.drawable.ic_cloud_off, "Can't reach the agents", state.error, "Try again", tint = Orbit.colors.warn, onAction = onRetry) }
+            state.error != null -> item("error") { NotesEmpty(R.drawable.ic_cloud_off, "Can't reach your PCs", state.error, "Try again", tint = Orbit.colors.warn, onAction = onRetry) }
             !state.loaded -> item("loading") { NotesEmpty(R.drawable.ic_sparkles, "Looking for messages…") }
             else -> item("empty") {
                 NotesEmpty(

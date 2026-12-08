@@ -104,11 +104,11 @@ func (s *Server) wol(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) wake(w http.ResponseWriter, mac, broadcast, name string) {
-	res := wakeResult{ActionResult: model.ActionResult{OK: true, Action: model.ActWake, Message: "Magic packet sent"}}
+	res := wakeResult{ActionResult: model.ActionResult{OK: true, Action: model.ActWake, Message: "Wake signal sent"}}
 	switch {
 	case s.opt.Demo:
 		if name != "" {
-			res.Message = "Magic packet sent to " + name
+			res.Message = "Wake signal sent to " + name
 		}
 	case s.opt.DryRun:
 		logf("dry-run: wake %s", mac)
@@ -159,11 +159,9 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 	ok(w)
 }
 
-// publicConfig is the config as the API shows it: the PIN hash, the pairing tokens and the MQTT password never
-// leave config.json.
+// publicConfig is the config as the API shows it: the PIN hash and the pairing tokens never leave config.json.
 func publicConfig(c config.Config) config.Config {
 	c.Lock.PinHash = ""
-	c.MQTT.Password = "" // PROTOCOL 30: write-only
 	c.AgentLink = nil    // the AI agents' token hash; the dashboard reads GET /api/agentlink (docs/PROTOCOL.md 40)
 	c.RemoteAgents = nil // token hashes; the dashboard reads GET /api/agents/remote (PROTOCOL 46)
 	for i := range c.Devices {
@@ -215,6 +213,8 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		Focus   *focusPut  `json:"focus"`   // PROTOCOL 25.3 (sync_config.go)
 		Popups  *popupsPut `json:"popups"`  // PROTOCOL 33 (popups.go)
 		Theme   *themePut  `json:"theme"`   // PROTOCOL 34 (theme.go)
+		// setup finished (the dashboard's first-run pages): remembered by this PC for every window and browser
+		Onboarded *bool `json:"onboarded"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -254,6 +254,16 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		l.Networks = nets
+		labels := map[string]string{}
+		for n, lb := range l.Labels {
+			if lb = platform.CleanDisplay(lb, 40); lb != "" && slices.Contains(nets, n) {
+				labels[n] = lb
+			}
+		}
+		l.Labels = labels
+		if len(labels) == 0 {
+			l.Labels = nil
+		}
 		switch {
 		case l.Port <= 1024 || l.Port > 65535 || l.Port == s.opt.Port:
 			writeErr(w, http.StatusBadRequest, "home network port must be 1025–65535 and not the Tailscale port")
@@ -371,6 +381,7 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		setBool(&c.LANAuto, in.LANAuto)
 		setBool(&c.LeftHomeNotice, in.LeftHomeNotice)
+		setBool(&c.Onboarded, in.Onboarded)
 		in.Island.apply(&c.Island)
 		in.Focus.apply(&c.Focus)                // PROTOCOL 25.3
 		in.Popups.apply(&c.Popups, s.opt.Now()) // PROTOCOL 33
@@ -389,7 +400,7 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	if in.LAN != nil || in.Bluetooth != nil {
@@ -482,7 +493,7 @@ func (s *Server) patchDevice(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	if d, found := s.reg.Device(id); found {
@@ -522,7 +533,7 @@ func (s *Server) addManual(w http.ResponseWriter, r *http.Request) {
 		m.MAC = mac
 	}
 	if _, err := s.cfg.Update(func(c *config.Config) error { c.Manual = append(c.Manual, m); return nil }); err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	s.reg.ProbeManualNow()
@@ -547,7 +558,7 @@ func (s *Server) deleteManual(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errNotFound):
 		writeErr(w, http.StatusNotFound, "unknown device")
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 	default:
 		ok(w)
 	}

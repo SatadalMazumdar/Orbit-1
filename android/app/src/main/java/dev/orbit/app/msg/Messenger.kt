@@ -189,7 +189,7 @@ object Messenger {
             if (fails > 0) delay(Transfers.backoffMs(fails))
             when (val st = on { uploadStatus(up.uploadId) }) {
                 is ApiResult.Ok -> st.value.let { off = if (it.fileId != null) f.size else it.offset }
-                is ApiResult.Err -> if (st.code == 404) return ApiResult.Err(404, "The PC dropped the upload; send it again")
+                is ApiResult.Err -> if (st.code == 404) return ApiResult.Err(404, "The upload to the PC stopped; send it again")
             }
         }
         if (sum == null) sum = f.open()?.let { Transfers.sha256Of(it) } // resumed at the very end: hash it once more

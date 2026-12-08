@@ -3,7 +3,7 @@
 // window, a list you open on a narrow one. Every row of every category has an item here, so search finds it. Deep links (ui.sheetArg, "settings:<anchor>") name a category or a row
 // inside one; catOf maps either to its category.
 
-export interface SettingsHost { mac: boolean; Here: string; login: string; hello: string }
+export interface SettingsHost { mac: boolean; Here: string; login: string; hello: string; osName?: string }
 
 export interface SettingsCat { id: string; label: string; icon: string; group: string; words: string }
 
@@ -21,7 +21,7 @@ export const CATS: SettingsCat[] = [
   { id: 'general', label: 'General', icon: 'settings', group: '', words: 'this pc this mac computer' },
   { id: 'look', label: 'Appearance', icon: 'sun', group: '', words: 'look theme colour color' },
   { id: 'privacy', label: 'Privacy mode & pause', icon: 'hide', group: 'privacy', words: 'private screen share sharing presenting meeting pause break' },
-  { id: 'lock', label: 'App lock', icon: 'lock', group: 'privacy', words: 'security' },
+  { id: 'lock', label: 'Lock Orbit', icon: 'lock', group: 'privacy', words: 'security app lock' },
   { id: 'perms', label: 'Permissions', icon: 'shield', group: 'privacy', words: 'privacy access allow' },
   { id: 'pair', label: 'Pair a device', icon: 'qr', group: 'devices', words: 'add new phone' },
   { id: 'paired', label: 'Paired devices', icon: 'link', group: 'devices', words: 'trust unpair' },
@@ -35,7 +35,7 @@ export const CATS: SettingsCat[] = [
   { id: 'notes', label: 'Notes', icon: 'note', group: 'features', words: 'vault obsidian markdown files databases' },
   { id: 'ai', label: 'AI agents', icon: 'sparkles', group: 'features', words: 'mcp claude codex ai' },
   { id: 'conn', label: 'Connections', icon: 'wifi', group: 'advanced', words: 'network' },
-  { id: 'integrations', label: 'Integrations', icon: 'puzzle', group: 'advanced', words: 'home assistant developer mqtt' },
+  { id: 'integrations', label: 'Integrations', icon: 'puzzle', group: 'advanced', words: 'developer voice speech microphone' },
   { id: 'labs', label: 'Labs', icon: 'sparkles', group: 'advanced', words: 'experimental' },
   { id: 'about', label: 'About', icon: 'help', group: 'end', words: 'version' },
 ];
@@ -43,7 +43,7 @@ export const CATS: SettingsCat[] = [
 export const DEFAULT_CAT = 'general';
 
 export function settingsItems(h: SettingsHost): SettingsItem[] {
-  const os = h.mac ? 'macOS' : 'Windows';
+  const os = h.osName || (h.mac ? 'macOS' : 'Windows');
   return [
     { cat: 'general', label: 'Name', anchor: 'name', words: 'rename' },
     { cat: 'general', label: 'Type', anchor: 'type', words: 'pc laptop kind' },
@@ -58,7 +58,8 @@ export function settingsItems(h: SettingsHost): SettingsItem[] {
     { cat: 'lock', label: 'Lock Orbit', anchor: 'lock', words: `pin password ${h.hello}` },
     { cat: 'perms', label: 'Permissions', words: 'allow ask deny accessibility screen recording microphone notifications' },
     { cat: 'pair', label: 'Pairing code', anchor: 'pair', words: 'qr code phone tablet scan' },
-    { cat: 'pair', label: 'Other PCs on your tailnet', anchor: 'agents', words: 'pc mac computer tailscale' },
+    { cat: 'pair', label: 'Other PCs on your Tailscale network', anchor: 'agents', words: 'pc mac computer tailscale tailnet' },
+    { cat: 'pair', label: 'Pair with a PC on your home network', anchor: 'agents-lan', words: 'pc mac computer lan wifi local code' },
     { cat: 'paired', label: 'Paired devices', anchor: 'paired', words: 'unpair remove rename label' },
     { cat: 'paired', label: 'Trust level', anchor: 'paired', words: 'trust full control ask' },
     { cat: 'paired', label: 'Hidden devices', anchor: 'hidden', words: 'hidden unhide show' },
@@ -74,14 +75,16 @@ export function settingsItems(h: SettingsHost): SettingsItem[] {
     { cat: 'modules', label: 'Pause phone notifications', anchor: 'popups-pause', words: 'snooze quiet mute silence hour tomorrow popup toast' },
     { cat: 'focus', label: 'Calls during focus', anchor: 'f-calls', words: 'starred contacts repeat callers' },
     { cat: 'focus', label: 'Apps allowed during focus', anchor: 'f-apps', words: 'allow quiet' },
-    { cat: 'island', label: 'Media island', anchor: 'i-media', words: 'now playing music song' },
+    { cat: 'island', label: 'Show the island', anchor: 'i-media', words: 'media island now playing music song off' },
     { cat: 'island', label: 'Hide after', anchor: 'i-hide', words: 'tuck timeout' },
     { cat: 'island', label: 'Snooze', anchor: 'i-snooze', words: 'pause hide' },
-    { cat: 'island', label: 'Layout', anchor: 'i-layout', words: 'look style minimal compact classic' },
+    { cat: 'island', label: 'Island look', anchor: 'i-look', words: 'look style design preview try' },
+    { cat: 'island', label: 'At rest', anchor: 'i-rest', words: 'shape notch pill line hidden bar tucked time clock date opening swell' },
+    { cat: 'island', label: 'Player', anchor: 'i-player', words: 'layout compact card wide cover music' },
     { cat: 'island', label: 'Width', anchor: 'i-width', words: 'wide narrow size' },
-    { cat: 'island', label: 'Shortcuts on the island', anchor: 'i-shortcuts', words: 'buttons floating' },
+    { cat: 'island', label: 'Shortcuts on the island', anchor: 'i-shortcuts', words: 'buttons floating beside tiles icons' },
     { cat: 'island', label: 'Battery ring', anchor: 'i-batt', words: 'battery level taskbar tray' },
-    { cat: 'island', label: 'Bar while tucked away', anchor: 'i-bar', words: 'tucked edge strip' },
+    { cat: 'island', label: 'Island colour', anchor: 'i-colour', words: 'accent color background see-through glass outline ring glow corners round soft square' },
     { cat: 'island', label: 'Position', anchor: 'i-place', words: 'placement edge top notch centre center drag reset' },
     { cat: 'island', label: 'Call island', anchor: 'i-calls', words: 'calls fold' },
     { cat: 'island', label: 'Order tracking', anchor: 'i-orders', words: 'delivery food grocery parcel zomato swiggy blinkit zepto amazon' },
@@ -114,7 +117,7 @@ export function settingsItems(h: SettingsHost): SettingsItem[] {
     { cat: 'ai', label: 'Quiet hours for AI agents', anchor: 'n-quiet', words: 'do not disturb dnd night sleep schedule silence agents mcp claude codex' },
     { cat: 'ai', label: 'Pause AI agents', anchor: 'n-pause', words: 'snooze quiet mute silence hour tomorrow agents mcp claude codex' },
     { cat: 'ai', label: 'Priority calls get through quiet time', anchor: 'n-quiet-priority', words: 'priority emergency sleep night quiet gaming calls agents' },
-    { cat: 'ai', label: 'Gaming mode', anchor: 'n-gaming', words: 'game gaming play steam full screen silent quiet agents calls mcp' },
+    { cat: 'ai', label: 'Gaming mode', anchor: 'n-gaming', words: 'game gaming play steam full screen silent quiet agents calls mcp meetings voice memory ram' },
     { cat: 'ai', label: 'Gaming mode during full-screen games', anchor: 'n-gaming-auto', words: 'game gaming automatic full screen agents' },
     { cat: 'ai', label: 'Muted agents', anchor: 'n-muted', words: 'mute silence block quiet agents mcp claude codex' },
     { cat: 'conn', label: 'Tailscale', anchor: 'c-ts', words: 'vpn tailnet' },
@@ -122,22 +125,45 @@ export function settingsItems(h: SettingsHost): SettingsItem[] {
     { cat: 'conn', label: 'Use the home network automatically', anchor: 'c-auto', words: 'lan wifi local fallback' },
     { cat: 'conn', label: 'Full access on the home network', anchor: 'c-full', words: 'lan wifi trusted permissions everything' },
     { cat: 'conn', label: 'Trust this network', anchor: 'c-trust', words: 'lan wifi trusted home' },
+    { cat: 'conn', label: 'Home networks', anchor: 'c-nets', words: 'lan wifi trusted home rename label remove forget several' },
     { cat: 'conn', label: 'Tell me when a device leaves home', anchor: 'c-left', words: 'left behind wifi away notice' },
-    { cat: 'integrations', label: 'Home Assistant', anchor: 'ha', words: 'mqtt broker smart home power actions' },
-    { cat: 'integrations', label: 'Share local ports', anchor: 'dev', words: 'developer dev server localhost port' },
-    { cat: 'integrations', label: 'Tell my phones when a download finishes', anchor: 'dev-downloads', words: 'downloads watch finished' },
+    { cat: 'integrations', label: 'Voice commands', anchor: 'voice', words: 'voice speech orbit say talk microphone mic wake word hey assistant offline' },
+    { cat: 'integrations', label: 'Microphone for voice commands', anchor: 'voice-mic', words: 'mic microphone headset earbuds voice' },
+    { cat: 'integrations', label: 'Teach Orbit your voice', anchor: 'voice-train', words: 'train learn voice pronunciation accent' },
+    { cat: 'integrations', label: 'Speech model', anchor: 'voice-model', words: 'speech model light heavy parakeet whisper accurate accuracy download transcription recognition memory' },
+    { cat: 'integrations', label: 'Commands in the middle of speech', anchor: 'voice-mid', words: 'voice middle speech dictating dictation talking call wake word anywhere' },
+    { cat: 'integrations', label: 'Ask Claude', anchor: 'voice-claude', words: 'claude code ai assistant question ask answer voice anthropic' },
+    { cat: 'integrations', label: 'Folder Claude works in', anchor: 'voice-claude-dir', words: 'claude code folder directory files working' },
+    { cat: 'integrations', label: 'Keep listening for a follow-up', anchor: 'voice-claude-follow', words: 'claude follow up question conversation listening' },
+    { cat: 'integrations', label: 'Read answers aloud', anchor: 'voice-claude-speak', words: 'claude read aloud speak speech voice text to speech tts narrator speed rate test' },
+    { cat: 'integrations', label: 'Voice that reads answers', anchor: 'voice-claude-engine', words: 'claude natural voice windows mac voice neural female male woman man download tts text to speech supertonic' },
+    { cat: 'integrations', label: 'Meetings', anchor: 'voice-meeting', words: 'meeting meetings call teams transcript transcription suggest answer reply what should i say claude' },
+    { cat: 'integrations', label: 'When a call starts', anchor: 'voice-meeting-auto', words: 'meeting call automatic automatically detect detected teams meet slack discord start listening cancel ask hotkey alt space record' },
+    { cat: 'integrations', label: 'The Orbit hotkey answers during a meeting', anchor: 'voice-meeting-hotkey', words: 'meeting hotkey shortcut alt space answer that launcher quick search key' },
+    { cat: 'integrations', label: 'Listen to this meeting', anchor: 'voice-meeting-listen', words: 'meeting listen start stop answer that transcript pc sound microphone' },
+    { cat: 'integrations', label: 'Meeting shortcut', anchor: 'voice-meeting-key-meeting', words: 'meeting shortcut hotkey keyboard key start stop listen global' },
+    { cat: 'integrations', label: 'Recording shortcut', anchor: 'voice-meeting-key-record', words: 'meeting record recording shortcut hotkey keyboard key start stop global' },
+    { cat: 'integrations', label: 'Instructions for Claude in meetings', anchor: 'voice-meeting-instructions', words: 'meeting instructions claude prompt role context about me notes' },
+    { cat: 'integrations', label: 'Record meetings', anchor: 'voice-record-on', words: 'record recording meeting audio images notes notetaker minutes summary action items' },
+    { cat: 'integrations', label: 'Ask before recording', anchor: 'voice-record-ask', words: 'record recording ask before consent permission start skip' },
+    { cat: 'integrations', label: 'Consent message', anchor: 'voice-record-consent', words: 'consent message recording notetaker copy chat permission' },
+    { cat: 'integrations', label: 'Delete recordings after', anchor: 'voice-record-keep', words: 'delete recordings retention keep days audio images storage' },
+    { cat: 'integrations', label: 'Meeting screenshots', anchor: 'voice-record-shots', words: 'meeting recording screenshots screen window capture images shots whole screen off' },
+    { cat: 'integrations', label: 'Tell my phones when a download finishes', anchor: 'dev-downloads', words: 'developer downloads watch finished' },
     { cat: 'labs', label: 'iPhone push', anchor: 'labs-iospush', words: 'ios iphone apns push relay notifications' },
     { cat: 'about', label: 'Updates', anchor: 'version', words: 'update version' },
     { cat: 'about', label: 'Tour and what’s new', anchor: 'guide', words: 'tour quick start changelog help' },
     { cat: 'about', label: 'Run setup again', anchor: 'setup', words: 'onboarding firewall check' },
     { cat: 'about', label: 'Keyboard shortcuts', anchor: 'keys', words: 'keys hotkeys' },
     { cat: 'about', label: 'Log', anchor: 'log', words: 'log file port' },
+    { cat: 'about', label: 'Open-source licences', anchor: 'licences', words: 'license licence gpl source code notices third party' },
+    { cat: 'about', label: 'Privacy', anchor: 'privacy-page', words: 'privacy policy data what leaves tracking analytics' },
   ];
 }
 
 // Deep-link anchors that name no category and no search item (the old one-page sections). Rows that moved keep
 // their anchors in the items above (s-i-share is in Privacy now, the n-* agent rows in AI agents), so catOf follows.
-const ANCHOR_CAT: Record<string, string> = { pc: 'general' };
+const ANCHOR_CAT: Record<string, string> = { pc: 'general', dev: 'integrations' };
 
 // catOf: the category a deep link opens; '' when it names nothing.
 export function catOf(anchor: string, items: SettingsItem[] = []): string {
@@ -149,7 +175,7 @@ export function catOf(anchor: string, items: SettingsItem[] = []): string {
 const words = (s: string) => s.toLowerCase().replace(/[’']/g, '').split(/[^a-z0-9]+/).filter(Boolean);
 
 // Every query word must start a word of the setting, its category, or their keywords: "dark" finds Theme,
-// "pin" finds App lock, "scr rec" finds Permissions.
+// "pin" finds Lock Orbit, "scr rec" finds Permissions.
 const hits = (q: string[], hay: string) => { const w = words(hay); return q.every((x) => w.some((y) => y.startsWith(x))); };
 
 export interface SettingsHit { cat: SettingsCat; items: SettingsItem[] }
@@ -171,4 +197,47 @@ export function searchSettings(query: string, items: SettingsItem[]): SettingsHi
 export function trustedWith(networks: string[] | undefined, net: string, legacy: string[] | undefined): string[] {
   const old = new Set(legacy || []);
   return [...(networks || []).filter((x) => x !== net && !old.has(x)), net];
+}
+
+// reflowText: hard-wrapped text (About's third-party notices and the GPL) as whole paragraphs, so the box wraps it
+// where it fits instead of at the file's line ends. A line continues the one before unless it starts a heading, a
+// list item or a new paragraph; centred titles lose their indent and Markdown's ``` fences drop out. The words stay.
+const BLOCK = /^\s*(#|[-*+]\s|\(?(\d{1,3}|[a-zA-Z])[.)]\s|\|)/;
+export function reflowText(s: string): string {
+  const out: string[] = [];
+  let join = false; // the line before is prose the next line may continue
+  for (const raw of s.replace(/\r\n?/g, '\n').split('\n')) {
+    let line = raw.trimEnd();
+    if (/^\s*```/.test(line)) { join = false; continue; }
+    if (!line.trim()) { if (out.length && out[out.length - 1] !== '') out.push(''); join = false; continue; }
+    if (/^\s{8}/.test(line)) line = line.trim(); // a centred title
+    if (join && !BLOCK.test(line)) out[out.length - 1] += ' ' + line.trim();
+    else out.push(line);
+    join = !/^\s*#/.test(line);
+  }
+  return out.join('\n').trim();
+}
+
+// withoutNetwork is the trusted list and labels after "Remove" on a home network (PROTOCOL 20.1): the network and
+// its label go together. The label map is undefined once empty, so the config keeps no empty object.
+export function withoutNetwork(networks: string[] | undefined, labels: Record<string, string> | undefined, net: string) {
+  const l = { ...(labels || {}) };
+  delete l[net];
+  return { networks: (networks || []).filter((x) => x !== net), labels: Object.keys(l).length ? l : undefined };
+}
+
+// labelled is the label map after renaming one trusted network ("" clears its label).
+export function labelled(labels: Record<string, string> | undefined, net: string, label: string): Record<string, string> | undefined {
+  const l = { ...(labels || {}) };
+  const t = label.trim().slice(0, 40);
+  if (t) l[net] = t;
+  else delete l[net];
+  return Object.keys(l).length ? l : undefined;
+}
+
+// lanPCCode: the 16-character code another PC shows for pairing over the home network (PROTOCOL 20.1b), as typed
+// (dashes, spaces, O for 0, I or L for 1) → 16 Crockford characters, or '' if it can't be one.
+export function lanPCCode(v: unknown): string {
+  const c = String(v || '').toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  return /^[0-9A-HJKMNP-TV-Z]{16}$/.test(c) ? c : '';
 }

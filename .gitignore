@@ -35,4 +35,5 @@ update-ed25519*
 # Local working notes, agent tooling and the code graph (never part of the project)
 .scratch/
 .claude/
+.vitest/
 graphify-out/

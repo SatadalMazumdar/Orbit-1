@@ -38,7 +38,7 @@ func parseShortcutID(id string) (kind, dev, arg string, ok bool) {
 		return "", "", "", false
 	}
 	switch id {
-	case "find", "lockall", "clip", "focus", "leave", "privacy": // focus: PROTOCOL 25.3; leave: leaving now (leave.go); privacy: PROTOCOL 48
+	case "find", "lockall", "clip", "focus", "leave", "privacy", "gaming": // focus: PROTOCOL 25.3; leave: leaving now (leave.go); privacy: PROTOCOL 48; gaming: 18.1
 		return id, "", "", true
 	}
 	kind, rest, found := strings.Cut(id, ":")
@@ -137,12 +137,12 @@ func islandShortcuts(list []config.HomeShortcut) []platform.IslandShortcut {
 	return out
 }
 
-var errNoPhones = errors.New("no phones paired yet")
+var errNoPhones = errors.New("No phones paired yet")
 
 // RunHomeShortcut runs one of Home's shortcuts (the island); an error says why it didn't work.
 func (s *Server) RunHomeShortcut(id string) error {
 	if !validShortcutID(id) {
-		return errors.New("unknown shortcut")
+		return errors.New("Shortcut not found")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -155,7 +155,7 @@ func (s *Server) RunHomeShortcut(id string) error {
 					return errors.New(res.Message)
 				}
 			}
-			return errors.New("didn't work")
+			return errors.New("Didn't work")
 		}
 		return nil
 	}
@@ -169,7 +169,7 @@ func (s *Server) RunHomeShortcut(id string) error {
 		run, then := s.LockAllPCs(ctx)
 		then()
 		if !run.OK {
-			return errors.New("not every PC locked")
+			return errors.New("Not every PC locked")
 		}
 		return nil
 	case "leave": // leaving now: a plan that is on moves to now, else a new one
@@ -182,6 +182,8 @@ func (s *Server) RunHomeShortcut(id string) error {
 		return nil
 	case "privacy": // PROTOCOL 48: privacy mode on or off by hand
 		return s.TogglePrivacy()
+	case "gaming": // PROTOCOL 18.1: off when switched on by hand, else on for gamingHours
+		return s.setGaming(!s.cfg.Get().Agents.Gaming.On(s.opt.Now()))
 	case "clip":
 		n, err := s.SendClipboardToPhones()
 		if err == nil && n == 0 {
@@ -198,7 +200,7 @@ func (s *Server) RunHomeShortcut(id string) error {
 	case "scene":
 		sc, ok := s.ownScene(arg)
 		if !ok {
-			return errors.New("that shortcut is gone")
+			return errors.New("Shortcut not found")
 		}
 		return runScene(sc)
 	case "send": // PROTOCOL 27.3
@@ -208,6 +210,16 @@ func (s *Server) RunHomeShortcut(id string) error {
 		if arg == "send_clip" { // the dashboard's "Send clipboard" pin: not a scene action
 			_, err := s.SendClipboardTo(dev)
 			return err
+		}
+		switch arg {
+		case "keep_awake": // the dashboard's pin toggles with the device's state (lib/shortcuts.svelte.ts)
+			arg = model.ActKeepAwake
+			if d, ok := s.reg.Device(dev); ok && d.KeepAwake {
+				arg = model.ActAllowSleep
+			}
+		case "find": // opens the phone maker's Find page: the dashboard does that
+			s.Show(intentShortcut + id)
+			return nil
 		}
 		return runScene(model.Scene{Name: "island", Steps: []model.SceneStep{{DeviceID: dev, Action: arg}}})
 	}

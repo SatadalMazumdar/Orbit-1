@@ -120,7 +120,7 @@ func (s *Server) putRules(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, string(bad))
 		return
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, rulesBody{Rules: cfg.Rules})
@@ -206,7 +206,7 @@ func normalizeRule(r config.Rule) (config.Rule, error) {
 			t.Percent = 20
 		}
 		if t.Percent < 5 || t.Percent > 95 {
-			return bad("the battery level must be between 5 and 95 %")
+			return bad("the battery level must be between 5% and 95%")
 		}
 	case config.TrigBatteryFull:
 		keepDevice = true
@@ -214,7 +214,7 @@ func normalizeRule(r config.Rule) (config.Rule, error) {
 			t.Percent = 100
 		}
 		if t.Percent < 50 || t.Percent > 100 {
-			return bad("the full level must be between 50 and 100 %")
+			return bad("the full level must be between 50% and 100%")
 		}
 	case config.TrigAccConnect, config.TrigAccDrop:
 		keepDevice, keepKind = true, true
@@ -721,9 +721,9 @@ func (s *Server) checkBattery(rules []config.Rule) {
 			if !fire {
 				continue
 			}
-			desc := fmt.Sprintf("%s is at %d %%", d.Name, d.Battery.Level)
+			desc := fmt.Sprintf("%s is at %d%%", d.Name, d.Battery.Level)
 			if t.Type == config.TrigBatteryFull {
-				desc = fmt.Sprintf("%s is charged (%d %%)", d.Name, d.Battery.Level)
+				desc = fmt.Sprintf("%s is charged (%d%%)", d.Name, d.Battery.Level)
 			}
 			// The latch already makes this once per crossing; the key only names it.
 			s.runIfConditions(r, ruleEvent{typ: t.Type, device: d.ID, kind: d.Kind, name: d.Name, level: d.Battery.Level,
@@ -922,7 +922,7 @@ func (s *Server) claimHere(what string) (bool, string) {
 		return nil
 	})
 	if err != nil {
-		return false, "couldn't save config: " + err.Error()
+		return false, "couldn't save settings: " + err.Error()
 	}
 	self := s.cfg.ID()
 	s.setClaim(what, self, now)

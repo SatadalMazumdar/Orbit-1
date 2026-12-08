@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   MIRROR_SHORTCUTS, actEvent, adbStatus, buttonAction, mirrorInfo, mirrorKey, mirrorQuery, mirrorQueue, mirrorShortcut, parseCode, parsePort,
-  phoneWindow, setupStep, splitText, streamMax, touchAt, wheelNotches, phoneApps, appList, appLetter, pushPlan, fmtSize, pushLine, MAX_PUSH,
+  phoneWindow, setupStep, splitText, statsLines, streamMax, touchAt, wheelNotches, phoneApps, appList, appLetter, pushPlan, fmtSize, pushLine, MAX_PUSH,
 } from '../src/screen/mirror';
 import { noteRecent } from '../src/screen/phoneapps.svelte';
 import { canMirror, describePin, pinOptions } from '../src/lib/devices';
@@ -135,6 +135,29 @@ describe('sizing, stream, info', () => {
     expect(mirrorInfo({ fps: 59.6, kbps: 3000, input: false, why: 'x', fatal: 'no' })).toEqual({ fps: 60, kbps: 3000, input: false, why: 'x' });
     expect(mirrorInfo({ error: 'screenrecord failed', fatal: true })).toEqual({ error: 'screenrecord failed', fatal: true });
     expect(mirrorInfo('nope')).toEqual({});
+    // Orbit's framed capture: delays, the link and the phone's encoder; odd values dropped
+    expect(mirrorInfo({ fps: 30, rate: 2500.4, queue: 40, e2e: 95, link: 'tailscale', mode: 'framed', phone: { enc: 'c2.mtk.avc.encoder', hw: true, out: 31, lag: 22, x: 1 } }))
+      .toEqual({ fps: 30, rate: 2500, queue: 40, e2e: 95, link: 'tailscale', mode: 'framed', phone: { enc: 'c2.mtk.avc.encoder', hw: true, out: 31, lag: 22 } });
+    expect(mirrorInfo({ stall: true, screen: 'off', link: 'moon', mode: 'x', queue: NaN })).toEqual({ stall: true, screen: 'off' });
+  });
+  test('the stats readout', () => {
+    const base = { w: 720, h: 1600, codec: 'avc1.42C02A', fps: 44, kbps: 4100, decodeMs: 3.4, dropped: 0, input: true };
+    expect(statsLines({ ...base, info: { fps: 45, rate: 6000, queue: 12, e2e: 80, link: 'wifi', mode: 'framed', phone: { enc: 'c2.mtk.avc.encoder', hw: true, out: 46, lag: 25 } } })).toEqual([
+      '720×1600 · avc1.42C02A · c2.mtk.avc.encoder',
+      '44 fps shown of 46 made · 4100 kbps · aiming at 6000',
+      'delay ms: encode 25 · link queue 12 · phone → PC ≈80 · decode 3',
+      'Wi-Fi · Orbit capture · input on',
+    ]);
+    expect(statsLines({ ...base, dropped: 7, input: false, info: { fps: 40, mode: 'screenrecord', link: 'usb' } })).toEqual([
+      '720×1600 · avc1.42C02A',
+      '44 fps shown of 40 sent · 4100 kbps',
+      'delay ms: decode 3',
+      'USB · screenrecord · 7 dropped here · input off',
+    ]);
+    // the phone dropped late pictures (the link carries less than its encoder makes)
+    expect(statsLines({ ...base, info: { mode: 'framed', link: 'tailscale', phone: { out: 30, drop: 12, hw: false, enc: 'c2.android.avc.encoder' } } })[3])
+      .toBe('Tailscale · Orbit capture · 12 late dropped on the phone · input on');
+    expect(mirrorInfo({ phone: { drop: 4.2, block: 300 } })).toEqual({ phone: { drop: 4, block: 300 } });
   });
 });
 
@@ -216,8 +239,8 @@ describe('files dropped on the phone', () => {
     expect(fmtSize(1536)).toBe('1.5 KB');
     expect(fmtSize(26 * 1024 ** 2)).toBe('26 MB');
     expect(fmtSize(2 * 1024 ** 3)).toBe('2.0 GB');
-    expect(pushLine('photo.jpg', 12 * 1024 ** 2, 26 * 1024 ** 2)).toBe('photo.jpg · 46 % · 12 MB of 26 MB');
+    expect(pushLine('photo.jpg', 12 * 1024 ** 2, 26 * 1024 ** 2)).toBe('photo.jpg · 46% · 12 MB of 26 MB');
     expect(pushLine('photo.jpg', 5, 5, 2, 3)).toBe('2/3 · photo.jpg · Saving on the phone…');
-    expect(pushLine('x', 0, 0)).toBe('x · 0 % · 0 B of 0 B');
+    expect(pushLine('x', 0, 0)).toBe('x · 0% · 0 B of 0 B');
   });
 });

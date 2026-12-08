@@ -312,13 +312,14 @@ func openPortalSession() (*portalSession, error) {
 func (s *portalSession) watch() {
 	for sg := range s.sig {
 		if sg.Name == ifaceSession+".Closed" && sg.Path == s.handle && !s.byUs.Load() {
-			s.markGone()
-			_ = savePortalToken(portalTokenPath(), portalToken{})
+			// The gap and the dropped token come first: once the session reads as gone, portalEnsure may run.
 			portal.Lock()
 			if portal.s == s {
 				portal.failErr, portal.failAt, portal.failFor = errPortalClosed, time.Now(), portalStopGap
 			}
 			portal.Unlock()
+			_ = savePortalToken(portalTokenPath(), portalToken{})
+			s.markGone()
 		}
 	}
 	s.markGone()

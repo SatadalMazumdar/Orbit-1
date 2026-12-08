@@ -4,7 +4,7 @@
 // pinned from a device, the screen viewer or the editor (one action, a PC's screen, an app on a PC; ids in
 // prefs.ts). The order is remembered on this PC; keys 1–9 run the first nine.
 import { dict, own } from './core';
-import { FIND_HUB_URL, describePin, nameOf, pinSuggestions } from './devices';
+import { FIND_HUB_URL, describePin, gamingText, nameOf, pinSuggestions } from './devices';
 import { DESTRUCTIVE_STEPS, sceneUndoable } from './scenes';
 import { BUILTIN, K, MAX_SHORTCUTS, SHORTCUTS_DEFAULT, codeShortcut, load, normShortcuts, parseShortcut, pref, save, setPref, type DevRef } from './prefs';
 import { actState, byId, clipAll, conn, devices, extra, findPhone, lockAll, media, mods, openUrl, run, runScene, selfId, sendClip } from './store.svelte';
@@ -28,6 +28,7 @@ const BUILT: Record<string, { label: string; icon: string; run: () => unknown }>
   leave: { label: 'Leaving now', icon: 'map_pin', run: leaveNow }, // leave prep
   'leave:30': { label: 'Leaving in 30', icon: 'map_pin', run: () => startLeave(30) },
   privacy: { label: 'Privacy mode', icon: 'hide', run: togglePrivacy },
+  gaming: { label: 'Gaming mode', icon: 'gamepad', run: () => toggleGaming() }, // PROTOCOL 18.1
 };
 
 export const order = $state({ ids: normShortcuts(load(K.shortcuts, SHORTCUTS_DEFAULT)) });
@@ -41,9 +42,10 @@ export interface Shortcut {
 
 const builtSub = (id: string, devs: Device[]) => {
   if (id === 'find') { const p = devs.find((d) => d.kind === 'phone' && !d.parentId && d.id === pref('phone', '')) || devs.find((d) => d.kind === 'phone' && !d.parentId); return p ? nameOf(p) : 'Pair a phone first'; }
-  if (id === 'focus') return tf.focus.on ? 'On · tap to end' : '25 min Pomodoro'; // --- timers/focus (PROTOCOL 25) ---
+  if (id === 'focus') return tf.focus.on ? 'On · tap to end' : '25 min focus timer'; // --- timers/focus (PROTOCOL 25) ---
   if (id === 'leave' || id === 'leave:30') return 'Checklist before you go';
   if (id === 'privacy') return priv.v?.on ? 'On · tap to turn off' : 'Off';
+  if (id === 'gaming') return gamingText(byId(selfId())) || 'Off';
   return id === 'lockall' ? 'Every PC' : 'To every device';
 };
 const sceneSub = (s: Scene, devs: Device[]) => {
@@ -95,6 +97,15 @@ async function runPin(r: DevRef): Promise<boolean> {
   return actState(d.id, x) !== 'failed';
 }
 
+// toggleGaming: gaming mode on this PC (PROTOCOL 18.1) by the actions a phone sends: off when it was switched on by
+// hand, else on for 3 hours. On because a game runs: Settings, where its switch is.
+export function toggleGaming() {
+  const d = byId(selfId());
+  if (!d) return;
+  if (d.gaming && !d.gamingUntil) { openSheet('settings', 'n-gaming-auto'); return; }
+  return run(d, d.gaming ? 'gaming_off' : 'gaming_on', {}, { toast: true });
+}
+
 // ---- the screen viewer's per-device target (pref scrTarget, see ScreenViewer remember()) ----
 type Mem = TargetMem & Record<string, unknown>;
 const targets = () => dict<Mem>(pref<unknown>('scrTarget', null), (v) => (v && typeof v === 'object' ? v : {}));
@@ -128,14 +139,15 @@ export function setOrder(ids: string[]) {
   order.ids = normShortcuts(ids);
   save(K.shortcuts, order.ids);
 }
-// Privacy mode only where the agent has it (an older Orbit answers no /api/privacy).
-export const builtins = () => BUILTIN.filter((id) => id !== 'privacy' || !!priv.v).map((id) => ({ id, ...BUILT[id] }));
+// Privacy mode and gaming mode only where the agent has them (an older Orbit answers no /api/privacy, lists no gaming_on).
+export const builtins = () => BUILTIN.filter((id) => (id !== 'privacy' || !!priv.v) && (id !== 'gaming' || !!gamingText(byId(selfId()))))
+  .map((id) => ({ id, ...BUILT[id] }));
 export const isPinned = (id: string) => order.ids.includes(id);
 export function pin(id: string, label = '', quiet = false): boolean {
   if (order.ids.includes(id)) return true;
   if (!normShortcuts([id]).length) return false;
   if (order.ids.length >= MAX_SHORTCUTS || shortcutList().length >= MAX_SHORTCUTS) {
-    toast(`Home holds ${MAX_SHORTCUTS} shortcuts · remove one in Edit shortcuts first`, { error: true });
+    toast(`Home holds ${MAX_SHORTCUTS} shortcuts. Remove one in Edit shortcuts first.`, { error: true });
     return false;
   }
   setOrder([...order.ids, id]);

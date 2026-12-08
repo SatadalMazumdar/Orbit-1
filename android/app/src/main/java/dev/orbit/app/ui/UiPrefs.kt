@@ -15,7 +15,7 @@ class UiPrefs private constructor(private val prefs: SharedPreferences) {
     private val _reduceMotion = MutableStateFlow(prefs.getBoolean(REDUCE, false))
     val reduceMotion: StateFlow<Boolean> = _reduceMotion.asStateFlow()
     private val _homeStyle = MutableStateFlow(homeStyleOf(prefs.getString(HOME_STYLE, null)))
-    /** What the glance page of Home looks like: [HOME_MINIMAL] (default), [HOME_RING] or [HOME_DETAILED]. */
+    /** Home's top view: [HOME_SIMPLE] (default) or [HOME_RING]. */
     val homeStyle: StateFlow<String> = _homeStyle.asStateFlow()
 
     fun setTheme(value: String) {
@@ -47,16 +47,18 @@ class UiPrefs private constructor(private val prefs: SharedPreferences) {
         const val THEME_SYSTEM = "system"
         const val THEME_DARK = "dark"
         const val THEME_LIGHT = "light"
-        const val HOME_MINIMAL = "minimal"
+        const val HOME_SIMPLE = "simple"
         const val HOME_RING = "ring"
-        const val HOME_DETAILED = "detailed"
         private const val THEME = "theme"
         private const val HOME_STYLE = "home_style"
         private const val REDUCE = "reduce_motion"
         private const val SEEN_VERSION = "seen_version"
 
-        /** Unknown or missing (a newer build's style after a downgrade, a fresh install) = the calm default. */
-        fun homeStyleOf(value: String?): String = value?.takeIf { it == HOME_RING || it == HOME_DETAILED } ?: HOME_MINIMAL
+        /**
+         * Unknown or missing (a fresh install, a newer build's view after a downgrade, 4.x's "minimal" and "detailed")
+         * = the Simple default; 4.x's "ring" stays the Rings view.
+         */
+        fun homeStyleOf(value: String?): String = if (value == HOME_RING) HOME_RING else HOME_SIMPLE
 
         @Volatile private var instance: UiPrefs? = null
         fun get(context: Context): UiPrefs = instance ?: synchronized(this) {

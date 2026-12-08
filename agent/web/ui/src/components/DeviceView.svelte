@@ -216,7 +216,7 @@
               <b>{TRUST_TEXT[lv][0]}</b><small>{trustHint(lv, thisHost.here)}</small>
             </button>
           {/each}
-          {#if level === 'custom' && paired}<p class="hint">Now: custom permissions from Orbit 2.</p>{/if}
+          {#if level === 'custom' && paired}<p class="hint">Now: custom, set for each permission.</p>{/if}
           <button type="button" class="btn sm ghost press" onclick={() => (panel = '')}>Done</button>
         </div>
       {/if}
@@ -278,7 +278,7 @@
           <button type="button" class="btn press" onclick={() => takeShot(d)} title={`Save a screenshot of ${nameOf(d)}’s screen on ${thisHost.here}`}><Icon name="camera" size={16} />Screenshot</button>
         {/if}
         {#if mirror}
-          <button type="button" class="btn press" data-pin="mirror" onclick={() => openSheet('mirror', d.id)} title="See and control it from here (adb, Wireless debugging)"><Icon name="phone" size={16} />Phone screen</button>
+          <button type="button" class="btn press" data-pin="mirror" onclick={() => openSheet('mirror', d.id)} title="See and control it from here, over Wireless debugging"><Icon name="phone" size={16} />Phone screen</button>
         {/if}
         {#if photos}
           <button type="button" class="btn press" onclick={() => openSheet('photos', d.id)} title={`Browse ${nameOf(d)}’s photos and videos`}><Icon name="image" size={16} />Photos</button>
@@ -308,7 +308,7 @@
 
     {#if isPhone(d) && !self && !acc}<PhoneLink {d} />{/if}<!-- phone ↔ PC media (PROTOCOL 29): mic, listen, speakers, camera -->
 
-    {#if pc}<DevFlow {d} />{/if}<!-- developer flow (PROTOCOL 28): commands, shared ports, notify when a program finishes -->
+    {#if pc}<DevFlow {d} />{/if}<!-- developer flow (PROTOCOL 28): commands, notify when a program finishes -->
 
     {#if acc && can(d, 'ring', sid)}
       <button type="button" class="btn wide press" class:primary={ringing} onclick={() => run(d, ringing ? 'ring_stop' : 'ring')}>

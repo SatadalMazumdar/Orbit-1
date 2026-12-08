@@ -6,8 +6,6 @@ import dev.orbit.shared.AgentItem
 import dev.orbit.shared.AgentMsg
 import dev.orbit.shared.Battery
 import dev.orbit.shared.Device
-import dev.orbit.shared.Media
-import dev.orbit.shared.MediaControl
 import dev.orbit.shared.PendingAction
 import dev.orbit.shared.WakeInfo
 import org.junit.Assert.assertEquals
@@ -16,7 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The glance home's choices (HomeGlance): status line, hero PC and buttons, players, "Needs you". */
+/** Home's choices (HomeGlance): status line, hero PC and buttons, "Needs you", the Simple and Rings views. */
 class HomeGlanceTest {
     private val self = Device("android-me", "Pixel", "phone", source = "self", online = true)
     private fun pc(id: String, name: String, online: Boolean = true, actions: List<String> = listOf(Actions.LOCK, Actions.SLEEP), caps: List<String> = emptyList()) =
@@ -75,16 +73,6 @@ class HomeGlanceTest {
         assertEquals(emptyList<String>(), HomeGlance.heroActions(full.copy(online = false)))
     }
 
-    @Test fun playersShowWhatPlaysElseThePausedOne() {
-        val playing = Media(state = MediaControl.PLAYING)
-        val paused = Media(state = MediaControl.PAUSED)
-        val a = pc("a", "A").copy(media = paused)
-        val b = pc("b", "B").copy(media = playing)
-        assertEquals(listOf("b"), HomeGlance.nowPlaying(listOf(b, a)).map { it.id })
-        assertEquals(listOf("a"), HomeGlance.nowPlaying(listOf(a)).map { it.id })
-        assertTrue(HomeGlance.nowPlaying(emptyList()).isEmpty())
-    }
-
     @Test fun attentionListsWhatNeedsTheUserInOrder() {
         val q = AgentItem("r", "R", AgentMsg("1", kind = AgentMsg.QUESTION, title = "Deploy?", state = AgentMsg.OPEN))
         val shutting = pc("r", "R").copy(pending = PendingAction(Actions.SHUTDOWN, "2026-11-28T22:00:00Z"))
@@ -103,7 +91,36 @@ class HomeGlanceTest {
         assertTrue(HomeGlance.attention(listOf(gone), self.id, emptyList(), emptySet()).isEmpty())
     }
 
-    // ---- Home styles ----
+    @Test fun needsYouCountsWhatNeedsTheUser() {
+        val watch = Device("watch", "Watch", "watch", online = true, battery = Battery(9))
+        assertNull(HomeGlance.needsYou(emptyList()))
+        val one = HomeGlance.attention(listOf(self, watch), self.id, emptyList(), emptySet())
+        assertEquals("1 thing needs you", HomeGlance.needsYou(one))
+        val shutting = pc("r", "R").copy(pending = PendingAction(Actions.SHUTDOWN))
+        assertEquals("2 things need you", HomeGlance.needsYou(HomeGlance.attention(listOf(self, watch, shutting), self.id, emptyList(), emptySet())))
+    }
+
+    // ---- The top views (Simple, Rings) ----
+
+    @Test fun oldHomeStylesFallBackToSimple() {
+        assertEquals(UiPrefs.HOME_SIMPLE, UiPrefs.homeStyleOf(null))
+        assertEquals(UiPrefs.HOME_SIMPLE, UiPrefs.homeStyleOf("minimal"))
+        assertEquals(UiPrefs.HOME_SIMPLE, UiPrefs.homeStyleOf("detailed"))
+        assertEquals(UiPrefs.HOME_SIMPLE, UiPrefs.homeStyleOf("something-newer"))
+        assertEquals(UiPrefs.HOME_RING, UiPrefs.homeStyleOf("ring"))
+    }
+
+    @Test fun deviceLineSaysTheOneThingThatMatters() {
+        val tab = Device("tab", "Tab", "tablet", online = true, battery = Battery(62))
+        assertEquals("62%", HomeGlance.deviceLine(tab))
+        assertEquals("Charging · 62%", HomeGlance.deviceLine(tab.copy(battery = Battery(62, charging = true))))
+        assertEquals("Offline", HomeGlance.deviceLine(tab.copy(online = false, battery = Battery(62, charging = true))))
+        assertEquals("Online", HomeGlance.deviceLine(pc("r", "R")))
+        assertEquals("Shutting down", HomeGlance.deviceLine(pc("r", "R").copy(pending = PendingAction(Actions.SHUTDOWN))))
+        // An accessory that dropped off its phone is offline even when its host still lists it.
+        val buds = Device("acc:buds", "Buds", "earbuds", parentId = self.id, online = true, connected = false, battery = Battery(40))
+        assertEquals("Offline", HomeGlance.deviceLine(buds))
+    }
 
     @Test fun topDevicesLeaveOutThisPhoneAndPutAccessoriesLast() {
         val buds = Device("acc:buds", "Buds", "earbuds", parentId = self.id, online = true)

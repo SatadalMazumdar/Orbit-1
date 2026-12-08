@@ -45,6 +45,8 @@ Especially interesting:
   data, or pair silently;
 - the home-network listener or discovery running on a network you didn't trust (for example a café Wi-Fi with the
   same name as yours), or an unpaired device on your home network learning more than "Orbit runs here";
+- on the home network, a PC token working without that PC's pinned key, a pairing code reaching a key other than
+  the one its check characters name, or a PC trusting a key it learnt from a discovery answer (PROTOCOL 20.1b);
 - escaping a paired device's permissions (allow / ask / deny), or a remote device making a prompt look like a local
   one;
 - remote control outside the intended scope: phone → PC control over anything other than Tailscale or your home

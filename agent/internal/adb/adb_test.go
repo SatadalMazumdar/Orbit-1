@@ -118,9 +118,16 @@ func TestValidation(t *testing.T) {
 			t.Errorf("Endpoint(%q, %d) accepted: %q", c.host, c.port, got)
 		}
 	}
-	for _, s := range []string{"", "1.2.3.4", "1.2.3.4:0", "1.2.3.4:05555", " 1.2.3.4:5555", "1.2.3.4:5555;reboot", "-s:1", "emulator-5554", "[::1%lo]:5555", "1.2.3.4:5555\n"} {
+	for _, s := range []string{"", "1.2.3.4:0", "1.2.3.4:05555", " 1.2.3.4:5555", "1.2.3.4:5555;reboot", "-s:1", "[::1%lo]:5555", "1.2.3.4:5555\n",
+		"-serial", "R58M 123", "abc", "a;reboot", "$(id)x", strings.Repeat("a", 65), "adb-X._adb-tls-connect._tcp:1"} {
 		if ValidSerial(s) {
 			t.Errorf("ValidSerial(%q)", s)
+		}
+	}
+	// a phone on a USB cable (and an emulator), as adb lists them: serials, never endpoints to connect to
+	for _, s := range []string{"R58M123ABCD", "0123456789ABCDEF", "emulator-5554", "1.2.3.4"} {
+		if !ValidSerial(s) || ValidEndpoint(s) {
+			t.Errorf("USB serial %q: %v %v", s, ValidSerial(s), ValidEndpoint(s))
 		}
 	}
 	for code, ok := range map[string]bool{"123456": true, "000000": true, "12345": false, "1234567": false, "12345a": false, " 12345": false,
@@ -168,9 +175,11 @@ func TestArgs(t *testing.T) {
 func TestParse(t *testing.T) {
 	out := "* daemon not running; starting now at tcp:5037\n* daemon started successfully\nList of devices attached\n" +
 		"100.64.100.21:41237   device product:panther model:Pixel_7 device:panther transport_id:3\n" +
-		"emulator-5554          offline transport_id:1\n10.0.0.2:5555 unauthorized transport_id:4\n\n"
+		"emulator-5554          offline transport_id:1\n10.0.0.2:5555 unauthorized transport_id:4\n" +
+		"R58M123ABCD            device usb:1-1 product:a52 model:SM_A525F device:a52q transport_id:5\n\n"
 	got := ParseDevices(out)
-	want := []Device{{"100.64.100.21:41237", "device", "Pixel 7"}, {"emulator-5554", "offline", ""}, {"10.0.0.2:5555", "unauthorized", ""}}
+	want := []Device{{"100.64.100.21:41237", "device", "Pixel 7", false}, {"emulator-5554", "offline", "", false}, {"10.0.0.2:5555", "unauthorized", "", false},
+		{"R58M123ABCD", "device", "SM A525F", true}}
 	if !slices.Equal(got, want) {
 		t.Errorf("devices: %+v", got)
 	}

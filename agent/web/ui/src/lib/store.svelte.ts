@@ -117,7 +117,7 @@ export async function loadDevices(refresh = false) {
     settleOverrides();
   } catch (e) {
     const err = e as ApiError;
-    if (!err.cancelled && err.status !== 423) conn.error = err.status ? `Orbit couldn't load your devices (${err.message})` : "Can't reach Orbit — retrying";
+    if (!err.cancelled && err.status !== 423) conn.error = err.status ? `Orbit couldn’t load your devices (${err.message})` : "Can’t reach Orbit. Trying again…";
   }
 }
 
@@ -190,6 +190,8 @@ const refreshSoon = (ms = 900) => { if (conn.mode !== 'stream') window.setTimeou
 // Optimistic device fields per action, so toggles and sliders move at once.
 function optimistic(d: Device, a: string, extraBody: Record<string, unknown>) {
   if (a === 'keep_awake_on' || a === 'keep_awake_off') override(d.id, { keepAwake: a === 'keep_awake_on' });
+  else if (a === 'gaming_on') override(d.id, { gaming: true, gamingUntil: new Date(Date.now() + 3 * 3600e3).toISOString() }); // PROTOCOL 18.1
+  else if (a === 'gaming_off') override(d.id, { gaming: false, gamingUntil: undefined });
   else if (a === 'mute_on' || a === 'mute_off') override(d.id, { volume: { level: d.volume?.level ?? 0, muted: a === 'mute_on' } });
   else if (a === 'volume_set') override(d.id, { volume: { level: Number(extraBody.value) || 0, muted: false } });
   else if (a === 'ring') extra.ringing[d.id] = Date.now() + 30000;
@@ -422,7 +424,7 @@ export function actState(id: string, a: string): '' | 'busy' | 'done' | 'failed'
 
 // allowLan: the click that lets the OS ask for the home-network firewall rule (V3-API 5, lanPrompt).
 export async function allowLan() {
-  try { await post('/api/connections/lan/allow', {}, { timeout: 30000 }); applyEvent(live, 'config', { lanPrompt: false }); toast(`Home network on — ${host.mac ? host.lanAsk : 'Windows may ask you to allow Orbit'}`); return true; }
+  try { await post('/api/connections/lan/allow', {}, { timeout: 30000 }); applyEvent(live, 'config', { lanPrompt: false }); toast(host.win ? 'Home network on — Windows may ask you to allow Orbit' : host.lanAsk ? `Home network on — ${host.lanAsk}` : 'Home network on'); return true; }
   catch (e) { toast((e as Error).message, { error: true }); return false; }
 }
 

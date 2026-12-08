@@ -44,7 +44,7 @@ fun LeftBehindAlertRows(vm: MainViewModel, settings: SettingsData) {
 
     ChoiceRow("Sound", "A short double beep on the alarm volume", R.drawable.ic_speaker, style.soundEverySec,
         LeftBehindStyle.SOUND_OPTIONS, LeftBehindStyle::everyLabel) { scope.launch { store.setLeftBehindSound(it) } }
-    ChoiceRow("Vibration", "Buzz-buzz, on its own rhythm", R.drawable.ic_vibrate, style.vibrateEverySec,
+    ChoiceRow("Vibration", "A double buzz in its own rhythm", R.drawable.ic_vibrate, style.vibrateEverySec,
         LeftBehindStyle.VIBRATE_OPTIONS, LeftBehindStyle::everyLabel) { scope.launch { store.setLeftBehindVibrate(it) } }
     ChoiceRow("Duration", "Then quiet; the alert stays until answered", R.drawable.ic_sleep, style.durationMin,
         LeftBehindStyle.DURATION_OPTIONS, LeftBehindStyle::durationLabel) { scope.launch { store.setLeftBehindDuration(it) } }
@@ -76,7 +76,7 @@ fun LeftBehindAlertRows(vm: MainViewModel, settings: SettingsData) {
         subtitleColor = if (missing == null) c.muted else c.warn)
     // Why the newest real check did (or didn't) alert: time, outcome, and the signals' reason.
     val last = remember(tick) { LeftBehindHealth.lastCheck(context) }
-    SettingRow(last ?: "Last check: none yet", if (last == null) "Runs after a disconnect or when your phones part" else null)
+    SettingRow(last ?: "Last check: none yet", if (last == null) "Runs after a disconnect or when your phones move apart" else null)
     Divider()
 }
 

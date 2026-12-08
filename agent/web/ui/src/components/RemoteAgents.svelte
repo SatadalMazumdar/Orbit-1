@@ -30,7 +30,7 @@
   const showCode = () => run(async () => { await remoteAgents.code(ring, notes); adding = false; });
 </script>
 
-<div class="row col" id="s-n-remote"><Icon name="server" /><span class="grow">Agents on other machines<small>An agent on a server, cloud VM, laptop or Raspberry Pi in your tailnet can reach you through {host.here}.</small><small>That machine needs only the <span class="mono">orbit</span> program and your Tailscale account. Its token works only from there, and only for messages{list?.agents.length ? '' : `. It can’t control ${host.here}, its files or your phone`}.</small></span>
+<div class="row col" id="s-n-remote"><Icon name="server" /><span class="grow">Agents on other machines<small>An agent on a server, cloud VM, laptop or Raspberry Pi on your Tailscale network can reach you through {host.here}.</small><small>That machine needs only the <span class="mono">orbit</span> program and your Tailscale account. Its token works only from there, and only for messages{list?.agents.length ? '' : `. It can’t control ${host.here}, its files or your phone`}.</small></span>
   {#if !list?.code && !adding}
     <button type="button" class="btn sm press" disabled={busy || !list || list.agents.length >= list.max} onclick={() => (adding = true)}><Icon name="plus" size={14} />Add a machine</button>
   {/if}

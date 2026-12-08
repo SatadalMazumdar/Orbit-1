@@ -141,8 +141,11 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, allowLocke
 		return nil, false
 	}
 	d, found := deviceByToken(s.cfg.Get(), bearer(r))
-	// PCs talk to each other over Tailscale only (PROTOCOL 20): their tokens don't open the other transports.
-	if !found || (via == "" && d.NodeID != "" && d.NodeID != id.NodeID) || (via != "" && d.Agent()) {
+	// PCs talk to each other over Tailscale, or over the home network with both ends pinned (PROTOCOL 20.1b): there
+	// a PC token counts only on a connection whose client certificate is the one pinned for that PC, from a trusted
+	// adapter's subnet. Never over Bluetooth.
+	if !found || (via == "" && d.NodeID != "" && d.NodeID != id.NodeID) || (via == viaBT && d.Agent()) ||
+		(via == viaLAN && d.Agent() && !s.pcOnLAN(r, d, ip)) {
 		s.opt.Sleep(failDelay)
 		if n := s.fails.Add(key, now); n == maxFails {
 			logf("auth: %d failed attempts from %s (%s)", n, who, key)
@@ -172,21 +175,19 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, allowLocke
 		s.authMu.Unlock()
 	}
 	p := peerFor(d)
-	if via == viaLAN && s.cfg.Get().LAN.Full {
+	if via == viaLAN && !d.Agent() && s.cfg.Get().LAN.Full { // PCs keep their table, as over Tailscale (PROTOCOL 20.1a)
 		homeFull(p)
 	}
 	return p, true
 }
 
-// homeFull: "Everything on the home network" (lan.full, PROTOCOL 20.8) — a paired device on a trusted home network
+// homeFull: "Everything on the home network" (lan.full, PROTOCOL 20.8) — a paired phone on a trusted home network
 // gets every permission its table asks for as allow. An explicit deny stays (the user chose it; relay is denied for
-// phones, where it means nothing).
+// phones, where it means nothing). PCs never get it (authenticate).
 func homeFull(p *auth.Peer) {
 	for _, perm := range auth.AllPerms {
-		if d, ok := p.Perms[perm]; !ok || d == auth.Ask {
-			if perm != auth.PermRelay || auth.IsPC(p.Kind) {
-				p.Perms[perm] = auth.Allow
-			}
+		if d, ok := p.Perms[perm]; perm != auth.PermRelay && (!ok || d == auth.Ask) {
+			p.Perms[perm] = auth.Allow
 		}
 	}
 }
@@ -345,8 +346,9 @@ var permNames = map[string]string{auth.PermPower: "power controls", auth.PermMed
 	auth.PermClipboard: "the clipboard", auth.PermFiles: "files", auth.PermTelephony: "calls and messages",
 	auth.PermLocation: "location", auth.PermScenes: "scenes", auth.PermRelay: "relaying",
 	auth.PermScreenView: "viewing the screen", auth.PermScreenControl: "controlling the screen",
-	auth.PermCommands: "running saved commands", auth.PermBridge: "opening shared ports", // PROTOCOL 28
-	auth.PermMic: "using its microphone here", auth.PermListen: "listening to this PC"} // PROTOCOL 29
+	auth.PermCommands: "running saved commands",    // PROTOCOL 28
+	auth.PermMic:      "using its microphone here", // PROTOCOL 29
+	auth.PermListen:   "listening to this PC"}
 
 func permMessage(p *auth.Peer, perm string) string {
 	return p.Name + " isn't allowed " + nonEmpty(permNames[perm], perm) + " on this PC"

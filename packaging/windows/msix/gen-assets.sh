@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Regenerates Assets/ (the Microsoft Store package's logos) from Orbit's icon: agent/assets/icon.png (256 px,
-# full-bleed rounded tile) up to 256 px, the 824 px tile inside agent/assets/macicon.png above. The PNGs are
-# committed, so building the package needs no ImageMagick; run this after changing the icon.
+# Regenerates Assets/ (the Microsoft Store package's logos) from Orbit's icon: agent/assets/icon.ico's own images
+# where it has the size, else agent/assets/icon.png (256 px, full-bleed rounded tile) up to 256 px, the 824 px tile
+# inside agent/assets/macicon.png above. The PNGs are committed, so building the package needs no ImageMagick; run
+# this after changing the icon (design/gen-logo.py).
 # Needs ImageMagick (convert). Names follow MRT qualifiers (scale-*, targetsize-*, altform-unplated); build.sh
 # indexes them into resources.pri with makepri.
 set -euo pipefail
@@ -13,8 +14,18 @@ rm -rf "$out"
 mkdir -p "$out"
 png=(-strip -define png:exclude-chunks=date,time -define png:compression-level=9)
 
-# icon <size>: the full-bleed tile at size×size, to stdout as PNG.
+# icon.ico's own images (16 to 64 and 256 px, each drawn for its pixel grid by design/gen-logo.py), by size.
+frames=$(mktemp -d)
+trap 'rm -rf "$frames"' EXIT
+convert "$icons/icon.ico" "$frames/f-%d.png"
+for f in "$frames"/f-*.png; do mv "$f" "$frames/$(identify -format '%w' "$f").png"; done
+
+# icon <size>: the full-bleed tile at size×size, to stdout as PNG: icon.ico's own image when it has that size.
 icon() {
+  if [ -f "$frames/$1.png" ]; then
+    convert "$frames/$1.png" "${png[@]}" png:-
+    return
+  fi
   if [ "$1" -le 256 ]; then
     convert "$icons/icon.png" -filter Lanczos -resize "$1x$1" "${png[@]}" png:-
   else

@@ -163,6 +163,7 @@ type Server struct {
 	outTok   map[string]string // OutToken → plaintext (DPAPI is slow-ish)
 	lns      *listenerSet
 	alt      alt          // home network + Bluetooth (transport.go)
+	lp       lanPeers     // paired PCs on the home network (lanpeers.go)
 	base     *http.Client // without the agent token transport (pairing)
 
 	screenMu sync.Mutex
@@ -316,12 +317,14 @@ func New(opt Options) *Server {
 		TrustTags: func() []string { return s.cfg.Get().TrustTags }}
 	s.fails.Window, s.pairHits.Window = time.Minute, time.Minute
 	s.base = opt.Client
-	s.opt.Client = &http.Client{Transport: &agentTransport{base: transportOf(opt.Client), token: s.agentToken},
+	s.opt.Client = &http.Client{Transport: &agentTransport{base: transportOf(opt.Client), token: s.agentToken, lan: s.lanRoundTrip},
 		Timeout: opt.Client.Timeout, CheckRedirect: noRedirects}
 	s.pw.demoVol = model.Volume{Level: 40}
 	if s.reg != nil {
 		s.reg.SetLive(s.live)
 		s.reg.SetAgentAuth(s.admit, s.agentToken)
+		s.reg.SetLAN(s.lanAgents, s.opt.Client)
+		s.reg.SetOnAgentStatus(s.learnPin)
 		s.reg.PruneReports(s.pairedPhone)
 		s.reg.SetOnChange(s.devicesChanged) // live event stream (v3_devices.go)
 	}
@@ -583,8 +586,9 @@ func (s *Server) Start(addr string) error {
 		go s.watchSync(ctx)    // docs/SYNC.md 3 (sync.go)
 		go s.watchRules(ctx)   // smart triggers, PROTOCOL 26 (rules.go)
 		go s.watchPrivacy(ctx) // privacy mode and the pause, PROTOCOL 48 (privacy.go)
+		s.startVoice(ctx)      // voice commands, PROTOCOL 49 (voice.go)
+		go s.watchGaming(ctx)  // what gaming mode turns off (gaming.go)
 		go s.watchVault(ctx)   // Orbit Notes sync, docs/NOTES.md 4 (vault_sync.go)
-		s.startMQTT(ctx)       // Home Assistant bridge, PROTOCOL 30 (mqtt_bridge.go)
 		dropUpdateStore()      // the old self-update store (update.go was removed in 4.7): nothing reads it any more
 		// resumed receives and the offline queue, PROTOCOL 43 (transfers.go)
 		go s.transfersLoop(ctx)
@@ -692,7 +696,8 @@ func (s *Server) indexPage(w http.ResponseWriter, r *http.Request) {
 			OS      string `json:"os"` // host wording in the dashboard ("darwin" = Mac); demo mode is "windows" like /api/ping
 			Lock    string `json:"lock,omitempty"`
 			Change  bool   `json:"mustChangePin,omitempty"` // a PIN shorter than 6 digits must be replaced
-		}{ID: cfg.ID, Port: s.opt.Port, Version: s.opt.Version, OS: goos}
+			Setup   bool   `json:"onboarded,omitempty"`     // setup was finished on this PC (in any window or browser)
+		}{ID: cfg.ID, Port: s.opt.Port, Version: s.opt.Version, OS: goos, Setup: cfg.Onboarded}
 		if s.opt.Demo {
 			b.OS = "windows"
 		}

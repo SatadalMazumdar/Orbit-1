@@ -32,11 +32,25 @@ export function islandOf(cfg: Config): Island {
     inShare: i.inShare === true,
     timerPill: i.timerPill !== false,
     layout: layoutOf(i.layout),
+    design: typeof i.design === 'string' && /^[a-z]+$/.test(i.design) ? i.design : layoutOf(i.layout), // an older agent: its layout
+    showTime: i.showTime === true,
+    showDate: i.showDate === true,
     batteryRing: i.batteryRing !== false,
     batteryRingAt: i.batteryRingAt === 'island' ? 'island' : 'taskbar', // the taskbar by default (4.9)
     floatShortcuts: i.floatShortcuts !== false,
+    // the look's choices (SYNC 2f); an older agent has none: 5.0's defaults
+    rest: pick(i.rest, ['notch', 'pill', 'line', 'hidden'], 'notch'),
+    player: pick(i.player, ['compact', 'card', 'wide', 'cover'], 'card'),
+    shortcutStyle: i.shortcutStyle === 'tiles' ? 'tiles' : 'icons',
+    background: pick(i.background, ['art', 'dark', 'light', 'system', 'glass'], 'art'),
+    outline: pick(i.outline, ['none', 'thin', 'accent', 'glow'], 'thin'),
+    corners: pick(i.corners, ['round', 'soft', 'square'], 'round'),
+    accent: typeof i.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(i.accent) ? i.accent.toLowerCase() : '',
   };
 }
+
+// pick is v when it is one of vals, else d.
+const pick = (v: unknown, vals: string[], d: string): string => (typeof v === 'string' && vals.includes(v) ? v : d);
 
 // OPENINGS are the Mac Island's opening styles (island.opening, config.Openings on the agent); Swell is the default.
 export const OPENINGS: readonly Opening[] = ['classic', 'swell', 'bouncy', 'snappy'];
@@ -52,13 +66,9 @@ const sideOf = (v: unknown): Side => (SIDES.includes(v as Side) ? (v as Side) : 
 export const WIDTHS: readonly IslandWidth[] = ['normal', 'wide', 'wider'];
 const widthOf = (v: unknown): IslandWidth => (WIDTHS.includes(v as IslandWidth) ? (v as IslandWidth) : 'normal');
 
-// LAYOUTS are how the Windows island can look (island.layout, config.Layouts on the agent); Minimal is the default.
+// LAYOUTS are how the Windows island can be built (island.layout, config.Layouts on the agent; each design builds on
+// one, SYNC 2f); Minimal is the default.
 export const LAYOUTS: readonly IslandLayout[] = ['minimal', 'compact', 'classic'];
-export const LAYOUT_NOTES: Record<IslandLayout, string> = {
-  minimal: 'A slim, wide bar with your batteries; shortcuts float beside the open island.',
-  compact: 'Only a small battery ring until you open it.',
-  classic: 'The thin bar and the taller card from before, shortcuts inside it.',
-};
 // The battery ring's three choices (SYNC 2e): island.batteryRing turns it off, island.batteryRingAt says where it
 // shows while on — so "Off" keeps the place, and an older dashboard's on/off switch brings it back there.
 export type RingChoice = RingPlace | 'off';
@@ -123,19 +133,21 @@ export function dndNote(d: Device, self: boolean, name: string): string {
   if (pc && d.os === 'darwin') return self
     ? 'macOS doesn’t let Orbit read or switch Focus (Do Not Disturb) on this Mac — Orbit only silences its own notifications here'
     : 'macOS doesn’t let Orbit switch Focus there — Orbit only silences its own notifications';
-  if (typeof d.dnd !== 'boolean') return pc ? `${name} needs a newer Orbit` : `${name} needs a newer Orbit, or it’s offline`;
+  if (typeof d.dnd !== 'boolean') return pc ? `Update Orbit on ${name} to sync it` : `Update Orbit on ${name} to sync it, or it’s offline`;
   if (d.dndSettable === true) return 'Switches automatically';
+  const os = d.os === 'linux' ? 'Linux' : 'Windows';
   if (pc) return self
-    ? 'Windows can’t switch Do Not Disturb automatically on this PC — Orbit only silences its own notifications here, and still tells your other devices when you switch it'
-    : 'Windows can’t switch it automatically there — Orbit only silences its own notifications';
+    ? `${os} can’t switch Do Not Disturb automatically on this PC — Orbit only silences its own notifications here, and still tells your other devices when you switch it`
+    : `${os} can’t switch it automatically there — Orbit only silences its own notifications`;
   return `Allow Do Not Disturb access in Orbit on ${name} to sync it`;
 }
 
 // mediaNote: per-device note under the "Sync media" switch.
 export function mediaNote(d: Device, self: boolean): string {
   if (d.os === 'darwin' && (self || d.agent)) return self ? 'Pauses Music or Spotify on this Mac when another device starts playing' : 'Pauses its Music or Spotify';
-  if (self) return 'Pauses Windows media when another device starts playing';
-  if (d.agent) return 'Pauses its Windows media';
+  const os = d.os === 'linux' ? '' : 'Windows ';
+  if (self) return `Pauses ${os}media when another device starts playing`;
+  if (d.agent) return `Pauses its ${os}media`;
   return 'Pauses its media — needs Orbit for Android with media sync';
 }
 

@@ -49,7 +49,7 @@ cask "orbit" do
     This build isn't notarized. The first time, right-click Orbit in Applications and choose Open
     (or System Settings → Privacy & Security → Open Anyway).
 
-    The Mac app is limited and hasn't been tested on a real Mac yet:
+    Orbit for Mac is limited and hasn't been tested on a real Mac yet:
       https://github.com/pyANSH/Orbit/blob/main/docs/MAC.md
   EOS
 end

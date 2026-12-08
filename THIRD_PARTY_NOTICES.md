@@ -2,8 +2,9 @@
 
 Orbit is licensed under GPL-3.0-or-later (see LICENSE). The desktop agent (Orbit.exe, the Mac app and the Linux
 package) includes the following third-party components. Their licenses and notices follow. The Android app's
-third-party components are listed in docs/DEPENDENCY_LICENSES.md (Apache-2.0 / BSD; see that file for the
-Google Play services and ML Kit libraries). Regenerate this file after changing dependencies.
+third-party components are listed in docs/DEPENDENCY_LICENSES.md (all Apache-2.0 or BSD); the ones that need a
+notice of their own are at the end of this file. Regenerate this file after changing
+dependencies, then copy it to agent/internal/notices/ (CONTRIBUTING.md).
 
 ## Go standard library (go.dev)
 
@@ -492,7 +493,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ```
 
-## github.com/skip2/go-qrcode
+## github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 
 License: MIT
 
@@ -584,6 +585,75 @@ SOFTWARE.
 
 ```
 
+## sherpa-onnx, ONNX Runtime, NVIDIA Parakeet and Silero VAD (voice commands, Windows and Mac; downloaded, not bundled)
+
+Not part of the Orbit exe or app. When voice commands are turned on, Orbit downloads these from sherpa-onnx's GitHub
+releases (https://github.com/k2-fsa/sherpa-onnx/releases):
+
+- **sherpa-onnx 2.0.3** (`sherpa-onnx-c-api.dll`; on a Mac `libsherpa-onnx-c-api.dylib`; the build with speech
+  generation, shared with the natural voice below). Copyright Xiaomi Corporation and the k2-fsa authors. Licensed
+  under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Source:
+  https://github.com/k2-fsa/sherpa-onnx.
+  The C API library also contains, linked in by sherpa-onnx, kaldi-native-fbank, kaldi-decoder, kaldifst and
+  OpenFst, kaldi-hmm-gmm, kaldi-native-io and simple-sentencepiece (Apache License 2.0) and nlohmann/json (MIT
+  License). Since sherpa-onnx 2.0 it no longer contains espeak-ng.
+- **ONNX Runtime 1.28.2** (`onnxruntime.dll`; on a Mac `libonnxruntime.dylib`; shipped with sherpa-onnx). Copyright (c) Microsoft Corporation. MIT
+  License. Source: https://github.com/microsoft/onnxruntime.
+- **Parakeet TDT-CTC 110M** (English speech model, sherpa-onnx's 8-bit ONNX export
+  `sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8`). By NVIDIA and Suno.ai. Licensed under the Creative Commons
+  Attribution 4.0 International License (https://creativecommons.org/licenses/by/4.0/). Source:
+  https://huggingface.co/nvidia/parakeet-tdt_ctc-110m. Orbit uses the export unchanged.
+- **Silero VAD v5** (voice detector, `silero_vad.onnx`). Copyright (c) 2020-present Silero Team. MIT License.
+  Source: https://github.com/snakers4/silero-vad.
+
+## Supertonic 3 (natural voice for reading answers, Windows; downloaded on request, not bundled)
+
+Not part of the Orbit exe. Only when the user installs the natural voice (Settings → Integrations → Voice commands →
+Ask Claude), Orbit downloads sherpa-onnx's 8-bit ONNX export `sherpa-onnx-supertonic-3-tts-int8-2026-05-11` from
+sherpa-onnx's GitHub releases (https://github.com/k2-fsa/sherpa-onnx/releases) and keeps the export's `LICENSE` file
+with it. That file is Supertone's MIT License for its code, not the model's licence below; the dashboard links the
+model's licence before the download. Orbit uses the export unchanged.
+
+- **Supertonic 3** (text-to-speech model). By Supertone Inc. The model is licensed under the OpenRAIL-M License
+  (BigScience Open RAIL-M; https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE), whose Attachment A
+  restricts how the model and its output may be used; those restrictions pass on to everyone who uses it. Its code
+  is under the MIT License, Copyright (c) 2025 Supertone Inc. Source: https://github.com/supertone-inc/supertonic.
+
+## NVIDIA Parakeet TDT 0.6B v2 (heavy speech model, Windows; downloaded on request, not bundled)
+
+Not part of the Orbit exe. Only when the user downloads the heavy speech model (Settings → Integrations → Voice
+commands → Speech model), Orbit downloads sherpa-onnx's 8-bit ONNX export `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`
+from sherpa-onnx's GitHub releases (https://github.com/k2-fsa/sherpa-onnx/releases) and keeps the export's
+`README.md` with it. Orbit uses the export unchanged.
+
+- **Parakeet TDT 0.6B v2** (English speech model). By NVIDIA. Licensed under the Creative Commons Attribution 4.0
+  International License (https://creativecommons.org/licenses/by/4.0/). Source:
+  https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2.
+
+## Whisper large-v3, large-v3-turbo and distil-large-v3.5 (optional speech models, Windows; downloaded on request, not bundled)
+
+Not part of the Orbit exe. Only when the user downloads one of them (Settings → Integrations → Voice commands →
+Speech model), Orbit downloads sherpa-onnx's 8-bit ONNX export of it (`sherpa-onnx-whisper-large-v3`,
+`sherpa-onnx-whisper-turbo`, `sherpa-onnx-whisper-distil-large-v3.5`) from sherpa-onnx's GitHub releases
+(https://github.com/k2-fsa/sherpa-onnx/releases). Orbit uses the exports unchanged; the export scripts are part of
+sherpa-onnx (Apache-2.0, above).
+
+- **Whisper large-v3** and **Whisper large-v3-turbo** (speech models). By OpenAI. MIT License, Copyright (c) 2022
+  OpenAI. Source: https://github.com/openai/whisper, https://huggingface.co/openai/whisper-large-v3,
+  https://huggingface.co/openai/whisper-large-v3-turbo.
+- **distil-large-v3.5** (a distillation of Whisper large-v3). By Hugging Face (Distil-Whisper). MIT License.
+  Source: https://huggingface.co/distil-whisper/distil-large-v3.5.
+
+The MIT License: Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction, including without
+limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
+Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The
+above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT
+OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## Svelte (dashboard runtime)
 
 License: MIT
@@ -634,6 +704,8 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 ## Lucide icons (design/icons)
 
 License: ISC (Feather-derived icons: MIT)
+
+The Orbit logo and app icons are not Lucide's: they are Orbit's own drawing (see `TRADEMARK.md`).
 
 ```
 ISC License
@@ -782,3 +854,86 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ```
 
+## AppImage type2-runtime (Linux AppImage only)
+
+The AppImage files start with the AppImage runtime (https://github.com/AppImage/type2-runtime), MIT License,
+Copyright (c) 2004-23 probonopd. It statically links musl libc (MIT), libfuse (LGPL-2.1,
+https://github.com/libfuse/libfuse), squashfuse (BSD-2-Clause), zstd (BSD-3-Clause) and zlib (zlib License).
+Their source is available from those projects; the exact runtime build used is the one published at
+https://github.com/AppImage/type2-runtime/releases for the release date.
+
+## scrcpy (Android app, phone mirroring; adapted code)
+
+`android/app/src/main/java/dev/orbit/app/mirror/ShellContext.kt` contains code adapted from scrcpy
+(https://github.com/Genymobile/scrcpy): the ActivityThread set-up of its `Workarounds.java` and the shell-package
+Context of its `FakeContext.java`, translated to Kotlin and changed for Orbit. scrcpy is licensed under the Apache
+License, Version 2.0 (full text above, under fyne.io/systray).
+
+The rest of the phone-screen capture (`dev.orbit.app.mirror.Capture` and its neighbours) follows techniques that
+scrcpy documents and uses (running from `app_process` as the shell user, mirroring the display into a MediaCodec
+input surface through a virtual display with a SurfaceControl fallback, `repeat-previous-frame-after`,
+`max-fps-to-encoder`, stepping down the picture size when an encoder refuses it, trying other encoders in turn,
+restarting the encoder when the screen rotates) but was written separately and contains no scrcpy code.
+
+```
+Copyright (C) 2018 Genymobile
+Copyright (C) 2018-2026 Romain Vimont
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
+
+## CameraX and libyuv (Android app, QR pairing scanner)
+
+The Android app's pairing scanner uses AndroidX CameraX (`androidx.camera:camera-core`, `camera-camera2`,
+`camera-lifecycle`, `camera-view`, `camera-video`; https://developer.android.com/jetpack/androidx/releases/camera),
+Copyright The Android Open Source Project, licensed under the Apache License, Version 2.0 (full text above, under
+fyne.io/systray). `camera-core` includes libyuv (https://chromium.googlesource.com/libyuv/libyuv) in its native
+library, under the following license:
+
+```
+Copyright 2011 The LibYuv Project Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+
+  * Neither the name of Google nor the names of its contributors may
+    be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## ZXing (Android app, QR pairing scanner)
+
+The Android app decodes pairing QR codes with ZXing's core library (`com.google.zxing:core`,
+https://github.com/zxing/zxing), Copyright ZXing authors, licensed under the Apache License, Version 2.0 (full text
+above, under fyne.io/systray).

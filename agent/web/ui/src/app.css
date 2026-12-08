@@ -103,6 +103,12 @@ select.input { appearance: none; padding-right: 28px; background-image: none; }
 .row + .row { border-top: 1px solid var(--line); }
 .row > .grow { flex: 1; min-width: 0; }
 .row small, .hint { display: block; color: var(--muted); font-size: var(--fs-meta); line-height: 1.4; }
+/* Settings rows: the label keeps room to be read (a described one about 10 rem, a bare one 7.5 rem); a control, value
+   or button row that doesn't fit beside it wraps under it instead of squeezing it to nothing. */
+.st .row { flex-wrap: wrap; }
+.st .row > .grow { min-width: min-content; }
+.st .row > .grow:not(:has(> small)) { min-width: min(7.5rem, 100%); overflow-wrap: anywhere; }
+.st .row > .grow > small { min-width: 10rem; }
 
 /* ---- spinners ---- */
 .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; flex: none; }

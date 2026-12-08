@@ -47,13 +47,9 @@ const (
 // pairCode is the one active pairing code (a new one replaces it).
 type pairCode struct {
 	code  string
-	src   string // "qr" (POST /api/pair/code) or "tailnet" (offered to a phone, pair_tailnet.go)
 	exp   time.Time
 	tries int            // wrong codes, all sources
 	by    map[string]int // wrong codes per source address
-	// offered: tailnet addresses this code was sent to as a phone's pairing question (pair_tailnet.go). The dialog's
-	// own code is reused for that, so its src stays "qr": from these addresses it still pairs a phone only.
-	offered map[string]bool
 }
 
 // pairKinds are the kinds a device may pair as.
@@ -86,11 +82,22 @@ func PairURI(id, name, host string, port int, code string, conn *model.Connect) 
 func (s *Server) postPairCode(w http.ResponseWriter, r *http.Request) {
 	ip, dns := s.reg.TailscaleSelf()
 	conn := s.connectInfo()
+	// Orbit listens only on the addresses Tailscale itself reports (tailscaleIPs). When it can't read Tailscale,
+	// TailscaleSelf still finds the address on the network card: a code for that address would never connect.
+	a, _ := netip.ParseAddr(ip)
+	unread := ip != "" && !s.opt.Demo && !slices.Contains(s.tailscaleIPs(), a)
+	if unread {
+		ip, dns = "", ""
+	}
 	if ip == "" && (conn == nil || conn.LAN == nil) {
-		writeErr(w, http.StatusServiceUnavailable, "Tailscale isn't connected on this PC (or turn on Home network in Settings → Connections)")
+		msg := "Tailscale isn't connected on this PC (or turn on Home network in Settings → Connections)"
+		if unread {
+			msg = "Orbit can't read Tailscale on this PC. Check that Tailscale is running and signed in, then try again."
+		}
+		writeErr(w, http.StatusServiceUnavailable, msg)
 		return
 	}
-	code, exp := s.newPairCode("qr")
+	code, exp := s.newPairCode()
 	cfg := s.cfg.Get()
 	uri := PairURI(cfg.ID, cfg.Name, ip, s.opt.Port, code, conn)
 	png, err := qrcode.Encode(uri, qrcode.Medium, 320)
@@ -98,16 +105,20 @@ func (s *Server) postPairCode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"code": code, "display": code[:4] + "-" + code[4:], "uri": uri,
+	out := map[string]any{"code": code, "display": code[:4] + "-" + code[4:], "uri": uri,
 		"qr": "data:image/png;base64," + base64.StdEncoding.EncodeToString(png), "expiresAt": exp.UTC(),
-		"host": ip, "dns": dns, "port": s.opt.Port})
+		"host": ip, "dns": dns, "port": s.opt.Port}
+	if conn != nil && conn.LAN != nil && len(conn.LAN.Pin) == pinLen {
+		out["lanCode"] = lanCode(code, conn.LAN.Pin) // typed on another PC on the home network (PROTOCOL 20.1b)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // newPairCode makes the one active pairing code (5 minutes), replacing any other.
-func (s *Server) newPairCode(src string) (string, time.Time) {
+func (s *Server) newPairCode() (string, time.Time) {
 	code, exp := auth.NewCode(), s.opt.Now().Add(codeTTL)
 	s.authMu.Lock()
-	s.code = &pairCode{code: code, src: src, exp: exp, by: map[string]int{}}
+	s.code = &pairCode{code: code, exp: exp, by: map[string]int{}}
 	s.authMu.Unlock()
 	return code, exp
 }
@@ -122,10 +133,8 @@ func (s *Server) deletePairCode(w http.ResponseWriter, r *http.Request) {
 
 // useCode consumes the active code if typed matches it. Wrong guesses count per source address (src): after
 // codeTries that source can't use the code any more, so one device on the network can't burn the code the user
-// is about to type on the phone; codeTriesAll wrong guesses in total burn it. made is where the code came from
-// (pairCode.src). pc: the device wants to pair as a PC, which a code that was only ever sent to a phone
-// ("tailnet") doesn't allow: that counts as a wrong guess and leaves the code for the phone.
-func (s *Server) useCode(typed, src string, pc bool) (made string, ok bool) {
+// is about to type on the phone; codeTriesAll wrong guesses in total burn it.
+func (s *Server) useCode(typed, src string) bool {
 	typed = auth.NormalizeCode(typed)
 	now := s.opt.Now()
 	s.authMu.Lock()
@@ -133,15 +142,14 @@ func (s *Server) useCode(typed, src string, pc bool) (made string, ok bool) {
 	c := s.code
 	if c == nil || now.After(c.exp) {
 		s.code = nil
-		return "", false
+		return false
 	}
 	if c.by[src] >= codeTries {
-		return "", false
+		return false
 	}
-	if len(typed) == auth.CodeLen && subtle.ConstantTimeCompare([]byte(typed), []byte(c.code)) == 1 &&
-		!(pc && (c.src == "tailnet" || c.offered[src])) {
+	if len(typed) == auth.CodeLen && subtle.ConstantTimeCompare([]byte(typed), []byte(c.code)) == 1 {
 		s.code = nil // single use
-		return c.src, true
+		return true
 	}
 	if c.by == nil {
 		c.by = map[string]int{}
@@ -150,7 +158,7 @@ func (s *Server) useCode(typed, src string, pc bool) (made string, ok bool) {
 	if c.tries++; c.tries >= codeTriesAll {
 		s.code = nil
 	}
-	return "", false
+	return false
 }
 
 // ---- POST /api/pair (the other device) -----------------------------------------------------------------
@@ -236,15 +244,14 @@ func (s *Server) postPair(w http.ResponseWriter, r *http.Request) {
 	case in.Port < 0 || in.Port > 65535:
 		fail(http.StatusBadRequest, "invalid port")
 		return
-	case lan && auth.IsPC(in.Kind):
-		fail(http.StatusForbidden, "PCs pair with each other over Tailscale")
+	case lan && auth.IsPC(in.Kind) && (tlsPeerPin(r) == "" || in.Token == "" || !s.inTrustedSubnet(ip)):
+		// Over the home network a PC pairs with its own certificate, which this PC pins (PROTOCOL 20.1b); older
+		// versions send none.
+		fail(http.StatusForbidden, "update Orbit on that PC: PCs pair over the home network with their own key")
 		return
 	}
-	// A code offered to a phone over the tailnet pairs a phone: whoever holds it can't come in as a PC, which
-	// would get "relay" and the PC-only routes. The code of the pairing dialog ("qr") is also the one typed on
-	// another PC, so it takes every kind.
-	made, ok := s.useCode(in.Code, ip.String(), auth.IsPC(in.Kind))
-	if !ok {
+	// The code of the pairing dialog is also the one typed on another PC, so it takes every kind.
+	if !s.useCode(in.Code, ip.String()) {
 		s.opt.Sleep(failDelay)
 		fail(http.StatusUnauthorized, "wrong or expired code — make a new one on the PC")
 		return
@@ -257,6 +264,9 @@ func (s *Server) postPair(w http.ResponseWriter, r *http.Request) {
 	}
 	if auth.IsPC(in.Kind) {
 		dev.Port = cmp.Or(in.Port, model.DefaultPort)
+		if lan {
+			dev.Pin = tlsPeerPin(r)
+		}
 		if in.Token != "" {
 			enc, err := s.protect(in.Token)
 			if err != nil {
@@ -274,7 +284,7 @@ func (s *Server) postPair(w http.ResponseWriter, r *http.Request) {
 		fail(code, err.Error()+" — remove one in Orbit on the PC first")
 		return
 	}
-	logf("paired %s (%s, %s code)", dev.Name, dev.Kind, made)
+	logf("paired %s (%s)", dev.Name, dev.Kind)
 	note := platform.Note{Security: true, Device: dev.Name, Title: "Paired", Text: "It can now use this PC. Change what it may do in Orbit.",
 		Silent: true}
 	if auth.IsPC(dev.Kind) {
@@ -437,13 +447,20 @@ func (s *Server) agentToken(ctx context.Context, host string) (string, bool) {
 }
 
 // agentTransport adds the paired agent's token to every outgoing request and refuses hosts it isn't paired
-// with (forwarding, scenes, files, screen proxy: PROTOCOL 19.3).
+// with (forwarding, scenes, files, screen proxy: PROTOCOL 19.3). A paired PC found on the home network is reached
+// over pinned TLS instead (lan, PROTOCOL 20.1b).
 type agentTransport struct {
 	base  http.RoundTripper
 	token func(ctx context.Context, host string) (string, bool)
+	lan   func(req *http.Request) (*http.Response, bool, error)
 }
 
 func (t *agentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.lan != nil {
+		if resp, handled, err := t.lan(req); handled {
+			return resp, err
+		}
+	}
 	tok, ok := t.token(req.Context(), req.URL.Hostname())
 	if !ok {
 		if req.Body != nil {
@@ -569,7 +586,7 @@ func (s *Server) patchPaired(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errNotFound):
 		writeErr(w, http.StatusNotFound, "unknown device")
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 	default:
 		writeJSON(w, http.StatusOK, s.view(dev))
 	}
@@ -620,7 +637,7 @@ func (s *Server) deletePaired(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "unknown device")
 		return
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	s.authMu.Lock()
@@ -648,7 +665,8 @@ func (s *Server) getPairAgents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string][]registry.Found{"agents": out})
 }
 
-// postPairAgent: POST /api/pair/agent {"id","code"} (local) — mutual pairing with the agent that shows code.
+// postPairAgent: POST /api/pair/agent {"id","code"} (local) — mutual pairing with the agent that shows code; without
+// an id, with the PC on the home network whose 16-character code it is (pairAgentLAN).
 func (s *Server) postPairAgent(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ID   string `json:"id"`
@@ -657,18 +675,22 @@ func (s *Server) postPairAgent(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	if strings.TrimSpace(in.ID) == "" { // no PC picked from the Tailscale list: one on the home network, by its code
+		s.pairAgentLAN(w, r, in.Code)
+		return
+	}
 	code := auth.NormalizeCode(in.Code)
 	if len(code) != auth.CodeLen || strings.Trim(code, auth.CodeAlphabet) != "" {
 		writeErr(w, http.StatusBadRequest, "the code has 8 letters and digits")
 		return
 	}
 	if s.reg == nil {
-		writeErr(w, http.StatusNotFound, "that PC isn't on the tailnet")
+		writeErr(w, http.StatusNotFound, "that PC isn't on your Tailscale network")
 		return
 	}
 	found, ok := s.reg.Agent(strings.TrimSpace(in.ID))
 	if !ok {
-		writeErr(w, http.StatusNotFound, "that PC isn't on the tailnet")
+		writeErr(w, http.StatusNotFound, "that PC isn't on your Tailscale network")
 		return
 	}
 	host, err := netip.ParseAddr(found.Host)

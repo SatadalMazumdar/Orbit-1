@@ -51,7 +51,7 @@ export function pushFile(dev: string, file: File, progress: (sent: number, total
       if (x.status >= 200 && x.status < 300 && typeof j?.name === 'string') resolve({ name: j.name, path: String(j.path || ''), size: Number(j.size) || 0 });
       else reject(new Error(typeof j?.error === 'string' ? j.error : `Couldn’t send it (${x.status})`));
     };
-    x.onerror = () => reject(new Error("Can't reach Orbit"));
+    x.onerror = () => reject(new Error('Can’t reach Orbit'));
     x.onabort = () => reject(new Error('Cancelled'));
     signal?.addEventListener('abort', () => x.abort());
     x.send(file);

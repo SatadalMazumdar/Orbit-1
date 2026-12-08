@@ -21,7 +21,6 @@ const (
 	PermScreenView    = "screen_view"
 	PermScreenControl = "screen_control"
 	PermCommands      = "commands" // run a saved command with its output sent back (PROTOCOL 28.1)
-	PermBridge        = "bridge"   // open a localhost port this PC shares (PROTOCOL 28.2)
 	PermMic           = "mic"      // a phone's microphone into this PC's virtual cable (PROTOCOL 29.1)
 	PermListen        = "listen"   // what this PC plays, on a phone (PROTOCOL 29.1)
 )

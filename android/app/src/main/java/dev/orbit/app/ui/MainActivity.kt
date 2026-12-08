@@ -4,12 +4,10 @@
 package dev.orbit.app.ui
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
@@ -32,7 +30,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,7 +44,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -57,9 +53,9 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import dev.orbit.app.lock.AppLock
 import dev.orbit.app.media.PhoneMedia
-import dev.orbit.app.phonelink.PairOfferListener
 import dev.orbit.app.service.OrbitService
 import dev.orbit.app.sync.BluetoothCollector
+import dev.orbit.app.sync.granted
 import dev.orbit.app.tel.TelConsent
 import dev.orbit.shared.Actions
 import dev.orbit.shared.Command
@@ -82,7 +78,7 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) handle(intent)
         OrbitService.ensureRunning(this) // PROTOCOL 11: started on app launch (when "Run in background" is on)
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { vm.repo.refreshLoop() } }
-        setContent { OrbitTheme { LockGate { OrbitRoot(vm) } } }
+        setContent { OrbitTheme { SystemBarIcons(window); LockGate { OrbitRoot(vm) } } }
     }
 
     /** V3-API 1: the live event stream runs while Orbit is visible. */
@@ -107,14 +103,6 @@ class MainActivity : FragmentActivity() {
         if (i == null) return
         val data = i.data
         if (i.action == Intent.ACTION_VIEW && data?.scheme == "orbit") vm.pair(data.toString(), external = true)
-        // ONBOARDING 3: Pair on the offer notification. Only the offer showing right now counts (this activity is exported).
-        // One tap in the notification shade must not pair a PC: it opens the name + address confirmation, like a
-        // scanned code. Any tailnet node can send an offer and call itself by the name of the user's own PC.
-        i.getStringExtra(EXTRA_PAIR_OFFER)?.let { uri ->
-            val l = PairOfferListener.get(this)
-            l.pending(uri)?.let { o -> l.answer(o.id, pair = true)?.let { vm.pair(it.uri) } }
-            i.removeExtra(EXTRA_PAIR_OFFER)
-        }
         i.getStringExtra(EXTRA_DEVICE)?.let { vm.openDevice.value = it }
         // docs/NOTES.md 6: an agent's alert (or a missed call) was tapped.
         i.getStringExtra(EXTRA_AGENT)?.let { key ->
@@ -126,8 +114,6 @@ class MainActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_DEVICE = "deviceId"
-        /** The offered `orbit://pair?...` URI of the notification's Pair button (ONBOARDING 3). */
-        const val EXTRA_PAIR_OFFER = "pairOffer"
         /** v2 "open on this tab"; only "Settings" still means something. */
         const val EXTRA_TAB = "tab"
         internal const val ROUTE_SETTINGS = "\u0000settings"
@@ -136,12 +122,6 @@ class MainActivity : FragmentActivity() {
         internal const val ROUTE_AGENT = "\u0000agent:"
     }
 }
-
-@SuppressLint("InlinedApi") // only requested on 31+
-private const val BT = Manifest.permission.BLUETOOTH_CONNECT
-
-@SuppressLint("InlinedApi") // only requested on 33+
-private const val NOTIF = Manifest.permission.POST_NOTIFICATIONS
 
 private const val HOME = "home"
 private const val SETTINGS = "settings"
@@ -181,15 +161,17 @@ private fun OrbitRoot(vm: MainViewModel) {
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     // Permissions (route) opened from Settings goes back there; from anywhere else, Home.
     var permsFromSettings by rememberSaveable { mutableStateOf(false) }
+    // The row Permissions opens at (a feature's notice), or null.
+    var permsFocus by rememberSaveable { mutableStateOf<String?>(null) }
     // Permissions over onboarding (a dialog: onboarding isn't part of the navigation).
     var onboardingPerms by rememberSaveable { mutableStateOf(false) }
     // The guide opened by itself after an update: the last version seen before it ("" = never recorded).
     var guideSince by rememberSaveable { mutableStateOf<String?>(null) }
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val radial = remember { RadialState() }
-    // Home's pager (HomePager): here, outside the screen transition, so Back from a device screen returns to the page
-    // the user left; a new start opens on the glance page.
-    val homePager = rememberPagerState(initialPage = HomePages.GLANCE) { HomePages.COUNT }
+    // Home's scroll position and opening motion (HomeMemory): here, outside the screen transition, so Back from a device
+    // screen returns to where the user left and the opening plays once per start.
+    val homeMemory = rememberHomeMemory()
 
     LaunchedEffect(openRequest) {
         val id = openRequest ?: return@LaunchedEffect
@@ -209,41 +191,29 @@ private fun OrbitRoot(vm: MainViewModel) {
         vm.haptic.collect { if (it == HapticKind.Confirm) haptics.confirm() else haptics.reject() }
     }
 
-    // Bluetooth (Android 12+): ask once on first launch, then a one-line card while denied. Notifications after it.
+    // Permissions are asked on first run's first page (and Settings → Permissions), never on their own when Home opens.
+    // Nearby devices (Android 12+) missing: one dismissible notice on Home that opens the Permissions page at its row.
+    // Adding a Bluetooth device still asks in place (requestBt): that screen can't do anything without it.
     val prefs = remember { UiPrefs.get(context) }
     var btGranted by remember { mutableStateOf(BluetoothCollector.hasPermission(context)) }
-    var btAsked by remember { mutableStateOf(prefs.flag("bt_asked")) }
-    var btCardDismissed by rememberSaveable { mutableStateOf(false) }
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    val askNotificationsOnce: () -> Unit = {
-        if (Build.VERSION.SDK_INT >= 33 && !prefs.flag("notif_asked") &&
-            ContextCompat.checkSelfPermission(context, NOTIF) != PackageManager.PERMISSION_GRANTED) {
-            prefs.setFlag("notif_asked")
-            notifLauncher.launch(NOTIF)
-        }
-    }
-    val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        btGranted = ok
-        if (ok) vm.refresh()
-        askNotificationsOnce()
+    var btNoticeDismissed by remember { mutableStateOf(prefs.flag("bt_notice_dismissed")) }
+    val btAsker = rememberPermAsker()
+    val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        btAsker.noteResults()
+        btGranted = BluetoothCollector.hasPermission(context)
+        if (btGranted) vm.refresh()
     }
     val requestBt: () -> Unit = {
-        if (btAsked && activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, BT)) openAppSettings(context)
-        else {
-            prefs.setFlag("bt_asked")
-            btAsked = true
-            btLauncher.launch(BT)
-        }
-    }
-    val s0 = settings
-    LaunchedEffect(s0?.onboardingDone) {
-        if (s0?.onboardingDone != true) return@LaunchedEffect
-        if (Build.VERSION.SDK_INT >= 31 && !btGranted && !btAsked) requestBt() else askNotificationsOnce()
+        permissionEntries(context).firstOrNull { it.id == "bluetooth" }?.let { e -> btAsker.grant(e) { btLauncher.launch(it) } }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { btGranted = BluetoothCollector.hasPermission(context) }
     val btBanner: (@Composable () -> Unit)? = when {
-        Build.VERSION.SDK_INT >= 31 && !btGranted && !btCardDismissed && btAsked -> {
-            { NoticeCard("Allow Nearby devices to show earbud and watch battery.", "Allow", requestBt, { btCardDismissed = true }) }
+        Build.VERSION.SDK_INT >= 31 && !btGranted && !btNoticeDismissed -> {
+            {
+                NoticeCard("Allow Nearby devices to show earbud and watch battery.", "Permissions",
+                    { permsFromSettings = false; permsFocus = "bluetooth"; route = PERMISSIONS },
+                    { prefs.setFlag("bt_notice_dismissed"); btNoticeDismissed = true })
+            }
         }
         else -> null
     }
@@ -263,7 +233,24 @@ private fun OrbitRoot(vm: MainViewModel) {
         }
     }
 
-    val scan: () -> Unit = { scanPairQr(activity ?: context, vm::pair) { vm.toast(it, false) } }
+    // Pairing QR scan (QrScanner.kt): Orbit's own scanner needs the camera, asked here when it is missing (also on the
+    // Permissions page). Refused: one sentence pointing to the other way to pair.
+    var scanning by rememberSaveable { mutableStateOf(false) }
+    val camAsker = rememberPermAsker()
+    val camLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        camAsker.noteResults()
+        if (granted(context, Manifest.permission.CAMERA)) scanning = true
+        else vm.toast("Scanning needs the camera. Or pair with Enter address and code.", false)
+    }
+    val scan: () -> Unit = {
+        if (granted(context, Manifest.permission.CAMERA)) scanning = true
+        else permissionEntries(context).firstOrNull { it.id == "camera" }?.let { e ->
+            // Android no longer asks once the camera was refused for good: grant() opens its settings page, so say why
+            // (a system toast, since Orbit's own is hidden behind that page).
+            if (e.blocked) android.widget.Toast.makeText(context, "Allow Camera here to scan a pairing code", android.widget.Toast.LENGTH_LONG).show()
+            camAsker.grant(e) { camLauncher.launch(it) }
+        }
+    }
     val pins = remember(settings, state) { vm.pins(settings, state) }
 
     // "Lock Orbit → also for power actions & screen control" asks for biometrics first.
@@ -310,7 +297,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                 "pair" -> scan()
                 "add" -> addMode = AddMode.Menu
                 "quick" -> pickShortcut = true
-                "permissions" -> { permsFromSettings = false; route = PERMISSIONS }
+                "permissions" -> { permsFromSettings = false; permsFocus = null; route = PERMISSIONS }
                 else -> { route = SETTINGS; settingsFocus = cmd.id }
             }
         }
@@ -336,6 +323,7 @@ private fun OrbitRoot(vm: MainViewModel) {
     val pendingPhoneNow by vm.pendingPhone.collectAsStateWithLifecycle()
     val current = remember { appVersion(context) }
     val releases = remember { loadReleases(context) }
+    val s0 = settings
     LaunchedEffect(s0?.onboardingDone, pendingPairNow == null && pendingPhoneNow == null) {
         val st = s0 ?: return@LaunchedEffect
         if (!st.onboardingDone) { prefs.setSeenVersion(current); return@LaunchedEffect }
@@ -410,11 +398,11 @@ private fun OrbitRoot(vm: MainViewModel) {
                         screen == SETTINGS && s != null -> SettingsScreen(
                             vm, state, s, onShowSsid, onBack = { route = HOME }, onScan = scan, onAdd = { addMode = AddMode.Menu },
                             onRunSetup = { route = HOME; vm.setOnboarding(false) },
-                            onPermissions = { permsFromSettings = true; route = PERMISSIONS },
+                            onPermissions = { permsFromSettings = true; permsFocus = null; route = PERMISSIONS },
                             focus = settingsFocus, onFocused = { settingsFocus = null },
                         )
-                        screen == PERMISSIONS -> PermissionsScreen(vm) { route = if (permsFromSettings) SETTINGS else HOME }
-                        else -> HomePager(
+                        screen == PERMISSIONS -> PermissionsScreen(vm, permsFocus) { route = if (permsFromSettings) SETTINGS else HOME }
+                        else -> GlanceScreen(
                             HomeData(state, s, signals, busy, feedback, pins, calls, ringing, consentList.filter { !TelConsent.expired(it.at) }, toast, undo, retrying),
                             HomeCallbacks(
                                 tiles = TileCallbacks(
@@ -449,7 +437,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                                 notes = { route = NOTES },
                                 agents = { route = AGENTS },
                             ),
-                            radial, btBanner, homePager,
+                            radial, btBanner, homeMemory,
                         )
                     }
                 }
@@ -471,10 +459,15 @@ private fun OrbitRoot(vm: MainViewModel) {
         val news = remember(since) { Releases.unseen(releases, since, current) }
         GuideDialog(news, { guideSince = null }, onPermissions = {
             guideSince = null
-            if (s?.onboardingDone == true) { permsFromSettings = false; route = PERMISSIONS } else onboardingPerms = true
+            if (s?.onboardingDone == true) { permsFromSettings = false; permsFocus = null; route = PERMISSIONS } else onboardingPerms = true
         })
     }
     if (onboardingPerms) PermissionsDialog(vm) { onboardingPerms = false }
+    if (scanning) QrScannerDialog(
+        accept = { dev.orbit.shared.PhonePairUri.isPhone(it) || dev.orbit.shared.PairUri.parse(it) != null },
+        onCode = { scanning = false; vm.pair(it) },
+        onClose = { scanning = false },
+    )
     addMode?.let { m -> AddSheet(vm, settings, m, toast, btGranted, requestBt, scan, onDismiss = { addMode = null }) }
     if (pickShortcut) ShortcutPicker(pins, state, toast, onAdd = { vm.toggleQuick(it) }, onDismiss = { pickShortcut = false })
     renaming?.let(state::device)?.let { d ->
@@ -495,13 +488,6 @@ private fun OrbitRoot(vm: MainViewModel) {
             "Send over Bluetooth?", "Send", onConfirm = { vm.shareFiles(sh.to, sh.toName, sh.uris, confirmed = true) },
             onDismiss = vm::cancelSlowShare, text = sh.text, danger = false,
         )
-    }
-    // ONBOARDING 3: a PC's pair offer while Orbit is open (onboarding's pair slide asks inline instead).
-    val offers = remember { PairOfferListener.get(context) }
-    val offer by offers.offer.collectAsStateWithLifecycle()
-    val offerInline by offers.inline.collectAsStateWithLifecycle()
-    offer?.takeIf { !offerInline }?.let { o ->
-        PairOfferDialog(o, onPair = { offers.answer(o.id, pair = true)?.let { addMode = null; vm.pairOffer(it) } }, onIgnore = { offers.answer(o.id, pair = false) })
     }
     // PHONE-LINK 2: a scanned phone code stops here until the user confirms.
     val pendingPhone by vm.pendingPhone.collectAsStateWithLifecycle()
@@ -528,7 +514,7 @@ private fun OrbitRoot(vm: MainViewModel) {
         ) else ConfirmDialog(
             "Replace pairing for ${old.name}?", "Replace",
             onConfirm = { addMode = null; vm.confirmPair(pp) }, onDismiss = vm::cancelPair,
-            text = "This phone is already paired with ${old.name}. Replacing swaps its token and key for the ones in this code.\n\n" +
+            text = "This phone is already paired with ${old.name}. Replacing swaps its saved pairing and key for the ones in this code.\n\n" +
                 "Now: " + pairingLine(old.host, old.links.lanIps, old.links.pin) + "\n" +
                 "New: " + pairingLine(p.host.ifEmpty { old.host }, p.lanIps.ifEmpty { old.links.lanIps }, p.pin ?: old.links.pin) + "\n\n" +
                 "Only continue if you just opened “Pair a device” on that PC.",
@@ -554,11 +540,3 @@ private fun hasLocation(context: Context) = listOf(Manifest.permission.ACCESS_FI
 private fun hasContacts(context: Context) =
     ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
-private fun openAppSettings(context: Context) {
-    runCatching {
-        context.startActivity(
-            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
-}

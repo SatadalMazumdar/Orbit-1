@@ -74,8 +74,10 @@ type agent struct {
 	status   *model.Status // last good status (kept while offline)
 	online   bool
 	unpaired bool // no token for it, or it refused ours: not polled (PROTOCOL 19.3)
+	lan      bool // found on the home network (PROTOCOL 20.1b): reached through the LAN client, never Tailscale
 	latency  int
 	lastOK   time.Time
+	seen     time.Time // lan: last discovery answer
 }
 
 func (a *agent) state() string {
@@ -118,6 +120,9 @@ type Registry struct {
 	live     func(*model.Status) // adds pending / keepAwake / volume (the server's state)
 	admit    func(ctx context.Context, host string) bool
 	token    func(ctx context.Context, host string) (string, bool)
+	lanFind  func(ctx context.Context) []LANAgent                    // paired PCs found on the home network (SetLAN)
+	lanHTTP  *http.Client                                            // reaches them: pinned TLS, adds the token (SetLAN)
+	onStatus func(ctx context.Context, host string, st model.Status) // a status polled over Tailscale
 	dirty    bool
 	saveT    *time.Timer
 	inflight chan struct{}
@@ -568,7 +573,94 @@ func errString(err error) string {
 // ProbeManualNow probes manual devices in the background (after one was added).
 func (r *Registry) ProbeManualNow() { go r.probeManual(context.Background()) }
 
+// LANAgent is a paired PC the server found on the home network: its id was answered from Host with the pin stored
+// for it (PROTOCOL 20.1b).
+type LANAgent struct {
+	ID, Name, Kind, Host string
+	Port                 int
+}
+
+// SetLAN installs home network discovery of paired PCs (find, run with every discovery round) and the client that
+// reaches them (pinned TLS with this PC's certificate; it adds the token itself).
+func (r *Registry) SetLAN(find func(ctx context.Context) []LANAgent, client *http.Client) {
+	r.mu.Lock()
+	r.lanFind, r.lanHTTP = find, client
+	r.mu.Unlock()
+}
+
+// SetOnAgentStatus registers f, called with every status a paired agent answered over Tailscale (the server learns
+// that PC's home network pin from it, PROTOCOL 20.1b).
+func (r *Registry) SetOnAgentStatus(f func(ctx context.Context, host string, st model.Status)) {
+	r.mu.Lock()
+	r.onStatus = f
+	r.mu.Unlock()
+}
+
 func (r *Registry) discover(ctx context.Context) {
+	r.discoverTailscale(ctx)
+	r.discoverLAN(ctx)
+}
+
+// discoverLAN adds the paired PCs found on the home network and drops those that stopped answering. A PC reachable
+// over Tailscale is left to Tailscale (the preferred path, PROTOCOL 20).
+func (r *Registry) discoverLAN(ctx context.Context) {
+	r.mu.Lock()
+	find := r.lanFind
+	r.mu.Unlock()
+	if find == nil {
+		return
+	}
+	found := find(ctx)
+	if ctx.Err() != nil {
+		return
+	}
+	now := r.opt.Now()
+	var fresh []string
+	r.mu.Lock()
+	viaTS := map[string]bool{}
+	for _, a := range r.agents {
+		if !a.lan && a.online && !a.unpaired && a.status != nil {
+			viaTS[a.status.ID] = true
+		}
+	}
+	here := map[string]bool{}
+	for _, f := range found {
+		if viaTS[f.ID] {
+			continue
+		}
+		here[f.Host] = true
+		if a := r.agents[f.Host]; a != nil && (!a.lan || a.ping.ID != f.ID) {
+			continue // a Tailscale address, or another PC answered from there: the poll sorts it out
+		} else if a != nil {
+			a.port, a.seen = f.Port, now
+			continue
+		}
+		r.agents[f.Host] = &agent{host: f.Host, port: f.Port, lan: true, seen: now,
+			ping: model.Ping{App: model.App, ID: f.ID, Name: f.Name, Kind: f.Kind}}
+		fresh = append(fresh, f.Host)
+		log.Printf("found agent %q on the home network at %s", f.Name, f.Host)
+	}
+	for host, a := range r.agents {
+		if a.lan && !here[host] && (viaTS[a.ping.ID] || now.Sub(a.seen) > lanForget) {
+			log.Printf("agent %s (%s) left the home network", a.name(), host)
+			delete(r.agents, host)
+		}
+	}
+	r.mu.Unlock()
+	if len(fresh) > 0 {
+		r.changed()
+	}
+	var wg sync.WaitGroup
+	for _, h := range fresh {
+		wg.Go(func() { r.poll(ctx, h) })
+	}
+	wg.Wait()
+}
+
+// lanForget: a PC on the home network that stopped answering discovery is dropped after this (answers are UDP).
+const lanForget = 2 * time.Minute
+
+func (r *Registry) discoverTailscale(ctx context.Context) {
 	st, err := r.opt.Tailscale(ctx)
 	r.mu.Lock()
 	if err != nil {
@@ -594,7 +686,7 @@ func (r *Registry) discover(ctx context.Context) {
 		}
 	}
 	for host, a := range r.agents {
-		if !inTailnet[host] {
+		if !a.lan && !inTailnet[host] {
 			log.Printf("agent %s (%s) left the tailnet", a.name(), host)
 			delete(r.agents, host)
 		}
@@ -701,7 +793,12 @@ func (r *Registry) poll(ctx context.Context, host string) {
 	tokenFn := r.token
 	r.mu.Unlock()
 	tok, paired := "", false
-	if tokenFn != nil {
+	client := r.opt.Client
+	if a.lan { // only paired PCs whose pin answered are listed; the LAN client adds the token after the pin check
+		r.mu.Lock()
+		client, paired = r.lanHTTP, r.lanHTTP != nil
+		r.mu.Unlock()
+	} else if tokenFn != nil {
 		tok, paired = tokenFn(ctx, host)
 	}
 	if !paired {
@@ -722,10 +819,18 @@ func (r *Registry) poll(ctx context.Context, host string) {
 	defer cancel()
 	var st model.Status
 	start := time.Now()
-	code, err := r.get(cctx, agentURL(host, a.port, "/api/status"), tok, &st)
+	code, err := r.getWith(cctx, client, agentURL(host, a.port, "/api/status"), tok, &st)
 	rtt := time.Since(start)
 	if ctx.Err() != nil {
 		return // shutting down or the caller gave up: keep the previous state
+	}
+	if err == nil && code == http.StatusOK && !a.lan {
+		r.mu.Lock()
+		f := r.onStatus
+		r.mu.Unlock()
+		if f != nil {
+			f(ctx, host, st)
+		}
 	}
 	now := r.opt.Now()
 	self := r.opt.Config.ID()
@@ -755,6 +860,10 @@ func (r *Registry) poll(ctx context.Context, host string) {
 }
 
 func (r *Registry) get(ctx context.Context, url, key string, v any) (int, error) {
+	return r.getWith(ctx, r.opt.Client, url, key, v)
+}
+
+func (r *Registry) getWith(ctx context.Context, client *http.Client, url, key string, v any) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return 0, err
@@ -762,7 +871,7 @@ func (r *Registry) get(ctx context.Context, url, key string, v any) (int, error)
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
-	resp, err := r.opt.Client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, err
 	}
@@ -993,7 +1102,7 @@ func (r *Registry) Unpaired() []Found {
 	defer r.mu.Unlock()
 	out := []Found{}
 	for _, a := range r.agents {
-		if a.unpaired || a.status == nil {
+		if !a.lan && (a.unpaired || a.status == nil) {
 			out = append(out, Found{ID: a.ping.ID, Name: a.ping.Name, Kind: orDefault(a.ping.Kind, "pc"), OS: a.ping.OS,
 				Version: a.ping.Version, Host: a.host, Port: a.port, Online: a.online})
 		}
@@ -1002,12 +1111,12 @@ func (r *Registry) Unpaired() []Found {
 	return out
 }
 
-// Agent returns the address of a discovered agent by id.
+// Agent returns the Tailscale address of a discovered agent by id (PCs found on the home network are paired already).
 func (r *Registry) Agent(id string) (Found, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, a := range r.agents {
-		if a.ping.ID == id || (a.status != nil && a.status.ID == id) {
+		if !a.lan && (a.ping.ID == id || (a.status != nil && a.status.ID == id)) {
 			return Found{ID: id, Name: a.ping.Name, Kind: orDefault(a.ping.Kind, "pc"), OS: a.ping.OS, Version: a.ping.Version,
 				Host: a.host, Port: a.port, Online: a.online}, true
 		}

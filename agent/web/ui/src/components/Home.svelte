@@ -52,7 +52,7 @@
   <section class="lan" transition:fade={{ duration: ms(200) }} aria-labelledby="lan-h">
     <span class="li"><Icon name="wifi" size={18} /></span>
     <div><h2 id="lan-h">Allow Orbit on your home network?</h2>
-      <p>{host.Here} has no Tailscale, so your phone reaches it over your Wi-Fi (encrypted, paired devices only). {host.lanAsk[0].toUpperCase() + host.lanAsk.slice(1)}.</p></div>
+      <p>{host.Here} has no Tailscale, so your phone reaches it over your Wi-Fi (encrypted, paired devices only).{#if host.lanAsk}{' '}{host.lanAsk[0].toUpperCase() + host.lanAsk.slice(1)}.{/if}</p></div>
     <button type="button" class="btn sm primary press" disabled={lanBusy} onclick={async () => { lanBusy = true; await allowLan(); lanBusy = false; }}>Allow</button>
   </section>
 {/if}
@@ -88,7 +88,7 @@
   {/if}
   {#if lists.other.length}
     <button type="button" class="more press" aria-expanded={showOther} onclick={() => (showOther = !showOther)}>
-      Other on your tailnet ({lists.other.length})<Icon name={showOther ? 'chevron_up' : 'chevron_down'} size={14} />
+      Other devices on your Tailscale network ({lists.other.length})<Icon name={showOther ? 'chevron_up' : 'chevron_down'} size={14} />
     </button>
     {#if showOther}
       <ul class="other" transition:fade={{ duration: ms(160) }}>

@@ -128,6 +128,9 @@ type shellFile struct {
 	// with which app happened to start first); cleared when the user picks a preset or Automatic again.
 	LauncherAuto string   `json:"launcherAuto,omitempty"`
 	JumpRemoved  []string `json:"jumpRemoved,omitempty"` // Devices entries the user removed from the Jump List
+	// MeetingKey and RecordKey: the meeting shortcuts' presets (PROTOCOL 49.10, shell_actions.go); "" = off
+	MeetingKey string `json:"meetingKey,omitempty"`
+	RecordKey  string `json:"recordKey,omitempty"`
 }
 
 const maxJumpRemoved = 64
@@ -152,6 +155,10 @@ type shellGlue struct {
 	launcherErr  string     // why none is active although on
 	// onLauncherKey learns the active launcher hotkey's name after every change ("" = none): the tray's hint.
 	onLauncherKey func(name string)
+
+	actionMu sync.Mutex             // orders the meeting shortcuts' (re)registrations (shell_actions.go)
+	onAction map[string]func()      // per platform.HotkeyMeeting / HotkeyRecord: its shortcut was pressed
+	actions  map[string]actionState // their active names and errors (mu)
 }
 
 func newShellGlue(path string, onPress, onLaunch func()) *shellGlue {
@@ -173,6 +180,7 @@ func (g *shellGlue) start() {
 		g.SetHotkey(true)
 	}
 	g.applyLauncher()
+	g.applyActions()
 }
 
 func (g *shellGlue) State() server.ShellState {
@@ -180,7 +188,7 @@ func (g *shellGlue) State() server.ShellState {
 	defer g.mu.Unlock()
 	return server.ShellState{Hotkey: platform.HotkeyName, HotkeyOn: !g.st.HotkeyOff, HotkeyErr: g.hotkeyErr,
 		Launcher: server.LauncherState{On: !g.st.LauncherOff, Key: g.launcherKeyLocked(), Name: g.launcherName,
-			Err: g.launcherErr}}
+			Err: g.launcherErr}, Meeting: g.actionStateLocked(platform.HotkeyMeeting), Record: g.actionStateLocked(platform.HotkeyRecord)}
 }
 
 // launcherKeyLocked is the chosen preset, "" (automatic) when shell.json names none of this OS's (a file copied

@@ -168,7 +168,7 @@ func (s *Server) demoApply(req model.ActionRequest, delay int) {
 	}
 }
 
-// live adds pending, keepAwake and volume to this agent's Status (registry.SetLive).
+// live adds pending, keepAwake, gaming mode and volume to this agent's Status (registry.SetLive).
 func (s *Server) live(st *model.Status) {
 	now := s.opt.Now()
 	s.pw.mu.Lock()
@@ -184,6 +184,14 @@ func (s *Server) live(st *model.Status) {
 	}
 	if slices.Contains(st.Actions, model.ActSaverOn) && !s.opt.Demo {
 		st.PowerSaver = s.opt.PowerSaver.Active()
+	}
+	if slices.Contains(st.Actions, model.ActGamingOn) { // PROTOCOL 18.1
+		p := s.cfg.Get().Agents
+		st.Gaming = s.gamingNow(p, now)
+		if p.Gaming.On(now) {
+			u := p.Gaming.Until.UTC()
+			st.GamingUntil = &u
+		}
 	}
 	st.Media = s.nowPlaying()   // PROTOCOL 22.1 (media.go)
 	st.DNDState = s.dndStatus() // docs/SYNC.md 4 (sync.go)
@@ -263,8 +271,8 @@ func (s *Server) checkCharge() {
 	s.pw.mu.Unlock()
 	if notify {
 		logf("charge limit %d %% reached (%d %%)", cfg.ChargeLimit, b.Level)
-		s.opt.Desktop.Notify(platform.Note{Title: fmt.Sprintf("Unplug — %d %%", b.Level),
-			Text: fmt.Sprintf("%s reached its %d %% charge limit.", cfg.Name, cfg.ChargeLimit)})
+		s.opt.Desktop.Notify(platform.Note{Title: fmt.Sprintf("Unplug — %d%%", b.Level),
+			Text: fmt.Sprintf("%s reached its %d%% charge limit.", cfg.Name, cfg.ChargeLimit)})
 	}
 }
 

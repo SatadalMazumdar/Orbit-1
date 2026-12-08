@@ -6,15 +6,22 @@ import { FOREVER, dndLine, dndNote, dndOn, islandOf, mediaNote, ringChoice, ring
 
 describe('config', () => {
   test('defaults for an agent that predates the island and sync', () => {
-    expect(islandOf({})).toEqual({ media: true, thisPc: true, snoozeUntil: null, snoozedDevices: [], pos: null, hideAfter: 10, callHideAfter: 0, bar: true, reveal: true, popUp: true, shortcuts: true, opening: 'swell', side: 'center', width: 'normal', inShare: false, timerPill: true, layout: 'minimal', batteryRing: true, batteryRingAt: 'taskbar', floatShortcuts: true });
+    expect(islandOf({})).toEqual({ media: true, thisPc: true, snoozeUntil: null, snoozedDevices: [], pos: null, hideAfter: 10, callHideAfter: 0, bar: true, reveal: true, popUp: true, shortcuts: true, opening: 'swell', side: 'center', width: 'normal', inShare: false, timerPill: true, layout: 'minimal', design: 'minimal', showTime: false, showDate: false, batteryRing: true, batteryRingAt: 'taskbar', floatShortcuts: true, rest: 'notch', player: 'card', shortcutStyle: 'icons', background: 'art', outline: 'thin', corners: 'round', accent: '' });
     expect(syncOf({})).toEqual({ media: false, dnd: false });
   });
   test('normalises what the agent sends', () => {
     const i = islandOf({ island: { media: false, thisPc: false, snoozeUntil: 'nope', snoozedDevices: ['a', 3 as any], pos: { monitor: '\\\\.\\DISPLAY2', x: 0.5, y: 0.02 } } });
-    expect(i).toEqual({ media: false, thisPc: false, snoozeUntil: null, snoozedDevices: ['a'], pos: { monitor: '\\\\.\\DISPLAY2', x: 0.5, y: 0.02 }, hideAfter: 10, callHideAfter: 0, bar: true, reveal: true, popUp: true, shortcuts: true, opening: 'swell', side: 'center', width: 'normal', inShare: false, timerPill: true, layout: 'minimal', batteryRing: true, batteryRingAt: 'taskbar', floatShortcuts: true });
+    expect(i).toEqual({ media: false, thisPc: false, snoozeUntil: null, snoozedDevices: ['a'], pos: { monitor: '\\\\.\\DISPLAY2', x: 0.5, y: 0.02 }, hideAfter: 10, callHideAfter: 0, bar: true, reveal: true, popUp: true, shortcuts: true, opening: 'swell', side: 'center', width: 'normal', inShare: false, timerPill: true, layout: 'minimal', design: 'minimal', showTime: false, showDate: false, batteryRing: true, batteryRingAt: 'taskbar', floatShortcuts: true, rest: 'notch', player: 'card', shortcutStyle: 'icons', background: 'art', outline: 'thin', corners: 'round', accent: '' });
     expect(islandOf({ island: { pos: { x: '1' } as any } }).pos).toBeNull();
     expect(syncOf({ sync: { media: true, dnd: 'yes' as any } })).toEqual({ media: true, dnd: false });
   });
+  test("the island's look (SYNC 2f): its choices, unknown values fall back to 5.0's defaults, the accent checked", () => {
+    const i = islandOf({ island: { rest: 'pill', player: 'cover', shortcutStyle: 'tiles', background: 'glass', outline: 'glow', corners: 'square', accent: '#AbCdEf' } as any });
+    expect([i.rest, i.player, i.shortcutStyle, i.background, i.outline, i.corners, i.accent]).toEqual(['pill', 'cover', 'tiles', 'glass', 'glow', 'square', '#abcdef']);
+    const bad = islandOf({ island: { rest: 'blob', player: 'tall', shortcutStyle: 'list', background: 'plaid', outline: 'thick', corners: 'x', accent: 'red' } as any });
+    expect([bad.rest, bad.player, bad.shortcutStyle, bad.background, bad.outline, bad.corners, bad.accent]).toEqual(['notch', 'card', 'icons', 'art', 'thin', 'round', '']);
+  });
+
   test('island layout (SYNC 2a, 2e): minimal by default, unknown values fall back, switches default on', () => {
     for (const l of ['minimal', 'compact', 'classic'] as const) expect(islandOf({ island: { layout: l } }).layout).toBe(l);
     expect(islandOf({ island: { layout: 'tall' as any } }).layout).toBe('minimal');
@@ -96,15 +103,19 @@ describe('Do Not Disturb', () => {
     expect(dndNote({ id: 'l', agent: true, dnd: false }, false, 'Laptop')).toMatch(/^Windows can’t switch it/);
     expect(dndNote({ id: 'p', source: 'report', dnd: false, dndSettable: true }, false, 'Pixel')).toBe('Switches automatically');
     expect(dndNote({ id: 'p', source: 'report', dnd: true }, false, 'Pixel')).toBe('Allow Do Not Disturb access in Orbit on Pixel to sync it');
-    expect(dndNote({ id: 'p', source: 'report' }, false, 'Pixel')).toMatch(/newer Orbit/);
+    expect(dndNote({ id: 'p', source: 'report' }, false, 'Pixel')).toMatch(/^Update Orbit on /);
     expect(mediaNote({ id: 's' }, true)).toMatch(/Windows media/);
+    // a Linux PC names Linux, never Windows
+    expect(dndNote({ id: 's', os: 'linux', agent: true, dnd: false }, true, 'Box')).toMatch(/^Linux can’t switch Do Not Disturb/);
+    expect(mediaNote({ id: 's', os: 'linux' }, true)).toBe('Pauses media when another device starts playing');
+    expect(mediaNote({ id: 'b', os: 'linux', agent: true }, false)).toBe('Pauses its media');
   });
   test('Macs (os "darwin") only follow Do Not Disturb and pause Music or Spotify', () => {
     const mac = { id: 'm', agent: true, os: 'darwin' };
     expect(dndNote({ ...mac, source: 'self' }, true, 'MacBook')).toBe('macOS doesn’t let Orbit read or switch Focus (Do Not Disturb) on this Mac — Orbit only silences its own notifications here');
     expect(dndNote({ ...mac, dnd: true, dndFollowing: 'Pixel' }, true, 'MacBook')).toMatch(/on this Mac/); // following, still not settable
     expect(dndNote(mac, false, 'MacBook')).toMatch(/^macOS doesn’t let Orbit switch Focus there/); // not "needs a newer Orbit"
-    expect(dndNote({ id: 'p', source: 'report', os: 'darwin' }, false, 'iPad')).toMatch(/newer Orbit/); // not an agent
+    expect(dndNote({ id: 'p', source: 'report', os: 'darwin' }, false, 'iPad')).toMatch(/^Update Orbit on /); // not an agent
     expect(mediaNote(mac, true)).toBe('Pauses Music or Spotify on this Mac when another device starts playing');
     expect(mediaNote(mac, false)).toBe('Pauses its Music or Spotify');
     expect(mediaNote({ id: 'w', agent: true, os: 'windows' }, false)).toBe('Pauses its Windows media');

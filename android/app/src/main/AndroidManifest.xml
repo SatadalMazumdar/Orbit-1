@@ -2,8 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Every permission below says why Orbit holds it. Optional modules (Calls, Notifications) ask for theirs only
-         when the user turns the module on (OrbitRepository.permissionsFor). -->
+    <!-- Every permission below says why Orbit holds it. All are optional and asked on the Permissions page (first
+         run's first page, Settings → Permissions; ui/Permissions.kt) or when the user turns on the feature that needs
+         it (modules: OrbitRepository.permissionsFor). -->
 
     <!-- Talk to the user's own PCs (Tailscale or the home network). -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -136,8 +137,6 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Orbit">
-
-        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
 
         <activity
             android:name=".ui.MainActivity"
@@ -411,8 +410,8 @@
             </intent-filter>
         </receiver>
 
-        <!-- left-behind geofence exits (PROTOCOL 12) -->
-        <receiver android:name=".find.GeofenceReceiver" android:exported="false" />
+        <!-- left-behind watch: location fixes from Android's location service to Orbit's own PendingIntent (PROTOCOL 12) -->
+        <receiver android:name=".find.LeftBehindWatchReceiver" android:exported="false" />
 
         <!-- Android 12+: presence of associated Bluetooth tags (docs/PHONE-LINK.md 5). Only the system can bind it. -->
         <service

@@ -235,6 +235,12 @@ func (s *Server) agentPush(kind string, m AgentMsg) {
 	if kind == "call" {
 		relayKind = pushrelay.KindCall
 	}
+	s.pushTo(targets, kind, relayKind, pt, m.ID, ttl)
+}
+
+// pushTo seals the plaintext pt to each target's box key and sends it through its relay in the background. kind is
+// what GET /api/push records; collapse is the message id a later push of the same message replaces (44.5).
+func (s *Server) pushTo(targets []config.Device, kind, relayKind string, pt []byte, collapse string, ttl int) {
 	ps := s.pushInit()
 	for _, d := range targets {
 		key, ok := s.pushKey(d.Push)
@@ -248,7 +254,7 @@ func (s *Server) agentPush(kind string, m AgentMsg) {
 			s.pushOutcome(d.ID, kind, err.Error())
 			continue
 		}
-		req := pushrelay.PushRequest{Kind: relayKind, Box: box, Collapse: pushrelay.CollapseID(key.Seed(), m.ID), TTL: ttl}
+		req := pushrelay.PushRequest{Kind: relayKind, Box: box, Collapse: pushrelay.CollapseID(key.Seed(), collapse), TTL: ttl}
 		select {
 		case ps.slots <- struct{}{}:
 		default: // the relay is slow or down and pushes pile up: drop this one, the inboxes have it

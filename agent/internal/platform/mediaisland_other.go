@@ -10,3 +10,4 @@ func SetMediaIslandHost(h *MediaIslandHost)                 {}
 func ShowMediaIsland(item *MediaIslandItem, pos *IslandPos) {}
 func CloseMediaIsland()                                     {}
 func islandPrefsChanged()                                   {}
+func islandCardsChanged()                                   {}

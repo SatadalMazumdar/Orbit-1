@@ -39,6 +39,10 @@ var ErrCaptureLost = errors.New("screen capture lost")
 // non-elevated Orbit).
 var ErrInputBlocked = errors.New("input blocked (locked screen, or an admin window is in front)")
 
+// ErrPointerHeld: injected input has no effect because a program holds the pointer (a full-screen game with an
+// anti-cheat); input is refused while it lasts (Windows, see pointerWatch).
+var ErrPointerHeld = errors.New("a program on this PC holds the pointer (a full-screen game?)")
+
 // Duplicator captures one monitor as its desktop changes.
 type Duplicator interface {
 	// Next waits up to timeout for the desktop to change, then copies region (monitor-relative physical px,

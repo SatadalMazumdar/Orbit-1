@@ -26,6 +26,7 @@ export const ACT: Record<string, [string, string]> = {
   volume_set: ['Set volume', 'volume_up'], mute_on: ['Mute', 'mute'], mute_off: ['Unmute', 'volume_up'], pause_media: ['Pause media', 'pause'],
   send_clip: ['Send clipboard', 'clipboard'], send_file: ['Send file', 'upload'], screen: ['Remote', 'monitor'], mirror: ['Phone screen', 'phone'],
   find: ['Find', 'radar'], screenshot: ['Screenshot', 'camera'], // PROTOCOL 31.2
+  gaming_on: ['Gaming mode on', 'gamepad'], gaming_off: ['Gaming mode off', 'gamepad'], // PROTOCOL 18.1
 };
 // Extra words the palette matches for an action.
 export const ALIAS: Record<string, string> = {
@@ -61,6 +62,13 @@ export const telephony = (d: Partial<Device> | null | undefined) => d?.source ==
 export const actLabel = (d: Partial<Device> | null | undefined, a: string) => (a.startsWith('custom:')
   ? (Array.isArray(d?.customActions) ? d!.customActions! : []).find((c) => c && `custom:${c.id}` === a)?.label || a.slice(7)
   : own(ACT, a)?.[0] || a);
+// gamingText: a PC's gaming mode (PROTOCOL 18.1) as a shortcut's second line; '' when it has none.
+export function gamingText(d: Partial<Device> | null | undefined, now = Date.now()): string {
+  if (!acts(d).includes('gaming_on')) return '';
+  if (!d?.gaming) return 'Off';
+  const c = d.gamingUntil ? clock(d.gamingUntil, now) : '';
+  return c ? `On until ${c}` : 'On while a game runs';
+}
 export const actIcon = (a: string) => (a.startsWith('custom:') ? 'terminal' : own(ACT, a)?.[1] || 'other');
 
 // capsOf: the device's capabilities (V3-API 3). Agents that predate caps get them derived from `actions`.
@@ -194,8 +202,8 @@ export function normMac(s: unknown): string {
 
 // ---- trust levels (V3-API 6) ----
 const CONTROL_ALLOW = new Set(['power', 'media', 'ring', 'wake', 'scenes', 'relay']);
-// asked for at every level but "ask" (always allow keeps the level): the screen, and PROTOCOL 28's commands and bridge
-const SCREEN = new Set(['screen_view', 'screen_control', 'commands', 'bridge']);
+// asked for at every level but "ask" (always allow keeps the level): the screen, and PROTOCOL 28's commands
+const SCREEN = new Set(['screen_view', 'screen_control', 'commands']);
 
 // trustPerms: the per-permission table a level stands for (what PATCH /api/paired sends alongside `trust`, so
 // agents that predate trust levels get the same result).
@@ -226,9 +234,11 @@ export const TRUST_TEXT: Record<Trust, [string, string]> = {
   full: ['Full', 'Everything, including clipboard, files, calls and notifications. Screen control still asks.'],
   control: ['Control only', 'Power, media, ring, wake and shortcuts. No clipboard, files, calls or notifications.'],
   ask: ['Ask every time', 'A prompt on this PC for anything it asks to do.'],
-  custom: ['Custom', 'Set per permission in Orbit 2. Pick a level to replace it.'],
+  custom: ['Custom', 'Set for each permission. Pick a level to replace them all.'],
 };
 // trustHint: TRUST_TEXT's explanation, worded for this computer (host.here).
+// pairedTitle: Settings → Paired devices' heading; the count against the limit only once something is paired.
+export const pairedTitle = (n: number | null, max: number) => (n ? `${n} of ${max} paired` : 'Paired devices');
 export const trustHint = (l: Trust, here = 'this PC') => (l === 'ask' ? `A prompt on ${here} for anything it asks to do.` : TRUST_TEXT[l][1]);
 
 // homeList: Home's tiles in order — this PC, PCs, phones, others online, then offline (most recent first) — each
@@ -245,12 +255,13 @@ export const HOLD_PIN = new Set(['shutdown', 'restart', 'sleep', 'hibernate', 'l
 const MEDIA_PIN = new Set(['play_pause', 'next', 'previous']);
 
 // pinActs: d's one-tap actions that can be pinned, in the device view's order. Online or not (a pinned shortcut
-// still tries; wake is for offline PCs anyway).
+// still tries; wake is for offline PCs anyway, so never for this PC: it can't wake itself).
 export function pinActs(d: Device, selfId: string): string[] {
   if (unpaired(d)) return [];
   const a = new Set(acts(d)), self = isSelf(d, selfId), acc = isAcc(d), media = !acc && capsOf(d, selfId).has('media');
   const out = PIN_ACTS.filter((x) => {
     if (x === 'find') return isFindHub(d);
+    if (x === 'wake') return a.has('wake') && !self;
     if (x === 'ring') return a.has('ring') && !self;
     if (x === 'send_clip') return !self && !acc && (d.source === 'report' || !!d.agent);
     if (x === 'keep_awake') return a.has('keep_awake_on') || a.has('keep_awake_off');

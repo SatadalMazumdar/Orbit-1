@@ -225,7 +225,7 @@ class ShareActivity : FragmentActivity() {
                 } else if (notesOn) {
                     NotesTarget(
                         "Save to Orbit Notes",
-                        if (payload is Payload.Text) "Added to today's Inbox note · works offline" else "Into Files, on every PC of yours",
+                        if (payload is Payload.Text) "Added to today's Inbox note · works offline" else "Into Files, on all your PCs",
                         toNotes, busy == null && !toNotes,
                     ) { saveToNotes() }
                     if (zip != null) NotesTarget("Import into Orbit Notes", "Unpack this .zip as notes (Notion, Obsidian)", false, busy == null && !toNotes, R.drawable.ic_archive) { saveToNotes(unpack = true) }
@@ -233,7 +233,7 @@ class ShareActivity : FragmentActivity() {
                 if (toNotes) {
                     // one thing at a time: the device list is back when the upload is done or dismissed
                 } else if (targets.isEmpty()) {
-                    Text("No phones or PCs yet. Pair Orbit with your PC first.", style = MaterialTheme.typography.bodySmall, color = c.faint,
+                    Text("No phones or PCs yet. Pair a PC first.", style = MaterialTheme.typography.bodySmall, color = c.faint,
                         modifier = Modifier.padding(vertical = 16.dp))
                 } else {
                     (payload as? Payload.Files)?.image?.let { uri ->

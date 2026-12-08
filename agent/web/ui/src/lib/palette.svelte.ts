@@ -19,6 +19,9 @@ import { startTimer, stopTimer, tf, toggleFocus } from './timers.svelte';
 import { cancelLeave, lv, startLeave } from './leave.svelte'; // leave prep
 import { loadPrivacy, pause, priv, resume, togglePrivacy } from './privacy.svelte'; // Privacy mode and Pause Orbit
 import { PAUSE_HOURS, hoursLabel, pausedText } from './privacy';
+import { toggleGaming } from './shortcuts.svelte'; // gaming mode (PROTOCOL 18.1)
+import { gamingText } from './devices';
+import { toggleMeet } from './meetkeys'; // the meeting shortcuts' actions (PROTOCOL 49.10)
 import type { Device } from './types';
 import type { Sheet } from './ui.svelte';
 
@@ -68,14 +71,14 @@ export class PaletteState {
 
   // The settings and screens the palette finds ("pair", "permissions", "triggers"…), opened by the host.
   settings = $derived.by(() => {
-    const open = this.h.sheet;
+    const open = this.h.sheet, self = devices().find((d) => d.id === selfId());
     return [
       { label: 'Pair a device', icon: 'qr', words: 'pair phone tablet pc add new code qr', run: () => open('settings', 'pair') },
       { label: 'Settings', icon: 'settings', words: 'settings preferences options config', run: () => open('settings') },
       { label: 'Paired devices & trust', icon: 'shield', words: 'trust paired unpair', run: () => open('settings', 'paired') },
       { label: 'Permissions', icon: 'shield', words: 'permissions allow ask deny access privacy accessibility screen recording', run: () => open('settings', 'perms') },
       { label: 'Calls and notifications settings', icon: 'bell', words: 'modules calls notifications remote enable pop ups', run: () => open('settings', 'modules') },
-      { label: 'App lock', icon: 'lock', words: 'app lock pin hello touch id password', run: () => open('settings', 'lock') },
+      { label: 'Lock Orbit', icon: 'lock', words: 'lock orbit app lock pin hello touch id password', run: () => open('settings', 'lock') },
       { label: 'Edit shortcuts', icon: 'edit', words: 'shortcuts scenes quick buttons pin', run: () => open('shortcuts') },
       { label: 'Notes', icon: 'note', words: 'notes vault notebook obsidian markdown files share database databases inbox journal', run: () => open('notes') }, // docs/NOTES.md
       { label: 'Agent inbox', icon: 'sparkles', words: 'agent agents inbox messages questions reports alerts ask claude codex ai answer', run: () => { agents.inbox = true; } }, // docs/NOTES.md 6
@@ -92,6 +95,15 @@ export class PaletteState {
         ...(priv.v.paused
           ? [{ label: `Resume Orbit · ${pausedText(priv.v)}`, icon: 'play', words: 'resume unpause pause orbit back on', run: resume }]
           : PAUSE_HOURS.map((h) => ({ label: `Pause Orbit for ${hoursLabel(h)}`, icon: 'pause', words: `pause orbit off break stop ${h} hours hour`, run: () => pause(h) }))),
+      ] : []),
+      // gaming mode on this PC (PROTOCOL 18.1), where the agent has it
+      ...(gamingText(self) ? [{ label: self?.gaming ? (self.gamingUntil ? 'Turn off gaming mode' : 'Gaming mode settings') : 'Turn on gaming mode for 3 hours', icon: 'gamepad', words: 'gaming mode game play quiet agents calls', run: toggleGaming }] : []),
+      // a meeting (PROTOCOL 49.8): the answer, or why there's none, shows on the island
+      ...(host.os !== 'linux' ? [{ label: 'Answer that', icon: 'message', words: 'meeting answer reply suggest what should i say help me answer claude', run: () => post('/api/voice/meeting/answer').catch(() => {}) }] : []),
+      // the meeting shortcuts' actions (PROTOCOL 49.10): the island shows what happened
+      ...(host.os !== 'linux' ? [
+        { label: 'Start or end listening to a meeting', icon: 'mic', words: 'meeting start stop end listen listening follow transcript', run: () => toggleMeet(false).catch(() => {}) },
+        { label: 'Start or stop recording the meeting', icon: 'film', words: 'meeting record recording start stop save notetaker', run: () => toggleMeet(true).catch(() => {}) },
       ] : []),
       { label: 'Smart triggers', icon: 'sparkles', words: 'triggers rules automation automate when leave home battery bedtime', run: () => open('rules') }, // PROTOCOL 26
       { label: 'Refresh devices', icon: 'refresh', words: 'refresh reload rescan', run: () => loadDevices(true) },

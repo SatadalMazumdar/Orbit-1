@@ -26,6 +26,9 @@ white primary button, small muted meta text, generous spacing, nothing decorativ
   Fallback `system-ui, 'Segoe UI Variable', 'Segoe UI', sans-serif`. Numbers use `font-variant-numeric: tabular-nums`.
 - Sizes: base 14, meta 12–13, section label 11 uppercase `letter-spacing:.06em` muted, title 18–20 weight 600.
 - Radius: cards 12, buttons/inputs 8, pills 999. Spacing on a 4 px grid; card padding 14–16; list gap 8.
+- Logo: Orbit's own, a ring with the island (a pill) riding it at the upper right: ring `text`, pill `live`, or all
+  one colour where icons are tinted. `design/gen-logo.py` writes every logo file and app icon from one drawing
+  (`design/logo.svg` app icon, `logo-mark.svg`, `logo-mono.svg`); 16–32 px get their own pixel-snapped drawings.
 - Icons: lucide (ISC), stroke 2 (1.75 at ≥ 20 px), 16–18 px, color `muted` unless active.
   Web: `design/icons/*.svg` inlined. Android: `@drawable/ic_*` in the `shared` module (white strokes, tint them).
 - Motion: 120–160 ms ease-out on hover/press/expand only. No spinners longer than needed; use a 1 px top progress line.
@@ -41,7 +44,7 @@ white primary button, small muted meta text, generous spacing, nothing decorativ
 
 ```
 ┌───────────────────────────────────────────┐
-│ [◎] Orbit                    ⟳   ⚙        │  header: logo tile 28 px (accent bg, orbit glyph), title,
+│ [◎] Orbit                    ⟳   ⚙        │  header: logo tile 34 px (Orbit's logo), title,
 │     Desk PC · 100.64.100.16 · 4 of 6 online │  meta line muted; icon buttons right
 ├───────────────────────────────────────────┤
 │ DEVICES                                    │  section label
@@ -82,6 +85,10 @@ white primary button, small muted meta text, generous spacing, nothing decorativ
   chevron and a current value (theme, paired count, lock); a category opens over it, Back or Esc returns. `/`
   searches every setting by name and keywords; a match opens its category, scrolls to the row and tints it for
   1.6 s. Deep links (`settings:<anchor>`) open a category or a row inside one.
+- Settings → Island, the look (docs/SYNC.md 2f): a live preview of the island at rest and open, with *Try it*; then
+  three groups (At rest, Open, Colour), each choice a row of small previews with its name under it (a radio group,
+  the picked one ringed in the accent). The previews draw from `GET /api/island/look`, so the page holds no
+  geometry. Text on the island keeps 4.5:1 and icons 3:1 in every combination.
 - Row overflow (⋯ on hover/expanded): Rename, Hide, Set Wake MAC, Remove (manual only).
 - Empty state: "No other devices yet. Install Orbit on your other PC and pair your phone." + `Pair phone` button.
 - Remote (non-loopback) visitors without key: centered card "Enter network key" + input + Continue.

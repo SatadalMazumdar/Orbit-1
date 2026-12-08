@@ -97,6 +97,14 @@ object LeftBehindSignals {
         else -> Wifi.LEFT
     }
 
+    /**
+     * Whether an accessory's location watch (find/LastSeen) runs now or waits. [wifi] is the phone's Wi-Fi against
+     * the one of the disconnect; [hearsNetworkChanges] = Orbit learns at once when the phone's networks change (its
+     * background service is running). Still on that Wi-Fi, no fix can raise the alert ([decide] says "not now"), so
+     * the watch waits for the phone to leave it; without word of network changes, or without a known Wi-Fi, it runs.
+     */
+    fun watchNow(wifi: Wifi, hearsNetworkChanges: Boolean): Boolean = wifi != Wifi.SAME || !hearsNetworkChanges
+
     /** "350 m" / "1.2 km". */
     fun away(meters: Double): String = if (meters >= 1000) "%.1f km".format(java.util.Locale.ROOT, meters / 1000) else "${meters.roundToInt()} m"
 }

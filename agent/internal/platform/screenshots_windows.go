@@ -6,6 +6,7 @@ package platform
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -135,9 +136,13 @@ func clipBytes(f uintptr, max int) []byte {
 	return bytes.Clone(unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&p))), int(size)))
 }
 
-// ScreenLocked: the input desktop isn't the user's "Default" desktop (the lock screen, UAC's secure desktop,
-// Ctrl+Alt+Del), or this process can't even open it (which only happens on those).
+// ScreenLocked: the session is locked (Windows 11's lock screen, LockApp, stays on the "Default" desktop until a
+// key is pressed), or the input desktop isn't the user's "Default" desktop (the sign-in screen, UAC's secure
+// desktop, Ctrl+Alt+Del), or this process can't even open it (which only happens on those).
 func ScreenLocked() bool {
+	if sessionLocked() {
+		return true
+	}
 	const desktopReadObjects = 0x0001
 	h, _, _ := procOpenInputDesktop.Call(0, 0, desktopReadObjects)
 	if h == 0 {
@@ -152,6 +157,34 @@ func ScreenLocked() bool {
 		return true
 	}
 	return !strings.EqualFold(windows.UTF16ToString(buf), "Default")
+}
+
+var (
+	wtsapi32                        = windows.NewLazySystemDLL("wtsapi32.dll")
+	procWTSQuerySessionInformationW = wtsapi32.NewProc("WTSQuerySessionInformationW")
+	procWTSFreeMemory               = wtsapi32.NewProc("WTSFreeMemory")
+)
+
+// sessionLocked reads this session's lock state (WTSSessionInfoEx; Windows 10 and later). Unknown: not locked.
+func sessionLocked() bool {
+	const wtsSessionInfoEx, wtsSessionStateLock = 25, 0
+	var sid uint32
+	if windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &sid) != nil {
+		return false
+	}
+	var p uintptr
+	var n uint32
+	if r, _, _ := procWTSQuerySessionInformationW.Call(0, uintptr(sid), wtsSessionInfoEx, uintptr(unsafe.Pointer(&p)),
+		uintptr(unsafe.Pointer(&n))); r == 0 || p == 0 {
+		return false
+	}
+	defer procWTSFreeMemory.Call(p)
+	// WTSINFOEXW: Level (1), then (8-aligned) WTSINFOEX_LEVEL1_W: SessionId, SessionState, SessionFlags
+	if n < 20 {
+		return false
+	}
+	b := unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&p))), n)
+	return binary.LittleEndian.Uint32(b) == 1 && int32(binary.LittleEndian.Uint32(b[16:])) == wtsSessionStateLock
 }
 
 // ShowInFolder opens the file's folder in Explorer with the file selected (as `explorer /select,`).

@@ -44,7 +44,8 @@ export function setPref(k: string, v: unknown) {
 // 'focus' toggles a focus session on every device (PROTOCOL 25.3; the island runs it by the same id).
 // 'leave' / 'leave:30': leaving now / in 30 min with the leave checklist (agent leave.go; the island runs the same ids).
 // 'privacy' turns Privacy mode on or off on this PC (lib/privacy.svelte.ts; the island runs it by the same id).
-export const BUILTIN = ['find', 'lockall', 'clip', 'focus', 'leave', 'leave:30', 'privacy'] as const;
+// 'gaming' turns gaming mode on (3 hours) or off on this PC (PROTOCOL 18.1; the island runs it by the same id).
+export const BUILTIN = ['find', 'lockall', 'clip', 'focus', 'leave', 'leave:30', 'privacy', 'gaming'] as const;
 export const SHORTCUTS_DEFAULT = ['find', 'lockall'];
 export const MAX_SHORTCUTS = 12;
 // One-tap device actions a shortcut can hold. keep_awake and ring toggle with the device's state.

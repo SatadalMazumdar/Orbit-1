@@ -205,10 +205,10 @@ class QuickActivity : FragmentActivity() {
     }
 
     private fun missingText(raw: String) = when (raw) {
-        Quick.ALIAS_GOODNIGHT -> "No “Goodnight” scene yet. Create one in Orbit on your PC."
-        Quick.ALIAS_FAVOURITE_SCENE -> "No scenes yet. Create one in Orbit on your PC."
+        Quick.ALIAS_GOODNIGHT -> "No “Goodnight” shortcut yet. Create one in Orbit on your PC."
+        Quick.ALIAS_FAVOURITE_SCENE -> "No multi-step shortcuts yet. Create one in Orbit on your PC."
         Quick.ALIAS_LOCK_PC, Quick.ALIAS_RING_PC -> "Pair a PC first."
-        else -> "This button's device or scene is gone. Edit your Quick buttons in Orbit."
+        else -> "This button’s device or shortcut is gone. Edit your shortcuts in Orbit."
     }
 
     companion object {

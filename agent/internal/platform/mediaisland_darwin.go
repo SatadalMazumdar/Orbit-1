@@ -127,9 +127,10 @@ type mxDisp struct {
 	mon     islandMonitor
 	tuck    mxTuck // the notch or the invisible pill
 	p       *islandPanel
-	black   ID    // the shape's fills: solid black …
-	glow    ID    // … and white over it while the notch swells
-	cur     iRect // where its shape is (or goes)
+	black   ID     // the shape's fills: solid black (ink: its colour now) …
+	ink     uint32 // …
+	glow    ID     // … and white over it while the notch swells
+	cur     iRect  // where its shape is (or goes)
 	hov     *mxHoverArea
 	zone    mxZone // the pointer in its hover area
 	restGen int    // bumps when a rest's timer is set: only the newest one counts
@@ -185,6 +186,10 @@ var mxw struct {
 
 	cards []IslandCard // the island's cards (SetIslandCards): the first shows above the media part
 	mini  *IslandMini  // the timer pill's contents (SetIslandMini; the last one kept while it folds away)
+	// miniRoom and miniWords: what mini's wings need either side and whether its words show (mxMiniRoom), measured
+	// when mini changes
+	miniRoom  int32
+	miniWords bool
 
 	mons     []islandMonitor // the displays at the last refresh
 	primaryH float64
@@ -368,6 +373,9 @@ func mxMediaRefresh() {
 	mxw.scList = currentIslandShortcuts()
 	mxw.cards = cards
 	if mini != nil { // the last one is kept: the wings fold away with its time when the timer ends
+		if mxw.mini == nil || *mxw.mini != *mini { // its words' room: a countdown always fits mxWingTimeRoom
+			mxw.miniRoom, mxw.miniWords = mxMiniRoom(mxTextWidth(miniText(*mini, now), mxWingsText, mxSemibold))
+		}
 		mxw.mini = mini
 	}
 	for _, e := range done {
@@ -398,7 +406,7 @@ func mxMediaRefresh() {
 		mxMediaSwitch(tgt)
 	}
 	wasTucked := mxw.tucked
-	mxw.tucked = phase == phaseHidden || mxMediaWings(phase) > 0
+	mxw.tucked = phase == phaseHidden || mxMediaWingRoom(phase) > 0
 	if wasTucked && !mxw.tucked && mxw.inside { // the pointer already on the notch's shape counts now
 		mxMediaPointer(now)
 	}
@@ -436,6 +444,9 @@ func mxMediaRefresh() {
 		}
 		mxw.phase, d.cur = phase, r
 		mxMediaMorph(r, kind)
+	case p.visible() && phase == phaseHidden && mxClockStale(d): // the clock came, went or changed (island.showTime)
+		mxw.phase, d.cur = phase, r
+		mxMediaMorph(r, mxMotionSwell)
 	case p.visible() && phase == phaseHidden: // resting: first contact swells it, leaving springs it back
 		mxRestMove(d, r)
 	case p.visible() && !p.moving && (r.w() != d.cur.w() || r.h() != d.cur.h()): // the shortcut row came or went
@@ -458,6 +469,7 @@ func mxMediaRefresh() {
 	mxMediaProgress(now)
 	mxCardTick(now)
 	mxMiniTick(now)
+	mxClockTick(now)
 	mxMediaCaption(now)
 	mxMediaTimers(now, next)
 }
@@ -617,6 +629,10 @@ func mxMediaRestOn(d *mxDisp) {
 		mxRestBuild(d)
 		d.cur = r
 		d.p.place(mxGoalOn(d, phaseHidden, r))
+	case mxClockStale(d): // the clock came, went or changed (island.showTime)
+		mxRestBuild(d)
+		d.cur = r
+		d.p.motion(mxGoalOn(d, phaseHidden, r), mxMotionSwell)
 	default:
 		mxRestMove(d, r)
 	}
@@ -628,7 +644,7 @@ func mxRestMove(d *mxDisp, r iRect) {
 	if r == d.cur {
 		return
 	}
-	rest := func(x iRect) bool { return x == d.tuck.rest(false) || x == d.tuck.rest(true) }
+	rest := func(x iRect) bool { return x == mxRestOf(d, false) || x == mxRestOf(d, true) }
 	g := mxGoalOn(d, phaseHidden, r)
 	if rest(r) && rest(d.cur) {
 		d.p.motion(g, mxMotionSwell)
@@ -640,9 +656,14 @@ func mxRestMove(d *mxDisp, r iRect) {
 
 // mxRestBuild gives d's window an empty content box, the resting shape's (the card's content fades out).
 func mxRestBuild(d *mxDisp) ID {
-	r := d.tuck.rest(false)
+	r := mxRestOf(d, false)
 	cocoa.Send(d.p.panel, "setTitle:", cocoa.String("Orbit now playing (tucked away)"))
-	return d.p.newContent(r.w(), r.h())
+	if mxClockShows(d) { // the clock's shape, with the time in it
+		r = mxRestShape(d)
+	}
+	box := d.p.newContent(r.w(), r.h())
+	mxClockFill(d, box)
+	return box
 }
 
 // mxMediaHide takes every display's island off screen, except where the call is.
@@ -701,6 +722,7 @@ func mxMediaTimers(now time.Time, next time.Duration) {
 		want(mxw.errAt.Add(mxMediaErrShow).Sub(now))
 	}
 	want(mxw.sc.next(now)) // an arm or a ✓ / ✕ runs out
+	want(mxClockNext(now)) // the clock's minute
 	if mxw.phase == phaseExpanded && len(mxw.cards) > 0 {
 		want(cardNextTick(mxw.cards[0], now)) // the card's countdown
 	}
@@ -740,7 +762,7 @@ func mxMediaHoverAreas() {
 		}
 		wings := int32(0)
 		if d == mxw.at {
-			wings = mxMediaWings(mxw.phase)
+			wings = mxMediaWings(d.tuck, mxw.phase)
 		}
 		d.hov.show(d.tuck.hover(wings), mxw.primaryH) // SPEC 3.1.1: the real notch, or the pill's area; and the wings
 	}
@@ -821,25 +843,41 @@ func mxMediaQuiet(d *mxDisp, q bool) {
 // mxMediaGoal is where the card's display's shape goes for phase at r (mxGoalOn).
 func mxMediaGoal(phase islandPhase, r iRect) mxGoal { return mxGoalOn(mxw.at, phase, r) }
 
-// mxGoalOn is where d's shape goes for phase at r: solid black, flush with the top, only its bottom corners round,
-// in a window that also holds the card (or the settings) it may open into. Tucked away it has no shadow and takes no
+// mxGoalOn is where d's shape goes for phase at r: solid black (the look's Ink on a display without a notch), flush
+// with the top, only its bottom corners round (the look's), in a window that also holds the card (or the settings)
+// it may open into. Tucked away it has no shadow and takes no
 // click: behind the notch it glows while it swells; the invisible pill is see-through, and turns black at once when
 // the open starts (decision 11). Wings have no shadow and take no click either (SPEC 5).
 func mxGoalOn(d *mxDisp, phase islandPhase, r iRect) mxGoal {
 	cw, ch := mxMediaSize(phaseExpanded) // as wide as a wide card when one shows (the settings are mxOpenW)
 	room, _ := mxMediaRect(d, phaseExpanded, max(cw, mxOpenW()), max(ch, mxMediaSetH))
-	g := mxGoal{R: r, Rad: mxNotchCardRad, Flush: true, Mon: d.mon.Bounds, Room: room, PrimaryH: mxw.primaryH,
-		Passive: phase == phaseHidden || mxMediaWings(phase) > 0, // tucked away or wings: clicks go to the app below
+	st := mxStyle()
+	art := uint32(0)
+	if mxw.item != nil && mxw.art != 0 && mxw.artTinted {
+		art = mxw.artColor
+	}
+	if ink := mxInkOn(d.tuck, st, art); ink != d.ink {
+		setFillColor(d.black, ink)
+		d.ink = ink
+	}
+	g := mxGoal{R: r, Rad: mxCardRad(st), Flush: true, Mon: d.mon.Bounds, Room: room, PrimaryH: mxw.primaryH,
+		Passive: phase == phaseHidden || mxMediaWingRoom(phase) > 0, // tucked away or wings: clicks go to the app below
 		Fills:   []mxFill{{View: d.black, Alpha: 1, Snap: true}, {View: d.glow}}}
 	g.Card = !g.Passive // the card and the settings move on the opening style, the wings and the rest on Swell's
-	if mxMediaWings(phase) > 0 {
+	if mxMediaWingRoom(phase) > 0 {
 		g.Rad, g.NoShadow = mxWingsRad, true
 	}
 	if phase == phaseHidden {
 		g.Rad, g.NoShadow = mxNotchRad, true
 		switch {
+		case mxClockShows(d): // the clock's wings (or its pill), opaque
+			g.Rad = mxWingsRad
 		case d.tuck.Pill:
-			g.Fills[0].Alpha = 0
+			if _, rad, flush, vis := mxRestLook(d.tuck, false, st, mxRestShows(mxw.prefs)); vis { // the look's rest shape
+				g.Rad, g.Flush = rad, flush
+			} else {
+				g.Fills[0].Alpha = 0
+			}
 		case d.zone.resting():
 			g.Fills[1].Alpha = mxGlowAlpha
 		}
@@ -852,8 +890,8 @@ func mxMediaSize(phase islandPhase) (int32, int32) {
 	switch {
 	case phase == phaseSettings:
 		return mxOpenW(), mxMediaSetH
-	case mxMediaWings(phase) > 0:
-		return mxMediaWings(phase), 0
+	case mxMediaWingRoom(phase) > 0:
+		return mxMediaWings(mxw.at.tuck, phase), 0
 	}
 	w := mxOpenW()
 	if cardsWide(mxw.cards) {
@@ -864,18 +902,30 @@ func mxMediaSize(phase islandPhase) (int32, int32) {
 
 // mxMediaCard: phase draws as the open card (with or without media; where the shortcut row goes).
 func mxMediaCard(phase islandPhase) bool {
-	return phase != phaseSettings && phase != phaseHidden && mxMediaWings(phase) == 0
+	return phase != phaseSettings && phase != phaseHidden && mxMediaWingRoom(phase) == 0
 }
 
-// mxMediaWings is how wide phase's wings are (SPEC 4): the compact pill's, a waiting card's; 0 = phase has none.
-func mxMediaWings(phase islandPhase) int32 {
+// mxMediaWingRoom is how much each of phase's wings shows (SPEC 4): the compact pill's, a waiting card's, the timer
+// pill's (SYNC 2d), at least the design's Wings; 0 = phase has none.
+func mxMediaWingRoom(phase islandPhase) int32 {
+	need := int32(0)
 	switch {
 	case mxMediaCompact(phase):
-		return mxWingsCmpW
+		need = mxWingArtRoom
 	case phase == phaseWaiting:
-		return mxWingsW
-	case phase == phaseMini: // the timer pill (SYNC 2d): the compact pill's room, for a time like 1:02:03
-		return mxWingsCmpW
+		need = mxWingWordRoom
+	case phase == phaseMini:
+		need = max(mxw.miniRoom, mxWingTimeRoom)
+	default:
+		return 0
+	}
+	return max(need, mxStyle().Wings)
+}
+
+// mxMediaWings is how wide phase's wings are on a display tucked as t (0 = phase has none).
+func mxMediaWings(t mxTuck, phase islandPhase) int32 {
+	if room := mxMediaWingRoom(phase); room > 0 {
+		return mxWingsWidth(t, room)
 	}
 	return 0
 }
@@ -896,9 +946,9 @@ func mxMediaRect(d *mxDisp, phase islandPhase, w, h int32) (iRect, bool) {
 	r := d.tuck.grown(w, h)
 	switch {
 	case phase == phaseHidden:
-		r = d.tuck.rest(d.zone.resting())
-	case mxMediaWings(phase) > 0:
-		r = mxWingsRect(d.tuck, w)
+		r = mxRestShape(d)
+	case mxMediaWingRoom(phase) > 0:
+		r = mxWingsRect(d.tuck, mxMediaWings(d.tuck, phase))
 	}
 	return r, !d.callOn
 }
@@ -927,8 +977,8 @@ func mxSetArt(src string, a mxArtPrep) {
 // mxMediaSig is what the layout of phase depends on (it is rebuilt when this changes).
 func mxMediaSig(phase islandPhase) string {
 	dark := mxw.p.dark()
-	if phase == phaseHidden { // behind the notch: nothing in it
-		return fmt.Sprintf("%d %v", phase, dark)
+	if phase == phaseHidden { // behind the notch: nothing in it, or the clock
+		return fmt.Sprintf("%d %v %q", phase, dark, mxClockSig(mxw.at))
 	}
 	if mxMediaCard(phase) { // the card is the same layout in every phase that draws it
 		phase = phaseExpanded
@@ -947,7 +997,7 @@ func mxMediaSig(phase islandPhase) string {
 		s += fmt.Sprintf("|%q %q %q %q", c.Kind, c.Icon, c.Accent, cardTitle(c))
 	}
 	if m := mxw.mini; phase == phaseMini && m != nil { // its time ticks without a rebuild (mxMiniTick)
-		s += fmt.Sprintf("|%q %q %q", m.Icon, m.Accent, m.Title)
+		s += fmt.Sprintf("|%q %q %q %q", m.Icon, m.Accent, m.Title, m.Text)
 	}
 	if mxMediaCard(phase) {
 		btns, looks, _ := mxMediaRow(time.Now())
@@ -962,13 +1012,14 @@ func mxMediaSig(phase islandPhase) string {
 	return s
 }
 
-// mxMediaAccent is the island's accent: the art's dominant colour made readable (islandTint), else the system's.
+// mxMediaAccent is the island's accent: the user's own (island.accent) made readable, else the art's dominant colour
+// made readable (islandTint), else the system's.
 func mxMediaAccent(dark bool) uint32 {
 	if mxw.art != 0 && mxw.artTinted {
 		_, a := islandTint(mxw.artColor, dark)
-		return a
+		return mxLookAccent(mxw.prefs.Look, dark, a)
 	}
-	return mxAccent(dark)
+	return mxLookAccent(mxw.prefs.Look, dark, mxAccent(dark))
 }
 
 // mxMediaRow is the shortcut row at now: its buttons (⋯ last when they don't all fit), how each looks, and the
@@ -1090,7 +1141,7 @@ func mxMediaLayOut(sig string, newBox func(w, h int32) ID) {
 		mxw.lay.content = mxw.lay.box
 		return
 	}
-	if ww := mxMediaWings(mxw.phase); ww > 0 { // the notch's height: no content below it
+	if ww := mxMediaWings(mxw.at.tuck, mxw.phase); ww > 0 { // the notch's height: no content below it
 		r, _ := mxMediaRect(mxw.at, mxw.phase, ww, 0)
 		mxw.lay.box = newBox(r.w(), r.h())
 		mxw.lay.content = mxw.lay.box
@@ -1156,16 +1207,21 @@ func mxMediaCardLayout(box ID, w, h int32, dark bool) {
 		cocoa.Send(p.panel, "setTitle:", cocoa.String("Orbit: "+cardTitle(mxw.cards[0])))
 		return
 	}
-	h = mxMediaExpH
-	pad, artRad := int32(10), float64(10)
-	a := min(h-2*pad, 56)
+	st := mxStyle()
+	g := mxPlayerGeom(st, w, it) // the player layout (island.player): the same places as the Windows island's
+	h = g.H
 	red := mxSystemColor("systemRedColor", cocoa.RGB(0xDC, 0x26, 0x26))
 	dim := func(v ID) { // a pending ⏮ or ⏭: the title, artist and art at half until the new track arrives
 		if mxw.skipping {
 			cocoa.Send(v, "setAlphaValue:", mxSkipDim)
 		}
 	}
-	art := fr(pad, pad, a, a)
+	pr := func(r pRect) cocoa.Rect { return fr(r.X, r.Y, r.W, r.H) }
+	art, artRad := pr(g.Art), float64(g.ArtRad)
+	if g.ArtFlush { // Cover: square, flush with the island's left, cut by its corners
+		artRad = 0
+	}
+	a := g.Art.W
 	switch {
 	case it != nil && mxw.art != 0:
 		dim(mxImageView(box, art, mxw.art, artRad))
@@ -1183,41 +1239,54 @@ func mxMediaCardLayout(box ID, w, h int32, dark bool) {
 	}
 	mxw.lay.btns = btns
 	frames := make([]cocoa.Rect, len(btns))
-	right := w - pad - 2 // the controls' right end (⚙ is up beside the notch: mxMediaGear)
-	cy, x := pad+22, right
-	for i := len(btns) - 1; i >= 0; i-- {
-		s := int32(32)
-		if btns[i].Style == mxBig {
-			s = 36
+	for i, b := range btns { // ⏮ ⏯ ⏭ where the layout puts them (⚙ is up beside the notch: mxMediaGear)
+		switch b.Act {
+		case model.MediaPrevious:
+			frames[i] = pr(g.Prev)
+		case model.MediaNext:
+			frames[i] = pr(g.Next)
+		default:
+			frames[i] = pr(g.Play)
 		}
-		frames[i] = fr(x-s, cy-s/2, s, s)
-		x -= s + 4
 	}
-	textL, textR := pad+a+12, x-4
-	gy := h - 5 - islandGripH // the grab handle, at the bottom: swipe up to close
-	mxChip(box, fr(w/2-islandGripW/2, gy, islandGripW, islandGripH), 0x808080, 0.4, islandGripH/2)
+	if st.Player == PlayerCard { // the grab handle, at the bottom: swipe up to close
+		gy := h - 5 - islandGripH
+		mxChip(box, fr(w/2-islandGripW/2, gy, islandGripW, islandGripH), 0x808080, 0.4, islandGripH/2)
+	}
+	title, line := g.Title, g.Sub // no line: Wide, the title and the artist on one line
 	if it == nil {
 		idle := currentIslandIdle(time.Now()) // the date, the next meeting, a phone's battery (islandidle.go)
-		mxLabel(box, fr(textL, pad+8, textR-textL, 19), idle.Title, 14, mxSemibold, white, false, 0)
-		mxLabel(box, fr(textL, pad+28, textR-textL, 16), idle.Sub, 11, mxRegular, sub, false, 0)
+		mxLabel(box, pr(title), idle.Title, 14, mxSemibold, white, false, 0)
+		if !line.none() {
+			mxLabel(box, pr(line), idle.Sub, 11, mxRegular, sub, false, 0)
+		}
 	} else {
-		dim(mxLabel(box, fr(textL, pad+2, textR-textL, 19), mxMediaName(it), 14, mxSemibold, white, false, 0))
-		line, col := mxMediaSub(it), sub
+		name, text, col := mxMediaName(it), mxMediaSub(it), sub
 		if mxw.err != "" {
-			line, col = mxw.err, red
+			text, col = mxw.err, red
 		}
-		l := mxLabel(box, fr(textL, pad+22, textR-textL, 16), line, 11, mxRegular, col, false, 0)
-		if mxw.err == "" {
-			dim(l)
+		if line.none() && text != "" && mxw.err == "" {
+			name += " · " + text
 		}
-		if it.DurationMs > 0 { // under the text and the controls
-			bx, by, bw := float64(textL), float64(h-14+oy), float64(right-textL)
+		dim(mxLabel(box, pr(title), name, 14, mxSemibold, white, false, 0))
+		if !line.none() {
+			l := mxLabel(box, pr(line), text, 11, mxRegular, col, false, 0)
+			if mxw.err == "" {
+				dim(l)
+			}
+		}
+		if it.DurationMs > 0 { // the layout's progress line (Compact's ring: a line along the bottom of the text)
+			p := g.Prog
+			if g.ProgRing || p.none() {
+				p = pRect{title.X, g.H - 7, title.W, 3}
+			}
+			bx, by, bw := float64(p.X), float64(p.Y+oy), float64(p.W)
 			track, fill := uint32(0x000000), uint32(0x18181B)
 			ta, fa := 0.12, 0.9
 			if dark {
 				track, fill, ta = 0xFFFFFF, 0xFAFAFA, 0.18
 			}
-			if mxw.art != 0 && mxw.artTinted { // the art's colour
+			if mxw.art != 0 && mxw.artTinted || mxw.prefs.Look.Accent != 0 { // the art's colour, or the user's
 				fill, fa = mxMediaAccent(dark), 1
 			}
 			mxChip(box, cocoa.Rect{X: bx, Y: by, W: bw, H: 3}, track, ta, 1.5)
@@ -1230,12 +1299,12 @@ func mxMediaCardLayout(box ID, w, h int32, dark bool) {
 		}
 	}
 	if it != nil {
-		mxw.lay.open = [4]float64{float64(pad), float64(oy), float64(max(textR, pad+a)), float64(oy + h)}
+		mxw.lay.open = [4]float64{float64(g.Art.X), float64(oy), float64(max(title.r(), g.Art.r())), float64(oy + h)}
 	}
 	var looks []scLook // the row's buttons' (from index rowAt in btns)
 	rowAt := len(btns)
 	if full > oy+h {
-		btns, frames, looks = mxMediaRowLayout(box, oy+h-2, w, pad, btns, frames, white, sub)
+		btns, frames, looks = mxMediaRowLayout(box, oy+h-2, w, 10, btns, frames, white, sub)
 		mxw.lay.btns = btns
 	}
 	mxHit(box, mxFr(0, 0, w, full))
@@ -1288,9 +1357,11 @@ func mxMediaWingsLayout(box ID, w, h int32, dark bool) {
 		acc := cardAccent(mc, dark, mxMediaAccent(dark))
 		mxChip(box, left, acc, 0.2, float64(s)/2)
 		mxSymbolView(box, left, islandSymbol(cardIcon(mc)), "•", 11, mxColor(acc, 1))
-		room := mxWingRoom(mxw.at.tuck, w)
-		mxw.lay.miniTime = mxLabel(box, mxFr(w-room+2, (h-16)/2, room-2-pad, 16), miniText(*m, time.Now()), mxWingsText,
-			mxSemibold, mxColor(acc, 1), true, 1)
+		if mxw.miniWords { // else only the icon: never cut-off words
+			room := mxWingRoom(mxw.at.tuck, w)
+			mxw.lay.miniTime = mxLabel(box, mxFr(w-room+2, (h-16)/2, room-2-pad, 16), miniText(*m, time.Now()), mxWingsText,
+				mxSemibold, mxColor(acc, 1), true, 1)
+		}
 		t := "Orbit: Timer"
 		if n := CleanDisplay(m.Title, 80); n != "" {
 			t = "Orbit: " + n
@@ -2081,6 +2152,13 @@ func islandPrefsChanged() {
 	mxMediaQueue()
 	mxm.Unlock()
 	cocoa.Async(mxCallPrefsChanged)
+}
+
+// islandCardsChanged: the island cards changed (SetIslandCards). Only the media island shows cards.
+func islandCardsChanged() {
+	mxm.Lock()
+	mxMediaQueue()
+	mxm.Unlock()
 }
 
 // mxCardProgress draws a card's progress in its style (IslandCard.Style): a thin bar under the text, one segment

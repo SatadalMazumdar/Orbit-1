@@ -14,6 +14,10 @@ func islandPrefsChanged() {
 	callIslandPrefsChanged()
 }
 
+// islandCardsChanged: the island cards changed (SetIslandCards; a voice card's words, several times a second).
+// Only the media island shows cards.
+func islandCardsChanged() { mediaPrefsChanged() }
+
 // captureAffinity is the display affinity for island.inShare: none (in screen shares and recordings), or excluded
 // from capture (WDA_EXCLUDEFROMCAPTURE, Windows 10 2004+).
 func captureAffinity(inShare bool) uintptr {

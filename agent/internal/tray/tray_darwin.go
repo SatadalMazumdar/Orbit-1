@@ -168,7 +168,7 @@ func build() {
 	sep(menu)
 	add(menu, "Lock Screen", "", h.OnLock)
 	add(menu, "Sleep", "", h.OnSleep)
-	sc := add(menu, "Scenes", "", nil)
+	sc := add(menu, "Shortcuts", "", nil)
 	scenes = cocoa.Retain(newMenu())
 	cocoa.Send(sc, "setSubmenu:", scenes)
 	sep(menu)
@@ -318,7 +318,7 @@ func applyScenesLocked() {
 	}
 	cocoa.Send(scenes, "removeAllItems")
 	if len(scenesWant) == 0 {
-		it := add(scenes, "No Scenes Yet", "", nil)
+		it := add(scenes, "No Shortcuts Yet", "", nil)
 		cocoa.Send(it, "setEnabled:", false)
 	}
 	for _, sc := range scenesWant {

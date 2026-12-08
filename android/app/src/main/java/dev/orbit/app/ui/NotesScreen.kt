@@ -372,7 +372,7 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
             Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 24.dp)) {
                 Text(e.label, style = MaterialTheme.typography.headlineSmall, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 8.dp, bottom = 8.dp).semantics { heading() })
-                SheetRow(R.drawable.ic_edit, "Rename", if (e.isNote) "Links to it in other notes follow" else "On every PC of yours") { acting = null; renaming = e }
+                SheetRow(R.drawable.ic_edit, "Rename", if (e.isNote) "Links to it in other notes follow" else "On all your PCs") { acting = null; renaming = e }
                 SheetRow(R.drawable.ic_trash, "Delete", "To the vault's trash on your PCs") { acting = null; deleting = e }
             }
         }

@@ -409,7 +409,7 @@ func (s *Server) putLock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.cfg.Update(func(c *config.Config) error { c.Lock = next; return nil }); err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	g.succeed(false) // a kept PIN is never weak (see above)

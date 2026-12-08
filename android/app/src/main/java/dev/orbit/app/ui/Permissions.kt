@@ -17,18 +17,24 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,12 +45,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.app.ActivityCompat
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.orbit.app.R
 import dev.orbit.app.calendar.PhoneCalendar
@@ -62,35 +71,47 @@ import dev.orbit.app.sync.granted
 import dev.orbit.app.tel.Tel
 import dev.orbit.shared.ApiResult
 import dev.orbit.shared.MediaLinks
+import dev.orbit.shared.Modules
 import dev.orbit.shared.PermPlan
 import dev.orbit.shared.PhoneLinkCaps
 import dev.orbit.shared.PhoneTrust
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-// Settings → Permissions: every permission and special access Orbit uses, grouped, each with its live state (re-read
-// on resume), what it's for and a Grant button that does the right thing (the runtime prompt, or the exact system
-// page; App info once Android stops asking). "Grant all" walks every missing one (:shared PermPlan: runtime ones in
-// one prompt, background location alone after location, then the special pages one at a time). Below: what each
-// paired PC lets this phone do there (read-only, set on the PC) and what this phone lets each PC / phone do here.
-// The per-feature rows elsewhere in Settings stay; they ask for the same permissions in context.
+// The Permissions page (docs/ONBOARDING.md 4): the first page of first run, and Settings → Permissions. On top, what
+// happens to the data (PrivacyCard, the same words on every Orbit app); then every permission and special access Orbit
+// uses on this phone and Android version, one row each with what it's for, its live state (re-read on resume) and one
+// button that does the right thing (Android's prompt; the exact system page; Android's settings for Orbit once Android
+// stops asking). "Allow all" walks every missing one (:shared PermPlan: runtime ones in one request, background location
+// alone after location, then the special pages one at a time, each with a "Next" the user opens or skips). Sensitive
+// groups show their prominent disclosure (Disclosure.kt) before Android's prompt. Nothing here is required: pairing and
+// the device list need none of it. Settings adds what each paired PC / phone may do (DevicePermissions).
 
-/** One row of the Permissions screen. [perms]: the runtime permissions it asks for (empty = a system page). */
-internal data class PermEntry(
+/** What one row is: fixed for a given Android version and phone. [perms] empty = a special access (system page). */
+internal data class PermSpec(
     val id: String,
     val group: String,
     val title: String,
+    /** What Orbit uses it for, and what stops working without it (one short line). */
     val why: String,
     val icon: Int,
-    val granted: Boolean,
     val perms: List<String> = emptyList(),
     val after: String? = null,
     val alone: Boolean = false,
-) {
-    val kind: PermPlan.Kind get() = if (perms.isEmpty()) PermPlan.Kind.SPECIAL else PermPlan.Kind.RUNTIME
-    val plan: PermPlan.Item get() = PermPlan.Item(id, kind, granted, perms, after, alone)
+    /** Android asks with a dialog of its own (battery), not a settings page. */
+    val dialog: Boolean = false,
+)
+
+/** One row of the Permissions page: its [spec] and live state. */
+internal data class PermEntry(val spec: PermSpec, val granted: Boolean, val asked: Boolean = false, val blocked: Boolean = false) {
+    val id: String get() = spec.id
+    val title: String get() = spec.title
+    val perms: List<String> get() = spec.perms
+    val kind: PermPlan.Kind get() = if (spec.perms.isEmpty()) PermPlan.Kind.SPECIAL else PermPlan.Kind.RUNTIME
+    val plan: PermPlan.Item get() = PermPlan.Item(id, kind, granted, spec.perms, spec.after, spec.alone, asked, blocked, spec.dialog)
 }
 
-private const val G_ESSENTIALS = "Essentials"
+internal const val G_RECOMMENDED = "Recommended"
 private const val G_CALLS = "Calls & SMS"
 private const val G_ALERTS = "Notifications & alerts"
 private const val G_LOCATION = "Location"
@@ -101,59 +122,93 @@ private const val G_PEOPLE = "Contacts & calendar"
 @SuppressLint("InlinedApi") private const val NOTIF = Manifest.permission.POST_NOTIFICATIONS
 @SuppressLint("InlinedApi") private const val BT = Manifest.permission.BLUETOOTH_CONNECT
 @SuppressLint("InlinedApi") private const val BG_LOCATION = Manifest.permission.ACCESS_BACKGROUND_LOCATION
+@SuppressLint("InlinedApi") private const val IMAGES = Manifest.permission.READ_MEDIA_IMAGES
+@SuppressLint("InlinedApi") private const val VIDEO = Manifest.permission.READ_MEDIA_VIDEO
 
-/** Every permission / special access that applies on this phone and Android version, with its current state. */
-internal fun permissionEntries(context: Context): List<PermEntry> = buildList {
-    val notifRuntime = Build.VERSION.SDK_INT >= 33 && !granted(context, NOTIF)
-    add(PermEntry("notifications", G_ESSENTIALS, "Notifications", "Rings, received files and links, calls and confirmations",
-        R.drawable.ic_bell, Notifier.canPost(context), if (notifRuntime) listOf(NOTIF) else emptyList()))
-    add(PermEntry("battery", G_ESSENTIALS, "Unrestricted battery", "Find my phone and sends arrive while the phone sleeps",
-        R.drawable.ic_battery, context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true))
+/**
+ * Every permission / special access Orbit uses on Android [sdk] (on a phone with [telephony]), in page order. Android
+ * 8–12: notifications are on unless turned off in Android's settings (no prompt); 8–9: location covers the background
+ * too; 8–11: Bluetooth needs no prompt; 13+: photos and videos are separate; 14+: full-screen alerts can be turned off.
+ */
+internal fun permissionCatalog(sdk: Int, telephony: Boolean): List<PermSpec> = buildList {
+    add(PermSpec("notifications", G_RECOMMENDED, "Notifications",
+        "Rings, received files, links and calls show up. Without it they arrive silently.",
+        R.drawable.ic_bell, if (sdk >= 33) listOf(NOTIF) else emptyList()))
+    add(PermSpec("battery", G_RECOMMENDED, "Unrestricted battery",
+        "Keeps Orbit connected while the phone sleeps. Without it, rings and files can wait until you open Orbit.",
+        R.drawable.ic_battery, dialog = true))
 
-    if (Tel.hasFeature(context)) {
-        add(PermEntry("sms", G_CALLS, "SMS", "Read, receive and send texts from your PCs", R.drawable.ic_send,
-            Tel.allGranted(context, Tel.SMS_PERMISSIONS), Tel.SMS_PERMISSIONS.toList()))
-        add(PermEntry("phone", G_CALLS, "Phone", "Call state, and placing calls from your PCs", R.drawable.ic_phone,
-            Tel.allGranted(context, Tel.PHONE_PERMISSIONS), Tel.PHONE_PERMISSIONS.toList()))
-        add(PermEntry("answer", G_CALLS, "Answer calls", "Answer, decline and hang up from a PC or another phone", R.drawable.ic_phone,
-            granted(context, Tel.ANSWER), listOf(Tel.ANSWER)))
-        add(PermEntry("call_log", G_CALLS, "Call log", "The caller's number while it rings", R.drawable.ic_phone,
-            granted(context, Tel.CALL_LOG), listOf(Tel.CALL_LOG)))
+    if (telephony) {
+        add(PermSpec("sms", G_CALLS, "SMS", "Read and reply to your texts on your PCs. Without it, texts stay on this phone.",
+            R.drawable.ic_send, Tel.SMS_PERMISSIONS.toList()))
+        add(PermSpec("phone", G_CALLS, "Phone", "Shows calls on your PCs and places them from there. Without it, calls don't appear.",
+            R.drawable.ic_phone, Tel.PHONE_PERMISSIONS.toList()))
+        add(PermSpec("answer", G_CALLS, "Answer calls", "Answer, decline and hang up from a PC. Without it, only on this phone.",
+            R.drawable.ic_phone, listOf(Tel.ANSWER)))
+        add(PermSpec("call_log", G_CALLS, "Call log", "Shows the caller's number while it rings. Without it, calls show no number.",
+            R.drawable.ic_phone, listOf(Tel.CALL_LOG)))
     }
 
-    add(PermEntry("listener", G_ALERTS, "Notification access", "Send notifications to your PCs, control what's playing, pause on calls",
-        R.drawable.ic_key, OrbitNotificationListener.isEnabled(context)))
-    if (Build.VERSION.SDK_INT >= 34) add(PermEntry("full_screen", G_ALERTS, "Full-screen alerts",
-        "Left-behind alerts, calls and SMS confirmations over the lock screen", R.drawable.ic_bell, LeftBehindHealth.fullScreenAllowed(context)))
-    add(PermEntry("dnd", G_ALERTS, "Do Not Disturb access", "Sync Do Not Disturb; Silent from your other phone",
-        R.drawable.ic_bell_off, PhoneControls.dndAccess(context)))
+    add(PermSpec("listener", G_ALERTS, "Notification access",
+        "This phone's notifications and what's playing, on your PCs. Without it, neither shows there.", R.drawable.ic_key))
+    if (sdk >= 34) add(PermSpec("full_screen", G_ALERTS, "Full-screen alerts",
+        "Left-behind alerts and call confirmations over the lock screen. Without it, a plain notification.", R.drawable.ic_bell))
+    add(PermSpec("dnd", G_ALERTS, "Do Not Disturb access",
+        "Do Not Disturb follows your PCs (Settings → Sync). Without it, this phone can't follow.", R.drawable.ic_bell_off))
 
-    add(PermEntry("location", G_LOCATION, "Location", "Wi-Fi name, where earbuds were left behind, Locate",
-        R.drawable.ic_map_pin, Locator.hasPermission(context),
+    add(PermSpec("location", G_LOCATION, "Location",
+        "Wi-Fi name, where you left your earbuds, Locate. Without it, none of these.", R.drawable.ic_map_pin,
         listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)))
-    if (Build.VERSION.SDK_INT >= 29) add(PermEntry("bg_location", G_LOCATION, "Location all the time",
-        "Left-behind alerts and Locate with Orbit closed (choose “Allow all the time”)", R.drawable.ic_radar,
-        Locator.hasBackground(context), listOf(BG_LOCATION), after = "location", alone = true))
+    if (sdk >= 29) add(PermSpec("bg_location", G_LOCATION, "Location all the time",
+        "Left-behind alerts and Locate with Orbit closed (choose “Allow all the time”). Without it, only while Orbit is open.",
+        R.drawable.ic_radar, listOf(BG_LOCATION), after = "location", alone = true))
 
-    if (Build.VERSION.SDK_INT >= 31) add(PermEntry("bluetooth", G_BLUETOOTH, "Nearby devices",
-        "Earbud and watch battery, left-behind alerts, Bluetooth tags", R.drawable.ic_bluetooth,
-        BluetoothCollector.hasPermission(context), listOf(BT)))
+    if (sdk >= 31) add(PermSpec("bluetooth", G_BLUETOOTH, "Nearby devices",
+        "Earbud and watch battery, left-behind alerts, Bluetooth tags. Without it, none of these.", R.drawable.ic_bluetooth, listOf(BT)))
 
-    add(PermEntry("mic", G_MEDIA, "Microphone", "Use this phone as a PC microphone", R.drawable.ic_mic,
-        granted(context, Manifest.permission.RECORD_AUDIO), listOf(Manifest.permission.RECORD_AUDIO)))
-    add(PermEntry("camera", G_MEDIA, "Camera", "When a PC asks to use this phone's camera", R.drawable.ic_camera,
-        granted(context, Manifest.permission.CAMERA), listOf(Manifest.permission.CAMERA)))
-    add(PermEntry("photos", G_MEDIA, "Photos", "Send new screenshots, and browse your photos from your PCs", R.drawable.ic_file,
-        ScreenshotWatcher.hasPermission(context), listOf(ScreenshotWatcher.permission)))
+    add(PermSpec("mic", G_MEDIA, "Microphone", "Use this phone as a PC's microphone. Without it, that can't start.",
+        R.drawable.ic_mic, listOf(Manifest.permission.RECORD_AUDIO)))
+    add(PermSpec("camera", G_MEDIA, "Camera", "Scan the pairing code, and use this phone as a PC's camera when you say yes. Without it, neither.",
+        R.drawable.ic_camera, listOf(Manifest.permission.CAMERA)))
+    add(PermSpec("photos", G_MEDIA, "Photos", "Send new screenshots, browse your photos from a PC. Without it, both stay off.",
+        R.drawable.ic_file, listOf(if (sdk >= 33) IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE)))
     // PROTOCOL 45: videos too, for "Share photos with"
-    if (Build.VERSION.SDK_INT >= 33) add(PermEntry("videos", G_MEDIA, "Videos", "Browse your videos from your PCs", R.drawable.ic_file,
-        granted(context, Manifest.permission.READ_MEDIA_VIDEO), listOf(Manifest.permission.READ_MEDIA_VIDEO)))
+    if (sdk >= 33) add(PermSpec("videos", G_MEDIA, "Videos", "Browse your videos from a PC. Without it, photos only.",
+        R.drawable.ic_file, listOf(VIDEO)))
 
-    add(PermEntry("contacts", G_PEOPLE, "Contacts", "Caller names, and “call mom” from a PC's palette", R.drawable.ic_phone,
-        granted(context, Tel.CONTACTS), listOf(Tel.CONTACTS)))
-    add(PermEntry("calendar", G_PEOPLE, "Calendar", "Your next meetings on your PCs", R.drawable.ic_bell,
-        PhoneCalendar.hasPermission(context), listOf(Manifest.permission.READ_CALENDAR)))
+    add(PermSpec("contacts", G_PEOPLE, "Contacts", "Caller names, and calling a contact from a PC. Without it, numbers only.",
+        R.drawable.ic_phone, listOf(Tel.CONTACTS)))
+    add(PermSpec("calendar", G_PEOPLE, "Calendar", "Your next meetings on your PCs. Without it, they can't show.",
+        R.drawable.ic_bell, listOf(Manifest.permission.READ_CALENDAR)))
+}
 
+/** Rows Android 13+ restricts for sideloaded apps ("Allow restricted settings"). */
+private val RESTRICTED = setOf("sms", "call_log", "listener")
+
+/** Flags of the older one-off asks (Bluetooth and notifications on Home), read as "asked" so they don't show as new. */
+private val LEGACY_ASKED = mapOf("bluetooth" to "bt_asked", "notifications" to "notif_asked")
+
+private fun isGranted(context: Context, id: String, perms: List<String>): Boolean = when (id) {
+    "notifications" -> Notifier.canPost(context)
+    "battery" -> context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
+    "listener" -> OrbitNotificationListener.isEnabled(context)
+    "full_screen" -> LeftBehindHealth.fullScreenAllowed(context)
+    "dnd" -> PhoneControls.dndAccess(context)
+    "location" -> Locator.hasPermission(context)
+    "bg_location" -> Locator.hasBackground(context)
+    "bluetooth" -> BluetoothCollector.hasPermission(context)
+    "photos" -> ScreenshotWatcher.hasPermission(context)
+    "calendar" -> PhoneCalendar.hasPermission(context)
+    else -> perms.all { granted(context, it) }
+}
+
+/** Every permission / special access that applies on this phone and Android version, with its current state. */
+internal fun permissionEntries(context: Context): List<PermEntry> {
+    val prefs = UiPrefs.get(context)
+    return permissionCatalog(Build.VERSION.SDK_INT, Tel.hasFeature(context)).map { s ->
+        val asked = prefs.flag("perm_asked:${s.id}") || LEGACY_ASKED[s.id]?.let(prefs::flag) == true
+        PermEntry(s, isGranted(context, s.id, s.perms), asked, s.perms.isNotEmpty() && prefs.flag("perm_blocked:${s.id}"))
+    }
 }
 
 /** Opens the system page of special access [id]. */
@@ -170,12 +225,14 @@ private fun openSpecial(context: Context, id: String) {
 }
 
 /**
- * Asking for one permission row, shared by the Permissions screen and onboarding's checklist (ONBOARDING 4). Special
- * access opens its system page; a runtime permission Android no longer prompts for goes to App info.
+ * Asking for one permission row, shared by the Permissions page and in-context asks (adding a Bluetooth device).
+ * Special access opens its system page; a runtime permission Android no longer prompts for opens Android's settings
+ * for Orbit (notifications: Orbit's notification settings, the rest: App info → Permissions).
  *
  * "Blocked" (Android no longer shows its prompt) is only known from a request's result: denied with no rationale
  * after a denial that had one (the second "Don't allow"), or twice in a row (the first may be a dismissed prompt).
- * Persisted per permission: perm_denied:<id> = one such result, perm_blocked:<id> = send to App info.
+ * Persisted per permission: perm_asked:<id> = asked (or its page opened) at least once, perm_denied:<id> = one such
+ * result, perm_blocked:<id> = send to Android's settings.
  */
 internal class PermAsker(
     private val context: Context, private val activity: Activity?, private val prefs: UiPrefs,
@@ -188,7 +245,10 @@ internal class PermAsker(
     fun rationale(e: PermEntry) = activity != null &&
         e.perms.any { !granted(context, it) && ActivityCompat.shouldShowRequestPermissionRationale(activity, it) }
 
-    fun ask(list: List<PermEntry>) { asking = asking + list.associate { it.id to rationale(it) } }
+    fun ask(list: List<PermEntry>) {
+        list.forEach { prefs.setFlag("perm_asked:${it.id}") }
+        asking = asking + list.associate { it.id to rationale(it) }
+    }
 
     /** After a request came back: record refusals (see the class comment). */
     fun noteResults() {
@@ -205,22 +265,26 @@ internal class PermAsker(
         asking = emptyMap()
     }
 
-    /** Grant / Open / Allow on row [e]; runtime permissions go through [launch] (a RequestMultiplePermissions launcher). */
+    /** The row's one button; runtime permissions go through [launch] (a RequestMultiplePermissions launcher). */
     fun grant(e: PermEntry, launch: (Array<String>) -> Unit) {
         if (e.kind == PermPlan.Kind.SPECIAL) return openPage(e.id)
+        // Android stopped prompting ("Don't ask again", or a restricted setting): its settings, where it can still be allowed.
+        // Background location on Android 11+ always goes to a settings page, so it is simply asked again.
+        if (e.blocked && !rationale(e) && e.id != "bg_location") return openBlocked(e.id)
         gate.request(e.perms.toTypedArray()) { ok ->
             if (ok.isEmpty()) return@request // "Not now" on the disclosure: nothing asked, nothing recorded
-            // A request came back refused without its prompt ("Don't ask again", or a restricted setting): App info.
-            val blocked = prefs.flag("perm_blocked:${e.id}") && !rationale(e)
-            prefs.setFlag("perm_asked:${e.id}")
-            if (blocked && e.id != "bg_location") openAppInfo(context)
-            else { ask(listOf(e)); launch(ok) }
+            ask(listOf(e)); launch(ok)
         }
     }
 
-    /** The system page of special access [id]; notification access after its disclosure ([declined] on "Not now"). */
-    fun openPage(id: String, declined: () -> Unit = {}) =
-        if (id == "listener") gate.openNotificationAccess(declined) else openSpecial(context, id)
+    /** Android's settings for a runtime permission it no longer prompts for. */
+    private fun openBlocked(id: String) = if (id == "notifications") openNotificationSettings(context) else openAppInfo(context)
+
+    /** The system page of special access [id], noted as asked; notification access after its disclosure ([declined] on "Not now"). */
+    fun openPage(id: String, declined: () -> Unit = {}) {
+        if (id == "listener") gate.openNotificationAccess(declined) { prefs.setFlag("perm_asked:$id") }
+        else { prefs.setFlag("perm_asked:$id"); openSpecial(context, id) }
+    }
 }
 
 @Composable
@@ -247,16 +311,43 @@ internal fun rememberPermissionSummary(): Pair<Int, Int> {
     return remember(tick) { permissionEntries(context).let { l -> l.count { it.granted } to l.size } }
 }
 
-/** Full-screen Permissions over whatever opened it (onboarding, Quick start). */
+/** Full-screen Permissions over whatever opened it (onboarding's last page, Quick start). */
 @Composable
 fun PermissionsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        PermissionsScreen(vm, onDismiss)
+        PermissionsScreen(vm, onBack = onDismiss)
     }
 }
 
+/** Settings → Permissions; [focus]: a row id to scroll to and highlight (a feature's "Permissions" notice). */
 @Composable
-fun PermissionsScreen(vm: MainViewModel, onBack: () -> Unit) {
+fun PermissionsScreen(vm: MainViewModel, focus: String? = null, onBack: () -> Unit) {
+    val c = Orbit.colors
+    val context = LocalContext.current
+    val toast by vm.toast.collectAsStateWithLifecycle()
+    val (allowed, total) = rememberPermissionSummary()
+    Box(Modifier.fillMaxSize().background(c.bg)) {
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader("Permissions", "$allowed of $total allowed", onBack = onBack)
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                PermissionsBody(vm, focus, onBack)
+                DevicePermissions(vm)
+                Spacer(Modifier.height(8.dp))
+                Panel { SettingRow("App info", "Everything Android lists for Orbit", { openAppInfo(context) }, icon = R.drawable.ic_settings) }
+                Spacer(Modifier.height(48.dp))
+                Spacer(Modifier.navigationBarsPadding())
+            }
+        }
+        ToastHost(toast, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+    }
+}
+
+/**
+ * The page's content, shared by first run and Settings (the caller scrolls it): the privacy card, Allow all, one row
+ * per permission. [onBack]: Back while no Allow all walk runs (null: Back isn't handled here).
+ */
+@Composable
+internal fun PermissionsBody(vm: MainViewModel, focus: String? = null, onBack: (() -> Unit)? = null) {
     val c = Orbit.colors
     val context = LocalContext.current
     val prefs = remember { UiPrefs.get(context) }
@@ -264,14 +355,20 @@ fun PermissionsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val resume = rememberResumeTick()
     val entries = remember(tick, resume) { permissionEntries(context) }
     val plan = entries.map { it.plan }
-    val toast by vm.toast.collectAsStateWithLifecycle()
 
-    // Grant all: ids asked during this walk (a refusal isn't asked again), and the special page waiting for the user.
+    // Allow all: ids asked during this walk (a refusal isn't asked again), and the special page waiting for the user.
     var walking by rememberSaveable { mutableStateOf(false) }
     var tried by rememberSaveable { mutableStateOf(listOf<String>()) }
     var pendingPage by rememberSaveable { mutableStateOf<String?>(null) }
+    var leaves by rememberSaveable { mutableStateOf(false) }
+    val stop = { walking = false; pendingPage = null; tried = emptyList() }
 
     val asker = rememberPermAsker()
+    TurnOnModules(vm, entries)
+    // Allowed in Android's settings since: Android prompts again if it is ever turned off, so forget the refusals.
+    LaunchedEffect(entries) {
+        entries.filter { it.granted && it.blocked }.forEach { prefs.clearFlag("perm_denied:${it.id}"); prefs.clearFlag("perm_blocked:${it.id}") }
+    }
 
     val afterGrant: () -> Unit = {
         asker.noteResults()
@@ -285,21 +382,19 @@ fun PermissionsScreen(vm: MainViewModel, onBack: () -> Unit) {
         walkNext()
     }
     walkNext = {
-        val list = permissionEntries(context).map { it.plan }
-        when (val s = PermPlan.next(list, tried.toSet())) {
+        val list = permissionEntries(context)
+        when (val s = PermPlan.next(list.map { it.plan }, tried.toSet())) {
             null -> {
-                walking = false; pendingPage = null; tried = emptyList()
-                val left = PermPlan.missing(list)
-                vm.toast(if (left == 0) "Everything is allowed" else "$left not allowed · tap Grant to try again", left == 0)
+                stop()
+                val left = list.count { !it.granted }
+                vm.toast(if (left == 0) "Everything is allowed" else "$left not allowed · you can allow them any time here", left == 0)
             }
             is PermPlan.Step.Runtime -> {
                 tried = tried + s.ids
-                // Sensitive groups show their disclosure first; "Not now" drops them from this prompt (an empty
-                // prompt comes straight back, so the walk goes on).
+                // Sensitive groups show their disclosure first; "Not now" drops them from this request (an empty
+                // request comes straight back, so the walk goes on).
                 asker.gate.request(s.perms.toTypedArray()) { ok ->
-                    val asked = permissionEntries(context).filter { it.id in s.ids && it.perms.any { p -> p in ok } }
-                    asked.forEach { prefs.setFlag("perm_asked:${it.id}") }
-                    asker.ask(asked)
+                    asker.ask(list.filter { it.id in s.ids && it.perms.any { p -> p in ok } })
                     walkLauncher.launch(ok)
                 }
             }
@@ -315,79 +410,200 @@ fun PermissionsScreen(vm: MainViewModel, onBack: () -> Unit) {
 
     val grant: (PermEntry) -> Unit = { e -> asker.grant(e) { single.launch(it) } }
 
-    BackHandler { if (walking) { walking = false; pendingPage = null; tried = emptyList() } else onBack() }
+    BackHandler(enabled = walking || onBack != null) { if (walking) stop() else onBack?.invoke() }
 
-    Box(Modifier.fillMaxSize().background(c.bg)) {
-        Column(Modifier.fillMaxSize()) {
-            val allowed = entries.count { it.granted }
-            ScreenHeader("Permissions", "$allowed of ${entries.size} allowed", onBack = onBack)
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 48.dp),
-            ) {
-                item(key = "all") {
-                    val left = PermPlan.missing(plan)
-                    Panel {
-                        val page = pendingPage?.let { id -> entries.firstOrNull { it.id == id } }
-                        when {
-                            walking && page != null -> {
-                                SettingRow("Next: ${page.title}", "Orbit opens the system page. Turn Orbit on there, then come back.", icon = page.icon)
-                                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    PrimaryButton("Open", {
-                                        tried = tried + page.id
-                                        asker.openPage(page.id) { pendingPage = null; walkNext() }
-                                    }, Modifier.weight(1f))
-                                    GhostButton("Skip", { tried = tried + page.id; pendingPage = null; walkNext() }, Modifier.weight(1f))
-                                }
-                                Row(Modifier.padding(start = 4.dp, bottom = 4.dp)) {
-                                    TextBtn("Stop", { walking = false; pendingPage = null; tried = emptyList() }, c.muted)
-                                }
-                            }
-                            left == 0 -> SettingRow("Everything is allowed", "Orbit can do all it does on this phone", icon = R.drawable.ic_check)
-                            else -> {
-                                SettingRow("Grant all", "$left to allow · asks for each in turn; skip what you don't use", icon = R.drawable.ic_key)
-                                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-                                    PrimaryButton("Grant all", { walking = true; tried = emptyList(); walkNext() }, Modifier.fillMaxWidth(), busy = walking)
-                                }
-                            }
+    val target = remember(focus) { focus?.let { id -> entries.firstOrNull { it.id == id }?.let { SettingTarget(it.title, 1) } } }
+    CompositionLocalProvider(LocalSettingTarget provides target) {
+        Column(Modifier.fillMaxWidth()) {
+            PrivacyCard { leaves = true }
+            Spacer(Modifier.height(12.dp))
+            Panel {
+                val page = pendingPage?.let { id -> entries.firstOrNull { it.id == id } }
+                val steps = PermPlan.askable(plan)
+                when {
+                    walking && page != null -> {
+                        SettingRow(
+                            "Next: ${page.title}",
+                            if (page.spec.dialog) "Android asks in a dialog of its own." else "Orbit opens Android's settings. Turn Orbit on there, then come back here.",
+                            icon = page.spec.icon,
+                        )
+                        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PrimaryButton(if (page.spec.dialog) "Allow" else "Open Settings", {
+                                tried = tried + page.id
+                                asker.openPage(page.id) { pendingPage = null; walkNext() }
+                            }, Modifier.weight(1f))
+                            GhostButton("Skip", { tried = tried + page.id; pendingPage = null; walkNext() }, Modifier.weight(1f))
                         }
+                        Row(Modifier.padding(start = 4.dp, bottom = 4.dp)) { TextBtn("Stop", stop, c.muted) }
                     }
-                    if (Build.VERSION.SDK_INT >= 33) Hint("SMS, call log or notification access refused without asking? Sideloaded apps need App info → ⋮ → Allow restricted settings first.")
-                }
-                entries.groupBy { it.group }.forEach { (group, rows) ->
-                    item(key = "g:$group") {
-                        Column {
-                            SectionLabel(group)
-                            Panel {
-                                rows.forEachIndexed { i, e ->
-                                    if (i > 0) Divider()
-                                    val waiting = e.after?.let { a -> entries.firstOrNull { it.id == a }?.granted == false } == true
-                                    SettingRow(
-                                        e.title, if (e.granted) e.why else if (waiting) "Allow ${entries.first { it.id == e.after }.title} first" else e.why,
-                                        icon = e.icon, subtitleColor = c.muted,
-                                    ) {
-                                        when {
-                                            e.granted -> Tag("Allowed", c.live)
-                                            waiting -> Tag("Off", c.muted)
-                                            else -> TextBtn(if (e.kind == PermPlan.Kind.SPECIAL) "Open" else "Grant", { grant(e) })
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                item(key = "devices") { DevicePermissions(vm) }
-                item(key = "end") {
-                    Column {
+                    entries.all { it.granted } -> SettingRow("Everything is allowed", "Orbit can do all it does on this phone", icon = R.drawable.ic_check)
+                    steps == 0 -> SettingRow(
+                        "Nothing left to ask", "What's still off is off in Android's settings: Open Settings on its row.", icon = R.drawable.ic_check,
+                    )
+                    else -> Column(Modifier.padding(12.dp)) {
+                        PrimaryButton("Allow all", { walking = true; tried = emptyList(); walkNext() }, Modifier.fillMaxWidth(), busy = walking)
                         Spacer(Modifier.height(8.dp))
-                        Panel { SettingRow("App info", "Everything Android lists for Orbit", { openAppInfo(context) }, icon = R.drawable.ic_settings) }
-                        Spacer(Modifier.navigationBarsPadding())
+                        Text(
+                            "Asks for each one in turn. Skip anything you won't use. All optional: pairing and your devices work without them.",
+                            style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
+            }
+            // Android 13+ greys these out for sideloaded apps until "Allow restricted settings": said once one was refused.
+            if (Build.VERSION.SDK_INT >= 33 && entries.any { it.id in RESTRICTED && it.asked && !it.granted }) {
+                Hint("SMS, call log or notification access refused without asking? Sideloaded apps need App info → ⋮ → Allow restricted settings first.")
+            }
+            entries.groupBy { it.spec.group }.forEach { (group, rows) ->
+                SectionLabel(group)
+                Panel {
+                    rows.forEachIndexed { i, e ->
+                        if (i > 0) Divider()
+                        PermRow(e, entries) { grant(e) }
                     }
                 }
             }
         }
-        ToastHost(toast, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+    }
+    if (leaves) LeavesScreen { leaves = false }
+}
+
+/**
+ * Granting the permissions of a module that is off (SMS or Phone → Calls & SMS, notification access → Notifications)
+ * on this page turns the module on: the user just allowed exactly what it shares, after its disclosure. Only for a
+ * change seen here (not granted → granted), so a module turned off later stays off.
+ */
+@Composable
+private fun TurnOnModules(vm: MainViewModel, entries: List<PermEntry>) {
+    val context = LocalContext.current
+    val before = remember { mutableStateMapOf<String, Boolean>() }
+    LaunchedEffect(entries) {
+        val now = entries.associate { it.id to it.granted }
+        val newly = now.filter { (id, on) -> on && before[id] == false }.keys
+        before.putAll(now)
+        if (newly.isEmpty()) return@LaunchedEffect
+        val s = OrbitSettings.get(context).data.first()
+        val modules = buildList {
+            if (("sms" in newly || "phone" in newly) && !s.moduleOn(Modules.CALLS)) add(Modules.CALLS to "Calls & SMS")
+            if ("listener" in newly && !s.moduleOn(Modules.NOTIFICATIONS)) add(Modules.NOTIFICATIONS to "Notifications")
+        }
+        modules.forEach { (id, _) -> vm.setModule(id, true) }
+        if (modules.isNotEmpty()) vm.toast("${modules.joinToString(" and ") { it.second }} on · turn off in Settings → Calls & notifications")
+    }
+}
+
+/** One permission: what it's for, its state, and its one button. */
+@Composable
+private fun PermRow(e: PermEntry, all: List<PermEntry>, onAction: () -> Unit) {
+    val c = Orbit.colors
+    val plans = all.map { it.plan }
+    val state = PermPlan.state(e.plan)
+    val action = PermPlan.action(e.plan, plans)
+    val (label, color) = when {
+        action == PermPlan.Action.WAIT -> "Allow ${all.first { it.id == e.spec.after }.title} first" to c.muted
+        state == PermPlan.State.ALLOWED -> state.label to c.live
+        state == PermPlan.State.NOT_ALLOWED -> state.label to c.warn
+        else -> state.label to c.muted
+    }
+    Row(Modifier.fillMaxWidth().then(settingHighlight(e.title)).padding(start = 16.dp, end = 8.dp, top = 12.dp)) {
+        Glyph(e.spec.icon, c.muted, 20.dp, Modifier.padding(top = 2.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(e.title, style = MaterialTheme.typography.titleSmall, color = c.text, modifier = Modifier.padding(end = 8.dp))
+            Text(e.spec.why, style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(end = 8.dp))
+            Row(Modifier.fillMaxWidth().heightIn(min = if (action.label != null) 48.dp else 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+                Spacer(Modifier.width(8.dp))
+                Text(label, style = MaterialTheme.typography.labelMedium, color = color, modifier = Modifier.weight(1f))
+                action.label?.let { TextBtn(it, onAction) }
+            }
+        }
+    }
+}
+
+/** The privacy line (the same words on Orbit for Android, iPhone and Mac), its one exception sentence and the details link. */
+@Composable
+internal fun PrivacyCard(onDetails: () -> Unit) {
+    val c = Orbit.colors
+    Panel {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp)) {
+            Glyph(R.drawable.tour_shield, c.live, 22.dp, Modifier.padding(top = 2.dp))
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(PRIVACY_LINE, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = c.text)
+                Spacer(Modifier.height(6.dp))
+                Text(PRIVACY_EXCEPTIONS, style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+        }
+        Row(Modifier.padding(start = 40.dp, bottom = 4.dp)) { TextBtn("What leaves this device", onDetails) }
+    }
+}
+
+internal const val PRIVACY_LINE =
+    "Your data stays on your own devices, inside your Tailscale network or home Wi-Fi (or over Bluetooth between them). " +
+        "Nothing is sent to us or shared with anyone else."
+internal const val PRIVACY_EXCEPTIONS =
+    "The exceptions: this phone's location comes from Android's location service (Google's, on phones with Google services), " +
+        "Android sends crash reports if you allowed it, " +
+        "and what you send to an AI agent on your PC goes wherever that agent sends it."
+
+/** "What leaves this device": the short list from docs/TRANSPARENCY.md (Android app). */
+internal val LEAVES: List<Triple<Int, String, String>> = listOf(
+    Triple(R.drawable.ic_pc, "Your own devices",
+        "Notifications, texts, calls, files, clipboard, battery and (if you allow it) location go only to the PCs and " +
+            "phones you paired: over Tailscale (encrypted by WireGuard), your home Wi-Fi (TLS with a key pinned at " +
+            "pairing) or Bluetooth between them. On your home Wi-Fi, Orbit announces itself so your devices find each other. " +
+            "Orbit has no servers, no analytics, no ads and no tracking."),
+    Triple(R.drawable.ic_globe, "Tailscale",
+        "Tailscale's service connects your devices and relays traffic it can't send directly. That traffic stays " +
+            "end-to-end encrypted: Tailscale can't read it. Tailscale's own privacy policy applies to your account."),
+    Triple(R.drawable.ic_map_pin, "Location",
+        "Locate and left-behind alerts ask Android for this phone's location. On phones with Google services, Android's " +
+            "location service is Google's and follows Google's own terms. Orbit sends nothing to Google itself, and " +
+            "the QR scanner works on this phone alone."),
+    Triple(R.drawable.ic_sparkles, "AI agents on your PC",
+        "Answers and messages you send to an AI agent on your PC (Claude Code, Codex …) go to that agent, which may " +
+            "send them to its provider (for Claude, Anthropic). Without an agent, nothing goes anywhere."),
+    Triple(R.drawable.ic_alert, "Crash reports",
+        "Orbit has none of its own. If you let Android share usage & diagnostics, Android reports any app's crashes " +
+            "to Google, and for the Google Play version Google shows the developer the crash (where in the code, " +
+            "phone model, Android version), not your data."),
+    Triple(R.drawable.ic_external, "Links you open",
+        "The Play Store, Tailscale's download page, a map of a location or Find Hub open in their own app or your " +
+            "browser, only when you tap them."),
+    Triple(R.drawable.ic_refresh, "Updates",
+        "Orbit never checks for updates and downloads nothing from the internet. Google Play updates the Play " +
+            "version; the GitHub version you update by hand."),
+)
+
+/** The full-screen details behind "What leaves this device". */
+@Composable
+private fun LeavesScreen(onClose: () -> Unit) {
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val c = Orbit.colors
+        BackHandler(onBack = onClose)
+        Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().navigationBarsPadding()) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp)) {
+                Text("What leaves this device", style = MaterialTheme.typography.headlineSmall, color = c.text, modifier = Modifier.semantics { heading() })
+                Spacer(Modifier.height(8.dp))
+                Text(PRIVACY_LINE, style = MaterialTheme.typography.bodyMedium, color = c.muted)
+                Spacer(Modifier.height(20.dp))
+                Panel {
+                    LEAVES.forEachIndexed { i, (icon, title, text) ->
+                        if (i > 0) Divider()
+                        Fact(icon, title, text)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "The full list, for Orbit on every device: docs/TRANSPARENCY.md in Orbit's source code.",
+                    style = MaterialTheme.typography.bodySmall, color = c.faint, modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+                PrimaryButton("Done", onClose, Modifier.fillMaxWidth())
+            }
+        }
     }
 }
 
@@ -445,7 +661,7 @@ private fun DevicePermissions(vm: MainViewModel) {
                     }
                 }
             }
-            if (s.agents.isNotEmpty()) Hint("What a PC allows this phone is set on that PC: Orbit → Settings → Devices → this phone. Each PC asks before starting your mic or camera unless you chose Always allow.")
+            if (s.agents.isNotEmpty()) Hint("What a PC allows this phone is set on that PC: Orbit → Settings → Paired devices → this phone. Each PC asks before starting your mic or camera unless you chose Always allow.")
             phones.phones.forEachIndexed { i, p ->
                 if (i > 0 || s.agents.isNotEmpty()) Divider()
                 SettingRow(p.name, "What ${p.name} may do on this phone", icon = R.drawable.ic_phone)

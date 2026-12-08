@@ -9,12 +9,13 @@
   import { fade, slide } from 'svelte/transition';
   import HoldButton from './HoldButton.svelte';
   import Icon from './Icon.svelte';
+  import IslandLook from './IslandLook.svelte';
   import PairCode from './PairCode.svelte';
   import QuietRows from './QuietRows.svelte'; // quiet hours and pause for pop-ups (PROTOCOL 33)
   import Sheet from './Sheet.svelte';
   import DevFlowSettings from './DevFlowSettings.svelte'; // --- developer flow (PROTOCOL 28) ---
+  import VoiceSettings from './VoiceSettings.svelte'; // voice commands (PROTOCOL 49)
   import ClipSettings from './ClipSettings.svelte'; // PROTOCOL 27
-  import MqttSettings from './MqttSettings.svelte'; // Home Assistant bridge (PROTOCOL 30)
   import ScreenshotSettings from './ScreenshotSettings.svelte'; // PROTOCOL 29
   import PermsSettings from './PermsSettings.svelte'; // every permission of every paired device, OS permissions
   import LeaveSettings from './LeaveSettings.svelte'; // leave prep
@@ -26,17 +27,17 @@
   import { lockModeOf } from '../lib/boot';
   import { normCode, validNewPin } from '../lib/core';
   import { cleanDevices } from '../lib/events';
-  import { KIND_ICON, KIND_LABEL, TRUST_TEXT, ago, kindIcon, nameOf, trustHint } from '../lib/devices';
+  import { KIND_ICON, KIND_LABEL, TRUST_TEXT, ago, kindIcon, nameOf, pairedTitle, trustHint } from '../lib/devices';
   import { hotkeyKeys } from '../lib/host';
   import { setQuickKey } from '../lib/palette.svelte'; // the palette's "opens this from anywhere"
   import { levelOf, loadPaired, pairedState, renamePaired, revoke, setTrust } from '../lib/paired.svelte';
   import { host, session } from '../lib/session.svelte';
-  import { allowLan, applyConfig, byId, devices, live, loadDevices, mods, now, selfId } from '../lib/store.svelte';
-  import { LAYOUTS, LAYOUT_NOTES, OPENINGS, RING_CHOICES, RING_SAID, SIDES, WIDTHS, SIDE_TITLES, dndNote, islandOf, mediaNote, snoozeText, ringChoice, ringPatch, snoozeUntil, syncDevices, syncOf, type SnoozeKind } from '../lib/sync';
+  import { allowLan, applyConfig, byId, devices, live, loadDevices, mods, now, openUrl, selfId } from '../lib/store.svelte';
+  import { RING_CHOICES, RING_SAID, SIDES, SIDE_TITLES, dndNote, islandOf, mediaNote, snoozeText, ringChoice, ringPatch, snoozeUntil, syncDevices, syncOf, type SnoozeKind } from '../lib/sync';
   import { openGuide, openSheet, reduced, toast, ui } from '../lib/ui.svelte';
   import type { Config, Device, Paired } from '../lib/types';
   import { PALETTES, applyTheme, paletteColor, sysAccent, themeOf, type ThemeMode } from '../lib/theme.svelte'; // PROTOCOL 34
-  import { CATS, DEFAULT_CAT, GROUPS, catOf, searchSettings, settingsItems, trustedWith } from '../lib/settings';
+  import { CATS, DEFAULT_CAT, GROUPS, catOf, labelled, lanPCCode, reflowText, searchSettings, settingsItems, trustedWith, withoutNetwork } from '../lib/settings';
   import { MAX_POPUP_APPS, popupsOf, type Popups } from '../lib/popups'; // PROTOCOL 33
   import { MAX_ALLOW_APPS, filterApps, focusPrefsOf, meetingOf, normFocusApps, type FocusApp, type FocusPrefs } from '../lib/timers'; // --- meeting reminders + focus (PROTOCOL 25) ---
 
@@ -76,6 +77,24 @@
     await put({ lan: { ...lan, networks: trustedWith(lan.networks, n, conn?.lan?.legacy) } }, 'Network trusted');
     refreshConn();
   }
+  // several home networks (PROTOCOL 20.1): "Trust this network" adds the current one; each can get a label or go
+  let netEdit = $state(''), netLabel = $state('');
+  async function labelNetwork(e: SubmitEvent, n: string) {
+    e.preventDefault();
+    const lan = cfg!.lan!;
+    await put({ lan: { ...lan, labels: labelled(lan.labels, n, netLabel) } }, 'Network renamed');
+    netEdit = '';
+    refreshConn();
+  }
+  async function forgetNetwork(n: string) {
+    const lan = cfg!.lan!;
+    await put({ lan: { ...lan, ...withoutNetwork(lan.networks, lan.labels, n) } }, 'Network removed');
+    refreshConn();
+  }
+  async function setHomeOn(on: boolean) {
+    await put({ lan: { ...cfg!.lan!, enabled: on, ...(on ? {} : { full: false }) } }, on ? 'Home network on' : 'Home network off');
+    refreshConn();
+  }
   const m = $derived(mods());
   const hotkey = $derived(shell?.supported && shell.hotkeyOn && !shell.hotkeyError ? hotkeyKeys(shell.hotkey) : []);
   // ---- quick search: the launcher window a global hotkey opens over any app (PROTOCOL 23.4, shell.go) ----
@@ -109,7 +128,6 @@
     ring === 'taskbar' ? 'Orbit’s taskbar icon becomes the ring, with an arc per device. Point at it to see levels. Windows only.'
     : ring === 'off' ? 'No battery ring anywhere.'
     : !isl.media ? 'Shows on the media island, which is off.'
-    : isl.layout === 'classic' ? 'Shows at the island’s right in the Minimal and Compact layouts.'
     : 'One ring at the island’s right, with an arc per device: phones, this PC, earbuds. Point at it to see levels.');
   const snz = $derived(snoozeText(isl.snoozeUntil, new Date(now())));
   const syncDevs = $derived(syncDevices(devices(), selfId()));
@@ -185,13 +203,14 @@
   }
 
   // ---- other PCs ----
+  // id "" = a PC on the home network: the 16-character code finds it and checks its key (PROTOCOL 20.1b)
   async function pairAgent(e: SubmitEvent, id: string) {
     e.preventDefault();
-    const code = normCode(agentCode);
-    if (!code) { agentMsg = 'Enter the 8-character code, like ABCD-EFGH.'; return; }
+    const code = id ? normCode(agentCode) : lanPCCode(agentCode);
+    if (!code) { agentMsg = id ? 'Enter the 8-character code, like ABCD-EFGH.' : 'Enter the 16-character code, like ABCD-EFGH-JKMN-PQRS.'; return; }
     agentBusy = true;
     try {
-      const dv = await post('/api/pair/agent', { id, code }, { timeout: 15000 });
+      const dv = await post('/api/pair/agent', id ? { id, code } : { code }, { timeout: 15000 });
       toast(`Paired with ${dv.name || 'that PC'}`);
       pairWith = '';
       agentCode = '';
@@ -214,7 +233,7 @@
     session.lockMode = lockModeOf(cfg.lock?.mode);
     if (body.pin) session.mustChangePin = false;
     lockEdit = '';
-    toast(session.lockMode ? (body.pin ? 'PIN saved' : 'App lock on') : 'App lock off');
+    toast(session.lockMode ? (body.pin ? 'PIN saved' : 'Orbit lock on') : 'Orbit lock off');
   }
   async function setLock(v: string) {
     if (v === (lockEdit || lockMode)) return;
@@ -300,7 +319,7 @@
     go(h.cat.id, h.items[0]?.anchor || '');
   }
   function navVal(id: string) { // the narrow list shows a few current values, like a phone's settings
-    if (id === 'paired') return pairedState.list ? String(pairedState.list.length) : '';
+    if (id === 'paired') return !pairedState.list ? '' : pairedState.list.length ? String(pairedState.list.length) : 'None';
     if (id === 'privacy') return !priv.v ? '' : priv.v.paused ? 'Paused' : priv.v.on ? 'On' : 'Off';
     if (id === 'lock') return !cfg ? '' : lockMode === 'pin' ? 'PIN' : lockMode === 'hello' ? host.helloShort : 'Off';
     if (id === 'look') return th.mode === 'system' ? 'System' : th.mode === 'dark' ? 'Dark' : 'Light';
@@ -339,6 +358,16 @@
       if (to !== c) setTimeout(() => go(c, to), 120); // after the sheet slides in
     });
   });
+  // About → Open-source licences: the third-party notices and the GPL, embedded in the agent (GET /api/app/licences).
+  const SOURCE_URL = 'https://github.com/pyANSH/Orbit';
+  // About → Privacy: the privacy page in the repository (PRIVACY.md).
+  const PRIVACY_URL = 'https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md';
+  let licences = $state<{ notices: string; licence: string } | null>(null), licShown = $state<'notices' | 'licence' | null>(null);
+  async function showLicence(which: 'notices' | 'licence') {
+    if (licShown === which) { licShown = null; return; }
+    try { licences ??= await api<{ notices: string; licence: string }>('/api/app/licences'); licShown = which; }
+    catch (e) { toast((e as ApiError).message, { error: true }); }
+  }
 </script>
 
 {#snippet sw(on: boolean, label: string, onchange: (v: boolean) => void, disabled = false)}
@@ -406,8 +435,8 @@
             {:else if shown === 'ai'}<AgentSettings />
             {:else if shown === 'conn'}{@render connections()}
             {:else if shown === 'integrations'}
-              <MqttSettings /><!-- Home Assistant (MQTT) bridge (PROTOCOL 30) -->
-              <DevFlowSettings /><!-- developer flow (PROTOCOL 28): shared ports, Downloads watch -->
+              <VoiceSettings /><!-- voice commands (PROTOCOL 49) -->
+              <DevFlowSettings /><!-- developer flow (PROTOCOL 28): Downloads watch -->
             {:else if shown === 'labs'}{@render labs()}
             {:else if shown === 'about'}{@render about()}
             {/if}
@@ -471,13 +500,13 @@
         {/each}
       </div>
     </div>
-    <div class="row pal" id="s-colour"><span class="grow">Colour<small>{th.palette === 'system' ? `Follows the ${host.mac ? 'macOS' : 'Windows'} accent colour.` : th.palette === 'mono' ? 'Orbit’s own black and white.' : PALETTES.find((p) => p.id === th.palette)?.label}</small></span>
+    <div class="row pal" id="s-colour"><span class="grow">Colour<small>{th.palette === 'system' ? `Follows the ${host.osName} accent colour.` : th.palette === 'mono' ? 'Orbit’s own black and white.' : PALETTES.find((p) => p.id === th.palette)?.label}</small></span>
       <div class="sw-row" role="radiogroup" aria-label="Accent colour">
         {#each PALETTES as p (p.id)}
           {@const c = p.id === 'system' ? sysAccent.color : p.color}
           {#if p.id !== 'system' || c}
             <button type="button" role="radio" class="swatch press" class:mono={p.id === 'mono'} aria-checked={th.palette === p.id}
-              aria-label={p.id === 'system' ? `${host.mac ? 'macOS' : 'Windows'} accent` : p.label} title={p.id === 'system' ? `${host.mac ? 'macOS' : 'Windows'} accent` : p.label}
+              aria-label={p.id === 'system' ? `${host.osName} accent` : p.label} title={p.id === 'system' ? `${host.osName} accent` : p.label}
               style:--c={c || null} onclick={() => setTheme({ palette: p.id }, `${p.id === 'system' ? 'System' : p.label} colour`)}>
               {#if p.id === 'system'}<Icon name={host.mac ? 'laptop' : 'monitor'} size={12} />{/if}
             </button>
@@ -528,7 +557,7 @@
 {#snippet pair()}
   <div class="group" id="s-pair"><PairCode auto={ui.sheetArg === 'pair'} /></div>
   {#if agents?.length}
-    <h3 class="label" id="s-agents">Other PCs on your tailnet</h3>
+    <h3 class="label" id="s-agents">Other PCs on your Tailscale network</h3>
     <div class="group">
       {#each agents as g (g.id)}
         <div class="row">
@@ -547,13 +576,21 @@
       {/each}
     </div>
   {:else if agentErr}<p class="hint">{agentErr}</p>{/if}
+  <h3 class="label" id="s-agents-lan">Pair with a PC on your home network</h3>
+  <div class="group">
+    <form class="row pf" onsubmit={(e) => pairAgent(e, '')}>
+      <input class="input mono" bind:value={agentCode} onfocus={() => { if (pairWith) { pairWith = ''; agentCode = ''; agentMsg = ''; } }} maxlength="24" placeholder="ABCD-EFGH-JKMN-PQRS" aria-label="Code shown on the other PC" autocomplete="off" spellcheck="false" />
+      <button class="btn primary sm press" disabled={agentBusy}>{#if agentBusy}<span class="spin"></span>{/if}Pair</button>
+      <small class:err={!!agentMsg && !pairWith}>{(!pairWith && agentMsg) || 'No Tailscale needed. On the other PC, open Settings → Pair a device → Show pairing code, and type the longer code here. Both PCs must be on a trusted home network.'}</small>
+    </form>
+  </div>
 {/snippet}
 
 {#snippet paired()}
-  <h3 class="label first" id="s-paired">{pairedState.list ? `${pairedState.list.length} of ${pairedState.max} paired` : 'Paired'}</h3>
+  <h3 class="label first" id="s-paired">{pairedTitle(pairedState.list?.length ?? null, pairedState.max)}</h3>
   <div class="group">
     {#if !pairedState.list}<div class="row"><span class="spin"></span></div>
-    {:else if !pairedState.list.length}<div class="row"><small class="grow">Nothing is paired yet.</small><button type="button" class="btn sm primary press" onclick={() => go('pair')}><Icon name="qr" size={14} />Pair a device</button></div>{/if}
+    {:else if !pairedState.list.length}<div class="row"><small class="grow">Nothing is paired yet. Pair a phone or another PC to use it from here.</small><button type="button" class="btn sm primary press" onclick={() => go('pair')}><Icon name="qr" size={14} />Pair a device</button></div>{/if}
     {#each pairedState.list || [] as p (p.id)}
       {@const lv = levelOf(p)}
       <div class="pr">
@@ -621,7 +658,7 @@
     <div class="group" transition:slide={{ duration: ms(200) }}>
       <div class="row" id="s-popups-inorbit"><span class="grow">Notifications from other devices
         {#if pop.inOrbitOnly}<small>Your phones’ notifications stay in Orbit’s Notifications (bell, N) and off the island.</small><small>Texts, calls, codes and the apps below still pop up.</small>
-        {:else}<small>They pop up in {host.mac ? 'macOS' : 'Windows'} as set below.</small>{/if}</span>
+        {:else}<small>They pop up in {host.osName} as set below.</small>{/if}</span>
         <div class="seg" role="radiogroup" aria-label="Notifications from other devices">
           {#each [[false, 'Pop up'], [true, 'In Orbit only']] as const as [k, l] (l)}
             <button type="button" role="radio" aria-checked={pop.inOrbitOnly === k} onclick={() => setPopups({ inOrbitOnly: k }, k ? 'Notifications from other devices stay in Orbit' : 'Notifications from other devices pop up')}>{l}</button>
@@ -629,11 +666,11 @@
         </div>
       </div>
       {#if !pop.inOrbitOnly}
-      <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Pop up in {host.mac ? 'macOS' : 'Windows'}
+      <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Pop up in {host.osName}
         {#if pop.mode === 'important'}<small>Calls, messages, alarms, reminders, codes and the apps below.</small><small>Everything else stays in Orbit’s Notifications (bell, N).</small>
         {:else if pop.mode === 'all'}<small>Every phone notification pops up.</small>
         {:else}<small>Nothing pops up. Everything stays in Orbit’s Notifications (bell, N).</small>{/if}</span>
-        <div class="seg" role="radiogroup" aria-label={`Phone notifications that pop up in ${host.mac ? 'macOS' : 'Windows'}`}>
+        <div class="seg" role="radiogroup" aria-label={`Phone notifications that pop up in ${host.osName}`}>
           {#each [['important', 'Important'], ['all', 'All'], ['none', 'None']] as const as [k, l] (k)}
             <button type="button" role="radio" aria-checked={pop.mode === k} onclick={() => setPopups({ mode: k }, k === 'important' ? 'Only important notifications pop up' : k === 'all' ? 'Every notification pops up' : 'Notifications stay in Orbit')}>{l}</button>
           {/each}
@@ -710,7 +747,7 @@
 <!-- the island: the media island first, then how it looks, where it sits, its cards, meetings -->
 {#snippet island()}
   <div class="group">
-    <div class="row" id="s-i-media"><Icon name="music" /><span class="grow">Show the media island<small>What’s playing on any of your devices, on top of {host.here}.</small><small>Drag it to the top or bottom of any screen.</small></span>{@render sw(isl.media, 'Show the media island', (v) => setIsland({ media: v }))}</div>
+    <div class="row" id="s-i-media"><Icon name="music" /><span class="grow">Show the island<small>What’s playing on any of your devices, cards and questions, on top of {host.here}.</small>{#if isl.media}<small>Drag it to the top or bottom of any screen.</small>{:else}<small>Off: calls still show in their own island; meetings, timers and questions come as notifications.</small>{/if}</span>{@render sw(isl.media, 'Show the island', (v) => setIsland({ media: v }))}</div>
     {#if isl.media}
       <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Include {host.here}<small>Also show media playing here.</small></span>{@render sw(isl.thisPc, `Include ${host.here}`, (v) => setIsland({ thisPc: v }))}</div>
       <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Pop up on new songs<small>Off: new songs don’t open it. Questions, calls, meetings and timers still do.</small></span>{@render sw(isl.popUp, 'Pop up on new songs', (v) => setIsland({ popUp: v }, v ? 'Pops up on new songs' : 'Opens only when you go to it'))}</div>
@@ -741,62 +778,28 @@
     {/if}
   </div>
 
-  {#if isl.media || !host.mac}
-    <h3 class="label" transition:slide={{ duration: ms(200) }}>Look</h3>
-    <div class="group" transition:slide={{ duration: ms(200) }}>
-      {#if isl.media && !host.mac}<!-- the Windows island's look; the Mac Island keeps its own -->
-        <div class="row" id="s-i-layout" transition:slide={{ duration: ms(200) }}><Icon name="grid" /><span class="grow">Layout<small>{LAYOUT_NOTES[isl.layout]}</small></span>
-          <div class="seg" role="radiogroup" aria-label="Island layout">
-            {#each LAYOUTS as k (k)}
-              {@const l = k[0].toUpperCase() + k.slice(1)}
-              <button type="button" role="radio" aria-checked={isl.layout === k} onclick={() => setIsland({ layout: k }, `Island layout: ${l}`)}>{l}</button>
-            {/each}
-          </div>
-        </div>
-      {/if}
-      {#if isl.media}
-        <div class="row" id="s-i-width" transition:slide={{ duration: ms(200) }}><span class="grow">Width<small>How wide the island opens. Wider fits long titles and answers.</small></span>
-          <div class="seg" role="radiogroup" aria-label="Island width">
-            {#each WIDTHS as k (k)}
-              {@const l = k[0].toUpperCase() + k.slice(1)}
-              <button type="button" role="radio" aria-checked={isl.width === k} onclick={() => setIsland({ width: k }, `Island width: ${l}`)}>{l}</button>
-            {/each}
-          </div>
-        </div>
-        <div class="row" id="s-i-shortcuts" transition:slide={{ duration: ms(200) }}><span class="grow">Shortcuts on the island<small>Your Home shortcuts as a row on the island, one click away.</small></span>{@render sw(isl.shortcuts, 'Shortcuts on the island', (v) => setIsland({ shortcuts: v }, v ? 'Shortcuts on the island' : 'Shortcuts off the island'))}</div>
-        {#if !host.mac && isl.layout !== 'classic'}
-          <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Floating shortcuts<small>Shows your shortcuts in a small pill beside the open island. Off: a row inside it.</small></span>{@render sw(isl.floatShortcuts, 'Floating shortcuts', (v) => setIsland({ floatShortcuts: v }, v ? 'Shortcuts float beside the island' : 'Shortcuts inside the island'))}</div>
-        {/if}
-      {/if}
-      {#if !host.mac}<!-- the battery ring: on the Windows island, or Orbit's tray icon becomes it (SYNC 2e) -->
-        <div class="row" id="s-i-batt"><Icon name="battery" /><span class="grow">Battery ring<small>{ringNote}</small>{#if ring === 'taskbar' && isl.media && isl.bar}<small>
-              The island’s bar has nothing to show now. <button type="button" class="link" onclick={() => setIsland({ bar: false }, 'Bar off · the island shows only for songs, questions, calls and timers')}>Hide the bar</button></small>{/if}</span>
-          <div class="seg" role="radiogroup" aria-label="Battery ring">
-            {#each RING_CHOICES as [k, l] (k)}
-              <button type="button" role="radio" aria-checked={ring === k} onclick={() => setIsland(ringPatch(k), RING_SAID[k])}>{l}</button>
-            {/each}
-          </div>
-        </div>
-        {#if isl.media}
-          <div class="row" id="s-i-bar" transition:slide={{ duration: ms(200) }}><span class="grow">Show the bar while tucked away<small>A small bar marks where the island waits at the screen’s edge.</small><small>Off: nothing stays on screen. New songs, questions, meetings, calls and timers still show.</small></span>{@render sw(isl.bar, 'Show the bar while tucked away', (v) => setIsland({ bar: v }, v ? 'Bar on' : 'Bar off'))}</div>
-        {/if}
-      {/if}
+  {#snippet ringRow()}<!-- the battery ring: on the Windows island, or Orbit's tray icon becomes it (SYNC 2e) -->
+    <div class="row" id="s-i-batt"><Icon name="battery" /><span class="grow">Battery ring<small>{ringNote}</small>{#if ring === 'taskbar' && isl.media && isl.bar}<small>
+          The island has nothing to show at rest now. <button type="button" class="link" onclick={() => setIsland({ rest: 'hidden', bar: false }, 'Island hidden at rest · it shows only for songs, questions, calls and timers')}>Hide it at rest</button></small>{/if}</span>
+      <div class="seg" role="radiogroup" aria-label="Battery ring">
+        {#each RING_CHOICES as [k, l] (k)}
+          <button type="button" role="radio" aria-checked={ring === k} onclick={() => setIsland(ringPatch(k), RING_SAID[k])}>{l}</button>
+        {/each}
+      </div>
     </div>
+  {/snippet}
+  {#if isl.media}<!-- the island's look (SYNC 2f), on Windows and the Mac -->
+    <IslandLook {isl} mac={host.mac} set={setIsland} ring={host.win ? ringRow : undefined} />
+  {:else if host.win}
+    <h3 class="label" transition:slide={{ duration: ms(200) }}>Look</h3>
+    <div class="group" transition:slide={{ duration: ms(200) }}>{@render ringRow()}</div>
   {/if}
 
   {#if isl.media}
     <h3 class="label" id="s-i-place" transition:slide={{ duration: ms(200) }}>Placement</h3>
     <div class="group" transition:slide={{ duration: ms(200) }}>
       <div class="row"><span class="grow">Open from the screen edge<small>Rest the mouse at the top edge to open it.</small></span>{@render sw(isl.reveal, 'Open from the screen edge', (v) => setIsland({ reveal: v }, v ? 'Opens from the screen edge' : 'Doesn’t open from the screen edge'))}</div>
-      {#if host.mac}<!-- the Mac Island's opening style and side; Windows ignores them -->
-        <div class="row"><span class="grow">Opening<small>How the island’s card grows open and folds closed. Swell is the default.</small></span>
-          <div class="seg" role="radiogroup" aria-label="Opening style">
-            {#each OPENINGS as k (k)}
-              {@const l = k[0].toUpperCase() + k.slice(1)}
-              <button type="button" role="radio" aria-checked={isl.opening === k} onclick={() => setIsland({ opening: k }, `Opening style: ${l}`)}>{l}</button>
-            {/each}
-          </div>
-        </div>
+      {#if host.mac}<!-- the Mac Island's side; Windows ignores it (how it opens is in Look → At rest, for both) -->
         <div class="row"><span class="grow">Position on the top edge<small>Where the island waits at the top of each display. Centre uses the notch if there is one.</small></span>
           <div class="seg" role="radiogroup" aria-label="Position on the top edge">
             {#each SIDES as k (k)}
@@ -832,13 +835,13 @@
         </div>
       </div>
     {/if}
-    <div class="row" id="s-i-timer"><Icon name="timer" /><span class="grow">Timer pill<small>While a timer, Pomodoro or focus runs, a small pill shows the time left.</small><small>Point at it for the timer’s buttons.</small></span>{@render sw(isl.timerPill, 'Timer pill', (v) => setIsland({ timerPill: v }, v ? 'Timer pill on' : 'Timer pill off'))}</div>
+    <div class="row" id="s-i-timer"><Icon name="timer" /><span class="grow">Timer pill<small>While a timer, focus timer or focus runs, a small pill shows the time left.</small><small>Point at it for the timer’s buttons.</small></span>{@render sw(isl.timerPill, 'Timer pill', (v) => setIsland({ timerPill: v }, v ? 'Timer pill on' : 'Timer pill off'))}</div>
   </div>
 
   <h3 class="label">Meetings</h3>
   <div class="group">
     <!-- --- meeting reminders (PROTOCOL 25.1) --- -->
-    <div class="row" id="s-i-meet"><Icon name="bell" /><span class="grow">Meeting reminders<small>A card with a Join button before each meeting starts.</small><small>Uses your phone’s calendar. In the Orbit phone app, turn on “Show my calendar on my PCs”.</small></span>{@render sw(meet.meetings, 'Meeting reminders', (v) => setMeet({ meetings: v }, v ? 'Meeting reminders on' : 'Meeting reminders off'))}</div>
+    <div class="row" id="s-i-meet"><Icon name="bell" /><span class="grow">Meeting reminders<small>A card with a Join button before each meeting starts.</small><small>Uses your phone’s calendar. In Orbit on your phone, turn on “Show my calendar on my PCs”.</small></span>{@render sw(meet.meetings, 'Meeting reminders', (v) => setMeet({ meetings: v }, v ? 'Meeting reminders on' : 'Meeting reminders off'))}</div>
     {#if meet.meetings}
       <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Remind me before</span>
         <div class="seg" role="radiogroup" aria-label="Minutes before a meeting">
@@ -905,9 +908,10 @@
   <div class="group">
     <div class="row" id="s-c-ts"><Icon name="shield" /><span class="grow">Tailscale<small>{!conn ? 'Checking…' : conn.tailscale?.active ? `Connected · ${conn.tailscale.ip || ''}` : `Not connected on ${host.here}`}</small></span>
       <span class="pill" class:on={conn?.tailscale?.active}>{conn?.tailscale?.active ? 'On' : 'Off'}</span></div>
-    <div class="row" id="s-c-lan"><Icon name="wifi" /><span class="grow">Home network<small>{conn?.lan?.active ? `Listening on ${(conn.lan.ips || []).join(', ')}${conn.lan.network ? ` · ${conn.lan.network}` : ''}` : conn?.lan?.error || 'Phones use it when Tailscale is off, on trusted networks only.'}</small></span>
+    <div class="row" id="s-c-lan"><Icon name="wifi" /><span class="grow">Home network<small>{conn?.lan?.active ? `Listening on ${(conn.lan.ips || []).join(', ')}${conn.lan.network ? ` · ${conn.lan.label || conn.lan.network}` : ''}` : conn?.lan?.error || 'Your phones and PCs use it when Tailscale is off. Trusted networks only.'}</small></span>
       {#if conn?.lan?.prompt || live.config.lanPrompt}
-        <button type="button" class="btn sm primary press" onclick={() => allowLan().then((ok) => { if (ok) setTimeout(() => api('/api/connections').then((r) => (conn = r)).catch(() => {}), 2000); })} title={host.lanAsk[0].toUpperCase() + host.lanAsk.slice(1)}>Allow</button>
+        <button type="button" class="btn sm primary press" onclick={() => allowLan().then((ok) => { if (ok) setTimeout(() => api('/api/connections').then((r) => (conn = r)).catch(() => {}), 2000); })} title={host.lanAsk ? host.lanAsk[0].toUpperCase() + host.lanAsk.slice(1) : undefined}>Allow</button>
+      {:else if cfg?.lan}{@render sw(cfg.lan.enabled === true || cfg.lan.full === true, 'Home network', (v) => setHomeOn(v))}
       {:else}<span class="pill" class:on={conn?.lan?.active}>{conn?.lan?.active ? 'On' : 'Off'}</span>{/if}</div>
     {#if host.lanHint}<div class="row"><small class="grow">{host.lanHint}</small></div>{/if}
     {#if cfg && 'lanAuto' in cfg}
@@ -916,10 +920,25 @@
     {#if cfg && cfg.lan}
       <div class="row" id="s-c-full"><span class="grow">Full access on the home network<small>On a trusted home network, phones reach {host.here} without Tailscale and get every permission without asking.</small><small>Anything you set to Deny stays denied.</small></span>{@render sw(cfg.lan.full === true, 'Full access on the home network', (v) => setHomeFull(v))}</div>
       {#if conn?.lan?.network && !conn.lan.trusted}
-        <div class="row" id="s-c-trust"><span class="grow">{conn.lan.network}{#if conn.lan.legacy?.length}<small>Is this your home network? Orbit now tells networks apart by their router, so {conn.lan.legacy.join(', ')} is no longer trusted.</small>{:else}<small>Not a trusted home network yet.</small>{/if}<small>Trust it only if it’s your own network.</small></span><button type="button" class="btn sm press" onclick={() => trustNetwork(conn.lan.network)}>Trust this network</button></div>
+        <div class="row" id="s-c-trust"><span class="grow">{conn.lan.label || conn.lan.network}{#if conn.lan.legacy?.length}<small>Is this your home network? Orbit now tells networks apart by their router, so {conn.lan.legacy.join(', ')} is no longer trusted.</small>{:else}<small>Not a trusted home network yet.</small>{/if}<small>Trust it only if it’s your own network.</small></span><button type="button" class="btn sm press" onclick={() => trustNetwork(conn.lan.network)}>Trust this network</button></div>
       {:else if conn?.lan?.legacy?.length && !conn?.lan?.trusted}
         <div class="row" id="s-c-trust"><span class="grow">Trust your home network again<small>Orbit now tells networks apart by their router, so {conn.lan.legacy.join(', ')} is no longer trusted.</small><small>Open this page on your home network and trust it here.</small></span></div>
       {/if}
+      <div class="row" id="s-c-nets"><span class="grow">Home networks<small>{conn?.lan?.networks?.length ? 'Orbit works without Tailscale on these. Remove one you no longer use.' : 'None yet. Trust your network above when you’re at home.'}</small></span></div>
+      {#each conn?.lan?.networks || [] as n (n.name)}
+        <div class="row">
+          <Icon name="wifi" />
+          <span class="grow">{n.label || n.show || n.name}<small>{[n.label && (n.show || n.name), n.current && 'On it now', n.legacy && 'From an older Orbit, matches no network'].filter(Boolean).join(' · ')}</small></span>
+          {#if !n.legacy}<button type="button" class="ib sm press" onclick={() => { netEdit = netEdit === n.name ? '' : n.name; netLabel = n.label || ''; }} aria-label={`Rename ${n.label || n.show || n.name}`} title="Rename"><Icon name="edit" size={15} /></button>{/if}
+          <HoldButton cls="ib sm" label={`remove ${n.label || n.show || n.name}`} onconfirm={() => forgetNetwork(n.name)}><Icon name="trash" size={15} /></HoldButton>
+        </div>
+        {#if netEdit === n.name}
+          <form class="row pf" onsubmit={(e) => labelNetwork(e, n.name)} transition:slide={{ duration: ms(200) }}>
+            <input class="input" bind:value={netLabel} maxlength="40" placeholder="Home" aria-label="Network name" autocomplete="off" />
+            <button class="btn primary sm press">Save name</button><button type="button" class="btn sm press" onclick={() => (netEdit = '')}>Cancel</button>
+          </form>
+        {/if}
+      {/each}
     {/if}
     {#if cfg && 'leftHomeNotice' in cfg}
       <div class="row" id="s-c-left"><span class="grow">Tell me when a device leaves home<small>Get a notification when a phone leaves your home Wi-Fi while {host.here} and your other devices stay. Trusted home networks only.</small></span>{@render sw(cfg.leftHomeNotice === true, 'Tell me when a device leaves home', (v) => put({ leftHomeNotice: v }))}</div>
@@ -929,9 +948,9 @@
 
 {#snippet lock()}
   <div class="group">
-    <div class="row" id="s-lock"><span class="grow">Lock Orbit<small>Asks for a PIN or {host.hello} when this window opens, and after 5 minutes idle or hidden.</small></span>
-      <div class="seg" role="radiogroup" aria-label="App lock">
-        {#each [['off', 'Off'], ['pin', 'PIN'], ['hello', host.helloShort]] as [k, l] (k)}
+    <div class="row" id="s-lock"><span class="grow">Lock Orbit<small>Asks for a PIN{host.hello ? ` or ${host.hello}` : ''} when this window opens, and after 5 minutes idle or hidden.</small></span>
+      <div class="seg" role="radiogroup" aria-label="Lock Orbit">
+        {#each [['off', 'Off'], ['pin', 'PIN'], ['hello', host.helloShort]].filter(([k]) => k !== 'hello' || host.hello || lockMode === 'hello') as [k, l] (k)}
           <button type="button" role="radio" aria-checked={(lockEdit || lockMode) === k} onclick={() => setLock(k)}>{l}</button>
         {/each}
       </div>
@@ -954,14 +973,26 @@
 {#snippet labs()}
   <p class="hint lead">Early features. They work, but may change or go away. Screen view moved to Screen sharing.</p>
   <div class="group">
-    <div class="row" id="s-labs-iospush"><Icon name="phone" /><span class="grow">iPhone push<small>AI agents’ questions and calls reach a paired iPhone through its push relay. Only the iPhone can read them.</small><small>Needs an Orbit iPhone app with push, which isn’t released yet.</small></span>
+    <div class="row" id="s-labs-iospush"><Icon name="phone" /><span class="grow">iPhone push<small>AI agents’ questions and calls reach a paired iPhone through its push relay. Only the iPhone can read them.</small><small>Needs Orbit for iPhone with push, which isn’t released yet.</small></span>
       {@render sw(cfg?.labs?.iosPush === true, 'iPhone push', (v) => put({ labs: { ...(cfg?.labs || {}), iosPush: v } }, v ? 'iPhone push on' : 'iPhone push off'))}</div>
   </div>
 {/snippet}
 
 {#snippet about()}
   <div class="group">
-    <div class="row" id="s-version"><Icon name="orbit" /><span class="grow">Orbit {session.boot?.version || ''}<small>Orbit doesn’t update itself. Install new versions on each device from the release page, the Microsoft Store or Google Play.</small></span></div>
+    <div class="row" id="s-version"><Icon name="orbit" /><span class="grow">Orbit {session.boot?.version || ''}</span></div>
+    <div class="row guide" id="s-licences"><Icon name="file" /><span class="grow">Open-source licences<small>Copyright © Orbit contributors. Orbit is free software under the GNU GPL, version 3 or later, and comes with no warranty. It uses open-source components under their own licences.</small></span>
+      <span class="gl">
+        <button type="button" class="btn sm press" aria-pressed={licShown === 'notices'} onclick={() => showLicence('notices')}>Third-party notices</button>
+        <button type="button" class="btn sm press" aria-pressed={licShown === 'licence'} onclick={() => showLicence('licence')}>GPL licence</button>
+        <button type="button" class="btn sm press" onclick={() => openUrl(SOURCE_URL)}><Icon name="external" size={14} />Source code</button>
+      </span></div>
+    {#if licShown && licences}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <pre class="lic mono" tabindex="0" aria-label={licShown === 'notices' ? 'Third-party notices' : 'GPL licence'}>{reflowText(licShown === 'notices' ? licences.notices : licences.licence)}</pre>
+    {/if}
+    <div class="row guide" id="s-privacy-page"><Icon name="shield" /><span class="grow">Privacy<small>What Orbit keeps, where, and every case where something leaves your devices.</small></span>
+      <button type="button" class="btn sm press" onclick={() => openUrl(PRIVACY_URL)}><Icon name="external" size={14} />Read</button></div>
   </div>
   <h3 class="label">Help</h3>
   <div class="group">
@@ -974,7 +1005,7 @@
     <!-- docs/ONBOARDING.md: the first-run checks again (Tailscale, firewall, permissions, phone) -->
     <div class="row" id="s-setup"><span class="grow">Setup<small>Checks Tailscale, the firewall, permissions and your phone, with a fix for each.</small></span>
       <button type="button" class="btn sm press" onclick={() => openSheet('onboarding')}><Icon name="list_checks" size={14} />Run setup again</button></div>
-    <div class="row" id="s-keys"><span class="grow">Keyboard<small><kbd>{host.mod}</kbd> <kbd>K</kbd> or just type: search and run · <kbd>1</kbd>–<kbd>9</kbd> shortcuts · <kbd>{host.mod}</kbd> <kbd>Z</kbd> undo · <kbd>Esc</kbd> back · <kbd>/</kbd> search settings{#if hotkey.length} · {#each hotkey as k, i (i)}<kbd>{k}</kbd>{' '}{/each}open Orbit{/if}</small></span></div>
+    <div class="row" id="s-keys"><span class="grow">Keyboard<small><kbd>{host.mod}</kbd> <kbd>K</kbd> or type: search and run · <kbd>1</kbd>–<kbd>9</kbd> shortcuts · <kbd>{host.mod}</kbd> <kbd>Z</kbd> undo · <kbd>Esc</kbd> back · <kbd>/</kbd> search settings{#if hotkey.length}{' '}· {#each hotkey as k, i (i)}<kbd>{k}</kbd>{' '}{/each}open Orbit{/if}</small></span></div>
     <div class="row" id="s-log"><span class="grow">Log<small class="mono">{host.log} · port {session.boot?.port || live.config.port || 17800}</small></span></div>
   </div>
 {/snippet}
@@ -1042,6 +1073,7 @@
   .notes b { font-weight: 500; color: var(--text); }
   .pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--raised); color: var(--muted); }
   .guide { flex-wrap: wrap; }
+  .lic { margin: 0; max-height: 360px; overflow: auto; padding: 12px 14px; border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
   .gl { display: flex; flex-wrap: wrap; gap: 6px; }
   .pill.on { background: color-mix(in srgb, var(--live) 18%, transparent); color: var(--live); }
   /* --- focus: allowed during focus (PROTOCOL 25.3) --- */

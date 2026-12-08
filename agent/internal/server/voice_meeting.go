@@ -1,0 +1,741 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"orbit/internal/audio"
+	"orbit/internal/config"
+	"orbit/internal/platform"
+	"orbit/internal/voice"
+)
+
+// Listening to a meeting (PROTOCOL 49.8). While the owner is in a meeting Orbit keeps a transcript of it,
+// made on this PC by its own speech model: the voice microphone is "Me" (fed from the listener, voice.go, which keeps
+// running commands as before) and what the PC plays (WASAPI loopback, down to 16 kHz mono) is "Them". Each source has
+// its own voice detector and is cut into stretches (voice.Cutter); one worker reads them in order with the chosen
+// speech model (the light one commands use, or the heavy one the listener has loaded too: voice_heavy.go) into a
+// voice.Transcript. When the owner asks ("Orbit, answer that", the quick launcher's hotkey, the API, Settings' button)
+// the last few minutes go to Claude Code like a question (voice_claude.go), and the answer shows on the island's answer
+// card, never read aloud.
+//
+// Never on after a restart: it is started by hand, or when a call app holds the microphone (voice_call.go: by
+// itself, or when its offer is taken), and stops when asked (or cancelled on the island), when the call that started it ends, after 10
+// minutes without speech, after 3 hours, when voice is turned off, when Orbit pauses, when gaming mode is switched on
+// by hand (none starts in gaming mode: gaming.go) and when Orbit stops. The
+// transcript is in memory only (unless the meeting is recorded, PROTOCOL 49.9: voice_record.go): never written to disk
+// and never logged (the log says that a meeting started or stopped and how many lines it had); a stopped meeting's
+// transcript is dropped. Its words leave the PC only when the owner asks for an answer, and then only the excerpt sent
+// to Claude Code (and a recorded meeting's transcript for its notes).
+//
+//	POST   /api/voice/meeting                 (local) {on} → GET /api/voice (its meeting)
+//	POST   /api/voice/meeting/answer          (local) asks Claude what to say → 202 {ok}
+//	POST   /api/voice/meeting/record          (local) {on}: start recording it, or skip (voice_record.go)
+//	POST   /api/voice/meeting/toggle          (local) {record?}: as the meeting shortcuts do (meeting_keys.go)
+
+const (
+	meetCardFor    = 3 * time.Second        // "Meeting: listening" / "Meeting ended"
+	meetAnswerStay = 45 * time.Second       // an answer stays this long (or until the next one, or dismissed)
+	meetLag        = 200 * time.Millisecond // the PC's sound is read this far behind real time (what's captured is late)
+	meetSoundKeep  = voice.Rate             // queued PC sound beyond this (its clock runs fast) is dropped
+	meetAnswerQ    = "Answer that"          // a meeting's answer in the recent list and the log
+)
+
+// meetTick is how often the PC's sound is taken and the meeting checked (a variable for tests).
+var meetTick = 100 * time.Millisecond
+
+// The meeting's parts that tests replace.
+var (
+	meetSupported = voice.Supported
+	meetLoopback  = audio.StartLoopback
+	meetHasOutput = audio.HasOutput
+)
+
+// meetPill is the island's steady sign while a meeting is listened to (the timer pill's place; pushTimerPill).
+var meetPill = &platform.IslandMini{Icon: "mic", Title: "Orbit is listening to the meeting", Text: "Meeting", Accent: "live", Steady: true}
+
+// meetPillNow is the steady pill while a meeting is on: recPill while it's recorded, else meetPill.
+func (v *voiceState) meetPillNow() *platform.IslandMini {
+	if r := v.meetNow(); r != nil && r.rec.recording() {
+		return recPill
+	}
+	return meetPill
+}
+
+var errMeetWindows = errors.New("listening to a meeting needs Windows or a Mac")
+
+// The instructions that go with a meeting's words (on stdin, as the question; meetLook is filled with where to look).
+const (
+	meetAsk = `This is a live meeting I'm in. The lines below were written down by a speech model on my PC as people ` +
+		`spoke, so they may contain mishearings. "Me" is me; "Them" is everyone else. Find the latest question or request ` +
+		`put to me and give what I can say in reply: one to three short, plain sentences in the first person, ready to say. ` +
+		`%s If they don't have it, give a safe, general answer I can build on, one that commits me to nothing that may be ` +
+		`false; never invent facts, numbers, dates or names. If there is no clear question, give the single most useful ` +
+		`fact for the topic being discussed. No Markdown.`
+	meetAskMore = `Again, give what I can say now, the same way: one to three short, plain sentences in the first person, ` +
+		`%s never invent facts, numbers, dates or names; no Markdown.`
+	meetContext = `I'm in a live meeting. For context, the lines below were written down by a speech model on my PC as ` +
+		`people spoke (they may contain mishearings; "Me" is me, "Them" is everyone else).`
+	meetLookNotes = `Look for the answer in my Orbit notes first (the folder %s), then in the files in this folder.`
+	meetLookHere  = `Look for the answer in the files in this folder.`
+	// meetMine comes before the owner's own instructions (config voice.meeting.instructions), with every answer and
+	// the notes
+	meetMine = `My own instructions for meetings:`
+)
+
+// meetState is the meeting's part of voiceState.
+type meetState struct {
+	mu   sync.Mutex
+	run  *meetRun    // the meeting (nil = none)
+	busy bool        // one is starting
+	call callWatch   // calls that start one by themselves (voice_call.go)
+	hot  hotkeyState // the quick launcher's hotkey asks for an answer (launcher_hotkey.go)
+	// notes are the recorded meetings' notes being written (voice_notes.go)
+	notes sync.WaitGroup
+}
+
+// meetRun is one meeting.
+type meetRun struct {
+	v      *voiceState
+	start  time.Time
+	call   string // started by itself for this call app's call ("Zoom"; "": by hand)
+	model  string // the model reading it (an id of voice.Models)
+	why    string // another model is chosen but the light one reads: why
+	eng    voiceEngine
+	heavy  heavyReader     // nil: the light model reads
+	ctx    context.Context // ends when it stops
+	cancel context.CancelFunc
+	done   sync.WaitGroup // the clock and the worker
+	wake   chan struct{}
+	rec    *meetRec // recording it (voice_record.go); nil: it isn't
+
+	// the microphone: fed on the listener's goroutine (meetMic)
+	micMu  sync.Mutex
+	mic    *voice.Cutter
+	micVAD voiceVAD
+	off    int  // mic.Pos() − the listener session's Pos(): its positions on the meeting's clock
+	closed bool // the meeting stopped: nothing more is fed
+
+	heardMe, heardThem atomic.Int64 // where speech was last heard on each source
+
+	mu      sync.Mutex
+	t       voice.Transcript
+	wait    voice.Backlog
+	sound   bool       // the PC's sound is heard
+	sent    claudeConv // the conversation the transcript was last sent to …
+	sentSeq int        // … up to this line
+}
+
+func init() {
+	extraRoutes = append(extraRoutes, func(s *Server) {
+		s.mux.Handle("POST /api/voice/meeting", s.localOnly(s.voiceMeeting))
+		s.mux.Handle("POST /api/voice/meeting/answer", s.localOnly(s.voiceMeetingAnswer))
+		s.mux.Handle("POST /api/voice/meeting/record", s.localOnly(s.voiceMeetingRecord))
+	})
+}
+
+// meetNow is the meeting (nil = none).
+func (v *voiceState) meetNow() *meetRun {
+	v.meet.mu.Lock()
+	defer v.meet.mu.Unlock()
+	return v.meet.run
+}
+
+// meetOn: a meeting is listened to.
+func (v *voiceState) meetOn() bool { return v.meetNow() != nil }
+
+// meetStart starts listening to a meeting by hand (nothing when one is on). The caller says so on the island.
+func (v *voiceState) meetStart() error { return v.meetBegin("") }
+
+// meetBegin starts listening to a meeting: by itself for a call in app call ("Zoom"), or by hand (""); nothing when
+// one is on.
+func (v *voiceState) meetBegin(call string) error { return v.meetBeginRec(call, false) }
+
+// meetBeginRec is meetBegin; record: the meeting is recorded even with Record meetings off (the record shortcut,
+// meeting_keys.go), with the same consent card.
+func (v *voiceState) meetBeginRec(call string, record bool) error {
+	c := v.s.cfg.Get()
+	switch {
+	case !meetSupported():
+		return errMeetWindows
+	case v.s.paused():
+		return errors.New("Orbit is paused")
+	case !c.Voice.Enabled:
+		return errors.New("Turn on voice commands first")
+	}
+	m := &v.meet
+	m.mu.Lock()
+	if m.run != nil || m.busy {
+		m.mu.Unlock()
+		return nil
+	}
+	if v.s.gameOn() { // gaming.go
+		m.mu.Unlock()
+		return errGaming
+	}
+	m.busy = true
+	m.mu.Unlock()
+	r, err := v.meetOpen(c.Voice)
+	m.mu.Lock()
+	m.busy = false
+	if err == nil {
+		r.call = call
+		if c.Voice.Meeting.Record || record { // PROTOCOL 49.9: asked for (or started) below
+			r.rec = &meetRec{}
+		}
+		m.run = r
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r.ctx, r.cancel = ctx, cancel
+	r.done.Add(2)
+	go r.clock(ctx)
+	go r.work(ctx)
+	v.s.pushTimerPill()
+	if call != "" {
+		logf("voice: meeting started by itself: a %s call (the %s model)", call, r.model)
+	} else {
+		logf("voice: meeting started (the %s model)", r.model)
+	}
+	if r.why != "" {
+		logf("voice: %s", r.why)
+	}
+	v.recOffer(r)
+	return nil
+}
+
+// meetOpen loads what a meeting needs: the light model (shared with the listener) for the detectors and, unless the
+// heavy one reads, the reading; the heavy one (shared with the listener too) when it's chosen and can be loaded.
+func (v *voiceState) meetOpen(c config.Voice) (*meetRun, error) {
+	eng, err := v.acquire()
+	if err != nil {
+		return nil, errors.New("couldn't load the speech model: " + err.Error())
+	}
+	r := &meetRun{v: v, start: time.Now(), model: config.SpeechLight, eng: eng, wake: make(chan struct{}, 1)}
+	if r.micVAD, err = eng.Detector(); err != nil {
+		v.release()
+		return nil, err
+	}
+	r.mic = &voice.Cutter{VAD: r.micVAD, Who: voice.Me, Out: r.queue}
+	if c.Heavy() {
+		if r.heavy, r.why = v.heavyAcquire(c.Speech()); r.heavy != nil {
+			r.model = c.Speech()
+		}
+	}
+	return r, nil
+}
+
+// meetStop ends the meeting and drops its transcript; why: "" asked to (the caller says so on the island),
+// voice.MeetQuietStop, MeetLongStop or meetCallStop by itself, or the reason for the log (voice turned off, Orbit
+// paused or stopping). false: there was none.
+func (v *voiceState) meetStop(why string) bool {
+	v.meet.mu.Lock()
+	r := v.meet.run
+	v.meet.run = nil
+	v.meet.mu.Unlock()
+	if r == nil {
+		return false
+	}
+	r.cancel()
+	r.done.Wait()
+	r.micMu.Lock() // the listener may be feeding it
+	r.closed = true
+	r.micVAD.Close()
+	r.micMu.Unlock()
+	if r.rec != nil { // the recording's files, then its notes (voice_record.go)
+		r.mu.Lock()
+		lines := r.t.Lines()
+		r.mu.Unlock()
+		v.recFinish(r, r.pos(), lines)
+	}
+	if r.heavy != nil {
+		v.heavyRelease()
+	}
+	v.release()
+	if r.call != "" {
+		v.s.HideCard(callCardID)
+	}
+	r.mu.Lock()
+	lines, dropped, echoes := len(r.t.Lines()), r.wait.Dropped, r.t.Echoes
+	r.t, r.sent = voice.Transcript{}, nil
+	r.mu.Unlock()
+	v.s.pushTimerPill()
+	voicePoke(v.changed) // in gaming mode the listener a meeting kept can go now (gaming.go)
+	text, how := "Meeting ended", nonEmpty(why, "stopped")
+	switch why {
+	case voice.MeetQuietStop:
+		text, how = "Meeting ended: no one spoke for 10 minutes", "no speech for 10 minutes"
+	case voice.MeetLongStop:
+		text, how = "Meeting ended after 3 hours", "3 hours"
+	case meetCallStop:
+		how = "the call ended"
+	}
+	logf("voice: meeting ended (%s): %d lines, %d echoes left out, %d stretches dropped", how, lines, echoes, dropped)
+	if why != "" {
+		v.meetCard(text, "")
+	}
+	return true
+}
+
+// meetCard shows how a meeting goes on the voice pill.
+func (v *voiceState) meetCard(text, accent string) {
+	v.mu.Lock()
+	v.shown = ""
+	v.mu.Unlock()
+	d := meetCardFor
+	if accent == "bad" {
+		d = claudeErrShow
+	}
+	v.s.ShowCard(platform.IslandCard{ID: voiceCardID, Kind: "info", Icon: "mic", Style: voiceCardStyle, Text: text,
+		Accent: accent, Until: time.Now().Add(d)}, nil)
+}
+
+// pos is the meeting's clock now: samples since it started.
+func (r *meetRun) pos() int { return int(time.Since(r.start).Seconds() * voice.Rate) }
+
+// queue hands a stretch to the worker (a Cutter's Out).
+func (r *meetRun) queue(s voice.Stretch) {
+	r.mu.Lock()
+	r.wait.Push(s)
+	r.mu.Unlock()
+	voicePoke(r.wake)
+}
+
+// ---- the microphone (the listener's goroutine) -----------------------------------------------------------------
+
+// meetMic is the meeting's microphone before the listener feeds n samples to its session (at pos): nil without a
+// meeting. A gap in what the listener fed (the microphone went away, training) is filled with quiet first, so both
+// sources stay on the meeting's clock. Feed it the same samples after the session.
+func (v *voiceState) meetMic(pos, n int) *meetRun {
+	r := v.meetNow()
+	if r == nil {
+		return nil
+	}
+	r.micMu.Lock()
+	defer r.micMu.Unlock()
+	if r.closed {
+		return nil
+	}
+	if gap := r.pos() - n - r.mic.Pos(); gap > voice.Rate/2 {
+		r.micIn(make([]float32, gap), false)
+	}
+	r.off = r.mic.Pos() - pos
+	return r
+}
+
+// feedMic feeds the microphone's samples (playing: Orbit spoke aloud while they were captured).
+func (r *meetRun) feedMic(samples []float32, playing bool) {
+	r.micMu.Lock()
+	defer r.micMu.Unlock()
+	if r.closed {
+		return
+	}
+	r.micIn(samples, playing)
+	r.heardMe.Store(int64(r.mic.Heard()))
+}
+
+// micIn feeds the microphone's samples to its cutter, and to the recording (r.micMu held).
+func (r *meetRun) micIn(samples []float32, playing bool) {
+	r.rec.recAudio(true, r.mic.Pos(), samples)
+	r.mic.Feed(samples, playing)
+}
+
+// meetSaid: the listener heard from..to said to Orbit (voice.Session.ForOrbit, on the session's clock): the meeting
+// leaves it out. On the listener's goroutine, right after meetMic.
+func (v *voiceState) meetSaid(from, to int) {
+	r := v.meetNow()
+	if r == nil {
+		return
+	}
+	r.micMu.Lock()
+	off := r.off
+	r.micMu.Unlock()
+	r.mu.Lock()
+	r.t.ForOrbit(from+off, to+off)
+	r.mu.Unlock()
+}
+
+// ---- the PC's sound and the clock ----------------------------------------------------------------------------------
+
+// clock captures what the PC plays and feeds it on the meeting's clock (silence while nothing plays), and stops the
+// meeting when it's over. Without an output device, or when the capture fails, the meeting goes on with the
+// microphone alone.
+func (r *meetRun) clock(ctx context.Context) {
+	defer r.done.Done()
+	q := &meetSound{}
+	var them *voice.Cutter
+	var st audio.Stream
+	if meetHasOutput() {
+		var err error
+		if st, err = meetLoopback(func(b []byte) { q.push(b, r.v.talkPlaying()) }); err != nil {
+			logf("voice: meeting: the PC's sound: %v", err)
+			st = nil
+		}
+	}
+	if st != nil {
+		defer st.Stop()
+		if vad, err := r.eng.Detector(); err == nil {
+			defer vad.Close()
+			them = &voice.Cutter{VAD: vad, Who: voice.Them, Out: r.queue}
+		}
+	}
+	r.mu.Lock()
+	r.sound = them != nil
+	r.mu.Unlock()
+	var gone <-chan struct{}
+	if them != nil {
+		gone = st.Done()
+	}
+	tick := time.NewTicker(meetTick)
+	defer tick.Stop()
+	flushed := 0 // the recording's audio was written out at this clock
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-gone: // the capture stopped: the microphone alone from now on
+			logf("voice: meeting: the PC's sound went away")
+			them, gone = nil, nil
+			r.mu.Lock()
+			r.sound = false
+			r.mu.Unlock()
+		case <-tick.C:
+		}
+		now := r.pos()
+		if them != nil {
+			if due := now - int(meetLag.Seconds()*voice.Rate) - them.Pos(); due > 0 {
+				samples, played := q.take(due)
+				r.rec.recAudio(false, them.Pos(), samples)
+				them.Feed(samples, played)
+				r.heardThem.Store(int64(them.Heard()))
+			}
+		}
+		if now-flushed >= int(recFlushEvery.Seconds()*voice.Rate) {
+			r.rec.flush()
+			flushed = now
+		}
+		if why := voice.MeetOver(now, int(max(r.heardMe.Load(), r.heardThem.Load()))); why != "" {
+			go r.v.meetStop(why)
+			return
+		}
+	}
+}
+
+// meetSound holds the PC's sound between the capture thread and the clock, as 16 kHz mono samples.
+type meetSound struct {
+	mu     sync.Mutex
+	buf    []float32
+	played bool // Orbit spoke aloud while some of buf was captured
+	// down-mixing 48 kHz stereo PCM16: each sample averages three frames of both channels
+	sum float32
+	n   int
+}
+
+// push adds a packet of 48 kHz stereo PCM16 (audio.StartLoopback). On the capture thread: never waits long.
+func (q *meetSound) push(pcm []byte, playing bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for i := 0; i+3 < len(pcm); i += 4 {
+		q.sum += float32(int16(uint16(pcm[i])|uint16(pcm[i+1])<<8)) + float32(int16(uint16(pcm[i+2])|uint16(pcm[i+3])<<8))
+		if q.n++; q.n == 3 {
+			q.buf = append(q.buf, q.sum/6/32768)
+			q.sum, q.n = 0, 0
+		}
+	}
+	if len(q.buf) > meetSoundKeep {
+		q.buf = append(q.buf[:0], q.buf[len(q.buf)-meetSoundKeep:]...)
+	}
+	q.played = q.played || playing
+}
+
+// take returns n samples: queued sound first, silence for the rest; and whether Orbit spoke in them.
+func (q *meetSound) take(n int) ([]float32, bool) {
+	out := make([]float32, n)
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	m := copy(out, q.buf)
+	q.buf = append(q.buf[:0], q.buf[m:]...)
+	played := q.played
+	q.played = false
+	return out, played
+}
+
+// ---- reading ------------------------------------------------------------------------------------------------
+
+// work reads the stretches in order with the meeting's model into the transcript.
+func (r *meetRun) work(ctx context.Context) {
+	defer r.done.Done()
+	read := r.eng.Transcribe
+	if r.heavy != nil { // the listener's commands go first (voice_heavy.go)
+		read = func(s []float32) (string, error) { return r.v.heavyRead(ctx, r.heavy, s, false) }
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-r.wake:
+		}
+		for ctx.Err() == nil {
+			r.mu.Lock()
+			s, ok := r.wait.Pop()
+			r.mu.Unlock()
+			if !ok {
+				break
+			}
+			text, err := read(s.Samples)
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				logf("voice: meeting: couldn't read a stretch: %v", err)
+				continue
+			}
+			r.mu.Lock()
+			r.t.Add(s.Who, s.From, s.To, text)
+			r.mu.Unlock()
+		}
+	}
+}
+
+// ---- answers --------------------------------------------------------------------------------------------------
+
+// meetAnswer asks Claude what to say ("Orbit, answer that", the API, Settings): the meeting's last few minutes go
+// with a fixed instruction; the answer shows on the island and is never read aloud. A follow-up in the same
+// conversation sends only what was said since. An error is for the caller to show.
+func (v *voiceState) meetAnswer() error {
+	r := v.meetNow()
+	err := error(nil)
+	switch {
+	case r == nil:
+		err = errors.New("Start a meeting first")
+	case !v.claudeOn():
+		err = errors.New("Turn on “Ask Claude” in Settings")
+	case r.empty():
+		err = errors.New("Nothing was heard yet")
+	}
+	if err != nil {
+		return err
+	}
+	v.claudeStart(&claudeRun{q: meetAnswerQ, silent: true, stay: meetAnswerStay,
+		send: func(conv claudeConv) string { return r.prompt(conv, "") }})
+	return nil
+}
+
+// meetQuestion is a question for Claude: while a meeting is on, the meeting so far goes with it and the answer is
+// silent.
+func (v *voiceState) meetQuestion(q string) *claudeRun {
+	r := v.meetNow()
+	if r == nil {
+		return &claudeRun{q: q}
+	}
+	return &claudeRun{q: q, silent: true, send: func(conv claudeConv) string { return r.prompt(conv, q) }}
+}
+
+func (r *meetRun) empty() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.t.Lines()) == 0
+}
+
+// prompt is what goes to conv: the meeting's excerpt (only what's new when conv already had it) with the instruction
+// for an answer, or with question q.
+func (r *meetRun) prompt(conv claudeConv, q string) string {
+	r.mu.Lock()
+	after := 0
+	if conv == r.sent {
+		after = r.sentSeq
+	}
+	text, last := r.t.Excerpt(r.pos(), after)
+	r.sent, r.sentSeq = conv, last
+	r.mu.Unlock()
+	var b strings.Builder
+	if in := strings.TrimSpace(r.v.s.cfg.Get().Voice.Meeting.Instructions); in != "" {
+		b.WriteString(meetMine + "\n" + in + "\n\n")
+	}
+	look := meetLookHere
+	if d := r.v.notesDir(); d != "" {
+		look = fmt.Sprintf(meetLookNotes, d)
+	}
+	switch {
+	case after == 0 && q == "":
+		b.WriteString(fmt.Sprintf(meetAsk, look) + "\n\n" + text)
+	case q == "":
+		b.WriteString("The meeting went on. ")
+		if text == "" {
+			b.WriteString("Nothing new was said since your last answer.")
+		} else {
+			b.WriteString("New lines since your last answer:\n\n" + text)
+		}
+		b.WriteString("\n\n" + fmt.Sprintf(meetAskMore, look))
+	case text == "":
+		b.WriteString(q)
+	case after == 0:
+		b.WriteString(meetContext + " " + look + "\n\n" + text + "\n\nMy question: " + q)
+	default:
+		b.WriteString("The meeting went on. New lines:\n\n" + text + "\n\nMy question: " + q)
+	}
+	return b.String()
+}
+
+// ---- API (local) ---------------------------------------------------------------------------------------------------
+
+// meetView is the meeting's state for Settings (GET /api/voice's meeting).
+type meetView struct {
+	Supported bool       `json:"supported"`
+	Auto      bool       `json:"auto"`       // calls are watched for (AutoMode isn't off; for older dashboards)
+	Hotkey    bool       `json:"hotkey"`     // the quick launcher's hotkey asks for an answer (voice.meeting.hotkeyOff unset)
+	HotkeyKey string     `json:"hotkeyName"` // that hotkey ("Alt+Space"; "": none is registered)
+	On        bool       `json:"on"`
+	Call      string     `json:"call,omitempty"`    // it started by itself for this app's call
+	Reading   string     `json:"reading,omitempty"` // the model reading the meeting now
+	Sound     bool       `json:"sound"`             // the PC's sound is heard (else the microphone only)
+	Note      string     `json:"note,omitempty"`    // another model is chosen but the light one reads: why
+	Since     *time.Time `json:"since,omitempty"`
+	Lines     int        `json:"lines"`
+	Dropped   int        `json:"dropped"` // stretches dropped because reading fell behind
+	// recording (PROTOCOL 49.9): the settings, where recordings go, and this meeting's
+	Record       bool   `json:"record"`
+	Ask          bool   `json:"ask"`                 // wait for Start recording (voice.meeting.askOff unset)
+	Consent      string `json:"consent"`             // the message to copy ("" = the default)
+	ConsentDef   string `json:"consentDefault"`      // the default message
+	KeepDays     int    `json:"keepDays"`            // -1 never deleted, else days
+	Instructions string `json:"instructions"`        // the owner's own instructions for Claude in meetings
+	Folder       string `json:"folder"`              // where recordings go
+	Recording    string `json:"recording,omitempty"` // this meeting's: asking | on | skipped | failed
+	RecWhy       string `json:"recordingError,omitempty"`
+	RecFolder    string `json:"recordingFolder,omitempty"`
+	AutoMode     string `json:"autoMode"` // what a call does: off | ask | start (config voice.meeting.auto)
+
+	// the screenshots: what they are of (config voice.meeting.shots), and this recording's: how many kept, in which
+	// folder, why none are being taken now
+	Shots     string `json:"shots"`
+	ShotsKept int    `json:"shotsKept,omitempty"`
+	ShotsDir  string `json:"shotsFolder,omitempty"`
+	ShotsWhy  string `json:"shotsNote,omitempty"`
+}
+
+func (v *voiceState) meetView() meetView {
+	c := v.s.cfg.Get().Voice.Meeting
+	mv := meetView{Supported: meetSupported(), Auto: c.AutoOn(), Hotkey: c.HotkeyOn(), HotkeyKey: v.s.launcherKeyName(),
+		Record: c.Record, Ask: c.AskOn(), Consent: c.Consent, ConsentDef: config.DefaultMeetConsent, KeepDays: c.Keep(),
+		Instructions: c.Instructions, Folder: recDataDir(), AutoMode: c.AutoMode(), Shots: c.ShotsMode()}
+	if d := v.notesDir(); d != "" {
+		mv.Folder = filepath.Join(d, recMeetings)
+	}
+	r := v.meetNow()
+	if r != nil && r.rec != nil {
+		m := r.rec
+		m.mu.Lock()
+		mv.Recording = [...]string{"asking", "on", "skipped", "on", "failed"}[m.state]
+		mv.RecWhy, mv.RecFolder = m.why, m.dir
+		if m.state == recOn || m.state == recEnded || m.state == recFailed {
+			mv.ShotsKept, mv.ShotsWhy = len(m.shots.kept), m.shots.why
+			mv.ShotsDir = filepath.Join(m.dir, recShotsDir)
+		}
+		m.mu.Unlock()
+	}
+	if r != nil {
+		since := r.start
+		mv.On, mv.Call, mv.Reading, mv.Note, mv.Since = true, r.call, r.model, r.why, &since
+		r.mu.Lock()
+		mv.Sound, mv.Lines, mv.Dropped = r.sound, len(r.t.Lines()), r.wait.Dropped
+		r.mu.Unlock()
+	}
+	return mv
+}
+
+func (s *Server) voiceMeeting(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		On *bool `json:"on"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.On == nil {
+		writeErr(w, http.StatusBadRequest, "on is required")
+		return
+	}
+	v := s.voice()
+	switch {
+	case !*in.On:
+		if v.meetStop("") {
+			v.meetCard("Meeting ended", "")
+		}
+	default:
+		on := v.meetOn()
+		err := v.meetStart()
+		switch {
+		case errors.Is(err, errMeetWindows):
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		case err != nil:
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		case !on:
+			v.meetCard("Meeting: listening", "live")
+		}
+	}
+	writeJSON(w, http.StatusOK, s.voiceView())
+}
+
+// voiceMeetingRecord starts recording the meeting on ({on:true}, as Start recording on the island) or skips it
+// ({on:false}: what was recorded is deleted).
+func (s *Server) voiceMeetingRecord(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		On *bool `json:"on"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	v := s.voice()
+	run := v.meetNow()
+	switch {
+	case in.On == nil:
+		writeErr(w, http.StatusBadRequest, "on is required")
+		return
+	case run == nil:
+		writeErr(w, http.StatusConflict, "Start a meeting first")
+		return
+	case run.rec == nil:
+		writeErr(w, http.StatusConflict, "This meeting isn't recorded: turn on “Record meetings” before it starts")
+		return
+	case !*in.On:
+		v.recSkip(run)
+	default:
+		if st := run.rec.now(); st != recAsking && st != recOn {
+			writeErr(w, http.StatusConflict, "This meeting's recording was skipped or has stopped")
+			return
+		}
+		if err := v.recStart(run); err != nil {
+			writeErr(w, http.StatusInternalServerError, "Couldn't record: "+err.Error())
+			return
+		}
+		v.s.HideCard(recCardID)
+	}
+	writeJSON(w, http.StatusOK, s.voiceView())
+}
+
+func (s *Server) voiceMeetingAnswer(w http.ResponseWriter, r *http.Request) {
+	if !meetSupported() {
+		writeErr(w, http.StatusBadRequest, errMeetWindows.Error())
+		return
+	}
+	if err := s.voice().meetAnswer(); err != nil {
+		s.voice().meetCard(err.Error(), "bad")
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}

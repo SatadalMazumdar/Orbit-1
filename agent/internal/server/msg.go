@@ -307,6 +307,8 @@ func (s *Server) deliverFor(m model.Msg, hop bool, ttl time.Duration) {
 		return
 	}
 	self := s.cfg.ID()
+	// An iPhone with a push target shows what this PC sent it with Orbit closed (iospush_msgs.go).
+	s.msgPush(m)
 	if m.Type == model.MsgShare { // a device sharing a file it uploaded here: its target may fetch it (PROTOCOL 43.2)
 		var b model.ShareBody
 		if json.Unmarshal(m.Body, &b) == nil {

@@ -100,6 +100,10 @@ data class Status(
     val volume: Volume? = null,
     // --- v1.5 (PROTOCOL 18) ---
     val powerSaver: Boolean? = null,
+    // --- PROTOCOL 18.1 ---
+    /** Gaming mode is on; [gamingUntil] (RFC3339) = switched on by hand until then, null while on = a full-screen game. */
+    val gaming: Boolean? = null,
+    val gamingUntil: String? = null,
     // --- v2.2 (PROTOCOL 20.3) ---
     /** How else this PC can be reached (home network, Bluetooth); null from older agents. */
     val connect: ConnectInfo? = null,    // --- v2.5 (PROTOCOL 22.1) ---
@@ -185,6 +189,10 @@ data class Device(
     val volume: Volume? = null,
     // --- v1.5 (PROTOCOL 18) ---
     val powerSaver: Boolean? = null,
+    // --- PROTOCOL 18.1 ---
+    /** Gaming mode is on; [gamingUntil] (RFC3339) = switched on by hand until then, null while on = a full-screen game. */
+    val gaming: Boolean? = null,
+    val gamingUntil: String? = null,
     // --- v2.5 (PROTOCOL 22.1): agents and phones ---
     val media: Media? = null,
     // --- v3 (V3-API 3) ---

@@ -52,7 +52,7 @@ export async function startTimer(minutes: number, label = '', pomodoro = false) 
   try {
     const r = await post('/api/timers', { ...(label ? { label } : {}), minutes, ...(pomodoro ? { pomodoro: true } : {}) });
     upsert(r.timer);
-    toast(pomodoro ? 'Pomodoro started · 25 min focus' : `Timer started · ${minutes} min${label ? ` · ${label}` : ''}`);
+    toast(pomodoro ? 'Focus timer started · 25 min focus' : `Timer started · ${minutes} min${label ? ` · ${label}` : ''}`);
     return true;
   } catch (e) { return fail(e); }
 }
@@ -77,7 +77,7 @@ export async function toggleFocus() {
   try {
     const r = await post('/api/focus', { on });
     tf.focus = normFocus(r.focus ?? { on });
-    toast(on ? 'Focus on · 25 min Pomodoro' : 'Focus off');
+    toast(on ? 'Focus on · 25 min focus timer' : 'Focus off');
     return true;
   } catch (e) { return fail(e); } finally { tf.busy = false; }
 }

@@ -7,6 +7,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { vaultMock } from './vault.ts'; // docs/NOTES.md 3
 import { agentMock } from './agentmsg.ts'; // docs/NOTES.md 6
 import { demo, setupMock, type Dev } from './demo.ts';
+import { readFileSync } from 'node:fs';
+
+const islandLook = JSON.parse(readFileSync(new URL('../test/islandlook.fixture.json', import.meta.url), 'utf8'));
 
 export function orbitMock(): Plugin {
   const st = demo();
@@ -35,8 +38,9 @@ export function orbitMock(): Plugin {
     publish('action', { actionId: id, device: d.id, action: a, state: 'pending' });
     let msg = `${d.name} · ${a}`, undoUntil: string | undefined;
     setTimeout(() => {
-      if (a === 'wake') { setTimeout(() => { d.online = true; d.lastSeen = undefined; pubDevices(); }, 1600); msg = 'Magic packet sent'; }
+      if (a === 'wake') { setTimeout(() => { d.online = true; d.lastSeen = undefined; pubDevices(); }, 1600); msg = 'Wake signal sent'; }
       if (a === 'keep_awake_on' || a === 'keep_awake_off') d.keepAwake = a === 'keep_awake_on';
+      if (a === 'gaming_on' || a === 'gaming_off') { d.gaming = a === 'gaming_on'; d.gamingUntil = d.gaming ? new Date(Date.now() + 3 * 3600e3).toISOString() : undefined; } // PROTOCOL 18.1
       if (a === 'volume_set') d.volume = { level: Number(body.value) || 0, muted: false };
       if (a === 'mute_on' || a === 'mute_off') d.volume = { level: d.volume?.level ?? 0, muted: a === 'mute_on' };
       if (a === 'shutdown' || a === 'restart') {
@@ -73,7 +77,9 @@ export function orbitMock(): Plugin {
     name: 'orbit-mock',
     apply: 'serve',
     transformIndexHtml(html) {
-      const boot = Buffer.from(JSON.stringify({ id: st.selfId, port: 17800, version: '3.0.0-dev' })).toString('base64');
+      // ORBIT_MOCK_OS words the page for that host (darwin, linux); setup done is the PC's, like the agent's boot JSON
+      const boot = Buffer.from(JSON.stringify({ id: st.selfId, port: 17800, version: '3.0.0-dev', os: process.env.ORBIT_MOCK_OS || undefined,
+        onboarded: st.config.onboarded === true || undefined })).toString('base64');
       // the dev server injects <style> tags: drop the CSP meta here only (the build keeps it)
       return html.replace('__ORBIT_BOOT__', boot).replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '');
     },
@@ -96,7 +102,9 @@ export function orbitMock(): Plugin {
         { const r = await setup(p, m, b); if (r) return json(res, r[0], r[1]); } // first-run setup (docs/ONBOARDING.md)
         if (p === '/api/status') return json(res, 200, { id: st.selfId, name: 'Desk PC', version: '3.0.0-dev' });
         if (p === '/api/app/session') return json(res, 200, { ok: true, locked: false });
-        if (p === '/api/app/intent') return json(res, 200, { open: url.searchParams.get('open') || '' });
+        if (p === '/api/app/intent') return json(res, 200, { open: url.searchParams.get('open') || process.env.ORBIT_MOCK_OPEN || '' });
+        if (p === '/api/island/look') return json(res, 200, islandLook); // docs/SYNC.md 2f: the agent's own data (test/islandlook.fixture.json)
+        if (p === '/api/island/try') return json(res, 200, { ok: true });
         if (p.startsWith('/api/app/')) return json(res, 200, { ok: true });
         if (p === '/api/devices') return json(res, 200, url.searchParams.get('all') ? { ...devices(), devices: st.devices } : devices());
         if (p === '/api/config' && m === 'GET') return json(res, 200, st.config);
@@ -140,6 +148,10 @@ export function orbitMock(): Plugin {
         if (p === '/api/os/perms') return json(res, 200, { perms: process.env.ORBIT_MOCK_MAC ? [
           { id: 'accessibility', label: 'Accessibility', why: 'Lock this Mac exactly and control it from your other devices', granted: true },
           { id: 'screen', label: 'Screen & System Audio Recording', why: 'View this Mac’s screen and take screenshots from your other devices', granted: false },
+          { id: 'notifications', label: 'Notifications', why: 'Calls, alerts and messages from your devices pop up here', granted: true },
+          { id: 'automation', label: 'Automation: System Events', why: 'Shut down, restart or log out this Mac from your other devices', granted: false, unknown: true, optional: true },
+          { id: 'bluetooth', label: 'Bluetooth', why: 'Show which of your Bluetooth accessories are connected to this Mac', granted: false, optional: true },
+          { id: 'localnet', label: 'Local Network', why: 'Reach your phone over your home Wi-Fi and wake devices there. macOS doesn’t let Orbit check this one', granted: false, unknown: true, optional: true },
         ] : [] });
         if (/^\/api\/os\/perms\/[^/]+\/open$/.test(p)) return json(res, 200, { ok: true });
         if (pm && m === 'DELETE') { st.paired = st.paired.filter((q) => q.id !== decodeURIComponent(pm[1])); return json(res, 200, { ok: true }); }

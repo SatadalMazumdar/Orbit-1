@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"orbit/internal/adb"
@@ -45,10 +46,12 @@ var (
 	mirrorTick                = 250 * time.Millisecond // keep-alives and info records are looked at this often
 	mirrorLostTries           = 3                      // reconnects in a row after the phone's connection dropped mid-stream
 	adbPort                   = adb.ServerPort         // Orbit's own adb server (tests: 0, adb's default)
+	mirrorFixedRate           = false                  // measuring the link: the bitrate stays as asked on both sides
 )
 
 const (
 	mirrorDefaultKbps = 6000
+	mirrorDefaultFPS  = 60
 	mirrorDefaultMax  = 1600
 	mirrorCaptureMax  = 1600 // the long side Orbit's own capture records at most
 	maxMirrorEvents   = 256
@@ -63,6 +66,7 @@ func init() {
 		s.mux.Handle("POST /api/devices/{id}/adb/connect", s.localOnly(s.postAdbConnect))
 		s.mux.Handle("GET /api/devices/{id}/mirror/stream", s.localOnly(s.mirrorStream))
 		s.mux.Handle("POST /api/devices/{id}/mirror/input", s.localOnly(s.mirrorInput))
+		s.mux.Handle("POST /api/devices/{id}/mirror/key", s.localOnly(s.mirrorKeyFrame))
 	})
 }
 
@@ -93,6 +97,8 @@ type mirror struct {
 	pushMu  sync.Mutex  // one file onto the phone at a time (a free name, then the copy)
 	iconMu  sync.Mutex
 	icons   map[string][]byte // package → its PNG (nil = it has none), while the mirror lives
+
+	framed atomic.Bool // the running capture takes `capture …` lines through the injector
 }
 
 func (s *Server) adbClient() adb.Client {
@@ -234,7 +240,8 @@ func (s *Server) adbPhone(w http.ResponseWriter, r *http.Request) (model.Device,
 	return model.Device{}, false
 }
 
-// phoneHost: the phone's Tailscale IP, else its home-network IP, else "".
+// phoneHost: the phone's Tailscale IP, else its home-network IP, else "". Only addresses of those two kinds: the
+// phone reports them itself, and adb pair / connect go there with this PC's pairing code and files.
 func phoneHost(d model.Device) string {
 	ip := func(s string) string {
 		a, err := netip.ParseAddr(strings.TrimSpace(s))
@@ -254,10 +261,13 @@ func phoneHost(d model.Device) string {
 			lan = h
 		}
 	}
-	if ts != "" {
+	if a, err := netip.ParseAddr(ts); err == nil && IsTailscale(a) {
 		return ts
 	}
-	return lan
+	if a, err := netip.ParseAddr(lan); err == nil && lanSource(a) {
+		return lan
+	}
+	return ""
 }
 
 // ---- setup: GET / DELETE …/adb, POST …/adb/pair, …/adb/connect ---------------------------------------------
@@ -323,6 +333,9 @@ var (
 // the port Wireless debugging uses now (it changes every time debugging is turned on), which is remembered. It returns
 // the serial in use and its state in `adb devices` ("device" = connected).
 func (s *Server) adbReconnect(ctx context.Context, d model.Device, c adb.Client, serial string) (string, string, error) {
+	if !adb.ValidEndpoint(serial) {
+		return serial, "", errors.New("the phone isn't on its USB cable — plug it in again (or connect over Wi-Fi)")
+	}
 	cctx, cancel := context.WithTimeout(ctx, mirrorReconnect)
 	err := c.Connect(cctx, serial)
 	cancel()
@@ -399,6 +412,15 @@ func (s *Server) adbHome(ctx context.Context, d model.Device, c adb.Client, seri
 		return ""
 	}
 	if st, _ := c.State(cctx, ep); st != "device" {
+		return ""
+	}
+	// Whatever answers adb at that address is listed as "device" (adb proves this PC to the phone, not the phone to
+	// this PC), and the address is only what the phone last reported: an unpaired device on this network could hold
+	// it now and would get the typed text, the dropped files and show its own screen. Only the phone reached through
+	// Tailscale can hand back the value written there.
+	if !c.SameDevice(cctx, serial, ep) {
+		logf("mirror: %s: couldn't confirm the device at its Wi-Fi address is this phone; streaming over Tailscale", nameOrID(d))
+		c.Disconnect(ctx, ep)
 		return ""
 	}
 	return ep
@@ -488,16 +510,22 @@ func (s *Server) postAdbPair(w http.ResponseWriter, r *http.Request) {
 }
 
 // postAdbConnect: {"port":41237} → adb connect <host>:<port>; remembered on success. No port, or a port that refuses
-// (Wireless debugging was turned off and on, so it moved): Orbit looks for the port itself.
+// (Wireless debugging was turned off and on, so it moved): Orbit looks for the port itself. {"usb":true}: the one
+// phone on a USB cable is remembered instead.
 func (s *Server) postAdbConnect(w http.ResponseWriter, r *http.Request) {
 	d, found := s.adbPhone(w, r)
 	if !found {
 		return
 	}
 	var in struct {
-		Port int `json:"port"`
+		Port int  `json:"port"`
+		USB  bool `json:"usb"`
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if in.USB {
+		s.adbUseUSB(w, r, d)
 		return
 	}
 	c, host, ready := s.adbReady(w, d)
@@ -530,11 +558,47 @@ func (s *Server) postAdbConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.rememberAdb(d.ID, ep, c); err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	logf("adb: connected to %s", nameOrID(d))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "serial": ep, "state": state})
+}
+
+// adbUseUSB remembers the phone on a USB cable (USB debugging on, this PC allowed) as d's: the most dependable link,
+// no Wi-Fi in the way. Exactly one phone may be plugged in, so it can't be taken for another one.
+func (s *Server) adbUseUSB(w http.ResponseWriter, r *http.Request, d model.Device) {
+	c := s.adbClient()
+	if c.Path == "" {
+		writeErr(w, http.StatusConflict, "adb isn't on this PC — install Android platform-tools")
+		return
+	}
+	list, err := c.Devices(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "adb: "+err.Error())
+		return
+	}
+	list = slices.DeleteFunc(list, func(x adb.Device) bool { return !x.USB || !adb.ValidSerial(x.Serial) })
+	switch {
+	case len(list) == 0:
+		writeErr(w, http.StatusBadGateway, "No phone on a USB cable. Plug it in and turn on USB debugging (Developer options).")
+		return
+	case len(list) > 1:
+		writeErr(w, http.StatusConflict, "More than one phone is plugged in. Unplug the others.")
+		return
+	case list[0].State == "unauthorized":
+		writeErr(w, http.StatusBadGateway, "Allow USB debugging on the phone (it asks on its screen), then try again.")
+		return
+	case list[0].State != "device":
+		writeErr(w, http.StatusBadGateway, "The phone on the USB cable isn't ready ("+list[0].State+"). Unplug it and plug it in again.")
+		return
+	}
+	if err := s.rememberAdb(d.ID, list[0].Serial, c); err != nil {
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
+		return
+	}
+	logf("adb: using %s on USB", nameOrID(d))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "serial": list[0].Serial, "state": "device"})
 }
 
 // deleteDeviceSub serves DELETE /api/devices/manual/{id} and DELETE /api/devices/{id}/adb: net/http can't register
@@ -566,7 +630,7 @@ func (s *Server) deleteAdb(w http.ResponseWriter, r *http.Request) {
 	}
 	if serial != "" {
 		if _, err := s.cfg.Update(func(cf *config.Config) error { delete(cf.Adb, d.ID); return nil }); err != nil {
-			writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+			writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 			return
 		}
 	}
@@ -674,12 +738,25 @@ func (s *Server) mirrorInput(w http.ResponseWriter, r *http.Request) {
 	ok(w)
 }
 
+// mirrorKeyFrame: POST …/mirror/key — the viewer dropped pictures (its decoder fell behind) and needs a key frame.
+// Orbit's framed capture makes one at once; with screenrecord the next one comes with its own key frame interval.
+func (s *Server) mirrorKeyFrame(w http.ResponseWriter, r *http.Request) {
+	m := s.mirrorOf(r.PathValue("id"))
+	if m == nil {
+		writeErr(w, http.StatusConflict, "the phone's screen isn't open")
+		return
+	}
+	sent := m.framed.Load() && m.send([]string{"capture key"}) == nil
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sent": sent})
+}
+
 // ---- the injector --------------------------------------------------------------------------------------------
 
 type injEvent struct {
-	kind string // ready | size | error | gone (no input: msg says why)
+	kind string // ready | size | screen | error | gone (no input: msg says why)
 	w, h int
 	rot  int
+	on   bool // screen: the phone's screen shows something
 	msg  string
 }
 
@@ -702,6 +779,8 @@ func parseInjectorLine(l string) (injEvent, bool) {
 			return injEvent{}, false
 		}
 		return injEvent{kind: "size", w: w, h: h, rot: rot}, true
+	case "screen":
+		return injEvent{kind: "screen", on: rest == "on"}, rest == "on" || rest == "off"
 	case "error":
 		msg := strings.TrimSpace(rest)
 		if len(msg) > 300 {
@@ -717,7 +796,7 @@ func injectorGone(lastErr, stderr string, readyOK bool) string {
 	low := strings.ToLower(stderr + " " + lastErr)
 	switch {
 	case strings.Contains(low, "classnotfound") || strings.Contains(low, "could not find class") || strings.Contains(low, "could not find or load"):
-		return "the Orbit app on the phone is too old for input — update it (the screen still shows)"
+		return "Orbit on the phone is too old for input — update it (the screen still shows)"
 	case lastErr != "" && !readyOK:
 		return "input didn't start on the phone: " + lastErr
 	case !readyOK:
@@ -762,7 +841,7 @@ func (m *mirror) runInjector(c adb.Client) {
 			return
 		}
 		if errors.Is(err, adb.ErrNotInstalled) {
-			gone("the Orbit app isn't on the phone, so this is view only — install it for touch and keys")
+			gone("Orbit isn't on the phone, so this is view only — install it for touch and keys")
 		} else {
 			gone("input isn't available: " + err.Error())
 		}
@@ -900,7 +979,8 @@ func (s *Server) mirrorStream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	rc.Flush()
 	run := &mirrorRun{m: m, c: c, w: w, rc: rc, kbps: intParam(q.Get("kbps"), mirrorDefaultKbps, 500, 40000),
-		maxSide: intParam(q.Get("max"), mirrorDefaultMax, 320, 4096), input: false, why: "starting"}
+		maxSide: intParam(q.Get("max"), mirrorDefaultMax, 320, 4096), fps: intParam(q.Get("fps"), mirrorDefaultFPS, 10, 120),
+		input: false, why: "starting", link: linkKind(serial)}
 	logf("mirror: %s started", nameOrID(d))
 	defer logf("mirror: %s ended", nameOrID(d))
 	m.wg.Add(1)
@@ -908,9 +988,34 @@ func (s *Server) mirrorStream(w http.ResponseWriter, r *http.Request) {
 	run.run(m.ctx)
 }
 
+// linkKind: how the PC reaches the phone, for the viewer's readout: wifi | tailscale | usb | local.
+func linkKind(serial string) string {
+	host, _, err := net.SplitHostPort(serial)
+	if err != nil {
+		if strings.Contains(serial, "._adb-tls-connect.") || strings.Contains(serial, "._adb._tcp") {
+			return "wifi" // adb's own mDNS name: Wireless debugging on this network
+		}
+		if strings.HasPrefix(serial, "emulator-") {
+			return "local"
+		}
+		return "usb"
+	}
+	a, err := netip.ParseAddr(host)
+	switch {
+	case err != nil:
+		return "wifi"
+	case a.IsLoopback():
+		return "local"
+	case IsTailscale(a.Unmap()):
+		return "tailscale"
+	}
+	return "wifi"
+}
+
 // mirrorCapture: phones (by serial) whose screenrecord is broken, so streams record with Orbit's own capture from
-// the APK path stored here.
-var mirrorCapture sync.Map
+// the APK path stored here. mirrorNoCapture: phones whose Orbit capture failed (an app too old, or it wouldn't
+// start), so streams use screenrecord. Both last until the agent restarts.
+var mirrorCapture, mirrorNoCapture sync.Map
 
 // mirrorRun is one viewer's stream.
 type mirrorRun struct {
@@ -918,29 +1023,44 @@ type mirrorRun struct {
 	c       adb.Client
 	w       io.Writer
 	rc      *http.ResponseController
-	kbps    int
+	kbps    int // what the viewer asked for: the most the bitrate goes to
 	maxSide int
+	fps     int
+	link    string // linkKind of the serial in use
 
 	sizeW, sizeH, rot int // the phone's screen from the injector (0 = not known)
 	input             bool
 	why               string // why there's no input
+	screenOff         bool
 
-	opts    adb.RecordOpts // what the running screenrecord was started with
-	sps     []byte         // the SPS of the last config sent in this screenrecord run (nil = none yet)
-	t0      time.Time
-	wrote   time.Time
-	secAt   time.Time
-	frames  int
-	bytes   int
-	pending bool // bytes since the last AU: flush when the stream goes quiet
+	opts   adb.RecordOpts // what the running recorder was started with
+	sps    []byte         // the SPS of the last config sent in this recorder run (nil = none yet)
+	t0     time.Time
+	wrote  time.Time
+	secAt  time.Time
+	frames int
+	bytes  int
+
+	// Orbit's framed capture (adb/framed.go)
+	framed   bool // the running capture is framed
+	framer   adb.Framer
+	rate     mirrorRate
+	lastPkt  time.Time      // the last packet from the phone
+	stalled  bool           // the viewer was told the phone went quiet
+	phone    map[string]any // the capture's last info packet
+	wallOff  int64          // the phone's wall clock minus its monotonic clock, ms (from that packet; 0 = unknown)
+	secQueue time.Duration  // the longest queueing delay this second
+	secAbs   int64          // capture → arrival this second by the two wall clocks, ms (-1 = not known)
+	rateSent int            // the capture's bitrate as far as this side knows
 }
 
 type recEnd int
 
 const (
 	recGone    recEnd = iota // the viewer left
-	recRestart               // start screenrecord again now (size change, broken stream)
-	recExited                // screenrecord exited by itself
+	recRestart               // start the recorder again now (size change, broken stream)
+	recExited                // the recorder exited by itself
+	recStalled               // a framed capture went quiet: the connection is gone
 )
 
 func (r *mirrorRun) write(typ, flags byte, parts ...[]byte) bool {
@@ -969,7 +1089,8 @@ func (r *mirrorRun) info(v map[string]any) bool {
 	return r.write(recInfo, 0, b)
 }
 
-// event handles one injector event; false when the viewer is gone, restart when screenrecord must follow a new size.
+// event handles one injector event; false when the viewer is gone, restart when the recorder must follow a new size
+// (a framed capture given a largest side follows rotation by itself).
 func (r *mirrorRun) event(e injEvent) (alive, restart bool) {
 	switch e.kind {
 	case "ready":
@@ -978,11 +1099,17 @@ func (r *mirrorRun) event(e injEvent) (alive, restart bool) {
 	case "size":
 		changed := e.w != r.sizeW || e.h != r.sizeH
 		r.sizeW, r.sizeH, r.rot = e.w, e.h, e.rot
-		if !changed {
+		if !changed || r.opts.MaxSide > 0 {
 			return true, false
 		}
 		w, h := fitWithin(e.w, e.h, r.maxSide)
 		return true, w != r.opts.W || h != r.opts.H
+	case "screen":
+		if r.screenOff == !e.on {
+			return true, false
+		}
+		r.screenOff = !e.on
+		return r.info(map[string]any{"screen": map[bool]string{true: "on", false: "off"}[e.on]}), false
 	case "error":
 		return r.info(map[string]any{"error": e.msg}), false
 	case "gone":
@@ -992,22 +1119,52 @@ func (r *mirrorRun) event(e injEvent) (alive, restart bool) {
 	return true, false
 }
 
-// tick: keep-alive and the once-a-second info record; false when the viewer is gone.
-func (r *mirrorRun) tick(now time.Time) bool {
+// tick: keep-alive, the once-a-second info record and, with a framed capture, the bitrate and a quiet phone; false
+// when the viewer is gone, stalled when the phone has been quiet so long the connection must be gone.
+func (r *mirrorRun) tick(now time.Time) (alive, stalled bool) {
+	if r.framed {
+		r.rate.tick(now)
+		if r.input && !mirrorFixedRate && r.rate.kbps != r.rateSent { // through the injector, which passes it on to the capture
+			r.rateSent = r.rate.kbps
+			go r.m.send([]string{"capture kbps " + strconv.Itoa(r.rateSent)})
+		}
+		switch quiet := now.Sub(r.lastPkt); {
+		case quiet >= mirrorStallDead:
+			return true, true
+		case quiet >= mirrorStallInfo && !r.stalled:
+			r.stalled = true
+			if !r.info(map[string]any{"stall": true}) {
+				return false, false
+			}
+		}
+	}
 	if el := now.Sub(r.secAt); el >= time.Second {
-		v := map[string]any{"fps": int(math.Round(float64(r.frames) / el.Seconds())), "kbps": int(float64(r.bytes) * 8 / 1000 / el.Seconds()), "input": r.input}
+		v := map[string]any{"fps": int(math.Round(float64(r.frames) / el.Seconds())), "kbps": int(float64(r.bytes) * 8 / 1000 / el.Seconds()),
+			"input": r.input, "link": r.link, "mode": "screenrecord"}
+		if r.opts.APK != "" {
+			v["mode"] = "capture"
+		}
 		if !r.input && r.why != "" {
 			v["why"] = r.why
 		}
-		r.frames, r.bytes, r.secAt = 0, 0, now
+		if r.framed {
+			v["mode"], v["rate"], v["queue"] = "framed", r.rate.kbps, r.secQueue.Milliseconds()
+			if r.secAbs >= 0 {
+				v["e2e"] = r.secAbs
+			}
+			if r.phone != nil {
+				v["phone"] = r.phone
+			}
+		}
+		r.frames, r.bytes, r.secAt, r.secQueue, r.secAbs = 0, 0, now, 0, -1
 		if !r.info(v) {
-			return false
+			return false, false
 		}
 	}
 	if now.Sub(r.wrote) >= videoKeep {
-		return r.write(recKeep, 0)
+		return r.write(recKeep, 0), false
 	}
-	return true
+	return true, false
 }
 
 // wait passes d while handling injector events and keep-alives; false when the viewer is gone.
@@ -1027,14 +1184,14 @@ func (r *mirrorRun) wait(ctx context.Context, d time.Duration) bool {
 				return false
 			}
 		case now := <-tk.C:
-			if !r.tick(now) {
+			if alive, _ := r.tick(now); !alive {
 				return false
 			}
 		}
 	}
 }
 
-// waitSize waits a little for the injector's first size (or its failure), so screenrecord starts fitted.
+// waitSize waits a little for the injector's first size (or its failure), so the recorder starts fitted.
 func (r *mirrorRun) waitSize(ctx context.Context) bool {
 	t := time.NewTimer(mirrorSizeWait)
 	defer t.Stop()
@@ -1056,24 +1213,41 @@ func (r *mirrorRun) waitSize(ctx context.Context) bool {
 	return true
 }
 
+// captureAPK: the Orbit app on the phone to record with, or "" for screenrecord. Orbit's own capture is preferred
+// when the app is there (framed: the bitrate follows the link, it follows rotation without a restart); screenrecord
+// when the app is missing or its capture failed on this phone before.
+func (r *mirrorRun) captureAPK(ctx context.Context) string {
+	if v, ok := mirrorCapture.Load(r.m.serial); ok {
+		return v.(string)
+	}
+	if _, ok := mirrorNoCapture.Load(r.m.serial); ok {
+		return ""
+	}
+	p, err := r.c.PackagePath(ctx, r.m.serial)
+	if err != nil {
+		return ""
+	}
+	return p
+}
+
 func (r *mirrorRun) run(ctx context.Context) {
 	now := time.Now()
-	r.t0, r.wrote, r.secAt = now, now, now
+	r.t0, r.wrote, r.secAt, r.secAbs = now, now, now, -1
+	r.rate = newMirrorRate(r.kbps, now)
 	r.c.StopRecorder(ctx, r.m.serial) // one left over from a cut stream holds the phone's encoder
 	if !r.waitSize(ctx) {
 		return
 	}
 	timeLimit, noSize, fails, lost := true, false, 0, 0
-	apk := "" // set: this phone's screenrecord is broken, record with Orbit's own capture from the app
-	if v, ok := mirrorCapture.Load(r.m.serial); ok {
-		apk = v.(string)
-	}
+	apk := r.captureAPK(ctx)
+	_, recorderBroken := mirrorCapture.Load(r.m.serial)
 	for ctx.Err() == nil {
-		r.opts = adb.RecordOpts{Kbps: r.kbps, TimeLimit: timeLimit, APK: apk}
+		r.opts = adb.RecordOpts{Kbps: r.rate.kbps, TimeLimit: timeLimit, APK: apk}
 		if !noSize {
 			side := r.maxSide
 			if apk != "" { // phone encoders fall behind on bigger pictures: delay piles up (150 ms+ at 1920 on a Realme)
 				side = min(side, mirrorCaptureMax)
+				r.opts.Framed, r.opts.MaxSide, r.opts.FPS, r.opts.Fixed = true, side, r.fps, mirrorFixedRate
 			}
 			r.opts.W, r.opts.H = fitWithin(r.sizeW, r.sizeH, side)
 		}
@@ -1082,6 +1256,17 @@ func (r *mirrorRun) run(ctx context.Context) {
 		switch {
 		case end == recGone:
 			return
+		case end == recStalled: // nothing from the phone for seconds: the Wi-Fi or adb's connection dropped
+			if lost++; lost > mirrorLostTries {
+				r.fatal("Lost the connection to the phone. Check that it’s on Wi-Fi and Wireless debugging is still on, then reconnect.", "no data")
+				return
+			}
+			logf("mirror: the phone stopped sending, reconnecting")
+			r.info(map[string]any{"error": "Reconnecting to the phone…"})
+			if !r.reconnect(ctx, true) {
+				return
+			}
+			continue
 		case end == recRestart || frames > 0:
 			fails, lost = 0, 0
 			continue
@@ -1092,7 +1277,7 @@ func (r *mirrorRun) run(ctx context.Context) {
 			}
 			logf("mirror: the connection to the phone dropped (%s), reconnecting", firstText(out))
 			r.info(map[string]any{"error": "Reconnecting to the phone…"})
-			if !r.reconnect(ctx) {
+			if !r.reconnect(ctx, false) {
 				return
 			}
 			continue
@@ -1103,21 +1288,28 @@ func (r *mirrorRun) run(ctx context.Context) {
 				if ctx.Err() != nil {
 					return
 				}
-				r.fatal("The phone’s screen recorder doesn’t work. Install the Orbit app on the phone so Orbit can record the screen itself, then reconnect.", out+" / "+err.Error())
+				r.fatal("The phone’s screen recorder doesn’t work. Install Orbit on the phone so it can record the screen itself, then reconnect.", out+" / "+err.Error())
 				return
 			}
 			logf("mirror: the phone's screenrecord doesn't work (%s), using Orbit's own capture", firstText(out))
-			apk = p
+			apk, recorderBroken = p, true
 			mirrorCapture.Store(r.m.serial, p)
+			mirrorNoCapture.Delete(r.m.serial)
 			fails = 0
 			continue
 		case apk != "" && adb.CaptureMissing(out): // the phone's Orbit app predates the capture
-			mirrorCapture.Delete(r.m.serial)
-			r.fatal("Update the Orbit app on the phone. This phone’s screen recorder doesn’t work, and the newer app records the screen itself.", out)
-			return
-		case adb.Crashed(out): // screenrecord crashed on the phone: clear any left over and try again (counts)
+			if recorderBroken {
+				mirrorCapture.Delete(r.m.serial)
+				r.fatal("Update Orbit on the phone. This phone’s screen recorder doesn’t work, and the newer Orbit records the screen itself.", out)
+				return
+			}
+			logf("mirror: the Orbit app on the phone has no capture, using screenrecord")
+			apk = ""
+			mirrorNoCapture.Store(r.m.serial, true)
+			continue
+		case adb.Crashed(out): // the recorder crashed on the phone: clear any left over and try again (counts)
 			r.c.StopRecorder(ctx, r.m.serial)
-		case time.Since(start) < mirrorQuickExit && timeLimit: // older Androids: --time-limit must be 1–180
+		case apk == "" && time.Since(start) < mirrorQuickExit && timeLimit: // older Androids: --time-limit must be 1–180
 			timeLimit = false
 			continue
 		case time.Since(start) < mirrorQuickExit && !noSize && r.opts.W > 0:
@@ -1125,6 +1317,12 @@ func (r *mirrorRun) run(ctx context.Context) {
 			continue
 		}
 		if fails++; fails >= 3 {
+			if apk != "" && !recorderBroken { // Orbit's capture won't run here: screenrecord instead
+				logf("mirror: Orbit's capture didn't start (%s), using screenrecord", firstText(out))
+				apk, fails, noSize = "", 0, false
+				mirrorNoCapture.Store(r.m.serial, true)
+				continue
+			}
 			msg := "The phone’s screen recorder didn’t start."
 			if apk != "" {
 				msg = "Orbit couldn’t record the phone’s screen. Unlock the phone, then reconnect."
@@ -1151,8 +1349,12 @@ func (r *mirrorRun) fatal(msg, out string) {
 }
 
 // reconnect waits a moment, connects to the phone again and restarts input if it went with the connection; false
-// when the viewer left.
-func (r *mirrorRun) reconnect(ctx context.Context) bool {
+// when the viewer left. stale: adb still lists a connection that carries nothing — drop it first (an endpoint only;
+// a USB cable or an mDNS name can't be connected again by address).
+func (r *mirrorRun) reconnect(ctx context.Context, stale bool) bool {
+	if stale && linkKind(r.m.serial) != "usb" && strings.Contains(r.m.serial, ":") {
+		r.c.Disconnect(ctx, r.m.serial)
+	}
 	if !r.wait(ctx, mirrorRetryWait) {
 		return false
 	}
@@ -1163,14 +1365,66 @@ func (r *mirrorRun) reconnect(ctx context.Context) bool {
 		logf("mirror: reconnecting: %v", err)
 		return ctx.Err() == nil
 	}
-	if !r.input && r.m.inputIdle() {
+	r.rate.base = offsetMin{} // a new connection may take another path: its empty-link delay is measured again
+	r.c.StopRecorder(ctx, r.m.serial)
+	for t := time.Now(); !r.m.inputIdle() && time.Since(t) < 3*time.Second; { // the old injector goes with the old connection
+		if !r.wait(ctx, 100*time.Millisecond) {
+			return false
+		}
+	}
+	if r.m.inputIdle() {
 		r.m.wg.Add(1)
 		go r.m.runInjector(r.c)
 	}
 	return ctx.Err() == nil
 }
 
-// record runs screenrecord once and streams what it sends: a config (from the SPS) before the first key frame,
+// mirrorPiece is what the recorder's reader passes on: raw bytes (screenrecord, an older capture, error text) or a
+// framed capture's packet.
+type mirrorPiece struct {
+	raw []byte
+	pkt *adb.Packet
+}
+
+// readRecorder reads the recorder's stdout into pieces until it ends.
+func readRecorder(ctx context.Context, stdout io.Reader, framed bool, out chan<- mirrorPiece) {
+	defer close(out)
+	put := func(p mirrorPiece) bool {
+		select {
+		case out <- p:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+	br := bufio.NewReaderSize(stdout, 256<<10)
+	if framed && adb.IsFramed(br) {
+		for {
+			p, err := adb.ReadPacket(br)
+			if err != nil {
+				if rest, _ := io.ReadAll(io.LimitReader(br, 2048)); len(rest) > 0 { // what the capture said when it stopped
+					put(mirrorPiece{raw: rest})
+				}
+				return
+			}
+			if !put(mirrorPiece{pkt: &p}) {
+				return
+			}
+		}
+	}
+	for {
+		b := make([]byte, 64<<10)
+		n, err := br.Read(b)
+		if n > 0 && !put(mirrorPiece{raw: b[:n]}) {
+			return
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// record runs the recorder once and streams what it sends: a config (from the SPS) before the first key frame,
 // then frames. It returns how it ended, the pictures sent and (when none) the start of its output.
 func (r *mirrorRun) record(ctx context.Context) (end recEnd, frames int, head string) {
 	rctx, cancel := context.WithCancel(ctx)
@@ -1188,36 +1442,22 @@ func (r *mirrorRun) record(ctx context.Context) (end recEnd, frames int, head st
 	if err := cmd.Start(); err != nil {
 		return recExited, 0, err.Error()
 	}
-	chunks := make(chan []byte, 16)
-	go func() {
-		defer close(chunks)
-		for {
-			b := make([]byte, 64<<10)
-			n, err := stdout.Read(b)
-			if n > 0 {
-				select {
-				case chunks <- b[:n]:
-				case <-rctx.Done():
-					return
-				}
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
+	pieces := make(chan mirrorPiece, 16)
+	go readRecorder(rctx, stdout, r.opts.Framed, pieces)
 	defer func() {
 		cancel()
-		for range chunks {
+		for range pieces {
 		}
 		cmd.Wait()
+		r.m.framed.Store(false)
 		if frames == 0 {
 			head += stderr.String()
 		}
 	}()
 	var sp adb.Splitter
 	var raw []byte // the first bytes, for the message when nothing decodable came
-	r.sps = nil
+	r.sps, r.framed, r.framer, r.phone, r.stalled = nil, false, adb.Framer{}, nil, false
+	r.lastPkt = time.Now()
 	idle := time.NewTimer(time.Hour)
 	defer idle.Stop()
 	tk := time.NewTicker(mirrorTick)
@@ -1238,17 +1478,26 @@ func (r *mirrorRun) record(ctx context.Context) (end recEnd, frames int, head st
 		select {
 		case <-ctx.Done():
 			return recGone, frames, ""
-		case b, ok := <-chunks:
+		case p, ok := <-pieces:
 			if !ok {
 				if !send(sp.Flush()) {
 					return recGone, frames, ""
 				}
 				return recExited, frames, string(raw)
 			}
-			if len(raw) < 2048 {
-				raw = append(raw, b[:min(len(b), 2048-len(raw))]...)
+			if p.pkt != nil {
+				if !r.packet(*p.pkt, &frames) {
+					return recGone, frames, ""
+				}
+				continue
 			}
-			aus, broken := sp.Write(b)
+			if len(raw) < 2048 {
+				raw = append(raw, p.raw[:min(len(p.raw), 2048-len(raw))]...)
+			}
+			if r.framed { // the capture's last words after its packets: kept for the message
+				continue
+			}
+			aus, broken := sp.Write(p.raw)
 			if !send(aus) {
 				return recGone, frames, ""
 			}
@@ -1270,11 +1519,64 @@ func (r *mirrorRun) record(ctx context.Context) (end recEnd, frames int, head st
 				return recRestart, frames, ""
 			}
 		case now := <-tk.C:
-			if !r.tick(now) {
+			alive, stalled := r.tick(now)
+			if !alive {
 				return recGone, frames, ""
+			}
+			if stalled {
+				return recStalled, frames, ""
 			}
 		}
 	}
+}
+
+// packet handles one packet of a framed capture; false when the viewer is gone.
+func (r *mirrorRun) packet(p adb.Packet, frames *int) bool {
+	now := time.Now()
+	if !r.framed {
+		r.framed = true
+		r.m.framed.Store(true)
+		r.rateSent = r.opts.Kbps // a new capture starts at what it was given
+	}
+	r.lastPkt = now
+	if r.stalled {
+		r.stalled = false
+		if !r.info(map[string]any{"stall": false}) {
+			return false
+		}
+	}
+	switch p.Type {
+	case adb.PktConfig:
+		r.framer.Config(p.Data)
+	case adb.PktFrame, adb.PktKey:
+		r.rate.frame(p.TimeUs, p.DelayMs, now, len(p.Data)+16)
+		r.secQueue = max(r.secQueue, r.rate.queue)
+		if r.wallOff != 0 {
+			if abs := now.UnixMilli() - (p.TimeUs/1000 + r.wallOff); abs >= 0 && abs < 10000 && abs > r.secAbs {
+				r.secAbs = abs
+			}
+		}
+		sent, ok := r.frame(r.framer.AU(p))
+		if !ok {
+			return false
+		}
+		if sent {
+			*frames++
+		}
+	case adb.PktInfo:
+		var v map[string]any
+		if json.Unmarshal(p.Data, &v) == nil {
+			wall, ok1 := v["wall"].(float64)
+			mono, ok2 := v["mono"].(float64)
+			if ok1 && ok2 {
+				r.wallOff = int64(wall) - int64(mono)/1000
+			}
+			delete(v, "wall")
+			delete(v, "mono")
+			r.phone = v
+		}
+	}
+	return true
 }
 
 type mirrorConfig struct {
@@ -1307,7 +1609,11 @@ func (r *mirrorRun) frame(au adb.AU) (sent, ok bool) {
 		if codec == "" {
 			codec = fmt.Sprintf("avc1.%02X%02X%02X", au.SPS[1], au.SPS[2], au.SPS[3])
 		}
-		b, _ := json.Marshal(mirrorConfig{Codec: codec, W: w, H: h, FPS: 60, Kbps: r.kbps, Encoder: "Android screenrecord", HW: true, Rot: r.rot})
+		enc, fps := "Android screenrecord", 60
+		if r.opts.APK != "" {
+			enc, fps = "Orbit capture", r.fps
+		}
+		b, _ := json.Marshal(mirrorConfig{Codec: codec, W: w, H: h, FPS: fps, Kbps: r.opts.Kbps, Encoder: enc, HW: true, Rot: r.rot})
 		if !r.write(recConfig, 0, b) {
 			return false, false
 		}

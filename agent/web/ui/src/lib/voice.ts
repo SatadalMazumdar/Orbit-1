@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Settings → Voice commands (docs/PROTOCOL.md 49): "Orbit, pause", heard by an offline speech model on this PC, from
+// one chosen microphone. The model is downloaded once; training learns how this user's "Orbit" is heard.
+import { api, post } from './api';
+import type { MeetAuto } from './meetauto';
+
+export interface VoiceCommand { intent: string; label: string; phrases: string[] }
+export interface VoiceHeard { heard: string; intent: string; result: string; ok: boolean; at: string }
+export interface VoiceStatus {
+  supported: boolean; installed: boolean; installing: boolean; progress?: number; listening: boolean;
+  micMissing?: boolean; error?: string; last?: VoiceHeard; recent?: VoiceHeard[];
+  gaming?: boolean; // off for gaming mode until it ends
+}
+export interface VoiceCustom { phrase: string; target: string; label?: string; learned?: boolean }
+export interface VoiceTarget { id: string; label: string }
+// VoiceClaude is "Orbit, ask Claude …" (PROTOCOL 49.7): questions to Claude Code on this PC, read-only. dir empty
+// means home; found and version say whether Claude Code is installed. speak reads answers aloud at speakRate
+// (SPEAK_RATE.min..max, 0 normal) with speakEngine: Windows' voice speakVoice (empty: the default one; voices are
+// this PC's), or the natural voice naturalVoice (one of natural.voices), a download of its own.
+export interface SpeakVoice { id: string; name: string; lang: string }
+export type SpeakEngine = 'windows' | 'natural';
+export interface NaturalVoice {
+  installed: boolean; installing: boolean; progress?: number; error?: string; downloadBytes: number; voices: SpeakVoice[];
+}
+export interface VoiceClaude {
+  enabled: boolean; dir: string; home: string; followUp: boolean; model: string; found: boolean; version?: string;
+  speak: boolean; speakVoice: string; speakRate: number; voices: SpeakVoice[];
+  speakEngine: SpeakEngine; naturalVoice: string; natural: NaturalVoice;
+}
+export const SPEAK_RATE = { min: -5, max: 5 };
+// SpeechModel is the id of the speech model for everything voice reads (PROTOCOL 49.1): 'light' alone, or one of the
+// catalogue's others too (each a download of its own) for what runs and for meetings. SpeechModelView is one model of
+// the catalogue: what it is and costs (from the agent, never from this page) and its state on this PC; loaded: it's
+// in memory now; note: it's chosen, but the light one reads everything (not installed, or couldn't be loaded).
+export type SpeechModel = string;
+export interface SpeechModelView {
+  id: SpeechModel; name: string; kind: string; line: string; licence: string; downloadBytes: number; memoryBytes: number;
+  installed: boolean; installing: boolean; progress?: number; error?: string; chosen: boolean; loaded: boolean; note?: string;
+}
+// VoiceMeeting is listening to a meeting (PROTOCOL 49.8): never on after a restart. autoMode: what a call does
+// (meetauto.ts; auto: it isn't off; call is the app whose call started it); hotkey: the quick launcher's hotkey (hotkeyName, '' when none is set) asks
+// for an answer during one. reading is the model reading the meeting now (note: why the light one does although
+// another one is chosen); sound: the PC's sound is heard too, not only the microphone.
+// Recording (PROTOCOL 49.9): record (off by default), ask (wait for Start recording on the island), consent (the
+// message to copy; '' = consentDefault), keepDays (-1 never deleted), instructions (the owner's own, for Claude in
+// meetings), folder (where recordings go); recording is this meeting's (recordingFolder: where it goes). shots is
+// what its screenshots are of (Windows); shotsKept, shotsFolder and shotsNote are this recording's: how many were
+// kept, the shots/ folder they are in, and why none are being taken now (or which window stands in).
+export type Recording = 'asking' | 'on' | 'skipped' | 'failed';
+export type MeetShots = 'window' | 'screen' | 'off';
+export interface VoiceMeeting {
+  supported: boolean; auto: boolean; autoMode?: MeetAuto; hotkey: boolean; hotkeyName: string; on: boolean; call?: string; reading?: SpeechModel;
+  sound: boolean; note?: string; since?: string; lines: number; dropped: number;
+  record: boolean; ask: boolean; consent: string; consentDefault: string; keepDays: number; instructions: string; folder: string;
+  recording?: Recording; recordingError?: string; recordingFolder?: string;
+  shots?: MeetShots; shotsKept?: number; shotsFolder?: string; shotsNote?: string;
+}
+export interface VoiceSettings {
+  enabled: boolean; mic?: string; micName?: string; aliases: string[]; allowSleep?: boolean; mid: boolean; off: string[];
+  model: SpeechModel; models: SpeechModelView[];
+  custom: VoiceCustom[]; targets: VoiceTarget[]; claude: VoiceClaude; meeting: VoiceMeeting;
+  status: VoiceStatus; commands: VoiceCommand[]; prompts: string[]; downloadBytes: number;
+}
+export type VoicePatch = Partial<Pick<VoiceSettings, 'enabled' | 'mic' | 'micName' | 'allowSleep' | 'mid' | 'off' | 'aliases' | 'model'>>
+  & { custom?: { phrase: string; target: string }[]; claude?: Partial<Pick<VoiceClaude, 'enabled' | 'dir' | 'followUp' | 'model' | 'speak' | 'speakVoice' | 'speakRate' | 'speakEngine' | 'naturalVoice'>>;
+    meeting?: Partial<Pick<VoiceMeeting, 'auto' | 'autoMode' | 'hotkey' | 'record' | 'ask' | 'consent' | 'keepDays' | 'instructions' | 'shots'>> };
+export interface Mic { id: string; name: string }
+export interface Sample { prompt: string; heard: string[]; intent: string }
+
+// fill makes the lists safe to use even if the agent leaves one out.
+const fill = (v: VoiceSettings): VoiceSettings =>
+  ({ ...v, mid: v.mid ?? true, model: v.model ?? 'light', aliases: v.aliases ?? [], off: v.off ?? [], commands: v.commands ?? [], prompts: v.prompts ?? [],
+    custom: v.custom ?? [], targets: v.targets ?? [],
+    claude: { enabled: false, dir: '', home: '', followUp: true, model: '', found: false, speak: true, speakVoice: '', speakRate: 0,
+      speakEngine: 'windows', naturalVoice: 'F1',
+      ...(v.claude as Partial<VoiceClaude> | undefined), voices: v.claude?.voices ?? [],
+      natural: { installed: false, installing: false, downloadBytes: 0, ...(v.claude?.natural as Partial<NaturalVoice> | undefined), voices: v.claude?.natural?.voices ?? [] } },
+    models: v.models ?? [],
+    meeting: { supported: false, auto: true, hotkey: true, hotkeyName: '', on: false, sound: false, lines: 0, dropped: 0,
+      record: false, ask: true, consent: '', consentDefault: '', keepDays: 30, instructions: '', folder: '',
+      ...(v.meeting as Partial<VoiceMeeting> | undefined) } });
+export const getVoice = () => api<VoiceSettings>('/api/voice').then(fill);
+export const putVoice = (p: VoicePatch) => api<VoiceSettings>('/api/voice', { method: 'PUT', body: p }).then(fill);
+export const installVoice = () => post<VoiceSettings>('/api/voice/install').then(fill);
+export const uninstallVoice = () => api<VoiceSettings>('/api/voice/install', { method: 'DELETE', timeout: 15000 }).then(fill);
+// sampleVoice records one sentence (up to ~7 s of listening); heard are the model's readings of it, the best first.
+export const sampleVoice = (prompt: string, mic?: string) =>
+  post<{ heard: string[]; intent: string }>('/api/voice/sample', { prompt, mic }, { timeout: 15000 });
+// sayVoice reads a short test sentence aloud with the saved engine, voice and speed.
+export const sayVoice = () => post<{ ok: boolean }>('/api/voice/claude/say');
+export const installNatural = () => post<VoiceSettings>('/api/voice/natural/install').then(fill);
+export const uninstallNatural = () => api<VoiceSettings>('/api/voice/natural/install', { method: 'DELETE', timeout: 15000 }).then(fill);
+// A speech model's own download (not the light one's: that's installVoice), one at a time; deleting one keeps the others.
+export const installModel = (id: SpeechModel) => post<VoiceSettings>(`/api/voice/models/${encodeURIComponent(id)}/install`).then(fill);
+export const uninstallModel = (id: SpeechModel) =>
+  api<VoiceSettings>(`/api/voice/models/${encodeURIComponent(id)}/install`, { method: 'DELETE', timeout: 15000 }).then(fill);
+// A meeting: start or stop listening; ask Claude what to say (the answer shows on the island).
+export const setMeeting = (on: boolean) => post<VoiceSettings>('/api/voice/meeting', { on }).then(fill);
+export const answerMeeting = () => post<{ ok: boolean }>('/api/voice/meeting/answer');
+// Recording this meeting: start (as Start recording on the island), or skip (what was recorded is deleted).
+export const recordMeeting = (on: boolean) => post<VoiceSettings>('/api/voice/meeting/record', { on }).then(fill);
+export const learnVoice = (samples: Sample[]) =>
+  post<{ aliases: string[] }>('/api/voice/learn', { samples: samples.map(({ prompt, heard }) => ({ prompt, heard })) });
+
+// mics are this PC's microphones (GET /api/audio's capture endpoints), by name.
+export async function getMics(): Promise<Mic[]> {
+  const r = await api<{ groups: { name: string; devices: { id: string; name: string; flow: string }[] }[] }>('/api/audio');
+  const out: Mic[] = [];
+  for (const g of r.groups ?? []) for (const d of g.devices) if (d.flow === 'capture') out.push({ id: d.id, name: d.name || g.name });
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// promptIntent is the command a training sentence asks for ("Hey Orbit, next track" → "next").
+export function promptIntent(prompt: string, commands: VoiceCommand[]): string {
+  const words = prompt.toLowerCase().replace(/[^a-z' ]/g, ' ').split(/\s+/).filter(Boolean);
+  const i = words.indexOf('orbit');
+  const rest = words.slice(i + 1).join(' ');
+  let best = '', len = 0;
+  for (const c of commands) for (const p of c.phrases) if (rest === p && p.length > len) { best = c.intent; len = p.length; }
+  return best;
+}
+
+// statusLine is the one line under the switch.
+export function statusLine(v: VoiceSettings | null): { text: string; tone: '' | 'ok' | 'err' } {
+  if (!v) return { text: '', tone: '' };
+  const s = v.status;
+  if (s.installing) return { text: `Downloading the speech model… ${Math.round((s.progress ?? 0) * 100)}%`, tone: '' };
+  if (s.error) return { text: s.error, tone: 'err' };
+  if (!s.installed) return { text: `Needs a one-time ${mb(v.downloadBytes)} download. Recognition then runs offline.`, tone: '' };
+  if (!v.enabled) return { text: 'Off', tone: '' };
+  if (s.gaming) return { text: 'Off in gaming mode. Orbit listens again when it ends.', tone: '' };
+  if (s.micMissing) return { text: `${v.micName || 'The microphone'} isn’t connected. Orbit listens again when it is.`, tone: 'err' };
+  if (s.listening) return { text: `Listening on ${v.micName || 'the microphone'}`, tone: 'ok' };
+  return { text: 'Starting…', tone: '' };
+}
+
+// claudeLine is the line under "Ask Claude": whether Claude Code is there, and what to do if it isn't.
+export function claudeLine(c: VoiceClaude): { text: string; tone: '' | 'ok' | 'err' } {
+  if (!c.found) {
+    return { text: 'Claude Code isn’t installed on this PC. Install it, sign in once in a terminal (run claude), then come back.', tone: c.enabled ? 'err' : '' };
+  }
+  const ver = (c.version ?? '').replace(/\s*\(Claude Code\)\s*$/, '');
+  return { text: `Claude Code ${ver}`.trim() + (c.enabled ? ' · on' : ''), tone: c.enabled ? 'ok' : '' };
+}
+
+// naturalLine is the line under the natural voice while it isn't ready: downloading, failed, or what it costs.
+export function naturalLine(n: NaturalVoice): { text: string; tone: '' | 'err' } {
+  if (n.installing) return { text: `Downloading the natural voice… ${Math.round((n.progress ?? 0) * 100)}%`, tone: '' };
+  if (n.error) return { text: n.error, tone: 'err' };
+  return { text: `A one-time ${mb(n.downloadBytes)} download.`, tone: '' };
+}
+
+// meetLine is the line under "Listen to this meeting".
+export function meetLine(m: VoiceMeeting): { text: string; tone: '' | 'ok' } {
+  if (!m.on) return { text: 'Off', tone: '' };
+  const what = m.sound ? 'Me and PC sound' : 'microphone only (PC sound not available)';
+  return { text: m.call ? `Listening to the ${m.call} call: ${what}` : `Listening: ${what}`, tone: 'ok' };
+}
+
+// recordLine is the line under "Listen to this meeting" about recording it ('' while it isn't recorded).
+export function recordLine(m: VoiceMeeting): { text: string; tone: '' | 'ok' | 'err' } {
+  if (!m.on) return { text: '', tone: '' };
+  switch (m.recording) {
+    case 'asking': return { text: 'Not recording yet: press Start recording on the island, or here.', tone: '' };
+    case 'on': return { text: ['Recording', ...shotsParts(m)].join(' · '), tone: 'ok' };
+    case 'failed': return { text: `Recording stopped: ${m.recordingError || 'it couldn’t be written'}`, tone: 'err' };
+    case 'skipped': return { text: 'Not recording this meeting', tone: '' };
+  }
+  return { text: '', tone: '' };
+}
+
+// shotsParts is what recordLine says about the screenshots: how many are in shots/, and why none are being taken
+// now (or which window stands in). Nothing while they're off.
+function shotsParts(m: VoiceMeeting): string[] {
+  if (!m.shots || m.shots === 'off') return [];
+  const n = m.shotsKept ?? 0;
+  const parts = [n ? `${n} screenshot${n === 1 ? '' : 's'} in shots/` : 'no screenshots yet'];
+  if (m.shotsNote) parts.push(m.shotsNote);
+  return parts;
+}
+
+// SHOTS are the choices for what a recording's screenshots are of (Windows; every 10 seconds, kept when it changed).
+export const SHOTS: { id: MeetShots; label: string }[] = [
+  { id: 'window', label: 'Meeting window' }, { id: 'screen', label: 'Whole screen' }, { id: 'off', label: 'Off' },
+];
+
+// shotsHint is the hint under Screenshots.
+export function shotsHint(s: MeetShots | undefined): string {
+  if (s === 'off') return 'No screenshots are taken.';
+  const where = 'kept when it changed, in the recording’s shots/ folder (at most 240).';
+  if (s === 'screen') return `Every 10 seconds, the whole screen the meeting window is on (or the main one), ${where} ` +
+    'Everything on that screen is in them, other apps too. None while the screen is locked.';
+  return `Every 10 seconds, the meeting window only, ${where} If Orbit can’t tell which window it is, the island asks.`;
+}
+
+// KEEP_DAYS are the choices for how long a recording's audio and screenshots stay.
+export const KEEP_DAYS: { days: number; label: string }[] = [
+  { days: 7, label: '7 days' }, { days: 30, label: '30 days' }, { days: 90, label: '90 days' }, { days: -1, label: 'Never' },
+];
+
+// The recording settings' hints (PROTOCOL 49.9).
+export const RECORD_HINT = 'Also saves the audio, screenshots of the meeting window and the transcript in Orbit Notes, ' +
+  'then notes written by Claude. Off by default.';
+// recordHint is RECORD_HINT for the computer: a Mac takes no screenshots of the meeting window.
+export const recordHint = (mac: boolean) =>
+  mac ? 'Also saves the audio and the transcript in Orbit Notes, then notes written by Claude. Off by default.' : RECORD_HINT;
+// systemVoice names the voices the system itself has (config speakEngine 'windows'): Windows’ own, or the Mac’s.
+export const systemVoice = (mac: boolean) => (mac ? 'Mac voice' : 'Windows voice');
+export const SYNC_WARNING = 'If your notes folder is in Google Drive, iCloud or another synced folder, that app uploads ' +
+  'the recordings, not Orbit. Orbit Notes also copies them to your other PCs while Notes sync is on.';
+export const INSTRUCTIONS_MAX = 4000;
+export const CONSENT_MAX = 500;
+
+// hotkeyHint is the hint under "The Orbit hotkey answers during a meeting", with the hotkey's name.
+export const hotkeyHint = (m: VoiceMeeting) =>
+  `While a meeting is on, ${m.hotkeyName || 'the Orbit hotkey'} shows what to say. Press it twice to open the launcher.`;
+
+// modelState is a speech model's state on this PC: Not downloaded · Downloading 42% · Downloaded · In use, or why it
+// isn't (its download failed; it's chosen but the light one reads).
+export function modelState(m: SpeechModelView): { text: string; tone: '' | 'ok' | 'err' } {
+  if (m.installing) return { text: `Downloading ${Math.round((m.progress ?? 0) * 100)}%`, tone: '' };
+  if (m.error) return { text: m.error, tone: 'err' };
+  if (m.chosen && m.note) return { text: `${m.note}.`, tone: 'err' };
+  if (!m.installed) return { text: 'Not downloaded', tone: '' };
+  return m.chosen ? { text: 'In use', tone: 'ok' } : { text: 'Downloaded', tone: '' };
+}
+
+// modelCost is what a speech model takes: its download, and its memory while it's in use (loaded while voice is on).
+export const modelCost = (m: SpeechModelView) => `${size(m.downloadBytes)} download · about ${size(m.memoryBytes)} of memory in use`;
+
+// size is a number of bytes in MB, or in GB from 1 GB.
+export const size = (n: number) => n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : mb(n);
+
+// NATURAL_RAM is what the natural voice holds while it's loaded (measured on Windows: about 240 MB), from "ask
+// Claude" until the conversation ends.
+export const NATURAL_RAM = '240 MB';
+
+// rateLabel says a reading speed in words.
+export function rateLabel(r: number): string {
+  if (r === 0) return 'Normal';
+  const n = Math.abs(r), dir = r > 0 ? 'faster' : 'slower';
+  return n >= SPEAK_RATE.max ? `Much ${dir}` : n > 2 ? `${dir[0].toUpperCase()}${dir.slice(1)}` : `A little ${dir}`;
+}
+
+// COST is what voice commands use while on, measured on Windows (i7-13700KF): the speech model adds 250–350 MB of
+// working set; the voice detector that runs all the time takes well under 1% of a core, and reading speech 20–40 ms
+// per second of it on two cores, only while someone speaks. A slower laptop needs a few times that.
+export const COST = { ram: '300 MB', cpu: 'A little CPU all the time, and a short burst each time someone speaks' };
+
+export const mb = (n: number) => `${Math.round(n / (1 << 20))} MB`;
+
+// quoted is a command as said: “Orbit, pause”.
+export const quoted = (c: VoiceCommand) => `“Orbit, ${c.phrases[0]}”`;

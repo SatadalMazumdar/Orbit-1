@@ -51,6 +51,8 @@ import java.time.Instant
  *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op pair        # "pair" both PCs now
  *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op call|nocall # call island: Mom ringing on the Pixel
  *   (Answer / End on the island then play the v3 call states: answering → active → ended.)
+ *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op size:3     # Home with 3 devices (size:all = every one)
+ *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op offline    # every PC and phone offline (online = back)
  *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op off
  *
  * Survives process restarts (marker file, re-installed by [DemoInit]).
@@ -96,7 +98,7 @@ private val PHRASES = mapOf(
     Actions.PREVIOUS to ("Previous track on %s" to null),
     Actions.RING to ("Ringing %s" to null),
     Actions.RING_STOP to ("Stopped ringing %s" to null),
-    Actions.WAKE to ("Magic packet sent to %s" to null),
+    Actions.WAKE to ("Wake signal sent to %s" to null),
     Actions.KEEP_AWAKE_ON to ("%s will stay awake" to null),
     Actions.KEEP_AWAKE_OFF to ("%s may sleep again" to null),
     Actions.MUTE_ON to ("Muted %s" to null),
@@ -109,6 +111,10 @@ object DemoMode {
     private fun marker(ctx: Context) = File(ctx.filesDir, "demo-mode")
 
     fun active(ctx: Context) = marker(ctx).exists()
+
+    /** Home screenshots: show only this phone and the first [size] other devices (null = all); [offline]: nothing answers. */
+    @Volatile var size: Int? = null
+    @Volatile var offline = false
 
     fun install(ctx: Context) {
         val repo = OrbitRepository.get(ctx)
@@ -137,6 +143,8 @@ object DemoMode {
                 install(ctx)
             }
             "pair" -> pairAll(s)
+            "offline", "online" -> offline = op == "offline"
+            "size:all" -> size = null
             "call" -> UiOverrides.calls.value = listOf(demoCall())
             "nocall" -> {
                 UiOverrides.calls.value = null
@@ -148,6 +156,7 @@ object DemoMode {
                 OrbitRepository.get(ctx).demo = null
                 s.editAgents { emptyList() }
             }
+            else -> if (op.startsWith("size:")) size = op.removePrefix("size:").toIntOrNull()
         }
         OrbitRepository.get(ctx).refresh(manual = true)
     }
@@ -281,7 +290,13 @@ private class DemoBackend(private val ctx: Context) : OrbitRepository.Demo {
                 location = Location(12.9716, 77.6412, 40, ago(5400), "disconnect")).takeIf { pcs.any { it.id == LAPTOP } },
         )
         val hidden = s.hiddenIds
-        val all = (listOf(self) + own + demoTags(selfId, now) + pcs + pcAccessories + pixel).map { if (it.id in hidden) it.copy(hidden = true) else it }
+        var all = (listOf(self) + own + demoTags(selfId, now) + pcs + pcAccessories + pixel).map { if (it.id in hidden) it.copy(hidden = true) else it }
+        // Home screenshots: the devices that show off a state first (charging, offline, a badge), then the rest.
+        DemoMode.size?.let { n ->
+            val first = listOf(DESK, LAPTOP, PIXEL, GAMING, WATCH, BUDS)
+            all = listOf(self) + all.filter { it.id != selfId }.sortedBy { first.indexOf(it.id).let { i -> if (i < 0) first.size else i } }.take(n)
+        }
+        if (DemoMode.offline) all = all.map { if (it.id == selfId || it.isAccessory) it else it.copy(online = false, media = null) }
         return OrbitState(Devices.sorted(all, selfId), selfId, lastSyncAt = now, scenes = if (pcs.isEmpty()) emptyList() else scenes).withCounts()
     }
 
@@ -302,7 +317,7 @@ private class DemoBackend(private val ctx: Context) : OrbitRepository.Demo {
             Actions.CANCEL -> pending.remove(deviceId)
             Actions.VOLUME_SET -> {
                 volume[deviceId] = Volume(value ?: 0, false)
-                return ActionOutcome(true, "Volume on ${d.name} set to ${value ?: 0} %")
+                return ActionOutcome(true, "Volume on ${d.name} set to ${value ?: 0}%")
             }
             Actions.MUTE_ON, Actions.MUTE_OFF -> volume[deviceId] = (volume[deviceId] ?: Volume()).copy(muted = action == Actions.MUTE_ON)
             Actions.KEEP_AWAKE_ON, Actions.KEEP_AWAKE_OFF -> keepAwake[deviceId] = action == Actions.KEEP_AWAKE_ON

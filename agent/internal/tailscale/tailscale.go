@@ -13,8 +13,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"orbit/internal/platform"
 )
 
 // Node is one tailnet machine. LastSeen is zero when unknown (Tailscale reports year 0001).
@@ -204,7 +202,7 @@ func run(ctx context.Context, cli string, args ...string) ([]byte, error) {
 	what := "tailscale " + args[0]
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := platform.HiddenCommand(cli, args...)
+	cmd := command(context.Background(), cli, args...) // killed below when ctx ends
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	cmd.WaitDelay = time.Second // don't hang on pipes held open by grandchildren

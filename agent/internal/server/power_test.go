@@ -168,7 +168,7 @@ func TestKeepAwakeAndVolume(t *testing.T) {
 		}
 	}
 	w := e.req("POST", "/api/action", tsPeer, testKey, `{"action":"volume_set","value":55}`)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Volume on Desk set to 55 %") || vol.level != 55 {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Volume on Desk set to 55%") || vol.level != 55 {
 		t.Fatalf("volume_set: %d %s level %d", w.Code, w.Body, vol.level)
 	}
 	post(`{"action":"mute_on"}`)
@@ -232,7 +232,7 @@ func TestChargeWatch(t *testing.T) {
 	e.desk.mu.Lock()
 	n := slices.Clone(e.desk.notes)
 	e.desk.mu.Unlock()
-	if len(n) != 1 || n[0].Title != "Unplug — 80 %" {
+	if len(n) != 1 || n[0].Title != "Unplug — 80%" {
 		t.Fatalf("toasts %+v", n)
 	}
 }

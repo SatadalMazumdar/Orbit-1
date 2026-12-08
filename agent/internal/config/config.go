@@ -72,18 +72,15 @@ type Config struct {
 	Rules []Rule `json:"rules"` // this PC's rules (rules.go), at most MaxRules
 	// --- end PROTOCOL 26 ---
 	// --- developer flow (PROTOCOL 28) ---
-	Bridge         Bridge `json:"bridge"`                   // localhost ports other PCs may open (devflow.go)
-	WatchDownloads bool   `json:"watchDownloads,omitempty"` // tell phones when a long download finishes (default off)
+	WatchDownloads bool `json:"watchDownloads,omitempty"` // tell phones when a long download finishes (default off)
 	// --- end PROTOCOL 28 ---
-	// --- Home Assistant (MQTT) bridge (PROTOCOL 30) ---
-	MQTT MQTT `json:"mqtt"` // off by default (mqtt.go)
-	// --- end PROTOCOL 30 ---
 	Screenshots Screenshots `json:"screenshots"`         // screenshots from phones (PROTOCOL 29, screenshots.go)
 	PCShots     PCShots     `json:"pcShots"`             // this PC's screenshots to phones and PCs (PROTOCOL 31, pcshots.go)
 	AgentLink   *AgentLink  `json:"agentLink,omitempty"` // Orbit's own MCP server, allowed to use this Orbit (docs/PROTOCOL.md 40); never sent anywhere
 	// RemoteAgents are the machines whose AI agents reach the user through this PC (PROTOCOL 46); never sent anywhere.
 	RemoteAgents []RemoteAgent `json:"remoteAgents,omitempty"`
 	Vault        Vault         `json:"vault"`                 // Orbit Notes (docs/NOTES.md)
+	Voice        Voice         `json:"voice"`                 // voice commands (PROTOCOL 49, voice.go)
 	AgentCalls   AgentCalls    `json:"agentCalls"`            // AI agents escalating an unanswered question into a call (docs/NOTES.md 6)
 	Agents       AgentPrefs    `json:"agents,omitzero"`       // when AI agents stay quiet, and which ones always do (docs/NOTES.md 6)
 	MeetingWake  *MeetingWake  `json:"meetingWake,omitempty"` // wake me before meetings (PROTOCOL 39); nil = the defaults
@@ -93,6 +90,9 @@ type Config struct {
 	// elevated screen helper (PROTOCOL 48.4, Windows). The helper is set up once with the user's consent.
 	ScreenAdmin bool `json:"screenAdmin,omitempty"`
 	// --- end PROTOCOL 48 ---
+	// Onboarded: setup (the dashboard's first-run pages) was finished on this PC. Kept here, not in the browser, so
+	// every Orbit window and browser on this PC knows (boot JSON "onboarded", PUT /api/config).
+	Onboarded bool `json:"onboarded,omitempty"`
 }
 
 // Privacy is privacy mode and the pause (PROTOCOL 48). Privacy mode keeps personal content off this PC's screen and
@@ -232,11 +232,22 @@ type Island struct {
 	Deliveries    *bool  `json:"deliveries,omitempty"`    // a live card while an order from the phone is on its way (PROTOCOL 38); nil = on
 	DeliveryStyle string `json:"deliveryStyle,omitempty"` // how it looks: "bar" | "steps" | "wide"; "" = wide
 	TimerPill     *bool  `json:"timerPill,omitempty"`     // a small pill with the time left stays while a timer runs or focus is on (docs/SYNC.md 2d); nil = on
-	// --- the island's look (docs/SYNC.md 2a, 2e; Windows) ---
-	Layout         string `json:"layout,omitempty"`         // minimal | compact | classic (Layouts); "" = minimal
+	// --- the island's look (docs/SYNC.md 2a, 2e, 2f; the layout and the ring: Windows) ---
+	Layout         string `json:"layout,omitempty"`         // before 5.0: minimal | compact | classic (Layouts); follows the look
+	Design         string `json:"design,omitempty"`         // 5.0's first builds: one of twenty looks (Designs); follows the look
+	ShowTime       bool   `json:"showTime,omitempty"`       // the tucked-away bar shows the time (every design; default off)
+	ShowDate       bool   `json:"showDate,omitempty"`       // with showTime, the date before the time (default off)
 	BatteryRing    *bool  `json:"batteryRing,omitempty"`    // one ring with every device's battery; nil = on (false = off wherever it shows)
 	BatteryRingAt  string `json:"batteryRingAt,omitempty"`  // where it shows: "island" | "taskbar" (RingPlaces); "" = taskbar
 	FloatShortcuts *bool  `json:"floatShortcuts,omitempty"` // the shortcuts float in their own pill left of the open island; nil = on
+	// --- 5.0: the look as separate choices (docs/SYNC.md 2f); unset = the design's (fix fills them in) ---
+	Rest          string `json:"rest,omitempty"`          // notch | pill | line (Rests; Hidden is bar off)
+	Player        string `json:"player,omitempty"`        // compact | card | wide | cover (Players)
+	ShortcutStyle string `json:"shortcutStyle,omitempty"` // icons | tiles (ShortcutStyles)
+	Background    string `json:"background,omitempty"`    // art | dark | light | system | glass (Backgrounds)
+	Outline       string `json:"outline,omitempty"`       // none | thin | accent | glow (Outlines)
+	Corners       string `json:"corners,omitempty"`       // round | soft | square (CornerStyles)
+	Accent        string `json:"accent,omitempty"`        // "#rrggbb"; "" = Same as Orbit
 }
 
 // IslandPos is where the pill's centre was dropped: a monitor device name (e.g. `\\.\DISPLAY2`) and the
@@ -352,6 +363,9 @@ type LAN struct {
 	Port       int      `json:"port"`
 	Networks   []string `json:"networks"`   // trusted Wi-Fi names; "Ethernet" = any wired network
 	AnyNetwork bool     `json:"anyNetwork"` // every network, public Wi-Fi included (not recommended)
+	// Labels: the user's own names for entries of Networks (PROTOCOL 20.1); a label never changes which network an
+	// entry matches.
+	Labels map[string]string `json:"labels,omitempty"`
 	// Full: "Everything on the home network" (PROTOCOL 20.8, optional): the transport runs on trusted networks even
 	// while this PC has Tailscale, and paired devices coming in over it get every "ask" permission as allow.
 	Full bool `json:"full,omitempty"`
@@ -432,6 +446,11 @@ type Device struct {
 	Port      int                      `json:"port,omitempty"`   // agents: their API port
 	BtAddr    string                   `json:"btAddr,omitempty"` // phones: Bluetooth address, learnt from its authenticated RFCOMM requests
 	Push      *PushTarget              `json:"push,omitempty"`   // iPhones: where their push relay reaches them (PROTOCOL 44)
+
+	// Pin (agents): SHA-256 pin of the PC's home network certificate (PROTOCOL 20.1b). It checks that PC as the
+	// server of a home network connection and as its client; learnt at home network pairing from the connection
+	// itself, or from a status polled over Tailscale, never from a home network answer.
+	Pin string `json:"pin,omitempty"`
 }
 
 // PushTarget is how this PC reaches a paired iPhone through its push relay (PROTOCOL 44.6). The phone sends it
@@ -691,6 +710,7 @@ func Memory(c Config) *Store {
 	}
 	if islandUnset(c.Island) {
 		c.Island = defaults().Island
+		c.Island.newLook()
 	}
 	c.fillDefaults(false)
 	return &Store{c: c}
@@ -827,6 +847,7 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 		}
 	}
 	set(c.ID == "", func() { c.ID = RandomHex(8) })
+	set(created, c.Island.newLook) // a new install's island: the Notch and the Card (docs/SYNC.md 2f)
 	set(strings.TrimSpace(c.Name) == "", func() {
 		if c.Name = platform.Hostname(); c.Name == "" {
 			c.Name = "Orbit"
@@ -859,8 +880,6 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 	if c.Scenes == nil {
 		c.Scenes = []model.Scene{}
 	}
-	set(c.Bridge.fix(), func() {}) // PROTOCOL 28
-	set(c.MQTT.fix(), func() {})   // PROTOCOL 30
 	if c.Devices == nil {
 		c.Devices = []Device{}
 	}
@@ -875,6 +894,7 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 		c.WalkAwayLock.GraceSec = DefaultGraceSec
 	})
 	set(c.Island.fix(), func() {})
+	set(c.Voice.fix(), func() {})   // PROTOCOL 49
 	set(c.PCShots.fix(), func() {}) // PROTOCOL 31.4: phone → targets
 	set(c.AgentLink != nil && c.AgentLink.Token == "", func() { c.AgentLink = nil })
 	set(c.fixRemoteAgents(), func() {}) // PROTOCOL 46
@@ -893,8 +913,9 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 }
 
 // fix validates the island settings in place and reports whether anything changed: a zero snooze is no
-// snooze, the hidden-for list is deduplicated, trimmed and capped, an unusable position is dropped, and an unknown
-// opening style or side is the default.
+// snooze, the hidden-for list is deduplicated, trimmed and capped, an unusable position is dropped, an unknown
+// opening style or side is the default, the design is always one of Designs (DesignName), and every choice of the
+// look is set (fixLook).
 func (i *Island) fix() (changed bool) {
 	if i.SnoozeUntil != nil && i.SnoozeUntil.IsZero() {
 		i.SnoozeUntil, changed = nil, true
@@ -932,6 +953,12 @@ func (i *Island) fix() (changed bool) {
 	}
 	if i.Layout != "" && !ValidLayout(i.Layout) {
 		i.Layout, changed = "", true
+	}
+	if !ValidDesign(i.Design) {
+		i.Design, changed = i.DesignName(), true
+	}
+	if i.fixLook(islandOS) {
+		changed = true
 	}
 	if i.BatteryRingAt != "" && !ValidRingPlace(i.BatteryRingAt) {
 		i.BatteryRingAt, changed = RingTaskbar, true
@@ -979,7 +1006,6 @@ func (c Config) clone() Config {
 	out.HomeShortcuts = slices.Clone(c.HomeShortcuts)
 	out.Leave.Keywords = slices.Clone(c.Leave.Keywords)
 	out.Leave.Checklist = slices.Clone(c.Leave.Checklist)
-	out.Bridge.Ports = slices.Clone(c.Bridge.Ports) // PROTOCOL 28
 	out.Island.SnoozedDevices = slices.Clone(c.Island.SnoozedDevices)
 	out.PCShots.Targets = slices.Clone(c.PCShots.Targets)
 	if c.Island.SnoozeUntil != nil {
@@ -1015,6 +1041,12 @@ func (c Config) clone() Config {
 	out.Island.Deliveries = cloneBool(c.Island.Deliveries)
 	out.Island.TimerPill = cloneBool(c.Island.TimerPill)
 	out.Island.BatteryRing, out.Island.FloatShortcuts = cloneBool(c.Island.BatteryRing), cloneBool(c.Island.FloatShortcuts)
+	// PROTOCOL 49: the lists are edited in Update (a learned phrase replaces an older one)
+	out.Voice.Aliases, out.Voice.Off = slices.Clone(c.Voice.Aliases), slices.Clone(c.Voice.Off)
+	out.Voice.Custom = slices.Clone(c.Voice.Custom)
+	out.Voice.Mid = cloneBool(c.Voice.Mid)
+	// PROTOCOL 49.7
+	out.Voice.Claude = c.Voice.Claude.clone()
 	if c.MeetingWake != nil { // PROTOCOL 39
 		w := *c.MeetingWake
 		w.WorkWords = slices.Clone(w.WorkWords)

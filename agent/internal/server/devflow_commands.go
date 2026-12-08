@@ -76,7 +76,7 @@ func (s *Server) runCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := peerOf(r)
-	if !p.Local && !auth.IsPC(p.Kind) { // PC ↔ PC over Tailscale or the dashboard only (PROTOCOL 28): no phones, home network or Bluetooth
+	if !p.Local && !auth.IsPC(p.Kind) { // PC ↔ PC (Tailscale, or the pinned home network) or the dashboard only (PROTOCOL 28): no phones or Bluetooth
 		writeErr(w, http.StatusForbidden, "only paired PCs can run commands with output")
 		return
 	}
@@ -319,7 +319,7 @@ func (s *Server) runDeviceCommand(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, "this PC isn't paired with "+dev.Name+" — pair them first")
 		return
 	case http.StatusMethodNotAllowed:
-		writeErr(w, http.StatusNotImplemented, dev.Name+" needs a newer Orbit to run commands with output")
+		writeErr(w, http.StatusNotImplemented, "Update Orbit on "+dev.Name+" to run commands with output")
 		return
 	default:
 		var e struct {
@@ -327,7 +327,7 @@ func (s *Server) runDeviceCommand(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
 		if e.Error == "" && resp.StatusCode == http.StatusNotFound {
-			e.Error = dev.Name + " needs a newer Orbit to run commands with output"
+			e.Error = "Update Orbit on " + dev.Name + " to run commands with output"
 		}
 		writeErr(w, resp.StatusCode, cmp.Or(cleanLabel(e.Error, 200), dev.Name+" refused"))
 		return

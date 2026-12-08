@@ -1,0 +1,652 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package server
+
+import (
+	"bufio"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"orbit/internal/config"
+	"orbit/internal/platform"
+	"orbit/internal/vault"
+	"orbit/internal/voice"
+)
+
+// Recording a meeting (PROTOCOL 49.9). With config voice.meeting.record on (off by default) a meeting Orbit
+// listens to is also recorded: both sources as 16 kHz mono WAV files (the microphone and the PC's sound, on the
+// meeting's clock), screenshots of the meeting window (voice_shots.go), the transcript, and notes written from them
+// after it (voice_notes.go). Consent comes first: the island offers a consent message to copy into the meeting's
+// chat, and with voice.meeting.askOff unset (the default) nothing at all is written to disk until Start recording is
+// pressed. Skip discards what was recorded for that meeting at any time. Everything goes in the Orbit Notes vault
+// under Meetings/<date> <time> <title>/ (Orbit's data folder when the vault can't be opened); audio and screenshots
+// older than voice.meeting.keepDays are deleted by recSweep, the notes and the transcript stay.
+//
+// The audio is written as the meeting goes under hidden names (the vault's scan and sync skip them), with the WAV
+// header made right every recFlushEvery, so a crash loses at most that much; the files get their names when the
+// meeting stops, or at the next sweep after a crash.
+//
+//	POST /api/voice/meeting/record (local) {on}: start recording the meeting on, or skip it → GET /api/voice
+
+const (
+	recCardID     = "voice-record" // consent, Copy / Skip / Start recording
+	recWinCardID  = "voice-record-window"
+	recCardOn     = 20 * time.Second // the card with Copy / Skip once recording runs
+	recReminder   = "Recording other people usually needs their consent."
+	recFlushEvery = 2 * time.Second
+	recSweepEvery = 6 * time.Hour
+	recSweepFirst = time.Minute
+	recMarker     = ".orbit-meeting" // in a recording's folder: Orbit made it (the sweep only deletes in those)
+	recMeetings   = "Meetings"       // the vault's folder of recordings
+	recMeFile     = "audio-me.wav"
+	recThemFile   = "audio-them.wav"
+	recShotsDir   = "shots"
+	recTranscript = "transcript.md"
+	recNotes      = "notes.md"
+)
+
+// recDataDir is where recordings go when the vault can't be opened (a variable for tests).
+var recDataDir = func() string { return filepath.Join(platform.DataDir(), "meetings") }
+
+// recPill is the island's steady sign while a meeting is recorded (meetPill while it's only listened to): red with the
+// record dot, where meetPill is a green mic, so the two are never confused.
+var recPill = &platform.IslandMini{Icon: "record", Title: "Orbit is recording the meeting", Text: "Recording", Accent: "bad", Steady: true}
+
+// A recording's states.
+const (
+	recAsking  = iota // waiting for Start recording: nothing is on disk
+	recOn             // recording
+	recSkipped        // skipped (what was recorded is deleted)
+	recEnded          // the meeting stopped: the files are done
+	recFailed         // writing failed: what was written stays
+)
+
+// meetRec is one meeting's recording (meetRun.rec; nil: the meeting isn't recorded).
+type meetRec struct {
+	mu       sync.Mutex
+	state    int
+	dir      string // the meeting's folder (absolute)
+	note     string // its path in the vault ("" = in Orbit's data folder)
+	from     int    // the meeting's clock when recording started
+	at       time.Time
+	me, them *wavTrack
+	why      string // it failed: why
+	shots    shotState
+	stopShot func()         // ends the screenshots (nil = none running)
+	shotDone sync.WaitGroup // the screenshots' goroutine
+}
+
+func (m *meetRec) now() int {
+	if m == nil {
+		return -1
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.state
+}
+
+// recording: audio is being written.
+func (m *meetRec) recording() bool { return m.now() == recOn }
+
+// ---- starting, skipping, finishing -----------------------------------------------------------------------------
+
+// recOffer shows the consent card when a recorded meeting starts: with Ask before recording on it waits for Start
+// recording (sticky, until answered or the meeting ends); with it off recording starts now and the card offers
+// Copy / Skip for recCardOn.
+func (v *voiceState) recOffer(r *meetRun) {
+	if r.rec == nil {
+		return
+	}
+	if v.s.cfg.Get().Voice.Meeting.AskOn() {
+		v.recCard(r, true)
+		return
+	}
+	if err := v.recStart(r); err != nil {
+		v.meetCard("Couldn't record: "+err.Error(), "bad")
+		return
+	}
+	v.recCard(r, false)
+}
+
+// recCard is the consent card: the message to copy, the reminder, Copy and Skip, and while asking Start recording.
+func (v *voiceState) recCard(r *meetRun, asking bool) {
+	consent := v.s.cfg.Get().Voice.Meeting.ConsentText()
+	c := platform.IslandCard{ID: recCardID, Kind: "info", Icon: "mic", Title: "Record this meeting?", Style: platform.CardStyleAnswer,
+		Text: "“" + consent + "” " + recReminder, Accent: "warn", Sticky: true,
+		Buttons: []platform.IslandButton{{ID: "copy", Label: "Copy"}, {ID: "skip", Label: "Skip"}}}
+	if asking {
+		c.Buttons = append(c.Buttons, platform.IslandButton{ID: "start", Label: "Start recording", Primary: true})
+	} else {
+		c.Title, c.Icon, c.Accent, c.Until = "Recording this meeting", "record", "bad", time.Now().Add(recCardOn)
+	}
+	var on func(string)
+	on = func(b string) {
+		if v.meetNow() != r {
+			return
+		}
+		switch b {
+		case "copy": // on this PC only: marked private, so clipboard sync and history leave it alone
+			if !v.s.opt.Demo {
+				v.s.clip.remember(clipHash(consent))
+				if err := v.s.setPrivateClip(consent); err != nil {
+					logf("voice: couldn't copy the consent message: %v", err)
+				}
+			}
+			if st := r.rec.now(); st == recAsking || st == recOn && time.Now().Before(c.Until) {
+				v.s.ShowCard(c, on) // a click takes a card away: put it back
+			}
+		case "skip":
+			v.recSkip(r)
+		case "start":
+			if err := v.recStart(r); err != nil {
+				v.meetCard("Couldn't record: "+err.Error(), "bad")
+				return
+			}
+			v.recCard(r, false)
+		}
+	}
+	v.s.ShowCard(c, on)
+}
+
+// recStart starts recording r (nothing when it isn't asking): the meeting's folder, its two audio files, the
+// screenshots. From now on the transcript keeps every line, for transcript.md.
+func (v *voiceState) recStart(r *meetRun) error {
+	m := r.rec
+	if m == nil {
+		return errors.New("recording is off")
+	}
+	m.mu.Lock()
+	if m.state != recAsking {
+		m.mu.Unlock()
+		return nil
+	}
+	err := m.open(v, r)
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	r.t.All = true
+	r.mu.Unlock()
+	m.startShots(v, r)
+	v.s.pushTimerPill()
+	logf("voice: recording the meeting")
+	return nil
+}
+
+// open makes the meeting's folder and its two audio files and starts recording (m.mu held).
+func (m *meetRec) open(v *voiceState, r *meetRun) error {
+	dir, note, err := v.recFolder(r)
+	if err != nil {
+		return err
+	}
+	mark, _ := json.Marshal(map[string]any{"start": r.start.Format(time.RFC3339), "call": r.call})
+	if err := os.WriteFile(filepath.Join(dir, recMarker), mark, 0o600); err != nil {
+		os.RemoveAll(dir)
+		return err
+	}
+	if m.me, err = newWavTrack(dir, recMeFile); err == nil {
+		m.them, err = newWavTrack(dir, recThemFile)
+	}
+	if err != nil {
+		m.me.close(0)
+		m.me = nil
+		os.RemoveAll(dir)
+		return err
+	}
+	m.state, m.dir, m.note, m.from, m.at = recOn, dir, note, r.pos(), time.Now()
+	return nil
+}
+
+// recFolder makes the meeting's folder: Meetings/<date> <time> <title> in the vault, else in Orbit's data folder.
+func (v *voiceState) recFolder(r *meetRun) (dir, note string, err error) {
+	title := "Meeting"
+	if r.call != "" {
+		title = r.call + " call"
+	}
+	name := r.start.Format("2006-01-02 15-04") + " " + vault.SafeName(title)
+	base, rel := recDataDir(), ""
+	if vt, verr := v.s.vaultOpen(); verr == nil {
+		base, rel = filepath.Join(vt.Root(), recMeetings), recMeetings+"/"
+	}
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		return "", "", err
+	}
+	for i := 1; i < 100; i++ {
+		n := name
+		if i > 1 {
+			n = fmt.Sprintf("%s %d", name, i)
+		}
+		dir = filepath.Join(base, n)
+		if err = os.Mkdir(dir, 0o700); err == nil {
+			if rel != "" {
+				note = rel + n
+			}
+			return dir, note, nil
+		}
+		if !os.IsExist(err) {
+			return "", "", err
+		}
+	}
+	return "", "", errors.New("no free folder name")
+}
+
+// recSkip skips recording r: nothing more is recorded and what was is deleted (its folder, which Orbit made). The
+// meeting is still listened to.
+func (v *voiceState) recSkip(r *meetRun) {
+	m := r.rec
+	if m == nil {
+		return
+	}
+	m.stopShots()
+	m.mu.Lock()
+	was, dir := m.state, m.dir
+	if was == recAsking || was == recOn {
+		m.state = recSkipped
+	}
+	me, them := m.me, m.them
+	m.me, m.them = nil, nil
+	m.mu.Unlock()
+	if was != recAsking && was != recOn {
+		return
+	}
+	me.close(0)
+	them.close(0)
+	if dir != "" {
+		if _, err := os.Stat(filepath.Join(dir, recMarker)); err == nil { // Orbit's folder: never anything else
+			if err := os.RemoveAll(dir); err != nil {
+				logf("voice: couldn't delete the skipped recording: %v", err)
+			}
+		}
+	}
+	r.mu.Lock()
+	r.t.All = false
+	r.mu.Unlock()
+	v.s.HideCard(recCardID)
+	v.s.HideCard(recWinCardID)
+	v.s.pushTimerPill()
+	if was == recOn {
+		logf("voice: recording skipped: what was recorded is deleted")
+	}
+	v.meetCard("Not recording this meeting", "")
+}
+
+// recFail stops recording after a write failed; what was written stays. m.mu held.
+func (m *meetRec) fail(err error) {
+	if m.state != recOn {
+		return
+	}
+	m.state, m.why = recFailed, err.Error()
+	logf("voice: recording stopped: %v", err)
+}
+
+// recFinish finishes r's recording when the meeting stopped (end: its clock then; lines: the whole transcript): both
+// audio files as long as the meeting, transcript.md, then the notes (voice_notes.go). Off the caller's goroutine
+// for the notes.
+func (v *voiceState) recFinish(r *meetRun, end int, lines []voice.Line) {
+	m := r.rec
+	if m == nil {
+		return
+	}
+	m.stopShots()
+	v.s.HideCard(recCardID)
+	v.s.HideCard(recWinCardID)
+	m.mu.Lock()
+	was := m.state
+	if was == recAsking {
+		m.state = recSkipped
+	}
+	if was != recOn && was != recFailed {
+		m.mu.Unlock()
+		return
+	}
+	m.state = recEnded
+	var errs []string
+	n := end - m.from // both as long as the meeting, or as the longer one (its clock ran ahead)
+	for _, t := range []*wavTrack{m.me, m.them} {
+		if t != nil {
+			n = max(n, t.n)
+		}
+	}
+	for _, t := range []*wavTrack{m.me, m.them} {
+		if err := t.close(n); err != nil {
+			errs = append(errs, err.Error())
+		}
+	}
+	m.me, m.them = nil, nil
+	rec := recDone{dir: m.dir, note: m.note, at: m.at, call: r.call, from: m.from, shots: m.shots.files(), why: m.why,
+		shotsWhy: m.shots.why}
+	m.mu.Unlock()
+	if len(errs) > 0 {
+		logf("voice: recording: %s", strings.Join(errs, "; "))
+	}
+	for _, l := range lines {
+		if l.To > rec.from {
+			rec.lines = append(rec.lines, l)
+		}
+	}
+	if err := v.recWriteTranscript(&rec); err != nil {
+		logf("voice: couldn't save the transcript: %v", err)
+	}
+	if len(rec.shots) == 0 && rec.shotsWhy != "" {
+		logf("voice: meeting recorded: %d lines, 0 screenshots (%s)", len(rec.lines), rec.shotsWhy)
+	} else {
+		logf("voice: meeting recorded: %d lines, %d screenshots", len(rec.lines), len(rec.shots))
+	}
+	v.meet.notes.Add(1)
+	go func() { defer v.meet.notes.Done(); v.recNotes(rec) }()
+}
+
+// recDone is a finished recording, for transcript.md and the notes.
+type recDone struct {
+	dir, note string // as meetRec's
+	at        time.Time
+	call      string
+	from      int // the meeting's clock when recording started
+	lines     []voice.Line
+	shots     []recShot
+	why       string // recording stopped early: why
+	shotsWhy  string // why no screenshot was being taken at the end ("" = they were)
+}
+
+// stamp is a line's time since recording started, "mm:ss" (or "h:mm:ss").
+func (d *recDone) stamp(at int) string {
+	s := max(0, (at-d.from)/voice.Rate)
+	if s >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
+	}
+	return fmt.Sprintf("%02d:%02d", s/60, s%60)
+}
+
+// transcript is the lines as text: "[mm:ss] Me: …" each.
+func (d *recDone) transcript() string {
+	var b strings.Builder
+	for _, l := range d.lines {
+		fmt.Fprintf(&b, "[%s] %s: %s\n", d.stamp(l.From), l.Who, l.Text)
+	}
+	return b.String()
+}
+
+// title is the meeting's name in its notes.
+func (d *recDone) title() string {
+	t := "Meeting"
+	if d.call != "" {
+		t = d.call + " call"
+	}
+	return t + ", " + d.at.Format("2 January 2006 15:04")
+}
+
+// spoken is how long people spoke in it (the lines' lengths).
+func (d *recDone) spoken() time.Duration {
+	n := 0
+	for _, l := range d.lines {
+		n += l.To - l.From
+	}
+	return time.Duration(n) * time.Second / voice.Rate
+}
+
+func (v *voiceState) recWriteTranscript(d *recDone) error {
+	var b strings.Builder
+	b.WriteString(vault.SetProps("", map[string]any{"meeting": d.at.Format("2006-01-02T15:04"), "tags": []any{"meeting"}}))
+	b.WriteString("\n# Transcript: " + d.title() + "\n\n")
+	b.WriteString("Written down on this PC by a speech model, so some words may be misheard. Me is the microphone, Them the PC's sound.\n\n")
+	for _, l := range d.lines {
+		fmt.Fprintf(&b, "**[%s] %s:** %s\n\n", d.stamp(l.From), l.Who, l.Text)
+	}
+	return v.recWriteNote(d, recTranscript, b.String())
+}
+
+// recWriteNote writes a Markdown file into the meeting's folder: through the vault when it's there (so it's indexed
+// and synced at once), else as a file.
+func (v *voiceState) recWriteNote(d *recDone, name, content string) error {
+	if d.note != "" {
+		if vt, err := v.s.vaultOpen(); err == nil && strings.HasPrefix(filepath.Clean(d.dir), filepath.Clean(vt.Root())) {
+			_, err := vt.Write(d.note+"/"+name, content, "")
+			return err
+		}
+	}
+	return os.WriteFile(filepath.Join(d.dir, name), []byte(content), 0o600)
+}
+
+// ---- the audio --------------------------------------------------------------------------------------------------
+
+// recAudio writes what one source heard (me: the microphone) at the meeting's clock at.
+func (m *meetRec) recAudio(me bool, at int, samples []float32) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state != recOn {
+		return
+	}
+	t := m.them
+	if me {
+		t = m.me
+	}
+	if err := t.write(at-m.from, samples); err != nil {
+		m.fail(err)
+	}
+}
+
+// flush writes the audio out and makes the files' headers right (the meeting's clock, every recFlushEvery).
+func (m *meetRec) flush() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state != recOn {
+		return
+	}
+	for _, t := range []*wavTrack{m.me, m.them} {
+		if err := t.flush(); err != nil {
+			m.fail(err)
+			return
+		}
+	}
+}
+
+// wavTrack is one audio file being written: 16 kHz mono PCM16 under a hidden name, renamed when it's closed.
+type wavTrack struct {
+	f     *os.File
+	w     *bufio.Writer
+	n     int    // samples written
+	final string // its name when done
+}
+
+const wavHeader = 44
+
+func newWavTrack(dir, name string) (*wavTrack, error) {
+	f, err := os.OpenFile(filepath.Join(dir, "."+name+".part"), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	t := &wavTrack{f: f, w: bufio.NewWriterSize(f, 64<<10), final: filepath.Join(dir, name)}
+	if _, err := f.Write(wavHead(0)); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return t, nil
+}
+
+// wavHead is a 16 kHz mono PCM16 WAV header for n samples.
+func wavHead(n int) []byte {
+	b := make([]byte, wavHeader)
+	data := uint32(n * 2)
+	copy(b, "RIFF")
+	binary.LittleEndian.PutUint32(b[4:], 36+data)
+	copy(b[8:], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(b[16:], 16)
+	binary.LittleEndian.PutUint16(b[20:], 1) // PCM
+	binary.LittleEndian.PutUint16(b[22:], 1) // mono
+	binary.LittleEndian.PutUint32(b[24:], voice.Rate)
+	binary.LittleEndian.PutUint32(b[28:], voice.Rate*2)
+	binary.LittleEndian.PutUint16(b[32:], 2)
+	binary.LittleEndian.PutUint16(b[34:], 16)
+	copy(b[36:], "data")
+	binary.LittleEndian.PutUint32(b[40:], data)
+	return b
+}
+
+// write puts samples at sample at (from the file's start): what's already written is skipped, a gap is quiet.
+func (t *wavTrack) write(at int, samples []float32) error {
+	if t == nil || at+len(samples) <= t.n {
+		return nil
+	}
+	if at < t.n {
+		samples, at = samples[t.n-at:], t.n
+	}
+	var b [2]byte
+	for ; t.n < at; t.n++ {
+		if _, err := t.w.Write(b[:]); err != nil {
+			return err
+		}
+	}
+	for _, s := range samples {
+		v := int16(math.Round(float64(max(-1, min(1, s))) * 32767))
+		binary.LittleEndian.PutUint16(b[:], uint16(v))
+		if _, err := t.w.Write(b[:]); err != nil {
+			return err
+		}
+		t.n++
+	}
+	return nil
+}
+
+// flush writes the buffer out and the header's sizes for what's written.
+func (t *wavTrack) flush() error {
+	if t == nil {
+		return nil
+	}
+	if err := t.w.Flush(); err != nil {
+		return err
+	}
+	_, err := t.f.WriteAt(wavHead(t.n), 0)
+	return err
+}
+
+// close pads the file with quiet to n samples (both files as long as the meeting: n 0 leaves it as it is), finishes
+// it and gives it its name.
+func (t *wavTrack) close(n int) error {
+	if t == nil {
+		return nil
+	}
+	err := errors.Join(t.write(t.n, make([]float32, max(0, n-t.n))), t.flush(), t.f.Close())
+	if err != nil {
+		return err
+	}
+	return os.Rename(t.f.Name(), t.final)
+}
+
+// ---- keeping -----------------------------------------------------------------------------------------------------
+
+// recSweep deletes the audio and screenshots of recordings older than voice.meeting.keepDays (their notes and
+// transcript stay) and names audio a crash left unfinished. It only looks in folders that exist (it never makes the
+// vault), so it costs nothing when nothing was ever recorded, and it goes on after recording is turned off.
+func (v *voiceState) recSweep() {
+	c := v.s.cfg.Get().Voice.Meeting
+	var bases []string
+	if nd := v.notesDir(); nd != "" {
+		bases = append(bases, filepath.Join(nd, recMeetings))
+	}
+	bases = append(bases, recDataDir())
+	cur := ""
+	if r := v.meetNow(); r != nil && r.rec != nil {
+		r.rec.mu.Lock()
+		cur = r.rec.dir
+		r.rec.mu.Unlock()
+	}
+	for _, base := range bases {
+		recSweepIn(base, cur, c.Keep(), time.Now())
+	}
+}
+
+// recSweepIn sweeps the recordings in base (but not the one in cur, being recorded) at now.
+func recSweepIn(base, cur string, keep int, now time.Time) {
+	list, err := os.ReadDir(base)
+	if err != nil {
+		return
+	}
+	for _, e := range list {
+		dir := filepath.Join(base, e.Name())
+		if !e.IsDir() || dir == cur {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, recMarker))
+		if err != nil {
+			continue // not Orbit's
+		}
+		var mark struct {
+			Start time.Time `json:"start"`
+		}
+		_ = json.Unmarshal(b, &mark)
+		for _, name := range []string{recMeFile, recThemFile} { // a crash: the header is at most recFlushEvery behind
+			part := filepath.Join(dir, "."+name+".part")
+			if _, err := os.Stat(part); err == nil {
+				if err := os.Rename(part, filepath.Join(dir, name)); err == nil {
+					logf("voice: a recording a crash left unfinished is in %s", e.Name())
+				}
+			}
+		}
+		if keep < 0 || mark.Start.IsZero() || now.Sub(mark.Start) < time.Duration(keep)*24*time.Hour {
+			continue
+		}
+		gone := 0
+		for _, name := range []string{recMeFile, recThemFile, recShotsDir} {
+			p := filepath.Join(dir, name)
+			if _, err := os.Stat(p); err == nil {
+				if os.RemoveAll(p) == nil {
+					gone++
+				}
+			}
+		}
+		if gone > 0 {
+			logf("voice: deleted the audio and screenshots of a meeting recorded %s", mark.Start.Format("2006-01-02"))
+		}
+	}
+}
+
+// recSweepLoop sweeps a minute after Orbit starts, then every recSweepEvery.
+func (v *voiceState) recSweepLoop(stop <-chan struct{}) {
+	first := time.NewTimer(recSweepFirst)
+	defer first.Stop()
+	select {
+	case <-stop:
+		return
+	case <-first.C:
+	}
+	t := time.NewTicker(recSweepEvery)
+	defer t.Stop()
+	for {
+		v.recSweep()
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// recConfigOK checks a PUT's recording settings.
+func recConfigOK(consent, instructions *string, keep *int) error {
+	switch {
+	case consent != nil && utf8.RuneCountInString(*consent) > config.MaxMeetConsent:
+		return errors.New("the consent message is too long")
+	case instructions != nil && utf8.RuneCountInString(*instructions) > config.MaxMeetInstruct:
+		return fmt.Errorf("the instructions are too long (at most %d characters)", config.MaxMeetInstruct)
+	case keep != nil && *keep != 0 && !slices.Contains(config.MeetKeepDays, *keep):
+		return errors.New("keep recordings for 7, 30 or 90 days, or always (-1)")
+	}
+	return nil
+}

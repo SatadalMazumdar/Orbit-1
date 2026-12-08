@@ -80,6 +80,10 @@ class PhotoDeleteActivity : ComponentActivity() {
     /** The phone is unlocked: Android's own trash confirmation. */
     private fun confirmNow() {
         if (isFinishing) return
+        if (Build.VERSION.SDK_INT < 30) { // no trash before Android 11 (PhonePhotos refuses such requests already)
+            answer { PhotosReply(error = "Deleting from a PC needs Android 11 or newer on the phone", status = 501) }
+            return finish()
+        }
         setShowWhenLocked(false)
         val app = applicationContext
         val present = PhonePhotos.present(app.contentResolver, ids)

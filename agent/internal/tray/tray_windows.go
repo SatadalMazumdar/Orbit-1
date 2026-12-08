@@ -129,7 +129,7 @@ func onReady(h Handler) {
 	systray.AddSeparator()
 	lock := systray.AddMenuItem("Lock", "")
 	sleep := systray.AddMenuItem("Sleep", "")
-	scenes := systray.AddMenuItem("Scenes", "")
+	scenes := systray.AddMenuItem("Shortcuts", "")
 	systray.AddSeparator()
 	find := systray.AddMenuItem("Find my phone", "Ring every phone")
 	sendTo := systray.AddMenuItem("Send clipboard to", "")
@@ -256,7 +256,7 @@ func applyScenesLocked() {
 	}
 	sceneKids = nil
 	if len(scenesWant) == 0 {
-		k := scenesItem.AddSubMenuItem("No scenes yet", "Create scenes in Orbit")
+		k := scenesItem.AddSubMenuItem("No shortcuts yet", "Create shortcuts in Orbit")
 		k.Disable()
 		sceneKids = append(sceneKids, k)
 	}

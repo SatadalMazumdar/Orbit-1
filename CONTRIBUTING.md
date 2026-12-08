@@ -7,6 +7,8 @@ Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 By contributing you agree that your contribution is licensed under the project's license, the GNU General Public
 License v3.0 or later ([LICENSE](LICENSE)). No CLA and no `Signed-off-by` line are required.
+Contributions to `ios/` are also accepted under the additional permission in [LICENSE-APPSTORE.md](LICENSE-APPSTORE.md),
+so the iPhone app can stay in Apple's App Store and TestFlight.
 
 ## The repository
 
@@ -65,7 +67,10 @@ platform code, and `cd agent/web/ui && npm run check` (svelte-check).
 - Anything Orbit changes on a user's computer (files, registry, firewall, autostart, permissions) must be listed in
   [docs/TRANSPARENCY.md](docs/TRANSPARENCY.md).
 - A new dependency must be GPL-3.0-compatible; add it to [docs/DEPENDENCY_LICENSES.md](docs/DEPENDENCY_LICENSES.md)
-  (and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the desktop agent).
+  (and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the desktop agent). The agent embeds a copy of
+  `THIRD_PARTY_NOTICES.md` and `LICENSE` (Settings → About → Open-source licences): after changing either, run
+  `cp THIRD_PARTY_NOTICES.md LICENSE agent/internal/notices/` (a Go test fails until you do). The Android app picks
+  them up at build time.
 - Never commit keys, keystores, certificates, passwords or `.env` files.
 
 ## Signing your own builds

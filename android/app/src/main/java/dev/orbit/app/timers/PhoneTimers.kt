@@ -179,7 +179,7 @@ object PhoneTimers {
     /** A phase ended (or the timer is done): a notification with sound, as an alarm so focus' DND lets it through. */
     private fun alert(app: Context, t: Timer) {
         val done = t.state == Timers.DONE
-        val text = if (done) t.label.trim().ifEmpty { if (t.pomodoro) "Pomodoro" else "Timer" } else Timers.title(t)
+        val text = if (done) t.label.trim().ifEmpty { if (t.pomodoro) "Focus timer" else "Timer" } else Timers.title(t)
         val b = Notifier.builder(app, Notifier.CH_TIMER_ALERTS)
             .setContentTitle(Timers.phaseEndText(t))
             .setContentText(text)

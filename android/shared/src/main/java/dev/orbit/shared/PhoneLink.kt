@@ -19,6 +19,17 @@ const val PHONE_PORT = 17802
 const val PHONE_NSD_TYPE = "_orbit._tcp"
 
 /**
+ * PHONE-LINK 1: whether the phone link uses the Wi-Fi the phone is on — its listener for home-network peers and the
+ * `_orbit._tcp` advertisement with the phone's id. Only on the networks the user's PCs are on: with the "Home network"
+ * switch on ([lanSwitch]) and the phone on one of its home Wi-Fi networks ([atHome]: learnt when a paired PC answered
+ * over the home network, or added in Settings); on any Wi-Fi only while this phone shows a pairing code ([pairing],
+ * 5 min). Looking for a paired phone's new address over NSD likewise runs only at home. Any other Wi-Fi sees nothing.
+ */
+object PhoneLan {
+    fun listen(lanSwitch: Boolean, atHome: Boolean, pairing: Boolean): Boolean = pairing || lanSwitch && atHome
+}
+
+/**
  * Orbit's remote-control scope between phones: none. A phone never controls another phone — directly over the phone
  * link or relayed through a PC — so there is no ring, media, volume, sound mode, Do Not Disturb, flashlight or locate
  * from one phone to another. What stays between phones is sync and sending: status (battery, network), left-behind
@@ -86,7 +97,7 @@ object PhoneActions {
         MEDIA_NEXT -> "skip to the next track"
         MEDIA_PREV -> "go to the previous track"
         MEDIA_SEEK -> "seek the track"
-        VOLUME_SET -> "set the volume to ${r.value} %"
+        VOLUME_SET -> "set the volume to ${r.value}%"
         MUTE -> if (r.on == false) "unmute" else "mute"
         SOUND_MODE -> "switch to ${SoundModes.label(r.mode).lowercase()}"
         DND -> if (r.on == true) "turn on Do Not Disturb" else "turn off Do Not Disturb"

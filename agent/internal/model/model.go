@@ -102,6 +102,10 @@ type Status struct {
 	Media         *Media         `json:"media,omitempty"`      // the current Windows media session (PROTOCOL 22.1)
 	DNDState                     // Do Not Disturb: dnd, dndSettable, dndFollowing (docs/SYNC.md 4)
 	Time          time.Time      `json:"time"`
+
+	// gaming mode is on (PROTOCOL 18.1); gamingUntil: switched on by hand until then (absent while on: a full-screen game)
+	Gaming      bool       `json:"gaming,omitempty"`
+	GamingUntil *time.Time `json:"gamingUntil,omitempty"`
 }
 
 // Connect tells paired devices how else to reach this agent (PROTOCOL 20.3); a nil member = that transport is off.
@@ -240,6 +244,8 @@ type Device struct {
 	Pending       *Pending       `json:"pending,omitempty"` // agents: copied from Status
 	KeepAwake     bool           `json:"keepAwake,omitempty"`
 	PowerSaver    bool           `json:"powerSaver,omitempty"`
+	Gaming        bool           `json:"gaming,omitempty"` // PROTOCOL 18.1
+	GamingUntil   *time.Time     `json:"gamingUntil,omitempty"`
 	Volume        *Volume        `json:"volume,omitempty"`
 	Media         *Media         `json:"media,omitempty"` // agents: from Status; phones: from their report (PROTOCOL 22.1)
 	Via           string         `json:"via,omitempty"`   // phones: transport of their last report, "lan" | "bt" (PROTOCOL 20.3)
@@ -373,6 +379,8 @@ const (
 	ActMuteOff    = "mute_off"
 	ActSaverOn    = "power_saver_on" // PROTOCOL 18
 	ActSaverOff   = "power_saver_off"
+	ActGamingOn   = "gaming_on" // PROTOCOL 18.1: gaming mode for its usual 3 hours
+	ActGamingOff  = "gaming_off"
 	CustomPrefix  = "custom:"
 )
 

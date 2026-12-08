@@ -86,7 +86,7 @@ class OrbitApi(
      * so the PC counts the link as a paired device's (PROTOCOL 20.2; unauthenticated links are closed after 15 s).
      */
     suspend fun ping(authed: Boolean = false): ApiResult<Ping> = when (val r = call<Ping>("GET", "/api/ping", null, auth = authed)) {
-        is ApiResult.Ok -> if (r.value.app == "orbit") r else ApiResult.Err(0, "Not an Orbit app")
+        is ApiResult.Ok -> if (r.value.app == "orbit") r else ApiResult.Err(0, "That address isn't running Orbit")
         is ApiResult.Err -> r
     }
 
@@ -628,6 +628,10 @@ class OrbitApi(
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/json")
                 if (auth && !token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
+                // Not kept alive: the PC closes the connection after its answer. disconnect() alone leaves a fully
+                // read connection idle in the pool, and a pool per Network keeps one per request open, so a phone
+                // ran into the home network's 6 connections per address (PROTOCOL 20.1) and couldn't reach the PC.
+                if (!(link.keepAlive || keepAlive)) setRequestProperty("Connection", "close")
                 link.headers.forEach { (k, v) -> setRequestProperty(k, v) }
                 headers.forEach { (k, v) -> setRequestProperty(k, v) }
             }
@@ -656,7 +660,7 @@ class OrbitApi(
             try {
                 (ApiResult.Ok(read(conn), latency) to null).also { reusable = true }
             } catch (_: IllegalArgumentException) { // SerializationException
-                ApiResult.Err(code, "Bad response from agent") to null
+                ApiResult.Err(code, "Unexpected reply from Orbit") to null
             }
         } catch (e: IOException) {
             onNetworkError?.invoke("$host:$port $method ${path.substringBefore('?')}", e)
@@ -770,9 +774,9 @@ class OrbitApi(
                 if (generateSequence<Throwable>(e) { it.cause }.any { it is CertificateException }) "The PC's key changed (pair it again)"
                 else "Secure connection failed"
             e is SocketTimeoutException -> TIMED_OUT
-            e is UnknownHostException -> "Unknown host"
+            e is UnknownHostException -> "Address not found"
             e is NoRouteToHostException -> "Unreachable"
-            e is ConnectException -> if (e.message?.contains("refused", true) == true) "Orbit not running" else "Unreachable"
+            e is ConnectException -> if (e.message?.contains("refused", true) == true) "Orbit isn't running" else "Unreachable"
             e.message == TOO_LARGE -> "Response too large"
             dropped(e) -> DROPPED
             else -> "Network error"

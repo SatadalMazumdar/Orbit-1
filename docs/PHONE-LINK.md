@@ -8,12 +8,19 @@ JioTag Go) as shortcut tiles; plain Bluetooth tags fully supported. Wear OS drop
 
 - Each phone runs a small HTTPS server **only while Orbit's foreground service runs** (it already does for the
   inbox long-poll). Port 17802, bound to the phone's Tailscale IP and, on a trusted Wi-Fi, its LAN IP.
+- Trusted Wi-Fi = the networks the user's PCs are on: with the "Home network" switch on, one of the phone's home
+  Wi-Fi networks (learnt when a paired PC answered over the home network, or "This Wi-Fi is home" in Settings), and
+  any Wi-Fi only while this phone shows a pairing code (5 min). On any other Wi-Fi (a café's) the LAN listener is
+  closed and nothing is advertised or looked up over mDNS (`PhoneLan`). A phone that never learnt a home Wi-Fi
+  (no PC reached over the home network yet) reaches its phones over Tailscale or the relay until it has one.
 - TLS 1.3 with a self-signed key generated on the phone (Android Keystore), **pinned at pairing** (same model as
   the PC home-network transport, PROTOCOL 20). No plaintext fallback.
-- Discovery: Tailscale IP from pairing + mDNS/NSD `_orbit._tcp` on LAN (re-resolve when the IP changes).
+- Discovery: Tailscale IP from pairing + mDNS/NSD `_orbit._tcp` on a trusted Wi-Fi (re-resolve when the IP changes).
 - The phone-side server implements the **same API subset** as the agent so clients reuse their code:
   `GET /api/status`, `GET /api/devices` (itself + its accessories), `POST /api/devices/{id}/action` (with
   `actionId`), `GET /api/events` (SSE: hello/devices/action), `POST /api/msg`, `POST /api/pair`.
+  `GET /api/ping` is open but, like the PC's on the home network, answers only `{"app":"orbit","proto":3,"id"}`
+  unless it carries a paired phone's token (then also name, kind, OS and version); a wrong token counts as a bad one.
 - Fallback when the direct path fails: the existing relay through any online PC (`to:` messages).
 - Implementation: no heavy server framework; a minimal HTTP/1.1 handler over `SSLServerSocket` (or a tiny
   embedded library ≤ 200 kB) in the `shared` module, fully unit-tested (parsing, auth, limits: 64 KB bodies,

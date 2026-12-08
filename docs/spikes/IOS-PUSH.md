@@ -423,8 +423,26 @@ noted for the Linux build.
   a fake relay that verifies signatures and the phone's key opening the box: `go test -run TestIOSPush
   ./internal/server/`. Android phones are excluded explicitly and untouched.
 
-Not built: the iOS side (registration, extension, categories, PushKit / CallKit, Live Activities), a deployed relay,
-the ntfy fallback, App Attest, a dashboard view of `GET /api/push`, the Windows ANCS spike.
+Built in 5.0.0, never compiled with Xcode or run against Apple: the iOS side (`ios/Orbit/Push`, the extension
+`ios/OrbitPush`; PROTOCOL 44.7) and pushes for links, text, files and Find my phone a PC sends one iPhone
+(`agent/internal/server/iospush_msgs.go`). Not built: PushKit / CallKit, Live Activities, a deployed relay, the ntfy
+fallback, App Attest, a dashboard view of `GET /api/push`, the Windows ANCS spike.
+
+### Building with push
+
+Push stays off in every build until these steps are done (they need a paid Apple developer team):
+
+1. In the Apple developer portal, turn on **Push Notifications** and **Time Sensitive Notifications** for the App
+   ID `dev.orbit.ios` (or your `ORBIT_IOS_BUNDLE_ID`), and register `<that id>.push` (the extension). Make an APNs key (.p8).
+2. In `ios/project.yml`, add under the `Orbit` target's `settings: base:` the line
+   `CODE_SIGN_ENTITLEMENTS: Orbit/Push.entitlements`, and under `OrbitPush`'s
+   `CODE_SIGN_ENTITLEMENTS: OrbitPush/OrbitPush.entitlements`. For TestFlight / App Store builds change
+   `aps-environment` in `Orbit/Push.entitlements` to `production`. `Orbit/Push.entitlements` keeps the app group of
+   the widgets and the share extension, which the setting would otherwise drop.
+3. Run a relay: `agent/cmd/orbit-relay` with the .p8 key, the team id and the topic `dev.orbit.ios`, behind HTTPS.
+4. Build and install with `ios/build.sh` (signed, `ORBIT_IOS_TEAM_ID`).
+5. On each PC: Settings → Labs → *iPhone push* on. On the iPhone: Settings → *Notifications while closed*, type
+   the relay's address, turn it on and allow notifications. Settings shows "On for N PCs" or what is missing.
 
 ## Decisions for the owner
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Device semantics: capabilities, the tile's primary action, meta lines, left-behind, trust levels, Home order.
 import { describe, expect, test } from 'vitest';
-import { FIND_HUB_URL, TRUST_TEXT, can, capsOf, clock, homeList, hostLabel, isFindHub, kindIcon, leftBehind, metaLine, normMac, pendingText, primaryOf, spotMap, trustHint, trustOf, trustPerms } from '../src/lib/devices';
+import { FIND_HUB_URL, TRUST_TEXT, can, capsOf, clock, homeList, hostLabel, isFindHub, kindIcon, leftBehind, metaLine, normMac, pairedTitle, pendingText, primaryOf, spotMap, trustHint, trustOf, trustPerms } from '../src/lib/devices';
 import type { Device } from '../src/lib/types';
 
 const SELF = 'self';
@@ -170,6 +170,12 @@ describe('tags (PHONE-LINK 5)', () => {
     expect(primaryOf({ ...keys, online: false, connected: false, actions: [], caps: [], primary: undefined }, SELF)).toBe('');
     expect(metaLine(keys, Date.now(), 'Pixel')).toBe('With Pixel');
   });
+});
+
+test('pairedTitle keeps the count only once something is paired', () => {
+  expect(pairedTitle(0, 32)).toBe('Paired devices');
+  expect(pairedTitle(null, 32)).toBe('Paired devices');
+  expect(pairedTitle(2, 32)).toBe('2 of 32 paired');
 });
 
 test('trustHint names this computer for "ask"', () => {

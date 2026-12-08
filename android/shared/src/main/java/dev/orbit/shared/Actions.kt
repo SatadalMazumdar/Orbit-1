@@ -47,6 +47,11 @@ object Actions {
     const val POWER_SAVER_OFF = "power_saver_off"
     /** v2 UX, client-side only: power saver toggle (on/off from the device's known state, see [Quick.saverAction]). */
     const val POWER_SAVER = "power_saver"
+    /** PROTOCOL 18.1: gaming mode on (for 3 hours) / off; not grid tiles. */
+    const val GAMING_ON = "gaming_on"
+    const val GAMING_OFF = "gaming_off"
+    /** Client-side only: gaming mode toggle (on/off from the PC's known state, see [Quick.gamingAction]). */
+    const val GAMING = "gaming"
 
     /**
      * v2 UX "Undo instead of confirm": [isUndoable] actions are sent with this delay (PROTOCOL 4.1 `delaySec`) and an
@@ -77,7 +82,7 @@ object Actions {
         ActionInfo(RING, "Ring", R.drawable.ic_ring),
         ActionInfo(RING_STOP, "Stop ringing", R.drawable.ic_ring_off),
         ActionInfo(SCREEN, "Screen", R.drawable.ic_pc),
-        ActionInfo(TOUCHPAD, "Touchpad", R.drawable.ic_mouse),
+        ActionInfo(TOUCHPAD, "Trackpad", R.drawable.ic_mouse),
     )
     /** v1.4 controls (sliders / toggles in the device sheet); known for labels, never in [forDevice]. */
     private val controls: List<ActionInfo> = listOf(
@@ -89,6 +94,9 @@ object Actions {
         ActionInfo(POWER_SAVER_ON, "Power saver on", R.drawable.ic_battery_low),
         ActionInfo(POWER_SAVER_OFF, "Power saver off", R.drawable.ic_battery_full),
         ActionInfo(POWER_SAVER, "Power saver", R.drawable.ic_battery_low),
+        ActionInfo(GAMING_ON, "Gaming mode on", R.drawable.ic_gamepad),
+        ActionInfo(GAMING_OFF, "Gaming mode off", R.drawable.ic_gamepad),
+        ActionInfo(GAMING, "Gaming mode", R.drawable.ic_gamepad),
     )
     private val byId = (all + controls).associateBy { it.id }
 
@@ -103,6 +111,8 @@ object Actions {
     fun needsHold(id: String): Boolean = isDestructive(id) && !isUndoable(id)
     fun isCustom(id: String): Boolean = id.startsWith(CUSTOM_PREFIX)
     fun isScreen(id: String): Boolean = id == SCREEN || id == TOUCHPAD
+    /** Client-side toggles: sent as their on or off action by [Quick.targets] (power saver, gaming mode). */
+    fun isToggle(id: String): Boolean = id == POWER_SAVER || id == GAMING
     /** "Lock Orbit → also for power actions & screen control" covers these. */
     fun needsAuth(id: String): Boolean = isDestructive(id) || isScreen(id)
 

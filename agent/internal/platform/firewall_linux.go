@@ -41,7 +41,7 @@ func FirewallState(port int) (state, detail string) {
 	if mark, err := os.ReadFile(ufwAllowedMark()); err == nil && strings.TrimSpace(string(mark)) == strconv.Itoa(port) {
 		return "ok", "ufw is on and lets your Tailscale devices reach port " + strconv.Itoa(port)
 	}
-	return "unknown", fmt.Sprintf("ufw is on. Tailscale usually lets tailnet traffic in by itself; if devices can't "+
+	return "unknown", fmt.Sprintf("ufw is on. Tailscale usually lets traffic from your Tailscale network in by itself; if devices can't "+
 		"connect, allow port %d on tailscale0 (needs an admin password)", port)
 }
 

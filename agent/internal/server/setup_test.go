@@ -6,12 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -260,132 +258,14 @@ func TestSetupFixes(t *testing.T) {
 	}
 }
 
-func TestPairTailnetList(t *testing.T) {
-	stubs := &setupStubs{backend: "Running", cli: "/usr/bin/tailscale"}
-	e := setupEnv(t, stubs, nil)
-	e.pair(t, "ph1", "phone", "100.64.5.6")
-	w := e.req("GET", "/api/pair/tailnet", local, "session", "")
-	var out struct{ Phones []tailnetPhone }
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Phones) != 2 {
-		t.Fatalf("list: %d %s", w.Code, w.Body)
-	}
-	a, b := out.Phones[0], out.Phones[1]
-	if a != (tailnetPhone{Name: "pixel-9", Host: "pixel-9.example.ts.net", IP: "100.64.5.5", OS: "android", Online: true}) ||
-		b != (tailnetPhone{Name: "iphone", Host: "iphone.example.ts.net", IP: "100.64.5.6", OS: "iOS", Paired: true}) {
-		t.Fatalf("phones %+v", out.Phones)
-	}
-	if w := e.req("GET", "/api/pair/tailnet", tsPeer, testKey, ""); w.Code != 403 {
-		t.Errorf("from a device: %d", w.Code)
-	}
-}
-
-func TestPairTailnetOffer(t *testing.T) {
-	var mu sync.Mutex
-	answer := http.StatusAccepted
-	var got []byte
-	phone := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		if r.Method != "POST" || r.URL.Path != pairOfferPath || r.Header.Get("Content-Type") != "application/json" {
-			w.WriteHeader(400)
-			return
-		}
-		got, _ = io.ReadAll(r.Body)
-		w.WriteHeader(answer)
-		w.Write([]byte(`{"ok":true}`))
-	}))
-	defer phone.Close()
-	dead, _ := net.Listen("tcp4", "127.0.0.1:0") // closed at once: nothing answers there
-	deadAddr := dead.Addr().String()
-	dead.Close()
-	offerTo := ""
-	stubs := &setupStubs{backend: "Running", cli: "/usr/bin/tailscale"}
-	e := setupEnv(t, stubs, func(o *Options) {
-		o.Setup.PairOfferURL = func(ip string) string {
-			offerTo = ip
-			if ip == "100.64.5.6" { // the offline iPhone: nothing listens
-				return "http://" + deadAddr + pairOfferPath
-			}
-			return phone.URL + pairOfferPath
-		}
-	})
-	for _, body := range []string{`{"ip":"100.64.1.2"}`, `{"ip":"100.64.7.7"}`, `{"ip":"8.8.8.8"}`, `{"ip":"nope"}`, `{"ip":"100.64.0.1"}`} {
-		if w := e.req("POST", "/api/pair/tailnet", local, "session", body); w.Code != 400 {
-			t.Errorf("%s: %d %s", body, w.Code, w.Body)
+// The PC's pair offer over Tailscale was removed in 5.0.0 (ONBOARDING 3): its routes are gone.
+func TestPairTailnetRemoved(t *testing.T) {
+	e := setupEnv(t, &setupStubs{backend: "Running", cli: "/usr/bin/tailscale"}, nil)
+	for _, m := range []string{"GET", "POST"} {
+		if w := e.req(m, "/api/pair/tailnet", local, "session", `{"ip":"100.64.5.5"}`); w.Code != 404 && w.Code != 405 {
+			t.Errorf("%s /api/pair/tailnet: %d %s", m, w.Code, w.Body)
 		}
 	}
-	if offerTo != "" {
-		t.Fatalf("offered to a non-phone %s", offerTo)
-	}
-	w := e.req("POST", "/api/pair/tailnet", local, "session", `{"ip":"100.64.5.5"}`)
-	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"ok":true}` || offerTo != "100.64.5.5" {
-		t.Fatalf("offer: %d %s → %s", w.Code, w.Body, offerTo)
-	}
-	var offer struct {
-		V    int
-		URI  string
-		Name string
-		Kind string
-	}
-	mu.Lock()
-	err := json.Unmarshal(got, &offer)
-	mu.Unlock()
-	if err != nil || offer.V != 1 || offer.Name != "Desk" || offer.Kind != "pc" ||
-		!strings.HasPrefix(offer.URI, "orbit://pair?v=3&id=self1&name=Desk&host=100.64.0.1&port=47800&code=") {
-		t.Fatalf("offer body %s", got)
-	}
-	u, _ := url.Parse(offer.URI)
-	code := u.Query().Get("code")
-	// the phone answers with the normal POST /api/pair from its own address
-	if w := e.req("POST", "/api/pair", "100.64.5.5:40000", "", pairBody(code, "android-9", "phone")); w.Code != 200 {
-		t.Fatalf("pair with the offered code: %d %s", w.Code, w.Body)
-	}
-	if _, ok := e.cfg.Get().Device("android-9"); !ok {
-		t.Fatal("not paired")
-	}
-	// now listed as paired
-	var out struct{ Phones []tailnetPhone }
-	json.Unmarshal(e.req("GET", "/api/pair/tailnet", local, "session", "").Body.Bytes(), &out)
-	if len(out.Phones) != 2 || !out.Phones[0].Paired {
-		t.Errorf("after pairing %+v", out.Phones)
-	}
-
-	// an active QR code with time left is offered as is (the QR keeps working)
-	qr := codeOf(t, e)
-	e.req("POST", "/api/pair/tailnet", local, "session", `{"ip":"100.64.5.5"}`)
-	mu.Lock()
-	json.Unmarshal(got, &offer)
-	mu.Unlock()
-	if u, _ := url.Parse(offer.URI); u.Query().Get("code") != qr {
-		t.Errorf("QR code replaced: %s vs %s", offer.URI, qr)
-	}
-
-	mu.Lock()
-	answer = http.StatusConflict
-	mu.Unlock()
-	if w := e.req("POST", "/api/pair/tailnet", local, "session", `{"ip":"100.64.5.5"}`); w.Code != 409 || errorOf(t, w) != "busy" {
-		t.Errorf("busy: %d %s", w.Code, w.Body)
-	}
-	mu.Lock()
-	answer = http.StatusTooManyRequests
-	mu.Unlock()
-	if w := e.req("POST", "/api/pair/tailnet", local, "session", `{"ip":"100.64.5.5"}`); w.Code != 502 || errorOf(t, w) != errNoOrbitPhone {
-		t.Errorf("ignored: %d %s", w.Code, w.Body)
-	}
-	if w := e.req("POST", "/api/pair/tailnet", local, "session", `{"ip":"100.64.5.6"}`); w.Code != 502 || errorOf(t, w) != errNoOrbitPhone {
-		t.Errorf("no answer: %d %s", w.Code, w.Body)
-	}
-	if w := e.req("POST", "/api/pair/tailnet", tsPeer, testKey, `{"ip":"100.64.5.5"}`); w.Code != 403 {
-		t.Errorf("from a device: %d", w.Code)
-	}
-}
-
-// codeOf makes a QR pairing code (POST /api/pair/code needs this PC's Tailscale address from the registry, so
-// it is made directly).
-func codeOf(t *testing.T, e *env) string {
-	t.Helper()
-	c, _ := e.srv.newPairCode("qr")
-	return c
 }
 
 func TestSetupConnectionTest(t *testing.T) {

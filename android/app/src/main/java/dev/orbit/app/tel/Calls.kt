@@ -167,7 +167,7 @@ object CallActions {
                 b.action == Msgs.CALL_ANSWER ->
                     if (!granted(context, Tel.ANSWER)) "Orbit may not answer calls on this phone" else { tm.acceptRingingCall(); null }
                 b.action == Msgs.CALL_DECLINE || b.action == Msgs.CALL_HANGUP -> when {
-                    Build.VERSION.SDK_INT < 28 -> "Ending calls needs Android 9"
+                    Build.VERSION.SDK_INT < 28 -> "Ending calls needs Android 9 or newer"
                     !granted(context, Tel.ANSWER) -> "Orbit may not end calls on this phone"
                     !tm.endCall() -> "No call to end"
                     else -> null

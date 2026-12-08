@@ -60,7 +60,7 @@
   <h3 class="label" id="s-pcshots">Screenshots from {host.here}</h3>
   <div class="group">
     <div class="row"><Icon name="send" /><span class="grow">Send them to my devices<small>{pcShotHint(pcs)} go to the devices you pick.</small><small>Phones save them in Pictures/Orbit. PCs follow their own screenshot settings.</small></span>
-      <button type="button" class="switch" role="switch" aria-checked={pcs.on} aria-label="Send this PC's screenshots to your devices" disabled={!pcs.devices.length} onclick={togglePc}></button></div>
+      <button type="button" class="switch" role="switch" aria-checked={pcs.on} aria-label="Send this PC’s screenshots to your devices" disabled={!pcs.devices.length} onclick={togglePc}></button></div>
     {#if !pcs.devices.length}
       <div class="row"><Icon name="qr" /><span class="grow"><small>Pair a phone or PC first to send screenshots to it.</small></span></div>
     {:else if pcs.on}

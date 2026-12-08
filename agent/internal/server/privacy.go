@@ -185,7 +185,7 @@ func (s *Server) putPrivacy(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	}); err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	if in.Auto != nil && !*in.Auto { // forget what the last look found
@@ -229,7 +229,7 @@ func (s *Server) putPause(w http.ResponseWriter, r *http.Request) {
 	}
 	until := s.opt.Now().Add(d).UTC().Truncate(time.Second)
 	if _, err := s.cfg.Update(func(c *config.Config) error { c.Privacy.PausedUntil = &until; return nil }); err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	s.publishPrivacy()
@@ -238,7 +238,7 @@ func (s *Server) putPause(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deletePause(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.cfg.Update(func(c *config.Config) error { c.Privacy.PausedUntil = nil; return nil }); err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't save config: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
 	s.publishPrivacy()

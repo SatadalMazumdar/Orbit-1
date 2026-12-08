@@ -16,7 +16,7 @@ import (
 // tel: links, toasts and the firewall rule come from the package manifest instead
 // (packaging/windows/msix/AppxManifest.xml.in).
 
-const storeManaged = "This Orbit comes from the Microsoft Store: Windows installs, updates and removes it " +
+const storeManaged = "This copy of Orbit comes from the Microsoft Store: Windows installs, updates and removes it " +
 	"(Settings → Apps → Installed apps → Orbit → Uninstall)."
 
 // installUsage: no install commands in the usage text.

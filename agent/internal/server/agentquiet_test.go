@@ -431,3 +431,57 @@ func TestAgentCallsInQuietTime(t *testing.T) {
 		t.Fatalf("call after the quiet time: %d %s", code, b)
 	}
 }
+
+// Gaming mode as a device action and a Home shortcut (PROTOCOL 18.1): gaming_on turns it on for 3 hours, the
+// status says so, gaming_off and the "gaming" shortcut turn it off; a paired device needs the power permission.
+func TestGamingShortcut(t *testing.T) {
+	defer func(g string) { goos = g }(goos)
+	goos = "linux"
+	q := newQuietEnv(t)
+	q.now = time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)
+	game := false
+	q.srv.opt.GameRunning = func() bool { return game }
+	if p := actionPerm(model.ActGamingOn); p != auth.PermPower || actionPerm(model.ActGamingOff) != auth.PermPower {
+		t.Fatalf("gaming needs %q", p)
+	}
+	status := func() model.Status {
+		st := model.Status{Actions: SupportedActions(q.srv.cfg.Get(), false, false)}
+		q.srv.live(&st)
+		return st
+	}
+	if st := status(); st.Gaming || st.GamingUntil != nil {
+		t.Fatalf("off at first: %+v", st)
+	}
+	res, _, aerr := q.srv.runLocal(model.ActionRequest{Action: model.ActGamingOn})
+	if aerr != nil || !strings.Contains(res.Message, "gaming mode for 3 hours") {
+		t.Fatalf("gaming_on: %+v %+v", res, aerr)
+	}
+	if st := status(); !st.Gaming || st.GamingUntil == nil || !st.GamingUntil.Equal(q.now.Add(3*time.Hour)) {
+		t.Fatalf("on by hand: %+v", st)
+	}
+	if b := q.settings(`{}`); !strings.Contains(b, `"until":"2026-11-14T13:00:00Z"`) {
+		t.Fatalf("settings don't show it: %s", b)
+	}
+	if _, _, aerr := q.srv.runLocal(model.ActionRequest{Action: model.ActGamingOff}); aerr != nil {
+		t.Fatalf("gaming_off: %+v", aerr)
+	}
+	if st := status(); st.Gaming {
+		t.Fatalf("still on: %+v", st)
+	}
+	// a full-screen game with the auto switch: on, without an end time
+	q.settings(`{"gaming":{"auto":true}}`)
+	game = true
+	if st := status(); !st.Gaming || st.GamingUntil != nil {
+		t.Fatalf("on for a game: %+v", st)
+	}
+	game = false
+	// the island's shortcut: on, then off again
+	for i, want := range []bool{true, false} {
+		if err := q.srv.RunHomeShortcut("gaming"); err != nil {
+			t.Fatalf("shortcut %d: %v", i, err)
+		}
+		if st := status(); st.Gaming != want {
+			t.Fatalf("shortcut %d: gaming %v", i, st.Gaming)
+		}
+	}
+}

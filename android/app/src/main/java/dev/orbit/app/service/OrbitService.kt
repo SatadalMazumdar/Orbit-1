@@ -95,6 +95,8 @@ class OrbitService : Service() {
         goForeground()
         watchNetwork()
         watchAllNetworks()
+        // Left-behind watches waiting on a Wi-Fi (PROTOCOL 12): catch up with what changed while the service was down.
+        if (hearsNetworkChanges) scope.launch { runCatching { dev.orbit.app.find.LastSeen.onNetworkChanged(this@OrbitService) } }
         // ---- Smart triggers (PROTOCOL 26) ---- home / away from the Wi-Fi network (evaluated once now)
         dev.orbit.app.rules.HomeAway.start(this, scope)
         // ---- end Smart triggers ----
@@ -111,13 +113,6 @@ class OrbitService : Service() {
         scope.launch { combine(online, btReady) { on, bt -> on || bt }.distinctUntilChanged().collect { reachable.value = it } }
         // PHONE-LINK 1: the phone-side HTTPS server exists only while this service runs.
         dev.orbit.app.phonelink.PhoneHost.get(this).start(scope)
-        // ONBOARDING 3: "Pairing requests from PCs" (default on) listens for pair offers while this service runs.
-        scope.launch {
-            settings.data.map { it.pairOffers }.distinctUntilChanged().collect { on ->
-                val l = dev.orbit.app.phonelink.PairOfferListener.get(this@OrbitService)
-                if (on) l.hold(dev.orbit.app.phonelink.PairOfferListener.HOLD_SERVICE) else l.release(dev.orbit.app.phonelink.PairOfferListener.HOLD_SERVICE)
-            }
-        }
         scope.launch {
             settings.data.map { it.shareTelephony to it.sendNotifications }.distinctUntilChanged().collect { doing = it; updateNotification() }
         }
@@ -159,11 +154,16 @@ class OrbitService : Service() {
 
     override fun onDestroy() {
         listOfNotNull(callback, anyNetCallback).forEach { cb -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
+        if (hearsNetworkChanges) {
+            hearsNetworkChanges = false
+            // Leaving a Wi-Fi goes unheard from now on: left-behind watches waiting for it start now (PROTOCOL 12).
+            val app = applicationContext
+            starter.launch { runCatching { dev.orbit.app.find.LastSeen.resumeWatches(app) } }
+        }
         if (Parked.BT_DATA_TRANSPORT) runCatching { unregisterReceiver(btReceiver) }
         calls.stop()
         holdLive(false)
         dev.orbit.app.phonelink.PhoneHost.get(this).stop()
-        dev.orbit.app.phonelink.PairOfferListener.get(this).release(dev.orbit.app.phonelink.PairOfferListener.HOLD_SERVICE)
         dev.orbit.app.rules.HomeAway.stop() // ---- Smart triggers (PROTOCOL 26) ----
         scope.cancel()
         super.onDestroy()
@@ -239,7 +239,10 @@ class OrbitService : Service() {
             override fun onAvailable(network: Network) = changed()
             override fun onLost(network: Network) = changed()
         }
-        if (runCatching { cm.registerNetworkCallback(req, cb) }.isSuccess) anyNetCallback = cb
+        if (runCatching { cm.registerNetworkCallback(req, cb) }.isSuccess) {
+            anyNetCallback = cb
+            hearsNetworkChanges = true
+        }
     }
 
     private fun networkChanged() {
@@ -254,7 +257,6 @@ class OrbitService : Service() {
                 // Left the Wi-Fi an accessory disconnected on: check it now, not at the next poll (PROTOCOL 12)
                 runCatching { dev.orbit.app.find.LastSeen.onNetworkChanged(this@OrbitService) }
                 dev.orbit.app.phonelink.PhoneHost.get(this@OrbitService).kick()
-                dev.orbit.app.phonelink.PairOfferListener.get(this@OrbitService).kick()
                     if (Parked.BT_DATA_TRANSPORT) warm.kick()
             }
         }
@@ -332,6 +334,10 @@ class OrbitService : Service() {
         /** Network callbacks come in bursts (VPN + underlying network): act once they settle. */
         private const val NET_SETTLE_MS = 1_000L
         private val starter = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /** The service runs with its network callback: network changes reach LastSeen.onNetworkChanged at once. */
+        @Volatile var hearsNetworkChanges = false
+            private set
 
         /** Starts the service when "Run in background" is on (no-op if Android forbids a start from the background). */
         suspend fun ensureRunningNow(context: Context) {

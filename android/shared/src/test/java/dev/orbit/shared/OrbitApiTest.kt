@@ -110,6 +110,16 @@ class OrbitApiTest {
         assertEquals("Bearer tok_123", requests.single().headers["authorization"])
     }
 
+    // A request that isn't kept alive asks the PC to close the connection, so none stay open (home network limit).
+    @Test fun requestsAskToCloseUnlessKeptAlive() = runBlocking {
+        handler = { 200 to "{}" }
+        api().screenInput(ScreenInput(), "s1")
+        api().screenInput(ScreenInput(), "s1", keepAlive = true)
+        val asked = requests.map { it.headers["connection"]?.lowercase() }
+        assertEquals("close", asked[0])
+        assertTrue(asked[1] != "close")
+    }
+
     @Test fun devicesWithQueryAndBearer() = runBlocking {
         handler = { 200 to """{"self":"a1","devices":[{"id":"a1","name":"Desk PC","kind":"pc","source":"self","agent":true,"online":true,"actions":null,"hidden":false,"updatedAt":"2026-11-01T10:00:00Z"}],"time":"2026-11-01T10:00:00Z"}""" }
         val r = api().devices(all = true, refresh = true)

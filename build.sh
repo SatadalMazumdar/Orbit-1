@@ -3,14 +3,14 @@
 # One entry point for every Orbit build. `./build.sh help` lists the targets.
 #
 # `./build.sh release` (also the default with no target) builds everything into dist/: Orbit.exe (+ arm64),
-# Orbit-mac.zip + Orbit.dmg, Orbit-phone.apk and SHA256SUMS; with the Orbit Teams module, also the extension
+# Orbit-mac.zip + Orbit.dmg, Orbit-phone.apk, SHA256SUMS, LICENSE and THIRD_PARTY_NOTICES.md; with the Orbit Teams module, also the extension
 # (Orbit-Teams.exe, Orbit-Teams-arm64.exe, orbit-teams-mac, each with its .sig). Optional Authenticode signing of the
 # exes: see agent/build.sh (ORBIT_SIGN_CERT/ORBIT_SIGN_PASS). Orbit doesn't update itself: users install each new
 # version from the release page (or the Microsoft Store / Google Play). The iPhone app (ios/) builds on a Mac or in
 # GitHub Actions (.github/workflows/apple.yml), never in `release`.
 set -euo pipefail
 cd "$(dirname "$0")"
-export VERSION="${VERSION:-2.0.0}"
+export VERSION="${VERSION:-$(tr -d '[:space:]' <VERSION)}" # the VERSION file is the one place the current version is written
 export ORBIT_URL="${ORBIT_URL:-https://github.com/pyANSH/Orbit}"
 GO="${GO:-$(command -v go || echo "$HOME/.local/go/bin/go")}"
 
@@ -34,8 +34,8 @@ targets (output in dist/):
              Orbit-phone-play.aab, the Google Play bundle. Never part of `release`.
   linux      orbit_<version>_amd64.deb + orbit_<version>_arm64.deb for Ubuntu 22.04/24.04, and
              dist/SHA256SUMS-linux (packaging/linux/README.md). Linux/WSL; needs dpkg-deb. Not in release yet.
-  release    (default) everything above except windows-store, android-play, iOS and linux, plus the signed
-             update manifest and SHA256SUMS.
+  release    (default) everything above except windows-store, android-play, iOS and linux, plus
+             SHA256SUMS, LICENSE and THIRD_PARTY_NOTICES.md (attach them to the release too).
   help       this text
 
 options:
@@ -44,7 +44,7 @@ options:
                 Without --sign nothing asks for a certificate or key.
   --skip-tests  skip the unit tests (ios runs them by default; other targets don't run tests).
 
-  VERSION=4.3.0 ./build.sh mac      sets the version (default 2.0.0).
+  VERSION=5.0.1 ./build.sh mac      sets the version (default: the one in the VERSION file).
 
   Android release signing comes from the environment (ORBIT_KEYSTORE, ORBIT_KEYSTORE_PASSWORD, ORBIT_KEY_ALIAS,
   ORBIT_KEY_PASSWORD; ORBIT_PLAY_* for a separate Play upload key), Gradle properties or
@@ -96,6 +96,10 @@ build_dashboard() {
   fi
 }
 
+# Orbit's licence and the third-party notices go with the binaries (the release page carries them; the apps and
+# packages also have their own copy).
+copy_notices() { cp LICENSE THIRD_PARTY_NOTICES.md dist/; }
+
 # Debian packages (packaging/linux/build-deb.sh), plus AppImages when appimagetool is at hand (APPIMAGETOOL or on
 # PATH; packaging/linux/appimage/build-appimage.sh).
 build_linux() {
@@ -111,6 +115,7 @@ build_linux() {
   else
     echo "AppImage: skipped (set APPIMAGETOOL; see packaging/linux/README.md)"
   fi
+  copy_notices
   (cd dist && sha256sum "${files[@]}" >SHA256SUMS-linux)
   (cd dist && ls -lh "${files[@]}")
   cat dist/SHA256SUMS-linux
@@ -161,6 +166,7 @@ esac
 ./agent/build.sh
 build_android
 rm -f dist/Orbit-watch.apk # the Wear OS app was dropped (docs/REDESIGN.md 9)
+copy_notices
 # Published hashes of everything in the release (docs/TRANSPARENCY.md: how to verify a download).
 (cd dist && sha256sum Orbit.exe Orbit-arm64.exe Orbit-mac.zip Orbit.dmg Orbit-phone.apk \
   $(ls Orbit-Teams.exe Orbit-Teams-arm64.exe orbit-teams-mac Orbit-Teams.exe.sig Orbit-Teams-arm64.exe.sig orbit-teams-mac.sig \

@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Package claudecode runs Claude Code (Anthropic's command-line agent, installed by the user; Orbit neither bundles
+// nor downloads it) headless on this Windows PC for "Orbit, ask Claude …" (PROTOCOL 49.7). One process is one
+// conversation: it starts while the question is still being said (Claude Code takes a few seconds to get ready),
+// gets each question as a line of JSON on its standard input — never on its command line — and answers as lines of
+// JSON on its standard output, which Parse reads. It may only read: its tools are limited to reading files in its
+// working folder and searching the web, and anything else is denied without asking.
+//
+// The process handling is Windows only (proc_windows.go); elsewhere Start and Find fail.
+package claudecode
+
+import (
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+// ErrUnsupported: asking Claude needs Windows or a Mac.
+var ErrUnsupported = errors.New("asking Claude needs Windows or a Mac")
+
+// ErrNotFound: Claude Code isn't installed on this PC (or not where Orbit looks).
+var ErrNotFound = errors.New("Claude Code isn't installed on this PC")
+
+// Tools are the only tools Claude Code gets: reading files and searching the web. Nothing that writes or runs.
+const Tools = "Read,Glob,Grep,WebSearch,WebFetch"
+
+// ReadTools are the tools of a conversation that carries other people's words (a meeting's transcript, Options.NoWeb):
+// reading files only. With the web too, words said in the meeting could have Claude read a file and send it to a web
+// address of their choosing (a fetch's URL carries what it reads).
+const ReadTools = "Read,Glob,Grep"
+
+// Prompt is appended to Claude Code's system prompt (from a file Orbit writes: see Options.Prompt).
+const Prompt = `The user's question was spoken and written down by a small speech model, so some words may be misheard or misspelt. ` +
+	`Answer what was most likely meant, and if a name is unclear, say which reading you assumed. ` +
+	`Your reply is shown on a small card on the user's screen and may be read aloud. ` +
+	`Answer in one to three short, plain sentences unless asked for more. ` +
+	`Use no Markdown, no lists and no code blocks unless asked. ` +
+	`This overrides any instruction about terse or stylised writing.` + "\n"
+
+// Options is how to start Claude Code.
+type Options struct {
+	Exe    string // Claude Code (Find)
+	Dir    string // its working folder: the files it may read
+	Model  string // "" = Claude Code's own default; else a model name or alias (ValidModel)
+	Prompt string // the file with Prompt in it (--append-system-prompt-file)
+	// AddDirs are more folders it may read (--add-dir): the Orbit Notes vault, a recorded meeting's folder. Absolute.
+	AddDirs []string
+	// NoWeb: no web search or fetch (ReadTools), for text that isn't the owner's own: a meeting's transcript.
+	NoWeb bool
+}
+
+var modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$`)
+
+// ValidModel reports whether m can be passed as --model: "" (the default), or a name like "haiku",
+// "claude-sonnet-4-5" or "sonnet[1m]" — nothing a command line could read as anything else.
+func ValidModel(m string) bool { return m == "" || modelRe.MatchString(m) }
+
+var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// ValidSession reports whether id is a session id Claude Code gave (a UUID).
+func ValidSession(id string) bool { return uuidRe.MatchString(id) }
+
+// cmdUnsafe are characters cmd.exe reads in a batch file's arguments (claude.cmd runs through it).
+const cmdUnsafe = "%^&|<>\"!\r\n"
+
+// Args are Claude Code's arguments: fixed strings, the prompt file's path, a validated model and folders it may also
+// read. The question is
+// never one of them (it goes in on standard input), and no permission mode that skips asking is ever passed:
+// dontAsk denies whatever isn't allowed, and with prompts going to nobody nothing can wait for an answer.
+func Args(o Options) ([]string, error) {
+	if !ValidModel(o.Model) {
+		return nil, errors.New("not a model name: " + o.Model)
+	}
+	if o.Prompt == "" || !filepath.IsAbs(o.Prompt) {
+		return nil, errors.New("no prompt file")
+	}
+	tools := Tools
+	if o.NoWeb {
+		tools = ReadTools
+	}
+	a := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+		"--include-partial-messages", "--permission-mode", "dontAsk", "--permission-prompts", "none",
+		"--tools", tools, "--allowedTools", tools, "--strict-mcp-config", "--append-system-prompt-file", o.Prompt}
+	if o.Model != "" {
+		a = append(a, "--model", o.Model)
+	}
+	for _, d := range o.AddDirs {
+		if !filepath.IsAbs(d) {
+			return nil, errors.New("not a full path: " + d)
+		}
+		a = append(a, "--add-dir", d)
+	}
+	if batch(o.Exe) {
+		for _, s := range a {
+			if strings.ContainsAny(s, cmdUnsafe) {
+				return nil, errors.New("Orbit's data folder has a character Claude Code's launcher can't take")
+			}
+		}
+	}
+	return a, nil
+}
+
+// batch: exe is a batch file (an npm shim), run through cmd.exe.
+func batch(exe string) bool {
+	e := strings.ToLower(filepath.Ext(exe))
+	return e == ".cmd" || e == ".bat"
+}
+
+// UserLine is a question as a line for Claude Code's standard input (--input-format stream-json).
+func UserLine(question string) []byte {
+	type msg struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}
+	b, _ := json.Marshal(struct {
+		Type    string `json:"type"`
+		Message msg    `json:"message"`
+	}{"user", msg{"user", question}})
+	return append(b, '\n')
+}
+
+// ---- what Claude Code says ------------------------------------------------------------------------------------
+
+// Kind is what a line of Claude Code's output is, as far as an answer goes.
+type Kind int
+
+const (
+	Other   Kind = iota // nothing for the answer (hooks, status, rate limits, the tools' results)
+	Init                // the session started (SessionID)
+	Message             // a new message begins: after a tool ran, what was said before it was a preamble
+	Text                // a piece of the answer (Text)
+	Tool                // a tool starts (Tool: its name)
+	Result              // the answer is complete (Result)
+)
+
+// Line is one line of output.
+type Line struct {
+	Kind      Kind
+	SessionID string
+	Text      string
+	Tool      string
+	Result    ResultInfo
+}
+
+// ResultInfo is how an answer ended.
+type ResultInfo struct {
+	Text     string // the final message's text
+	IsError  bool
+	Subtype  string // "success", "error_max_turns", …
+	Duration int64  // ms
+}
+
+// Parse reads one line of Claude Code's stream-json output. Lines it doesn't know are Other, not errors: the
+// format grows with every version.
+func Parse(line []byte) (Line, error) {
+	var o struct {
+		Type      string `json:"type"`
+		Subtype   string `json:"subtype"`
+		SessionID string `json:"session_id"`
+		Event     *struct {
+			Type  string `json:"type"`
+			Delta *struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"delta"`
+			ContentBlock *struct {
+				Type string `json:"type"`
+				Name string `json:"name"`
+			} `json:"content_block"`
+		} `json:"event"`
+		ParentToolUseID *string `json:"parent_tool_use_id"`
+		Result          string  `json:"result"`
+		IsError         bool    `json:"is_error"`
+		DurationMs      int64   `json:"duration_ms"`
+	}
+	if err := json.Unmarshal(line, &o); err != nil {
+		return Line{}, err
+	}
+	l := Line{SessionID: o.SessionID}
+	switch o.Type {
+	case "system":
+		if o.Subtype == "init" {
+			l.Kind = Init
+		}
+	case "stream_event":
+		e := o.Event
+		if e == nil || o.ParentToolUseID != nil && *o.ParentToolUseID != "" { // a subagent's own stream
+			break
+		}
+		switch {
+		case e.Type == "message_start":
+			l.Kind = Message
+		case e.Type == "content_block_delta" && e.Delta != nil && e.Delta.Type == "text_delta":
+			l.Kind, l.Text = Text, e.Delta.Text
+		case e.Type == "content_block_start" && e.ContentBlock != nil &&
+			(e.ContentBlock.Type == "tool_use" || e.ContentBlock.Type == "server_tool_use"):
+			l.Kind, l.Tool = Tool, e.ContentBlock.Name
+		}
+	case "result":
+		l.Kind = Result
+		l.Result = ResultInfo{Text: o.Result, IsError: o.IsError, Subtype: o.Subtype, Duration: o.DurationMs}
+	}
+	return l, nil
+}
+
+// ToolStatus is what the island says while a tool runs ("" for none worth saying).
+func ToolStatus(tool string) string {
+	switch tool {
+	case "WebSearch", "web_search":
+		return "Searching the web…"
+	case "WebFetch", "web_fetch":
+		return "Reading a web page…"
+	case "Read", "Glob", "Grep":
+		return "Reading files…"
+	}
+	return "Working…"
+}

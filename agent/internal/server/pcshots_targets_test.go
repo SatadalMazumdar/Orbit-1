@@ -245,7 +245,7 @@ func TestPostShotTo(t *testing.T) {
 	mu.Lock()
 	answer = http.StatusNotFound
 	mu.Unlock()
-	if code, msg := e.srv.postShotTo(context.Background(), d, "a.png", data, "image/png"); code != 404 || !strings.Contains(msg, "newer Orbit") {
+	if code, msg := e.srv.postShotTo(context.Background(), d, "a.png", data, "image/png"); code != 404 || !strings.Contains(msg, "Update Orbit on") {
 		t.Fatalf("old PC: %d %q", code, msg)
 	}
 	if code, msg := e.srv.postShotTo(context.Background(), config.Device{ID: "ghost", Name: "Ghost"}, "a.png", data, "image/png"); code != 0 || msg != "Couldn't reach Ghost" {

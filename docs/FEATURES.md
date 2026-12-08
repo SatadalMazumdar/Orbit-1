@@ -15,7 +15,7 @@ listed per platform below; the details for macOS are in [MAC-FEATURES.md](MAC-FE
 | Android 8+ | Supported | GitHub APK (updated by hand) or Google Play build (Play updates it) |
 | Ubuntu 22.04 / 24.04 (amd64, arm64) | Supported | `.deb` or AppImage; see [LINUX.md](LINUX.md) and the [Linux feature matrix](#linux-feature-matrix) |
 | macOS 14+ | Limited | Untested on real hardware; no walk-away lock, no Bluetooth link, several features missing ([MAC.md](MAC.md), [MAC-FEATURES.md](MAC-FEATURES.md)) |
-| iPhone (iOS 17+) | Experimental | Works only while open: device list, battery, lock / sleep / media / power / wake / ring. Not in the App Store |
+| iPhone (iOS 17+) | Experimental | Works only while open: device list, battery, actions, media player and volume, scenes, send text / links, receive clipboard / links / alerts / ring, AI agent questions. Not in the App Store |
 
 Wear OS was dropped; a watch paired over Bluetooth is listed like any other accessory.
 
@@ -39,6 +39,8 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
 - Undo instead of "Are you sure?": shutdown and restart wait with Undo; sign out and hibernate need press-and-hold [All]
 - Keep awake on / off [All]
 - Power saver on / off: switches the power plan and restores your exact previous settings [PC]
+- Gaming mode on / off as a shortcut: Home's shortcuts and the island's row, the quick launcher, a PC's pin in the
+  phone's Shortcuts; on for 3 hours, it shows until when (or that a game turned it on) [All]
 - Custom commands, defined only in the PC's local `config.json`, never sent over the network; they run visibly [PC]
 - Wake-on-LAN: sent by a device on the same LAN (your phone on home Wi-Fi, or any other PC running Orbit); PC MACs
   are learned automatically [All]
@@ -49,6 +51,44 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   connecting or a time of day runs actions [PC]
 
 ## Media, volume and audio
+
+- **Voice commands (Windows and Mac, off by default; the Mac's not yet tried on a real Mac).** Say "Orbit, pause", "Hey Orbit, next track", "Orbit, mute and lock
+  the PC", "Orbit, find my phone" or anything the quick launcher can do ("Orbit, open Steam", "Orbit, movie night").
+  An offline speech model on the PC listens to one microphone you pick (earbuds that connect are never used) and acts
+  about half a second after you stop speaking; the island shows a mic and your words as you speak. Say just "Orbit"
+  and it waits for the command. "Orbit, pause" also works in the middle of other speech, while you dictate to another
+  app or talk on a call (only commands Orbit is sure of; a little more processor while someone speaks; can be turned
+  off). When Orbit isn't sure it asks "Did you mean…?" once (answer "yes" or "no", or click) and remembers. *Teach
+  Orbit your voice* learns how it hears you say "Orbit". Each command can be turned off.
+  **Ask Claude** (off by default, needs Claude Code): "Orbit, ask Claude what's the weather in Paris tomorrow?" sends
+  the question to Claude Code on the PC (read-only: it can read files in one folder and search the web) and the
+  answer streams onto the island and is read aloud as it comes, by Windows' or the Mac's own voice or by an optional natural
+  voice that runs offline (a separate download, five female and five male voices; pick the voice and speed, or turn
+  it off); ask a follow-up without "Orbit" for a few seconds after, or say "Orbit, stop".
+  **Speech model**: *Light* (the one voice commands download) or one of the optional downloads: *Heavy* (Parakeet
+  0.6B, 460 MB; about 1 word in 10 wrong in meetings instead of 1 in 6; about 1.1 GB of memory while voice is on), or
+  Whisper distil-large-v3.5, large-v3-turbo (about a second per command on a fast PC, 2.4–2.5 GB of memory) or
+  large-v3 (the most careful, several seconds per command, 4.8 GB). Download any, keep several, use one, delete
+  (hold) the others. With one of them, the light model still does the instant work (spotting "Orbit", the words on
+  the island) and the chosen one gives the final reading of each command and question and reads meetings.
+  **Meetings** (never on after a restart): "Orbit, start meeting" and Orbit follows the call, writing down your
+  microphone ("Me") and what the PC plays ("Them") on the PC, with the speech model above. With *When a call
+  starts* (*Ask* by default, needs voice commands on), a call in Zoom, Teams, Slack, Discord, a browser and other call
+  apps that keeps the microphone 15 s shows "Meeting detected" on the island: **Start** or the Orbit hotkey within 15 s
+  starts it (*Start by itself* starts it at once, with **Cancel**; *Off* does nothing); it stops when the call ends. Dictation apps such as Wispr Flow never count. When someone asks you something, "Orbit,
+  answer that" (or *Answer that* in Settings or the quick launcher, or the Orbit hotkey, Alt+Space by default, during
+  a meeting; press it twice to open the launcher) sends the last few minutes to Claude Code and shows a reply you can
+  say, in one to three sentences, on the island; it's never read aloud. Claude looks in your Orbit notes first, then
+  in its folder, and never invents facts; *Instructions for Claude in meetings* (who you are, your role) go with every
+  answer. The transcript stays in memory and is dropped when the meeting ends; a steady pill on the island shows it's
+  listening.
+  **Recording and notes** (off by default; Settings → Voice commands → Recording): *Record meetings* also saves both
+  sides' audio, screenshots of the meeting window when it changes, and the transcript, in Orbit Notes under
+  `Meetings/<date> <time> <title>/`. The island first offers a consent message to copy into the meeting's chat, and with
+  *Ask before recording* (on by default) nothing is saved until you press **Start recording**; **Skip** deletes it.
+  After a meeting with at least a minute of speech, Claude Code writes notes (summary, decisions, action items, open
+  questions) that Orbit saves as `notes.md`, with "Meeting notes saved" and **Open** on the island. Audio and
+  screenshots are deleted after 30 days by default (*Delete recordings after*); the notes stay.
 
 - Play / pause, next, previous, volume, mute on any PC; now playing with art, progress and seek [All]
 - A PC's media is read from the system (Windows media controls; MPRIS on Linux; Music and Spotify on macOS) [PC]
@@ -99,7 +139,7 @@ Each link runs only while you use it, with a notification and Stop on the phone.
   [Phone]
 - Do Not Disturb sync between your devices (where the OS allows it) and a shared Focus switch that pauses media and
   lets only allowed apps and calls through [All]
-- Timers and Pomodoro shared across your devices [All]
+- Timers and focus timers shared across your devices [All]
 
 ## Clipboard, links, files and screenshots
 
@@ -151,7 +191,11 @@ banner shows while shared. Never over Bluetooth.
 - Control a PC from the phone over Tailscale or the home network: trackpad and touch modes, keyboard with sticky
   modifiers, paste, video off (touchpad only). Home or "Open Orbit" keeps it in a small window with an End button;
   out of sight (another app, phone locked) it ends by itself after 20 seconds [Phone → PC]
-- A phone's screen on a PC over your own adb (Wireless debugging), from the local dashboard only [PC]
+- A phone's screen on a PC over your own adb (Wireless debugging), from the local dashboard only [PC]. With the Orbit
+  app on the phone it records with Orbit's own capture: the quality follows what the Wi-Fi or Tailscale link carries so
+  the picture stays close to real time (on a slow link it drops late pictures, or shrinks the picture, rather than
+  falling seconds behind), it turns with the phone without restarting, and it says so when the phone stops sending or
+  its screen is off. A phone on a USB cable can be used instead of Wi-Fi. Stats (double-click the picture, or More → Show stats) show where the delay goes.
 - There is no phone-to-phone control, and the phone's own screen is never shared with another phone.
 
 ## Island (Windows and macOS)
@@ -160,17 +204,25 @@ A small always-on-top strip (Windows) or the notch area (macOS) that opens for:
 
 - now playing on any device, with controls and "Play on …" hand-off;
 - calls: ringing, on the phone, ended (Answer on phone, Decline, Hang up);
-- timers and Pomodoro, one-time codes, meetings ("wake me before meetings"), leaving, agent questions and cards.
+- timers and focus timers, one-time codes, meetings ("wake me before meetings"), leaving, agent questions and cards.
 
 Cards never get stuck: sticky ones tuck away after 20 seconds, and cards that came during a full-screen app wait for
-it to close. While a timer, Pomodoro or focus runs, a small timer pill shows the time left (Settings → Island).
+it to close. While a timer, focus timer or focus runs, a small timer pill shows the time left (Settings → Island).
 
 The battery ring has an arc per device (phones, this PC, earbuds; amber when low, red when very low, green while
 charging). On Windows it lives in the taskbar by default: Orbit's tray icon (and the dashboard's taskbar button while
 it is open) is the ring, and the tooltip names the levels. By default the Windows island keeps nothing on screen —
 no tucked-away bar, no pop-up on new songs — and comes out for agents' questions, calls, timers, meetings and
 deliveries. Settings → Island: Battery ring (In the taskbar / On the island / Off), *Show the bar while tucked away*,
-*Pop up on new songs*; the island has three looks (Minimal, Compact, Classic).
+*Pop up on new songs*.
+
+Twenty designs, each on Windows and the Mac (Settings → Island → Design, with a preview of each and *Try it*):
+Minimal (the Windows default), Compact, Classic, Notch (the Mac default), Tab, Ink, Paper, Frost, Outline, Halo,
+Slate, Ember, Mint, Split, Underline, Capsule, Block, Double, Mono and Neon. Every idle bar is small; *Show the
+time* puts the clock in it (Windows, off by default), and *Show the island* turns the island off altogether
+(calls still show; meetings, timers and questions come as notifications). On a Mac with a notch the island stays
+in the notch's black and only widens it as far as its content needs; on other displays it is a small pill in the
+design's colour (docs/SYNC.md 2f).
 
 ## Orbit Notes
 
@@ -218,9 +270,7 @@ Details: [NOTES.md](NOTES.md).
 - iPhone push (Labs, preview, off by default): questions while you're away and calls go to a paired iPhone through
   a push relay, end-to-end encrypted ([PROTOCOL 44](PROTOCOL.md), [spikes/IOS-PUSH.md](spikes/IOS-PUSH.md)). The
   iPhone side isn't built yet [PC]
-- Home Assistant over MQTT: devices, battery and now playing; lock, sleep, media and ring (shutdown only if allowed)
-  [PC]
-- Share local ports: open another PC's `localhost` web app here; run and watch saved commands [PC]
+- Run and watch saved commands on another PC [PC]
 
 ## Dashboard and everyday use
 
@@ -228,16 +278,18 @@ Details: [NOTES.md](NOTES.md).
   typos and delays ("shutdown pc in 30") [PC/Phone]
 - Quick search from anywhere: Alt+Space (Windows) or ⌥Space (macOS) [PC]
 - Onboarding and setup checks (Tailscale, firewall, permissions); What's new; keyboard shortcuts [PC/Phone]
+- Android: every permission on first run's first page (and Settings → Permissions) with Allow all, each optional, under the privacy line (what leaves the phone: docs/TRANSPARENCY.md); no tab asks by itself later [Phone]
 - Theme System / Dark / Light and an accent colour; reduced motion [All]
 - App lock: PIN, Windows Hello or Touch ID on PCs; fingerprint / face / PIN on the phone [PC/Phone]
 
 ## Android app
 
 - Home, Messages, Calls, Settings; swipe a card left to lock or sleep, right to ring
-- Glance home: greeting and one status line, what needs you, the main PC with big Lock / Sleep / Screen /
-  Clipboard buttons, the player, Shortcuts and a one-line row per device; swipe right for the classic grid
-- Home styles (Settings → Appearance): Minimal (device count and one chip per device), Ring (devices around Orbit
-  with attention badges) or Detailed; the first two keep the full page one scroll down and a slim player at the bottom
+- Home: the greeting, one status line (tap: the devices it talks about) and what needs you, then your devices as
+  battery rings; one scroll down: what needs you, the main PC with big Lock / Sleep / Screen / Clipboard buttons,
+  Shortcuts and a one-line row per device. The player floats at the bottom; pull down to search
+- Two Home views (Settings → Appearance → Home style, or the switch in Home's bar): Simple (a card per device) or
+  Rings (devices around Orbit); both show charging, offline (dashed ring) and a badge when something needs you
 - Widgets: Status, Battery orbit, Battery bars, Now playing, Ticker, Clock & devices, Power pad, Quick pins,
   Accessories, Find, PC volume
 - Quick Settings tiles: Send clipboard, Screenshot PC; app shortcuts: Lock PC, Goodnight, Send clipboard, Ring PC

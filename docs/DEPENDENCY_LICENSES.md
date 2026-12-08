@@ -1,7 +1,10 @@
 # Third-party dependency licenses
 
 Audit of every third-party component that Orbit builds with or ships, checked for compatibility with Orbit's
-license, **GPL-3.0-or-later**. Audited on **2026-11-21** against branch `open-source-prep`.
+license, **GPL-3.0-or-later**. Audited on **2026-11-21** against branch `open-source-prep`; re-checked on
+**2026-12-07** against `main` (Go linkage, run-time downloads and the AppImage runtime re-checked). The Android
+dependency tree was re-resolved on **2026-12-08**, after Google's Play services and ML Kit libraries were replaced with
+free ones (item 1).
 
 This is an engineering inventory, not legal advice.
 
@@ -12,7 +15,7 @@ This is an engineering inventory, not legal advice.
 | Go agent (`agent/`) | `go list -m all`, plus `GOOS={windows,linux,darwin} go list -deps ./...` to see which modules each platform's binary links | `LICENSE` file of each module in the Go module cache |
 | Dashboard (`agent/web/ui`) | every entry in `package-lock.json` | `license` field of each installed `node_modules/*/package.json` (lockfile for optional platform binaries not installed on Linux), and the presence of a LICENSE file |
 | Demo tooling (`demo/rec`) | `package-lock.json` | lockfile `license` fields |
-| Android (`android/`) | `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` (resolved versions, BOM constraints dropped) | `<licenses>` of each artifact's POM in `~/.gradle/caches/modules-2` |
+| Android (`android/`) | `./gradlew :app:dependencies --configuration githubReleaseRuntimeClasspath` (the `play` flavour's resolves to the same list; resolved versions, BOM constraints dropped) | `<licenses>` of each artifact's POM in `~/.gradle/caches/modules-2` |
 | iOS (`ios/`) | `project.yml` (XcodeGen), search for `Package.swift` / `Package.resolved` / `Podfile` / `Cartfile`, Swift `import`s | n/a |
 | Vendored code | `grep -rIl -i copyright` and a search for "adapted from / ported from / vendored / derived from" outside `node_modules` | file headers and bundled LICENSE files |
 | Fonts, icons, assets | every tracked font, image and icon file | license files in `design/`, font metadata, attribution comments |
@@ -30,7 +33,7 @@ cd agent/web/ui && npm ci --ignore-scripts
 npx --yes license-checker-rseidelsohn --json            # or read node_modules/*/package.json "license"
 
 # Android (needs android/local.properties with sdk.dir)
-cd android && ./gradlew -q :app:dependencies --configuration releaseRuntimeClasspath
+cd android && ./gradlew -q :app:dependencies --configuration githubReleaseRuntimeClasspath
 # then read <licenses> from ~/.gradle/caches/modules-2/files-2.1/<group>/<artifact>/<version>/*/*.pom
 
 # vendored code
@@ -39,9 +42,19 @@ grep -rIl -i copyright --exclude-dir=node_modules --exclude-dir=.git .
 
 ## Conflicts / needs attention
 
-### 1. Proprietary Google Play Services and ML Kit libraries in the Android app (conflict)
+### 1. Proprietary Google Play Services and ML Kit libraries in the Android app (conflict; resolved in 5.0.0)
 
-The release APK links nine artifacts that are not free software:
+Resolved in 5.0.0 by replacing them with free libraries, in both flavours: the QR pairing scanner is Orbit's own
+(`ui/QrScanner.kt`: CameraX for the camera, ZXing for decoding, both Apache-2.0), and location and left-behind watching
+use Android's own `LocationManager` (`find/Locator.kt`, `find/LastSeen.kt` `LeftBehindWatch`). No Play services, ML Kit,
+Firebase or datatransport artifact is on the runtime classpath any more, and `android/app/build.gradle.kts` fails the
+build if one comes back (`check<Variant>FreeDependencies`, run before every variant's build). On phones with Google
+services Android's own location provider is still Google's, but that is part of the phone, not of Orbit (item 3).
+What it was:
+
+The release APK links nine artifacts that are not free software. Both flavours link them (`github`, the APK attached
+to GitHub releases, and `play`, the Google Play bundle): `android/app/build.gradle.kts` declares them with a plain
+`implementation(...)`, not per flavour.
 
 | Artifact | Version | License (from POM) | Why it is there |
 |---|---|---|---|
@@ -70,7 +83,14 @@ Ways to resolve it (pick one):
 - **Ship two flavors**: a `foss` flavor without Play libraries (what F-Droid would build) and a `play` flavor that
   keeps them under a section 7 exception.
 
-### 2. Third-party notices are not shipped with the binaries (attribution obligation)
+### 2. Third-party notices are not shipped with the binaries (attribution obligation; resolved in 5.0.0)
+
+Resolved in 5.0.0: `THIRD_PARTY_NOTICES.md` and `LICENSE` are embedded in the agent (`agent/internal/notices`, shown in
+the dashboard under Settings → About → Open-source licences), in `Orbit.app/Contents/Resources/`, in the .deb
+(`/usr/share/doc/orbit/`, the GPL itself being `/usr/share/common-licenses/GPL-3`) and the AppImage
+(`usr/share/doc/orbit/`), and attached to each GitHub release (`build.sh` copies both into `dist/`). The Android app
+carries `THIRD_PARTY_NOTICES.md` (which has the full Apache-2.0, BSD, MIT, ISC and OFL-1.1 texts), this file and
+`LICENSE` as assets, shown under Settings → About → Open-source licences. What it was:
 
 Not a license conflict, but MIT, BSD, ISC, Apache-2.0 and OFL-1.1 all require their copyright notice / license text
 to accompany binary distributions:
@@ -103,11 +123,15 @@ Not distributed with Orbit, so covered by the GPL-3.0 System Library exception; 
   Listed as Apache-2.0 from the upstream project, not checked locally.
 - `com.google.guava:listenablefuture` 1.0: POM has no `<licenses>`; it is Guava's empty placeholder artifact and Guava
   is Apache-2.0.
+- `com.google.auto.value:auto-value-annotations` 1.6.3 (Android, transitive of CameraX): neither its POM nor its parents
+  (`auto-value-parent` 1.6.3, `auto-parent` 7) have `<licenses>`; `auto-parent`'s POM carries the Apache-2.0 header and
+  AutoValue is Apache-2.0. Annotations only.
 - `agent/internal/webview2/edge`: the COM interface definitions were hand-translated (by go-webview2) from Microsoft's
   WebView2 SDK headers. The go-webview2 MIT license covers the Go code; the provenance of the interface layouts was
   not checked further (interface definitions are generally treated as non-copyrightable facts, but this is unverified).
 - `agent/web/static/fonts/geist.woff2`: whether its metadata carries the OFL notice was not checked (the Android TTFs
-  do carry it in their name table). Shipping `GEIST-LICENSE.txt` with releases (item 2) settles it either way.
+  do carry it in their name table). Settled either way since 5.0.0: `THIRD_PARTY_NOTICES.md`, which has the OFL
+  text, ships with every build (item 2).
 - go-winres (build tool, item in Build-time tools): license read from v0.3.3 in the module cache; the version the
   release machine uses was not checked.
 
@@ -118,29 +142,54 @@ Not distributed with Orbit, so covered by the GPL-3.0 System Library exception; 
 | Go modules (linked into the agent) | 5 + Go standard library | Apache-2.0 2, BSD-3-Clause 1 (+ stdlib), BSD-2-Clause 1, MIT 1 | OK |
 | npm, dashboard (`agent/web/ui`) | 89 lockfile entries (64 installed + 25 other-platform optional binaries not installed on Linux); **3 shipped** in the built bundle | MIT 70, MPL-2.0 12, Apache-2.0 5, ISC 1, BSD-3-Clause 1 | OK (shipped part is MIT only) |
 | npm, demo tooling (`demo/rec`) | 3 | Apache-2.0 2, MIT 1 | OK, not shipped |
-| Android release runtime classpath | 161 artifacts (23 declared directly) | Apache-2.0 150, BSD-3-Clause 2, **proprietary 9** (Android SDK License 5, ML Kit ToS 4) | **Conflict** (item 1) |
+| Android release runtime classpath | 151 artifacts (24 declared directly) | Apache-2.0 149 (`camera-core` also carries libyuv, BSD-3-Clause), BSD-3-Clause 2 | OK (the proprietary Google libraries of item 1 were removed in 5.0.0) |
 | iOS | 0 third-party packages | none | OK |
 | Vendored code | 1 (go-webview2, incl. go-ole-derived `guid.go`) | MIT | OK |
 | Fonts / icons | Geist font, Lucide icons | OFL-1.1, ISC (Feather-derived icons MIT) | OK |
 | Build-time tools | Go toolchain, Node/Vite/Svelte compiler, Gradle/AGP/Kotlin, XcodeGen, go-winres | BSD-3, MIT, MPL-2.0, Apache-2.0, 0BSD | OK, none of their code ends up in the binaries beyond the runtimes listed above |
 
-**Overall verdict:** everything is GPL-3.0-compatible **except the Google Play services / ML Kit libraries in the
-Android app** (item 1). No GPL-2.0-only, AGPL, SSPL, BUSL, Commons Clause, CC-NC/ND, JSON-license, EPL or CDDL
-component was found, and no package without a license. Separately, notices need to ship with the binaries (item 2).
+**Overall verdict:** everything is GPL-3.0-compatible. The Google Play services / ML Kit libraries the Android app
+used to link (item 1) were replaced with free libraries in 5.0.0, and the Android build now refuses them. No GPL-2.0-only, AGPL, SSPL, BUSL, Commons Clause, CC-NC/ND, JSON-license, EPL or CDDL
+component was found, and no package without a license. Separately, notices need to ship with the binaries (item 2,
+resolved in 5.0.0).
 
 ## Go modules
 
-From `agent/go.mod` (`go 1.26.0`). Linked per platform (`go list -deps`): Windows: systray, godbus, go-qrcode, x/sys;
-Linux: go-qrcode; macOS: purego, go-qrcode, x/sys.
+From `agent/go.mod` (`go 1.26.0`). Linked per platform (`go list -deps ./cmd/orbit`): Windows: systray, godbus,
+go-qrcode, x/sys; Linux: systray, godbus, go-qrcode, x/sys; macOS: purego, go-qrcode, x/sys.
 
 | Module | Version | License | Direct / indirect | Notes |
 |---|---|---|---|---|
-| `fyne.io/systray` | v1.12.2 | Apache-2.0 | direct | tray icon (Windows) |
+| `fyne.io/systray` | v1.12.2 | Apache-2.0 | direct | tray icon (Windows, Linux) |
 | `github.com/skip2/go-qrcode` | v0.0.0-20200617195104-da1b6568686e | MIT | direct | pairing QR codes, all platforms |
-| `golang.org/x/sys` | v0.49.0 | BSD-3-Clause (+ Google PATENTS grant) | direct | Windows / macOS |
+| `golang.org/x/sys` | v0.49.0 | BSD-3-Clause (+ Google PATENTS grant) | direct | Windows / Linux / macOS |
 | `github.com/ebitengine/purego` | v0.11.3 | Apache-2.0 | indirect | macOS: calls system frameworks without cgo |
-| `github.com/godbus/dbus/v5` | v5.1.0 | BSD-2-Clause | indirect | pulled in by systray; appears in the Windows dependency graph |
+| `github.com/godbus/dbus/v5` | v5.1.0 | BSD-2-Clause | indirect | pulled in by systray; appears in the Windows and Linux dependency graphs |
 | Go standard library / runtime | toolchain | BSD-3-Clause | n/a | compiled into every Go binary |
+
+## Downloaded at run time (not bundled)
+
+Optional voice features on Windows and macOS download these from `https://github.com/k2-fsa/sherpa-onnx/releases/download/`
+when the user turns them on, each archive pinned by SHA-256 (`agent/internal/voice/install.go`). None is in any
+Orbit binary; `THIRD_PARTY_NOTICES.md` credits each of them.
+
+| Name | Version / file | License | Notes |
+|---|---|---|---|
+| sherpa-onnx C API | 2.0.3, `sherpa-onnx-v2.0.3-win-x64-shared-MT-Release-lib.tar.bz2` → `sherpa-onnx-c-api.dll` | Apache-2.0 | loaded at run time; statically contains kaldi-native-fbank, kaldi-decoder, kaldifst / OpenFst, kaldi-hmm-gmm, kaldi-native-io, simple-sentencepiece (Apache-2.0) and nlohmann/json (MIT), no espeak-ng (strings of the DLL, 2026-12-08) |
+| ONNX Runtime | 1.28.2 (file version of `onnxruntime.dll` from the same archive) | MIT | loaded at run time |
+| sherpa-onnx C API and ONNX Runtime for macOS | 2.0.3, `sherpa-onnx-v2.0.3-osx-arm64-shared-lib.tar.bz2` / `…-osx-x64-shared-lib.tar.bz2` → `libsherpa-onnx-c-api.dylib`, `libonnxruntime.dylib` (ONNX Runtime 1.28.2) | Apache-2.0, MIT | loaded at run time on a Mac; the same contents as the Windows build, no espeak-ng (strings of the dylibs, 2026-12-08); ad-hoc signed |
+| Parakeet TDT-CTC 110M (light speech model) | `sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8` | CC-BY-4.0 (NVIDIA NeMo and Suno.ai) | voice commands |
+| Silero VAD | v5, `silero_vad_v5.onnx` | MIT (Silero Team) | voice commands |
+| Parakeet TDT 0.6B v2 (heavy speech model) | `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` | CC-BY-4.0 (NVIDIA) | meetings, on request |
+| Whisper large-v3, large-v3-turbo (speech models) | `sherpa-onnx-whisper-large-v3`, `sherpa-onnx-whisper-turbo` | MIT (OpenAI); ONNX export by sherpa-onnx (Apache-2.0) | on request only; never bundle |
+| Whisper distil-large-v3.5 (speech model) | `sherpa-onnx-whisper-distil-large-v3.5` | MIT (Hugging Face, Distil-Whisper); ONNX export by sherpa-onnx (Apache-2.0) | on request only; never bundle |
+| Supertonic 3 (natural voice) | `sherpa-onnx-supertonic-3-tts-int8-2026-05-11` | model OpenRAIL-M (use restrictions, not free software); code MIT (Supertone Inc.) | on request only; the dashboard names the licence before the download; never bundle it. The `LICENSE` file Orbit keeps from the export is the MIT code licence, not the model's |
+
+The Linux AppImage also starts with the [AppImage type2-runtime](https://github.com/AppImage/type2-runtime), which
+appimagetool prepends at build time (fetched from its releases unless `APPIMAGE_RUNTIME_DIR` is set): MIT, statically
+linking musl (MIT), libfuse (LGPL-2.1), squashfuse (BSD-2-Clause), zstd (BSD-3-Clause) and zlib (zlib). A separate
+executable, not combined with Orbit's code; credited in `THIRD_PARTY_NOTICES.md`. The runtime release used is not
+pinned.
 
 ## npm: dashboard (`agent/web/ui`)
 
@@ -239,7 +288,7 @@ Used to record the trailer and screenshots; nothing from it is part of any Orbit
 
 ## Android runtime dependencies
 
-Resolved `releaseRuntimeClasspath` of `:app` (includes `:shared`). `debugImplementation(ui-tooling)` and test
+Resolved `githubReleaseRuntimeClasspath` of `:app` (includes `:shared`; `play` resolves to the same list). `debugImplementation(ui-tooling)` and test
 dependencies are not in release builds and are not listed. Licenses are the POM `<licenses>` names, normalized
 ("The Apache Software License, Version 2.0" etc. → Apache-2.0).
 
@@ -257,10 +306,15 @@ dependencies are not in release builds and are not listed. Licenses are the POM 
 | `androidx.arch.core:core-runtime` | 2.2.0 | Apache-2.0 | transitive |  |
 | `androidx.autofill:autofill` | 1.0.0 | Apache-2.0 | transitive |  |
 | `androidx.biometric:biometric` | 1.1.0 | Apache-2.0 | direct |  |
+| `androidx.camera.featurecombinationquery:featurecombinationquery` | 1.5.3 | Apache-2.0 | transitive | pulled in by CameraX |
+| `androidx.camera:camera-camera2` | 1.5.3 | Apache-2.0 | direct | QR pairing scanner |
+| `androidx.camera:camera-core` | 1.5.3 | Apache-2.0, BSD-3-Clause | transitive | POM also lists libyuv's BSD licence (bundled YUV conversion) |
+| `androidx.camera:camera-lifecycle` | 1.5.3 | Apache-2.0 | direct | QR pairing scanner |
+| `androidx.camera:camera-video` | 1.5.3 | Apache-2.0 | transitive | pulled in by camera-view |
+| `androidx.camera:camera-view` | 1.5.3 | Apache-2.0 | direct | QR pairing scanner (PreviewView) |
 | `androidx.collection:collection` | 1.5.0 | Apache-2.0 | transitive |  |
 | `androidx.collection:collection-jvm` | 1.5.0 | Apache-2.0 | transitive |  |
 | `androidx.collection:collection-ktx` | 1.5.0 | Apache-2.0 | transitive |  |
-| `androidx.compose:compose-bom` | 2025.09.01 | Apache-2.0 | direct |  |
 | `androidx.compose.animation:animation` | 1.9.2 | Apache-2.0 | transitive |  |
 | `androidx.compose.animation:animation-android` | 1.9.2 | Apache-2.0 | transitive |  |
 | `androidx.compose.animation:animation-core` | 1.9.2 | Apache-2.0 | transitive |  |
@@ -269,10 +323,10 @@ dependencies are not in release builds and are not listed. Licenses are the POM 
 | `androidx.compose.foundation:foundation-android` | 1.9.2 | Apache-2.0 | transitive |  |
 | `androidx.compose.foundation:foundation-layout` | 1.9.2 | Apache-2.0 | transitive |  |
 | `androidx.compose.foundation:foundation-layout-android` | 1.9.2 | Apache-2.0 | transitive |  |
-| `androidx.compose.material:material-ripple` | 1.9.2 | Apache-2.0 | transitive |  |
-| `androidx.compose.material:material-ripple-android` | 1.9.2 | Apache-2.0 | transitive |  |
 | `androidx.compose.material3:material3` | 1.4.0 | Apache-2.0 | direct |  |
 | `androidx.compose.material3:material3-android` | 1.4.0 | Apache-2.0 | transitive |  |
+| `androidx.compose.material:material-ripple` | 1.9.2 | Apache-2.0 | transitive |  |
+| `androidx.compose.material:material-ripple-android` | 1.9.2 | Apache-2.0 | transitive |  |
 | `androidx.compose.runtime:runtime` | 1.9.2 | Apache-2.0 | transitive |  |
 | `androidx.compose.runtime:runtime-android` | 1.9.2 | Apache-2.0 | transitive |  |
 | `androidx.compose.runtime:runtime-annotation` | 1.9.2 | Apache-2.0 | transitive |  |
@@ -293,6 +347,7 @@ dependencies are not in release builds and are not listed. Licenses are the POM 
 | `androidx.compose.ui:ui-unit-android` | 1.9.2 | Apache-2.0 | transitive |  |
 | `androidx.compose.ui:ui-util` | 1.9.2 | Apache-2.0 | transitive |  |
 | `androidx.compose.ui:ui-util-android` | 1.9.2 | Apache-2.0 | transitive |  |
+| `androidx.compose:compose-bom` | 2025.09.01 | Apache-2.0 | direct |  |
 | `androidx.concurrent:concurrent-futures` | 1.1.0 | Apache-2.0 | transitive |  |
 | `androidx.concurrent:concurrent-futures-ktx` | 1.1.0 | Apache-2.0 | transitive |  |
 | `androidx.core:core` | 1.16.0 | Apache-2.0 | transitive |  |
@@ -316,7 +371,7 @@ dependencies are not in release builds and are not listed. Licenses are the POM 
 | `androidx.datastore:datastore-preferences-proto` | 1.1.7 | Apache-2.0 | transitive |  |
 | `androidx.drawerlayout:drawerlayout` | 1.0.0 | Apache-2.0 | transitive |  |
 | `androidx.emoji2:emoji2` | 1.4.0 | Apache-2.0 | transitive |  |
-| `androidx.exifinterface:exifinterface` | 1.0.0 | Apache-2.0 | transitive |  |
+| `androidx.exifinterface:exifinterface` | 1.4.2 | Apache-2.0 | transitive |  |
 | `androidx.fragment:fragment` | 1.8.9 | Apache-2.0 | transitive |  |
 | `androidx.fragment:fragment-ktx` | 1.8.9 | Apache-2.0 | direct |  |
 | `androidx.glance:glance` | 1.1.1 | Apache-2.0 | transitive |  |
@@ -368,27 +423,11 @@ dependencies are not in release builds and are not listed. Licenses are the POM 
 | `androidx.viewpager:viewpager` | 1.0.0 | Apache-2.0 | transitive |  |
 | `androidx.work:work-runtime` | 2.10.5 | Apache-2.0 | transitive |  |
 | `androidx.work:work-runtime-ktx` | 2.10.5 | Apache-2.0 | direct |  |
-| `com.google.android.datatransport:transport-api` | 2.2.1 | Apache-2.0 | transitive | pulled in by ML Kit code scanner |
-| `com.google.android.datatransport:transport-backend-cct` | 2.3.3 | Apache-2.0 | transitive | pulled in by ML Kit code scanner |
-| `com.google.android.datatransport:transport-runtime` | 2.2.6 | Apache-2.0 | transitive | pulled in by ML Kit code scanner |
-| `com.google.android.gms:play-services-base` | 18.5.0 | Proprietary (Android SDK License) | transitive | FLAG: not free software, see Conflicts |
-| `com.google.android.gms:play-services-basement` | 18.4.0 | Proprietary (Android SDK License) | transitive | FLAG: not free software, see Conflicts |
-| `com.google.android.gms:play-services-code-scanner` | 16.1.0 | Proprietary (ML Kit Terms of Service) | direct | FLAG: not free software, see Conflicts |
-| `com.google.android.gms:play-services-location` | 21.3.0 | Proprietary (Android SDK License) | direct | FLAG: not free software, see Conflicts |
-| `com.google.android.gms:play-services-tasks` | 18.2.0 | Proprietary (Android SDK License) | transitive | FLAG: not free software, see Conflicts |
-| `com.google.android.odml:image` | 1.0.0-beta1 | Proprietary (Android SDK License) | transitive | FLAG: not free software, see Conflicts |
-| `com.google.firebase:firebase-annotations` | 16.0.0 | Apache-2.0 | transitive | pulled in by ML Kit code scanner |
-| `com.google.firebase:firebase-components` | 16.1.0 | Apache-2.0 | transitive | pulled in by ML Kit code scanner |
-| `com.google.firebase:firebase-encoders` | 16.1.0 | Apache-2.0 | transitive | pulled in by ML Kit code scanner |
-| `com.google.firebase:firebase-encoders-json` | 17.1.0 | Apache-2.0 | transitive | pulled in by ML Kit code scanner |
+| `com.google.auto.value:auto-value-annotations` | 1.6.3 | Apache-2.0 | transitive | pulled in by CameraX; no <licenses> in its POM chain, see Unverified |
 | `com.google.guava:listenablefuture` | 1.0 | Apache-2.0 | transitive | POM has no <licenses>; empty Guava placeholder artifact, Guava is Apache-2.0 |
-| `com.google.mlkit:barcode-scanning-common` | 17.0.0 | Proprietary (ML Kit Terms of Service) | transitive | FLAG: not free software, see Conflicts |
-| `com.google.mlkit:common` | 18.9.0 | Proprietary (ML Kit Terms of Service) | transitive | FLAG: not free software, see Conflicts |
-| `com.google.mlkit:vision-common` | 17.0.0 | Proprietary (ML Kit Terms of Service) | transitive | FLAG: not free software, see Conflicts |
+| `com.google.zxing:core` | 3.5.4 | Apache-2.0 | direct | QR decoding; licence from the parent POM `zxing-parent` |
 | `com.squareup.okio:okio` | 3.4.0 | Apache-2.0 | transitive |  |
 | `com.squareup.okio:okio-jvm` | 3.4.0 | Apache-2.0 | transitive |  |
-| `javax.inject:javax.inject` | 1 | Apache-2.0 | transitive | pulled in by ML Kit code scanner |
-| `org.jetbrains:annotations` | 23.0.0 | Apache-2.0 | transitive | POM not in local cache; JetBrains java-annotations is Apache-2.0 (from knowledge, unverified locally) |
 | `org.jetbrains.kotlin:kotlin-android-extensions-runtime` | 1.9.22 | Apache-2.0 | transitive |  |
 | `org.jetbrains.kotlin:kotlin-parcelize-runtime` | 1.9.22 | Apache-2.0 | transitive |  |
 | `org.jetbrains.kotlin:kotlin-stdlib` | 2.2.21 | Apache-2.0 | direct |  |
@@ -399,12 +438,12 @@ dependencies are not in release builds and are not listed. Licenses are the POM 
 | `org.jetbrains.kotlinx:kotlinx-coroutines-bom` | 1.10.2 | Apache-2.0 | transitive |  |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-core` | 1.10.2 | Apache-2.0 | transitive |  |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm` | 1.10.2 | Apache-2.0 | transitive |  |
-| `org.jetbrains.kotlinx:kotlinx-coroutines-play-services` | 1.10.2 | Apache-2.0 | direct |  |
 | `org.jetbrains.kotlinx:kotlinx-serialization-bom` | 1.9.0 | Apache-2.0 | transitive |  |
 | `org.jetbrains.kotlinx:kotlinx-serialization-core` | 1.9.0 | Apache-2.0 | transitive |  |
 | `org.jetbrains.kotlinx:kotlinx-serialization-core-jvm` | 1.9.0 | Apache-2.0 | transitive |  |
 | `org.jetbrains.kotlinx:kotlinx-serialization-json` | 1.9.0 | Apache-2.0 | direct |  |
 | `org.jetbrains.kotlinx:kotlinx-serialization-json-jvm` | 1.9.0 | Apache-2.0 | transitive |  |
+| `org.jetbrains:annotations` | 23.0.0 | Apache-2.0 | transitive | POM not in local cache; JetBrains java-annotations is Apache-2.0 (from knowledge, unverified locally) |
 | `org.jspecify:jspecify` | 1.0.0 | Apache-2.0 | transitive |  |
 
 Build-only (not in the APK): Android Gradle Plugin 8.13.2, Kotlin 2.2.21 compiler and the Compose / serialization
@@ -412,10 +451,18 @@ compiler plugins, Gradle 8.13 and the committed `gradle-wrapper.jar` / `gradlew`
 
 ## iOS
 
-`ios/project.yml` (XcodeGen) declares no package dependencies, and the repo has no `Package.swift`,
-`Package.resolved`, `Podfile` or `Cartfile`. The Swift sources import only Apple frameworks (`Foundation`, `SwiftUI`,
-`UIKit`, `Security`, `XCTest` in tests). Icons use SF Symbols through `Image(systemName:)` (system-provided, not
-bundled). No custom fonts are bundled. XcodeGen (MIT) is a build tool only. Nothing to flag.
+`ios/project.yml` (XcodeGen) declares no package dependencies; `ios/Package.swift` only builds Orbit's own core
+(`Orbit/Core`) and its tests, with no dependencies, and the repo has no `Package.resolved`, `Podfile` or `Cartfile`.
+The Swift sources import only Apple frameworks (`Foundation`, `SwiftUI`, `UIKit`, `Security`, `AudioToolbox`;
+`FoundationNetworking` only when built on Linux; `XCTest` in tests). Icons use SF Symbols through `Image(systemName:)`
+(system-provided, not bundled; usable only in apps for Apple platforms, and the Apple-product symbols such as
+`iphone`, `ipad` and `applewatch` only for those products, so device rows use generic ones). No custom fonts are
+bundled. XcodeGen (MIT) is a build tool only. Nothing to flag.
+
+Apple's App Store and TestFlight terms restrict copying and devices, which GPL-3.0 section 10 would not allow a
+distributor to add. [LICENSE-APPSTORE.md](../LICENSE-APPSTORE.md) gives a section 7 additional permission for the
+iPhone app (`ios/`) so that it, and forks of it, may be published there; contributions to `ios/` are accepted under
+it (`CONTRIBUTING.md`). It covers no other part of Orbit.
 
 ## Vendored and copied code
 
@@ -424,6 +471,7 @@ bundled). No custom fonts are bundled. XcodeGen (MIT) is a build tool only. Noth
 | `agent/internal/webview2/` (`edge/`, `internal/w32/`) | [jchv/go-webview2](https://github.com/jchv/go-webview2) at `v0.0.0-20260205173254-56598839c808` | MIT (Copyright 2020 John Chadwick, portions 2017 Serge Zaitsev); `LICENSE` kept in the folder | Orbit changes listed in `agent/internal/webview2/README.md`; `loader/` is Orbit's own code |
 | `agent/internal/webview2/edge/guid.go` | adapted from [go-ole/go-ole](https://github.com/go-ole/go-ole) | MIT (Copyright 2013-2017 Yasuhiro Matsumoto), full text kept in the file header | |
 | `android/gradlew`, `android/gradlew.bat`, `android/gradle/wrapper/gradle-wrapper.jar` | Gradle | Apache-2.0 (SPDX header) | build tooling |
+| `android/app/src/main/java/dev/orbit/app/mirror/ShellContext.kt` (part) | adapted from [scrcpy](https://github.com/Genymobile/scrcpy) `Workarounds.java` / `FakeContext.java` | Apache-2.0 (Copyright 2018 Genymobile, 2018-2026 Romain Vimont); header in the file, notice in `THIRD_PARTY_NOTICES.md` | the rest of `mirror/` uses the same platform APIs as scrcpy but is Orbit's own code (checked 2026-12-07) |
 
 No other third-party copyright headers or copied code were found (search covered `copyright`, `SPDX`, "adapted from",
 "ported from", "derived from", "vendored", "copied from").
@@ -433,9 +481,9 @@ No other third-party copyright headers or copied code were found (search covered
 | Asset | Where it ships | License | Notes |
 |---|---|---|---|
 | Geist (Vercel / basement.studio) | `agent/web/static/fonts/geist.woff2` and `agent/web/ui/public/fonts/geist.woff2` (embedded in the agent), `android/shared/src/main/res/font/geist_{regular,medium,semibold}.ttf` | SIL OFL-1.1, text in `design/GEIST-LICENSE.txt` | No Reserved Font Name is declared, so the subset woff2 may keep the name. The TTFs carry the OFL notice in their metadata. Ship the license text with releases (item 2). |
-| Lucide icons | `design/icons/*.svg` (59), `agent/web/ui/src/lib/icons.ts` (dashboard), 102 Android vector drawables (83 in `android/shared/.../drawable`, 19 in `android/app/.../drawable`) (each marked `<!-- lucide "<name>" (ISC) -->`), `demo/trailer` | ISC (Lucide); the Feather-derived icons are MIT (Cole Bemis); both texts in `design/icons/LICENSE` | |
-| Orbit logo and app icons | `design/logo.*`, `agent/assets/*`, Android launcher icon, `ios/Orbit/Assets.xcassets/AppIcon.appiconset` | Orbit's own artwork | |
-| Demo screenshots and trailer music | `demo/trailer/` | Orbit's own (screenshots of Orbit; music synthesized by `music*.py`) | not part of any build |
+| Lucide icons | `design/icons/*.svg` (59), `agent/web/ui/src/lib/icons.ts` (dashboard), 103 Android vector drawables (84 in `android/shared/.../drawable`, 19 in `android/app/.../drawable`) (each marked `<!-- lucide "<name>" (ISC) -->`), `demo/trailer` | ISC (Lucide); the Feather-derived icons are MIT (Cole Bemis); both texts in `design/icons/LICENSE` | |
+| Orbit logo and app icons | `design/logo*`, `agent/assets/*`, the `orbit` glyph and favicon in the dashboard, Android `ic_launcher_*` and `ic_orbit`, `ios/Orbit/Assets.xcassets/AppIcon.appiconset`, `packaging/windows/msix/Assets/` (all made by `design/gen-logo.py`) | Orbit's own (GPL-3.0-or-later as part of Orbit) | Drawn for Orbit; the name and logo as marks are covered by `TRADEMARK.md` |
+| Demo screenshots and trailer music | `demo/trailer/` (removed from the tree in 5.0.0) | Orbit's own (screenshots of Orbit; music synthesized by `music*.py`) | not part of any build |
 
 ## Build-time tools that touch the binaries
 

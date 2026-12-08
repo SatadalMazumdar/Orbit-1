@@ -436,6 +436,7 @@ private fun ScreenRoot(
     var fitGen by remember { mutableIntStateOf(0) }
     var note by remember { mutableStateOf<String?>(null) }
     val blockedTold = remember { longArrayOf(0L) }
+    val heldTold = remember { longArrayOf(0L) }
     /** When the PC last said it is locked / on a secure desktop (type-4 `locked`); 0 = not waiting. */
     var lockedAt by remember { mutableLongStateOf(0L) }
     val mods = remember { Mods() }
@@ -479,11 +480,11 @@ private fun ScreenRoot(
         val s = api.screenSession(monitor.coerceAtLeast(0), control = true)
         if (s is ApiResult.Err && s.code == 0) r.client.renew(api) // Retry then goes over a fresh transport
         session = when (s) {
-            is ApiResult.Ok -> if (s.value.session.isNotBlank()) { admin = s.value.admin; Session.Active(s.value.session) } else Session.Denied("Bad reply from $name")
+            is ApiResult.Ok -> if (s.value.session.isNotBlank()) { admin = s.value.admin; Session.Active(s.value.session) } else Session.Denied("Unexpected reply from $name")
             is ApiResult.Err -> Session.Denied(when (s.code) {
                 403 -> "$name declined screen sharing"
                 401 -> "Not paired with $name. Pair it again in Settings."
-                404 -> "$name runs an Orbit version without screen sessions"
+                404 -> "Update Orbit on $name to view its screen"
                 else -> s.message
             })
         }
@@ -516,7 +517,7 @@ private fun ScreenRoot(
             override fun requestIdr() { senderRef.get()?.send(Screen.idr()) }
             override fun onFatal() = onMain {
                 noVideo = true
-                note = "Video doesn't decode on this phone: using the basic stream"
+                note = "This phone can't play the video: using the basic stream"
             }
         })
     }
@@ -568,6 +569,10 @@ private fun ScreenRoot(
         if (i.blocked == true && System.currentTimeMillis() - blockedTold[0] > 20_000) {
             blockedTold[0] = System.currentTimeMillis()
             note = "$name ignores taps and keys: it's locked, or an admin window is in front. Someone there has to close or answer it."
+        }
+        if (i.held == true && System.currentTimeMillis() - heldTold[0] > 20_000) {
+            heldTold[0] = System.currentTimeMillis()
+            note = "A game or another program on $name is holding the pointer, so Orbit can't control it. Close it there to go on."
         }
         if (i.locked == true) lockedAt = SystemClock.elapsedRealtime()
         if (i.closed == true && video.window.isNotEmpty()) {
@@ -623,7 +628,7 @@ private fun ScreenRoot(
             },
             onError = { streamError = it },
             onExpired = onExpired,
-            onNoVideo = { noVideo = true; note = "$name has no video encoder: using the basic stream" },
+            onNoVideo = { noVideo = true; note = "$name can't send video: using the basic stream" },
             onWindowGone = {
                 if (video.window.isEmpty()) false else {
                     note = "${video.app.ifEmpty { "That window" }} isn't open on $name any more"
@@ -706,7 +711,7 @@ private fun ScreenRoot(
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             if (!pip) TopBar(
                 title = if (windowShared) video.title.ifEmpty { video.app.ifEmpty { "Window" } } else name,
-                subtitle = (if (videoOff) "Touchpad · video off" else "${if (touchMode) "Touch" else "Trackpad"} · ${if (decoder != null) preset.label else quality.label}") +
+                subtitle = (if (videoOff) "Trackpad · video off" else "${if (touchMode) "Touch" else "Trackpad"} · ${if (decoder != null) preset.label else quality.label}") +
                     (if (windowShared) " · $name" else ""),
                 info = ready?.info, shownMonitor = shownMonitor, videoOff = videoOff, video = decoder != null, quality = quality,
                 preset = preset, stats = stats, canWindows = canWindows, admin = admin,
@@ -815,7 +820,7 @@ private fun ScreenRoot(
  */
 private fun overBluetooth(repo: OrbitRepository, deviceId: String) = repo.transport(deviceId) == Transport.BLUETOOTH
 
-private const val NO_BLUETOOTH = "Screen and touchpad need Tailscale or your home network: Orbit doesn't control a PC over Bluetooth"
+private const val NO_BLUETOOTH = "Screen and trackpad need Tailscale or your home network: Orbit doesn't control a PC over Bluetooth"
 
 private suspend fun connect(repo: OrbitRepository, deviceId: String, name: String): Conn {
     val api = repo.agentClient(deviceId, CONNECT_MS) ?: return Conn.Failed("Not paired with this PC")
@@ -823,7 +828,7 @@ private suspend fun connect(repo: OrbitRepository, deviceId: String, name: Strin
     return when (val r = api.screenInfo()) {
         is ApiResult.Ok -> if (r.value.enabled) Conn.Ready(Client(repo, deviceId, api), r.value)
         else Conn.Failed("Screen control is off on $name. Turn it on in Orbit's settings on that PC.")
-        is ApiResult.Err -> Conn.Failed(if (r.code == 404) "$name runs an Orbit version without screen control" else r.message)
+        is ApiResult.Err -> Conn.Failed(if (r.code == 404) "Update Orbit on $name to control it" else r.message)
     }
 }
 
@@ -920,7 +925,7 @@ private fun TopBar(
                     val what = when (q.id) { "low" -> " — slow networks"; "high" -> " — crisp text"; else -> "" }
                     MenuItem("${q.label}$what", if (q.id == quality.id && !videoOff) R.drawable.ic_check else R.drawable.ic_show) { menu = false; onQuality(q) }
                 }
-                MenuItem(if (videoOff) "Show the screen" else "Video off (touchpad only)", if (videoOff) R.drawable.ic_show else R.drawable.ic_hide) { menu = false; onVideoOff() }
+                MenuItem(if (videoOff) "Show the screen" else "Video off (trackpad only)", if (videoOff) R.drawable.ic_show else R.drawable.ic_hide) { menu = false; onVideoOff() }
                 if (canWindows) MenuItem("Share a window…", R.drawable.ic_laptop) { menu = false; onWindows() }
                 val monitors = info?.monitors.orEmpty()
                 if (monitors.size > 1) monitors.forEach { m ->

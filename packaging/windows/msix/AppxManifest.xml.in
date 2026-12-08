@@ -70,13 +70,13 @@
         <uap:Extension Category="windows.protocol" Executable="Orbit.exe" EntryPoint="Windows.FullTrustApplication"
           uap10:Parameters="dial &quot;%1&quot;">
           <uap:Protocol Name="tel">
-            <uap:DisplayName>Orbit phone link</uap:DisplayName>
+            <uap:DisplayName>Orbit calls</uap:DisplayName>
           </uap:Protocol>
         </uap:Extension>
         <uap:Extension Category="windows.protocol" Executable="Orbit.exe" EntryPoint="Windows.FullTrustApplication"
           uap10:Parameters="dial &quot;%1&quot;">
           <uap:Protocol Name="callto">
-            <uap:DisplayName>Orbit phone link</uap:DisplayName>
+            <uap:DisplayName>Orbit calls</uap:DisplayName>
           </uap:Protocol>
         </uap:Extension>
 

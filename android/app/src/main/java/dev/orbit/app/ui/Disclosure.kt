@@ -150,9 +150,9 @@ internal class DisclosureGate(private val context: Context) {
     /** One permission: [then] only when the user continued. */
     fun request(permission: String, then: () -> Unit) = request(arrayOf(permission)) { if (it.isNotEmpty()) then() }
 
-    /** The system "Notification access" page, after its disclosure; [declined] on "Not now". */
-    fun openNotificationAccess(declined: () -> Unit = {}) =
-        request(arrayOf(Disclosure.NOTIFICATION_ACCESS_PAGE)) { if (it.isEmpty()) declined() else openListenerSettings(context) }
+    /** The system "Notification access" page, after its disclosure; [declined] on "Not now", [opened] once it opens. */
+    fun openNotificationAccess(declined: () -> Unit = {}, opened: () -> Unit = {}) =
+        request(arrayOf(Disclosure.NOTIFICATION_ACCESS_PAGE)) { if (it.isEmpty()) declined() else { opened(); openListenerSettings(context) } }
 
     internal fun answer(ok: Boolean) {
         val p = pending.firstOrNull() ?: return
@@ -223,7 +223,7 @@ internal fun DisclosureScreen(d: Disclosure, onContinue: () -> Unit, onNotNow: (
 }
 
 @Composable
-private fun Fact(icon: Int, title: String, text: String) {
+internal fun Fact(icon: Int, title: String, text: String) {
     val c = Orbit.colors
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Glyph(icon, c.muted, 20.dp, Modifier.padding(top = 2.dp))

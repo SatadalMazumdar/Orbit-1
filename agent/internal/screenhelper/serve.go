@@ -126,6 +126,8 @@ func Serve(rw io.ReadWriter, b Backend) error {
 				werr = writeMsg(rw, stOK, nil)
 			case errors.Is(err, platform.ErrInputBlocked):
 				werr = writeMsg(rw, stBlocked, []byte(err.Error()))
+			case errors.Is(err, platform.ErrPointerHeld):
+				werr = writeMsg(rw, stHeld, []byte(err.Error()))
 			default:
 				werr = writeMsg(rw, stErr, []byte(err.Error()))
 			}

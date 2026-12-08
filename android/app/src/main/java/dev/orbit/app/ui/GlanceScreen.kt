@@ -2,6 +2,22 @@
 package dev.orbit.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -17,13 +33,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,7 +64,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -68,10 +85,10 @@ import dev.orbit.shared.QuickAction
 import dev.orbit.shared.Tags
 import java.time.LocalTime
 
-/** Key of the "Devices" label: the Ring / Minimal "+N" scrolls to it. */
+/** Key of the "Devices" label: the status line, "+N" and the Rings "+N" scroll to it. */
 internal const val GLANCE_DEVICES = "devices-label"
 
-/** What the glance home works out from [HomeData] (and the agent inbox), shared by every home style. */
+/** What Home works out from [HomeData] (and the agent inbox), shared by the top view and the sections below it. */
 @Stable
 internal class GlanceState(
     val noPcs: Boolean,
@@ -83,7 +100,6 @@ internal class GlanceState(
     val others: List<Device>,
     val leftBehind: Set<String>,
     val attention: List<HomeGlance.Attention>,
-    val playing: List<Device>,
     val status: HomeGlance.Status,
     val greeting: String,
 )
@@ -106,63 +122,144 @@ internal fun rememberGlanceState(data: HomeData): GlanceState {
     val others = remember(visible, hero?.id) { HomeGlance.others(visible, hero?.id) }
     val leftBehind = remember(visible, settings) { visible.filter { HomeGlance.isLeftBehind(it, state.selfId, settings) }.map { it.id }.toSet() }
     val attention = remember(visible, waiting, leftBehind) { HomeGlance.attention(visible, state.selfId, waiting, leftBehind) }
-    val playing = remember(state) { HomeGlance.nowPlaying(mediaDevices(state)) }
     val status = HomeGlance.status(visible, state.selfId, noPcs, loading)
     // Read once per sync: the greeting follows the day without a ticking clock.
     val greeting = remember(state.lastSyncAt) { HomeGlance.greeting(LocalTime.now().hour) }
-    return GlanceState(noPcs, loading, problem, inbox.unread, waiting, hero, others, leftBehind, attention, playing, status, greeting)
+    return GlanceState(noPcs, loading, problem, inbox.unread, waiting, hero, others, leftBehind, attention, status, greeting)
 }
 
 /**
- * The glance home (what Orbit opens on). [style] (Settings → Appearance → Home style):
- * - Detailed: a greeting with one status line, what needs the user, the main PC with its most used actions as big
- *   buttons, the player, Shortcuts and every other device as a one-line row with its one action.
- * - Minimal / Ring: a calm screen-high top view (HomeTop) with the Detailed sections below it, one scroll away, and a
- *   slim player pinned to the bottom while something plays.
- * Same data and callbacks as the classic [HomeScreen], which sits one swipe to the right (HomePager).
+ * What Home keeps while another screen is open (MainActivity holds it): the scroll position, so Back from a device
+ * lands where the user left, and whether the opening motion already played (once per app start, not on every return).
+ */
+@Stable
+class HomeMemory(val list: LazyListState) {
+    var settled by mutableStateOf(false)
+}
+
+@Composable
+fun rememberHomeMemory(): HomeMemory {
+    val list = rememberLazyListState()
+    return remember { HomeMemory(list) }
+}
+
+/**
+ * Home (REDESIGN 4.2), what Orbit opens on: a calm screen-high top view (HomeTop: the greeting, one status line and the
+ * devices as Simple cards or Rings, Settings → Appearance → Home style), then one scroll down what needs the user, the
+ * main PC with its most used actions as big buttons, Shortcuts, every device as a one-line row and Agents / Notes. The
+ * player floats at the bottom while any device has a media session. Pull down past the top opens the palette.
  */
 @Composable
-fun GlanceScreen(
-    data: HomeData, cb: HomeCallbacks, radial: RadialState, banner: (@Composable () -> Unit)?, onClassic: () -> Unit,
-    style: String = UiPrefs.HOME_DETAILED,
-) {
+fun GlanceScreen(data: HomeData, cb: HomeCallbacks, radial: RadialState, banner: (@Composable () -> Unit)?, memory: HomeMemory) {
     val c = Orbit.colors
     val reduced = Orbit.reducedMotion
+    val context = LocalContext.current
+    val style by remember { UiPrefs.get(context) }.homeStyle.collectAsStateWithLifecycle()
     val g = rememberGlanceState(data)
-    val calm = style != UiPrefs.HOME_DETAILED
-    val list = rememberLazyListState()
-    // The calm styles pin a slim player only while something plays; a paused session stays a Detailed card.
-    val slim = if (calm) g.playing.firstOrNull { it.media?.playing == true } else null
+    val list = memory.list
+    val players = remember(data.state) { mediaDevices(data.state) }
+    // The opening stagger plays once; read at the first composition so it is not cut off when [settled] flips.
+    val play = remember { !memory.settled && !reduced }
+    LaunchedEffect(Unit) { memory.settled = true }
+    val pull = rememberPullToSearch(cb.palette)
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        LazyColumn(Modifier.fillMaxSize(), list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (calm) item("top") {
-                HomeTop(style, g, data, cb, banner, list, playerShown = slim != null, Modifier.fillParentMaxHeight())
-            } else {
-                item("header") { GlanceHeader(g.greeting, g.status, cb.palette, cb.settings) }
-                item("island") { IslandStack(data.calls, data.ringing, data.consents, cb.island) }
-                banner?.let { b -> padded("banner", reduced) { b() } }
-                if (g.noPcs) padded("pair", reduced) { PairCard(cb.scan, cb.address) }
-                g.problem?.let { p -> padded("problem", reduced) { ProblemCard(p, data.retrying, cb.refresh, cb.connections) } }
+        PullHint(pull.offset.value, pull.threshold)
+        LazyColumn(
+            Modifier.fillMaxSize().nestedScroll(pull.connection).graphicsLayer { translationY = pull.offset.value * 0.6f },
+            list, verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item("top") {
+                HomeTop(style, g, data, cb, banner, list, play, playerShown = players.isNotEmpty(), Modifier.fillParentMaxHeight())
             }
-            glanceSections(g, data, cb, reduced, players = !calm, onClassic)
-            // Room so the pinned player never covers "Classic view".
-            if (slim != null) item("player-room") { Spacer(Modifier.height(SLIM_PLAYER_HEIGHT)) }
+            glanceSections(g, data, cb, reduced)
+            // Room so the pinned player never covers the last row.
+            item("end") { Spacer(Modifier.navigationBarsPadding().height(if (players.isNotEmpty()) PLAYER_ROOM else 16.dp)) }
         }
+        // Scrolled content goes under the status bar, not through its icons.
+        Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(c.bg))
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
             UndoSnackbar(data.undo, cb.undo)
             ToastHost(data.toast, Modifier.align(Alignment.CenterHorizontally))
-            slim?.let { d -> SlimPlayer(d, d.id == data.state.selfId, data.busy, cb.media, onOpen = { cb.tiles.open(d) }) }
+            if (players.isNotEmpty()) FloatingPlayer(players, data.state.selfId, data.busy, cb.media)
         }
         RadialMenuOverlay(radial, radial.device?.let { data.signals[it.id] }, cb.radialPick)
     }
 }
 
+/** Pull-to-search: overscroll at the top accumulates in [offset]; past [threshold] the palette opens on release. */
+private class PullToSearch(val offset: Animatable<Float, AnimationVector1D>, val threshold: Float, val connection: NestedScrollConnection)
+
+@Composable
+private fun rememberPullToSearch(onOpen: () -> Unit): PullToSearch {
+    val reduced = Orbit.reducedMotion
+    val threshold = with(LocalDensity.current) { 88.dp.toPx() }
+    val pull = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val open by rememberUpdatedState(onOpen)
+    val haptics = rememberHaptics()
+    return remember(threshold, reduced) {
+        PullToSearch(pull, threshold, object : NestedScrollConnection {
+            var armed = false
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (pull.value > 0f && available.y < 0f) {
+                    val used = maxOf(available.y, -pull.value)
+                    scope.launch { pull.snapTo(pull.value + used) }
+                    return Offset(0f, used)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                    val next = pull.value + available.y * 0.5f
+                    scope.launch { pull.snapTo(next) }
+                    val nowArmed = next >= threshold
+                    if (nowArmed && !armed) haptics.tick()
+                    armed = nowArmed
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pull.value <= 0f) return Velocity.Zero
+                val go = pull.value >= threshold
+                armed = false
+                if (go) open()
+                pull.animateTo(0f, if (reduced) tween(120) else OrbitSprings.smooth())
+                return available
+            }
+        })
+    }
+}
+
+@Composable
+private fun PullHint(pull: Float, threshold: Float) {
+    if (pull <= 0f) return
+    val c = Orbit.colors
+    val frac = (pull / threshold).coerceIn(0f, 1f)
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp).offset { IntOffset(0, (pull * 0.2f).roundToInt()) }.graphicsLayer { alpha = frac },
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.clip(PillShape).background(if (frac >= 1f) c.accent else c.surface).padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Glyph(R.drawable.ic_search, if (frac >= 1f) c.accentText else c.muted, 16.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(if (frac >= 1f) "Release to search" else "Pull to search", style = MaterialTheme.typography.labelMedium,
+                color = if (frac >= 1f) c.accentText else c.muted)
+        }
+    }
+}
+
 /**
- * The Detailed sections after the header: what needs the user, the hero PC, the player cards ([players]; the calm
- * styles pin a slim player instead), Shortcuts, the devices list, Agents / Notes and the way to the classic view.
+ * The sections one scroll below the top view: what needs the user, the hero PC, Shortcuts, the devices list and
+ * Agents / Notes.
  */
-private fun LazyListScope.glanceSections(g: GlanceState, data: HomeData, cb: HomeCallbacks, reduced: Boolean, players: Boolean, onClassic: () -> Unit) {
+private fun LazyListScope.glanceSections(g: GlanceState, data: HomeData, cb: HomeCallbacks, reduced: Boolean) {
     val state = data.state
     val hero = g.hero
     if (g.attention.isNotEmpty()) {
@@ -177,13 +274,6 @@ private fun LazyListScope.glanceSections(g: GlanceState, data: HomeData, cb: Hom
             HeroCard(hero, meta(hero, state), data, cb)
         }
         g.loading -> padded("hero-loading", reduced) { SkeletonTile() }
-    }
-
-    if (players && g.playing.isNotEmpty()) {
-        padded("playing-label", reduced) { SectionLabel("Now playing") }
-        items(g.playing, key = { "player:" + it.id }) { d ->
-            Box(motion(reduced).padding(horizontal = 16.dp)) { MediaCard(d, d.id == state.selfId, data.busy, cb.media) }
-        }
     }
 
     if (!g.noPcs || data.pins.isNotEmpty()) {
@@ -207,8 +297,6 @@ private fun LazyListScope.glanceSections(g: GlanceState, data: HomeData, cb: Hom
                 }
             }
         }
-    } else if (!g.loading && !g.noPcs && hero == null) padded("empty", reduced) {
-        NoticeCard("No devices to show yet. Pair a PC or add a device.", "Add", cb.scan, icon = R.drawable.ic_plus)
     }
 
     if (!g.noPcs) padded("places", reduced) {
@@ -217,48 +305,16 @@ private fun LazyListScope.glanceSections(g: GlanceState, data: HomeData, cb: Hom
             GhostButton("Notes", cb.notes, Modifier.weight(1f), icon = R.drawable.ic_notes)
         }
     }
-    item("classic") {
-        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
-            TextBtn("Classic view", onClassic, color = Orbit.colors.muted)
-        }
-    }
 }
 
 /** A list item with the page's 16 dp side margin and the list's placement / fade motion. */
 private fun LazyListScope.padded(key: String, reduced: Boolean, content: @Composable LazyItemScope.() -> Unit) =
     item(key) { Box(motion(reduced).padding(horizontal = 16.dp)) { content() } }
 
-/** Same motion as the classic grid (REDESIGN 4.4): placement spring + fade, none with reduced motion. */
+/** List motion (REDESIGN 4.4): placement spring + fade, none with reduced motion. */
 private fun LazyItemScope.motion(reduced: Boolean): Modifier =
     if (reduced) Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
     else Modifier.animateItem(fadeInSpec = tween(220), placementSpec = OrbitSprings.smooth(), fadeOutSpec = tween(150))
-
-@Composable
-private fun GlanceHeader(greeting: String, status: HomeGlance.Status, onSearch: () -> Unit, onSettings: () -> Unit) {
-    val c = Orbit.colors
-    // Top padding leaves room for the page dots HomePager draws under the status bar.
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 18.dp), verticalAlignment = Alignment.Top) {
-        Column(Modifier.weight(1f).padding(top = 4.dp)) {
-            Text(greeting, style = MaterialTheme.typography.headlineMedium, color = c.text, modifier = Modifier.semantics { heading() })
-            Spacer(Modifier.height(4.dp))
-            Row(
-                Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val dot = when (status.tone) {
-                    HomeGlance.Tone.Good -> c.live
-                    HomeGlance.Tone.Warn -> c.warn
-                    HomeGlance.Tone.Quiet -> c.offline
-                }
-                Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
-                Spacer(Modifier.width(8.dp))
-                Text(status.text, style = MaterialTheme.typography.bodyMedium, color = c.muted)
-            }
-        }
-        IconBtn(R.drawable.ic_search, "Search and commands", onSearch, tint = c.text)
-        IconBtn(R.drawable.ic_settings, "Settings", onSettings, tint = c.text)
-    }
-}
 
 /** The main PC: ring, name, how it's connected, and its most used actions as big buttons (no long-press needed). */
 @Composable
@@ -278,7 +334,7 @@ private fun HeroCard(d: Device, meta: String, data: HomeData, cb: HomeCallbacks)
                 .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OrbitRing(d, 64.dp, Modifier.shared("ring-${d.id}"), data.signals[d.id], hero = true)
+            DeviceRing(ringModel(d), Kinds.icon(d.kind), 64.dp, 0, Modifier.shared("ring-${d.id}"), data.signals[d.id], hero = true)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -346,7 +402,7 @@ private fun HeroButton(label: String, description: String, icon: Int, busy: Bool
     }
 }
 
-/** One line of the devices list: tap opens it, long-press opens the radial menu (as on the classic tiles). */
+/** One line of the devices list: tap opens it, long-press opens the radial menu (as on the cards above). */
 @Composable
 private fun DeviceRow(d: Device, meta: String, signal: RingSignal?, notice: TileNotice?, isSelf: Boolean, cb: TileCallbacks) {
     val c = Orbit.colors
@@ -369,9 +425,9 @@ private fun DeviceRow(d: Device, meta: String, signal: RingSignal?, notice: Tile
             .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OrbitRing(
-            if (findHub) RingModel(1f, thin = true, tone = RingTone.Offline, online = true, charging = false) else model,
-            tagIcon ?: Kinds.icon(d.kind), 44.dp, Modifier.onGloballyPositioned { ringBox = it }.shared("ring-${d.id}"), signal,
+        DeviceRing(
+            if (findHub) FIND_HUB_RING else model,
+            tagIcon ?: Kinds.icon(d.kind), 44.dp, 0, Modifier.onGloballyPositioned { ringBox = it }.shared("ring-${d.id}"), signal,
         )
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {

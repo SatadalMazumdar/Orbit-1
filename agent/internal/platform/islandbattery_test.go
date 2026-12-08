@@ -7,18 +7,13 @@ import (
 	"testing"
 )
 
-// The battery ring (docs/SYNC.md 2e) and the island's layouts (island.layout).
+// The battery ring's defaults (docs/SYNC.md 2e), and the players that make the island wider than island.width.
 func TestIslandLayouts(t *testing.T) {
-	if DefaultIslandPrefs.Layout != LayoutMinimal || !DefaultIslandPrefs.Batteries || !DefaultIslandPrefs.FloatSc {
+	if !DefaultIslandPrefs.Batteries || !DefaultIslandPrefs.FloatSc {
 		t.Fatalf("defaults: %+v", DefaultIslandPrefs)
 	}
-	for in, want := range map[string]string{"": "minimal", "minimal": "minimal", "compact": "compact", "classic": "classic", "huge": "minimal"} {
-		if got := islandLayoutOf(in); got != want {
-			t.Errorf("islandLayoutOf(%q) = %q, want %q", in, got, want)
-		}
-	}
-	if islandSlimWidthPx("normal") <= islandWidthPx("normal") || islandSlimWidthPx("wider") <= islandSlimWidthPx("wide") {
-		t.Fatal("the minimal island is wider than island.width's, and keeps its order")
+	if m := composeIsland(IslandLook{Player: PlayerWide}); m.openW("normal", false) <= islandWidthPx("normal") || m.openW("wider", false) <= m.openW("wide", false) {
+		t.Fatal("the Wide island is wider than island.width's, and keeps its order")
 	}
 }
 
@@ -55,11 +50,5 @@ func TestBatteryRing(t *testing.T) {
 	list := []IslandBattery{{Name: "Pixel 8", Level: 82}, {Name: "This PC", Level: 54, Charging: true}, {Name: "Buds", Level: 20}, {Name: "Watch", Level: 12}}
 	if s := batterySummary(list); s != "Pixel 8 82% · This PC 54% charging · Buds 20% · Watch 12%" {
 		t.Fatalf("summary %q", s)
-	}
-	if b, ok := batteryLowest(list); !ok || b.Name != "Watch" {
-		t.Fatalf("lowest %+v %v", b, ok)
-	}
-	if _, ok := batteryLowest(list[:2]); ok {
-		t.Fatal("nothing low")
 	}
 }

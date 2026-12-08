@@ -13,7 +13,7 @@
 #   ORBIT_MSIX_IDENTITY        Package/Identity/Name            e.g. 12345Publisher.Orbit
 #   ORBIT_MSIX_PUBLISHER       Package/Identity/Publisher       e.g. CN=01234567-89AB-CDEF-0123-456789ABCDEF
 #   ORBIT_MSIX_PUBLISHER_NAME  Package/Properties/PublisherDisplayName
-# VERSION (default 2.0.0) becomes a.b.c.0 (the Store reserves the fourth field).
+# VERSION (default: the repo's VERSION file) becomes a.b.c.0 (the Store reserves the fourth field).
 #
 # Needs Go, go-winres and the Windows SDK's makeappx.exe + makepri.exe: on Windows (Git Bash) or from WSL, where
 # the newest "C:\Program Files (x86)\Windows Kits\10\bin\<ver>\x64" is found (or set MAKEAPPX / MAKEPRI).
@@ -24,7 +24,7 @@ root="$(cd "$here/../../.." && pwd)"
 out="${1:-$root/dist}"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
-VERSION="${VERSION:-2.0.0}"
+VERSION="${VERSION:-$(tr -d '[:space:]' <"$root/VERSION")}"
 ORBIT_URL="${ORBIT_URL:-https://github.com/pyANSH/Orbit}"
 GO="${GO:-$(command -v go || echo "$HOME/.local/go/bin/go")}"
 WINRES="${WINRES:-$(command -v go-winres || echo "$HOME/.local/go-tools/go-winres")}"

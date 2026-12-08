@@ -13,7 +13,7 @@ const ALL = /var AllPerms = \[\]string\{([^}]*)\}/.exec(goSrc)![1].split(',').ma
 
 describe('permissions', () => {
   test('every AllPerms permission has a label, a hint and a known icon, in the same order', () => {
-    expect(ALL.length).toBeGreaterThanOrEqual(17);
+    expect(ALL.length).toBeGreaterThanOrEqual(16);
     expect(Object.keys(PERM_TEXT)).toEqual(ALL);
     for (const p of ALL) {
       const t = permText(p, 'this Mac');
@@ -37,7 +37,7 @@ describe('permissions', () => {
     expect(phone.find((r) => r.name === 'power')!.value).toBe('allow');
     expect(phone.find((r) => r.name === 'files')!.value).toBe('');
     const other = phone.filter((r) => r.other).map((r) => r.name);
-    expect(other).toEqual(['relay', 'commands', 'bridge']);
+    expect(other).toEqual(['relay', 'commands']);
     expect(phone.slice(-other.length).map((r) => r.name)).toEqual(other);
     const pc = permRows(ALL, {}, { pc: true });
     expect(pc.filter((r) => r.other).map((r) => r.name)).toEqual(['mic', 'listen']);
@@ -53,7 +53,12 @@ describe('permissions', () => {
   });
   test('OS permissions: well-formed entries only, granted only when true', () => {
     expect(normOSPerms([{ id: 'screen', label: 'Screen', granted: 'yes' }, { id: 1 }, null, { id: 'accessibility', label: 'Accessibility', why: 'x', granted: true }]))
-      .toEqual([{ id: 'screen', label: 'Screen', why: '', granted: false }, { id: 'accessibility', label: 'Accessibility', why: 'x', granted: true }]);
+      .toEqual([{ id: 'screen', label: 'Screen', why: '', granted: false, unknown: false, optional: false },
+        { id: 'accessibility', label: 'Accessibility', why: 'x', granted: true, unknown: false, optional: false }]);
     expect(normOSPerms(undefined)).toEqual([]);
+    // macOS Local Network: the OS can't be asked; Bluetooth: only extras need it
+    expect(normOSPerms([{ id: 'localnet', label: 'Local Network', unknown: true, optional: true }, { id: 'bluetooth', label: 'Bluetooth', optional: 'yes' }]))
+      .toEqual([{ id: 'localnet', label: 'Local Network', why: '', granted: false, unknown: true, optional: true },
+        { id: 'bluetooth', label: 'Bluetooth', why: '', granted: false, unknown: false, optional: false }]);
   });
 });

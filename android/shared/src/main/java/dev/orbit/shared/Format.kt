@@ -141,8 +141,8 @@ object Format {
         onlineSummary(online, total) + if (charging > 0) "$SEP$charging charging" else ""
 
     /**
-     * Battery status on a device card: "Unplug — 80 %" (on power at or above the phone-side charge [limit]),
-     * "Full" (on power at 100 %), "Charging · 64 %", "Plugged in · 64 %" (on power, not charging), "64 %";
+     * Battery status on a device card: "Unplug — 80%" (on power at or above the phone-side charge [limit]),
+     * "Full" (on power at 100 %), "Charging · 64%", "Plugged in · 64%" (on power, not charging), "64%";
      * "" without a battery.
      */
     fun chargeStatus(b: Battery?, limit: Int? = null): String {
@@ -150,11 +150,11 @@ object Format {
         val level = b.level.coerceIn(0, 100)
         val power = b.charging || b.plugged
         return when {
-            power && limit != null && limit < 100 && level >= limit -> "Unplug — $level %"
+            power && limit != null && limit < 100 && level >= limit -> "Unplug — $level%"
             power && level >= 100 -> "Full"
-            b.charging -> "Charging$SEP$level %"
-            b.plugged -> "Plugged in$SEP$level %"
-            else -> "$level %"
+            b.charging -> "Charging$SEP$level%"
+            b.plugged -> "Plugged in$SEP$level%"
+            else -> "$level%"
         }
     }
 

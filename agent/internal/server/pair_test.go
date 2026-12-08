@@ -411,37 +411,19 @@ func TestConsentPerDetail(t *testing.T) {
 	}
 }
 
-// A code that was only offered to a phone over the tailnet pairs a phone: a device can't use it to come in as a
-// PC (a PC gets "relay" and the PC-only routes), and the try doesn't burn the code for the phone. The code of the
-// pairing dialog is also the one typed on another PC, so it takes a PC, with a toast that says so aloud.
-func TestPairKindFollowsCodeSource(t *testing.T) {
+// The code of the pairing dialog is also the one typed on another PC, so it takes a PC, with a toast that says so
+// aloud; a phone paired with it gets no relay.
+func TestPairDialogCodeTakesPC(t *testing.T) {
 	now := t0()
 	e := pairEnv(t, &now, nil)
 	const ip = "100.64.5.5:1"
-	code, _ := e.srv.newPairCode("tailnet")
-	if w := e.req("POST", "/api/pair", ip, "", pairBody(code, "fakepc1", "pc")); w.Code != 401 {
-		t.Fatalf("phone-offer code used as a PC: %d %s", w.Code, w.Body)
-	}
-	if _, ok := e.cfg.Get().Device("fakepc1"); ok {
-		t.Fatal("the PC was stored")
-	}
-	if w := e.req("POST", "/api/pair", "100.64.5.6:1", "", pairBody(code, "android-1", "phone")); w.Code != 200 {
-		t.Fatalf("the phone the code was for: %d %s", w.Code, w.Body)
+	if w := e.req("POST", "/api/pair", "100.64.5.6:1", "", pairBody(e.newCode(t), "android-1", "phone")); w.Code != 200 {
+		t.Fatalf("phone: %d %s", w.Code, w.Body)
 	}
 	if d, _ := e.cfg.Get().Device("android-1"); d.Perms[auth.PermRelay] != auth.Deny {
 		t.Fatalf("phone relay = %s", d.Perms[auth.PermRelay])
 	}
-
-	// The dialog's code is reused for an offer: the address it was offered to still pairs a phone only, while a PC
-	// where the user typed the code pairs as a PC.
-	code = e.newCode(t)
-	if got := e.srv.offerCode("100.64.5.9"); got != code {
-		t.Fatalf("offer code %q, want the dialog's %q", got, code)
-	}
-	if w := e.req("POST", "/api/pair", "100.64.5.9:1", "", pairBody(code, "fakepc2", "pc")); w.Code != 401 {
-		t.Fatalf("offered address paired as a PC: %d %s", w.Code, w.Body)
-	}
-	if w := e.req("POST", "/api/pair", ip, "", pairBody(code, "pc2", "pc")); w.Code != 200 {
+	if w := e.req("POST", "/api/pair", ip, "", pairBody(e.newCode(t), "pc2", "pc")); w.Code != 200 {
 		t.Fatalf("dialog code, PC: %d %s", w.Code, w.Body)
 	}
 	e.desk.mu.Lock()
@@ -449,5 +431,17 @@ func TestPairKindFollowsCodeSource(t *testing.T) {
 	e.desk.mu.Unlock()
 	if last.Title != "Paired as a PC" || last.Silent || !last.Security {
 		t.Fatalf("PC pairing toast: %+v", last)
+	}
+}
+
+// With the Tailscale address only on the network card (Orbit can't read Tailscale itself, so nothing listens on
+// that address), no pairing code is made: the phone would get an address that never answers.
+func TestPairCodeTailscaleUnread(t *testing.T) {
+	e := newEnv(t, func(_ *Options, r *registry.Options) {
+		r.Network = func() model.Network { return model.Network{TailscaleIP: "100.64.0.9"} }
+	})
+	w := e.req("POST", "/api/pair/code", local, "session", "")
+	if w.Code != 503 || !strings.Contains(w.Body.String(), "can't read Tailscale") {
+		t.Fatalf("code with Tailscale unread: %d %s", w.Code, w.Body)
 	}
 }

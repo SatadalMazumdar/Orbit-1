@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// First-run setup (docs/ONBOARDING.md): the desktop slideshow's checks, fixes, connection test and "send to my
-// phone" pairing (§2, §3), plus the pure helpers the slides use. Windows and macOS only; Linux / --demo (and agents
+// First-run setup (docs/ONBOARDING.md): the desktop slideshow's checks, fixes and connection test (§2), plus the
+// pure helpers the slides use. Windows and macOS only; Linux / --demo (and agents
 // without GET /api/setup) keep the old three-step welcome.
 import { api, enc, post, type ApiError } from './api';
 
@@ -14,7 +14,6 @@ export interface TestResult {
   id?: string; name: string; ip: string; kind: 'pc' | 'phone'; paired: boolean; ok: boolean;
   ms?: number; via?: 'direct' | 'relay' | 'lan'; error?: string;
 }
-export interface TailnetPhone { name: string; host: string; ip: string; os: string; online: boolean; paired: boolean }
 
 // ---- slides ----
 export const SLIDES = ['welcome', 'tailscale', 'network', 'permissions', 'phone', 'test', 'done'] as const;
@@ -125,23 +124,13 @@ export function normResults(raw: unknown): TestResult[] {
   }));
 }
 
-export function normPhones(raw: unknown): TailnetPhone[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((p) => p && typeof p === 'object' && str(p.ip)).map((p) => ({
-    name: str(p.name) || str(p.host) || str(p.ip), host: str(p.host), ip: str(p.ip), os: str(p.os), online: !!p.online, paired: !!p.paired,
-  }));
-}
-
-// osName: "android" → "Android", "iOS" → "iOS".
-export const phoneOS = (os: string) => (/^android$/i.test(os) ? 'Android' : /^ios$/i.test(os) ? 'iOS' : os);
-
 // newPhone: a phone in the paired list that wasn't there before (null: none).
 export function newPhone<T extends { id: string; kind?: string }>(before: Iterable<string>, list: T[] | null | undefined): T | null {
   const b = new Set(before);
   return (list || []).find((p) => !b.has(p.id) && (p.kind === 'phone' || p.kind === 'tablet')) || null;
 }
 
-// ---- API (§2, §3) ----
+// ---- API (§2) ----
 
 // getSetup: null when the agent has no setup API (404: an older agent), so the old welcome shows.
 export async function getSetup(signal?: AbortSignal): Promise<SetupInfo | null> {
@@ -167,23 +156,4 @@ export async function runFix(fix: string): Promise<FixResult> {
 export async function runTest(): Promise<TestResult[]> {
   const r = await post('/api/setup/test', {}, { timeout: 12000 });
   return normResults(r.results);
-}
-
-export async function tailnetPhones(): Promise<TailnetPhone[]> {
-  const r = await api('/api/pair/tailnet', { timeout: 8000 });
-  return normPhones(r.phones);
-}
-
-// offerPair: the phone shows "Pair with <PC>?" (throws the agent's error: not open there, busy, …).
-export async function offerPair(ip: string): Promise<void> {
-  try {
-    await post('/api/pair/tailnet', { ip }, { timeout: 10000 });
-  } catch (e) {
-    throw new Error(offerError(e as ApiError));
-  }
-}
-export function offerError(e: { status?: number; message?: string }): string {
-  if (e.status === 409 || e.message === 'busy') return 'That phone is showing another request. Try again in a moment.';
-  if (e.status === 429) return 'That phone said no a moment ago. Try again in a minute.';
-  return e.message || 'Couldn’t reach that phone';
 }

@@ -17,9 +17,10 @@ usage: ios/build.sh [ipa | sim | test | project] [--skip-tests] [-o DIR]
   -o DIR        output folder (default: dist/ at the repo root)
 
 environment (all optional; nothing is needed for an unsigned build):
-  VERSION                 app version, e.g. 4.3.0 (default: the one in ios/project.yml)
+  VERSION                 app version, e.g. 5.0.1 (default: the one in the repo's VERSION file)
   ORBIT_IOS_TEAM_ID       Apple Developer team id: sign with automatic signing for this team
-  ORBIT_IOS_BUNDLE_ID     bundle id to sign as (default dev.orbit.ios; must be unique to your team)
+  ORBIT_IOS_BUNDLE_ID     bundle id to sign as (default dev.orbit.ios; must be unique to your team). The widgets
+                          and the share extension get <id>.widgets and <id>.share, the app group group.<id>
   ORBIT_IOS_EXPORT        export method: development (default) | release-testing (ad hoc) | app-store-connect
   ORBIT_IOS_UPLOAD=1      with app-store-connect: upload to App Store Connect / TestFlight
   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH
@@ -63,11 +64,9 @@ xcodegen generate --quiet
 
 build="$here/build"
 rm -rf "$build"
-vers=()
-if [ -n "${VERSION:-}" ]; then
-  IFS=. read -r ma mi pa <<<"$VERSION"
-  vers=(MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$((ma * 10000 + mi * 100 + ${pa:-0}))")
-fi
+VERSION="${VERSION:-$(tr -d '[:space:]' <"$here/../VERSION")}"
+IFS=. read -r ma mi pa <<<"$VERSION"
+vers=(MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$((10#$ma * 10000 + 10#${mi:-0} * 100 + 10#${pa:-0}))")
 xb() { xcodebuild -project Orbit.xcodeproj -scheme Orbit "$@" | { command -v xcbeautify >/dev/null && xcbeautify || cat; }; }
 set -o pipefail
 
@@ -111,7 +110,7 @@ fi
 bundle="${ORBIT_IOS_BUNDLE_ID:-dev.orbit.ios}"
 xb -configuration Release -destination 'generic/platform=iOS' -archivePath "$build/Orbit.xcarchive" \
   -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} DEVELOPMENT_TEAM="$ORBIT_IOS_TEAM_ID" CODE_SIGN_STYLE=Automatic \
-  PRODUCT_BUNDLE_IDENTIFIER="$bundle" ${vers[@]+"${vers[@]}"} archive
+  ORBIT_BUNDLE_ID="$bundle" ${vers[@]+"${vers[@]}"} archive
 
 method="${ORBIT_IOS_EXPORT:-development}"
 dest=export

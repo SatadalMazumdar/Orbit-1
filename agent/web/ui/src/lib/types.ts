@@ -20,6 +20,7 @@ export interface Device {
   wake?: { mac?: string; broadcast?: string }; actions?: string[]; customActions?: { id: string; label: string; output?: boolean }[];
   via?: string; note?: string; hidden?: boolean; updatedAt?: string; media?: Media;
   volume?: { level: number; muted?: boolean }; keepAwake?: boolean; pending?: { action: string; at: string };
+  gaming?: boolean; gamingUntil?: string; // gaming mode (PROTOCOL 18.1): gamingUntil = on by hand until then, absent = a full-screen game
   // v3 (docs/V3-API.md 3)
   caps?: string[]; trust?: Trust; primary?: string;
   // Do Not Disturb (docs/SYNC.md 4): dndSettable = Orbit can switch it (caps "dnd"); dndFollowing = this PC can't
@@ -54,12 +55,22 @@ export interface Island {
   media: boolean; thisPc: boolean; snoozeUntil: string | null; snoozedDevices: string[]; pos: IslandPos | null;
   hideAfter: number; callHideAfter: number; bar: boolean; reveal: boolean; popUp: boolean; // quiet island (2a)
   shortcuts: boolean; // Home's shortcuts on the island (SYNC 2b)
-  opening: Opening; // the Mac Island's opening style (SYNC 2a)
+  opening: Opening; // how the island opens and folds, on Windows and the Mac (SYNC 2a)
   side: Side; // where on the top edge the Mac Island sits (SYNC 2a)
   width: IslandWidth; // how wide the open island is
   inShare: boolean; // both islands show in screen shares and recordings (off: hidden)
   timerPill: boolean; // a small pill with the time left stays while a timer runs or focus is on (SYNC 2d)
-  layout: IslandLayout; // how the Windows island looks (SYNC 2a)
+  layout: IslandLayout; // the look an Orbit before designs draws (SYNC 2a), kept in step with the choices below
+  design: string; // the look an Orbit before 5.0's choices draws (SYNC 2f), kept in step with them
+  rest: string; // the look's choices (SYNC 2f, GET /api/island/look): the shape at rest (island.bar off: Hidden)
+  player: string; // the open island's player layout
+  shortcutStyle: 'icons' | 'tiles'; // how the shortcuts look
+  background: string; // the island's background
+  outline: string; // its outline
+  corners: string; // its corners
+  accent: string; // "#rrggbb", '' = Same as Orbit
+  showTime: boolean; // the tucked-away bar shows the time (Windows, SYNC 2f; the Mac beside its notch); off by default
+  showDate: boolean; // with showTime, the date before the time ("Tue 8 Dec · 21:15"; the Mac: in the left wing); off by default
   batteryRing: boolean; // one ring with every device's battery (SYNC 2e); off wherever batteryRingAt points
   batteryRingAt: RingPlace; // where it shows: in the taskbar (the default) or on the island (Windows)
   floatShortcuts: boolean; // the shortcuts float in their own pill beside the open island
@@ -78,7 +89,7 @@ export interface Quiet { hours?: boolean; from?: string; to?: string; until?: st
 export interface Config {
   name?: string; kind?: string; autostart?: boolean; lanAuto?: boolean; leftHomeNotice?: boolean;
   popups?: { mode?: string; apps?: string[]; quiet?: Quiet; inOrbitOnly?: boolean }; // PROTOCOL 33
-  lan?: { enabled?: boolean; port?: number; networks?: string[]; anyNetwork?: boolean; full?: boolean };
+  lan?: { enabled?: boolean; port?: number; networks?: string[]; anyNetwork?: boolean; full?: boolean; labels?: Record<string, string> };
   labs?: { screen?: boolean; iosPush?: boolean }; modules?: Partial<Modules>; lock?: { mode?: string }; lanPrompt?: boolean;
   island?: Partial<Island>; sync?: Partial<SyncFlags> & { at?: string };
   [k: string]: unknown;

@@ -67,6 +67,8 @@ data class VideoInfo(
     val closed: Boolean? = null,
     /** Input was refused there lately: the PC is locked, or an admin window is in front of a non-admin Orbit. */
     val blocked: Boolean? = null,
+    /** Input is refused there lately because a program holds the pointer (a full-screen game): moves don't arrive. */
+    val held: Boolean? = null,
     /**
      * The PC is locked or shows a UAC / secure-desktop prompt and the stream waits for it (sent about every 2 s while
      * waiting); a config and a key frame follow once the desktop is back.

@@ -227,7 +227,7 @@ func (s *Server) vaultPull(ctx context.Context, v *vault.Vault, d model.Device) 
 		return false
 	case http.StatusOK:
 	case http.StatusNotFound, http.StatusMethodNotAllowed:
-		return fail(d.Name + " needs a newer Orbit for Notes sync")
+		return fail("Update Orbit on " + d.Name + " to sync notes")
 	case http.StatusForbidden:
 		return fail(d.Name + " doesn't share notes with this PC (Notes sync is off there, or files aren't allowed)")
 	default:

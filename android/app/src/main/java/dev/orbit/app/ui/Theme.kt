@@ -27,6 +27,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.orbit.app.R
 import dev.orbit.shared.ui.DarkTokens
@@ -158,6 +160,21 @@ private fun animationsOff(context: Context): Boolean =
  * Dark-first theme from the generated tokens. [dark] null = Appearance setting (system by default). Reduced motion
  * follows the system animator scale (observed live) or Orbit's own Appearance switch.
  */
+/**
+ * Status and navigation bar icons follow Orbit's own theme. enableEdgeToEdge() picks them from the system's dark
+ * mode, so a light Orbit on a dark phone got white icons on a light background.
+ */
+@Composable
+fun SystemBarIcons(window: android.view.Window) {
+    val light = !Orbit.colors.isDark
+    SideEffect {
+        WindowCompat.getInsetsController(window, window.decorView).run {
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
+    }
+}
+
 @Composable
 fun OrbitTheme(dark: Boolean? = null, content: @Composable () -> Unit) {
     val context = LocalContext.current

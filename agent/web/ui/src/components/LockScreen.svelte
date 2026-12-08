@@ -70,7 +70,7 @@
             await api('/api/app/lock', { method: 'PUT', body: { mode: 'pin', pin: p }, raw: true });
             session.lockMode = 'pin';
             session.mustChangePin = false;
-            toast(`New PIN saved · ${host.hello} isn’t available, so the PIN unlocks Orbit`);
+            toast(host.hello ? `New PIN saved · ${host.hello} isn’t available, so the PIN unlocks Orbit` : 'New PIN saved · the PIN unlocks Orbit');
             start();
           } catch (e2) { msg((e2 as Error).message); }
         } else msg((err as Error).message);
@@ -97,7 +97,7 @@
       await api('/api/app/lock', { method: 'PUT', body: { mode: 'off' }, raw: true });
       session.lockMode = '';
       session.mustChangePin = false;
-      toast('App lock off');
+      toast('Orbit lock off');
       start();
     } catch (e) { msg((e as Error).message); }
   }
@@ -119,7 +119,7 @@
   <form class="card" onsubmit={submit} novalidate>
     <span class="logo"><Icon name="lock" size={22} /></span>
     <h1>{change ? 'Choose a new PIN' : 'Orbit is locked'}</h1>
-    <p class="muted">{change ? 'PINs now need at least 6 digits. Pick a new one to keep using the app lock.' : session.lockMode === 'hello' ? `Use ${host.hello}, or your PIN if ${host.helloShort} isn’t available.` : 'Enter your PIN to open Orbit.'}</p>
+    <p class="muted">{change ? 'PINs now need at least 6 digits. Pick a new one to keep Orbit locked.' : session.lockMode === 'hello' ? `Use ${host.hello}, or your PIN if ${host.helloShort} isn’t available.` : 'Enter your PIN to open Orbit.'}</p>
     {#key shake}
       <div class="ins" class:shake={shake > 0}>
         <input bind:this={input} bind:value={pin} onfocus={() => (padTo = 'pin')} class="input mono pin" type="password" inputmode="numeric" maxlength="16"
@@ -142,7 +142,7 @@
     {#if !change && session.lockMode === 'hello' && !noHello}
       <button type="button" class="btn wide press" onclick={hello} disabled={helloBusy}><Icon name="scan_face" size={16} />Use {host.hello}</button>
     {/if}
-    {#if change}<button type="button" class="btn wide ghost press" onclick={lockOff}>Turn the app lock off instead</button>{/if}
+    {#if change}<button type="button" class="btn wide ghost press" onclick={lockOff}>Turn the lock off instead</button>{/if}
   </form>
 </main>
 

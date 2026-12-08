@@ -12,9 +12,9 @@ Every app builds with one command from the repository root, into `dist/`:
 | `./build.sh android` | `Orbit-phone.apk` (GitHub build; `Orbit-phone-unsigned.apk` without a key) | any | JDK 17, Android SDK |
 | `./build.sh android-play` | `Orbit-phone-play.aab` (Google Play bundle) | any | JDK 17, Android SDK |
 | `./build.sh linux` | `orbit_<ver>_amd64.deb`, `_arm64.deb` (+ AppImages with `APPIMAGETOOL`) for Ubuntu 22.04/24.04 | Linux, WSL | Go, `dpkg-deb`; see [packaging/linux/README.md](../packaging/linux/README.md) |
-| `./build.sh` (= `release`) | everything except iOS, `windows-store`, `android-play` and `linux`, plus `SHA256SUMS` | Linux, WSL | all of the above |
+| `./build.sh` (= `release`) | everything except iOS, `windows-store`, `android-play` and `linux`, plus `SHA256SUMS`, `LICENSE` and `THIRD_PARTY_NOTICES.md` | Linux, WSL | all of the above |
 
-`VERSION=4.3.0 ./build.sh mac` sets the version (default `2.0.0`). `./build.sh help` lists everything.
+The version comes from the `VERSION` file at the repo root, for every platform (the Windows, Mac and Linux builds, the Android app, the iPhone app); `VERSION=5.0.1 ./build.sh mac` overrides it for one build. `./build.sh help` lists everything.
 
 The Android app has two flavors (`android/app/build.gradle.kts`): `github` (`:app:assembleGithubRelease`, the APK on
 GitHub releases, installed by hand) and `play` (`:app:bundlePlayRelease`, the Google Play bundle). Neither updates
@@ -111,10 +111,11 @@ Unsigned until you add these in *Settings → Secrets and variables → Actions*
 ## Releasing (maintainer)
 
 ```sh
-VERSION=4.3.0 ./build.sh                       # Linux/WSL with the Android keystore: dist/ has every file + SHA256SUMS
-git tag -a v4.3.0 -m "Orbit 4.3.0" && git push origin v4.3.0
-gh release create v4.3.0 dist/Orbit.exe dist/Orbit-arm64.exe dist/Orbit-mac.zip dist/Orbit.dmg \
-  dist/Orbit-phone.apk dist/SHA256SUMS --title "Orbit 4.3.0" --notes-file NOTES.md  # NOTES.md: that version's section of CHANGELOG.md
+echo 5.0.0 > VERSION                           # and the same number in ios/project.yml (for builds straight from Xcode); commit
+./build.sh                                     # Linux/WSL with the Android keystore: dist/ has every file + SHA256SUMS
+git tag -a v5.0.0 -m "Orbit 5.0.0" && git push origin v5.0.0
+gh release create v5.0.0 dist/Orbit.exe dist/Orbit-arm64.exe dist/Orbit-mac.zip dist/Orbit.dmg \
+  dist/Orbit-phone.apk dist/SHA256SUMS dist/LICENSE dist/THIRD_PARTY_NOTICES.md --title "Orbit 5.0.0" --notes-file NOTES.md  # NOTES.md: that version's section of CHANGELOG.md
 ```
 
 Publishing the release starts *Apple builds*, which attaches the iPhone app (and, with Mac signing secrets, a signed
@@ -158,4 +159,5 @@ GitHub download. Update both templates (or let `wingetcreate update` do winget) 
 (cd agent/web/ui && npm ci && npm test)         # dashboard
 (cd android && ./gradlew :shared:testDebugUnitTest)
 ios/build.sh test                               # iPhone app (Mac)
+(cd ios && swift test)                          # iPhone app's logic (ios/Orbit/Core), also on Linux
 ```

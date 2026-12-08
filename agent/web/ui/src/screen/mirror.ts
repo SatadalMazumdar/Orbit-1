@@ -139,17 +139,59 @@ export const streamMax = (screenLong: number, dpr: number) => Math.min(1920, Mat
 export const mirrorQuery = (kbps: number, max: number) => new URLSearchParams({ kbps: String(Math.round(kbps)), max: String(Math.round(max)) }).toString();
 
 // ---- info records ----
-export interface MInfo { fps?: number; kbps?: number; input?: boolean; why?: string; error?: string; fatal?: boolean }
+// The capture's own report (Orbit's framed capture, once a second): its encoder and what it costs.
+export interface MPhone { enc?: string; hw?: boolean; out?: number; lag?: number; fps?: number; block?: number; drop?: number; ctl?: boolean }
+export interface MInfo {
+  fps?: number; kbps?: number; input?: boolean; why?: string; error?: string; fatal?: boolean;
+  rate?: number; queue?: number; e2e?: number; link?: string; mode?: string; phone?: MPhone; stall?: boolean; screen?: 'on' | 'off';
+}
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : undefined);
 // mirrorInfo: an info record's fields, checked.
 export function mirrorInfo(v: unknown): MInfo {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>, out: MInfo = {};
-  if (typeof o.fps === 'number') out.fps = Math.round(o.fps);
-  if (typeof o.kbps === 'number') out.kbps = Math.round(o.kbps);
+  for (const k of ['fps', 'kbps', 'rate', 'queue', 'e2e'] as const) { const n = num(o[k]); if (n != null) out[k] = n; }
   if (typeof o.input === 'boolean') out.input = o.input;
   if (typeof o.why === 'string') out.why = o.why.slice(0, 300);
   if (typeof o.error === 'string') out.error = o.error.slice(0, 300);
   if (o.fatal === true) out.fatal = true;
+  if (typeof o.stall === 'boolean') out.stall = o.stall;
+  if (o.screen === 'on' || o.screen === 'off') out.screen = o.screen;
+  if (typeof o.link === 'string' && /^(wifi|tailscale|usb|local)$/.test(o.link)) out.link = o.link;
+  if (typeof o.mode === 'string' && /^(framed|capture|screenrecord)$/.test(o.mode)) out.mode = o.mode;
+  if (o.phone && typeof o.phone === 'object') {
+    const p = o.phone as Record<string, unknown>, ph: MPhone = {};
+    if (typeof p.enc === 'string') ph.enc = p.enc.slice(0, 80);
+    if (typeof p.hw === 'boolean') ph.hw = p.hw;
+    if (typeof p.ctl === 'boolean') ph.ctl = p.ctl;
+    for (const k of ['out', 'lag', 'fps', 'block', 'drop'] as const) { const n = num(p[k]); if (n != null) ph[k] = n; }
+    out.phone = ph;
+  }
   return out;
+}
+
+export const LINK_NAMES: Record<string, string> = { wifi: 'Wi-Fi', tailscale: 'Tailscale', usb: 'USB', local: 'this PC' };
+
+// statsLines: the readout (double-click the picture, or More → Show stats): what the picture is, how many pictures and
+// bits arrive, and where the delay goes — the phone's encoder, what queues on the link, decoding and painting here.
+export interface MStats {
+  w: number; h: number; codec: string; fps: number; kbps: number; info: MInfo; decodeMs: number; dropped: number; input: boolean;
+}
+export function statsLines(s: MStats): string[] {
+  const i = s.info, p = i.phone || {};
+  const enc = p.enc ? ` · ${p.enc}${p.hw === false ? ' (software)' : ''}` : '';
+  const lines = [`${s.w}×${s.h} · ${s.codec}${enc}`];
+  const made = p.out != null ? ` of ${p.out} made` : i.fps != null ? ` of ${i.fps} sent` : '';
+  const rate = i.rate != null ? ` · aiming at ${i.rate}` : '';
+  lines.push(`${s.fps} fps shown${made} · ${s.kbps} kbps${rate}`);
+  const parts: string[] = [];
+  if (p.lag != null) parts.push(`encode ${p.lag}`);
+  if (i.queue != null) parts.push(`link queue ${i.queue}`);
+  if (i.e2e != null) parts.push(`phone → PC ≈${i.e2e}`);
+  parts.push(`decode ${Math.round(s.decodeMs)}`);
+  lines.push(`delay ms: ${parts.join(' · ')}`);
+  const how = [i.link ? LINK_NAMES[i.link] : '', i.mode === 'screenrecord' ? 'screenrecord' : i.mode ? 'Orbit capture' : '', p.drop ? `${p.drop} late dropped on the phone` : '', s.dropped ? `${s.dropped} dropped here` : '', `input ${s.input ? 'on' : 'off'}`];
+  lines.push(how.filter(Boolean).join(' · '));
+  return lines;
 }
 
 // ---- the phone's apps (GET …/mirror/apps, POST …/mirror/launch) ----
@@ -204,10 +246,10 @@ export function fmtSize(n: number): string {
   while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
   return `${i && v < 10 ? v.toFixed(1) : Math.round(v)} ${u[i]}`;
 }
-// pushLine: one file's progress ("2/3 · photo.jpg · 45 % · 12 MB of 26 MB"; "… · Saving on the phone…" once sent).
+// pushLine: one file's progress ("2/3 · photo.jpg · 45% · 12 MB of 26 MB"; "… · Saving on the phone…" once sent).
 export function pushLine(name: string, sent: number, total: number, n = 1, of = 1): string {
   const head = of > 1 ? `${n}/${of} · ${name}` : name;
   if (total > 0 && sent >= total) return `${head} · Saving on the phone…`;
   const pct = total > 0 ? Math.floor((sent / total) * 100) : 0;
-  return `${head} · ${pct} % · ${fmtSize(sent)} of ${fmtSize(total)}`;
+  return `${head} · ${pct}% · ${fmtSize(sent)} of ${fmtSize(total)}`;
 }

@@ -6,7 +6,7 @@
 #
 #   packaging/linux/build-deb.sh [dist] [amd64] [arm64]     (defaults: ../../dist, both arches)
 #
-# Environment: VERSION (default 2.0.0; "-" becomes "~" in the Debian version, so 4.6.0-beta sorts before 4.6.0),
+# Environment: VERSION (default: the repo's VERSION file; "-" becomes "~" in the Debian version, so 4.6.0-beta sorts before 4.6.0),
 # SOURCE_DATE_EPOCH, GO, ORBIT_URL (Homepage), MAINTAINER. The root ./build.sh linux builds the dashboard first, then runs this.
 #
 # Reproducible like the other builds (docs/TRANSPARENCY.md): same source + Go + VERSION + SOURCE_DATE_EPOCH = same
@@ -22,7 +22,7 @@ mkdir -p "$DIST"
 DIST="$(cd "$DIST" && pwd)"
 cd "$here/../../agent"
 
-VERSION="${VERSION:-2.0.0}"
+VERSION="${VERSION:-$(tr -d '[:space:]' <../VERSION)}"
 GO="${GO:-$(command -v go || echo "$HOME/.local/go/bin/go")}"
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1767225600}" # 2026-01-01T00:00:00Z
 ORBIT_URL="${ORBIT_URL:-https://github.com/pyANSH/Orbit}"
@@ -42,15 +42,21 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 sub() { sed -e "s|@ORBIT_URL@|$ORBIT_URL|g" -e "s|@MAINTAINER@|$MAINTAINER|g" "$1"; }
 
-# Icons (arch-independent): hicolor sizes from the 256x256 PNG.
+# Icons (arch-independent): hicolor sizes from the 256x256 PNG, or icon.ico's own image where it has the size (16 to
+# 64 px, drawn for their pixel grid by design/gen-logo.py).
 icons="$work/icons"
 mkdir -p "$icons/256x256"
 cp assets/icon.png "$icons/256x256/orbit.png"
 if command -v convert >/dev/null; then
+  convert assets/icon.ico "$work/ico-%d.png"
   for s in 16 22 24 32 48 64 128; do
     mkdir -p "$icons/${s}x$s"
+    src=assets/icon.png
+    for f in "$work"/ico-*.png; do
+      if [ "$(identify -format '%w' "$f")" = "$s" ]; then src="$f"; fi
+    done
     # -strip and no date/time chunks: the PNGs carry no build time.
-    convert assets/icon.png -resize "${s}x$s" -strip -define png:exclude-chunks=date,time "$icons/${s}x$s/orbit.png"
+    convert "$src" -resize "${s}x$s" -strip -define png:exclude-chunks=date,time "$icons/${s}x$s/orbit.png"
   done
 else
   echo "ImageMagick (convert) not found: icon in 256x256 only"
@@ -113,6 +119,9 @@ for arch in "${ARCHES[@]}"; do
   # Optional, not active: users copy it to /etc/udev/rules.d (see the file).
   cp "$here/60-orbit-uinput.rules" "$root/usr/share/orbit/"
   sub "$here/copyright" >"$root/usr/share/doc/orbit/copyright"
+  # The licences of what the binary contains (MIT, BSD, Apache-2.0, ISC, OFL-1.1 ask for it to go with it). The GPL
+  # itself is /usr/share/common-licenses/GPL-3 on Debian and Ubuntu, so no second copy here.
+  cp ../THIRD_PARTY_NOTICES.md "$root/usr/share/doc/orbit/"
   changelog | gzip -9n >"$root/usr/share/doc/orbit/changelog.Debian.gz"
 
   # Modes: dirs and programs 0755, everything else 0644.

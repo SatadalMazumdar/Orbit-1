@@ -269,7 +269,7 @@ func mxCallLeave(d *mxDisp) {
 		mxw.lay = mxLayout{}
 	}
 	if d.p.visible() {
-		r := d.tuck.rest(false)
+		r := mxRestShape(d)
 		mxRestBuild(d)
 		d.p.motion(mxGoalOn(d, phaseHidden, r), mxMotionClose)
 		d.cur = r
@@ -289,7 +289,7 @@ func mxCallDraw(d *mxDisp, now time.Time) {
 	r := mxCallRect(d)
 	g := mxCallGoal(d, r)
 	if !p.visible() { // it appears from the resting shape (hidden: the media island is off, or full screen)
-		rest := d.tuck.rest(false)
+		rest := mxRestShape(d)
 		mxRestBuild(d)
 		p.place(mxGoalOn(d, phaseHidden, rest))
 		d.cur = rest

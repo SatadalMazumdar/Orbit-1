@@ -69,7 +69,7 @@
     } finally { saving = false; }
   }
   function typed() { clearTimeout(saveT); if (!conflict) saveT = window.setTimeout(() => save(), offline ? 4000 : 900); }
-  onDestroy(() => { clearTimeout(saveT); if (note && text !== note.content && !conflict) vault.save(note.path, text, note.hash).catch(() => toast(`Couldn't save ${note!.title}`, { error: true })); });
+  onDestroy(() => { clearTimeout(saveT); if (note && text !== note.content && !conflict) vault.save(note.path, text, note.hash).catch(() => toast(`Couldn’t save ${note!.title}`, { error: true })); });
 
   async function setMode(m: 'read' | 'edit') { if (m === 'read' && !offline) await save(); mode = m; }
 
@@ -115,7 +115,7 @@
       if (next === note.content) return;
       note = { ...note, content: next }; text = next; // shown at once; put back if the save fails
       try { note = await vault.save(was.path, next, was.hash); text = note.content; }
-      catch (er) { note = was; text = was.content; toast((er as ApiError).status === 409 ? 'It changed meanwhile — try again' : (er as Error).message, { error: true }); load(true); }
+      catch (er) { note = was; text = was.content; toast((er as ApiError).status === 409 ? 'The note changed somewhere else — try again' : (er as Error).message, { error: true }); load(true); }
       return;
     }
     const a = t.closest<HTMLAnchorElement>('a');

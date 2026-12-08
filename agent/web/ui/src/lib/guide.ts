@@ -53,6 +53,12 @@ export function shouldShowWhatsNew(o: { current: unknown; lastSeen: unknown; onb
   return unseen(o.lastSeen, o.current).length > 0;
 }
 
+// setupState (first-run pages): setup is done when this PC says so (boot JSON "onboarded": the agent keeps it for
+// every window and browser) or when this browser finished it before the PC kept it; tell: hand that to the PC.
+export function setupState(pc: unknown, browser: boolean): { done: boolean; tell: boolean } {
+  return { done: pc === true || browser, tell: browser && pc !== true };
+}
+
 // ---- Quick start ----
 
 export type StepId = 'phone' | 'perms' | 'ring' | 'palette' | 'modules' | 'shortcut' | 'remote';

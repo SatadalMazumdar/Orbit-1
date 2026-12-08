@@ -103,6 +103,7 @@ type videoCtl struct {
 	acks   chan videoAck
 
 	blocked atomic.Int64 // UnixNano of the last input the OS refused (an admin window in front); see second
+	held    atomic.Int64 // UnixNano of the last input refused because a program holds the pointer (a game); see second
 }
 
 type videoAck struct {
@@ -983,6 +984,9 @@ func (v *vstream) second(now time.Time) bool {
 		"target": v.rate.kbps, "lat": v.rate.lat.Milliseconds(), "changes": int(math.Round(float64(v.changes) / el))}
 	if b := v.ctl.blocked.Load(); b != 0 && now.Sub(time.Unix(0, b)) < 3*time.Second {
 		info["blocked"] = true // the viewer says why clicks do nothing
+	}
+	if h := v.ctl.held.Load(); h != 0 && now.Sub(time.Unix(0, h)) < 3*time.Second {
+		info["held"] = true // the viewer says a game or another program holds the pointer
 	}
 	v.frames, v.bytes, v.changes, v.secAt = 0, 0, 0, now
 	return v.writeJSON(recInfo, info)

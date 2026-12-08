@@ -3,8 +3,9 @@
 // Package adb runs Google's Android Debug Bridge for "a phone's screen on a PC" (PROTOCOL 24). Orbit never ships
 // or downloads adb: it is found on this PC (config "adbPath", PATH, the standard SDK folders) and run only with the
 // fixed argument lists below — version, pair, connect, disconnect, devices -l, exec-out screenrecord, shell pm path,
-// the injector's app_process, pkill of a stuck screenrecord and push of one file into the phone's Download folder —
-// never a shell string here and never an arbitrary command there.
+// the injector's app_process, pkill of a stuck screenrecord, push of one file into the phone's Download folder and the
+// same-device check (a random hex value written to and read back from /data/local/tmp) — never a shell string here
+// and never an arbitrary command there.
 //
 // Orbit runs its own adb server on ServerPort, not adb's shared 5037: any other adb on this PC (Android Studio, an
 // older platform-tools on PATH, or one inside WSL, which shares Windows' loopback) whose version differs kills the
@@ -15,6 +16,8 @@ package adb
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -185,8 +188,30 @@ func Endpoint(host string, port int) (string, error) {
 	return netip.AddrPortFrom(a.Unmap(), uint16(port)).String(), nil
 }
 
-// ValidSerial: a remembered wireless serial, exactly as Endpoint writes it.
+// ValidSerial: a phone's serial Orbit passes to adb -s: a wireless endpoint (ValidEndpoint), or a phone on a USB
+// cable as adb lists it (letters, digits, '.', '_' and '-', not starting with '-'; 4–64 characters).
 func ValidSerial(s string) bool {
+	return ValidEndpoint(s) || validUSB(s)
+}
+
+func validUSB(s string) bool {
+	if len(s) < 4 || len(s) > 64 || !isAlnum(s[0]) {
+		return false
+	}
+	for i := range len(s) {
+		if c := s[i]; !isAlnum(c) && c != '.' && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func isAlnum(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// ValidEndpoint: a wireless serial, exactly as Endpoint writes it.
+func ValidEndpoint(s string) bool {
 	ap, err := netip.ParseAddrPort(s)
 	if err != nil || ap.Port() == 0 || ap.Addr().Zone() != "" || ap.Addr().IsUnspecified() {
 		return false
@@ -318,7 +343,7 @@ func errWith(err error, out string) error {
 
 // Pair runs `adb pair <host:port> <code>` (Wireless debugging → Pair device with pairing code).
 func (c Client) Pair(ctx context.Context, endpoint, code string) error {
-	if !ValidSerial(endpoint) || !ValidCode(code) {
+	if !ValidEndpoint(endpoint) || !ValidCode(code) {
 		return errors.New("invalid address or pairing code")
 	}
 	out, err := c.run(ctx, timeoutPair, "pair", endpoint, code)
@@ -342,7 +367,7 @@ func (c Client) Pair(ctx context.Context, endpoint, code string) error {
 
 // Connect runs `adb connect <host:port>`; adb exits 0 on failure too, so its answer is read.
 func (c Client) Connect(ctx context.Context, endpoint string) error {
-	if !ValidSerial(endpoint) {
+	if !ValidEndpoint(endpoint) {
 		return errors.New("invalid address")
 	}
 	out, err := c.run(ctx, timeoutConnect, "connect", endpoint)
@@ -368,7 +393,7 @@ func (c Client) Connect(ctx context.Context, endpoint string) error {
 
 // Disconnect runs `adb disconnect <host:port>`.
 func (c Client) Disconnect(ctx context.Context, endpoint string) error {
-	if !ValidSerial(endpoint) {
+	if !ValidEndpoint(endpoint) { // a USB cable isn't disconnected by adb
 		return errors.New("invalid address")
 	}
 	out, err := c.run(ctx, timeoutQuick, "disconnect", endpoint)
@@ -383,6 +408,7 @@ type Device struct {
 	Serial string `json:"serial"`
 	State  string `json:"state"` // device | offline | unauthorized | …
 	Model  string `json:"model,omitempty"`
+	USB    bool   `json:"usb,omitempty"` // on a USB cable (`usb:` in the listing)
 }
 
 // ParseDevices reads `adb devices -l`.
@@ -397,6 +423,9 @@ func ParseDevices(out string) []Device {
 		for _, kv := range f[2:] {
 			if m, ok := strings.CutPrefix(kv, "model:"); ok {
 				d.Model = strings.ReplaceAll(m, "_", " ")
+			}
+			if strings.HasPrefix(kv, "usb:") {
+				d.USB = true
 			}
 		}
 		list = append(list, d)
@@ -433,6 +462,10 @@ type RecordOpts struct {
 	W, H      int    // 0 = the display's own size
 	TimeLimit bool   // pass --time-limit 0 (no 3-minute limit; older Androids refuse it)
 	APK       string // set: record with Orbit's own capture from this APK instead of screenrecord
+	Framed    bool   // with APK: ask for the framed stream (framed.go; an older app ignores it)
+	MaxSide   int    // with Framed: the capture fits the screen within this itself and follows rotation (0 = W × H)
+	FPS       int    // with Framed: frames per second at most (0 = the capture's default, 60)
+	Fixed     bool   // with Framed: no bitrate brake of the capture's own (for measuring a link)
 }
 
 // CaptureClass is Orbit's own screen capture inside its APK, for phones whose screenrecord is missing or crashes.
@@ -440,20 +473,33 @@ const CaptureClass = "dev.orbit.app.mirror.Capture"
 
 // RecordArgs: `-s <serial> exec-out screenrecord --output-format=h264 --bit-rate N [--size WxH] [--time-limit 0] -`,
 // or with o.APK `-s <serial> exec-out CLASSPATH=<apk> app_process / dev.orbit.app.mirror.Capture <kbps> <w> <h>`
-// (the same H.264 Annex B stream on stdout).
+// (the same H.264 Annex B stream on stdout), plus `framed [max=N] [fps=N]` with o.Framed (framed.go).
 func RecordArgs(serial string, o RecordOpts) ([]string, error) {
 	if !ValidSerial(serial) {
 		return nil, errors.New("invalid serial")
 	}
-	if o.Kbps < 100 || o.Kbps > 100000 || o.W < 0 || o.H < 0 || o.W > 8192 || o.H > 8192 {
+	if o.Kbps < 100 || o.Kbps > 100000 || o.W < 0 || o.H < 0 || o.W > 8192 || o.H > 8192 || o.MaxSide < 0 || o.MaxSide > 8192 || o.FPS < 0 || o.FPS > 240 {
 		return nil, errors.New("invalid screenrecord options")
 	}
 	if o.APK != "" {
 		if !validAPK(o.APK) {
 			return nil, errors.New("invalid APK path")
 		}
-		return []string{"-s", serial, "exec-out", "CLASSPATH=" + o.APK, "app_process", "/", CaptureClass,
-			strconv.Itoa(o.Kbps), strconv.Itoa(o.W), strconv.Itoa(o.H)}, nil
+		args := []string{"-s", serial, "exec-out", "CLASSPATH=" + o.APK, "app_process", "/", CaptureClass,
+			strconv.Itoa(o.Kbps), strconv.Itoa(o.W), strconv.Itoa(o.H)}
+		if o.Framed {
+			args = append(args, "framed")
+			if o.MaxSide > 0 {
+				args = append(args, "max="+strconv.Itoa(o.MaxSide))
+			}
+			if o.FPS > 0 {
+				args = append(args, "fps="+strconv.Itoa(o.FPS))
+			}
+			if o.Fixed {
+				args = append(args, "fixed")
+			}
+		}
+		return args, nil
 	}
 	args := []string{"-s", serial, "exec-out", "screenrecord", "--output-format=h264", "--bit-rate", strconv.Itoa(o.Kbps * 1000)}
 	if o.W > 0 && o.H > 0 {
@@ -546,7 +592,7 @@ func CaptureMissing(out string) bool {
 }
 
 // ErrNotInstalled: Orbit isn't installed on the phone (input needs its injector).
-var ErrNotInstalled = errors.New("the Orbit app isn't installed on the phone")
+var ErrNotInstalled = errors.New("Orbit isn't installed on the phone")
 
 // ParsePackagePath picks base.apk (else the first APK) from `pm path` output; "" when there's none or it looks odd.
 func ParsePackagePath(out string) string {
@@ -564,6 +610,34 @@ func ParsePackagePath(out string) string {
 		}
 	}
 	return first
+}
+
+// checkFile: where SameDevice leaves its one-time value on the phone (the shell user's own folder, which apps can't
+// read).
+const checkFile = "/data/local/tmp/.orbit-same-device"
+
+// SameDevice tells whether other (an endpoint just connected over the home network) reaches the same phone as
+// trusted (the endpoint reached through Tailscale). adb proves the PC to the phone, never the phone to the PC: any
+// device at that address that answers adb's handshake is listed as "device". So a random value is written on the
+// phone through trusted and must be read back through other; the read also deletes it.
+func (c Client) SameDevice(ctx context.Context, trusted, other string) bool {
+	if !ValidSerial(trusted) || !ValidSerial(other) || trusted == other {
+		return false
+	}
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return false
+	}
+	want := hex.EncodeToString(b)
+	if _, err := c.run(ctx, timeoutQuick, "-s", trusted, "shell", "echo", want, ">", checkFile); err != nil {
+		return false
+	}
+	out, err := c.run(ctx, timeoutQuick, "-s", other, "shell", "cat", checkFile, ";", "rm", "-f", checkFile)
+	if err != nil || strings.TrimSpace(out) != want {
+		c.run(ctx, timeoutQuick, "-s", trusted, "shell", "rm", "-f", checkFile) // best effort
+		return false
+	}
+	return true
 }
 
 // PackagePath runs `adb -s <serial> shell pm path dev.orbit`.

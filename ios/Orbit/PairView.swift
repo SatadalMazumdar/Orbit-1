@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 
-/// Manual pairing: the PC's Tailscale address and the code from its *Pair a device* screen.
+/// Pairing: scan the PC's QR code in Orbit, or type the PC's Tailscale address and the code from its *Pair a device*
+/// screen.
 struct PairView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -9,23 +10,30 @@ struct PairView: View {
     @State private var code = ""
     @State private var working = false
     @State private var error: String?
+    @State private var showScan = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Easiest: on the PC open **Pair a device** and scan the QR code with this iPhone's Camera app. Or type what the PC shows:")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                    Button { showScan = true } label: {
+                        Label("Scan the QR code", systemImage: "qrcode.viewfinder")
+                    }
+                } footer: {
+                    Text("Quickest: in Orbit on the PC, open **Pair a device** and scan its QR code here or with this iPhone's Camera. Or type what the PC shows:")
                 }
-                Section("PC") {
-                    TextField("Tailscale address (100.x.y.z)", text: $host)
-                        .keyboardType(.numbersAndPunctuation)
+                Section {
+                    TextField("Tailscale address or name", text: $host)
+                        .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     TextField("Pairing code (ABCD-EFGH)", text: $code)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
+                } header: {
+                    Text("PC")
+                } footer: {
+                    Text("The PC's address (100.x.y.z) or name is in the Tailscale app on this iPhone, under the PC.")
                 }
                 if let error {
                     Section { Text(error).foregroundStyle(.red).font(.callout) }
@@ -47,10 +55,21 @@ struct PairView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
+            .fullScreenCover(isPresented: $showScan) {
+                ScanView { link in
+                    showScan = false
+                    dismiss()
+                    Task { @MainActor in
+                        // Let the scanner and this sheet finish closing before the confirmation sheet opens.
+                        try? await Task.sleep(nanoseconds: 700_000_000)
+                        store.pendingLink = link
+                    }
+                }
+            }
         }
     }
 
-    private func lookup() async {
+    @MainActor private func lookup() async {
         working = true
         defer { working = false }
         error = nil
@@ -78,7 +97,8 @@ struct ConfirmPairView: View {
         VStack(spacing: 18) {
             Image(systemName: "desktopcomputer").font(.system(size: 44)).padding(.top, 28)
             Text("Pair with \(link.name)?").font(.title2.weight(.semibold)).multilineTextAlignment(.center)
-            Text(link.host).font(.body.monospaced()).foregroundStyle(.secondary)
+            Text(link.host.isEmpty ? "\(link.lanIPs.first ?? "") · Home network" : link.host)
+                .font(.body.monospaced()).foregroundStyle(.secondary)
             if store.agents.contains(where: { $0.id == link.id }) {
                 Text("This iPhone is already paired with \(link.name). Pairing again replaces the old pairing.")
                     .font(.callout).foregroundStyle(.orange).multilineTextAlignment(.center)
@@ -106,67 +126,3 @@ struct ConfirmPairView: View {
     }
 }
 
-struct SettingsView: View {
-    /// What the experimental iPhone app can't do (README "iPhone (experimental)" lists the same).
-    static let iPhoneLimits = [
-        "Runs only while open: no background status, no widgets",
-        "No notification sync, clipboard, links or file sharing",
-        "No calls or SMS from your PCs",
-        "No screen view or remote control",
-        "No left-behind alerts or location sharing",
-        "No Orbit Notes, agent questions or agent calls",
-        "Not in the App Store: sideload it or build it with Xcode",
-    ]
-
-    @EnvironmentObject var store: Store
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section("Paired PCs") {
-                    if store.agents.isEmpty { Text("None yet").foregroundStyle(.secondary) }
-                    ForEach(store.agents) { a in
-                        VStack(alignment: .leading) {
-                            Text(a.name)
-                            Text(a.host).font(.caption.monospaced()).foregroundStyle(.secondary)
-                        }
-                        .swipeActions {
-                            Button("Remove", role: .destructive) { store.unpair(a) }
-                        }
-                    }
-                }
-                Section("This iPhone") {
-                    LabeledContent("Name", value: store.phoneName)
-                    LabeledContent("Orbit id", value: store.phoneId)
-                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                }
-                Section {
-                    HStack {
-                        Text("Orbit for iPhone")
-                        Spacer()
-                        Text("Experimental")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Capsule().fill(Color.orange.opacity(0.18)))
-                            .foregroundStyle(.orange)
-                            .accessibilityLabel("Experimental app")
-                    }
-                    Text("It shows your devices with battery and online state, and runs lock, sleep, media, power, wake and ring while it is open.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Not available on iPhone").font(.footnote.weight(.semibold))
-                        ForEach(SettingsView.iPhoneLimits, id: \.self) { l in
-                            Label(l, systemImage: "minus.circle").font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                } header: {
-                    Text("About")
-                }
-            }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
-    }
-}

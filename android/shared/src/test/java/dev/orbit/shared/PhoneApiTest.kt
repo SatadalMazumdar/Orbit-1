@@ -16,6 +16,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -69,6 +70,24 @@ class PhoneApiTest {
     private var ids = 0
     /** Each call is a new action (its own actionId): a repeated id would get the first answer replayed. */
     private fun action(a: String, extra: String = "", id: String = "a${++ids}") = """{"action":"$a","actionId":"$id"$extra}"""
+
+    /** An unpaired caller learns "Orbit runs here" and the id; the phone's name and version need a paired phone's token. */
+    @Test
+    fun pingTellsUnpairedCallersNoName() {
+        val api = api(Fake(goodToken))
+        for (token in listOf(null, Tokens.newToken())) {
+            val r = api.call("GET", "/api/ping", token = token, ip = "192.168.1.50")
+            assertEquals(200, r.status)
+            val p = OrbitJson.decodeFromString(Ping.serializer(), r.body.decodeToString())
+            assertEquals(Ping("orbit", 3, "android-self"), p)
+            assertFalse(r.body.decodeToString().contains("Pixel 8"))
+        }
+        val full = OrbitJson.decodeFromString(Ping.serializer(), api.call("GET", "/api/ping").body.decodeToString())
+        assertEquals("Pixel 8", full.name)
+        // Wrong tokens on ping count like anywhere else: after 10 from one address, its next request is refused.
+        repeat(10) { api.call("GET", "/api/ping", token = Tokens.newToken(), ip = "10.0.0.7") }
+        assertEquals(429, api.call("GET", "/api/status", ip = "10.0.0.7").status)
+    }
 
     @Test
     fun authAndBadTokenLimit() {

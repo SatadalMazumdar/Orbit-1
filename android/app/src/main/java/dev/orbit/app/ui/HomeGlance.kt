@@ -11,8 +11,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * What the glance home (GlanceScreen) shows, as plain functions so the choices are testable: the status line, the
- * hero PC and its big buttons, the devices list, the player cards and what needs the user. Every input is data Home
+ * What Home (GlanceScreen) shows, as plain functions so the choices are testable: the status line, the hero PC and
+ * its big buttons, the devices list, what needs the user and the two top views. Every input is data Home
  * already has (HomeData, the agent inbox); nothing here asks a PC for more.
  */
 object HomeGlance {
@@ -89,10 +89,6 @@ object HomeGlance {
     /** Every visible device but the hero, in the user's order (the hero already has its card). */
     fun others(visible: List<Device>, heroId: String?): List<Device> = visible.filter { !it.hidden && it.id != heroId }
 
-    /** Player cards: whatever plays now (at most two), else the one paused session so it can be resumed. */
-    fun nowPlaying(players: List<Device>): List<Device> =
-        players.filter { it.media?.playing == true }.take(2).ifEmpty { players.take(1) }
-
     /** An accessory of this phone that dropped off while the left-behind alert is on for it (same rule as the tiles). */
     fun isLeftBehind(d: Device, selfId: String, settings: SettingsData?): Boolean {
         val own = d.parentId != null && d.parentId == selfId
@@ -126,15 +122,22 @@ object HomeGlance {
         return b.level.takeIf { d.id != selfId && here && !b.charging && it in 1..LOW_BATTERY && d.id !in leftBehind }
     }
 
-    // ---- Home styles (Settings → Appearance → Home style): the Minimal and Ring top views ----
+    /** The line under the status when something needs the user (tap scrolls to "Needs you"); null = nothing does. */
+    fun needsYou(attention: List<Attention>): String? = when (val n = attention.size) {
+        0 -> null
+        1 -> "1 thing needs you"
+        else -> "$n things need you"
+    }
+
+    // ---- The top views (Settings → Appearance → Home view): Simple and Rings ----
 
     /** Most devices a top view draws; past it the rest share one "+N" that scrolls to the full list below. */
     const val TOP_MAX = 10
 
-    /** Past this font scale the ring's labels and centre don't fit: the Ring style draws the Minimal layout instead. */
+    /** Past this font scale the ring's labels and centre don't fit: the Rings view draws the Simple layout instead. */
     const val RING_MAX_FONT_SCALE = 1.5f
 
-    /** Narrower than this (dp, split screen, small phones) the ring falls back to the Minimal layout too. */
+    /** Narrower than this (dp, split screen, small phones) the ring falls back to the Simple layout too. */
     const val RING_MIN_WIDTH = 320f
 
     const val BUBBLE_MIN = 52f
@@ -214,7 +217,7 @@ object HomeGlance {
         return RingGeometry(bubble, radius, centre, fits = room >= BUBBLE_MIN && centre >= CENTRE_MIN)
     }
 
-    /** Whether the ring fits the space ([width] × [height] dp) at this font scale; false = draw the Minimal layout. */
+    /** Whether the ring fits the space ([width] × [height] dp) at this font scale; false = draw the Simple layout. */
     fun ringFits(width: Float, height: Float, fontScale: Float, slots: Int): Boolean =
         fontScale <= RING_MAX_FONT_SCALE && width >= RING_MIN_WIDTH && ringGeometry(minOf(width - 32f, height), slots, ringLabel(fontScale)).fits
 
@@ -245,7 +248,23 @@ object HomeGlance {
     /** Charging counts only while the device is here: a stale "charging" from an offline device would be a lie. */
     fun charging(d: Device): Boolean = d.battery?.charging == true && ringModel(d).online
 
-    /** TalkBack line of a Minimal chip / ring bubble: name, online, battery, "Charging". */
+    /**
+     * The short line under a device's name in the Simple view: a power action about to run, else offline, else
+     * charging with its level, else the battery, else "Online". Its ring shows the same, so this is the exact number.
+     */
+    fun deviceLine(d: Device): String {
+        val online = ringModel(d).online
+        d.pending?.takeIf { d.online && it.action.isNotBlank() }?.let { return Actions.pendingVerb(it.action) }
+        if (!online) return "Offline"
+        val level = d.battery?.level?.coerceIn(0, 100)
+        return when {
+            level != null && charging(d) -> "Charging · $level%"
+            level != null -> "$level%"
+            else -> "Online"
+        }
+    }
+
+    /** TalkBack line of a Simple card / ring bubble: name, online, battery, "Charging". */
     fun deviceDescription(d: Device): String {
         val battery = Format.batteryLabel(d).let { if (it == "AC") "plugged in" else it.replace("%", " percent") }
         return listOf(d.name, if (ringModel(d).online) "online" else "offline", battery, if (charging(d)) "Charging" else "")

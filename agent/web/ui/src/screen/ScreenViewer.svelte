@@ -112,7 +112,7 @@
     try {
       const r = reuse ? { session: reuse } : await post(`/api/devices/${enc(id)}/screen/session`, { monitor: mon, control }, { timeout: 55000, signal: a.signal });
       if (ask !== a) return;
-      if (!r.session) throw new Error('No session');
+      if (!r.session) throw new Error('The screen didn’t open. Try again.');
       session = r.session;
       const m = memory();
       if (useVideo() && caps.windows && m.app) {
@@ -163,7 +163,7 @@
         if (video && res.status === 404 && win) { const a = win.app; clearWin(); toast(`${a || 'That window'} isn’t open on ${name} any more`); return void stream(s, again, takeover); }
         if (res.status === 401 && j?.error === 'unauthorized') hooks.lost();
         if (again && [403, 404, 410].includes(res.status)) return void start(); // the session ended with the last stream
-        throw new Error(j?.error || `Request failed (${res.status})`);
+        throw new Error(j?.error || `Orbit couldn’t do that (${res.status}). Try again.`);
       }
       const reader = res.body!.getReader(), ct = res.headers.get('content-type') || '';
       let first: ReadableStreamReadResult<Uint8Array> | null = await reader.read(); // the format by its type, else by its first bytes (an older relay may relabel it)
@@ -196,7 +196,7 @@
         ctl = null; session = ''; live = false; say('The screen session ended.', { err: true, retry: 'Reconnect' });
       }
     } catch (e) {
-      if (!c.signal.aborted && !handing) { if (ctl === c) ctl = null; session = ''; live = false; say((e as Error).name === 'TypeError' ? "Can't reach Orbit" : (e as Error).message, { err: true, retry: 'Reconnect' }); }
+      if (!c.signal.aborted && !handing) { if (ctl === c) ctl = null; session = ''; live = false; say((e as Error).name === 'TypeError' ? 'Can’t reach Orbit' : (e as Error).message, { err: true, retry: 'Reconnect' }); }
     } finally { if (ctl === c || !ctl) clearInterval(tickT); }
   }
   function ready() {
@@ -273,7 +273,7 @@
   function onDecErr(dd: VideoDecoder | null) {
     if (dd && dd !== dec) return;
     dec = null; needKey = true; swDecode = true; st.drop++;
-    if (++decErrs > 5) { noVideo = true; toast(`H.264 doesn’t decode here — using tiles for ${name}`, { error: true }); return restream(); }
+    if (++decErrs > 5) { noVideo = true; toast(`Video doesn’t play here — showing ${name} in a slower mode`, { error: true }); return restream(); }
     wantKey(true);
   }
   function onCursor(c: VCursor) {
@@ -283,7 +283,7 @@
     const keep = c.shape === 'image' && !c.png && cur?.shape === 'image' ? { png: cur.png, hx: cur.hx, hy: cur.hy } : {};
     cur = { ...c, ...keep, x, y, on: c.on !== false, shape: String(c.shape || 'default') };
   }
-  let blockedTold = 0, locked = false;
+  let blockedTold = 0, heldTold = 0, locked = false;
   function onInfo(i: VInfo) {
     if (i.locked === true && !locked) { // locked, or a UAC prompt: nothing to capture until it's answered (PROTOCOL 20.6)
       locked = true;
@@ -292,6 +292,10 @@
     if (i.blocked === true && Date.now() - blockedTold > 20_000) { // Windows drops input into an admin window from a non-admin Orbit
       blockedTold = Date.now();
       toast(`${name} ignores clicks and keys: it’s locked, or an admin window is in front. Someone there has to close or answer it.`, { error: true });
+    }
+    if (i.held === true && Date.now() - heldTold > 20_000) { // a game holds the pointer: Orbit stops sending (PROTOCOL 48.4)
+      heldTold = Date.now();
+      toast(`A game or another program on ${name} is holding the pointer, so Orbit can’t control it. Close it there to go on.`, { error: true });
     }
     if (typeof i.lat === 'number') st.lat = Math.round(i.lat);
     if (typeof i.fps === 'number') st.efps = Math.round(i.fps);
@@ -556,7 +560,7 @@
   // ---- back to Orbit during a session: the screen moves to a window of its own (Windows) on the same session (the
   // other PC doesn't ask again), Orbit's window shows Orbit again; in that window the same button brings Orbit's
   // window up. A Mac has no such window yet: the screen closes. ----
-  const canPop = $derived(!host.mac);
+  const canPop = $derived(host.win);
   let handing = false; // letting go of the stream for the new window: its end is no error
   async function toOrbit() {
     if (pop) return void post('/api/app/popout', { show: 'orbit' }).catch(() => {});
@@ -676,7 +680,7 @@
     { label: isPinned(pinId) ? `Remove “${pinName}” from Home` : `Pin “${pinName}” to Home`, icon: isPinned(pinId) ? 'pin_off' : 'pin', run: () => togglePin(pinId, pinName) },
     ...(fmt === 'h264' && !win ? [{ label: `${tick1(area === 'work')}Hide ${name}’s taskbar`, icon: 'monitor', sep: true, run: toggleTaskbar }] : []),
     ...(win ? [{ label: `${tick1(match)}Match window to my screen`, icon: 'expand', run: toggleMatch }] : []),
-    ...(control && !host.mac && !pop ? ([['off', `Keys stay on ${host.here}`], ['win', `Windows key to ${name}`], ['all', `All keys to ${name} (Win, Alt+Tab…)`]] as [Grab, string][])
+    ...(control && host.win && !pop ? ([['off', `Keys stay on ${host.here}`], ['win', `Windows key to ${name}`], ['all', `All keys to ${name} (Win, Alt+Tab…)`]] as [Grab, string][])
       .map(([g, l], i) => ({ label: `${tick1(grabMode === g)}${l}${mode === 'screen' && i ? ' · full screen' : ''}`, icon: 'keyboard', sep: i === 0, run: () => setGrab(g) })) : []),
     ...(!immersive ? [
       { label: `${tick1(fit)}Fit to window`, icon: 'expand', sep: true, run: () => { fit = true; setPref('scrFit', true); sizeCanvas(); if (fmt === 'h264') scheduleFit(); else start(); } },

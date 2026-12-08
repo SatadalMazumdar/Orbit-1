@@ -4,6 +4,7 @@
   // for 600 ms with the pointer, or hold Enter/Space. A short press explains itself instead of running.
   import type { Snippet } from 'svelte';
   import { toast } from '../lib/ui.svelte';
+  import { holdHint } from '../lib/core';
 
   let { onconfirm, label, cls = 'btn', ms = 600, disabled = false, children }: {
     onconfirm: () => void; label: string; cls?: string; ms?: number; disabled?: boolean; children: Snippet;
@@ -20,7 +21,7 @@
     if (!holding) return;
     clearTimeout(t);
     holding = false;
-    if (!done && hint) toast(`Hold to ${label.toLowerCase()}`, { ms: 1800 });
+    if (!done && hint) toast(holdHint(label), { ms: 1800 });
   }
   function key(e: KeyboardEvent) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -30,8 +31,8 @@
   }
 </script>
 
-<button type="button" class="{cls} hold press" class:holding {disabled} style:--hold={`${ms}ms`} aria-label={`Hold to ${label.toLowerCase()}`}
-  title={`Hold to ${label.toLowerCase()}`} onpointerdown={(e) => { if (e.button === 0) start(); }} onpointerup={() => end()}
+<button type="button" class="{cls} hold press" class:holding {disabled} style:--hold={`${ms}ms`} aria-label={holdHint(label)}
+  title={holdHint(label)} onpointerdown={(e) => { if (e.button === 0) start(); }} onpointerup={() => end()}
   onpointerleave={() => end(false)} onpointercancel={() => end(false)} onkeydown={key} onkeyup={key}
   oncontextmenu={(e) => e.preventDefault()}>
   <i class="fill" aria-hidden="true"></i>{@render children()}

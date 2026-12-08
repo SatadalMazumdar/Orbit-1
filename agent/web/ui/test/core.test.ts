@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import {
   batteryState, countdown, dayOf, dict, fmtMs, fuzzy, groupNotifs, hueOf, humanDelay, initialOf, isCharging, matchScore, mediaPos,
   normCode, onlineCount, orderDevices, otpCode, own, parseCommand, parseWait, playingList, safeArt, safeDecode, screenMonitors, seekTo,
-  signalBars, strList, tokens, vertStep,
+  signalBars, strList, tokens, vertStep, holdHint,
 } from '../src/lib/core';
 
 const T = Date.parse('2026-11-02T10:00:00Z'), ago = (h: number) => new Date(T - h * 3600e3).toISOString();
@@ -199,4 +199,12 @@ describe('untrusted data', () => {
     expect(d.constructor).toEqual([]);
     expect(d.toString).toBeUndefined();
   });
+});
+
+test('holdHint lowercases only the verb, so names keep their capitals', () => {
+  expect(holdHint('Sign out')).toBe('Hold to sign out');
+  expect(holdHint('Hibernate')).toBe('Hold to hibernate');
+  expect(holdHint('unpair Pixel 8')).toBe('Hold to unpair Pixel 8');
+  expect(holdHint('Run Movie Night')).toBe('Hold to run Movie Night');
+  expect(holdHint('remove ThinkPad X1')).toBe('Hold to remove ThinkPad X1');
 });
