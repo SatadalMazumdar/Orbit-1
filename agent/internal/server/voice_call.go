@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"slices"
@@ -14,7 +15,7 @@ import (
 	"orbit/internal/platform"
 )
 
-// Meetings that start with a call (PROTOCOL 49.8, Windows; config voice.meeting.auto not off, and voice on). Every
+// Meetings that start with a call (PROTOCOL 49.8: config voice.meeting.auto not off, and voice on). Every
 // callTick Orbit lists who holds a microphone open (audio.MicUsers: the active capture sessions of the default
 // microphones and the voice microphone, with their programs; listing opens no stream, so nothing is recorded and no
 // device is kept awake). A call app (callApps) holding it for callHold without a break longer than callBreak is a
@@ -185,7 +186,7 @@ func (v *voiceState) callLoop(ctx context.Context) {
 func callHolders(users []audio.MicUser) []string {
 	var apps []string
 	for _, u := range users {
-		if a := callApp(u.Exe); a != "" && int(u.PID) != os.Getpid() && !slices.Contains(apps, a) {
+		if a := cmp.Or(callApp(u.Exe), bundleApp(u.Bundle)); a != "" && int(u.PID) != os.Getpid() && !slices.Contains(apps, a) {
 			apps = append(apps, a)
 		}
 	}

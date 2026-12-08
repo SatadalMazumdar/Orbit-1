@@ -47,8 +47,8 @@ pane of System Settings); nothing waits for them. Otherwise macOS asks the first
 | Automation → System Events | first shutdown / restart / log out from another device | Those three actions |
 | Automation → Music, Spotify | first media read or control while that app runs | Media info and controls for it |
 | Accessibility | first Lock (and Labs screen control) | Lock falls back to display sleep; remote control |
-| Screen Recording | first Labs screen view, first *Play on <phone>* (the Mac's sound) | Screen view; the Mac's sound on the phone |
-| Microphone | first remote mic from this Mac | Remote mic from this Mac |
+| Screen Recording | first Labs screen view, first *Play on <phone>* (the Mac's sound), first meeting | Screen view; the Mac's sound on the phone; the others' side of a meeting |
+| Microphone | first remote mic from this Mac, voice commands turned on | Remote mic from this Mac; voice commands and meetings hear nothing |
 | Location | first location request (laptops, config `location`) | Location in Find |
 | Local Network (macOS 15+) | first home-network connection, Wake-on-LAN or phone screen over Wi-Fi | Those; Tailscale still works |
 | Keychain | first pairing secret | (asks only for ad-hoc builds after an update) |
@@ -65,6 +65,8 @@ A Developer ID signed build keeps them.
 - **A microphone without a driver.** macOS has no virtual microphone built in, and Orbit ships no driver: the
   phone's mic and a remote mic play into BlackHole (or another virtual cable) you install yourself.
 - **Hibernate, power saver.** Not macOS concepts an app can switch without admin rights.
+- **Noticing a call before macOS 14.2.** Only 14.2 and newer tell which apps record from a microphone; before that a
+  meeting is started by hand ("Orbit, start meeting").
 
 ## Testing checklist (nobody has run it on a real Mac yet)
 
@@ -90,6 +92,17 @@ A Developer ID signed build keeps them.
     here*, and with BlackHole 2ch installed *Use <phone> as <Mac>'s mic* (BlackHole becomes the default input, and
     the old one comes back 5 s after Stop); ringing connected AirPods / headphones from their card; a remote mic
     from this Mac into another PC (Microphone prompt).
+11. Built but never run (5.0): voice commands. Settings → Voice commands → pick the microphone → *Download*
+    (`orbit.log`: no "load" or "has no" errors; the runtime lands in `…/Orbit/data/voice/sherpa-onnx-2.0.3-macos-*`),
+    Microphone prompt, then "Orbit, pause" with Music playing, training, a custom command. Each other speech model
+    (Heavy, the Whispers): download, choose, a command, delete. Ask Claude with Claude Code installed (Terminal-free
+    launch from the Dock, so the PATH is the system's): a question by voice, the answer on the island; *Read answers
+    aloud* with a Mac voice (Test, speed, "Orbit, stop" while it reads) and with the natural voice. Meetings:
+    "Orbit, start meeting" during a call in Zoom, Teams in the browser and FaceTime (Screen & System Audio
+    Recording prompt; both sides in the transcript), "Orbit, answer that", the hotkey; *When a call starts: Ask*
+    on macOS 14.2+ ("Meeting detected" with the app's name; ends 30 s after the call); *Record meetings* (WAV,
+    transcript and notes in Orbit Notes, no screenshots). Playing the Mac's sound on the phone during a meeting
+    keeps both going.
 
 Logs: `~/Library/Application Support/Orbit/data/` (`orbit.log`, and `crash.log` if the Go runtime crashed).
 Run from Terminal for live output: `/Applications/Orbit.app/Contents/MacOS/Orbit --portable` (logs go to the file;

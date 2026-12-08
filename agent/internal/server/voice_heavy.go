@@ -14,7 +14,7 @@ import (
 	"orbit/internal/voice"
 )
 
-// The speech models other than the light one (PROTOCOL 49.1, Windows): config voice.model is one of voice.Models, the
+// The speech models other than the light one (PROTOCOL 49.1): config voice.model is one of voice.Models, the
 // catalogue (Parakeet 0.6B, "heavy", and three Whispers), each a download of its own. The chosen one is one choice for
 // everything voice reads. The small model keeps doing what must be instant (the voice detector, spotting "Orbit", the
 // words on the island while someone speaks, commands in the middle of speech, "Orbit, stop" over Orbit's voice); the
@@ -386,7 +386,7 @@ func (s *Server) installModel(w http.ResponseWriter, r *http.Request) {
 		s.installVoice(w, r)
 		return
 	case !heavySupported():
-		writeErr(w, http.StatusBadRequest, "the speech models need Windows")
+		writeErr(w, http.StatusBadRequest, "the speech models need Windows or a Mac")
 		return
 	}
 	v := s.voice()

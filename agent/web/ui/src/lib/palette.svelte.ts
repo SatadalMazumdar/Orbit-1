@@ -98,7 +98,7 @@ export class PaletteState {
       // gaming mode on this PC (PROTOCOL 18.1), where the agent has it
       ...(gamingText(self) ? [{ label: self?.gaming ? (self.gamingUntil ? 'Turn off gaming mode' : 'Gaming mode settings') : 'Turn on gaming mode for 3 hours', icon: 'gamepad', words: 'gaming mode game play quiet agents calls', run: toggleGaming }] : []),
       // a meeting (PROTOCOL 49.8): the answer, or why there's none, shows on the island
-      ...(host.os === 'windows' ? [{ label: 'Answer that', icon: 'message', words: 'meeting answer reply suggest what should i say help me answer claude', run: () => post('/api/voice/meeting/answer').catch(() => {}) }] : []),
+      ...(host.os !== 'linux' ? [{ label: 'Answer that', icon: 'message', words: 'meeting answer reply suggest what should i say help me answer claude', run: () => post('/api/voice/meeting/answer').catch(() => {}) }] : []),
       { label: 'Smart triggers', icon: 'sparkles', words: 'triggers rules automation automate when leave home battery bedtime', run: () => open('rules') }, // PROTOCOL 26
       { label: 'Refresh devices', icon: 'refresh', words: 'refresh reload rescan', run: () => loadDevices(true) },
     ];

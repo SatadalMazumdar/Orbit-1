@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { claudeLine, getVoice, hotkeyHint, installModel, KEEP_DAYS, meetLine, modelCost, modelState, naturalLine, promptIntent, putVoice, quoted, rateLabel, recordLine,
-  recordMeeting, setMeeting, statusLine, uninstallModel,
+  RECORD_HINT, recordHint, recordMeeting, setMeeting, statusLine, systemVoice, uninstallModel,
   type SpeechModelView, type VoiceSettings } from '../src/lib/voice';
 
 const commands = [
@@ -149,5 +149,15 @@ describe('voice', () => {
   });
   it('says a reading speed in words', () => {
     expect([-5, -3, -1, 0, 2, 4, 5].map(rateLabel)).toEqual(['Much slower', 'Slower', 'A little slower', 'Normal', 'A little faster', 'Faster', 'Much faster']);
+  });
+});
+
+describe('the Mac', () => {
+  it('names the system’s voices and leaves screenshots out of recording', () => {
+    expect(systemVoice(true)).toBe('Mac voice');
+    expect(systemVoice(false)).toBe('Windows voice');
+    expect(recordHint(false)).toBe(RECORD_HINT);
+    expect(recordHint(true)).not.toContain('screenshot');
+    expect(recordHint(true)).toContain('audio and the transcript');
   });
 });

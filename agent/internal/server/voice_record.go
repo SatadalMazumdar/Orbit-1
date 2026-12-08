@@ -23,7 +23,7 @@ import (
 	"orbit/internal/voice"
 )
 
-// Recording a meeting (PROTOCOL 49.9, Windows). With config voice.meeting.record on (off by default) a meeting Orbit
+// Recording a meeting (PROTOCOL 49.9). With config voice.meeting.record on (off by default) a meeting Orbit
 // listens to is also recorded: both sources as 16 kHz mono WAV files (the microphone and the PC's sound, on the
 // meeting's clock), screenshots of the meeting window (voice_shots.go), the transcript, and notes written from them
 // after it (voice_notes.go). Consent comes first: the island offers a consent message to copy into the meeting's

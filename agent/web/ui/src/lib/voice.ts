@@ -171,6 +171,11 @@ export const KEEP_DAYS: { days: number; label: string }[] = [
 // The recording settings' hints (PROTOCOL 49.9).
 export const RECORD_HINT = 'Also saves the audio, screenshots of the meeting window and the transcript in Orbit Notes, ' +
   'then notes written by Claude. Off by default.';
+// recordHint is RECORD_HINT for the computer: a Mac takes no screenshots of the meeting window.
+export const recordHint = (mac: boolean) =>
+  mac ? 'Also saves the audio and the transcript in Orbit Notes, then notes written by Claude. Off by default.' : RECORD_HINT;
+// systemVoice names the voices the system itself has (config speakEngine 'windows'): Windows’ own, or the Mac’s.
+export const systemVoice = (mac: boolean) => (mac ? 'Mac voice' : 'Windows voice');
 export const SYNC_WARNING = 'If your notes folder is in Google Drive, iCloud or another synced folder, that app uploads ' +
   'the recordings, not Orbit. Orbit Notes also copies them to your other PCs while Notes sync is on.';
 export const INSTRUCTIONS_MAX = 4000;

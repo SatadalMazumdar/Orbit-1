@@ -169,7 +169,7 @@ go-qrcode, x/sys; Linux: systray, godbus, go-qrcode, x/sys; macOS: purego, go-qr
 
 ## Downloaded at run time (not bundled)
 
-Optional voice features on Windows download these from `https://github.com/k2-fsa/sherpa-onnx/releases/download/`
+Optional voice features on Windows and macOS download these from `https://github.com/k2-fsa/sherpa-onnx/releases/download/`
 when the user turns them on, each archive pinned by SHA-256 (`agent/internal/voice/install.go`). None is in any
 Orbit binary; `THIRD_PARTY_NOTICES.md` credits each of them.
 
@@ -177,6 +177,7 @@ Orbit binary; `THIRD_PARTY_NOTICES.md` credits each of them.
 |---|---|---|---|
 | sherpa-onnx C API | 2.0.3, `sherpa-onnx-v2.0.3-win-x64-shared-MT-Release-lib.tar.bz2` → `sherpa-onnx-c-api.dll` | Apache-2.0 | loaded at run time; statically contains kaldi-native-fbank, kaldi-decoder, kaldifst / OpenFst, kaldi-hmm-gmm, kaldi-native-io, simple-sentencepiece (Apache-2.0) and nlohmann/json (MIT), no espeak-ng (strings of the DLL, 2026-12-08) |
 | ONNX Runtime | 1.28.2 (file version of `onnxruntime.dll` from the same archive) | MIT | loaded at run time |
+| sherpa-onnx C API and ONNX Runtime for macOS | 2.0.3, `sherpa-onnx-v2.0.3-osx-arm64-shared-lib.tar.bz2` / `…-osx-x64-shared-lib.tar.bz2` → `libsherpa-onnx-c-api.dylib`, `libonnxruntime.dylib` (ONNX Runtime 1.28.2) | Apache-2.0, MIT | loaded at run time on a Mac; the same contents as the Windows build, no espeak-ng (strings of the dylibs, 2026-12-08); ad-hoc signed |
 | Parakeet TDT-CTC 110M (light speech model) | `sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8` | CC-BY-4.0 (NVIDIA NeMo and Suno.ai) | voice commands |
 | Silero VAD | v5, `silero_vad_v5.onnx` | MIT (Silero Team) | voice commands |
 | Parakeet TDT 0.6B v2 (heavy speech model) | `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` | CC-BY-4.0 (NVIDIA) | meetings, on request |

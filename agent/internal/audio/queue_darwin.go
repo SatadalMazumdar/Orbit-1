@@ -87,12 +87,13 @@ func audioQueue() bool {
 	return aq.ok
 }
 
-// aqStream is one running queue: a player (queue or tone) or a recorder (onPCM).
+// aqStream is one running queue: a player (queue, speech or tone) or a recorder (onPCM).
 type aqStream struct {
 	key   uintptr
 	q     uintptr
 	uid   string // the device ("" = the default)
 	pcm   *pcmQueue
+	talk  *speechQueue
 	tone  *findTone
 	onPCM func([]byte)
 
@@ -139,6 +140,8 @@ func (s *aqStream) fill(buf uintptr) {
 	switch {
 	case s.tone != nil:
 		copy(data, s.tone.bytes(int(capacity)/2))
+	case s.talk != nil: // a speech player (speech_darwin.go)
+		s.talk.pull(data, time.Now())
 	default:
 		s.pcm.pull(data)
 	}

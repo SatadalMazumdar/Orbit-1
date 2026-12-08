@@ -52,7 +52,7 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
 
 ## Media, volume and audio
 
-- **Voice commands (Windows, off by default).** Say "Orbit, pause", "Hey Orbit, next track", "Orbit, mute and lock
+- **Voice commands (Windows and Mac, off by default; the Mac's not yet tried on a real Mac).** Say "Orbit, pause", "Hey Orbit, next track", "Orbit, mute and lock
   the PC", "Orbit, find my phone" or anything the quick launcher can do ("Orbit, open Steam", "Orbit, movie night").
   An offline speech model on the PC listens to one microphone you pick (earbuds that connect are never used) and acts
   about half a second after you stop speaking; the island shows a mic and your words as you speak. Say just "Orbit"
@@ -62,7 +62,7 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   Orbit your voice* learns how it hears you say "Orbit". Each command can be turned off.
   **Ask Claude** (off by default, needs Claude Code): "Orbit, ask Claude what's the weather in Paris tomorrow?" sends
   the question to Claude Code on the PC (read-only: it can read files in one folder and search the web) and the
-  answer streams onto the island and is read aloud as it comes, by Windows' own voice or by an optional natural
+  answer streams onto the island and is read aloud as it comes, by Windows' or the Mac's own voice or by an optional natural
   voice that runs offline (a separate download, five female and five male voices; pick the voice and speed, or turn
   it off); ask a follow-up without "Orbit" for a few seconds after, or say "Orbit, stop".
   **Speech model**: *Light* (the one voice commands download) or one of the optional downloads: *Heavy* (Parakeet

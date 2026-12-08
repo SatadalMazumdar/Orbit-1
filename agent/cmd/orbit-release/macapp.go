@@ -269,7 +269,7 @@ const infoPlistTmpl = `<?xml version="1.0" encoding="UTF-8"?>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Orbit finds your phone and talks to it over your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Orbit uses your microphone only when you send it to another computer as a remote mic.</string>
+	<string>Orbit uses your microphone only for voice commands and meetings when you turn them on, and when you send it to another computer as a remote mic.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>Orbit records where your Mac is when you turn on Location in Orbit's settings, so you can find it from your other devices.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

@@ -14,9 +14,9 @@ tracking ([PRIVACY.md](PRIVACY.md)).
   with any MCP agent (Claude Code, Codex, Cursor and others) and with their hooks ([below](#ai-agents-mcp)).
 - **Your phone is in another room.** Answer its calls, reply to texts and notifications, and clear them from your PC
   (Android).
-- **Your hands are full (Windows).** Say “Orbit, pause” or “Orbit, lock”, or ask Claude a question and hear the
+- **Your hands are full (Windows, Mac).** Say “Orbit, pause” or “Orbit, lock”, or ask Claude a question and hear the
   answer. Off until you turn it on; speech is turned into text on your PC.
-- **“What did we decide in that call?” (Windows).** Orbit follows the meeting, suggests what to say when you're
+- **“What did we decide in that call?” (Windows, Mac).** Orbit follows the meeting, suggests what to say when you're
   asked, and, if you turn recording on, writes the notes into Orbit Notes.
 - **You can't find your phone, or your earbuds.** Ring the phone from any PC and see where it was last. Walk off
   without your earbuds and every device tells you where they were.
@@ -164,7 +164,8 @@ The Mac app is the same agent as on Windows, but it is limited, and nobody has t
 - Media control works with Music and Spotify only. The Wi-Fi name is blank on macOS 14.4+.
 - Phone-as-microphone, remote mic and the audio links between the phone and the Mac are built but not yet tried on a
   real Mac; the microphone ones need BlackHole, a free virtual cable you install yourself.
-- No voice commands, Ask Claude by voice, meeting answers or meeting recording: these are Windows only for now.
+- Voice commands, Ask Claude, meeting answers and meeting recording are built for the Mac but not yet tried on one.
+  A call is noticed by itself only on macOS 14.2+, and a Mac saves no screenshots of the meeting window.
   The island's clock (*Show the time*) is built for the Mac but not yet tried on one.
 - Screen view and control of the Mac use an API Apple has retired, so a future macOS may break them.
 

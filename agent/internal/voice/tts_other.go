@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//go:build !windows
+//go:build !windows && !darwin
 
 package voice
 
-// The natural voice runs on Windows only.
+// The natural voice runs on Windows and macOS only.
 
 const NaturalSpeakers = 10
 

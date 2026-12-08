@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//go:build !windows
+//go:build !windows && !darwin
 
 package voice
 
 import "errors"
 
-// Voice commands run on Windows only.
+// Voice commands run on Windows and macOS only.
 
-var errUnsupported = errors.New("voice commands need Windows")
+var errUnsupported = errors.New("voice commands need Windows or a Mac")
 
 func Supported() bool { return false }
 

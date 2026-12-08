@@ -70,11 +70,22 @@ don't depend on the computer and work the same with a Mac.
   or Loopback work too), made the default microphone while it plays. Orbit never installs a driver
 
 ## Voice, Ask Claude and meetings
-- ❌ Voice commands, Ask Claude (read aloud or not) and meetings: not built for the Mac. Possible: the speech runtime
-  (sherpa-onnx) ships macOS libraries that Orbit could load like the system frameworks (purego, no cgo), the
-  microphone through Core Audio, answers read aloud by macOS's own voice, Claude Code run as on Windows; meetings
-  would also need what the Mac plays (ScreenCaptureKit audio, Screen Recording permission). Each needs a run on a real
-  Mac first (microphone permission and `NSMicrophoneUsageDescription`, library signing under the hardened runtime)
+- ⚠️ Voice commands ("Orbit, pause", wake word "Orbit", the microphone chosen in Settings, never the default device):
+  built, not yet tried on a real Mac. The speech runtime (sherpa-onnx 2.0.3 for the Mac's processor, 9–10 MB) is
+  downloaded on first use with the speech models, checked by SHA-256, into `~/Library/Application Support/Orbit/data/voice`;
+  macOS asks for the Microphone the first time. Commands an action macOS lacks are refused as on any Mac
+- ⚠️ Speech models (Light, Heavy, Whisper distil / turbo / large): built, not yet tried on a real Mac; the same files
+  as on Windows. How fast each reads on Apple silicon or Intel hasn't been measured
+- ⚠️ Ask Claude, read aloud or not: built, not yet tried on a real Mac. Finds Claude Code on the PATH, in
+  `~/.local/bin`, `~/.claude/local`, Homebrew's folders or `~/.npm-global/bin`. Answers are read by macOS's own voices
+  (`say`; Settings lists them as "Mac voice") or by the natural voice
+- ⚠️ Meetings ("Orbit, start meeting", "Orbit, answer that", the hotkey): built, not yet tried on a real Mac. What the
+  Mac plays is heard through ScreenCaptureKit (Screen & System Audio Recording); without that permission the meeting
+  goes on with the microphone alone
+- ⚠️ A call starts a meeting (Ask / Start by itself): built, not yet tried on a real Mac; macOS 14.2 or newer (Core
+  Audio tells which apps record). On 14.0–14.1 calls aren't noticed: start the meeting by hand
+- ⚠️ Recording meetings: audio, transcript and Claude's notes as on Windows, built, not yet tried on a real Mac. No
+  screenshots of the meeting window on a Mac (not built)
 
 ## Phone ↔ PC media links
 - ⚠️ A phone's screen on the Mac (over adb): the same code as Windows, with adb from Homebrew or the Android SDK;

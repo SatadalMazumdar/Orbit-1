@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//go:build !windows
+//go:build !windows && !darwin
 
 package claudecode
 
 import "context"
 
-// Asking Claude is Windows only (proc_windows.go).
+// Asking Claude runs on Windows and macOS only (proc.go).
 
-// Proc is one Claude Code process (Windows only).
+// Proc is one Claude Code process (Windows and macOS only).
 type Proc struct{}
 
 func Find() (string, error)              { return "", ErrUnsupported }

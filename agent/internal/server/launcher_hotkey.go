@@ -11,8 +11,7 @@ import "time"
 // answer asked for goes on), and so does each press within hotkeyTwice of the one before, so a third closes it again.
 // While a call is offered with "Meeting detected" (voice_call.go, callAskFor) a press starts its meeting instead, as
 // Start does, and the same two quick presses open the launcher. With no meeting and no offer, or the setting off,
-// every press opens the launcher as always. Meetings are Windows only, so on macOS the hotkey always opens the
-// launcher.
+// every press opens the launcher as always.
 
 const hotkeyTwice = 2 * time.Second
 

@@ -42,8 +42,8 @@ var sck struct {
 	bufferList func(sbuf uintptr, sizeOut *uintptr, list unsafe.Pointer, size uintptr, bbsa, bbma uintptr, flags uint32, block *uintptr) int32
 	cfRelease  func(cf uintptr)
 
-	mu  sync.Mutex
-	cur *scLoop // the running capture (one at a time; a new one replaces it)
+	mu   sync.Mutex
+	live map[cocoa.ID]*scLoop // the running captures by output object: a meeting's and the phone's can run at once
 }
 
 var scQueueLabel = []byte("orbit.audio.loopback\x00")
@@ -102,10 +102,7 @@ type scLoop struct {
 func scLoopOf(out cocoa.ID) *scLoop {
 	sck.mu.Lock()
 	defer sck.mu.Unlock()
-	if sck.cur != nil && sck.cur.out == out {
-		return sck.cur
-	}
-	return nil
+	return sck.live[out]
 }
 
 // nsError is an NSError's description ("" for nil).
@@ -165,12 +162,11 @@ func StartLoopback(onPCM func([]byte)) (Stream, error) {
 	})
 	if startErr == nil {
 		sck.mu.Lock()
-		old := sck.cur
-		sck.cur = l
-		sck.mu.Unlock()
-		if old != nil {
-			old.Stop()
+		if sck.live == nil {
+			sck.live = map[cocoa.ID]*scLoop{}
 		}
+		sck.live[l.out] = l
+		sck.mu.Unlock()
 		startErr = scCall(l.stream, "startCaptureWithCompletionHandler:")
 	}
 	if startErr != nil {
@@ -241,8 +237,8 @@ func scCall(stream cocoa.ID, sel string) error {
 func (l *scLoop) Stop() {
 	l.stopOnce.Do(func() {
 		sck.mu.Lock()
-		if sck.cur == l {
-			sck.cur = nil
+		if sck.live[l.out] == l {
+			delete(sck.live, l.out)
 		}
 		sck.mu.Unlock()
 		if l.stream != 0 {

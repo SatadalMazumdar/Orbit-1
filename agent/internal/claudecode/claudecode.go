@@ -18,8 +18,8 @@ import (
 	"strings"
 )
 
-// ErrUnsupported: asking Claude needs Windows.
-var ErrUnsupported = errors.New("asking Claude needs Windows")
+// ErrUnsupported: asking Claude needs Windows or a Mac.
+var ErrUnsupported = errors.New("asking Claude needs Windows or a Mac")
 
 // ErrNotFound: Claude Code isn't installed on this PC (or not where Orbit looks).
 var ErrNotFound = errors.New("Claude Code isn't installed on this PC")

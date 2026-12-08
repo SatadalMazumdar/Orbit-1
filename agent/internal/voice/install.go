@@ -26,8 +26,8 @@ import (
 // answers (PROTOCOL 49.7) and the bigger speech models of the catalogue (Models, PROTOCOL 49.1) are downloads of their
 // own, only on the user's request; they share the runtime.
 //
-//	runtime: sherpa-onnx 2.0.3 for Windows x64 (Apache-2.0) with ONNX Runtime (MIT): two DLLs, the build with speech
-//	         generation (one runtime for listening and speaking)
+//	runtime: sherpa-onnx 2.0.3 for Windows x64, or for the Mac's processor (Apache-2.0), with ONNX Runtime (MIT): two
+//	         DLLs or dylibs, the build with speech generation (one runtime for listening and speaking; runtimes.go)
 //	speech:  NVIDIA Parakeet TDT-CTC 110M, English, 8-bit (CC-BY-4.0), sherpa-onnx's export, ~130 MB unpacked
 //	vad:     Silero VAD v5 (MIT), 2 MB
 //	natural: Supertonic 3, 8-bit (model OpenRAIL-M, code MIT; Supertone Inc.), sherpa-onnx's export, ten voices,
@@ -55,18 +55,6 @@ const (
 )
 
 var (
-	runtimePkg = pkg{
-		name:   "sherpa-onnx-2.0.3-tts",
-		url:    releases + "v2.0.3/sherpa-onnx-v2.0.3-win-x64-shared-MT-Release-lib.tar.bz2",
-		sha256: "61a0b0371b54554c65068f994c83de482e78928fa9d0b7dfb7c35a451595e7fb",
-		size:   8_551_938,
-		keep: func(name string) string {
-			if b := path.Base(name); slices.Contains(RuntimeDLLs, b) && path.Base(path.Dir(name)) == "lib" {
-				return b
-			}
-			return ""
-		},
-	}
 	speechPkg = pkg{
 		name:   "parakeet-tdt-ctc-110m-en-int8",
 		url:    releases + "asr-models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2",
@@ -236,9 +224,6 @@ func (m Model) DownloadSize(dir string) int64 {
 	}
 	return runtimePkg.size + m.pkg.size
 }
-
-// RuntimeDLLs are the runtime's DLLs in load order (dependencies first).
-var RuntimeDLLs = []string{"onnxruntime.dll", "sherpa-onnx-c-api.dll"}
 
 // legacy are folders of engines and runtimes Orbit used before these (never released); Install and Remove clear
 // them. sherpa-onnx-2.0.3 is the runtime without speech generation.
@@ -483,6 +468,7 @@ func unpack(file, dest string, p pkg) error {
 		return err
 	}
 	ok = true
+	clearQuarantine(dest)
 	return nil
 }
 

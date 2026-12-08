@@ -1,28 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//go:build windows
+//go:build windows || darwin
 
 package voice
 
 import (
 	"errors"
 	"fmt"
-	"math"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"unsafe"
-
-	"golang.org/x/sys/windows"
 )
 
-// The sherpa-onnx C API (c-api.h, v2.0.3), called through its DLL (no cgo). The version is pinned by the download's
+// The sherpa-onnx C API (c-api.h, v2.0.3), called through its library (no cgo): the DLLs on Windows
+// (sherpa_dll_windows.go), the dylibs on a Mac (sherpa_dylib_darwin.go). The version is pinned by the download's
 // SHA-256 (install.go), so the struct layouts below can't drift: they were read off c-api.h with a C compiler's
-// offsetof. On x64 Windows the first four arguments go in RCX/RDX/R8/R9 or XMM0-3 by position; Go's syscall copies
-// each integer register into the matching XMM register too, so a float32 passed as its bits in the second slot
-// arrives in XMM1 as the API expects.
+// offsetof. The structs hold only pointers, int32 and float, so the offsets are the same on Windows x64 and on a
+// Mac's arm64 and x86-64 (checked against the same header with an LP64 compiler).
 
 var sherpa struct {
 	once sync.Once
@@ -39,7 +35,7 @@ var sherpaFuncs = []string{
 	"SherpaOnnxVoiceActivityDetectorAcceptWaveform", "SherpaOnnxVoiceActivityDetectorEmpty",
 	"SherpaOnnxVoiceActivityDetectorDetected", "SherpaOnnxVoiceActivityDetectorPop",
 	"SherpaOnnxVoiceActivityDetectorReset",
-	// speech generation (the natural voice, tts_windows.go)
+	// speech generation (the natural voice, tts.go)
 	"SherpaOnnxCreateOfflineTts", "SherpaOnnxDestroyOfflineTts", "SherpaOnnxOfflineTtsSampleRate",
 	"SherpaOnnxOfflineTtsNumSpeakers", "SherpaOnnxOfflineTtsGenerateWithConfig", "SherpaOnnxDestroyOfflineTtsGeneratedAudio",
 }
@@ -47,39 +43,14 @@ var sherpaFuncs = []string{
 // Supported reports whether this build can run the models.
 func Supported() bool { return true }
 
-// loadRuntime loads the runtime's DLLs from dir, once for the process: listening (Load) and the natural voice
-// (LoadTTS) share it. A later call with another folder gets the first one's DLLs.
-func loadRuntime(dir string) error {
-	sherpa.once.Do(func() {
-		// the DLL's own folder first: Windows ships an older onnxruntime.dll in System32
-		const flags = windows.LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | windows.LOAD_LIBRARY_SEARCH_SYSTEM32
-		var h windows.Handle
-		for _, name := range RuntimeDLLs {
-			var err error
-			if h, err = windows.LoadLibraryEx(filepath.Join(dir, name), 0, flags); err != nil {
-				sherpa.err = fmt.Errorf("load %s: %w", name, err)
-				return
-			}
-		}
-		sherpa.fn = map[string]uintptr{}
-		for _, f := range sherpaFuncs {
-			p, err := windows.GetProcAddress(h, f)
-			if err != nil {
-				sherpa.err = fmt.Errorf("%s has no %s", RuntimeDLLs[len(RuntimeDLLs)-1], f)
-				return
-			}
-			sherpa.fn[f] = p
-		}
-	})
-	return sherpa.err
+// goString copies the C string at p (not Go-managed).
+func goString(p *byte) string {
+	n := 0
+	for *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 {
+		n++
+	}
+	return string(unsafe.Slice(p, n))
 }
-
-func call(name string, args ...uintptr) uintptr {
-	r, _, _ := syscall.SyscallN(sherpa.fn[name], args...)
-	return r
-}
-
-func cstr(s string) (*byte, error) { return windows.BytePtrFromString(s) }
 
 // at is the C memory at p+off (not Go-managed).
 func at(p uintptr, off uintptr) unsafe.Pointer {
@@ -285,7 +256,7 @@ func (e *Engine) read(samples []float32) (string, error) {
 	if text == nil {
 		return "", nil
 	}
-	return strings.TrimSpace(windows.BytePtrToString(text)), nil
+	return strings.TrimSpace(goString(text)), nil
 }
 
 // Close frees the model (after its detectors).
@@ -316,7 +287,7 @@ func (e *Engine) NewVAD() (*VAD, error) {
 	cfg.silero.threshold, cfg.silero.minSilence, cfg.silero.minSpeech = vadThreshold, vadMinSilence, vadMinSpeech
 	cfg.silero.window, cfg.silero.maxSpeech = vadWindow, vadMaxSpeech
 	cfg.sampleRate, cfg.numThreads, cfg.provider = Rate, 1, cpu
-	h := call("SherpaOnnxCreateVoiceActivityDetector", uintptr(unsafe.Pointer(&cfg)), uintptr(math.Float32bits(vadBuffer)))
+	h := createVAD(unsafe.Pointer(&cfg), vadBuffer)
 	runtime.KeepAlive(&cfg)
 	runtime.KeepAlive(model)
 	runtime.KeepAlive(cpu)

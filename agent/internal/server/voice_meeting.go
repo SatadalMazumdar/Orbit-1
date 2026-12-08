@@ -19,7 +19,7 @@ import (
 	"orbit/internal/voice"
 )
 
-// Listening to a meeting (PROTOCOL 49.8, Windows). While the owner is in a meeting Orbit keeps a transcript of it,
+// Listening to a meeting (PROTOCOL 49.8). While the owner is in a meeting Orbit keeps a transcript of it,
 // made on this PC by its own speech model: the voice microphone is "Me" (fed from the listener, voice.go, which keeps
 // running commands as before) and what the PC plays (WASAPI loopback, down to 16 kHz mono) is "Them". Each source has
 // its own voice detector and is cut into stretches (voice.Cutter); one worker reads them in order with the chosen
@@ -69,7 +69,7 @@ func (v *voiceState) meetPillNow() *platform.IslandMini {
 	return meetPill
 }
 
-var errMeetWindows = errors.New("listening to a meeting needs Windows")
+var errMeetWindows = errors.New("listening to a meeting needs Windows or a Mac")
 
 // The instructions that go with a meeting's words (on stdin, as the question; meetLook is filled with where to look).
 const (

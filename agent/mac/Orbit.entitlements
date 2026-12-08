@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Hardened runtime exceptions for Orbit.app (agent/mac/sign.sh). Apple Events: Orbit drives Music, Spotify
-     and System Events. Audio input: this Mac's microphone as a remote mic (macOS still asks the user). Nothing
-     else: Orbit is pure Go, loads only Apple's own frameworks (dlopen via purego), has no JIT and no unsigned
-     executable memory. -->
+     and System Events. Audio input: voice commands, meetings and this Mac's microphone as a remote mic (macOS still
+     asks the user). Library validation off: voice commands load the speech runtime (sherpa-onnx and ONNX Runtime,
+     two dylibs) that Orbit downloads when they are turned on, checked against a pinned SHA-256; they are only
+     ad-hoc signed, not by Orbit's team. Nothing else: Orbit is pure Go, loads only Apple's own frameworks and that
+     runtime (dlopen via purego), has no JIT and no unsigned executable memory. -->
 <plist version="1.0">
 <dict>
 	<key>com.apple.security.automation.apple-events</key>
 	<true/>
 	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<key>com.apple.security.cs.disable-library-validation</key>
 	<true/>
 </dict>
 </plist>

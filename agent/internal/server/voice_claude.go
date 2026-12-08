@@ -17,7 +17,7 @@ import (
 	"orbit/internal/platform"
 )
 
-// Asking Claude by voice (PROTOCOL 49.7, Windows): "Orbit, ask Claude …" is dictation (voice.Session); the
+// Asking Claude by voice (PROTOCOL 49.7): "Orbit, ask Claude …" is dictation (voice.Session); the
 // question, as text, goes to Claude Code running headless on this PC (claudecode), and the answer streams onto the
 // island's answer card. One Claude Code process is one conversation: it starts as soon as "ask Claude" is heard,
 // stays for follow-ups (asked without "Orbit" for a few seconds after an answer, with config voice.claude.followUp),

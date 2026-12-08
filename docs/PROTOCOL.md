@@ -3473,7 +3473,7 @@ API:
   (Settings → Screen sharing)` while it isn't on and set up. A running stream is handed over (the session stays) so
   the viewer's next stream captures the other way; input switches at once.
 
-## 49. Voice commands (v5.0, Windows)
+## 49. Voice commands (v5.0, Windows and macOS)
 
 Orbit's own voice assistant, replacing the Home Assistant bridge (30). Off by default; this PC's dashboard only.
 
@@ -3486,6 +3486,7 @@ and keeps only the files used, under `<data dir>/voice/`:
 | Folder | What | License |
 |---|---|---|
 | `sherpa-onnx-2.0.3-tts` | the runtime: `sherpa-onnx-c-api.dll` and `onnxruntime.dll` (Windows x64), the build with speech generation (`sherpa-onnx-v2.0.3-win-x64-shared-MT-Release-lib.tar.bz2`, SHA-256 `61a0b0371b54554c65068f994c83de482e78928fa9d0b7dfb7c35a451595e7fb`) | Apache-2.0, MIT |
+| `sherpa-onnx-2.0.3-macos-arm64`, `sherpa-onnx-2.0.3-macos-x64` | the runtime on a Mac, for its processor: `libsherpa-onnx-c-api.dylib` and `libonnxruntime.dylib`, the same version and build (`sherpa-onnx-v2.0.3-osx-arm64-shared-lib.tar.bz2`, 8,997,173 bytes, SHA-256 `632ea83f617d9995f01a889cc61f19579e64b0964f67e84a3526a94a049d0c70`; `sherpa-onnx-v2.0.3-osx-x64-shared-lib.tar.bz2`, 10,281,635 bytes, SHA-256 `eb9aaf3fcad6d81d38425356dacaaddc507516c8f8b222128d0f473c5199ca2a`) | Apache-2.0, MIT |
 | `parakeet-tdt-ctc-110m-en-int8` | the speech model: NVIDIA Parakeet TDT-CTC 110M, English, 8-bit (`model.int8.onnx`, `tokens.txt`) | CC-BY-4.0 |
 | `silero-vad-5` | the voice detector: Silero VAD v5 (`silero_vad.onnx`) | MIT |
 
@@ -3493,8 +3494,12 @@ About 115 MB to download, 150 MB on disk. The runtime is called in-process throu
 with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32`, no cgo; the config structs' layouts are
 those of c-api.h v2.0.3, which the hash pins). It is loaded once per process and shared by listening and the natural
 voice (49.7), so there is one copy of each DLL on disk and in memory; removing either keeps it while the other is
-installed. The folder of the earlier runtime without speech generation (`sherpa-onnx-2.0.3`, never released) is
-deleted by any install or remove. Nothing else is ever downloaded (the natural voice only on request, 49.7) and
+installed. On a Mac the dylibs are opened the same way with `dlopen` (purego, no cgo; ONNX Runtime first), the one
+call with a float argument (the voice detector's buffer length) through a bound function so it goes in a float
+register. They are ad-hoc signed by their makers, so the app's hardened runtime has library validation off
+(`com.apple.security.cs.disable-library-validation`, `agent/mac/Orbit.entitlements`), and macOS's quarantine mark is
+removed from them, only ever from the files Orbit just downloaded and checked. The folder of the earlier runtime
+without speech generation (`sherpa-onnx-2.0.3`, never released) is deleted by any install or remove. Nothing else is ever downloaded (the natural voice only on request, 49.7) and
 recognition never goes online.
 
 Cost while on (measured on Windows, i7-13700KF): the loaded model adds about 300 MB of working set. The voice
@@ -3558,7 +3563,7 @@ written.
 Config `voice` = `{enabled, mic, micName, aliases[], allowSleep, mid, off[], custom[], model, meeting{auto, autoOff, hotkeyOff,
 instructions, record, askOff, consent, keepDays}}` (`model`: 49.1; `meeting`: 49.8 and 49.9, both switches on while unset,
 `auto` ask, recording off). All of `voice` is off in a fresh config, and so are asking Claude, meetings and recording. `mic` is a WASAPI capture endpoint
-id and is required to turn voice on: only that microphone is captured (16 kHz mono PCM16, `audio.StartCapture`). A
+id (on a Mac a Core Audio device's, recorded through an Audio Queue) and is required to turn voice on: only that microphone is captured (16 kHz mono PCM16, `audio.StartCapture`). A
 missing microphone is retried every 5 s; Orbit never falls back to the default device, so earbuds or a headset that
 connect don't start it listening elsewhere.
 
@@ -3630,7 +3635,7 @@ recorded.
 | Method | Path | |
 |---|---|---|
 | GET | `/api/voice` | config + `status` {supported, installed, installing, progress, listening, micMissing, error, last} + `commands` + `prompts` + `downloadBytes` + `model` (an id of 49.1's catalogue, chosen) + `models` [{id, name, kind, line, licence, downloadBytes, memoryBytes, installed, installing, progress?, error?, chosen, loaded, note?}] + `heavy` {installed, installing, progress?, error?, downloadBytes, loaded, note?} (`heavy`'s entry, for older dashboards) |
-| PUT | `/api/voice` | `{enabled?, mic?, micName?, allowSleep?, mid?, off?, aliases?, model?, meeting?}`; 400 without a microphone, for an unknown one, off Windows, or for a model not in the catalogue |
+| PUT | `/api/voice` | `{enabled?, mic?, micName?, allowSleep?, mid?, off?, aliases?, model?, meeting?}`; 400 without a microphone, for an unknown one, off Windows and macOS, or for a model not in the catalogue |
 | POST / DELETE | `/api/voice/install` | download (202, progress in status) / delete the models (turns voice off) |
 | POST | `/api/voice/sample` | one training sentence → `{heard[], intent}` (the model's readings, the best first) |
 | POST | `/api/voice/learn` | `{samples:[{prompt, heard[]}]}` → `{aliases}` (saved) |
@@ -3688,7 +3693,10 @@ answer card away ("Stopped"); otherwise "stop" keeps its meaning. A question ask
 it.
 
 **Claude Code.** Found on the `PATH`, else `%APPDATA%\npm\claude.cmd`, else `%USERPROFILE%\.local\bin\claude.exe`;
-an npm shim gives way to the `claude.exe` in its package so no `cmd.exe` sits in between. Never WSL. Settings shows
+an npm shim gives way to the `claude.exe` in its package so no `cmd.exe` sits in between. Never WSL. On a Mac: the
+`PATH`, else `~/.local/bin/claude`, `~/.claude/local/claude`, `/opt/homebrew/bin/claude`, `/usr/local/bin/claude`,
+`~/.npm-global/bin/claude`; it runs with its own folder and Homebrew's added to its `PATH` (an app opened from the
+Finder has only the system's, and the npm install needs `node`). Settings shows
 `claude --version`. One process is one conversation: it starts as soon as "ask Claude" is heard (while the question
 is still being said), is asked each question on stdin and keeps the conversation for follow-ups. It ends after 5 min
 without a question, when asking (or voice) is turned off or its folder or model changes, when it crashes (the next
@@ -3706,7 +3714,8 @@ claude -p --input-format stream-json --output-format stream-json --verbose --inc
 Read,Glob,Grep` instead: no web).
 
 in `dir`, with no console window (`CREATE_NO_WINDOW`), in a job object that kills the whole process tree when Orbit
-ends it. What was said only ever goes on stdin (`{"type":"user","message":{"role":"user","content":"…"}}`); the
+ends it (on a Mac: a process group of its own, killed as a whole; should Orbit go away first, its stdin ends and it
+stops). What was said only ever goes on stdin (`{"type":"user","message":{"role":"user","content":"…"}}`); the
 arguments are fixed strings, the checked model name, the prompt file's path and, when the Orbit Notes vault folder
 exists and isn't inside `dir`, that folder's absolute path as `--add-dir` (an extra folder it may read, nothing more;
 it ends the conversation when the vault folder changes). Claude Code can only read files
@@ -3728,13 +3737,19 @@ missing, not signed in, a timeout) show on the pill for 4 s.
 Each question is one entry in `status.recent` (`intent: "claude"`, the answer's first 200 characters) and one log
 line (`voice: asked Claude "…": answered in 2.1s` / `failed: …` / `cancelled`). Nothing else of it is kept or logged.
 
-**Reading answers aloud** (`speak`, Windows). Two engines behind one small interface (`internal/speak`), both in
-Orbit's process, on the default playback device; Orbit changes no volume or other audio setting.
+**Reading answers aloud** (`speak`, Windows and macOS). Two engines behind one small interface (`internal/speak`), on
+the default playback device; Orbit changes no volume or other audio setting. On a Mac the system's engine is macOS's
+own voices (*Mac voice* in Settings, config `speakEngine` still `windows`).
 
 - *Windows voice* (the default): Windows' own SAPI 5 (`ISpVoice`, `sapi.dll`). Its voice object lives on one OS
   thread of its own (COM's multithreaded apartment there). Sentences are queued with `Speak(SPF_ASYNC |
   SPF_IS_NOT_XML)`: always plain text, so markup in an answer can't change the voice, the speed or play a file; Stop
   is `SPF_PURGEBEFORESPEAK`.
+- *Mac voice*: `/usr/bin/say`, the text on its standard input (never an argument), `-v <voice>` (`speakVoice` is the
+  voice's name as `say -v ?` lists it; empty: the Mac's default voice) and, when the speed isn't 0, `-r <words a
+  minute>`: 185 × 1.7^(step/5) faster and × 0.6^(−step/5) slower, like the SAPI steps. What is queued while it
+  speaks is read in one go next; Stop kills the process. Chosen over AVSpeechSynthesizer for the same voices with no
+  run loop to depend on.
 - *Natural voice*: Supertonic 3 (Supertone Inc.; model OpenRAIL-M, code MIT), an offline neural voice with ten
   voices (`F1`…`F5` female, `M1`…`M5` male: speaker ids 0–9), through sherpa-onnx's speech generation in the shared
   runtime (49.1). Not part of Orbit and not fetched with the listening models: Settings' *Install* downloads
@@ -3747,7 +3762,7 @@ Orbit's process, on the default playback device; Orbit changes no volume or othe
   when reading aloud, asking or voice is turned off, when the engine is switched, when it's removed and when Orbit
   stops. A worker makes one sentence at a time (`SherpaOnnxOfflineTtsGenerateWithConfig`, 8 steps, `{"lang":
   "en"}`; about a fifth of the sentence's length on an i7-13700KF) and queues it on the playback device (winmm
-  `waveOut`, `WAVE_MAPPER`, 16-bit mono at 44.1 kHz) behind the one playing, so the next sentence is made while one
+  `waveOut`, `WAVE_MAPPER`, 16-bit mono at 44.1 kHz; on a Mac an Audio Queue on the default output) behind the one playing, so the next sentence is made while one
   plays and they follow without a gap. The device is opened for the first sentence and closed once everything has
   been heard. Stop is `waveOutReset` (sound cut at once, everything queued dropped); a sentence being made then is
   thrown away when it's done. The speed steps map to the model's speed as 1.5^(step/5) faster and 0.75^(−step/5)
@@ -3782,15 +3797,15 @@ done, not when the text is. Nothing changes for commands while nothing is read.
 | Method | Path | |
 |---|---|---|
 | GET | `/api/voice` | also `claude` {enabled, dir, home, followUp, model, found, version, speak, speakVoice, speakRate, voices[{id, name, lang}], speakEngine, naturalVoice, natural{installed, installing, progress?, error?, downloadBytes, voices[{id, name, lang}]}} (`home`: the folder an empty `dir` means; `found`, `version`: Claude Code on this PC; `voices`: the SAPI voices installed; `natural.downloadBytes`: what *Install* fetches, the runtime included if it's missing) |
-| PUT | `/api/voice` | also `claude` {enabled?, dir?, followUp?, model?, speak?, speakVoice?, speakRate?, speakEngine?, naturalVoice?}; 400 when `dir` isn't an existing absolute folder, for a model name that isn't one, a voice that isn't installed, a speed outside -5…5, an engine other than `windows`/`natural`, `natural` while it isn't installed, a natural voice id that isn't one, or turning asking on off Windows (other fields save anyway) |
-| POST | `/api/voice/claude/say` | reads a short fixed test sentence aloud with the chosen engine, voice and speed (Settings' *Test*); 400 off Windows; 500 when the natural voice is chosen and can't be loaded (with why) |
-| POST | `/api/voice/natural/install` | 202: downloads the natural voice in the background (progress in GET's `claude.natural`); 400 off Windows |
+| PUT | `/api/voice` | also `claude` {enabled?, dir?, followUp?, model?, speak?, speakVoice?, speakRate?, speakEngine?, naturalVoice?}; 400 when `dir` isn't an existing absolute folder, for a model name that isn't one, a voice that isn't installed, a speed outside -5…5, an engine other than `windows`/`natural`, `natural` while it isn't installed, a natural voice id that isn't one, or turning asking on off Windows and macOS (other fields save anyway) |
+| POST | `/api/voice/claude/say` | reads a short fixed test sentence aloud with the chosen engine, voice and speed (Settings' *Test*); 400 off Windows and macOS; 500 when the natural voice is chosen and can't be loaded (with why) |
+| POST | `/api/voice/natural/install` | 202: downloads the natural voice in the background (progress in GET's `claude.natural`); 400 off Windows and macOS |
 | DELETE | `/api/voice/natural/install` | deletes it (the Windows voice reads from then on; the loaded voice is freed first); 409 while it downloads |
 
 ### 49.8 Meetings
 
-Orbit can follow a meeting the owner is in and, when asked, suggest what to say. Windows only (elsewhere the API
-answers 400 and Settings doesn't show it); never on after a restart: it is started each time, by hand or, with the
+Orbit can follow a meeting the owner is in and, when asked, suggest what to say. Windows and macOS (elsewhere the
+API answers 400 and Settings doesn't show it); never on after a restart: it is started each time, by hand or, with the
 setting on, when a call starts (below).
 
 **Starting and stopping.** "Orbit, start meeting" (also "start the meeting", "meeting mode on"), Settings' *Listen to
@@ -3817,7 +3832,13 @@ Skype, Telegram, Signal, and browsers for calls on the web (Chrome, Edge, Firefo
 counted (`callIgnore`): dictation and voice typing (Wispr Flow holds the microphone all the time; superwhisper, Windows
 voice typing and Voice Access, Dragon), Orbit, OBS and `audiodg`. A call app that held a microphone for 15 s, seen on
 every look with no gap longer than 3 s, is a call (a burst of dictation in a browser isn't one); its call ends when it
-let go of the microphone for 30 s.
+let go of the microphone for 30 s. On a Mac (macOS 14.2 and later) the list is Core Audio's process objects
+(`kAudioHardwarePropertyProcessObjectList`), those recording now (`kAudioProcessPropertyIsRunningInput`) with their
+process id and bundle ID (`agent/internal/audio/micusers_darwin.go`): from any input device, needing no permission,
+opening nothing. Call apps are matched by bundle ID, an app's helpers (`com.google.Chrome.helper`) counting as the
+app (`bundleApps`, `agent/internal/server/voice_call_mac.go`): the same apps, FaceTime, and Safari (WebKit's GPU
+process, `com.apple.WebKit.GPU`, records for every WebKit app). Before 14.2 there is no such list: no call is noticed,
+and a meeting is started by hand.
 
 **Ask.** When a call starts and no meeting is on, nothing is listened to, written down or recorded: the island shows
 `{id:"voice-meeting", icon:"mic", title:"Meeting detected", text:"Press Alt+Space to listen", sticky}` with **Not
@@ -3846,7 +3867,8 @@ after a look that missed (the PC was busy); a program on the call list that reco
 **Two sources.** The voice microphone is *Me*: the listener (49.2) hands each piece of audio to the meeting after its
 own session, so commands keep working exactly as before. What the PC plays is *Them*: WASAPI loopback on the default
 playback device (`audio.StartLoopback`, 48 kHz stereo PCM16, averaged to 16 kHz mono: each sample the mean of three
-frames of both channels). Both are on one clock, samples since the meeting started: the PC's sound is taken every
+frames of both channels); on a Mac ScreenCaptureKit's audio of the whole Mac, Orbit's own sound left out (Screen &
+System Audio Recording; a meeting's capture and the Mac's sound on the phone, 29, run side by side). Both are on one clock, samples since the meeting started: the PC's sound is taken every
 100 ms, 200 ms behind real time, with silence wherever nothing was captured (at most 1 s is queued), and a gap of
 more than 0.5 s in the microphone (it went away) is filled with silence. Without a playback device, or when loopback
 fails or stops, the meeting goes on with the microphone alone and says so (`sound:false`, Settings: "Listening:
@@ -3939,9 +3961,9 @@ only that excerpt, to Claude Code; and for a recorded meeting's notes (49.9).
 |---|---|---|
 | GET | `/api/voice` | also `meeting` {supported, auto (calls are watched for: `autoMode` isn't `off`), autoMode (`off`, `ask` or `start`), hotkey (the hotkey answers), hotkeyName ("" when no hotkey is registered), on, call? (the app whose call started it), reading? (the model reading now), sound, note?, since?, lines, dropped}; the model and the downloads are `model` and `models` (49.5; a model's `downloadBytes`: what *Download* fetches, the runtime included if it's missing) |
 | PUT | `/api/voice` | also `meeting` {autoMode?, auto?, hotkey?} (`autoMode`: `off`, `ask` or `start`, 400 otherwise, and it wins over `auto`; the older `auto`: `false` is `off`, `true` is `ask` unless `ask` or `start` is already chosen) and `model?` (49.1): an id of the catalogue (400 otherwise); a model may be chosen before it's installed (the light one reads until then); a meeting already on keeps its model |
-| POST | `/api/voice/meeting` | `{on}`: start or stop listening → GET's body; 400 without `on` or off Windows, 409 when voice is off or Orbit is paused |
-| POST | `/api/voice/meeting/answer` | 202 `{ok}`: asks Claude what to say (the answer on the island); 409 with why (above); 400 off Windows |
-| POST | `/api/voice/models/{id}/install` | 202: downloads that model in the background (progress in GET's `models`), one at a time (409 while another downloads); `light` is listening's own download (`/api/voice/install`); 404 for an id not in the catalogue, 400 off Windows |
+| POST | `/api/voice/meeting` | `{on}`: start or stop listening → GET's body; 400 without `on` or off Windows and macOS, 409 when voice is off or Orbit is paused |
+| POST | `/api/voice/meeting/answer` | 202 `{ok}`: asks Claude what to say (the answer on the island); 409 with why (above); 400 off Windows and macOS |
+| POST | `/api/voice/models/{id}/install` | 202: downloads that model in the background (progress in GET's `models`), one at a time (409 while another downloads); `light` is listening's own download (`/api/voice/install`); 404 for an id not in the catalogue, 400 off Windows and macOS |
 | DELETE | `/api/voice/models/{id}/install` | deletes it, the others stay (if it's chosen, the model goes back to `light`, so the listener lets go of it; the runtime stays while listening or the natural voice uses it); 409 while it downloads or while a meeting is read with it; 400 for `light` |
 | POST / DELETE | `/api/voice/heavy/install` | the same for `heavy` |
 
@@ -3949,7 +3971,7 @@ only that excerpt, to Claude Code; and for a recorded meeting's notes (49.9).
 
 Off by default: config `voice.meeting.record` (Settings → Voice commands → Recording → *Record meetings*). With it on,
 a meeting Orbit listens to (49.8; started by hand or by a call) is also recorded; one that started before it was
-turned on isn't. Windows only, like meetings. Code: `agent/internal/server/voice_record.go`, `voice_shots.go`,
+turned on isn't. Windows and macOS, like meetings (a Mac takes no screenshots). Code: `agent/internal/server/voice_record.go`, `voice_shots.go`,
 `voice_notes.go`.
 
 **Consent first.** When a recorded meeting starts, the island shows `{id:"voice-record", style:"answer", icon:"mic",
@@ -3994,7 +4016,7 @@ marker only, and deletes `audio-me.wav`, `audio-them.wav` and `shots/` of record
 start); the notes and the transcript stay. The meeting being recorded is never touched. It also names the audio files
 a crash left with their hidden names.
 
-**Screenshots.** Of the meeting window only, drawn on its own with `PrintWindow(PW_RENDERFULLCONTENT)` into a bitmap
+**Screenshots** (Windows; a Mac takes none, not built). Of the meeting window only, drawn on its own with `PrintWindow(PW_RENDERFULLCONTENT)` into a bitmap
 of the window's size (cropped to its visible frame; `platform.CaptureWindow`): never the screen or other windows,
 and nothing while it's minimised. The window: among the Alt+Tab windows (`platform.ListWindows`, Orbit's own left
 out) those whose program is the call's app (49.8's `callApps`; any call app for a meeting started by hand); for a

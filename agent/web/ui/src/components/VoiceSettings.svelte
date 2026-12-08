@@ -2,12 +2,12 @@
 <script lang="ts">
   // Settings → Voice commands (docs/PROTOCOL.md 49): "Orbit, pause" and friends, heard offline on this PC from the
   // one microphone picked here. The switch downloads the model the first time; "Teach Orbit your voice" asks for a
-  // few sentences and learns how this user's "Orbit" is heard. Windows only: hidden elsewhere.
+  // few sentences and learns how this user's "Orbit" is heard. Windows and macOS only: hidden elsewhere.
   import { onDestroy, onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { answerMeeting, claudeLine, CONSENT_MAX, COST, getMics, getVoice, hotkeyHint, installModel, installNatural,
     installVoice, INSTRUCTIONS_MAX, KEEP_DAYS, learnVoice, mb, meetLine, NATURAL_RAM, naturalLine, promptIntent, putVoice, quoted, rateLabel,
-    RECORD_HINT, recordLine, recordMeeting, sampleVoice, sayVoice, setMeeting, SPEAK_RATE, SYNC_WARNING,
+    recordHint, recordLine, recordMeeting, sampleVoice, sayVoice, setMeeting, SPEAK_RATE, SYNC_WARNING, systemVoice,
     modelCost, modelState, statusLine, uninstallModel, uninstallNatural, uninstallVoice, type Mic, type Sample, type SpeakEngine, type SpeechModel,
     type SpeechModelView, type VoicePatch, type VoiceSettings } from '../lib/voice';
   import HoldButton from './HoldButton.svelte';
@@ -158,17 +158,18 @@
     try { await sayVoice(); } catch (e) { toast((e as Error).message, { error: true }); } finally { setTimeout(() => (testing = false), 1500); }
   }
 
-  // The voice that reads answers: Windows' own, or the natural voice. Choosing the natural voice before it's
-  // downloaded only shows what it costs and its Install button (the agent refuses it until then); once the download
-  // is done it's saved as the choice.
+  // The voice that reads answers: the system's own (Windows', the Mac's) or the natural voice. Choosing the natural
+  // voice before it's downloaded only shows what it costs and its Install button (the agent refuses it until then);
+  // once the download is done it's saved as the choice.
   let engineDraft = $state<SpeakEngine | null>(null), wantNatural = $state(false);
+  const sysVoices = host.mac ? 'The Mac’s' : 'Windows’';
   const engine = $derived<SpeakEngine>(engineDraft ?? v?.claude.speakEngine ?? 'windows');
   const natStatus = $derived(v ? naturalLine(v.claude.natural) : { text: '', tone: '' as const });
   function pickEngine(e: SpeakEngine) {
     if (!v) return;
     if (e === 'natural' && !v.claude.natural.installed) { engineDraft = e; return; }
     engineDraft = null;
-    if (e !== v.claude.speakEngine) save({ claude: { speakEngine: e } }, e === 'natural' ? 'The natural voice reads answers' : 'Windows’ voice reads answers');
+    if (e !== v.claude.speakEngine) save({ claude: { speakEngine: e } }, e === 'natural' ? 'The natural voice reads answers' : `${sysVoices} voice reads answers`);
   }
   async function downloadNatural() {
     busy = true;
@@ -180,7 +181,7 @@
     if (v.claude.natural.installed) { engineDraft = null; save({ claude: { speakEngine: 'natural' } }, 'The natural voice reads answers. Try Test.'); }
   }
   async function removeNatural() {
-    if (!confirm('Delete the natural voice? Windows’ voice reads answers again; choosing the natural voice later downloads it again.')) return;
+    if (!confirm(`Delete the natural voice? ${sysVoices} voice reads answers again; choosing the natural voice later downloads it again.`)) return;
     busy = true;
     try { v = await uninstallNatural(); engineDraft = null; toast('Natural voice deleted'); } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
   }
@@ -375,7 +376,7 @@
       <div class="row" id="s-voice-claude-engine"><Icon name="sparkles" /><span class="grow">Voice
         <select class="input field" aria-label="Voice that reads answers" value={engine} disabled={busy || nat.installing}
           onchange={(e) => pickEngine((e.currentTarget as HTMLSelectElement).value as SpeakEngine)}>
-          <option value="windows">Windows voice</option>
+          <option value="windows">{systemVoice(host.mac)}</option>
           <option value="natural">Natural voice</option>
         </select></span></div>
       {#if engine === 'natural' && !nat.installed}
@@ -394,10 +395,10 @@
               {#each nat.voices as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
             </select></span></div>
         {:else if v.claude.voices.length > 1 || !voiceKnown}
-          <div class="row" id="s-voice-claude-voice"><Icon name="users" /><span class="grow">Windows voice
-            <select class="input field" aria-label="Windows voice that reads answers" value={v.claude.speakVoice} disabled={busy}
+          <div class="row" id="s-voice-claude-voice"><Icon name="users" /><span class="grow">{systemVoice(host.mac)}
+            <select class="input field" aria-label={`${systemVoice(host.mac)} that reads answers`} value={v.claude.speakVoice} disabled={busy}
               onchange={(e) => save({ claude: { speakVoice: (e.currentTarget as HTMLSelectElement).value } })}>
-              <option value="">Windows’ default voice</option>
+              <option value="">{host.mac ? 'The Mac’s default voice' : 'Windows’ default voice'}</option>
               {#if !voiceKnown}<option value={v.claude.speakVoice}>A voice that isn’t installed any more</option>{/if}
               {#each v.claude.voices as x (x.id)}<option value={x.id}>{x.name}{x.lang ? ` · ${x.lang}` : ''}</option>{/each}
             </select></span></div>
@@ -418,7 +419,7 @@
 
   <h3 class="label" id="s-voice-meeting">Meetings</h3>
   <div class="group">
-    <div class="row"><span class="grow"><small>Orbit can follow a meeting and suggest what to say. The transcript stays in memory on this PC and is dropped when the meeting ends, unless you turn on Record meetings below.</small></span></div>
+    <div class="row"><span class="grow"><small>Orbit can follow a meeting and suggest what to say. The transcript stays in memory on {host.here} and is dropped when the meeting ends, unless you turn on Record meetings below.</small></span></div>
     <div class="row" id="s-voice-meeting-auto"><Icon name="call" /><span class="grow">When a call starts<small>{meetAutoHint(v.meeting)}</small>
       <select class="input field" aria-label="When a call starts" value={meetAuto(v.meeting)} disabled={busy}
         onchange={(e) => save({ meeting: { autoMode: (e.currentTarget as HTMLSelectElement).value as MeetAuto } })}>
@@ -444,7 +445,7 @@
 
   <h3 class="label" id="s-voice-record">Recording</h3>
   <div class="group">
-    <div class="row" id="s-voice-record-on"><Icon name="film" /><span class="grow">Record meetings<small>{RECORD_HINT}</small></span>
+    <div class="row" id="s-voice-record-on"><Icon name="film" /><span class="grow">Record meetings<small>{recordHint(host.mac)}</small></span>
       <button type="button" class="switch" role="switch" aria-checked={v.meeting.record} aria-label="Record meetings" disabled={busy}
         onclick={() => v && save({ meeting: { record: !v.meeting.record } }, v.meeting.record ? 'Meetings aren’t recorded' : 'Meetings Orbit listens to are recorded')}></button></div>
     {#if v.meeting.record}
@@ -454,7 +455,7 @@
       <div class="row" id="s-voice-record-consent"><Icon name="message" /><span class="grow">Consent message<small>The island offers to copy it, to paste into the meeting’s chat. Recording other people usually needs their consent.</small>
         <textarea class="input field" rows="2" maxlength={CONSENT_MAX} value={v.meeting.consent || v.meeting.consentDefault} disabled={busy}
           aria-label="Consent message" onchange={saveConsent}></textarea></span></div>
-      <div class="row" id="s-voice-record-keep"><Icon name="trash" /><span class="grow">Delete recordings after<small>Audio and screenshots older than this are deleted; the notes and transcript stay.</small>
+      <div class="row" id="s-voice-record-keep"><Icon name="trash" /><span class="grow">Delete recordings after<small>{host.mac ? 'Audio' : 'Audio and screenshots'} older than this are deleted; the notes and transcript stay.</small>
         <select class="input field" aria-label="Delete recordings after" value={v.meeting.keepDays} disabled={busy}
           onchange={(e) => save({ meeting: { keepDays: Number((e.currentTarget as HTMLSelectElement).value) } })}>
           {#each KEEP_DAYS as k (k.days)}<option value={k.days}>{k.label}</option>{/each}

@@ -4,8 +4,8 @@ package platform
 
 // OSPerms reports the macOS privacy permissions Orbit uses: Accessibility (exact Lock, controlling this Mac from
 // another device), Screen Recording (viewing this Mac's screen, screenshots), Notifications, Automation of System
-// Events (shut down, restart, log out), Bluetooth (the link to your phone, the accessories list), Microphone (a
-// remote mic) and, from macOS 15, Local Network (which
+// Events (shut down, restart, log out), Bluetooth (the link to your phone, the accessories list), Microphone (voice
+// commands, meetings, a remote mic) and, from macOS 15, Local Network (which
 // macOS doesn't let Orbit read). Checking never shows a prompt. A permission the running macOS doesn't have
 // (Screen Recording before 10.15) counts as granted.
 func OSPerms() []OSPerm {
@@ -18,7 +18,7 @@ func OSPerms() []OSPerm {
 	out := []OSPerm{ax}
 	if loadCG() == nil {
 		sc := OSPerm{ID: "screen", Label: "Screen & System Audio Recording",
-			Why: "View this Mac’s screen, take screenshots and play its sound on your phone", Granted: cg.preflight == nil || cg.preflight()}
+			Why: "View this Mac’s screen, take screenshots, play its sound on your phone and hear meetings", Granted: cg.preflight == nil || cg.preflight()}
 		captureAsk.Lock()
 		asked := captureAsk.asked
 		captureAsk.Unlock()
@@ -33,7 +33,7 @@ func OSPerms() []OSPerm {
 	out = append(out,
 		osPerm("automation", "Automation: System Events", "Shut down, restart or log out this Mac from your other devices", automationPerm(), true),
 		osPerm("bluetooth", "Bluetooth", "Reach your phone over Bluetooth and show which accessories are connected", bluetoothPerm(), true),
-		osPerm("mic", "Microphone", "Use this Mac’s microphone as a remote mic on another computer", micPerm(), true))
+		osPerm("mic", "Microphone", "Hear voice commands and meetings, and use this Mac’s mic as a remote mic", micPerm(), true))
 	if localNetworkRow() {
 		out = append(out, osPerm("localnet", "Local Network", "Reach your phone over your home Wi-Fi and wake devices there. macOS doesn’t let Orbit check this one", permUnknown, true))
 	}

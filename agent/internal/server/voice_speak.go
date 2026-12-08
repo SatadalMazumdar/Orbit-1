@@ -18,11 +18,11 @@ import (
 	"orbit/internal/voice"
 )
 
-// Reading Claude's answers aloud (PROTOCOL 49.7, Windows): each finished sentence of an answer is queued on a speech
-// engine (speak) as it arrives, so the first is heard while the rest still streams. The engine is Windows' own
-// (SAPI) or, when chosen and installed, the natural voice (an offline neural voice, a download of its own); the
-// natural voice is loaded when "ask Claude" is heard and freed when the conversation ends, and if it can't be loaded
-// the Windows voice reads instead. Only the first talkMax characters are read; the rest stays on the card. The voice
+// Reading Claude's answers aloud (PROTOCOL 49.7, Windows and macOS): each finished sentence of an answer is queued on a
+// speech engine (speak) as it arrives, so the first is heard while the rest still streams. The engine is the system's
+// own (SAPI on Windows, `say` on a Mac; config.SpeakWindows, "the Windows voice" below) or, when chosen and installed,
+// the natural voice (an offline neural voice, a download of its own); the natural voice is loaded when "ask Claude" is
+// heard and freed when the conversation ends, and if it can't be loaded the Windows voice reads instead. Only the first talkMax characters are read; the rest stays on the card. The voice
 // stops at once when the answer is cancelled, when asking Claude, voice or reading aloud is turned off, when Orbit
 // pauses (PROTOCOL 48) and when it stops. The microphone hears the speakers, so while the voice speaks the listener
 // only takes speech that starts with "Orbit" (voice.Session.Playing) or has "Orbit, stop" in it, and the follow-up
@@ -121,7 +121,7 @@ func (v *voiceState) talkEngine(force bool) (speak.Engine, error) {
 			t.natFail = true
 			if why := err.Error(); why != t.natWhy {
 				t.natWhy = why
-				logf("voice: the natural voice can't read answers (%s): the Windows voice reads them", why)
+				logf("voice: the natural voice can't read answers (%s): the system's voice reads them", why)
 			}
 		} else {
 			t.eng, t.kind, t.voice, t.rate, t.natWhy = e, config.SpeakNatural, "", 0, ""
@@ -273,10 +273,10 @@ func (s *Server) voiceSay(w http.ResponseWriter, r *http.Request) {
 	e, err := v.talkEngine(true)
 	switch {
 	case errors.Is(err, speak.ErrUnsupported):
-		writeErr(w, http.StatusBadRequest, "reading answers aloud needs Windows")
+		writeErr(w, http.StatusBadRequest, "reading answers aloud needs Windows or a Mac")
 		return
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, "couldn't start Windows' speech engine: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "couldn't start the system's speech engine: "+err.Error())
 		return
 	}
 	if s.cfg.Get().Voice.Claude.Natural() {
@@ -317,7 +317,7 @@ func (v *voiceState) naturalView() naturalView {
 // installNatural downloads the natural voice (and the runtime, if listening hasn't yet), in the background.
 func (s *Server) installNatural(w http.ResponseWriter, r *http.Request) {
 	if !naturalSupported() {
-		writeErr(w, http.StatusBadRequest, "the natural voice needs Windows")
+		writeErr(w, http.StatusBadRequest, "the natural voice needs Windows or a Mac")
 		return
 	}
 	t := &s.voice().talk

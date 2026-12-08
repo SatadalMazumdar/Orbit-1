@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//go:build windows
+//go:build windows || darwin
 
 package voice
 
@@ -15,8 +15,8 @@ import (
 
 // The natural voice (PROTOCOL 49.7): Supertonic 3 through sherpa-onnx's speech generation, in the same runtime as
 // listening (loadRuntime). The structs below hold only pointers, int32 and float, so the offsets read off c-api.h
-// (v2.0.3) with a C compiler's offsetof are the same on Windows x64; the rest of each struct stays zero, which the C
-// API reads as its defaults.
+// (v2.0.3) with a C compiler's offsetof are the same on Windows x64 and on a Mac (arm64, x86-64); the rest of each
+// struct stays zero, which the C API reads as its defaults.
 
 // SherpaOnnxOfflineTtsConfig
 const (
@@ -121,7 +121,7 @@ func (t *TTS) Generate(text string, sid int, speed float32) ([]float32, error) {
 	if t.h == 0 {
 		return nil, errors.New("the natural voice is closed")
 	}
-	// no progress callback: its float argument can't go through syscall.NewCallback
+	// no progress callback: its float argument can't go through syscall.NewCallback (nor purego's)
 	a := call("SherpaOnnxOfflineTtsGenerateWithConfig", t.h, uintptr(unsafe.Pointer(ct)), uintptr(base), 0, 0)
 	runtime.KeepAlive(ct)
 	runtime.KeepAlive(extra)

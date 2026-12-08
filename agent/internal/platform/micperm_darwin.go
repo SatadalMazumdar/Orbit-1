@@ -10,10 +10,11 @@ import (
 	"orbit/internal/cocoa"
 )
 
-// The Microphone permission (Privacy & Security → Microphone): this Mac's mic as a remote mic on another computer
-// (PROTOCOL 15). macOS asks the first time a recording starts; the setup page can ask earlier. Its usage text is
-// NSMicrophoneUsageDescription in Info.plist (cmd/orbit-release/macapp.go), and the hardened runtime needs the
-// audio-input entitlement (agent/mac/Orbit.entitlements).
+// The Microphone permission (Privacy & Security → Microphone): voice commands and meetings (PROTOCOL 49), and this
+// Mac's mic as a remote mic on another computer (PROTOCOL 15). macOS asks the first time a recording starts; the
+// setup page can ask earlier. Its usage text is NSMicrophoneUsageDescription in Info.plist
+// (cmd/orbit-release/macapp.go), and the hardened runtime needs the audio-input entitlement
+// (agent/mac/Orbit.entitlements).
 
 // avAudio is AVMediaTypeAudio (nil when AVFoundation can't be loaded).
 func avAudio() ID {
