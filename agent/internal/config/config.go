@@ -957,7 +957,7 @@ func (i *Island) fix() (changed bool) {
 	if !ValidDesign(i.Design) {
 		i.Design, changed = i.DesignName(), true
 	}
-	if i.fixLook(runtime.GOOS) {
+	if i.fixLook(islandOS) {
 		changed = true
 	}
 	if i.BatteryRingAt != "" && !ValidRingPlace(i.BatteryRingAt) {

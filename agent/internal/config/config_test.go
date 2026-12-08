@@ -436,7 +436,8 @@ func TestIslandLayout(t *testing.T) {
 // 4.9: the battery ring moves to the taskbar for configs without island.batteryRingAt, and on Windows the bar and
 // the song pop-up go off with it (quietIsland) — once; a config that has batteryRingAt keeps everything.
 func TestMigrateRingTaskbar(t *testing.T) {
-	defer func(q bool) { quietIsland = q }(quietIsland)
+	defer func(q bool, o string) { quietIsland, islandOS = q, o }(quietIsland, islandOS)
+	islandOS = "windows" // the Mac's own migration (hidden at rest) is TestIslandLookMigration's
 	for _, q := range []bool{true, false} {
 		quietIsland = q
 		path := filepath.Join(t.TempDir(), "config.json")

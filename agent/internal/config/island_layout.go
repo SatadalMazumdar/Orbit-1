@@ -39,7 +39,10 @@ func ValidDesign(id string) bool { return slices.Contains(Designs, id) }
 // DesignName is the island's design: island.design when it is one, else the layout it had before designs (Windows:
 // a stored compact or classic layout), else the platform's default before 5.0 (the notch on the Mac, minimal
 // elsewhere). The Mac never used island.layout, so a stored one doesn't count there.
-func (i Island) DesignName() string { return i.designOn(runtime.GOOS, defaultDesignOn(runtime.GOOS)) }
+func (i Island) DesignName() string { return i.designOn(islandOS, defaultDesignOn(islandOS)) }
+
+// islandOS is the OS whose island this config draws. A variable for tests.
+var islandOS = runtime.GOOS
 
 // defaultDesignOn is the design an Orbit before the choices drew on goos without one stored.
 func defaultDesignOn(goos string) string {
@@ -149,7 +152,7 @@ func (i *Island) newLook() {
 // without a notch, as it was (island.bar off: the Mac Island had nothing there). Unknown values become the
 // design's too. It reports whether anything changed.
 func (i *Island) fixLook(goos string) (changed bool) {
-	from, ok := platform.IslandLookOfDesign(i.DesignName())
+	from, ok := platform.IslandLookOfDesign(i.designOn(goos, defaultDesignOn(goos)))
 	if !ok {
 		from = platform.DefaultIslandLook
 	}

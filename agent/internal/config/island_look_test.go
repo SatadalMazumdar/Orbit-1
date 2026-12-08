@@ -16,6 +16,8 @@ import (
 // the table, for every one of the twenty ids, and keeps its design for an older Orbit; the Mac stays hidden at rest
 // where it had nothing; stored choices are kept, checked and written back as the nearest old design.
 func TestIslandLookMigration(t *testing.T) {
+	defer func(o string) { islandOS = o }(islandOS)
+	islandOS = "windows"
 	if len(Designs) != 20 {
 		t.Fatalf("%d designs", len(Designs))
 	}
@@ -109,4 +111,12 @@ func TestIslandLookMigration(t *testing.T) {
 	if data, _ := os.ReadFile(path); !strings.Contains(strings.ReplaceAll(string(data), " ", ""), `"design":"ember"`) {
 		t.Fatalf("ember's design not kept: %s", data)
 	}
+	// the same config on the Mac: ember's choices, hidden at rest as it was
+	islandOS = "darwin"
+	os.WriteFile(path, []byte(`{"id":"0123456789abcdef","name":"Desk","island":{"bar":true,"design":"ember","batteryRingAt":"island"}}`), 0o600)
+	st, _, _ = Load(path)
+	if m := st.Get().Island; m.Bar || m.Look().Rest != platform.RestHidden || m.Look().Player != ember.Player || m.Design != "ember" {
+		t.Fatalf("ember on load on the Mac: %+v", m)
+	}
+	islandOS = "windows"
 }
