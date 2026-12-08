@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -411,7 +412,7 @@ func TestVoiceNaturalAPI(t *testing.T) {
 		return nil
 	})
 	w := ne.req("GET", "/api/voice", local, testKey, "")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"speakEngine":"windows","natural":{"installed":false,"installing":false,"downloadBytes":137326256,"voices":[{"id":"F1","name":"Female 1","lang":"en"}`) ||
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"speakEngine":"windows","natural":{"installed":false,"installing":false,"downloadBytes":`+strconv.FormatInt(voice.NaturalDownloadSize(t.TempDir()), 10)+`,"voices":[{"id":"F1","name":"Female 1","lang":"en"}`) ||
 		!strings.Contains(w.Body.String(), `"naturalVoice":"F1"`) {
 		t.Fatalf("GET: %d %s", w.Code, w.Body)
 	}

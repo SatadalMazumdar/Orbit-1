@@ -52,7 +52,7 @@ func TestVoiceOffByDefault(t *testing.T) {
 		recWindows, recCapture, claudeStart, callTick, recDataDir, voiceDir = oldWins, oldShot, oldClaude, oldTick, oldData, oldVoiceDir
 	})
 	vdir := t.TempDir() // the models "installed": voice off still loads none
-	for _, d := range []string{"sherpa-onnx-2.0.3-tts", "parakeet-tdt-ctc-110m-en-int8", "silero-vad-5", "parakeet-tdt-0.6b-v2-int8",
+	for _, d := range []string{filepath.Base(voice.PathsIn("").Runtime), "parakeet-tdt-ctc-110m-en-int8", "silero-vad-5", "parakeet-tdt-0.6b-v2-int8",
 		"whisper-large-v3-turbo-int8"} {
 		os.MkdirAll(filepath.Join(vdir, d), 0o700)
 		os.WriteFile(filepath.Join(vdir, d, ".installed"), nil, 0o600)
