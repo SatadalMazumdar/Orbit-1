@@ -52,6 +52,20 @@ What changed in each Orbit release. The same highlights show in the apps under *
   to Claude can be in Hindi, English or both in one sentence, and Claude answers in the language you asked in.
   “Orbit, ask Claude” and all commands stay English, and so do meetings. A Hindi answer is read aloud only when
   Windows has a Hindi voice; otherwise it is shown. Tried on recordings only, not yet with a microphone.
+- **Meeting notes with their screenshots, as rows of the Meetings database.** A recorded meeting's notes are saved
+  as `Meetings/<date> — <title>.md`, a row of the Meetings database with its date, who it was with and a summary,
+  and the recording (transcript, audio, screenshots) in a folder of the same name beside it. Screenshots that show
+  what the notes talk about appear right there in the notes; those are kept when old recordings are cleaned up.
+  Folders from earlier builds are moved to the new layout the first time Orbit starts.
+- **Pictures in notes, and Download as PDF.** A picture written in a note shows where it is written, on the PC and
+  on the phones (a tap opens it full screen). A note's "More" menu has **Download as PDF**: the note as it reads,
+  on white A4. On Windows it goes straight to Downloads; in a browser the print window opens; not in the Mac window
+  yet.
+- **A new home screen on the phone, in six looks you can rearrange.** Home is one page of sections: at a glance,
+  what needs you, your main PC, shortcuts, devices, agents and notes. Pick a look (Overview, Focus, Board, Console,
+  Rings, Cards), then drag sections into your order, switch off what you don't need, choose each one's style and an
+  accent colour: the layout icon on Home, or Settings → Appearance → Home look. Android was checked on an emulator;
+  the iPhone version has not been seen running yet.
 
 ### Changed
 

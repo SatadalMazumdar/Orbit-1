@@ -14,7 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Home's choices (HomeGlance): status line, hero PC and buttons, "Needs you", the Simple and Rings views. */
+/** Home's choices (HomeGlance): status line, hero PC and buttons, "Needs you", "At a glance", the devices' styles. */
 class HomeGlanceTest {
     private val self = Device("android-me", "Pixel", "phone", source = "self", online = true)
     private fun pc(id: String, name: String, online: Boolean = true, actions: List<String> = listOf(Actions.LOCK, Actions.SLEEP), caps: List<String> = emptyList()) =
@@ -100,15 +100,39 @@ class HomeGlanceTest {
         assertEquals("2 things need you", HomeGlance.needsYou(HomeGlance.attention(listOf(self, watch, shutting), self.id, emptyList(), emptySet())))
     }
 
-    // ---- The top views (Simple, Rings) ----
+    // ---- At a glance, batteries, one line ----
 
-    @Test fun oldHomeStylesFallBackToSimple() {
-        assertEquals(UiPrefs.HOME_SIMPLE, UiPrefs.homeStyleOf(null))
-        assertEquals(UiPrefs.HOME_SIMPLE, UiPrefs.homeStyleOf("minimal"))
-        assertEquals(UiPrefs.HOME_SIMPLE, UiPrefs.homeStyleOf("detailed"))
-        assertEquals(UiPrefs.HOME_SIMPLE, UiPrefs.homeStyleOf("something-newer"))
-        assertEquals(UiPrefs.HOME_RING, UiPrefs.homeStyleOf("ring"))
+    @Test fun glanceCountsOnlineAndFindsTheLowestBattery() {
+        val buds = Device("acc:buds", "Buds", "earbuds", parentId = self.id, online = true, connected = true, battery = Battery(12))
+        val watch = Device("acc:watch", "Watch", "watch", parentId = self.id, online = true, connected = true, battery = Battery(5, charging = true))
+        val laptop = pc("l", "Laptop").copy(battery = Battery(64))
+        val gone = pc("g", "Gaming", online = false).copy(battery = Battery(3))
+        val g = HomeGlance.glance(listOf(self.copy(battery = Battery(2)), laptop, gone, buds, watch), self.id, needs = 1, unread = 4)
+        assertEquals(1, g.online); assertEquals(2, g.count) // accessories and this phone don't count
+        assertEquals("acc:buds", g.lowest?.id) // not this phone, not charging, not offline
+        assertEquals(12, g.lowestLevel)
+        assertEquals(1, g.needs); assertEquals(4, g.unread)
+        HomeGlance.glance(listOf(self, pc("d", "Desk")), self.id, 0, 0).let { assertNull(it.lowest); assertNull(it.lowestLevel) }
     }
+
+    @Test fun batteriesGoLowestFirstOfflineLast() {
+        val a = pc("a", "A").copy(battery = Battery(80))
+        val b = pc("b", "B").copy(battery = Battery(20))
+        val off = pc("o", "O", online = false).copy(battery = Battery(5))
+        val none = pc("n", "N")
+        assertEquals(listOf("b", "a", "o"), HomeGlance.byBattery(listOf(a, off, none, b)).map { it.id })
+    }
+
+    @Test fun devicesLineNamesOfflineAndALowBattery() {
+        val buds = Device("acc:buds", "Buds", "earbuds", parentId = self.id, online = true, connected = true, battery = Battery(12))
+        assertEquals("No devices yet", HomeGlance.devicesLine(emptyList()))
+        assertEquals("1 device", HomeGlance.devicesLine(listOf(pc("d", "Desk"))))
+        assertEquals("3 devices · 1 offline · Buds at 12%", HomeGlance.devicesLine(listOf(pc("d", "Desk"), pc("g", "G", online = false), buds)))
+        // Not low enough to mention.
+        assertEquals("2 devices", HomeGlance.devicesLine(listOf(pc("d", "Desk"), buds.copy(battery = Battery(64)))))
+    }
+
+    // ---- The devices as cards and rings ----
 
     @Test fun deviceLineSaysTheOneThingThatMatters() {
         val tab = Device("tab", "Tab", "tablet", online = true, battery = Battery(62))

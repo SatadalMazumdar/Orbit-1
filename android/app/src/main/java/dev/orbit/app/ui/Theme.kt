@@ -181,13 +181,20 @@ fun OrbitTheme(dark: Boolean? = null, content: @Composable () -> Unit) {
     val prefs = remember { UiPrefs.get(context) }
     val theme by prefs.theme.collectAsStateWithLifecycle()
     val reduceOwn by prefs.reduceMotion.collectAsStateWithLifecycle()
+    val layout by prefs.homeLayout.collectAsStateWithLifecycle()
     val system = isSystemInDarkTheme()
     val isDark = dark ?: when (theme) {
         UiPrefs.THEME_DARK -> true
         UiPrefs.THEME_LIGHT -> false
         else -> system
     }
-    val c = if (isDark) DarkColors else LightColors
+    // The accent (Settings → Appearance → Home, Customise) replaces [OrbitColors.live] everywhere; ok / warn / bad /
+    // danger keep their meaning.
+    val accent = layout.accent
+    val c = remember(isDark, accent) {
+        val base = if (isDark) DarkColors else LightColors
+        if (accent == HomeAccent.Mint) base else base.copy(live = Color(if (isDark) accent.dark else accent.light))
+    }
     val ripple = RippleConfiguration(c.text, RippleAlpha(0.10f, 0.08f, 0.05f, 0.10f))
     var off by remember { mutableStateOf(animationsOff(context)) }
     DisposableEffect(context) {

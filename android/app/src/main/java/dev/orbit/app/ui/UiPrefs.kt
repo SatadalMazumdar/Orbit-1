@@ -14,9 +14,9 @@ class UiPrefs private constructor(private val prefs: SharedPreferences) {
     val theme: StateFlow<String> = _theme.asStateFlow()
     private val _reduceMotion = MutableStateFlow(prefs.getBoolean(REDUCE, false))
     val reduceMotion: StateFlow<Boolean> = _reduceMotion.asStateFlow()
-    private val _homeStyle = MutableStateFlow(homeStyleOf(prefs.getString(HOME_STYLE, null)))
-    /** Home's top view: [HOME_SIMPLE] (default) or [HOME_RING]. */
-    val homeStyle: StateFlow<String> = _homeStyle.asStateFlow()
+    private val _homeLayout = MutableStateFlow(HomeLayout.read(prefs.getString(HOME_LAYOUT, null), prefs.getString(HOME_STYLE, null)))
+    /** Home's look, its sections and the accent (HomeLayout); the accent colours the whole app (OrbitTheme). */
+    val homeLayout: StateFlow<HomeLayout> = _homeLayout.asStateFlow()
 
     fun setTheme(value: String) {
         prefs.edit { putString(THEME, value) }
@@ -28,10 +28,10 @@ class UiPrefs private constructor(private val prefs: SharedPreferences) {
         _reduceMotion.value = on
     }
 
-    fun setHomeStyle(value: String) {
-        val v = homeStyleOf(value)
-        prefs.edit { putString(HOME_STYLE, v) }
-        _homeStyle.value = v
+    /** Saves [layout] at once: Home and the theme follow it. The old "Home style" key goes with the first save. */
+    fun setHomeLayout(layout: HomeLayout) {
+        prefs.edit { putString(HOME_LAYOUT, layout.toJson()); remove(HOME_STYLE) }
+        _homeLayout.value = layout
     }
 
     /** One-time flags (permission asked, hints shown). */
@@ -47,18 +47,12 @@ class UiPrefs private constructor(private val prefs: SharedPreferences) {
         const val THEME_SYSTEM = "system"
         const val THEME_DARK = "dark"
         const val THEME_LIGHT = "light"
-        const val HOME_SIMPLE = "simple"
-        const val HOME_RING = "ring"
         private const val THEME = "theme"
+        /** Before 5.0's looks: "simple" or "ring" (read once, to start a ring user on the Rings look). */
         private const val HOME_STYLE = "home_style"
+        private const val HOME_LAYOUT = "home_layout"
         private const val REDUCE = "reduce_motion"
         private const val SEEN_VERSION = "seen_version"
-
-        /**
-         * Unknown or missing (a fresh install, a newer build's view after a downgrade, 4.x's "minimal" and "detailed")
-         * = the Simple default; 4.x's "ring" stays the Rings view.
-         */
-        fun homeStyleOf(value: String?): String = if (value == HOME_RING) HOME_RING else HOME_SIMPLE
 
         @Volatile private var instance: UiPrefs? = null
         fun get(context: Context): UiPrefs = instance ?: synchronized(this) {

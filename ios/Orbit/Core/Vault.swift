@@ -205,6 +205,59 @@ enum Vault {
         return path.contains(".") && ["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic"].contains(ext)
     }
 
+    /// Where a picture or link written in the note `from` points, as vault paths to try in order (docs/NOTES.md 1 and 4):
+    /// first relative to the note's folder (`./` and `../` allowed), then from the vault's root. `target` is the path
+    /// as written with its %-escapes already decoded. A path that climbs out of the vault is never one; empty = none.
+    static func candidates(from: String, target: String) -> [String] {
+        let t = target.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "\\", with: "/")
+        guard !t.isEmpty else { return [] }
+        let dir = from.lastIndex(of: "/").map { String(from[..<$0]) } ?? ""
+        let near = t.hasPrefix("/") || dir.isEmpty ? nil : normalize(dir + "/" + t)
+        var out: [String] = []
+        for p in [near, normalize(t)] { if let p, !p.isEmpty, !out.contains(p) { out.append(p) } }
+        return out
+    }
+
+    /// `p` without `.`, `..` and empty parts; nil when a `..` would climb above the vault's root.
+    static func normalize(_ p: String) -> String? {
+        var out: [Substring] = []
+        for s in p.split(separator: "/", omittingEmptySubsequences: false) {
+            if s.isEmpty || s == "." { continue }
+            if s == ".." {
+                if out.isEmpty { return nil }
+                out.removeLast()
+            } else {
+                out.append(s)
+            }
+        }
+        return out.joined(separator: "/")
+    }
+
+    /// The vault path of a picture written in the note `from`, given the vault's `paths` (the folder list) and the
+    /// note's `links` (resolved by the PC): next to the note, then from the root, in the vault's own spelling; a
+    /// `![[name.png]]` also by name. Not found: the first place to try (it may be new); nil when out of the vault.
+    static func picturePath(_ target: String, wiki: Bool, from: String, paths: [String], links: [VaultLink]) -> String? {
+        let tries = candidates(from: from, target: target)
+        for t in tries {
+            if let p = paths.first(where: { $0.lowercased() == t.lowercased() }) { return p }
+        }
+        if wiki {
+            if let p = Markdown.resolve(target, links: links) { return p }
+            let name = "/" + target.lowercased()
+            if let p = paths.first(where: { ("/" + $0.lowercased()).hasSuffix(name) }) { return p }
+        }
+        return tries.first
+    }
+
+    /// The vault path of a link to another note or file written in the note `from`: next to the note first, then
+    /// from the root, then as the PC resolved it (wiki links by name).
+    static func linkPath(_ target: String, from: String, paths: [String], links: [VaultLink]) -> String? {
+        for t in candidates(from: from, target: target) {
+            if let p = paths.first(where: { $0.lowercased() == t.lowercased() }) { return p }
+        }
+        return Markdown.resolve(target, links: links)
+    }
+
     /// Windows device names the vault refuses as a name (also before an extension).
     private static let reserved: Set<String> = Set(["con", "prn", "aux", "nul", "conin$", "conout$"])
         .union((1...9).map { "com\($0)" }).union((1...9).map { "lpt\($0)" })
@@ -241,6 +294,9 @@ enum MdTarget: Hashable {
     /// A link to another note or file as written; resolve it with the note's `links`.
     case note(String)
     case tag(String)
+    /// A picture of the vault: `![alt](path)` (`target` decoded, relative to the note: Vault.candidates) or
+    /// Obsidian's `![[name.png]]` (`wiki`: also found by name). Web pictures are never one: they stay `.url`.
+    case picture(target: String, alt: String, wiki: Bool)
 }
 
 struct MdSpan: Hashable {
@@ -261,6 +317,8 @@ enum MdBlock: Hashable {
     case code(String)
     case table([[[MdSpan]]])
     case rule
+    /// A picture of the vault written in a paragraph: shown in place (in a list, quote or table it stays a link).
+    case image(target: String, alt: String, wiki: Bool)
 }
 
 enum Markdown {
@@ -286,7 +344,7 @@ enum Markdown {
         var para = ""
         func flush() {
             if !para.trimmingCharacters(in: .whitespaces).isEmpty {
-                out.append(.paragraph(inline(para.trimmingCharacters(in: .whitespaces))))
+                out.append(contentsOf: pictures(inline(para.trimmingCharacters(in: .whitespaces))))
             }
             para = ""
         }
@@ -349,6 +407,35 @@ enum Markdown {
             i += 1
         }
         flush()
+        return out
+    }
+
+    /// A paragraph's spans, its pictures taken out as blocks of their own (the text around them stays paragraphs).
+    static func pictures(_ spans: [MdSpan]) -> [MdBlock] {
+        func picture(_ s: MdSpan) -> MdBlock? {
+            if case .picture(let t, let a, let w)? = s.link { return .image(target: t, alt: a, wiki: w) }
+            return nil
+        }
+        guard spans.contains(where: { picture($0) != nil }) else { return [.paragraph(spans)] }
+        var out: [MdBlock] = []
+        var run: [MdSpan] = []
+        func text() {
+            if run.contains(where: { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }) {
+                run[0].text = String(run[0].text.drop { $0 == " " })
+                while run[run.count - 1].text.hasSuffix(" ") { run[run.count - 1].text.removeLast() }
+                out.append(.paragraph(run))
+            }
+            run = []
+        }
+        for s in spans {
+            if let p = picture(s) {
+                text()
+                out.append(p)
+            } else {
+                run.append(s)
+            }
+        }
+        text()
         return out
     }
 
@@ -498,6 +585,16 @@ enum Markdown {
 
     private static func isWordChar(_ c: Character) -> Bool { c.isLetter || c.isNumber }
 
+    /// `300` or `300x200`: an Obsidian picture size.
+    private static func isSize(_ s: String) -> Bool {
+        let parts = s.split(separator: "x", maxSplits: 1, omittingEmptySubsequences: false)
+        return !s.isEmpty && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }
+    }
+
+    private static func fileName(_ path: String) -> String {
+        path.split(separator: "/").last.map(String.init) ?? path
+    }
+
     /// Inline Markdown to spans. Emphasis only toggles when its closing marker follows, so a lone "*" is text.
     static func inline(_ str: String) -> [MdSpan] {
         let s = Array(str)
@@ -545,7 +642,13 @@ enum Markdown {
                         .trimmingCharacters(in: .whitespaces)
                     var label = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
                     if label.isEmpty { label = beforeBar.trimmingCharacters(in: .whitespaces) }
-                    if !target.isEmpty || !label.isEmpty {
+                    if c == "!", Vault.isImage(target) {
+                        // ![[shot.png|300]]: Obsidian's size, not a caption.
+                        var alt = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
+                        if isSize(alt) { alt = "" }
+                        emit(MdSpan(text: "🖼 " + (alt.isEmpty ? fileName(target) : alt),
+                                    link: .picture(target: target, alt: alt, wiki: true)))
+                    } else if !target.isEmpty || !label.isEmpty {
                         emit(MdSpan(text: (c == "!" ? "📎 " : "") + label, link: target.isEmpty ? nil : .note(target)))
                     }
                     i = end + 2
@@ -554,16 +657,32 @@ enum Markdown {
             } else if c == "[" || starts(i, "![") {
                 let img = c == "!"
                 let textStart = i + (img ? 2 : 1)
-                if let close = find(s, "](", from: textStart), let end = find(s, ")", from: close + 2),
+                // `(<a path with spaces>)`: the brackets hold the path, a ")" inside it included.
+                let close = find(s, "](", from: textStart)
+                var open = (close ?? 0) + 2
+                while close != nil, open < s.count, s[open] == " " { open += 1 }
+                let gt = close != nil && open < s.count && s[open] == "<" ? find(s, ">", from: open + 1) : nil
+                if let close, let end = find(s, ")", from: gt.map { $0 + 1 } ?? close + 2),
                    !s[i..<end].contains("\n") {
                     let text = String(s[textStart..<close])
-                    var href = String(s[(close + 2)..<end]).trimmingCharacters(in: .whitespaces)
-                    if href.hasPrefix("<") { href.removeFirst() }
-                    if let gt = href.firstIndex(of: ">") { href = String(href[..<gt]) }
-                    if let q = href.range(of: " \"") { href = String(href[..<q.lowerBound]) }
-                    href = href.trimmingCharacters(in: .whitespaces)
-                    let label = (img ? "🖼 " : "") + (text.trimmingCharacters(in: .whitespaces).isEmpty ? href : text)
-                    emit(MdSpan(text: label, link: target(href)))
+                    var href: String
+                    if let gt {
+                        href = String(s[(open + 1)..<gt]).trimmingCharacters(in: .whitespaces)
+                    } else {
+                        href = String(s[(close + 2)..<end]).trimmingCharacters(in: .whitespaces)
+                        if href.hasPrefix("<") { href.removeFirst() }
+                        if let g = href.firstIndex(of: ">") { href = String(href[..<g]) }
+                        if let q = href.range(of: " \"") { href = String(href[..<q.lowerBound]) }
+                        href = href.trimmingCharacters(in: .whitespaces)
+                    }
+                    let link = target(href)
+                    if img, case .note(let path)? = link, Vault.isImage(path) {
+                        let alt = text.trimmingCharacters(in: .whitespaces)
+                        emit(MdSpan(text: "🖼 " + (alt.isEmpty ? fileName(path) : alt), link: .picture(target: path, alt: alt, wiki: false)))
+                    } else {
+                        let label = (img ? "🖼 " : "") + (text.trimmingCharacters(in: .whitespaces).isEmpty ? href : text)
+                        emit(MdSpan(text: label, link: link))
+                    }
                     i = end + 1
                     continue
                 }

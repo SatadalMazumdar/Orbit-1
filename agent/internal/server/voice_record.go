@@ -352,7 +352,7 @@ func (v *voiceState) recFinish(r *meetRun, end int, lines []voice.Line) {
 		}
 	}
 	m.me, m.them = nil, nil
-	rec := recDone{dir: m.dir, note: m.note, at: m.at, call: r.call, from: m.from, shots: m.shots.files(), why: m.why,
+	rec := recDone{dir: m.dir, note: m.note, at: m.at, start: r.start, call: r.call, from: m.from, shots: m.shots.files(), why: m.why,
 		shotsWhy: m.shots.why, gaps: slices.Clone(m.gaps)}
 	m.mu.Unlock()
 	if len(errs) > 0 {
@@ -379,6 +379,7 @@ func (v *voiceState) recFinish(r *meetRun, end int, lines []voice.Line) {
 type recDone struct {
 	dir, note string // as meetRec's
 	at        time.Time
+	start     time.Time // when the meeting started (its row's date and name)
 	call      string
 	from      int // the meeting's clock when recording started
 	lines     []voice.Line
@@ -592,23 +593,14 @@ func (t *wavTrack) close(n int) error {
 // vault), so it costs nothing when nothing was ever recorded, and it goes on after recording is turned off.
 func (v *voiceState) recSweep() {
 	c := v.s.cfg.Get().Voice.Meeting
-	var bases []string
-	if nd := v.notesDir(); nd != "" {
-		bases = append(bases, filepath.Join(nd, recMeetings))
-	}
-	bases = append(bases, recDataDir())
-	cur := ""
-	if r := v.meetNow(); r != nil && r.rec != nil {
-		r.rec.mu.Lock()
-		cur = r.rec.dir
-		r.rec.mu.Unlock()
-	}
-	for _, base := range bases {
+	cur := v.recCur()
+	for _, base := range v.recBases() {
 		recSweepIn(base, cur, c.Keep(), time.Now())
 	}
 }
 
-// recSweepIn sweeps the recordings in base (but not the one in cur, being recorded) at now.
+// recSweepIn sweeps the recordings in base (but not the one in cur, being recorded) at now. The screenshots the notes
+// show stay.
 func recSweepIn(base, cur string, keep int, now time.Time) {
 	list, err := os.ReadDir(base)
 	if err != nil {
@@ -638,9 +630,13 @@ func recSweepIn(base, cur string, keep int, now time.Time) {
 		if keep < 0 || mark.Start.IsZero() || now.Sub(mark.Start) < time.Duration(keep)*24*time.Hour {
 			continue
 		}
-		gone := 0
+		gone, shown := 0, recShownShots(dir)
 		for _, name := range []string{recMeFile, recThemFile, recShotsDir} {
 			p := filepath.Join(dir, name)
+			if name == recShotsDir && len(shown) > 0 {
+				gone += recSweepShots(p, shown)
+				continue
+			}
 			if _, err := os.Stat(p); err == nil {
 				if os.RemoveAll(p) == nil {
 					gone++
@@ -664,6 +660,7 @@ func (v *voiceState) recSweepLoop(stop <-chan struct{}) {
 	}
 	t := time.NewTicker(recSweepEvery)
 	defer t.Stop()
+	v.recMoveOld() // the folders earlier builds made, to the new layout (voice_rows.go)
 	for {
 		v.recSweep()
 		select {

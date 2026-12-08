@@ -5,11 +5,12 @@
   // that was read, so an edit made meanwhile elsewhere (another PC, an agent, Obsidian) is never overwritten
   // silently. When Orbit can't be reached the text is kept and saved as soon as it answers again.
   import '../lib/md.css';
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import Menu, { type MenuItem } from './Menu.svelte';
-  import { ApiError } from '../lib/api';
-  import { continueList, indentLines, renderMarkdown, toggleTask, wordCount, wrapSelection, type TextEdit } from '../lib/markdown';
+  import { api, ApiError } from '../lib/api';
+  import { continueList, indentLines, relPath, renderMarkdown, toggleTask, wordCount, wrapSelection, type TextEdit } from '../lib/markdown';
+  import { hereWay, markBroken, pdfMenuItem, savePdf } from '../lib/notepdf';
   import { baseName, cellText, fmtWhen, joinPath, noteFile, parentOf, shownProps, vault, vaultLive, type Note } from '../lib/notes.svelte';
   import { host } from '../lib/session.svelte';
   import { toast } from '../lib/ui.svelte';
@@ -22,10 +23,13 @@
   let note = $state<Note | null>(null), err = $state(''), mode = $state<'read' | 'edit'>(untrack(() => (edit ? 'edit' : 'read')));
   let text = $state(''), saving = $state(false), conflict = $state(false), stale = $state(false), offline = $state(false);
   let mono = $state(pref('orbit.notes.mono', '0') === '1'), menu = $state(false);
-  let saveT = 0, area = $state<HTMLTextAreaElement>();
+  let saveT = 0, area = $state<HTMLTextAreaElement>(), art = $state<HTMLElement>();
+  let pdfBusy = $state(false), saved = $state(''), savedT = 0;
+  const way = hereWay(); // how this page makes a PDF (null: Orbit's Mac window can't)
   const dirty = $derived(!!note && text !== note.content);
   const linkMap = $derived(new Map((note?.links || []).map((l) => [l.target, l.path || null])));
-  const html = $derived(note ? renderMarkdown(note.content, { resolve: (t) => linkMap.get(t) ?? null }) : '');
+  const md = (print = false) => renderMarkdown(note?.content || '', { resolve: (t) => linkMap.get(t) ?? null, dir: parentOf(path), print });
+  const html = $derived(note ? md() : '');
   const propList = $derived(note ? shownProps(note) : []);
   const words = $derived(note ? wordCount(mode === 'edit' ? text : note.content) : 0);
   const crumbs = $derived(parentOf(path) ? parentOf(path).split('/') : []);
@@ -69,7 +73,7 @@
     } finally { saving = false; }
   }
   function typed() { clearTimeout(saveT); if (!conflict) saveT = window.setTimeout(() => save(), offline ? 4000 : 900); }
-  onDestroy(() => { clearTimeout(saveT); if (note && text !== note.content && !conflict) vault.save(note.path, text, note.hash).catch(() => toast(`Couldn’t save ${note!.title}`, { error: true })); });
+  onDestroy(() => { clearTimeout(saveT); clearTimeout(savedT); if (note && text !== note.content && !conflict) vault.save(note.path, text, note.hash).catch(() => toast(`Couldn’t save ${note!.title}`, { error: true })); });
 
   async function setMode(m: 'read' | 'edit') { if (m === 'read' && !offline) await save(); mode = m; }
 
@@ -118,6 +122,8 @@
       catch (er) { note = was; text = was.content; toast((er as ApiError).status === 409 ? 'The note changed somewhere else — try again' : (er as Error).message, { error: true }); load(true); }
       return;
     }
+    const img = t.closest<HTMLImageElement>('.pic img');
+    if (img?.dataset.path) { e.preventDefault(); onopen(img.dataset.path); return; } // opens large, as a picture file does
     const a = t.closest<HTMLAnchorElement>('a');
     if (!a) return;
     if (a.classList.contains('tag')) { e.preventDefault(); ontag(a.dataset.tag || ''); return; }
@@ -126,7 +132,10 @@
       if (a.dataset.path) return onopen(a.dataset.path);
       const target = a.dataset.target || '';
       if (!target) return;
-      const p = target.includes('/') ? (/\.md$/i.test(target) ? target : `${target}.md`) : joinPath(parentOf(path), noteFile(target));
+      const rel = /^\.\.?\//.test(target); // ./x, ../x: next to this note, never outside the vault
+      const at = rel ? relPath(parentOf(path), target) : target;
+      if (!at) return;
+      const p = at.includes('/') ? (/\.md$/i.test(at) ? at : `${at}.md`) : joinPath(parentOf(path), noteFile(at));
       try { await vault.save(p, `# ${baseName(target).replace(/\.md$/i, '')}\n\n`, 'new'); }
       catch (er) { if ((er as ApiError).status !== 409) { toast((er as Error).message, { error: true }); return; } }
       onopen(p, true);
@@ -153,12 +162,29 @@
   const items = $derived<MenuItem[]>([
     { id: 'rename', label: 'Rename or move…', icon: 'edit' },
     { id: 'copy', label: 'Copy link to this note', icon: 'link' },
+    ...pdfMenuItem(way),
     { id: 'mono', label: 'Monospace editor', icon: 'type', checked: mono },
     { id: 'delete', label: 'Delete', icon: 'trash', danger: true, sep: true },
   ]);
+  // Download as PDF: the reading view (properties and text) on its own, saved or printed (lib/notepdf.ts)
+  async function pdf() {
+    if (!note || !way || pdfBusy) return;
+    if (mode === 'edit') { await setMode('read'); await tick(); }
+    pdfBusy = true; saved = ''; clearTimeout(savedT);
+    try {
+      const props = art?.querySelector('.props')?.outerHTML || '';
+      const r = await savePdf({ title: note.title, html: `${props}<div class="md">${md(true)}</div>`, way });
+      if (r.saved) { saved = r.saved; savedT = window.setTimeout(() => (saved = ''), 15000); }
+    } catch (e) { toast((e as Error).message || 'Couldn’t make the PDF', { error: true }); }
+    finally { pdfBusy = false; }
+  }
+  async function showPdf() {
+    try { await api('/api/app/pdf', { method: 'POST', body: { show: true } }); } catch (e) { toast((e as Error).message, { error: true }); }
+  }
   function act(id: string) {
     if (id === 'rename') rename();
     else if (id === 'delete') remove();
+    else if (id === 'pdf') pdf();
     else if (id === 'mono') { mono = !mono; try { localStorage.setItem('orbit.notes.mono', mono ? '1' : '0'); } catch { /* private mode */ } }
     else if (id === 'copy' && note) navigator.clipboard?.writeText(`[[${note.path.replace(/\.md$/i, '')}]]`).then(() => toast('Link copied'), () => toast('Couldn’t copy', { error: true }));
   }
@@ -172,7 +198,7 @@
 {:else if !note}
   <div class="sk" aria-busy="true" aria-label="Loading"><span class="nsk w4"></span><span class="nsk t"></span><span class="nsk w9"></span><span class="nsk w8"></span><span class="nsk w9"></span><span class="nsk w6"></span></div>
 {:else}
-  <article class="note nview">
+  <article class="note nview" bind:this={art}>
     <div class="bar">
       <nav class="crumb" aria-label="Folder">
         {#each crumbs as c, i (i)}<button type="button" onclick={() => onopen(crumbs.slice(0, i + 1).join('/'))}>{c}</button><span aria-hidden="true">/</span>{:else}<span class="root">Vault</span>{/each}
@@ -204,6 +230,15 @@
       </div>
     {/if}
 
+    {#if pdfBusy || saved}
+      <div class="pdfst" role="status">
+        {#if pdfBusy}<span class="spin"></span><span class="grow">Making the PDF…</span>
+        {:else}<Icon name="check" size={16} /><span class="grow">Saved to Downloads <small>{saved}</small></span>
+          <button type="button" class="btn sm press" onclick={showPdf}>Show in folder</button>
+          <button type="button" class="ib sm press" onclick={() => (saved = '')} aria-label="Close" title="Close"><Icon name="close" size={15} /></button>{/if}
+      </div>
+    {/if}
+
     {#if mode === 'edit'}
       <textarea class="src" class:mono bind:this={area} bind:value={text} oninput={typed} onkeydown={edKey} spellcheck="true" aria-label={`Edit ${note.title}`}
         placeholder={'# Title\n\nWrite in Markdown. [[Links]] to other notes, #tags, - [ ] tasks.'}></textarea>
@@ -220,7 +255,7 @@
         </dl>
       {/if}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="md" onclick={click}>{@html html}</div>
+      <div class="md" onclick={click} onerrorcapture={(e) => { if (e.target instanceof HTMLImageElement) markBroken(e.target); }}>{@html html}</div>
       {#if !note.content.trim()}
         <div class="nempty"><Icon name="pen" size={30} stroke={1.5} /><strong>{note.title}</strong><p>This note is empty.</p>
           <div class="acts"><button type="button" class="btn sm primary press" onclick={() => setMode('edit')}>Start writing</button></div></div>
@@ -261,6 +296,12 @@
   @media (max-width: 480px) { .seg span { display: none; } .seg > button { padding: 0 10px; } }
   .warn { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: 12px; background: color-mix(in srgb, var(--warn) 12%, var(--surface)); color: var(--text); font-size: 13px; }
   .warn .grow { flex: 1 1 200px; }
+  .pdfst { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 8px 8px 12px; margin-bottom: 12px; border-radius: 12px; background: color-mix(in srgb, var(--live) 10%, var(--surface)); color: var(--text); font-size: 13px; }
+  .pdfst .grow { flex: 1 1 200px; min-width: 0; }
+  .pdfst small { margin-left: 4px; color: var(--muted); overflow-wrap: anywhere; }
+  .pdfst > :global(svg) { color: var(--live); }
+  .pdfst .spin { width: 12px; height: 12px; border-width: 1.5px; }
+  .md :global(.pic img) { cursor: zoom-in; } /* a click opens it large */
   .src {
     flex: 1; min-height: 62vh; field-sizing: content; width: 100%; resize: none; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface);
     font: 15.5px/1.7 var(--font); color: var(--text); outline: none; tab-size: 2; overflow-wrap: break-word; caret-color: var(--live);

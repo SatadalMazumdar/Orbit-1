@@ -85,7 +85,7 @@ object SettingsCats {
         item(GENERAL, "Widget devices", "widget home screen order"),
         item(LOOK, "Theme", "dark light system mode"),
         item(LOOK, "Reduce motion", "animations"),
-        item(LOOK, "Home style", "home screen view layout simple cards rings greeting"),
+        item(LOOK, "Home look", "home screen layout customise customize sections order accent colour color overview focus board console rings cards greeting"),
         item(LOCK, "Lock Orbit", "pin password fingerprint face biometric"),
         item(LOCK, "Also for power actions & screen control", "shut down restart sign out", anchor = "Lock Orbit"),
         item(PERMS, "Permissions", "allow grant access location microphone camera sms notification nearby bluetooth contacts calendar photos"),

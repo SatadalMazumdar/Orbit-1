@@ -13,3 +13,6 @@ Orbit's changes:
   path (see `loader/loader_windows.go` and docs/TRANSPARENCY.md).
 - Import paths rewritten; `//go:build windows` added to every file; gofmt.
 - `edge/probe_windows_test.go` is new, Orbit's own code (GPL-3.0-or-later): a manual probe of the loader.
+- `edge/ICoreWebView2_7.go` is new, Orbit's own code (GPL-3.0-or-later): `PrintToPdf` with print settings, for a
+  note's "Download as PDF" (vtable layouts and IIDs from Microsoft's WebView2.h); `edge/printpdf_windows_test.go`
+  tests it against fake COM objects and `edge/printpdf_probe_windows_test.go` is a manual probe in a hidden window.

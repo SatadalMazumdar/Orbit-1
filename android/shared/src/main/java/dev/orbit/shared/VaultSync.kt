@@ -295,31 +295,29 @@ class VaultLinks(paths: Collection<String>) {
         .mapValues { (_, v) -> v.sortedWith(compareBy({ it.count { ch -> ch == '/' } }, { it })) }
 
     fun resolve(target: String, from: String = ""): String? {
-        val t = target.trim().replace('\\', '/').trim('/').lowercase()
+        val t = target.trim().replace('\\', '/').trim('/')
         if (t.isEmpty()) return null
-        val dir = from.substringBeforeLast('/', "").lowercase()
-        val tries = listOf(t, "$t.md")
-        for (c in tries) {
-            if (dir.isNotEmpty()) byPath[normalize("$dir/$c")]?.let { return it }
-            byPath[normalize(c)]?.let { return it }
-        }
-        val name = t.substringAfterLast('/')
+        // Next to the note first, then from the vault's root (Vault.candidates: never out of the vault).
+        for (c in listOf(t, "$t.md")) for (p in Vault.candidates(from, c)) byPath[p.lowercase()]?.let { return it }
+        val name = t.substringAfterLast('/').lowercase()
         return (byName[name] ?: byName["$name.md"])?.firstOrNull()
+    }
+
+    /**
+     * The vault path of a picture written in the note [from]: the first of Vault.candidates the vault has (in its own
+     * spelling), an `![[embed]]` by name too; else the first to try (the copy's list may be behind). Null: it points
+     * out of the vault.
+     */
+    fun picture(p: MdTarget.Picture, from: String): String? {
+        val tries = Vault.candidates(from, p.target)
+        tries.firstNotNullOfOrNull { byPath[it.lowercase()] }?.let { return it }
+        if (p.wiki) resolve(p.target, from)?.let { return it }
+        return tries.firstOrNull()
     }
 
     /** The notes of [docs] (path → text) that link to [path]. */
     fun backlinks(path: String, docs: Map<String, String>): List<String> =
         docs.filter { (p, text) -> p != path && VaultLocal.linkTargets(text).any { resolve(it, p) == path } }.keys.sorted()
-
-    private fun normalize(p: String): String {
-        val out = ArrayDeque<String>()
-        for (s in p.split('/')) when (s) {
-            "", "." -> {}
-            ".." -> out.removeLastOrNull()
-            else -> out.addLast(s)
-        }
-        return out.joinToString("/")
-    }
 }
 
 // ---- search on the phone ---------------------------------------------------------------------------------

@@ -11,6 +11,22 @@ the same folder in Obsidian and everything works both ways.
 - Notes are `.md` files. Optional YAML front matter holds **properties**; `tags` there and `#tags` in the text are
   tags (`#a/b` is nested; `tag:a` also matches `a/b`). `[[Note]]`, `[[Folder/Note|label]]`, `![[image.png]]` and
   relative `[text](Note.md)` are links; backlinks are computed.
+- A link's target is looked for relative to the linking note's folder (`./` and `../` work, never out of the vault),
+  then from the vault root, then (for `[[name]]`) as the shortest path with that name. A target starting with `./` or
+  `../` is relative only. `[text](<a path with spaces>)` works too. A recorded meeting's note links its screenshots
+  and transcript this way: `![Pricing slide](2026-12-09%20—%20Pricing%20review/shots/0007.jpg)` — the path relative to
+  the note's folder, `/` between parts, and in each part a space written `%20`, `(` `%28`, `)` `%29`, `%` `%25`, `#`
+  `%23`, `?` `%3F`, `<` `%3C`, `>` `%3E`, `"` `%22`.
+- The reading view shows a picture from the vault (`![caption](path)`, `![[image.png|caption]]`) where it is written:
+  never wider than the text, its caption under it; a click opens it large. One that can't be loaded shows its caption.
+  Web pictures (`https://…`) are never loaded: they stay links.
+- **Download as PDF** (a note's "More" menu): the note as the reading view shows it, dark text on white, A4, links
+  to the web kept as links, pictures loaded first, no picture, table row or task cut across pages and no heading
+  left at the foot of one. Orbit's window on Windows saves it to Downloads itself (`POST /api/app/pdf`, section 3)
+  and says "Saved to Downloads" with **Show in folder**; anywhere else the browser's print window opens ("Save as
+  PDF"). Not in Orbit's Mac window (WKWebView can't print a page).
+- The phones read the same paths and show the pictures in place (a tap opens one full screen); there, in
+  `![[picture.png|300]]` a number after the bar is a size, not a caption.
 - Any other file (images, PDFs, zips…) is a **file**. `Files/` is the shared drive: anything put there is on every
   paired PC.
 - Names starting with `.` (`.orbit`, `.obsidian`, `.trash`, `.git`) are never listed, searched or synced. Deleting
@@ -74,6 +90,7 @@ segments, control or bidi characters, `<>:"|?*`, a trailing space or dot, or a W
 | GET | `/api/vault/settings` | | `{dir, defaultDir, sync}` (dashboard only) |
 | PUT | `/api/vault/settings` | `{dir?, sync?}` | same (dashboard only) |
 | POST | `/api/vault/sync` | | `{ok}` sync with every peer now (dashboard only) |
+| POST | `/api/app/pdf` | `{title}` or `{show: true}` | Download as PDF in Orbit's window on Windows (dashboard only; docs/PROTOCOL.md "A note as a PDF"): `{ok, native, name}` |
 
 PC ↔ PC sync only (a paired PC's token, files permission):
 
@@ -106,6 +123,13 @@ Phones keep an offline copy of the notes (`.md` files, and other files on demand
 online — every PC holds the same vault. They read and search offline; edits made offline are sent with the hash they
 started from when a PC is reachable, and an edit that meets a newer version on the PC is saved next to it as a
 conflict copy (never lost, never overwriting).
+
+The phones' reader shows the pictures written in a note in place (section 1): no wider than the text, the caption
+under it, a tap opens it full screen with pinch to zoom. The bytes come from the phone's own copy when it has one,
+else from the PC with `GET /api/vault/file` (Android: the offline copy, then a 64 MB picture cache; iPhone: the
+picture cache, as it keeps no offline copy yet). Until it loads the picture's place is a quiet placeholder; when it
+can't load, the caption says "Couldn't load this picture", or "Not on this phone yet" without a PC in reach, and a
+tap tries again. A relative link (`[Transcript](Meeting/transcript.md)`) opens that note or file in the reader.
 
 ## 5. AI agents (MCP)
 

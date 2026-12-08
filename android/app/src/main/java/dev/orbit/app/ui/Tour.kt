@@ -324,7 +324,7 @@ private fun QuickStartPage(onPermissions: (() -> Unit)?, active: Boolean) {
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            "Tip: long-press a device for its actions; pull down on Home to search and run anything.",
+            "Tip: long-press a device for its actions; pull down on Home to search and run anything. Change how Home looks with the layout icon in its bar.",
             style = MaterialTheme.typography.bodySmall, color = c.faint,
         )
     }

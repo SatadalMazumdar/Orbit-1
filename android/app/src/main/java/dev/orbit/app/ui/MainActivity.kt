@@ -130,6 +130,7 @@ private const val DEVICE = "device:"
 private const val AGENTS = "agents:" // the agent inbox (AgentScreen); + `pcId/msgId` to open one message
 private const val NOTE = "note:" // Notes on one note (a report opened from the agent inbox)
 private const val NOTES = "notes:" // Orbit Notes (NotesScreen); + the PC it was opened from, or nothing from Home
+private const val HOME_NOTE = "homenote:" // Notes on one note opened from Home's Notes section
 
 @Composable
 private fun OrbitRoot(vm: MainViewModel) {
@@ -391,6 +392,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                             screen.removePrefix(AGENTS).ifEmpty { null }, onBack = { route = HOME }, onNote = { route = NOTE + it },
                         )
                         screen.startsWith(NOTE) -> NotesScreen(null, openNote = screen.removePrefix(NOTE)) { route = AGENTS }
+                        screen.startsWith(HOME_NOTE) -> NotesScreen(null, openNote = screen.removePrefix(HOME_NOTE)) { route = HOME }
                         screen.startsWith(NOTES) -> {
                             val id = screen.removePrefix(NOTES)
                             NotesScreen(id.ifEmpty { null }) { route = if (id.isEmpty()) HOME else DEVICE + id }
@@ -436,6 +438,8 @@ private fun OrbitRoot(vm: MainViewModel) {
                                 undo = vm::undoNow,
                                 notes = { route = NOTES },
                                 agents = { route = AGENTS },
+                                agent = { route = AGENTS + it },
+                                note = { route = HOME_NOTE + it },
                             ),
                             radial, btBanner, homeMemory,
                         )

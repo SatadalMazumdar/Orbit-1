@@ -20,6 +20,7 @@ import (
 	"orbit/internal/config"
 	"orbit/internal/platform"
 	"orbit/internal/registry"
+	"orbit/internal/vault"
 	"orbit/internal/voice"
 )
 
@@ -96,8 +97,9 @@ func buttons(c platform.IslandCard) []string {
 // Ask before recording (the default): the card offers the consent message to copy (on this PC only: marked private,
 // so clipboard sync and history skip it) and nothing is written anywhere until Start recording; then the pill says
 // Recording and both audio files are written as the meeting goes. Stopping finishes them (as long as each other,
-// with a right header), writes transcript.md with every line since recording began, and the notes Claude wrote go to
-// notes.md, which the island's Open shows in Orbit Notes.
+// with a right header), writes transcript.md with every line since recording began, and the notes Claude wrote become
+// a row of the Meetings database beside the folder, renamed after their title, which the island's Open shows in Orbit
+// Notes.
 func TestRecordMeeting(t *testing.T) {
 	re := newRecEnv(t)
 	re.cfg.Update(func(c *config.Config) error {
@@ -105,7 +107,7 @@ func TestRecordMeeting(t *testing.T) {
 		return nil
 	})
 	re.setSay(func(q string) ([]claudecode.Line, claudecode.ResultInfo, error) {
-		return answers("# Release planning\n\nWe planned the release.\n\n## Decisions\n\nFriday.")(q)
+		return answers("# Release planning\nWith: Sam Lee, Kestrel\n\nWe planned the release.\n\n## Decisions\n\nFriday.")(q)
 	})
 	if err := re.v.meetStart(); err != nil {
 		t.Fatal(err)
@@ -177,9 +179,25 @@ func TestRecordMeeting(t *testing.T) {
 		t.Fatalf("transcript.md:\n%s", tr)
 	}
 	meetWait(t, "the notes", func() bool { c, _ := re.card(notesCardID); return c.Title == "Meeting notes saved" })
-	notes, _ := os.ReadFile(filepath.Join(dir, recNotes))
-	for _, want := range []string{"# Release planning", "## Decisions", "[Transcript](transcript.md)", "[My microphone](audio-me.wav)",
-		"[The PC's sound](audio-them.wav)", "meeting-notes"} {
+	if c, _ := re.card(notesCardID); c.Text != "Release planning" {
+		t.Fatalf("card %+v", c)
+	}
+	name := r.start.Format("2006-01-02") + " — Release planning"
+	if list := re.meetings(t); !slices.Equal(list, []string{name, name + ".md", "_database.json"}) {
+		t.Fatalf("Meetings: %q", list)
+	}
+	if _, err := os.Stat(filepath.Join(dir, recNotes)); err == nil {
+		t.Fatal("notes.md in the old folder")
+	}
+	dir = filepath.Join(re.srv.vaultDir(), recMeetings, name)
+	if _, err := os.Stat(filepath.Join(dir, recMarker)); err != nil {
+		t.Fatal("the folder wasn't renamed")
+	}
+	notes, _ := os.ReadFile(dir + ".md")
+	link := r.start.Format("2006-01-02") + "%20—%20Release%20planning/"
+	for _, want := range []string{"# Release planning", "## Decisions", "[Transcript](" + link + "transcript.md)", "[My microphone](" + link + "audio-me.wav)",
+		"[The PC's sound](" + link + "audio-them.wav)", "meeting-notes", "date: " + r.start.Format("2006-01-02T15:04"),
+		"with:\n  - Sam Lee\n  - Kestrel\n", "summary: We planned the release.\n"} {
 		if !strings.Contains(string(notes), want) {
 			t.Fatalf("no %q in notes.md:\n%s", want, notes)
 		}
@@ -194,8 +212,19 @@ func TestRecordMeeting(t *testing.T) {
 	if re.convs[len(re.convs)-1].Alive() {
 		t.Fatal("the notes' Claude Code is still running")
 	}
+	if strings.Contains(string(notes), "With:") {
+		t.Fatalf("the With: line stayed:\n%s", notes)
+	}
+	vt, _ := re.srv.vaultOpen()
+	if rows, err := vt.QueryDB(recMeetings, vault.Query{}); err != nil || len(rows) != 1 || rows[0].Title != "Release planning" ||
+		rows[0].Props["summary"] != "We planned the release." {
+		t.Fatalf("rows %+v %v", rows, err)
+	}
+	if db, err := vt.DB(recMeetings); err != nil || db.Name != "Meetings" || len(db.Fields) != 3 {
+		t.Fatalf("database %+v %v", db, err)
+	}
 	re.srv.cardClicked(notesCardID, "open")
-	if re.srv.intent.open != "note:"+recMeetings+"/"+list[0]+"/"+recNotes {
+	if re.srv.intent.open != "note:"+recMeetings+"/"+name+".md" {
 		t.Fatalf("open %q", re.srv.intent.open)
 	}
 	if re.island() == recPill || re.island() == meetPill {

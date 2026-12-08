@@ -153,6 +153,7 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
     var acting by remember { mutableStateOf<VaultEntry?>(null) } // long-pressed: rename or delete
     var renaming by remember { mutableStateOf<VaultEntry?>(null) }
     var deleting by remember { mutableStateOf<VaultEntry?>(null) }
+    var viewing by remember { mutableStateOf<Pair<String, String>?>(null) } // a picture full screen: its path, caption
     var refreshing by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(Instant.now()) }
     val page = stack.last()
@@ -329,12 +330,15 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
                     }
                     is NotesPage.Folder -> Refreshable(refreshing, ::refresh) { FolderPage(state, shown.path, list, onOpen = ::open, onAdd = { adding = shown.path }, onMore = { acting = it }) }
                     is NotesPage.Note -> NotePage(
-                        vault, state, shown, list, onOpen = ::open, onBack = ::pop,
+                        vault, state, shown, list, onOpen = ::open, onBack = ::pop, onPicture = { p, alt -> viewing = p to alt },
                         onLink = { t ->
                             when (t) {
                                 is MdTarget.Url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(t.href))) }
                                     .onFailure { snack = Snack("No app can open that link") }
-                                is MdTarget.Note -> state.links.resolve(t.target, shown.path)?.let { open(it) } ?: run { snack = Snack("There's no note called “${t.target}” yet") }
+                                // A link to a picture opens it here, like a picture in the text.
+                                is MdTarget.Note -> state.links.resolve(t.target, shown.path)?.let { if (Vault.isImage(it)) viewing = it to "" else open(it) }
+                                    ?: run { snack = Snack("There's no note called “${t.target}” yet") }
+                                is MdTarget.Picture -> state.links.picture(t, shown.path)?.let { viewing = it to t.alt } ?: run { snack = Snack("Couldn't load this picture") }
                                 is MdTarget.Tag -> { query = "#${t.name}"; while (stack.size > 1) lists.remove(stack.removeAt(stack.lastIndex)) }
                             }
                         },
@@ -355,6 +359,7 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
         }
     }
 
+    viewing?.let { (path, alt) -> PictureViewer(path, alt, state) { viewing = null } }
     adding?.let { folder ->
         AddSheet(
             folder, onDismiss = { adding = null },
@@ -658,7 +663,7 @@ private fun FolderPage(
 @Composable
 private fun NotePage(
     vault: NotesVault, state: NotesVault.State, page: NotesPage.Note, list: LazyListState, onOpen: (String, List<String>) -> Unit,
-    onBack: () -> Unit, onLink: (MdTarget) -> Unit,
+    onBack: () -> Unit, onPicture: (String, String) -> Unit, onLink: (MdTarget) -> Unit,
 ) {
     val c = Orbit.colors
     val path = page.path
@@ -718,7 +723,7 @@ private fun NotePage(
                 val cur = vault.text(path) ?: return@launch
                 Markdown.toggleTask(cur, n)?.let { vault.save(path, it, cur); vault.requestSync() }
             }
-        }) { link(it) }
+        }, picture = { p -> NotePicture(p, path, state, onPicture) }) { link(it) }
         if (backlinks.isNotEmpty()) {
             item("back-label") { SectionLabel("Linked from", Modifier.padding(top = 12.dp)) }
             items(backlinks, key = { "bl:" + it.path }) { b ->

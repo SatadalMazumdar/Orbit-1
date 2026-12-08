@@ -1203,6 +1203,14 @@ events. New events (pipe and plain `/screen/input`):
   session (opened on first use; plain POSTs to an agent without `pipe`); a broken pipe makes the next POST fail with
   502. `GET /api/devices/{id}/screen/windows` is proxied like `info`.
 
+**A note as a PDF (local dashboard, Windows; docs/NOTES.md 3).** `POST /api/app/pdf {"title"}` →
+`{"ok":true,"native":true,"name"}`: the Orbit window saves its page as it prints (the dashboard's print stylesheet
+shows only the note; WebView2 `PrintToPdf`, A4, no print window) to the user's Downloads folder as `<title>.pdf`
+(`<title> (2).pdf` when taken); `name` is the file's name. `native:false` (no Orbit window here, other OSes): the
+page prints itself (`window.print()`). `{"show":true}` → shows the last saved PDF in its folder (404 when there is
+none). The body takes no path or folder (400): Orbit chooses where the file goes; the title becomes a file name only.
+500 `{"error":"Couldn’t save the PDF: …"}` leaves no file behind.
+
 **Viewer window (local dashboard, Windows).** `POST /api/app/window {"mode":"normal"|"screen"|"full"|"app",
 "title"?,"w"?,"h"?}` → `{"ok":true,"native":bool}`: `full` = borderless over the whole monitor (taskbar hidden),
 `app` = a normal window titled `title` whose page area is `w`×`h` CSS px (clamped to the work area), for one shared
@@ -4202,7 +4210,7 @@ notes (49.9). With it off, nothing of the meeting leaves the PC.
 Off by default: config `voice.meeting.record` (Settings → Voice commands → Recording → *Record meetings*). With it on,
 a meeting Orbit listens to (49.8; started by hand or by a call) is also recorded; one that started before it was
 turned on isn't. Windows and macOS, like meetings (a Mac takes no screenshots). Code: `agent/internal/server/voice_record.go`, `voice_shots.go`,
-`voice_notes.go`.
+`voice_notes.go`, `voice_rows.go`.
 
 **Consent first.** When a recorded meeting starts, the island shows `{id:"voice-record", style:"answer", icon:"mic",
 accent:"warn", sticky}` "Record this meeting?" with the consent message in quotes (config `voice.meeting.consent`, at
@@ -4223,23 +4231,44 @@ made: it holds the marker `.orbit-meeting`); listening goes on. While recording,
 `record.circle.fill`), where listening is a green mic, so the two never look alike. Settings shows *Start recording* / *Skip* next to
 *Listen to this meeting* too; `POST /api/voice/meeting/record {on}` does the same.
 
-**Where.** A folder `Meetings/<yyyy-mm-dd hh-mm> <title>/` in the Orbit Notes vault (`vault.dir`, else the default
-`Documents\Orbit Vault`; made if needed), the title "<app> call" for a meeting a call started, else "Meeting" (" 2",
-" 3"… when taken). If the vault can't be opened, `<data dir>\meetings\` instead. In it:
+**Where.** While the meeting runs, a folder `Meetings/<yyyy-mm-dd hh-mm> <title>/` in the Orbit Notes vault
+(`vault.dir`, else the default `Documents\Orbit Vault`; made if needed), the title "<app> call" for a meeting a call
+started, else "Meeting" (" 2", " 3"… when taken). If the vault can't be opened, `<data dir>\meetings\` instead. When
+its notes are written (below) the folder is renamed and the notes go beside it, a row of the Meetings database:
+
+```
+Meetings/2026-12-09 — Pricing review.md     the notes: a row of the Meetings database
+Meetings/2026-12-09 — Pricing review/       transcript.md, audio-me.wav, audio-them.wav, shots/, .orbit-meeting
+```
+
+The name is `<yyyy-mm-dd> — <title>` (the meeting's start; an em dash with a space each side), the title the notes'
+first `# ` line made a safe file name (`vault.SafeName`, at most 80 characters and 95 bytes, cut at a word, no dot or
+space at the end); without one, `<app> call hh-mm` or `Meeting hh-mm`; " 2", " 3"… while the folder name or the `.md`
+name is taken. The folder is renamed through the vault (`vault.Move`, as `notes_move`: the index and the sync
+follow) and the notes written through it; in the data folder, the same layout as plain files (no database). If the
+rename fails (a file in use, anything) or the note beside it can't be written, the notes go in the folder as
+`notes.md` (links relative to it) and the log says `voice: couldn't rename the meeting's folder, so its notes are in
+it as notes.md: <why>` (never a name). A meeting with no notes (under a minute of speech, Ask Claude off, the notes
+failed) keeps its folder's first name and gets no row. In the folder:
 
 | File | |
 |---|---|
 | `audio-me.wav`, `audio-them.wav` | the microphone and the PC's sound, 16 kHz mono PCM16, on the meeting's clock from when recording started (both as long as the meeting less its pauses, 49.12; quiet where a source had nothing) |
 | `shots/0001.jpg`… | screenshots of the meeting window or its screen (below) |
 | `transcript.md` | `[mm:ss] Me:` / `Them:` lines from when recording started (the whole meeting, not only 30 minutes); the times are the audio's, and a pause is a line `Orbit: Paused for 2 min: nothing was heard or recorded` (49.12) |
-| `notes.md` | the notes (below), with links to the others |
+| `notes.md` | only when the folder couldn't be renamed, or made by a build before 5.0 (moved at the first sweep, below): the notes |
 | `.orbit-meeting` | `{start, call}`: marks the folder as Orbit's recording |
+
+Whatever reads a meeting's notes (the meeting tools' `meetings_list` and `meeting_read`, 49.8; the island's Open;
+the sweep) finds Orbit's folders by the marker and their notes beside them (`<folder>.md`), else in them
+(`notes.md`); never by a path from outside. `meetings_list` lists them by their folder's name, newest first by the
+marker's start.
 
 The audio is written as the meeting goes, under hidden names (`.audio-me.wav.part`; the vault's index and sync skip
 names starting with a dot), and every 2 s the buffer is written out and the WAV header made right, so a crash loses at
 most about 2 s; the files get their names when the meeting stops, or at the next sweep after a crash. A write that
-fails stops recording ("Recording stopped: …" in Settings, in `notes.md`); what was written stays. `transcript.md`
-and `notes.md` are written when the meeting stops, through the vault (indexed and synced like any note). The
+fails stops recording ("Recording stopped: …" in Settings, in the notes); what was written stays. `transcript.md`
+and the notes are written when the meeting stops, through the vault (indexed and synced like any note). The
 vault syncs to the owner's paired PCs (NOTES.md), WAV and JPEG files included (up to its per-file limit), and a
 vault inside a synced folder (Google Drive, OneDrive, iCloud) is uploaded by that app: Settings says so.
 
@@ -4247,8 +4276,18 @@ vault inside a synced folder (Google Drive, OneDrive, iCloud) is uploaded by tha
 never (-1)). A minute after Orbit starts and every 6 hours, whether or not recording is on, Orbit looks in the vault's
 `Meetings` folder (only if the vault folder exists; it never makes it) and `<data dir>\meetings`, in folders with the
 marker only, and deletes `audio-me.wav`, `audio-them.wav` and `shots/` of recordings older than that (by the marker's
-start); the notes and the transcript stay. The meeting being recorded is never touched. It also names the audio files
-a crash left with their hidden names.
+start); the notes and the transcript stay, and so do the screenshots the notes show (the image targets of the row
+note, or of `notes.md`, that are in the folder's `shots/`). The meeting being recorded is never touched. It also names
+the audio files a crash left with their hidden names.
+
+**Folders made by earlier builds.** At the first sweep after Orbit starts, each folder in the vault's `Meetings` and
+`<data dir>\meetings` that has the marker and a `notes.md` is moved to the layout above: the title from its first `# `
+line (Orbit's own "Meeting, 8 December 2026 11:17" counts as none), the date from the marker's start, else the
+`meeting` property; the folder renamed, the notes written beside it with `date` and `summary` (its first paragraph)
+added to its properties and its links to `transcript.md`, the audio and `shots/…` rewritten to the new relative
+paths; `notes.md` then goes (to the vault's trash in the vault). The log says `voice: an earlier meeting's notes
+(<yyyy-mm-dd>) are now a row of Meetings`. A folder without the marker is never touched, one without `notes.md` stays
+as it is, and a second run changes nothing. When it can't be moved, it stays and the next start tries again.
 
 **Screenshots** (Windows; a Mac takes none, not built). Setting *Screenshots* under Recording, config
 `voice.meeting.shots`: **Meeting window** (`window`, stored as "", the default), **Whole screen** (`screen`) or **Off**
@@ -4282,7 +4321,7 @@ at most 240 per meeting.
   found (no Chrome window open)", "only minimised Chrome windows", "the meeting window is minimised: another Teams
   window instead", "the screen is locked", "off in Settings", "waiting for the island's answer: which window is the
   meeting"; an app's name, never a window's title), shown in GET's `shotsNote` and Settings, and the log's "meeting
-  recorded: N lines, 0 screenshots (<why>)". `notes.md`'s `## Recording` lists "Screenshots (N, in shots/)" with a
+  recorded: N lines, 0 screenshots (<why>)". The notes' `## Recording` lists "Screenshots (N, in shots/)" with a
   link per screenshot, or "No screenshots: <why>".
 - Tested end to end on a real desktop by `TestShotsE2E` (`ORBIT_WINDOW_TESTS=1`, CI's Windows job): real windows
   titled like Meet and Teams calls in a child process, the real window list and capture, a recorded meeting started
@@ -4296,12 +4335,38 @@ meeting's folder too when it's outside both, so the screenshots can be read; the
 `<data dir>\claude\notes-prompt.txt` says to reply with the notes in Markdown only and create no files, documents or
 artifacts; 5 min at most). On stdin only: the owner's instructions (49.8), a fixed instruction (the transcript was
 written by a speech model, "Me" is the owner; use only what was said or shown, never invent names, numbers, dates or
-decisions; a `# ` title, a short summary, then `## Decisions`, `## Action items` (who, what, when if said) and `## Open
-questions`, "None." where empty), the meeting's title, the transcript with times and the screenshots' paths with
-their times. **Orbit**, not Claude, writes `notes.md`: frontmatter `meeting`, `tags: [meeting, meeting-notes]`, the
-reply, then `## Recording` with links to the transcript, the two audio files and each screenshot. The island then
-shows `{id:"voice-notes", icon:"check"}` "Meeting notes saved" with the meeting's title and **Open** (1 min): it opens
-the note in Orbit Notes (intent `note:<path>`), or with its app when the folder is in the data folder. Under a minute
+decisions; line 1 `# ` and a short title; line 2 `With: ` and the people or companies in the meeting other than the
+owner, separated by commas, only names that were said or shown, `With: unknown` when none; a short summary
+paragraph, then `## Decisions`, `## Action items` (who, what, when if said) and `## Open questions`, "None." where
+empty: `notesAsk`), the meeting's title, the transcript with times and, when there are screenshots, a line per
+screenshot `[mm:ss] 0007.jpg <full path>` and the instruction to put one, where it shows what the notes talk about
+at that point (a slide, a shared document, a diagram, a screen being shown), right there on a line of its own as
+`![what it shows](0007.jpg)`: only the ones that add something, never the same one twice, never one that only shows
+faces (`notesShotsAsk`).
+
+**Orbit**, not Claude, writes the notes (the row note above, else `notes.md`): front matter `date: yyyy-mm-ddThh:mm`
+(the meeting's start, local time), `with: [...]` (the `With:` line, taken out of the notes; none when it's unknown
+or missing), `summary: "…"` (the first paragraph after it as plain text: Markdown marks removed, one line, at most
+1,000 characters cut at a sentence or a word), `meeting` (when recording started) and `tags: [meeting,
+meeting-notes]`; the reply (a `# ` line with the meeting's title first when it has none), then `## Recording` with
+links to the transcript, the two audio files and each screenshot. Every image in the reply is checked: one whose
+target is this meeting's screenshot (its file name, `shots/` and its file name, or the full path Claude was given;
+`![[0007.jpg]]` too) is rewritten to the path below; any other image (a web address, another path, one shown already)
+goes with its line, and an HTML tag that could show something (`<img`, `<iframe`, `<video`…) is written as text
+(`&lt;img`): words said in a meeting can't make Orbit show anything but the meeting's own screenshots. **Links**
+(the screenshots shown and every link in `## Recording`) are standard Markdown, the path relative to the note's
+folder, `/` between parts, and in each part a space written `%20`, `(` `%28`, `)` `%29`, `%` `%25`, `#` `%23`, `?`
+`%3F`, `<` `%3C`, `>` `%3E`, `"` `%22`, every other character as it is:
+`![Pricing slide](2026-12-09%20—%20Pricing%20review/shots/0007.jpg)` (the notes viewer shows them so).
+
+**The Meetings database.** When the vault's `Meetings/_database.json` doesn't exist, writing a row makes it
+(`vault.CreateDB`: name "Meetings", fields `date` date, `with` multi, `summary` text, the description "Your meetings,
+one note each: when, who with, and a short summary."); one that exists is never changed (the owner's own has more
+fields, as `agendas`). The log says `voice: made the Meetings database in Orbit Notes`.
+
+The island then shows `{id:"voice-notes", icon:"check"}` "Meeting notes saved" with the notes' title (else the
+meeting's) and **Open** (1 min): it opens the notes in Orbit Notes (intent `note:<path>`, the row note), or with its
+app when the folder is in the data folder. Under a minute
 of speech the card says "Recording and transcript saved; no notes: under a minute of speech"; with asking Claude off,
 "Recording and transcript saved. Turn on “Ask Claude” for notes"; when Claude fails, why. The log says when notes
 were written and how long they took, never what's in them.

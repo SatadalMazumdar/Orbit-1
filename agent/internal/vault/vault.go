@@ -532,10 +532,13 @@ func (v *Vault) names() *nameIndex {
 	return x
 }
 
-// resolve finds the vault path a link target points at, Obsidian style: a path from the vault root, a path
-// relative to the linking note, then the shortest path whose name matches. "" = not found.
+// resolve finds the vault path a link target points at: a path relative to the linking note's folder, a path
+// from the vault root, then (Obsidian style) the shortest path whose name matches. A target starting with ./ or
+// ../ is relative only, and never leaves the vault. "" = not found.
 func (v *Vault) resolve(target, from string) string {
-	t := strings.Trim(strings.TrimSpace(strings.ReplaceAll(target, "\\", "/")), "/")
+	t := strings.TrimSpace(strings.ReplaceAll(target, "\\", "/"))
+	rel := t == "." || t == ".." || strings.HasPrefix(t, "./") || strings.HasPrefix(t, "../")
+	t = strings.Trim(t, "/")
 	if t == "" {
 		return ""
 	}
@@ -544,14 +547,20 @@ func (v *Vault) resolve(target, from string) string {
 		cands = append(cands, t+".md")
 	}
 	for _, c := range cands {
-		if it := v.lookup(c); it != nil && !it.dir {
-			return it.path
-		}
-		if dir := path.Dir(from); dir != "." {
-			if it := v.lookup(path.Clean(dir + "/" + c)); it != nil && !it.dir {
+		if p := inVault(path.Dir(from), c); p != "" {
+			if it := v.lookup(p); it != nil && !it.dir {
 				return it.path
 			}
 		}
+		if rel {
+			continue
+		}
+		if it := v.lookup(c); it != nil && !it.dir {
+			return it.path
+		}
+	}
+	if rel {
+		return ""
 	}
 	best := ""
 	idx := v.names()
@@ -569,6 +578,16 @@ func (v *Vault) resolve(target, from string) string {
 		}
 	}
 	return ""
+}
+
+// inVault joins a relative link target to the linking note's folder ("." = the vault root), with ./ and ../;
+// "" when it would leave the vault.
+func inVault(dir, target string) string {
+	p := path.Clean(dir + "/" + target)
+	if p == "." || p == ".." || strings.HasPrefix(p, "../") || strings.HasPrefix(p, "/") {
+		return ""
+	}
+	return p
 }
 
 func (v *Vault) hasKnownExt(t string) bool {

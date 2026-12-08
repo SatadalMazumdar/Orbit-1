@@ -18,6 +18,7 @@ import dev.orbit.app.data.SecretBox
 import dev.orbit.app.msg.Inbox
 import dev.orbit.app.ui.UiOverrides
 import dev.orbit.shared.Actions
+import dev.orbit.shared.AgentMsg
 import dev.orbit.shared.Battery
 import dev.orbit.shared.CallInfo
 import dev.orbit.shared.Media
@@ -34,6 +35,8 @@ import dev.orbit.shared.Scene
 import dev.orbit.shared.SceneStep
 import dev.orbit.shared.Tags
 import dev.orbit.shared.Times
+import dev.orbit.shared.VaultIndex
+import dev.orbit.shared.VaultLocalNote
 import dev.orbit.shared.Volume
 import dev.orbit.shared.WakeInfo
 import kotlinx.coroutines.delay
@@ -49,10 +52,13 @@ import java.time.Instant
  *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op on          # seeded, onboarding done
  *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op onboarding  # fresh: no PC paired yet
  *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op pair        # "pair" both PCs now
+ *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op nopc        # Home with no PC paired (pair = back)
  *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op call|nocall # call island: Mom ringing on the Pixel
  *   (Answer / End on the island then play the v3 call states: answering → active → ended.)
  *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op size:3     # Home with 3 devices (size:all = every one)
  *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op offline    # every PC and phone offline (online = back)
+ *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op pcs:1      # only Desk PC (pcs:all = every PC)
+ *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op loading    # the first sync never ends (loaded = back)
  *   adb shell am broadcast -n dev.orbit/dev.orbit.app.demo.DemoReceiver --es op off
  *
  * Survives process restarts (marker file, re-installed by [DemoInit]).
@@ -115,11 +121,17 @@ object DemoMode {
     /** Home screenshots: show only this phone and the first [size] other devices (null = all); [offline]: nothing answers. */
     @Volatile var size: Int? = null
     @Volatile var offline = false
+    /** Only Desk PC is paired-looking (no Laptop, no Gaming PC). */
+    @Volatile var onePc = false
+    /** Home before its first sync: no state comes back. */
+    @Volatile var loading = false
 
     fun install(ctx: Context) {
         val repo = OrbitRepository.get(ctx)
         if (repo.demo == null) repo.demo = DemoBackend(ctx.applicationContext)
         seedInbox(ctx)
+        seedAgents(ctx)
+        seedNotes(ctx)
     }
 
     suspend fun handle(ctx: Context, op: String) {
@@ -143,7 +155,10 @@ object DemoMode {
                 install(ctx)
             }
             "pair" -> pairAll(s)
+            "nopc" -> s.editAgents { emptyList() }
             "offline", "online" -> offline = op == "offline"
+            "pcs:1", "pcs:all" -> onePc = op == "pcs:1"
+            "loading", "loaded" -> loading = op == "loading"
             "size:all" -> size = null
             "call" -> UiOverrides.calls.value = listOf(demoCall())
             "nocall" -> {
@@ -170,6 +185,33 @@ object DemoMode {
         val token = SecretBox.seal("demo-token")
         s.upsertAgent(AgentEntry(DESK, "Desk PC", "100.64.101.4", DEFAULT_PORT, token, Times.now()))
         s.upsertAgent(AgentEntry(LAPTOP, "Laptop", "100.64.101.9", DEFAULT_PORT, token, Times.now()))
+    }
+
+    /** Home's Agents section: a question waiting and a report (AgentInbox keeps them like a PC out of reach). */
+    private fun seedAgents(ctx: Context) {
+        val now = Instant.now()
+        dev.orbit.app.agent.AgentInbox.get(ctx).demoSeed(DESK, "Desk PC", listOf(
+            AgentMsg("q1", AgentMsg.QUESTION, "Claude Code", "Deploy the release build to staging?", options = listOf("Yes", "No"),
+                state = AgentMsg.OPEN, expires = Times.format(now.plusSeconds(1800)), created = Times.format(now.minusSeconds(240))),
+            AgentMsg("r1", AgentMsg.REPORT, "Claude Code", "Nightly tests passed", level = "success", created = Times.format(now.minusSeconds(3600)), read = true),
+            AgentMsg("a1", AgentMsg.ALERT, "Backup", "Backup finished", level = "success", created = Times.format(now.minusSeconds(7200))),
+        ))
+    }
+
+    /** Home's Notes section: three notes this phone "already holds" (only the vault index; never overwrites one). */
+    private fun seedNotes(ctx: Context) {
+        val index = File(File(ctx.filesDir, "vault"), "index.json")
+        if (index.exists()) return
+        val now = System.currentTimeMillis()
+        val notes = listOf(
+            VaultLocalNote("Projects/Orbit launch.md", "demo1", mtime = now - 20 * 60_000L, title = "Orbit launch"),
+            VaultLocalNote("Inbox/Groceries.md", "demo2", mtime = now - 3 * 3600_000L, title = "Groceries"),
+            VaultLocalNote("Meetings/Design review.md", "demo3", mtime = now - 26 * 3600_000L, title = "Design review"),
+        )
+        runCatching {
+            index.parentFile?.mkdirs()
+            index.writeText(dev.orbit.shared.OrbitJson.encodeToString(VaultIndex.serializer(), VaultIndex(notes)))
+        }
     }
 
     private fun seedInbox(ctx: Context) {
@@ -239,6 +281,7 @@ private class DemoBackend(private val ctx: Context) : OrbitRepository.Demo {
         val ago = { sec: Long -> Times.format(Instant.now().minusSeconds(sec)) }
         val clock = System.currentTimeMillis()
         pending.entries.removeAll { (Times.parse(it.value.at)?.toEpochMilli() ?: 0) < clock }
+        if (DemoMode.loading) return OrbitState(emptyList(), selfId)
         val pcs = listOfNotNull(
             Device(DESK, "Desk PC", Kinds.PC, "windows", "agent", agent = true, online = true, lastSeen = now, host = "100.64.101.4",
                 port = DEFAULT_PORT, network = NetInfo("ethernet", lanIp = "192.168.1.20", tailscaleIp = "100.64.101.4", latencyMs = 6),
@@ -251,13 +294,13 @@ private class DemoBackend(private val ctx: Context) : OrbitRepository.Demo {
                 wake = WakeInfo("28:00:00:00:22:90", "192.168.1.255"), actions = PC_ACTIONS + Actions.POWER_SAVER_ON + Actions.POWER_SAVER_OFF,
                 updatedAt = now, pending = pending[LAPTOP], keepAwake = keepAwake[LAPTOP] ?: false, volume = volume[LAPTOP],
                 powerSaver = saver[LAPTOP] ?: false, caps = PC_CAPS - "remote", trust = "control",
-                primary = Actions.LOCK).takeIf { s.isPaired(LAPTOP) && !laptopAsleep },
+                primary = Actions.LOCK).takeIf { s.isPaired(LAPTOP) && !laptopAsleep && !DemoMode.onePc },
             Device(LAPTOP, "Laptop", Kinds.LAPTOP, "windows", "agent", agent = true, online = false, lastSeen = ago(600), host = "100.64.101.9",
                 port = DEFAULT_PORT, battery = Battery(64), wake = WakeInfo("28:00:00:00:22:90", "192.168.1.255"), caps = listOf("wake"),
-                trust = "control", primary = Actions.WAKE).takeIf { s.isPaired(LAPTOP) && laptopAsleep },
+                trust = "control", primary = Actions.WAKE).takeIf { s.isPaired(LAPTOP) && laptopAsleep && !DemoMode.onePc },
             Device(GAMING, "Gaming PC", Kinds.PC, "windows", "agent", agent = true, online = false, lastSeen = ago(7200), host = "100.64.101.12",
                 port = DEFAULT_PORT, wake = WakeInfo("30:00:00:00:12:AB", "192.168.1.255"), caps = listOf("wake"), primary = Actions.WAKE,
-                trust = "full").takeIf { s.isPaired(DESK) },
+                trust = "full").takeIf { s.isPaired(DESK) && !DemoMode.onePc },
         )
         val self = Device(selfId, s.phoneName.ifBlank { "Galaxy S24" }, Kinds.PHONE, "android", "self", online = true, lastSeen = now,
             host = "100.64.101.21", battery = Battery(92, charging = false), network = NetInfo("wifi", "Home-5G", 90, "192.168.1.41", "100.64.101.21"),

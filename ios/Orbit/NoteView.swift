@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import QuickLook
 import SwiftUI
 import UIKit
 
@@ -18,6 +19,7 @@ struct NoteView: View {
     @State private var confirmDelete = false
     @State private var linked: String?
     @State private var tagSearch: String?
+    @State private var preview: URL?
 
     var body: some View {
         List {
@@ -34,7 +36,9 @@ struct NoteView: View {
                     if Markdown.body(note.text).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text("This note is empty. Tap the pencil to write.").foregroundStyle(.secondary)
                     } else {
-                        MarkdownView(blocks: Markdown.parse(note.text)) { i in toggle(i) }
+                        MarkdownView(blocks: Markdown.parse(note.text), toggle: { i in toggle(i) }, image: { t, alt, wiki in
+                            AnyView(NotePictureView(model: model, path: picturePath(t, wiki: wiki), alt: alt))
+                        })
                             .environment(\.openURL, OpenURLAction { url in open(url) })
                     }
                 }
@@ -113,6 +117,24 @@ struct NoteView: View {
         }
         .navigationDestination(item: $linked) { p in NoteView(model: model, path: p) }
         .navigationDestination(item: $tagSearch) { q in NotesSearchView(model: model, query: q) }
+        .quickLookPreview($preview)
+    }
+
+    private func picturePath(_ target: String, wiki: Bool) -> String? {
+        Vault.picturePath(target, wiki: wiki, from: path, paths: model.entries.map(\.path), links: note?.links ?? [])
+    }
+
+    /// A picture or another file of the vault, full screen (Quick Look: pinch to zoom).
+    private func show(_ p: String) {
+        Task {
+            if Vault.isImage(p) {
+                if let u = await NotePictures.openable(p, model: model) { preview = u } else { store.toast = "Couldn't load this picture" }
+            } else if let e = model.entries.first(where: { $0.path == p }) {
+                do { preview = try await model.download(e) { _, _ in } } catch { store.toast = model.text(error) }
+            } else {
+                store.toast = "There's no file called “\(p)” yet"
+            }
+        }
     }
 
     private func load() async {
@@ -142,14 +164,17 @@ struct NoteView: View {
     private func open(_ url: URL) -> OpenURLAction.Result {
         switch MarkdownView.target(of: url) {
         case .note(let t)?:
-            if let p = Markdown.resolve(t, links: note?.links ?? []) {
-                linked = p
+            if let p = Vault.linkPath(t, from: path, paths: model.entries.map(\.path), links: note?.links ?? []) {
+                if p.lowercased().hasSuffix(".md") { linked = p } else { show(p) }
             } else {
                 store.toast = "There's no note called “\(t)” yet"
             }
             return .handled
         case .tag(let t)?:
             tagSearch = "tag:" + t
+            return .handled
+        case .picture(let t, _, let wiki)?:
+            if let p = picturePath(t, wiki: wiki) { show(p) } else { store.toast = "Couldn't load this picture" }
             return .handled
         case .url?:
             return .systemAction
@@ -245,6 +270,8 @@ struct NoteEditor: View {
 struct MarkdownView: View {
     let blocks: [MdBlock]
     let toggle: (Int) -> Void
+    /// A picture of the vault in the text (target as written, caption, Obsidian embed); nil shows it as a link.
+    var image: ((String, String, Bool) -> AnyView)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -304,6 +331,12 @@ struct MarkdownView: View {
             }
         case .rule:
             Divider()
+        case .image(let target, let alt, let wiki):
+            if let image {
+                image(target, alt, wiki)
+            } else {
+                Text(Self.text([MdSpan(text: "🖼 " + (alt.isEmpty ? target : alt), link: .picture(target: target, alt: alt, wiki: wiki))]))
+            }
         }
     }
 
@@ -338,6 +371,8 @@ struct MarkdownView: View {
 
     private static let notePrefix = "orbit-note:"
     private static let tagPrefix = "orbit-tag:"
+    private static let picturePrefix = "orbit-picture:"
+    private static let embedPrefix = "orbit-embed:" // ![[name.png]]: found by name too
 
     static func url(_ t: MdTarget) -> URL? {
         let any = CharacterSet.alphanumerics
@@ -345,14 +380,19 @@ struct MarkdownView: View {
         case .url(let s): return URL(string: s)
         case .note(let n): return n.addingPercentEncoding(withAllowedCharacters: any).flatMap { URL(string: notePrefix + $0) }
         case .tag(let n): return n.addingPercentEncoding(withAllowedCharacters: any).flatMap { URL(string: tagPrefix + $0) }
+        case .picture(let n, _, let wiki):
+            return n.addingPercentEncoding(withAllowedCharacters: any).flatMap { URL(string: (wiki ? embedPrefix : picturePrefix) + $0) }
         }
     }
 
-    /// What a tapped link points at: a note, a tag, or a web or mail link (only those).
+    /// What a tapped link points at: a note, a picture, a tag, or a web or mail link (only those).
     static func target(of url: URL) -> MdTarget? {
         let s = url.absoluteString
         if s.hasPrefix(notePrefix) { return String(s.dropFirst(notePrefix.count)).removingPercentEncoding.map { .note($0) } }
         if s.hasPrefix(tagPrefix) { return String(s.dropFirst(tagPrefix.count)).removingPercentEncoding.map { .tag($0) } }
+        for (prefix, wiki) in [(picturePrefix, false), (embedPrefix, true)] where s.hasPrefix(prefix) {
+            return String(s.dropFirst(prefix.count)).removingPercentEncoding.map { .picture(target: $0, alt: "", wiki: wiki) }
+        }
         if let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) { return .url(s) }
         return nil
     }

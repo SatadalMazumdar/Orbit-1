@@ -261,7 +261,8 @@ func (r *meetRun) toolInfo() string {
 // meetPast is an earlier recorded meeting.
 type meetPast struct {
 	name, dir string
-	notes     bool
+	notes     string // its notes' file ("" = none): beside the folder, or notes.md in it (recNotesPath)
+	start     time.Time
 }
 
 // pastMeetings are the recorded meetings, newest first: Orbit's own folders (with its marker) in the vault's
@@ -273,14 +274,9 @@ func (v *voiceState) pastMeetings(r *meetRun) []meetPast {
 		cur = r.rec.dir
 		r.rec.mu.Unlock()
 	}
-	var bases []string
-	if nd := v.notesDir(); nd != "" {
-		bases = append(bases, filepath.Join(nd, recMeetings))
-	}
-	bases = append(bases, recDataDir())
 	var out []meetPast
 	seen := map[string]bool{}
-	for _, base := range bases {
+	for _, base := range v.recBases() {
 		ents, err := os.ReadDir(base)
 		if err != nil {
 			continue
@@ -290,15 +286,20 @@ func (v *voiceState) pastMeetings(r *meetRun) []meetPast {
 			if !e.IsDir() || dir == cur || seen[e.Name()] {
 				continue
 			}
-			if _, err := os.Stat(filepath.Join(dir, recMarker)); err != nil {
+			mark, ok := recMarkOf(dir)
+			if !ok {
 				continue
 			}
-			_, nerr := os.Stat(filepath.Join(dir, recNotes))
 			seen[e.Name()] = true
-			out = append(out, meetPast{name: e.Name(), dir: dir, notes: nerr == nil})
+			out = append(out, meetPast{name: e.Name(), dir: dir, notes: recNotesPath(dir), start: mark.Start})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].name > out[j].name }) // the names start with the date and time
+	sort.SliceStable(out, func(i, j int) bool { // by when they started; the names start with the date too
+		if a, b := out[i].start, out[j].start; !a.IsZero() && !b.IsZero() && !a.Equal(b) {
+			return a.After(b)
+		}
+		return out[i].name > out[j].name
+	})
 	return out
 }
 
@@ -317,7 +318,7 @@ func (v *voiceState) toolMeetings(r *meetRun, limit int) string {
 			break
 		}
 		b.WriteString(m.name)
-		if m.notes {
+		if m.notes != "" {
 			b.WriteString(" (notes)")
 		}
 		b.WriteString("\n")
@@ -326,11 +327,8 @@ func (v *voiceState) toolMeetings(r *meetRun, limit int) string {
 }
 
 func (v *voiceState) toolMeeting(r *meetRun, name, part string) (string, error) {
-	file := recNotes
 	switch part {
-	case "", "notes":
-	case "transcript":
-		file = recTranscript
+	case "", "notes", "transcript":
 	default:
 		return "", meetToolErr("part is notes or transcript")
 	}
@@ -338,9 +336,13 @@ func (v *voiceState) toolMeeting(r *meetRun, name, part string) (string, error) 
 		if m.name != name {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(m.dir, file))
-		if err != nil {
-			return "", meetToolErr("That meeting has no " + strings.TrimSuffix(file, ".md") + ".")
+		file := m.notes // beside its folder, or in it
+		if part == "transcript" {
+			file = filepath.Join(m.dir, recTranscript)
+		}
+		b, err := os.ReadFile(file)
+		if file == "" || err != nil {
+			return "", meetToolErr("That meeting has no " + nonEmpty(part, "notes") + ".")
 		}
 		return string(b), nil
 	}

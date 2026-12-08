@@ -6,6 +6,8 @@
 export interface MdOpts {
   resolve?: (target: string) => string | null; // a link target → its vault path (null: no such note yet)
   fileUrl?: (path: string) => string; // a vault path → the URL of its bytes
+  dir?: string; // the note's folder: a picture the resolver doesn't know is looked for there ("" = the vault root)
+  print?: boolean; // for Download as PDF: pictures load at once, links inside the vault are plain text
 }
 
 const IMG = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
@@ -24,6 +26,31 @@ export function splitFrontMatter(src: string): { fm: string | null; body: string
     return { fm: null, body: src };
   }
   return { fm: m[1], body: s.slice(m[0].length) };
+}
+
+// relPath joins a link target written relative to a note's folder (with ./ and ../) to that folder: a vault
+// path, or null when it would leave the vault. The server resolves links the same way (vault/vault.go inVault).
+export function relPath(dir: string, target: string): string | null {
+  const out: string[] = [];
+  const t = target.replace(/\\/g, '/');
+  for (const part of (t.startsWith('/') ? t : `${dir}/${t}`).split('/')) { // "/x": from the vault root
+    if (part === '..') { if (!out.length) return null; out.pop(); }
+    else if (part && part !== '.') out.push(part);
+  }
+  return out.length ? out.join('/') : null;
+}
+
+// picture: a picture from the vault, shown in place. The caption (alt text) goes under it; a picture that can't
+// be loaded shows its caption instead (NoteView marks it .broken). A click opens it large (data-path).
+function picture(url: string, path: string, caption: string, o: MdOpts): string {
+  const cap = caption.trim();
+  return `<span class="pic"><img src="${esc(url)}" alt="${esc(cap || path.slice(path.lastIndexOf('/') + 1))}" data-path="${esc(path)}"${o.print ? '' : ' loading="lazy"'}>${cap ? `<span class="cap">${esc(cap)}</span>` : ''}</span>`;
+}
+
+// vaultLink: a link to a note or file in the vault; plain text in a PDF (it means nothing outside Orbit).
+function vaultLink(target: string, path: string | null, inner: string, o: MdOpts): string {
+  if (o.print) return `<span class="wl">${inner}</span>`;
+  return `<a href="#" class="wl${path ? '' : ' missing'}" data-target="${esc(target)}"${path ? ` data-path="${esc(path)}"` : ''}>${inner}</a>`;
 }
 
 export function safeHref(u: string): string | null {
@@ -61,27 +88,27 @@ function spans(text: string, o: MdOpts): string {
   s = s.replace(/(!?)\[\[([^\[\]|#\n]*)(#[^\[\]|\n]*)?(?:\|([^\[\]\n]*))?\]\]/g, (_, bang, target: string, head: string | undefined, alias: string | undefined) => {
     const t = target.trim();
     const path = t ? o.resolve?.(t) ?? null : null;
-    if (bang && isImagePath(path || t)) return hold(`<img src="${esc(fileUrl(path || t))}" alt="${esc(alias || t)}" loading="lazy">`);
+    if (bang && isImagePath(path || t)) return hold(picture(fileUrl(path || t), path || t, /^\d+(x\d+)?$/.test((alias ?? '').trim()) ? '' : alias ?? '', o)); // ![[a.png|300]]: a width, not a caption
     const label = (alias ?? '').trim() || (t ? t.replace(/\.md$/i, '') + (head || '') : (head || '').slice(1));
     if (!t) return hold(`<span class="wl">${esc(label)}</span>`);
-    return hold(`<a href="#" class="wl${path ? '' : ' missing'}" data-target="${esc(t)}"${path ? ` data-path="${esc(path)}"` : ''}>${esc(label)}</a>`);
+    return hold(vaultLink(t, path, esc(label), o));
   });
-  // ![alt](src) and [text](href)
-  s = s.replace(/(!?)\[([^\]\n]*)\]\(\s*<?([^)>\s]+)>?(?:\s+"[^"]*")?\s*\)/g, (_, bang, label: string, href: string) => {
+  // ![alt](src), [text](href) and the same with the target in angle brackets: (<a path with spaces>)
+  s = s.replace(/(!?)\[([^\]\n]*)\]\(\s*(?:<([^<>\n]+)>|([^)\s<>]+))(?:\s+"[^"]*")?\s*\)/g, (_, bang, label: string, angled: string | undefined, plain: string | undefined) => {
+    const href = (angled ?? plain ?? '').trim();
     const ext = safeHref(href);
     if (bang) {
       if (ext) return hold(`<a href="${esc(ext)}" target="_blank" rel="noopener noreferrer">${esc(label || ext)}</a>`); // remote images aren't loaded
       if (/^[a-z][\w+.-]*:/i.test(href)) return hold(esc(label));
       const t = safeDecode(href.split('#')[0]);
-      const p = o.resolve?.(t) ?? t;
-      return isImagePath(p) ? hold(`<img src="${esc(fileUrl(p))}" alt="${esc(label)}" loading="lazy">`) : hold(esc(label));
+      const p = o.resolve?.(t) ?? (o.dir !== undefined ? relPath(o.dir, t) : t);
+      return p && isImagePath(p) ? hold(picture(fileUrl(p), p, label, o)) : hold(esc(label));
     }
     const inner = spans(label, o);
     if (ext) return hold(`<a href="${esc(ext)}" target="_blank" rel="noopener noreferrer">${inner}</a>`);
     if (/^[a-z][\w+.-]*:/i.test(href) || href.startsWith('#')) return hold(inner); // javascript:, data:… and anchors: text only
     const t = safeDecode(href.split('#')[0]);
-    const path = o.resolve?.(t) ?? null;
-    return hold(`<a href="#" class="wl${path ? '' : ' missing'}" data-target="${esc(t)}"${path ? ` data-path="${esc(path)}"` : ''}>${inner}</a>`);
+    return hold(vaultLink(t, o.resolve?.(t) ?? null, inner, o));
   });
   // <https://autolinks> (anything else in angle brackets stays text)
   s = s.replace(/<(https?:\/\/[^\s<>\u0000]+|mailto:[^\s<>\u0000]+)>/gi, (_, u: string) => hold(`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^mailto:/i, ''))}</a>`));
@@ -95,7 +122,7 @@ function spans(text: string, o: MdOpts): string {
     .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '<del>$1</del>')
     .replace(/==(?=\S)([\s\S]*?\S)==/g, '<mark>$1</mark>')
     .replace(/(^|[\s(,;])#([\p{L}\p{N}_][\p{L}\p{N}_/-]*)/gu, (m, pre: string, tag: string) =>
-      /^\d+$/.test(tag) ? m : `${pre}<a href="#" class="tag" data-tag="${tag}">#${tag}</a>`);
+      /^\d+$/.test(tag) ? m : o.print ? `${pre}<span class="tag">#${tag}</span>` : `${pre}<a href="#" class="tag" data-tag="${tag}">#${tag}</a>`);
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => held[Number(i)]);
 }
 

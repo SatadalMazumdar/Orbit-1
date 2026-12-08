@@ -68,6 +68,10 @@ class HomeCallbacks(
     val notes: () -> Unit = {},
     /** Agent messages (docs/NOTES.md 6): what AI agents on the PCs tell and ask. */
     val agents: () -> Unit = {},
+    /** One agent message (its `pcId/msgId` key), from Home's Agents section. */
+    val agent: (String) -> Unit = {},
+    /** One note (its vault path), from Home's Notes section. */
+    val note: (String) -> Unit = {},
 )
 
 fun meta(d: Device, state: OrbitState): String {

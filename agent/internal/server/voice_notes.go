@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -19,9 +20,10 @@ import (
 // Notes after a recorded meeting (PROTOCOL 49.9). When a recorded meeting ends with at least notesMinSpeech of
 // speech and asking Claude is on, Claude Code (the same rules as for questions: Windows, read-only tools, the text on
 // stdin, nothing that skips asking) gets the owner's own instructions, a fixed instruction, the whole transcript with
-// times and the list of screenshots it may look at, and answers with the notes in Markdown. Orbit writes them to
-// notes.md in the meeting's folder (Claude writes nothing), with links to the transcript, the audio and the
-// screenshots, and the island says so with a button that opens them.
+// times and the list of screenshots it may look at, and answers with the notes in Markdown. Orbit writes them
+// (Claude writes nothing) beside the meeting's folder, renamed "<date> — <title>", as a row of the Meetings database
+// (voice_rows.go), with only the meeting's own screenshots shown in them and links to the transcript, the audio and
+// the screenshots, and the island says so with a button that opens them.
 
 const (
 	notesCardID    = "voice-notes"
@@ -45,34 +47,44 @@ const notesPrompt = `You write the notes of a meeting from its transcript, for t
 const notesAsk = `Write the notes of a meeting I was in, from its transcript below. The transcript was written down by a ` +
 	`speech model on my PC as people spoke, so it may contain mishearings: "Me" is me, "Them" is everyone else, and ` +
 	`each line starts with its time since the recording began. Screenshots of the meeting window taken during it are ` +
-	`listed after the transcript with their times; look at the ones that help (slides, shared documents) with your ` +
-	`Read tool. Use only what was said or shown: never invent names, numbers, dates or decisions, and where a word is ` +
-	`unclear, say so. Start with a line "# " and a short title for the meeting, then a short summary, then the ` +
-	`sections "## Decisions", "## Action items" (who, what, and when if it was said) and "## Open questions"; write ` +
-	`"None." in a section with nothing in it.`
+	`listed after the transcript with their times, file names and full paths; look at the ones that help (slides, ` +
+	`shared documents) with your Read tool. Use only what was said or shown: never invent names, numbers, dates or ` +
+	`decisions, and where a word is unclear, say so. Line 1 is "# " and a short title for the meeting. Line 2 is ` +
+	`"With: " and the people or companies in the meeting other than me, separated by commas, only names that were ` +
+	`said or shown ("With: unknown" when there are none). Then a short summary paragraph, then the sections ` +
+	`"## Decisions", "## Action items" (who, what, and when if it was said) and "## Open questions"; write "None." in ` +
+	`a section with nothing in it.`
+
+// notesShotsAsk follows the list of screenshots.
+const notesShotsAsk = `Where a screenshot shows what the notes are talking about at that point (a slide, a shared ` +
+	`document, a diagram, a screen being shown), put it right there on a line of its own as ![what it shows](0007.jpg), ` +
+	`with its file name. Only the ones that add something: never the same one twice, never one that only shows faces.`
 
 // recNotes writes the notes of a finished recording, or says on the island why there are none.
 func (v *voiceState) recNotes(d recDone) {
 	switch {
 	case d.spoken() < notesMinSpeech:
-		v.notesCard(d, recTranscript, "Meeting saved", "Recording and transcript saved; no notes: under a minute of speech")
+		v.notesCard(d.file(recTranscript), "Meeting saved", "Recording and transcript saved; no notes: under a minute of speech")
 		return
 	case !v.claudeOn():
-		v.notesCard(d, recTranscript, "Meeting saved", "Recording and transcript saved. Turn on “Ask Claude” for notes")
+		v.notesCard(d.file(recTranscript), "Meeting saved", "Recording and transcript saved. Turn on “Ask Claude” for notes")
 		return
 	}
 	t0 := time.Now()
 	text, err := v.notesWrite(d)
+	var n notesParts
+	var f recFile
 	if err == nil {
-		err = v.recWriteNote(&d, recNotes, notesFile(d, text))
+		n = notesSplit(text)
+		f, err = v.recPlaceNotes(&d, n)
 	}
 	if err != nil {
-		logf("voice: the meeting's notes: %v", err)
-		v.notesCard(d, recTranscript, "Meeting saved", "Recording and transcript saved; the notes failed: "+voiceClipN(err.Error(), 60))
+		logf("voice: the meeting's notes: %v", recErr(err))
+		v.notesCard(d.file(recTranscript), "Meeting saved", "Recording and transcript saved; the notes failed: "+voiceClipN(recErr(err).Error(), 60))
 		return
 	}
 	logf("voice: the meeting's notes written in %s", time.Since(t0).Round(time.Second))
-	v.notesCard(d, recNotes, "Meeting notes saved", d.title())
+	v.notesCard(f, "Meeting notes saved", nonEmpty(n.title, d.title()))
 }
 
 // notesWrite asks Claude Code for the notes, in a conversation of their own.
@@ -127,31 +139,43 @@ func (v *voiceState) notesQuestion(d recDone) string {
 	}
 	b.WriteString(notesAsk + "\n\nThe meeting: " + d.title() + ".\n\nTranscript:\n\n" + d.transcript())
 	if len(d.shots) > 0 {
-		b.WriteString("\nScreenshots:\n\n")
+		b.WriteString("\nScreenshots (time, file name, full path):\n\n")
 		for _, s := range d.shots {
-			fmt.Fprintf(&b, "[%s] %s\n", d.stamp(s.at), filepath.Join(d.dir, filepath.FromSlash(s.name)))
+			fmt.Fprintf(&b, "[%s] %s %s\n", d.stamp(s.at), path.Base(s.name), filepath.Join(d.dir, filepath.FromSlash(s.name)))
 		}
+		b.WriteString("\n" + notesShotsAsk + "\n")
 	}
 	return b.String()
 }
 
-// notesFile is notes.md: Claude's notes, then links to what was recorded.
-func notesFile(d recDone, notes string) string {
+// notesFile is the meeting's notes: the properties of a row of the Meetings database, Claude's notes with only the
+// meeting's own screenshots in them, then links to what was recorded. shotsAt is the folder the screenshots' paths
+// given to Claude were in; prefix is the meeting's folder as a link from where the note is
+// ("2026-12-09%20—%20Pricing%20review/"; "" for notes.md in it).
+func notesFile(d recDone, n notesParts, shotsAt, prefix string) string {
+	props := map[string]any{"meeting": d.at.Format("2006-01-02T15:04"), "tags": []any{"meeting", "meeting-notes"},
+		"date": d.begin().Format("2006-01-02T15:04")}
+	if len(n.with) > 0 {
+		props["with"] = n.with
+	}
+	if n.summary != "" {
+		props["summary"] = n.summary
+	}
 	var b strings.Builder
-	b.WriteString(vault.SetProps("", map[string]any{"meeting": d.at.Format("2006-01-02T15:04"), "tags": []any{"meeting", "meeting-notes"}}))
-	if !strings.HasPrefix(notes, "# ") {
+	b.WriteString(vault.SetProps("", props))
+	if n.title == "" {
 		b.WriteString("\n# " + d.title() + "\n")
 	}
-	b.WriteString("\n" + notes + "\n\n## Recording\n\n- [Transcript](" + recTranscript + ")\n")
+	b.WriteString("\n" + notesImages(n.body, d.shots, shotsAt, prefix) + "\n\n## Recording\n\n- [Transcript](" + prefix + recTranscript + ")\n")
 	for _, f := range []struct{ name, label string }{{recMeFile, "My microphone"}, {recThemFile, "The PC's sound"}} {
 		if _, err := os.Stat(filepath.Join(d.dir, f.name)); err == nil {
-			b.WriteString("- [" + f.label + "](" + f.name + ")\n")
+			b.WriteString("- [" + f.label + "](" + prefix + f.name + ")\n")
 		}
 	}
 	if len(d.shots) > 0 {
 		fmt.Fprintf(&b, "- Screenshots (%d, in %s/):", len(d.shots), recShotsDir)
 		for _, s := range d.shots {
-			b.WriteString(" [" + d.stamp(s.at) + "](" + s.name + ")")
+			b.WriteString(" [" + d.stamp(s.at) + "](" + prefix + linkPath(strings.Split(s.name, "/")...) + ")")
 		}
 		b.WriteString("\n")
 	} else if d.shotsWhy != "" {
@@ -163,24 +187,24 @@ func notesFile(d recDone, notes string) string {
 	return b.String()
 }
 
-// notesCard says the meeting is saved, with a button that opens file (in the meeting's folder): in Orbit Notes when
-// it's in the vault, else with its app.
-func (v *voiceState) notesCard(d recDone, file, title, text string) {
+// notesCard says the meeting is saved, with a button that opens f (its notes, else its transcript): in Orbit Notes
+// when it's in the vault, else with its app.
+func (v *voiceState) notesCard(f recFile, title, text string) {
 	v.s.ShowCard(platform.IslandCard{ID: notesCardID, Kind: "info", Icon: "check", Title: title, Text: text,
 		Until: time.Now().Add(notesCardOn), Buttons: []platform.IslandButton{{ID: "open", Label: "Open", Primary: true}}},
 		func(b string) {
 			if b != "open" || v.s.opt.Demo {
 				return
 			}
-			if d.note != "" {
-				v.s.want("note:" + d.note + "/" + file)
+			if f.note != "" {
+				v.s.want("note:" + f.note)
 				if v.s.opt.OnShow != nil {
 					v.s.opt.OnShow()
 				}
 				return
 			}
-			if err := recOpenPath(filepath.Join(d.dir, file)); err != nil {
-				logf("voice: couldn't open the meeting's %s: %v", file, err)
+			if err := recOpenPath(f.disk); err != nil {
+				logf("voice: couldn't open the meeting's notes: %v", recErr(err))
 			}
 		})
 }

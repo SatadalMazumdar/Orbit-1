@@ -122,8 +122,11 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   recording**; **Skip** deletes it. Once recording, the message shows for 3 s and the pill keeps **Copy** for it, with
   **Pause** / **Resume** (nothing is written; the audio leaves the pause out) and **Stop**.
   After a meeting with at least a minute of speech, Claude Code writes notes with the chosen model (summary, decisions, action items, open
-  questions) that Orbit saves as `notes.md`, with "Meeting notes saved" and **Open** on the island. Audio and
-  screenshots are deleted after 30 days by default (*Delete recordings after*); the notes stay.
+  questions, and the screenshots that show what's being talked about, right where they belong) that Orbit saves as a
+  row of the Meetings database, `Meetings/<date> — <title>.md` (its date, who was in it and the summary as
+  properties, the Meetings database made if there is none), beside the folder renamed the same, with "Meeting notes
+  saved" and **Open** on the island. Recordings made before move to this layout by themselves. Audio and screenshots
+  are deleted after 30 days by default (*Delete recordings after*); the notes and the screenshots they show stay.
 
 - Play / pause, next, previous, volume, mute on any PC; now playing with art, progress and seek [All]
 - A PC's media is read from the system (Windows media controls; MPRIS on Linux; Music and Spotify on macOS) [PC]
@@ -280,6 +283,10 @@ design's colour (docs/SYNC.md 2f).
 A Markdown vault in a plain folder (`Documents/Orbit Vault`, Obsidian-compatible) synced between your paired PCs,
 with search, tags, `[[links]]` and backlinks, an editor, shared files, and Notion-style databases. Import a folder
 or a Notion / Obsidian export. Optional: keep the vault in Google Drive for desktop. Phones keep an offline copy.
+Pictures in a note show where they are written (a recorded meeting's notes show its screenshots in place), and
+**Download as PDF** in a note's "More" menu saves the note as it reads, on white A4, to share with others (on
+Windows straight to Downloads; elsewhere through the print window; not in the Mac window).
+The phones show the pictures written in a note in place, full screen with a tap.
 Details: [NOTES.md](NOTES.md).
 
 ## AI agents
@@ -340,11 +347,13 @@ Details: [NOTES.md](NOTES.md).
 ## Android app
 
 - Home, Messages, Calls, Settings; swipe a card left to lock or sleep, right to ring
-- Home: the greeting, one status line (tap: the devices it talks about) and what needs you, then your devices as
-  battery rings; one scroll down: what needs you, the main PC with big Lock / Sleep / Screen / Clipboard buttons,
-  Shortcuts and a one-line row per device. The player floats at the bottom; pull down to search
-- Two Home views (Settings → Appearance → Home style, or the switch in Home's bar): Simple (a card per device) or
-  Rings (devices around Orbit); both show charging, offline (dashed ring) and a badge when something needs you
+- Home: one page of sections: the greeting and status (tap: the devices it talks about), At a glance (online, the
+  lowest battery, what needs you, unread agent messages), Needs you, the main PC with big Lock / Sleep / Screen /
+  Clipboard buttons, Shortcuts, Devices, Agents and Notes. The player floats at the bottom; pull down to search
+- Six Home looks (Overview, Focus, Board, Console, Rings, Cards) and Customise (the icon in Home's bar, or Settings →
+  Appearance → Home look): reorder the sections by dragging, switch each off, pick each one's style (devices as a
+  list, cards, rings, battery bars or one line) and one of six accents; rings show charging, offline (dashed ring)
+  and a badge when something needs you
 - Widgets: Status, Battery orbit, Battery bars, Now playing, Ticker, Clock & devices, Power pad, Quick pins,
   Accessories, Find, PC volume
 - Quick Settings tiles: Send clipboard, Screenshot PC; app shortcuts: Lock PC, Goodnight, Send clipboard, Ring PC

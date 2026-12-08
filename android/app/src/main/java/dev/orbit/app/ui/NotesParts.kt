@@ -258,9 +258,12 @@ internal fun NotesInput(
  * A note's blocks as list items (only what is on screen is laid out, so long notes scroll smoothly). Links call
  * [onLink]; [terms] of the search that led here are marked. Everything is plain styled text: no HTML is ever rendered.
  * [onTask]: a to-do's box was tapped — its number among the note's task items (Markdown.toggleTask); null = boxes
- * only show.
+ * only show. [picture]: shows a picture of the vault in place (NotePicture); null = it stays a link.
  */
-internal fun LazyListScope.markdownItems(blocks: List<MdBlock>, terms: List<String>, onTask: ((Int) -> Unit)? = null, onLink: (MdTarget) -> Unit) {
+internal fun LazyListScope.markdownItems(
+    blocks: List<MdBlock>, terms: List<String>, onTask: ((Int) -> Unit)? = null,
+    picture: (@Composable (MdTarget.Picture) -> Unit)? = null, onLink: (MdTarget) -> Unit,
+) {
     val tasks = IntArray(blocks.size)
     var n = 0
     blocks.forEachIndexed { i, b -> tasks[i] = if (b is MdBlock.Item && b.checked != null) n++ else -1 }
@@ -273,7 +276,10 @@ internal fun LazyListScope.markdownItems(blocks: List<MdBlock>, terms: List<Stri
             b is MdBlock.Item && prev is MdBlock.Item -> 4.dp
             else -> 12.dp
         }
-        Box(Modifier.padding(top = gap)) { MarkdownBlock(b, terms, onTask?.takeIf { tasks[i] >= 0 }?.let { toggle -> { toggle(tasks[i]) } }, onLink) }
+        Box(Modifier.padding(top = gap)) {
+            if (b is MdBlock.Image && picture != null) picture(b.picture)
+            else MarkdownBlock(b, terms, onTask?.takeIf { tasks[i] >= 0 }?.let { toggle -> { toggle(tasks[i]) } }, onLink)
+        }
     }
 }
 
@@ -335,6 +341,7 @@ private fun MarkdownBlock(b: MdBlock, terms: List<String>, onToggle: (() -> Unit
             }
         }
         MdBlock.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(c.line))
+        is MdBlock.Image -> Text(text(listOf(MdSpan("🖼 " + b.picture.alt.ifBlank { b.picture.target.substringAfterLast('/') }, link = b.picture))), style = body)
     }
 }
 

@@ -90,34 +90,42 @@ One component, same on PC, phone and widget. It replaces the separate dot, batte
 ### 4.2 Phone app — two screens
 
 ```
-Home (Simple view)                     Device (shared-element expand from the ring)
+Home (Overview look)                   Device (shared-element expand from the ring)
 ┌──────────────────────────────┐       ┌──────────────────────────────┐
-│ ⌕              ◎  ✦  ✎  ⚙   │       │ ←        Desk PC          ⋯   │
+│ ⌕              ▦  ✦  ✎  ⚙   │       │ ←        Desk PC          ⋯   │
 │ Good morning                 │       │          ( ◯ big ring )       │
-│ ● Laptop is offline        › │       │      Ethernet · 6 ms · AC    │
-│ ! 1 thing needs you        › │       │                              │
-│ ┌────────────┐┌────────────┐ │       │  [ Lock ][ Sleep ][ Screen ] │
-│ │(◯) Desk PC ││(◌) Laptop  │ │       │  ─── volume ──────●─────     │
-│ │    Online  ││    Offline │ │       │  ▶ Now playing card           │
-│ └────────────┘└────────────┘ │       │  [ Send ][ Ring ][ Remote ]  │
-│ ┌────────────┐┌────────────┐ │       │                              │
-│ │(◯⚡) Watch  ││(◯¹) Buds   │ │       │  ◁ slide to shut down ▷       │
-│ └────────────┘└────────────┘ │       │    restart in menu            │
-│           More ⌄             │       └──────────────────────────────┘
-│ ┌──────────────────────────┐ │
+│ Wednesday, 9 December        │       │      Ethernet · 6 ms · AC    │
+│ (● Laptop is offline  ›)     │       │                              │
+│ At a glance                  │       │  [ Lock ][ Sleep ][ Screen ] │
+│ ┌───────────┐┌───────────┐   │       │  ─── volume ──────●─────     │
+│ │3 of 4  ◔  ││12%  Buds ◔│   │       │  ▶ Now playing card           │
+│ └───────────┘└───────────┘   │       │  [ Send ][ Ring ][ Remote ]  │
+│ Needs you · Main PC ·        │       │                              │
+│ Shortcuts · Devices ·        │       │  ◁ slide to shut down ▷       │
+│ Agents · Notes  (one page)   │       │    restart in menu            │
+│ ┌──────────────────────────┐ │       └──────────────────────────────┘
 │ │ ♪ Desk PC · Song   ⏮ ⏯ ⏭│ │  ← floating mini player, morphs into full player
 │ └──────────────────────────┘ │
 └──────────────────────────────┘
 ```
 
-- **Home** (5.0): one page, no swipe. A screen-high top: the greeting ("Good morning"), one status line that leads to
-  the devices it names, "N things need you" when something does, then the devices in one of two views: **Simple**
-  (a card per device: ring, name, one line) or **Rings** (the devices around Orbit). Rings carry the battery arc, a
-  bolt chip while charging, a dashed track offline and a count badge. "More" scrolls to the rest: what needs you, the
-  main PC with big buttons, Shortcuts, a one-line row per device (one contextual button: offline → Wake, playing →
-  Play/Pause, PC → Lock, phone → Ring), Agents and Notes. Accessories (every Bluetooth device paired with a phone or
-  a PC: buds, mouse, controller, a watch…) are listed after the rest. No tab bar. Pull down → search/palette ("lock
-  laptop", "call mom"). The top settles in once per start (40 ms stagger, arcs draw to their value).
+- **Home** (5.0): one scrolling page of sections, how things are first, what to do second, the devices third. The
+  greeting always comes first, then whatever is urgent (calls, consent, banners, pairing, a connection problem),
+  then the sections in the user's order: **At a glance** (devices online, the lowest battery, what needs you, unread
+  agent messages; each number leads to what it counts), **Needs you**, **Main PC** (its big buttons), **Shortcuts**,
+  **Devices**, **Agents** (the two newest messages) and **Notes** (the three changed last). Six **looks** start
+  the page off, each with its own order, styles, corners and surfaces: Overview (default: filled panels, numbers
+  first), Focus (big greeting, only what needs you and the PC), Board (outlined tiles on two columns), Console (flat,
+  dense, hairlines, tabular numbers), Rings (the devices around Orbit on top) and Cards (a card per device, as in
+  4.x). **Customise** (the ▦ icon in Home's bar, or Settings → Appearance → Home look) picks a look, reorders the
+  sections by drag (or Move up / Move down for TalkBack), switches each on or off, picks each section's style
+  (greeting: large / title / compact; glance: tiles / row; PC: card / compact; shortcuts: chips / grid / list;
+  devices: list / cards / rings / batteries / one line) and one of six accents, which colours the whole app's
+  online / charging / selected colour; ok, warn, bad and danger never change. Stored as one JSON value
+  (`home_layout`, HomeLayout.kt) that is read whatever it holds. Rings carry the battery arc, a bolt chip while
+  charging, a dashed track offline and a count badge. Accessories are listed after the rest. No tab bar. Pull down
+  → search/palette ("lock laptop", "call mom"). The page settles in once per start (40 ms stagger, arcs draw to
+  their value).
 - **Long-press a device** → radial action menu around the ring (4–6 actions, haptic ticks, drag-to-select or tap).
   Accessible alternative: TalkBack custom actions. A tip under the devices says so until the first long-press.
 - **Device view**: control deck. Big targets, real sliders, slide-to-shut-down with Undo snackbar, `⋯` for rename/

@@ -7,8 +7,6 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,9 +30,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -45,8 +40,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,121 +77,31 @@ import dev.orbit.app.tags.OwnTags
 import dev.orbit.shared.Device
 import dev.orbit.shared.Kinds
 import dev.orbit.shared.Tags
-import dev.orbit.shared.ui.Motion
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
-// Home's top view (Settings → Appearance → Home style, or the switch in Home's bar): Simple or Rings, one screen high,
-// with the detailed sections one scroll down (GlanceScreen). The choices (what counts, where the bubbles go, what a
-// badge counts) are pure functions in HomeGlance so they're unit-tested.
+// Home's bar, the greeting's three styles and the devices section's styles (cards, rings, batteries, one line); the
+// list rows are in GlanceScreen. The choices (what counts, where the bubbles go, what a badge counts) are pure
+// functions in HomeGlance, the arrangement in HomeLayout, so both are unit-tested.
 
-/** Room the pinned player takes (bar + its bottom gap), kept free at the end of the list and under the top view. */
+/** Room the pinned player takes (bar + its bottom gap), kept free at the end of the list. */
 internal val PLAYER_ROOM = 80.dp
 
 /** Gap between two steps of Home's opening stagger; the arcs start drawing [ARC_LAG_MS] after their card appears. */
-private const val STAGGER_MS = 40
+internal const val STAGGER_MS = 40
 private const val ARC_LAG_MS = 120
 
 /** UiPrefs flag: the "tap / hold" tip was closed or the user long-pressed a device once. */
-private const val HOLD_HINT = "home_hold_hint"
+internal const val HOLD_HINT = "home_hold_hint"
 
-/**
- * The top view, exactly one screen high: icon bar, the greeting with one status line (and what needs the user), what
- * matters more than calm (calls, banners, pairing, a connection problem), the devices in the chosen view, then "More"
- * to scroll to the detailed sections. [play]: run the opening stagger (once per app start, never with reduced motion).
- */
+/** Icons only: search, then Customise, agents (unread badge), notes and settings. */
 @Composable
-internal fun HomeTop(
-    style: String, g: GlanceState, data: HomeData, cb: HomeCallbacks, banner: (@Composable () -> Unit)?,
-    list: LazyListState, play: Boolean, playerShown: Boolean, modifier: Modifier = Modifier,
-) {
-    val state = data.state
-    val reduced = Orbit.reducedMotion
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val prefs = remember { UiPrefs.get(context) }
-    val devices = remember(state.visible, state.selfId) { HomeGlance.topDevices(state.visible, state.selfId) }
-    val summary = HomeGlance.summary(state.visible, state.selfId, g.noPcs, g.loading)
-    val badges = remember(devices, g.waiting, g.leftBehind) {
-        devices.associate { it.id to HomeGlance.badge(it, state.selfId, g.waiting, g.leftBehind) }
-    }
-    val scrollTo: (Any) -> Unit = { key -> scope.launch { list.scrollToKey(key, reduced) } }
-    val more: () -> Unit = { scope.launch { if (reduced) list.scrollToItem(1) else list.animateScrollToItem(1) } }
-    // A tip under the devices until the first long-press (or ✕): what a tap and a hold do.
-    var holdHint by remember { mutableStateOf(!prefs.flag(HOLD_HINT)) }
-    val hideHint = {
-        if (holdHint) {
-            holdHint = false
-            prefs.setFlag(HOLD_HINT)
-        }
-    }
-    val tiles = remember(cb.tiles) {
-        TileCallbacks(
-            open = cb.tiles.open, run = cb.tiles.run,
-            radialOpen = { d, at -> hideHint(); cb.tiles.radialOpen(d, at) },
-            radialDrag = cb.tiles.radialDrag, radialRelease = cb.tiles.radialRelease,
-        )
-    }
-    // The status line leads to the devices it talks about (the main PC first); with no PC the pairing card is right below.
-    val onStatus: (() -> Unit)? = when {
-        g.noPcs || g.loading -> null
-        g.hero != null -> { { scrollTo("hero") } }
-        g.others.isNotEmpty() -> { { scrollTo(GLANCE_DEVICES) } }
-        else -> null
-    }
-
-    Column(modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = if (playerShown) PLAYER_ROOM else 0.dp)) {
-        HomeBar(g.unread, showPlaces = !g.noPcs, style, onStyle = prefs::setHomeStyle, cb)
-        Greeting(g, play, onStatus, onNeeds = { scrollTo("attention-label") })
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            IslandStack(data.calls, data.ringing, data.consents, cb.island)
-            banner?.invoke()
-            if (g.noPcs) PairCard(cb.scan, cb.address)
-            g.problem?.let { ProblemCard(it, data.retrying, cb.refresh, cb.connections) }
-        }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val fontScale = LocalDensity.current.fontScale
-            val slots = HomeGlance.overflow(devices.size).slots
-            val ringFits = devices.isNotEmpty() && HomeGlance.ringFits(maxWidth.value, maxHeight.value, fontScale, slots)
-            val ringSize = minOf(maxWidth - 32.dp, maxHeight)
-            val narrow = maxWidth < 360.dp || fontScale > 1.3f
-            AnimatedContent(
-                style, Modifier.fillMaxSize(),
-                transitionSpec = {
-                    if (reduced) fadeIn(tween(Motion.reducedMs)) togetherWith fadeOut(tween(Motion.reducedMs))
-                    else (fadeIn(tween(220, delayMillis = 60)) + scaleIn(OrbitSprings.smooth(), initialScale = 0.92f)) togetherWith
-                        (fadeOut(tween(140)) + scaleOut(tween(180), targetScale = 1.04f))
-                },
-                contentAlignment = Alignment.Center, label = "homeView",
-            ) { view ->
-                when {
-                    devices.isEmpty() -> EmptyBody(g, cb)
-                    view == UiPrefs.HOME_RING && ringFits ->
-                        RingView(summary, devices, badges, data, tiles, { scrollTo(GLANCE_DEVICES) }, ringSize, fontScale, play)
-                    else -> SimpleView(devices, badges, data, tiles, { scrollTo(GLANCE_DEVICES) }, narrow, play)
-                }
-            }
-        }
-        val last = 4 + minOf(devices.size, HomeGlance.TOP_MAX)
-        if (holdHint && devices.isNotEmpty()) HoldHint(hideHint, Modifier.settleIn(play, last))
-        // Nothing below yet (no PC, no shortcuts, no devices): no "More" that leads nowhere.
-        if (!g.noPcs || data.pins.isNotEmpty() || g.others.isNotEmpty() || g.attention.isNotEmpty()) MoreHint(more, play, order = last)
-    }
-}
-
-/** Icons only: search, then the view switch, agents (unread badge), notes and settings. */
-@Composable
-private fun HomeBar(unread: Int, showPlaces: Boolean, style: String, onStyle: (String) -> Unit, cb: HomeCallbacks) {
+internal fun HomeBar(unread: Int, showPlaces: Boolean, onCustomise: () -> Unit, cb: HomeCallbacks) {
     val c = Orbit.colors
-    val rings = style == UiPrefs.HOME_RING
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconBtn(R.drawable.ic_search, "Search and commands", cb.palette, tint = c.text)
         Spacer(Modifier.weight(1f))
-        // The other view's icon: rings ↔ cards. Same choice as Settings → Appearance → Home style.
-        IconBtn(
-            if (rings) R.drawable.ic_table else R.drawable.ic_rings, if (rings) "Show devices as cards" else "Show devices as rings",
-            { onStyle(if (rings) UiPrefs.HOME_SIMPLE else UiPrefs.HOME_RING) }, tint = c.text,
-        )
+        // Same screen as Settings → Appearance → Home.
+        IconBtn(R.drawable.ic_layout, "Customise Home", onCustomise, tint = c.text)
         if (showPlaces) {
             Box {
                 IconBtn(
@@ -216,34 +121,85 @@ private fun HomeBar(unread: Int, showPlaces: Boolean, style: String, onStyle: (S
     }
 }
 
-/** "Good morning", the status line (tap: the devices it talks about) and, when something needs the user, a second line. */
+// ---- The greeting ----
+
+/**
+ * The page's first section in its [style]: "greeting" (big, the status line and, when something needs the user, a
+ * second line unless that section follows at once), "title" (smaller, with the date and one status pill) or "compact" (one line). The status leads to the
+ * devices it talks about ([onStatus]).
+ */
 @Composable
-private fun Greeting(g: GlanceState, play: Boolean, onStatus: (() -> Unit)?, onNeeds: () -> Unit) {
+internal fun HomeHeader(style: String, g: GlanceState, play: Boolean, needsBelow: Boolean, onStatus: (() -> Unit)?, onNeeds: () -> Unit) {
     val c = Orbit.colors
-    val needs = HomeGlance.needsYou(g.attention)
-    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp)) {
-        Text(
-            g.greeting, style = MaterialTheme.typography.headlineLarge, color = c.text,
-            modifier = Modifier.settleIn(play, 0).padding(horizontal = 8.dp).semantics { heading() },
-        )
-        Spacer(Modifier.height(2.dp))
-        val dot = when (g.status.tone) {
-            HomeGlance.Tone.Good -> c.live
-            HomeGlance.Tone.Warn -> c.warn
-            HomeGlance.Tone.Quiet -> c.offline
+    val dot = when (g.status.tone) {
+        HomeGlance.Tone.Good -> c.live
+        HomeGlance.Tone.Warn -> c.warn
+        HomeGlance.Tone.Quiet -> c.offline
+    }
+    when (style) {
+        HomeStyle.TITLE -> Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 4.dp)) {
+            Text(
+                g.greeting, style = MaterialTheme.typography.headlineSmall, color = c.text,
+                modifier = Modifier.settleIn(play, 0).semantics { heading() },
+            )
+            Text(g.date, style = MaterialTheme.typography.bodyMedium, color = c.muted, modifier = Modifier.settleIn(play, 0))
+            Spacer(Modifier.height(12.dp))
+            StatusPill(g.status.text, dot, onStatus, Modifier.settleIn(play, 1))
         }
-        HomeLine(g.status.text, onStatus, "Show devices", Modifier.settleIn(play, 1)) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
-        }
-        if (needs != null) HomeLine(needs, onNeeds, "Show what needs you", Modifier.settleIn(play, 2)) {
-            Glyph(R.drawable.ic_alert, c.warn, 16.dp)
+        HomeStyle.COMPACT -> HomeLine(
+            g.status.text, onStatus, "Show devices",
+            Modifier.settleIn(play, 0).padding(start = 12.dp, end = 12.dp), lead = g.greeting,
+        ) { Box(Modifier.size(8.dp).clip(CircleShape).background(dot)) }
+        else -> {
+            // Not when "Needs you" comes right after: it would say the same thing twice.
+            val needs = HomeGlance.needsYou(g.attention).takeIf { !needsBelow }
+            Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp)) {
+                Text(
+                    g.greeting, style = MaterialTheme.typography.headlineLarge, color = c.text,
+                    modifier = Modifier.settleIn(play, 0).padding(horizontal = 8.dp).semantics { heading() },
+                )
+                Spacer(Modifier.height(2.dp))
+                HomeLine(g.status.text, onStatus, "Show devices", Modifier.settleIn(play, 1)) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+                }
+                if (needs != null) HomeLine(needs, onNeeds, "Show what needs you", Modifier.settleIn(play, 2)) {
+                    Glyph(R.drawable.ic_alert, c.warn, 16.dp)
+                }
+            }
         }
     }
 }
 
-/** One tappable line under the greeting: a lead (dot or icon), the text (fades when it changes) and a chevron. */
+/** The status as one pill (title style): dot, text, chevron when it leads somewhere. */
 @Composable
-private fun HomeLine(text: String, onClick: (() -> Unit)?, clickLabel: String, modifier: Modifier, lead: @Composable () -> Unit) {
+private fun StatusPill(text: String, dot: androidx.compose.ui.graphics.Color, onClick: (() -> Unit)?, modifier: Modifier) {
+    val c = Orbit.colors
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier.pressScale(interaction).heightIn(min = 36.dp).clip(PillShape).background(c.raised)
+            .then(if (onClick != null) Modifier.clickable(interaction, ripple(), role = Role.Button, onClickLabel = "Show devices", onClick = onClick) else Modifier)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+            .padding(start = 12.dp, end = if (onClick != null) 8.dp else 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+        Spacer(Modifier.width(8.dp))
+        AnimatedContent(text, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "statusPill") { t ->
+            Text(t, style = MaterialTheme.typography.labelLarge, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (onClick != null) {
+            Spacer(Modifier.width(2.dp))
+            Glyph(R.drawable.ic_chevron_right, c.faint, 16.dp)
+        }
+    }
+}
+
+/**
+ * One tappable line: a mark (dot or icon), the text (fades when it changes) and a chevron. [lead]: a word in the
+ * text colour before it (the compact greeting).
+ */
+@Composable
+private fun HomeLine(text: String, onClick: (() -> Unit)?, clickLabel: String, modifier: Modifier, lead: String? = null, mark: @Composable () -> Unit) {
     val c = Orbit.colors
     val interaction = remember { MutableInteractionSource() }
     Row(
@@ -253,9 +209,13 @@ private fun HomeLine(text: String, onClick: (() -> Unit)?, clickLabel: String, m
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) { lead() }
+        if (lead != null) {
+            Text(lead, style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1, modifier = Modifier.semantics { heading() })
+            Spacer(Modifier.width(10.dp))
+        }
+        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) { mark() }
         Spacer(Modifier.width(6.dp))
-        AnimatedContent(text, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "homeLine") { t ->
+        AnimatedContent(text, Modifier.weight(1f, fill = false), transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "homeLine") { t ->
             Text(t, style = MaterialTheme.typography.bodyMedium, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (onClick != null) {
@@ -265,40 +225,12 @@ private fun HomeLine(text: String, onClick: (() -> Unit)?, clickLabel: String, m
     }
 }
 
-/** No devices to draw: placeholder cards while the first sync runs, else a way to add one (pairing has its own card). */
-@Composable
-private fun EmptyBody(g: GlanceState, cb: HomeCallbacks) {
-    val c = Orbit.colors
-    Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-        when {
-            g.loading -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                repeat(2) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        repeat(2) {
-                            // Static placeholders: no shimmer loop.
-                            Row(
-                                Modifier.weight(1f).heightIn(min = 64.dp).clip(ButtonShape).background(c.surface).padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                OrbitRing(RingModel(1f, thin = true, tone = RingTone.Offline, online = false, charging = false), null, 44.dp)
-                                Spacer(Modifier.width(12.dp))
-                                Box(Modifier.width(72.dp).height(12.dp).clip(PillShape).background(c.raised))
-                            }
-                        }
-                    }
-                }
-            }
-            !g.noPcs -> NoticeCard("No devices to show yet. Pair a PC or add a device.", "Add", cb.scan, icon = R.drawable.ic_plus)
-        }
-    }
-}
-
 /** The one-time tip under the devices. */
 @Composable
-private fun HoldHint(onClose: () -> Unit, modifier: Modifier) {
+internal fun HoldHint(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val c = Orbit.colors
     Row(
-        modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(ButtonShape).background(c.surface).padding(start = 14.dp),
+        modifier.fillMaxWidth().clip(ButtonShape).background(c.surface).padding(start = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Glyph(R.drawable.ic_help, c.muted, 16.dp)
@@ -308,62 +240,49 @@ private fun HoldHint(onClose: () -> Unit, modifier: Modifier) {
     }
 }
 
-/** "More ⌄" at the bottom of the top view: tap scrolls to the detailed sections; on open the chevron nudges down twice. */
+/** No device to draw yet: static placeholder cards while the first sync runs (no shimmer loop). */
 @Composable
-private fun MoreHint(onClick: () -> Unit, play: Boolean, order: Int) {
+internal fun DeviceCardsLoading() {
     val c = Orbit.colors
-    val interaction = remember { MutableInteractionSource() }
-    val nudge = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        if (!play) return@LaunchedEffect
-        delay(order * STAGGER_MS + 600L)
+    val skin = LocalHomeSkin.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         repeat(2) {
-            nudge.animateTo(1f, tween(200))
-            nudge.animateTo(0f, OrbitSprings.bouncy())
-        }
-    }
-    Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
-        Row(
-            Modifier.settleIn(play, order).pressScale(interaction).heightIn(min = 44.dp).clip(PillShape).background(c.surface)
-                .clickable(interaction, ripple(), role = Role.Button, onClickLabel = "Show more", onClick = onClick)
-                .semantics(mergeDescendants = true) { contentDescription = "More: what needs you, shortcuts and every device" }
-                .padding(start = 18.dp, end = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("More", style = MaterialTheme.typography.labelLarge, color = c.text)
-            Spacer(Modifier.width(6.dp))
-            Glyph(
-                R.drawable.ic_chevron_right, c.muted, 16.dp,
-                Modifier.graphicsLayer { translationY = nudge.value * 4.dp.toPx() }.graphicsLayer { rotationZ = 90f },
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(2) {
+                    Row(Modifier.weight(1f).heightIn(min = 64.dp).tile().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OrbitRing(RingModel(1f, thin = true, tone = RingTone.Offline, online = false, charging = false), null, skin.ring)
+                        Spacer(Modifier.width(12.dp))
+                        Box(Modifier.width(64.dp).height(12.dp).clip(PillShape).background(c.raised))
+                    }
+                }
+            }
         }
     }
 }
 
-// ---- Simple ----
+// ---- Cards ----
 
-/** One card per device (ring, name, one short line), two per row, "+N more" past [HomeGlance.TOP_MAX]. */
+/**
+ * One card per device (ring, name, one short line), two per row (one with big fonts or on a narrow screen), "+N more"
+ * past [HomeGlance.TOP_MAX] (tap: all of them). [order0]: the first card's place in the opening stagger.
+ */
 @Composable
-private fun SimpleView(
-    devices: List<Device>, badges: Map<String, HomeGlance.Badge>, data: HomeData, tiles: TileCallbacks, toList: () -> Unit,
-    narrow: Boolean, play: Boolean,
+internal fun DeviceCards(
+    devices: List<Device>, badges: Map<String, HomeGlance.Badge>, data: HomeData, tiles: TileCallbacks, play: Boolean, order0: Int,
 ) {
-    val cut = HomeGlance.overflow(devices.size)
-    // One device (or a narrow screen, big fonts): one card per row; else two.
-    val cols = if (narrow || devices.size == 1) 1 else 2
-    // Centred while it fits; scrolls on its own (inside the screen-high top view) when it doesn't (big fonts, banners).
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+    var all by rememberSaveable { mutableStateOf(false) }
+    val cut = if (all) HomeGlance.Overflow(devices.size, 0) else HomeGlance.overflow(devices.size)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = maxWidth < 328.dp || LocalDensity.current.fontScale > 1.3f
+        val cols = if (narrow || devices.size == 1) 1 else 2
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val cells: List<Device?> = devices.take(cut.shown) + if (cut.more > 0) listOf(null) else emptyList()
             cells.chunked(cols).forEachIndexed { r, row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEachIndexed { i, d ->
-                        val order = 3 + r * cols + i
+                        val order = order0 + r * cols + i
                         val m = Modifier.weight(1f)
-                        if (d == null) MoreCard(cut.more, toList, order, play, m)
+                        if (d == null) MoreCard(cut.more, { all = true }, order, play, m)
                         else key(d.id) { DeviceCard(d, badges[d.id], data.signals[d.id], tiles, order, play, m) }
                     }
                     if (row.size < cols) Spacer(Modifier.weight(1f))
@@ -377,6 +296,7 @@ private fun SimpleView(
 @Composable
 private fun DeviceCard(d: Device, badge: HomeGlance.Badge?, signal: RingSignal?, tiles: TileCallbacks, order: Int, play: Boolean, modifier: Modifier) {
     val c = Orbit.colors
+    val skin = LocalHomeSkin.current
     val context = LocalContext.current
     val interaction = remember { MutableInteractionSource() }
     var ringBox by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -386,7 +306,7 @@ private fun DeviceCard(d: Device, badge: HomeGlance.Badge?, signal: RingSignal?,
     val lit = model.online || findHub
     val pending = d.pending?.takeIf { d.online && it.action.isNotBlank() } != null
     Row(
-        modifier.settleIn(play, order).pressScale(interaction).heightIn(min = 64.dp).clip(ButtonShape).background(c.surface)
+        modifier.settleIn(play, order).pressScale(interaction).heightIn(min = skin.rowMin).tile()
             .deviceGestures(d, tiles, interaction) { ringBox?.takeIf { it.isAttached }?.boundsInRoot()?.center ?: Offset.Zero }
             .semantics(mergeDescendants = true) {
                 contentDescription = (listOf(HomeGlance.deviceDescription(d)) + badge?.labels.orEmpty()).joinToString(", ")
@@ -395,7 +315,7 @@ private fun DeviceCard(d: Device, badge: HomeGlance.Badge?, signal: RingSignal?,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DeviceRing(
-            if (findHub) FIND_HUB_RING else model, icon, 44.dp, badge?.count ?: 0, Modifier.onGloballyPositioned { ringBox = it }, signal,
+            if (findHub) FIND_HUB_RING else model, icon, skin.ring, badge?.count ?: 0, Modifier.onGloballyPositioned { ringBox = it }, signal,
             drawInMs = if (play) order * STAGGER_MS + ARC_LAG_MS else -1,
         )
         Spacer(Modifier.width(12.dp))
@@ -416,13 +336,14 @@ private fun DeviceCard(d: Device, badge: HomeGlance.Badge?, signal: RingSignal?,
     }
 }
 
-/** "+N more": the devices past [HomeGlance.TOP_MAX] are in the full list below. */
+/** "+N more": shows the devices past [HomeGlance.TOP_MAX]. */
 @Composable
 private fun MoreCard(more: Int, onClick: () -> Unit, order: Int, play: Boolean, modifier: Modifier) {
     val c = Orbit.colors
+    val skin = LocalHomeSkin.current
     val interaction = remember { MutableInteractionSource() }
     Box(
-        modifier.settleIn(play, order).pressScale(interaction).heightIn(min = 64.dp).clip(ButtonShape).background(c.raised)
+        modifier.settleIn(play, order).pressScale(interaction).heightIn(min = skin.rowMin).clip(skin.inner).background(c.raised)
             .clickable(interaction, ripple(), role = Role.Button, onClickLabel = "Show all devices", onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = "$more more devices" },
         contentAlignment = Alignment.Center,
@@ -432,21 +353,44 @@ private fun MoreCard(more: Int, onClick: () -> Unit, order: Int, play: Boolean, 
 // ---- Rings ----
 
 /**
- * Orbit in the middle (a ring of how many devices are online), the devices evenly around it from 12 o'clock clockwise
- * (TalkBack reads them in that order after the centre). Each bubble is the device's ring with its badge. Callers check
- * [HomeGlance.ringFits] first.
+ * The rings style: Orbit in the middle (a ring of how many devices are online), the devices evenly around it from 12
+ * o'clock clockwise (TalkBack reads them in that order after the centre). Too narrow, too many or too big a font:
+ * the cards instead. Past [HomeGlance.TOP_MAX] a "+N" bubble lists the rest under the ring.
  */
+@Composable
+internal fun DeviceRings(
+    summary: HomeGlance.Summary, devices: List<Device>, badges: Map<String, HomeGlance.Badge>, data: HomeData,
+    tiles: TileCallbacks, play: Boolean, order0: Int, rest: @Composable (List<Device>) -> Unit,
+) {
+    var all by rememberSaveable { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val fontScale = LocalDensity.current.fontScale
+        val size = minOf(maxWidth, 420.dp)
+        val slots = HomeGlance.overflow(devices.size).slots
+        if (!HomeGlance.ringFits(maxWidth.value + 32f, size.value, fontScale, slots)) {
+            DeviceCards(devices, badges, data, tiles, play, order0)
+        } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            RingView(summary, devices, badges, data, tiles, { all = !all }, size, fontScale, play, order0)
+            val cut = HomeGlance.overflow(devices.size)
+            if (all && cut.more > 0) {
+                Spacer(Modifier.height(8.dp))
+                rest(devices.drop(cut.shown))
+            }
+        }
+    }
+}
+
 @Composable
 private fun RingView(
     summary: HomeGlance.Summary, devices: List<Device>, badges: Map<String, HomeGlance.Badge>, data: HomeData,
-    tiles: TileCallbacks, toList: () -> Unit, size: Dp, fontScale: Float, play: Boolean,
+    tiles: TileCallbacks, onMore: () -> Unit, size: Dp, fontScale: Float, play: Boolean, order0: Int,
 ) {
     val c = Orbit.colors
     val cut = HomeGlance.overflow(devices.size)
     val label = HomeGlance.ringLabel(fontScale)
     val geo = HomeGlance.ringGeometry(size.value, cut.slots, label)
     val points = HomeGlance.ringPoints(cut.slots)
-    val centre = rememberSettle(play, 0)
+    val centre = rememberSettle(play, order0)
     val onlineRing = RingModel(
         if (summary.count == 0) 0f else (summary.online.toFloat() / summary.count).coerceAtLeast(0.02f), thin = false,
         tone = RingTone.Live, online = summary.online > 0, charging = false,
@@ -457,14 +401,13 @@ private fun RingView(
             Modifier.size(geo.centre.dp).settle(centre)
                 .semantics(mergeDescendants = true) {
                     traversalIndex = -1f
-                    heading()
                     contentDescription = "${summary.headline}, ${summary.detail}"
                     liveRegion = LiveRegionMode.Polite
                 },
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.fillMaxSize().padding(6.dp).clip(CircleShape).background(c.surface))
-            OrbitRing(onlineRing, null, geo.centre.dp, ambient = false, drawInMs = if (play) ARC_LAG_MS else -1)
+            OrbitRing(onlineRing, null, geo.centre.dp, ambient = false, drawInMs = if (play) order0 * STAGGER_MS + ARC_LAG_MS else -1)
             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 LogoTile(30.dp)
                 Spacer(Modifier.height(8.dp))
@@ -477,9 +420,10 @@ private fun RingView(
         devices.take(cut.shown).forEachIndexed { i, d ->
             val (x, y) = points[i]
             key(d.id) {
-                val enter = rememberSettle(play, 1 + i)
+                val enter = rememberSettle(play, order0 + 1 + i)
                 RingBubble(
-                    d, badges[d.id], data.signals[d.id], tiles, geo.bubble.dp, label.dp, drawInMs = if (play) (1 + i) * STAGGER_MS + ARC_LAG_MS else -1,
+                    d, badges[d.id], data.signals[d.id], tiles, geo.bubble.dp, label.dp,
+                    drawInMs = if (play) (order0 + 1 + i) * STAGGER_MS + ARC_LAG_MS else -1,
                     Modifier.offset { ringOffset(x, y, geo.radius * (0.8f + 0.2f * enter.value)) }
                         .graphicsLayer { alpha = enter.value.coerceIn(0f, 1f) }.semantics { traversalIndex = i.toFloat() },
                 )
@@ -487,9 +431,9 @@ private fun RingView(
         }
         if (cut.more > 0) {
             val (x, y) = points[cut.shown]
-            val enter = rememberSettle(play, 1 + cut.shown)
+            val enter = rememberSettle(play, order0 + 1 + cut.shown)
             MoreBubble(
-                cut.more, geo.bubble.dp, label.dp, toList,
+                cut.more, geo.bubble.dp, label.dp, onMore,
                 Modifier.offset { ringOffset(x, y, geo.radius * (0.8f + 0.2f * enter.value)) }
                     .graphicsLayer { alpha = enter.value.coerceIn(0f, 1f) }.semantics { traversalIndex = cut.shown.toFloat() },
             )
@@ -548,6 +492,95 @@ private fun MoreBubble(more: Int, size: Dp, label: Dp, onClick: () -> Unit, modi
     }
 }
 
+// ---- Batteries ----
+
+/** A bar per device that reports a battery, lowest first; the rest are named on one line under them. */
+@Composable
+internal fun DeviceBatteries(devices: List<Device>, tiles: TileCallbacks) {
+    val c = Orbit.colors
+    val skin = LocalHomeSkin.current
+    val list = remember(devices) { HomeGlance.byBattery(devices) }
+    val without = devices.size - list.size
+    Column(Modifier.fillMaxWidth().panel()) {
+        list.forEachIndexed { i, d ->
+            if (i > 0) RowLine(skin.pad)
+            BatteryLine(d, tiles)
+        }
+        if (without > 0) {
+            if (list.isNotEmpty()) RowLine()
+            Text(
+                if (without == 1) "1 device without a battery" else "$without devices without a battery",
+                style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(horizontal = skin.pad, vertical = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BatteryLine(d: Device, tiles: TileCallbacks) {
+    val c = Orbit.colors
+    val skin = LocalHomeSkin.current
+    var box by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val online = ringModel(d).online
+    val level = d.battery?.level?.coerceIn(0, 100) ?: 0
+    val charging = HomeGlance.charging(d)
+    val color = when {
+        !online -> c.offline
+        charging -> c.live
+        else -> batteryColor(d.battery).takeIf { it != c.text } ?: c.live
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = if (skin.compact) 44.dp else 52.dp).onGloballyPositioned { box = it }
+            .deviceGestures(d, tiles) { box?.takeIf { it.isAttached }?.boundsInRoot()?.center ?: Offset.Zero }
+            .semantics(mergeDescendants = true) { contentDescription = HomeGlance.deviceDescription(d) }
+            .padding(horizontal = skin.pad),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            d.name, style = MaterialTheme.typography.titleSmall, color = if (online) c.text else c.muted, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.42f),
+        )
+        Spacer(Modifier.width(12.dp))
+        BatteryBar(level, color, Modifier.weight(0.58f))
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.width(52.dp), contentAlignment = Alignment.CenterEnd) {
+            if (charging) Row(verticalAlignment = Alignment.CenterVertically) {
+                Glyph(R.drawable.ic_bolt, c.live, 12.dp)
+                Text("$level%", style = MaterialTheme.typography.labelMedium.merge(Tabular), color = c.live)
+            } else Text(
+                if (online) "$level%" else "Offline", style = MaterialTheme.typography.labelMedium.merge(Tabular),
+                color = if (online) color.takeIf { it != c.live } ?: c.text else c.faint, maxLines = 1,
+            )
+        }
+    }
+}
+
+// ---- One line ----
+
+/** "6 devices · Buds at 12%" with a ring of how many are online; tap shows them all ([expanded] under it). */
+@Composable
+internal fun DevicesLine(summary: HomeGlance.Summary, text: String, expanded: Boolean, onToggle: () -> Unit) {
+    val c = Orbit.colors
+    val skin = LocalHomeSkin.current
+    val interaction = remember { MutableInteractionSource() }
+    val ring = RingModel(
+        if (summary.count == 0) 1f else (summary.online.toFloat() / summary.count).coerceAtLeast(0.02f), thin = summary.count == 0,
+        tone = if (summary.online > 0) RingTone.Live else RingTone.Offline, online = summary.online > 0, charging = false,
+    )
+    Row(
+        Modifier.fillMaxWidth().pressScale(interaction).panel().heightIn(min = skin.rowMin)
+            .clickable(interaction, ripple(), role = Role.Button, onClickLabel = if (expanded) "Hide devices" else "Show devices", onClick = onToggle)
+            .semantics(mergeDescendants = true) {}
+            .padding(start = skin.pad, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OrbitRing(ring, null, 28.dp, ambient = false)
+        Spacer(Modifier.width(12.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium.merge(Tabular), color = c.text, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Glyph(R.drawable.ic_chevron_right, c.faint, 18.dp, Modifier.graphicsLayer { rotationZ = if (expanded) -90f else 90f })
+    }
+}
+
 // ---- shared ----
 
 /**
@@ -555,7 +588,7 @@ private fun MoreBubble(more: Int, size: Dp, label: Dp, onClick: () -> Unit, modi
  * already 1 when [play] is false. Read only in layout / draw lambdas, so the stagger never recomposes the page.
  */
 @Composable
-private fun rememberSettle(play: Boolean, order: Int): Animatable<Float, AnimationVector1D> {
+internal fun rememberSettle(play: Boolean, order: Int): Animatable<Float, AnimationVector1D> {
     val p = remember { Animatable(if (play) 0f else 1f) }
     LaunchedEffect(Unit) {
         if (p.value >= 1f) return@LaunchedEffect
@@ -566,13 +599,13 @@ private fun rememberSettle(play: Boolean, order: Int): Animatable<Float, Animati
 }
 
 /** Fades and lifts in with [p] (12 dp). */
-private fun Modifier.settle(p: Animatable<Float, AnimationVector1D>): Modifier = graphicsLayer {
+internal fun Modifier.settle(p: Animatable<Float, AnimationVector1D>): Modifier = graphicsLayer {
     alpha = p.value.coerceIn(0f, 1f)
     translationY = (1f - p.value) * 12.dp.toPx()
 }
 
 @Composable
-private fun Modifier.settleIn(play: Boolean, order: Int): Modifier = settle(rememberSettle(play, order))
+internal fun Modifier.settleIn(play: Boolean, order: Int): Modifier = settle(rememberSettle(play, order))
 
 /**
  * Tap opens [d]; long-press opens the radial menu around [center] (root coordinates) and a drag picks an action. TalkBack
@@ -608,8 +641,8 @@ internal fun Modifier.deviceGestures(d: Device, cb: TileCallbacks, interaction: 
         }
 }
 
-/** Scrolls until the item with [key] is on screen, then puts it at the top (status line, "+N" → their section). */
-private suspend fun LazyListState.scrollToKey(key: Any, reduced: Boolean) {
+/** Scrolls until the item with [key] is on screen, then puts it at the top (the status line, "N need you"). */
+internal suspend fun LazyListState.scrollToKey(key: Any, reduced: Boolean) {
     repeat(30) {
         layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.let { hit ->
             if (reduced) scrollToItem(hit.index) else animateScrollToItem(hit.index)
@@ -620,26 +653,15 @@ private suspend fun LazyListState.scrollToKey(key: Any, reduced: Boolean) {
     }
 }
 
-/** Settings → Appearance: Home's top view. Lives here so the settings page only places it. */
+/** Settings → Appearance: Home's look and accent; opens the same Customise sheet as Home's bar. */
 @Composable
-internal fun HomeStyleRow(prefs: UiPrefs) {
+internal fun HomeLookRow(prefs: UiPrefs) {
     val c = Orbit.colors
-    val style by prefs.homeStyle.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxWidth().then(settingHighlight("Home style")).padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text("Home style", style = MaterialTheme.typography.titleSmall, color = c.text)
-        Text(
-            when (style) {
-                UiPrefs.HOME_RING -> "Your devices around Orbit, with a badge when something needs you"
-                else -> "Your devices as cards: battery, charging and what needs you"
-            } + ". Scroll down on Home for shortcuts and every device.",
-            style = MaterialTheme.typography.bodySmall, color = c.muted,
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(UiPrefs.HOME_SIMPLE to "Simple", UiPrefs.HOME_RING to "Rings").forEach { (id, label) ->
-                Box(Modifier.weight(1f)) { TextChip(label, selected = style == id) { prefs.setHomeStyle(id) } }
-            }
-        }
-    }
+    val layout by prefs.homeLayout.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    SettingRow(
+        "Home look", listOf(layout.look.label + if (layout.customised) " (changed)" else "", layout.accent.label).joinToString(" · "),
+        { open = true }, icon = R.drawable.ic_layout,
+    ) { Glyph(R.drawable.ic_chevron_right, c.faint, 18.dp) }
+    if (open) HomeCustomise(prefs) { open = false }
 }
-

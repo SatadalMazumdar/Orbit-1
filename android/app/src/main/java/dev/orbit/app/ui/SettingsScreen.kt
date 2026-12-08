@@ -345,7 +345,7 @@ private fun CategoryPage(
                 SettingRow("Reduce motion", "Fades instead of moving animations. Also follows Android's Remove animations",
                     { prefs.setReduceMotion(!reduce) }) { OrbitSwitch(reduce) { prefs.setReduceMotion(it) } }
                 Divider()
-                HomeStyleRow(prefs)
+                HomeLookRow(prefs)
             }
         }
         SettingsCats.PAIR -> {

@@ -627,6 +627,9 @@ func wndProc(hwnd, msg, wp, lp uintptr) uintptr {
 	case wmKeyGrab:
 		keyGrabApply(hwnd)
 		return 0
+	case wmWindowPDF:
+		windowPDF(w)
+		return 0
 	case wmScreenKey:
 		if js := screenKeyScript(uint16(wp)); js != "" && w != nil && w.c != nil && !w.embedding {
 			w.c.Eval(js)

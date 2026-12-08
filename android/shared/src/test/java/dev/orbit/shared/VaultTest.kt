@@ -73,7 +73,7 @@ class VaultTest {
         val s = Markdown.inline("See [[Ideas|my ideas]], ![[pic.png]], [x](javascript:alert(1)) [web](https://a.b/c) [n](Specs/Spec%20One.md) #tag/sub https://x.y/z. and `**not bold**` and **bold** a*b")
         val links = s.mapNotNull { it.link }
         assertEquals(
-            listOf(MdTarget.Note("Ideas"), MdTarget.Note("pic.png"), MdTarget.Url("https://a.b/c"), MdTarget.Note("Specs/Spec One.md"),
+            listOf(MdTarget.Note("Ideas"), MdTarget.Picture("pic.png", "", wiki = true), MdTarget.Url("https://a.b/c"), MdTarget.Note("Specs/Spec One.md"),
                 MdTarget.Tag("tag/sub"), MdTarget.Url("https://x.y/z")),
             links,
         )
