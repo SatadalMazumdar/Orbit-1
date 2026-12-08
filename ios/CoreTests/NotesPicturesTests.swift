@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import XCTest
+#if canImport(OrbitCore)
 @testable import OrbitCore
+#else
+@testable import Orbit
+#endif
 
 /// Pictures written inside a note (docs/NOTES.md 1 and 4): where they point, and how the reader parses them. The same
 /// cases as Android's VaultPicturesTest.
