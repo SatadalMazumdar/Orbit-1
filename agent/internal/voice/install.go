@@ -316,7 +316,7 @@ func InstallModel(ctx context.Context, dir, id string, client *http.Client, prog
 }
 
 func install(ctx context.Context, dir string, client *http.Client, list []pkg, progress func(done, total int64)) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil { // only this user: the runtime is code Orbit loads
 		return err
 	}
 	for _, l := range legacy {

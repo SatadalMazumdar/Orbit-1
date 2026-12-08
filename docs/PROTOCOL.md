@@ -3503,6 +3503,41 @@ removed from them, only ever from the files Orbit just downloaded and checked. T
 without speech generation (`sherpa-onnx-2.0.3`, never released) is deleted by any install or remove. Nothing else is ever downloaded (the natural voice only on request, 49.7) and
 recognition never goes online.
 
+**Why the Mac's runtime is a download, and what guards it.** The speech runtime is kept out of the signed Mac app on
+purpose (it would add about 10 MB for everyone, voice or not): it is fetched only when voice is set up. That is
+why the entitlement above is there: under the hardened runtime macOS loads only libraries signed by the app's own
+team unless library validation is off, and the runtime's dylibs are signed by their makers (ad-hoc). What keeps that
+safe: each archive's SHA-256 is pinned in Orbit and checked before anything is unpacked (a different file is refused
+and deleted); only the two named dylibs are kept from it; the quarantine mark is cleared only on those just-checked
+files; and they live in `~/Library/Application Support/Orbit/data/voice/`, inside Orbit's data folder, which is only
+the user's (0700; the voice folder is made 0700 too), so another user can't put a library there. Orbit only ever
+`dlopen`s those two paths.
+
+**One-click setup** (`agent/internal/server/voice_setup.go`). `POST /api/voice/setup` runs every step voice needs,
+each with a line of its own in GET `/api/voice`'s `setup` {running, ready, line?, steps:[{id, label, state (todo |
+running | done | failed), detail?, fix?}], claude?}:
+
+| Step | What it does | When it fails |
+|---|---|---|
+| `download` | the runtime, Light model and voice detector, as `POST /api/voice/install` (nothing when they're there; a download already running is waited for) | the reason, "check the internet connection" |
+| `mic` | the OS's microphone permission: never asked on a Mac → macOS's own prompt, waited for up to 2 minutes; Windows has no prompt (its switches are read) | turned down → `fix: "mic"`: the dashboard's button opens that settings pane (`POST /api/os/perms/mic/open`) |
+| `pick` | the chosen microphone if it's connected, else the Mac's built-in one ("This Mac" in `GET /api/audio`), else the one that is the default now; saved by its id, so earbuds or AirPods connecting later never take over | no microphone connected |
+| `test` | loads the speech model and reads a sample of "Orbit, pause" that `/usr/bin/say` writes into a temporary WAV file (16 kHz mono, never played; deleted at once). Off the Mac there's no sample: the step loads the model only. Other words heard still pass (a computer voice isn't the user's) | the model doesn't load, or hears nothing |
+| `on` | turns voice commands on | — |
+
+A failed step stops the ones after it and leaves voice off. `POST {step}` retries that step and runs the ones after
+it; without `step` it starts at the first step not done (all of them again once a setup finished). Once ready, `line`
+is "Voice is ready: say “Orbit, pause”" and `claude` where Claude Code was found ("" when it isn't installed). The
+dashboard shows this as one *Set up voice* button on a Mac (Settings → Voice commands, and setup's permissions page
+while voice is off), with optional rows after it: Ask Claude (where Claude Code is) and Meetings (*Allow now* asks
+for Screen & System Audio Recording, only on that click). The endpoint works on Windows too (no test sample there);
+Windows' dashboard keeps its switch.
+
+**Remove voice.** `DELETE /api/voice/setup` turns voice off, sets the speech model back to `light` and the voice for
+answers back to the system's, waits for the models to be let go, and deletes the whole voice folder: runtime, every
+speech model and the natural voice. 409 while a download or setup runs or a meeting is on. The Mac's Settings shows it
+as *Remove voice*.
+
 Cost while on (measured on Windows, i7-13700KF): the loaded model adds about 300 MB of working set. The voice
 detector runs on all audio and takes well under 1% of one core; the speech model runs only while someone speaks. It
 runs on one thread: with two, the runtime's second thread kept spinning after each reading, and continuous speech
@@ -3638,6 +3673,7 @@ recorded.
 | GET | `/api/voice` | config + `status` {supported, installed, installing, progress, listening, micMissing, error, last} + `commands` + `prompts` + `downloadBytes` + `model` (an id of 49.1's catalogue, chosen) + `models` [{id, name, kind, line, licence, downloadBytes, memoryBytes, installed, installing, progress?, error?, chosen, loaded, note?}] + `heavy` {installed, installing, progress?, error?, downloadBytes, loaded, note?} (`heavy`'s entry, for older dashboards) |
 | PUT | `/api/voice` | `{enabled?, mic?, micName?, allowSleep?, mid?, off?, aliases?, model?, meeting?}`; 400 without a microphone, for an unknown one, off Windows and macOS, or for a model not in the catalogue |
 | POST / DELETE | `/api/voice/install` | download (202, progress in status) / delete the models (turns voice off) |
+| POST / DELETE | `/api/voice/setup` | `{step?}`: one-click setup (202, steps in GET's `setup`) / remove voice: off, runtime and every model deleted (49.1) |
 | POST | `/api/voice/sample` | one training sentence → `{heard[], intent}` (the model's readings, the best first) |
 | POST | `/api/voice/learn` | `{samples:[{prompt, heard[]}]}` → `{aliases}` (saved) |
 | POST | `/api/voice/meeting` | `{on}`: listen to a meeting or stop (49.8) |

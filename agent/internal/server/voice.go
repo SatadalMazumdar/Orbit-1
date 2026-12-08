@@ -44,6 +44,7 @@ import (
 //	POST   /api/voice/natural/install, DELETE (local) the natural voice for Claude's answers (voice_speak.go)
 //	POST   /api/voice/heavy/install, DELETE (local) the heavy speech model (voice_heavy.go)
 //	POST   /api/voice/meeting, /api/voice/meeting/answer (local) meetings (voice_meeting.go, voice_call.go)
+//	POST   /api/voice/setup, DELETE (local) one-click setup; remove voice altogether (voice_setup.go)
 
 const (
 	voiceCardID    = "voice"
@@ -146,6 +147,7 @@ type voiceState struct {
 	talk     talkState   // reading its answers aloud (voice_speak.go)
 	meet     meetState   // listening to a meeting (voice_meeting.go)
 	heavy    heavyState  // the heavy speech model (voice_heavy.go)
+	setup    setupState  // one-click setup (voice_setup.go)
 }
 
 var voiceOf sync.Map // *Server → *voiceState
@@ -658,6 +660,7 @@ type voiceView struct {
 	Download int64                 `json:"downloadBytes"`
 	Claude   voiceClaudeView       `json:"claude"`  // over config.Voice's own
 	Meeting  meetView              `json:"meeting"` // over config.Voice's own (PROTOCOL 49.8)
+	Setup    voiceSetupView        `json:"setup"`   // one-click setup (voice_setup.go)
 }
 
 // voiceClaudeView is asking Claude's settings, and whether Claude Code is installed (PROTOCOL 49.7).
@@ -711,7 +714,7 @@ func (s *Server) voiceView() voiceView {
 	models := s.voice().modelViews()
 	return voiceView{Voice: c, Aliases: c.Aliases, Off: c.Off, Custom: c.Custom, Mid: c.MidOn(), Model: c.Speech(), Models: models, Heavy: heavyOf(models),
 		Targets: ts, Status: s.voice().status(), Commands: voice.Commands, Prompts: voice.Prompts, Download: voice.DownloadSize(), Claude: cl,
-		Meeting: s.voice().meetView()}
+		Meeting: s.voice().meetView(), Setup: s.voice().setupView()}
 }
 
 func (s *Server) getVoice(w http.ResponseWriter, r *http.Request) {

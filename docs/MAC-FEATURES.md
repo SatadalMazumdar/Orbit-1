@@ -74,6 +74,10 @@ don't depend on the computer and work the same with a Mac.
   built, not yet tried on a real Mac. The speech runtime (sherpa-onnx 2.0.3 for the Mac's processor, 9–10 MB) is
   downloaded on first use with the speech models, checked by SHA-256, into `~/Library/Application Support/Orbit/data/voice`;
   macOS asks for the Microphone the first time. Commands an action macOS lacks are refused as on any Mac
+- ⚠️ *Set up voice* (Settings → Voice commands, and setup's permissions page): one button downloads, asks for the
+  Microphone (or shows the button to System Settings), picks the Mac's own microphone, tests the model on a sample of
+  "Orbit, pause" made by `say` into a file (nothing is played) and turns voice on; each step retries on its own.
+  *Remove voice* deletes the runtime and every model. Built, not yet tried on a real Mac
 - ⚠️ Speech models (Light, Heavy, Whisper distil / turbo / large): built, not yet tried on a real Mac; the same files
   as on Windows. How fast each reads on Apple silicon or Intel hasn't been measured
 - ⚠️ Ask Claude, read aloud or not: built, not yet tried on a real Mac. Finds Claude Code on the PATH, in

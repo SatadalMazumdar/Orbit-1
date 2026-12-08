@@ -102,6 +102,8 @@ its changes, listed under 4.9.1 below, reach you in 5.0.0 too.
   with all five speech models: macOS asks for the Microphone, and for Screen & System Audio Recording to hear the
   other side of a meeting. Answers are read by the Mac's own voices or the natural voice. A call is noticed by itself
   on macOS 14.2 and newer; earlier, say “Orbit, start meeting”. Recordings have no screenshots on a Mac.
+  *Set up voice* does it all with one button: the download, the Microphone, the Mac's own microphone, a quick test;
+  *Remove voice* deletes it all again. The speech runtime stays a separate download, not part of the app.
 
 ### Changed
 

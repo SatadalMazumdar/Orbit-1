@@ -8,6 +8,7 @@
   // off, and when the window comes back from System Settings.
   import { onMount } from 'svelte';
   import CheckRow from './CheckRow.svelte';
+  import VoiceSetup from '../VoiceSetup.svelte';
   import { api, enc, post } from '../../lib/api';
   import { normOSPerms, type OSPerm } from '../../lib/perms';
   import { host } from '../../lib/session.svelte';
@@ -37,10 +38,8 @@
     document.addEventListener('visibilitychange', back);
     return () => { removeEventListener('focus', back); document.removeEventListener('visibilitychange', back); };
   });
-  // the optional exceptions to the privacy line (docs/TRANSPARENCY.md): Ask Claude runs on Windows only
-  const except = $derived(host.mac
-    ? 'Only if you turn them on: at home, devices also talk directly over your Wi-Fi (encrypted), and iPhone push goes through a relay that can’t read it.'
-    : 'Only if you turn them on: at home, devices also talk directly over your Wi-Fi (encrypted), Ask Claude sends your question to your own Claude account, and iPhone push goes through a relay that can’t read it.');
+  // the optional exceptions to the privacy line (docs/TRANSPARENCY.md); Ask Claude runs on Windows and macOS
+  const except = 'Only if you turn them on: at home, devices also talk directly over your Wi-Fi (encrypted), Ask Claude sends your question to your own Claude account, and iPhone push goes through a relay that can’t read it.';
 </script>
 
 {#if perms?.length}
@@ -54,6 +53,9 @@
     </div>
     <small class="hint">You can allow these later too, in Settings → Permissions.</small>
   </section>
+{/if}
+{#if host.mac}
+  <section class="perms"><VoiceSetup heading="Voice commands" /></section>
 {/if}
 <p class="privacy">Your data stays on your own devices, inside your Tailscale network. Nothing is sent to us or shared with anyone else.
   {except} <button type="button" class="link" onclick={() => openUrl(DETAILS)}>Details</button></p>

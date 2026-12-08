@@ -48,7 +48,7 @@ pane of System Settings); nothing waits for them. Otherwise macOS asks the first
 | Automation → Music, Spotify | first media read or control while that app runs | Media info and controls for it |
 | Accessibility | first Lock (and Labs screen control) | Lock falls back to display sleep; remote control |
 | Screen Recording | first Labs screen view, first *Play on <phone>* (the Mac's sound), first meeting | Screen view; the Mac's sound on the phone; the others' side of a meeting |
-| Microphone | first remote mic from this Mac, voice commands turned on | Remote mic from this Mac; voice commands and meetings hear nothing |
+| Microphone | first remote mic from this Mac, *Set up voice* (or voice commands turned on) | Remote mic from this Mac; voice commands and meetings hear nothing |
 | Location | first location request (laptops, config `location`) | Location in Find |
 | Local Network (macOS 15+) | first home-network connection, Wake-on-LAN or phone screen over Wi-Fi | Those; Tailscale still works |
 | Keychain | first pairing secret | (asks only for ad-hoc builds after an update) |
@@ -92,9 +92,14 @@ A Developer ID signed build keeps them.
     here*, and with BlackHole 2ch installed *Use <phone> as <Mac>'s mic* (BlackHole becomes the default input, and
     the old one comes back 5 s after Stop); ringing connected AirPods / headphones from their card; a remote mic
     from this Mac into another PC (Microphone prompt).
-11. Built but never run (5.0): voice commands. Settings → Voice commands → pick the microphone → *Download*
-    (`orbit.log`: no "load" or "has no" errors; the runtime lands in `…/Orbit/data/voice/sherpa-onnx-2.0.3-macos-*`),
-    Microphone prompt, then "Orbit, pause" with Music playing, training, a custom command. Each other speech model
+11. Built but never run (5.0): voice commands. Settings → Voice commands → *Set up voice*: each step's line goes
+    green in turn (download; the Microphone prompt, answer Allow; "Listening only to MacBook … Microphone" even with
+    AirPods connected; "Heard “orbit pause”"; on), then "Voice is ready: say “Orbit, pause”" (`orbit.log`: no "load"
+    or "has no" errors, "voice: set up"; the runtime lands in `…/Orbit/data/voice/sherpa-onnx-2.0.3-macos-*`, the
+    `voice` folder is `drwx------`). Again after *Remove voice* with the Microphone turned off in System Settings: the
+    mic step fails with *Open System Settings*; turn it on, *Retry* finishes. The same card on setup's permissions page
+    (a fresh data folder). Then "Orbit, pause" with Music playing, training, a custom command; *Remove voice* empties
+    `…/data/voice` and turns voice off. Each other speech model
     (Heavy, the Whispers): download, choose, a command, delete. Ask Claude with Claude Code installed (Terminal-free
     launch from the Dock, so the PATH is the system's): a question by voice, the answer on the island; *Read answers
     aloud* with a Mac voice (Test, speed, "Orbit, stop" while it reads) and with the natural voice. Meetings:

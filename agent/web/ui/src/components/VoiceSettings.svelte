@@ -11,6 +11,8 @@
     modelCost, modelState, statusLine, uninstallModel, uninstallNatural, uninstallVoice, type Mic, type Sample, type SpeakEngine, type SpeechModel,
     type SpeechModelView, type MeetShots, type VoicePatch, type VoiceSettings } from '../lib/voice';
   import HoldButton from './HoldButton.svelte';
+  import VoiceSetup from './VoiceSetup.svelte';
+  import { removeVoice } from '../lib/voicesetup';
   import { MEET_AUTO, meetAuto, meetAutoHint, type MeetAuto } from '../lib/meetauto';
   import { api } from '../lib/api';
   import { MEET_KEY_LABEL, meetKeyHint, meetKeysOf, setMeetKey, type MeetKeyAction } from '../lib/meetkeys';
@@ -81,6 +83,13 @@
     if (!confirm('Delete the speech model? Voice commands turn off; turning them on again downloads it again.')) return;
     busy = true;
     try { v = await uninstallVoice(); toast('Speech model deleted'); } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
+  }
+
+  // Remove voice on a Mac (PROTOCOL 49.1): the speech runtime and every model and voice go, and voice turns off.
+  async function removeAll() {
+    if (!confirm('Remove voice? Voice commands turn off, and the speech runtime and every speech model and voice are deleted from this Mac. Set up voice downloads them again.')) return;
+    busy = true;
+    try { v = await removeVoice(); toast('Voice removed'); } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
   }
 
   function pickMic(id: string) {
@@ -257,6 +266,7 @@
 {#if v?.status.supported}
   <h3 class="label first" id="s-voice">Voice commands</h3>
   <div class="group">
+    <VoiceSetup onchange={load} />
     <div class="row"><Icon name="mic" /><span class="grow">Voice commands<small class:ok={line.tone === 'ok'} class:err={line.tone === 'err'}>{line.text}</small></span>
       <button type="button" class="switch" role="switch" aria-checked={v.enabled || wantOn} aria-label="Voice commands" disabled={busy || v.status.installing}
         onclick={toggle}></button></div>
@@ -506,7 +516,8 @@
     {/each}
     {#if v.status.installed && !v.status.installing}
       <div class="row"><span class="grow"><small>Speech model downloaded ({mb(v.downloadBytes)}).</small></span>
-        <button type="button" class="btn sm ghost press" disabled={busy} onclick={remove}>Delete</button></div>
+        {#if host.mac}<button type="button" class="btn sm ghost press" disabled={busy} onclick={removeAll}>Remove voice</button>
+        {:else}<button type="button" class="btn sm ghost press" disabled={busy} onclick={remove}>Delete</button>{/if}</div>
     {:else if !v.status.installing}
       <div class="row"><span class="grow"><small>The speech model isn’t downloaded yet ({mb(v.downloadBytes)}, once).</small></span>
         <button type="button" class="btn sm press" disabled={busy} onclick={download}>Download</button></div>
