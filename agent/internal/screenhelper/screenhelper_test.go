@@ -159,7 +159,7 @@ func TestHeldStatusAcrossVersions(t *testing.T) {
 	// a new helper: stHeld on the wire, with the error's text
 	c, h := net.Pipe()
 	b := &fakeBackend{err: fmt.Errorf("SendInput: %w", platform.ErrPointerHeld)}
-	go func() { Serve(h, b); h.Close() }()
+	go func(h net.Conn) { Serve(h, b); h.Close() }(h) // its own h: the variable is reused for the second pipe below
 	go writeJSON(c, opHello, hello{V: Version})
 	if st, _, err := readMsg(c, maxAnswer, nil); err != nil || st != stOK {
 		t.Fatalf("hello %d %v", st, err)
