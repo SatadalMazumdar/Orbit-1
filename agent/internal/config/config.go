@@ -236,6 +236,7 @@ type Island struct {
 	Layout         string `json:"layout,omitempty"`         // minimal | compact | classic (Layouts); "" = minimal; follows design
 	Design         string `json:"design,omitempty"`         // the island's look on Windows and the Mac (Designs); "" = DesignName's
 	ShowTime       bool   `json:"showTime,omitempty"`       // the tucked-away bar shows the time (every design; default off)
+	ShowDate       bool   `json:"showDate,omitempty"`       // with showTime, the date before the time (default off)
 	BatteryRing    *bool  `json:"batteryRing,omitempty"`    // one ring with every device's battery; nil = on (false = off wherever it shows)
 	BatteryRingAt  string `json:"batteryRingAt,omitempty"`  // where it shows: "island" | "taskbar" (RingPlaces); "" = taskbar
 	FloatShortcuts *bool  `json:"floatShortcuts,omitempty"` // the shortcuts float in their own pill left of the open island; nil = on

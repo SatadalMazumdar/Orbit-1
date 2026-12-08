@@ -22,7 +22,8 @@ describe('island designs (SYNC 2f)', () => {
 
   test('island.design and island.showTime: from the agent, else the layout and off', () => {
     expect(islandOf({ island: { design: 'ember', showTime: true } as any })).toMatchObject({ design: 'ember', showTime: true });
-    expect(islandOf({ island: { layout: 'compact' } })).toMatchObject({ design: 'compact', showTime: false });
+    expect(islandOf({ island: { layout: 'compact' } })).toMatchObject({ design: 'compact', showTime: false, showDate: false });
+    expect(islandOf({ island: { showTime: true, showDate: true } as any })).toMatchObject({ showTime: true, showDate: true });
     expect(islandOf({ island: { design: '<b>' } as any }).design).toBe('minimal');
   });
 
@@ -97,6 +98,7 @@ describe('island designs (SYNC 2f)', () => {
     expect(src).toContain("api('/api/island/designs')");
     expect(src).toContain("api('/api/island/try', { method: 'POST' })");
     expect(src).toContain('aria-label="Show the time"');
+    expect(src).toContain('aria-label="Show the date" disabled={!isl.showTime}');
     expect(src).toMatch(/minmax\(132px, 1fr\)/); // fits a phone: two or more columns at 360 px
     const settings = readFileSync(new URL('../src/components/Settings.svelte', import.meta.url), 'utf8');
     expect(settings).toContain("'Show the island'");

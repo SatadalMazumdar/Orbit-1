@@ -34,6 +34,7 @@ export function islandOf(cfg: Config): Island {
     layout: layoutOf(i.layout),
     design: typeof i.design === 'string' && /^[a-z]+$/.test(i.design) ? i.design : layoutOf(i.layout), // an older agent: its layout
     showTime: i.showTime === true,
+    showDate: i.showDate === true,
     batteryRing: i.batteryRing !== false,
     batteryRingAt: i.batteryRingAt === 'island' ? 'island' : 'taskbar', // the taskbar by default (4.9)
     floatShortcuts: i.floatShortcuts !== false,

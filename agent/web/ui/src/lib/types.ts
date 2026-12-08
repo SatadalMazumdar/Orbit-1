@@ -63,6 +63,7 @@ export interface Island {
   layout: IslandLayout; // how the Windows island is built (SYNC 2a): the design's
   design: string; // the island's look, one of GET /api/island/designs (SYNC 2f)
   showTime: boolean; // the tucked-away bar shows the time (Windows, SYNC 2f; the Mac beside its notch); off by default
+  showDate: boolean; // with showTime, the date before the time ("Tue 8 Dec · 21:15"; the Mac: in the left wing); off by default
   batteryRing: boolean; // one ring with every device's battery (SYNC 2e); off wherever batteryRingAt points
   batteryRingAt: RingPlace; // where it shows: in the taskbar (the default) or on the island (Windows)
   floatShortcuts: boolean; // the shortcuts float in their own pill beside the open island

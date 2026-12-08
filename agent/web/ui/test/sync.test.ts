@@ -6,12 +6,12 @@ import { FOREVER, dndLine, dndNote, dndOn, islandOf, mediaNote, ringChoice, ring
 
 describe('config', () => {
   test('defaults for an agent that predates the island and sync', () => {
-    expect(islandOf({})).toEqual({ media: true, thisPc: true, snoozeUntil: null, snoozedDevices: [], pos: null, hideAfter: 10, callHideAfter: 0, bar: true, reveal: true, popUp: true, shortcuts: true, opening: 'swell', side: 'center', width: 'normal', inShare: false, timerPill: true, layout: 'minimal', design: 'minimal', showTime: false, batteryRing: true, batteryRingAt: 'taskbar', floatShortcuts: true });
+    expect(islandOf({})).toEqual({ media: true, thisPc: true, snoozeUntil: null, snoozedDevices: [], pos: null, hideAfter: 10, callHideAfter: 0, bar: true, reveal: true, popUp: true, shortcuts: true, opening: 'swell', side: 'center', width: 'normal', inShare: false, timerPill: true, layout: 'minimal', design: 'minimal', showTime: false, showDate: false, batteryRing: true, batteryRingAt: 'taskbar', floatShortcuts: true });
     expect(syncOf({})).toEqual({ media: false, dnd: false });
   });
   test('normalises what the agent sends', () => {
     const i = islandOf({ island: { media: false, thisPc: false, snoozeUntil: 'nope', snoozedDevices: ['a', 3 as any], pos: { monitor: '\\\\.\\DISPLAY2', x: 0.5, y: 0.02 } } });
-    expect(i).toEqual({ media: false, thisPc: false, snoozeUntil: null, snoozedDevices: ['a'], pos: { monitor: '\\\\.\\DISPLAY2', x: 0.5, y: 0.02 }, hideAfter: 10, callHideAfter: 0, bar: true, reveal: true, popUp: true, shortcuts: true, opening: 'swell', side: 'center', width: 'normal', inShare: false, timerPill: true, layout: 'minimal', design: 'minimal', showTime: false, batteryRing: true, batteryRingAt: 'taskbar', floatShortcuts: true });
+    expect(i).toEqual({ media: false, thisPc: false, snoozeUntil: null, snoozedDevices: ['a'], pos: { monitor: '\\\\.\\DISPLAY2', x: 0.5, y: 0.02 }, hideAfter: 10, callHideAfter: 0, bar: true, reveal: true, popUp: true, shortcuts: true, opening: 'swell', side: 'center', width: 'normal', inShare: false, timerPill: true, layout: 'minimal', design: 'minimal', showTime: false, showDate: false, batteryRing: true, batteryRingAt: 'taskbar', floatShortcuts: true });
     expect(islandOf({ island: { pos: { x: '1' } as any } }).pos).toBeNull();
     expect(syncOf({ sync: { media: true, dnd: 'yes' as any } })).toEqual({ media: true, dnd: false });
   });

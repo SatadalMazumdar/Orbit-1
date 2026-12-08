@@ -32,7 +32,7 @@ func TestMacClockShape(t *testing.T) {
 	notch := mxTuck{Area: iRect{700, 0, 900, 32}, Bounds: iRect{0, 0, 1600, 1000}}
 	pill := mxTuck{Area: iRect{710, 0, 890, 24}, Pill: true, Bounds: iRect{0, 0, 1600, 900}}
 	for _, c := range []clockStyle{clockStyleICU("HH:mm"), clockStyleICU("h:mm a")} {
-		r := mxClockRect(notch, c)
+		r := mxClockRect(notch, c, 0)
 		if r.T != 0 || r.B != 32 || r.cx() != notch.Area.cx() {
 			t.Errorf("notch clock %+v: not the notch's height, flush and centred", r)
 		}
@@ -43,7 +43,7 @@ func TestMacClockShape(t *testing.T) {
 		if centred || x < r.w()-mxClockRoom(c) || x+w > r.w()-mxWingsPad {
 			t.Errorf("notch clock's time at %d+%d of %d: not in the right wing", x, w, r.w())
 		}
-		p := mxClockRect(pill, c)
+		p := mxClockRect(pill, c, 0)
 		if p.T != 0 || p.B != 24 || p.cx() != pill.Area.cx() || p.w() >= mxWingsWidth(pill, mxClockRoom(c)) {
 			t.Errorf("pill clock %+v: not a small pill at the menu bar's height", p)
 		}

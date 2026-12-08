@@ -96,6 +96,8 @@ type IslandPrefs struct {
 	Design string
 	// ShowTime: the tucked-away bar shows the time (island.showTime), in every design; off, it is just the bar.
 	ShowTime bool
+	// ShowDate: with ShowTime, the date shows before the time (island.showDate), short and in the user's words.
+	ShowDate bool
 }
 
 // DefaultIslandPrefs are config.Island's defaults (used until the agent sets them).

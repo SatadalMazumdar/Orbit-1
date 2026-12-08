@@ -23,10 +23,13 @@ func mediaDesign() IslandDesign { return islandDesignOf(mw.prefs.Design) }
 func mediaApplyTheme() { mw.dark = mediaDesign().dark(mw.sysDark) }
 
 // mediaBarTime is the time the tucked-away bar shows ("" = none): with island.showTime, while nothing else is on
-// it (a minimal-type bar shows what plays or a waiting card instead).
+// it (a minimal-type bar shows what plays or a waiting card instead); with island.showDate the date before it.
 func mediaBarTime(now time.Time) string {
 	if !mw.prefs.ShowTime || mediaLayout() == LayoutMinimal && (mw.item != nil || len(mw.cards) > 0) {
 		return ""
+	}
+	if mw.prefs.ShowDate {
+		return islandDateTime(now, mediaClockStyle(now), mediaDateStyle(now))
 	}
 	return islandClock(now, mediaClockStyle(now))
 }
@@ -52,12 +55,18 @@ func mediaClockStyle(now time.Time) clockStyle {
 	return userClock.style
 }
 
-// mediaBarTextW is the logical width the bar's time needs: its widest ("00:00", "00:00 PM"), so the bar never
-// jumps as the minutes change.
+// mediaBarTextW is the logical width the bar's time needs: its widest ("00:00", "00:00 PM", with the date its
+// widest names), so the bar never jumps as the minutes or the days change.
 func mediaBarTextW() int32 {
 	var w int32
-	for _, s := range clockSamples(mediaClockStyle(time.Now())) {
-		w = max(w, mediaTextWidth(mfChip, s))
+	now := time.Now()
+	date := ""
+	if mw.prefs.ShowDate {
+		mediaDateStyle(now)
+		date = userDate.widest + dateSep
+	}
+	for _, s := range clockSamples(mediaClockStyle(now)) {
+		w = max(w, mediaTextWidth(mfChip, date+s))
 	}
 	return int32((int64(w)*96 + int64(max(mw.dpi, 1)) - 1) / int64(max(mw.dpi, 1)))
 }

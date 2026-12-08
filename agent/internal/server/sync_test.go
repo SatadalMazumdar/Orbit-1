@@ -526,6 +526,12 @@ func TestIslandConfigAPI(t *testing.T) {
 	if put(`{"island":{"showTime":false}}`) != 200 || islandPrefs(e.cfg.Get().Island, time.Now()).ShowTime {
 		t.Fatal("island.showTime stays on")
 	}
+	if put(`{"island":{"showDate":true}}`) != 200 || !islandPrefs(e.cfg.Get().Island, time.Now()).ShowDate {
+		t.Fatal("island.showDate refused")
+	}
+	if put(`{"island":{"showDate":false}}`) != 200 || islandPrefs(e.cfg.Get().Island, time.Now()).ShowDate {
+		t.Fatal("island.showDate stays on")
+	}
 	put(`{"island":{"design":"minimal"}}`)
 	if put(`{"island":{"batteryRing":false,"floatShortcuts":false}}`) != 200 {
 		t.Fatal("island.batteryRing / floatShortcuts refused")

@@ -91,6 +91,9 @@ its changes, listed under 4.9.1 below, reach you in 5.0.0 too.
   permission to the GPL ([LICENSE-APPSTORE.md](LICENSE-APPSTORE.md)). Orbit's license stays GPL-3.0-or-later.
 - **The island's clock on the Mac (not yet tried on a real Mac).** *Show the time* puts the time beside the notch,
   or in a small pill on a display without one, in your Mac's 12- or 24-hour format.
+- **The date on the island (Windows, Mac).** *Show the date* puts the date with the time, short and the way your PC
+  writes it: “Tue 8 Dec · 21:15”. On a Mac with a notch the date sits on the other side of the notch (not yet tried
+  on a real Mac).
 - **Bluetooth link on the Mac (not yet tried on a real Mac).** A phone paired with the Mac reaches Orbit over
   Bluetooth when there is no network, as on Windows. macOS asks for Bluetooth.
 - **Audio between the phone and the Mac (not yet tried on a real Mac).** Play the Mac's sound on the phone (macOS

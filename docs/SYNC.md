@@ -73,6 +73,7 @@ Config (`island`, PUT partial like the rest; defaults in brackets):
 | `layout` ["minimal"] | how the Windows island is built (2e): `minimal` (a slim, wide bar with the battery ring; the open island wider and lower, the shortcuts floating beside it), `compact` (the bar is just the battery ring) or `classic` (the thin bar and the taller card, as before 4.8). Since 4.10 it follows `design` (each design builds on one); a PUT with only `layout` also sets `design` to the design of that name, so an older dashboard keeps working. Any other value is refused; a missing or unknown stored value is `minimal`. The Mac ignores it |
 | `design` ["minimal"; Mac: "notch"] | the island's look (2f): one of the twenty designs. Sets `layout` to the design's. Any other value is refused; a missing or unknown stored value is the stored `layout`'s design on Windows and Linux, else the platform's default. Dashboard → Settings → Island → *Design*, or the island's own settings (Windows: Minimal, Compact, Classic and the current one) |
 | `showTime` [false] | the tucked-away bar shows the time (24-hour, "14:05"), every design (2f). Off: just the small bar. Windows only for now: the Mac ignores it |
+| `showDate` [false] | with `showTime`, the date before the time, short and in the user's own words and order ("Tue 8 Dec · 21:15", "Tue, Dec 8 · 9:15 PM"); on the Mac in the left wing beside a notch (2f). Ignored without `showTime` |
 | `batteryRing` [true] | the battery ring (2e); `false` turns it off wherever `batteryRingAt` points |
 | `batteryRingAt` ["taskbar"] | where the battery ring shows (2e, Windows): `taskbar` (Orbit's notification-area icon becomes the ring; the default since 4.9) or `island` (the island's right in the minimal and compact layouts). Any other value is refused; a missing or unknown stored value is `taskbar`. Dashboard → Settings → Island → *Battery ring*: In the taskbar / On the island / Off (= `batteryRing` false, the place kept). The Mac and Linux ignore it |
 | `floatShortcuts` [true] | in the minimal and compact layouts, Home's shortcuts float in their own pill beside the open island; off = a row inside it |
@@ -342,7 +343,10 @@ Minimal, Compact and Classic are the 4.8 layouts, unchanged; their `layout` valu
 swell 0.30 / 0.70 / 170 ms, bouncy 0.34 / 0.55 / 200 ms, snappy 0.20 / critically damped / 120 ms. `showTime` puts
 the time in the bar (as wide as "00:00" in the bar's font plus at least 10 px a side, the design's text height,
 the ring beside it); it changes on the minute, and a minimal-type bar showing what plays or a waiting card shows
-that instead. Off, the bar is only the design's small bar; `bar` off still hides it. The island's own settings
+that instead. Off, the bar is only the design's small bar; `bar` off still hides it. `showDate` puts the date before
+the time: the order from the long date format (Region settings) without the year, the weekday and month
+abbreviated in the user's language (GetDateFormatEx "ddd" / "MMM"), the weekday in front when the format has none;
+the bar is as wide as its widest names, so it never changes size with the date, and the date changes at midnight. The island's own settings
 have a Design row (Minimal, Compact, Classic and the current one).
 
 **The Mac.** Beside a real notch every design stays the notch's black (it must look like the notch); the design sets
@@ -357,7 +361,7 @@ own call island (Windows) or the notch (Mac); meeting reminders and Leave come a
 their urgent notification, timers' ends as a notification; codes (OTP) don't show.
 
 **Dashboard.** Settings → Island → Look → *Design*: a grid of twenty previews (a radio group: arrows, Home and End
-move and pick), *Show the time* (Windows) and *Try it* (`POST /api/island/try`, this PC only: a sample card,
+move and pick), *Show the time* (Windows), *Show the date* (only with the time) and *Try it* (`POST /api/island/try`, this PC only: a sample card,
 "<Design> design", on the island for 8 s; 409 while the island is off or snoozed).
 
 **Proof.** `ORBIT_RENDER_DESIGNS=<dir> island.test.exe -test.run RenderIslandDesigns` draws every design with the

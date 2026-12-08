@@ -149,7 +149,8 @@ func islandPrefs(isl config.Island, now time.Time) platform.IslandPrefs {
 		CallHideAfter: time.Duration(isl.CallHideAfter) * time.Second, Bar: isl.Bar, Reveal: isl.Reveal, PopUp: isl.PopUp,
 		Shortcuts: isl.Shortcuts, Opening: isl.Opening, Side: isl.Side, Width: isl.Width, InShare: isl.InShare,
 		Mini: isl.TimerPillOn(), Layout: platform.IslandDesignLayout(isl.DesignName()), Batteries: isl.BatteryRingPlace() == config.RingIsland,
-		FloatSc: isl.FloatShortcutsOn(), Design: isl.DesignName(), ShowTime: isl.ShowTime}
+		FloatSc: isl.FloatShortcutsOn(), Design: isl.DesignName(), ShowTime: isl.ShowTime,
+		ShowDate: isl.ShowDate}
 }
 
 // setIslandPrefs stores the settings the island itself changed (On is not one of them: Turn off is Off).

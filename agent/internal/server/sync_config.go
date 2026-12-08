@@ -40,6 +40,7 @@ type islandPut struct {
 	Layout         *string         `json:"layout"`         // the Windows island's look before designs (config.Layouts)
 	Design         *string         `json:"design"`         // the island's look (config.Designs, docs/SYNC.md 2f)
 	ShowTime       *bool           `json:"showTime"`       // the tucked-away bar shows the time
+	ShowDate       *bool           `json:"showDate"`       // with showTime, the date before the time
 	BatteryRing    *bool           `json:"batteryRing"`    // the battery ring (docs/SYNC.md 2e)
 	BatteryRingAt  *string         `json:"batteryRingAt"`  // where it shows: island | taskbar (config.RingPlaces)
 	FloatShortcuts *bool           `json:"floatShortcuts"` // the shortcuts in their own pill beside the island
@@ -164,6 +165,7 @@ func (p *islandPut) apply(c *config.Island) {
 		c.Layout, c.Design = *p.Layout, *p.Layout
 	}
 	setBool(&c.ShowTime, p.ShowTime)
+	setBool(&c.ShowDate, p.ShowDate)
 	if p.BatteryRing != nil {
 		on := *p.BatteryRing
 		c.BatteryRing = &on

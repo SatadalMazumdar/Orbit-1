@@ -98,11 +98,14 @@
 </div>
 <div class="row"><span class="grow">Show the time<small>{#if mac}The clock shows beside the notch (a small pill on other displays). Off: nothing until the island opens.{:else}The tucked-away bar shows the clock. Off: only the small bar.{/if}</small></span>
   <button type="button" class="switch" role="switch" aria-checked={isl.showTime} aria-label="Show the time" onclick={() => set({ showTime: !isl.showTime }, isl.showTime ? 'Time off the island' : 'Time on the island')}></button></div>
+<div class="row"><span class="grow">Show the date<small>{#if !isl.showTime}Turn on “Show the time” first.{:else if mac}The date shows on the other side of the notch (before the time on other displays).{:else}The date shows before the time, as your PC writes it.{/if}</small></span>
+  <button type="button" class="switch" role="switch" aria-checked={isl.showDate} aria-label="Show the date" disabled={!isl.showTime} onclick={() => set({ showDate: !isl.showDate }, isl.showDate ? 'Date off the island' : 'Date on the island')}></button></div>
 <div class="row"><span class="grow">Try it<small>Shows a sample card on this PC’s island for a few seconds.</small></span>
   <button type="button" class="btn sm press" disabled={trying || !isl.media} onclick={tryIt}>Try it</button></div>
 
 <style>
   .col { flex-wrap: wrap; }
+  .switch:disabled { opacity: .5; cursor: default; }
   .note { color: var(--muted); width: 100%; }
   .grid { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; margin-top: 8px; }
   .tile { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 6px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); min-width: 0; }
