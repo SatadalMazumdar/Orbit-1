@@ -37,8 +37,15 @@ type islandPut struct {
 	Deliveries     *bool           `json:"deliveries"`     // PROTOCOL 38
 	DeliveryStyle  *string         `json:"deliveryStyle"`  // PROTOCOL 38: bar | steps | wide
 	TimerPill      *bool           `json:"timerPill"`      // the timer pill (docs/SYNC.md 2d)
-	Layout         *string         `json:"layout"`         // the Windows island's look before designs (config.Layouts)
-	Design         *string         `json:"design"`         // the island's look (config.Designs, docs/SYNC.md 2f)
+	Layout         *string         `json:"layout"`         // the Windows island's look before 5.0 (config.Layouts)
+	Design         *string         `json:"design"`         // one of 5.0's first twenty looks (config.Designs, docs/SYNC.md 2f)
+	Rest           *string         `json:"rest"`           // the look's choices (docs/SYNC.md 2f): config.Rests
+	Player         *string         `json:"player"`         // config.Players
+	ShortcutStyle  *string         `json:"shortcutStyle"`  // config.ShortcutStyles
+	Background     *string         `json:"background"`     // config.Backgrounds
+	Outline        *string         `json:"outline"`        // config.Outlines
+	Corners        *string         `json:"corners"`        // config.CornerStyles
+	Accent         *string         `json:"accent"`         // "#rrggbb" or "" (Same as Orbit)
 	ShowTime       *bool           `json:"showTime"`       // the tucked-away bar shows the time
 	ShowDate       *bool           `json:"showDate"`       // with showTime, the date before the time
 	BatteryRing    *bool           `json:"batteryRing"`    // the battery ring (docs/SYNC.md 2e)
@@ -111,6 +118,19 @@ func (p *islandPut) check() string {
 	if p.Design != nil && !config.ValidDesign(*p.Design) {
 		return "island.design must be one of " + strings.Join(config.Designs, ", ")
 	}
+	for _, c := range []struct {
+		name string
+		v    *string
+		vals []string
+	}{{"rest", p.Rest, config.Rests}, {"player", p.Player, config.Players}, {"shortcutStyle", p.ShortcutStyle, config.ShortcutStyles},
+		{"background", p.Background, config.Backgrounds}, {"outline", p.Outline, config.Outlines}, {"corners", p.Corners, config.CornerStyles}} {
+		if c.v != nil && !slices.Contains(c.vals, *c.v) {
+			return "island." + c.name + " must be one of " + strings.Join(c.vals, ", ")
+		}
+	}
+	if p.Accent != nil && !config.ValidAccent(*p.Accent) {
+		return "island.accent must be \"#rrggbb\" or \"\""
+	}
 	if p.BatteryRingAt != nil && !config.ValidRingPlace(*p.BatteryRingAt) {
 		return "island.batteryRingAt must be one of " + strings.Join(config.RingPlaces, ", ")
 	}
@@ -158,11 +178,39 @@ func (p *islandPut) apply(c *config.Island) {
 		on := *p.TimerPill
 		c.TimerPill = &on
 	}
-	switch { // the design and the layout it builds on go together; a layout alone (an older dashboard) is its design
-	case p.Design != nil:
-		c.Design, c.Layout = *p.Design, platform.IslandDesignLayout(*p.Design)
-	case p.Layout != nil:
-		c.Layout, c.Design = *p.Layout, *p.Layout
+	switch { // the look's choices; an old design or layout alone (an older dashboard) is the look it stands for
+	case p.Rest != nil || p.Player != nil || p.ShortcutStyle != nil || p.Background != nil || p.Outline != nil ||
+		p.Corners != nil || p.Accent != nil:
+		l := c.Look()
+		set := func(dst *string, v *string) {
+			if v != nil {
+				*dst = *v
+			}
+		}
+		set(&l.Rest, p.Rest)
+		set(&l.Player, p.Player)
+		set(&l.Background, p.Background)
+		set(&l.Outline, p.Outline)
+		set(&l.Corners, p.Corners)
+		if p.ShortcutStyle != nil {
+			l.Tiles = *p.ShortcutStyle == platform.ShortcutTiles
+		}
+		if p.Accent != nil {
+			c.Accent = *p.Accent
+			l.Accent = c.Look().Accent
+		}
+		c.SetLook(l)
+	case p.Design != nil || p.Layout != nil:
+		id := p.Layout
+		if p.Design != nil {
+			id = p.Design
+		}
+		if l, ok := platform.IslandLookOfDesign(*id); ok {
+			bar := c.Bar // an older dashboard's design never hid the bar
+			c.SetLook(l)
+			c.Bar = bar
+		}
+		c.Design, c.Layout = *id, platform.LegacyLayoutOf(c.Look())
 	}
 	setBool(&c.ShowTime, p.ShowTime)
 	setBool(&c.ShowDate, p.ShowDate)

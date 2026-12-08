@@ -46,8 +46,11 @@ its changes, listed under 4.9.1 below, reach you in 5.0.0 too.
   small; Heavy (NVIDIA Parakeet 0.6B, a 460 MB download, about 1.1 GB of memory) gets about a third fewer words
   wrong; three Whisper models (distil-large-v3.5, large-v3-turbo, large-v3) often hear accents better but are slower.
   Download any of them, keep several and delete the ones you don't want.
-- **Twenty island designs (Windows and Mac).** Minimal, Notch, Tab, Ink, Paper, Frost, Halo, Neon and more: pick
-  one in Settings → Island, with a preview and **Try it**. Each has its own shape, colours and motion.
+- **Choose the island’s shape, its layout and its colour (Windows and Mac).** At rest a Notch, a Pill, a Line or
+  nothing; open, a Compact, Card, Wide or Cover player with the shortcuts in it, beside it or off, as icons or
+  tiles; an accent of your own, a background that follows the music or stays dark, light or see-through, an
+  outline and the corners. Settings → Island shows each choice as a small preview, with a live one on top and
+  **Try it**.
 - **A calmer Android Home.** Home is the “Good morning” glance, in two views: a simple one, and one with your
   devices as rings. Battery rings fill and move. The swipe between two home pages is gone.
 - **Pin gaming mode as a shortcut**, on the PC and on the phone.

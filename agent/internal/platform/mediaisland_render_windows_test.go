@@ -181,14 +181,14 @@ func TestRenderMediaIslandFrames(t *testing.T) {
 	batts := []IslandBattery{{ID: "ph1", Name: "Pixel 8", Kind: "phone", Level: 82},
 		{ID: "self", Name: "This PC", Kind: "pc", Level: 54, Charging: true},
 		{ID: "buds", Name: "Buds Pro", Kind: "accessory", Level: 18}}
-	layouts := IslandLayouts // the designs to draw (ORBIT_RENDER_LAYOUT: ids from IslandDesignIDs, comma-separated)
+	layouts := IslandLayouts // the looks to draw (ORBIT_RENDER_LAYOUT: old design ids, LegacyIslandDesigns, comma-separated)
 	if l := os.Getenv("ORBIT_RENDER_LAYOUT"); l != "" {
 		layouts = strings.Split(l, ",")
 	}
 	only := os.Getenv("ORBIT_RENDER_ONLY") // frames whose name contains it
 	for _, layout := range layouts {
 		prefs := DefaultIslandPrefs
-		prefs.Design, prefs.Layout = layout, IslandDesignLayout(layout)
+		prefs.Look = lookOf(layout)
 		prefs.ShowTime = os.Getenv("ORBIT_RENDER_TIME") != "" // the tucked-away bar shows the time
 		for _, dark := range []bool{true, false} {
 			for _, dpi := range []uint32{96, 144} {

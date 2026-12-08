@@ -82,19 +82,17 @@ type IslandPrefs struct {
 	PopUp         bool          // a new song opens it by itself (cards always do)
 	Shortcuts     bool          // Home's shortcuts as a row on the island (SetIslandShortcuts)
 	Meeting       bool          // a meeting is on (PROTOCOL 25.1): the call island folds after meetingFold at most
-	Opening       string        // the Mac's opening style (island.opening: mxOpeningOf; "" = swell); Windows ignores it
+	Opening       string        // how it grows open and folds (island.opening: Openings; "" = swell), on both
 	Side          string        // where on the top edge the Mac's island sits (island.side: Sides; "" = centre); Windows ignores it
 	Width         string        // how wide the open island is (island.width: IslandWidths; "" = normal)
 	InShare       bool          // both islands show in screen shares, recordings and screenshots (island.inShare; off = hidden)
 	Mini          bool          // the timer pill: a small pill stays while a timer runs or focus is on (island.timerPill, SYNC 2d)
-	// Layout is the Windows island's structure (island.layout: IslandLayouts; "" = minimal): the design's
-	// (IslandDesignLayout); the Mac ignores it.
-	Layout    string
-	Batteries bool // the battery ring (island.batteryRing): one ring per device's battery on the island's right
-	FloatSc   bool // the shortcuts float in their own pill left of the open island (island.floatShortcuts)
-	// Design is the island's look on both platforms (island.design: IslandDesigns; "" = DefaultIslandDesign).
-	Design string
-	// ShowTime: the tucked-away bar shows the time (island.showTime), in every design; off, it is just the bar.
+	Batteries     bool          // the battery ring (island.batteryRing): one ring per device's battery on the island's right
+	FloatSc       bool          // the shortcuts float in their own pill left of the open island (island.floatShortcuts)
+	// Look is the island's look on both platforms (islanddesign.go; docs/SYNC.md 2f): its shape at rest, the
+	// player's layout, the shortcuts' style, background, outline, corners and accent.
+	Look IslandLook
+	// ShowTime: the tucked-away bar shows the time (island.showTime), in every look; off, it is just the bar.
 	ShowTime bool
 	// ShowDate: with ShowTime, the date shows before the time (island.showDate), short and in the user's words.
 	ShowDate bool
@@ -102,17 +100,12 @@ type IslandPrefs struct {
 
 // DefaultIslandPrefs are config.Island's defaults (used until the agent sets them).
 var DefaultIslandPrefs = IslandPrefs{On: true, HideAfter: 10 * time.Second, Bar: true, Reveal: true, PopUp: true, Shortcuts: true,
-	Opening: DefaultOpening, Side: DefaultSide, Width: DefaultIslandWidth, Mini: true, Layout: IslandDesignLayout(DefaultIslandDesign),
-	Batteries: true, FloatSc: true, Design: DefaultIslandDesign}
+	Opening: DefaultOpening, Side: DefaultSide, Width: DefaultIslandWidth, Mini: true, Batteries: true, FloatSc: true,
+	Look: DefaultIslandLook}
 
-// Island layouts (island.layout, docs/SYNC.md 2a), in the order the settings show them:
-//
-//	minimal  a slim, wide bar with the battery ring at its right; the open island is wider and lower, and the
-//	         shortcuts float in their own pill at its left (the default)
-//	compact  a small pill with only the battery ring; the open island like minimal's at island.width
-//	classic  the thin bar and the tall card with the shortcut row inside (the look before 4.8)
-//
-// The Mac's island ignores the layout. Each design (islanddesign.go) builds on one of them.
+// Island layouts (island.layout, docs/SYNC.md 2e): how the Windows island was built before 5.0 — minimal, compact
+// or classic. 5.0 reads a stored one as the nearest look (IslandLookOfDesign) and still writes it, for an older
+// Orbit (LegacyLayoutOf).
 var IslandLayouts = []string{LayoutMinimal, LayoutCompact, LayoutClassic}
 
 const (
@@ -121,14 +114,6 @@ const (
 	LayoutClassic       = "classic"
 	DefaultIslandLayout = LayoutMinimal
 )
-
-// islandLayoutOf is the layout a name means: one of IslandLayouts (unknown or "" = the default).
-func islandLayoutOf(name string) string {
-	if slices.Contains(IslandLayouts, name) {
-		return name
-	}
-	return DefaultIslandLayout
-}
 
 // IslandWidths are how wide the open island can be (island.width), in the order the settings show them; their
 // logical widths are islandWidthPx's. DefaultIslandWidth is the one a missing or unknown name means.

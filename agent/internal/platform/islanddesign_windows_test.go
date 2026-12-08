@@ -11,11 +11,59 @@ import (
 	"time"
 )
 
-// Every design on the Windows island, on displays from a small laptop to 4K at 100–200 % and a portrait one, idle
+// testLook is a look with a name for the tests' files and messages.
+type testLook struct {
+	ID   string
+	Look IslandLook
+}
+
+// namedLooks are a few looks that cover what the bars and pills depend on: each rest shape with the player it goes
+// with most, and the See-through and Light backgrounds.
+func namedLooks() []testLook {
+	l := func(rest, pl, bg string) IslandLook {
+		return IslandLook{Rest: rest, Player: pl, Background: bg, Outline: OutlineThin, Corners: CornersRound}
+	}
+	return []testLook{{"notch-card", l(RestNotch, PlayerCard, BgArt)}, {"pill-wide", l(RestPill, PlayerWide, BgArt)},
+		{"line-compact", l(RestLine, PlayerCompact, BgSystem)}, {"hidden-cover", l(RestHidden, PlayerCover, BgDark)},
+		{"pill-glass", l(RestPill, PlayerCompact, BgGlass)}, {"line-light", l(RestLine, PlayerCard, BgLight)}}
+}
+
+// lookOf is the look an old layout or design id stands for.
+func lookOf(id string) IslandLook {
+	l, _ := IslandLookOfDesign(id)
+	return l
+}
+
+// testLooks are the looks the Windows tests walk: every rest shape with every player (the other choices the
+// default's), then every background, outline and corner style, and tiles, on the Notch with the Card.
+func testLooks() []IslandLook {
+	var out []IslandLook
+	for _, rest := range IslandRests {
+		for _, pl := range IslandPlayers {
+			l := DefaultIslandLook
+			l.Rest, l.Player = rest, pl
+			out = append(out, l)
+		}
+	}
+	for _, bg := range IslandBackgrounds {
+		for _, ol := range IslandOutlines {
+			for _, co := range IslandCornerStyles {
+				l := DefaultIslandLook
+				l.Background, l.Outline, l.Corners, l.Tiles = bg, ol, co, ol == OutlineThin
+				out = append(out, l)
+			}
+		}
+	}
+	return out
+}
+
+// Every look on the Windows island, on displays from a small laptop to 4K at 100–200 % and a portrait one, idle
 // (with and without the time, with the battery ring) and open (a song, a card): the island stays on the display at
-// its full size, hangs from the top edge when the design says so (else its margin below it), the idle bar is the
-// design's small bar when the time is off, and the time fits its bar beside the ring. Each state draws.
-func TestIslandDesignsWindows(t *testing.T) {
+// its full size, hangs from the top edge with the Notch (else its margin below it), the idle bar is the rest shape's
+// small bar when the time is off, the time fits its bar beside the ring, and every button and text area of the open
+// island lies inside it. Each state draws. (The rest shapes and players on every display; the colours, outlines
+// and corners on two.)
+func TestIslandLooksWindows(t *testing.T) {
 	noIslandWindow(t)
 	defer func() {
 		mw.cards, mw.item, mw.batts, mw.shortcuts, mw.row, mw.more, mw.mons, mw.pos = nil, nil, nil, nil, nil, nil, nil, nil
@@ -32,11 +80,14 @@ func TestIslandDesignsWindows(t *testing.T) {
 	mons := []islandMonitor{mon(1366, 768, 96), mon(1920, 1080, 96), mon(1920, 1080, 120), mon(1920, 1200, 144),
 		mon(2560, 1440, 144), mon(3840, 2160, 192), mon(1080, 1920, 144),
 		{Bounds: iRect{-1920, 0, 0, 1080}, Work: iRect{-1920, 40, 0, 1080}, DPI: 96}} // left of the main one, taskbar on top
-	song := &MediaIslandItem{DeviceID: "ph1", Device: "Pixel 8", Title: "Midnight City", Artist: "M83", Playing: true,
-		At: time.Now(), CanPrev: true, CanNext: true, PositionMs: 1000, DurationMs: 200_000}
+	song := &MediaIslandItem{DeviceID: "ph1", Device: "Pixel 8", Title: "Midnight City (Extended Version) - Remastered 2024",
+		Artist: "M83 and the Very Long Orchestra Name", Playing: true, At: time.Now(), CanPrev: true, CanNext: true,
+		PositionMs: 1000, DurationMs: 200_000}
 	card := IslandCard{ID: "c", Kind: "job", Icon: "check", Title: "Build finished", Text: "orbit-agent in 2 min 14 s",
 		Buttons: []IslandButton{{ID: "open", Label: "Open", Primary: true}}}
 	batts := []IslandBattery{{ID: "p", Name: "Pixel", Level: 80}}
+	scs := []IslandShortcut{{ID: "a", Label: "Lock", Icon: "lock"}, {ID: "b", Label: "Do not disturb", Icon: "moon"},
+		{ID: "c", Label: "Screenshot", Icon: "camera"}}
 	type state struct {
 		name  string
 		phase islandPhase
@@ -44,22 +95,30 @@ func TestIslandDesignsWindows(t *testing.T) {
 		batts []IslandBattery
 		item  *MediaIslandItem
 		cards []IslandCard
+		sc    []IslandShortcut
+		float bool
 	}
-	states := []state{{"idle", phaseBar, false, nil, nil, nil}, {"idle-time", phaseBar, true, nil, nil, nil},
-		{"idle-ring", phaseBar, false, batts, nil, nil}, {"idle-time-ring", phaseBar, true, batts, nil, nil},
-		{"song", phaseExpanded, true, nil, song, nil}, {"card", phaseExpanded, false, nil, nil, []IslandCard{card}}}
-	for _, d := range islandDesigns {
+	states := []state{{"idle", phaseBar, false, nil, nil, nil, nil, false}, {"idle-time", phaseBar, true, nil, nil, nil, nil, false},
+		{"idle-ring", phaseBar, false, batts, nil, nil, nil, false}, {"idle-time-ring", phaseBar, true, batts, nil, nil, nil, false},
+		{"song", phaseExpanded, true, batts, song, nil, scs, false}, {"song-float", phaseExpanded, false, nil, song, nil, scs, true},
+		{"card", phaseExpanded, false, nil, nil, []IslandCard{card}, nil, false}}
+	for li, l := range testLooks() {
+		d := composeIsland(l)
 		for _, st := range states {
-			for _, m := range mons {
+			for mi, m := range mons {
+				if li >= len(IslandRests)*len(IslandPlayers) && mi != 1 && mi != 5 {
+					continue
+				}
 				p := DefaultIslandPrefs
-				p.Design, p.Layout, p.ShowTime, p.Batteries = d.ID, d.Layout, st.time, st.batts != nil
+				p.Look, p.ShowTime, p.Batteries, p.FloatSc, p.Shortcuts, p.Bar = l, st.time, st.batts != nil, st.float, st.sc != nil, true
 				mw.dpi, mw.sysDark, mw.anim, mw.fontDPI, mw.prefs = m.DPI, true, false, 0, p
 				mediaApplyTheme()
 				mw.item, mw.hover, mw.cards, mw.mini, mw.batts = st.item, -1, st.cards, nil, st.batts
-				mw.mons, mw.pos, mw.shortcuts, mw.row, mw.more = []islandMonitor{m}, nil, nil, nil, nil
+				mw.mons, mw.pos, mw.shortcuts = []islandMonitor{m}, nil, st.sc
+				mw.row, mw.more = islandRow(st.sc, st.sc != nil)
 				mediaSetArt("")
 				ensureMediaFonts()
-				where := fmt.Sprintf("%s/%s/%v@%d", d.ID, st.name, m.Bounds, m.DPI)
+				where := fmt.Sprintf("%+v/%s/%v@%d", l, st.name, m.Bounds, m.DPI)
 				w, h := mediaSizes(st.phase)
 				mw.curW, mw.curH, mw.alpha, mw.prog = pxAt(w, m.DPI), pxAt(h, m.DPI), 1, 1
 				mw.fromPh, mw.toPh, mw.phase, mw.animating = st.phase, st.phase, st.phase, false
@@ -77,12 +136,12 @@ func TestIslandDesignsWindows(t *testing.T) {
 						t.Fatalf("%s: time %q with island.showTime %v", where, tm, st.time)
 					}
 					if !st.time && st.batts == nil && (w != d.BarW || h != d.BarH) {
-						t.Fatalf("%s: idle bar %d×%d, want the design's %d×%d", where, w, h, d.BarW, d.BarH)
+						t.Fatalf("%s: idle bar %d×%d, want the rest shape's %d×%d", where, w, h, d.BarW, d.BarH)
 					}
 					if st.time { // the time fits, with its padding, left of the ring
 						tw := mediaTextWidth(mfChip, tm)
 						room := mw.curW - pxAt(2*barTextPad, m.DPI)
-						if mediaRingOn() { // (the classic island has no ring)
+						if mediaRingOn() {
 							room -= pxAt(mediaRingRoom, m.DPI)
 						}
 						if tw > room || mw.curH > pxAt(26, m.DPI) {
@@ -94,24 +153,30 @@ func TestIslandDesignsWindows(t *testing.T) {
 				if o := mediaFinal(); o == nil || o.bits == nil || o.bw < mw.curW || o.bh < mw.curH {
 					t.Fatalf("%s: no frame", where)
 				}
+				for _, tg := range mw.targets { // nothing cut off by the island's edge (the floating pill's are in mw.sideR)
+					box := rect{0, 0, mw.curW, mw.curH}
+					if tg.side {
+						box = mw.sideR
+					}
+					if tg.r.Left < box.Left || tg.r.Top < box.Top || tg.r.Right > box.Right || tg.r.Bottom > box.Bottom {
+						t.Fatalf("%s: %q %+v outside %+v", where, tg.act, tg.r, box)
+					}
+				}
 			}
 		}
 	}
 }
 
-// The in-island settings' Design row: the three classic designs, and the current one first when it is another.
-func TestIslandDesignChips(t *testing.T) {
-	ids := func(cs []chip) string {
-		var out []string
-		for _, c := range cs {
-			out = append(out, strings.TrimPrefix(c.act, actDesign))
+// The in-island settings' Layout row: the four players, the current one selected.
+func TestIslandPlayerChips(t *testing.T) {
+	var ids []string
+	for _, c := range mediaPlayerChips(PlayerWide) {
+		ids = append(ids, strings.TrimPrefix(c.act, actPlayer))
+		if c.sel != (c.act == actPlayer+PlayerWide) {
+			t.Errorf("%s selected %v", c.act, c.sel)
 		}
-		return strings.Join(out, ",")
 	}
-	if got := ids(mediaDesignChips(islandDesignOf("compact"))); got != "minimal,compact,classic" {
-		t.Fatalf("chips %s", got)
-	}
-	if got := ids(mediaDesignChips(islandDesignOf("ember"))); got != "ember,minimal,compact,classic" {
-		t.Fatalf("chips %s", got)
+	if strings.Join(ids, ",") != strings.Join(IslandPlayers, ",") {
+		t.Fatalf("chips %v", ids)
 	}
 }

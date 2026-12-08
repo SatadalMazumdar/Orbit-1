@@ -28,7 +28,7 @@ tracking ([PRIVACY.md](PRIVACY.md)).
 - **You need quiet.** One switch quiets every device. Privacy mode keeps texts and codes off a screen you share, and
   you can pause Orbit for a few hours.
 - **Every device at a glance.** PCs, phones and their Bluetooth accessories (earbuds, mice, controllers, watches)
-  with battery and last seen; on Windows and Mac, an island at the top of the screen in one of twenty designs.
+  with battery and last seen; on Windows and Mac, an island at the top of the screen in the shape, layout and colour you choose.
 - **Notes for you and your agents.** Orbit Notes is a Markdown vault (Obsidian compatible) synced between your PCs,
   with an offline copy on the phone. Agents search, read and write it.
 

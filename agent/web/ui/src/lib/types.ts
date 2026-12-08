@@ -55,13 +55,20 @@ export interface Island {
   media: boolean; thisPc: boolean; snoozeUntil: string | null; snoozedDevices: string[]; pos: IslandPos | null;
   hideAfter: number; callHideAfter: number; bar: boolean; reveal: boolean; popUp: boolean; // quiet island (2a)
   shortcuts: boolean; // Home's shortcuts on the island (SYNC 2b)
-  opening: Opening; // the Mac Island's opening style (SYNC 2a)
+  opening: Opening; // how the island opens and folds, on Windows and the Mac (SYNC 2a)
   side: Side; // where on the top edge the Mac Island sits (SYNC 2a)
   width: IslandWidth; // how wide the open island is
   inShare: boolean; // both islands show in screen shares and recordings (off: hidden)
   timerPill: boolean; // a small pill with the time left stays while a timer runs or focus is on (SYNC 2d)
-  layout: IslandLayout; // how the Windows island is built (SYNC 2a): the design's
-  design: string; // the island's look, one of GET /api/island/designs (SYNC 2f)
+  layout: IslandLayout; // the look an Orbit before designs draws (SYNC 2a), kept in step with the choices below
+  design: string; // the look an Orbit before 5.0's choices draws (SYNC 2f), kept in step with them
+  rest: string; // the look's choices (SYNC 2f, GET /api/island/look): the shape at rest (island.bar off: Hidden)
+  player: string; // the open island's player layout
+  shortcutStyle: 'icons' | 'tiles'; // how the shortcuts look
+  background: string; // the island's background
+  outline: string; // its outline
+  corners: string; // its corners
+  accent: string; // "#rrggbb", '' = Same as Orbit
   showTime: boolean; // the tucked-away bar shows the time (Windows, SYNC 2f; the Mac beside its notch); off by default
   showDate: boolean; // with showTime, the date before the time ("Tue 8 Dec · 21:15"; the Mac: in the left wing); off by default
   batteryRing: boolean; // one ring with every device's battery (SYNC 2e); off wherever batteryRingAt points

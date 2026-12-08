@@ -12,20 +12,19 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// The Windows island in its design (island.design, islanddesign.go): its theme, the tucked-away bar's size and
-// text, and the shape — its corners, edge, band, opacity, shadow or glow — that mediaRender fills and puts the
-// content on.
+// The Windows island in its look (islanddesign.go): its theme, the tucked-away bar's size and text, and the shape —
+// its corners, outline, opacity, shadow or glow — that mediaRender fills and puts the content on.
 
-// mediaDesign is the island's design now.
-func mediaDesign() IslandDesign { return islandDesignOf(mw.prefs.Design) }
+// mediaStyle is the island's look now, composed from the user's choices.
+func mediaStyle() islandStyle { return composeIsland(mw.prefs.Look) }
 
-// mediaApplyTheme sets the island's dark flag: the design's theme, else the system's (mw.sysDark).
-func mediaApplyTheme() { mw.dark = mediaDesign().dark(mw.sysDark) }
+// mediaApplyTheme sets the island's dark flag: the background's theme, else the system's (mw.sysDark).
+func mediaApplyTheme() { mw.dark = mediaStyle().dark(mw.sysDark) }
 
 // mediaBarTime is the time the tucked-away bar shows ("" = none): with island.showTime, while nothing else is on
-// it (a minimal-type bar shows what plays or a waiting card instead); with island.showDate the date before it.
+// it (the Pill shows what plays or a waiting card instead); with island.showDate the date before it.
 func mediaBarTime(now time.Time) string {
-	if !mw.prefs.ShowTime || mediaLayout() == LayoutMinimal && (mw.item != nil || len(mw.cards) > 0) {
+	if !mw.prefs.ShowTime || mediaStyle().BarText && (mw.item != nil || len(mw.cards) > 0) {
 		return ""
 	}
 	if mw.prefs.ShowDate {
@@ -59,7 +58,7 @@ func mediaClockStyle(now time.Time) clockStyle {
 // widest names), so the bar never jumps as the minutes or the days change.
 func mediaBarTextW() int32 {
 	var w int32
-	now := time.Now()
+	now := mediaClock()
 	date := ""
 	if mw.prefs.ShowDate {
 		mediaDateStyle(now)
@@ -102,24 +101,22 @@ func mediaInset(r rect, e int32, hang bool) rect {
 	return in
 }
 
-// mediaShape fills the island's shape W×H at radius rad in the design: its edge, then the body inside it (body
+// mediaShape fills the island's shape W×H at radius rad in its look: its outline, then the body inside it (body
 // gives the colour at a pixel), blended k of the way from the bar's colour (bar) as the shape grows out of it.
 func mediaShape(px []uint32, W, H int32, rad float64, k float64, bar uint32, lk islandLook, body func(x, y int32) uint32) {
-	d := mediaDesign()
+	st := mediaStyle()
 	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
 	fh := float64(H)
-	hang := d.Hang
+	hang := st.Hang
 	r := mediaShapeRect(W, H, rad, hang)
 	edgeAt := func(x, y int32) uint32 { return mix(lk.edge0, lk.edge1, float64(y)/fh) }
 	e := int32(1)
-	switch d.Edge {
-	case EdgeNone:
+	switch st.Edge {
+	case OutlineNone:
 		edgeAt, e = body, 0
-	case EdgeRing:
+	case OutlineAccent:
 		edgeAt = func(x, y int32) uint32 { return lk.accent }
-		e = max(s(max(d.EdgeW, 1)), 1)
-	case EdgeLine:
-		edgeAt = func(x, y int32) uint32 { return mix(lk.fg, mix(lk.body0, lk.body1, 0.5), 0.35) }
+		e = max(s(max(st.EdgeW, 1)), 1)
 	}
 	mw.fillRoundShade(px, r, rad, func(x, y int32) uint32 { return mix(bar, edgeAt(x, y), k) }, 0, true)
 	if k <= 0 {
@@ -128,61 +125,11 @@ func mediaShape(px []uint32, W, H int32, rad float64, k float64, bar uint32, lk 
 	if e > 0 && H > 2*e && W > 2*e {
 		mw.fillRoundShade(px, mediaInset(r, e, hang), max(rad-float64(e), 0), func(x, y int32) uint32 { return mix(bar, body(x, y), k) }, 0, false)
 	}
-	if d.Edge == EdgeDouble && H > s(20) { // a second hairline a little inside the first
-		g := e + s(2)
-		in := mediaInset(r, g, hang)
-		mw.fillRoundShade(px, in, max(rad-float64(g), 0), func(x, y int32) uint32 { return mix(bar, edgeAt(x, y), k*0.8) }, 0, false)
-		mw.fillRoundShade(px, mediaInset(r, g+1, hang), max(rad-float64(g+1), 0), func(x, y int32) uint32 { return mix(bar, body(x, y), k) }, 0, false)
-	}
 }
 
-// mediaBand draws the design's band on the open island W×H (a line of its colour on one side, or the panel at the
-// left): drawn as plain rectangles, the shape's coverage (finish) cuts them to its corners. a: how far the island
-// is open (the band fades in with the content).
-func mediaBand(px []uint32, W, H int32, lk islandLook, a float64) {
-	d := mediaDesign()
-	if d.Band == "" || a <= 0 {
-		return
-	}
-	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
-	col := lk.accent
-	if d.BandColor != 0 {
-		col = d.BandColor
-	}
-	bw := max(s(d.BandW), 1)
-	var r rect
-	switch d.Band {
-	case BandTop:
-		r = rect{0, 0, W, bw}
-		if !mediaTop() { // on the side away from the edge it hangs from
-			r = rect{0, H - bw, W, H}
-		}
-	case BandBottom:
-		r = rect{0, H - bw, W, H}
-		if !mediaTop() {
-			r = rect{0, 0, W, bw}
-		}
-	case BandLeft:
-		r = rect{0, 0, bw, H}
-	case BandPanel:
-		r, col = rect{0, 0, min(bw, W/3), H}, mix(lk.body0, lk.body1, 0.5)
-		if mw.dark {
-			col = mix(col, 0x000000, 0.28)
-		} else {
-			col = mix(col, 0x000000, 0.06)
-		}
-	}
-	for y := max(r.Top, 0); y < min(r.Bottom, mw.bh); y++ {
-		for x := max(r.Left, 0); x < min(r.Right, mw.bw); x++ {
-			i := y*mw.bw + x
-			px[i] = mix(px[i]&0xFFFFFF, col, a)
-		}
-	}
-}
-
-// mediaSeeThrough makes the body see-through by the design's Alpha (its content with it).
+// mediaSeeThrough makes the body see-through by the look's Alpha (See-through; its content with it).
 func mediaSeeThrough() {
-	a := mediaDesign().Alpha
+	a := mediaStyle().Alpha
 	if a <= 0 || a >= 1 {
 		return
 	}

@@ -3,141 +3,293 @@
 package platform
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
-// Twenty designs, each with a unique id and a short plain name and description; the three looks before them come
-// first under their old values; every field is one the renderers know, and every idle bar is small.
-func TestIslandDesignsData(t *testing.T) {
-	if len(islandDesigns) != 20 {
-		t.Fatalf("%d designs, want 20", len(islandDesigns))
-	}
-	if ids := IslandDesignIDs(); !slices.Equal(ids[:3], IslandLayouts) {
-		t.Fatalf("the first three %v, want island.layout's %v", ids[:3], IslandLayouts)
-	}
-	for _, l := range IslandLayouts {
-		if IslandDesignLayout(l) != l {
-			t.Errorf("design %s builds on %s", l, IslandDesignLayout(l))
-		}
-	}
-	ids, names := map[string]bool{}, map[string]bool{}
-	for _, d := range islandDesigns {
-		if ids[d.ID] || names[d.Name] || d.ID == "" || d.Name == "" {
-			t.Errorf("%q / %q: empty or not unique", d.ID, d.Name)
-		}
-		ids[d.ID], names[d.Name] = true, true
-		if d.ID != strings.ToLower(d.ID) || strings.ContainsAny(d.ID, " _") {
-			t.Errorf("%s: an id is one lower-case word", d.ID)
-		}
-		if n := len([]rune(d.Desc)); n < 20 || n > 80 || !strings.HasSuffix(d.Desc, ".") {
-			t.Errorf("%s: description %q (%d characters)", d.ID, d.Desc, n)
-		}
-		for _, w := range []string{"dynamic", "apple", "iphone", "macbook"} { // original looks, no one else's names
-			if strings.Contains(strings.ToLower(d.Name+" "+d.Desc), w) {
-				t.Errorf("%s: says %q", d.ID, w)
+// every is each combination of the look's choices (the accent: none and two), for tests that walk all of them.
+func every(f func(l IslandLook)) {
+	for _, rest := range IslandRests {
+		for _, pl := range IslandPlayers {
+			for _, bg := range IslandBackgrounds {
+				for _, ol := range IslandOutlines {
+					for _, co := range IslandCornerStyles {
+						for _, acc := range []uint32{0, 0xF59E0B, 0x1E3A8A} {
+							for _, tiles := range []bool{false, true} {
+								f(IslandLook{Rest: rest, Player: pl, Background: bg, Outline: ol, Corners: co, Accent: acc, Tiles: tiles})
+							}
+						}
+					}
+				}
 			}
 		}
-		if !slices.Contains(IslandLayouts, d.Layout) || !slices.Contains(Openings, d.Motion) {
-			t.Errorf("%s: layout %q, motion %q", d.ID, d.Layout, d.Motion)
+	}
+}
+
+// The choices: unique plain values in order, the defaults a new install gets, every value named for the settings,
+// and an unknown value is the default's.
+func TestIslandLookChoices(t *testing.T) {
+	if DefaultIslandLook != (IslandLook{Rest: RestNotch, Player: PlayerCard, Background: BgArt, Outline: OutlineThin, Corners: CornersRound}) {
+		t.Fatalf("a new install: %+v", DefaultIslandLook)
+	}
+	if DefaultIslandPrefs.Look != DefaultIslandLook {
+		t.Fatal("the prefs' default look")
+	}
+	for _, c := range []struct {
+		vals  []string
+		names []islandChoice
+	}{{IslandRests, islandRestNames}, {IslandPlayers, islandPlayerNames}, {IslandShortcutStyles, islandShortcutStyleNames},
+		{IslandBackgrounds, islandBackgroundNames}, {IslandOutlines, islandOutlineNames}, {IslandCornerStyles, islandCornerNames}} {
+		if len(c.vals) != len(c.names) {
+			t.Fatalf("%v: %d names", c.vals, len(c.names))
 		}
-		if _, ok := winMotions[d.Motion]; !ok {
-			t.Errorf("%s: no Windows motion for %q", d.ID, d.Motion)
+		for i, v := range c.vals {
+			n := c.names[i]
+			if n.id != v || v != strings.ToLower(v) || strings.ContainsAny(v, " _") || n.name == "" || !strings.HasSuffix(n.desc, ".") {
+				t.Errorf("%q: %+v", v, n)
+			}
+			for _, w := range []string{"dynamic", "apple", "iphone", "pomodoro"} { // original looks, no one else's names
+				if strings.Contains(strings.ToLower(n.name+" "+n.desc), w) {
+					t.Errorf("%s: says %q", v, w)
+				}
+			}
 		}
-		// the idle bar: a small notch-like bar, never the "slightly big bar"
+	}
+	if l := (IslandLook{Rest: "blob", Player: "huge", Background: "plaid", Accent: 0xFF123456}).valid(); l.Rest != RestNotch ||
+		l.Player != PlayerCard || l.Background != BgArt || l.Outline != OutlineThin || l.Corners != CornersRound || l.Accent != 0x123456 {
+		t.Fatalf("unknown values: %+v", l)
+	}
+}
+
+// Every combination composes into sizes the renderers can draw: a small rest bar (the Notch hanging from its edge,
+// the Pill and the Line floating), corners within the island's, widths in range, a solid body unless See-through.
+func TestIslandLookCompose(t *testing.T) {
+	every(func(l IslandLook) {
+		d := composeIsland(l)
+		name := fmt.Sprintf("%+v", l)
 		if d.BarW < 32 || d.BarW > 96 || d.BarH < 4 || d.BarH > 12 || d.TextH < 20 || d.TextH > 26 {
-			t.Errorf("%s: bar %d×%d, %d with text", d.ID, d.BarW, d.BarH, d.TextH)
+			t.Fatalf("%s: bar %d×%d, %d with text", name, d.BarW, d.BarH, d.TextH)
 		}
-		if d.Round < 0 || d.Round > 1 || d.Rad < 4 || d.Rad > 32 || d.Margin < 0 || d.Margin > 12 {
-			t.Errorf("%s: round %v, corners %d, margin %d", d.ID, d.Round, d.Rad, d.Margin)
+		if d.Hang != (l.Rest == RestNotch) || d.Hang && d.Margin != 0 || !d.Hang && (d.Margin < 6 || d.Margin > 12) {
+			t.Fatalf("%s: hang %v margin %d", name, d.Hang, d.Margin)
 		}
-		if d.Hang && d.Margin != 0 {
-			t.Errorf("%s: hangs from its edge with a margin", d.ID)
+		if d.BarText != (l.Rest == RestPill) {
+			t.Fatalf("%s: only the Pill shows what plays", name)
 		}
-		if !slices.Contains([]string{"", "dark", "light"}, d.Theme) ||
-			!slices.Contains([]string{FillTint, FillFlat, FillSolid}, d.Fill) ||
-			!slices.Contains([]string{EdgeHairline, EdgeNone, EdgeRing, EdgeLine, EdgeDouble}, d.Edge) ||
-			!slices.Contains([]string{"", BandTop, BandLeft, BandBottom, BandPanel}, d.Band) {
-			t.Errorf("%s: theme %q fill %q edge %q band %q", d.ID, d.Theme, d.Fill, d.Edge, d.Band)
+		if d.Round <= 0 || d.Round > 1 || d.Rad < 4 || d.Rad > 24 {
+			t.Fatalf("%s: round %v, corners %d", name, d.Round, d.Rad)
 		}
-		if d.Edge == EdgeRing && (d.EdgeW < 1 || d.EdgeW > 3) || d.Band != "" && d.BandW < 1 {
-			t.Errorf("%s: ring %d, band %d", d.ID, d.EdgeW, d.BandW)
+		if (d.Alpha != 0) != (l.Background == BgGlass) || d.Alpha != 0 && (d.Alpha < 0.7 || d.Alpha >= 1) {
+			t.Fatalf("%s: alpha %v", name, d.Alpha)
 		}
-		if d.Alpha != 0 && (d.Alpha < 0.7 || d.Alpha > 1) || d.Glow < 0 || d.Glow > 1 || d.Shadow < 0 || d.Shadow > 1.5 {
-			t.Errorf("%s: alpha %v glow %v shadow %v", d.ID, d.Alpha, d.Glow, d.Shadow)
+		if d.Tint != (l.Background == BgArt || l.Player == PlayerCover) {
+			t.Fatalf("%s: tint %v", name, d.Tint)
 		}
-		if w := d.openW("normal", false); w < 360 || w > 560 {
-			t.Errorf("%s: open %d wide on Windows", d.ID, w)
+		if w := d.openW("normal", false); w < 400 || w > 560 {
+			t.Fatalf("%s: open %d wide on Windows", name, w)
 		}
-		if w := d.openW("normal", true); w > islandWidthPx("normal") || w < 360 {
-			t.Errorf("%s: open %d wide on the Mac (never wider than island.width)", d.ID, w)
+		if w := d.openW("normal", true); w != islandWidthPx("normal") {
+			t.Fatalf("%s: open %d wide on the Mac (never wider than island.width)", name, w)
 		}
-		if d.Wings < mxWingArtRoom || d.Wings > 64 {
-			t.Errorf("%s: wings %d", d.ID, d.Wings)
+		if d.Wings < mxWingArtRoom || d.Wings > 64 || luminance(d.Ink) > 0.05 {
+			t.Fatalf("%s: wings %d ink %06X", name, d.Wings, d.Ink)
+		}
+	})
+}
+
+// The twenty designs of 5.0's first builds and the old layouts map to the nearest choices: Notch stays Notch, the
+// layouts keep their structure (minimal: Wide, compact: Compact, classic: Card), and what an older Orbit is given
+// back builds on the same layout.
+func TestIslandLegacyDesigns(t *testing.T) {
+	ids := LegacyIslandDesigns()
+	if len(ids) != 20 || !slices.Equal(ids[:3], IslandLayouts) {
+		t.Fatalf("%d designs, first %v", len(ids), ids[:3])
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		l, ok := IslandLookOfDesign(id)
+		if !ok || seen[id] || l.valid() != l {
+			t.Fatalf("%s: %+v (known %v)", id, l, ok)
+		}
+		seen[id] = true
+		if back := LegacyDesignOf(l); !ok || back == "" {
+			t.Fatalf("%s: back to %q", id, back)
+		}
+		if (id == "notch" || id == "tab") != (l.Rest == RestNotch) {
+			t.Errorf("%s: rest %s", id, l.Rest)
+		}
+	}
+	for id, want := range map[string]string{"minimal": PlayerWide, "compact": PlayerCompact, "classic": PlayerCard, "notch": PlayerWide,
+		"paper": PlayerCard, "outline": PlayerCompact, "split": PlayerCover} {
+		if l, _ := IslandLookOfDesign(id); l.Player != want {
+			t.Errorf("%s: player %s, want %s", id, l.Player, want)
+		}
+	}
+	for _, id := range IslandLayouts { // an older Orbit gets back the layout it had
+		l, _ := IslandLookOfDesign(id)
+		if LegacyDesignOf(l) != id || LegacyLayoutOf(l) != id {
+			t.Errorf("%s: back as %s / %s", id, LegacyDesignOf(l), LegacyLayoutOf(l))
+		}
+	}
+	if l, _ := IslandLookOfDesign("notch"); LegacyDesignOf(l) != "notch" || LegacyLayoutOf(l) != LayoutMinimal {
+		t.Error("the Notch goes back as the Notch")
+	}
+	if _, ok := IslandLookOfDesign("dynamic"); ok {
+		t.Error("an unknown design")
+	}
+}
+
+// Text stays readable on every background, art colour, accent and theme (computed, WCAG): the title and the
+// quieter line 4.5:1 on the body, the accent 3:1 on it (progress, rings), a selected chip's text 4.5:1 on the accent.
+func TestIslandLookContrast(t *testing.T) {
+	arts := []uint32{0x000000, 0xFFFFFF, 0xFFEB3B, 0x7C3AED, 0x0EA5E9, 0xEF4444, 0x22C55E, 0x808080, 0x1E3A8A}
+	accents := []uint32{0, 0xFFFFFF, 0x000000, 0xFFEB3B, 0x3B82F6, 0x8B5CF6, 0xF43F5E, 0xF59E0B, 0x10B981, 0x14B8A6, 0x71717A}
+	for _, bg := range IslandBackgrounds {
+		for _, pl := range []string{PlayerCard, PlayerCover} {
+			for _, system := range []bool{true, false} {
+				for _, acc := range accents {
+					for _, orbit := range []uint32{0, 0x8B5CF6} {
+						for _, art := range arts {
+							for _, playing := range []bool{true, false} {
+								st := composeIsland(IslandLook{Player: pl, Background: bg, Accent: acc})
+								dark := st.dark(system)
+								base, fg, fb := uint32(0xFFFFFF), uint32(0x09090B), uint32(0x6366F1)
+								if dark {
+									base, fg, fb = 0x17171A, 0xFAFAFA, 0x818CF8
+								}
+								b0, b1, a := st.islandBody(dark, base, fb, art, true, playing, orbit)
+								mid := mix(b0, b1, 0.5)
+								sub := mix(fg, mid, 0.4)
+								name := fmt.Sprintf("%s %s dark %v accent %06X orbit %06X art %06X playing %v", bg, pl, dark, acc, orbit, art, playing)
+								for _, b := range []uint32{b0, b1} {
+									if c := contrastRatio(fg, b); c < 4.5 {
+										t.Fatalf("%s: text %.2f:1 on %06X", name, c, b)
+									}
+									if c := contrastRatio(sub, b); c < 4.5 {
+										t.Fatalf("%s: quieter text %.2f:1 on %06X", name, c, b)
+									}
+								}
+								if c := contrastRatio(a, mid); c < 3 {
+									t.Fatalf("%s: accent %06X %.2f:1 on %06X", name, a, c, mid)
+								}
+								if c := contrastRatio(readableOn(a), a); c < 4.5 {
+									t.Fatalf("%s: chip text %.2f:1", name, c)
+								}
+							}
+						}
+					}
+				}
+			}
 		}
 	}
 }
 
-// A solid body takes the theme its colour reads in (the text on it has the contrast WCAG asks for), and the
-// colours it sets are its own.
-func TestIslandDesignContrast(t *testing.T) {
-	for _, d := range islandDesigns {
-		if d.Fill != FillSolid {
-			continue
-		}
-		if d.Theme == "" {
-			t.Errorf("%s: a solid body keeps one theme", d.ID)
-		}
-		text := uint32(0xF5F5F5)
-		if !d.dark(true) {
-			text = 0x171717
-		}
-		if c := contrast(d.Body, text); c < 4.5 {
-			t.Errorf("%s: text on %06X at %.1f:1", d.ID, d.Body, c)
-		}
-		if d.dark(true) != d.dark(false) || d.dark(true) != (luminance(d.Body) < 0.2) {
-			t.Errorf("%s: theme %q on a body of luminance %.2f", d.ID, d.Theme, luminance(d.Body))
+// The player layouts differ in structure, not colour, and lay out cleanly at every width, with and without ⏮ ⏭,
+// what plays and the battery ring: everything inside the media part, nothing overlapping, room for the title.
+func TestPlayerLayouts(t *testing.T) {
+	type sig struct {
+		h, art             int32
+		flush, ring, times bool
+		oneLine            bool
+		ctrlBelow          bool // the controls under the text, not beside it
+	}
+	sigs := map[sig]string{}
+	for _, pl := range IslandPlayers {
+		for _, width := range IslandWidths {
+			W := composeIsland(IslandLook{Player: pl}).openW(width, false)
+			for _, mac := range []bool{false, true} {
+				if mac {
+					W = composeIsland(IslandLook{Player: pl}).openW(width, true)
+				}
+				for _, item := range []bool{true, false} {
+					for _, pn := range [][2]bool{{true, true}, {false, true}, {true, false}, {false, false}} {
+						for _, ring := range []bool{false, true} {
+							g := playerLayout(pl, W, item, item && pn[0], item && pn[1], ring)
+							name := fmt.Sprintf("%s %s %d item %v prev/next %v ring %v", pl, width, W, item, pn, ring)
+							parts := map[string]pRect{"art": g.Art, "title": g.Title, "sub": g.Sub, "prog": g.Prog, "timeL": g.TimeL,
+								"timeR": g.TimeR, "prev": g.Prev, "play": g.Play, "next": g.Next, "gear": g.Gear, "ring": g.Ring}
+							for k, r := range parts {
+								if r.none() {
+									continue
+								}
+								if r.X < 0 || r.Y < 0 || r.r() > W || r.b() > g.H {
+									t.Fatalf("%s: %s %+v outside %d×%d", name, k, r, W, g.H)
+								}
+							}
+							for _, k := range []string{"title", "gear"} {
+								if parts[k].none() {
+									t.Fatalf("%s: no %s", name, k)
+								}
+							}
+							if g.Title.W < 120 {
+								t.Fatalf("%s: title only %d wide", name, g.Title.W)
+							}
+							if item != !g.Play.none() || (item && pn[0]) != !g.Prev.none() || (item && pn[1]) != !g.Next.none() || ring != !g.Ring.none() {
+								t.Fatalf("%s: the wrong controls", name)
+							}
+							over := func(a, b pRect) bool {
+								return !a.none() && !b.none() && a.X < b.r() && b.X < a.r() && a.Y < b.b() && b.Y < a.b()
+							}
+							keys := []string{"art", "title", "sub", "prev", "play", "next", "gear", "ring", "timeL", "timeR"}
+							for i, a := range keys {
+								for _, b := range keys[i+1:] {
+									if over(parts[a], parts[b]) {
+										t.Fatalf("%s: %s %+v overlaps %s %+v", name, a, parts[a], b, parts[b])
+									}
+								}
+							}
+							if item && !ring && pn == [2]bool{true, true} && width == "normal" && !mac {
+								s := sig{h: g.H, art: g.Art.W, flush: g.ArtFlush, ring: g.ProgRing, times: !g.TimeL.none(),
+									oneLine: g.Sub.none(), ctrlBelow: g.Play.Y >= g.Sub.b() && !g.Sub.none()}
+								if o, dup := sigs[s]; dup && o != pl {
+									t.Fatalf("%s looks like %s: %+v", pl, o, s)
+								}
+								sigs[s] = pl
+							}
+						}
+					}
+				}
+			}
 		}
 	}
-	if !islandDesignOf("minimal").dark(true) || islandDesignOf("minimal").dark(false) {
-		t.Fatal("Minimal follows the system's theme")
+	if len(sigs) != len(IslandPlayers) {
+		t.Fatalf("%d distinct layouts for %d players", len(sigs), len(IslandPlayers))
 	}
-}
-
-// The default, an unknown id and the layout coupling.
-func TestIslandDesignOf(t *testing.T) {
-	if defaultDesignFor("darwin") != "notch" || defaultDesignFor("windows") != LayoutMinimal || !ValidIslandDesign(DefaultIslandDesign) {
-		t.Fatal("defaults: the Notch on the Mac, Minimal elsewhere")
+	if g := playerLayout(PlayerCompact, 420, true, true, true, false); !g.ProgRing || !g.Prog.none() || g.Play.cy() != g.H/2 {
+		t.Error("Compact: one row, the progress round ⏯")
 	}
-	if islandDesignOf("dynamic").ID != DefaultIslandDesign || islandDesignOf("").ID != DefaultIslandDesign || ValidIslandDesign("") {
-		t.Fatal("an unknown design is the default")
+	if g := playerLayout(PlayerWide, 520, true, true, true, false); !g.Sub.none() || g.Prog.b() < g.H-4 || g.H > 52 {
+		t.Error("Wide: low, one line, the progress along the bottom")
 	}
-	if IslandDesignLayout("notch") != LayoutMinimal || IslandDesignMotion("tab") != "snappy" {
-		t.Fatal("a design's layout and motion")
+	if g := playerLayout(PlayerCover, 460, true, true, true, false); !g.ArtFlush || g.Art.X != 0 || g.Art.Y != 0 || g.Art.H != g.H {
+		t.Error("Cover: the art edge to edge")
 	}
-	cp := IslandDesigns()
-	cp[0].Name = "changed"
-	if islandDesigns[0].Name == "changed" {
-		t.Fatal("IslandDesigns hands out the table itself")
+	if g := playerLayout(PlayerCard, 420, true, true, true, false); g.TimeL.none() || g.Play.Y < g.Prog.b() {
+		t.Error("Card: times, the controls under the progress")
+	}
+	if songTime(95_000) != "1:35" || songTime(3_734_000) != "1:02:14" || songTime(-5) != "0:00" {
+		t.Error("songTime")
 	}
 }
 
 // The bar's text: with no text it is the plain bar; with the time it is as wide as the text and the padding
 // need (at least the plain bar), TextH high; the time is the 24-hour clock and ticks on the minute.
-func TestIslandDesignTextBar(t *testing.T) {
-	for _, d := range islandDesigns {
+func TestIslandLookTextBar(t *testing.T) {
+	for _, rest := range IslandRests {
+		d := composeIsland(IslandLook{Rest: rest})
 		if w, h := d.textBar(0); w != d.BarW || h != d.BarH {
-			t.Errorf("%s: plain bar %d×%d", d.ID, w, h)
+			t.Errorf("%s: plain bar %d×%d", rest, w, h)
 		}
 		for _, tw := range []int32{28, 34, 46} { // "00:00" in the bar's font, 1× to 1.5× and a wide font
 			w, h := d.textBar(tw)
 			if w < tw+2*barTextPad || w < d.BarW || h != d.TextH {
-				t.Errorf("%s: %d-px text in a %d×%d bar", d.ID, tw, w, h)
+				t.Errorf("%s: %d-px text in a %d×%d bar", rest, tw, w, h)
 			}
 			if w > tw+2*max(barTextPad, d.TextH/2) && w > d.BarW {
-				t.Errorf("%s: %d-px text in a %d-wide bar: too much room", d.ID, tw, w)
+				t.Errorf("%s: %d-px text in a %d-wide bar: too much room", rest, tw, w)
 			}
 		}
 	}
@@ -175,7 +327,7 @@ func TestIslandDesignTextBar(t *testing.T) {
 
 // Every motion opens from 0 to 1 and settles there; the softer ones overshoot a little, Snappy never; each closes
 // in under a quarter second.
-func TestIslandDesignMotion(t *testing.T) {
+func TestIslandLookMotion(t *testing.T) {
 	for name, m := range winMotions {
 		if springAt(0, m.Damp, m.Resp) != 0 || springAt(-1, m.Damp, m.Resp) != 0 {
 			t.Errorf("%s: moves before it starts", name)
@@ -194,23 +346,29 @@ func TestIslandDesignMotion(t *testing.T) {
 			t.Errorf("%s: closes in %v", name, m.Close)
 		}
 	}
-	if winMotionOf(IslandDesign{Motion: "warp"}) != winMotions["classic"] {
-		t.Fatal("an unknown motion is Classic's")
+	if winMotionOf("warp") != winMotions[DefaultOpening] || winMotionOf("snappy") != winMotions["snappy"] {
+		t.Fatal("an unknown opening is the default's")
 	}
 	if c := winMotions["classic"]; c.Resp != 0.38 || c.Close != 180*time.Millisecond {
-		t.Fatal("Classic is the Windows motion before designs")
+		t.Fatal("Classic is the Windows motion before 5.0")
+	}
+	for _, o := range Openings { // one list for both islands
+		if _, ok := winMotions[o]; !ok {
+			t.Errorf("no Windows motion for %q", o)
+		}
 	}
 }
 
-// "Show the island" off (island.media off: IslandPrefs.On false): nothing shows, in any design, on either platform,
+// "Show the island" off (island.media off: IslandPrefs.On false): nothing shows, in any look, on either platform,
 // whatever plays or waits.
-func TestIslandDesignIslandOff(t *testing.T) {
+func TestIslandLookIslandOff(t *testing.T) {
 	at := func(d time.Duration) time.Time { return time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC).Add(d) }
-	for _, id := range IslandDesignIDs() {
+	for _, id := range LegacyIslandDesigns() {
 		for _, mac := range []bool{false, true} {
 			m := mediaMachine{mac: mac}
 			p := DefaultIslandPrefs
-			p.On, p.Design, p.Layout, p.ShowTime = false, id, IslandDesignLayout(id), true
+			p.Look, _ = IslandLookOfDesign(id)
+			p.On, p.ShowTime = false, true
 			m.setPrefs(p)
 			m.feed(at(0), &MediaIslandItem{Title: "Song", Playing: true, Start: 1})
 			m.feedCards(at(0), []IslandCard{{ID: "c", Kind: "info", Title: "Hello"}})

@@ -85,6 +85,10 @@ white primary button, small muted meta text, generous spacing, nothing decorativ
   chevron and a current value (theme, paired count, lock); a category opens over it, Back or Esc returns. `/`
   searches every setting by name and keywords; a match opens its category, scrolls to the row and tints it for
   1.6 s. Deep links (`settings:<anchor>`) open a category or a row inside one.
+- Settings → Island, the look (docs/SYNC.md 2f): a live preview of the island at rest and open, with *Try it*; then
+  three groups (At rest, Open, Colour), each choice a row of small previews with its name under it (a radio group,
+  the picked one ringed in the accent). The previews draw from `GET /api/island/look`, so the page holds no
+  geometry. Text on the island keeps 4.5:1 and icons 3:1 in every combination.
 - Row overflow (⋯ on hover/expanded): Rename, Hide, Set Wake MAC, Remove (manual only).
 - Empty state: "No other devices yet. Install Orbit on your other PC and pair your phone." + `Pair phone` button.
 - Remote (non-loopback) visitors without key: centered card "Enter network key" + input + Continue.

@@ -81,14 +81,14 @@ func TestMxWaitingCardShowsAsWings(t *testing.T) {
 }
 
 // The notch widened sideways at its own height, flush with the top and centred on it, by what the wings hold: about
-// 260 points for the compact pill around an M4's 156-point notch (the design's Wings either side), a little more for
+// 260 points for the compact pill around an M4's 156-point notch (the look's Wings either side), a little more for
 // a waiting card's word or a timer's time; a folded call keeps 250. A display without a notch gets a small pill the
 // menu bar's height (a virtual notch with its wings): about 144 points, not a bar. A wider real notch keeps 40
 // points of wing either side.
 func TestMxWingsShape(t *testing.T) {
 	m4 := mxTuck{Area: iRect{678, 0, 834, 28}}
-	minimal := islandDesignOf("minimal") // Wings 52
-	if w := mxWingsWidth(m4, max(mxWingArtRoom, minimal.Wings)); w != 156+2*52 {
+	pillRest := composeIsland(IslandLook{Rest: RestPill}) // Wings 52
+	if w := mxWingsWidth(m4, max(mxWingArtRoom, pillRest.Wings)); w != 156+2*52 {
 		t.Fatalf("compact pill's wings %d wide, want the notch and 52 either side", w)
 	}
 	if r := mxWingsRect(m4, mxWingsWidth(m4, 52)); r != (iRect{626, 0, 886, 28}) {
@@ -105,22 +105,23 @@ func TestMxWingsShape(t *testing.T) {
 	if r := mxWingsRect(pill, mxWingsWidth(pill, 52)); r != (iRect{2400, 0, 2544, 24}) {
 		t.Fatalf("wings without a notch %+v, want a 144 × 24 pill at the top centre", r)
 	}
-	// every design, every kind: what shows of each wing is at least what it holds, and the notch is never covered
+	// every rest shape, every kind: what shows of each wing is at least what it holds, and the notch is never covered
 	// by content (the room is outside it); without a notch the pill stays well under the old 300-point bar
-	for _, d := range islandDesigns {
+	for _, rest := range IslandRests {
+		d := composeIsland(IslandLook{Rest: rest})
 		for _, need := range []int32{mxWingArtRoom, mxWingWordRoom, mxWingTimeRoom} {
 			room := max(need, d.Wings)
 			for _, tk := range []mxTuck{m4, wide, pill} {
 				w := mxWingsWidth(tk, room)
 				r := mxWingsRect(tk, w)
 				if got := mxWingRoom(tk, r.w()); got < need {
-					t.Errorf("%s: a wing shows %d points, needs %d (%+v)", d.ID, got, need, tk.Area)
+					t.Errorf("%s: a wing shows %d points, needs %d (%+v)", rest, got, need, tk.Area)
 				}
 				if !tk.Pill && (r.L > tk.Area.L-need || r.R < tk.Area.R+need || r.h() != tk.Area.h()) {
-					t.Errorf("%s: wings %+v around the notch %+v", d.ID, r, tk.Area)
+					t.Errorf("%s: wings %+v around the notch %+v", rest, r, tk.Area)
 				}
 				if tk.Pill && r.w() > 200 {
-					t.Errorf("%s: wings without a notch %d wide", d.ID, r.w())
+					t.Errorf("%s: wings without a notch %d wide", rest, r.w())
 				}
 			}
 		}
@@ -134,23 +135,27 @@ func TestMxWingsShape(t *testing.T) {
 	}
 }
 
-// The island's colour: the notch's black beside a real notch in every design, the design's dark Ink without one; the
-// open card's bottom corners are the design's, between the resting shape's and the call card's.
-func TestMxDesignInkAndCorners(t *testing.T) {
+// The island's colour: the notch's black beside a real notch in every look, the look's dark Ink without one (a deep
+// shade of the art's colour with Follows the music, white text keeping 7:1 on it); the open card's bottom corners
+// are the look's, between the resting shape's and the call card's.
+func TestMxLookInkAndCorners(t *testing.T) {
 	notch, pill := mxTuck{Area: iRect{678, 0, 834, 28}}, mxTuck{Area: iRect{0, 0, 180, 24}, Pill: true}
-	for _, d := range islandDesigns {
-		if mxInkOn(notch, d) != 0 {
-			t.Errorf("%s: not black beside the notch", d.ID)
-		}
-		if ink := mxInkOn(pill, d); luminance(ink) > 0.05 {
-			t.Errorf("%s: Ink %06X is not dark enough for the island's light content", d.ID, ink)
+	every(func(l IslandLook) {
+		d := composeIsland(l)
+		for _, art := range []uint32{0, 0xFFFFFF, 0xFFEB3B, 0x7C3AED, 0x22C55E} {
+			if mxInkOn(notch, d, art) != 0 {
+				t.Fatalf("%+v: not black beside the notch", l)
+			}
+			if ink := mxInkOn(pill, d, art); contrastRatio(ink, 0xFFFFFF) < 7 {
+				t.Fatalf("%+v art %06X: Ink %06X is not dark enough for the island's light content", l, art, ink)
+			}
 		}
 		if r := mxCardRad(d); r < mxNotchRad || r > mxNotchCardRad {
-			t.Errorf("%s: card corners %v", d.ID, r)
+			t.Fatalf("%+v: card corners %v", l, r)
 		}
-	}
-	if mxCardRad(islandDesignOf("notch")) != 10 {
-		t.Fatal("the Notch's panel: the notch's own small corners")
+	})
+	if mxInkOn(pill, composeIsland(IslandLook{Background: BgArt}), 0x7C3AED) == mxInkOn(pill, composeIsland(IslandLook{Background: BgDark}), 0x7C3AED) {
+		t.Fatal("Follows the music tints the pill on a display without a notch")
 	}
 }
 

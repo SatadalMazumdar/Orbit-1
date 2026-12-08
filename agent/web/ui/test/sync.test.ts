@@ -6,15 +6,22 @@ import { FOREVER, dndLine, dndNote, dndOn, islandOf, mediaNote, ringChoice, ring
 
 describe('config', () => {
   test('defaults for an agent that predates the island and sync', () => {
-    expect(islandOf({})).toEqual({ media: true, thisPc: true, snoozeUntil: null, snoozedDevices: [], pos: null, hideAfter: 10, callHideAfter: 0, bar: true, reveal: true, popUp: true, shortcuts: true, opening: 'swell', side: 'center', width: 'normal', inShare: false, timerPill: true, layout: 'minimal', design: 'minimal', showTime: false, showDate: false, batteryRing: true, batteryRingAt: 'taskbar', floatShortcuts: true });
+    expect(islandOf({})).toEqual({ media: true, thisPc: true, snoozeUntil: null, snoozedDevices: [], pos: null, hideAfter: 10, callHideAfter: 0, bar: true, reveal: true, popUp: true, shortcuts: true, opening: 'swell', side: 'center', width: 'normal', inShare: false, timerPill: true, layout: 'minimal', design: 'minimal', showTime: false, showDate: false, batteryRing: true, batteryRingAt: 'taskbar', floatShortcuts: true, rest: 'notch', player: 'card', shortcutStyle: 'icons', background: 'art', outline: 'thin', corners: 'round', accent: '' });
     expect(syncOf({})).toEqual({ media: false, dnd: false });
   });
   test('normalises what the agent sends', () => {
     const i = islandOf({ island: { media: false, thisPc: false, snoozeUntil: 'nope', snoozedDevices: ['a', 3 as any], pos: { monitor: '\\\\.\\DISPLAY2', x: 0.5, y: 0.02 } } });
-    expect(i).toEqual({ media: false, thisPc: false, snoozeUntil: null, snoozedDevices: ['a'], pos: { monitor: '\\\\.\\DISPLAY2', x: 0.5, y: 0.02 }, hideAfter: 10, callHideAfter: 0, bar: true, reveal: true, popUp: true, shortcuts: true, opening: 'swell', side: 'center', width: 'normal', inShare: false, timerPill: true, layout: 'minimal', design: 'minimal', showTime: false, showDate: false, batteryRing: true, batteryRingAt: 'taskbar', floatShortcuts: true });
+    expect(i).toEqual({ media: false, thisPc: false, snoozeUntil: null, snoozedDevices: ['a'], pos: { monitor: '\\\\.\\DISPLAY2', x: 0.5, y: 0.02 }, hideAfter: 10, callHideAfter: 0, bar: true, reveal: true, popUp: true, shortcuts: true, opening: 'swell', side: 'center', width: 'normal', inShare: false, timerPill: true, layout: 'minimal', design: 'minimal', showTime: false, showDate: false, batteryRing: true, batteryRingAt: 'taskbar', floatShortcuts: true, rest: 'notch', player: 'card', shortcutStyle: 'icons', background: 'art', outline: 'thin', corners: 'round', accent: '' });
     expect(islandOf({ island: { pos: { x: '1' } as any } }).pos).toBeNull();
     expect(syncOf({ sync: { media: true, dnd: 'yes' as any } })).toEqual({ media: true, dnd: false });
   });
+  test("the island's look (SYNC 2f): its choices, unknown values fall back to 5.0's defaults, the accent checked", () => {
+    const i = islandOf({ island: { rest: 'pill', player: 'cover', shortcutStyle: 'tiles', background: 'glass', outline: 'glow', corners: 'square', accent: '#AbCdEf' } as any });
+    expect([i.rest, i.player, i.shortcutStyle, i.background, i.outline, i.corners, i.accent]).toEqual(['pill', 'cover', 'tiles', 'glass', 'glow', 'square', '#abcdef']);
+    const bad = islandOf({ island: { rest: 'blob', player: 'tall', shortcutStyle: 'list', background: 'plaid', outline: 'thick', corners: 'x', accent: 'red' } as any });
+    expect([bad.rest, bad.player, bad.shortcutStyle, bad.background, bad.outline, bad.corners, bad.accent]).toEqual(['notch', 'card', 'icons', 'art', 'thin', 'round', '']);
+  });
+
   test('island layout (SYNC 2a, 2e): minimal by default, unknown values fall back, switches default on', () => {
     for (const l of ['minimal', 'compact', 'classic'] as const) expect(islandOf({ island: { layout: l } }).layout).toBe(l);
     expect(islandOf({ island: { layout: 'tall' as any } }).layout).toBe('minimal');

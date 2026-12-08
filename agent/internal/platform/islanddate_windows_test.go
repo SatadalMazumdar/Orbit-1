@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// The bar with the date and the time (island.showDate) in every design, both DPI scales the render tests use, with
+// The bar with the date and the time (island.showDate) in every rest shape, both DPI scales the render tests use, with
 // and without the battery ring: the longest plausible date and a 12-hour time ("mer. 28 sept. · 10:00 PM") are never
 // cut off, and the bar's width doesn't change with the date.
 
@@ -24,11 +24,11 @@ var (
 	testLongAt = time.Date(2022, 9, 28, 22, 0, 0, 0, time.Local)
 )
 
-// dateSetup puts the island in design d at dpi tucked away with the date and the time in the long style (and the
+// dateSetup puts the island in look d at dpi tucked away with the date and the time in the long style (and the
 // battery ring when ring).
-func dateSetup(d IslandDesign, dpi uint32, dark, ring bool) (W, H int32) {
+func dateSetup(d testLook, dpi uint32, dark, ring bool) (W, H int32) {
 	p := DefaultIslandPrefs
-	p.Design, p.Layout, p.ShowTime, p.ShowDate, p.Batteries = d.ID, d.Layout, true, true, ring
+	p.Look, p.ShowTime, p.ShowDate, p.Batteries, p.Bar = d.Look, true, true, ring, true
 	mw.dpi, mw.sysDark, mw.anim, mw.fontDPI, mw.prefs = dpi, dark, true, 0, p
 	mediaApplyTheme()
 	mw.item, mw.hover, mw.busy, mw.err, mw.cards, mw.mini, mw.batts = nil, -1, "", "", nil, nil, nil
@@ -61,7 +61,7 @@ func dateCleanup() {
 func TestDatePillsFit(t *testing.T) {
 	noIslandWindow(t)
 	defer dateCleanup()
-	for _, d := range islandDesigns {
+	for _, d := range namedLooks() {
 		for _, dpi := range []uint32{96, 144} {
 			for _, ring := range []bool{false, true} {
 				name := d.ID + " " + strconv.Itoa(int(dpi)) + " ring " + strconv.FormatBool(ring)
@@ -100,7 +100,7 @@ func TestDatePillsFit(t *testing.T) {
 }
 
 // TestRenderDatePills draws the bar with today's date and the time with the real renderer into
-// date-<design>-<dpi>-<theme>[-ring].png (the long style) and date-os-<design>.png (this PC's own date and time
+// date-<look>-<dpi>-<theme>[-ring].png (the long style) and date-os-<look>.png (this PC's own date and time
 // formats) for a look: ORBIT_RENDER_DATE=<dir> island.test.exe -test.run RenderDatePills. Skipped otherwise.
 func TestRenderDatePills(t *testing.T) {
 	dir := os.Getenv("ORBIT_RENDER_DATE")
@@ -109,7 +109,7 @@ func TestRenderDatePills(t *testing.T) {
 	}
 	noIslandWindow(t)
 	defer dateCleanup()
-	for _, d := range islandDesigns {
+	for _, d := range namedLooks() {
 		for _, dpi := range []uint32{96, 144} {
 			for _, dark := range []bool{true, false} {
 				for _, ring := range []bool{false, true} {

@@ -13,29 +13,36 @@ import (
 	"orbit/internal/platform"
 )
 
-// The designs list (GET /api/island/designs) serves every design with the current one; "Try it" (POST
-// /api/island/try) puts one sample card on the island, and refuses while the island is off.
+// The look's choices (GET /api/island/look) serve every choice with its previews' data and the default look; "Try
+// it" (POST /api/island/try) puts one sample card on the island, and refuses while the island is off.
 func TestIslandDesignsAPI(t *testing.T) {
 	f := newFeat(t, nil)
-	for _, rt := range []struct{ method, path string }{{"GET", "/api/island/designs"}, {"POST", "/api/island/try"}} {
+	for _, rt := range []struct{ method, path string }{{"GET", "/api/island/look"}, {"POST", "/api/island/try"}} {
 		if _, pat := f.srv.mux.Handler(httptest.NewRequest(rt.method, "http://127.0.0.1:47800"+rt.path, nil)); pat != rt.method+" "+rt.path {
 			t.Fatalf("%s %s not routed (%q)", rt.method, rt.path, pat)
 		}
 	}
-	f.cfg.Update(func(c *config.Config) error {
-		c.Island.Design, c.Island.Layout = "ember", platform.IslandDesignLayout("ember")
-		return nil
-	})
-	w := as(localPeer, f.srv.getIslandDesigns, "GET", "/api/island/designs", "", nil)
+	w := as(localPeer, f.srv.getIslandLook, "GET", "/api/island/look", "", nil)
 	var got struct {
-		Designs          []platform.IslandDesign
-		Default, Current string
+		Choices struct {
+			Rest, Player, ShortcutsAt, ShortcutStyle, Background, Outline, Corners []struct {
+				ID, Name string
+				Preview  json.RawMessage
+			}
+			Openings, Widths []string
+		}
+		Default platform.IslandLook
 	}
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
-		t.Fatalf("designs: %d %s", w.Code, w.Body)
+		t.Fatalf("look: %d %s", w.Code, w.Body)
 	}
-	if len(got.Designs) != 20 || got.Current != "ember" || got.Default != platform.DefaultIslandDesign || got.Designs[0].ID != "minimal" {
-		t.Fatalf("designs: %d, current %q, default %q", len(got.Designs), got.Current, got.Default)
+	c := got.Choices
+	if len(c.Rest) != 4 || len(c.Player) != 4 || len(c.ShortcutsAt) != 3 || len(c.ShortcutStyle) != 2 || len(c.Background) != 5 ||
+		len(c.Outline) != 4 || len(c.Corners) != 3 || len(c.Openings) == 0 || len(c.Widths) != 3 || got.Default != platform.DefaultIslandLook {
+		t.Fatalf("look: %s", w.Body)
+	}
+	if c.Rest[0].ID != platform.RestNotch || c.Player[1].Name != "Card" || len(c.Player[0].Preview) < 10 {
+		t.Fatalf("look's choices: %+v %+v", c.Rest[0], c.Player[1])
 	}
 
 	var mu sync.Mutex
@@ -55,7 +62,7 @@ func TestIslandDesignsAPI(t *testing.T) {
 	if w := as(localPeer, f.srv.postIslandTry, "POST", "/api/island/try", "", nil); w.Code != http.StatusOK {
 		t.Fatalf("try: %d %s", w.Code, w.Body)
 	}
-	if c := cards(); len(c) != 1 || c[0].ID != islandTryCard || c[0].Title != "Ember design" || c[0].Until.IsZero() {
+	if c := cards(); len(c) != 1 || c[0].ID != islandTryCard || c[0].Title != "Your island" || c[0].Until.IsZero() {
 		t.Fatalf("try card %+v", c)
 	}
 	f.srv.cardClicked(islandTryCard, "ok")

@@ -93,18 +93,19 @@ const (
 	mxScBtn, mxScGap         = 32, 6    // its round buttons and the gap between them
 )
 
-// mxOpenW is the open island's width (the card and the settings, so the two morph by height only): island.width's,
-// narrower in a design that says so (the Notch's panel).
+// mxOpenW is the open island's width (the card and the settings, so the two morph by height only): island.width's
+// (the Mac never takes the players' extra width: its panel never outgrows island.width).
 func mxOpenW() int32 {
 	p := currentIslandPrefs()
-	return islandDesignOf(p.Design).openW(p.Width, true)
+	return composeIsland(p.Look).openW(p.Width, true)
 }
 
-// mxDesign is the island's design now (island.design, islanddesign.go).
-func mxDesign() IslandDesign { return islandDesignOf(currentIslandPrefs().Design) }
+// mxStyle is the island's look now (islanddesign.go), composed from the user's choices.
+func mxStyle() islandStyle { return composeIsland(currentIslandPrefs().Look) }
 
-// mxCardRad is the open island's bottom corners in design d (its Rad; never more than the card's old corners).
-func mxCardRad(d IslandDesign) float64 { return float64(min(max(d.Rad, mxNotchRad), mxNotchCardRad)) }
+// mxCardRad is the open island's bottom corners in style st (its Rad; between the resting shape's and the card's
+// old corners).
+func mxCardRad(st islandStyle) float64 { return float64(min(max(st.Rad, mxNotchRad), mxNotchCardRad)) }
 
 // An island card's section above the media part (docs/SYNC.md 2c), points.
 const (
@@ -139,7 +140,7 @@ func mxOpenH(cards []IslandCard, media, row bool) int32 {
 		h += mxCardSecH(cards[0])
 	}
 	if media {
-		h += mxMediaExpH
+		h += mxPlayerH(mxStyle())
 	}
 	if row {
 		h += mxMediaRowH
@@ -173,9 +174,9 @@ func mxCardAct(act string) (string, bool) {
 // mxMediaCardH is the open card's height: taller by the shortcut row when it shows.
 func mxMediaCardH(row bool) int32 {
 	if row {
-		return mxMediaExpH + mxMediaRowH
+		return mxPlayerH(mxStyle()) + mxMediaRowH
 	}
-	return mxMediaExpH
+	return mxPlayerH(mxStyle())
 }
 
 // mxScButton is a shortcut's round button in the row as it looks: its icon (armed: red; worked: a green ✓;
@@ -913,10 +914,25 @@ func mxWingsWidth(t mxTuck, room int32) int32 {
 }
 
 // mxInkOn is the island's colour on a display tucked as t: the notch's black beside a real notch (it has to look
-// like the notch), else the design's Ink.
-func mxInkOn(t mxTuck, d IslandDesign) uint32 {
-	if t.Pill {
-		return d.Ink
+// like the notch), else the look's Ink — with Follows the music (or Cover) a deep shade of the art's colour while
+// art shows (art: its dominant colour; 0 = none), always dark enough for the light content.
+func mxInkOn(t mxTuck, st islandStyle, art uint32) uint32 {
+	if !t.Pill {
+		return 0x000000
+	}
+	if st.Tint && art != 0 {
+		return mxDeepInk(art)
+	}
+	return st.Ink
+}
+
+// mxDeepInk is a deep shade of colour c: islandTint's dark body, darker still, so white text keeps 7:1 on it.
+func mxDeepInk(c uint32) uint32 {
+	body, _ := islandTint(c, true)
+	for k := 0.0; k < 1; k += 0.1 {
+		if ink := mix(body, 0x000000, k); contrastRatio(ink, 0xFFFFFF) >= 7 {
+			return ink
+		}
 	}
 	return 0x000000
 }

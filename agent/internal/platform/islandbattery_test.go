@@ -7,18 +7,13 @@ import (
 	"testing"
 )
 
-// The battery ring (docs/SYNC.md 2e) and the island's layouts (island.layout).
+// The battery ring's defaults (docs/SYNC.md 2e), and the players that make the island wider than island.width.
 func TestIslandLayouts(t *testing.T) {
-	if DefaultIslandPrefs.Layout != LayoutMinimal || !DefaultIslandPrefs.Batteries || !DefaultIslandPrefs.FloatSc {
+	if !DefaultIslandPrefs.Batteries || !DefaultIslandPrefs.FloatSc {
 		t.Fatalf("defaults: %+v", DefaultIslandPrefs)
 	}
-	for in, want := range map[string]string{"": "minimal", "minimal": "minimal", "compact": "compact", "classic": "classic", "huge": "minimal"} {
-		if got := islandLayoutOf(in); got != want {
-			t.Errorf("islandLayoutOf(%q) = %q, want %q", in, got, want)
-		}
-	}
-	if m := islandDesignOf(LayoutMinimal); m.openW("normal", false) <= islandWidthPx("normal") || m.openW("wider", false) <= m.openW("wide", false) {
-		t.Fatal("the minimal island is wider than island.width's, and keeps its order")
+	if m := composeIsland(IslandLook{Player: PlayerWide}); m.openW("normal", false) <= islandWidthPx("normal") || m.openW("wider", false) <= m.openW("wide", false) {
+		t.Fatal("the Wide island is wider than island.width's, and keeps its order")
 	}
 }
 

@@ -38,8 +38,19 @@ export function islandOf(cfg: Config): Island {
     batteryRing: i.batteryRing !== false,
     batteryRingAt: i.batteryRingAt === 'island' ? 'island' : 'taskbar', // the taskbar by default (4.9)
     floatShortcuts: i.floatShortcuts !== false,
+    // the look's choices (SYNC 2f); an older agent has none: 5.0's defaults
+    rest: pick(i.rest, ['notch', 'pill', 'line', 'hidden'], 'notch'),
+    player: pick(i.player, ['compact', 'card', 'wide', 'cover'], 'card'),
+    shortcutStyle: i.shortcutStyle === 'tiles' ? 'tiles' : 'icons',
+    background: pick(i.background, ['art', 'dark', 'light', 'system', 'glass'], 'art'),
+    outline: pick(i.outline, ['none', 'thin', 'accent', 'glow'], 'thin'),
+    corners: pick(i.corners, ['round', 'soft', 'square'], 'round'),
+    accent: typeof i.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(i.accent) ? i.accent.toLowerCase() : '',
   };
 }
+
+// pick is v when it is one of vals, else d.
+const pick = (v: unknown, vals: string[], d: string): string => (typeof v === 'string' && vals.includes(v) ? v : d);
 
 // OPENINGS are the Mac Island's opening styles (island.opening, config.Openings on the agent); Swell is the default.
 export const OPENINGS: readonly Opening[] = ['classic', 'swell', 'bouncy', 'snappy'];

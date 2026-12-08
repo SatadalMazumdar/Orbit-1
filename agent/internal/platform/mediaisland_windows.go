@@ -63,7 +63,7 @@ const (
 	mediaErrShow     = 4 * time.Second
 	wmMButtonDown    = 0x0207
 	wmMButtonUp      = 0x0208
-	mExpH            = 84      // the card (without the shortcut row), logical px; its width is island.width's (islandWidthPx)
+	mExpH            = 84      // the height a dropped island's position is worked out for (posOf), logical px
 	mWideW           = 540     // … under a wide island card (an order's steps, named)
 	mCardWideX       = 32      // a wide card's step track and names under its text
 	mCardProgX       = 8       // a card with progress: room under its bar for the island's grab handle
@@ -79,28 +79,23 @@ const (
 	mMiniPad         = 10      // … at either end
 	mSetH            = 282     // settings (as wide as the card)
 	mRad             = 22      // the card's corner radius
-	mArtRad          = 10      // the art's
 	mScBtn, mScGap   = 34, 8   // a shortcut button and the space between two
 	mShadow          = 16      // the shadow's margin around the card
 	mDragSlop        = 4       // logical px the mouse moves before a press becomes a drag or a swipe
 	posHold          = 5 * time.Second
 	mSpinEvery       = 33 * time.Millisecond // a running shortcut's spinner turns at this frame rate
-	mSetLayoutH      = 30                    // settings: the Design row
+	mSetLayoutH      = 30                    // settings: the Layout row
 )
 
-// The slim layouts (island.layout minimal / compact; IslandLayouts), logical px.
+// The slim pills and cards (every player but Card) and the bar with content, logical px.
 const (
-	mSlimBarW, mSlimBarH   = 216, 26 // minimal: the tucked-away bar (what plays, a waiting card or the date; the ring)
-	mRingBarW              = 40      // compact: the tucked-away bar is just the ring (× mSlimBarH)
-	mSlimExpH              = 64      // the open island's media part
+	mSlimBarW, mSlimBarH   = 216, 26 // the Pill's bar with what plays or a waiting card (and the ring)
+	mRingBarW              = 40      // the bar that is just the ring (× mSlimBarH)
 	mSlimCardH             = 54      // an island card's section (its buttons inline at the right when they fit)
 	mSlimCardBtnH          = 36      // … plus a button row when they don't
 	mSlimCardBtn           = 28      // a card button's height
 	mSlimCmpW, mSlimCmpH   = 280, 32 // the compact pill (hideAfter 0, while playing)
 	mSlimMiniW, mSlimMiniH = 104, 26 // the timer pill
-	mSlimRad               = 18      // the open island's corner radius
-	mSlimMargin            = 8       // from the edge it hangs from
-	mSlimRing              = 30      // the battery ring on the open island (its diameter)
 	mFloatH, mFloatBtn     = 40, 30  // the floating shortcuts' pill and its buttons
 	mFloatPad, mFloatGap   = 5, 4
 	mFloatSep              = 10 // between the floating shortcuts and the island
@@ -163,7 +158,7 @@ const (
 	actCardBtn  = "cardbtn:"  // + button id: a card's button (miTarget.card: the card)
 	actCardX    = "cardx"     // a card's ×: dismissed
 	actBattery  = "battery"   // the battery ring: names the batteries while the mouse is on it
-	actDesign   = "design:"   // + an island.design id (settings)
+	actPlayer   = "player:"   // + an island.player value (settings)
 )
 
 // Segoe Fluent Icons / Segoe MDL2 Assets glyphs (the same code points in both).
@@ -366,6 +361,7 @@ type miTarget struct {
 	sel  bool   // a selected chip; a card's primary button
 	card string // a card's button or ×: the card's ID
 	side bool   // drawn in the floating shortcuts' pill (r is still relative to the card's corner)
+	tile bool   // a shortcut drawn as a tile with its name (island.shortcutStyle tiles)
 }
 
 // tKind is how a target looks.
@@ -388,7 +384,7 @@ var mw struct {
 	measure    uintptr // a DC to measure text with
 	dpi        uint32
 	dark, anim bool
-	sysDark    bool // the system's theme (dark follows the design's when it has one: mediaApplyTheme)
+	sysDark    bool // the system's theme (dark follows the background's when it is always one: mediaApplyTheme)
 	fonts      [mfCount]uintptr
 	fontDPI    uint32
 	mons       []islandMonitor
@@ -633,28 +629,25 @@ func mediaRefresh() {
 	mediaMorph(phase, want)
 }
 
-// mediaLayout is the structure the design builds on (IslandLayouts; island.layout follows it).
-func mediaLayout() string { return islandLayoutOf(mediaDesign().Layout) }
+// mediaSlim: the slim pills and one-line cards of every player but Card (whose cards keep their own section).
+func mediaSlim() bool { return mediaStyle().Player != PlayerCard }
 
-// mediaSlim: a slim layout (minimal or compact), not the classic one.
-func mediaSlim() bool { return mediaLayout() != LayoutClassic }
-
-// mediaRingOn: the battery ring shows (a slim layout, island.batteryRing on, a device with a battery).
-func mediaRingOn() bool { return mediaSlim() && mw.prefs.Batteries && len(mw.batts) > 0 }
+// mediaRingOn: the battery ring shows (island.batteryRing on the island, a device with a battery).
+func mediaRingOn() bool { return mw.prefs.Batteries && len(mw.batts) > 0 }
 
 // mediaFloatOn: the shortcuts float in their own pill beside the open island instead of a row inside it.
-func mediaFloatOn() bool { return mediaSlim() && mw.prefs.FloatSc && mediaRowOn() }
+func mediaFloatOn() bool { return mw.prefs.FloatSc && mediaRowOn() }
 
-// mediaBarSize is the tucked-away bar's logical size in the design: a minimal-type bar with what plays or a waiting
-// card (and the ring) is the slim bar; the time (island.showTime) makes it as wide as the time needs (and the
-// ring); the ring alone is a small round pill; else the design's plain bar.
+// mediaBarSize is the tucked-away bar's logical size in the look: the Pill with what plays or a waiting card (and
+// the ring) is the slim bar; the time (island.showTime) makes it as wide as the time needs (and the ring); the
+// ring alone is a small round pill; else the rest shape's plain bar.
 func mediaBarSize() (int32, int32) {
-	d := mediaDesign()
+	d := mediaStyle()
 	ring := mediaRingOn()
 	switch {
-	case mediaLayout() == LayoutMinimal && (mw.item != nil || len(mw.cards) > 0):
+	case d.BarText && (mw.item != nil || len(mw.cards) > 0):
 		return mSlimBarW, d.TextH
-	case mediaBarTime(time.Now()) != "":
+	case mediaBarTime(mediaClock()) != "":
 		w, h := d.textBar(mediaBarTextW())
 		if ring {
 			w += mediaRingRoom
@@ -669,7 +662,7 @@ func mediaBarSize() (int32, int32) {
 // mediaBarSlim: the bar is a small island of its own (with content: what plays, the time, the ring), not a plain
 // bar.
 func mediaBarSlim() bool {
-	return mediaLayout() == LayoutMinimal && (mw.item != nil || len(mw.cards) > 0) || mediaBarTime(time.Now()) != "" ||
+	return mediaStyle().BarText && (mw.item != nil || len(mw.cards) > 0) || mediaBarTime(mediaClock()) != "" ||
 		mediaRingOn()
 }
 
@@ -679,10 +672,10 @@ func mediaBarPx() (int32, int32) {
 	return pxAt(w, mw.dpi), pxAt(h, mw.dpi)
 }
 
-// mediaOpenW is the open card's logical width: island.width's (wider in the minimal layout), or wider under a
-// wide card (an order's steps).
+// mediaOpenW is the open card's logical width: island.width's (wider for the Wide and Cover players), or wider
+// under a wide card (an order's steps).
 func mediaOpenW() int32 {
-	w := mediaDesign().openW(mw.prefs.Width, false)
+	w := mediaStyle().openW(mw.prefs.Width, false)
 	if cardsWide(mw.cards) {
 		w = max(w, mWideW)
 	}
@@ -702,14 +695,14 @@ func mediaSizes(phase islandPhase) (int32, int32) {
 			h += mediaCardH(mw.cards[0])
 		}
 		if mediaOn() {
-			h += mediaExpH()
+			h += mediaPlayerH()
 		}
 		if mediaRowOn() && !mediaFloatOn() {
-			h += mRowH
+			h += mediaRowH()
 		}
 		return mediaOpenW(), h
 	case phaseSettings: // never narrower than island.width: its chips need the room
-		return max(mediaDesign().openW(mw.prefs.Width, false), islandWidthPx(mw.prefs.Width)), mSetH + mSetLayoutH
+		return max(mediaStyle().openW(mw.prefs.Width, false), islandWidthPx(mw.prefs.Width)), mSetH + mSetLayoutH
 	case phaseCompact:
 		if mediaSlim() {
 			return mSlimCmpW, mSlimCmpH
@@ -756,14 +749,6 @@ func mediaVoicePx() (int32, int32) {
 	}
 	chrome := s(mVoicePadL) + s(mVoiceDot) + s(mVoiceGap) + s(mVoicePadR) // as mediaVoiceLayout adds them up
 	return voicePillW(tw, chrome, s(mVoiceMinW), s(islandWidthPx(mw.prefs.Width))), s(mVoiceH)
-}
-
-// mediaExpH is the open island's media part (logical px).
-func mediaExpH() int32 {
-	if mediaSlim() {
-		return mSlimExpH
-	}
-	return mExpH
 }
 
 // mediaMorph sets the window's target size, opacity and layout for phase and starts the animation; !want: fade
@@ -858,9 +843,10 @@ func spring(t float64) float64 {
 	return 1 - math.Exp(-zeta*omega*t)*(math.Cos(wd*t)+zeta*omega/wd*math.Sin(wd*t))
 }
 
-// mediaEase is the morph's curve and length in the design's motion: a spring growing, an ease-out shrinking.
+// mediaEase is the morph's curve and length in the opening style (island.opening): a spring growing, an ease-out
+// shrinking.
 func mediaEase() (func(float64) float64, time.Duration) {
-	m := winMotionOf(mediaDesign())
+	m := winMotionOf(mw.prefs.Opening)
 	if mw.grow {
 		return func(t float64) float64 { return springAt(t, m.Damp, m.Resp) }, mediaSpringDur
 	}
@@ -1114,7 +1100,7 @@ func mediaPressLost() {
 // mediaMargin is how far from its edge the pill sits at its current height: the bar's margin, growing to the
 // pill's as it grows out of the bar.
 func mediaMargin(dpi uint32) int32 {
-	d := mediaDesign()
+	d := mediaStyle()
 	switch {
 	case d.Hang: // it hangs from the edge, like a notch
 		return 0
@@ -1328,7 +1314,7 @@ func mediaMiniLayout(px []uint32, W, H int32, lk islandLook, now time.Time) []la
 		r := s(5)
 		mw.fillRound(px, grow(dot, r-iw/2, r-iw/2), float64(r), acc, false)
 	} else {
-		labels = append(labels, label{mfIcon, acc, islandGlyph(cardIcon(miniCard(*m))), dot, dtText | dtCenter})
+		labels = append(labels, label{mfIcon, legibleOn(acc, lk.fg, 3, mix(mid, acc, 0.24)), islandGlyph(cardIcon(miniCard(*m))), dot, dtText | dtCenter})
 	}
 	if tw > 0 {
 		labels = append(labels, label{mfTitle, lk.fg, text, rect{dot.Right + gap, 0, dot.Right + gap + tw + s(2), H}, dtText})
@@ -1389,7 +1375,7 @@ func mediaVoiceLayout(px []uint32, W, H int32, lk islandLook, now time.Time) []l
 			}
 		}
 	}
-	return []label{{mfIcon, acc, islandGlyph(cardIcon(*c)), dot, dtText | dtCenter}}
+	return []label{{mfIcon, legibleOn(acc, lk.fg, 3, mix(mid, acc, fill)), islandGlyph(cardIcon(*c)), dot, dtText | dtCenter}}
 }
 
 // mediaCompactLayout: ( [art] Title  ⏯ ).
@@ -1411,58 +1397,8 @@ func mediaRowOn() bool { return len(mw.row) > 0 }
 // mediaOn: the open card has its media part — something to show, or no island card above it (the idle text).
 func mediaOn() bool { return mw.item != nil || len(mw.cards) == 0 }
 
-// mediaCardLayout: art, two lines and the progress, ⏮ ⏯ ⏭, the ⚙ / × column at the right — all in the card's
-// mExpH from oy (under an island card) — and the shortcut row under them. It returns the art, the text column and
-// the row's caption.
-func mediaCardLayout(W, H, oy int32) (art, text, caption rect) {
-	first := len(mw.targets)
-	defer func() { // laid out from 0; moved under the island card
-		for i := first; i < len(mw.targets); i++ {
-			t := &mw.targets[i]
-			t.r = rectDown(t.r, oy)
-			if t.hit.Right > t.hit.Left {
-				t.hit = rectDown(t.hit, oy)
-			}
-		}
-		art, text = rectDown(art, oy), rectDown(text, oy)
-		if caption.Right > caption.Left {
-			caption = rectDown(caption, oy)
-		}
-	}()
-	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
-	it := mw.item
-	T := s(mExpH)
-	pad := s(12)
-	a := s(60)
-	art = rect{pad, (T - a) / 2, pad + a, (T-a)/2 + a}
-	cw := s(28)
-	cx := W - s(8) - cw
-	gear := rect{cx, s(8), cx + cw, s(8) + cw} // no ×: a swipe towards the edge closes it (the grab handle hints)
-	mw.targets = append(mw.targets, miTarget{r: gear, hit: grow(gear, s(2), s(2)), act: actSettings, icon: mglyphGear, kind: tkQuiet})
-	x := cx - s(6)
-	if it != nil {
-		cy := pad + s(20)
-		add := func(act, icon string, size int32, kind tKind) {
-			r := rect{x - size, cy - size/2, x, cy - size/2 + size}
-			mw.targets = append(mw.targets, miTarget{r: r, hit: grow(r, s(2), max(s(16)-size/2, 0)), act: act, icon: icon, kind: kind})
-			x -= size + s(4)
-		}
-		if it.CanNext {
-			add(model.MediaNext, mglyphNext, s(32), tkControl)
-		}
-		add(model.MediaPlayPause, playGlyph(it), s(38), tkPlay)
-		if it.CanPrev {
-			add(model.MediaPrevious, mglyphPrev, s(32), tkControl)
-		}
-	}
-	text = rect{art.Right + s(14), pad + s(1), x - s(4), pad + s(41)}
-	if it != nil {
-		mw.targets = append(mw.targets, miTarget{r: rect{art.Left, art.Top, max(text.Right, art.Right), max(text.Bottom, art.Bottom)}, act: actOpen})
-	}
-	return art, text, mediaRowLayout(W, T-s(2))
-}
-
-// mediaRowLayout lays the shortcut row out at y and returns its caption's rect (empty: no row).
+// mediaRowLayout lays the shortcut row out at y and returns its caption's rect (empty: no row, or tiles, whose
+// caption goes in the text column: mediaPlayerDraw).
 func mediaRowLayout(W, y int32) (caption rect) {
 	if !mediaRowOn() {
 		return rect{}
@@ -1470,19 +1406,28 @@ func mediaRowLayout(W, y int32) (caption rect) {
 	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
 	pad := s(12)
 	sz, gap := s(mScBtn), s(mScGap)
+	tiles := mediaTilesOn()
+	tw, th, ty := sz, sz, y
 	n := len(mw.row)
 	if len(mw.more) > 0 {
 		n++
 	}
-	xs := islandRowXs(n, pad, sz, gap)
+	if tiles { // as wide as names want, narrower when six share the row
+		gap = s(4)
+		tw, th, ty = min(s(scTileW), (W-2*pad-int32(n-1)*gap)/int32(max(n, 1))), s(scTileH), y+s(2)
+	}
+	xs := islandRowXs(n, pad, tw, gap)
 	for i, x := range xs {
-		r := rect{x, y, x + sz, y + sz}
-		t := miTarget{r: r, hit: grow(r, gap/2, s(4)), kind: tkShortcut, act: actMore, icon: mglyphMore}
+		r := rect{x, ty, x + tw, ty + th}
+		t := miTarget{r: r, hit: grow(r, gap/2, s(4)), kind: tkShortcut, act: actMore, icon: mglyphMore, tile: tiles}
 		if i < len(mw.row) {
 			sc := mw.row[i]
 			t.act, t.icon, t.text = actSc+sc.ID, islandGlyph(sc.Icon), scLabel(sc)
 		}
 		mw.targets = append(mw.targets, t)
+	}
+	if tiles {
+		return rect{}
 	}
 	return rect{xs[n-1] + sz + s(12), y - s(2), W - pad, y + sz + s(2)}
 }
@@ -1530,7 +1475,7 @@ func mediaCardSection(px []uint32, W int32, lk islandLook, now time.Time) []labe
 	var labels []label
 	ic := rect{pad, s(14), pad + s(36), s(50)}
 	mw.fillRound(px, ic, float64(ic.Bottom-ic.Top)/2, mix(mid, acc, 0.24), false)
-	labels = append(labels, label{mfIconBig, acc, islandGlyph(cardIcon(c)), ic, dtText | dtCenter})
+	labels = append(labels, label{mfIconBig, legibleOn(acc, lk.fg, 3, mix(mid, acc, 0.24)), islandGlyph(cardIcon(c)), ic, dtText | dtCenter})
 	cw := s(28)
 	cx := W - s(8) - cw
 	cls := rect{cx, s(8), cx + cw, s(8) + cw} // where × was: "+N" sits under it; a swipe dismisses the card
@@ -1704,7 +1649,7 @@ func mediaSettingsLayout(W, H int32, lk islandLook) []label {
 		}
 		return []chip{{act, "Off", false}}
 	}
-	row("Design", mediaDesignChips(islandDesignOf(p.Design)))
+	row("Layout", mediaPlayerChips(composeIsland(p.Look).Player))
 	hide := int(p.HideAfter / time.Second)
 	var hc []chip
 	for _, v := range []int{5, 10, 15, 30} {
@@ -1727,16 +1672,12 @@ func mediaSettingsLayout(W, H int32, lk islandLook) []label {
 	return labels
 }
 
-// mediaDesignChips are the settings' design chips: Minimal, Compact and Classic, after the design in use when it is
-// another (the dashboard has all of them).
-func mediaDesignChips(cur IslandDesign) []chip {
+// mediaPlayerChips are the settings' Layout chips: the player layouts, cur selected (the dashboard has the rest of
+// the look).
+func mediaPlayerChips(cur string) []chip {
 	var cs []chip
-	if cur.ID != LayoutMinimal && cur.ID != LayoutCompact && cur.ID != LayoutClassic {
-		cs = append(cs, chip{actDesign + cur.ID, cur.Name, true})
-	}
-	for _, id := range []string{LayoutMinimal, LayoutCompact, LayoutClassic} {
-		d := islandDesignOf(id)
-		cs = append(cs, chip{actDesign + d.ID, d.Name, cur.ID == d.ID})
+	for _, o := range islandPlayerNames {
+		cs = append(cs, chip{actPlayer + o.id, o.name, cur == o.id})
 	}
 	return cs
 }
@@ -1760,54 +1701,24 @@ type islandLook struct {
 	ok, bad      uint32 // a shortcut that worked; one that failed (or is armed)
 }
 
-// mediaLook is the island's colours now, in the design's fill: tinted by the art's dominant colour (or the device
-// tile's) while there is an item, neutral otherwise (FillTint); neutral always (FillFlat); the design's own colour
-// (FillSolid) — dark or light like Windows' apps unless the design has its own theme. The accent follows the art
-// or the chosen colour in every fill but Mono's grey.
+// mediaLook is the island's colours now, in its background (islandStyle.islandBody): tinted by the art's dominant
+// colour (or the device tile's) while there is an item (Follows the music, and Cover's tint), else the theme's
+// neutral — dark or light like Windows' apps unless the background is always one. The accent is the user's own,
+// else Settings → Appearance's, else the art's.
 func mediaLook(pal popupPalette) islandLook {
-	d := mediaDesign()
-	lk := islandLook{fg: pal.fg, accent: pal.accent}
+	st := mediaStyle()
+	lk := islandLook{fg: pal.fg}
 	base := pal.bg
 	if mw.dark {
 		base = 0x17171A
 	}
-	b0, b1 := base, base
 	tint, ok := mw.tint, mw.tintOK
 	if mw.artImg == nil && mw.item != nil { // no art: the tile's colour (grey art: no tint)
 		tint, ok = mediaTileColor(mw.item), true
 	}
-	theme := themeAccent(0) // Settings → Appearance (PROTOCOL 34)
-	if theme != 0 && (!ok || mw.item == nil) {
-		tint, ok = theme, true // cards, settings, nothing playing: the chosen colour
-	}
-	tinted := ok && (mw.item != nil || theme != 0)
-	if tinted {
-		body, acc := islandTint(tint, mw.dark)
-		lk.accent = acc
-		if d.Fill == FillTint {
-			b0, b1 = body, mix(base, body, 0.3)
-		}
-		if theme != 0 { // buttons, progress and selection always take the chosen colour; the art still tints the body
-			_, lk.accent = islandTint(theme, mw.dark)
-		}
-	}
-	switch {
-	case d.Fill == FillSolid:
-		b0, b1 = d.Body, mix(d.Body, 0x000000, 0.12)
-		if !mw.dark {
-			b1 = mix(d.Body, 0x000000, 0.04)
-		}
-	case d.Fill == FillTint && tinted:
-	case mw.dark:
-		b0 = mix(base, 0xFFFFFF, 0.04)
-	default:
-		b1 = mix(base, 0x000000, 0.03)
-	}
-	lk.body0, lk.body1 = b0, b1
+	b0, b1, acc := st.islandBody(mw.dark, base, pal.accent, tint, ok, mw.item != nil, themeAccent(0)) // PROTOCOL 34
+	lk.body0, lk.body1, lk.accent = b0, b1, acc
 	mid := mix(b0, b1, 0.5)
-	if d.Mono {
-		lk.accent = mix(lk.fg, mid, 0.25)
-	}
 	if mw.dark {
 		lk.edge0, lk.edge1 = mix(b0, 0xFFFFFF, 0.17), mix(b1, 0xFFFFFF, 0.07)
 		lk.ok, lk.bad = 0x22C55E, 0xEF4444
@@ -1815,10 +1726,15 @@ func mediaLook(pal popupPalette) islandLook {
 		lk.edge0, lk.edge1 = mix(b0, 0x000000, 0.07), mix(b1, 0x000000, 0.14)
 		lk.ok, lk.bad = 0x16A34A, 0xDC2626
 	}
-	lk.sub = mix(lk.fg, mid, 0.4)
-	lk.quiet = mix(lk.fg, mid, 0.45)
+	if st.Hang && !st.BarText && drawPhase() == phaseBar { // the notch stays its own colour with the time on it
+		lk.body0, lk.body1, lk.fg = st.BarColor, st.BarColor, readableOn(st.BarColor)
+		mid = st.BarColor
+		lk.edge0, lk.edge1 = mix(mid, lk.fg, 0.12), mix(mid, lk.fg, 0.06)
+	}
 	lk.track = mix(lk.fg, mid, 0.84)
 	lk.btn, lk.btnHot = mix(mid, lk.fg, 0.09), mix(mid, lk.fg, 0.17)
+	lk.sub = legibleOn(mix(lk.fg, mid, 0.4), lk.fg, 4.5, lk.body0, lk.body1, lk.btn) // 4.5:1 on the body and on a button or tile
+	lk.quiet = legibleOn(mix(lk.fg, mid, 0.45), lk.fg, 4.5, lk.body0, lk.body1, lk.btn)
 	return lk
 }
 
@@ -1839,18 +1755,15 @@ func mediaSetArt(src string) {
 	}
 }
 
-// barColor is the tucked-away bar: the design's colour (else neutral), tinted with the accent while something
-// plays.
+// barColor is the tucked-away bar: the rest shape's colour (the Notch's black, else neutral), tinted with the
+// accent while something plays.
 func barColor(lk islandLook) uint32 {
-	d := mediaDesign()
+	d := mediaStyle()
 	c := uint32(0xA1A1AA)
 	if mw.dark {
 		c = 0x52525B
 	}
-	switch {
-	case d.BarAccent:
-		c = lk.accent
-	case d.BarColor != 0:
+	if d.BarColor != 0 {
 		c = d.BarColor
 	}
 	if it := mw.item; it != nil && it.Playing {
@@ -1875,11 +1788,11 @@ func mediaRender() {
 	lk := mediaLook(pal)
 	px := mw.begin()
 	it := mw.item
-	now := time.Now()
+	now := mediaClock()
 	W, H := mw.curW, mw.curH
-	d := mediaDesign()
-	rad := d.shapeRad(float64(H), float64(s(d.Rad))) // the design's corners; a small pill's ends
-	// the shape: the bar's colour while small, the card's (a gradient inside the design's edge) as it grows out of it
+	d := mediaStyle()
+	rad := d.shapeRad(float64(H), float64(s(d.Rad))) // the look's corners; a small pill's ends
+	// the shape: the bar's colour while small, the card's (a gradient inside its outline) as it grows out of it
 	_, bar0 := mediaBarSize()
 	bh, ch := s(bar0), s(pillH())
 	k := min(max(float64(H-bh)/float64(max(ch-bh, 1)), 0), 1)
@@ -1902,15 +1815,13 @@ func mediaRender() {
 		return
 	}
 	ca := contentAlpha()
-	if ph == phaseExpanded || ph == phaseSettings { // the design's band, under the content
-		mediaBand(px, W, H, lk, min(max(float64(H-s(40))/float64(s(24)), 0), 1)) // once it is more than a pill
-	}
 	if ca < 1 { // keep the shape: the content fades over it
 		mw.under = append(mw.under[:0], px...)
 	}
 
 	var labels []label
 	var art, text, caption rect
+	var geom playerGeom
 	oy := int32(0) // the media part's top: under an island card
 	showMedia := ph == phaseCompact
 	switch ph {
@@ -1929,13 +1840,11 @@ func mediaRender() {
 		}
 		float := mediaFloatOn()
 		switch showMedia = mediaOn(); {
-		case showMedia && mediaSlim():
-			art, text = mediaSlimLayout(W, oy)
-			if !float {
-				caption = mediaRowLayout(W, oy+s(mSlimExpH)-s(2))
-			}
 		case showMedia:
-			art, text, caption = mediaCardLayout(W, H, oy)
+			geom = mediaPlayerLayout(W, oy)
+			if !float {
+				caption = mediaRowLayout(W, oy+s(geom.H)-s(2))
+			}
 		case !float:
 			caption = mediaRowLayout(W, oy-s(2))
 		}
@@ -1953,12 +1862,8 @@ func mediaRender() {
 		}
 		mw.fillRound(px, rect{(W - hw) / 2, hy, (W + hw) / 2, hy + hh}, float64(hh)/2, mix(lk.body1, lk.fg, 0.3), false)
 	}
-	if showMedia {
-		// art (or a coloured tile with a note)
-		artRad := float64(s(mArtRad))
-		if ph == phaseCompact || ph == phaseBar {
-			artRad = float64(art.Bottom-art.Top) / 2
-		}
+	if showMedia && ph != phaseExpanded { // the compact pill's and the bar's art (or a coloured tile with a note)
+		artRad := float64(art.Bottom-art.Top) / 2
 		n := int(art.Right - art.Left)
 		if it != nil && mw.artImg != nil && n > 0 {
 			if mw.artN != n || mw.artPx == nil {
@@ -1969,17 +1874,14 @@ func mediaRender() {
 			col, fg := lk.btn, lk.quiet
 			if it != nil {
 				c := mediaTileColor(it)
-				col, fg = mix(c, 0x000000, 0.08), 0xFFFFFF
+				col = mix(c, 0x000000, 0.08)
 				if !mw.dark {
 					col = mix(c, 0xFFFFFF, 0.08)
 				}
+				fg = tileInk(col)
 			}
 			mw.fillRound(px, art, artRad, col, false)
-			font := mfIconArt
-			if ph == phaseCompact || ph == phaseBar || mediaSlim() {
-				font = mfIcon
-			}
-			labels = append(labels, label{font, fg, mglyphMusic, art, dtText | dtCenter})
+			labels = append(labels, label{mfIcon, fg, mglyphMusic, art, dtText | dtCenter})
 		}
 	}
 	hoverAct := ""
@@ -1987,27 +1889,8 @@ func mediaRender() {
 		hoverAct = mw.targets[mw.hover].act
 	}
 	switch {
-	case ph == phaseExpanded && showMedia && mediaSlim():
-		labels = append(labels, mediaSlimText(px, text, oy, hoverAct, lk, now)...)
 	case ph == phaseExpanded && showMedia:
-		mid := text.Top + s(22)
-		idle := currentIslandIdle(now) // nothing plays: the date, the next meeting, a phone's battery (islandidle.go)
-		title, sub, subCol := idle.Title, idle.Sub, lk.sub
-		if it != nil {
-			title, sub = mediaName(it), mediaSub(it)
-			if mw.err != "" {
-				sub, subCol = mw.err, lk.bad
-			}
-		}
-		labels = append(labels, label{mfTitle, lk.fg, title, rect{text.Left, text.Top, text.Right, mid}, dtText},
-			label{mfSub, subCol, sub, rect{text.Left, mid, text.Right, mid + s(18)}, dtText})
-		if p, ok := mediaProgress(it, now); ok { // progress under the text and buttons
-			th := float64(s(4))
-			cy := float64(oy+s(mExpH)-s(14)) - th/2
-			x0, x1 := float64(text.Left)+1, float64(W-s(8)-s(28)-s(10))
-			mw.fillBar(px, x0, x1, cy, th, lk.track)
-			mw.fillBar(px, x0, x0+(x1-x0)*p, cy, th, lk.accent)
-		}
+		labels = append(labels, mediaPlayerDraw(px, W, oy, geom, hoverAct, lk, now)...)
 	case ph == phaseCompact && it != nil:
 		title, col := mediaName(it), lk.fg
 		if mw.err != "" {
@@ -2023,13 +1906,16 @@ func mediaRender() {
 		if t.kind == tkOpen || t.side {
 			continue
 		}
-		labels = append(labels, mediaTarget(&mw.pillCanvas, px, t, ti == mw.hover, lk, cardAcc, now, 0, 0))
+		labels = append(labels, mediaTarget(&mw.pillCanvas, px, t, ti == mw.hover, lk, cardAcc, now, 0, 0)...)
 	}
 	if r, ok := mediaTargetRect(actBattery); ok { // the battery ring (its target draws nothing of its own)
 		mediaRing(&mw.pillCanvas, px, r, lk)
 	}
 	if caption.Right > caption.Left {
 		labels = append(labels, mediaCaption(now, caption, hoverAct, lk)...)
+	}
+	if labelSpy != nil {
+		labelSpy(&mw.pillCanvas, px, labels)
 	}
 	procSetBkMode.Call(mw.mem, 1) // TRANSPARENT
 	old, _, _ := procSelectObject.Call(mw.mem, mw.fonts[mfTitle])
@@ -2065,7 +1951,7 @@ func mediaCaption(now time.Time, r rect, hoverAct string, lk islandLook) []label
 		if hoverAct == actMore {
 			title, sub = strconv.Itoa(len(mw.more))+" more", "Click to pick one"
 		} else {
-			return []label{{mfSmall, mix(lk.quiet, lk.body1, 0.25), "Shortcuts", r, dtText}}
+			return []label{{mfSmall, lk.quiet, "Shortcuts", r, dtText}}
 		}
 	}
 	subCol := lk.sub
@@ -2084,10 +1970,10 @@ func mediaCaption(now time.Time, r rect, hoverAct string, lk islandLook) []label
 }
 
 // mediaShadow puts the finished frame on its soft shadow (mw.out), stronger as the card grows out of the bar: the
-// design's strength, or its glow (the accent's colour all round instead of a shadow under it).
+// look's strength, or its glow (the accent's colour all round instead of a shadow under it).
 func mediaShadow(rad, k float64, lk islandLook) {
 	s := func(v int32) float64 { return float64(pxAt(v, mw.dpi)) }
-	d := mediaDesign()
+	d := mediaStyle()
 	mw.shM = pxAt(mShadow, mw.dpi)
 	strength := 0.16
 	if mw.dark {
@@ -2336,9 +2222,8 @@ func mediaSetting(act string, host *MediaIslandHost) bool {
 		p.Reveal = !p.Reveal
 	case act == actRow:
 		p.Shortcuts = !p.Shortcuts
-	case strings.HasPrefix(act, actDesign):
-		d := islandDesignOf(strings.TrimPrefix(act, actDesign))
-		p.Design, p.Layout = d.ID, d.Layout
+	case strings.HasPrefix(act, actPlayer):
+		p.Look.Player = pick(strings.TrimPrefix(act, actPlayer), IslandPlayers, p.Look.Player)
 	case act == actSnooze1h || act == actSnoozeTm || act == actOff:
 		if host != nil {
 			switch {
@@ -2782,7 +2667,7 @@ func mediaAnswerSection(px []uint32, W int32, lk islandLook, now time.Time) []la
 	th := s(28)
 	ic := rect{pad - s(2), ty + (th-d)/2, pad - s(2) + d, ty + (th-d)/2 + d}
 	mw.fillRound(px, ic, float64(d)/2, mix(mid, lk.accent, 0.24), false)
-	labels = append(labels, label{mfIcon, lk.accent, islandGlyph(cardIcon(c)), ic, dtText | dtCenter})
+	labels = append(labels, label{mfIcon, legibleOn(lk.accent, lk.fg, 3, mix(mid, lk.accent, 0.24)), islandGlyph(cardIcon(c)), ic, dtText | dtCenter})
 	right := W - pad
 	if more := cardMore(mw.cards); more != "" {
 		w := mediaTextWidth(mfSmall, more) + s(12)

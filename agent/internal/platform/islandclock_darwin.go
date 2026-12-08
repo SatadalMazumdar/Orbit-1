@@ -129,7 +129,14 @@ func mxRestShape(d *mxDisp) iRect {
 		_, dw := mxDateNow(now)
 		return mxClockRect(d.tuck, mxClockStyleNow(now), dw)
 	}
-	return d.tuck.rest(d.zone.resting())
+	return mxRestOf(d, d.zone.resting())
+}
+
+// mxRestOf is d's resting shape without the clock: the notch's, or the look's on a display without one
+// (mxRestLook), swelling while the pointer rests there.
+func mxRestOf(d *mxDisp, swell bool) iRect {
+	r, _, _, _ := mxRestLook(d.tuck, swell, mxStyle(), mxRestShows(mxw.prefs))
+	return r
 }
 
 // mxClockSig is what d's clock is built from ("" = no clock there): its style and shape.

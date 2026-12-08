@@ -9,7 +9,7 @@
   import { fade, slide } from 'svelte/transition';
   import HoldButton from './HoldButton.svelte';
   import Icon from './Icon.svelte';
-  import IslandDesigns from './IslandDesigns.svelte';
+  import IslandLook from './IslandLook.svelte';
   import PairCode from './PairCode.svelte';
   import QuietRows from './QuietRows.svelte'; // quiet hours and pause for pop-ups (PROTOCOL 33)
   import Sheet from './Sheet.svelte';
@@ -33,7 +33,7 @@
   import { levelOf, loadPaired, pairedState, renamePaired, revoke, setTrust } from '../lib/paired.svelte';
   import { host, session } from '../lib/session.svelte';
   import { allowLan, applyConfig, byId, devices, live, loadDevices, mods, now, openUrl, selfId } from '../lib/store.svelte';
-  import { OPENINGS, RING_CHOICES, RING_SAID, SIDES, WIDTHS, SIDE_TITLES, dndNote, islandOf, mediaNote, snoozeText, ringChoice, ringPatch, snoozeUntil, syncDevices, syncOf, type SnoozeKind } from '../lib/sync';
+  import { RING_CHOICES, RING_SAID, SIDES, SIDE_TITLES, dndNote, islandOf, mediaNote, snoozeText, ringChoice, ringPatch, snoozeUntil, syncDevices, syncOf, type SnoozeKind } from '../lib/sync';
   import { openGuide, openSheet, reduced, toast, ui } from '../lib/ui.svelte';
   import type { Config, Device, Paired } from '../lib/types';
   import { PALETTES, applyTheme, paletteColor, sysAccent, themeOf, type ThemeMode } from '../lib/theme.svelte'; // PROTOCOL 34
@@ -128,7 +128,6 @@
     ring === 'taskbar' ? 'Orbit’s taskbar icon becomes the ring, with an arc per device. Point at it to see levels. Windows only.'
     : ring === 'off' ? 'No battery ring anywhere.'
     : !isl.media ? 'Shows on the media island, which is off.'
-    : isl.layout === 'classic' ? 'Shows at the island’s right in the Minimal and Compact layouts.'
     : 'One ring at the island’s right, with an arc per device: phones, this PC, earbuds. Point at it to see levels.');
   const snz = $derived(snoozeText(isl.snoozeUntil, new Date(now())));
   const syncDevs = $derived(syncDevices(devices(), selfId()));
@@ -779,55 +778,28 @@
     {/if}
   </div>
 
-  {#if isl.media || host.win}
-    <h3 class="label" transition:slide={{ duration: ms(200) }}>Look</h3>
-    <div class="group" transition:slide={{ duration: ms(200) }}>
-      {#if isl.media}<!-- the island's design (SYNC 2f), on Windows and the Mac -->
-        <IslandDesigns {isl} mac={host.mac} set={setIsland} />
-      {/if}
-      {#if isl.media}
-        <div class="row" id="s-i-width" transition:slide={{ duration: ms(200) }}><span class="grow">Width<small>How wide the island opens. Wider fits long titles and answers.</small></span>
-          <div class="seg" role="radiogroup" aria-label="Island width">
-            {#each WIDTHS as k (k)}
-              {@const l = k[0].toUpperCase() + k.slice(1)}
-              <button type="button" role="radio" aria-checked={isl.width === k} onclick={() => setIsland({ width: k }, `Island width: ${l}`)}>{l}</button>
-            {/each}
-          </div>
-        </div>
-        <div class="row" id="s-i-shortcuts" transition:slide={{ duration: ms(200) }}><span class="grow">Shortcuts on the island<small>Your Home shortcuts as a row on the island, one click away.</small></span>{@render sw(isl.shortcuts, 'Shortcuts on the island', (v) => setIsland({ shortcuts: v }, v ? 'Shortcuts on the island' : 'Shortcuts off the island'))}</div>
-        {#if !host.mac && isl.layout !== 'classic'}
-          <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Floating shortcuts<small>Shows your shortcuts in a small pill beside the open island. Off: a row inside it.</small></span>{@render sw(isl.floatShortcuts, 'Floating shortcuts', (v) => setIsland({ floatShortcuts: v }, v ? 'Shortcuts float beside the island' : 'Shortcuts inside the island'))}</div>
-        {/if}
-      {/if}
-      {#if host.win}<!-- the battery ring: on the Windows island, or Orbit's tray icon becomes it (SYNC 2e) -->
-        <div class="row" id="s-i-batt"><Icon name="battery" /><span class="grow">Battery ring<small>{ringNote}</small>{#if ring === 'taskbar' && isl.media && isl.bar}<small>
-              The island’s bar has nothing to show now. <button type="button" class="link" onclick={() => setIsland({ bar: false }, 'Bar off · the island shows only for songs, questions, calls and timers')}>Hide the bar</button></small>{/if}</span>
-          <div class="seg" role="radiogroup" aria-label="Battery ring">
-            {#each RING_CHOICES as [k, l] (k)}
-              <button type="button" role="radio" aria-checked={ring === k} onclick={() => setIsland(ringPatch(k), RING_SAID[k])}>{l}</button>
-            {/each}
-          </div>
-        </div>
-        {#if isl.media}
-          <div class="row" id="s-i-bar" transition:slide={{ duration: ms(200) }}><span class="grow">Show the bar while tucked away<small>A small bar marks where the island waits at the screen’s edge.</small><small>Off: nothing stays on screen. New songs, questions, meetings, calls and timers still show.</small></span>{@render sw(isl.bar, 'Show the bar while tucked away', (v) => setIsland({ bar: v }, v ? 'Bar on' : 'Bar off'))}</div>
-        {/if}
-      {/if}
+  {#snippet ringRow()}<!-- the battery ring: on the Windows island, or Orbit's tray icon becomes it (SYNC 2e) -->
+    <div class="row" id="s-i-batt"><Icon name="battery" /><span class="grow">Battery ring<small>{ringNote}</small>{#if ring === 'taskbar' && isl.media && isl.bar}<small>
+          The island has nothing to show at rest now. <button type="button" class="link" onclick={() => setIsland({ rest: 'hidden', bar: false }, 'Island hidden at rest · it shows only for songs, questions, calls and timers')}>Hide it at rest</button></small>{/if}</span>
+      <div class="seg" role="radiogroup" aria-label="Battery ring">
+        {#each RING_CHOICES as [k, l] (k)}
+          <button type="button" role="radio" aria-checked={ring === k} onclick={() => setIsland(ringPatch(k), RING_SAID[k])}>{l}</button>
+        {/each}
+      </div>
     </div>
+  {/snippet}
+  {#if isl.media}<!-- the island's look (SYNC 2f), on Windows and the Mac -->
+    <IslandLook {isl} mac={host.mac} set={setIsland} ring={host.win ? ringRow : undefined} />
+  {:else if host.win}
+    <h3 class="label" transition:slide={{ duration: ms(200) }}>Look</h3>
+    <div class="group" transition:slide={{ duration: ms(200) }}>{@render ringRow()}</div>
   {/if}
 
   {#if isl.media}
     <h3 class="label" id="s-i-place" transition:slide={{ duration: ms(200) }}>Placement</h3>
     <div class="group" transition:slide={{ duration: ms(200) }}>
       <div class="row"><span class="grow">Open from the screen edge<small>Rest the mouse at the top edge to open it.</small></span>{@render sw(isl.reveal, 'Open from the screen edge', (v) => setIsland({ reveal: v }, v ? 'Opens from the screen edge' : 'Doesn’t open from the screen edge'))}</div>
-      {#if host.mac}<!-- the Mac Island's opening style and side; Windows ignores them -->
-        <div class="row"><span class="grow">Opening<small>How the island’s card grows open and folds closed. Swell is the default.</small></span>
-          <div class="seg" role="radiogroup" aria-label="Opening style">
-            {#each OPENINGS as k (k)}
-              {@const l = k[0].toUpperCase() + k.slice(1)}
-              <button type="button" role="radio" aria-checked={isl.opening === k} onclick={() => setIsland({ opening: k }, `Opening style: ${l}`)}>{l}</button>
-            {/each}
-          </div>
-        </div>
+      {#if host.mac}<!-- the Mac Island's side; Windows ignores it (how it opens is in Look → At rest, for both) -->
         <div class="row"><span class="grow">Position on the top edge<small>Where the island waits at the top of each display. Centre uses the notch if there is one.</small></span>
           <div class="seg" role="radiogroup" aria-label="Position on the top edge">
             {#each SIDES as k (k)}

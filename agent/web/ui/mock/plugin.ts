@@ -7,6 +7,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { vaultMock } from './vault.ts'; // docs/NOTES.md 3
 import { agentMock } from './agentmsg.ts'; // docs/NOTES.md 6
 import { demo, setupMock, type Dev } from './demo.ts';
+import { readFileSync } from 'node:fs';
+
+const islandLook = JSON.parse(readFileSync(new URL('../test/islandlook.fixture.json', import.meta.url), 'utf8'));
 
 export function orbitMock(): Plugin {
   const st = demo();
@@ -99,7 +102,9 @@ export function orbitMock(): Plugin {
         { const r = await setup(p, m, b); if (r) return json(res, r[0], r[1]); } // first-run setup (docs/ONBOARDING.md)
         if (p === '/api/status') return json(res, 200, { id: st.selfId, name: 'Desk PC', version: '3.0.0-dev' });
         if (p === '/api/app/session') return json(res, 200, { ok: true, locked: false });
-        if (p === '/api/app/intent') return json(res, 200, { open: url.searchParams.get('open') || '' });
+        if (p === '/api/app/intent') return json(res, 200, { open: url.searchParams.get('open') || process.env.ORBIT_MOCK_OPEN || '' });
+        if (p === '/api/island/look') return json(res, 200, islandLook); // docs/SYNC.md 2f: the agent's own data (test/islandlook.fixture.json)
+        if (p === '/api/island/try') return json(res, 200, { ok: true });
         if (p.startsWith('/api/app/')) return json(res, 200, { ok: true });
         if (p === '/api/devices') return json(res, 200, url.searchParams.get('all') ? { ...devices(), devices: st.devices } : devices());
         if (p === '/api/config' && m === 'GET') return json(res, 200, st.config);

@@ -39,10 +39,10 @@ func TestLiveMeetingPills(t *testing.T) {
 			mon = m
 		}
 	}
-	for _, d := range []string{"minimal", "classic", "notch", "capsule"} {
+	for _, d := range []string{"minimal", "classic", "notch", "split"} {
 		for _, m := range []IslandMini{testRecPill, testMeetPill} {
 			p := DefaultIslandPrefs
-			p.Design, p.Layout, p.InShare = d, islandDesignOf(d).Layout, true
+			p.Look, p.InShare = lookOf(d), true
 			SetIslandPrefs(p)
 			SetIslandMini(&m)
 			ShowMediaIsland(nil, nil)

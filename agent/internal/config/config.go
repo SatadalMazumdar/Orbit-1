@@ -233,13 +233,21 @@ type Island struct {
 	DeliveryStyle string `json:"deliveryStyle,omitempty"` // how it looks: "bar" | "steps" | "wide"; "" = wide
 	TimerPill     *bool  `json:"timerPill,omitempty"`     // a small pill with the time left stays while a timer runs or focus is on (docs/SYNC.md 2d); nil = on
 	// --- the island's look (docs/SYNC.md 2a, 2e, 2f; the layout and the ring: Windows) ---
-	Layout         string `json:"layout,omitempty"`         // minimal | compact | classic (Layouts); "" = minimal; follows design
-	Design         string `json:"design,omitempty"`         // the island's look on Windows and the Mac (Designs); "" = DesignName's
+	Layout         string `json:"layout,omitempty"`         // before 5.0: minimal | compact | classic (Layouts); follows the look
+	Design         string `json:"design,omitempty"`         // 5.0's first builds: one of twenty looks (Designs); follows the look
 	ShowTime       bool   `json:"showTime,omitempty"`       // the tucked-away bar shows the time (every design; default off)
 	ShowDate       bool   `json:"showDate,omitempty"`       // with showTime, the date before the time (default off)
 	BatteryRing    *bool  `json:"batteryRing,omitempty"`    // one ring with every device's battery; nil = on (false = off wherever it shows)
 	BatteryRingAt  string `json:"batteryRingAt,omitempty"`  // where it shows: "island" | "taskbar" (RingPlaces); "" = taskbar
 	FloatShortcuts *bool  `json:"floatShortcuts,omitempty"` // the shortcuts float in their own pill left of the open island; nil = on
+	// --- 5.0: the look as separate choices (docs/SYNC.md 2f); unset = the design's (fix fills them in) ---
+	Rest          string `json:"rest,omitempty"`          // notch | pill | line (Rests; Hidden is bar off)
+	Player        string `json:"player,omitempty"`        // compact | card | wide | cover (Players)
+	ShortcutStyle string `json:"shortcutStyle,omitempty"` // icons | tiles (ShortcutStyles)
+	Background    string `json:"background,omitempty"`    // art | dark | light | system | glass (Backgrounds)
+	Outline       string `json:"outline,omitempty"`       // none | thin | accent | glow (Outlines)
+	Corners       string `json:"corners,omitempty"`       // round | soft | square (CornerStyles)
+	Accent        string `json:"accent,omitempty"`        // "#rrggbb"; "" = Same as Orbit
 }
 
 // IslandPos is where the pill's centre was dropped: a monitor device name (e.g. `\\.\DISPLAY2`) and the
@@ -702,6 +710,7 @@ func Memory(c Config) *Store {
 	}
 	if islandUnset(c.Island) {
 		c.Island = defaults().Island
+		c.Island.newLook()
 	}
 	c.fillDefaults(false)
 	return &Store{c: c}
@@ -838,6 +847,7 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 		}
 	}
 	set(c.ID == "", func() { c.ID = RandomHex(8) })
+	set(created, c.Island.newLook) // a new install's island: the Notch and the Card (docs/SYNC.md 2f)
 	set(strings.TrimSpace(c.Name) == "", func() {
 		if c.Name = platform.Hostname(); c.Name == "" {
 			c.Name = "Orbit"
@@ -904,7 +914,8 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 
 // fix validates the island settings in place and reports whether anything changed: a zero snooze is no
 // snooze, the hidden-for list is deduplicated, trimmed and capped, an unusable position is dropped, an unknown
-// opening style or side is the default, and the design is always one of Designs (DesignName).
+// opening style or side is the default, the design is always one of Designs (DesignName), and every choice of the
+// look is set (fixLook).
 func (i *Island) fix() (changed bool) {
 	if i.SnoozeUntil != nil && i.SnoozeUntil.IsZero() {
 		i.SnoozeUntil, changed = nil, true
@@ -945,6 +956,9 @@ func (i *Island) fix() (changed bool) {
 	}
 	if !ValidDesign(i.Design) {
 		i.Design, changed = i.DesignName(), true
+	}
+	if i.fixLook(runtime.GOOS) {
+		changed = true
 	}
 	if i.BatteryRingAt != "" && !ValidRingPlace(i.BatteryRingAt) {
 		i.BatteryRingAt, changed = RingTaskbar, true

@@ -21,9 +21,9 @@ var (
 )
 
 // miniSetup puts the island in design d at dpi with pill m as the timer pill, at the pill's full size.
-func miniSetup(d IslandDesign, dpi uint32, dark bool, m IslandMini) (W, H int32) {
+func miniSetup(d testLook, dpi uint32, dark bool, m IslandMini) (W, H int32) {
 	p := DefaultIslandPrefs
-	p.Design, p.Layout = d.ID, d.Layout
+	p.Look = d.Look
 	mw.dpi, mw.sysDark, mw.anim, mw.fontDPI, mw.prefs = dpi, dark, true, 0, p
 	mediaApplyTheme()
 	mw.item, mw.hover, mw.busy, mw.err, mw.cards, mw.batts = nil, -1, "", "", nil, nil
@@ -50,7 +50,7 @@ func miniCleanup() {
 func TestMeetingPillsFit(t *testing.T) {
 	noIslandWindow(t)
 	defer miniCleanup()
-	for _, d := range islandDesigns {
+	for _, d := range namedLooks() {
 		for _, dpi := range []uint32{96, 144} {
 			for _, m := range []IslandMini{testRecPill, testMeetPill} {
 				name := d.ID + " " + strconv.Itoa(int(dpi)) + " " + m.Text
@@ -107,7 +107,7 @@ func TestRenderMeetingPills(t *testing.T) {
 	}
 	noIslandWindow(t)
 	defer miniCleanup()
-	for _, d := range islandDesigns {
+	for _, d := range namedLooks() {
 		for _, dpi := range []uint32{96, 144} {
 			for _, dark := range []bool{true, false} {
 				for _, m := range []IslandMini{testRecPill, testMeetPill} {

@@ -941,15 +941,6 @@ var avatarColors = []uint32{0x6366F1, 0x0EA5E9, 0x14B8A6, 0xF59E0B, 0xF43F5E, 0x
 // colorRef converts 0xRRGGBB to a GDI COLORREF (0x00BBGGRR).
 func colorRef(c uint32) uintptr { return uintptr(c&0xFF<<16 | c&0xFF00 | c>>16&0xFF) }
 
-// mix blends a towards b by t (0..1).
-func mix(a, b uint32, t float64) uint32 {
-	ch := func(sh uint) uint32 {
-		x, y := float64(a>>sh&0xFF), float64(b>>sh&0xFF)
-		return uint32(x+(y-x)*t+0.5) << sh
-	}
-	return ch(16) | ch(8) | ch(0)
-}
-
 // ensureBuffer (re)creates the back buffer at w×h.
 func ensureBuffer(w, h int32) bool { return cp.ensure(w, h) }
 

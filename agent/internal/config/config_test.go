@@ -461,9 +461,10 @@ func TestMigrateRingTaskbar(t *testing.T) {
 		if s, _, _ = Load(path); s.Get().Island.BatteryRingPlace() != RingIsland || !s.Get().Island.Bar || !s.Get().Island.PopUp {
 			t.Fatalf("chosen place lost: %+v", s.Get().Island)
 		}
-		// a new install: the defaults
+		// a new install: the defaults, the notch showing at rest (5.0's look)
 		path = filepath.Join(t.TempDir(), "config.json")
-		if s, _, _ = Load(path); s.Get().Island.BatteryRingPlace() != RingTaskbar || s.Get().Island.Bar == q || s.Get().Island.PopUp == q {
+		if s, _, _ = Load(path); s.Get().Island.BatteryRingPlace() != RingTaskbar || !s.Get().Island.Bar || s.Get().Island.PopUp == q ||
+			s.Get().Island.Look() != platform.DefaultIslandLook {
 			t.Fatalf("quiet %v: new install %+v", q, s.Get().Island)
 		}
 	}

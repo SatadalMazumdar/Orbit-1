@@ -109,7 +109,7 @@ func TestVoicePillRender(t *testing.T) {
 	}
 	for _, layout := range []string{LayoutClassic, LayoutMinimal} {
 		prefs := DefaultIslandPrefs
-		prefs.Layout, prefs.Design = layout, layout
+		prefs.Look = lookOf(layout)
 		for _, dark := range []bool{true, false} {
 			for _, dpi := range []uint32{96, 144} {
 				for _, tx := range texts {

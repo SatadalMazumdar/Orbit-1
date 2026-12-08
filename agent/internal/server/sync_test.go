@@ -491,34 +491,56 @@ func TestIslandConfigAPI(t *testing.T) {
 	if put(`{"island":{"width":"huge"}}`) != 400 {
 		t.Fatal("island.width huge accepted")
 	}
-	if p := islandPrefs(e.cfg.Get().Island, time.Now()); p.Layout != "minimal" || p.Batteries || !p.FloatSc || e.cfg.Get().Island.BatteryRingPlace() != config.RingTaskbar {
+	if p := islandPrefs(e.cfg.Get().Island, time.Now()); p.Look.Player == "" || p.Batteries || !p.FloatSc || e.cfg.Get().Island.BatteryRingPlace() != config.RingTaskbar {
 		t.Fatalf("island look defaults (the ring in the taskbar): %+v", p)
 	}
+	look := func() platform.IslandLook { return islandPrefs(e.cfg.Get().Island, time.Now()).Look }
+	put(`{"island":{"bar":true}}`) // an old design keeps the bar as it is (off: Hidden at rest)
+	// an older dashboard's layout or design (2f) puts on the look it stands for, and is written back for older Orbits
 	for _, l := range []string{"classic", "compact", "minimal"} {
-		if put(`{"island":{"layout":"`+l+`"}}`) != 200 || e.cfg.Get().Island.Layout != l || islandPrefs(e.cfg.Get().Island, time.Now()).Layout != l {
-			t.Fatalf("island.layout %s refused", l)
+		want, _ := platform.IslandLookOfDesign(l)
+		if put(`{"island":{"layout":"`+l+`"}}`) != 200 || e.cfg.Get().Island.Layout != l || look() != want {
+			t.Fatalf("island.layout %s: %+v", l, look())
 		}
 	}
 	if put(`{"island":{"layout":"tall"}}`) != 400 {
 		t.Fatal("island.layout tall accepted")
 	}
-	// the designs (island.design, 2f): one sets its layout too; a layout alone picks the design of that name
-	for _, d := range platform.IslandDesignIDs() {
-		if put(`{"island":{"design":"`+d+`"}}`) != 200 || e.cfg.Get().Island.Design != d || e.cfg.Get().Island.Layout != platform.IslandDesignLayout(d) {
-			t.Fatalf("island.design %s refused", d)
-		}
-		if p := islandPrefs(e.cfg.Get().Island, time.Now()); p.Design != d || p.Layout != platform.IslandDesignLayout(d) {
-			t.Fatalf("island.design %s: prefs %+v", d, p)
+	for _, d := range config.Designs {
+		want, _ := platform.IslandLookOfDesign(d)
+		if put(`{"island":{"design":"`+d+`"}}`) != 200 || e.cfg.Get().Island.Design != d || look() != want ||
+			e.cfg.Get().Island.Layout != platform.LegacyLayoutOf(want) {
+			t.Fatalf("island.design %s: %+v", d, e.cfg.Get().Island)
 		}
 	}
 	if put(`{"island":{"design":"dynamic"}}`) != 400 || put(`{"island":{"design":""}}`) != 400 {
 		t.Fatal("island.design: an unknown design accepted")
 	}
-	if put(`{"island":{"layout":"compact"}}`) != 200 || e.cfg.Get().Island.Design != "compact" {
-		t.Fatalf("island.layout alone left the design at %q", e.cfg.Get().Island.Design)
+	// the look's choices: each on its own, checked; the nearest old design is written back with them
+	if put(`{"island":{"rest":"pill","player":"wide","shortcutStyle":"tiles","background":"dark","outline":"glow","corners":"square","accent":"#22C55E"}}`) != 200 {
+		t.Fatal("the look's choices refused")
 	}
-	if put(`{"island":{"design":"ember","layout":"classic"}}`) != 200 || e.cfg.Get().Island.Layout != platform.IslandDesignLayout("ember") {
-		t.Fatal("island.design and a layout: the design's layout wins")
+	want := platform.IslandLook{Rest: "pill", Player: "wide", Tiles: true, Background: "dark", Outline: "glow", Corners: "square", Accent: 0x22C55E}
+	if isl := e.cfg.Get().Island; look() != want || isl.Accent != "#22c55e" || isl.Design != platform.LegacyDesignOf(want) || isl.Layout != platform.LegacyLayoutOf(want) {
+		t.Fatalf("the look's choices: %+v, island %+v", look(), isl)
+	}
+	if put(`{"island":{"player":"cover"}}`) != 200 || look().Player != "cover" || look().Rest != "pill" {
+		t.Fatalf("one choice changed the others: %+v", look())
+	}
+	for _, bad := range []string{`"rest":"blob"`, `"player":"tall"`, `"shortcutStyle":"list"`, `"background":"plaid"`, `"outline":"thick"`,
+		`"corners":"round-ish"`, `"accent":"red"`, `"accent":"#12345"`} {
+		if put(`{"island":{`+bad+`}}`) != 400 {
+			t.Fatalf("island %s accepted", bad)
+		}
+	}
+	if put(`{"island":{"accent":""}}`) != 200 || look().Accent != 0 || e.cfg.Get().Island.Accent != "" {
+		t.Fatal("accent: Same as Orbit refused")
+	}
+	if put(`{"island":{"rest":"hidden"}}`) != 200 || e.cfg.Get().Island.Bar || look().Rest != platform.RestHidden {
+		t.Fatal("rest hidden: the bar is still on")
+	}
+	if put(`{"island":{"rest":"notch"}}`) != 200 || !e.cfg.Get().Island.Bar || look().Rest != platform.RestNotch {
+		t.Fatal("rest notch: the bar is still off")
 	}
 	if put(`{"island":{"showTime":true}}`) != 200 || !islandPrefs(e.cfg.Get().Island, time.Now()).ShowTime {
 		t.Fatal("island.showTime refused")
@@ -560,7 +582,7 @@ func TestIslandConfigAPI(t *testing.T) {
 	put(`{"island":{"hideAfter":10,"callHideAfter":0,"bar":true,"popUp":true,"shortcuts":true}}`)
 	ev := e.srv.configEvent(e.cfg.Get())
 	b, _ := json.Marshal(ev)
-	if !strings.Contains(string(b), `"island":{"media":true,"thisPc":false,"snoozeUntil":null,"snoozedDevices":["android-1"],"pos":null,"hideAfter":10,"callHideAfter":0,"bar":true,"reveal":true,"popUp":true,"shortcuts":true,"opening":"swell","side":"center","width":"normal","inShare":false,"layout":"minimal","design":"minimal","batteryRing":true,"batteryRingAt":"island","floatShortcuts":true}`) ||
+	if !strings.Contains(string(b), `"island":{"media":true,"thisPc":false,"snoozeUntil":null,"snoozedDevices":["android-1"],"pos":null,"hideAfter":10,"callHideAfter":0,"bar":true,"reveal":true,"popUp":true,"shortcuts":true,"opening":"swell","side":"center","width":"normal","inShare":false,"layout":"minimal","design":"minimal","batteryRing":true,"batteryRingAt":"island","floatShortcuts":true,"rest":"pill","player":"wide","shortcutStyle":"icons","background":"art","outline":"thin","corners":"round"}`) ||
 		!strings.Contains(string(b), `"sync":{"media":false,"dnd":false}`) {
 		t.Fatalf("config event %s", b)
 	}

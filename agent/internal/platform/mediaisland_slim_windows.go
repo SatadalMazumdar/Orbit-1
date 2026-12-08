@@ -6,28 +6,24 @@ package platform
 
 import (
 	"math"
-	"strconv"
 	"strings"
 	"time"
 	"unsafe"
-
-	"orbit/internal/model"
 )
 
-// The island's slim layouts (island.layout minimal / compact, IslandLayouts; classic is mediaisland_windows.go's
-// own card):
+// The bar with content, the targets, the battery ring, the slim cards and the floating shortcuts of the Windows
+// island (the open island's media part is mediaisland_player_windows.go's):
 //
-//	minimal bar   ( ◉ Midnight City                    ◎ )      what plays or a waiting card; the ring
+//	Pill's bar    ( ◉ Midnight City                    ◎ )      what plays or a waiting card; the ring
 //	any bar       ( 14:05 ◎ )   ( ◎ )   ( ━ )                    the time (island.showTime), the ring, or the plain bar
-//	open          (🔒 ☾ 🔔 ▢)  ( [art] Midnight City      ⏮ ⏯ ⏭  ◎ ⚙ )
-//	                           (       M83 · on Pixel 8              )
-//	                           (       ━━━━━━━━━━──────              )
-//	+ a card                   ( (⏱) Focus 2/4      24:13 [Pause][Stop] )   buttons inline when they fit
+//	open          (🔒 ☾ 🔔 ▢)  ( the player layout …          ◎ ⚙ )
+//	+ a card                   ( (⏱) Focus 2/4      24:13 [Pause][Stop] )   buttons inline when they fit (not Card)
 //
 // The battery ring (◎, islandbattery.go) has an arc per device; the mouse on it names them in the text column.
 // The shortcuts float in their own pill beside the island (left, or right when the screen's edge is too near):
 // drawn into the same layered window (mw.comp), their targets relative to the card's corner like the rest, so
 // hit-testing, hover and the leave delay work across both; the mouse on a shortcut names it in the text column.
+// They are round icons, or tiles with their names (island.shortcutStyle).
 
 // mediaTargetRect is the drawn rect of the first target with act.
 func mediaTargetRect(act string) (rect, bool) {
@@ -39,8 +35,8 @@ func mediaTargetRect(act string) (rect, bool) {
 	return rect{}, false
 }
 
-// mediaTarget draws a target's background into c (moved by dx, dy) and returns its label.
-func mediaTarget(c *pillCanvas, px []uint32, t miTarget, hot bool, lk islandLook, cardAcc uint32, now time.Time, dx, dy int32) label {
+// mediaTarget draws a target's background into c (moved by dx, dy) and returns its labels.
+func mediaTarget(c *pillCanvas, px []uint32, t miTarget, hot bool, lk islandLook, cardAcc uint32, now time.Time, dx, dy int32) []label {
 	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
 	r := rect{t.r.Left + dx, t.r.Top + dy, t.r.Right + dx, t.r.Bottom + dy}
 	bg, fg, font, glyph, spin := uint32(0), lk.fg, mfIcon, t.icon, false
@@ -83,7 +79,7 @@ func mediaTarget(c *pillCanvas, px []uint32, t miTarget, hot bool, lk islandLook
 		}
 	case tkShortcut:
 		font, bg = mfIconBig, lk.btn
-		if t.side { // the floating pill: only glyphs until hovered
+		if t.side && !t.tile { // the floating pill: only glyphs until hovered (tiles keep theirs)
 			bg = 0
 		}
 		if hot {
@@ -110,6 +106,9 @@ func mediaTarget(c *pillCanvas, px []uint32, t miTarget, hot bool, lk islandLook
 	if mw.busy == t.act {
 		bg, fg = mix(bg, lk.body0, 0.5), mix(fg, lk.body0, 0.45)
 	}
+	if t.tile {
+		return mediaTile(c, px, r, t, bg, fg, glyph, spin, hot, lk, now)
+	}
 	if bg != 0 {
 		c.fillRound(px, r, float64(r.Bottom-r.Top)/2, bg, false)
 	}
@@ -118,7 +117,7 @@ func mediaTarget(c *pillCanvas, px []uint32, t miTarget, hot bool, lk islandLook
 		turn := float64(now.UnixMilli()%900) / 900 * 2 * math.Pi
 		c.strokeArc(px, cx, cy, float64(r.Right-r.Left)/2-float64(s(2)), float64(s(2)), turn, 1.4*math.Pi, lk.accent, 1)
 	}
-	return label{font, fg, glyph, r, dtText | dtCenter}
+	return []label{{font, fg, glyph, r, dtText | dtCenter}}
 }
 
 // batteryColor is an arc's colour: charging green, low amber, very low red, else the text's.
@@ -151,13 +150,13 @@ func mediaRing(c *pillCanvas, px []uint32, r rect, lk islandLook) {
 }
 
 // mediaBarLayout draws the bar while it holds something (mediaBarSlim) and returns its labels, and the art's rect
-// when what plays shows (drawn by mediaRender): a minimal-type bar shows what plays or a waiting card; with
-// island.showTime the time; the battery ring at the right (alone: centred).
+// when what plays shows (drawn by mediaRender): the Pill shows what plays or a waiting card; with island.showTime
+// the time; the battery ring at the right (alone: centred).
 func mediaBarLayout(px []uint32, W, H int32, lk islandLook, now time.Time) ([]label, rect, bool) {
 	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
 	right := W - s(12)
 	t := mediaBarTime(now)
-	content := t != "" || mediaLayout() == LayoutMinimal && (mw.item != nil || len(mw.cards) > 0)
+	content := t != "" || mediaStyle().BarText && (mw.item != nil || len(mw.cards) > 0)
 	if mediaRingOn() {
 		d := H - 2*s(4)
 		r := rect{W - s(5) - d, (H - d) / 2, W - s(5), (H-d)/2 + d}
@@ -170,7 +169,7 @@ func mediaBarLayout(px []uint32, W, H int32, lk islandLook, now time.Time) ([]la
 	if t != "" { // the time, centred in what the ring leaves
 		return []label{{mfChip, lk.fg, t, rect{0, 0, right + s(12), H}, dtText | dtCenter}}, rect{}, false
 	}
-	if mediaLayout() != LayoutMinimal {
+	if !mediaStyle().BarText {
 		return nil, rect{}, false
 	}
 	it := mw.item
@@ -190,125 +189,6 @@ func mediaBarLayout(px []uint32, W, H int32, lk islandLook, now time.Time) ([]la
 		return []label{{mfChip, col, mediaName(it), rect{art.Right + s(8), 0, right, H}, dtText}}, art, true
 	}
 	return nil, rect{}, false
-}
-
-// mediaSlimLayout lays the open island's media part out (mSlimExpH from oy): the art, the text column, ⏮ ⏯ ⏭,
-// the battery ring and ⚙ at the right. It returns the art and the text column.
-func mediaSlimLayout(W, oy int32) (art, text rect) {
-	first := len(mw.targets)
-	defer func() { // laid out from 0; moved under the island card
-		for i := first; i < len(mw.targets); i++ {
-			t := &mw.targets[i]
-			t.r = rectDown(t.r, oy)
-			if t.hit.Right > t.hit.Left {
-				t.hit = rectDown(t.hit, oy)
-			}
-		}
-		art, text = rectDown(art, oy), rectDown(text, oy)
-	}()
-	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
-	it := mw.item
-	T := s(mSlimExpH)
-	pad, a := s(10), s(44)
-	art = rect{pad, (T - a) / 2, pad + a, (T-a)/2 + a}
-	x := W - s(8)
-	cw := s(26)
-	gear := rect{x - cw, (T - cw) / 2, x, (T-cw)/2 + cw}
-	mw.targets = append(mw.targets, miTarget{r: gear, hit: grow(gear, s(2), s(4)), act: actSettings, icon: mglyphGear, kind: tkQuiet})
-	x = gear.Left - s(6)
-	if mediaRingOn() {
-		d := s(mSlimRing)
-		r := rect{x - d, (T - d) / 2, x, (T-d)/2 + d}
-		mw.targets = append(mw.targets, miTarget{r: r, hit: grow(r, s(3), s(6)), act: actBattery, kind: tkOpen})
-		x = r.Left - s(12)
-	}
-	if it != nil {
-		add := func(act, icon string, size int32, kind tKind) {
-			r := rect{x - size, (T - size) / 2, x, (T-size)/2 + size}
-			mw.targets = append(mw.targets, miTarget{r: r, hit: grow(r, s(1), max(s(16)-size/2, 0)), act: act, icon: icon, kind: kind})
-			x -= size + s(2)
-		}
-		if it.CanNext {
-			add(model.MediaNext, mglyphNext, s(30), tkControl)
-		}
-		add(model.MediaPlayPause, playGlyph(it), s(34), tkPlay)
-		if it.CanPrev {
-			add(model.MediaPrevious, mglyphPrev, s(30), tkControl)
-		}
-	}
-	text = rect{art.Right + s(12), 0, x - s(10), T}
-	if it != nil {
-		mw.targets = append(mw.targets, miTarget{r: rect{art.Left, art.Top, max(text.Right, art.Right), art.Bottom}, act: actOpen})
-	}
-	return art, text
-}
-
-// mediaSlimText is the open island's text column: what plays (or the idle text) with its progress; the batteries
-// while the mouse is on the ring; a floating shortcut's name or how its run went.
-func mediaSlimText(px []uint32, text rect, oy int32, hoverAct string, lk islandLook, now time.Time) []label {
-	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
-	it := mw.item
-	idle := currentIslandIdle(now)
-	title, sub, subCol := idle.Title, idle.Sub, lk.sub
-	if it != nil {
-		title, sub = mediaName(it), mediaSub(it)
-		if mw.err != "" {
-			sub, subCol = mw.err, lk.bad
-		}
-	}
-	p, prog := mediaProgress(it, now)
-	if mediaFloatOn() {
-		hover := ""
-		if id, ok := strings.CutPrefix(hoverAct, actSc); ok {
-			hover = id
-		}
-		list := append(append([]IslandShortcut(nil), mw.row...), mw.more...)
-		t, sb, look := mw.sc.caption(now, list, hover)
-		if t == "" && hoverAct == actMore {
-			t, sb = strconv.Itoa(len(mw.more))+" more", "Click to pick one"
-		}
-		if t != "" {
-			title, sub, subCol, prog = t, sb, lk.sub, false
-			switch look {
-			case scArmed, scFailed:
-				subCol = lk.bad
-			case scOK:
-				subCol = lk.ok
-			}
-		}
-	}
-	if hoverAct == actBattery && len(mw.batts) > 0 { // a column per device: its name, and its level in its colour
-		var labels []label
-		cw := (text.Right - text.Left) / int32(len(mw.batts))
-		cy := (text.Top + text.Bottom) / 2
-		for i, bt := range mw.batts {
-			x := text.Left + int32(i)*cw
-			lvl := strconv.Itoa(bt.Level) + "%"
-			labels = append(labels, label{mfSmall, lk.sub, CleanDisplay(bt.Name, 16), rect{x, cy - s(18), x + cw - s(8), cy - s(2)}, dtText},
-				label{mfTitle, batteryColor(bt, lk), lvl, rect{x, cy - s(2), x + cw - s(8), cy + s(18)}, dtText})
-			if bt.Charging { // a bolt after the level
-				lx := x + mediaTextWidth(mfTitle, lvl) + s(3)
-				labels = append(labels, label{mfIcon, batteryColor(bt, lk), string(rune(islandGlyphDefault)), rect{lx, cy - s(1), lx + s(16), cy + s(18)}, dtText | dtCenter})
-			}
-		}
-		return labels
-	}
-	cy := (text.Top + text.Bottom) / 2
-	if !prog {
-		cy += s(3)
-	}
-	if sub == "" {
-		return []label{{mfTitle, lk.fg, title, text, dtText}}
-	}
-	if prog {
-		th := float64(s(3))
-		y := float64(cy+s(20)) - th/2
-		x0, x1 := float64(text.Left)+1, float64(text.Right)
-		mw.fillBar(px, x0, x1, y, th, lk.track)
-		mw.fillBar(px, x0, x0+(x1-x0)*p, y, th, lk.accent)
-	}
-	return []label{{mfTitle, lk.fg, title, rect{text.Left, cy - s(20), text.Right, cy - s(1)}, dtText},
-		{mfSub, subCol, sub, rect{text.Left, cy - s(1), text.Right, cy + s(15)}, dtText}}
 }
 
 // slimCardButtons are a slim card's button widths, and whether they fit inline at its right (else they get a row
@@ -346,7 +226,7 @@ func mediaSlimCardSection(px []uint32, W int32, lk islandLook, now time.Time) []
 	var labels []label
 	ic := rect{pad, (T - d) / 2, pad + d, (T-d)/2 + d}
 	mw.fillRound(px, ic, float64(d)/2, mix(mid, acc, 0.24), false)
-	labels = append(labels, label{mfIcon, acc, islandGlyph(cardIcon(c)), ic, dtText | dtCenter})
+	labels = append(labels, label{mfIcon, legibleOn(acc, lk.fg, 3, mix(mid, acc, 0.24)), islandGlyph(cardIcon(c)), ic, dtText | dtCenter})
 	right := W - pad
 	if more := cardMore(mw.cards); more != "" {
 		w := mediaTextWidth(mfSmall, more) + s(12)
@@ -408,16 +288,20 @@ func mediaSlimCardSection(px []uint32, W int32, lk islandLook, now time.Time) []
 }
 
 // mediaFloatLayout lays the floating shortcuts out: a pill beside the open island (mw.sideR, relative to the card's
-// corner), level with its first row, with Home's shortcuts and ⋯ as targets.
+// corner), level with its first row, with Home's shortcuts and ⋯ as targets (round icons, or tiles).
 func mediaFloatLayout(W, H int32) {
 	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
 	n := len(mw.row)
 	if len(mw.more) > 0 {
 		n++
 	}
-	btn, pad, gap := s(mFloatBtn), s(mFloatPad), s(mFloatGap)
-	sw, sh := 2*pad+int32(n)*btn+int32(n-1)*gap, s(mFloatH)
-	band := min(H, s(mSlimExpH))
+	tiles := mediaTilesOn()
+	btn, bh, pad, gap := s(mFloatBtn), s(mFloatBtn), s(mFloatPad), s(mFloatGap)
+	if tiles {
+		btn, bh, pad = s(scFloatTileW), s(scFloatTileH), s(6)
+	}
+	sw, sh := 2*pad+int32(n)*btn+int32(n-1)*gap, bh+2*pad
+	band := min(H, max(s(min(mediaPlayerH(), 64)), sh))
 	top := (band - sh) / 2
 	if !mediaTop() {
 		top = H - band + (band-sh)/2
@@ -429,8 +313,8 @@ func mediaFloatLayout(W, H int32) {
 	mw.sideR = rect{left, top, left + sw, top + sh}
 	for i := range n {
 		x := left + pad + int32(i)*(btn+gap)
-		r := rect{x, top + pad, x + btn, top + pad + btn}
-		t := miTarget{r: r, hit: grow(r, gap/2, pad), kind: tkShortcut, act: actMore, icon: mglyphMore, side: true}
+		r := rect{x, top + pad, x + btn, top + pad + bh}
+		t := miTarget{r: r, hit: grow(r, gap/2, pad), kind: tkShortcut, act: actMore, icon: mglyphMore, side: true, tile: tiles}
 		if i < len(mw.row) {
 			sc := mw.row[i]
 			t.act, t.icon, t.text = actSc+sc.ID, islandGlyph(sc.Icon), scLabel(sc)
@@ -465,6 +349,9 @@ func mediaSideRender(lk islandLook, now time.Time, ca float64) {
 	}
 	px := c.begin()
 	rad := float64(sh) / 2
+	if mediaTilesOn() { // tiles sit in a rounded box, not a capsule
+		rad = s(scTileRad + 6)
+	}
 	fw, fh := float64(sw), float64(sh)
 	c.fillRoundShade(px, rect{0, 0, sw, sh}, rad, func(x, y int32) uint32 {
 		return mix(lk.edge0, lk.edge1, float64(y)/fh)
@@ -476,8 +363,11 @@ func mediaSideRender(lk islandLook, now time.Time, ca float64) {
 	var labels []label
 	for ti, t := range mw.targets {
 		if t.side {
-			labels = append(labels, mediaTarget(c, px, t, ti == mw.hover, lk, lk.accent, now, -sr.Left, -sr.Top))
+			labels = append(labels, mediaTarget(c, px, t, ti == mw.hover, lk, lk.accent, now, -sr.Left, -sr.Top)...)
 		}
+	}
+	if labelSpy != nil {
+		labelSpy(c, px, labels)
 	}
 	procSetBkMode.Call(c.mem, 1) // TRANSPARENT
 	old, _, _ := procSelectObject.Call(c.mem, mw.fonts[mfTitle])

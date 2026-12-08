@@ -3,8 +3,10 @@
 package config
 
 import (
+	"fmt"
 	"runtime"
 	"slices"
+	"strconv"
 
 	"orbit/internal/platform"
 )
@@ -26,17 +28,160 @@ func (i Island) LayoutName() string {
 	return DefaultLayout
 }
 
-// Designs are the island's looks on Windows and the Mac (island.design, docs/SYNC.md 2f): twenty, the first three
-// the layouts' names. The island defines them (platform.IslandDesigns).
-var Designs = platform.IslandDesignIDs()
+// Designs are the twenty looks of 5.0's first builds (island.design, docs/SYNC.md 2f), the first three the layouts'
+// names. 5.0 reads a stored one as the nearest choices (platform.IslandLookOfDesign) and keeps writing the nearest
+// one for an older Orbit.
+var Designs = platform.LegacyIslandDesigns()
 
 // ValidDesign: id is one of Designs.
-func ValidDesign(id string) bool { return platform.ValidIslandDesign(id) }
+func ValidDesign(id string) bool { return slices.Contains(Designs, id) }
 
 // DesignName is the island's design: island.design when it is one, else the layout it had before designs (Windows:
-// a stored compact or classic layout), else the platform's default (the notch on the Mac, minimal elsewhere). The
-// Mac never used island.layout, so a stored one doesn't count there.
-func (i Island) DesignName() string { return i.designOn(runtime.GOOS, platform.DefaultIslandDesign) }
+// a stored compact or classic layout), else the platform's default before 5.0 (the notch on the Mac, minimal
+// elsewhere). The Mac never used island.layout, so a stored one doesn't count there.
+func (i Island) DesignName() string { return i.designOn(runtime.GOOS, defaultDesignOn(runtime.GOOS)) }
+
+// defaultDesignOn is the design an Orbit before the choices drew on goos without one stored.
+func defaultDesignOn(goos string) string {
+	if goos == "darwin" {
+		return "notch"
+	}
+	return platform.LayoutMinimal
+}
+
+// The look's choices (docs/SYNC.md 2f): the values island.rest, .player, .shortcutStyle, .background, .outline and
+// .corners take. The island defines them (platform.Island*). island.rest "hidden" is island.bar off.
+var (
+	Rests          = platform.IslandRests
+	Players        = platform.IslandPlayers
+	ShortcutStyles = platform.IslandShortcutStyles
+	Backgrounds    = platform.IslandBackgrounds
+	Outlines       = platform.IslandOutlines
+	CornerStyles   = platform.IslandCornerStyles
+)
+
+// ValidAccent: "" (Same as Orbit) or a colour "#rrggbb".
+func ValidAccent(s string) bool {
+	if s == "" {
+		return true
+	}
+	_, ok := parseAccent(s)
+	return ok
+}
+
+// parseAccent reads "#rrggbb" (either case).
+func parseAccent(s string) (uint32, bool) {
+	if len(s) != 7 || s[0] != '#' {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(s[1:], 16, 32)
+	return uint32(v), err == nil
+}
+
+// AccentHex is colour c as island.accent stores it ("#rrggbb", lower case; 0 = "").
+func AccentHex(c uint32) string {
+	if c == 0 {
+		return ""
+	}
+	return fmt.Sprintf("#%06x", c&0xFFFFFF)
+}
+
+// Look is the island's look as the islands draw it: the stored choices (fixLook keeps them all set), with
+// island.bar off as the Hidden rest shape.
+func (i Island) Look() platform.IslandLook {
+	l, ok := platform.IslandLookOfDesign(i.DesignName())
+	if !ok {
+		l = platform.DefaultIslandLook
+	}
+	l.Accent = 0
+	set := func(dst *string, v string, vals []string) {
+		if slices.Contains(vals, v) {
+			*dst = v
+		}
+	}
+	set(&l.Rest, i.Rest, Rests)
+	set(&l.Player, i.Player, Players)
+	set(&l.Background, i.Background, Backgrounds)
+	set(&l.Outline, i.Outline, Outlines)
+	set(&l.Corners, i.Corners, CornerStyles)
+	l.Tiles = i.ShortcutStyle == platform.ShortcutTiles
+	if c, ok := parseAccent(i.Accent); ok {
+		l.Accent = c
+	}
+	if !i.Bar || l.Rest == platform.RestHidden {
+		l.Rest = platform.RestHidden
+	}
+	return l
+}
+
+// SetLook stores look l's choices (Hidden: island.bar off, the shape kept for when it comes back; any other shape
+// turns the bar on), and the old design and layout nearest to it for an older Orbit.
+func (i *Island) SetLook(l platform.IslandLook) {
+	if l.Rest == platform.RestHidden {
+		i.Bar = false
+	} else {
+		i.Rest, i.Bar = l.Rest, true
+	}
+	i.Player, i.Background, i.Outline, i.Corners = l.Player, l.Background, l.Outline, l.Corners
+	i.ShortcutStyle = platform.ShortcutIcons
+	if l.Tiles {
+		i.ShortcutStyle = platform.ShortcutTiles
+	}
+	i.Accent = AccentHex(l.Accent)
+	i.followLook()
+}
+
+// followLook sets island.design and island.layout to the old ones nearest to the stored choices, which an older
+// Orbit reading the same config draws.
+func (i *Island) followLook() {
+	l := i.Look()
+	l.Rest = i.Rest
+	i.Design, i.Layout = platform.LegacyDesignOf(l), platform.LegacyLayoutOf(l)
+}
+
+// newLook is a new install's look: the Notch, showing (DefaultIslandLook).
+func (i *Island) newLook() {
+	i.SetLook(platform.DefaultIslandLook)
+}
+
+// fixLook fills in the look's choices of a config written before them (no island.rest) from its design, so the
+// island keeps its shape, layout and colours on update; on goos darwin it also stays hidden at rest on displays
+// without a notch, as it was (island.bar off: the Mac Island had nothing there). Unknown values become the
+// design's too. It reports whether anything changed.
+func (i *Island) fixLook(goos string) (changed bool) {
+	from, ok := platform.IslandLookOfDesign(i.DesignName())
+	if !ok {
+		from = platform.DefaultIslandLook
+	}
+	fresh := i.Rest == ""
+	if i.Rest == platform.RestHidden { // stored by hand: the bar off, the shape the design's
+		i.Rest, i.Bar, changed = from.Rest, false, true
+	}
+	fill := func(dst *string, vals []string, v string) {
+		if fresh || !slices.Contains(vals, *dst) {
+			*dst, changed = v, true
+		}
+	}
+	fill(&i.Rest, Rests, from.Rest)
+	fill(&i.Player, Players, from.Player)
+	fill(&i.Background, Backgrounds, from.Background)
+	fill(&i.Outline, Outlines, from.Outline)
+	fill(&i.Corners, CornerStyles, from.Corners)
+	fill(&i.ShortcutStyle, ShortcutStyles, platform.ShortcutIcons)
+	if fresh && i.Accent == "" {
+		i.Accent = AccentHex(from.Accent)
+	}
+	if !ValidAccent(i.Accent) {
+		i.Accent, changed = "", true
+	}
+	if a, ok := parseAccent(i.Accent); ok && AccentHex(a) != i.Accent {
+		i.Accent, changed = AccentHex(a), true
+	}
+	if fresh && goos == "darwin" {
+		i.Bar = false
+	}
+	return changed
+}
 
 // designOn is DesignName on the OS goos, whose default design is def.
 func (i Island) designOn(goos, def string) string {
