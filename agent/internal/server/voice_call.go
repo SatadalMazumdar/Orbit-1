@@ -197,12 +197,12 @@ func callHolders(users []audio.MicUser) []string {
 func (v *voiceState) callStep(now time.Time, apps []string) {
 	m := &v.meet
 	r := v.meetNow()
-	paused := v.s.paused()
+	paused, gaming := v.s.paused(), v.s.gameOn()
 	m.mu.Lock()
 	m.call.see(now, apps)
 	fresh, on := m.call.fresh(), m.call.inCall()
 	ask := m.call.ask
-	if ask != nil && (!now.Before(ask.until) || r != nil || paused) { // over: in time, a meeting is on, or paused
+	if ask != nil && (!now.Before(ask.until) || r != nil || paused || gaming) { // over: in time, a meeting is on, paused, gaming
 		m.call.ask = nil
 	} else {
 		ask = nil
@@ -219,6 +219,10 @@ func (v *voiceState) callStep(now time.Time, apps []string) {
 	case fresh == "" || paused || mode == config.MeetAutoOff: // paused: it may start once Orbit isn't
 	case r != nil: // already listened to (started by hand): it stays as it is
 		v.callHandled()
+	case gaming: // neither offered nor started, then or later; the island says why once (gaming.go)
+		v.callHandled()
+		logf("voice: a %s call: not offered in gaming mode", fresh)
+		v.s.gameSay(gameMeetText, false)
 	case mode == config.MeetAutoAsk:
 		v.callHandled()
 		v.callOffer(now, fresh)

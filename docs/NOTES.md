@@ -189,6 +189,22 @@ agents may show things:
 - **Gaming mode**: by hand ("On for 3 h", at most 12 h; Turn off ends it) or by itself while a full-screen game or
   app runs on this PC ("Gaming mode during full-screen games", Windows: `SHQueryUserNotificationState` busy or
   Direct3D full screen; looked at again every minute). Hushed like a quiet time; only a priority call rings.
+  It also makes Orbit as small as it can be while you play (`agent/internal/server/gaming.go`; looked at on every
+  config change and every 10 s): **meetings are off** (the call detector offers and starts none; the meeting
+  shortcuts, the quick launcher's hotkey, "Orbit, start meeting", Settings and `POST /api/voice/meeting…` start none,
+  409 "Gaming mode: meetings are off"; the island says so once). A meeting that is on when gaming mode is switched on
+  **by hand** stops the normal way (a recording is saved and its notes written; the island says "Gaming mode: meeting
+  ended"); one that is on when **a full-screen game** turns it on is left alone, so a game starting never throws away
+  a recording, and runs until it ends as usual. **Voice rests**: the listener stops, so the speech models (light and
+  the heavy one) and the voice detector are unloaded and the microphone is let go; Claude Code (Ask Claude) and the
+  natural voice end, so voice commands, Ask Claude by voice and reading aloud are off (Settings → Voice commands says
+  "Off in gaming mode"). A meeting left alone keeps them until it ends. The hidden tray flyout and quick launcher
+  (Windows) free their web views at once instead of after 10 minutes, the phones' photo thumbnails kept for the
+  dashboard are dropped, and the freed memory goes back to Windows (`debug.FreeOSMemory`, then
+  `SetProcessWorkingSetSize(-1, -1)` on Orbit's own process; nothing is done to the game or any other program). When
+  gaming mode ends voice comes back by itself as config `voice` says (the same model); nothing about it is written to
+  config, so a restart or crash in gaming mode starts in the same state. Calls and messages from phones, priority calls,
+  phone actions and screen control work as before.
 - **Priority calls get through quiet time** (on by default): off = in quiet hours, a pause or gaming mode nothing
   rings, not even a priority call (409 "…not even priority ones").
 - **Muted agents**: a list of names (at most 32, 64 characters each, compared without case). An agent is muted when

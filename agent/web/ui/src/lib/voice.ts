@@ -9,6 +9,7 @@ export interface VoiceHeard { heard: string; intent: string; result: string; ok:
 export interface VoiceStatus {
   supported: boolean; installed: boolean; installing: boolean; progress?: number; listening: boolean;
   micMissing?: boolean; error?: string; last?: VoiceHeard; recent?: VoiceHeard[];
+  gaming?: boolean; // off for gaming mode until it ends
 }
 export interface VoiceCustom { phrase: string; target: string; label?: string; learned?: boolean }
 export interface VoiceTarget { id: string; label: string }
@@ -127,6 +128,7 @@ export function statusLine(v: VoiceSettings | null): { text: string; tone: '' | 
   if (s.error) return { text: s.error, tone: 'err' };
   if (!s.installed) return { text: `Needs a one-time ${mb(v.downloadBytes)} download. Recognition then runs offline.`, tone: '' };
   if (!v.enabled) return { text: 'Off', tone: '' };
+  if (s.gaming) return { text: 'Off in gaming mode. Orbit listens again when it ends.', tone: '' };
   if (s.micMissing) return { text: `${v.micName || 'The microphone'} isn’t connected. Orbit listens again when it is.`, tone: 'err' };
   if (s.listening) return { text: `Listening on ${v.micName || 'the microphone'}`, tone: 'ok' };
   return { text: 'Starting…', tone: '' };

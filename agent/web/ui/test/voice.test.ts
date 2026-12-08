@@ -37,6 +37,7 @@ describe('voice', () => {
     expect(statusLine(base({}, { installing: true, progress: 0.42 })).text).toContain('42%');
     expect(statusLine(base({ enabled: true, micName: 'Desk mic' }, { listening: true }))).toEqual({ text: 'Listening on Desk mic', tone: 'ok' });
     expect(statusLine(base({ enabled: true, micName: 'Desk mic' }, { micMissing: true })).tone).toBe('err');
+    expect(statusLine(base({ enabled: true }, { gaming: true })).text).toBe('Off in gaming mode. Orbit listens again when it ends.');
     expect(statusLine(base()).text).toBe('Off');
   });
   it('says whether Claude Code is there', () => {

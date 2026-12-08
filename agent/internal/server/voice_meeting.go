@@ -30,7 +30,8 @@ import (
 //
 // Never on after a restart: it is started by hand, or when a call app holds the microphone (voice_call.go: by
 // itself, or when its offer is taken), and stops when asked (or cancelled on the island), when the call that started it ends, after 10
-// minutes without speech, after 3 hours, when voice is turned off, when Orbit pauses and when Orbit stops. The
+// minutes without speech, after 3 hours, when voice is turned off, when Orbit pauses, when gaming mode is switched on
+// by hand (none starts in gaming mode: gaming.go) and when Orbit stops. The
 // transcript is in memory only (unless the meeting is recorded, PROTOCOL 49.9: voice_record.go): never written to disk
 // and never logged (the log says that a meeting started or stopped and how many lines it had); a stopped meeting's
 // transcript is dropped. Its words leave the PC only when the owner asks for an answer, and then only the excerpt sent
@@ -177,6 +178,10 @@ func (v *voiceState) meetBeginRec(call string, record bool) error {
 		m.mu.Unlock()
 		return nil
 	}
+	if v.s.gameOn() { // gaming.go
+		m.mu.Unlock()
+		return errGaming
+	}
 	m.busy = true
 	m.mu.Unlock()
 	r, err := v.meetOpen(c.Voice)
@@ -267,6 +272,7 @@ func (v *voiceState) meetStop(why string) bool {
 	r.t, r.sent = voice.Transcript{}, nil
 	r.mu.Unlock()
 	v.s.pushTimerPill()
+	voicePoke(v.changed) // in gaming mode the listener a meeting kept can go now (gaming.go)
 	text, how := "Meeting ended", nonEmpty(why, "stopped")
 	switch why {
 	case voice.MeetQuietStop:

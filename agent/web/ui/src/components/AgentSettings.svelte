@@ -105,8 +105,8 @@
       pauseText="The same, once: for an hour or until morning." />
     <div class="row" id="s-n-quiet-priority" class:off={!ag.calls || !ag.priority}><Icon name="alert" /><span class="grow">Priority calls get through quiet time<small>During quiet hours, a pause or gaming mode, agent calls still ring. Off: nothing rings until quiet time ends.</small>{#if !(ag.calls && ag.priority)}<small>Turn on “Ring through Silent” first.</small>{/if}</span>
       <button type="button" class="switch" role="switch" aria-checked={ag.calls && ag.priority && ag.quietPriority} aria-label="Priority calls get through quiet time" disabled={agBusy || !ag.calls || !ag.priority} onclick={() => ag && setAgent({ quietPriority: !ag.quietPriority }, ag.quietPriority ? 'Nothing rings in quiet time' : 'Agent calls ring in quiet time')}></button></div>
-    <!-- gaming mode (docs/NOTES.md 6): agents stay quiet, only priority calls ring -->
-    <div class="row" id="s-n-gaming"><Icon name="gamepad" /><span class="grow">Gaming mode<small>Agents show nothing and normal calls don’t ring. Messages wait in the Agent inbox. {ag.quietPriority && ag.priority ? 'Priority calls still ring.' : 'Nothing rings.'}</small>
+    <!-- gaming mode (docs/NOTES.md 6): agents stay quiet, only priority calls ring; meetings and voice are off -->
+    <div class="row" id="s-n-gaming"><Icon name="gamepad" /><span class="grow">Gaming mode<small>Agents show nothing and normal calls don’t ring. Messages wait in the Agent inbox. {ag.quietPriority && ag.priority ? 'Priority calls still ring.' : 'Nothing rings.'}</small><small>Meetings, voice commands and reading aloud are off, so Orbit uses as little memory as it can.</small>
       {#if ag.gaming.on && ag.gaming.until}<small>On until {hm(ag.gaming.until)}.</small>{:else if ag.gamingNow}<small>On now: a full-screen game is running.</small>{/if}</span>
       {#if ag.gaming.on}
         <button type="button" class="btn sm press" disabled={agBusy} onclick={() => setAgent({ gaming: { on: false } }, 'Gaming mode off')}>Turn off</button>

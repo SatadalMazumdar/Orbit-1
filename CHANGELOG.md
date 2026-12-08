@@ -51,6 +51,8 @@ its changes, listed under 4.9.1 below, reach you in 5.0.0 too.
 - **A calmer Android Home.** Home is the “Good morning” glance, in two views: a simple one, and one with your
   devices as rings. Battery rings fill and move. The swipe between two home pages is gone.
 - **Pin gaming mode as a shortcut**, on the PC and on the phone.
+- **Gaming mode keeps Orbit small.** No meetings start, and voice commands rest: the speech models are unloaded and
+  the microphone is let go until gaming mode ends. A meeting already running when a game starts carries on.
 - **Orbit without Tailscale at home.** PCs now pair and talk to each other over your home network too: type the
   longer code another PC shows. Both PCs check each other’s key, so other devices on the Wi-Fi can’t get in. The PC
   lists your home networks in *Settings → Connections* (rename, remove), and setup asks “Is this your home network?”

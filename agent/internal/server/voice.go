@@ -118,6 +118,7 @@ type voiceStatus struct {
 	Progress   float64      `json:"progress,omitempty"` // 0..1 while installing
 	Listening  bool         `json:"listening"`
 	MicMissing bool         `json:"micMissing,omitempty"` // the chosen microphone isn't connected
+	Gaming     bool         `json:"gaming,omitempty"`     // off for gaming mode until it ends (gaming.go)
 	Error      string       `json:"error,omitempty"`
 	Last       *voiceHeard  `json:"last,omitempty"`
 	Recent     []voiceHeard `json:"recent,omitempty"` // the last few things said to Orbit, newest first
@@ -168,9 +169,11 @@ func voicePoke(ch chan struct{}) {
 }
 
 func (v *voiceState) status() voiceStatus {
+	rest := v.gameRest()
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	st := v.st
+	st.Gaming = rest
 	st.Supported = voice.Supported()
 	if !st.Installing {
 		st.Installed = voice.Installed(voiceDir())
@@ -259,14 +262,18 @@ func (v *voiceState) manage(ctx context.Context) {
 	for {
 		c := v.s.cfg.Get().Voice
 		key := c.Key()
+		rest := v.gameRest() // gaming mode: nothing listens or stays loaded (gaming.go)
 		switch {
-		case key != "" && !voice.Installed(voiceDir()):
+		case key != "" && (rest || !voice.Installed(voiceDir())):
 			key = ""
 		case key != "" && c.Heavy() && heavyInstalled(c.Speech()): // the chosen model was installed: the listener loads it
 			key += "\x00installed"
 		}
 		if key != cur {
 			stop()
+			if rest {
+				v.gameFree()
+			}
 			cur, stop = key, func() {}
 			if key != "" {
 				lctx, cancel := context.WithCancel(ctx)

@@ -587,6 +587,7 @@ func (s *Server) Start(addr string) error {
 		go s.watchRules(ctx)   // smart triggers, PROTOCOL 26 (rules.go)
 		go s.watchPrivacy(ctx) // privacy mode and the pause, PROTOCOL 48 (privacy.go)
 		s.startVoice(ctx)      // voice commands, PROTOCOL 49 (voice.go)
+		go s.watchGaming(ctx)  // what gaming mode turns off (gaming.go)
 		go s.watchVault(ctx)   // Orbit Notes sync, docs/NOTES.md 4 (vault_sync.go)
 		dropUpdateStore()      // the old self-update store (update.go was removed in 4.7): nothing reads it any more
 		// resumed receives and the offline queue, PROTOCOL 43 (transfers.go)

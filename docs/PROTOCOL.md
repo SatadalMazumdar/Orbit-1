@@ -623,6 +623,12 @@ since they only change Orbit's own setting): gaming mode (docs/NOTES.md 6, `agen
 ends only the hand-set time; while `auto` is on, a full-screen game still turns it on. Permission: `power`, like keep
 awake and power saver. `Status.gaming` (bool, on right now) and `Status.gamingUntil` (RFC3339, only while it is on by
 hand) → Device `gaming` / `gamingUntil`; `gaming` without `gamingUntil` = on because a full-screen game runs.
+- What it turns off on that PC besides the agents (docs/NOTES.md 6, `agent/internal/server/gaming.go`): meetings
+  (none starts, 49.8; a meeting on when it is switched on by hand stops the normal way and its recording is saved, one
+  on when a full-screen game turns it on is left alone until it ends) and voice (49.2: the speech models, the voice
+  detector, the natural voice and Claude Code are freed, the microphone is let go); hidden web views and the photo
+  thumbnails are freed and the memory given back to the system. Everything comes back when it ends. Phones' calls,
+  messages, priority calls and actions are unchanged.
 - Clients: a toggle, never a grid tile. Dashboard: built-in shortcut `gaming` for this PC (Home's shortcuts, the
   island runs it by the same id, SYNC.md 2b), and the quick launcher. Android: the client-side pin
   `dev:gaming:<pcId>` (Shortcuts "+" sheet, launcher shortcuts) sends `gaming_off` when it is on by hand, else
@@ -3601,7 +3607,10 @@ instructions, record, askOff, consent, keepDays}}` (`model`: 49.1; `meeting`: 49
 `auto` ask, recording off). All of `voice` is off in a fresh config, and so are asking Claude, meetings and recording. `mic` is a WASAPI capture endpoint
 id (on a Mac a Core Audio device's, recorded through an Audio Queue) and is required to turn voice on: only that microphone is captured (16 kHz mono PCM16, `audio.StartCapture`). A
 missing microphone is retried every 5 s; Orbit never falls back to the default device, so earbuds or a headset that
-connect don't start it listening elsewhere.
+connect don't start it listening elsewhere. In gaming mode (18.1, docs/NOTES.md 6) nothing listens: the listener stops
+and the speech models, the voice detector, the natural voice and Claude Code are freed (a meeting left on keeps them
+until it ends); `GET /api/voice` `status.gaming` is true meanwhile, and the listener starts again by itself when
+gaming mode ends.
 
 The loop (`voice.Session`), counted in samples so the same audio always gives the same result:
 
@@ -3849,7 +3858,8 @@ setting on, when a call starts (below).
 **Starting and stopping.** "Orbit, start meeting" (also "start the meeting", "meeting mode on"), Settings' *Listen to
 this meeting* switch, or `POST /api/voice/meeting {on:true}`; "Orbit, stop meeting" ("end meeting", "meeting mode
 off", "stop the meeting", "end the meeting"), the switch, or `{on:false}`. It needs voice commands on (409 "Turn on
-voice commands first") and Orbit not paused. It stops by itself after 10 minutes in which neither source heard speech
+voice commands first"), Orbit not paused and gaming mode off (409 "Gaming mode: meetings are off": no way of starting
+one works then, a call isn't offered, and the quick launcher's hotkey doesn't answer; 18.1). It stops by itself after 10 minutes in which neither source heard speech
 ("Meeting ended: no one spoke for 10 minutes") and after 3 hours ("Meeting ended after 3 hours"), and also when voice
 is turned off, when Orbit pauses (PROTOCOL 48) and when Orbit stops. While it's on the island keeps a steady pill
 `{icon:"mic", text:"Meeting", accent:"live", steady:true}` in the timer pill's place (it wins over a timer's pill and

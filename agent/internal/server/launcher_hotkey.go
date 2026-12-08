@@ -10,8 +10,8 @@ import "time"
 // the answer shows on the island; the launcher doesn't open. A second press within hotkeyTwice opens the launcher (the
 // answer asked for goes on), and so does each press within hotkeyTwice of the one before, so a third closes it again.
 // While a call is offered with "Meeting detected" (voice_call.go, callAskFor) a press starts its meeting instead, as
-// Start does, and the same two quick presses open the launcher. With no meeting and no offer, or the setting off,
-// every press opens the launcher as always.
+// Start does, and the same two quick presses open the launcher. With no meeting and no offer, the setting off, or in
+// gaming mode (gaming.go), every press opens the launcher as always.
 
 const hotkeyTwice = 2 * time.Second
 
@@ -28,7 +28,7 @@ type hotkeyState struct {
 // the launcher.
 func (s *Server) LauncherHotkey() bool {
 	v := s.voice()
-	if !s.cfg.Get().Voice.Meeting.HotkeyOn() {
+	if !s.cfg.Get().Voice.Meeting.HotkeyOn() || s.gameOn() { // gaming mode: never for a meeting (gaming.go)
 		return false
 	}
 	on := v.meetOn()
