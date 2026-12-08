@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -73,9 +74,13 @@ func init() {
 // ---- state ---------------------------------------------------------------------------------------------------
 
 type mirrorState struct {
-	mu   sync.Mutex
-	byID map[string]*mirror // phone device id → its running mirror (one per phone)
-	ver  map[string]string  // adb path → its version
+	mu      sync.Mutex
+	byID    map[string]*mirror            // phone device id → its running mirror (one per phone)
+	ver     map[string]string             // adb path → its version
+	wins    map[string]map[string]*mirror // phone device id → window id → its app window's stream (mirror_window.go)
+	helpers map[string]*mirror            // phone device id → an injector kept a short while for apps and icons
+	apps    map[string]appsCache          // phone device id → its app list, a few minutes
+	icons   map[string]*iconCache         // phone device id → its apps' icons, a few minutes
 }
 
 // mirror is one phone's running mirror: the stream's lifetime and the injector's stdin.
@@ -95,10 +100,18 @@ type mirror struct {
 	qMu     sync.Mutex  // one question to the injector at a time (mirror_apps.go)
 	replies chan string // the injector's answer lines (app, launched, exists, …); dropped when nobody asks
 	pushMu  sync.Mutex  // one file onto the phone at a time (a free name, then the copy)
-	iconMu  sync.Mutex
-	icons   map[string][]byte // package → its PNG (nil = it has none), while the mirror lives
 
 	framed atomic.Bool // the running capture takes `capture …` lines through the injector
+
+	// An app window (mirror_window.go): win is its id ("" = the phone's screen or a helper).
+	win        string
+	apk        string       // the Orbit app on the phone, when known (the injector needn't look it up)
+	winMu      sync.Mutex   //
+	ws         winState     // its app, display and size
+	injActive  atomic.Int32 // injectors running for it (0 or 1)
+	injDisplay atomic.Int32 // the display the running injector works on
+	cleanup    func()       // run when it ends, before the next viewer of the same window starts
+	used       atomic.Int64 // a helper: when it last answered (UnixNano)
 }
 
 func (s *Server) adbClient() adb.Client {
@@ -162,18 +175,27 @@ func (s *Server) endMirror(m *mirror) {
 	m.cancel()
 	m.setInput(nil, "the mirror ended")
 	m.wg.Wait()
+	if m.cleanup != nil {
+		m.cleanup()
+	}
 	ms := &s.ext().mirror
 	ms.mu.Lock()
 	if ms.byID[m.dev] == m {
 		delete(ms.byID, m.dev)
 	}
+	if m.win != "" && ms.wins[m.dev][m.win] == m {
+		delete(ms.wins[m.dev], m.win)
+	}
 	ms.mu.Unlock()
 	close(m.done)
 }
 
-// stopMirror ends the phone's mirror, if any (DELETE …/adb).
+// stopMirror ends the phone's mirror and app windows, if any (DELETE …/adb).
 func (s *Server) stopMirror(dev string) {
-	if m := s.mirrorOf(dev); m != nil {
+	for _, m := range append(s.windowsOf(dev), s.mirrorOf(dev)) {
+		if m == nil {
+			continue
+		}
 		m.cancel()
 		select {
 		case <-m.done:
@@ -281,6 +303,8 @@ type adbStatus struct {
 	Host      string `json:"host"`
 	Mirroring bool   `json:"mirroring"`
 	Error     string `json:"error,omitempty"`
+
+	Windows []adbWindow `json:"windows"` // open app windows (mirror_window.go)
 }
 
 // getAdb: is adb here, which endpoint is remembered and is it connected (a remembered one not listed is
@@ -291,7 +315,7 @@ func (s *Server) getAdb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := s.adbClient()
-	st := adbStatus{Adb: c.Path, Serial: s.cfg.Get().Adb[d.ID], Host: phoneHost(d), Mirroring: s.mirrorOf(d.ID) != nil}
+	st := adbStatus{Adb: c.Path, Serial: s.cfg.Get().Adb[d.ID], Host: phoneHost(d), Mirroring: s.mirrorOf(d.ID) != nil, Windows: s.windowList(d.ID)}
 	if c.Path != "" {
 		st.Version = s.adbVersion(r.Context(), c)
 		if st.Serial != "" {
@@ -711,9 +735,8 @@ func injectorLines(evs []mirrorEvent) ([]string, error) {
 }
 
 func (s *Server) mirrorInput(w http.ResponseWriter, r *http.Request) {
-	m := s.mirrorOf(r.PathValue("id"))
-	if m == nil {
-		writeErr(w, http.StatusConflict, "the phone's screen isn't open")
+	m, found := s.mirrorTarget(w, r)
+	if !found {
 		return
 	}
 	var in struct {
@@ -741,9 +764,8 @@ func (s *Server) mirrorInput(w http.ResponseWriter, r *http.Request) {
 // mirrorKeyFrame: POST …/mirror/key — the viewer dropped pictures (its decoder fell behind) and needs a key frame.
 // Orbit's framed capture makes one at once; with screenrecord the next one comes with its own key frame interval.
 func (s *Server) mirrorKeyFrame(w http.ResponseWriter, r *http.Request) {
-	m := s.mirrorOf(r.PathValue("id"))
-	if m == nil {
-		writeErr(w, http.StatusConflict, "the phone's screen isn't open")
+	m, found := s.mirrorTarget(w, r)
+	if !found {
 		return
 	}
 	sent := m.framed.Load() && m.send([]string{"capture key"}) == nil
@@ -835,7 +857,10 @@ func (m *mirror) runInjector(c adb.Client) {
 		m.setInput(nil, why)
 		m.emit(injEvent{kind: "gone", msg: why})
 	}
-	apk, err := c.PackagePath(m.ctx, m.serial)
+	apk, err := m.apk, error(nil)
+	if apk == "" {
+		apk, err = c.PackagePath(m.ctx, m.serial)
+	}
 	if err != nil {
 		if m.ctx.Err() != nil {
 			return
@@ -847,7 +872,7 @@ func (m *mirror) runInjector(c adb.Client) {
 		}
 		return
 	}
-	cmd, err := c.Injector(m.ctx, m.serial, apk)
+	cmd, err := c.Injector(m.ctx, m.serial, apk, int(m.injDisplay.Load()))
 	if err != nil {
 		gone("input isn't available: " + err.Error())
 		return
@@ -932,24 +957,19 @@ func intParam(v string, def, lo, hi int) int {
 	return min(max(n, lo), hi)
 }
 
-func (s *Server) mirrorStream(w http.ResponseWriter, r *http.Request) {
-	d, found := s.adbPhone(w, r)
-	if !found {
-		return
-	}
+// adbConnected: adb and the phone's connected serial (connected again when adb forgot it), else why not (409).
+func (s *Server) adbConnected(ctx context.Context, d model.Device) (adb.Client, string, string) {
 	serial := s.cfg.Get().Adb[d.ID]
 	c := s.adbClient()
 	switch {
 	case c.Path == "":
-		writeErr(w, http.StatusConflict, "adb isn't on this PC — install Android platform-tools")
-		return
+		return c, "", "adb isn't on this PC — install Android platform-tools"
 	case serial == "":
-		writeErr(w, http.StatusConflict, "not connected — set up Wireless debugging first")
-		return
+		return c, "", "not connected — set up Wireless debugging first"
 	}
-	state, err := c.State(r.Context(), serial)
+	state, err := c.State(ctx, serial)
 	if err == nil && state == "" {
-		serial, state, err = s.adbReconnect(r.Context(), d, c, serial)
+		serial, state, err = s.adbReconnect(ctx, d, c, serial)
 	}
 	if err != nil || state != "device" {
 		msg := "not connected — check Wireless debugging on the phone"
@@ -960,14 +980,30 @@ func (s *Server) mirrorStream(w http.ResponseWriter, r *http.Request) {
 		} else if err != nil {
 			msg = "adb: " + err.Error()
 		}
-		writeErr(w, http.StatusConflict, msg)
+		return c, "", msg
+	}
+	return c, serial, ""
+}
+
+func (s *Server) mirrorStream(w http.ResponseWriter, r *http.Request) {
+	d, found := s.adbPhone(w, r)
+	if !found {
+		return
+	}
+	q := r.URL.Query()
+	if q.Has("win") || q.Has("app") { // a phone app in a window of its own (mirror_window.go)
+		s.windowStream(w, r, d)
+		return
+	}
+	c, serial, why := s.adbConnected(r.Context(), d)
+	if why != "" {
+		writeErr(w, http.StatusConflict, why)
 		return
 	}
 	if home := s.adbHome(r.Context(), d, c, serial); home != "" {
 		logf("mirror: %s is on this network: streaming over Wi-Fi, not Tailscale", nameOrID(d))
 		serial = home
 	}
-	q := r.URL.Query()
 	m := s.startMirror(r.Context(), d.ID, serial)
 	defer s.endMirror(m)
 	rc := http.NewResponseController(w)
@@ -1052,6 +1088,48 @@ type mirrorRun struct {
 	secQueue time.Duration  // the longest queueing delay this second
 	secAbs   int64          // capture → arrival this second by the two wall clocks, ms (-1 = not known)
 	rateSent int            // the capture's bitrate as far as this side knows
+
+	pending *mirrorRec // started before the stream's first byte (an app window): record takes it
+}
+
+// mirrorRec is one run of the recorder on the phone, read into pieces.
+type mirrorRec struct {
+	cmd    *exec.Cmd
+	cancel context.CancelFunc
+	pieces chan mirrorPiece
+	stderr *capBuf
+	early  []mirrorPiece // packets read before record took it over
+}
+
+// startRecorder starts the recorder with r.opts and reads its stdout.
+func (r *mirrorRun) startRecorder(ctx context.Context) (*mirrorRec, error) {
+	rctx, cancel := context.WithCancel(ctx)
+	cmd, err := r.c.ScreenRecord(rctx, r.m.serial, r.opts)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	rec := &mirrorRec{cmd: cmd, cancel: cancel, pieces: make(chan mirrorPiece, 16), stderr: &capBuf{}}
+	cmd.Stderr = rec.stderr
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return nil, err
+	}
+	go readRecorder(rctx, stdout, r.opts.Framed, rec.pieces)
+	return rec, nil
+}
+
+// stop ends the recorder and waits for it.
+func (rec *mirrorRec) stop() {
+	rec.cancel()
+	for range rec.pieces {
+	}
+	rec.cmd.Wait()
 }
 
 type recEnd int
@@ -1146,6 +1224,9 @@ func (r *mirrorRun) tick(now time.Time) (alive, stalled bool) {
 		}
 		if !r.input && r.why != "" {
 			v["why"] = r.why
+		}
+		if r.m.win != "" {
+			v["win"], v["display"] = r.m.win, r.m.window().display
 		}
 		if r.framed {
 			v["mode"], v["rate"], v["queue"] = "framed", r.rate.kbps, r.secQueue.Milliseconds()
@@ -1366,6 +1447,11 @@ func (r *mirrorRun) reconnect(ctx context.Context, stale bool) bool {
 		return ctx.Err() == nil
 	}
 	r.rate.base = offsetMin{} // a new connection may take another path: its empty-link delay is measured again
+	// an app window: its capture starts again on a new display, and input follows it there
+	if r.m.win != "" {
+		r.c.StopWindow(ctx, r.m.serial, r.m.win)
+		return ctx.Err() == nil
+	}
 	r.c.StopRecorder(ctx, r.m.serial)
 	for t := time.Now(); !r.m.inputIdle() && time.Since(t) < 3*time.Second; { // the old injector goes with the old connection
 		if !r.wait(ctx, 100*time.Millisecond) {
@@ -1427,37 +1513,31 @@ func readRecorder(ctx context.Context, stdout io.Reader, framed bool, out chan<-
 // record runs the recorder once and streams what it sends: a config (from the SPS) before the first key frame,
 // then frames. It returns how it ended, the pictures sent and (when none) the start of its output.
 func (r *mirrorRun) record(ctx context.Context) (end recEnd, frames int, head string) {
-	rctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	cmd, err := r.c.ScreenRecord(rctx, r.m.serial, r.opts)
-	if err != nil {
-		return recExited, 0, err.Error()
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return recExited, 0, err.Error()
-	}
-	var stderr capBuf
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		return recExited, 0, err.Error()
-	}
-	pieces := make(chan mirrorPiece, 16)
-	go readRecorder(rctx, stdout, r.opts.Framed, pieces)
-	defer func() {
-		cancel()
-		for range pieces {
+	rec := r.pending
+	r.pending = nil
+	if rec == nil {
+		var err error
+		if rec, err = r.startRecorder(ctx); err != nil {
+			return recExited, 0, err.Error()
 		}
-		cmd.Wait()
+	}
+	pieces := rec.pieces
+	defer func() {
+		rec.stop()
 		r.m.framed.Store(false)
 		if frames == 0 {
-			head += stderr.String()
+			head += rec.stderr.String()
 		}
 	}()
 	var sp adb.Splitter
 	var raw []byte // the first bytes, for the message when nothing decodable came
 	r.sps, r.framed, r.framer, r.phone, r.stalled = nil, false, adb.Framer{}, nil, false
 	r.lastPkt = time.Now()
+	for _, p := range rec.early {
+		if !r.packet(*p.pkt, &frames) {
+			return recGone, frames, ""
+		}
+	}
 	idle := time.NewTimer(time.Hour)
 	defer idle.Stop()
 	tk := time.NewTicker(mirrorTick)
@@ -1573,6 +1653,9 @@ func (r *mirrorRun) packet(p adb.Packet, frames *int) bool {
 			}
 			delete(v, "wall")
 			delete(v, "mono")
+			if r.m.win != "" {
+				return r.windowInfo(v)
+			}
 			r.phone = v
 		}
 	}

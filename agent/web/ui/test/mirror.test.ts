@@ -2,7 +2,7 @@
 // A phone's screen over adb (PROTOCOL 24): setup state, event mapping, shortcuts, sizing; the mirror:<device> pin.
 import { describe, expect, test } from 'vitest';
 import {
-  MIRROR_SHORTCUTS, actEvent, adbStatus, buttonAction, mirrorInfo, mirrorKey, mirrorQuery, mirrorQueue, mirrorShortcut, parseCode, parsePort,
+  APP_SHORTCUTS, MIRROR_SHORTCUTS, actEvent, adbStatus, appButton, appShortcut, buttonAction, mirrorInfo, mirrorKey, mirrorQuery, mirrorQueue, mirrorShortcut, parseCode, parsePort,
   phoneWindow, setupStep, splitText, statsLines, streamMax, touchAt, wheelNotches, phoneApps, appList, appLetter, pushPlan, fmtSize, pushLine, MAX_PUSH,
 } from '../src/screen/mirror';
 import { noteRecent } from '../src/screen/phoneapps.svelte';
@@ -242,5 +242,20 @@ describe('files dropped on the phone', () => {
     expect(pushLine('photo.jpg', 12 * 1024 ** 2, 26 * 1024 ** 2)).toBe('photo.jpg · 46% · 12 MB of 26 MB');
     expect(pushLine('photo.jpg', 5, 5, 2, 3)).toBe('2/3 · photo.jpg · Saving on the phone…');
     expect(pushLine('x', 0, 0)).toBe('x · 0% · 0 B of 0 B');
+  });
+});
+
+describe('a phone app window’s input', () => {
+  test('left = a finger, right and the mouse’s back button = Back, no Home', () => {
+    expect([0, 1, 2, 3, 4].map(appButton)).toEqual(['touch', null, 'back', 'back', null]);
+  });
+  test('Ctrl+Alt shortcuts: Back, volume, sound, phone screen, close; no Home, Recents, Power, rotate', () => {
+    const ev = (code: string) => ({ code, ctrlKey: true, altKey: true, shiftKey: false, metaKey: false, getModifierState: () => false });
+    expect(appShortcut(ev('KeyB'))).toBe('back');
+    expect(appShortcut(ev('KeyU'))).toBe('volume_up');
+    expect(appShortcut(ev('KeyO'))).toBe('phone');
+    expect(appShortcut(ev('KeyX'))).toBe('bye');
+    for (const k of ['KeyH', 'KeyR', 'KeyP', 'KeyT', 'KeyN']) expect(appShortcut(ev(k))).toBeNull();
+    expect(Object.values(APP_SHORTCUTS).map((x) => x[0]).every((a) => a === 'sound' || a === 'phone' || a === 'bye' || actEvent(a)?.t === 'key')).toBe(true);
   });
 });

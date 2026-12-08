@@ -3,6 +3,7 @@
 // for an HttpOnly session cookie. index.html carries a boot JSON (id, port, version, os, lock mode, never a secret),
 // only when served to the dashboard on this PC. Pure parsing here; the flow is in session.svelte.ts.
 import { safeDecode } from './core';
+import { appWinRef } from '../screen/appwin';
 
 export interface Boot { id: string; port?: number; version?: string; os?: string; lock?: string; mustChangePin?: boolean; onboarded?: boolean }
 
@@ -28,11 +29,13 @@ export function launchToken(hash: string): string {
 // A pop-out window (POST /api/app/popout, Windows): the agent opens it at /#launch=<token>&pop=<kind>&dev=<device id>
 // [&ses=<screen session>] and the page shows only that viewer; closing it closes the window. ses: the session the
 // Orbit window let go of, streamed on again (no new approval there). popoutOf reads that (null in the Orbit window).
-export type PopKind = 'screen' | 'mirror';
-export interface Popout { kind: PopKind; device: string; session?: string }
+// A phone app window (kind app, many at once) adds &pkg=<package>&win=<window id> (screen/appwin.ts).
+export type PopKind = 'screen' | 'mirror' | 'app';
+export interface Popout { kind: PopKind; device: string; session?: string; pkg?: string; win?: string }
 export function popoutOf(hash: string): Popout | null {
   const q = new URLSearchParams((hash || '').replace(/^#/, ''));
   const kind = q.get('pop'), device = q.get('dev') || '', ses = q.get('ses') || '';
+  if (kind === 'app') { const r = appWinRef(q); return r ? { kind, device: r.device, pkg: r.pkg, win: r.win } : null; }
   if (!((kind === 'screen' || kind === 'mirror') && device && device.length <= 128)) return null;
   return /^[\w-]{1,128}$/.test(ses) ? { kind, device, session: ses } : { kind, device };
 }

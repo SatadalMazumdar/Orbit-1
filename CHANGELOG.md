@@ -20,6 +20,13 @@ What changed in each Orbit release. The same highlights show in the apps under *
   own MCP servers one by one (none by default).
 - **Choose the model.** Settings → Integrations → Ask Claude: Opus (the default), Fable, Sonnet, Haiku or another
   model, for questions, meeting answers and meeting notes. Codex isn't supported yet.
+- **Phone apps in their own window.** Open an Android phone's app (say YouTube) in a PC window of its own: from the
+  phone screen's Apps grid (**Open in its own window**), the phone's page (**Phone apps**), a Home shortcut or Quick
+  search. The app runs on the phone but not on its screen, so the phone stays free; up to 4 at once. The window keeps
+  its shape (Phone, Tablet or Wide), and zoom makes the app's content bigger or smaller. Needs Phone screen set up
+  (Wireless debugging or USB), the new Orbit app on the phone and Android 11 or newer. Protected video shows black,
+  some apps don't run outside the phone's screen, and the sound is the whole phone's. An app already open on the
+  phone moves into the window and closes with it. Tried on an emulator only so far.
 
 ### Changed
 

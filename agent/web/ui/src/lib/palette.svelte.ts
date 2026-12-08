@@ -21,7 +21,8 @@ import { cancelLeave, lv, startLeave } from './leave.svelte'; // leave prep
 import { loadPrivacy, pause, priv, resume, togglePrivacy } from './privacy.svelte'; // Privacy mode and Pause Orbit
 import { PAUSE_HOURS, hoursLabel, pausedText } from './privacy';
 import { toggleGaming } from './shortcuts.svelte'; // gaming mode (PROTOCOL 18.1)
-import { gamingText } from './devices';
+import { canMirror, gamingText, pkgLabel } from './devices';
+import { openPhoneAppWin, phoneAppLabel, phoneAppsOpen, phoneRecents } from '../screen/phoneapps.svelte'; // a phone's apps (PROTOCOL 24)
 import { toggleMeet } from './meetkeys'; // the meeting shortcuts' actions (PROTOCOL 49.10)
 import type { Device } from './types';
 import { toast, type Sheet } from './ui.svelte';
@@ -133,6 +134,15 @@ export class PaletteState {
     return run(d, a, x, { toast: true });
   };
 
+  // a phone's recently opened apps (pref mirApps), when something is typed
+  phoneApps = $derived.by(() => {
+    if (!this.q.trim()) return [];
+    const sub = phoneAppsOpen() === 'screen' ? 'Phone app · on the phone’s screen' : 'Phone app · in its own window';
+    return devices().filter(canMirror).flatMap((d) => phoneRecents(d.id).map((pkg) => {
+      const label = phoneAppLabel(d.id, pkg) || pkgLabel(pkg);
+      return { dev: d, pkg, label, sub, run: () => openPhoneAppWin(d.id, { pkg, label }, 'auto') };
+    }));
+  });
   ctx: PalCtx = $derived({
     devices: devices(), selfId: selfId(), here: host.Here, scenes: extra.scenes || [], ringing: extra.ringing, phone: this.phone, contacts: this.contacts, act: this.act, latestShot: openLatestShot,
     settings: this.settings,
@@ -144,6 +154,7 @@ export class PaletteState {
       active: tf.timers.map((t) => rollForward(t, Date.now())).filter((t) => t.state !== 'done').map((t) => ({ id: t.id, title: timerTitle(t) })),
     } : null,
     leave: lv.ok ? { on: !!lv.plan, start: (m) => startLeave(m), cancel: cancelLeave } : null, // leave prep (lib/leave.svelte.ts)
+    phoneApps: this.phoneApps,
   });
   base: PalItem[] = $derived(palItems(this.q, this.ctx, mods().screen && mods().remote, mods().screen));
   // plain sentences (PROTOCOL 49.11): the agent's answer while it's for the query in the field

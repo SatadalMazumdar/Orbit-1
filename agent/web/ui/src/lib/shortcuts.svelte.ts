@@ -15,7 +15,7 @@ import { priv, togglePrivacy } from './privacy.svelte'; // Privacy mode
 import { codeProgress, runCode } from './devflow.svelte'; // --- wake to coding (PROTOCOL 28.4) ---
 import type { Device, Scene } from './types';
 import type { TargetMem } from '../screen/stream';
-import { openPhoneApp, phoneAppLabel } from '../screen/phoneapps.svelte'; // an app on a mirrored phone (PROTOCOL 24)
+import { openPhoneAppWin, phoneAppLabel } from '../screen/phoneapps.svelte'; // an app on a mirrored phone (PROTOCOL 24)
 
 export const SCENE_ICONS: Record<string, string> = {
   moon: 'sleep', sun: 'sun', power: 'power', film: 'film', gamepad: 'gamepad', briefcase: 'briefcase', home: 'home', coffee: 'coffee',
@@ -80,7 +80,7 @@ export function shortcutList(scenes: Scene[] | null = extra.scenes): Shortcut[] 
 async function runPin(r: DevRef): Promise<boolean> {
   if (r.t === 'mirror') { openSheet('mirror', r.dev); return true; }
   if (r.t === 'send') { const d = byId(r.dev); if (!d) return false; await sendClip(d); return true; } // PROTOCOL 27.3
-  if (r.t === 'phoneapp') { openPhoneApp(r.dev, r.pkg); return true; }
+  if (r.t === 'phoneapp') { openPhoneAppWin(r.dev, { pkg: r.pkg, label: phoneAppLabel(r.dev, r.pkg) }, 'auto'); return true; } // by Settings → Phone apps open
   if (r.t === 'code') { // PROTOCOL 28.4: wake, start the app there, then its window here
     const id = codeShortcut(r.dev, r.app);
     try { await runCode(id, r.dev, r.app, () => openScreen(r.dev, r.app)); return true; } catch (e) { toast((e as Error).message, { error: true }); return false; }

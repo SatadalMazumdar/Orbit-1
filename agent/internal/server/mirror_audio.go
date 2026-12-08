@@ -14,7 +14,7 @@ import (
 	"orbit/internal/adb"
 )
 
-// Phone audio (PROTOCOL 24): while a phone's screen is open, the viewer can play the phone's sound on this PC. The
+// Phone audio (PROTOCOL 24): while a phone's screen or one of its app windows is open, the viewer can play the phone's sound on this PC. The
 // Orbit app records it from the phone's remote submix, which takes it off the phone's speaker until the stream
 // ends, so the phone goes quiet.
 
@@ -50,14 +50,28 @@ func (s *Server) mirrorAudio(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		return
 	}
-	m := s.mirrorOf(d.ID)
+	m := s.anyStream(d.ID) // the phone's screen or one of its app windows: the whole phone's sound either way
 	if m == nil {
 		writeErr(w, http.StatusConflict, "open "+nameOrID(d)+"’s screen first")
 		return
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	defer context.AfterFunc(m.ctx, cancel)()
+	go func() { // the sound stops when the last stream of the phone closes
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if s.anyStream(d.ID) == nil {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
 	c := s.adbClient()
 	apk, err := c.PackagePath(ctx, m.serial)
 	if err != nil {

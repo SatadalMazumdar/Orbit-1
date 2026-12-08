@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -91,8 +92,17 @@ func (m *mirror) ask(ctx context.Context, line string, timeout time.Duration, ea
 	}
 	t := time.NewTimer(timeout)
 	defer t.Stop()
+	alive := time.NewTicker(250 * time.Millisecond) // the injector stopped: no answer will come
+	defer alive.Stop()
 	for {
 		select {
+		case <-alive.C:
+			m.inMu.Lock()
+			in, why := m.in, m.inWhy
+			m.inMu.Unlock()
+			if in == nil {
+				return fmt.Errorf("%w: %s", errNoInput, why)
+			}
 		case l := <-m.replies:
 			if l == "error unknown command: "+verb {
 				return errOldApp
@@ -218,14 +228,19 @@ func pushName(raw string) string {
 
 // ---- endpoints ---------------------------------------------------------------------------------------------
 
-// mirrorAsking: the phone's open mirror with its injector taking input, else the reply is written (409).
+// mirrorAsking: the phone's open mirror (or with ?win= that app window) with its injector taking input, else the
+// reply is written (409).
 func (s *Server) mirrorAsking(w http.ResponseWriter, r *http.Request) (*mirror, model.Device, bool) {
 	d, found := s.adbPhone(w, r)
 	if !found {
 		return nil, d, false
 	}
-	m := s.mirrorOf(d.ID)
-	if m == nil {
+	var m *mirror
+	if r.URL.Query().Has("win") {
+		if m, found = s.mirrorTarget(w, r); !found {
+			return nil, d, false
+		}
+	} else if m = s.mirrorOf(d.ID); m == nil {
 		writeErr(w, http.StatusConflict, "open "+nameOrID(d)+"’s screen first")
 		return nil, d, false
 	}
@@ -253,9 +268,20 @@ func askErr(w http.ResponseWriter, err error) {
 	writeErr(w, code, strings.TrimPrefix(err.Error(), errNoInput.Error()+": "))
 }
 
-// mirrorApps: GET …/mirror/apps → {"apps":[{"pkg","label"}]}, the phone's launchable apps by name.
+// mirrorApps: GET …/mirror/apps → {"apps":[{"pkg","label"}]}, the phone's launchable apps by name. Without an open
+// stream the list of the last few minutes is used, else a short-lived injector is asked.
 func (s *Server) mirrorApps(w http.ResponseWriter, r *http.Request) {
-	m, _, ok := s.mirrorAsking(w, r)
+	d, found := s.adbPhone(w, r)
+	if !found {
+		return
+	}
+	if s.anyStream(d.ID) == nil {
+		if apps, ok := s.cachedApps(d.ID); ok {
+			writeJSON(w, http.StatusOK, map[string]any{"apps": apps})
+			return
+		}
+	}
+	m, ok := s.phoneAsker(w, r, d)
 	if !ok {
 		return
 	}
@@ -273,7 +299,9 @@ func (s *Server) mirrorApps(w http.ResponseWriter, r *http.Request) {
 		askErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"apps": append([]phoneApp{}, sortApps(apps)...)})
+	apps = append([]phoneApp{}, sortApps(apps)...)
+	s.keepApps(d.ID, apps)
+	writeJSON(w, http.StatusOK, map[string]any{"apps": apps})
 }
 
 // mirrorLaunch: POST …/mirror/launch {"pkg"} → the app's launch activity on the phone's screen.
@@ -292,7 +320,7 @@ func (s *Server) mirrorLaunch(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		return
 	}
-	err := m.ask(r.Context(), "launch "+in.Pkg, mirrorAskLong, func(l string) (bool, error) {
+	err := m.ask(r.Context(), "launch "+in.Pkg, mirrorAskLong, func(l string) (bool, error) { // an app window: on its display
 		if l == "launched "+in.Pkg {
 			return true, nil
 		}
@@ -309,24 +337,29 @@ func (s *Server) mirrorLaunch(w http.ResponseWriter, r *http.Request) {
 		askErr(w, err)
 		return
 	}
+	if m.win != "" { // its capture opens this app again if it has to start over
+		m.setWindow(func(ws *winState) { ws.pkg = in.Pkg })
+	}
 	ok(w)
 }
 
-// mirrorIcon: GET …/mirror/icon?pkg=… → the app's icon (PNG, 48 px), 404 when it has none. Kept while the mirror lives.
+// mirrorIcon: GET …/mirror/icon?pkg=… → the app's icon (PNG, 48 px), 404 when it has none. Kept a few minutes per phone.
 func (s *Server) mirrorIcon(w http.ResponseWriter, r *http.Request) {
 	pkg := r.URL.Query().Get("pkg")
 	if !adb.ValidPackage(pkg) {
 		writeErr(w, http.StatusBadRequest, "not an app's package name")
 		return
 	}
-	m, _, found := s.mirrorAsking(w, r)
+	d, found := s.adbPhone(w, r)
 	if !found {
 		return
 	}
-	m.iconMu.Lock()
-	png, cached := m.icons[pkg]
-	m.iconMu.Unlock()
+	png, cached := s.cachedIcon(d.ID, pkg)
 	if !cached {
+		m, found := s.phoneAsker(w, r, d)
+		if !found {
+			return
+		}
 		err := m.ask(r.Context(), "icon "+pkg, mirrorAskShort, func(l string) (bool, error) {
 			data, found := strings.CutPrefix(l, "icon "+pkg+" ")
 			if !found {
@@ -343,12 +376,7 @@ func (s *Server) mirrorIcon(w http.ResponseWriter, r *http.Request) {
 			askErr(w, err)
 			return
 		}
-		m.iconMu.Lock()
-		if m.icons == nil || len(m.icons) >= maxIcons {
-			m.icons = map[string][]byte{}
-		}
-		m.icons[pkg] = png
-		m.iconMu.Unlock()
+		s.keepIcon(d.ID, pkg, png)
 	}
 	if png == nil {
 		writeErr(w, http.StatusNotFound, "no icon")

@@ -293,6 +293,10 @@ func TestHelperFakeADB(t *testing.T) {
 		os.MkdirAll(f.path("phone"), 0o700)
 		os.WriteFile(filepath.Join(f.path("phone"), strings.TrimPrefix(args[4], adb.DownloadDir)), b, 0o600)
 		fmt.Println(args[3] + ": 1 file pushed, 0 skipped.")
+	case len(args) == 8 && args[2] == "shell" && args[3] == "CLASSPATH=/data/app/~~a==/dev.orbit-b==/base.apk" && strings.Join(args[4:7], " ") == "app_process / dev.orbit.app.mirror.Injector" && strings.HasPrefix(args[7], "display="):
+		fakeWindowInjector(f, strings.TrimPrefix(args[7], "display=")) // mirror_window_test.go
+	case len(args) >= 12 && args[2] == "exec-out" && args[3] == "CLASSPATH=/data/app/~~a==/dev.orbit-b==/base.apk" && strings.Join(args[4:7], " ") == "app_process / dev.orbit.app.mirror.AppWindow":
+		fakeWindow(f, args[7:])
 	case len(args) >= 10 && args[2] == "exec-out" && args[3] == "CLASSPATH=/data/app/~~a==/dev.orbit-b==/base.apk" && strings.Join(args[4:7], " ") == "app_process / dev.orbit.app.mirror.Capture":
 		if f.has("oldapp") || f.has("nocapture") {
 			fmt.Println("Exception in thread \"main\" java.lang.ClassNotFoundException: dev.orbit.app.mirror.Capture")

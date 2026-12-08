@@ -33,8 +33,10 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The phone side of PROTOCOL 24: started by the PC's adb as the shell user with
- * `CLASSPATH=<this apk> app_process / dev.orbit.app.mirror.Injector`. Reads one command per line on stdin, injects
- * touches, wheel scrolls, keys and text through the platform's InputManager and reports the display size on stdout.
+ * `CLASSPATH=<this apk> app_process / dev.orbit.app.mirror.Injector [display=N]`. Reads one command per line on stdin,
+ * injects touches, wheel scrolls, keys and text through the platform's InputManager and reports the display size on
+ * stdout. With `display=N` it works on an app window's display ([AppWindow]) instead of the phone's screen: its events
+ * carry that display's id, apps start there, and it exits when that display goes.
  *
  * Runs outside any app: no Context, no Application, no Looper. Uses only the Android framework (hidden APIs through
  * reflection, which app_process processes may call) and the Kotlin stdlib; never touch AndroidX or app code from here.
@@ -46,6 +48,9 @@ object Injector {
     private const val DISPLAY = 0 // Display.DEFAULT_DISPLAY
     private const val POLL_MS = 500L
 
+    /** The display input goes to: the phone's screen, or an app window's (`display=N`). */
+    @Volatile private var display = DISPLAY
+
     private val out = PrintStream(FileOutputStream(FileDescriptor.out), false, "UTF-8")
 
     private fun emit(line: String) = synchronized(out) {
@@ -56,6 +61,11 @@ object Injector {
 
     @JvmStatic
     fun main(args: Array<String>) {
+        display = MirrorCommands.displayArg(args) ?: run {
+            emit(MirrorCommands.error("usage: Injector [display=N]"))
+            System.exit(2)
+            return
+        }
         val code = try {
             run()
             0
@@ -75,9 +85,16 @@ object Injector {
         val screen = Screen(display)
         if (display != null && screen.refresh() == null) emit(MirrorCommands.error("display size unavailable"))
         if (display != null) Thread({
+            var missing = 0
             while (true) {
                 try { Thread.sleep(POLL_MS) } catch (_: InterruptedException) { return@Thread }
                 try { screen.refresh() } catch (_: Throwable) { /* keep the last size; try again */ }
+                // an app window's display went (its capture ended): nothing is left to send input to
+                missing = if (Injector.display != DISPLAY && !display.exists()) missing + 1 else 0
+                if (missing >= 2) {
+                    emit(MirrorCommands.error("the app window closed"))
+                    System.exit(0)
+                }
             }
         }, "orbit-size").apply { isDaemon = true }.start()
 
@@ -123,9 +140,9 @@ object Injector {
                 is MirrorCommands.Scroll -> withInput { scroll(it, c) }
                 is MirrorCommands.Key -> withInput { key(it, c.code) }
                 is MirrorCommands.Text -> withInput { text(it, c.text) }
-                MirrorCommands.Rotate -> rotate()
+                MirrorCommands.Rotate -> if (display == DISPLAY) rotate() else emit(MirrorCommands.error("an app window turns with its app"))
                 MirrorCommands.Apps -> Phone.apps(::emit)
-                is MirrorCommands.Launch -> emit(Phone.launch(c.pkg))
+                is MirrorCommands.Launch -> emit(Phone.launch(c.pkg, display))
                 is MirrorCommands.Icon -> emit(MirrorCommands.icon(c.pkg, Phone.icon(c.pkg)))
                 is MirrorCommands.Exists -> emit(MirrorCommands.exists(c.path, runCatching { File(c.path).exists() }.getOrDefault(true)))
                 is MirrorCommands.Scan -> { Phone.scan(c.path); emit(MirrorCommands.scanned(c.path)) }
@@ -239,7 +256,7 @@ object Injector {
             repeat(2) {
                 val o = out ?: try {
                     android.net.LocalSocket().also {
-                        it.connect(android.net.LocalSocketAddress(CapturePlan.CONTROL))
+                        it.connect(android.net.LocalSocketAddress(if (display == DISPLAY) CapturePlan.CONTROL else CapturePlan.control(display)))
                         sock = it
                     }.outputStream.also { out = it }
                 } catch (_: Throwable) { return }
@@ -278,7 +295,7 @@ object Injector {
         private var fields: Triple<java.lang.reflect.Field, java.lang.reflect.Field, java.lang.reflect.Field>? = null
 
         fun read(): Screen.Size? {
-            val info = invoke(getInfo, target, DISPLAY) ?: return null
+            val info = invoke(getInfo, target, display) ?: return null
             val f = fields ?: info.javaClass.let { c ->
                 Triple(c.getField("logicalWidth"), c.getField("logicalHeight"), c.getField("rotation"))
             }.also { fields = it }
@@ -289,6 +306,9 @@ object Injector {
             val on = try { info.javaClass.getField("state").getInt(info).let { it != 1 && it != 3 && it != 4 } } catch (_: Throwable) { null }
             return Screen.Size(w, h, f.third.getInt(info) and 3, on)
         }
+
+        /** The display is still there (getDisplayInfo answers null for one that went). */
+        fun exists(): Boolean = try { invoke(getInfo, target, display) != null } catch (_: Throwable) { true }
 
         companion object {
             fun open(): DisplaySource {
@@ -313,7 +333,18 @@ object Injector {
 
     /** `injectInputEvent(InputEvent, int)`: InputManagerGlobal (Android 14+), else InputManager (up to 13). */
     private class InputSink(private val target: Any, private val method: Method) {
-        fun inject(e: InputEvent): Boolean = invoke(method, target, e, INJECT_MODE_ASYNC) as? Boolean ?: false
+        fun inject(e: InputEvent): Boolean {
+            if (display != DISPLAY) onDisplay(e)
+            return invoke(method, target, e, INJECT_MODE_ASYNC) as? Boolean ?: false
+        }
+
+        /** Aims the event at the app window's display (InputEvent.setDisplayId, hidden, Android 10+). */
+        private fun onDisplay(e: InputEvent) {
+            val m = setDisplayId ?: InputEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType).also { setDisplayId = it }
+            m.invoke(e, display)
+        }
+
+        private var setDisplayId: Method? = null
 
         companion object {
             fun open(): InputSink {
@@ -387,7 +418,7 @@ object Injector {
      * back to IPackageManager with package names as labels. Apps are started and files scanned with the platform's
      * own `am` (argument lists, never a shell string), as the shell user may.
      */
-    private object Phone {
+    internal object Phone {
         private const val ICON_PX = 48
         private const val AM = "/system/bin/am"
         private const val AM_TIMEOUT_MS = 10_000L
@@ -439,12 +470,14 @@ object Injector {
             return list.mapNotNull { (it as? ResolveInfo)?.activityInfo?.packageName }
         }
 
-        /** `launched <pkg>` or `launch-failed <pkg> <why>`. */
-        fun launch(pkg: String): String {
+        /** `launched <pkg>` or `launch-failed <pkg> <why>`; on [display] (an app window's) when it isn't the phone's screen. */
+        fun launch(pkg: String, display: Int = DISPLAY): String {
             val component = try {
                 pm?.getLaunchIntentForPackage(pkg)?.component?.flattenToShortString()
             } catch (t: Throwable) { null }
-            val args = mutableListOf(AM, "start", "-a", Intent.ACTION_MAIN, "-c", Intent.CATEGORY_LAUNCHER, "-f", LAUNCH_FLAGS)
+            val args = mutableListOf(AM, "start")
+            if (display != DISPLAY) args += listOf("--display", display.toString())
+            args += listOf("-a", Intent.ACTION_MAIN, "-c", Intent.CATEGORY_LAUNCHER, "-f", LAUNCH_FLAGS)
             if (component != null) args += listOf("-n", component)
             else if (pm != null) return MirrorCommands.launchFailed(pkg, "it has nothing to open")
             else args += listOf("-p", pkg)

@@ -39,6 +39,13 @@ test('popoutOf: the viewer a pop-out window shows; nothing in the Orbit window',
   expect(popoutOf('#launch=abc&pop=screen&dev=lap1&ses=aB3-_x')).toEqual({ kind: 'screen', device: 'lap1', session: 'aB3-_x' });
   expect(popoutOf('#pop=screen&dev=lap1&ses=a%26b')).toEqual({ kind: 'screen', device: 'lap1' });
   expect(popoutOf(`#pop=screen&dev=lap1&ses=${'x'.repeat(129)}`)).toEqual({ kind: 'screen', device: 'lap1' });
+  // a phone app window (many at once): the app and the window's id too
+  expect(popoutOf('#launch=abc&pop=app&dev=px+1&pkg=com.google.android.youtube&win=aB3-_x9z')).toEqual({ kind: 'app', device: 'px 1', pkg: 'com.google.android.youtube', win: 'aB3-_x9z' });
+  expect(popoutOf('#pop=app&dev=px&pkg=com.x.y')).toBeNull(); // no window id
+  expect(popoutOf('#pop=app&dev=px&pkg=nope&win=abcd')).toBeNull();
+  expect(popoutOf('#pop=app&dev=px&pkg=com.x.y&win=a/b%20c')).toBeNull();
+  expect(popoutOf('#pop=app&pkg=com.x.y&win=abcd')).toBeNull();
+  expect(launchToken('#launch=abc&pop=app&dev=px&pkg=com.x.y&win=abcd')).toBe('abc');
 });
 
 test('lastInput: input in another Orbit window (a pop-out) keeps this one from relocking', () => {

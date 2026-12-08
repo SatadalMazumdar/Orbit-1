@@ -170,6 +170,34 @@ func TestArgs(t *testing.T) {
 	if _, err := InjectorArgs("100.1.2.3:4000", "/x.apk;reboot"); err == nil {
 		t.Error("bad apk accepted")
 	}
+	// an app window: its own class, the window id first (pkill finds it by that), the app on its own
+	const apk = "/data/app/~~a==/dev.orbit-b==/base.apk"
+	got, err = RecordArgs("100.1.2.3:4000", RecordOpts{Kbps: 6000, W: 720, H: 1600, DPI: 280, APK: apk, Framed: true, MaxSide: 1600, FPS: 60, Win: "win-1", App: "com.android.chrome"})
+	if err != nil || !slices.Equal(got, []string{"-s", "100.1.2.3:4000", "exec-out", "CLASSPATH=" + apk, "app_process", "/", "dev.orbit.app.mirror.AppWindow",
+		"win=win-1", "6000", "720", "1600", "280", "max=1600", "fps=60", "app=com.android.chrome"}) {
+		t.Errorf("window: %q %v", got, err)
+	}
+	for _, o := range []RecordOpts{
+		{Kbps: 6000, W: 720, H: 1600, DPI: 280, APK: apk, Win: "w;reboot"}, {Kbps: 6000, W: 720, H: 1600, DPI: 280, APK: apk, Win: "abc"},
+		{Kbps: 6000, W: 720, H: 1600, DPI: 280, APK: apk, Win: "abcd", App: "com.x y"}, {Kbps: 6000, W: 720, H: 1600, DPI: 2000, APK: apk, Win: "abcd"},
+		{Kbps: 6000, W: 720, H: 1600, DPI: 280, Win: "abcd"}, {Kbps: 6000, W: 0, H: 1600, DPI: 280, APK: apk, Win: "abcd"},
+	} {
+		if _, err := RecordArgs("100.1.2.3:4000", o); err == nil {
+			t.Errorf("window %+v accepted", o)
+		}
+	}
+	got, err = WindowInjectorArgs("100.1.2.3:4000", apk, 7)
+	if err != nil || !slices.Equal(got, []string{"-s", "100.1.2.3:4000", "shell", "CLASSPATH=" + apk, "app_process", "/", "dev.orbit.app.mirror.Injector", "display=7"}) {
+		t.Errorf("window injector: %q %v", got, err)
+	}
+	if _, err := WindowInjectorArgs("100.1.2.3:4000", apk, 0); err == nil {
+		t.Error("display 0 accepted for a window")
+	}
+	for win, ok := range map[string]bool{"abcd": true, "A-b_9xyz": true, "abc": false, "a b c d": false, "abcd'": false, strings.Repeat("a", 33): false, "äbcd": false} {
+		if ValidWin(win) != ok {
+			t.Errorf("ValidWin(%q) = %v", win, !ok)
+		}
+	}
 }
 
 func TestParse(t *testing.T) {

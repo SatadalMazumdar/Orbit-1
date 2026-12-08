@@ -207,6 +207,22 @@ banner shows while shared. Never over Bluetooth.
   the picture stays close to real time (on a slow link it drops late pictures, or shrinks the picture, rather than
   falling seconds behind), it turns with the phone without restarting, and it says so when the phone stops sending or
   its screen is off. A phone on a USB cable can be used instead of Wi-Fi. Stats (double-click the picture, or More → Show stats) show where the delay goes.
+- A phone app in a PC window of its own [PC]: the app runs on the phone, on a screen of its own that the phone doesn't
+  show, so the phone stays free (YouTube in a window on the PC while you text on the phone). Open it from the phone
+  screen's Apps (the window button on a tile, or Ctrl+click / Ctrl+Enter; a click still opens the app on the phone's
+  screen), from the device page's Phone apps, from a Home shortcut of a phone app, or by typing the app's name in Quick
+  search (the phone's recently opened apps). Settings → Screen sharing → Phone apps open: in their own window (the
+  default) or on the phone's screen, for Home shortcuts and Quick search. The window keeps the app's shape when resized;
+  zoom (− / +, Ctrl+wheel, Ctrl+= / − / 0) makes the app's content bigger or smaller, from 67 to 150 %; the shape menu
+  has Phone (tall, 720 × 1600), Tablet (16:10) and Wide (16:9, for video). Shape and zoom are remembered per phone and
+  app, the window's size and place too. Click = tap, right-click or the mouse's back button = Back, wheel = scroll,
+  typing and paste go to the app; Back and volume are in the toolbar, with the phone's sound, keep on top, stats and
+  "Open phone screen". Where a PC can't make a window of its own for it, the app shows in the Orbit window instead.
+  Needs what the phone's screen needs (Wireless debugging or a USB cable, adb on the PC), an up-to-date Orbit app on
+  the phone and a recent Android (Orbit says which version when the phone's is too old); a phone that can't do it
+  opens the app on its screen instead and says why. Limits: protected video (most
+  paid streaming) shows black; some apps don't run on a second screen and say so, or close; the sound is the whole
+  phone's, not one app's, and plays in one window at a time; up to 4 app windows per phone at once.
 - There is no phone-to-phone control, and the phone's own screen is never shared with another phone.
 
 ## Island (Windows and macOS)

@@ -1213,6 +1213,25 @@ in a WebView2 window of its own ("Back to Orbit", Ctrl+Alt+O), opened at a fresh
 share the cookie jar). `session` = the screen session the Orbit window released: the pop-out streams on it with
 `takeover=1`. `{"close":true}` closes it, `{"show":"orbit"}` brings the Orbit window up. `native:false` (no WebView2,
 other OSes): no pop-out; on a Mac "Back to Orbit" closes the viewer.
+Phone app windows (5.0.0): `POST /api/app/popout {"kind":"app","device","pkg","title"?,"w"?,"h"?,"icon"?}` →
+`{"ok":true,"native":bool,"win":"<wid>"}` opens a phone app (24) in a native window of its own — any number next to
+the single pop-out, at most 8 (409 `{"error":"close a phone app window first"}` past that) — at a fresh launch URL
+`/#launch=…&pop=app&dev=<id>&pkg=<pkg>&win=<wid>` (unlocked exactly when the caller is, as above). `pkg` is an
+application id, `title` (≤ 256 bytes) the window's title and taskbar name, `w`×`h` (1–16384 each, default 412×915)
+its page area in CSS px, made smaller (same proportions) to fit the work area of the monitor the Orbit window is on;
+`icon` the app's PNG in base64 (≤ 60 000 characters: the request is at most 64 KB) for its title bar and taskbar
+button (Windows; a Mac window shows Orbit's). The same `device`+`pkg` again brings that window to the front (restored if minimised) and answers its `win`.
+Its size and place are remembered per phone and app (Windows: `app-windows.json` in Orbit's data folder, keyed by a
+hash; Mac: the window's autosave name) and used the next time it opens, unless that place is off every screen.
+`native:false` (no WebView2, Linux): no window; `win` is still made and the page shows the app in the Orbit window.
+Then, with `"win":"<wid>"` (`[A-Za-z0-9_-]{4,32}`) and any of: `"aspect":[w,h],"padW"?,"padH"?` — keep
+`(clientW − padW) : (clientH − padH) = w : h` (pads in CSS px: the page's toolbar) while an edge or corner is dragged
+(a side edge sets the width, the top or bottom the height, a corner whichever grew more; at least 240×320), and
+resize now to that shape keeping the height where it can; `"aspect":null` unlocks; `"size":[w,h]` sets the page area
+(CSS px, kept on the monitor); `"title"`; `"top":bool` (keep on top, as below); `"close":true`. → `{"ok":true,
+"native":true}`; 404 for a window that isn't open; `{"ok":true,"native":false}` where there are none. Maximised or
+snapped, the system sets the size and the page letterboxes; restored, the shape holds again. Moved to a monitor with
+another scale, the page keeps about its CSS size, and its shape. Closing the window ends its page (and so its stream, 24).
 `POST /api/app/ontop {"on":bool,"pop"?:bool}` → `{"ok":true,"native":bool}` (5.0.0): keep on top. The Orbit window
 (`pop`: the pop-out window) stays above other windows without being activated (Windows: `HWND_TOPMOST`, kept when
 Orbit raises the window; Mac: the floating window level), or is a normal window again. Full-screen games, the secure
@@ -1454,7 +1473,11 @@ plus `-s <serial> shell pkill screenrecord; pkill -f dev.orbit.app.mirror.Captur
 running by a cut stream holds the phone's encoder and makes the next one crash), Orbit's own capture
 `-s <serial> exec-out CLASSPATH=<that path> app_process / dev.orbit.app.mirror.Capture <kbps> <w> <h> framed max=<px>
 fps=<n>` (v4.9.2: whenever the app is on the phone; below), and for the phone's sound `-s <serial> exec-out CLASSPATH=<that path> app_process / dev.orbit.app.mirror.Audio`
-with `-s <serial> shell pkill -f dev.orbit.app.mirror.Audi[o]` (below). Nothing else, never an arbitrary shell command.
+with `-s <serial> shell pkill -f dev.orbit.app.mirror.Audi[o]` (below), and for a phone app in its own window (below)
+`-s <serial> exec-out CLASSPATH=<that path> app_process / dev.orbit.app.mirror.AppWindow win=<id> <kbps> <w> <h> <dpi>
+max=<px> fps=<n> app=<package>`, `-s <serial> shell CLASSPATH=<that path> app_process / dev.orbit.app.mirror.Injector
+display=<n>` and `-s <serial> shell "pkill -f 'dev.orbit.app.mirror.AppWindo[w] win=<id> '"`. Nothing else, never an
+arbitrary shell command.
 
 **Orbit's own adb server (v4.9.1).** Every command runs with `ANDROID_ADB_SERVER_PORT=15037`, so Orbit talks to an
 adb server of its own instead of the shared one on 5037. Any other adb client on the PC whose version differs —
@@ -1603,8 +1626,68 @@ reason otherwise: no mirror open / view only / still starting); an injector from
   launched first (pref `mirApps`, per phone, the last 8, with their names), icons or letter avatars; Enter in the
   search opens the first. A tile's pin makes the Home shortcut `phoneapp:<deviceId>:<base64url package>` (same form
   as `app:`; the agent's island accepts it too): it opens the mirror and launches the app once input is ready.
-- Future (not in this version): each phone app in its own PC window (Android virtual displays, one screenrecord per
-  display).
+
+**Phone apps in their own window.** A phone app runs on a new display Android makes for it on the phone (not on the
+phone's own screen, which stays free) and only that display is streamed: the PC shows it in a window of its own.
+Several at once, beside the phone's screen; neither ends the other. Needs the Orbit app on the phone and Android 11+.
+- `GET /api/devices/{id}/mirror/stream?win=<wid>&app=<pkg>&w=<px>&h=<px>&dpi=<n>[&kbps=&fps=&max=]` (local only).
+  `win` = a window id, `[A-Za-z0-9_-]{4,32}`, chosen by whoever opens the window; `pkg` as `mirror/launch` checks it.
+  `w`, `h` even, 240–4096, `dpi` 72–640 (all three required); the size is fitted within `max` (default and at most
+  1600, as the phone's screen) keeping its shape, still even, and `dpi` scaled with it (at least 72). Without `win` and `app` the
+  route is the phone's screen as above. The agent runs the Orbit app's `AppWindow` (below), waits for its first info
+  (the display is made, 15 s at most) and only then answers 200 with the records of the framed stream above (config
+  with the display's size, frames, info). The once-a-second info adds `"win"` and `"display"`; once, after the launch,
+  `{"app":"<pkg>","launched":true}` or `{"error":"couldn’t open the app: <why>"}` (not fatal: the window stays, another
+  app can be opened in it). Refused before the stream (`{"error"}`): 400 bad `win`/`app`/sizes; 409 adb missing / not
+  connected (as today), "Install Orbit on the phone to open its apps in their own window.", "the Orbit app on the phone
+  is too old for this — update it" (its APK has no `AppWindow`), "Phone app windows need Android 11 or newer on the
+  phone.", "close a phone app window first" (more than 4 app windows per phone); 502 when the phone couldn't make the
+  display (its reason). Later failures come as info `{"error":"…","fatal":true}` and the stream ends. The same `win`
+  again takes over: the old stream ends, its capture stops, the new one makes a fresh display. A link that drops
+  reconnects as the phone's screen does (the window's capture is stopped first and starts again with a new display,
+  the app opened on it again); a stalled one the same.
+- `?win=<wid>` on `mirror/input`, `mirror/key` and `mirror/launch` targets that window (400 bad id, 409 "that phone app
+  window isn't open"); without it they mean the phone's screen as before. Input `x`,`y` are 0..1 of the window's
+  display; `rotate` answers info `{"error":"an app window turns with its app"}`. `launch` opens another app on the
+  window's display.
+- `POST /api/devices/{id}/mirror/window?win=<wid> {"w","h","dpi"}` (local only; any may be left out = unchanged) →
+  `{"ok":true,"w","h","dpi"}` (the values now in use, fitted as above). Resizes the window's display and/or changes
+  its density (zoom: a higher dpi makes everything bigger); the app redraws at the new size (Android may restart its
+  activity, as on a folding phone) and the stream sends a new config and key frame. 400 bad sizes; 409 when the window
+  isn't open or is still starting.
+- `GET …/mirror/apps` and `GET …/mirror/icon?pkg=` no longer need an open stream: with none, the agent starts the
+  injector just for questions (once Orbit is on the phone and adb connected; ended after a minute without questions)
+  and keeps a phone's app list 5 min and its icons 10 min. Same shapes and errors as above, plus 409 "Install Orbit on
+  the phone to see its apps here."
+- `GET /api/devices/{id}/adb` adds `"windows":[{"win","pkg","display","w","h","dpi"}]` (open app windows, by `win`).
+- `GET …/mirror/audio` works while any stream of the phone is open (its screen or an app window) and stops when the
+  last one closes; it is the whole phone's sound (Android has one mix). A second listener takes over (the first
+  one's capture is stopped, its stream ends).
+- When the stream ends, the display is removed and the apps on it are closed (their tasks go with the display). An
+  app already open on the phone's screen when its window opens is moved to the window (Android keeps one task per
+  app), so it leaves the phone's screen; closing the window closes it.
+- The phone's keyboard doesn't show for the window: typing comes from the PC (`text` events). Protected video (apps
+  that block screenshots, DRM) shows black, as on the phone's screen recording. The window works while the phone is
+  locked or its screen is off.
+
+**App window (phone side, inside the Orbit APK).** `dev.orbit.app.mirror.AppWindow win=<id> <kbps> <w> <h> <dpi>
+[max=N] [fps=N] [app=<package>] [fixed]`, run by adb as the shell user like the capture. It needs Android 11
+(API 30); older ones print `app window stopped: phone app windows need Android 11 or newer` and exit. It makes a
+display with `DisplayManager.createVirtualDisplay(name, w, h, dpi, null, flags)` (the shell's context), trying these
+flag sets in order until one is allowed: public, own content only, supports touch, rotates with content, destroy
+content on removal, trusted, own display group (12+), always unlocked (13+), no touch feedback (13+), own focus and
+not stealing the phone's focus (14+); then without always unlocked, without not stealing focus, and finally the
+untrusted base set (on the Android 16 emulator the first set was allowed). The keyboard is hidden on that display
+(`IWindowManager.setDisplayImePolicy(id, HIDE)`, Android 12+; `setShouldShowIme(id, false)` on 11). Then it starts
+`app` there (`am start --display <id>`, the launch below) and sends the framed stream above for that display: config,
+frames, info — first `{"display","w","h","dpi","flags":"<the set's names>","ime":"hidden"|"default"}`, again on
+each change, then `{"app","launched":true}` or `{"app","error":<JSON why>}`, then the once-a-second info with
+`"display"` and `"dpi"`. It listens for control lines on `@orbit.capture.<display id>` (as `@orbit.capture`) and
+also takes `size W H DPI` there (16–8192 px sides, made even; 72–640 dpi): the display is resized and the encoder made
+again (a new config and key frame). It follows the app turning (the display's rotation; a new encoder at the new
+shape). A write to the PC that blocks 15 s ends it (exit 3), so a dropped link can't keep the display. On any exit
+the display is released, closing its apps; the agent also runs the `pkill` above when a stream ends.
+
 
 **Injector (phone side, inside the Orbit APK).** `dev.orbit.app.mirror.Injector`, started by adb as the shell user via
 `app_process` (kept by R8). It reads one command per line on stdin and writes events on stdout:
@@ -1627,6 +1710,10 @@ reason otherwise: no mirror open / view only / still starting); an injector from
 - It injects with the platform's InputManager (reflection, as the shell user may), touch as a single-pointer
   finger, text as key events from the virtual key character map (characters it can't type are skipped and reported).
   It exits when stdin closes.
+- `Injector display=<n>` (phone app windows): the same, for display `n` — touches, keys and text go to that display
+  (`InputEvent.setDisplayId`), `size W H ROT` is that display's, `launch` adds `--display <n>`, `capture …` goes to
+  `@orbit.capture.<n>` and adds `capture size W H DPI` (passed on, no answer); `rotate` is an error. When the display
+  is gone it exits with `error the app window closed`. Any other argument: `error usage: Injector [display=N]`, exit 2.
 
 ## 25. Calendar on the island, timers & focus timers, focus (v3.8)
 

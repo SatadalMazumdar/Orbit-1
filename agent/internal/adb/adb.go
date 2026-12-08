@@ -3,8 +3,8 @@
 // Package adb runs Google's Android Debug Bridge for "a phone's screen on a PC" (PROTOCOL 24). Orbit never ships
 // or downloads adb: it is found on this PC (config "adbPath", PATH, the standard SDK folders) and run only with the
 // fixed argument lists below — version, pair, connect, disconnect, devices -l, exec-out screenrecord, shell pm path,
-// the injector's app_process, pkill of a stuck screenrecord, push of one file into the phone's Download folder and the
-// same-device check (a random hex value written to and read back from /data/local/tmp) — never a shell string here
+// the injector's app_process, pkill of a stuck screenrecord, an app window's capture and its pkill, push of one file
+// into the phone's Download folder and the same-device check (a random hex value written to and read back from /data/local/tmp) — never a shell string here
 // and never an arbitrary command there.
 //
 // Orbit runs its own adb server on ServerPort, not adb's shared 5037: any other adb on this PC (Android Studio, an
@@ -466,6 +466,48 @@ type RecordOpts struct {
 	MaxSide   int    // with Framed: the capture fits the screen within this itself and follows rotation (0 = W × H)
 	FPS       int    // with Framed: frames per second at most (0 = the capture's default, 60)
 	Fixed     bool   // with Framed: no bitrate brake of the capture's own (for measuring a link)
+	Win       string // with APK: an app window with this id (AppWindowClass): a display of its own, W × H at DPI, framed
+	DPI       int    // with Win: the display's density
+	App       string // with Win: the app started on it ("" = none)
+}
+
+// AppWindowClass is an app window: one app on a display of its own, streamed like the phone's screen (PROTOCOL 24).
+const AppWindowClass = "dev.orbit.app.mirror.AppWindow"
+
+// ValidWin: an app window's id, 4–32 ASCII letters, digits, '-' and '_' (it goes on the phone's command line).
+func ValidWin(s string) bool {
+	if len(s) < 4 || len(s) > 32 {
+		return false
+	}
+	for i := range len(s) {
+		if c := s[i]; !isAlnum(c) && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// windowArgs: `-s <serial> exec-out CLASSPATH=<apk> app_process / dev.orbit.app.mirror.AppWindow win=<id> <kbps> <w> <h>
+// <dpi> [max=N] [fps=N] [app=<package>] [fixed]`.
+func windowArgs(serial string, o RecordOpts) ([]string, error) {
+	if !ValidWin(o.Win) || !validAPK(o.APK) || o.W < 16 || o.H < 16 || o.DPI < 72 || o.DPI > 640 || o.App != "" && !ValidPackage(o.App) {
+		return nil, errors.New("invalid app window options")
+	}
+	args := []string{"-s", serial, "exec-out", "CLASSPATH=" + o.APK, "app_process", "/", AppWindowClass, "win=" + o.Win,
+		strconv.Itoa(o.Kbps), strconv.Itoa(o.W), strconv.Itoa(o.H), strconv.Itoa(o.DPI)}
+	if o.MaxSide > 0 {
+		args = append(args, "max="+strconv.Itoa(o.MaxSide))
+	}
+	if o.FPS > 0 {
+		args = append(args, "fps="+strconv.Itoa(o.FPS))
+	}
+	if o.App != "" {
+		args = append(args, "app="+o.App)
+	}
+	if o.Fixed {
+		args = append(args, "fixed")
+	}
+	return args, nil
 }
 
 // CaptureClass is Orbit's own screen capture inside its APK, for phones whose screenrecord is missing or crashes.
@@ -480,6 +522,9 @@ func RecordArgs(serial string, o RecordOpts) ([]string, error) {
 	}
 	if o.Kbps < 100 || o.Kbps > 100000 || o.W < 0 || o.H < 0 || o.W > 8192 || o.H > 8192 || o.MaxSide < 0 || o.MaxSide > 8192 || o.FPS < 0 || o.FPS > 240 {
 		return nil, errors.New("invalid screenrecord options")
+	}
+	if o.Win != "" {
+		return windowArgs(serial, o)
 	}
 	if o.APK != "" {
 		if !validAPK(o.APK) {
@@ -530,6 +575,15 @@ func (c Client) ScreenRecord(ctx context.Context, serial string, o RecordOpts) (
 func (c Client) StopRecorder(ctx context.Context, serial string) {
 	if ValidSerial(serial) {
 		c.run(ctx, timeoutQuick, "-s", serial, "shell", "pkill screenrecord; pkill -f "+CaptureClass[:len(CaptureClass)-1]+"[e]")
+	}
+}
+
+// StopWindow runs `adb -s <serial> shell pkill -f 'dev.orbit.app.mirror.AppWindo[w] win=<id> '`: the app window's
+// capture, if it outlived its stream (a dropped Wi-Fi leaves adb's connection open), so its display and app go.
+// Errors are ignored.
+func (c Client) StopWindow(ctx context.Context, serial, win string) {
+	if ValidSerial(serial) && ValidWin(win) {
+		c.run(ctx, timeoutQuick, "-s", serial, "shell", "pkill -f '"+AppWindowClass[:len(AppWindowClass)-1]+"[w] win="+win+" '")
 	}
 }
 
@@ -666,9 +720,22 @@ func InjectorArgs(serial, apk string) ([]string, error) {
 	return []string{"-s", serial, "shell", "CLASSPATH=" + apk, "app_process", "/", InjectorClass}, nil
 }
 
-// Injector returns the injector command (not started): one command per line on stdin, events on stdout.
-func (c Client) Injector(ctx context.Context, serial, apk string) (*exec.Cmd, error) {
+// WindowInjectorArgs: InjectorArgs plus `display=<n>`, the injector of an app window's display n.
+func WindowInjectorArgs(serial, apk string, display int) ([]string, error) {
 	args, err := InjectorArgs(serial, apk)
+	if err != nil || display < 1 || display > 1_000_000 {
+		return nil, errors.New("invalid serial, APK path or display")
+	}
+	return append(args, "display="+strconv.Itoa(display)), nil
+}
+
+// Injector returns the injector command (not started): one command per line on stdin, events on stdout. display > 0:
+// an app window's display instead of the phone's screen.
+func (c Client) Injector(ctx context.Context, serial, apk string, display int) (*exec.Cmd, error) {
+	args, err := InjectorArgs(serial, apk)
+	if display > 0 {
+		args, err = WindowInjectorArgs(serial, apk, display)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
 import android.view.Surface
+import dev.orbit.shared.MirrorCommands
 import java.io.FileDescriptor
 import java.io.FileOutputStream
 import java.lang.reflect.InvocationTargetException
@@ -56,12 +57,26 @@ object Capture {
     private class Sink(private val framed: Boolean) {
         private val out = FileOutputStream(FileDescriptor.out)
         private var blockedNs = 0L
+        @Volatile private var writingSince = 0L // System.nanoTime() of the write in progress, 0 = none
+
+        /**
+         * Ends the process when one write blocks for [ms]: the PC is gone but the link didn't say so (a dropped Wi-Fi
+         * leaves adb's connection open for minutes), and an app window's display must not stay behind.
+         */
+        fun watchdog(ms: Long) = Thread({
+            while (true) {
+                try { Thread.sleep(1000) } catch (_: InterruptedException) { return@Thread }
+                val at = writingSince
+                if (at != 0L && System.nanoTime() - at > ms * 1_000_000) System.exit(3)
+            }
+        }, "orbit-capture-watchdog").apply { isDaemon = true; start() }
 
         @Synchronized fun magic() = out.write(CapturePlan.MAGIC)
 
         /** An IOException here = the PC went away: the capture ends. */
         @Synchronized fun packet(type: Int, timeUs: Long, b: ByteArray, n: Int, delayMs: Long = 0) {
             val t0 = System.nanoTime()
+            writingSince = t0
             if (framed) {
                 out.write(CapturePlan.header(type, n, timeUs, delayMs))
                 out.write(b, 0, n)
@@ -72,7 +87,14 @@ object Capture {
                 if (type != CapturePlan.CONFIG) out.write(AUD)
             }
             out.flush()
+            writingSince = 0L
             blockedNs += System.nanoTime() - t0
+        }
+
+        /** One info packet (a JSON object). */
+        fun info(json: String) {
+            val b = json.toByteArray()
+            packet(CapturePlan.INFO, System.nanoTime() / 1000, b, b.size)
         }
 
         @Synchronized fun takeBlockedMs(): Long = (blockedNs / 1_000_000).also { blockedNs = 0 }
@@ -84,6 +106,7 @@ object Capture {
         @Volatile var pcKbps = asked
         @Volatile var ctlError = "" // why there's no control socket (stderr would land inside the framed stream)
         @Volatile var connected = false
+        @Volatile var resize: CapturePlan.Control.Size? = null // an app window's new size, until the capture loop takes it
         val self = CapturePlan.SelfRate(asked)
         var applied = asked
 
@@ -106,7 +129,7 @@ object Capture {
         val steer = Steer(o.kbps)
         if (o.framed) {
             sink.magic()
-            listen(steer)
+            listen(steer, CapturePlan.CONTROL)
         }
         val follow = o.framed && o.maxSide > 0
         var failedSizes = 0 // the biggest sizes, which an encoder refused or failed at before its first picture
@@ -149,8 +172,96 @@ object Capture {
 
     private enum class End { ROTATED, FAILED_EARLY, SMALLER, BIGGER, STOPPED }
 
+    /**
+     * An app window ([AppWindow]): a display of its own for one app, streamed framed like the phone's screen. The display
+     * lives as long as this process; a new encoder (a new config + key frame) follows when the PC resizes it, when the
+     * app turns it, or when the link or the encoder needs a smaller size (the density shrinks with it, so the app's
+     * layout stays). Info packets carry the display's id; one right away, before any picture, tells the PC it's there.
+     */
+    internal fun window(w: CapturePlan.WindowOptions) {
+        if (Build.VERSION.SDK_INT < CapturePlan.WINDOW_MIN_SDK) error(CapturePlan.WINDOW_TOO_OLD)
+        try { if (Looper.getMainLooper() == null) Looper.prepareMainLooper() } catch (_: Throwable) { /* already prepared */ }
+        var sizes = CapturePlan.windowSizes(w.w, w.h, w.dpi, w.maxSide)
+        val display = AppDisplay.create(sizes[0])
+        try {
+            val sink = Sink(true)
+            sink.magic()
+            sink.watchdog(15_000)
+            val steer = Steer(w.kbps)
+            listen(steer, CapturePlan.control(display.id)) { try { steer.codec?.signalEndOfInputStream() } catch (_: Throwable) {} }
+            val here = { s: CapturePlan.WindowSize, ew: Int, eh: Int ->
+                sink.info("{\"display\":${display.id},\"w\":$ew,\"h\":$eh,\"dpi\":${s.dpi},\"flags\":\"${CapturePlan.flagNames(display.flags)}\",\"ime\":\"${display.ime}\"}")
+            }
+            here(sizes[0], sizes[0].w, sizes[0].h)
+            w.app?.let { app ->
+                Thread({
+                    val line = try { Injector.Phone.launch(app, display.id) } catch (t: Throwable) { MirrorCommands.launchFailed(app, AppWindow.describe(t)) }
+                    val why = line.removePrefix("launch-failed $app ").takeIf { it != line }
+                    sink.info(if (why == null) "{\"app\":\"$app\",\"launched\":true}" else "{\"app\":\"$app\",\"error\":$why}")
+                }, "orbit-launch").apply { isDaemon = true }.start()
+            }
+            val o = CapturePlan.Options(kbps = w.kbps, framed = true, fps = w.fps, fixed = w.fixed)
+            val fit = CapturePlan.Fit(w.kbps)
+            var failedSizes = 0
+            var step = 0
+            while (true) {
+                steer.resize?.let { r ->
+                    steer.resize = null
+                    sizes = CapturePlan.windowSizes(r.w, r.h, r.dpi, w.maxSide)
+                    failedSizes = 0; step = 0
+                }
+                if (failedSizes >= sizes.size) error("no encoder on this phone takes the app window at any size")
+                val at = maxOf(failedSizes, step).coerceAtMost(sizes.size - 1)
+                val turned = display.turned()
+                val tries = sizes.drop(at)
+                val encSizes = tries.map { if (turned) it.h to it.w else it.w to it.h }
+                val enc = open(encSizes, steer.applied, o.fps) { ew, eh, surface -> display.show(tries[encSizes.indexOf(ew to eh)], surface) }
+                val idx = at + encSizes.indexOf(enc.w to enc.h)
+                if (at == failedSizes) failedSizes = idx
+                step = idx
+                steer.codec = enc.codec
+                here(sizes[idx], enc.w, enc.h)
+                val watch = Thread({ watchWindow(display, turned, enc.codec, steer) }, "orbit-window").apply { isDaemon = true; start() }
+                val end = try {
+                    pump(enc, sink, steer, o, fit, idx > failedSizes, idx < sizes.size - 1, "\"display\":${display.id},\"dpi\":${sizes[idx].dpi},")
+                } finally {
+                    watch.interrupt()
+                    steer.codec = null
+                    enc.close()
+                }
+                when (end) {
+                    End.ROTATED -> continue // turned or resized: a new encoder (a new config follows)
+                    End.FAILED_EARLY -> {
+                        if (idx == failedSizes || idx == sizes.size - 1) failedSizes = idx + 1 else step = idx + 1
+                        continue
+                    }
+                    End.SMALLER -> { step = idx + 1; continue }
+                    End.BIGGER -> { step = idx - 1; continue }
+                    End.STOPPED -> return
+                }
+            }
+        } finally {
+            display.release()
+        }
+    }
+
+    /** Ends the encoder's input when the app turns the display or the PC asked for a new size. */
+    private fun watchWindow(display: AppDisplay, turned: Boolean, codec: MediaCodec, steer: Steer) {
+        var odd = 0
+        while (true) {
+            try { Thread.sleep(ROTATION_POLL_MS) } catch (_: InterruptedException) { return }
+            // a turn is believed on the second look: right after a resize the display's info can lag behind
+            odd = if (display.turned() != turned) odd + 1 else 0
+            if (steer.resize != null || odd >= 2) {
+                try { codec.signalEndOfInputStream() } catch (_: Throwable) {}
+                return
+            }
+        }
+    }
+
     /** Moves the encoder's output to the PC until the stream ends; info packets each second (framed). */
-    private fun pump(enc: Encoder, sink: Sink, steer: Steer, o: CapturePlan.Options, fit: CapturePlan.Fit, smaller: Boolean, canShrink: Boolean): End {
+    private fun pump(enc: Encoder, sink: Sink, steer: Steer, o: CapturePlan.Options, fit: CapturePlan.Fit, smaller: Boolean, canShrink: Boolean,
+                     extra: String = ""): End {
         val info = MediaCodec.BufferInfo()
         var buf = ByteArray(256 * 1024)
         var pictures = 0L
@@ -208,7 +319,7 @@ object Capture {
                 val drops = (backlog?.dropped ?: 0) - dropped
                 dropped = backlog?.dropped ?: 0
                 if (o.framed) {
-                    val json = "{\"enc\":\"${enc.name}\",\"hw\":${enc.hw},\"w\":${enc.w},\"h\":${enc.h},\"fps\":${enc.fps}," +
+                    val json = "{$extra\"enc\":\"${enc.name}\",\"hw\":${enc.hw},\"w\":${enc.w},\"h\":${enc.h},\"fps\":${enc.fps}," +
                         "\"kbps\":${steer.applied},\"out\":$secN,\"lag\":${if (secN > 0) secLag / secN / 1000 else 0}," +
                         "\"lagMax\":${secMax / 1000},\"block\":$blocked,\"drop\":$drops,\"made\":$made,\"ctl\":${steer.connected}," +
                         (if (steer.ctlError.isNotEmpty()) "\"ctlError\":\"${steer.ctlError}\"," else "") +
@@ -241,8 +352,8 @@ object Capture {
     }
 
     /** The control socket: one connection at a time, a line each (`kbps N`, `key`); the injector relays the PC's. */
-    private fun listen(steer: Steer) {
-        val server = try { LocalServerSocket(CapturePlan.CONTROL) } catch (t: Throwable) {
+    private fun listen(steer: Steer, name: String, onSize: () -> Unit = {}) {
+        val server = try { LocalServerSocket(name) } catch (t: Throwable) {
             steer.ctlError = describe(t).replace('"', '\'').replace('\\', '/'); return
         }
         Thread({
@@ -256,6 +367,7 @@ object Capture {
                         when (val c = CapturePlan.control(line)) {
                             is CapturePlan.Control.Kbps -> { steer.pcKbps = c.kbps; steer.apply() }
                             CapturePlan.Control.Key -> steer.keyFrame()
+                            is CapturePlan.Control.Size -> { steer.resize = c; onSize() }
                             null -> Unit
                         }
                     }
@@ -269,11 +381,11 @@ object Capture {
 
     /** A running encoder and the display mirrored into it. */
     private class Encoder(val codec: MediaCodec, val name: String, val hw: Boolean, val w: Int, val h: Int, val fps: Int,
-                          private val surface: Surface, private val mirror: Mirror) {
+                          private val surface: Surface, private val detach: () -> Unit) {
         fun close() {
             try { codec.stop() } catch (_: Throwable) {}
             try { codec.release() } catch (_: Throwable) {}
-            mirror.close()
+            detach()
             surface.release()
         }
     }
@@ -282,7 +394,10 @@ object Capture {
      * The first encoder that starts, at the first size it takes: hardware H.264 encoders first, then software ones; each
      * with real-time and low-latency keys, then without them (some refuse those keys).
      */
-    private fun open(sizes: List<Pair<Int, Int>>, kbps: Int, fps: Int): Encoder {
+    private fun open(
+        sizes: List<Pair<Int, Int>>, kbps: Int, fps: Int,
+        attach: (Int, Int, Surface) -> () -> Unit = { w, h, s -> Mirror.open(w, h, s).let { m -> { m.close() } } },
+    ): Encoder {
         val errors = ArrayList<String>()
         for ((w, h) in sizes) {
             for (ci in encoders()) {
@@ -294,9 +409,9 @@ object Capture {
                         codec = MediaCodec.createByCodecName(ci.name)
                         codec.configure(format(w, h, kbps, cap, lowLatency), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                         surface = codec.createInputSurface()
-                        val mirror = Mirror.open(w, h, surface)
-                        try { codec.start() } catch (t: Throwable) { mirror.close(); throw t }
-                        return Encoder(codec, ci.name, hardware(ci), w, h, cap, surface, mirror)
+                        val detach = attach(w, h, surface)
+                        try { codec.start() } catch (t: Throwable) { detach(); throw t }
+                        return Encoder(codec, ci.name, hardware(ci), w, h, cap, surface, detach)
                     } catch (t: Throwable) {
                         errors += "${ci.name} ${w}x$h: " + describe(t)
                         surface?.release()
