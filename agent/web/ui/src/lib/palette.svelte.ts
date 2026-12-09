@@ -99,6 +99,8 @@ export class PaletteState {
       { label: 'Calls and notifications settings', icon: 'bell', words: 'modules calls notifications remote enable pop ups', run: () => open('settings', 'modules') },
       { label: 'Lock Orbit', icon: 'lock', words: 'lock orbit app lock pin hello touch id password', run: () => open('settings', 'lock') },
       { label: 'Edit shortcuts', icon: 'edit', words: 'shortcuts scenes quick buttons pin', run: () => open('shortcuts') },
+      // the Meetings page (PROTOCOL 49.9), where meetings exist
+      ...(host.os !== 'linux' ? [{ feat: 'meetings', label: 'Meetings', icon: 'users', words: 'meetings meeting notes transcript recordings calls minutes summary', run: () => open('meetings') }] : []),
       { feat: 'notes', label: 'Notes', icon: 'note', words: 'notes vault notebook obsidian markdown files share database databases inbox journal', run: () => open('notes') }, // docs/NOTES.md
       // the Ask Claude chat (PROTOCOL 49.14), where voice and Ask Claude exist
       ...(host.os !== 'linux' ? [{ feat: 'claude', label: 'Ask Claude chat', icon: 'message', words: 'claude chat conversation reply continue session ask resume terminal', run: () => open('claude') }] : []),

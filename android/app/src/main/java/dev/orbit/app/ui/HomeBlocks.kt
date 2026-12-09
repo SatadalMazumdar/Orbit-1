@@ -403,6 +403,32 @@ internal fun NotesPanel(recent: List<VaultLocalNote>, openNote: (String) -> Unit
     }
 }
 
+/**
+ * Meetings (MEET): one row with Notes that opens the meetings a PC recorded; under it the last one's title (from the
+ * copy this phone holds: nothing is fetched for Home). Only while Home offers Meetings (Meetings.offered).
+ */
+@Composable
+internal fun MeetingsPanel(last: String?, open: () -> Unit) {
+    val c = Orbit.colors
+    val skin = LocalHomeSkin.current
+    Row(
+        Modifier.fillMaxWidth().panel().heightIn(min = skin.rowMin).clickable(role = Role.Button, onClickLabel = "Open Meetings", onClick = open)
+            .padding(horizontal = skin.pad, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Glyph(R.drawable.ic_meetings, c.muted, 18.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Meetings", style = MaterialTheme.typography.titleSmall, color = c.text)
+            Text(
+                last?.let { "Last: $it" } ?: "Your meetings’ notes, from your PCs", style = MaterialTheme.typography.bodySmall, color = c.muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Glyph(R.drawable.ic_chevron_right, c.faint, 16.dp)
+    }
+}
+
 /** The notes changed last that this phone already holds (nothing is fetched for Home). */
 internal fun recentNotes(state: NotesVault.State, n: Int = 3): List<VaultLocalNote> =
     if (!state.loaded) emptyList() else state.notes.values.sortedByDescending { it.mtime }.take(n)

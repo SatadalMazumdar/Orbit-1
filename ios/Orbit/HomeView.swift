@@ -16,6 +16,8 @@ struct HomeView: View {
     @State private var confirmAction: DeviceAction?
     @State private var path = NavigationPath()
     @AppStorage(HomeLayout.key) private var layoutJSON = ""
+    /// Meetings seen by the Meetings screen (Home doesn't ask a PC for the vault).
+    @AppStorage(Meetings.seenKey) private var meetingsSeen = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The opening motion plays once per app start, not on every return to Home.
@@ -35,6 +37,13 @@ struct HomeView: View {
                     case .agents: AgentInboxView()
                     case .agent(let item): AgentMessageView(item: item)
                     case .notes: NotesView()
+                    // Meetings (MEET): with its switch or Notes' off there is no screen; a route into it goes back Home.
+                    case .meetings:
+                        if Meetings.canOpen(meetingsOn: Features.isOn("meetings"), notesOn: Features.isOn("notes")) {
+                            MeetingsView()
+                        } else {
+                            Color.clear.onAppear { path = NavigationPath() }
+                        }
                     }
                 }
                 .toolbar { bar }
@@ -115,6 +124,10 @@ struct HomeView: View {
                     Button { path.append(HomeRoute.notes) } label: { Image(systemName: "note.text") }
                         .accessibilityLabel("Notes")
                 }
+                if meetingsOffered {
+                    Button { path.append(HomeRoute.meetings) } label: { Image(systemName: "person.2") }
+                        .accessibilityLabel("Meetings")
+                }
                 if Features.isOn("files") {
                     Button { showSend = true } label: { Image(systemName: "paperplane") }
                         .accessibilityLabel("Send to your PCs")
@@ -126,6 +139,12 @@ struct HomeView: View {
     }
 
     private var unreadCount: Int { store.agentItems.filter(AgentsPanel.unread).count }
+
+    /// Meetings (MEET): its switch and Notes' on, and a meeting seen before or a paired PC that records them.
+    private var meetingsOffered: Bool {
+        Meetings.offered(meetingsOn: Features.isOn("meetings"), notesOn: Features.isOn("notes"),
+                         hasMeetings: meetingsSeen > 0, pcRecords: Meetings.records(store.devices))
+    }
 
     // MARK: the page
 
@@ -155,10 +174,14 @@ struct HomeView: View {
                     ForEach(Array(rows.enumerated()), id: \.element) { i, row in
                         Group {
                             if row.count == 2 {
-                                HStack(alignment: .top, spacing: 8) {
-                                    ForEach(row, id: \.self) { halfTile($0, cb: cb) }
+                                VStack(spacing: 8) {
+                                    HStack(alignment: .top, spacing: 8) {
+                                        ForEach(row, id: \.self) { halfTile($0, cb: cb) }
+                                    }
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    // Meetings sits with Notes: under the two tiles when Notes is one of them.
+                                    if row.contains(.notes) && meetingsOffered { MeetingsPanel { cb.go(.meetings) } }
                                 }
-                                .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 16)
                             } else {
                                 section(row[0], layout: layout, cb: cb, loading: loading, hero: hero,
@@ -342,7 +365,10 @@ struct HomeView: View {
             }
         case .notes:
             HomeSection(title: "Notes", action: "Open", onAction: { cb.go(.notes) }) {
-                NotesPanel { cb.go(.notes) }
+                VStack(spacing: 8) {
+                    if meetingsOffered { MeetingsPanel { cb.go(.meetings) } }
+                    NotesPanel { cb.go(.notes) }
+                }
             }
         }
     }

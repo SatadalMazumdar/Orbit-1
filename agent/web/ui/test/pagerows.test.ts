@@ -96,7 +96,7 @@ describe('deep links land', () => {
     return [...out].sort();
   };
   test('the callers are the ones checked here', () => {
-    expect(callers()).toEqual(['extensions', 'features', 'island', 'lock', 'modules', 'n-gaming-auto', 'pair', 'paired', 'pause', 'perms', 'privacy', 'screen-view', 'voice-claude']);
+    expect(callers()).toEqual(['extensions', 'features', 'island', 'lock', 'modules', 'n-gaming-auto', 'pair', 'paired', 'pause', 'perms', 'privacy', 'screen-view', 'voice-claude', 'voice-meeting']);
   });
   // Where each lands now that a feature's settings are on its page (lib/settings.ts placeOf): an old section that's
   // gone opens the feature page that took its rows, or the Features list when they went to several.
@@ -104,7 +104,7 @@ describe('deep links land', () => {
     const lands = Object.fromEntries(callers().map((to) => [to, placeOf(to, win, here).page]));
     expect(lands).toEqual({
       extensions: 'feature:extensions', features: 'features', island: 'feature:island', lock: 'lock', modules: 'features', 'n-gaming-auto': 'feature:agents', pair: 'pair',
-      paired: 'paired', pause: 'privacy', perms: 'perms', privacy: 'privacy', 'screen-view': 'feature:screen', 'voice-claude': 'feature:claude',
+      paired: 'paired', pause: 'privacy', perms: 'perms', privacy: 'privacy', 'screen-view': 'feature:screen', 'voice-claude': 'feature:claude', 'voice-meeting': 'feature:meetings',
     });
   });
   // The links no literal names: the drill's "open the setting that fixes it" and the rows a feature's setup opens

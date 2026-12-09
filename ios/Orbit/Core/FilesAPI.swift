@@ -94,6 +94,12 @@ extension AgentClient {
         let _: ActionResponse = try await send("POST", "/api/vault/move", body: VaultMoveRequest(from: from, to: to), retry: false)
     }
 
+    /// The notes of folder `path` with their properties (a database's rows; any folder works), newest first.
+    func vaultQuery(_ path: String, limit: Int = 1000) async throws -> [VaultRow] {
+        let r: VaultQueryResult = try await send("POST", "/api/vault/query", body: VaultQueryRequest(path: path, limit: limit), retry: true)
+        return r.rows ?? []
+    }
+
     /// `length` bytes of a vault file from `from` on.
     func vaultFileRange(_ path: String, from: Int64, length: Int) async throws -> Data {
         try await raw("GET", "/api/vault/file?download=1&path=\(Self.query(path))",

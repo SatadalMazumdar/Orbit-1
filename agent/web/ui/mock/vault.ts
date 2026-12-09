@@ -7,20 +7,20 @@ import { crc32, deflateSync, inflateRawSync } from 'node:zlib';
 type Item = { content?: string; bytes?: Buffer; mtime: number };
 const now = Date.now();
 // png: a small RGB picture drawn by fn (the demo's screenshots and photos), so thumbnails show something.
-function png(w: number, h: number, fn: (x: number, y: number) => [number, number, number]): Buffer {
+export function png(w: number, h: number, fn: (x: number, y: number) => [number, number, number]): Buffer {
   const rawPx = Buffer.alloc((w * 3 + 1) * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) rawPx.set(fn(x / w, y / h), y * (w * 3 + 1) + 1 + x * 3);
   const chunk = (type: string, data: Buffer) => { const b = Buffer.alloc(12 + data.length); b.writeUInt32BE(data.length, 0); b.write(type, 4, 'latin1'); data.copy(b, 8); b.writeUInt32BE(crc32(b.subarray(4, 8 + data.length)) >>> 0, 8 + data.length); return b; };
   const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head.set([8, 2, 0, 0, 0], 8);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(rawPx)), chunk('IEND', Buffer.alloc(0))]);
 }
-const mix = (a: number[], b: number[], t: number): [number, number, number] => [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t)) as [number, number, number];
-const PNG = png(320, 200, (x, y) => (y > 0.16 && y < 0.2 && x > 0.08 && x < 0.5 ? [250, 250, 250] : y > 0.32 && y < 0.8 && x > 0.08 && x < 0.92 ? mix([28, 28, 32], [35, 35, 40], x) : mix([9, 9, 11], [16, 40, 32], (x + y) / 2)));
+export const mix = (a: number[], b: number[], t: number): [number, number, number] => [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t)) as [number, number, number];
+export const PNG = png(320, 200, (x, y) => (y > 0.16 && y < 0.2 && x > 0.08 && x < 0.5 ? [250, 250, 250] : y > 0.32 && y < 0.8 && x > 0.08 && x < 0.92 ? mix([28, 28, 32], [35, 35, 40], x) : mix([9, 9, 11], [16, 40, 32], (x + y) / 2)));
 const BEACH = png(320, 240, (x, y) => (y < 0.55 ? mix([56, 132, 220], [190, 225, 250], y / 0.55) : y < 0.7 ? mix([20, 150, 170], [60, 190, 190], x) : mix([238, 214, 160], [214, 180, 120], y)));
 const MAP = png(320, 240, (x, y) => ((Math.abs(x - y) < 0.02 || Math.abs(x + y - 1.1) < 0.015) ? [250, 250, 250] : (Math.floor(x * 6) + Math.floor(y * 5)) % 2 ? [205, 228, 200] : [226, 236, 215]));
 
 // wav: a quiet tone (16 kHz mono), the demo meeting's recordings; pdf: a small real PDF of [n] pages of text.
-function wav(sec: number, hz: number): Buffer {
+export function wav(sec: number, hz: number): Buffer {
   const n = 16000 * sec, b = Buffer.alloc(44 + n * 2);
   b.write('RIFF', 0, 'latin1'); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8, 'latin1'); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
   b.writeUInt32LE(16000, 24); b.writeUInt32LE(32000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36, 'latin1'); b.writeUInt32LE(n * 2, 40);
@@ -156,7 +156,8 @@ export function vaultMock(publish: (type: string, data?: unknown) => void) {
   const raw = (req: IncomingMessage) => new Promise<Buffer>((ok) => { const c: Buffer[] = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); });
 
   // handle: true when it answered. b = the parsed JSON body (unused for uploads, which read req themselves).
-  return async function handle(p: string, m: string, url: URL, b: any, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  // store: the items themselves, for the Meetings mock (mock/meetings.ts), which reads and deletes a meeting's files
+  return Object.assign(async function handle(p: string, m: string, url: URL, b: any, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     if (!p.startsWith('/api/vault')) return false;
     const path = url.searchParams.get('path') || '';
     const r = p.slice('/api/vault'.length);
@@ -250,5 +251,5 @@ export function vaultMock(publish: (type: string, data?: unknown) => void) {
     if (r === '/settings' && m === 'PUT') { if (typeof b.dir === 'string') dir = b.dir; if (typeof b.sync === 'boolean') sync = b.sync; return json(res, 200, { dir, defaultDir: 'C:\\Users\\you\\Documents\\Orbit Vault', sync }), true; }
     if (r === '/sync') return json(res, 200, { ok: true }), true;
     return json(res, 404, { error: 'not found' }), true;
-  };
+  }, { store: v, changed });
 }

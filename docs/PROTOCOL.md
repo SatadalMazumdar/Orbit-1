@@ -3654,7 +3654,10 @@ One switch per thing Orbit can do, the same list on every device: `agent/web/ui/
 The PC dashboard shows it as Settings → Features; the phones show their own rows from the same file. A
 computer lists the features whose `on` has its platform (`media`, `other-notifications`, `phone-mic` and `push` are
 the phones' own); the same id is the same feature on every device (`screenshots`, `alerts` and `sync` are one switch
-on a phone and the PC's matching one; `pc-shots` and `automation` are the PC's other halves).
+on a phone and the PC's matching one; `pc-shots` and `automation` are the PC's other halves). `meetings` on a phone is
+that phone's own switch for its read-only Meetings screen (the meetings of 49.9 read from the vault it already reads:
+Android's copy, the iPhone through `/api/vault/tree` and `POST /api/vault/query {path:"Meetings"}`); it adds no route
+or message, and turning it off on a phone changes nothing on a PC.
 
 A feature that already had a master switch uses it, and no second flag is added: `calls`, `notifications`,
 `remote` (`modules.*`), `screen` (`labs.screen`), `clipboard` (`clipboardSync`), `clip-history` (`clipHistoryOff`,
@@ -4663,15 +4666,63 @@ of speech the card says "Recording and transcript saved; no notes: under a minut
 says when notes were written and how long they took, never what's in them.
 
 **Writing notes later.** A recorded meeting with `transcript.md` and no notes (they failed, Ask Claude was off, under
-a minute of speech, a build before this one) can get them: **Write notes** on the failure card, or in Settings →
-Voice commands → Recording, which lists those meetings (newest first, at most 20; the call app, when, the number of
-screenshots, why the last try failed since Orbit started) each with **Write notes**. It is the whole run above, for a
+a minute of speech, a build before this one) can get them: **Write notes** on the failure card, or on the Meetings page (below), where each one says "No notes
+yet" (and why the last try failed since Orbit started) with **Write notes**. It is the whole run above, for a
 meeting read back from its folder: the marker (start, call), `transcript.md` (its `meeting` property and its
 `**[mm:ss] Who:** text` lines) and `shots/*.jpg`, each at its file's time since the marker was written (when
 recording started); the row beside the folder, renamed `<date> — <title>`. One run per meeting at a time; the island
 shows "Writing the meeting’s notes…" meanwhile, then the result card. A folder is found only by its name among the
 folders of recordings (the vault's `Meetings`, `<data dir>\meetings`), with the marker, a transcript and no notes:
 never a path from outside.
+
+**Write again.** A recorded meeting that has notes and `transcript.md` can have them written again from the
+transcript (`{id, again: true}`): only when Ask Claude is on, its notes aren't being written, it isn't being recorded
+or read, and its transcript can be read, the old notes (the row beside the folder, or `notes.md`) go to the vault's
+trash, then the same run as above; a refusal leaves them.
+
+**The Meetings page.** The dashboard has a page of its own for meetings (header button and Quick search row
+"Meetings", only on Windows and Mac while the `meetings` feature is on, PROTOCOL 48.5). The meetings stay where they
+are (the vault's `Meetings/` and its database); the page reads them through `GET /api/voice/meeting/list`:
+
+- **Found by the layout.** Every folder in the folders of recordings (`recBases`: the vault's `Meetings` when the vault
+  folder exists, then `<data dir>\meetings`) that has the marker `.orbit-meeting` is a recording; in the vault's
+  `Meetings`, every note (`*.md`, not hidden, not `_…`) beside no recording is a meeting too (`recorded: false`: a
+  row of the Meetings database alone, as an import or a hand-written row leaves it). Folders without the marker,
+  hidden ones and `_database.json` are not meetings.
+- **Newest first** by `start`: the marker's `start` (else the marker's file time) for a recording, the row's `date`
+  property (`2006-01-02T15:04`, `…:05`, or a day) else the file's time for a row alone; equal times by id,
+  descending.
+- **Read cheaply.** Only the marker, the first 32 KB of the notes (their front matter: `with`, `summary`) and, when
+  the sound is gone, the last 4 KB of `transcript.md` (its last line's time) are read; the audio's length is its
+  file size. `?limit` (default 200, at most 1000) and `?offset` page it; `total` and `more` say how many there are.
+- **One meeting**, `?id=`, adds `pictures` (the names in `shots/`); 404 when there's none such.
+- **Title** from the name: what follows `<date> — ` (the notes' title), else `<App> call` / `Meeting` for a
+  recording before its notes, else the row's name.
+- **What is happening** is what the other routes say, not worked out again: `reading` is the pass's `catchView` (as
+  `GET …/notes`' `reading`), `writing` / `failed` the notes' run, `recording` the meeting being recorded now, `kept`
+  how far a stopped Read again got (`.orbit-again`: its first line's places, and the distinct places read after it;
+  only when no pass reads it now).
+- **Sound** lists the audio files there (more than a header); `soundUntil` is the marker's start plus
+  `voice.meeting.keepDays` (none when they're kept for ever, or the start isn't known).
+- `model` is the speech model Read again reads with now (`voice.meeting`'s speech model) and its name.
+
+The page shows them by day ("Today", "Yesterday", then dates), searchable by title, people, call and summary; one
+meeting beside the list (wide) or in its place (narrow, with Back and Esc) with its notes and transcript (read through
+the vault API and rendered as Notes renders them), its pictures and its sound, and Write notes / Write again, Read
+again (naming the model), Download as PDF, Open in Notes, Delete the sound and Delete the meeting (both ask first).
+At the top, the meeting on, from `GET /api/voice`, with the island's calls (Start a meeting is the meeting shortcut,
+`POST /api/voice/meeting/toggle`; Pause / Resume, End, Start recording). It reads the list again every 3 s while a
+meeting is on, a pass reads or notes are being written, else every 20 s, and on each vault event. The island's
+**Open** on a meeting's notes (`note:<path>` in `Meetings/`) opens the meeting there while the page exists, else in
+Notes. Settings → Voice commands → Recording keeps one line, "Your meetings", with **Open Meetings**.
+
+**Deleting.** `DELETE /api/voice/meeting/sound {id}` puts both audio files in the vault's trash (deleted outside the
+vault) and drops a kept Read again (`.orbit-again`); the transcript, notes and pictures stay. `DELETE
+/api/voice/meeting {id}` puts the meeting's folder (with everything in it) and the row beside it in the vault's
+trash, through the vault so its index, the sync and the Meetings database follow (a folder in Orbit's own data folder
+is deleted); a row alone goes the same way. Both refuse (409) the meeting being recorded or read, and the meeting one
+while its notes are being written. An id is found only by name among the folders of recordings (and the vault's
+`Meetings` for a row): never a path from outside.
 
 Not done: merging Wispr Flow's notes of the same meeting (the optional step of the plan).
 
@@ -4683,7 +4734,10 @@ Not done: merging Wispr Flow's notes of the same meeting (the optional step of t
 | GET | `/api/voice/meeting/notes` | (local) `{meetings: [{id, start, call?, shots, writing, failed?}], reading: [{id, again, done, total, kept?, waiting, left?, words, ended, result?}], sound: [{id, start, call?, notes}]}`: the recorded meetings without notes, `id` the folder's name; the passes waiting or reading, and those ended in the last 10 minutes (`words` "Reading what was skipped, 12 of 56", `left` about how many seconds it still reads, only while it reads and once its own speed tells, `kept` of `done` read by an earlier Read again it goes on from, `result` what happened; several start at once and read in turn); the recordings whose audio is still there |
 | POST | `/api/voice/meeting/again` | (local) `{id}`: read that recording again from its sound → 202 `{ok}`; 404 for no such recording or no audio; 409 while it's being read or recorded |
 | POST | `/api/voice/meeting/now` | (local) `{id}`: Write notes now (Stop for Read again) → 200 `{ok}`; 404 when nothing is being read for it |
-| POST | `/api/voice/meeting/notes` | (local) `{id}`: write that meeting's notes → 202 `{ok}` (the island shows the result); 404 for no such meeting without notes; 409 with Ask Claude off ("Turn on “Ask Claude” for notes"), its notes being written, or a transcript Orbit can't read |
+| POST | `/api/voice/meeting/notes` | (local) `{id, again?}`: write that meeting's notes → 202 `{ok}` (the island shows the result); 404 for no such meeting without notes (with `again`: no such meeting with notes); 409 with Ask Claude off ("Turn on “Ask Claude” for notes"), its notes being written, or a transcript Orbit can't read; with `again` also while it's recorded or read. `again`: its notes are written anew, the old ones to the vault's trash first |
+| GET | `/api/voice/meeting/list` | (local) `[?id=][&limit=&offset=]` → `{meetings: [{id, recorded, note?, folder?, start, secs?, title, call?, with?, summary?, notes, transcript, shots, pictures? (with ?id), sound? (["audio-me.wav", "audio-them.wav"]), soundUntil?, recording?, writing?, failed?, reading? (as …/notes' reading), kept? {done, total}}], total, more, model: {id, name}}`: every meeting, newest first; `note` and `folder` are vault paths ("" when not in the vault); 404 for an `id` that isn't there |
+| DELETE | `/api/voice/meeting/sound` | (local) `{id}`: its audio to the vault's trash, a kept Read again dropped → 200 `{ok}`; 404 for no such recording or no sound; 409 while it's recorded or read |
+| DELETE | `/api/voice/meeting` | (local) `{id}`: the meeting (folder and the row beside it, or a row alone) to the vault's trash → 200 `{ok}`; 404 for no such meeting; 409 while it's recorded, read or its notes are written; 500 when the vault refuses (what was deleted stays in the trash) |
 
 ### 49.10 Meeting shortcuts
 

@@ -186,6 +186,28 @@ class NotesVault private constructor(private val app: Context) {
         lock.withLock { read(noteFile(path)) }
     }
 
+    /**
+     * The start of each of [paths] that the phone holds (at most [max] bytes: where a note's properties are), never
+     * the whole note: Meetings reads its rows' date, with and summary so, also with hundreds of meetings.
+     */
+    suspend fun heads(paths: Collection<String>, max: Int = HEAD_MAX): Map<String, String> = withContext(Dispatchers.IO) {
+        load()
+        lock.withLock {
+            val notes = _state.value.notes
+            paths.filter { it in notes }.mapNotNull { p -> readHead(noteFile(p), max)?.let { p to it } }.toMap()
+        }
+    }
+
+    private fun readHead(f: File, max: Int): String? = runCatching {
+        if (!f.isFile) return@runCatching null
+        f.inputStream().use { s ->
+            val buf = ByteArray(max)
+            var n = 0
+            while (n < max) { val r = s.read(buf, n, max - n); if (r < 0) break; n += r }
+            String(buf, 0, n, Charsets.UTF_8)
+        }
+    }.getOrNull()
+
     private suspend fun allTexts(): Map<String, String> = withContext(Dispatchers.IO) {
         load()
         lock.withLock {
@@ -743,6 +765,8 @@ class NotesVault private constructor(private val app: Context) {
         private const val QUICK_TIMEOUT = 4000
         private const val PARALLEL = 4
         private const val RECENT = 40
+        /** A note's start that [heads] reads: its properties fit (a meeting's summary is at most 1000 characters). */
+        const val HEAD_MAX = 16 * 1024
 
         @Volatile private var instance: NotesVault? = null
 

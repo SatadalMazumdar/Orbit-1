@@ -56,6 +56,8 @@ object FeatureTable {
         Row(Features.CALENDAR, "Calendar (calendarSync)", "Calendar row",
             "nothing; it only sends", { s, _ -> s.calendarSync }, master = "calendar"),
         Row(Features.NOTES, "new: notes", "Notes on Home", "the notes sync in the background", own(Features.NOTES), new = true),
+        Row(Features.MEETINGS, "new: meetings", "Meetings on Home and its screen",
+            "opening the Meetings screen (a link into it lands on Home)", own(Features.MEETINGS), new = true),
         Row(Features.AGENTS, "new: agents", "AI agent call rows; Agents on Home",
             "AI agents' calls and presence checks", own(Features.AGENTS), new = true),
         Row(Features.OTHER_NOTIFICATIONS, "Show other devices' notifications (showOtherNotifications)",

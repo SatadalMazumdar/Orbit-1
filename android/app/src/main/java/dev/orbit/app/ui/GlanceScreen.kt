@@ -198,7 +198,16 @@ fun GlanceScreen(data: HomeData, cb: HomeCallbacks, radial: RadialState, banner:
             radialDrag = cb.tiles.radialDrag, radialRelease = cb.tiles.radialRelease,
         )
     }
-    val home = HomeParts(g, data, cb, tiles, notes, layout)
+    // Meetings (MEET): offered with its switch and Notes' on, when the copy holds a meeting or a paired PC records them.
+    val featuresOff by dev.orbit.app.data.FeatureSwitches.off.collectAsStateWithLifecycle()
+    val meetings = remember(notes.others, notes.notes, data.state.devices, featuresOff) {
+        val on = dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.MEETINGS)
+        val notesOn = dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.NOTES)
+        if (!on || !notesOn) null
+        else if (!dev.orbit.shared.Meetings.offered(on, notesOn, dev.orbit.shared.Meetings.any(notes.entries), dev.orbit.shared.Meetings.records(data.state.devices))) null
+        else MeetingsHome(dev.orbit.shared.Meetings.list(notes.entries, emptyMap(), System.currentTimeMillis()).firstOrNull()?.title)
+    }
+    val home = HomeParts(g, data, cb, tiles, notes, layout, meetings)
     val shown = home.shown()
     val rows = HomeLayout.rows(shown, skin.board)
     val scrollTo: (String) -> Unit = { key -> scope.launch { list.scrollToKey(key, reduced) } }
@@ -218,7 +227,7 @@ fun GlanceScreen(data: HomeData, cb: HomeCallbacks, radial: RadialState, banner:
                 Modifier.fillMaxSize().nestedScroll(pull.connection).graphicsLayer { translationY = pull.offset.value * 0.6f },
                 list,
             ) {
-                item("bar") { HomeBar(g.unread, showPlaces = !g.noPcs, onCustomise = { customise = true }, cb) }
+                item("bar") { HomeBar(g.unread, showPlaces = !g.noPcs, onCustomise = { customise = true }, cb, meetings = meetings != null) }
                 item("header") { HomeHeader(layout.style(HomeBlock.Header), g, play, needsBelow = shown.firstOrNull() == HomeBlock.Needs, onStatus) { scrollTo(KEY_NEEDS) } }
                 if (data.calls.isNotEmpty() || data.ringing || data.consents.isNotEmpty() || banner != null || g.noPcs || g.problem != null) item("urgent") {
                     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -253,9 +262,13 @@ fun GlanceScreen(data: HomeData, cb: HomeCallbacks, radial: RadialState, banner:
     }
 }
 
+/** Meetings on Home (MEET): offered, with the last meeting's title; null = not offered (no entry at all). */
+private class MeetingsHome(val last: String?)
+
 /** Everything a section needs, and which sections have something to show. */
 private class HomeParts(
     val g: GlanceState, val data: HomeData, val cb: HomeCallbacks, val tiles: TileCallbacks, val notes: NotesVault.State, val layout: HomeLayout,
+    val meetings: MeetingsHome? = null,
 ) {
     val state = data.state
     /** The cards and rings: every device but this phone, accessories last. */
@@ -324,7 +337,12 @@ private class HomeParts(
             HomeBlock.Agents -> HomeSection(
                 "Agents", meta = if (g.unread > 0) "${g.unread} unread" else null, action = "All", onAction = cb.agents,
             ) { AgentsPanel(g.inbox, cb.agent) }
-            HomeBlock.Notes -> HomeSection("Notes", action = "Open", onAction = cb.notes) { NotesPanel(recentNotes(notes), cb.note, cb.notes) }
+            HomeBlock.Notes -> HomeSection("Notes", action = "Open", onAction = cb.notes) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    meetings?.let { MeetingsPanel(it.last, cb.meetings) }
+                    NotesPanel(recentNotes(notes), cb.note, cb.notes)
+                }
+            }
         }
     }
 
@@ -332,17 +350,21 @@ private class HomeParts(
     @Composable
     fun HalfRow(row: List<HomeBlock>, modifier: Modifier) {
         val c = Orbit.colors
-        Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            row.forEach { b ->
-                val m = Modifier.weight(1f)
-                if (b == HomeBlock.Agents) HalfTile(
-                    R.drawable.ic_sparkles, "Agents", agentsLine(g.inbox, g.unread), g.unread.takeIf { it > 0 }?.toString(),
-                    if (g.unread > 0) c.live else c.muted, cb.agents, m,
-                ) else {
-                    val recent = recentNotes(notes, 1).firstOrNull()
-                    HalfTile(R.drawable.ic_notes, "Notes", recent?.let { "Last: ${it.label}" } ?: "Your notes, on every device", null, c.muted, cb.notes, m)
+        // Meetings (MEET) sits with Notes: under the two tiles when Notes is one of them.
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { b ->
+                    val m = Modifier.weight(1f)
+                    if (b == HomeBlock.Agents) HalfTile(
+                        R.drawable.ic_sparkles, "Agents", agentsLine(g.inbox, g.unread), g.unread.takeIf { it > 0 }?.toString(),
+                        if (g.unread > 0) c.live else c.muted, cb.agents, m,
+                    ) else {
+                        val recent = recentNotes(notes, 1).firstOrNull()
+                        HalfTile(R.drawable.ic_notes, "Notes", recent?.let { "Last: ${it.label}" } ?: "Your notes, on every device", null, c.muted, cb.notes, m)
+                    }
                 }
             }
+            if (HomeBlock.Notes in row) meetings?.let { MeetingsPanel(it.last, cb.meetings) }
         }
     }
 

@@ -202,40 +202,8 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
             else -> opened = e
         }
     }
-    /** Save to phone: the file goes to Downloads/Orbit (the person's own copy, used first from then on). */
-    fun saveToPhone(e: VaultEntry) {
-        scope.launch {
-            snack = Snack("Saving ${e.name}…")
-            val d = vault.download(e)
-            snack = when {
-                d.error != null -> Snack(d.error)
-                d.canOpen && d.uri != null && d.mime == dev.orbit.shared.Vault.APK_MIME ->
-                    Snack("${e.name} is in Downloads/Orbit", "Install") { viewFile(context, d.uri, d.mime) }
-                d.canOpen && d.uri != null -> Snack("${e.name} is in Downloads/Orbit", "Open") { viewFile(context, d.uri, d.mime) }
-                else -> Snack("${e.name} is in Downloads/Orbit")
-            }
-        }
-    }
-    /** Open with another app: the phone's copy, or one fetched into the app's cache, handed over read-only. */
-    fun openWith(e: VaultEntry) {
-        scope.launch {
-            val files = NotesFiles.get(context)
-            snack = Snack("Getting ${e.name}…")
-            val uri = when (val g = files.copy(vault, e, OPEN_WITH_MAX)) {
-                is NotesFiles.Got.Ok -> when (val s = g.source) {
-                    is NotesFiles.Source.Saved -> s.uri
-                    is NotesFiles.Source.Cached -> runCatching { files.shareUri(s.file) }.getOrNull()
-                    is NotesFiles.Source.Stream -> null
-                }
-                NotesFiles.Got.Away -> { snack = Snack("The PC isn't reachable. ${e.name} isn't on this phone."); return@launch }
-                is NotesFiles.Got.Failed -> { snack = Snack(g.why); return@launch }
-                is NotesFiles.Got.TooBig -> { snack = Snack("${e.name} is ${dev.orbit.shared.Format.bytes(g.size)}. Save it to the phone instead."); return@launch }
-            }
-            snack = null
-            if (uri == null || !viewFile(context, uri, FileSaver.mimeOf(e.name))) snack = Snack("No app on this phone opens ${e.name}")
-        }
-    }
-    val fileActions = remember { FileActions(openWith = { openWith(it) }, save = { saveToPhone(it) }) }
+    // Save to phone and Open with another app (also Meetings' sound player): vaultFileActions below.
+    val fileActions = remember { vaultFileActions(context, vault, scope) { text, action, run -> snack = text?.let { Snack(it, action, run) } } }
     fun open(path: String, terms: List<String> = emptyList()) {
         val file = state.entries.firstOrNull { it.path == path }
         when {
@@ -496,6 +464,46 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
 /** The largest file "Open with another app" copies into the app's cache first (Save to phone takes any size). */
 private const val OPEN_WITH_MAX = VaultFiles.CACHE_MAX
 
+/**
+ * What a vault file's player and viewers offer (FileActions): Save to phone (to Downloads/Orbit, the person's own copy,
+ * used first from then on) and Open with another app (the phone's copy, or one fetched into the app's cache, handed
+ * over read-only). [say] shows a line with an optional action, or clears it (null). Notes and Meetings use the same.
+ */
+internal fun vaultFileActions(
+    context: Context, vault: NotesVault, scope: kotlinx.coroutines.CoroutineScope, say: (String?, String?, (() -> Unit)?) -> Unit,
+): FileActions = FileActions(
+    openWith = { e ->
+        scope.launch {
+            val files = NotesFiles.get(context)
+            say("Getting ${e.name}…", null, null)
+            val uri = when (val g = files.copy(vault, e, OPEN_WITH_MAX)) {
+                is NotesFiles.Got.Ok -> when (val s = g.source) {
+                    is NotesFiles.Source.Saved -> s.uri
+                    is NotesFiles.Source.Cached -> runCatching { files.shareUri(s.file) }.getOrNull()
+                    is NotesFiles.Source.Stream -> null
+                }
+                NotesFiles.Got.Away -> { say("The PC isn't reachable. ${e.name} isn't on this phone.", null, null); return@launch }
+                is NotesFiles.Got.Failed -> { say(g.why, null, null); return@launch }
+                is NotesFiles.Got.TooBig -> { say("${e.name} is ${Format.bytes(g.size)}. Save it to the phone instead.", null, null); return@launch }
+            }
+            say(null, null, null)
+            if (uri == null || !viewFile(context, uri, FileSaver.mimeOf(e.name))) say("No app on this phone opens ${e.name}", null, null)
+        }
+    },
+    save = { e ->
+        scope.launch {
+            say("Saving ${e.name}…", null, null)
+            val d = vault.download(e)
+            when {
+                d.error != null -> say(d.error, null, null)
+                d.canOpen && d.uri != null && d.mime == Vault.APK_MIME -> say("${e.name} is in Downloads/Orbit", "Install") { viewFile(context, d.uri, d.mime) }
+                d.canOpen && d.uri != null -> say("${e.name} is in Downloads/Orbit", "Open") { viewFile(context, d.uri, d.mime) }
+                else -> say("${e.name} is in Downloads/Orbit", null, null)
+            }
+        }
+    },
+)
+
 /** Opens a downloaded file in another app; false when it is gone or nothing can show it. */
 private fun viewFile(context: Context, uri: Uri, mime: String): Boolean {
     val there = runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { true } }.getOrNull() == true
@@ -527,7 +535,7 @@ internal fun NotesHeader(title: String, status: String, dot: androidx.compose.ui
 }
 
 @Composable
-private fun Refreshable(refreshing: Boolean, onRefresh: () -> Unit, content: @Composable () -> Unit) {
+internal fun Refreshable(refreshing: Boolean, onRefresh: () -> Unit, content: @Composable () -> Unit) {
     val c = Orbit.colors
     val pull = rememberPullToRefreshState()
     PullToRefreshBox(

@@ -47,13 +47,15 @@ object Features {
     const val SYNC = "sync"
     const val CALENDAR = "calendar"
     const val NOTES = "notes"
+    /** Meetings (MEET): the meetings a PC recorded, read here from Orbit Notes; a screen, nothing in the background. */
+    const val MEETINGS = "meetings"
     const val AGENTS = "agents"
     const val OTHER_NOTIFICATIONS = "other-notifications"
     const val PHONE_MIC = "phone-mic"
     const val PUSH = "push"
 
     /** Android's features that had no switch before: they get one of their own (on unless turned off). */
-    val NEW_ON_ANDROID = setOf(SCREEN, SCREENSHOTS, FILES, FIND, MEDIA, ALERTS, FOCUS, SYNC, NOTES, AGENTS, PHONE_MIC)
+    val NEW_ON_ANDROID = setOf(SCREEN, SCREENSHOTS, FILES, FIND, MEDIA, ALERTS, FOCUS, SYNC, NOTES, MEETINGS, AGENTS, PHONE_MIC)
 
     /** What search says about a setting of a feature that is off, with a way to Features. */
     const val TURNED_OFF = "Turned off in Features"

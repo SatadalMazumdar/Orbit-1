@@ -96,6 +96,7 @@ object SettingsCats {
         SettingsCat(page(Features.SYNC), "Sync and automation", R.drawable.ic_refresh, PAGES, "dnd smart triggers rules home"),
         SettingsCat(page(Features.CALENDAR), "Calendar", R.drawable.ic_table, PAGES, "meetings events"),
         SettingsCat(page(Features.NOTES), "Orbit Notes", R.drawable.ic_notes, PAGES, "notes"),
+        SettingsCat(page(Features.MEETINGS), "Meetings", R.drawable.ic_meetings, PAGES, "meetings calls transcripts recordings minutes"),
         SettingsCat(page(Features.AGENTS), "AI agents", R.drawable.ic_terminal, PAGES, "ai agents claude codex mcp calls"),
         SettingsCat(page(Features.OTHER_NOTIFICATIONS), "Other devices’ notifications", R.drawable.ic_archive, PAGES, "other phone mirrored pop up"),
         SettingsCat(page(Features.PHONE_MIC), "Phone mic and camera", R.drawable.ic_mic, PAGES, "microphone camera speaker"),

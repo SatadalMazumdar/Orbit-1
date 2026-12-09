@@ -7,6 +7,17 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Added
 
+- **Meetings has its own page.** One click from Home on the PC and the Mac (the header button, or “Meetings” in
+  Quick search): the meeting on now with Start, Pause and End; every meeting newest first, by day, with what is
+  happening to it (“Reading… 118 of 341”, “No notes yet”) and a search; one meeting with its notes, transcript,
+  pictures and sound, and Write notes or Write again, Read again, Download as PDF, Open in Notes, Delete the
+  sound and Delete the meeting (both ask first and go to the Notes trash). The island's Open on meeting notes
+  opens the meeting there. Settings → Recording keeps one “Open Meetings” row. Meetings are still stored in
+  Orbit Notes.
+  - On Android and the iPhone: a Meetings screen one tap from Home, to read: the same list and search, and a
+    meeting's notes, transcript and pictures (Android also plays the sound). Each phone has its own Meetings
+    switch in Features.
+  - With Meetings off there is no button, no search row, no page and no route, on any device.
 - **Features: turn off what you don't use.** Settings opens on **Features**, on every device: one row per
   feature, a line on what you get, a switch. A feature that is off does nothing, asks for nothing and is out of
   the way: its settings, Home tiles, Quick search commands and practice steps hide on that device, and

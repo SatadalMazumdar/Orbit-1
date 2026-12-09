@@ -39,6 +39,8 @@
   import { applyTheme, sysAccent, themeOf, watchSystemAccent } from './lib/theme.svelte'; // PROTOCOL 34
   import { closeDevice, closeSheet, guide, markDone, openDevice, openGuide, openPalette, openSheet, runUndo, setOnboarded, ui } from './lib/ui.svelte';
   import { featureOn } from './lib/features.svelte'; // Settings → Features
+  import { isMeetingPath, meetingsHere } from './lib/meetings'; // the Meetings page (PROTOCOL 49.9)
+  import { host } from './lib/session.svelte';
 
   const dev = $derived(ui.device ? byId(ui.device) : ui.wide ? devices().find((d) => isSelf(d, selfId())) : undefined);
   const overlay = $derived(!!ui.sheet || ui.palette || ui.notifs || agents.inbox || agents.queue.length > 0);
@@ -60,6 +62,11 @@
   // Orbit Notes (docs/NOTES.md): its own chunk
   const notes = $derived(ui.sheet === 'notes' ? import('./notes/Notes.svelte') : null);
   const claude = $derived(ui.sheet === 'claude' ? import('./components/ClaudeChat.svelte') : null); // the Ask Claude chat (PROTOCOL 49.14)
+  // the Meetings page (PROTOCOL 49.9): its own chunk; only where meetings exist and while the feature is on (an old
+  // link, or the feature turned off while it's open, lands on Home)
+  const meetOn = $derived(meetingsHere(host.os, featureOn('meetings')));
+  const meetings = $derived(ui.sheet === 'meetings' && meetOn ? import('./components/Meetings.svelte') : null);
+  $effect(() => { if (ui.sheet === 'meetings' && !meetOn) closeSheet(); });
 
   $effect(() => {
     if (session.view !== 'app') { stopLive(); return; }
@@ -142,7 +149,10 @@
       }
       else if (open.startsWith('agent:')) { if (!(await showMsg(open.slice(6)))) agents.inbox = true; } // a toast's or the island's "Open" on an agent message (docs/NOTES.md 6)
       else if (open.startsWith('settings:')) openSheet('settings', open.slice(9)); // e.g. the media island menu (docs/SYNC.md 2)
-      else if (open.startsWith('note:')) openSheet('notes', open.slice(5)); // the island's "Open" on a meeting's notes (PROTOCOL 49.9)
+      else if (open.startsWith('note:')) { // the island's "Open" on a meeting's notes: on the Meetings page while it's there (PROTOCOL 49.9)
+        const p = open.slice(5);
+        openSheet(meetOn && isMeetingPath(p) ? 'meetings' : 'notes', p);
+      }
       else if (open.startsWith('device:')) { await loadDevices(); if (byId(open.slice(7))) openDevice(open.slice(7)); }
       else if (open.startsWith('shortcut:')) { // a screen / app shortcut clicked on the island (SYNC 2b)
         await loadDevices();
@@ -273,6 +283,8 @@
     {#await notes then m}<m.default />{/await}
   {:else if claude}
     {#await claude then m}<m.default />{/await}
+  {:else if meetings}
+    {#await meetings then m}{#key ui.sheetArg}<m.default arg={ui.sheetArg} />{/key}{/await}
   {/if}
   {#if ui.notifs && mods().notifications}<Notifications />{/if}
   {#if agents.inbox}<AgentInbox />{/if}

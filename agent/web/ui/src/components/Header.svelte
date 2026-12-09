@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
-  // Home header: this PC, how many devices are online, search, notifications, help (Quick start / What's new /
-  // Tour), settings. Under it, a slim line while Orbit is off (with Turn Orbit on), paused (with Resume) or Privacy mode is on.
+  // Home header: this PC, how many devices are online, Meetings (with its word where there is room; only where
+  // meetings exist and the feature is on), Notes, search, notifications, help (Quick start / What's new / Tour), settings. Under it, a slim line while Orbit is off (with Turn Orbit on), paused (with Resume) or Privacy mode is on.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
@@ -13,6 +13,8 @@
   import { openGuide, openSheet, ui } from '../lib/ui.svelte';
   import { clock, privacyLine } from '../lib/privacy';
   import { loadPrivacy, priv, resume, turnOn } from '../lib/privacy.svelte'; // Privacy mode and Pause Orbit
+  import { featureOn } from '../lib/features.svelte';
+  import { meetingsHere } from '../lib/meetings'; // the Meetings page (PROTOCOL 49.9)
 
   onMount(() => { loadPrivacy(); });
 
@@ -40,6 +42,9 @@
       {:else}<span class="sk"></span>{/if}
     </p>
   </div>
+  {#if meetingsHere(host.os, featureOn('meetings'))}
+    <button type="button" class="ib mt press" onclick={() => openSheet('meetings')} aria-label="Meetings" title="Meetings"><Icon name="users" /><span class="mw">Meetings</span></button>
+  {/if}
   <button type="button" class="ib press" onclick={() => openSheet('notes')} aria-label="Notes" title="Notes"><Icon name="note" /></button>
   <button type="button" class="ib press" onclick={() => { ui.paletteInit = ''; ui.palette = true; }} aria-label={`Search and run (${palKey})`} title={`Search and run · ${palKey}`} aria-keyshortcuts={host.mac ? 'Meta+K' : 'Control+K'}>
     <Icon name="search" />
@@ -74,7 +79,11 @@
 {/if}
 
 <style>
-  .hd { display: flex; align-items: center; gap: 4px; padding: 14px 0 10px; }
+  .hd { display: flex; align-items: center; gap: 4px; padding: 14px 0 10px; container-type: inline-size; }
+  /* Meetings: its word beside the icon where the header has room */
+  .mt .mw { display: none; font-size: 13px; font-weight: 500; }
+  @container (max-width: 419px) { .hd > .ib { width: 32px; } } /* the tray flyout: room for the name beside one more button */
+  @container (min-width: 520px) { .ib.mt { display: inline-flex; align-items: center; width: auto; gap: 6px; padding: 0 12px 0 10px; } .mt .mw { display: inline; } }
   .logo { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--surface); color: var(--text); margin-right: 8px; flex: none; }
   .logo :global(.pill) { fill: var(--live); } /* Orbit's logo in its colours: the ring in text colour, the pill green */
   .ttl { flex: 1; min-width: 0; }

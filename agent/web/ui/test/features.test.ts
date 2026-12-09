@@ -51,10 +51,13 @@ describe('the shared list', () => {
   test('shared with the phones', () => {
     const ids = FEATURES.map((f) => f.id);
     for (const id of ['calls', 'notifications', 'remote', 'screen', 'clipboard', 'screenshots', 'files', 'find', 'media', 'alerts', 'focus',
-      'sync', 'calendar', 'notes', 'agents', 'other-notifications', 'phone-mic', 'push']) expect(ids, id).toContain(id);
+      'sync', 'calendar', 'notes', 'meetings', 'agents', 'other-notifications', 'phone-mic', 'push']) expect(ids, id).toContain(id);
     const phones = (id: string) => FEATURES.find((f) => f.id === id)!.on.filter((p) => p === 'android' || p === 'ios');
-    for (const id of ['phone-screen', 'clip-history', 'pc-shots', 'island', 'automation', 'leave', 'voice', 'dictation', 'meetings', 'claude',
+    for (const id of ['phone-screen', 'clip-history', 'pc-shots', 'island', 'automation', 'leave', 'voice', 'dictation', 'claude',
       'quick-search', 'extensions', 'downloads']) expect(phones(id), id).toEqual([]);
+    // Meetings (MEET): the phones read the meetings a PC recorded (their own switch, a read-only screen).
+    expect(phones('meetings')).toEqual(['android', 'ios']);
+    expect(FEATURES.find((f) => f.id === 'meetings')!.on.filter((p) => !['android', 'ios'].includes(p))).toEqual(['win', 'mac']);
     expect(phones('push')).toEqual(['ios']);
     expect(phones('other-notifications')).toEqual(['android']);
   });

@@ -133,8 +133,8 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   saved" and **Open** on the island. Each screenshot sits in the notes' *Discussion* under its own topic, right after
   the words it explains, with a caption saying what's on it. Notes work wherever the vault is, also with Claude Code in
   WSL and the vault on a drive WSL doesn't mount (Google Drive's G:): Claude then reads a copy in Orbit's own folder,
-  deleted afterwards. When notes fail, the island says why with **Write notes**, and Settings → Recording lists the
-  meetings without notes, each with **Write notes**. Recordings made before move to this layout by themselves. Audio and screenshots
+  deleted afterwards. When notes fail, the island says why with **Write notes**, and the Meetings page shows "No
+  notes yet" with **Write notes**. Recordings made before move to this layout by themselves. Audio and screenshots
   are deleted after 30 days by default (*Delete recordings after*); the notes and the screenshots they show stay.
   *Read what was skipped after the meeting* (on by default): when a slow speech model falls behind a recorded meeting,
   what it skipped is read from the recording after the meeting, put into the transcript where it was said, and only
@@ -144,7 +144,7 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   310 of 600" when the island has room for one line), and are read in turn, one finished before the next begins: what
   a meeting skipped first, then Read again, each in the order it was started, the others saying what they wait for
   ("waiting for ‘…’ to be read first"). Claude writes up to three meetings' notes at once. Each recording whose sound is
-  still there has **Read again from the sound** in Settings → Recording: a new transcript (with the meeting speech model
+  still there has **Read again** on the Meetings page: a new transcript (with the meeting speech model
   as set now) and new notes, replacing the old ones only when it's complete. Only its own reading counts against its
   time (24 hours of reading at most), never the waiting; stopped before the end, what it read is kept, and the next Read
   again with the same model goes on from there ("Continuing: 118 of 341 already read"). A meeting that isn't recorded
@@ -363,6 +363,8 @@ Pictures in a note show where they are written (a recorded meeting's notes show 
 **Download as PDF** in a note's "More" menu saves the note as it reads, on white A4, to share with others (on
 Windows straight to Downloads; elsewhere through the print window; not in the Mac window).
 The phones show the pictures written in a note in place, full screen with a tap.
+The phones also have a Meetings screen, one tap from Home, that lists the recorded meetings of the vault and shows
+each one's notes, transcript and pictures (see Android app).
 Files open inside Orbit on the PC and on the phone: sound and video play (1×, 1.5×, 2×; a meeting's recordings play
 right at their links while the notes stay readable), PDFs show their pages, text shows as text; nothing lands in
 Downloads unless you choose Save to phone.
@@ -497,6 +499,15 @@ Details: [NOTES.md](NOTES.md).
   buttons and old links open the setting on its page (an old section whose settings went to several features opens
   Features). Turning on Calls and texts, Phone notifications or Calendar from Features asks what it always asked,
   then opens its page. On the iPhone, Notifications while closed moved to its page [Phone]
+- Meetings on the phones (Android and iPhone): one tap from Home (a Meetings row with Notes, and an icon in Home's
+  bar) opens every meeting a PC recorded, newest first by day ("Today", "Yesterday", then dates), each with its time,
+  title, the summary's first line, and "No notes yet" or "Notes are being written" when it has none; search finds
+  titles, people and summaries. A meeting opens on its Notes, Transcript and Pictures, shown by the phone's own note
+  reader (pictures in place, sound playing under the notes on Android); "Open in Notes" opens the same note in Notes
+  to edit it. Read-only: starting, stopping, writing notes and Read again stay on the PC. It reads the vault Notes
+  reads (Android: the phone's own copy, also offline; iPhone: a paired PC), and is offered only with the phone's
+  Meetings switch and Orbit Notes on and a meeting to show or a paired Windows PC or Mac; off, there is no entry, no
+  screen and a link into it lands on Home [Phone]
 - Background connection ("Run in background", a foreground service) so rings, files and messages arrive while closed
 - Calendar on your PCs (opt-in): the next 24 h of events
 - A prominent disclosure before location, notification access, SMS and calls

@@ -7,6 +7,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { vaultMock } from './vault.ts'; // docs/NOTES.md 3
 import { agentMock } from './agentmsg.ts'; // docs/NOTES.md 6
 import { extMock } from './extensions.ts'; // docs/EXTENSIONS.md 6
+import { meetingsMock } from './meetings.ts'; // the Meetings page (PROTOCOL 49.9)
 import { demo, setupMock, type Dev } from './demo.ts';
 import { readFileSync } from 'node:fs';
 const featuresData = JSON.parse(readFileSync(new URL('../src/lib/shared/features.json', import.meta.url), 'utf8')); // Settings → Features
@@ -25,6 +26,7 @@ export function orbitMock(): Plugin {
   const vm = vaultMock(publish); // Orbit Notes (docs/NOTES.md 3)
   const am = agentMock(publish); // agent messages (docs/NOTES.md 6)
   const xm = extMock(publish); // extensions (docs/EXTENSIONS.md 6)
+  const meetm = meetingsMock(vm.store, vm.changed); // the Meetings page (PROTOCOL 49.9): made-up meetings in the mock vault
   const setup = setupMock(st, () => pubDevices());
   const find = (id: string) => st.devices.find((d) => d.id === id);
   // camera viewers (PROTOCOL 29.3) per phone; camRec = one 20.6 record ("OV" · type · flags · u32 length · payload)
@@ -124,6 +126,8 @@ export function orbitMock(): Plugin {
         if (await vm(p, m, url, b, req, res)) return; // Orbit Notes
         if (am(p, m, b, res)) return; // agent messages
         if (xm.handle(p, m, b, req, res)) return; // EXTENSIONS 6
+        if (p.startsWith('/api/voice/meeting') && featOff.has('meetings')) return json(res, 403, { error: 'module off' }); // Settings → Features
+        if (meetm(p, m, url, b, res)) return; // the Meetings page (PROTOCOL 49.9)
         { const r = await setup(p, m, b); if (r) return json(res, r[0], r[1]); } // first-run setup (docs/ONBOARDING.md)
         if (p === '/api/status') return json(res, 200, { id: st.selfId, name: 'Desk PC', version: '3.0.0-dev' });
         if (p === '/api/app/session') return json(res, 200, { ok: true, locked: false });

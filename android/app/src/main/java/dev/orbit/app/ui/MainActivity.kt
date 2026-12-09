@@ -131,6 +131,8 @@ private const val AGENTS = "agents:" // the agent inbox (AgentScreen); + `pcId/m
 private const val NOTE = "note:" // Notes on one note (a report opened from the agent inbox)
 private const val NOTES = "notes:" // Orbit Notes (NotesScreen); + the PC it was opened from, or nothing from Home
 private const val HOME_NOTE = "homenote:" // Notes on one note opened from Home's Notes section
+private const val MEETINGS = "meetings:" // Meetings (MEET); + the meeting open, or nothing for the list
+private const val MEETING_NOTE = "meetnote:" // Notes on a meeting's note, from Meetings; + `meetingId\npath`
 
 @Composable
 private fun OrbitRoot(vm: MainViewModel) {
@@ -322,6 +324,10 @@ private fun OrbitRoot(vm: MainViewModel) {
     val page = remember(route) { Page(route, pageIds[0]++) }
     LaunchedEffect(route) { radial.close() }
     BackHandler(enabled = route != HOME) { route = if (route == PERMISSIONS && permsFromSettings) SETTINGS else HOME }
+    // Meetings (MEET): with its switch or Notes' off there is no screen; a route into it (kept, or from a link) lands on Home.
+    val featuresOff by dev.orbit.app.data.FeatureSwitches.off.collectAsStateWithLifecycle()
+    val meetingsOpen = dev.orbit.shared.Meetings.canOpen(dev.orbit.shared.Features.MEETINGS !in featuresOff, dev.orbit.shared.Features.NOTES !in featuresOff)
+    LaunchedEffect(route, meetingsOpen) { if (!meetingsOpen && (route.startsWith(MEETINGS) || route.startsWith(MEETING_NOTE))) route = HOME }
 
     // After an update: the guide ("New in X" for every version not seen yet, the tour, Quick start) opens once by itself.
     // Never on a fresh install: onboarding records the running version, so only a later version is new.
@@ -400,6 +406,14 @@ private fun OrbitRoot(vm: MainViewModel) {
                         )
                         screen.startsWith(NOTE) -> NotesScreen(null, openNote = screen.removePrefix(NOTE)) { route = AGENTS }
                         screen.startsWith(HOME_NOTE) -> NotesScreen(null, openNote = screen.removePrefix(HOME_NOTE)) { route = HOME }
+                        screen.startsWith(MEETINGS) && meetingsOpen -> MeetingsScreen(
+                            screen.removePrefix(MEETINGS).ifEmpty { null }, onBack = { route = HOME },
+                            onOpenNote = { id, path -> route = MEETING_NOTE + id + "\n" + path },
+                        )
+                        screen.startsWith(MEETING_NOTE) && meetingsOpen -> {
+                            val (id, path) = screen.removePrefix(MEETING_NOTE).split('\n', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+                            NotesScreen(null, openNote = path) { route = MEETINGS + id }
+                        }
                         screen.startsWith(NOTES) -> {
                             val id = screen.removePrefix(NOTES)
                             NotesScreen(id.ifEmpty { null }) { route = if (id.isEmpty()) HOME else DEVICE + id }
@@ -448,6 +462,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                                 agents = { route = AGENTS },
                                 agent = { route = AGENTS + it },
                                 note = { route = HOME_NOTE + it },
+                                meetings = { route = MEETINGS },
                                 turnOff = { askOff = true },
                             ),
                             radial, btBanner, homeMemory,

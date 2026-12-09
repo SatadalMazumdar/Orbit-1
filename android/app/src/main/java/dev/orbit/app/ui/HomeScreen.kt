@@ -72,6 +72,8 @@ class HomeCallbacks(
     val agent: (String) -> Unit = {},
     /** One note (its vault path), from Home's Notes section. */
     val note: (String) -> Unit = {},
+    /** Meetings (MEET): the meetings a PC recorded, read from Orbit Notes. */
+    val meetings: () -> Unit = {},
     /** Turn Orbit off (asks first): the bar's power button. */
     val turnOff: () -> Unit = {},
 )

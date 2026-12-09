@@ -29,6 +29,8 @@ enum HomeRoute: Hashable {
     case agents
     case agent(AgentItem)
     case notes
+    /// Meetings (MEET): the meetings a PC recorded, read from Orbit Notes.
+    case meetings
 }
 
 /// A device's icon inside its battery ring: the level as an arc (a full thin ring without a battery, dashed when

@@ -38,7 +38,7 @@ class SettingsRowsTest {
                 page(Features.SCREEN) to 1, page(Features.CLIPBOARD) to 1, page(Features.SCREENSHOTS) to 3,
                 page(Features.FILES) to 0, page(Features.FIND) to 0, page(Features.MEDIA) to 2,
                 page(Features.ALERTS) to 5, page(Features.FOCUS) to 0, page(Features.SYNC) to 2,
-                page(Features.CALENDAR) to 1, page(Features.NOTES) to 0, page(Features.AGENTS) to 4,
+                page(Features.CALENDAR) to 1, page(Features.NOTES) to 0, page(Features.MEETINGS) to 0, page(Features.AGENTS) to 4,
                 page(Features.OTHER_NOTIFICATIONS) to 4, page(Features.PHONE_MIC) to 1,
             ),
             counts,

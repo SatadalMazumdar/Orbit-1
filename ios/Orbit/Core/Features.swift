@@ -30,6 +30,7 @@ enum Features {
         Row(id: "find", isNew: true, hides: "Ring on a PC's page; a PC ringing this iPhone"),
         Row(id: "media", isNew: true, hides: "Play, pause and skip on Home and a PC's page"),
         Row(id: "notes", isNew: true, hides: "Notes on Home"),
+        Row(id: "meetings", isNew: true, hides: "Meetings on Home and its screen"),
         Row(id: "agents", isNew: true, hides: "Agents on Home and AI agents' questions"),
         Row(id: "phone-mic", isNew: true, hides: "Phone microphone on a PC's page"),
         Row(id: "push", isNew: false, hides: "Notifications while closed (PushCenter.on)"),
