@@ -28,13 +28,13 @@ func TestIslandStatusPill(t *testing.T) {
 		}
 	}
 	at := testLongAt
-	mic := IslandStatus{ID: "voice", Icon: "mic", Words: "Listening for “Orbit”", Card: "voice-controls"}
+	// no idle microphone any more ("Listening for “Orbit”" said nothing): a dictation's signs, a meeting, Claude
+	dictating := IslandStatus{ID: "dictate", Icon: "mic", Accent: "live", Live: true, Words: "Dictating", Panel: true}
+	writing := IslandStatus{ID: "dictate", Icon: "edit", Accent: "live", Words: "Writing what you said", Panel: true}
 	rec := IslandStatus{ID: "meeting", Icon: "record", Accent: "bad", Since: at.Add(-(12*time.Minute + 4*time.Second)),
 		Words: "Recording the meeting", Card: "voice-meeting-controls"}
 	claude := IslandStatus{ID: "claude", Icon: "message", Accent: "live", Live: true, Words: "Claude is thinking…", Card: "voice-claude"}
-	hearing := mic
-	hearing.Live, hearing.Accent = true, "live"
-	sets := map[string][]IslandStatus{"1": {mic}, "2": {rec, claude}, "3": {rec, claude, hearing}}
+	sets := map[string][]IslandStatus{"1": {dictating}, "2": {rec, claude}, "3": {rec, writing, claude}}
 
 	n := 0
 	for _, layout := range []string{LayoutMinimal, LayoutCompact, LayoutClassic} {
@@ -59,6 +59,16 @@ func TestIslandStatusPill(t *testing.T) {
 	}
 	if n != 72 {
 		t.Fatalf("%d frames", n)
+	}
+	// dictating with a meeting on, tucked away: the meeting's time and the lively microphone
+	for _, dark := range []bool{true, false} {
+		stp.list = []IslandStatus{rec, dictating}
+		f := lookRender(lookShot{look: lookOf(LayoutMinimal), dpi: 96, dark: dark, phase: phaseBar, sc: "beside"})
+		name := "minimal-tucked-meeting-dictating-" + map[bool]string{true: "dark", false: "light"}[dark]
+		statusCheck(t, name, phaseBar, 2, false)
+		if dir != "" {
+			writeOver(t, filepath.Join(dir, name+".png"), f, dark)
+		}
 	}
 
 	// over the timer pill and the voice pill (the island tucked away with a timer, someone talking to Orbit)
@@ -218,6 +228,8 @@ func statusTargets() []miTarget {
 
 func statusCleanup() {
 	lookCleanup()
+	dictFree()
+	dp.p, dp.on = nil, nil
 	stp.list, stp.open, stp.r = nil, "", rect{}
 	stp.c.free()
 	stp.out.free()

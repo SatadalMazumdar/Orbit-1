@@ -4832,10 +4832,11 @@ never names or definitions.
 ### 49.18 Dictation
 
 Hold a shortcut, speak, and the words are typed into the app that has the keyboard (Windows; not on a Mac yet). Settings
-→ Voice → Dictation. Config `voice.dictation` = `{on, hold, toggle}`, next to the other voice settings and like them a
-setting of this PC (not synced); `hold` and `toggle` are preset ids, `""` = none. All unset in a fresh or older config:
-off, no shortcut. Clean-up drops ids longer than 32 characters and the same id in both. It works with voice commands off;
-it uses `voice.mic`, `voice.model` and `voice.language` (49.1, 49.15).
+→ Voice → Dictation. Config `voice.dictation` = `{on, hold, toggle, language}`, next to the other voice settings and like
+them a setting of this PC (not synced); `hold` and `toggle` are preset ids, `""` = none; `language` is `""` (*As set for
+voice*: `voice.language`), `"en"` (*English*) or `"hi-en"` (*Hindi and English*). All unset in a fresh or older config:
+off, no shortcut, as set for voice. Clean-up drops ids longer than 32 characters, the same id in both and an unknown
+language. It works with voice commands off; it uses `voice.mic` and `voice.model` (49.1).
 
 **Shortcuts** (`platform.DictKeys`, `agent/internal/platform/dictkeys*.go`): the same presets for both, `ctrl+win`
 "Ctrl+Win", `ctrl+space` "Ctrl+Space" and `ctrl+shift+win` "Ctrl+Shift+Win", none of Orbit's other shortcuts (23.4,
@@ -4863,24 +4864,44 @@ What a press does (`voice_dictate.go`):
 | | up | stops and types; within 0.3 s of the press nothing is typed |
 | Hands-free | down | listening starts; a second press stops and types |
 | | another key within 0.6 s of the press | stops, nothing typed |
-| Either | while the other one's dictation runs | nothing |
+| Either | while the other one's dictation is being spoken | nothing |
+| Either | while earlier dictations are read or wait to be typed | listening starts at once (they stack, below) |
 
 A dictation ends at 5 minutes of audio as if released. A press does nothing but say why in red on the island when
 Dictation is off, Orbit is paused (48), in gaming mode, during voice training, without a microphone ("Choose a
-microphone in Settings → Voice first"), while the speech model downloads or when it isn't downloaded.
+microphone in Settings → Voice first"), while the speech model downloads or when it isn't downloaded; and with 5
+dictations not typed yet it says "Still writing the earlier ones" and starts nothing.
+
+**Stacking.** Listening (from the press to the stop) and reading are apart: each dictation has its own audio, and one
+worker reads them one at a time in the order they were spoken, each while it is spoken, so most of it is read by its
+stop. None is dropped: a press while earlier ones are read starts listening at once. The texts of dictations that
+followed one another are typed together as one run once none is being spoken or waits (one space between them, the
+trailing space once, one check that no modifier key is down), so the second never lands in the middle of the first;
+if the shortcut is pressed again while a text waits for the keys to be let go, it waits for that dictation too (no
+2 s give-up then: that is for a stuck key). A tap or another key joining types nothing for that press and drops
+nothing queued; **Cancel** cancels the dictation being spoken only. Orbit pausing (48), gaming mode starting, Dictation
+switched off: the one being spoken ends untyped, those spoken before it are still read and typed (in gaming mode they
+go to the Copy card instead: letters in a game are moves). Orbit stopping: the one being spoken ends; what is queued
+goes with the process, never written anywhere. Before 2026-12-09 one dictation ran at a time: a press while the last
+one was read started nothing, its microphone stayed open so the start of the new words went into it and the rest was
+lost, and its text, ready while the keys were down again, went to the Copy card after 2 s.
 
 **Listening.** From the press: while the voice commands' listener runs, its audio (no second capture); it then feeds
 its own loop nothing (`voice.Session.Reset` at the start), so nothing said is a command, an answer to "Did you mean…?"
 or a question for Claude, and a meeting keeps hearing the microphone as before. Otherwise the chosen microphone is
 opened until the stop. Audio captured while Orbit speaks aloud is quiet here. Orbit holding the microphone never counts
 as a call (49.8: Orbit itself is left out). The light model and the voice detector are taken from the listener, or
-loaded for the dictation and freed after; the chosen model is loaded the same way (49.1: a different one loaded already
-means the light model reads).
+loaded at the first press, kept while dictations are queued and for 60 s after the last, then freed; the chosen model
+is kept the same way (49.1: a different one loaded already means the light model reads). Kept with voice commands off,
+that holds about the light model's download in memory (Parakeet 110M int8, the voice detector and the runtime:
+115 MB) plus the runtime's working memory, and a chosen Whisper about its own download more (not measured here).
 
 **Reading** (`voice.Dictation`, `agent/internal/voice/dictate.go`). The voice detector cuts the audio into pieces at
 pauses (its 0.4 s of quiet and 0.2 s more) or at 20 s; each piece is read when it ends, while the person still speaks,
-and its audio is let go. The reading is the chosen model's (`voice.Session.Final`'s: the same waits; with Hindi and
-English chosen, `Question`'s, in both languages, 49.15), else, or when it fails or has no words, the light model's.
+and its audio is let go. The reading is the chosen model's (`voice.Session.Final`'s: the same waits), in Dictation's
+language (`config.Voice.DictHindi`: `language` `"hi-en"`, or `""` with `voice.language` `"hi-en"`, read in both
+languages like a question, 49.15, when the chosen model can read Hindi; else English), else, or when it fails or has no
+words, the light model's.
 While a piece goes on, its newest 8 s are read by the light model for the island, at most every (audio read) / 8. At
 the stop the rest is read and the text is tidied (`voice.Tidy`): bracketed noises (`[BLANK_AUDIO]`, `[Music]`, one or two
 words in parentheses such as `(music)`, `*laughs*`, `♪`) and stand-alone filler sounds (um, umm, uh, uhh, uhm, erm, hmm,
@@ -4888,10 +4909,20 @@ hm, hmmm; a full stop or question mark on one goes to the word before) go; one s
 capital (scripts without capitals stay); a space after the last word; the model's punctuation and line breaks as they
 are; no word changed, no AI pass.
 
-**The island.** Card id `dictate`. Held: the mic pill (`style:"voice"`, `accent:"live"`), "Dictating" and then the
-newest words. Hands-free: `style:"answer"`, title "Dictating", the words (`tail`), buttons `stop` (**Stop**: types) and
-`cancel` (**Cancel**, or dismissing it: types nothing). Nothing heard: "Didn’t catch that" for 1.6 s. Typed: the card
-goes. No sound at any point.
+**The island.** The island doesn't open or change for a dictation, held or hands-free. The status pill (49.19) shows
+its sign: the microphone, lively (its ripple), while one is spoken ("Dictating"); a pencil, steady, while texts are
+read or wait to be typed ("Writing what you said"). A click on the sign opens the **dictation panel**, hanging from the
+pill on the island's right (`platform.IslandDictPanel`, `islanddict*.go`): the texts still waiting to be typed, dimmer,
+in order, then everything said so far in the dictation being spoken, wrapped, growing to 8 lines and then showing the
+newest; **Stop** and **Cancel** in hands-free; a chip with the language in use ("English" / "Hindi + English"; shown
+only when the chosen model can read Hindi) that switches it for the next dictations and saves `language`. It never
+takes the keyboard, closes on a second click on the sign or a click anywhere else (the left button is read every
+50 ms while it is open), and goes by itself once the last text is typed; at a right screen edge it goes where the
+pill's rule puts it, never over the island or the shortcuts. With the status pill off (its switch, the Hidden rest):
+the timer pill's steady sign ("Dictating" with the microphone, "Writing" with the pencil; it beats a meeting's) and a
+quiet card `dictate-controls` (shown only when the island is opened) with the newest words and, hands-free, Stop and
+Cancel; the panel isn't shown. The cards that must be seen stay cards, id `dictate`: "Didn’t catch that" for 1.6 s,
+why a dictation can't start (in red), and the text with **Copy** when typing can't work. No sound at any point.
 
 **Typing** (`platform.TypeText`, `dicttype_windows.go`). In batches of 64 characters, each only once no Shift, Ctrl, Alt
 or Win key is down (waited for up to 2 s), with `SendInput` `KEYEVENTF_UNICODE` (a line break as Enter), into the window
@@ -4899,8 +4930,9 @@ in front then. Refused, and shown instead: Orbit's island in front; the input de
 a UAC prompt); the window in front runs elevated and Orbit doesn't (or Orbit may not query it); `SendInput` takes fewer
 events than given. The text left then shows for 30 s on a card titled "Couldn’t type it here" ("Can’t type into a window
 run as administrator", "Let go of the keys to type: copy it instead", "Click where the text should go, then dictate
-again") with **Copy** (this PC's clipboard, marked private: clipboard sync and its history skip it) and
-**Close**. Orbit never puts it on the clipboard by itself. Text reaches the app only after the stop.
+again", "Gaming mode: copy it instead") with **Copy** (this PC's clipboard, marked private: clipboard sync and its
+history skip it) and **Close**; a later text that can't be typed while it shows joins it, in order. Orbit never puts
+it on the clipboard by itself. Text reaches the app only after the stop.
 
 **Privacy.** Nothing leaves the PC (with *Clean up with Claude* on, the text does: 49.20). The sound is kept only until its piece is read; the text only until it's typed (or
 in the card's 30 s). Neither is logged or written to a file; the log has only why a shortcut couldn't be set up or why
@@ -4908,11 +4940,13 @@ typing failed, never words.
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/voice/dictation` | (local) `{supported, on, hold, toggle, keys:[{id, name}], suggest:{hold, toggle}, holdError?, toggleError?, mic, installed, installing, progress?, error?, clean, cleanModel, fastModel, found}` (the last four: 49.20); `supported` false off Windows |
-| PUT | `/api/voice/dictation` | (local) `{on?, hold?, toggle?, clean?, cleanModel?}` → the same; 400 off Windows, for an unknown preset, a clash, or turning on without `voice.mic`. Turning on without the speech model starts voice commands' download (`status.installing` and `progress` in GET `/api/voice` too) |
+| GET | `/api/voice/dictation` | (local) `{supported, on, hold, toggle, keys:[{id, name}], suggest:{hold, toggle}, holdError?, toggleError?, mic, installed, installing, progress?, error?, language, hindi, hindiModels, clean, cleanModel, fastModel, found}` (the last four: 49.20); `supported` false off Windows; `hindi`: the chosen model can read Hindi; `hindiModels`: the names of those that can |
+| PUT | `/api/voice/dictation` | (local) `{on?, hold?, toggle?, language?, clean?, cleanModel?}` → the same; 400 off Windows, for an unknown preset, a clash, turning on without `voice.mic`, an unknown language, or `"hi-en"` with a model that can't read Hindi ("Hindi needs … in use above"). Turning on without the speech model starts voice commands' download (`status.installing` and `progress` in GET `/api/voice` too) |
 
-GET `/api/voice` also carries `dictation` as stored. Settings shows the switch, the line "Uses the microphone, speech
-model and languages chosen above, with or without voice commands…", and the two pickers.
+GET `/api/voice` also carries `dictation` as stored. Settings shows the switch, the line "Uses the microphone and speech
+model chosen above, with or without voice commands…", the two pickers, and *Language* (*As set for voice* / *English* /
+*Hindi and English*, the last offered only when the chosen model can read Hindi; else the line "Hindi needs … in use
+above. Until then, dictations are read in English.").
 
 ### 49.19 Nothing stays on the island for good; status beside it
 
@@ -4932,7 +4966,8 @@ to what it showed (the recording, the music, the time) with its usual motion. Th
 
 | State | What ends it | At the latest |
 |---|---|---|
-| Waiting for a command (voice listens) | true while it lasts: the status pill's mic, not a card | — |
+| Waiting for a command (voice listens) | true all day: nothing shown | — |
+| A dictation spoken / being written | its stop / its text typed: the status pill's sign, not a card (49.18) | 5 min a dictation |
 | Words being heard (voice card, live) | the words stop coming | 3 s after the last word |
 | A command's result ("Paused", "Didn't catch …") | its time | 1.6 s |
 | "Did you mean…?" | a choice, ×, its time | 15 s |
@@ -4968,14 +5003,18 @@ on:
 
 | Icon | When | Pointing at it says | A click opens |
 |---|---|---|---|
-| mic (the island's accent) | voice commands listen | "Listening for “Orbit”" | `voice-controls` (Pause / Resume, Turn off) |
-| mic, with a ripple (live) | it hears someone: anything through the island's live-words path (commands, a question, dictation) | as above, or "Hearing you" | as above |
+| mic, with a ripple (live) | Orbit hears a command meant for it (after "Orbit", or the shortcut): the island's live voice card | "Hearing you" | the island |
 | mic crossed out (amber) | voice commands paused | "Voice commands are paused" | `voice-controls` |
+| mic, with a ripple (live) | a dictation is spoken (49.18) | "Dictating" | the dictation panel |
+| pencil (live colour, steady) | dictations are read or wait to be typed | "Writing what you said" | the dictation panel |
 | mic (green) and the time | a meeting is listened to | "Listening to the meeting, 12:04" | `voice-meeting-controls` (Pause / Resume, Stop, Record) |
 | red dot and the time | a meeting is recorded | "Recording the meeting, 12:04" | `voice-meeting-controls` (… Copy) |
 | pause (amber) | the meeting is paused | "Meeting paused" / "Recording paused" | `voice-meeting-controls` |
 | Claude's (the answer card's) mark, with a ripple | Claude thinks or writes | "Claude is thinking…", what it does, "Claude is answering" | the answer card, if any |
 
+Voice commands merely waiting for "Orbit" show nothing (it is true all day, so it says nothing); their controls
+(`voice-controls`: Pause, Turn off) are where they were before the pill: the quiet card at the end of the open island's
+list. With nothing on, or only that, there is no pill.
 The time is the meeting's (`m:ss`, `h:mm:ss`), its digits each in a cell as wide as the widest so nothing shifts.
 The words show at the pill's far end while the mouse is on an icon. A click shows that icon's controls (the quiet
 cards of 49.12, unchanged) at the top of the open island, opening it for 6 s when it was tucked away. With the pill

@@ -6,9 +6,10 @@ import (
 	"orbit/internal/platform"
 )
 
-// The status pill (island.floatStatus, docs/SYNC.md 2a; PROTOCOL 49.19): what is on — voice commands listening or
-// paused, a meeting listened to or recorded (with its time), Claude thinking or writing — as icons beside this PC's
-// island, on its right. A click on one opens the controls it had before (voice_pause.go's quiet cards). Where the
+// The status pill (island.floatStatus, docs/SYNC.md 2a; PROTOCOL 49.19): what is on — voice commands paused, a
+// meeting listened to or recorded (with its time), Claude thinking or writing, a dictation — as icons beside this
+// PC's island, on its right. Voice commands merely waiting for "Orbit" show nothing (true all day, it says nothing);
+// the microphone comes while Orbit hears a command (the island's live voice card, platform.statusWith). A click on one opens the controls it had before (voice_pause.go's quiet cards). Where the
 // island can't draw it (the Mac), or with the switch off or the island's bar off (the Hidden rest), the island shows
 // them as before: the timer pill's steady sign and the quiet cards on top of the open island.
 
@@ -33,8 +34,8 @@ func (s *Server) pushIslandStatus() {
 	islandStatusSet(s.voice().statusNow())
 }
 
-// statusNow is what is on: the meeting (paused, recorded or listened to, with its time) or voice commands (listening
-// or paused), and Claude while it thinks or writes.
+// statusNow is what is on: the meeting (paused, recorded or listened to, with its time) or voice commands paused,
+// a dictation (spoken, or being written), and Claude while it thinks or writes.
 func (v *voiceState) statusNow() []platform.IslandStatus {
 	var list []platform.IslandStatus
 	r := v.meetNow()
@@ -54,8 +55,9 @@ func (v *voiceState) statusNow() []platform.IslandStatus {
 	case v.voiceListens() && v.voiceHeld():
 		list = append(list, platform.IslandStatus{ID: "voice", Icon: "mic_off", Accent: "warn", Words: "Voice commands are paused",
 			Card: voiceCtlCardID})
-	case v.voiceListens():
-		list = append(list, platform.IslandStatus{ID: "voice", Icon: "mic", Words: "Listening for “Orbit”", Card: voiceCtlCardID})
+	}
+	if d := v.dictStatus(); d != nil { // Dictation (voice_dictate.go): its panel opens beside the pill
+		list = append(list, *d)
 	}
 	if doing := v.claudeDoing(); doing != "" {
 		list = append(list, platform.IslandStatus{ID: "claude", Icon: "message", Accent: "live", Live: true, Words: doing,

@@ -134,10 +134,12 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   are deleted after 30 days by default (*Delete recordings after*); the notes and the screenshots they show stay.
 - **Dictation (Windows, off by default; Settings → Voice → Dictation).** Hold a shortcut, speak, and let go: the words
   are typed into the app you're in, as Wispr Flow does, offline and free. Or press the hands-free shortcut once to start
-  and again to stop (the island has **Stop** and **Cancel**). Each shortcut is unset until you pick one: Ctrl+Win
+  and again to stop. The island stays as it is: a microphone beside it says you're dictating (a pencil while it
+  writes); a click on it shows everything you said so far, with **Stop** and **Cancel** hands-free. Press again while
+  it's still writing and nothing is lost: dictations stack and are typed in the order you said them. Each shortcut is unset until you pick one: Ctrl+Win
   (suggested for holding), Ctrl+Space (suggested for hands-free) or Ctrl+Shift+Win. Everything said is typed, nothing is
-  run as a command ("Orbit, pause" is typed); it uses the microphone, speech model and languages of voice commands (Hindi
-  in Devanagari with *Hindi and English*), with voice commands on or off. Filler sounds ("um", "uh") and the model's
+  run as a command ("Orbit, pause" is typed); it uses the microphone and speech model of voice commands, with voice
+  commands on or off, and its own *Language* (as set for voice, English, or Hindi and English: Hindi in Devanagari). Filler sounds ("um", "uh") and the model's
   noises ("[BLANK_AUDIO]") are dropped, the first letter is a capital, a space goes after the last word. A press under
   0.3 s types nothing, nor does Win+Ctrl+D or another shortcut that starts with the same keys; at most 5 minutes at a
   time. Text is typed only once Ctrl, Win, Alt and Shift are let go; where it can't be typed (an administrator window, the
@@ -299,8 +301,8 @@ Cards never get stuck: sticky ones tuck away after 20 seconds, and cards that ca
 it to close. While a timer, focus timer or focus runs, a small timer pill shows the time left (Settings → Island).
 Claude's answers stay as long as they take to read (10 s to 2 min, held while the mouse is on them; a click on the
 text keeps one until it's closed); Settings → Island → *Answers stay*: As long as they take to read / Until I close
-them. On Windows what is on (voice listening or paused, a meeting heard or recorded with its time, Claude thinking)
-floats as icons in a small pill on the island's right, the mirror of the floating shortcuts; pointing at one says
+them. On Windows what is on (voice commands paused, a meeting heard or recorded with its time, Claude thinking, a
+dictation; never voice commands merely waiting for "Orbit") floats as icons in a small pill on the island's right, the mirror of the floating shortcuts; pointing at one says
 what it is, a click opens its controls (Settings → Island → *Status beside the island*, on by default).
 
 The battery ring has an arc per device (phones, this PC, earbuds; amber when low, red when very low, green while

@@ -22,13 +22,14 @@ import (
 
 // IslandStatus is one thing that is on: an icon in the status pill.
 type IslandStatus struct {
-	ID     string    // stable: "voice", "meeting", "claude"
+	ID     string    // stable: "voice", "meeting", "claude", "dictate"
 	Icon   string    // a dashboard icon name: "mic", "record" (a solid dot), "pause", "message"
 	Accent string    // "" | live | warn | bad (as a card's)
 	Since  time.Time // the time since then shows after the icon (m:ss); zero = the icon alone
 	Live   bool      // lively: it hears you, Claude writes (a ripple goes out of the icon)
 	Words  string    // what pointing at it says ("Recording the meeting"); the time since is added
 	Card   string    // the controls a click opens: a Quiet card's ID ("" = it opens the island)
+	Panel  bool      // a click opens the dictation panel beside the pill instead (islanddict.go)
 }
 
 // IslandStatusSupported: this OS draws the status pill (set by the Windows island). Where it is false the agent
@@ -67,7 +68,8 @@ func statusBeside(p IslandPrefs) bool { return p.FloatSt && p.Bar && IslandStatu
 const statusVoiceID = "voice"
 
 // statusWith is list with what the island's own cards say: a voice card (CardStyleVoice) in the live colour means
-// Orbit hears someone now, so the mic is lively (one is added when none is on, as while dictating).
+// Orbit hears someone now (a command after “Orbit”, or the shortcut), so the mic is lively (one is added when none is
+// on: an idle microphone isn't shown).
 func statusWith(list []IslandStatus, voice *IslandCard) []IslandStatus {
 	if voice == nil || !cardVoice(*voice) || voice.Accent != "live" {
 		return list

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { dictHint, dictLine, dictOf, dictSuggestion } from '../src/lib/dictate';
+import { dictHint, dictLangLine, dictLangs, dictLine, dictOf, dictSuggestion } from '../src/lib/dictate';
 
 const raw = {
   supported: true, on: false, hold: '', toggle: '', mic: true, installed: true, installing: false, downloadBytes: 120586240,
@@ -32,6 +32,17 @@ describe('dictation settings', () => {
     expect(dictHint(d, 'hold')).toBe('Hold Ctrl+Win, speak, and let go: the words are typed where the cursor is.');
     expect(dictHint(d, 'toggle')).toBe('Ctrl+Space is used by another app');
     expect(dictLine(d)).toEqual({ text: 'On: Ctrl+Win or Ctrl+Space from any app.', tone: 'ok' });
+  });
+
+  it('offers Hindi and English only with a model that can read Hindi, and says why not', () => {
+    const d = dictOf({ ...raw, language: 'fr', hindiModels: ['Whisper large-v3-turbo', 'Whisper large-v3'] })!;
+    expect(d.language).toBe('');
+    expect(dictLangs(d).map((l) => l.label)).toEqual(['As set for voice', 'English']);
+    expect(dictLangLine(d)).toBe('Hindi needs Whisper large-v3-turbo or Whisper large-v3 in use above. Until then, dictations are read in English.');
+    const h = dictOf({ ...raw, language: 'hi-en', hindi: true, hindiModels: ['Whisper large-v3'] })!;
+    expect(h.language).toBe('hi-en');
+    expect(dictLangs(h).map((l) => l.id)).toEqual(['', 'en', 'hi-en']);
+    expect(dictLangLine(h)).toContain('switch it too');
   });
 
   it('the status line', () => {

@@ -91,6 +91,12 @@ What changed in each Orbit release. The same highlights show in the apps under *
   default): a sentence Orbit isn’t sure of goes to your Claude Code as text, which picks one of Orbit’s commands,
   answers it, or hands it to Ask Claude, instead of “Did you mean…?”. Locking, sleep, shutdown, ringing and a device’s
   own commands ask first. Never in a meeting.
+- **Dictations stack, and the island stays shut.** Press again while the last dictation is still being written
+  and nothing is lost: each is typed in the order you said it, back to back ones together (up to 5 waiting). While
+  you dictate, held or hands-free, only a microphone beside the island says so (a pencil while it writes); click it
+  to see everything you've said so far in a panel on the right, with **Stop** and **Cancel** hands-free.
+- **Dictation's own language.** Settings → Voice → Dictation → Language: *As set for voice*, *English*, or *Hindi
+  and English* (with a Whisper model that reads Hindi); the chip in the panel switches it too.
 - **Dictation cleaned up by Claude.** Settings → Voice → Dictation → *Clean up with Claude* (off by default):
   punctuation, mishearings, “scratch that”, “new line” and “bullet” fixed before typing. The sound never leaves the PC;
   when Claude is slow or off, your words are typed as they are.
@@ -103,6 +109,8 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 - Orbit MCP and extensions share `/api/x/v1` again; Orbit MCP works as before. Extensions saved by 4.2–4.7 load
   again (process extensions, panels and the notes permissions don't come back).
+- The status pill no longer shows a microphone just because voice commands are waiting for “Orbit”: it shows what
+  is happening. Voice commands' Pause and Turn off are back at the end of the open island.
 - The phone no longer saves a file from Notes to Downloads when you tap it: only **Save to phone** does.
 - Claude's answers stay on the island as long as they take to read (6 s and 0.35 s a word, 10 s to 2 min), wait
   while you point at them, and stay until closed after a click on the text. Settings → Island → Answers stay: *As

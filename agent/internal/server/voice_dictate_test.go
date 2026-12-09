@@ -31,7 +31,7 @@ type dictRig struct {
 	mu      sync.Mutex
 	now     time.Time
 	mic     func([]byte) // the open microphone's callback (nil: closed)
-	mics    int          // microphones opened (an old one closing late leaves a newer one alone)
+	micN    int          // microphones opened
 	opens   chan struct{}
 	typed   []string
 	typeErr error
@@ -40,17 +40,23 @@ type dictRig struct {
 }
 
 func newDictRig(t *testing.T) *dictRig {
-	r := &dictRig{t: t, now: time.Unix(1_700_000_000, 0), opens: make(chan struct{}, 4),
+	r := &dictRig{t: t, now: time.Unix(1_700_000_000, 0), opens: make(chan struct{}, 8),
 		eng: &fakeVoiceEngine{texts: map[int]string{1: "um, hello world.", 2: "Orbit, pause.", 3: "Orbit, ask Claude what's up?",
 			4: "[BLANK_AUDIO]", 5: "and send it on friday"}}}
 	oldSup, oldCap, oldLoad, oldDir, oldOS := voiceSupported, audioCapture, voiceLoad, voiceDir, goos
 	oldWatch, oldTyper, oldMods, oldClock, oldKeys, oldClash, oldWait, oldLog := dictWatch, dictTyper, dictMods, dictClock, dictKeys,
 		dictKeysClash, dictModsWait, logf
+	oldKeep, oldPanel, oldStSup, oldStSet, oldMini := dictKeep, dictPanelSet, islandStatusSupported, islandStatusSet, islandMiniSet
 	t.Cleanup(func() {
 		voiceSupported, audioCapture, voiceLoad, voiceDir, goos = oldSup, oldCap, oldLoad, oldDir, oldOS
 		dictWatch, dictTyper, dictMods, dictClock, dictKeys, dictKeysClash, dictModsWait, logf = oldWatch, oldTyper, oldMods, oldClock,
 			oldKeys, oldClash, oldWait, oldLog
+		dictKeep, dictPanelSet, islandStatusSupported, islandStatusSet, islandMiniSet = oldKeep, oldPanel, oldStSup, oldStSet, oldMini
 	})
+	dictPanelSet = func(*platform.IslandDictPanel, func(string)) {} // the real island is never touched
+	islandStatusSet = func([]platform.IslandStatus) {}
+	islandMiniSet = func(*platform.IslandMini) {}
+	dictKeep = 50 * time.Millisecond
 	goos = "windows"
 	vdir := t.TempDir() // the light model "installed"
 	for _, d := range []string{filepath.Base(voice.PathsIn("").Runtime), "parakeet-tdt-ctc-110m-en-int8", "silero-vad-5"} {
@@ -66,15 +72,15 @@ func newDictRig(t *testing.T) *dictRig {
 		}
 		r.mu.Lock()
 		r.mic = on
-		r.mics++
-		n := r.mics
+		r.micN++
+		n := r.micN
 		r.mu.Unlock()
 		r.opens <- struct{}{}
 		st := &fakeMic{done: make(chan struct{})}
 		go func() {
 			<-st.done
 			r.mu.Lock()
-			if r.mics == n {
+			if r.micN == n { // not one opened since (dictations stack: the next press opens its own)
 				r.mic = nil
 			}
 			r.mu.Unlock()
@@ -113,6 +119,17 @@ func newDictRig(t *testing.T) *dictRig {
 		return nil
 	})
 	r.v = r.e.srv.voice()
+	t.Cleanup(func() { // before the fakes go back: dictGo, keeping the model, ends
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
+			r.v.dict.mu.Lock()
+			working := r.v.dict.working
+			r.v.dict.mu.Unlock()
+			if !working {
+				return
+			}
+		}
+		t.Error("dictGo didn't end")
+	})
 	return r
 }
 
@@ -150,15 +167,15 @@ func (r *dictRig) speak(id int, secs float64) {
 	}
 }
 
-// done waits for the dictation to be over (typed, shown or dropped).
+// done waits for the dictations to be over (typed, shown or dropped).
 func (r *dictRig) done() {
 	r.t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		r.v.dict.mu.Lock()
-		run := r.v.dict.run
+		run, n := r.v.dict.run, len(r.v.dict.q)
 		r.v.dict.mu.Unlock()
-		if run == nil {
+		if run == nil && n == 0 {
 			return
 		}
 		time.Sleep(2 * time.Millisecond)
@@ -172,9 +189,14 @@ func (r *dictRig) text() string {
 	return strings.Join(r.typed, "")
 }
 
-func (r *dictRig) card() *platform.IslandCard {
+func (r *dictRig) card() *platform.IslandCard { return r.cardOf(dictCardID) }
+
+// ctl is the quiet controls card (the status pill off).
+func (r *dictRig) ctl() *platform.IslandCard { return r.cardOf(dictCtlCardID) }
+
+func (r *dictRig) cardOf(id string) *platform.IslandCard {
 	for _, c := range r.e.srv.Cards() {
-		if c.ID == dictCardID {
+		if c.ID == id {
 			return &c
 		}
 	}
@@ -187,8 +209,8 @@ func TestDictateHold(t *testing.T) {
 	r := newDictRig(t)
 	r.key(dictHold, platform.DictDown)
 	r.opened()
-	if c := r.card(); c == nil || c.Style != voiceCardStyle || c.Text != dictTitle {
-		t.Fatalf("card while held: %+v", c)
+	if c := r.ctl(); r.card() != nil || c == nil || !c.Quiet || c.Title != dictTitle || len(c.Buttons) != 0 {
+		t.Fatalf("cards while held: %+v, controls %+v", r.card(), c)
 	}
 	r.speak(0, 0.3)
 	r.speak(1, 1.5)
@@ -211,8 +233,8 @@ func TestDictateHold(t *testing.T) {
 	if open {
 		t.Error("the microphone stayed open")
 	}
-	if c := r.card(); c != nil {
-		t.Errorf("card after typing: %+v", c)
+	if c, ctl := r.card(), r.ctl(); c != nil || ctl != nil {
+		t.Errorf("cards after typing: %+v, %+v", c, ctl)
 	}
 }
 
@@ -264,8 +286,9 @@ func TestDictateHandsFree(t *testing.T) {
 	r.key(dictHold, platform.DictUp)
 	r.speak(1, 1.5)
 	r.speak(0, 1)
-	c := r.card()
-	if c == nil || c.Title != dictTitle || len(c.Buttons) != 2 || c.Buttons[0].ID != "stop" || c.Buttons[1].ID != "cancel" {
+	c := r.ctl()
+	if r.card() != nil || c == nil || !c.Quiet || c.Title != dictTitle || len(c.Buttons) != 2 || c.Buttons[0].ID != "stop" ||
+		c.Buttons[1].ID != "cancel" {
 		t.Fatalf("card: %+v", c)
 	}
 	r.key(dictToggle, platform.DictDown)
@@ -277,12 +300,12 @@ func TestDictateHandsFree(t *testing.T) {
 	r.key(dictToggle, platform.DictDown)
 	r.opened()
 	r.speak(5, 1.5)
-	r.e.srv.cardClicked(dictCardID, "cancel")
+	r.e.srv.cardClicked(dictCtlCardID, "cancel")
 	r.done()
 	r.key(dictToggle, platform.DictDown)
 	r.opened()
 	r.speak(5, 1.5)
-	r.e.srv.cardClicked(dictCardID, "stop")
+	r.e.srv.cardClicked(dictCtlCardID, "stop")
 	r.done()
 	if got := r.text(); got != "Hello world. And send it on friday " {
 		t.Fatalf("typed %q", got)
@@ -519,6 +542,14 @@ func TestDictateAPI(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("no download")
+	}
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) { // its goroutine is done with logf
+		r.mu.Lock()
+		logged := slices.ContainsFunc(r.logs, func(l string) bool { return strings.HasPrefix(l, "voice: install") })
+		r.mu.Unlock()
+		if logged || time.Now().After(deadline) {
+			break
+		}
 	}
 	// a press while it isn't downloaded says so
 	r.key(dictHold, platform.DictDown)

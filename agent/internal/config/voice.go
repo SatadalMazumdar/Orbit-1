@@ -117,7 +117,7 @@ type Voice struct {
 }
 
 // VoiceDictation is Dictation's settings (PROTOCOL 49.18): off, and each shortcut unset, until picked. Works with voice
-// commands off; uses Voice's microphone, speech model and languages.
+// commands off; uses Voice's microphone and speech model, and its languages unless Language says otherwise.
 type VoiceDictation struct {
 	On     bool   `json:"on,omitempty"`
 	Hold   string `json:"hold,omitempty"`   // hold to dictate: a preset id (platform.DictKeys); "" = none
@@ -125,6 +125,8 @@ type VoiceDictation struct {
 	// Clean: the text goes to Claude Code to be tidied before it's typed (PROTOCOL 49.18); off by default
 	Clean      bool   `json:"clean,omitempty"`
 	CleanModel string `json:"cleanModel,omitempty"` // Claude's model for it ("" = ClaudeModelFast)
+	// Language is what dictations are read in: "" (as Language above says), SpeechEnglish or SpeechHindiEnglish
+	Language string `json:"language,omitempty"`
 }
 
 // MaxDictKey is the longest preset id kept.
@@ -223,6 +225,18 @@ func (v Voice) Lang() string {
 		return SpeechHindiEnglish
 	}
 	return SpeechEnglish
+}
+
+// DictHindi: dictations are read in Hindi and English: Dictation's own language when it has one, else the one for
+// questions (Hindi), and a speech model that can read Hindi.
+func (v Voice) DictHindi() bool {
+	switch v.Dictation.Language {
+	case SpeechEnglish:
+		return false
+	case SpeechHindiEnglish:
+		return slices.Contains(SpeechHindiModels, v.Speech())
+	}
+	return v.Hindi()
 }
 
 // Hindi: questions are read in Hindi and English, which needs Hindi and English chosen and a speech model that can
@@ -448,6 +462,9 @@ func (v *Voice) fix() (changed bool) {
 	}
 	if d := &v.Dictation; len(d.Hold) > MaxDictKey || len(d.Toggle) > MaxDictKey || d.Hold != "" && d.Hold == d.Toggle {
 		d.Hold, d.Toggle, changed = "", "", true
+	}
+	if l := v.Dictation.Language; l != "" && l != SpeechEnglish && l != SpeechHindiEnglish {
+		v.Dictation.Language, changed = "", true
 	}
 	return changed
 }

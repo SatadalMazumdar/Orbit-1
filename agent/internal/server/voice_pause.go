@@ -287,9 +287,12 @@ func (v *voiceState) recCopy(r *meetRun) {
 
 // ---- the island's controls --------------------------------------------------------------------------------------
 
-// steadyPill is the island's steady pill for voice now (nil = none: the timers' pill): the meeting's (listening,
-// recording or paused), else voice commands paused.
+// steadyPill is the island's steady pill for voice now (nil = none: the timers' pill): a dictation's (spoken or
+// being written: it lasts seconds), else the meeting's (listening, recording or paused), else voice commands paused.
 func (v *voiceState) steadyPill() *platform.IslandMini {
+	if p := v.dictPill(); p != nil {
+		return p
+	}
 	r := v.meetNow()
 	switch {
 	case r != nil && r.held() && r.rec.now() == recOn:

@@ -10,12 +10,20 @@ export type DictKey = { id: string; name: string };
 export type Dictation = {
   supported: boolean; on: boolean; hold: string; toggle: string; keys: DictKey[]; suggest: Partial<Record<DictRole, string>>;
   holdError: string; toggleError: string; mic: boolean; installed: boolean; installing: boolean; progress: number; error: string;
-  downloadBytes: number;
+  downloadBytes: number; language: DictLang; hindi: boolean; hindiModels: string[];
   clean: boolean; cleanModel: string; fastModel: string; found: boolean; // Claude's cleanup (PROTOCOL 49.20)
 };
 
+// What dictations are read in: as set for voice (Settings → Voice → Languages), English, or Hindi and English.
+export type DictLang = '' | 'en' | 'hi-en';
+
 export const DICT_ROLES: DictRole[] = ['hold', 'toggle'];
 export const DICT_LABEL: Record<DictRole, string> = { hold: 'Hold to dictate', toggle: 'Hands-free' };
+const DICT_LANGS: { id: DictLang; label: string }[] = [
+  { id: '', label: 'As set for voice' },
+  { id: 'en', label: 'English' },
+  { id: 'hi-en', label: 'Hindi and English' },
+];
 
 const str = (x: unknown) => (typeof x === 'string' ? x : '');
 
@@ -29,7 +37,9 @@ export function dictOf(x: any): Dictation | null {
     suggest: { hold: str(suggest.hold), toggle: str(suggest.toggle) }, holdError: str(x.holdError), toggleError: str(x.toggleError),
     mic: !!x.mic, installed: !!x.installed, installing: !!x.installing, progress: typeof x.progress === 'number' ? x.progress : 0,
     error: str(x.error), downloadBytes: typeof x.downloadBytes === 'number' ? x.downloadBytes : 0,
-    clean: !!x.clean, cleanModel: str(x.cleanModel), fastModel: str(x.fastModel) || 'haiku', found: !!x.found };
+    clean: !!x.clean, cleanModel: str(x.cleanModel), fastModel: str(x.fastModel) || 'haiku', found: !!x.found,
+    language: (['', 'en', 'hi-en'] as const).find((l) => l === x.language) ?? '', hindi: !!x.hindi,
+    hindiModels: (Array.isArray(x.hindiModels) ? x.hindiModels : []).filter((m: unknown) => typeof m === 'string') };
 }
 
 const nameOf = (d: Dictation, id: string) => d.keys.find((k) => k.id === id)?.name || id;
@@ -40,7 +50,19 @@ export function dictHint(d: Dictation, r: DictRole): string {
   if (err) return err;
   const id = r === 'hold' ? d.hold : d.toggle;
   if (r === 'hold') return id ? `Hold ${nameOf(d, id)}, speak, and let go: the words are typed where the cursor is.` : 'Hold a shortcut while you speak.';
-  return id ? `Press ${nameOf(d, id)} to start, speak, and press it again to stop. The island has Stop and Cancel.` : 'Press once to start and again to stop.';
+  return id ? `Press ${nameOf(d, id)} to start, speak, and press it again to stop. Its sign beside the island has Stop and Cancel.` : 'Press once to start and again to stop.';
+}
+
+// dictLangs are the language choices: Hindi and English only with a speech model that can read Hindi (or while it is
+// chosen, so the setting shows as it is).
+export function dictLangs(d: Dictation): { id: DictLang; label: string }[] {
+  return DICT_LANGS.filter((l) => l.id !== 'hi-en' || d.hindi || d.language === 'hi-en');
+}
+
+// dictLangLine is the line under the language choice: why Hindi isn't offered, in the words of the voice setting.
+export function dictLangLine(d: Dictation): string {
+  if (d.hindi || !d.hindiModels.length) return 'What your dictations are read in. Its sign beside the island can switch it too.';
+  return `Hindi needs ${d.hindiModels.join(' or ')} in use above. Until then, dictations are read in English.`;
 }
 
 // dictSuggestion is the one-click suggestion under a picker with nothing picked ("" when there's none, it's taken by
@@ -65,6 +87,6 @@ export function dictLine(d: Dictation): { text: string; tone: '' | 'ok' | 'err' 
 }
 
 export const getDictation = () => api('/api/voice/dictation');
-export type DictPatch = Partial<{ on: boolean; hold: string; toggle: string; clean: boolean; cleanModel: string }>;
+export type DictPatch = Partial<{ on: boolean; hold: string; toggle: string; clean: boolean; cleanModel: string; language: DictLang }>;
 export const putDictation = (p: DictPatch) =>
   api('/api/voice/dictation', { method: 'PUT', body: p });

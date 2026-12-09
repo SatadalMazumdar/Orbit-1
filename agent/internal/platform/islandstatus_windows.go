@@ -53,6 +53,7 @@ func mediaStatusFeed(cards []IslandCard, voice IslandCard, hasVoice bool, phase 
 	if phase != phaseExpanded && phase != phaseSettings {
 		stp.open = ""
 	}
+	defer dictFeed() // the dictation panel's contents (islanddict_windows.go)
 	if !statusBeside(prefs) {
 		stp.list = nil
 		return cards
@@ -76,6 +77,9 @@ func mediaStatusTick(now time.Time) time.Duration {
 	if !mediaStatusOn(mw.phase) {
 		return 0
 	}
+	if d := dictTick(); d > 0 { // the dictation panel open: a click off it closes it
+		return d
+	}
 	for _, s := range stp.list {
 		if s.Live {
 			return voiceTickMs - 15*time.Millisecond
@@ -96,6 +100,7 @@ type statusItem struct {
 // mw.targets).
 func mediaStatusLayout(W, H int32, ph islandPhase, now time.Time) []statusItem {
 	stp.r, stp.base = rect{}, len(mw.targets)
+	defer dictPanelLayout(W) // the dictation panel hangs from the pill (islanddict_windows.go)
 	if !mediaStatusOn(ph) {
 		return nil
 	}
@@ -277,11 +282,16 @@ func mediaStatusRender(lk islandLook, now time.Time, ph islandPhase, ca float64)
 	if !c.shadowInto(&stp.out, m, rad, float64(s(3)), float64(s(5)), strength) {
 		return
 	}
+	panel := dictPanelRender(lk, now, stp.base+len(items))
 	// the frame so far (the card, with the shortcuts when they show) and the pill, in the card corner's coordinates
 	base := mediaFinal()
 	bx, by := -(m + mw.offX), -(m + mw.offY) // the frame's top left
 	ox, oy := min(bx, sr.Left-m), min(by, sr.Top-m)
 	ex, ey := max(bx+base.bw, sr.Right+m), max(by+base.bh, sr.Bottom+m)
+	if panel { // … and the dictation panel
+		ox, oy = min(ox, dp.r.Left-m), min(oy, dp.r.Top-m)
+		ex, ey = max(ex, dp.r.Right+m), max(ey, dp.r.Bottom+m)
+	}
 	if !stp.comp.ensure(ex-ox, ey-oy) {
 		return
 	}
@@ -290,6 +300,9 @@ func mediaStatusRender(lk islandLook, now time.Time, ph islandPhase, ca float64)
 	clear(dst)
 	statusOver(dst, stp.comp.bw, base, bx-ox, by-oy, 1)
 	statusOver(dst, stp.comp.bw, &stp.out, sr.Left-m-ox, sr.Top-m-oy, ca)
+	if panel {
+		statusOver(dst, stp.comp.bw, &dp.out, dp.r.Left-m-ox, dp.r.Top-m-oy, ca)
+	}
 	mw.offX, mw.offY = -ox-m, -oy-m
 	mw.final = &stp.comp
 }
@@ -319,7 +332,9 @@ func statusOver(dst []uint32, dw int32, src *pillCanvas, x0, y0 int32, k float64
 }
 
 // mediaOnStatus: (x, y), relative to the card's corner, is on the status pill.
-func mediaOnStatus(x, y int32) bool { return stp.r.Right > stp.r.Left && inRect(stp.r, x, y) }
+func mediaOnStatus(x, y int32) bool {
+	return stp.r.Right > stp.r.Left && inRect(stp.r, x, y) || dictOnPanel(x, y)
+}
 
 // mediaOnStatusOpen: the status pill counts as the island itself (the open island stays open while the mouse goes
 // to it, as with the floating shortcuts). Tucked away, pointing at it names its icons without opening the island.
@@ -330,6 +345,9 @@ func mediaOnStatusOpen(x, y int32) bool {
 // mediaStatusClick is a click on a status icon (false: t isn't one): its controls at the top of the open island,
 // opening it for a moment when it was tucked away.
 func mediaStatusClick(t miTarget) bool {
+	if dictClick(t) { // the dictation's sign and panel (islanddict_windows.go)
+		return true
+	}
 	if t.kind != tkStatus {
 		return false
 	}
@@ -351,6 +369,7 @@ func mediaStatusFree() {
 	stp.out.free()
 	stp.comp.free()
 	stp.r, stp.open = rect{}, ""
+	dictFree()
 	mi.Lock()
 	mi.m.pointer(time.Now(), false)
 	mi.Unlock()
