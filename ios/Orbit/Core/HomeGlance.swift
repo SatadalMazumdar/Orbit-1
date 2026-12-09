@@ -2,16 +2,10 @@
 import Foundation
 
 /// What Home shows, as plain functions so the choices are tested (the same rules as the Android app's Home): the
-/// greeting, the status line, the devices of the top view (Simple or Rings) and where the ring puts them. Every
-/// input is data Home already has. Foundation only (Orbit/Core).
+/// greeting, the status line, the main PC and its buttons, what needs you, "At a glance", the devices section's
+/// styles and where the ring puts the devices (the arrangement itself is HomeLayout). Every input is data Home
+/// already has. Foundation only (Orbit/Core).
 enum HomeGlance {
-    /// The top view, chosen in Settings → Home view.
-    enum Style: String, CaseIterable, Identifiable {
-        case simple, rings
-        var id: String { rawValue }
-        var label: String { self == .simple ? "Simple" : "Rings" }
-    }
-
     enum Tone: Equatable { case good, warn, quiet }
 
     struct Status: Equatable {
@@ -58,9 +52,9 @@ enum HomeGlance {
         }
     }
 
-    // MARK: the top views
+    // MARK: the device cards and rings
 
-    /// Most devices a top view draws; past it the rest share one "+N" that scrolls to the full list below.
+    /// Most devices the cards or the rings draw; past it the rest share one "+N" that shows them all.
     static let topMax = 10
 
     /// Everything visible, accessories after the rest, the list's order kept within each group.
@@ -114,7 +108,7 @@ enum HomeGlance {
         return Ring(fraction: max(Double(lvl) / 100, 0.02), thin: false, tone: tone)
     }
 
-    /// The short line under a device's name in the Simple view: a power action about to run, else offline, else
+    /// The short line under a device's name on a device card: a power action about to run, else offline, else
     /// charging with its level, else the battery, else "Online".
     static func line(_ d: Device) -> String {
         if d.isOnline, let p = d.pending, !p.action.isEmpty { return pendingVerb(p.action) }
@@ -123,7 +117,7 @@ enum HomeGlance {
         return charging(d) ? "Charging · \(lvl)%" : "\(lvl)%"
     }
 
-    /// VoiceOver line of a Simple card or ring bubble: name, online, battery, charging.
+    /// VoiceOver line of a device card or ring bubble: name, online, battery, charging.
     static func describe(_ d: Device) -> String {
         var parts = [d.name, here(d) ? "online" : (d.isAccessory ? "not connected" : "offline")]
         if let lvl = level(d) { parts.append("\(lvl) percent") }
@@ -140,6 +134,117 @@ enum HomeGlance {
         case "logoff": return "Signing out"
         default: return Actions.label(action)
         }
+    }
+
+    // MARK: the main PC, what needs you, "At a glance"
+
+    /// The PC the main PC section is about: the first online one (the list order is the user's), else the first PC.
+    static func hero(_ visible: [Device]) -> Device? {
+        let pcs = visible.filter { $0.isAgent && !($0.hidden ?? false) && !$0.isAccessory }
+        return pcs.first { $0.isOnline } ?? pcs.first
+    }
+
+    /// The main PC's big buttons, at most 4, from the actions this iPhone may run on it (`available`): online, what
+    /// people use most on a PC (lock, sleep, screen off, ring); offline, Wake when it can.
+    static func heroActions(_ available: [String], online: Bool) -> [String] {
+        if !online { return available.contains("wake") ? ["wake"] : [] }
+        return Array(["lock", "sleep", "screen_off", "ring"].filter { available.contains($0) }.prefix(4))
+    }
+
+    /// Every visible device but the main PC (it has its own section), in the user's order.
+    static func others(_ visible: [Device], heroId: String?) -> [Device] {
+        visible.filter { !($0.hidden ?? false) && $0.id != heroId }
+    }
+
+    /// One item under "Needs you", most pressing kind first. `key` is stable for the list.
+    enum Attention: Equatable {
+        /// Agents on the PCs asked `count` questions.
+        case questions(count: Int)
+        /// A delayed shutdown / restart / sleep runs on this device soon.
+        case pending(Device)
+        case lowBattery(Device, level: Int)
+
+        var key: String {
+            switch self {
+            case .questions: return "questions"
+            case .pending(let d): return "pending:" + d.id
+            case .lowBattery(let d, _): return "battery:" + d.id
+            }
+        }
+    }
+
+    /// What needs the user: open agent questions, a power action about to run, a low battery. Empty = no section.
+    static func attention(_ visible: [Device], questions: Int) -> [Attention] {
+        let shown = visible.filter { !($0.hidden ?? false) }
+        var out: [Attention] = []
+        if questions > 0 { out.append(.questions(count: questions)) }
+        for d in shown where d.isOnline && !(d.pending?.action ?? "").isEmpty { out.append(.pending(d)) }
+        for d in shown { if let l = low(d) { out.append(.lowBattery(d, level: l)) } }
+        return out
+    }
+
+    /// `d`'s battery level when it is low enough to mention (here, not charging, 1…`lowBattery`), else nil.
+    static func low(_ d: Device) -> Int? {
+        guard here(d), !charging(d), let l = level(d), l >= 1, l <= lowBattery else { return nil }
+        return l
+    }
+
+    /// The line under the status when something needs the user; nil = nothing does.
+    static func needsYou(_ count: Int) -> String? {
+        switch count {
+        case 0: return nil
+        case 1: return "1 thing needs you"
+        default: return "\(count) things need you"
+        }
+    }
+
+    /// The four numbers of "At a glance": `online` of `count` devices (the status line's rule: no accessories), the
+    /// `lowest` battery among the devices that are here and not charging (accessories too) at `lowestLevel`, the
+    /// `needs` count and the `unread` agent messages.
+    struct Glance: Equatable {
+        var online: Int
+        var count: Int
+        var lowest: Device?
+        var lowestLevel: Int?
+        var needs: Int
+        var unread: Int
+    }
+
+    static func glance(_ visible: [Device], needs: Int, unread: Int) -> Glance {
+        let m = main(visible)
+        let low = lowestBattery(topDevices(visible))
+        return Glance(online: m.filter(\.isOnline).count, count: m.count, lowest: low, lowestLevel: low.flatMap(level),
+                      needs: needs, unread: unread)
+    }
+
+    /// The device with the least battery that is here and not charging; nil when none reports one.
+    static func lowestBattery(_ devices: [Device]) -> Device? {
+        devices.filter { level($0) != nil && here($0) && !charging($0) }.min { (level($0) ?? 0) < (level($1) ?? 0) }
+    }
+
+    /// "Batteries": every device that reports one, lowest first (offline ones after, they may be stale).
+    static func byBattery(_ devices: [Device]) -> [Device] {
+        let with = devices.filter { level($0) != nil }
+        let up = with.filter(here).sorted { (level($0) ?? 0) < (level($1) ?? 0) }
+        let down = with.filter { !here($0) }.sorted { (level($0) ?? 0) < (level($1) ?? 0) }
+        return up + down
+    }
+
+    /// "One line": "6 devices · 2 offline · Buds at 12%" (the battery only when it is low enough to warn about).
+    static func devicesLine(_ devices: [Device]) -> String {
+        let n = devices.count
+        if n == 0 { return "No devices yet" }
+        var parts = [n == 1 ? "1 device" : "\(n) devices"]
+        let offline = devices.filter { !here($0) }.count
+        if offline > 0 { parts.append("\(offline) offline") }
+        if let low = lowestBattery(devices), let l = level(low), l <= warnBattery { parts.append("\(low.name) at \(l)%") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// What a device's ring badge counts: a power action about to run, a low battery (the same rules as
+    /// "Needs you", so the two never disagree).
+    static func badge(_ d: Device) -> Int {
+        (d.isOnline && !(d.pending?.action ?? "").isEmpty ? 1 : 0) + (low(d) != nil ? 1 : 0)
     }
 
     // MARK: ring geometry (points)

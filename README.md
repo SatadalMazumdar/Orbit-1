@@ -193,7 +193,7 @@ them. Your data stays on your own devices.
 | Orbit Notes | Yes: capture to Inbox, browse, search, read, edit, rename, delete, tick to-dos | A copy to read offline; not built | |
 | Connect over the home network without Tailscale | Yes, with the PC's key pinned (Local Network permission); addresses come from the pairing code or the PC, and the iPhone tries them only on the same subnet | | Telling Wi-Fi networks apart needs location access and a special entitlement, and finding a PC whose address changed needs Apple's multicast entitlement: scan the code again then |
 | QR scanner inside the app | Yes (Camera permission, asked when the scanner opens); the Camera app and a typed code work too | | |
-| Home with Simple and Rings views | Yes, with a greeting and gentle motion (none with Reduce Motion) | | |
+| Home with six looks and Customise | Yes: reorder, switch off and restyle each section, six accents; gentle motion (none with Reduce Motion) | | |
 | Use the phone as a PC microphone | Yes, while that screen is open (Microphone permission); the PC needs VB-CABLE | | Keeping it on after you leave Orbit: not done on purpose (see PROTOCOL 29) |
 | View and control a PC screen | Yes: H.264 (Windows) or the basic picture (Mac), touch or trackpad as the mouse, keyboard with shortcuts, Paste | | |
 | Clipboard sync in the background | | | iOS lets only the app on screen read the clipboard, and apps don't run in the background |

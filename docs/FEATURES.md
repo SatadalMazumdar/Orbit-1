@@ -15,7 +15,7 @@ listed per platform below; the details for macOS are in [MAC-FEATURES.md](MAC-FE
 | Android 8+ | Supported | GitHub APK (updated by hand) or Google Play build (Play updates it) |
 | Ubuntu 22.04 / 24.04 (amd64, arm64) | Supported | `.deb` or AppImage; see [LINUX.md](LINUX.md) and the [Linux feature matrix](#linux-feature-matrix) |
 | macOS 14+ | Limited | Untested on real hardware; no walk-away lock, no Bluetooth link, several features missing ([MAC.md](MAC.md), [MAC-FEATURES.md](MAC-FEATURES.md)) |
-| iPhone (iOS 17+) | Experimental | Works only while open: device list, battery, actions, media player and volume, scenes, send text / links, receive clipboard / links / alerts / ring, AI agent questions. Not in the App Store |
+| iPhone (iOS 17+) | Experimental | Works only while open: Home with the six looks and Customise, device list, battery, actions, media player and volume, scenes, send text / links, receive clipboard / links / alerts / ring, AI agent questions. Not in the App Store |
 
 Wear OS was dropped; a watch paired over Bluetooth is listed like any other accessory.
 

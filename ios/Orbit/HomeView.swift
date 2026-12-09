@@ -1,119 +1,261 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 
+/// Home (docs/REDESIGN.md 4.2), what Orbit opens on: one scrolling page of sections in the order, styles and look
+/// chosen in Customise Home (HomeLayout, stored as `home_layout`). A call, the pairing card, what your devices sent
+/// and a connection problem always come right under the greeting. The player is pinned at the bottom while a paired
+/// PC plays something. Pull down to refresh.
 @MainActor
 struct HomeView: View {
     @EnvironmentObject var store: Store
     @State private var showPair = false
     @State private var showSettings = false
     @State private var showSend = false
+    @State private var showCustomise = false
     @State private var confirmScene: SceneItem?
+    @State private var confirmAction: DeviceAction?
     @State private var path = NavigationPath()
-    @AppStorage("homeStyle") private var style: HomeGlance.Style = .simple
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(HomeLayout.key) private var layoutJSON = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The opening motion plays once per app start, not on every return to Home.
+    private static var settled = false
 
     var body: some View {
+        let layout = HomePrefs.read(layoutJSON)
         NavigationStack(path: $path) {
-            Group {
-                if store.agents.isEmpty {
-                    WelcomeView(showPair: $showPair)
-                } else {
-                    deviceList
-                }
-            }
-            // "Good morning" once a PC is paired (the time of day is read whenever Home redraws, every refresh).
-            .navigationTitle(store.agents.isEmpty ? "Orbit" : HomeGlance.greeting(hour: Calendar.current.component(.hour, from: Date())))
-            .navigationDestination(for: DeviceRoute.self) { DevicePage(id: $0.id) }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                        .accessibilityLabel("Settings")
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if !store.agents.isEmpty {
-                        Button { showSend = true } label: { Image(systemName: "paperplane") }
-                            .accessibilityLabel("Send to your PCs")
+            page(layout)
+                .navigationTitle("Home")
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationDestination(for: DeviceRoute.self) { DevicePage(id: $0.id) }
+                .navigationDestination(for: HomeRoute.self) { route in
+                    switch route {
+                    case .agents: AgentInboxView()
+                    case .agent(let item): AgentMessageView(item: item)
+                    case .notes: NotesView()
                     }
-                    Button { showPair = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("Pair a PC")
                 }
-            }
-            .sheet(isPresented: $showPair) { PairView() }
-            .sheet(isPresented: $showSettings) { SettingsView() }
-            .sheet(isPresented: $showSend) { SendView() }
-            .sheet(item: Binding(get: { store.pendingLink.map(LinkBox.init) },
-                                 set: { if $0 == nil { store.pendingLink = nil } })) { box in
-                ConfirmPairView(link: box.link)
-            }
-            .fullScreenCover(isPresented: Binding(get: { !store.welcomeDone }, set: { if !$0 { store.welcomeDone = true } })) {
-                PermissionsView(firstRun: true)
-            }
-            .fullScreenCover(isPresented: Binding(get: { store.inbox.ringingFrom != nil }, set: { if !$0 { store.stopRinging() } })) {
-                RingView()
-            }
-            .confirmationDialog(confirmScene.map { "Run \($0.scene.name)?" } ?? "",
-                                isPresented: Binding(get: { confirmScene != nil }, set: { if !$0 { confirmScene = nil } }),
-                                titleVisibility: .visible) {
-                if let s = confirmScene {
-                    Button("Run \(s.scene.name)", role: .destructive) { Task { await store.runScene(s) } }
+                .toolbar { bar }
+                .sheet(isPresented: $showPair) { PairView() }
+                .sheet(isPresented: $showSettings) { SettingsView() }
+                .sheet(isPresented: $showSend) { SendView() }
+                .sheet(isPresented: $showCustomise) { HomeCustomise() }
+                .sheet(item: Binding(get: { store.pendingLink.map(LinkBox.init) },
+                                     set: { if $0 == nil { store.pendingLink = nil } })) { box in
+                    ConfirmPairView(link: box.link)
                 }
-            } message: {
-                Text("It shuts down, restarts or signs out a PC.")
-            }
-            .overlay(alignment: .bottom) { ToastView() }
+                .fullScreenCover(isPresented: Binding(get: { !store.welcomeDone }, set: { if !$0 { store.welcomeDone = true } })) {
+                    PermissionsView(firstRun: true)
+                }
+                .fullScreenCover(isPresented: Binding(get: { store.inbox.ringingFrom != nil }, set: { if !$0 { store.stopRinging() } })) {
+                    RingView()
+                }
+                .confirmationDialog(confirmScene.map { "Run \($0.scene.name)?" } ?? "",
+                                    isPresented: Binding(get: { confirmScene != nil }, set: { if !$0 { confirmScene = nil } }),
+                                    titleVisibility: .visible) {
+                    if let s = confirmScene {
+                        Button("Run \(s.scene.name)", role: .destructive) { Task { await store.runScene(s) } }
+                    }
+                } message: {
+                    Text("It shuts down, restarts or signs out a PC.")
+                }
+                .confirmationDialog(confirmAction.map { "\(Actions.label($0.action, custom: $0.device.customActions)) \($0.device.name)?" } ?? "",
+                                    isPresented: Binding(get: { confirmAction != nil }, set: { if !$0 { confirmAction = nil } }),
+                                    titleVisibility: .visible) {
+                    if let c = confirmAction {
+                        Button(Actions.label(c.action, custom: c.device.customActions), role: .destructive) {
+                            Task { await store.run(c.action, on: c.device) }
+                        }
+                    }
+                }
         }
     }
 
-    private func open(_ d: Device) { path.append(DeviceRoute(id: d.id)) }
+    // MARK: the bar
 
-    private var deviceList: some View {
-        ScrollViewReader { proxy in
-        List {
-            Section {
-                HomeStatusLine(status: HomeGlance.status(store.devices, noPCs: store.agents.isEmpty, loading: store.refreshing))
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 4, trailing: 4))
-            }
-            let topDevices = HomeGlance.topDevices(store.devices)
-            if !topDevices.isEmpty {
-                Section {
-                    // "+N more" scrolls to the full list below.
-                    let more = {
-                        if let first = store.devices.first(where: { !$0.isAccessory }) {
-                            withAnimation { proxy.scrollTo("row-" + first.id, anchor: .top) }
+    /// Icons only: Settings and Customise Home on the left; agents (a dot while something is unread), Notes, Send
+    /// and Pair on the right.
+    @ToolbarContentBuilder private var bar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarLeading) {
+            Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                .accessibilityLabel("Settings")
+            Button { showCustomise = true } label: { Image(systemName: "square.grid.2x2") }
+                .accessibilityLabel("Customise Home")
+        }
+        // The greeting is Home's title; the bar says nothing (the back button of a device page still says "Home").
+        ToolbarItem(placement: .principal) { Text("").accessibilityHidden(true) }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if !store.agents.isEmpty {
+                let unread = unreadCount
+                Button { path.append(HomeRoute.agents) } label: {
+                    Image(systemName: "sparkles")
+                        .overlay(alignment: .topTrailing) {
+                            if unread > 0 {
+                                Circle().fill(HomePrefs.read(layoutJSON).accent.color).frame(width: 8, height: 8).offset(x: 4, y: -2)
+                            }
                         }
-                    }
-                    if style == .rings && !typeSize.isAccessibilitySize {
-                        let main = HomeGlance.main(store.devices)
-                        RingsView(devices: topDevices,
-                                  centre: HomeGlance.centre(store.devices, noPCs: false, loading: store.refreshing),
-                                  online: main.isEmpty ? 0 : Double(main.filter(\.isOnline).count) / Double(main.count),
-                                  open: { open($0) }, more: more)
-                    } else {
-                        SimpleGrid(devices: topDevices, open: { open($0) }, more: more)
+                }
+                .accessibilityLabel(unread == 0 ? "Agent messages" : unread == 1 ? "Agent messages, 1 unread" : "Agent messages, \(unread) unread")
+                Button { path.append(HomeRoute.notes) } label: { Image(systemName: "note.text") }
+                    .accessibilityLabel("Notes")
+                Button { showSend = true } label: { Image(systemName: "paperplane") }
+                    .accessibilityLabel("Send to your PCs")
+            }
+            Button { showPair = true } label: { Image(systemName: "plus") }
+                .accessibilityLabel("Pair a PC")
+        }
+    }
+
+    private var unreadCount: Int { store.agentItems.filter(AgentsPanel.unread).count }
+
+    // MARK: the page
+
+    private func page(_ layout: HomeLayout) -> some View {
+        let skin = HomeSkin(layout.look)
+        let play = !Self.settled && !reduceMotion
+        let noPCs = store.agents.isEmpty
+        let loading = !noPCs && store.devices.isEmpty && store.refreshing
+        let hero = HomeGlance.hero(store.devices)
+        let questions = store.agentItems.filter { $0.msg.isOpen }
+        let attention = HomeGlance.attention(store.devices, questions: questions.count)
+        let shown = shownBlocks(layout, noPCs: noPCs, loading: loading, hero: hero, attention: attention)
+        let rows = HomeLayout.rows(shown, board: skin.board)
+        let player = store.devices.first { store.isPaired($0) && ($0.media?.isPlaying ?? false) }
+            ?? store.devices.first { store.isPaired($0) && $0.media != nil }
+        return ScrollViewReader { proxy in
+            let cb = callbacks(proxy)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    HomeHeader(style: layout.style(.header),
+                               greeting: HomeGlance.greeting(hour: Calendar.current.component(.hour, from: Date())),
+                               status: HomeGlance.status(store.devices, noPCs: noPCs, loading: store.refreshing),
+                               needs: attention.count, needsBelow: shown.first == .needs, play: play,
+                               onStatus: statusTarget(shown, hero: hero, noPCs: noPCs, loading: loading).map { b -> () -> Void in { cb.scrollTo(b) } },
+                               onNeeds: { cb.scrollTo(.needs) })
+                    urgent(noPCs: noPCs)
+                    ForEach(Array(rows.enumerated()), id: \.element) { i, row in
+                        Group {
+                            if row.count == 2 {
+                                HStack(alignment: .top, spacing: 8) {
+                                    ForEach(row, id: \.self) { halfTile($0, cb: cb) }
+                                }
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 16)
+                            } else {
+                                section(row[0], layout: layout, cb: cb, loading: loading, hero: hero,
+                                        attention: attention, questions: questions, play: play)
+                            }
+                        }
+                        .padding(.top, skin.gap)
+                        .id("block-" + row[0].id)
+                        .settleIn(play, 2 + i)
                     }
                 }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+                .padding(.bottom, 24)
             }
-            // The home network (when on) stands in for Tailscale: the error then says what failed.
-            if !store.tailscaleUp && !store.home.enabled {
-                Section {
-                    Label("Tailscale isn't connected on this iPhone. Open Tailscale and turn it on.", systemImage: "network.slash")
+            .background(HomeInk.page)
+            .refreshable { await store.refresh(force: true) }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    ToastView()
+                    if let player {
+                        MiniPlayer(device: player) { cb.open(player) }
+                    }
+                }
+            }
+            .task {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                await MainActor.run { Self.settled = true }
+            }
+        }
+        .environment(\.homeSkin, skin)
+        .environment(\.homeAccent, layout.accent.color)
+    }
+
+    /// The sections that are on and have something to show (or are loading), in the user's order.
+    private func shownBlocks(_ layout: HomeLayout, noPCs: Bool, loading: Bool, hero: Device?,
+                             attention: [HomeGlance.Attention]) -> [HomeBlock] {
+        layout.blocks.filter { $0.on && $0.block != .header }.map(\.block).filter { b in
+            switch b {
+            case .header: return false
+            case .needs: return !attention.isEmpty
+            case .summary: return !noPCs
+            case .pc: return hero != nil || loading
+            // The PCs' scenes; the iPhone has no pinned actions of its own, so nothing to show without scenes.
+            case .shortcuts: return !store.scenes.isEmpty
+            case .devices: return loading || !noPCs || store.devices.contains { !($0.hidden ?? false) }
+            // Hidden when there are none: the bar's icon is there already.
+            case .agents: return !noPCs && !store.agentItems.isEmpty
+            case .notes: return !noPCs
+            }
+        }
+    }
+
+    /// Where the status line leads: the main PC first, else the devices; nothing while pairing or loading.
+    private func statusTarget(_ shown: [HomeBlock], hero: Device?, noPCs: Bool, loading: Bool) -> HomeBlock? {
+        if noPCs || loading { return nil }
+        if hero != nil && shown.contains(.pc) { return .pc }
+        return shown.contains(.devices) ? .devices : nil
+    }
+
+    private func callbacks(_ proxy: ScrollViewProxy) -> HomeCallbacks {
+        let reduce = reduceMotion
+        return HomeCallbacks(
+            open: { d in path.append(DeviceRoute(id: d.id)) },
+            act: { d, a in
+                if Actions.destructive.contains(a) {
+                    confirmAction = DeviceAction(device: d, action: a)
+                } else {
+                    Task { await store.run(a, on: d) }
+                }
+            },
+            go: { r in path.append(r) },
+            scrollTo: { b in
+                if reduce { proxy.scrollTo("block-" + b.id, anchor: .top) } else {
+                    withAnimation { proxy.scrollTo("block-" + b.id, anchor: .top) }
+                }
+            },
+            refresh: { Task { await store.refresh(force: true) } },
+            pair: { showPair = true },
+            runScene: { s in
+                if s.scene.isDestructive { confirmScene = s } else { Task { await store.runScene(s) } }
+            },
+            actions: { d in store.actions(for: d) })
+    }
+
+    // MARK: under the greeting
+
+    /// What can't wait: the pairing card without a PC, PCs that forgot this iPhone, a connection problem, what your
+    /// devices sent.
+    @ViewBuilder private func urgent(noPCs: Bool) -> some View {
+        let problem: String? = !store.tailscaleUp && !store.home.enabled ? nil : store.lastError
+        let tailscaleOff = !noPCs && !store.tailscaleUp && !store.home.enabled
+        if noPCs || tailscaleOff || problem != nil || !store.needsPair.isEmpty || !store.inbox.received.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                if noPCs {
+                    WelcomeView(showPair: $showPair).frame(maxWidth: .infinity).homePanel()
+                }
+                // The home network (when on) stands in for Tailscale: the error then says what failed.
+                if tailscaleOff {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Tailscale isn't connected on this iPhone. Open Tailscale and turn it on.", systemImage: "network.slash")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                        Link("Open Tailscale", destination: PermissionsView.tailscaleURL)
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .homePanel()
+                } else if let problem, !noPCs {
+                    Label(problem, systemImage: "exclamationmark.triangle")
                         .font(.footnote)
                         .foregroundStyle(.orange)
-                    Link("Open Tailscale", destination: PermissionsView.tailscaleURL)
-                        .font(.footnote.weight(.semibold))
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .homePanel()
                 }
-            } else if let err = store.lastError {
-                Section {
-                    Label(err, systemImage: "exclamationmark.triangle")
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
-                }
-            }
-            ForEach(store.needsPair) { a in
-                Section {
+                ForEach(store.needsPair) { a in
                     VStack(alignment: .leading, spacing: 6) {
                         Label("\(a.name) doesn't know this iPhone any more", systemImage: "link.badge.plus")
                             .font(.subheadline.weight(.semibold))
@@ -121,78 +263,158 @@ struct HomeView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                         Button("Remove \(a.name) from this iPhone", role: .destructive) { store.unpair(a) }
                             .font(.footnote)
+                            .buttonStyle(.borderless)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .homePanel()
+                }
+                if !store.inbox.received.isEmpty {
+                    Text("From your devices").font(.headline).padding(.leading, 4).accessibilityAddTraits(.isHeader)
+                    ForEach(store.inbox.received) { item in
+                        ReceivedRow(item: item)
+                            .padding(16)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .homePanel()
                     }
                 }
             }
-            if !store.inbox.received.isEmpty {
-                Section("From your devices") {
-                    ForEach(store.inbox.received) { ReceivedRow(item: $0) }
-                }
-            }
-            Section {
-                NavigationLink {
-                    NotesView()
-                } label: {
-                    Label("Notes", systemImage: "note.text")
-                }
-            }
-            if store.openQuestions > 0 || !store.agentItems.isEmpty {
-                Section {
-                    NavigationLink {
-                        AgentInboxView()
-                    } label: {
-                        HStack {
-                            Label("AI agents", systemImage: "sparkles")
-                            Spacer()
-                            if store.openQuestions > 0 {
-                                Text(store.openQuestions == 1 ? "1 question" : "\(store.openQuestions) questions")
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 8).padding(.vertical, 3)
-                                    .background(Capsule().fill(Color.accentColor.opacity(0.18)))
-                            }
-                        }
-                    }
-                }
-            }
-            let top = store.devices.filter { !$0.isAccessory }
-            ForEach(top) { d in
-                Section {
-                    DeviceRow(device: d, open: { open(d) })
-                        .id("row-" + d.id)
-                    if store.isPaired(d), d.media != nil || d.volume != nil {
-                        PlayerRow(device: d)
-                    }
-                    ForEach(store.devices.filter { $0.parentId == d.id }) { acc in
-                        DeviceRow(device: acc)
-                    }
-                }
-            }
-            let orphans = store.devices.filter { $0.isAccessory && !top.map(\.id).contains($0.parentId ?? "") }
-            if !orphans.isEmpty {
-                Section("Accessories") {
-                    ForEach(orphans) { DeviceRow(device: $0) }
-                }
-            }
-            if !store.scenes.isEmpty {
-                Section("Shortcuts") {
-                    ForEach(store.scenes) { s in
-                        Button {
-                            if s.scene.isDestructive { confirmScene = s } else { Task { await store.runScene(s) } }
-                        } label: {
-                            Label(s.scene.name, systemImage: "sparkles.rectangle.stack")
-                        }
-                    }
-                }
-            }
-            if store.devices.isEmpty {
-                Text(store.refreshing ? "Loading…" : "No devices yet. Pull to refresh.")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .listStyle(.insetGrouped)
-        .refreshable { await store.refresh(force: true) }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
         }
     }
+
+    // MARK: sections
+
+    @ViewBuilder private func section(_ block: HomeBlock, layout: HomeLayout, cb: HomeCallbacks, loading: Bool, hero: Device?,
+                                      attention: [HomeGlance.Attention], questions: [AgentItem], play: Bool) -> some View {
+        let style = layout.style(block)
+        switch block {
+        case .header:
+            EmptyView()
+        case .needs:
+            HomeSection(title: "Needs you", meta: "\(attention.count)") {
+                NeedsList(items: attention.map { needItem($0, questions: questions, cb: cb) })
+            }
+        case .summary:
+            HomeSection(title: "At a glance") {
+                GlanceView(cells: glanceCells(needs: attention.count, loading: loading, cb: cb), row: style == HomeStyle.row)
+            }
+        case .pc:
+            HomeSection(title: "Main PC") {
+                if let hero {
+                    if style == HomeStyle.compact { PcRow(device: hero, cb: cb) } else { PcCard(device: hero, cb: cb) }
+                } else {
+                    SkeletonRows(count: 1)
+                }
+            }
+        case .shortcuts:
+            HomeSection(title: "Shortcuts", edgeToEdge: style == HomeStyle.chips) {
+                ShortcutsView(scenes: store.scenes, style: style, run: cb.runScene)
+            }
+        case .devices:
+            let visible = store.devices.filter { !($0.hidden ?? false) }
+            let listed = layout.on(.pc) && hero != nil ? HomeGlance.others(visible, heroId: hero?.id) : visible
+            HomeDevices(style: style, listed: listed, top: HomeGlance.topDevices(store.devices), loading: loading, play: play, cb: cb)
+        case .agents:
+            let unread = unreadCount
+            HomeSection(title: "Agents", meta: unread > 0 ? "\(unread) unread" : nil, action: "All", onAction: { cb.go(.agents) }) {
+                AgentsPanel(items: store.agentItems) { cb.go(.agent($0)) }
+            }
+        case .notes:
+            HomeSection(title: "Notes", action: "Open", onAction: { cb.go(.notes) }) {
+                NotesPanel { cb.go(.notes) }
+            }
+        }
+    }
+
+    /// Agents or Notes as a half tile (Board).
+    @ViewBuilder private func halfTile(_ block: HomeBlock, cb: HomeCallbacks) -> some View {
+        if block == .agents {
+            let unread = unreadCount
+            HalfTile(icon: "sparkles", title: "Agents",
+                     line: store.agentItems.isEmpty ? "No messages" : unread == 1 ? "1 unread" : unread > 1 ? "\(unread) unread"
+                        : AgentsPanel.title(store.agentItems[0]),
+                     count: unread > 0 ? "\(unread)" : nil,
+                     tint: unread > 0 ? HomePrefs.read(layoutJSON).accent.color : .secondary) { cb.go(.agents) }
+        } else {
+            HalfTile(icon: "note.text", title: "Notes", line: "Your notes, on every device", count: nil, tint: .secondary) {
+                cb.go(.notes)
+            }
+        }
+    }
+
+    /// One "Needs you" item: what happened and the one button that deals with it.
+    private func needItem(_ a: HomeGlance.Attention, questions: [AgentItem], cb: HomeCallbacks) -> NeedItem {
+        switch a {
+        case .questions(let count):
+            let first = questions.first
+            let what = [first.map(AgentsPanel.title) ?? "", first?.agentName ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+            return NeedItem(id: a.key, icon: "sparkles", title: count == 1 ? "An agent is asking" : "\(count) agent questions are waiting",
+                            text: what, action: "Answer", warn: false) {
+                if count == 1, let first { cb.go(.agent(first)) } else { cb.go(.agents) }
+            }
+        case .pending(let d):
+            let verb = HomeGlance.pendingVerb(d.pending?.action ?? "").lowercased()
+            let at = IDs.parseDate(d.pending?.at).map { " at " + $0.formatted(date: .omitted, time: .shortened) } ?? ""
+            if store.actions(for: d).contains("cancel") {
+                return NeedItem(id: a.key, icon: "power", title: "\(d.name): \(verb)\(at)", text: "Tap Cancel to keep it on",
+                                action: "Cancel", warn: true) { Task { await store.run("cancel", on: d) } }
+            }
+            return NeedItem(id: a.key, icon: "power", title: "\(d.name): \(verb)\(at)", text: "", action: "Open", warn: true) { cb.open(d) }
+        case .lowBattery(let d, let level):
+            return NeedItem(id: a.key, icon: "battery.25", title: "\(d.name) is at \(level)%", text: "Charge it soon",
+                            action: "Open", warn: true) { cb.open(d) }
+        }
+    }
+
+    /// The four numbers of "At a glance", each leading to what it counts.
+    private func glanceCells(needs: Int, loading: Bool, cb: HomeCallbacks) -> [GlanceCell] {
+        let g = HomeGlance.glance(store.devices, needs: needs, unread: unreadCount)
+        let accent = HomePrefs.read(layoutJSON).accent.color
+        let dash = "–"
+        var toDevices: (() -> Void)?
+        if g.count > 0 { toDevices = { cb.scrollTo(.devices) } }
+        var toNeeds: (() -> Void)?
+        if g.needs > 0 { toNeeds = { cb.scrollTo(.needs) } }
+        var lowValue = dash
+        var lowText = "No battery to show"
+        var lowRing: Double?
+        var toLowest: (() -> Void)?
+        if let d = g.lowest, let level = g.lowestLevel {
+            lowValue = "\(level)%"
+            lowText = "Lowest battery: \(d.name), \(level) percent"
+            lowRing = max(Double(level) / 100, 0.02)
+            toLowest = { cb.open(d) }
+        }
+        let online = GlanceCell(
+            id: "online", value: loading || g.count == 0 ? dash : "\(g.online) of \(g.count)", caption: "Online",
+            description: g.count == 0 ? "No devices online yet" : "\(g.online) of \(g.count) devices online",
+            color: Color.primary, onTap: toDevices,
+            ring: g.count == 0 ? 1 : max(Double(g.online) / Double(g.count), 0.02),
+            ringColor: g.online > 0 ? accent : Color.secondary)
+        let battery = GlanceCell(
+            id: "battery", value: lowValue, caption: g.lowest?.name ?? "Lowest battery", description: lowText,
+            color: batteryTint(g.lowestLevel, normal: Color.primary), onTap: toLowest,
+            ring: lowRing, ringColor: batteryTint(g.lowestLevel, normal: accent))
+        let needsCell = GlanceCell(
+            id: "needs", value: "\(g.needs)", caption: "Needs you",
+            description: g.needs == 0 ? "Nothing needs you" : g.needs == 1 ? "1 thing needs you" : "\(g.needs) things need you",
+            color: g.needs > 0 ? Color.orange : Color.primary, onTap: toNeeds,
+            symbol: "exclamationmark.circle", symbolColor: g.needs > 0 ? Color.orange : HomeInk.faint)
+        let unread = GlanceCell(
+            id: "unread", value: "\(g.unread)", caption: "Unread",
+            description: g.unread == 1 ? "1 unread agent message" : "\(g.unread) unread agent messages",
+            color: Color.primary, onTap: { cb.go(.agents) },
+            symbol: "sparkles", symbolColor: g.unread > 0 ? accent : HomeInk.faint)
+        return [online, battery, needsCell, unread]
+    }
+}
+
+/// A device action waiting for its confirmation (shut down, restart, sleep for good, sign out).
+struct DeviceAction {
+    var device: Device
+    var action: String
 }
 
 private struct LinkBox: Identifiable {

@@ -126,6 +126,12 @@ Home (Overview look)                   Device (shared-element expand from the ri
   charging, a dashed track offline and a count badge. Accessories are listed after the rest. No tab bar. Pull down
   → search/palette ("lock laptop", "call mom"). The page settles in once per start (40 ms stagger, arcs draw to
   their value).
+- **iPhone Home** (5.0): the same page, looks, styles, accents and stored JSON (`home_layout` in UserDefaults,
+  Core/HomeLayout.swift, the same tests). iOS's own ways where it has them: Customise is a full-height sheet whose
+  sections reorder with the list's handles (and VoiceOver's Move up / Move down), a hold on a device opens its
+  actions as a context menu, pull down refreshes. Shortcuts are the PCs' scenes (no pinned actions or Focus on
+  iPhone), Notes is one "Open Notes" row (notes live on the PCs; Home doesn't fetch them) and the accent colours Home
+  only.
 - **Long-press a device** → radial action menu around the ring (4–6 actions, haptic ticks, drag-to-select or tap).
   Accessible alternative: TalkBack custom actions. A tip under the devices says so until the first long-press.
 - **Device view**: control deck. Big targets, real sliders, slide-to-shut-down with Undo snackbar, `⋯` for rename/
