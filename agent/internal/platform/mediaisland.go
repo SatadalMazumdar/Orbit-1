@@ -262,6 +262,10 @@ type IslandCard struct {
 	Note  string   // a short extra line at the right of a wide card ("ETA 8:42 PM"), or an answer card's title row
 	// Tail: the text is still coming (an answer card, streaming): its newest lines show rather than its first.
 	Tail bool
+	// Quiet: controls, not news (pause or stop a meeting, voice commands): it never opens the island, waits on it
+	// or tints its bar; it shows only when the island is opened, after the other cards. A click on it never takes
+	// it away (its handler updates it).
+	Quiet bool
 }
 
 // Card styles (IslandCard.Style).
@@ -488,6 +492,8 @@ var islandCards struct {
 // SetIslandCards gives the islands their cards, most important first (the island shows the first; the rest wait).
 func SetIslandCards(list []IslandCard) {
 	list = slices.Clone(list)
+	// quiet ones last
+	slices.SortStableFunc(list, func(a, b IslandCard) int { return cmpQuiet(a.Quiet, b.Quiet) })
 	for i := range list { // Until and Ends are times of day: see wallClock
 		list[i].Until, list[i].Ends = wallClock(list[i].Until), wallClock(list[i].Ends)
 	}
@@ -516,10 +522,32 @@ func cardsEqual(a, b []IslandCard) bool {
 		return x.ID == y.ID && x.Kind == y.Kind && x.Icon == y.Icon && x.Title == y.Title && x.Text == y.Text &&
 			x.Accent == y.Accent && x.Until.Equal(y.Until) && x.Ends.Equal(y.Ends) && x.Sticky == y.Sticky &&
 			x.Secret == y.Secret && x.Progress == y.Progress && x.Style == y.Style && x.Step == y.Step && x.Note == y.Note &&
-			x.Tail == y.Tail &&
+			x.Tail == y.Tail && x.Quiet == y.Quiet &&
 			slices.Equal(x.Steps, y.Steps) && slices.Equal(x.Buttons, y.Buttons)
 	})
 }
+
+// cmpQuiet orders a card that isn't Quiet before one that is.
+func cmpQuiet(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
+}
+
+// cardsLoud are the cards that aren't Quiet: those that open the island, wait on it and tint its bar.
+func cardsLoud(cards []IslandCard) []IslandCard {
+	if !slices.ContainsFunc(cards, func(c IslandCard) bool { return c.Quiet }) {
+		return cards
+	}
+	return slices.DeleteFunc(slices.Clone(cards), func(c IslandCard) bool { return c.Quiet })
+}
+
+// cardsWaiting: a card that isn't Quiet is there.
+func cardsWaiting(cards []IslandCard) bool { return len(cardsLoud(cards)) > 0 }
 
 // currentIslandCards are the cards to show now (those past Until dropped).
 func currentIslandCards(now time.Time) []IslandCard {
@@ -1274,6 +1302,7 @@ func (m *mediaMachine) feedCards(now time.Time, cards []IslandCard) {
 	if !m.mac { // a voice card is not one of the cards: it shows while it is there, in front of them
 		_, m.voice, cards = splitVoice(cards)
 	}
+	cards = cardsLoud(cards) // a quiet card (controls) only shows when the island is opened
 	sig := cardSig(cards)
 	m.card = len(cards) > 0
 	m.cardStick = m.card && cards[0].Sticky

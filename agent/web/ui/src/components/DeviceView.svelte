@@ -279,6 +279,7 @@
         {/if}
         {#if mirror}
           <button type="button" class="btn press" data-pin="mirror" onclick={() => openSheet('mirror', d.id)} title="See and control it from here, over Wireless debugging"><Icon name="phone" size={16} />Phone screen</button>
+          <button type="button" class="btn press" onclick={() => openSheet('phoneapps', d.id)} title={`Open one of ${nameOf(d)}’s apps in a window of its own on ${thisHost.here}`}><Icon name="grip" size={16} />Phone apps</button>
         {/if}
         {#if photos}
           <button type="button" class="btn press" onclick={() => openSheet('photos', d.id)} title={`Browse ${nameOf(d)}’s photos and videos`}><Icon name="image" size={16} />Photos</button>

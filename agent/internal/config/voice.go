@@ -22,6 +22,8 @@ const (
 	MaxVoiceTarget  = 600
 	MaxClaudeDir    = 1024
 	MaxClaudeModel  = 64
+	MaxClaudeMCP    = 32 // MCP servers allowed in meetings (VoiceClaude.MCP)
+	MaxClaudeMCPLen = 64 // … each name's length
 	MaxSpeakVoice   = 512
 	MinSpeakRate    = -5 // speak.MinRate..MaxRate: how much slower or faster than normal answers are read
 	MaxSpeakRate    = 5
@@ -69,6 +71,15 @@ const (
 // said to Orbit and meetings (the small one while the chosen one isn't installed).
 var SpeechModels = []string{SpeechLight, SpeechHeavy, "whisper-distil", "whisper-turbo", "whisper-large"}
 
+// The languages voice reads what's said to Claude in (Voice.Language, PROTOCOL 49.15).
+const (
+	SpeechEnglish      = "en"    // the default ("" too)
+	SpeechHindiEnglish = "hi-en" // Hindi, English, or both in one sentence: needs one of SpeechHindiModels
+)
+
+// SpeechHindiModels are the speech models that can read Hindi (voice.Model.Hindi: the multilingual Whispers).
+var SpeechHindiModels = []string{"whisper-turbo", "whisper-large"}
+
 // VoiceCommand is the user's own voice command: Phrase (as typed, or as heard when Orbit asked "Did you mean…?" and
 // was told) runs Target (voice.Target ID). Learned: added by answering Orbit, not typed.
 type VoiceCommand struct {
@@ -95,6 +106,8 @@ type Voice struct {
 	Model   string       `json:"model,omitempty"`
 	Claude  VoiceClaude  `json:"claude"`  // "Orbit, ask Claude …" (PROTOCOL 49.7)
 	Meeting VoiceMeeting `json:"meeting"` // listening to a meeting (PROTOCOL 49.8)
+	// Language is what questions for Claude are said in (PROTOCOL 49.15): SpeechEnglish ("") or SpeechHindiEnglish
+	Language string `json:"language,omitempty"`
 }
 
 // VoiceMeeting is listening to a meeting (PROTOCOL 49.8). A meeting itself is never on after a restart; these are
@@ -171,6 +184,20 @@ func (v Voice) Speech() string {
 // meetings).
 func (v Voice) Heavy() bool { return v.Speech() != SpeechLight }
 
+// Lang is the language chosen for questions: SpeechEnglish or SpeechHindiEnglish.
+func (v Voice) Lang() string {
+	if v.Language == SpeechHindiEnglish {
+		return SpeechHindiEnglish
+	}
+	return SpeechEnglish
+}
+
+// Hindi: questions are read in Hindi and English, which needs Hindi and English chosen and a speech model that can
+// read Hindi (SpeechHindiModels; whether it is installed and loaded is the listener's).
+func (v Voice) Hindi() bool {
+	return v.Lang() == SpeechHindiEnglish && slices.Contains(SpeechHindiModels, v.Speech())
+}
+
 // AutoMode is what a call does: MeetAutoOff, MeetAutoAsk (the default, and the older switch on) or MeetAutoStart.
 func (m VoiceMeeting) AutoMode() string {
 	switch {
@@ -200,13 +227,46 @@ type VoiceClaude struct {
 	Enabled    bool   `json:"enabled"`
 	Dir        string `json:"dir,omitempty"`        // the folder Claude works in ("" = the user's home folder)
 	FollowUp   *bool  `json:"followUp,omitempty"`   // listen for a follow-up question after an answer; nil = on
-	Model      string `json:"model,omitempty"`      // "" = Claude Code's own default
+	Model      string `json:"model,omitempty"`      // "" = ClaudeModelDefault; else an alias or a model's full name
 	Speak      *bool  `json:"speak,omitempty"`      // read answers aloud; nil = on
 	SpeakVoice string `json:"speakVoice,omitempty"` // the Windows voice's id ("" = the system's default voice)
 	SpeakRate  int    `json:"speakRate,omitempty"`  // MinSpeakRate..MaxSpeakRate, 0 = normal (both engines)
 	// SpeakEngine reads them: SpeakWindows ("" too) or SpeakNatural
 	SpeakEngine  string `json:"speakEngine,omitempty"`
 	NaturalVoice string `json:"naturalVoice,omitempty"` // the natural voice's id ("F1"…"M5"; "" = F1)
+	// MCP are the user's own Claude Code MCP servers (by name) a meeting's Claude session may use; none by default
+	MCP []string `json:"mcp,omitempty"`
+	// MCPAsk are the MCP servers the plain conversation may use (outside meetings): "" none, ClaudeMCPAskTicked, ClaudeMCPAskAll
+	MCPAsk string `json:"mcpAsk,omitempty"`
+	// Where Claude Code runs (voice_claude_where.go): "" = on this computer, ClaudeWhereWSL = inside WSL (Windows)
+	Where  string `json:"where,omitempty"`
+	Distro string `json:"distro,omitempty"` // the WSL distribution ("" = WSL's default)
+	WSLDir string `json:"wslDir,omitempty"` // the folder Claude works in inside WSL, a Linux path ("" = the user's home)
+}
+
+// ClaudeModelDefault is the model Claude answers with when none is chosen: Claude Code's alias for the latest Opus.
+const ClaudeModelDefault = "opus"
+
+// ModelName is the model to pass to Claude Code: Model, else ClaudeModelDefault.
+func (c VoiceClaude) ModelName() string {
+	if c.Model == "" {
+		return ClaudeModelDefault
+	}
+	return c.Model
+}
+
+// ClaudeMCPName reports whether n can be an allowed MCP server's name: what Claude Code's tool names
+// (mcp__<name>__<tool>) can carry, and nothing a command line or a settings file could read as anything else.
+func ClaudeMCPName(n string) bool {
+	if n == "" || len(n) > MaxClaudeMCPLen {
+		return false
+	}
+	for _, r := range n {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 // Natural: the natural voice reads answers (when it's installed).
@@ -221,6 +281,7 @@ func (c VoiceClaude) SpeakOn() bool { return c.Speak == nil || *c.Speak }
 func (c VoiceClaude) clone() VoiceClaude {
 	c.FollowUp = cloneBool(c.FollowUp)
 	c.Speak = cloneBool(c.Speak)
+	c.MCP = slices.Clone(c.MCP)
 	return c
 }
 
@@ -255,6 +316,9 @@ func (v Voice) Key() string {
 	}
 	if v.Heavy() { // … and loads the chosen model only while it's chosen
 		k += "\x00" + v.Speech()
+	}
+	if v.Hindi() { // … and reads questions in Hindi and English only while that is chosen
+		k += "\x00" + SpeechHindiEnglish
 	}
 	return k
 }
@@ -298,6 +362,21 @@ func (v *Voice) fix() (changed bool) {
 	if len(v.Claude.Model) > MaxClaudeModel {
 		v.Claude.Model, changed = "", true
 	}
+	var mcp []string
+	for _, n := range v.Claude.MCP {
+		if ClaudeMCPName(n) && !slices.Contains(mcp, n) && len(mcp) < MaxClaudeMCP {
+			mcp = append(mcp, n)
+		}
+	}
+	if len(mcp) != len(v.Claude.MCP) {
+		v.Claude.MCP, changed = mcp, true
+	}
+	if !ClaudeMCPAskOK(v.Claude.MCPAsk) {
+		v.Claude.MCPAsk, changed = "", true
+	}
+	if v.Claude.fixWhere() {
+		changed = true
+	}
 	if len(v.Claude.SpeakVoice) > MaxSpeakVoice {
 		v.Claude.SpeakVoice, changed = "", true
 	}
@@ -312,6 +391,9 @@ func (v *Voice) fix() (changed bool) {
 	}
 	if m := v.Model; m != "" && !slices.Contains(SpeechModels, m) {
 		v.Model, changed = "", true
+	}
+	if l := v.Language; l != "" && l != SpeechEnglish && l != SpeechHindiEnglish {
+		v.Language, changed = "", true
 	}
 	if m := v.Meeting.Model; m != "" { // the older place of the choice: moved to Model
 		if v.Model == "" && (m == SpeechLight || m == SpeechHeavy) {

@@ -193,7 +193,7 @@ them. Your data stays on your own devices.
 | Orbit Notes | Yes: capture to Inbox, browse, search, read, edit, rename, delete, tick to-dos | A copy to read offline; not built | |
 | Connect over the home network without Tailscale | Yes, with the PC's key pinned (Local Network permission); addresses come from the pairing code or the PC, and the iPhone tries them only on the same subnet | | Telling Wi-Fi networks apart needs location access and a special entitlement, and finding a PC whose address changed needs Apple's multicast entitlement: scan the code again then |
 | QR scanner inside the app | Yes (Camera permission, asked when the scanner opens); the Camera app and a typed code work too | | |
-| Home with Simple and Rings views | Yes, with a greeting and gentle motion (none with Reduce Motion) | | |
+| Home with six looks and Customise | Yes: reorder, switch off and restyle each section, six accents; gentle motion (none with Reduce Motion) | | |
 | Use the phone as a PC microphone | Yes, while that screen is open (Microphone permission); the PC needs VB-CABLE | | Keeping it on after you leave Orbit: not done on purpose (see PROTOCOL 29) |
 | View and control a PC screen | Yes: H.264 (Windows) or the basic picture (Mac), touch or trackpad as the mouse, keyboard with shortcuts, Paste | | |
 | Clipboard sync in the background | | | iOS lets only the app on screen read the clipboard, and apps don't run in the background |
@@ -236,7 +236,7 @@ adb shell pm revoke dev.orbit android.permission.READ_LOGS
 `orbit mcp` is a small MCP server on stdin/stdout. Any agent that runs local MCP servers (Claude Code, Codex,
 Cursor…) can use it to notify your devices, ask you a question that you answer from your phone or any PC, file a
 report, ring your phone when something is urgent, and read and write Orbit Notes. The first time an agent connects,
-Orbit asks you to allow *Orbit MCP* once (*Settings → Notes → For AI agents* shows it, with Revoke). Add it like
+Orbit asks you to allow *Orbit MCP* once (*Settings → AI agents* shows it, with Revoke). Add it like
 this:
 
 ```sh
@@ -246,14 +246,14 @@ claude mcp add --scope user orbit -- /Applications/Orbit.app/Contents/MacOS/Orbi
 ```
 
 For `reach_me` to tell desk from away, record the benchmark once: put your phone next to the PC and click
-*Settings → Notes → At my PC or away → Put phone next to PC* (or let an agent call `calibrate_presence`). Without
+*Settings → AI agents → At my PC or away → Put phone next to PC* (or let an agent call `calibrate_presence`). Without
 it, Orbit goes by keyboard and mouse input alone.
 
 ### Agents on another machine
 
 Claude Code on a server, a cloud VM, a second laptop or a Raspberry Pi can reach you through the Orbit on your PC, as
 long as both are on your Tailscale account. That machine needs only the `orbit` program (the Linux build runs `mcp`
-and `hook` headless), not the Orbit app. On the PC: *Settings → Notes → For AI agents → Agents on other machines →
+and `hook` headless), not the Orbit app. On the PC: *Settings → AI agents → Agents on other machines →
 Add*, pick whether it may ring your phone and use Orbit Notes, and run the command it shows on the other machine:
 
 ```sh
@@ -295,9 +295,9 @@ Claude Code in WSL with Orbit on Windows: run the Windows program and tell it wh
   --settings "$(wslpath -w ~/.claude/settings.json)"
 ```
 
-The hooks use the same approval as `orbit mcp` (*Orbit MCP*, Settings → Notes → For AI agents): the first "finished" status asks for it.
+The hooks use the same approval as `orbit mcp` (*Orbit MCP*, Settings → AI agents): the first "finished" status asks for it.
 
-You stay in charge of when they may reach you (*Settings → Notes → For AI agents*): questions show on the island
+You stay in charge of when they may reach you (*Settings → AI agents*): questions show on the island
 and as a notification, never as a window over your work; quiet hours (set them to your sleep), a pause, muting single
 agents, and gaming mode (by hand or during full-screen games) keep everything in the Agent inbox, and only an agent's
 call rings through, if you allow it. Calls are priority calls: they ring through Silent and Do Not Disturb, a few an
@@ -315,7 +315,7 @@ Details: [docs/NOTES.md](docs/NOTES.md), [docs/PRESENCE.md](docs/PRESENCE.md). W
 - Orbit listens only on loopback and the PC's Tailscale addresses (plus the home network, if you turn that on). Each
   device is paired separately and gets its own token. Each device also has its own Allow / Ask / Deny switches for
   power, screen, clipboard, files, calls and more.
-- Screen view and control are off until you turn them on (*Settings → Labs*). Every session is confirmed on the PC,
+- Screen view and control are off until you turn them on (*Settings → Screen sharing*). Every session is confirmed on the PC,
   and a banner shows while the screen is shared.
 - Orbit never updates itself. You install each new version yourself from the Releases page (check it against
   `SHA256SUMS`), the Microsoft Store or Google Play.

@@ -143,6 +143,30 @@ object Vault {
     }
 
     fun isImage(path: String): Boolean = path.substringAfterLast('.', "").lowercase() in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "avif")
+
+    /**
+     * Where a picture or link written in the note [from] points, as vault paths to try in order (docs/NOTES.md 1 and 4):
+     * first relative to the note's folder (`./` and `../` allowed), then from the vault's root. [target] is the path
+     * as written with its %-escapes already decoded. A path that climbs out of the vault is never one; empty = none.
+     */
+    fun candidates(from: String, target: String): List<String> {
+        val t = target.trim().replace('\\', '/')
+        if (t.isEmpty()) return emptyList()
+        val dir = from.substringBeforeLast('/', "")
+        val near = if (t.startsWith("/") || dir.isEmpty()) null else normalize("$dir/$t")
+        return listOfNotNull(near, normalize(t)).filter { it.isNotEmpty() }.distinct()
+    }
+
+    /** [p] without `.`, `..` and empty parts; null when a `..` would climb above the vault's root. */
+    fun normalize(p: String): String? {
+        val out = ArrayDeque<String>()
+        for (s in p.split('/')) when (s) {
+            "", "." -> {}
+            ".." -> out.removeLastOrNull() ?: return null
+            else -> out.addLast(s)
+        }
+        return out.joinToString("/")
+    }
 }
 
 // ---- Markdown ------------------------------------------------------------------------------------------------
@@ -154,6 +178,11 @@ sealed interface MdTarget {
     /** A link to another note or file as written; resolve it with the note's `links`. */
     data class Note(val target: String) : MdTarget
     data class Tag(val name: String) : MdTarget
+    /**
+     * A picture of the vault: `![alt](path)` ([target] decoded, relative to the note: Vault.candidates) or
+     * Obsidian's `![[name.png]]` ([wiki]: found by name like a wiki link). Web pictures are never one: they stay [Url].
+     */
+    data class Picture(val target: String, val alt: String, val wiki: Boolean = false) : MdTarget
 }
 
 data class MdSpan(
@@ -174,6 +203,8 @@ sealed interface MdBlock {
     data class Code(val text: String) : MdBlock
     data class Table(val rows: List<List<List<MdSpan>>>) : MdBlock
     data object Rule : MdBlock
+    /** A picture of the vault written in a paragraph: shown in place (in a list, quote or table it stays a link). */
+    data class Image(val picture: MdTarget.Picture) : MdBlock
 }
 
 object Markdown {
@@ -200,7 +231,7 @@ object Markdown {
         val out = mutableListOf<MdBlock>()
         val para = StringBuilder()
         fun flush() {
-            if (para.isNotBlank()) out += MdBlock.Paragraph(inline(para.toString().trim()))
+            if (para.isNotBlank()) out += pictures(inline(para.toString().trim()))
             para.clear()
         }
         var i = 0
@@ -260,6 +291,27 @@ object Markdown {
             i++
         }
         flush()
+        return out
+    }
+
+    /** A paragraph's spans, its pictures taken out as blocks of their own (the text around them stays paragraphs). */
+    internal fun pictures(spans: List<MdSpan>): List<MdBlock> {
+        if (spans.none { it.link is MdTarget.Picture }) return listOf(MdBlock.Paragraph(spans))
+        val out = mutableListOf<MdBlock>()
+        val run = mutableListOf<MdSpan>()
+        fun text() {
+            if (run.any { it.text.isNotBlank() }) {
+                val first = run.first().let { it.copy(text = it.text.trimStart()) }
+                val last = run.last().let { it.copy(text = it.text.trimEnd()) }
+                out += MdBlock.Paragraph(if (run.size == 1) listOf(first.copy(text = first.text.trimEnd())) else listOf(first) + run.subList(1, run.size - 1) + last)
+            }
+            run.clear()
+        }
+        for (s in spans) {
+            val p = s.link as? MdTarget.Picture
+            if (p == null) run += s else { text(); out += MdBlock.Image(p) }
+        }
+        text()
         return out
     }
 
@@ -343,7 +395,11 @@ object Markdown {
                         val inner = s.substring(i + open, end)
                         val target = inner.substringBefore('|').substringBefore('#').trim()
                         val label = inner.substringAfter('|', "").trim().ifEmpty { inner.substringBefore('|').trim() }
-                        if (target.isNotEmpty() || label.isNotEmpty()) {
+                        if (c == '!' && Vault.isImage(target)) {
+                            // ![[shot.png|300]]: Obsidian's size, not a caption.
+                            val alt = inner.substringAfter('|', "").trim().takeUnless { it.matches(Regex("""\d+(x\d+)?""")) }.orEmpty()
+                            emit(MdSpan("🖼 " + alt.ifEmpty { target.substringAfterLast('/') }, link = MdTarget.Picture(target, alt, wiki = true)))
+                        } else if (target.isNotEmpty() || label.isNotEmpty()) {
                             emit(MdSpan((if (c == '!') "📎 " else "") + label, link = if (target.isNotEmpty()) MdTarget.Note(target) else null))
                         }
                         i = end + 2
@@ -354,12 +410,24 @@ object Markdown {
                     val img = c == '!'
                     val textStart = i + if (img) 2 else 1
                     val close = s.indexOf("](", textStart)
-                    val end = if (close >= 0) s.indexOf(')', close + 2) else -1
+                    // `(<a path with spaces>)`: the brackets hold the path, a ")" inside it included.
+                    var open = close + 2
+                    while (close >= 0 && open < s.length && s[open] == ' ') open++
+                    val angle = close >= 0 && open < s.length && s[open] == '<'
+                    val gt = if (angle) s.indexOf('>', open + 1) else -1
+                    val end = if (close < 0) -1 else s.indexOf(')', if (gt > 0) gt + 1 else close + 2)
                     if (close >= 0 && end > close && '\n' !in s.substring(i, end)) {
                         val text = s.substring(textStart, close)
-                        val href = s.substring(close + 2, end).trim().removePrefix("<").substringBefore('>').substringBefore(" \"").trim()
-                        val label = (if (img) "🖼 " else "") + text.ifBlank { href }
-                        emit(MdSpan(label, link = target(href)))
+                        val href = if (gt > 0) s.substring(open + 1, gt).trim()
+                        else s.substring(close + 2, end).trim().removePrefix("<").substringBefore('>').substringBefore(" \"").trim()
+                        val link = target(href)
+                        if (img && link is MdTarget.Note && Vault.isImage(link.target)) {
+                            val alt = text.trim()
+                            emit(MdSpan("🖼 " + alt.ifEmpty { link.target.substringAfterLast('/') }, link = MdTarget.Picture(link.target, alt)))
+                        } else {
+                            val label = (if (img) "🖼 " else "") + text.ifBlank { href }
+                            emit(MdSpan(label, link = link))
+                        }
                         i = end + 1
                         continue
                     }

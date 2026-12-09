@@ -113,7 +113,9 @@ type Model struct {
 	Memory  int64    // about how much memory it holds while loaded
 	Files   []string // the files the engine loads, in its folder (Whisper: encoder, decoder, tokens)
 	// Wait is how long a command waits for this model's reading before the light one's stands (PROTOCOL 49.1)
-	Wait    time.Duration
+	Wait time.Duration
+	// Hindi: it can read Hindi and Hindi mixed with English (a multilingual Whisper; PROTOCOL 49.15)
+	Hindi   bool
 	threads int32 // the engine's threads (sherpa_windows.go)
 	pkg     pkg
 }
@@ -164,7 +166,7 @@ var Models = []Model{
 	{ID: "whisper-turbo", Name: "Whisper large-v3-turbo", Kind: KindWhisper, Licence: "MIT",
 		Line:   "OpenAI’s quicker large Whisper. Answers in about a second on a fast PC, and often hears accents better.",
 		Memory: 2500 << 20, Files: []string{"turbo-encoder.int8.onnx", "turbo-decoder.int8.onnx", "turbo-tokens.txt"},
-		Wait: 4 * time.Second, threads: whisperThreads,
+		Wait: 4 * time.Second, threads: whisperThreads, Hindi: true,
 		pkg: pkg{
 			name:   "whisper-large-v3-turbo-int8",
 			url:    releases + "asr-models/sherpa-onnx-whisper-turbo.tar.bz2",
@@ -176,7 +178,7 @@ var Models = []Model{
 		Line: "The most careful, and slow: several seconds for each command, and it can’t keep up with a live meeting " +
 			"on the processor alone.",
 		Memory: 4800 << 20, Files: []string{"large-v3-encoder.int8.onnx", "large-v3-decoder.int8.onnx", "large-v3-tokens.txt"},
-		Wait: 10 * time.Second, threads: whisperThreads,
+		Wait: 10 * time.Second, threads: whisperThreads, Hindi: true,
 		pkg: pkg{
 			name:    "whisper-large-v3-int8",
 			url:     releases + "asr-models/sherpa-onnx-whisper-large-v3.tar.bz2",

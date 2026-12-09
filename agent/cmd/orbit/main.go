@@ -72,6 +72,9 @@ func run(args []string) int {
 	if len(args) > 0 && args[0] == "mcp" { // stdio MCP server for AI agents: before update seeding, GUI, pipe, logs (mcp.go)
 		return runMCP(args[1:])
 	}
+	if len(args) > 0 && args[0] == "meeting-mcp" { // a meeting's Claude session's tools: like mcp (meeting_mcp.go, hidden)
+		return runMeetingMCP(args[1:])
+	}
 	if len(args) > 0 && args[0] == "hook" { // an AI agent's hook (Claude Code, Codex): like mcp, before anything else (hook.go)
 		return runHook(args[1:])
 	}

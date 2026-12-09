@@ -12,7 +12,7 @@ const base = (o: Partial<VoiceSettings> = {}, st: Partial<VoiceSettings['status'
   enabled: false, mid: true, aliases: [], off: [], custom: [], targets: [], commands, prompts: [], downloadBytes: 60 << 20,
   claude: { enabled: false, dir: '', home: 'C:\\Users\\me', followUp: true, model: '', found: false, speak: true, speakVoice: '', speakRate: 0, voices: [],
     speakEngine: 'windows', naturalVoice: 'F1', natural: { installed: false, installing: false, downloadBytes: 128_774_318, voices: [] } },
-  model: 'light', models: [
+  model: 'light', language: 'en', hindi: { models: [], voice: '' }, models: [
     { id: 'light', name: 'Light', kind: 'nemo-ctc', line: 'The quickest.', licence: 'CC-BY-4.0', downloadBytes: 60 << 20, memoryBytes: 300 << 20,
       installed: true, installing: false, chosen: true, loaded: false },
     { id: 'whisper-large', name: 'Whisper large-v3', kind: 'whisper', line: 'The most careful, and slow.', licence: 'MIT',

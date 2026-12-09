@@ -74,7 +74,7 @@ _Avoid_: Features, capabilities flags
 ## AI agents
 
 **Orbit MCP**:
-Orbit's own MCP server (`Orbit mcp`), which AI agents on the PC start. The user allows it once and can revoke it in Settings → Notes → For AI agents. It is the only program that uses Orbit's agent API.
+Orbit's own MCP server (`Orbit mcp`), which AI agents on the PC start. The user allows it once and can revoke it in Settings → AI agents. It is the only program that uses Orbit's agent API.
 _Avoid_: Extension, plugin, AI agents (MCP)
 
 **Forge**:

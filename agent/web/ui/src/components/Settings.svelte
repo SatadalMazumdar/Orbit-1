@@ -21,6 +21,7 @@
   import LeaveSettings from './LeaveSettings.svelte'; // leave prep
   import NotesSettings from './NotesSettings.svelte'; // Orbit Notes (docs/NOTES.md)
   import AgentSettings from './AgentSettings.svelte'; // AI agents (docs/NOTES.md 6)
+  import PhoneAppSettings from './PhoneAppSettings.svelte'; // where phone apps open (PROTOCOL 24)
   import { PAUSE_HOURS, hoursLabel, pausedText, privacyLine } from '../lib/privacy';
   import { loadPrivacy, pause, priv, resume, setPrivacy, setPrivacyAuto } from '../lib/privacy.svelte'; // Privacy mode, Pause Orbit
   import { api, enc, post, type ApiError } from '../lib/api';
@@ -644,6 +645,7 @@
         {@render sw(admin.on, 'Admin mode', (v) => setAdmin(v), adminBusy)}</div>
     {/if}
   </div>
+  <PhoneAppSettings />
 {/snippet}
 
 {#snippet modules()}

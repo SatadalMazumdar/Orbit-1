@@ -68,6 +68,7 @@ func (s *Server) appWindow(w http.ResponseWriter, r *http.Request) {
 //	  its user again.
 //	{"close":true} → closes it (the viewer there was closed).
 //	{"show":"orbit"} → brings the Orbit window up (from the pop-out).
+//	{"kind":"app",…} / {"win",…} → a phone app window of its own, many at once (window_app.go).
 func (s *Server) appPopout(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Kind    string `json:"kind"`
@@ -75,11 +76,15 @@ func (s *Server) appPopout(w http.ResponseWriter, r *http.Request) {
 		Session string `json:"session"`
 		Close   bool   `json:"close"`
 		Show    string `json:"show"`
+		appWinIn
 	}
 	if !decode(w, r, &in) {
 		return
 	}
 	switch {
+	case in.Win != "": // a phone app window (window_app.go)
+		s.setAppWin(w, in.appWinIn, in.Close)
+		return
 	case in.Close:
 		closePopout()
 	case in.Show == "orbit":
@@ -87,12 +92,16 @@ func (s *Server) appPopout(w http.ResponseWriter, r *http.Request) {
 			s.opt.OnShow()
 		}
 	default:
-		if in.Kind != "screen" && in.Kind != "mirror" {
-			writeErr(w, http.StatusBadRequest, `kind must be "screen" or "mirror"`)
+		if in.Kind != "screen" && in.Kind != "mirror" && in.Kind != "app" {
+			writeErr(w, http.StatusBadRequest, `kind must be "screen", "mirror" or "app"`)
 			return
 		}
 		if in.Device == "" || len(in.Device) > 128 {
 			writeErr(w, http.StatusBadRequest, "device required")
+			return
+		}
+		if in.Kind == "app" {
+			s.openAppWin(w, r, in.Device, in.appWinIn)
 			return
 		}
 		if len(in.Session) > 128 || strings.ContainsFunc(in.Session, func(r rune) bool { return !tokenChar(r) }) {

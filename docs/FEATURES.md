@@ -15,7 +15,7 @@ listed per platform below; the details for macOS are in [MAC-FEATURES.md](MAC-FE
 | Android 8+ | Supported | GitHub APK (updated by hand) or Google Play build (Play updates it) |
 | Ubuntu 22.04 / 24.04 (amd64, arm64) | Supported | `.deb` or AppImage; see [LINUX.md](LINUX.md) and the [Linux feature matrix](#linux-feature-matrix) |
 | macOS 14+ | Limited | Untested on real hardware; no walk-away lock, no Bluetooth link, several features missing ([MAC.md](MAC.md), [MAC-FEATURES.md](MAC-FEATURES.md)) |
-| iPhone (iOS 17+) | Experimental | Works only while open: device list, battery, actions, media player and volume, scenes, send text / links, receive clipboard / links / alerts / ring, AI agent questions. Not in the App Store |
+| iPhone (iOS 17+) | Experimental | Works only while open: Home with the six looks and Customise, device list, battery, actions, media player and volume, scenes, send text / links, receive clipboard / links / alerts / ring, AI agent questions. Not in the App Store |
 
 Wear OS was dropped; a watch paired over Bluetooth is listed like any other accessory.
 
@@ -59,36 +59,74 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   and it waits for the command. "Orbit, pause" also works in the middle of other speech, while you dictate to another
   app or talk on a call (only commands Orbit is sure of; a little more processor while someone speaks; can be turned
   off). When Orbit isn't sure it asks "Did you mean…?" once (answer "yes" or "no", or click) and remembers. *Teach
-  Orbit your voice* learns how it hears you say "Orbit". Each command can be turned off.
+  Orbit your voice* learns how it hears you say "Orbit". Each command can be turned off. Open the island for
+  **Pause** (the microphone is let go until you resume or Orbit restarts; the pill says "Voice paused") and **Turn off**.
+  Plain sentences work too, timers and delays included: "Orbit, set a timer for 25 minutes", "Orbit, lock the desk in
+  10 minutes" (sleep on this PC only with *Allow sleep by voice*; never shut down, restart or sign out by voice).
   **Ask Claude** (off by default, needs Claude Code): "Orbit, ask Claude what's the weather in Paris tomorrow?" sends
   the question to Claude Code on the PC (read-only: it can read files in one folder and search the web) and the
   answer streams onto the island and is read aloud as it comes, by Windows' or the Mac's own voice or by an optional natural
   voice that runs offline (a separate download, five female and five male voices; pick the voice and speed, or turn
-  it off); ask a follow-up without "Orbit" for a few seconds after, or say "Orbit, stop".
+  it off); ask a follow-up without "Orbit" for a few seconds after, or say "Orbit, stop". *Model*: Opus by default, or
+  Fable, Sonnet, Haiku or another model; it answers meetings and writes meeting notes too. Codex isn't supported yet.
+  **Ask Claude chat** (*Ask Claude chat* in Quick search, *Open chat* in Settings, or **Reply** on an answer on the
+  island): the running conversation, oldest first, with what you asked by voice, in Quick search or there. Type the
+  next question (Enter sends, Shift+Enter a new line), **Stop** an answer as it's written, or start a **New
+  conversation**. Each conversation has a *Conversation id*: **Copy command** copies the line that continues it in
+  Claude Code in a terminal (`claude --resume …`, in its folder), **Open in terminal** opens one
+  (Windows). *Earlier conversations* (the last 20) can be continued in Orbit or copied; Orbit keeps their id, first
+  question, time and place, never the answers. During a meeting, questions go to the meeting's conversation and
+  answers stay silent. *Claude Code runs* (Windows with WSL): on the PC or **in WSL**, in the distribution and Linux
+  folder you choose (your WSL home by default), with that Claude Code's own sign-in and MCP servers. Limits: Orbit's
+  own conversation stays read-only and never uses more than the MCP servers you allowed; continued in a terminal it's
+  your full Claude Code, with whatever you allow there; from then on the terminal's copy and Orbit's conversation go
+  separate ways. Questions and answers stay in memory only, until the conversation ends or Orbit restarts.
+  *MCP servers outside meetings*: none (the default), the ones ticked for meetings, or all of Claude Code's; Claude
+  uses their tools without asking you first, so Settings says what that allows while it's on.
   **Speech model**: *Light* (the one voice commands download) or one of the optional downloads: *Heavy* (Parakeet
   0.6B, 460 MB; about 1 word in 10 wrong in meetings instead of 1 in 6; about 1.1 GB of memory while voice is on), or
   Whisper distil-large-v3.5, large-v3-turbo (about a second per command on a fast PC, 2.4–2.5 GB of memory) or
   large-v3 (the most careful, several seconds per command, 4.8 GB). Download any, keep several, use one, delete
   (hold) the others. With one of them, the light model still does the instant work (spotting "Orbit", the words on
   the island) and the chosen one gives the final reading of each command and question and reads meetings.
+  **Languages**: *English*, or *Hindi and English* (with Whisper large-v3-turbo or large-v3): ask Claude in Hindi,
+  English or both in one sentence, and it answers the same way; commands and meetings stay English.
+  **Ask Claude shortcuts** (Settings → Voice → Ask Claude, each off until you pick one; Windows and Mac): ask Claude
+  without the wake word (Ctrl+Alt+Shift+Q / ⌃⌥Q: speak your question, press again to cancel or to stop an answer),
+  open the chat (Ctrl+Alt+Shift+Y / ⌃⌥Y), start a new conversation (Ctrl+Alt+Shift+D / ⌃⌥D), continue it in a
+  terminal (Ctrl+Alt+Shift+W, Windows), switch between Hindi and English, and English only (Ctrl+Alt+Shift+G / ⌃⌥G);
+  each also with Win+Ctrl+Shift / ⌃⌥⌘. The island says what happened. Quick search has the same actions, plus
+  *Stop Claude’s answer*, *Copy the command to continue this conversation* and *Claude Code runs in WSL* / *on this
+  PC*. In the chat: Esc stops an answer, Ctrl+Shift+O (⇧⌘O) starts a new conversation, Ctrl+Shift+C (⇧⌘C) copies the
+  command, Up brings back your last question.
   **Meetings** (never on after a restart): "Orbit, start meeting" and Orbit follows the call, writing down your
   microphone ("Me") and what the PC plays ("Them") on the PC, with the speech model above. With *When a call
   starts* (*Ask* by default, needs voice commands on), a call in Zoom, Teams, Slack, Discord, a browser and other call
   apps that keeps the microphone 15 s shows "Meeting detected" on the island: **Start** or the Orbit hotkey within 15 s
   starts it (*Start by itself* starts it at once, with **Cancel**; *Off* does nothing); it stops when the call ends. Dictation apps such as Wispr Flow never count. When someone asks you something, "Orbit,
   answer that" (or *Answer that* in Settings or the quick launcher, or the Orbit hotkey, Alt+Space by default, during
-  a meeting; press it twice to open the launcher) sends the last few minutes to Claude Code and shows a reply you can
-  say, in one to three sentences, on the island; it's never read aloud. Claude looks in your Orbit notes first, then
-  in its folder, and never invents facts; *Instructions for Claude in meetings* (who you are, your role) go with every
-  answer. The transcript stays in memory and is dropped when the meeting ends; a steady pill on the island shows it's
-  listening.
+  a meeting; press it twice to open the launcher) asks Claude and shows a reply you can say, in one to three
+  sentences, on the island; it's never read aloud. With Ask Claude on, Claude follows the whole meeting in one
+  conversation: when it starts, Claude reads up on your Orbit notes and earlier meetings; every few minutes and with
+  each question it gets what was said; it remembers what you asked, can read the whole transcript, your earlier
+  recorded meetings and your notes, and never invents facts. A question never waits: one asked while Claude reads up
+  goes first. *Instructions for Claude in meetings* (who you are, your role) are part of its instructions, and Claude
+  Code's own MCP servers can be allowed one by one (none by default). The transcript stays in memory and is dropped
+  when the meeting ends; a steady pill on the island shows it's listening. Hover or tap the pill for **Pause** /
+  **Resume** (nothing is heard meanwhile; the transcript says how long it was paused; Claude's conversation stays) and
+  **Stop**.
   **Recording and notes** (off by default; Settings → Voice commands → Recording): *Record meetings* also saves both
   sides' audio, screenshots of the meeting window when it changes, and the transcript, in Orbit Notes under
   `Meetings/<date> <time> <title>/`. The island first offers a consent message to copy into the meeting's chat, and with
-  *Ask before recording* (on by default) nothing is saved until you press **Start recording**; **Skip** deletes it.
-  After a meeting with at least a minute of speech, Claude Code writes notes (summary, decisions, action items, open
-  questions) that Orbit saves as `notes.md`, with "Meeting notes saved" and **Open** on the island. Audio and
-  screenshots are deleted after 30 days by default (*Delete recordings after*); the notes stay.
+  *Ask before recording* (on by default, the question waits up to a minute) nothing is saved until you press **Start
+  recording**; **Skip** deletes it. Once recording, the message shows for 3 s and the pill keeps **Copy** for it, with
+  **Pause** / **Resume** (nothing is written; the audio leaves the pause out) and **Stop**.
+  After a meeting with at least a minute of speech, Claude Code writes notes with the chosen model (summary, decisions, action items, open
+  questions, and the screenshots that show what's being talked about, right where they belong) that Orbit saves as a
+  row of the Meetings database, `Meetings/<date> — <title>.md` (its date, who was in it and the summary as
+  properties, the Meetings database made if there is none), beside the folder renamed the same, with "Meeting notes
+  saved" and **Open** on the island. Recordings made before move to this layout by themselves. Audio and screenshots
+  are deleted after 30 days by default (*Delete recordings after*); the notes and the screenshots they show stay.
 
 - Play / pause, next, previous, volume, mute on any PC; now playing with art, progress and seek [All]
 - A PC's media is read from the system (Windows media controls; MPRIS on Linux; Music and Spotify on macOS) [PC]
@@ -181,9 +219,9 @@ The call itself always stays on the phone. Answering on the PC answers on the ph
 - Remote dial or SMS asks on the phone unless you started it at the PC itself [Phone]
 - Off by default: Settings → Calls & SMS on the phone, after a disclosure screen [Phone]
 
-## Screen view and control (Labs)
+## Screen view and control
 
-Turned on in Settings → Labs. Each session asks on the viewed PC (Allow / Deny, optional "Always allow") and a
+Turned on in Settings → Screen sharing. Each session asks on the viewed PC (Allow / Deny, optional "Always allow") and a
 banner shows while shared. Never over Bluetooth.
 
 - View and control another PC from a PC: window, full screen, monitor picker, quality, view only, keyboard
@@ -196,6 +234,22 @@ banner shows while shared. Never over Bluetooth.
   the picture stays close to real time (on a slow link it drops late pictures, or shrinks the picture, rather than
   falling seconds behind), it turns with the phone without restarting, and it says so when the phone stops sending or
   its screen is off. A phone on a USB cable can be used instead of Wi-Fi. Stats (double-click the picture, or More → Show stats) show where the delay goes.
+- A phone app in a PC window of its own [PC]: the app runs on the phone, on a screen of its own that the phone doesn't
+  show, so the phone stays free (YouTube in a window on the PC while you text on the phone). Open it from the phone
+  screen's Apps (the window button on a tile, or Ctrl+click / Ctrl+Enter; a click still opens the app on the phone's
+  screen), from the device page's Phone apps, from a Home shortcut of a phone app, or by typing the app's name in Quick
+  search (the phone's recently opened apps). Settings → Screen sharing → Phone apps open: in their own window (the
+  default) or on the phone's screen, for Home shortcuts and Quick search. The window keeps the app's shape when resized;
+  zoom (− / +, Ctrl+wheel, Ctrl+= / − / 0) makes the app's content bigger or smaller, from 67 to 150 %; the shape menu
+  has Phone (tall, 720 × 1600), Tablet (16:10) and Wide (16:9, for video). Shape and zoom are remembered per phone and
+  app, the window's size and place too. Click = tap, right-click or the mouse's back button = Back, wheel = scroll,
+  typing and paste go to the app; Back and volume are in the toolbar, with the phone's sound, keep on top, stats and
+  "Open phone screen". Where a PC can't make a window of its own for it, the app shows in the Orbit window instead.
+  Needs what the phone's screen needs (Wireless debugging or a USB cable, adb on the PC), an up-to-date Orbit app on
+  the phone and a recent Android (Orbit says which version when the phone's is too old); a phone that can't do it
+  opens the app on its screen instead and says why. Limits: protected video (most
+  paid streaming) shows black; some apps don't run on a second screen and say so, or close; the sound is the whole
+  phone's, not one app's, and plays in one window at a time; up to 4 app windows per phone at once.
 - There is no phone-to-phone control, and the phone's own screen is never shared with another phone.
 
 ## Island (Windows and macOS)
@@ -229,14 +283,18 @@ design's colour (docs/SYNC.md 2f).
 A Markdown vault in a plain folder (`Documents/Orbit Vault`, Obsidian-compatible) synced between your paired PCs,
 with search, tags, `[[links]]` and backlinks, an editor, shared files, and Notion-style databases. Import a folder
 or a Notion / Obsidian export. Optional: keep the vault in Google Drive for desktop. Phones keep an offline copy.
+Pictures in a note show where they are written (a recorded meeting's notes show its screenshots in place), and
+**Download as PDF** in a note's "More" menu saves the note as it reads, on white A4, to share with others (on
+Windows straight to Downloads; elsewhere through the print window; not in the Mac window).
+The phones show the pictures written in a note in place, full screen with a tap.
 Details: [NOTES.md](NOTES.md).
 
 ## AI agents
 
 - `orbit mcp`: an MCP server for Claude Code, Codex and other local agents. Tools: `notify`, `island`, `alert`,
   `ask`, `get_answer`, `report`, `call_me`, `presence`, `calibrate_presence`, `reach_me`, and the Notes tools
-  (`notes_*`, `db_*`, `files_put`, `files_get`). The first use asks you to Allow "Orbit MCP" once; Settings → Notes →
-  For AI agents shows it connected, with Revoke ([PROTOCOL.md](PROTOCOL.md) 40) [PC]
+  (`notes_*`, `db_*`, `files_put`, `files_get`). The first use asks you to Allow "Orbit MCP" once; Settings → AI agents →
+  *Orbit MCP connection* shows it connected, with Revoke ([PROTOCOL.md](PROTOCOL.md) 40) [PC]
 - Orbit and Forge are separate apps. With Forge installed, agents ask their questions through Forge's `ask` and
   Orbit's `ask` is not offered; "Questions from AI agents: Always Orbit" keeps them in Orbit [PC]
 - Agent calls (`call_me`) are priority calls: they ring through Silent and Do Not Disturb, at most a few an hour;
@@ -252,7 +310,7 @@ Details: [NOTES.md](NOTES.md).
   (started, needs you, finished, steps); you approve in the agent ([PROTOCOL 42.5](PROTOCOL.md)) [PC]
 - Agents on other machines: `orbit agent-pair <pc> <code>` on a server, VM, laptop or Raspberry Pi of your tailnet
   (no Orbit app there), then `orbit mcp --remote <pc>` / `orbit hook --remote <pc>`. Agent-only token, pinned to that
-  machine; per machine: may ring my phone, Orbit Notes; last used, remove (Settings → Notes → For AI agents)
+  machine; per machine: may ring my phone, Orbit Notes; last used, remove (Settings → AI agents)
   ([PROTOCOL 46](PROTOCOL.md)) [PC]
 - Running now: the agent sessions Orbit hears from (hooks and MCP), with working / needs you / done, at the top of
   the Agent inbox; each hook session's last 20 steps (your prompts, the tools that ran: one line each, never file
@@ -277,6 +335,10 @@ Details: [NOTES.md](NOTES.md).
 - Quick row of pinned big buttons (keys 1–9); command palette (Ctrl+K or just type) that understands synonyms,
   typos and delays ("shutdown pc in 30") [PC/Phone]
 - Quick search from anywhere: Alt+Space (Windows) or ⌥Space (macOS) [PC]
+- Plain sentences in quick search and the PC's command palette: "set a timer for 25 minutes", "timer for an hour and a
+  half called tea", "put the desk to sleep in half an hour", "lock my laptop", "I'm leaving in 20 minutes", "call mom".
+  What it understood is the top row; Enter runs it. Offline, on the PC. With Ask Claude on, text it doesn't understand
+  can go to Claude (*Ask Claude: …*; the answer shows on the island) [PC]
 - Onboarding and setup checks (Tailscale, firewall, permissions); What's new; keyboard shortcuts [PC/Phone]
 - Android: every permission on first run's first page (and Settings → Permissions) with Allow all, each optional, under the privacy line (what leaves the phone: docs/TRANSPARENCY.md); no tab asks by itself later [Phone]
 - Theme System / Dark / Light and an accent colour; reduced motion [All]
@@ -285,11 +347,13 @@ Details: [NOTES.md](NOTES.md).
 ## Android app
 
 - Home, Messages, Calls, Settings; swipe a card left to lock or sleep, right to ring
-- Home: the greeting, one status line (tap: the devices it talks about) and what needs you, then your devices as
-  battery rings; one scroll down: what needs you, the main PC with big Lock / Sleep / Screen / Clipboard buttons,
-  Shortcuts and a one-line row per device. The player floats at the bottom; pull down to search
-- Two Home views (Settings → Appearance → Home style, or the switch in Home's bar): Simple (a card per device) or
-  Rings (devices around Orbit); both show charging, offline (dashed ring) and a badge when something needs you
+- Home: one page of sections: the greeting and status (tap: the devices it talks about), At a glance (online, the
+  lowest battery, what needs you, unread agent messages), Needs you, the main PC with big Lock / Sleep / Screen /
+  Clipboard buttons, Shortcuts, Devices, Agents and Notes. The player floats at the bottom; pull down to search
+- Six Home looks (Overview, Focus, Board, Console, Rings, Cards) and Customise (the icon in Home's bar, or Settings →
+  Appearance → Home look): reorder the sections by dragging, switch each off, pick each one's style (devices as a
+  list, cards, rings, battery bars or one line) and one of six accents; rings show charging, offline (dashed ring)
+  and a badge when something needs you
 - Widgets: Status, Battery orbit, Battery bars, Now playing, Ticker, Clock & devices, Power pad, Quick pins,
   Accessories, Find, PC volume
 - Quick Settings tiles: Send clipboard, Screenshot PC; app shortcuts: Lock PC, Goodnight, Send clipboard, Ring PC

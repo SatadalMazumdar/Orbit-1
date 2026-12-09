@@ -375,7 +375,7 @@ func SetTaskbarBadge(unread int) {
 // Carbon's hot keys are still the only public global shortcut API that needs no Accessibility permission. One
 // handler serves every Orbit hot key: it reads which one fired (its EventHotKeyID) and calls that one's onPress —
 // id 1 the flyout's ⌃⌥O (SetHotkey), id 2 the quick launcher's preset (SetLauncherHotkey, launcher.go), ids 3 and 4
-// the meeting shortcuts (SetActionHotkey, hotkeyaction_darwin.go).
+// the meeting shortcuts (SetActionHotkey, hotkeyaction_darwin.go), 5 to 9 Ask Claude's (hotkeyclaude_darwin.go).
 var hotkey struct {
 	sync.Mutex
 	ref      uintptr // EventHotKeyRef of the flyout's hot key, 0 = not registered

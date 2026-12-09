@@ -119,6 +119,7 @@ type voiceStatus struct {
 	Listening  bool         `json:"listening"`
 	MicMissing bool         `json:"micMissing,omitempty"` // the chosen microphone isn't connected
 	Gaming     bool         `json:"gaming,omitempty"`     // off for gaming mode until it ends (gaming.go)
+	Paused     bool         `json:"paused,omitempty"`     // paused from the island until resumed or a restart (voice_pause.go)
 	Error      string       `json:"error,omitempty"`
 	Last       *voiceHeard  `json:"last,omitempty"`
 	Recent     []voiceHeard `json:"recent,omitempty"` // the last few things said to Orbit, newest first
@@ -141,6 +142,7 @@ type voiceState struct {
 	engine   voiceEngine
 	users    int         // listener + training samples using engine
 	training int         // samples being recorded: commands don't run meanwhile
+	keys     claudeKeys  // the Ask Claude shortcut's link to the listener (voice_claude_keys.go)
 	asked    *voiceAsked // "Did you mean…?" is up
 	shown    string      // the island's text now ("" = no card)
 	shownAt  time.Time   // when it was last pushed (kept up while someone talks)
@@ -231,6 +233,8 @@ func (s *Server) startVoice(ctx context.Context) {
 		if !new.Voice.Enabled && old.Voice.Enabled { // a meeting needs the listener (PROTOCOL 49.8)
 			go v.meetStop("voice turned off")
 		}
+		// a pause ends with the setting; the island's controls follow (voice_pause.go)
+		go v.voiceHoldConfig(old, new)
 		if new.Privacy.Paused(s.opt.Now()) && !old.Privacy.Paused(s.opt.Now()) { // PROTOCOL 48: nothing listens for Orbit then
 			go v.meetStop("Orbit paused")
 		}
@@ -264,7 +268,7 @@ func (v *voiceState) manage(ctx context.Context) {
 		key := c.Key()
 		rest := v.gameRest() // gaming mode: nothing listens or stays loaded (gaming.go)
 		switch {
-		case key != "" && (rest || !voice.Installed(voiceDir())):
+		case key != "" && (rest || !voice.Installed(voiceDir()) || v.micHeld()): // paused: the microphone is let go (voice_pause.go)
 			key = ""
 		case key != "" && c.Heavy() && heavyInstalled(c.Speech()): // the chosen model was installed: the listener loads it
 			key += "\x00installed"
@@ -282,6 +286,7 @@ func (v *voiceState) manage(ctx context.Context) {
 				stop = func() { cancel(); <-done }
 			}
 		}
+		v.controls() // the island's controls follow (voice_pause.go)
 		select {
 		case <-ctx.Done():
 			stop()
@@ -352,11 +357,12 @@ func (v *voiceState) listenOnce(ctx context.Context, eng voiceEngine) error {
 	playing := false // the packets being fed were captured while Orbit spoke
 	sess := &voice.Session{Engine: eng, VAD: vad, Aliases: c.Aliases, Targets: v.s.voiceTargets, Live: v.showLive, Said: v.said,
 		Asking: v.asking, Answer: v.answer, Playing: func() bool { return playing }, Mid: c.MidOn(), ForOrbit: v.meetSaid,
-		Final: v.heavyFinal()}
+		Final: v.heavyFinal(), Question: v.heavyQuestion()}
 	if c.Claude.Enabled { // PROTOCOL 49.7: "Orbit, ask Claude …"; "Orbit, stop" over its voice
 		sess.Asked, sess.AskStart, sess.Dictating, sess.FollowUp = v.claudeAsk, v.claudeWarm, v.showAsk, v.claudeFollowing
 		sess.Stops, sess.Stop = voiceStops, v.claudeStopHeard
 	}
+	defer v.keys.waiting.Store(false)
 	var samples []float32
 	var pkts []voicePacket
 	away := false // a training sample has the microphone's attention
@@ -369,6 +375,8 @@ func (v *voiceState) listenOnce(ctx context.Context, eng voiceEngine) error {
 			v.showLive("")
 			v.set(func(st *voiceStatus) { st.Listening, st.MicMissing = false, true })
 			return errors.New("the microphone went away")
+		case <-v.keys.presses(): // the Ask Claude shortcut (PROTOCOL 49.16)
+			v.askKeyHeard(sess)
 		case p := <-pcm:
 			// everything captured so far in one go: after a slow moment the listener catches up instead of lagging
 			pkts = append(pkts[:0], p)
@@ -403,6 +411,7 @@ func (v *voiceState) listenOnce(ctx context.Context, eng voiceEngine) error {
 					meet.feedMic(samples, playing)
 				}
 			}
+			v.keys.waiting.Store(sess.AskWaiting())
 		}
 	}
 }
@@ -629,7 +638,12 @@ func (s *Server) voiceRing(on bool) (string, error) {
 // voiceAction runs an action through POST /api/devices/{id}/action's handler as voicePeer: the same routing,
 // validation and permission check as any other caller.
 func (s *Server) voiceAction(id, action string) (string, error) {
-	body, _ := json.Marshal(model.ActionRequest{Action: action})
+	return s.voiceActionIn(id, action, 0)
+}
+
+// voiceActionIn is voiceAction delaySec later (a delayable action, PROTOCOL 4.1; a plain sentence, 49.11).
+func (s *Server) voiceActionIn(id, action string, delaySec int) (string, error) {
+	body, _ := json.Marshal(model.ActionRequest{Action: action, DelaySec: delaySec})
 	ctx, cancel := context.WithTimeout(auth.WithPeer(context.Background(), voicePeer()), voiceActWait)
 	defer cancel()
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "/api/devices/"+url.PathEscape(id)+"/action", bytes.NewReader(body))
@@ -668,6 +682,9 @@ type voiceView struct {
 	Claude   voiceClaudeView       `json:"claude"`  // over config.Voice's own
 	Meeting  meetView              `json:"meeting"` // over config.Voice's own (PROTOCOL 49.8)
 	Setup    voiceSetupView        `json:"setup"`   // one-click setup (voice_setup.go)
+	// what questions are said in (en | hi-en), and what Hindi and English needs here (49.15)
+	Language string    `json:"language"`
+	Hindi    hindiView `json:"hindi"`
 }
 
 // voiceClaudeView is asking Claude's settings, and whether Claude Code is installed (PROTOCOL 49.7).
@@ -686,6 +703,13 @@ type voiceClaudeView struct {
 	Engine     string        `json:"speakEngine"` // config.SpeakWindows or config.SpeakNatural
 	Natural    naturalView   `json:"natural"`     // the natural voice: installed, its download, its voices
 	NatVoice   string        `json:"naturalVoice"`
+	// where Claude Code runs (voice_claude_where.go): found and version are for that place
+	Where   string  `json:"where"`
+	Distro  string  `json:"distro"`
+	WSLDir  string  `json:"wslDir"`
+	WSLHome string  `json:"wslHome"` // the folder an empty wslDir means ("" = unknown)
+	WSL     wslView `json:"wsl"`
+	MCPAsk  string  `json:"mcpAsk"` // the MCP servers outside meetings: "" none, "ticked", "all" (PROTOCOL 49.17)
 }
 
 type voiceTargetView struct {
@@ -715,11 +739,14 @@ func (s *Server) voiceView() voiceView {
 	if c.Claude.Natural() {
 		cl.Engine = config.SpeakNatural
 	}
+	s.voice().claudeWhereView(&cl, c.Claude)
+	cl.MCPAsk = c.Claude.MCPAsk
 	if voice.Supported() {
 		cl.Found, cl.Version = s.voice().claudeStatus()
 	}
 	models := s.voice().modelViews()
 	return voiceView{Voice: c, Aliases: c.Aliases, Off: c.Off, Custom: c.Custom, Mid: c.MidOn(), Model: c.Speech(), Models: models, Heavy: heavyOf(models),
+		Language: c.Lang(), Hindi: s.voice().hindiView(),
 		Targets: ts, Status: s.voice().status(), Commands: voice.Commands, Prompts: voice.Prompts, Download: voice.DownloadSize(), Claude: cl,
 		Meeting: s.voice().meetView(), Setup: s.voice().setupView()}
 }
@@ -751,6 +778,10 @@ type voicePut struct {
 		SpeakRate  *int    `json:"speakRate"`
 		Engine     *string `json:"speakEngine"`
 		NatVoice   *string `json:"naturalVoice"`
+		Where      *string `json:"where"`  // where Claude Code runs: "" this computer, "wsl" (PROTOCOL 49.13)
+		Distro     *string `json:"distro"` // … in this WSL distribution ("" the default one)
+		WSLDir     *string `json:"wslDir"` // … in this Linux folder ("" the home folder)
+		MCPAsk     *string `json:"mcpAsk"` // the MCP servers outside meetings: "" none, "ticked", "all" (PROTOCOL 49.17)
 	} `json:"claude"` // asking Claude (PROTOCOL 49.7)
 	Meeting *struct {
 		Auto         *bool   `json:"auto"`         // calls are watched for (older dashboards: true keeps or picks ask)
@@ -763,6 +794,8 @@ type voicePut struct {
 		Instructions *string `json:"instructions"` // the owner's own instructions for Claude in meetings
 		Shots        *string `json:"shots"`        // a recording's screenshots: window | screen | off
 	} `json:"meeting"` // listening to a meeting (PROTOCOL 49.8)
+	// what questions are said in: en | hi-en (PROTOCOL 49.15)
+	Language *string `json:"language"`
 }
 
 func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
@@ -802,6 +835,10 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if cl := in.Claude; cl != nil {
+		if code, msg := s.claudeWhereCheck(&cl.Where, &cl.Distro, &cl.WSLDir); msg != "" {
+			writeErr(w, code, msg)
+			return
+		}
 		if cl.Dir != nil {
 			d := strings.TrimSpace(*cl.Dir)
 			if d != "" {
@@ -842,9 +879,17 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "that isn't one of the natural voices")
 			return
 		}
+		if cl.MCPAsk != nil && !config.ClaudeMCPAskOK(*cl.MCPAsk) {
+			writeErr(w, http.StatusBadRequest, `mcpAsk is "" (none), "ticked" or "all"`)
+			return
+		}
 	}
 	if m := in.Model; m != nil && !slices.Contains(config.SpeechModels, *m) {
 		writeErr(w, http.StatusBadRequest, "there's no such speech model")
+		return
+	}
+	if l := in.Language; l != nil && *l != config.SpeechEnglish && *l != config.SpeechHindiEnglish {
+		writeErr(w, http.StatusBadRequest, "the language is en or hi-en")
 		return
 	}
 	if run := s.voice().meetNow(); in.Model != nil && *in.Model != config.SpeechLight && run != nil && run.heavy != nil &&
@@ -882,6 +927,12 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 		v := c.Voice
 		if m := in.Model; m != nil { // one may be chosen before it's installed: the light one reads till then
 			v.Model, v.Meeting.Model = *m, ""
+		}
+		if l := in.Language; l != nil {
+			v.Language = *l
+			if *l == config.SpeechEnglish { // the default: unset, as in older configs
+				v.Language = ""
+			}
 		}
 		if m := in.Meeting; m != nil {
 			switch {
@@ -950,6 +1001,10 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 			if cl.NatVoice != nil {
 				v.Claude.NaturalVoice = *cl.NatVoice
 			}
+			if cl.MCPAsk != nil {
+				v.Claude.MCPAsk = *cl.MCPAsk
+			}
+			claudeWhereSet(&v.Claude, cl.Where, cl.Distro, cl.WSLDir)
 			if cl.Enabled != nil && *cl.Enabled && !voice.Supported() { // only turning it on (other fields are kept)
 				bad = "asking Claude needs Windows or a Mac"
 				return errors.New(bad)

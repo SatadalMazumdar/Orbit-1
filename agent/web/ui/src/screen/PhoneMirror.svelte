@@ -11,19 +11,21 @@
   import Icon from '../components/Icon.svelte';
   import Menu, { type Item } from '../components/Menu.svelte';
   import { onTop } from './ontop.svelte';
-  import { pcmPlayer } from './phoneaudio';
-  import { api, enc, hooks, post, type ApiError } from '../lib/api';
-  import { pref, setPref, mirrorShortcut as pinIdOf, phoneAppShortcut, validPkg } from '../lib/prefs';
-  import { notePhoneApp, phoneAppLabel, phoneLaunch, phoneRecents, pushFile } from './phoneapps.svelte';
+  import { playPhoneSound } from './phoneaudio';
+  import { api, enc, post, type ApiError } from '../lib/api';
+  import { pref, setPref, mirrorShortcut as pinIdOf, validPkg } from '../lib/prefs';
+  import { claimLaunch, notePhoneApp, openPhoneAppWin, phoneAppLabel, phoneAppLists, phoneLaunch, pushFile } from './phoneapps.svelte';
+  import PhoneAppsGrid from './PhoneAppsGrid.svelte';
   import { nameOf } from '../lib/devices';
   import { host } from '../lib/session.svelte';
   import { isPinned, togglePin } from '../lib/shortcuts.svelte';
   import { byId, openUrl } from '../lib/store.svelte';
   import { closeSheet, toast } from '../lib/ui.svelte';
-  import { canvasBox, videoParser, type VConfig, type VRec } from './stream';
+  import { canvasBox, type VRec } from './stream';
+  import { MirrorDecoder, StreamRefused, inputSender, openStream, readRecords } from './mirrorplay';
   import {
-    BAR_H, MIRROR_SHORTCUTS, MIRROR_SHORTCUT_KEYS, actEvent, adbStatus, appLetter, appList, buttonAction, mirrorInfo, mirrorKey, mirrorQuery, mirrorQueue,
-    mirrorShortcut, parseCode, parsePort, phoneApps, phoneWindow, pushLine, pushPlan, setupStep, splitText, statsLines, streamMax, touchAt, wheelNotches,
+    BAR_H, MIRROR_SHORTCUTS, MIRROR_SHORTCUT_KEYS, actEvent, adbStatus, buttonAction, mirrorInfo, mirrorKey, mirrorQuery,
+    mirrorShortcut, parseCode, parsePort, phoneWindow, pushLine, pushPlan, setupStep, splitText, statsLines, streamMax, touchAt, wheelNotches,
     type AdbStatus, type MAct, type MEv, type MInfo, type PhoneApp,
   } from './mirror';
 
@@ -107,41 +109,32 @@
   let full = $state(false), help = $state(false), stats = $state(pref<boolean>('mirStats', false) === true), domFull = false, appShape = '';
   let st2 = $state({ fps: 0, kbps: 0, w: 0, h: 0, codec: '', decodeMs: 0, dropped: 0 });
   let info = $state<MInfo>({}), stalled = $state(false), screenOff = $state(false);
-  const decAt = new Map<number, number>(); // a chunk's timestamp → when it went to the decoder
-  let decSum = 0, decN = 0, keyAsked = 0;
   let view = $state<HTMLElement>(), canvas = $state<HTMLCanvasElement>()!, kb = $state<HTMLTextAreaElement>()!;
-  let ctl: AbortController | null = null, tickT = 0, rx = 0, nFrames = 0, nBytes = 0, sending = false, down = false;
-  let dec: VideoDecoder | null = null, vcfg: VConfig | null = null, needKey = true, decErrs = 0, g: CanvasRenderingContext2D | null = null;
-  const q = mirrorQueue(), wheel = wheelNotches();
+  let ctl: AbortController | null = null, tickT = 0, rx = 0, nBytes = 0, down = false;
+  const wheel = wheelNotches();
   const dpr = () => devicePixelRatio || 1;
   const say = (m: string, isErr = false) => { status = m; err = isErr; };
   const focusScreen = () => kb?.focus({ preventScroll: true });
+  // the stream's pictures on the canvas (mirrorplay.ts); a failed decoder starts the stream again, up to 5 times in a row
+  const dec = new MirrorDecoder({
+    canvas: () => canvas, active: () => !!ctl, askKey: () => void post(`/api/devices/${enc(id)}/mirror/key`, {}).catch(() => {}), resized: () => sizeCanvas(),
+    drew: () => { if (!live) { live = true; say(''); focusScreen(); } },
+    failed: (gaveUp) => { if (gaveUp) { stopStream(); say('This window couldn’t play the phone’s video.', true); } else start(); },
+  });
 
-  function closeDecoder() {
-    try { if (dec && dec.state !== 'closed') dec.close(); } catch { /* closed */ }
-    dec = null; needKey = true;
-  }
   // ---- the phone's sound on this PC (PROTOCOL 24): the phone goes quiet while it plays here ----
   let sound = $state(false), soundCtl: AbortController | null = null;
   async function toggleSound() {
     if (sound) return stopSound();
     if (!live) return void toast('Sound starts once the phone’s screen shows');
-    const c = new AbortController(), player = pcmPlayer(); // made in the click: browsers start audio only after one
+    const c = new AbortController(); // the player is made in the click: browsers start audio only after one
     soundCtl = c; sound = true;
     try {
-      const res = await fetch(`/api/devices/${enc(id)}/mirror/audio`, { cache: 'no-store', credentials: 'same-origin', signal: c.signal });
-      if (!res.ok) { const j = await res.json().catch(() => null); throw new Error(j?.error || `Orbit couldn’t do that (${res.status}). Try again.`); }
-      const reader = res.body!.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        player.push(value);
-      }
+      await playPhoneSound(`/api/devices/${enc(id)}/mirror/audio`, c.signal);
       if (!c.signal.aborted) toast('The phone’s sound stopped. It plays on the phone again.');
     } catch (e) {
       if (!c.signal.aborted) toast((e as Error).name === 'TypeError' ? 'Can’t reach Orbit' : (e as Error).message, { error: true });
     } finally {
-      player.close();
       if (soundCtl === c) { soundCtl = null; sound = false; }
     }
   }
@@ -150,8 +143,8 @@
   function stopStream() {
     stopSound();
     ctl?.abort(); ctl = null; live = false; down = false;
-    clearInterval(tickT); q.clear(); closeDecoder(); vcfg = null; g = null;
-    stalled = false; screenOff = false; info = {}; decAt.clear(); st2.dropped = 0;
+    clearInterval(tickT); io.clear(); dec.reset();
+    stalled = false; screenOff = false; info = {}; st2.dropped = 0;
   }
   function toSetup() {
     stopStream();
@@ -168,30 +161,23 @@
     say('Connecting…');
     await tick();
     try {
-      const res = await fetch(`/api/devices/${enc(id)}/mirror/stream?${mirrorQuery(6000, streamMax(Math.max(screen.width, screen.height), dpr()))}`,
-        { cache: 'no-store', credentials: 'same-origin', signal: c.signal });
-      if (!res.ok) {
-        const j = await res.json().catch(() => null);
+      let reader: ReadableStreamDefaultReader<Uint8Array>;
+      try { reader = await openStream(`/api/devices/${enc(id)}/mirror/stream?${mirrorQuery(6000, streamMax(Math.max(screen.width, screen.height), dpr()))}`, c.signal); }
+      catch (e) {
         if (ctl !== c) return;
-        if (res.status === 401 && j?.error === 'unauthorized') hooks.lost();
-        if (res.status === 409) { ctl = null; setupErr = j?.error || 'Not connected'; toSetup(); load(false); return; }
-        throw new Error(j?.error || `Orbit couldn’t do that (${res.status}). Try again.`);
+        if (e instanceof StreamRefused && e.status === 409) { ctl = null; setupErr = e.said || 'Not connected'; toSetup(); load(false); return; }
+        throw e;
       }
-      const reader = res.body!.getReader(), feed = videoParser((r) => onRec(r, c));
       rx = Date.now();
       clearInterval(tickT);
       tickT = window.setInterval(() => {
         if (ctl !== c) return;
         if (Date.now() - rx > 8000) { stopStream(); say('The phone stopped sending its screen.', true); return; } // keep-alives every 2 s
-        st2.fps = nFrames; st2.kbps = Math.round((nBytes * 8) / 1000); nFrames = 0; nBytes = 0;
-        st2.decodeMs = decN ? decSum / decN : 0; decSum = 0; decN = 0;
+        const s = dec.takeStats();
+        st2.fps = s.fps; st2.kbps = Math.round((nBytes * 8) / 1000); nBytes = 0;
+        st2.decodeMs = s.decodeMs; st2.dropped = dec.dropped;
       }, 1000);
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        rx = Date.now(); nBytes += value.length;
-        feed(value);
-      }
+      await readRecords(reader, (r) => onRec(r, c), (n) => { rx = Date.now(); nBytes += n; });
       if (!c.signal.aborted && ctl === c) { ctl = null; live = false; if (!err) say('The phone’s screen closed.', true); }
     } catch (e) {
       if (!c.signal.aborted && ctl === c) { ctl = null; live = false; say((e as Error).name === 'TypeError' ? 'Can’t reach Orbit' : (e as Error).message, true); }
@@ -200,63 +186,9 @@
 
   function onRec(r: VRec, c: AbortController) {
     if (ctl !== c) return;
-    if (r.type === 1) onConfig(r.config);
-    else if (r.type === 2) onFrame(r.key, r.ms, r.data);
+    if (r.type === 1) { Object.assign(st2, { w: r.config.w, h: r.config.h, codec: r.config.codec }); dec.config(r.config); shape(); }
+    else if (r.type === 2) dec.frame(r.key, r.ms, r.data);
     else if (r.type === 4) onInfo(r.info);
-  }
-  function configure() {
-    if (!vcfg) return;
-    try {
-      if (!dec || dec.state === 'closed') {
-        const dd: VideoDecoder = new VideoDecoder({ output: (f) => onOutput(f, dd), error: () => onDecErr(dd) });
-        dec = dd;
-      }
-      dec.configure({ codec: vcfg.codec, codedWidth: vcfg.w, codedHeight: vcfg.h, optimizeForLatency: true, hardwareAcceleration: decErrs ? 'no-preference' : 'prefer-hardware' });
-      needKey = true;
-    } catch { closeDecoder(); onDecErr(null); }
-  }
-  function onConfig(cf: VConfig) {
-    vcfg = cf;
-    Object.assign(st2, { w: cf.w, h: cf.h, codec: cf.codec });
-    configure();
-    shape();
-  }
-  function onFrame(key: boolean, ms: number, data: Uint8Array) {
-    if (!vcfg) return;
-    if (!dec || dec.state !== 'configured') { if (!key) return; configure(); if (!dec) return; }
-    // The decoder fell behind (a busy PC): pictures are skipped up to the next key frame instead of piling up in front
-    // of it, and Orbit's capture is asked for one now.
-    if (!key && !needKey && dec.decodeQueueSize > 3) { needKey = true; askKey(); }
-    if (!key && needKey) { st2.dropped++; return; } // a key frame comes with the next config, or when asked for
-    try {
-      const ts = ms * 1000;
-      decAt.set(ts, performance.now());
-      if (decAt.size > 120) decAt.delete(decAt.keys().next().value!);
-      dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: ts, data })); needKey = false;
-    } catch { closeDecoder(); }
-  }
-  function askKey() {
-    if (Date.now() - keyAsked < 1000) return;
-    keyAsked = Date.now();
-    post(`/api/devices/${enc(id)}/mirror/key`, {}).catch(() => {});
-  }
-  function onOutput(f: VideoFrame, dd: VideoDecoder) {
-    const at = decAt.get(f.timestamp);
-    if (at != null) { decAt.delete(f.timestamp); decSum += performance.now() - at; decN++; }
-    try {
-      if (dd !== dec || !canvas || !ctl) return;
-      const w = f.displayWidth, h = f.displayHeight;
-      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; g = null; sizeCanvas(); }
-      (g ??= canvas.getContext('2d', { alpha: false, desynchronized: true }))?.drawImage(f, 0, 0, w, h);
-    } finally { f.close(); }
-    nFrames++; decErrs = 0;
-    if (!live) { live = true; say(''); focusScreen(); }
-  }
-  function onDecErr(dd: VideoDecoder | null) {
-    if (dd && dd !== dec) return;
-    dec = null; needKey = true;
-    if (++decErrs > 5) { stopStream(); say('This window couldn’t play the phone’s video.', true); return; }
-    start(); // a fresh recorder: a new config and key frame
   }
   function onInfo(raw: unknown) {
     const i = mirrorInfo(raw);
@@ -279,6 +211,7 @@
     if (b) { cw = b.w; ch = b.h; }
   }
   function shape() {
+    const vcfg = dec.cfg;
     if (!vcfg || full) return;
     const k = vcfg.w > vcfg.h ? 'land' : 'port';
     if (k === appShape) return;
@@ -311,24 +244,13 @@
   function toggleFull() {
     full = !full;
     if (full) winMode('full');
-    else { appShape = ''; if (vcfg) shape(); else winMode('normal'); }
+    else { appShape = ''; if (dec.cfg) shape(); else winMode('normal'); }
     focusScreen();
   }
 
   // ---- input: in order, one request at a time ----
-  function send(...evs: MEv[]) {
-    if (!ctl) return;
-    for (const e of evs) q.push(e);
-    flush();
-  }
-  async function flush() {
-    if (sending || !q.size || !ctl) return;
-    const events = q.take(200);
-    sending = true;
-    try { await post(`/api/devices/${enc(id)}/mirror/input`, { events }, { timeout: 8000 }); }
-    catch (e) { q.clear(); const x = e as ApiError; if (x.status === 409) why = x.message; else toast(x.message, { error: true }); }
-    finally { sending = false; flush(); }
-  }
+  const io = inputSender(() => `/api/devices/${enc(id)}/mirror/input`, () => !!ctl, (x: ApiError) => { if (x.status === 409) why = x.message; else toast(x.message, { error: true }); });
+  const send = (...evs: MEv[]) => io.send(...evs);
   function noInput() {
     if (input) return false;
     toast(why ? `View only: ${why}` : 'Touch and keys start once the phone’s input helper is ready', { error: !!why });
@@ -400,22 +322,13 @@
     else if (ev.key === 'Escape' && mode === 'setup') { ev.preventDefault(); closeSheet(); }
   }
 
-  // ---- the phone's apps: a searchable grid, recently launched first; a tile starts the app on the phone ----
-  let appsOpen = $state(false), apps = $state<PhoneApp[] | null>(null), appsErr = $state(''), appsBusy = $state(false), appsQ = $state('');
-  let recent = $state<string[]>([]), noIcon = $state<Record<string, boolean>>({}), appsIn = $state<HTMLInputElement>();
-  const shown = $derived(apps ? appList(apps, recent, appsQ) : []);
-  const iconUrl = (pkg: string) => `/api/devices/${enc(id)}/mirror/icon?pkg=${enc(pkg)}`;
-  async function loadApps() {
-    appsBusy = true; appsErr = '';
-    try { apps = phoneApps(await api(`/api/devices/${enc(id)}/mirror/apps`, { timeout: 40000 })); }
-    catch (e) { appsErr = (e as Error).message; } finally { appsBusy = false; }
-  }
+  // ---- the phone's apps: a searchable grid, recently launched first (PhoneAppsGrid); a tile starts the app on the
+  // phone, its window button (or Ctrl+click) opens it in a PC window of its own ----
+  let appsOpen = $state(false);
   function toggleApps() {
     if (appsOpen) return closeApps();
     if (noInput()) return;
-    help = false; appsOpen = true; appsQ = ''; recent = phoneRecents(id);
-    if (!apps && !appsBusy) loadApps();
-    tick().then(() => appsIn?.focus());
+    help = false; appsOpen = true;
   }
   function closeApps() { appsOpen = false; focusScreen(); }
   async function launch(app: PhoneApp) {
@@ -424,20 +337,16 @@
     focusScreen();
     try {
       await post(`/api/devices/${enc(id)}/mirror/launch`, { pkg: app.pkg }, { timeout: 35000 });
-      notePhoneApp(id, app); recent = phoneRecents(id);
+      notePhoneApp(id, app);
     } catch (e) { toast((e as Error).message, { error: true }); }
   }
-  const appPin = (pkg: string) => phoneAppShortcut(id, pkg);
-  function pinApp(app: PhoneApp) {
-    notePhoneApp(id, app); // keeps its name for Home's tile
-    togglePin(appPin(app.pkg), `${app.label} on ${name}`);
-  }
+  function ownWindow(app: PhoneApp) { appsOpen = false; openPhoneAppWin(id, app, 'window'); }
   // A Home shortcut (phoneapp:…) asked for an app: started once the phone takes input.
   $effect(() => {
     if (!input || !live || phoneLaunch.dev !== id || !validPkg(phoneLaunch.pkg)) return;
     const pkg = phoneLaunch.pkg, fresh = Date.now() - phoneLaunch.at < 120000;
     phoneLaunch.pkg = '';
-    if (fresh) launch({ pkg, label: apps?.find((a) => a.pkg === pkg)?.label || phoneAppLabel(id, pkg) || pkg });
+    if (fresh) launch({ pkg, label: phoneAppLists[id]?.find((a) => a.pkg === pkg)?.label || phoneAppLabel(id, pkg) || pkg });
   });
 
   // ---- files dropped on the phone: one at a time into its Download folder ----
@@ -505,6 +414,7 @@
 
   onMount(() => {
     paired = pairedAll()[id] === true;
+    claimLaunch(id); // an app another window of Orbit's asked to open here
     load(true);
     top.open();
     const fs = () => { if (!document.fullscreenElement && full && domFull) { domFull = false; toggleFull(); } sizeCanvas(); };
@@ -684,36 +594,7 @@
     {#if appsOpen}
       <div class="ovl" role="presentation" onpointerdown={(e) => { if (e.target === e.currentTarget) closeApps(); }}>
         <div class="pbox apps" role="dialog" aria-modal="true" aria-label={`${name}’s apps`}>
-          <div class="ahead">
-            <input class="input" bind:this={appsIn} bind:value={appsQ} placeholder={`Search ${name}’s apps`} aria-label="Search apps" autocomplete="off" spellcheck="false"
-              onkeydown={(e) => { if (e.key === 'Enter' && shown[0]) { e.preventDefault(); launch(shown[0]); } }} />
-            <button type="button" class="ib sm" disabled={appsBusy} onclick={loadApps} title="Load the list again" aria-label="Load the list again"><Icon name="refresh" size={14} /></button>
-            <button type="button" class="ib sm" onclick={closeApps} aria-label="Close"><Icon name="close" size={15} /></button>
-          </div>
-          {#if appsBusy && !apps}
-            <p class="muted small"><span class="spin"></span> Asking {name} for its apps…</p>
-          {:else if appsErr}
-            <p class="bad small" role="alert">{appsErr}</p>
-          {:else if apps && !shown.length}
-            <p class="muted small">{appsQ ? 'No app matches.' : 'No apps to open.'}</p>
-          {/if}
-          <div class="agrid" role="list">
-            {#each shown as a (a.pkg)}
-              <div class="atile" role="listitem">
-                <button type="button" class="aopen" onclick={() => launch(a)} title={`${a.label} · ${a.pkg}`}>
-                  {#if noIcon[a.pkg]}<span class="letter" aria-hidden="true">{appLetter(a.label)}</span>
-                  {:else}<img src={iconUrl(a.pkg)} alt="" width="40" height="40" loading="lazy" onerror={() => { noIcon[a.pkg] = true; }} />{/if}
-                  <span class="al">{a.label}</span>
-                  {#if recent.includes(a.pkg) && !appsQ}<span class="rec" aria-label="Recently opened"></span>{/if}
-                </button>
-                {#if validPkg(a.pkg)}
-                  <button type="button" class="apin ib sm" class:on={isPinned(appPin(a.pkg))} onclick={() => pinApp(a)}
-                    aria-label={isPinned(appPin(a.pkg)) ? `Remove ${a.label} from Home` : `Pin ${a.label} to Home`} title={isPinned(appPin(a.pkg)) ? 'On Home' : 'Pin to Home'}>
-                    <Icon name={isPinned(appPin(a.pkg)) ? 'pin' : 'pin_off'} size={12} /></button>
-                {/if}
-              </div>
-            {/each}
-          </div>
+          <PhoneAppsGrid {id} {name} open={launch} win={ownWindow} onclose={closeApps} />
         </div>
       </div>
     {/if}
@@ -779,16 +660,4 @@
   .bar2 { flex: none; width: 80px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
   .bar2 span { display: block; height: 100%; background: var(--accent); transition: width .2s; }
   .pbox.apps { width: min(560px, calc(100vw - 24px)); max-height: min(640px, calc(100vh - 24px)); }
-  .ahead { display: flex; gap: 6px; align-items: center; }
-  .ahead .input { flex: 1; min-width: 0; }
-  .agrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px; overflow: auto; min-height: 0; }
-  .atile { position: relative; }
-  .aopen { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px 8px; border-radius: 12px; background: none; color: inherit; }
-  .aopen:hover, .aopen:focus-visible { background: var(--bg); }
-  .aopen img, .letter { width: 40px; height: 40px; border-radius: 12px; }
-  .letter { display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 22%, var(--bg)); font-weight: 600; font-size: 17px; }
-  .al { width: 100%; font-size: 11.5px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rec { position: absolute; top: 8px; left: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-  .apin { position: absolute; top: 2px; right: 2px; opacity: 0; }
-  .atile:hover .apin, .apin:focus-visible, .apin.on { opacity: 1; }
 </style>

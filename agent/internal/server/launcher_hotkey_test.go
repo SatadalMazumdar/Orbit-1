@@ -3,7 +3,6 @@
 package server
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -42,7 +41,7 @@ func TestLauncherHotkeyAnswers(t *testing.T) {
 		t.Fatal("the launcher opened instead of answering")
 	}
 	meetWait(t, "the question", func() bool { return me.conv(0) != nil && len(me.conv(0).questions()) == 1 })
-	if q := me.conv(0).questions()[0]; !strings.HasPrefix(q, fmt.Sprintf(meetAsk, meetLookHere)) || !strings.Contains(q, "Them: Can you take the release?") {
+	if q := me.conv(0).questions()[0]; q != meetNewLines+"\n\nThem: Can you take the release?\n\n"+meetAnswerAsk {
 		t.Fatalf("asked %q", q)
 	}
 	if press(1500*time.Millisecond) || press(1900*time.Millisecond) {

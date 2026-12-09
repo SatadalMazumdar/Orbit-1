@@ -76,6 +76,11 @@ const (
 	midAgain  = Rate / 2      // a command is run when a reading this much later still has it (it was said in full)
 	midLeast  = Rate * 8 / 10 // a shorter reading can't hold "Orbit" and a command
 	midWords  = 8             // a command is at most this many words
+	// a question read on its own (Question): it starts this much before its first word as the light model times it
+	// (the times are of the word's first piece) …
+	questionLead = Rate / 5
+	questionGap  = Rate * 2 / 5 // … and at least this much after the prefix's last word started ("Claude" lasts about 0.4 s)
+	minQuestion  = Rate / 2     // shorter isn't a question
 )
 
 // Transcriber writes down speech (16 kHz mono samples, -1..1).
@@ -155,6 +160,11 @@ type Session struct {
 	// wake word, commands in the middle of speech, answers to Orbit's question, "Orbit, stop" over its voice. When it
 	// fails, or has no words, Engine's reading stands.
 	Final Transcriber
+	// Question, when set, reads a question for Claude in place of Final: in the user's languages when that is more
+	// than English (PROTOCOL 49.15), and only the question's own audio, after the ask prefix (where Engine's reading
+	// with word times, a WordReader, puts it), so the English "Orbit, ask Claude" doesn't decide the language Whisper
+	// writes the question in. Commands stay Final's (English). When it fails, or has no words, Engine's reading stands.
+	Question Transcriber
 
 	buf      []float32
 	base     int // stream position of buf[0]
@@ -178,6 +188,7 @@ type Session struct {
 	echo     bool // the stretch in progress was heard while Orbit spoke (or just after)
 	stopAt   int  // … when it was last read for "Orbit, stop"
 	stopped  bool // … and that stopped Orbit: the rest of it is dropped
+	dropped  bool // … the Ask Claude shortcut took the question back (askkey.go): not read either
 	targets  []Target
 	vocab    map[string]bool
 
@@ -243,7 +254,7 @@ func (s *Session) step(chunk []float32, last bool) {
 		}
 	}
 	// a command in the middle of speech; while the stretch is young the island's readings look for it (read)
-	if s.speaking && last && !s.held && s.mid() && (s.midFrom > s.start || s.now-s.start > wakeBy || s.asking()) {
+	if s.speaking && last && !s.held && !s.dropped && s.mid() && (s.midFrom > s.start || s.now-s.start > wakeBy || s.asking()) {
 		next := midEvery
 		if len(s.midSeen) > 0 {
 			next = midAgain
@@ -346,6 +357,7 @@ func (s *Session) begin() {
 	s.held = false
 	s.echo = s.echoing()
 	s.stopAt, s.stopped = s.now, false
+	s.dropped = false
 	s.midAt, s.midFrom, s.midSeen = s.start, s.start, nil
 	s.midAlias = s.midAlias[:0]
 	for _, a := range s.Aliases { // "or wait", "a bit" are ordinary words in the middle of talk
@@ -372,6 +384,9 @@ func (s *Session) begin() {
 
 // read reads the stretch in progress for the island.
 func (s *Session) read() {
+	if s.dropped {
+		return
+	}
 	if s.dict {
 		s.readQuestion()
 		return
@@ -698,6 +713,47 @@ func (s *Session) final(from, to int) (string, bool) {
 	return t, err == nil && len(Words(t)) > 0
 }
 
+// questionRead is Question's reading of the question in from..to; ok: it has words (Latin or Devanagari). All of a
+// stretch that needed no wake word (whole) is the question; otherwise it starts at the first word after the ask
+// prefix in Engine's reading with word times (questionLead before it, and at least questionGap after the prefix's
+// last word started).
+func (s *Session) questionRead(from, to int, whole, waiting bool) (string, bool) {
+	start := from
+	if !whole {
+		wr, ok := s.Engine.(WordReader)
+		if !ok {
+			return "", false
+		}
+		_, words, err := wr.TranscribeWords(s.clip(from, to))
+		if err != nil {
+			return "", false
+		}
+		var f []string
+		var at []int
+		for _, w := range words {
+			for _, x := range Words(w.Text) {
+				f, at = append(f, x), append(at, w.At)
+			}
+		}
+		i, ok := askIndex(f, s.Aliases, !waiting)
+		if !ok {
+			i = askRestIndex(f, s.Aliases)
+		}
+		switch {
+		case i >= len(f) && i > 0: // nothing the light model could write followed the prefix: what's after it
+			start = from + at[i-1] + questionGap
+		case i > 0:
+			start = from + max(at[i-1]+questionGap, at[i]-questionLead)
+		}
+	}
+	if to-start < minQuestion {
+		return "", false
+	}
+	t, err := s.Question.Transcribe(s.clip(start, to))
+	t = strings.TrimSpace(t)
+	return t, err == nil && HasWords(t)
+}
+
 // asked finds a question for Claude in the final reading of a stretch: after the ask prefix, or all of a stretch
 // that needed no wake word (whole) unless it starts with one. dict: a reading in progress had the prefix.
 func (s *Session) asked(text string, dict, whole, waiting bool) (string, bool) {
@@ -781,7 +837,11 @@ func (s *Session) end() {
 			s.dictating(q)
 			return
 		}
-		if len(Words(q)) > 0 { // the question as Final reads it
+		if s.Question != nil { // in the user's languages, its own audio only
+			if t, ok := s.questionRead(from, to, whole, waiting); ok {
+				text, q = t, t
+			}
+		} else if len(Words(q)) > 0 { // the question as Final reads it
 			if t, ok := s.final(from, to); ok {
 				if fq, ok := s.asked(t, dict, whole, waiting); ok && len(Words(fq)) > 0 {
 					text, q = t, fq
@@ -793,7 +853,7 @@ func (s *Session) end() {
 		}
 		spoke()
 		s.waitTill, s.askTill = 0, 0
-		if len(Words(q)) == 0 { // only "Orbit, ask Claude": the question follows
+		if !HasWords(q) { // only "Orbit, ask Claude": the question follows
 			s.askTill, s.waitAt = s.now+askWaitFor, s.now
 			s.dictating("")
 			return

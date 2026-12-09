@@ -124,6 +124,20 @@ export function actEvent(a: MAct): MEv | null {
   return ['back', 'home', 'recents', 'volume_up', 'volume_down', 'power', 'notifications'].includes(a) ? { t: 'key', k: a as MKey } : null;
 }
 
+// ---- a phone app window's input (AppWindow.svelte, appwin.ts) ----
+// appButton: left = a finger, right or the mouse's back button = Back (no Home in an app window).
+export const appButton = (button: number): 'touch' | 'back' | null => (button === 0 ? 'touch' : button === 2 || button === 3 ? 'back' : null);
+export type AppAct = 'back' | 'volume_up' | 'volume_down' | 'sound' | 'phone' | 'bye';
+export const APP_SHORTCUTS: Record<string, [AppAct, string]> = {
+  b: ['back', 'Back'], u: ['volume_up', 'Volume up'], d: ['volume_down', 'Volume down'], s: ['sound', 'Play the phone’s sound here'],
+  o: ['phone', 'Open phone screen'], x: ['bye', 'Close'],
+};
+// appShortcut: Ctrl+Alt+<key> → an app window's action, else null.
+export function appShortcut(ev: Parameters<typeof shortcutName>[0]): AppAct | null {
+  const n = shortcutName(ev);
+  return n && Object.hasOwn(APP_SHORTCUTS, n) ? APP_SHORTCUTS[n][0] : null;
+}
+
 // ---- sizing ----
 export const BAR_H = 44; // the slim toolbar above the phone, CSS px
 // phoneWindow: the Orbit window's page size (CSS px) for a phone picture w×h: the phone at most 88 % of the screen's
@@ -144,6 +158,8 @@ export interface MPhone { enc?: string; hw?: boolean; out?: number; lag?: number
 export interface MInfo {
   fps?: number; kbps?: number; input?: boolean; why?: string; error?: string; fatal?: boolean;
   rate?: number; queue?: number; e2e?: number; link?: string; mode?: string; phone?: MPhone; stall?: boolean; screen?: 'on' | 'off';
+  // a phone app window (appwin.ts): its window id and display, and once, the app it opened
+  win?: string; display?: number; app?: string; launched?: boolean;
 }
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : undefined);
 // mirrorInfo: an info record's fields, checked.
@@ -156,6 +172,11 @@ export function mirrorInfo(v: unknown): MInfo {
   if (o.fatal === true) out.fatal = true;
   if (typeof o.stall === 'boolean') out.stall = o.stall;
   if (o.screen === 'on' || o.screen === 'off') out.screen = o.screen;
+  if (typeof o.win === 'string' && /^[A-Za-z0-9_-]{4,32}$/.test(o.win)) out.win = o.win;
+  const disp = num(o.display);
+  if (disp != null && disp >= 0) out.display = disp;
+  if (typeof o.app === 'string' && PKG_RE.test(o.app) && o.app.length <= 255) out.app = o.app;
+  if (o.launched === true) out.launched = true;
   if (typeof o.link === 'string' && /^(wifi|tailscale|usb|local)$/.test(o.link)) out.link = o.link;
   if (typeof o.mode === 'string' && /^(framed|capture|screenrecord)$/.test(o.mode)) out.mode = o.mode;
   if (o.phone && typeof o.phone === 'object') {

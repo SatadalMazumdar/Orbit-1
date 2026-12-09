@@ -145,8 +145,9 @@ func TestMirrorAppsAndPush(t *testing.T) {
 	mirrorPushDir = func() string { return pushDir }
 	t.Cleanup(func() { mirrorPushDir = oldDir })
 	connectFake(t, e)
-	if w := e.req("GET", "/api/devices/android-1/mirror/apps", local, testKey, ""); w.Code != 409 {
-		t.Errorf("apps without a mirror: %d", w.Code)
+	// without a stream: a helper injector answers (the dashboard lists the apps before any window opens)
+	if w := e.req("GET", "/api/devices/android-1/mirror/apps", local, testKey, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"com.android.chrome"`) {
+		t.Errorf("apps without a mirror: %d %s", w.Code, w.Body)
 	}
 	if w := pushReq(e, "a.txt", "x"); w.Code != 409 {
 		t.Errorf("push without a mirror: %d", w.Code)

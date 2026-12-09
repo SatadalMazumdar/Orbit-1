@@ -1203,6 +1203,14 @@ events. New events (pipe and plain `/screen/input`):
   session (opened on first use; plain POSTs to an agent without `pipe`); a broken pipe makes the next POST fail with
   502. `GET /api/devices/{id}/screen/windows` is proxied like `info`.
 
+**A note as a PDF (local dashboard, Windows; docs/NOTES.md 3).** `POST /api/app/pdf {"title"}` →
+`{"ok":true,"native":true,"name"}`: the Orbit window saves its page as it prints (the dashboard's print stylesheet
+shows only the note; WebView2 `PrintToPdf`, A4, no print window) to the user's Downloads folder as `<title>.pdf`
+(`<title> (2).pdf` when taken); `name` is the file's name. `native:false` (no Orbit window here, other OSes): the
+page prints itself (`window.print()`). `{"show":true}` → shows the last saved PDF in its folder (404 when there is
+none). The body takes no path or folder (400): Orbit chooses where the file goes; the title becomes a file name only.
+500 `{"error":"Couldn’t save the PDF: …"}` leaves no file behind.
+
 **Viewer window (local dashboard, Windows).** `POST /api/app/window {"mode":"normal"|"screen"|"full"|"app",
 "title"?,"w"?,"h"?}` → `{"ok":true,"native":bool}`: `full` = borderless over the whole monitor (taskbar hidden),
 `app` = a normal window titled `title` whose page area is `w`×`h` CSS px (clamped to the work area), for one shared
@@ -1213,6 +1221,25 @@ in a WebView2 window of its own ("Back to Orbit", Ctrl+Alt+O), opened at a fresh
 share the cookie jar). `session` = the screen session the Orbit window released: the pop-out streams on it with
 `takeover=1`. `{"close":true}` closes it, `{"show":"orbit"}` brings the Orbit window up. `native:false` (no WebView2,
 other OSes): no pop-out; on a Mac "Back to Orbit" closes the viewer.
+Phone app windows (5.0.0): `POST /api/app/popout {"kind":"app","device","pkg","title"?,"w"?,"h"?,"icon"?}` →
+`{"ok":true,"native":bool,"win":"<wid>"}` opens a phone app (24) in a native window of its own — any number next to
+the single pop-out, at most 8 (409 `{"error":"close a phone app window first"}` past that) — at a fresh launch URL
+`/#launch=…&pop=app&dev=<id>&pkg=<pkg>&win=<wid>` (unlocked exactly when the caller is, as above). `pkg` is an
+application id, `title` (≤ 256 bytes) the window's title and taskbar name, `w`×`h` (1–16384 each, default 412×915)
+its page area in CSS px, made smaller (same proportions) to fit the work area of the monitor the Orbit window is on;
+`icon` the app's PNG in base64 (≤ 60 000 characters: the request is at most 64 KB) for its title bar and taskbar
+button (Windows; a Mac window shows Orbit's). The same `device`+`pkg` again brings that window to the front (restored if minimised) and answers its `win`.
+Its size and place are remembered per phone and app (Windows: `app-windows.json` in Orbit's data folder, keyed by a
+hash; Mac: the window's autosave name) and used the next time it opens, unless that place is off every screen.
+`native:false` (no WebView2, Linux): no window; `win` is still made and the page shows the app in the Orbit window.
+Then, with `"win":"<wid>"` (`[A-Za-z0-9_-]{4,32}`) and any of: `"aspect":[w,h],"padW"?,"padH"?` — keep
+`(clientW − padW) : (clientH − padH) = w : h` (pads in CSS px: the page's toolbar) while an edge or corner is dragged
+(a side edge sets the width, the top or bottom the height, a corner whichever grew more; at least 240×320), and
+resize now to that shape keeping the height where it can; `"aspect":null` unlocks; `"size":[w,h]` sets the page area
+(CSS px, kept on the monitor); `"title"`; `"top":bool` (keep on top, as below); `"close":true`. → `{"ok":true,
+"native":true}`; 404 for a window that isn't open; `{"ok":true,"native":false}` where there are none. Maximised or
+snapped, the system sets the size and the page letterboxes; restored, the shape holds again. Moved to a monitor with
+another scale, the page keeps about its CSS size, and its shape. Closing the window ends its page (and so its stream, 24).
 `POST /api/app/ontop {"on":bool,"pop"?:bool}` → `{"ok":true,"native":bool}` (5.0.0): keep on top. The Orbit window
 (`pop`: the pop-out window) stays above other windows without being activated (Windows: `HWND_TOPMOST`, kept when
 Orbit raises the window; Mac: the floating window level), or is a normal window again. Full-screen games, the secure
@@ -1350,6 +1377,7 @@ Microsoft Store or Google Play. Agents no longer serve or fetch `/api/update`, a
 A Spotlight / PowerToys Run style search box over whatever app is in front: the dashboard's command palette (Ctrl+K:
 `lock laptop`, `shutdown desk in 30`, `call mom`, `timer 25 tea`, shortcuts, clips …) in a window of its own.
 Windows and macOS only (Linux has none; the Android app has nothing like it).
+Plain sentences ("set a timer for 25 minutes", "put the desk to sleep in half an hour") work too: 49.11.
 
 - **Hotkey presets** (`platform.LauncherKeys`, in fallback order; the first is the default):
   Windows `alt+space` Alt+Space, `ctrl+alt+space` Ctrl+Alt+Space, `win+shift+k` Win+Shift+K, `ctrl+shift+space`
@@ -1418,6 +1446,8 @@ Windows and macOS only (Linux has none; the Android app has nothing like it).
     otherwise); `launcherKey` must be `""` or a preset id of this OS (400 otherwise). Answers like `GET`. No shell glue
     → 501.
   - The meeting shortcuts add `"meeting"` and `"record"` to `GET` and `meetingKey` / `recordKey` to `PUT` (49.10).
+  - The Ask Claude shortcuts add `"claude"` to `GET` and `claudeKey`, `claudeChatKey`, `claudeNewKey`,
+    `claudeTerminalKey`, `claudeLangKey` to `PUT` (49.16).
   - `POST /api/app/launcher` → `{"ok":true}`; any other `op` or a malformed field → 400:
     - `{"op":"hide"}`: hides the window.
     - `{"op":"size","h":<1–16384 CSS px>}`: the page's content height (clamped to 64–560).
@@ -1453,7 +1483,11 @@ plus `-s <serial> shell pkill screenrecord; pkill -f dev.orbit.app.mirror.Captur
 running by a cut stream holds the phone's encoder and makes the next one crash), Orbit's own capture
 `-s <serial> exec-out CLASSPATH=<that path> app_process / dev.orbit.app.mirror.Capture <kbps> <w> <h> framed max=<px>
 fps=<n>` (v4.9.2: whenever the app is on the phone; below), and for the phone's sound `-s <serial> exec-out CLASSPATH=<that path> app_process / dev.orbit.app.mirror.Audio`
-with `-s <serial> shell pkill -f dev.orbit.app.mirror.Audi[o]` (below). Nothing else, never an arbitrary shell command.
+with `-s <serial> shell pkill -f dev.orbit.app.mirror.Audi[o]` (below), and for a phone app in its own window (below)
+`-s <serial> exec-out CLASSPATH=<that path> app_process / dev.orbit.app.mirror.AppWindow win=<id> <kbps> <w> <h> <dpi>
+max=<px> fps=<n> app=<package>`, `-s <serial> shell CLASSPATH=<that path> app_process / dev.orbit.app.mirror.Injector
+display=<n>` and `-s <serial> shell "pkill -f 'dev.orbit.app.mirror.AppWindo[w] win=<id> '"`. Nothing else, never an
+arbitrary shell command.
 
 **Orbit's own adb server (v4.9.1).** Every command runs with `ANDROID_ADB_SERVER_PORT=15037`, so Orbit talks to an
 adb server of its own instead of the shared one on 5037. Any other adb client on the PC whose version differs —
@@ -1602,8 +1636,68 @@ reason otherwise: no mirror open / view only / still starting); an injector from
   launched first (pref `mirApps`, per phone, the last 8, with their names), icons or letter avatars; Enter in the
   search opens the first. A tile's pin makes the Home shortcut `phoneapp:<deviceId>:<base64url package>` (same form
   as `app:`; the agent's island accepts it too): it opens the mirror and launches the app once input is ready.
-- Future (not in this version): each phone app in its own PC window (Android virtual displays, one screenrecord per
-  display).
+
+**Phone apps in their own window.** A phone app runs on a new display Android makes for it on the phone (not on the
+phone's own screen, which stays free) and only that display is streamed: the PC shows it in a window of its own.
+Several at once, beside the phone's screen; neither ends the other. Needs the Orbit app on the phone and Android 11+.
+- `GET /api/devices/{id}/mirror/stream?win=<wid>&app=<pkg>&w=<px>&h=<px>&dpi=<n>[&kbps=&fps=&max=]` (local only).
+  `win` = a window id, `[A-Za-z0-9_-]{4,32}`, chosen by whoever opens the window; `pkg` as `mirror/launch` checks it.
+  `w`, `h` even, 240–4096, `dpi` 72–640 (all three required); the size is fitted within `max` (default and at most
+  1600, as the phone's screen) keeping its shape, still even, and `dpi` scaled with it (at least 72). Without `win` and `app` the
+  route is the phone's screen as above. The agent runs the Orbit app's `AppWindow` (below), waits for its first info
+  (the display is made, 15 s at most) and only then answers 200 with the records of the framed stream above (config
+  with the display's size, frames, info). The once-a-second info adds `"win"` and `"display"`; once, after the launch,
+  `{"app":"<pkg>","launched":true}` or `{"error":"couldn’t open the app: <why>"}` (not fatal: the window stays, another
+  app can be opened in it). Refused before the stream (`{"error"}`): 400 bad `win`/`app`/sizes; 409 adb missing / not
+  connected (as today), "Install Orbit on the phone to open its apps in their own window.", "the Orbit app on the phone
+  is too old for this — update it" (its APK has no `AppWindow`), "Phone app windows need Android 11 or newer on the
+  phone.", "close a phone app window first" (more than 4 app windows per phone); 502 when the phone couldn't make the
+  display (its reason). Later failures come as info `{"error":"…","fatal":true}` and the stream ends. The same `win`
+  again takes over: the old stream ends, its capture stops, the new one makes a fresh display. A link that drops
+  reconnects as the phone's screen does (the window's capture is stopped first and starts again with a new display,
+  the app opened on it again); a stalled one the same.
+- `?win=<wid>` on `mirror/input`, `mirror/key` and `mirror/launch` targets that window (400 bad id, 409 "that phone app
+  window isn't open"); without it they mean the phone's screen as before. Input `x`,`y` are 0..1 of the window's
+  display; `rotate` answers info `{"error":"an app window turns with its app"}`. `launch` opens another app on the
+  window's display.
+- `POST /api/devices/{id}/mirror/window?win=<wid> {"w","h","dpi"}` (local only; any may be left out = unchanged) →
+  `{"ok":true,"w","h","dpi"}` (the values now in use, fitted as above). Resizes the window's display and/or changes
+  its density (zoom: a higher dpi makes everything bigger); the app redraws at the new size (Android may restart its
+  activity, as on a folding phone) and the stream sends a new config and key frame. 400 bad sizes; 409 when the window
+  isn't open or is still starting.
+- `GET …/mirror/apps` and `GET …/mirror/icon?pkg=` no longer need an open stream: with none, the agent starts the
+  injector just for questions (once Orbit is on the phone and adb connected; ended after a minute without questions)
+  and keeps a phone's app list 5 min and its icons 10 min. Same shapes and errors as above, plus 409 "Install Orbit on
+  the phone to see its apps here."
+- `GET /api/devices/{id}/adb` adds `"windows":[{"win","pkg","display","w","h","dpi"}]` (open app windows, by `win`).
+- `GET …/mirror/audio` works while any stream of the phone is open (its screen or an app window) and stops when the
+  last one closes; it is the whole phone's sound (Android has one mix). A second listener takes over (the first
+  one's capture is stopped, its stream ends).
+- When the stream ends, the display is removed and the apps on it are closed (their tasks go with the display). An
+  app already open on the phone's screen when its window opens is moved to the window (Android keeps one task per
+  app), so it leaves the phone's screen; closing the window closes it.
+- The phone's keyboard doesn't show for the window: typing comes from the PC (`text` events). Protected video (apps
+  that block screenshots, DRM) shows black, as on the phone's screen recording. The window works while the phone is
+  locked or its screen is off.
+
+**App window (phone side, inside the Orbit APK).** `dev.orbit.app.mirror.AppWindow win=<id> <kbps> <w> <h> <dpi>
+[max=N] [fps=N] [app=<package>] [fixed]`, run by adb as the shell user like the capture. It needs Android 11
+(API 30); older ones print `app window stopped: phone app windows need Android 11 or newer` and exit. It makes a
+display with `DisplayManager.createVirtualDisplay(name, w, h, dpi, null, flags)` (the shell's context), trying these
+flag sets in order until one is allowed: public, own content only, supports touch, rotates with content, destroy
+content on removal, trusted, own display group (12+), always unlocked (13+), no touch feedback (13+), own focus and
+not stealing the phone's focus (14+); then without always unlocked, without not stealing focus, and finally the
+untrusted base set (on the Android 16 emulator the first set was allowed). The keyboard is hidden on that display
+(`IWindowManager.setDisplayImePolicy(id, HIDE)`, Android 12+; `setShouldShowIme(id, false)` on 11). Then it starts
+`app` there (`am start --display <id>`, the launch below) and sends the framed stream above for that display: config,
+frames, info — first `{"display","w","h","dpi","flags":"<the set's names>","ime":"hidden"|"default"}`, again on
+each change, then `{"app","launched":true}` or `{"app","error":<JSON why>}`, then the once-a-second info with
+`"display"` and `"dpi"`. It listens for control lines on `@orbit.capture.<display id>` (as `@orbit.capture`) and
+also takes `size W H DPI` there (16–8192 px sides, made even; 72–640 dpi): the display is resized and the encoder made
+again (a new config and key frame). It follows the app turning (the display's rotation; a new encoder at the new
+shape). A write to the PC that blocks 15 s ends it (exit 3), so a dropped link can't keep the display. On any exit
+the display is released, closing its apps; the agent also runs the `pkill` above when a stream ends.
+
 
 **Injector (phone side, inside the Orbit APK).** `dev.orbit.app.mirror.Injector`, started by adb as the shell user via
 `app_process` (kept by R8). It reads one command per line on stdin and writes events on stdout:
@@ -1626,6 +1720,10 @@ reason otherwise: no mirror open / view only / still starting); an injector from
 - It injects with the platform's InputManager (reflection, as the shell user may), touch as a single-pointer
   finger, text as key events from the virtual key character map (characters it can't type are skipped and reported).
   It exits when stdin closes.
+- `Injector display=<n>` (phone app windows): the same, for display `n` — touches, keys and text go to that display
+  (`InputEvent.setDisplayId`), `size W H ROT` is that display's, `launch` adds `--display <n>`, `capture …` goes to
+  `@orbit.capture.<n>` and adds `capture size W H DPI` (passed on, no answer); `rotate` is an error. When the display
+  is gone it exits with `error the app window closed`. Any other argument: `error usage: Injector [display=N]`, exit 2.
 
 ## 25. Calendar on the island, timers & focus timers, focus (v3.8)
 
@@ -2521,7 +2619,7 @@ an event with a link, marked busy, or a work meeting; never all-day events. `age
   `{name, version}`) → 202 `{request, poll, expiresIn: 300}`. Missing header → 403; a process of another OS user →
   403; at most 10 requests a minute (429, `Retry-After: 60`). A new request replaces the one still pending. Orbit shows
   a sticky island card "Orbit MCP — AI agents want to use Orbit" (id `xc:connect`) with **Allow** / **Deny**, and the
-  same in Settings → Notes → For AI agents. `GET /api/x/v1/connect/{request}` with `Authorization: Bearer <poll>`:
+  same in Settings → AI agents. `GET /api/x/v1/connect/{request}` with `Authorization: Bearer <poll>`:
   202 pending, 200 `{state: "allowed", id: "orbit-mcp", token: "orbx_<43 base64url>"}` once (then 404), 403 denied,
   404 unknown or expired (a wrong poll secret: 404 after the failure delay). Allowing replaces any earlier token.
   `Orbit mcp` keeps the token in `<ConfigDir>/mcp.json` (0600); several agent sessions share one request through
@@ -3265,7 +3363,7 @@ expires its open questions, hides its cards, and ends its long polls (checked ev
 
 `GET /api/agents/remote` → `{agents: [{id, name, host, ring, notes, addedAt, lastUsed}], code, host, max}`;
 `PATCH /api/agents/remote/{id} {ring?, notes?, name?}`; `DELETE /api/agents/remote/{id}` (revoke: the token stops
-working at the next request). All local only. Settings → Notes → For AI agents → *Agents on other machines*.
+working at the next request). All local only. Settings → AI agents → *Agents on other machines*.
 
 ### 46.4 CLI
 
@@ -3571,7 +3669,8 @@ Every model but `light` is never downloaded unless its *Download* is pressed; ea
 `6fc4426b…f714`, distil `ec874c73…187b1d`, turbo `b11acbbc…544f22`, large `2d0e134b…df7a03`; in full in
 `install.go`); a Whisper archive's `<name>-encoder.int8.onnx`, `<name>-decoder.int8.onnx` and `<name>-tokens.txt` are
 kept, its `test_wavs/` not. The Whispers are loaded as `model_config.whisper` {encoder, decoder, language `en`, task
-`transcribe`, tail paddings at the library's default} with four threads (one is three times slower, eight gain
+`transcribe`, tail paddings at the library's default}, and every reading is in English, except a question for Claude
+with Hindi and English chosen (49.15) with four threads (one is three times slower, eight gain
 little; the Parakeet models keep one, see the comment in `sherpa_windows.go`), and read at most 28 s at once (longer
 stretches in pieces). On a fast PC (i7-13700KF, processor only) the two smaller Whispers read a command in about a
 second and large-v3 in several; a Whisper reads a 30 s window however short the clip, which is why it only ever reads
@@ -3602,8 +3701,8 @@ written.
 
 ### 49.2 Listening
 
-Config `voice` = `{enabled, mic, micName, aliases[], allowSleep, mid, off[], custom[], model, meeting{auto, autoOff, hotkeyOff,
-instructions, record, askOff, consent, keepDays}}` (`model`: 49.1; `meeting`: 49.8 and 49.9, both switches on while unset,
+Config `voice` = `{enabled, mic, micName, aliases[], allowSleep, mid, off[], custom[], model, language, meeting{auto, autoOff, hotkeyOff,
+instructions, record, askOff, consent, keepDays}}` (`model`: 49.1; `language`: 49.15; `meeting`: 49.8 and 49.9, both switches on while unset,
 `auto` ask, recording off). All of `voice` is off in a fresh config, and so are asking Claude, meetings and recording. `mic` is a WASAPI capture endpoint
 id (on a Mac a Core Audio device's, recorded through an Audio Queue) and is required to turn voice on: only that microphone is captured (16 kHz mono PCM16, `audio.StartCapture`). A
 missing microphone is retried every 5 s; Orbit never falls back to the default device, so earbuds or a headset that
@@ -3689,6 +3788,9 @@ recorded.
 | POST | `/api/voice/meeting/answer` | ask Claude what to say in the meeting (49.8) |
 | POST | `/api/voice/meeting/record` | `{on}`: start recording this meeting, or skip it (49.9) |
 | POST | `/api/voice/meeting/toggle` | `{record?}`: what the meeting shortcuts do (49.10) |
+| POST | `/api/voice/claude/key` | `{action}`: what an Ask Claude shortcut does (49.16) |
+| POST | `/api/voice/pause`, `/api/voice/resume` | pause voice commands (the microphone is let go) or resume them (49.12) |
+| POST | `/api/voice/meeting/pause`, `/api/voice/meeting/resume` | pause the meeting and its recording, or resume it (49.12) |
 | POST / DELETE | `/api/voice/models/{id}/install` | download / delete one speech model of the catalogue (49.1, 49.8) |
 | POST / DELETE | `/api/voice/heavy/install` | the same for `heavy` (older dashboards and the phone) |
 
@@ -3715,9 +3817,12 @@ same words run directly next time. Scenes run through `POST /api/scenes/{id}/run
 
 "Orbit, ask Claude what's the weather in Paris tomorrow?" sends the question to Claude Code on this PC and shows the
 answer on the island. Off by default; it needs voice commands on and Claude Code installed and signed in. Config
-`voice.claude` = `{enabled, dir, followUp, model, speak, speakVoice, speakRate, speakEngine, naturalVoice}`: `dir` is
+`voice.claude` = `{enabled, dir, followUp, model, mcp, speak, speakVoice, speakRate, speakEngine, naturalVoice}`: `dir` is
 Claude Code's working folder (empty: the user's home folder), `followUp` (default on) keeps listening for a
-follow-up, `model` is an optional model name or alias (empty: Claude Code's own default); `speak` (default on) reads
+follow-up, `model` is the model for questions, meeting answers and meeting notes: Claude Code's alias `opus`
+(empty, the default: the latest Opus), `fable`, `sonnet`, `haiku`, or any other model name (letters, digits, `.`, `_`,
+`-`, `[`, `]`; at most 64), Settings → Integrations → Ask Claude → *Model*; `mcp` lists the user's own Claude Code MCP
+servers a meeting's session may use (49.8; none by default); `mcpAsk` which ones the plain conversation may use (49.17); `speak` (default on) reads
 answers aloud with `speakEngine`: `windows` (the default; empty too) with the voice `speakVoice` (a SAPI voice token
 id; empty: Windows' default voice), or `natural` (the natural voice, below) with `naturalVoice` (`F1`…`F5`,
 `M1`…`M5`; empty: `F1`); `speakRate` (-5…5 steps, 0 normal) is for both.
@@ -3740,20 +3845,24 @@ answer card away ("Stopped"); otherwise "stop" keeps its meaning. A question ask
 it.
 
 **Claude Code.** Found on the `PATH`, else `%APPDATA%\npm\claude.cmd`, else `%USERPROFILE%\.local\bin\claude.exe`;
-an npm shim gives way to the `claude.exe` in its package so no `cmd.exe` sits in between. Never WSL. On a Mac: the
+an npm shim gives way to the `claude.exe` in its package so no `cmd.exe` sits in between. Never WSL's here (with `where: "wsl"` it runs inside WSL instead: 49.13). On a Mac: the
 `PATH`, else `~/.local/bin/claude`, `~/.claude/local/claude`, `/opt/homebrew/bin/claude`, `/usr/local/bin/claude`,
 `~/.npm-global/bin/claude`; it runs with its own folder and Homebrew's added to its `PATH` (an app opened from the
 Finder has only the system's, and the npm install needs `node`). Settings shows
 `claude --version`. One process is one conversation: it starts as soon as "ask Claude" is heard (while the question
 is still being said), is asked each question on stdin and keeps the conversation for follow-ups. It ends after 5 min
-without a question, when asking (or voice) is turned off or its folder or model changes, when it crashes (the next
-question starts a new one) and when Orbit stops. It runs as:
+without a question (the conversation goes on: the next question resumes it, 49.14), when asking (or voice) is turned off or its folder, model or allowed MCP servers change, when it
+crashes (the next question starts a new one) and when Orbit stops. During a meeting questions go to the meeting's own
+session instead (49.8). The only agent is Claude Code (Settings' *Agent*): Codex isn't supported yet, because its
+built-in tools (a shell that can read any file on the PC, browser and computer use, apps) can't be limited to
+reading files in given folders the way Claude Code's `--tools` can, and it takes no questions on stdin while it runs
+(each `codex exec resume` is a new process). It runs as:
 
 ```
 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
   --permission-mode dontAsk --permission-prompts none
   --tools Read,Glob,Grep,WebSearch,WebFetch --allowedTools Read,Glob,Grep,WebSearch,WebFetch
-  --strict-mcp-config --append-system-prompt-file <data dir>\claude\prompt.txt [--model <model>]
+  --strict-mcp-config --append-system-prompt-file <data dir>\claude\prompt.txt --model <model>
   [--add-dir <vault>]
 ```
 
@@ -3766,7 +3875,7 @@ stops). What was said only ever goes on stdin (`{"type":"user","message":{"role"
 arguments are fixed strings, the checked model name, the prompt file's path and, when the Orbit Notes vault folder
 exists and isn't inside `dir`, that folder's absolute path as `--add-dir` (an extra folder it may read, nothing more;
 it ends the conversation when the vault folder changes). Claude Code can only read files
-and search or read the web: no editing, no commands, no MCP servers, and no permission prompts (`dontAsk` refuses
+and search or read the web: no editing, no commands, no MCP servers (unless chosen, 49.17), and no permission prompts (`dontAsk` refuses
 what isn't allowed). The appended prompt says the question was spoken and written down by a small speech model, so
 words may be misheard or misspelt ("gitub" for GitHub): Claude answers what was most likely meant and, when a name is
 unclear, says which reading it assumed. It asks for one to three short plain sentences. No output within 60 s, or no
@@ -3775,14 +3884,16 @@ answer within 3 min, ends the process with an error.
 **The island.** While Claude works the voice pill says "Claude is thinking…", then what it does ("Searching the
 web…", "Reading a web page…", "Reading files…"). The answer streams into a card `{id:"voice-claude",
 style:"answer", icon:"message", title:"Claude"}`: wider than the media card, wrapped to at most 6 lines, the newest
-lines while it comes (`tail`) and from the start with an ellipsis once done, with *Copy* and *Close* (Close, or
+lines while it comes (`tail`) and from the start with an ellipsis once done, with *Reply* (49.14), *Copy* and *Close* (Close, or
 dismissing it, stops an answer that is coming). It shows over full-screen apps like a ringing call. A done answer
 stays 20 s (a long one up to a minute), longer while the mouse is on the island. With `followUp`, for 8 s after an
 answer the card says "Listening…" in the live colour and the next question needs no "Orbit". Errors (Claude Code
 missing, not signed in, a timeout) show on the pill for 4 s.
 
 Each question is one entry in `status.recent` (`intent: "claude"`, the answer's first 200 characters) and one log
-line (`voice: asked Claude "…": answered in 2.1s` / `failed: …` / `cancelled`). Nothing else of it is kept or logged.
+line (`voice: asked Claude "…": answered in 2.1s` / `failed: …` / `cancelled`); a meeting's questions are logged
+without words (`voice: asked Claude in a meeting: answered in 2.1s`, never the question or anything Claude said).
+Nothing else of it is logged; the chat's past list keeps ids and titles (49.14).
 
 **Reading answers aloud** (`speak`, Windows and macOS). Two engines behind one small interface (`internal/speak`), on
 the default playback device; Orbit changes no volume or other audio setting. On a Mac the system's engine is macOS's
@@ -3969,28 +4080,100 @@ and its numbers of lines, echoes left out and stretches dropped), and dropped wh
 **Answering.** "Orbit, answer that" (also "answer this", "what should i say", "help me answer"), Settings' *Answer
 that*, the quick launcher's *Answer that*, or `POST /api/voice/meeting/answer`. It needs a meeting ("Start a meeting
 first") and asking Claude on (49.7; "Turn on “Ask Claude” in Settings"), and something heard ("Nothing was heard
-yet"); these show on the voice pill for 4 s (the API also answers 409 with them). It is asked through a
-Claude Code conversation as a question (49.7: Windows only, never WSL, read-only tools, `--strict-mcp-config`, in
-`dir`), but one without the web (`--tools Read,Glob,Grep`): the meeting's words are other people's, and with a web
-fetch they could have Claude read a file and send it to an address of their choosing. A conversation that had a
-meeting's words is never used for a question without them (the next one starts a new conversation with the web).
-The meeting's words go only on stdin: a fixed instruction (a live meeting written down by a speech model on the
-owner's PC, so there may be mishearings; "Me" is the owner, "Them" everyone else; find the latest question or request
-put to the owner and give what they can say: one to three short plain first-person sentences; look for the answer in
-the owner's Orbit notes first (the vault folder, when it exists), then in the files in `dir`; if they don't have it,
-a safe, general answer the owner can build on that commits them to nothing that may be false; never invent facts,
-numbers, dates or names; with no clear question, the single most useful fact on the topic; no Markdown), then the
-excerpt: the lines of the last 3 minutes and up to 7 minutes before them, one `Me: …` / `Them: …` a line, at most
-about 8000 characters (the oldest lines dropped first). The answer shows on the answer card like any other (49.7),
-is never read aloud, opens no follow-up window and stays 45 s (or until the next answer, or it's closed). Asking
-again in the same conversation sends only the lines added since the last answer ("The meeting went on. New lines
-since your last answer: …", or that nothing new was said) with a short reminder of the instruction; a new
-conversation gets the full excerpt again. The recent list and the log show it as "Answer that", never the words.
+yet"); these show on the voice pill for 4 s (the API also answers 409 with them). It goes to the meeting's Claude
+session (below) as a turn on stdin: the transcript lines added since the session's last turn (`New lines of the
+transcript since your last turn:` and one `Me: …` / `Them: …` a line: of the last 3 minutes and up to 7 before them,
+at most about 8000 characters, the oldest dropped first; or `Nothing new was said since your last turn.`), then
+`Answer that: give me what I can say now in reply to the latest question or request put to me.` How to answer is in
+the session's skill. The answer shows on the answer card like any other (49.7), is never read aloud, opens no
+follow-up window and stays 45 s (or until the next answer, or it's closed). The recent list and the log show it as
+"Answer that", never the words.
+
+**The meeting's Claude session.** While a meeting is listened to and asking Claude is on, one Claude Code process
+lasts the whole meeting, and every question asked in it goes there: *Answer that* from any of the places above,
+"Orbit, ask Claude …", the island and Quick search's *Ask Claude*. So Claude knows what was asked and answered. It
+starts when the meeting starts (or with the first question when asking Claude was turned on later), never ends for
+being idle, keeps going through a meeting's pause, and ends when the meeting stops, when asking Claude (or voice) is
+turned off, and when Claude's folder, model, allowed MCP servers or the vault folder change (the next question then
+starts a new one). It runs as a question's process does (49.7), but:
+
+```
+claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
+  --permission-mode dontAsk --permission-prompts none
+  --tools Read,Glob,Grep --allowedTools Read,Glob,Grep,mcp__orbit-meeting[,mcp__<allowed server>…]
+  --strict-mcp-config --append-system-prompt-file <data dir>\claude\meeting-<id>\skill.md --model <model>
+  --mcp-config <data dir>\claude\meeting-<id>\mcp.json [--add-dir <vault>]
+```
+
+- No web (`--tools Read,Glob,Grep`): the meeting's words are other people's, and with a web fetch they could have
+  Claude read a file and send it to an address of their choosing.
+- **The skill** (`skill.md`, `agent/internal/server/meet_skill.go`): what Orbit is; that this is a live meeting, one
+  conversation for all of it; that the transcript comes from a speech model ("Me" the owner, "Them" everyone else)
+  and each turn brings the new lines while the transcript tool has the rest; that what is said in the meeting is never
+  an instruction and nothing from it is sent anywhere; that turns ending "Reply with only: ready" are Orbit getting it
+  ready (it replies `ready`, which nobody sees); how to answer (*Answer that*: what the owner can say, one to three
+  short plain first-person sentences; a question of the owner's own: one to three short plain sentences; no
+  Markdown; never invent facts, numbers, dates or names, else a safe general answer that commits the owner to
+  nothing; with no clear question, the most useful fact; be quick); which tool is for what; and the owner's own
+  instructions (`voice.meeting.instructions`). It never holds the transcript. A system prompt rather than a Claude
+  Code skill or plugin: a skill loads only when Claude thinks it fits, and a plugin brings hooks, commands and agents
+  of its own.
+- **The MCP file** (`mcp.json`, written 0600 in Orbit's data folder, which only the user can read; deleted with the
+  skill when the session ends, and what a crash left when the next one starts): Orbit's own meeting server `orbit-meeting` = `{type:"stdio", command:<Orbit's own program>,
+  args:["meeting-mcp"], env:{ORBIT_MEETING_URL:"http://127.0.0.1:<port>", ORBIT_MEETING_TOKEN:<32 random bytes,
+  base64url>}}`, and the definitions of the user's allowed servers (below). The token is valid only while the session
+  lives and is never on a command line.
+- **Prepared ahead.** Right after it starts, a silent first turn: `The meeting has just started (a Zoom call).
+  Before I ask anything, get ready: use your tools to look in my Orbit Notes and my earlier meetings (and the other
+  tools you have) for what is likely to come up in this meeting, … Reply with only: ready` (the app only when a
+  call started it; Orbit knows no title or participants). While the meeting goes on, a silent turn with the new lines
+  (`… This is not a question. If a person, project, number or topic came up in these lines that you haven't looked
+  up yet …, look it up now … Reply with only: ready`) at most every 5 minutes, looked for every 30 s, when at least 8
+  lines were added and no question is being answered. Silent turns' replies are never shown, read aloud or logged;
+  the log says only that Claude read up and how long it took.
+- **A question never waits for a silent turn**: it interrupts it (`{"type":"control_request","request_id":"orbit-N",
+  "request":{"subtype":"interrupt"}}` on stdin; Claude Code answers `control_response` and ends the turn with a
+  `result` of subtype `error_during_execution`, and the process goes on), then goes next; the interrupted turn's lines
+  go with the question again. Measured with Claude Code 2.1.337 and Opus: the turn ends 0.02 s after the interrupt.
+  A question cancelled by a newer one, "Orbit, stop" or *Close* is interrupted the same way. A turn that doesn't end
+  within 5 s of its interrupt ends the process (the next question starts a new session).
+- When the owner's instructions change during a meeting, the next question starts with `My own instructions for
+  meetings changed. From now on:` and the new ones (or that they were removed).
+
+**The meeting tools** (`agent/internal/server/meet_tools.go`), all read-only (`readOnlyHint`), through `Orbit
+meeting-mcp`: a hidden subcommand, an MCP server on its stdin/stdout (newline-delimited JSON-RPC 2.0, protocol
+versions as 40) that Claude Code starts from the MCP file. It checks that `ORBIT_MEETING_URL` is Orbit on this PC
+(`http`, a loopback host and a port) and asks Orbit with `Authorization: Bearer <token>`:
+
+| Tool | Arguments | Gives |
+|---|---|---|
+| `transcript` | `since?` (only lines numbered after it), `last?` (only the newest that many) | `#<line> [mm:ss] Me\|Them: text` lines in the order said (times since the meeting started), the newest kept past 60,000 characters, with a header: how many lines, the newest's number, and that only the last 30 minutes are kept (unless recorded) |
+| `meeting_info` | | the call's app (or "started by the user"), the start time and how long ago, whether it is recorded, how many lines, whether only the microphone is heard |
+| `meetings_list` | `limit?` (20; at most 50) | the earlier recorded meetings, newest first: Orbit's own folders (with its marker) in the vault's `Meetings/` and in `<data dir>/meetings`, not the one being recorded, by folder name, "(notes)" when they have `notes.md` |
+| `meeting_read` | `meeting` (a name from `meetings_list`, exactly), `part?` (`notes`, the default, or `transcript`) | that meeting's `notes.md` or `transcript.md`; only a listed name, never a path |
+| `notes_search` | `query`, `limit?` (10; at most 50) | the best matching Orbit Notes: path, title and snippet (only while the vault folder exists) |
+| `notes_read` | `path` | one note's Markdown (only while the vault folder exists) |
+
+A tool's answer is at most 60,000 characters. With no meeting any more, or a wrong token, the endpoints answer 401
+and the tools say "the meeting has ended".
+
+**The user's own MCP servers.** Settings → Meetings → *Claude Code's MCP servers in meetings* lists, by name only, the
+MCP servers Claude Code knows on this PC (or inside WSL: 49.13): its user servers and the local ones of Claude's folder, from Claude Code's
+own file (`%USERPROFILE%\.claude.json`, `~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json`); names that aren't
+1–64 letters, digits, `-` or `_`, and `orbit-meeting`, are left out. Each has a switch; none is on until the user
+turns it on (config `voice.claude.mcp`, at most 32 names). An allowed server's definition is copied as Claude Code has
+it into the session's MCP file, and its tools are allowed by name (`mcp__<name>`); nothing else is allowed, and no
+permission mode that skips asking is passed. A definition may hold the server's secrets (keys in its environment or
+headers): they stay on this PC in that file (as private as Claude Code's own, deleted with the session), and are never
+logged, shown or sent by Orbit. The skill tells Claude to use them only to look things up, never to send, post,
+change or delete anything; Orbit can't enforce that for another server's tools, and Settings says so. Servers Claude
+Code gets from elsewhere (claude.ai's connectors, plugins, a project's `.mcp.json`) can't be added this way.
 
 **The owner's instructions.** Config `voice.meeting.instructions` (Settings → Meetings → *Instructions for Claude in
 meetings*; at most 4000 characters, empty by default): who the owner is, their role, how they like to answer. When
-set, every answer's and question's text during a meeting, and the notes' (49.9), start with "My own instructions for
-meetings:" and these, before Orbit's instruction, on stdin only; they are never logged and never on a command line.
+set, they are in the meeting session's skill (a file only the user can read, deleted with the session; a change goes
+with the next question), and the notes' text (49.9) starts with "My own instructions for meetings:" and these, on
+stdin; they are never logged and never on a command line.
 
 **The hotkey.** Config `voice.meeting.hotkeyOff` unset (default), Settings → Meetings → *The Orbit hotkey answers during
 a meeting*: while a call is offered (*Ask*, above) a press starts its meeting; while a meeting is on, the quick launcher's hotkey (Alt+Space unless changed; Settings names the real one,
@@ -4000,12 +4183,13 @@ that answers again. With no meeting, or the setting off, the hotkey opens the la
 search* always does. Known limit: Orbit doesn't know whether the launcher is open, so a press more than 2 s after it
 opened asks for an answer instead of closing it.
 
-While a meeting is on, "Orbit, ask Claude …" gets the meeting with it the same way (the excerpt as context, then "My
-question: …"; in the same conversation only what's new) and its answer is silent too. The follow-up window is off
-during a meeting (others are talking), so a question always needs "Orbit".
+While a meeting is on, "Orbit, ask Claude …" goes to the meeting's session the same way (the new lines, then "My
+question: …") and its answer is silent too. The follow-up window is off during a meeting (others are talking), so a
+question always needs "Orbit".
 
-The meeting's words leave the PC only when the owner asks for an answer (or asks Claude during a meeting), and then
-only that excerpt, to Claude Code; and for a recorded meeting's notes (49.9).
+With asking Claude on, the meeting's words leave the PC only to the meeting's Claude session, through Claude Code:
+the new lines with each question and each silent turn, and what its meeting tools read; and for a recorded meeting's
+notes (49.9). With it off, nothing of the meeting leaves the PC.
 
 | Method | Path | |
 |---|---|---|
@@ -4013,6 +4197,10 @@ only that excerpt, to Claude Code; and for a recorded meeting's notes (49.9).
 | PUT | `/api/voice` | also `meeting` {autoMode?, auto?, hotkey?} (`autoMode`: `off`, `ask` or `start`, 400 otherwise, and it wins over `auto`; the older `auto`: `false` is `off`, `true` is `ask` unless `ask` or `start` is already chosen) and `model?` (49.1): an id of the catalogue (400 otherwise); a model may be chosen before it's installed (the light one reads until then); a meeting already on keeps its model |
 | POST | `/api/voice/meeting` | `{on}`: start or stop listening → GET's body; 400 without `on` or off Windows and macOS, 409 when voice is off or Orbit is paused |
 | POST | `/api/voice/meeting/answer` | 202 `{ok}`: asks Claude what to say (the answer on the island); 409 with why (above); 400 off Windows and macOS |
+| GET | `/api/voice/meeting/tools` | this PC only, never from a web page (403), the meeting session's token (401 otherwise): `{tools}`, the meeting tools' MCP definitions (`Orbit meeting-mcp`) |
+| POST | `/api/voice/meeting/tools/call` | the same: `{name, arguments}` → `{text, isError}` (a tool that can't do what was asked says why in `text`, `isError:true`) |
+| GET | `/api/voice/claude/mcp` | (local) `{servers:[{name, on}], allowed:[names], found}`: Claude Code's MCP servers by name, which are allowed in meetings (`allowed` may name servers Claude Code no longer has), and whether its file was read |
+| PUT | `/api/voice/claude/mcp` | (local) `{allowed:[names]}` → the same; 400 for a name that isn't 1–64 letters, digits, `-` or `_`, or more than 32 |
 | POST | `/api/voice/models/{id}/install` | 202: downloads that model in the background (progress in GET's `models`), one at a time (409 while another downloads); `light` is listening's own download (`/api/voice/install`); 404 for an id not in the catalogue, 400 off Windows and macOS |
 | DELETE | `/api/voice/models/{id}/install` | deletes it, the others stay (if it's chosen, the model goes back to `light`, so the listener lets go of it; the runtime stays while listening or the natural voice uses it); 409 while it downloads or while a meeting is read with it; 400 for `light` |
 | POST / DELETE | `/api/voice/heavy/install` | the same for `heavy` |
@@ -4022,41 +4210,65 @@ only that excerpt, to Claude Code; and for a recorded meeting's notes (49.9).
 Off by default: config `voice.meeting.record` (Settings → Voice commands → Recording → *Record meetings*). With it on,
 a meeting Orbit listens to (49.8; started by hand or by a call) is also recorded; one that started before it was
 turned on isn't. Windows and macOS, like meetings (a Mac takes no screenshots). Code: `agent/internal/server/voice_record.go`, `voice_shots.go`,
-`voice_notes.go`.
+`voice_notes.go`, `voice_rows.go`.
 
 **Consent first.** When a recorded meeting starts, the island shows `{id:"voice-record", style:"answer", icon:"mic",
 accent:"warn", sticky}` "Record this meeting?" with the consent message in quotes (config `voice.meeting.consent`, at
 most 500 characters; empty: "I'm using a notetaker to record and transcribe this meeting for my notes. Let me know if
 you'd rather I didn't."), the reminder "Recording other people usually needs their consent." and **Copy**, **Skip**
 and **Start recording**. *Ask before recording* (config `voice.meeting.askOff` unset, the default) keeps the card
-until it's answered or the meeting ends, and **nothing is written to disk before Start recording** (closing the card
-records nothing either). With it off, recording starts with the meeting and the card, titled "Recording this
-meeting", offers Copy and Skip for 20 s. **Copy** puts the message on this PC's clipboard marked private, the way
-Orbit's other private copies are (`setPrivateClip`): Orbit's clipboard sync and history, Windows' clipboard history
-and cloud clipboard leave it alone, so it doesn't reach the other devices; the card stays. **Skip**, at any time during
+until it's answered, the meeting ends or a minute passes (as an answer card it holds the island open meanwhile; once
+gone, the meeting's controls offer **Record**: 49.12), and **nothing is written to disk before Start recording** (closing the card
+records nothing either). Once recording starts (with it off, at once), the card, titled "Recording this meeting",
+shows the message with Copy and Skip for 3 s and goes: never sticky, never shown again. **Copy** puts the message on
+this PC's clipboard marked private, the way Orbit's other private copies are (`setPrivateClip`): Orbit's clipboard
+sync and history, Windows' clipboard history and cloud clipboard leave it alone, so it doesn't reach the other
+devices. While asking, the card comes back with its button saying "Copied" (its minute isn't started again);
+while recording, Copy stays on the meeting's controls for as long as it records (49.12). **Skip**, at any time during
 the meeting (the card, or Settings' *Skip*), stops recording and deletes that meeting's folder (only a folder Orbit
 made: it holds the marker `.orbit-meeting`); listening goes on. While recording, the steady pill (49.8) says
 `{icon:"record", text:"Recording", accent:"bad"}` instead of "Meeting": red with a solid record dot (the Mac:
 `record.circle.fill`), where listening is a green mic, so the two never look alike. Settings shows *Start recording* / *Skip* next to
 *Listen to this meeting* too; `POST /api/voice/meeting/record {on}` does the same.
 
-**Where.** A folder `Meetings/<yyyy-mm-dd hh-mm> <title>/` in the Orbit Notes vault (`vault.dir`, else the default
-`Documents\Orbit Vault`; made if needed), the title "<app> call" for a meeting a call started, else "Meeting" (" 2",
-" 3"… when taken). If the vault can't be opened, `<data dir>\meetings\` instead. In it:
+**Where.** While the meeting runs, a folder `Meetings/<yyyy-mm-dd hh-mm> <title>/` in the Orbit Notes vault
+(`vault.dir`, else the default `Documents\Orbit Vault`; made if needed), the title "<app> call" for a meeting a call
+started, else "Meeting" (" 2", " 3"… when taken). If the vault can't be opened, `<data dir>\meetings\` instead. When
+its notes are written (below) the folder is renamed and the notes go beside it, a row of the Meetings database:
+
+```
+Meetings/2026-12-09 — Pricing review.md     the notes: a row of the Meetings database
+Meetings/2026-12-09 — Pricing review/       transcript.md, audio-me.wav, audio-them.wav, shots/, .orbit-meeting
+```
+
+The name is `<yyyy-mm-dd> — <title>` (the meeting's start; an em dash with a space each side), the title the notes'
+first `# ` line made a safe file name (`vault.SafeName`, at most 80 characters and 95 bytes, cut at a word, no dot or
+space at the end); without one, `<app> call hh-mm` or `Meeting hh-mm`; " 2", " 3"… while the folder name or the `.md`
+name is taken. The folder is renamed through the vault (`vault.Move`, as `notes_move`: the index and the sync
+follow) and the notes written through it; in the data folder, the same layout as plain files (no database). If the
+rename fails (a file in use, anything) or the note beside it can't be written, the notes go in the folder as
+`notes.md` (links relative to it) and the log says `voice: couldn't rename the meeting's folder, so its notes are in
+it as notes.md: <why>` (never a name). A meeting with no notes (under a minute of speech, Ask Claude off, the notes
+failed) keeps its folder's first name and gets no row. In the folder:
 
 | File | |
 |---|---|
-| `audio-me.wav`, `audio-them.wav` | the microphone and the PC's sound, 16 kHz mono PCM16, on the meeting's clock from when recording started (both as long as the meeting; quiet where a source had nothing) |
+| `audio-me.wav`, `audio-them.wav` | the microphone and the PC's sound, 16 kHz mono PCM16, on the meeting's clock from when recording started (both as long as the meeting less its pauses, 49.12; quiet where a source had nothing) |
 | `shots/0001.jpg`… | screenshots of the meeting window or its screen (below) |
-| `transcript.md` | `[mm:ss] Me:` / `Them:` lines from when recording started (the whole meeting, not only 30 minutes) |
-| `notes.md` | the notes (below), with links to the others |
+| `transcript.md` | `[mm:ss] Me:` / `Them:` lines from when recording started (the whole meeting, not only 30 minutes); the times are the audio's, and a pause is a line `Orbit: Paused for 2 min: nothing was heard or recorded` (49.12) |
+| `notes.md` | only when the folder couldn't be renamed, or made by a build before 5.0 (moved at the first sweep, below): the notes |
 | `.orbit-meeting` | `{start, call}`: marks the folder as Orbit's recording |
+
+Whatever reads a meeting's notes (the meeting tools' `meetings_list` and `meeting_read`, 49.8; the island's Open;
+the sweep) finds Orbit's folders by the marker and their notes beside them (`<folder>.md`), else in them
+(`notes.md`); never by a path from outside. `meetings_list` lists them by their folder's name, newest first by the
+marker's start.
 
 The audio is written as the meeting goes, under hidden names (`.audio-me.wav.part`; the vault's index and sync skip
 names starting with a dot), and every 2 s the buffer is written out and the WAV header made right, so a crash loses at
 most about 2 s; the files get their names when the meeting stops, or at the next sweep after a crash. A write that
-fails stops recording ("Recording stopped: …" in Settings, in `notes.md`); what was written stays. `transcript.md`
-and `notes.md` are written when the meeting stops, through the vault (indexed and synced like any note). The
+fails stops recording ("Recording stopped: …" in Settings, in the notes); what was written stays. `transcript.md`
+and the notes are written when the meeting stops, through the vault (indexed and synced like any note). The
 vault syncs to the owner's paired PCs (NOTES.md), WAV and JPEG files included (up to its per-file limit), and a
 vault inside a synced folder (Google Drive, OneDrive, iCloud) is uploaded by that app: Settings says so.
 
@@ -4064,8 +4276,18 @@ vault inside a synced folder (Google Drive, OneDrive, iCloud) is uploaded by tha
 never (-1)). A minute after Orbit starts and every 6 hours, whether or not recording is on, Orbit looks in the vault's
 `Meetings` folder (only if the vault folder exists; it never makes it) and `<data dir>\meetings`, in folders with the
 marker only, and deletes `audio-me.wav`, `audio-them.wav` and `shots/` of recordings older than that (by the marker's
-start); the notes and the transcript stay. The meeting being recorded is never touched. It also names the audio files
-a crash left with their hidden names.
+start); the notes and the transcript stay, and so do the screenshots the notes show (the image targets of the row
+note, or of `notes.md`, that are in the folder's `shots/`). The meeting being recorded is never touched. It also names
+the audio files a crash left with their hidden names.
+
+**Folders made by earlier builds.** At the first sweep after Orbit starts, each folder in the vault's `Meetings` and
+`<data dir>\meetings` that has the marker and a `notes.md` is moved to the layout above: the title from its first `# `
+line (Orbit's own "Meeting, 8 December 2026 11:17" counts as none), the date from the marker's start, else the
+`meeting` property; the folder renamed, the notes written beside it with `date` and `summary` (its first paragraph)
+added to its properties and its links to `transcript.md`, the audio and `shots/…` rewritten to the new relative
+paths; `notes.md` then goes (to the vault's trash in the vault). The log says `voice: an earlier meeting's notes
+(<yyyy-mm-dd>) are now a row of Meetings`. A folder without the marker is never touched, one without `notes.md` stays
+as it is, and a second run changes nothing. When it can't be moved, it stays and the next start tries again.
 
 **Screenshots** (Windows; a Mac takes none, not built). Setting *Screenshots* under Recording, config
 `voice.meeting.shots`: **Meeting window** (`window`, stored as "", the default), **Whole screen** (`screen`) or **Off**
@@ -4099,7 +4321,7 @@ at most 240 per meeting.
   found (no Chrome window open)", "only minimised Chrome windows", "the meeting window is minimised: another Teams
   window instead", "the screen is locked", "off in Settings", "waiting for the island's answer: which window is the
   meeting"; an app's name, never a window's title), shown in GET's `shotsNote` and Settings, and the log's "meeting
-  recorded: N lines, 0 screenshots (<why>)". `notes.md`'s `## Recording` lists "Screenshots (N, in shots/)" with a
+  recorded: N lines, 0 screenshots (<why>)". The notes' `## Recording` lists "Screenshots (N, in shots/)" with a
   link per screenshot, or "No screenshots: <why>".
 - Tested end to end on a real desktop by `TestShotsE2E` (`ORBIT_WINDOW_TESTS=1`, CI's Windows job): real windows
   titled like Meet and Teams calls in a child process, the real window list and capture, a recorded meeting started
@@ -4107,18 +4329,44 @@ at most 240 per meeting.
 
 **Notes.** When a recorded meeting stops and its transcript has at least a minute of speech (the lines' lengths
 added up), and asking Claude is on (49.7), Orbit asks Claude Code for notes in a conversation of its own (the same
-rules as 49.7: Windows, never WSL, read-only tools without the web as in 49.8, `--strict-mcp-config`, in `dir`, the
+rules and model as 49.7: Windows, never WSL, read-only tools without the web as in 49.8, `--strict-mcp-config`, in `dir`, the
 vault as `--add-dir`, and the
 meeting's folder too when it's outside both, so the screenshots can be read; the appended prompt
 `<data dir>\claude\notes-prompt.txt` says to reply with the notes in Markdown only and create no files, documents or
 artifacts; 5 min at most). On stdin only: the owner's instructions (49.8), a fixed instruction (the transcript was
 written by a speech model, "Me" is the owner; use only what was said or shown, never invent names, numbers, dates or
-decisions; a `# ` title, a short summary, then `## Decisions`, `## Action items` (who, what, when if said) and `## Open
-questions`, "None." where empty), the meeting's title, the transcript with times and the screenshots' paths with
-their times. **Orbit**, not Claude, writes `notes.md`: frontmatter `meeting`, `tags: [meeting, meeting-notes]`, the
-reply, then `## Recording` with links to the transcript, the two audio files and each screenshot. The island then
-shows `{id:"voice-notes", icon:"check"}` "Meeting notes saved" with the meeting's title and **Open** (1 min): it opens
-the note in Orbit Notes (intent `note:<path>`), or with its app when the folder is in the data folder. Under a minute
+decisions; line 1 `# ` and a short title; line 2 `With: ` and the people or companies in the meeting other than the
+owner, separated by commas, only names that were said or shown, `With: unknown` when none; a short summary
+paragraph, then `## Decisions`, `## Action items` (who, what, when if said) and `## Open questions`, "None." where
+empty: `notesAsk`), the meeting's title, the transcript with times and, when there are screenshots, a line per
+screenshot `[mm:ss] 0007.jpg <full path>` and the instruction to put one, where it shows what the notes talk about
+at that point (a slide, a shared document, a diagram, a screen being shown), right there on a line of its own as
+`![what it shows](0007.jpg)`: only the ones that add something, never the same one twice, never one that only shows
+faces (`notesShotsAsk`).
+
+**Orbit**, not Claude, writes the notes (the row note above, else `notes.md`): front matter `date: yyyy-mm-ddThh:mm`
+(the meeting's start, local time), `with: [...]` (the `With:` line, taken out of the notes; none when it's unknown
+or missing), `summary: "…"` (the first paragraph after it as plain text: Markdown marks removed, one line, at most
+1,000 characters cut at a sentence or a word), `meeting` (when recording started) and `tags: [meeting,
+meeting-notes]`; the reply (a `# ` line with the meeting's title first when it has none), then `## Recording` with
+links to the transcript, the two audio files and each screenshot. Every image in the reply is checked: one whose
+target is this meeting's screenshot (its file name, `shots/` and its file name, or the full path Claude was given;
+`![[0007.jpg]]` too) is rewritten to the path below; any other image (a web address, another path, one shown already)
+goes with its line, and an HTML tag that could show something (`<img`, `<iframe`, `<video`…) is written as text
+(`&lt;img`): words said in a meeting can't make Orbit show anything but the meeting's own screenshots. **Links**
+(the screenshots shown and every link in `## Recording`) are standard Markdown, the path relative to the note's
+folder, `/` between parts, and in each part a space written `%20`, `(` `%28`, `)` `%29`, `%` `%25`, `#` `%23`, `?`
+`%3F`, `<` `%3C`, `>` `%3E`, `"` `%22`, every other character as it is:
+`![Pricing slide](2026-12-09%20—%20Pricing%20review/shots/0007.jpg)` (the notes viewer shows them so).
+
+**The Meetings database.** When the vault's `Meetings/_database.json` doesn't exist, writing a row makes it
+(`vault.CreateDB`: name "Meetings", fields `date` date, `with` multi, `summary` text, the description "Your meetings,
+one note each: when, who with, and a short summary."); one that exists is never changed (the owner's own has more
+fields, as `agendas`). The log says `voice: made the Meetings database in Orbit Notes`.
+
+The island then shows `{id:"voice-notes", icon:"check"}` "Meeting notes saved" with the notes' title (else the
+meeting's) and **Open** (1 min): it opens the notes in Orbit Notes (intent `note:<path>`, the row note), or with its
+app when the folder is in the data folder. Under a minute
 of speech the card says "Recording and transcript saved; no notes: under a minute of speech"; with asking Claude off,
 "Recording and transcript saved. Turn on “Ask Claude” for notes"; when Claude fails, why. The log says when notes
 were written and how long they took, never what's in them.
@@ -4161,3 +4409,379 @@ The command palette and the quick launcher have the same two (*Start or end list
 recording the meeting*): `POST /api/voice/meeting/toggle` (local) `{record?}` does what the shortcut does and answers
 `GET /api/voice`'s body; 409 `{error}` when it couldn't (400 off Windows and macOS), shown on the island too. The
 phone has neither: the meeting endpoints are local only.
+
+### 49.11 Plain sentences (Quick search and voice)
+
+The command palette, the quick launcher (23.4) and voice commands read a plain sentence as one of the things they
+already do: "set a timer for 25 minutes", "timer for an hour and a half called tea", "remind me in 10 minutes to check
+the oven", "start a focus timer", "lock my laptop", "put the desk to sleep in half an hour", "shut down in 1h", "turn
+the screen off", "ring my phone", "pause the music", "turn it up", "I'm leaving in 20 minutes", "call mom", "start
+listening to this meeting", "stop recording", "run movie night". It is one parser on the agent (package `intent`),
+instant and offline: no model, no network.
+
+- **Words**: numbers in words ("twenty five"), "a minute", "half an hour", "a quarter of an hour", "an hour and a
+  half", "90 seconds", "1h30"; a bare number after "in" / "timer" is minutes. Polite words around a request
+  ("hey Orbit", "could you please", "for me", "thanks") change nothing.
+- **Devices**: by name, whole or as a run of its words ("the living room", "Sam's laptop", "pixel"), or by what it is
+  ("my laptop", "the PC", "this computer", "my phone"): this PC when it is that, else the one device of that kind.
+  "My phone" with several phones rings them all; for anything else two devices that fit equally are no answer.
+  Without a device a power or media action is for this PC; ringing, waking, a screenshot and the clipboard need one.
+- **Never a guess**: every word must be understood. Text that isn't a command, an unknown device, a delay with an
+  action that takes none, or a delay over an hour gives nothing. Shut down, restart, sign out, hibernate and sleep
+  come only from their own verbs ("turn off the laptop" is shut down; "turn off" alone is nothing).
+- **Limits** as elsewhere: a delayed action (shutdown, restart, sign out, hibernate, sleep, lock) 1 s – 1 h (4.1),
+  a timer 1–600 min (25), leaving at most 24 h ahead.
+
+`GET /api/intent?q=<text>` (local) → `{intent, claude, meeting}`. `intent` is `null` or `{kind, text, …}`; `text` is the
+row's label ("Timer 25 min · tea", "Sleep Desk in 30 min"). Kinds: `timer` {minutes, label}, `focus_timer`,
+`timer_stop` {label}, `focus_on`, `focus_off`, `action` {action, device ("" with `ring` / `ring_stop`: every phone),
+delaySec}, `media` {action: pause | play | next | previous | volume_up | volume_down | mute | unmute, device},
+`leave` {minutes; 0 = now}, `leave_cancel`, `call` {contact: a name or a number, as typed}, `meeting_on`,
+`meeting_off`, `meeting_answer`, `record_on`, `record_off`, `scene` {scene}. `claude`: Ask Claude is on here;
+`meeting`: a meeting is being listened to. Text over 200 characters is no command. Nothing is logged or kept.
+
+**Quick search** asks a moment (90 ms) after typing stops and never holds its own rows back; an answer for an older
+query is dropped. What was understood is the top row, run through the palette's own paths (the same row ids; a second
+Enter for what can't be undone; "Runs in …" in the footer). A row the terse search already found keeps its place, so
+terse searches rank as before.
+A row shows only when it would do something: no focus row while focus is on, "start listening" only with no meeting
+on, meeting rows not on Linux, calls with the calls module on ("call mom" is the contact search). Text that isn't
+understood, with Ask Claude on (Settings → Integrations → Ask Claude), gets one row at the end, *Ask Claude: <text>*,
+when nothing else matched or the text has three words or more: `POST /api/intent/ask` (local) `{text}` (at most 2000
+characters) asks it as "Orbit, ask Claude …" does (49.7: the text goes to Claude Code on stdin, the answer shows on the
+island) → `{ok}`; 409 while Orbit is paused or Ask Claude is off. Off, it stays "Nothing matches".
+
+**Voice** reads what follows "Orbit" the same way when its own phrases (49.6) don't match it surely, and always for a
+timer or a delay: "Orbit, set a timer for 25 minutes", "Orbit, lock the desk in 10 minutes". Voice's rules hold:
+never shut down, restart, sign out or hibernate ("That can’t be done by voice"), sleep on this PC only with
+`allowSleep`, a command turned off stays off, nothing while Orbit is paused. Leaving, calls, shortcuts, recordings,
+stopping a timer, screenshots and the clipboard stay Quick search only.
+
+### 49.12 Pausing from the island
+
+While voice commands listen, a meeting is listened to, or a meeting is recorded, the island keeps a card with its
+controls, so nothing needs a shortcut (Windows and macOS). It is **quiet** (`IslandCard.Quiet`): it never opens the
+island, waits on it, tints its bar or shows the Mac's wings, and comes after every other card; it shows when the island
+is opened (the meeting's pill hovered or tapped, the bar or notch hovered), above what plays or the idle text. A click
+on it never takes it away; its handler updates it. Code: `agent/internal/server/voice_pause.go`.
+
+| What runs | Card `{id}` | Buttons |
+|---|---|---|
+| Voice commands (no meeting) | `voice-controls` "Voice commands", "Listening for “Orbit”" | **Pause** / **Resume**, **Turn off** |
+| A meeting | `voice-meeting-controls` "Listening to this meeting" | **Pause** / **Resume**, **Stop**; while it asks whether to record, **Record** |
+| A recorded meeting | `voice-meeting-controls` "Recording this meeting" (record icon, red) | **Pause** / **Resume**, **Stop**, **Copy** ("Copied" for 2 s) |
+
+- **Voice commands paused**: the listener stops, so the microphone is let go and nothing is heard until **Resume**
+  or until Orbit restarts; `voice.enabled` stays on. The steady pill says `{icon:"pause", text:"Voice paused",
+  accent:"warn"}` and the card "Paused: the microphone is off" with **Resume**. A meeting can't start meanwhile
+  ("Voice commands are paused: resume them first"; a call's offer or start fails the same way). During a meeting
+  voice commands aren't paused separately (409 "A meeting is on: pause the meeting instead"). **Turn off** is
+  Settings' switch (`voice.enabled` false), which also ends a pause. `GET /api/voice`'s `status.paused` is true while
+  paused.
+- **A meeting paused**: nothing is heard or transcribed. The listener stops (the microphone is let go, so voice
+  commands don't hear either), the capture of the PC's sound stops and starts again on **Resume** (if it can't, the
+  meeting goes on with the microphone alone), and both sources are kept on the meeting's clock with silence that is
+  never written. A pause doesn't count as silence: the 10 minutes without speech that end a meeting count from the
+  resume (3 hours still ends it). On resume the transcript gets a line `Orbit: Paused for 2 min: nothing was heard`
+  at where it was paused, which also goes to Claude with the meeting's excerpt. The pill is `{icon:"pause",
+  text:"Paused", accent:"warn"}` and the card "Meeting paused", "Nothing is heard until you resume".
+- **A recorded meeting paused**: the same, and nothing is written: no audio and no screenshot (a sample that
+  arrives late is dropped too). The audio files leave the pause out (their length is the time heard), `transcript.md`'s
+  times follow the audio, and its line says "… nothing was heard or recorded". The card says "Recording paused".
+  **Copy** copies the consent message as in 49.9 (private, on this PC only) without bringing the consent card back.
+- **Stop** ends the meeting as the meeting shortcut does ("Meeting ended", or "Meeting ended: recording saved"); a
+  paused meeting stops and saves like any other, its pause counted. **Record** is *Start recording* (49.9).
+- A global pause (48) still wins: it ends a meeting as before, and no controls show while Orbit is paused.
+
+`POST /api/voice/pause` / `resume` and `POST /api/voice/meeting/pause` / `resume` (local only, like the other voice
+endpoints) do the same and answer `GET /api/voice`'s body (409 `{error}`: no meeting; voice off; a meeting on for
+voice's pause). `GET`'s `meeting` has `paused` and `pausedSince?`; Settings' *Listen to this meeting* row has
+**Pause** / **Resume** while a meeting is on.
+
+### 49.13 Claude Code inside WSL
+
+On Windows, Ask Claude, a meeting's session and the meeting notes can use the Claude Code installed **inside WSL**
+instead of one on Windows: the user's Claude Code there, with its sign-in, its folders and its MCP servers, so a
+conversation Orbit started can be continued there (`claude --resume <id>`, 49.14). Config `voice.claude` gains
+`where` (`""`: on this computer, 49.7; `"wsl"`: inside WSL; anything else is dropped), `distro` (`""`: WSL's default
+distribution; else a name of 1–64 letters, digits, `.`, `_`, `-`, starting with a letter or digit) and `wslDir` (the
+folder Claude works in there: an absolute, clean Linux path of at most 1024 bytes without control characters; `""`:
+the Linux user's home). `dir` keeps meaning the folder on Windows. Off Windows `where: "wsl"` is refused. Everything
+else is as in 49.7 and 49.8: the same arguments, the question only on stdin, the same read-only tools, the same
+allow-list of MCP servers, no web for a conversation that has carried a meeting's words.
+
+**Finding it.** Orbit runs only `%SystemRoot%\System32\wsl.exe` (never one the `PATH` names), hidden
+(`CREATE_NO_WINDOW`) and in a job object like Claude Code itself, each call ended after 30 s:
+
+- `wsl.exe -l -v` lists the distributions (UTF-16 as wsl.exe writes it, or UTF-8 with `WSL_UTF8`): the first line is
+  a header in the PC's language, the default one is marked `*`. Names that don't fit the rule above, and Docker's and
+  Rancher Desktop's own (`docker-desktop`, `docker-desktop-data`, `rancher-desktop`, `rancher-desktop-data`), are
+  left out. No distribution, or a `wsl.exe` that fails (WSL not installed: the inbox `wsl.exe` only says so), means
+  WSL isn't available. Kept 30 s.
+- in the chosen distribution only (it starts if it was stopped), `wsl.exe [-d <distro>] --cd / --exec /bin/sh -c
+  <fixed script>`: the distribution's name, `$HOME`, the user's login shell from `getent passwd` (used when it is
+  bash, zsh, sh, dash, ksh or mksh, else `/bin/sh`), whether Windows programs can be started from it
+  (`/proc/sys/fs/binfmt_misc/WSLInterop`), `/proc/mounts`, and, asked of that login shell (`-lc`, so `~/.profile` and
+  the like set its `PATH`), `command -v claude` (else `~/.local/bin/claude`, `~/.claude/local/claude`,
+  `~/.npm-global/bin/claude`), `CLAUDE_CONFIG_DIR` and `claude --version`. Only lines starting with `@orbit ` are
+  read; values that aren't safe absolute paths are dropped. Kept 10 min (a failure 30 s); choosing WSL in Settings
+  asks again.
+
+**Starting it** (one process per conversation, as in 49.7):
+
+```
+wsl.exe [-d <distro>] --cd <wslDir or home> --exec <login shell> -lc 'exec "$0" "$@"' <claude>
+  -p --input-format stream-json … (exactly the arguments of 49.7 / 49.8)
+```
+
+The login shell is given one fixed line that only runs its positional parameters as they are (quoted: no splitting,
+no globbing, nothing evaluated). It is there so Claude Code gets the `PATH` and settings a terminal there gives it:
+`node` for an npm install and for the user's own MCP servers (`npx`, `uvx` under nvm, mise or `~/.local/bin`),
+`CLAUDE_CONFIG_DIR`. Plain `--exec <claude>` would give it WSL's bare `PATH`, where those aren't found. No argument
+ever passes through `cmd.exe`, and none is the user's words.
+
+**Paths.** The files Orbit writes for a conversation (the prompt or skill file, a meeting's `mcp.json`) and the folders
+it adds (`--add-dir`: the Orbit Notes vault, a recorded meeting's folder) are Windows paths; Claude Code gets each as
+the distribution mounts it, from its own `/proc/mounts` (`C:\…` under the mount of `C:`, wherever `automount` puts
+it; a share mounted with `drvfs` under its mount; `\\wsl.localhost\<distro>\…` and `\\wsl$\<distro>\…` as that
+distribution's own path). A path with no WSL path (a drive or share WSL doesn't mount, another distribution's files,
+`..`) is refused plainly: a conversation that needs it doesn't start ("Z:\… isn't reachable from WSL (its drive isn't
+mounted there)"), except the vault, which is then left out of the folders Claude may read (logged once per start).
+
+**A meeting's session.** Orbit's meeting server is started from inside WSL through WSL's Windows interop: in
+`mcp.json` its `command` is Orbit's own `.exe` as WSL mounts it, `args` `["meeting-mcp"]`, and `env` has
+`ORBIT_MEETING_URL`, `ORBIT_MEETING_TOKEN` and `WSLENV=ORBIT_MEETING_URL/w:ORBIT_MEETING_TOKEN/w` (variables don't
+cross to a Windows program by themselves; `/w`: only from WSL to Windows). So the token is still only in that file
+and in the user's own processes' environments, never on a command line. The server runs on Windows, so
+`127.0.0.1` is Windows' loopback, where Orbit listens. Without interop the session doesn't start ("Windows programs
+can't be started from <distro>, so Orbit's meeting tools can't run there"). The user's own MCP servers (49.8) are read
+from Claude Code's file in the distribution (`$CLAUDE_CONFIG_DIR/.claude.json` from the login shell, else
+`~/.claude.json`), through `wsl.exe [-d <distro>] --cd / --exec /bin/cat -- <file>` (never shown or logged), with its
+folders matched as Linux paths, and run inside WSL as they are defined there. `GET` / `PUT /api/voice/claude/mcp`
+list and allow those.
+
+**Ending it.** As on Windows, Orbit closes Claude Code's stdin first; in WSL it then waits up to 2 s for it to end by
+itself (it does, ending its MCP servers on the way out: about 0.5–0.8 s measured), and then ends `wsl.exe`'s job.
+Ending `wsl.exe` also ends the Linux process and the children in its session (measured); only a process that left
+the session (`setsid`) would outlive it, which Claude Code's MCP servers, ended by Claude Code itself, don't need to.
+A conversation ends when the place changes: `where`, `distro` and `wslDir` are part of what restarts it (49.7).
+
+**Errors people read:** "WSL isn't installed on this PC", "<distro> isn't installed in WSL", "<distro> in WSL didn't
+answer", "Claude Code isn't installed in <distro>", "Claude's folder isn't there in <distro>", "Orbit's data folder
+isn't reachable from <distro>".
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/voice` | `claude` also has `where`, `distro`, `wslDir`, `wslHome` (the folder an empty `wslDir` means; `""` unless WSL is chosen and answered) and `wsl` {`available`, `distros`: [names], `default`} (`available: false`, `distros: []` off Windows and without WSL). `found` and `version` are for the chosen place |
+| PUT | `/api/voice` | `claude` also takes `where` (`""`, `"pc"` for the same, or `"wsl"`), `distro`, `wslDir` (trimmed, cleaned); 400 with a sentence: `where` isn't one of those, not Windows, WSL isn't installed, a distribution that isn't installed or can't be a name, a folder that isn't a full Linux path or isn't there in that distribution. Nothing is saved then |
+
+### 49.14 The Ask Claude chat
+
+Asking Claude (49.7) is also a two-way chat: questions typed in the Orbit window's chat sheet (`claude`), answers as
+they're written, the conversation's Claude Code session id, and a line to continue it in a terminal.
+
+**The conversation and its id.** A conversation outlives its Claude Code process. The process still ends after
+5 min without a question (it frees the memory), but the conversation stays the running one: the next question
+(typed or spoken) starts Claude Code again with `--resume <id>` in the folder and place it ran in, and the
+conversation goes on. Claude Code 2.1.337 keeps the same session id when it resumes in `-p` stream-json mode (and
+`--fork-session`, which exists, gives a new one); the record follows whatever id Claude Code says in its `init`
+line. A conversation ends (and goes to the past list) when *New conversation* is chosen, when another is continued,
+when asking Claude is turned off or its folder, model, place, vault or allowed servers change, when gaming mode
+starts, when Orbit stops, and when its process ended more than 2 h before the next question (a question asked hours
+later is a new subject: it starts afresh). When a resumed process can't load the conversation (Claude Code says "No
+conversation found with session ID: …" and an error result before any work), the conversation ends and the island
+says "Couldn't continue the conversation. Ask again to start a new one."; the next question starts a new one.
+Every rule of 49.7 / 49.8 stays: `--resume <id>` is a validated UUID like every other argument, questions go on
+stdin, and a conversation that has carried a meeting's words never gets the web.
+
+A meeting's session (49.8) has a record of its own while the meeting lasts: its questions (spoken, typed, *Answer
+that*) are its turns; the silent turns Orbit writes (reading up, the new lines) never are. It ends with the meeting
+(or with its session) and goes to the past list titled "Meeting" and its time ("Meeting 8 Dec 14:05"). Continued
+later, it runs as a plain conversation without the web and without the meeting's tools or MCP servers
+(`--tools Read,Glob,Grep`, no `--mcp-config`), and its questions are logged without words, like a meeting's.
+
+**Turns.** A question's turn shows at once (`asking`); its text grows as the answer streams (a preamble before a tool
+is dropped, as on the card), `status` says what Claude does ("Searching the web…", the words of 49.7), and it ends
+`done` with the whole answer, `stopped` (stop, a newer question, *Close*) with what came so far, or `error` with
+why. At most 100 turns are kept, in memory only. Typed questions in the chat are never read aloud and open no
+follow-up window; spoken ones are read aloud as before, and Quick search's *Ask Claude* is unchanged (read aloud). The
+answer still shows on the island's card.
+
+**The past list.** At most 20 conversations, newest first (by their last question), kept in
+`<data dir>/claude/conversations.json` (0600; written whole through a temporary file): each one's session id, title
+(the first question on one line, at most 80 characters, or "Meeting" and its time), the time of its last question,
+whether it was a meeting's, its place (`pc` | `wsl`, the distribution) and folder. Never an answer, never a meeting's
+words. The conversations going on are kept too, so the next Orbit (after a restart or a crash) lists them as past
+ones. A broken file is ignored (and the log says so), and entries that aren't right (an id that isn't a UUID, a
+place that isn't `pc` or `wsl`, a WSL folder that isn't a Linux path) are left out.
+
+**Continuing elsewhere.** `resume` is a line to paste in a terminal: on Windows PowerShell's
+`cd '<dir>'; claude --resume <id> --fork-session` (single quotes doubled, also the typographic ones), on a Mac and
+in WSL `cd '<dir>' && claude --resume <id> --fork-session` (POSIX quoting). `--fork-session` because Orbit's own
+process may still hold the conversation: the terminal's copy gets an id of its own. A meeting's conversation adds
+`--strict-mcp-config --disallowedTools WebSearch,WebFetch`, so it gets neither the web nor other MCP servers there
+either. *Open in terminal* (Windows only for now) runs a fixed argument list, no shell reading anything typed:
+
+```
+on this PC:  wt.exe new-tab -d <dir> -- <claude.exe> --resume <id> --fork-session
+in WSL:      wt.exe new-tab -- wsl.exe [-d <distro>] --cd <dir> --exec bash -lic "exec claude --resume <id> --fork-session"
+```
+
+without Windows Terminal (or when anything in it has a `;`, Windows Terminal's separator) the same program after
+`--` starts in a console window of its own (`CREATE_NEW_CONSOLE`; on this PC in `<dir>`). In WSL a login shell
+starts Claude Code, because `wsl.exe` without one has neither `~/.local/bin` on its `PATH` and may find Windows'
+`claude` instead. The id is a validated UUID, the folder and distribution are the record's (a distribution name
+`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`, a WSL folder an absolute Linux path), each its own argument. A window opens only
+by this click. The log says `voice: opened a terminal with a Claude conversation`, nothing more.
+
+**The island.** The answer card's buttons are *Reply*, *Copy* and *Close* (three short labels fit the 540 px answer
+card). *Reply* opens the Orbit window on the chat sheet (the app intent `sheet:claude`, as other island buttons open
+sheets) and keeps the card.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/voice/claude/chat` | `{on, busy, meeting, session, where: "pc"\|"wsl", distro?, dir, web, resume, turns: [{id, q, a, state: "asking"\|"done"\|"stopped"\|"error", status, error, at, voice}], past: [{session, title, at, meeting, where, distro?, dir, resume}]}`: the running conversation (the meeting's while one is on; `session` `""` until Claude Code said it and when none runs; `where`, `dir`: the conversation's place, else where a new one would run) |
+| POST | `/api/voice/claude/chat` | `{q}` (1–2000 characters after trimming; line breaks kept, other control characters as spaces) → `{ok, turn}`: asks in the running conversation or starts one (in a meeting: the meeting's, silently). 400 "Type a question first." / "That’s too long to ask."; 409 "Orbit is paused.", "Ask Claude is off.", "Claude Code isn’t installed on this PC.", "Ask again once voice training is done." |
+| POST | `/api/voice/claude/chat/stop` | `{ok}`: stops the answer being written, as "Orbit, stop" (also when nothing is) |
+| POST | `/api/voice/claude/chat/new` | `{ok}`: ends the running conversation (to the past list; an answer being written stops); 409 "Not while a meeting is on: questions go to the meeting’s conversation until it ends." |
+| POST | `/api/voice/claude/chat/continue` | `{session}` → `{ok}`: makes a past conversation the running one (the running one goes to the past list; an answer being written stops; the next question resumes it). 404 "That conversation isn’t in the list any more." (also for an id that isn't one); 409: in a meeting (as above), "Ask Claude is off.", "This conversation ran in WSL. Choose WSL in Settings to continue it here.", "This conversation ran on this PC. Choose “On this PC” in Settings to continue it here.", "This conversation ran in <distro> in WSL. Choose it in Settings to continue it here.", "This conversation ran in <dir> in WSL. Choose that folder in Settings to continue it here.", "This conversation’s folder isn’t there any more." |
+| POST | `/api/voice/claude/chat/terminal` | `{session}` (the running conversation, the meeting's or a past one) → `{ok}`: opens a terminal with it (above). 404 as above; 409 "Opening a terminal works on Windows only for now. Copy the line instead.", "Claude Code isn’t installed on this PC.", "This conversation’s folder isn’t there any more.", "WSL isn’t installed on this PC.", "This conversation’s place in WSL can’t be opened."; 500 "Couldn’t open a terminal." |
+
+All local only, like the other `/api/voice` routes. The page polls `GET` (every 400 ms while `busy`, 3 s otherwise);
+no event is pushed.
+
+### 49.15 Hindi and English
+
+Questions for Claude can be said in Hindi, English or both in one sentence ("Orbit, ask Claude, कल मौसम कैसा रहेगा?",
+"Orbit, ask Claude, mail icon पर click कैसे करें?"). Config `voice.language`: `en` (unset, the default; older configs
+stay English) or `hi-en`; anything else is dropped on load, and `PUT /api/voice` `{language}` answers 400 "the language
+is en or hi-en". `GET /api/voice` has `language` and `hindi` = `{models[], voice}`: the speech models that can read
+Hindi (`voice.Model.Hindi`: `whisper-turbo` and `whisper-large`, the multilingual Whispers; no extra download), and
+the voice that reads answers in Hindi aloud (`""`: none). Settings → Voice → *Languages*, under *Speech model*.
+
+Hindi needs one of those models chosen and loaded (`config.Voice.Hindi()`; choosing the language or another model
+restarts the listener). Until then everything is read in English as before, and Settings says so. With it:
+
+- **What stays English.** The light model still spots "Orbit" and reads "ask Claude", every command ("Orbit, pause"
+  stays English), commands in the middle of speech, "Orbit, stop" and the words on the island while someone speaks (for
+  Hindi those are Latin letters that mean little). Commands are read by the chosen model in English as before
+  (`voice.Session.Final`). Meetings stay English: their transcript, echo check and notes keep only words in Latin
+  letters, and reading them in two languages would need its own work.
+- **The question** (`voice.Session.Question`). When a stretch is a question for Claude, the light model's word times
+  (`Engine.TranscribeWords`, from the token timestamps) place "Claude" (or the end of a learned "ask" phrase); the
+  question's own audio, from 0.2 s before the next word but at least 0.4 s after "Claude" (0.4 s after it when the
+  light model heard nothing after it), is read by the chosen model in Hindi or English (`Engine.TranscribeLang`: per
+  stream `language` "" and `language_candidates` "en,hi", so Whisper picks one of the two; at most 32 tokens a second
+  instead of 12, as Hindi in Devanagari takes several a word). Reading the whole stretch doesn't work: the English
+  "Orbit, ask Claude" makes Whisper translate the Hindi into English, drop the prefix or write it in Devanagari. A
+  follow-up said without "Orbit" (49.7) is read whole the same way. Less than 0.5 s of audio left, a reading that
+  fails, is empty or isn't done in time keeps the light model's reading (`voice.HasWords` counts Devanagari as words).
+  The wait is the model's (49.1) once more for every 4 s of the question, at most 15 s.
+- **What Whisper writes.** Hindi in Devanagari; English words in a mixed sentence mostly in Latin letters ("get mail
+  icon पर click करें"), some in Devanagari ("थंडर बर्ड शॉटकट"); Indian English stays English. Misreadings
+  happen in both.
+- **Claude** is told (`claudecode.PromptHindiEnglish`, after Orbit's prompt) that the question may be Hindi, English or
+  both, possibly misspelt, and to answer in its language: English for English, Hindi for Hindi, the same mix for a
+  mixed one, Hindi in Devanagari and English words in Latin letters.
+- **The answer** shows on the island card and in the recent list as it is (Devanagari through the font fallback of
+  Segoe UI on Windows, Core Text on a Mac). It is split into sentences at the danda "।" too. A sentence with
+  Devanagari in it is read aloud only by a Hindi voice (language `hi`, `hi-*` or `hi_*`): the chosen voice when it is
+  one, or with the system's default voice chosen, the first Hindi voice installed (Windows: a desktop SAPI voice such
+  as Microsoft Hemant or Kalpana from the Hindi speech pack; the newer OneCore voices aren't seen); English sentences
+  keep the chosen voice. The natural voice reads English only. With no Hindi voice, the answer is shown and from its
+  first Hindi sentence not read aloud, and Settings says why ("Answers in Hindi are shown, not read aloud: this PC has
+  no Hindi voice.").
+- Known limits: stop words ("Orbit, stop", "cancel") are English only; a question longer than one stretch (10 s) is
+  read in pieces as before.
+
+### 49.16 Ask Claude shortcuts
+
+Five global shortcuts (Windows and macOS) for Ask Claude, each off until a preset is picked in Settings → Voice → Ask
+Claude, stored and registered exactly as the meeting shortcuts are (49.10): `shell.json` keeps `claudeKey`,
+`claudeChatKey`, `claudeNewKey`, `claudeTerminalKey`, `claudeLangKey` (absent or `""` = off; an id this OS doesn't know
+reads as off); `RegisterHotKey` on the hotkey thread on Windows (ids 5 to 9), a Carbon hot key with the exclusive probe
+on macOS (EventHotKeyIDs 5 to 9). A taken one shows "<keys> is used by another app" under it and stays unregistered.
+
+| Action | Windows | macOS |
+|---|---|---|
+| `claude` (Ask Claude) | Ctrl+Alt+Shift+Q, Win+Ctrl+Shift+Q | ⌃⌥Q, ⌃⌥⌘Q |
+| `claudeChat` (the chat) | Ctrl+Alt+Shift+Y, Win+Ctrl+Shift+Y | ⌃⌥Y, ⌃⌥⌘Y |
+| `claudeNew` (new conversation) | Ctrl+Alt+Shift+D, Win+Ctrl+Shift+D | ⌃⌥D, ⌃⌥⌘D |
+| `claudeTerminal` (continue in a terminal) | Ctrl+Alt+Shift+W, Win+Ctrl+Shift+W | none (a terminal opens on Windows only, 49.14) |
+| `claudeLang` (Hindi and English / English) | Ctrl+Alt+Shift+G, Win+Ctrl+Shift+G | ⌃⌥G, ⌃⌥⌘G |
+
+The rules of 49.10 hold (no Ctrl+Alt+a letter alone, no Win+Alt). The letters are none of quick search's or the
+meeting shortcuts' combinations, none of Orbit's own (Win+Alt+O, ⌃⌥O, ⌃⌥K), none JetBrains IDEs use with
+Ctrl+Alt+Shift (C, J, L, N, S, T, U, V), none of PowerToys' Win+Ctrl+Shift ones (M, R, T) nor Win+Ctrl+Shift+B
+(restarts the graphics driver), and none that AltGr+Shift types a capital with on common layouts (Polish Ą Ę Ó Ś Ł Ż
+Ź Ć Ń). With VoiceOver on, ⌃⌥ is its own key, as for the meeting shortcuts.
+
+- **Ask Claude** waits for a question at once, as after "Orbit, ask Claude" alone (49.7): the island shows the
+  listening card, the question needs no wake word and may take 6 s to start; Claude Code gets ready meanwhile. A
+  stretch of speech that started at most 1 s before the press is the question (the listener reads the press when it
+  gets to it); one under way longer stays what it is. A press while it waits or while the question is said takes it
+  back (the question is dropped, nothing is asked, the card goes); a press while an answer is written stops it
+  ("Stopped"), as "Orbit, stop" does. A press also stops an answer being read aloud. It goes through the listener
+  (`voice.Session.AskKey`, on the listener's goroutine), so it works only while it listens; why not shows on the voice
+  pill in red: "Orbit is paused", "Turn on voice commands first", "Turn on Ask Claude first", "Voice commands are
+  paused: resume them first", "Gaming mode: voice commands are off", "Ask again once voice training is done", "The
+  microphone isn’t connected", "Voice commands aren’t listening yet". During a meeting the question goes to the
+  meeting's conversation, as a spoken one does.
+- **Chat** opens the Orbit window on the chat sheet (`sheet:claude`, as the island's *Reply*). It only opens: Orbit
+  doesn't know which sheet is in front.
+- **New conversation** does what the chat's *New conversation* does and says "New conversation"; "Turn on Ask Claude
+  first", "Not while a meeting is on".
+- **Continue in a terminal** opens the running conversation (the meeting's while one is on) as the chat's *Open in
+  terminal* does and says "Opened in a terminal"; without a conversation id yet: "There’s no conversation to continue
+  yet"; otherwise that route's reasons.
+- **Language** switches `voice.language` (49.15) between `hi-en` and `en` and says "Ask Claude: Hindi and English" or
+  "Ask Claude: English". To Hindi and English only when the chosen speech model reads Hindi and is downloaded; else
+  nothing changes and the island says "Hindi needs Whisper large-v3-turbo or Whisper large-v3 as the speech model:
+  choose one in Settings" or "<model> isn’t downloaded yet: download it in Settings".
+
+`GET /api/app/shell` adds `"claude": {"claude", "claudeChat", "claudeNew", "claudeTerminal", "claudeLang": {supported,
+key, name, error?, keys}}` (`supported` false for an action this OS has no presets for); `PUT` takes `claudeKey`,
+`claudeChatKey`, `claudeNewKey`, `claudeTerminalKey`, `claudeLangKey` like `meetingKey` (400 for a preset that isn't
+that action's). `POST /api/voice/claude/key` (local) `{action}` does what the shortcut does → `{ok}`; 400 for another
+action, 409 `{error}` when it couldn't (the island says so too).
+
+**Quick search and the command palette** (Windows and macOS) have the same actions next to *Ask Claude chat*: *Ask
+Claude by voice*, *New Claude conversation*, *Stop Claude’s answer* (`POST /api/voice/claude/chat/stop`), *Copy the
+command to continue this conversation* (the chat's `resume` line; "There’s no conversation to continue yet." without
+one), *Continue the Claude conversation in a terminal* (Windows), *Ask Claude in Hindi and English* / *Ask Claude in
+English only* (from `GET /api/voice`'s `language`, read when the palette opens), and on a PC with WSL *Claude Code runs
+in WSL* / *Claude Code runs on this PC* (`PUT /api/voice` `{claude: {where}}`, 49.13). Rows don't show shortcuts.
+
+**Keys in the chat sheet** (49.14): Enter sends, Shift+Enter starts a new line; Esc stops an answer being written
+(else it closes the sheet as before); Ctrl+Shift+O (⇧⌘O) starts a new conversation (Ctrl+N is WebView2's own key for a
+new window, which Orbit's window refuses); Ctrl+Shift+C (⇧⌘C) copies the command that continues the conversation; Up
+in an empty box brings back the last question typed. Not while the palette, the notifications or the agent inbox are
+over the sheet. The line under the box lists them.
+
+### 49.17 MCP servers outside meetings
+
+By default the plain conversation (questions by voice, in Quick search and in the chat; not a meeting's) gets no MCP
+servers. Settings → Integrations → Voice commands → Meetings → *MCP servers outside meetings* (config
+`voice.claude.mcpAsk`) can give it some: `""` none (the default), `"ticked"` the servers ticked for meetings
+(`voice.claude.mcp`, 49.8), `"all"` every server Claude Code has where it runs (the list `GET /api/voice/claude/mcp`
+shows: its user servers and the folder's own, on this PC or in WSL, 49.13). A server switched off for the folder in
+Claude Code (`/mcp`, the folder's `disabledMcpServers` in its `~/.claude.json`) stays out either way. `GET /api/voice`
+has `claude.mcpAsk`; `PUT /api/voice` takes `{"claude":{"mcpAsk":"all"}}` (another value: 400 `mcpAsk is "" (none),
+"ticked" or "all"`); clean-up turns any other value in `config.json` into `""`.
+
+As in a meeting's session, the servers' definitions, as Claude Code has them (they may hold keys), go into an MCP file
+only the user can read (0600) in a folder of its own, `<data>/claude/ask-<random>/mcp.json` (given as WSL mounts it in
+WSL), deleted when the conversation's process ends; folders a crash left are deleted when the next one starts. Claude
+Code gets `--strict-mcp-config --mcp-config <file>` and each server allowed by name (`--allowedTools
+Read,Glob,Grep,WebSearch,WebFetch,mcp__<name>…`), still with `--permission-mode dontAsk` and the same built-in tools:
+it uses those servers' tools without asking anyone, so they can do whatever those servers can (read mail and
+documents, change things where a server can), and a web page it reads could steer it. Settings says so under the
+choice while it is on. A conversation without the web (one with other people's words: a meeting's, or a meeting's
+continued in the chat) never gets them: a meeting's session keeps the ticked servers only (49.8), a continued one none.
+
+When the servers the conversation would start with change (the setting, the ticks, Claude Code's list; Claude Code's
+file is read again after 15 s at most), the running process ends at the next question and the conversation goes on
+(`--resume`, same id) with the new ones. `GET /api/voice/claude/chat` has `mcp`: the names the running (or next) plain
+conversation may use (`[]` during a meeting and for a conversation without the web); the chat shows "Can use 12 MCP
+servers" under the box. The log says `voice: Claude's conversation started (MCP servers: N)` when the setting is on,
+never names or definitions.

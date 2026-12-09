@@ -9,7 +9,7 @@ import { leaveCmd } from './leave';
 import type { Device, Scene } from './types';
 
 export interface PalItem {
-  k: 'Action' | 'Device' | 'Shortcut' | 'Settings' | 'Call' | 'Contact' | 'Clip'; // Clip: clipboard history (lib/clips.ts)
+  k: 'Action' | 'Device' | 'Shortcut' | 'Settings' | 'Call' | 'Contact' | 'Clip' | 'Claude'; // Clip: clipboard history (lib/clips.ts); Claude: Ask Claude (lib/intent.ts)
   id: string; label: string; sub?: string; icon: string; text: string; hold?: boolean; boost?: number; score?: number;
   run: () => unknown; // a promise when it does something async (the launcher waits for it, Launcher.svelte)
 }
@@ -33,7 +33,11 @@ export interface PalCtx {
   time?: TimeCtx | null; // the agent has timers and focus (PROTOCOL 25), else absent
   latestShot?: (() => unknown) | null; // opens the newest screenshot received here (PROTOCOL 31.3)
   leave?: LeaveCtx | null; // leave prep (agent leave.go), else absent
+  phoneApps?: PhoneAppRow[]; // the recently opened apps of phones whose screen this PC shows (screen/phoneapps.svelte.ts)
 }
+
+// A phone's recently opened app (pref mirApps): "YouTube on Pixel", opened as Settings → Phone apps open says.
+export interface PhoneAppRow { dev: Device; pkg: string; label: string; sub: string; run: () => unknown }
 
 // Leave prep: "I'm leaving now", "leaving in 30", "cancel leaving".
 export interface LeaveCtx {
@@ -134,6 +138,9 @@ export function palItems(q: string, c: PalCtx, remote = false, shots = remote): 
         });
       }
     }
+  }
+  if (toks.length) for (const p of c.phoneApps || []) { // only for a typed name: the rows stay out of the empty list
+    add({ k: 'Action', id: `p|${p.dev.id}|${p.pkg}`, label: `${p.label} on ${nameOf(p.dev)}`, sub: p.sub, icon: 'app_window', text: `${p.label} app open phone ${nameOf(p.dev)}`, run: p.run });
   }
   if (c.latestShot) add({ k: 'Action', id: 'x|latest-shot', label: 'Open the latest screenshot', sub: 'From a phone, or grabbed from a PC', icon: 'image', text: 'latest last newest screenshot screen shot phone picture image open', run: c.latestShot });
   for (const s of c.settings) add({ k: 'Settings', id: `x|${s.label}`, label: s.label, icon: s.icon, text: `${s.label} ${s.words}`, run: s.run });

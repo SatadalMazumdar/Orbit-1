@@ -3,6 +3,76 @@
 What changed in each Orbit release. The same highlights show in the apps under **What's new**
 (`agent/web/ui/src/lib/shared/releases.json`); [docs/FEATURES.md](docs/FEATURES.md) lists everything Orbit does.
 
+## Unreleased
+
+### Added
+
+- **Plain sentences in Quick search and voice.** Type (Alt+Space) or say “set a timer for 25 minutes”, “lock my
+  laptop”, “put the desk to sleep in half an hour” or “ring my phone”: Orbit shows what it understood as the top row
+  before you press Enter. It works offline and only for what Quick search and voice commands already do; text it
+  doesn't understand can go to Ask Claude when that is on. Voice never shuts down, restarts or signs out.
+- **Pause and stop on the island.** While voice commands listen, a meeting is followed or recorded, open the island
+  for **Pause** / **Resume** and **Stop** (or **Turn off** for voice commands). While paused the microphone and the
+  PC's sound are let go and nothing is written; the transcript says how long it was paused.
+- **Claude follows the whole meeting.** With Ask Claude on, a meeting gets one Claude conversation from its start:
+  Claude reads up on your Orbit notes and earlier recorded meetings, can read the whole live transcript, and remembers
+  every question you asked in that meeting. A question asked while it reads up goes first. You can allow Claude Code's
+  own MCP servers one by one (none by default).
+- **Choose the model.** Settings → Integrations → Ask Claude: Opus (the default), Fable, Sonnet, Haiku or another
+  model, for questions, meeting answers and meeting notes. Codex isn't supported yet.
+- **Phone apps in their own window.** Open an Android phone's app (say YouTube) in a PC window of its own: from the
+  phone screen's Apps grid (**Open in its own window**), the phone's page (**Phone apps**), a Home shortcut or Quick
+  search. The app runs on the phone but not on its screen, so the phone stays free; up to 4 at once. The window keeps
+  its shape (Phone, Tablet or Wide), and zoom makes the app's content bigger or smaller. Needs Phone screen set up
+  (Wireless debugging or USB), the new Orbit app on the phone and Android 11 or newer. Protected video shows black,
+  some apps don't run outside the phone's screen, and the sound is the whole phone's. An app already open on the
+  phone moves into the window and closes with it. Tried on an emulator only so far.
+- **Ask Claude chat.** A conversation you can type in: Quick search → **Ask Claude chat**, or **Reply** on the
+  island's answer. Spoken questions, Quick search and the chat share one conversation; typed questions aren't read
+  aloud. The conversation goes on after a pause (a new one starts after 2 hours of silence, or with **New
+  conversation**), and earlier conversations can be continued.
+- **Continue a conversation elsewhere.** The chat shows the conversation's id. **Copy command** gives the line to
+  paste in a terminal (`claude --resume …`), **Open in terminal** opens one (Windows). There it is your full Claude
+  Code, as a copy: it and Orbit's conversation go separate ways from then on. Open in terminal hasn't been tried in
+  a real window yet.
+- **Claude Code inside WSL.** Ask Claude's settings → **Claude Code runs**: on this PC or in WSL (Windows), with the
+  distribution and the folder there. Questions, meeting answers and meeting notes then use the Claude Code, sign-in,
+  folders and MCP servers of your WSL. Tried with a native install in Ubuntu; not with an npm or nvm install, nor
+  with the Store package of Orbit.
+- **MCP servers outside meetings.** Ask Claude's settings → **MCP servers outside meetings**: None (the default),
+  the ones ticked for meetings, or all the servers your Claude Code has. Claude answers without asking you first, so
+  it can use anything those servers can do, and a web page it reads could steer it: choose with that in mind. A
+  meeting's conversation never gets them (only the ticked ones, and no web).
+- **Ask Claude shortcuts.** Five global shortcuts, each off until you pick one in Ask Claude's settings: ask a
+  question without saying “Orbit, ask Claude”, open the chat, start a new conversation, continue in a terminal
+  (Windows) and switch between English and Hindi + English. Quick search has a row for each, and the chat has its
+  own keys (Esc stops an answer, Ctrl+Shift+O new conversation, Ctrl+Shift+C copies the continue command, Up brings
+  back your last question). No real key press has been tried yet.
+- **Hindi and English.** Settings → Voice → **Languages**: with Whisper large-v3-turbo or large-v3 chosen, questions
+  to Claude can be in Hindi, English or both in one sentence, and Claude answers in the language you asked in.
+  “Orbit, ask Claude” and all commands stay English, and so do meetings. A Hindi answer is read aloud only when
+  Windows has a Hindi voice; otherwise it is shown. Tried on recordings only, not yet with a microphone.
+- **Meeting notes with their screenshots, as rows of the Meetings database.** A recorded meeting's notes are saved
+  as `Meetings/<date> — <title>.md`, a row of the Meetings database with its date, who it was with and a summary,
+  and the recording (transcript, audio, screenshots) in a folder of the same name beside it. Screenshots that show
+  what the notes talk about appear right there in the notes; those are kept when old recordings are cleaned up.
+  Folders from earlier builds are moved to the new layout the first time Orbit starts.
+- **Pictures in notes, and Download as PDF.** A picture written in a note shows where it is written, on the PC and
+  on the phones (a tap opens it full screen). A note's "More" menu has **Download as PDF**: the note as it reads,
+  on white A4. On Windows it goes straight to Downloads; in a browser the print window opens; not in the Mac window
+  yet.
+- **A new home screen on the phone, in six looks you can rearrange.** Home is one page of sections: at a glance,
+  what needs you, your main PC, shortcuts, devices, agents and notes. Pick a look (Overview, Focus, Board, Console,
+  Rings, Cards), then drag sections into your order, switch off what you don't need, choose each one's style and an
+  accent colour: the layout icon on Home, or Settings → Appearance → Home look. Android was checked on an emulator;
+  the iPhone version has not been seen running yet.
+
+### Changed
+
+- The recording consent message shows for 3 seconds and goes; **Copy** stays on the recording's island controls.
+  *Ask before recording* waits up to a minute.
+- Docs: agent settings are under Settings → AI agents, screen view under Settings → Screen sharing.
+
 ## 5.0.0
 
 Talk to your PC, get help in your meetings, and make the island yours. The iPhone app finally pairs, Android asks

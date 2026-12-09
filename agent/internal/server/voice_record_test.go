@@ -20,6 +20,7 @@ import (
 	"orbit/internal/config"
 	"orbit/internal/platform"
 	"orbit/internal/registry"
+	"orbit/internal/vault"
 	"orbit/internal/voice"
 )
 
@@ -96,8 +97,9 @@ func buttons(c platform.IslandCard) []string {
 // Ask before recording (the default): the card offers the consent message to copy (on this PC only: marked private,
 // so clipboard sync and history skip it) and nothing is written anywhere until Start recording; then the pill says
 // Recording and both audio files are written as the meeting goes. Stopping finishes them (as long as each other,
-// with a right header), writes transcript.md with every line since recording began, and the notes Claude wrote go to
-// notes.md, which the island's Open shows in Orbit Notes.
+// with a right header), writes transcript.md with every line since recording began, and the notes Claude wrote become
+// a row of the Meetings database beside the folder, renamed after their title, which the island's Open shows in Orbit
+// Notes.
 func TestRecordMeeting(t *testing.T) {
 	re := newRecEnv(t)
 	re.cfg.Update(func(c *config.Config) error {
@@ -105,7 +107,7 @@ func TestRecordMeeting(t *testing.T) {
 		return nil
 	})
 	re.setSay(func(q string) ([]claudecode.Line, claudecode.ResultInfo, error) {
-		return answers("# Release planning\n\nWe planned the release.\n\n## Decisions\n\nFriday.")(q)
+		return answers("# Release planning\nWith: Sam Lee, Kestrel\n\nWe planned the release.\n\n## Decisions\n\nFriday.")(q)
 	})
 	if err := re.v.meetStart(); err != nil {
 		t.Fatal(err)
@@ -113,15 +115,15 @@ func TestRecordMeeting(t *testing.T) {
 	r := re.v.meetNow()
 	card, ok := re.card(recCardID)
 	if !ok || !slices.Equal(buttons(card), []string{"copy", "skip", "start"}) || !strings.Contains(card.Text, config.DefaultMeetConsent) ||
-		!strings.Contains(card.Text, recReminder) || !card.Sticky || !card.Until.IsZero() {
+		!strings.Contains(card.Text, recReminder) || !card.Sticky || card.Until.IsZero() || time.Until(card.Until) > recAskFor {
 		t.Fatalf("card %+v", card)
 	}
 	re.srv.cardClicked(recCardID, "copy")
 	if re.desk.priv == nil || re.desk.priv[0] != config.DefaultMeetConsent || re.desk.sets != 0 {
 		t.Fatalf("copied %q (plain clipboard %d times)", re.desk.priv, re.desk.sets)
 	}
-	if c, ok := re.card(recCardID); !ok || len(c.Buttons) != 3 {
-		t.Fatal("the card went after Copy")
+	if c, ok := re.card(recCardID); !ok || len(c.Buttons) != 3 || c.Buttons[0].Label != "Copied" || !c.Until.Equal(card.Until) {
+		t.Fatal("the card went after Copy, or its time was re-armed")
 	}
 	meetSpeak(r, 1, 0.5) // before Start: not recorded
 	if p := re.island(); p != meetPill || re.meetings(t) != nil {
@@ -159,8 +161,11 @@ func TestRecordMeeting(t *testing.T) {
 	r.mu.Unlock()
 
 	re.v.meetStop("")
-	me, err1 := os.ReadFile(filepath.Join(dir, recMeFile))
-	them, err2 := os.ReadFile(filepath.Join(dir, recThemFile))
+	// the notes rename the folder off this goroutine: wait for them, then read the recording where it is now
+	meetWait(t, "the notes", func() bool { c, _ := re.card(notesCardID); return c.Title == "Meeting notes saved" })
+	now := filepath.Join(re.srv.vaultDir(), recMeetings, r.start.Format("2006-01-02")+" — Release planning")
+	me, err1 := os.ReadFile(filepath.Join(now, recMeFile))
+	them, err2 := os.ReadFile(filepath.Join(now, recThemFile))
 	if err1 != nil || err2 != nil || len(me) != len(them) || int(binary.LittleEndian.Uint32(me[40:])) != len(me)-wavHeader ||
 		string(me[:4]) != "RIFF" || binary.LittleEndian.Uint32(me[24:]) != voice.Rate {
 		t.Fatalf("audio: %v %v, %d and %d bytes", err1, err2, len(me), len(them))
@@ -171,15 +176,31 @@ func TestRecordMeeting(t *testing.T) {
 	if !slices.ContainsFunc(chunks(me[wavHeader:]), func(v int16) bool { return v == 16384 }) {
 		t.Fatal("the microphone's words aren't in its file")
 	}
-	tr, _ := os.ReadFile(filepath.Join(dir, recTranscript))
+	tr, _ := os.ReadFile(filepath.Join(now, recTranscript))
 	if !strings.Contains(string(tr), "**[00:01] Them:** Can you take the release on Friday?") ||
 		!strings.Contains(string(tr), "**[00:42] Me:** Yes, Friday works.") || strings.Contains(string(tr), "before recording") {
 		t.Fatalf("transcript.md:\n%s", tr)
 	}
 	meetWait(t, "the notes", func() bool { c, _ := re.card(notesCardID); return c.Title == "Meeting notes saved" })
-	notes, _ := os.ReadFile(filepath.Join(dir, recNotes))
-	for _, want := range []string{"# Release planning", "## Decisions", "[Transcript](transcript.md)", "[My microphone](audio-me.wav)",
-		"[The PC's sound](audio-them.wav)", "meeting-notes"} {
+	if c, _ := re.card(notesCardID); c.Text != "Release planning" {
+		t.Fatalf("card %+v", c)
+	}
+	name := r.start.Format("2006-01-02") + " — Release planning"
+	if list := re.meetings(t); !slices.Equal(list, []string{name, name + ".md", "_database.json"}) {
+		t.Fatalf("Meetings: %q", list)
+	}
+	if _, err := os.Stat(filepath.Join(dir, recNotes)); err == nil {
+		t.Fatal("notes.md in the old folder")
+	}
+	dir = filepath.Join(re.srv.vaultDir(), recMeetings, name)
+	if _, err := os.Stat(filepath.Join(dir, recMarker)); err != nil {
+		t.Fatal("the folder wasn't renamed")
+	}
+	notes, _ := os.ReadFile(dir + ".md")
+	link := r.start.Format("2006-01-02") + "%20—%20Release%20planning/"
+	for _, want := range []string{"# Release planning", "## Decisions", "[Transcript](" + link + "transcript.md)", "[My microphone](" + link + "audio-me.wav)",
+		"[The PC's sound](" + link + "audio-them.wav)", "meeting-notes", "date: " + r.start.Format("2006-01-02T15:04"),
+		"with:\n  - Sam Lee\n  - Kestrel\n", "summary: We planned the release.\n"} {
 		if !strings.Contains(string(notes), want) {
 			t.Fatalf("no %q in notes.md:\n%s", want, notes)
 		}
@@ -194,8 +215,19 @@ func TestRecordMeeting(t *testing.T) {
 	if re.convs[len(re.convs)-1].Alive() {
 		t.Fatal("the notes' Claude Code is still running")
 	}
+	if strings.Contains(string(notes), "With:") {
+		t.Fatalf("the With: line stayed:\n%s", notes)
+	}
+	vt, _ := re.srv.vaultOpen()
+	if rows, err := vt.QueryDB(recMeetings, vault.Query{}); err != nil || len(rows) != 1 || rows[0].Title != "Release planning" ||
+		rows[0].Props["summary"] != "We planned the release." {
+		t.Fatalf("rows %+v %v", rows, err)
+	}
+	if db, err := vt.DB(recMeetings); err != nil || db.Name != "Meetings" || len(db.Fields) != 3 {
+		t.Fatalf("database %+v %v", db, err)
+	}
 	re.srv.cardClicked(notesCardID, "open")
-	if re.srv.intent.open != "note:"+recMeetings+"/"+list[0]+"/"+recNotes {
+	if re.srv.intent.open != "note:"+recMeetings+"/"+name+".md" {
 		t.Fatalf("open %q", re.srv.intent.open)
 	}
 	if re.island() == recPill || re.island() == meetPill {
@@ -213,7 +245,7 @@ func chunks(b []byte) []int16 {
 
 // Skip, before or after Start: nothing stays on disk (the meeting's folder goes), the meeting is still listened to,
 // and its end writes nothing. With Ask before recording off recording starts at once, the card offering Copy and Skip
-// for 20 s; the API starts and skips too.
+// for 3 s; the API starts and skips too.
 func TestRecordSkip(t *testing.T) {
 	re := newRecEnv(t)
 	re.v.meetStart()
@@ -234,7 +266,7 @@ func TestRecordSkip(t *testing.T) {
 	r := re.v.meetNow()
 	c, _ := re.card(recCardID)
 	if len(re.meetings(t)) != 1 || re.island() != recPill || !slices.Equal(buttons(c), []string{"copy", "skip"}) ||
-		c.Until.Sub(time.Now()) > recCardOn {
+		c.Until.Sub(time.Now()) > recConsentFor || c.Sticky {
 		t.Fatalf("Ask off: %q, card %+v", re.meetings(t), c)
 	}
 	meetSpeak(r, 1, 0.5)
@@ -423,16 +455,15 @@ func TestRecordSettings(t *testing.T) {
 	}
 	re.cfg.Update(func(c *config.Config) error { c.Voice.Enabled = true; return nil })
 	re.v.meetStart()
-	r := re.v.meetNow()
-	if p := r.prompt(&fakeClaude{}, ""); !strings.HasPrefix(p, meetMine+"\nI lead QA.\n\n") {
-		t.Fatalf("prompt %q", p)
+	if s := meetSkill(re.cfg.Get().Voice.Meeting.Instructions, re.v.notesDir(), nil); !strings.HasSuffix(s, "## The user's own instructions for meetings\n\nI lead QA.\n") {
+		t.Fatalf("skill %q", s)
 	}
-	// the vault, once it's there, is where answers look first, and Claude may read it
+	// the vault, once it's there, is where the meeting's session looks too, and Claude may read it
 	if _, err := re.srv.vaultOpen(); err != nil {
 		t.Fatal(err)
 	}
-	if p := r.prompt(&fakeClaude{}, ""); !strings.Contains(p, "Look for the answer in my Orbit notes first (the folder "+re.srv.vaultDir()+")") {
-		t.Fatalf("prompt %q", p)
+	if s := meetSkill("", re.v.notesDir(), nil); !strings.Contains(s, "The same notes are the files in "+re.srv.vaultDir()+",") {
+		t.Fatalf("skill %q", s)
 	}
 	if o, err := re.v.claudeOptions(); err != nil || !slices.Equal(o.AddDirs, []string{re.srv.vaultDir()}) {
 		t.Fatalf("options %+v %v", o, err)

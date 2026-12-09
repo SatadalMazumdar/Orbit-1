@@ -187,7 +187,9 @@ func windowClosed() {
 	cocoa.Send(mac.web, "stopLoading")
 	cocoa.Send(w, "setDelegate:", ID(0))
 	mac.window, mac.web, mac.waiting, mac.normal = 0, 0, false, nil
-	cocoa.SetPolicy(cocoa.PolicyAccessory)
+	if len(appMacByID) == 0 { // phone app windows keep Orbit a regular app (appwin_darwin.go)
+		cocoa.SetPolicy(cocoa.PolicyAccessory)
+	}
 	cocoa.Async(func() { cocoa.Release(w) }) // not inside its own delegate callback
 }
 
@@ -314,6 +316,7 @@ func webDelegateClass() ID {
 			if web == mac.web && mac.waiting {
 				showWindow()
 			}
+			appMacLoaded(web)
 		}},
 		// WebKit's content process died (memory pressure, a crash): load the dashboard again instead of a blank view.
 		cocoa.Method{Sel: "webViewWebContentProcessDidTerminate:", Fn: func(self ID, _ cocoa.SEL, web ID) {

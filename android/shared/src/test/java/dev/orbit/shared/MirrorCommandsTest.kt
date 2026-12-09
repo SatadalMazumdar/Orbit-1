@@ -51,6 +51,15 @@ class MirrorCommandsTest {
         assertIs<Bad>(parse("ping now"))
     }
 
+    @Test fun displayArg() {
+        assertEquals(0, MirrorCommands.displayArg(emptyArray()))
+        assertEquals(7, MirrorCommands.displayArg(arrayOf("display=7")))
+        assertNull(MirrorCommands.displayArg(arrayOf("display=0")))
+        assertNull(MirrorCommands.displayArg(arrayOf("display=x")))
+        assertNull(MirrorCommands.displayArg(arrayOf("display=7", "more")))
+        assertNull(MirrorCommands.displayArg(arrayOf("7")))
+    }
+
     @Test fun capture() {
         assertEquals(MirrorCommands.Capture("key"), parse("capture key"))
         assertEquals(MirrorCommands.Capture("kbps 2500"), parse("capture  kbps 2500"))
@@ -58,6 +67,10 @@ class MirrorCommandsTest {
         assertIs<Bad>(parse("capture kbps 1e6"))
         assertIs<Bad>(parse("capture"))
         assertIs<Bad>(parse("capture key now"))
+        assertEquals(MirrorCommands.Capture("size 1080 1920 420"), parse("capture size 1080 1920 420"))
+        assertIs<Bad>(parse("capture size 1080 1920"))
+        assertIs<Bad>(parse("capture size 1080 1920 9000"))
+        assertIs<Bad>(parse("capture size 1080 x 420"))
     }
 
     @Test fun text() {

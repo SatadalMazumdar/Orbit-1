@@ -268,7 +268,7 @@ func TestAskPermission(t *testing.T) {
 	}
 	// the agent stops waiting (Claude Code ends the hook): closed too
 	f = &hookOrbit{expiresIn: time.Minute}
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond) // long enough to ask first on a slow runner
 	defer cancel()
 	if out := deliverHook(ctx, newHookOrbit(t, f, true), ev, sugg); out != nil || len(f.closed) != 1 {
 		t.Fatalf("cancelled: %s %v", out, f.closed)

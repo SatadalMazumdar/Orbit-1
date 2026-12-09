@@ -205,10 +205,11 @@ object CapturePlan {
         }
     }
 
-    /** A control line from the PC: `kbps N` or `key`; null for anything else. */
+    /** A control line from the PC: `kbps N`, `key` or (an app window) `size W H DPI`; null for anything else. */
     sealed interface Control {
         data class Kbps(val kbps: Int) : Control
         data object Key : Control
+        data class Size(val w: Int, val h: Int, val dpi: Int) : Control
     }
 
     fun control(line: String): Control? {
@@ -216,7 +217,126 @@ object CapturePlan {
         return when {
             f.size == 1 && f[0] == "key" -> Control.Key
             f.size == 2 && f[0] == "kbps" -> f[1].toIntOrNull()?.takeIf { it in 100..100_000 }?.let { Control.Kbps(it) }
+            f.size == 4 && f[0] == "size" -> {
+                val w = f[1].toIntOrNull()?.takeIf { it in WINDOW_SIDE }
+                val h = f[2].toIntOrNull()?.takeIf { it in WINDOW_SIDE }
+                val dpi = f[3].toIntOrNull()?.takeIf { it in WINDOW_DPI }
+                if (w == null || h == null || dpi == null) null else Control.Size(w and 1.inv(), h and 1.inv(), dpi)
+            }
             else -> null
         }
+    }
+
+    // ---- an app window: one app on a display of its own (PROTOCOL 24, "Phone apps in their own window") ----
+
+    /**
+     * The oldest Android that gets app windows. Android 10 already has what they need (input and app starts aimed at a
+     * display, a hidden keyboard per display), but app windows were only ever tried on Android 14 and 16, and over
+     * Wi-Fi the phone needs Android 11 for Wireless debugging anyway.
+     */
+    const val WINDOW_MIN_SDK = 30
+    const val WINDOW_TOO_OLD = "phone app windows need Android 11 or newer"
+
+    val WINDOW_SIDE = 16..8192
+    val WINDOW_DPI = 72..640
+
+    /** The control socket of the app window on [display] (several run at once, each with its own). */
+    fun control(display: Int) = "$CONTROL.$display"
+
+    /**
+     * `win=<id> <kbps> <w> <h> <dpi> [max=N] [fps=N] [app=<package>] [fixed]` (the window id first, so the PC can stop
+     * exactly this one with pkill). Throws IllegalArgumentException with a plain message for anything else.
+     */
+    data class WindowOptions(
+        val win: String,
+        val kbps: Int,
+        val w: Int,
+        val h: Int,
+        val dpi: Int,
+        val maxSide: Int = 1600,
+        val fps: Int = 60,
+        val app: String? = null,
+        val fixed: Boolean = false,
+    )
+
+    private val WIN = Regex("[A-Za-z0-9_-]{4,32}")
+
+    fun validWin(s: String) = WIN.matches(s)
+
+    fun parseWindow(args: Array<String>): WindowOptions {
+        require(args.size >= 5) { "usage: win=<id> <kbps> <w> <h> <dpi> [max=N] [fps=N] [app=<package>] [fixed]" }
+        val win = args[0].removePrefix("win=").takeIf { args[0].startsWith("win=") && validWin(it) }
+            ?: throw IllegalArgumentException("bad window id")
+        val kbps = args[1].toIntOrNull()?.takeIf { it in 100..100_000 } ?: throw IllegalArgumentException("bad bitrate")
+        val w = args[2].toIntOrNull()?.takeIf { it in WINDOW_SIDE } ?: throw IllegalArgumentException("bad width")
+        val h = args[3].toIntOrNull()?.takeIf { it in WINDOW_SIDE } ?: throw IllegalArgumentException("bad height")
+        val dpi = args[4].toIntOrNull()?.takeIf { it in WINDOW_DPI } ?: throw IllegalArgumentException("bad density")
+        var o = WindowOptions(win, kbps, w and 1.inv(), h and 1.inv(), dpi)
+        for (a in args.drop(5)) {
+            val (k, v) = a.split('=', limit = 2).let { it[0] to it.getOrNull(1) }
+            o = when (k) {
+                "max" -> o.copy(maxSide = v?.toIntOrNull()?.coerceIn(320, 4096) ?: o.maxSide)
+                "fps" -> o.copy(fps = v?.toIntOrNull()?.coerceIn(10, 120) ?: o.fps)
+                "app" -> o.copy(app = v?.takeIf { dev.orbit.shared.MirrorCommands.validPackage(it) } ?: throw IllegalArgumentException("bad package"))
+                "fixed" -> o.copy(fixed = true)
+                else -> o
+            }
+        }
+        return o
+    }
+
+    /** A display size and its density. */
+    data class WindowSize(val w: Int, val h: Int, val dpi: Int)
+
+    /**
+     * The sizes an app window's display takes, biggest first: [w] × [h] fitted within [maxSide], then the capture's
+     * smaller steps. The density shrinks with the size, so the app's layout stays the same and only gets fewer pixels.
+     */
+    fun windowSizes(w: Int, h: Int, dpi: Int, maxSide: Int): List<WindowSize> =
+        sizes(w, h, maxSide).map { (sw, sh) -> WindowSize(sw, sh, (dpi.toLong() * max(sw, sh) / max(w, h)).toInt().coerceAtLeast(WINDOW_DPI.first)) }
+
+    // DisplayManager.VIRTUAL_DISPLAY_FLAG_* (public ones and @hide ones; the values are part of the platform's ABI).
+    const val VD_PUBLIC = 1 shl 0
+    const val VD_OWN_CONTENT_ONLY = 1 shl 3
+    const val VD_SUPPORTS_TOUCH = 1 shl 6
+    const val VD_ROTATES_WITH_CONTENT = 1 shl 7
+    const val VD_DESTROY_CONTENT_ON_REMOVAL = 1 shl 8
+    const val VD_TRUSTED = 1 shl 10
+    const val VD_OWN_DISPLAY_GROUP = 1 shl 11
+    const val VD_ALWAYS_UNLOCKED = 1 shl 12
+    const val VD_TOUCH_FEEDBACK_DISABLED = 1 shl 13
+    const val VD_OWN_FOCUS = 1 shl 14
+    const val VD_STEAL_TOP_FOCUS_DISABLED = 1 shl 16
+
+    private val VD_NAMES = listOf(
+        VD_PUBLIC to "public", VD_OWN_CONTENT_ONLY to "own-content", VD_SUPPORTS_TOUCH to "touch",
+        VD_ROTATES_WITH_CONTENT to "rotates", VD_DESTROY_CONTENT_ON_REMOVAL to "destroy-content", VD_TRUSTED to "trusted",
+        VD_OWN_DISPLAY_GROUP to "own-group", VD_ALWAYS_UNLOCKED to "always-unlocked", VD_TOUCH_FEEDBACK_DISABLED to "no-touch-feedback",
+        VD_OWN_FOCUS to "own-focus", VD_STEAL_TOP_FOCUS_DISABLED to "keeps-phone-focus",
+    )
+
+    fun flagNames(flags: Int): String = VD_NAMES.filter { flags and it.first != 0 }.joinToString(",") { it.second }
+
+    /**
+     * The flag sets an app window's display is tried with on Android [sdk], best first. Always: public (other apps may
+     * show on it), only its own content (never a copy of the phone's screen), touch, turning with the app, and its apps
+     * closed when it goes. Then, where the version has them: trusted (it may take focus and keys), its own display
+     * group (it stays on while the phone's screen is off), always unlocked (it works while the phone is locked), no
+     * touch dots, its own focus (keys go to it without taking focus from the phone's screen) and never taking the
+     * phone's focus when touched. A phone that refuses the shell one of them (SecurityException) gets the next set.
+     */
+    fun windowFlagSets(sdk: Int): List<Int> {
+        val base = VD_PUBLIC or VD_OWN_CONTENT_ONLY or VD_SUPPORTS_TOUCH or VD_ROTATES_WITH_CONTENT or VD_DESTROY_CONTENT_ON_REMOVAL
+        var trusted = base or VD_TRUSTED
+        if (sdk >= 31) trusted = trusted or VD_OWN_DISPLAY_GROUP
+        if (sdk >= 33) trusted = trusted or VD_TOUCH_FEEDBACK_DISABLED
+        if (sdk >= 34) trusted = trusted or VD_OWN_FOCUS or VD_STEAL_TOP_FOCUS_DISABLED
+        val sets = ArrayList<Int>()
+        if (sdk >= 33) sets += trusted or VD_ALWAYS_UNLOCKED
+        sets += trusted
+        if (sdk >= 34) sets += trusted and VD_STEAL_TOP_FOCUS_DISABLED.inv()
+        sets += if (sdk >= 33) base or VD_TOUCH_FEEDBACK_DISABLED else base
+        sets += base
+        return sets.distinct()
     }
 }

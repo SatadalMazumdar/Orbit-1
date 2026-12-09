@@ -8,7 +8,7 @@ import { post } from '../lib/api';
 import { dict } from '../lib/core';
 import { load, save } from '../lib/prefs';
 
-export type TopKind = 'mirror' | 'screen';
+export type TopKind = 'mirror' | 'screen' | 'app'; // app: phone app windows (AppWindow.svelte)
 
 // Read and written straight from storage: the Orbit window and a pop-out window are separate pages.
 const KEY = 'orbit.onTop';

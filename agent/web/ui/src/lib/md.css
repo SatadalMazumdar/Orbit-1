@@ -51,6 +51,13 @@
 .md mark { background: color-mix(in srgb, var(--warn) 34%, transparent); color: inherit; border-radius: 3px; padding: .05em .15em; }
 .md del { color: var(--faint); }
 .md img { max-width: 100%; height: auto; border-radius: 12px; margin: .5em 0; border: 1px solid var(--line); }
+/* a picture from the vault in place (markdown.ts picture): never wider than the column, its caption under it; one that
+   can't be loaded shows only its caption (.broken, set by NoteView) */
+.md .pic { display: block; margin: .6em 0 1em; }
+.md .pic img { display: block; margin: 0; }
+.md .pic .cap { display: block; margin-top: .45em; font-size: .82em; line-height: 1.45; color: var(--muted); }
+.md .pic.broken img { display: none; }
+.md .pic.broken .cap { margin: 0; padding: .55em .8em; border: 1px dashed var(--line); border-radius: 12px; }
 .md .tbl { overflow-x: auto; margin: 0 0 1.1em; border: 1px solid var(--line); border-radius: 12px; scrollbar-width: thin; }
 .md table { border-collapse: collapse; width: 100%; font-size: .9em; line-height: 1.5; }
 .md th, .md td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); }

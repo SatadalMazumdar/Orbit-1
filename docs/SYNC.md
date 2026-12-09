@@ -227,6 +227,9 @@ finished job (`job`), or anything else (`info`). A new card opens the island lik
 folds back after `hideAfter` (`Sticky`: after 20 s) and waits there; `Until` removes it by itself. Up to 3 buttons; × dismisses (the
 feature hears `""`). The first card shows above the media card; more wait behind it ("+2"). Urgent kinds (otp,
 meeting, alert) go first. At most 8.
+A `Quiet` card (controls: pausing a meeting or voice commands, PROTOCOL 49.12) never opens the island, waits on it or
+tints its bar; it comes after the others and shows when the island is opened (above the media part or the idle text);
+a click doesn't take it away.
 
 As built (3.8, Windows + Mac; logic in `platform/mediaisland.go`, tested on every OS): a card is "new" when the first
 card's ID, kind or title changes (a focus timer going to its break, a timer that is done re-open the island; its

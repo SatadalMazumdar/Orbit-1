@@ -31,7 +31,7 @@
   }
   function key(e: KeyboardEvent) {
     if (pal.nav(e, listEl)) return;
-    if (e.key === 'Enter') { e.preventDefault(); runAt(pal.sel); }
+    if (e.key === 'Enter') { e.preventDefault(); if (pal.items.length) runAt(pal.sel); else pal.settle().then(() => runAt(pal.sel)); } // a sentence typed fast waits for its row (PROTOCOL 49.11)
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
   }
   onMount(() => {

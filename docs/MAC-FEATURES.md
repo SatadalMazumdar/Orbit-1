@@ -65,7 +65,7 @@ don't depend on the computer and work the same with a Mac.
 - ✅ Read and reply to SMS, contacts, dial from the palette, tel: links (the island asks before dialling)
 - ✅ Incoming calls: in the island's card, on every display while ringing, with Answer on phone / Decline / Hang up (the call stays on the phone, as on Windows)
 
-## Screen view & control (Labs)
+## Screen view & control
 - ⚠️ See / control the Mac from a phone or PC: asks for Screen Recording and Accessibility; uses an API Apple retired in the macOS 15 SDK (may show a recurring macOS alert; future macOS may break it)
 - ✅ Use the Mac to view/control another computer (window grows to ~85 %), consent dialog, "Screen shared · Stop" banner, control switch
 - ⚠️ Remote (phone as trackpad/keyboard for the Mac): needs Accessibility

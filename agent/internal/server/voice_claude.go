@@ -23,7 +23,8 @@ import (
 // stays for follow-ups (asked without "Orbit" for a few seconds after an answer, with config voice.claude.followUp),
 // and ends after claudeIdle without a question, when asking (or voice) is turned off and when Orbit stops. Nothing
 // here ever runs on the listening loop: the listener only hands questions over. While a meeting is on (PROTOCOL 49.8,
-// voice_meeting.go) answers are silent and nothing is asked without "Orbit".
+// voice_meeting.go) answers are silent, nothing is asked without "Orbit", and questions go to the meeting's own
+// session (meet_session.go) instead.
 
 const (
 	claudeCardID    = "voice-claude"
@@ -49,6 +50,7 @@ type claudeConv interface {
 	Ask(ctx context.Context, question string, on func(claudecode.Line)) (claudecode.ResultInfo, error)
 	Alive() bool
 	Close()
+	SessionID() string // Claude Code's id for it ("" until it said it)
 }
 
 // The Claude Code backend (variables for tests).
@@ -83,6 +85,20 @@ type claudeState struct {
 	foundOK  bool
 	version  string
 	pillMine bool // the voice pill says what Claude does ("Claude is thinking…")
+
+	meet *meetSess // the meeting's session (meet_session.go; nil = none)
+
+	wsl wslState // what WSL said (voice_claude_where.go)
+
+	ask claudeAskState // the plain conversation's MCP servers (voice_claude_mcpask.go)
+
+	// the chat (voice_claude_chat.go): the plain conversation's record, the meeting's, and the conversations that
+	// ended (read from their file once)
+	chat     *claudeChat
+	meetChat *claudeChat
+	past     []chatPast
+	pastRead bool
+	saveMu   sync.Mutex // one write of that file at a time
 }
 
 type claudeRun struct {
@@ -92,9 +108,15 @@ type claudeRun struct {
 	done   chan struct{} // closed when its answer is over: the next question waits for it (one at a time)
 	// send is what goes to Claude, made once its conversation is known (nil: q); a meeting's answer sends the
 	// meeting's words, which are never shown in the recent list or logged
-	send   func(conv claudeConv) string
-	silent bool          // never read aloud, and no follow-up window after it (a meeting)
-	stay   time.Duration // the done answer stays this long (0: by its length)
+	send func(conv claudeConv) string
+	// conv is the conversation it goes to (nil: the running one, claudeConvNow): a meeting's session
+	conv    func() (claudeConv, error)
+	meeting bool          // asked in a meeting: logged without its words
+	silent  bool          // never read aloud, and no follow-up window after it (a meeting)
+	stay    time.Duration // the done answer stays this long (0: by its length)
+	voice   bool          // it was spoken
+	// meetWords: its conversation carried a meeting's words (one continued from a meeting's): logged without words
+	meetWords bool
 }
 
 // claudeOn: asking Claude is turned on.
@@ -108,14 +130,19 @@ func claudeKey(c config.Voice) string {
 	if !c.Enabled || !c.Claude.Enabled {
 		return ""
 	}
-	return c.Claude.Dir + "\x00" + c.Claude.Model
+	return c.Claude.Dir + "\x00" + c.Claude.Model + "\x00" + strings.Join(c.Claude.MCP, ",") +
+		"\x00" + c.Claude.Where + "\x00" + c.Claude.Distro + "\x00" + c.Claude.WSLDir // another place: a new process there
 }
 
-// claudeOptions is how to start Claude Code now: the program, the folder (checked), the model, the prompt file
+// claudeOptions is how to start Claude Code now: the program, the folder (checked), the model (Opus unless another is
+// chosen), the prompt file
 // (written each time: it's tiny, and the data folder may have been cleaned), and the Orbit Notes vault as a folder it
 // may also read.
 func (v *voiceState) claudeOptions() (claudecode.Options, error) {
 	c := v.s.cfg.Get().Voice.Claude
+	if c.Where == config.ClaudeWhereWSL { // inside WSL (voice_claude_where.go)
+		return v.claudeWSLOptions(c)
+	}
 	exe, err := claudeFind()
 	if err != nil {
 		return claudecode.Options{}, errors.New("Claude Code isn't installed on this PC")
@@ -134,10 +161,10 @@ func (v *voiceState) claudeOptions() (claudecode.Options, error) {
 	if err := os.MkdirAll(pd, 0o700); err != nil {
 		return claudecode.Options{}, err
 	}
-	if err := os.WriteFile(prompt, []byte(claudecode.Prompt), 0o600); err != nil {
+	if err := os.WriteFile(prompt, []byte(v.claudePrompt()), 0o600); err != nil {
 		return claudecode.Options{}, err
 	}
-	o := claudecode.Options{Exe: exe, Dir: dir, Model: c.Model, Prompt: prompt}
+	o := claudecode.Options{Exe: exe, Dir: dir, Model: c.ModelName(), Prompt: prompt}
 	if nd := v.notesDir(); nd != "" && !inDirs(nd, []string{dir}) { // the Orbit Notes vault too, read-only
 		o.AddDirs = []string{nd}
 	}
@@ -161,24 +188,70 @@ func (v *voiceState) claudeConvNow(noWeb bool) (claudeConv, error) {
 	c := &v.claude
 	c.startMu.Lock()
 	defer c.startMu.Unlock()
+	place := v.claudePlaceNow()
 	c.mu.Lock()
-	conv, convNoWeb := c.conv, c.noWeb
+	conv, convNoWeb, ask := c.conv, c.noWeb, c.ask.run
+	rec := c.chatRec(false) // the conversation goes on (--resume) when its process ended (voice_claude_chat.go)
+	noWeb = noWeb || rec.noWeb
+	resume := rec.session
+	if resume != "" && rec.place.Dir != "" {
+		place = rec.place
+	}
 	c.mu.Unlock()
 	if conv != nil && conv.Alive() && convNoWeb == noWeb {
-		return conv, nil
+		if noWeb || v.claudeAskKey(ask.cwd) == ask.key {
+			return conv, nil
+		}
+		// its MCP servers changed (voice_claude_mcpask.go): it ends, and goes on with the new ones
+		c.mu.Lock()
+		c.chatSync()
+		if c.conv == conv {
+			c.conv = nil
+		}
+		if c.chat == rec && rec.session != "" {
+			resume = rec.session
+			if rec.place.Dir != "" {
+				place = rec.place
+			}
+		}
+		c.mu.Unlock()
+		conv.Close()
 	}
-	o, err := v.claudeOptions()
+	dir := "" // a conversation that goes on does so in its own folder
+	if resume != "" && !place.WSL {
+		dir = place.Dir
+	}
+	o, err := v.claudeOptionsAt(dir)
 	if err != nil {
 		return nil, err
 	}
-	o.NoWeb = noWeb
+	o.NoWeb, o.Resume = noWeb, resume
+	ask = claudeAskFile{cwd: o.Dir}
+	if !noWeb && v.s.cfg.Get().Voice.Claude.MCPAsk != "" { // never with other people's words (PROTOCOL 49.17)
+		if ask, err = v.claudeAskWrite(&o); err != nil {
+			return nil, err
+		}
+		ask.cwd = o.Dir
+	}
 	conv, err = claudeStart(o)
 	if err != nil {
+		if ask.dir != "" {
+			os.RemoveAll(ask.dir)
+		}
 		return nil, errors.New("couldn't start Claude Code: " + err.Error())
+	}
+	if ask.dir != "" {
+		conv = askConv{conv, ask.dir}
+	}
+	if !noWeb && v.s.cfg.Get().Voice.Claude.MCPAsk != "" {
+		logf("voice: Claude's conversation started (MCP servers: %d)", len(ask.names))
 	}
 	c.mu.Lock()
 	old := c.conv
-	c.conv, c.noWeb = conv, noWeb
+	c.conv, c.noWeb, c.ask.run = conv, noWeb, ask
+	if c.chat == rec {
+		rec.place, rec.noWeb, rec.resuming = place, noWeb, resume != ""
+	}
 	c.mu.Unlock()
 	if old != nil {
 		old.Close()
@@ -202,10 +275,12 @@ func (v *voiceState) claudeIdleFrom() {
 			c.mu.Unlock()
 			return // answering: the answer's end starts it again
 		}
+		c.chatSync() // the conversation stays: the next question continues it (voice_claude_chat.go)
 		c.conv = nil
 		c.mu.Unlock()
 		conv.Close()
 		v.talkClose() // the voice's memory too (the natural voice: about 240 MB); "ask Claude" loads it again
+		v.chatSave()
 	})
 }
 
@@ -215,10 +290,16 @@ func (v *voiceState) claudeWarm() {
 	if !v.claudeOn() {
 		return
 	}
-	go v.claudeConvNow(v.meetOn()) // during a meeting the question takes the meeting's words along (meetQuestion)
-	if !v.meetOn() {               // a meeting's answers are silent
-		go v.talkWarm()
+	if r := v.meetNow(); r != nil { // during a meeting the question goes to its session (meetQuestion), silently
+		v.claude.answers.Add(1)
+		go func() {
+			defer v.claude.answers.Done()
+			v.meetSessGet(r)
+		}()
+		return
 	}
+	go v.claudeConvNow(false)
+	go v.talkWarm()
 }
 
 // claudeBusy reports whether a question is being answered.
@@ -239,19 +320,24 @@ func (v *voiceState) claudeFollowing() bool {
 	return time.Now().Before(c.follow)
 }
 
-// claudeAsk asks Claude a question (from the listener: it only hands it over). While a meeting is on, the meeting so
-// far goes with it and the answer is silent (meetQuestion).
-func (v *voiceState) claudeAsk(q string) { v.claudeStart(v.meetQuestion(q)) }
+// claudeAsk asks Claude a spoken question (from the listener: it only hands it over). While a meeting is on, the
+// meeting so far goes with it and the answer is silent (meetQuestion).
+func (v *voiceState) claudeAsk(q string) {
+	r := v.meetQuestion(q)
+	r.voice = true
+	v.claudeStart(r)
+}
 
 // claudeStart asks r (its q, send, silent and stay set). A question asked while another is answered replaces it, and
-// the last answer's card goes (its "Listening…" would be wrong from now on).
-func (v *voiceState) claudeStart(r *claudeRun) {
+// the last answer's card goes (its "Listening…" would be wrong from now on). Its id (its turn's in the chat); 0: it
+// wasn't asked.
+func (v *voiceState) claudeStart(r *claudeRun) int {
 	v.mu.Lock()
 	training := v.training > 0
 	v.shown = "" // the answer takes the island over
 	v.mu.Unlock()
 	if training || !v.claudeOn() {
-		return
+		return 0
 	}
 	c := &v.claude
 	c.mu.Lock()
@@ -263,6 +349,7 @@ func (v *voiceState) claudeStart(r *claudeRun) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.id, r.cancel, r.done = c.runs, cancel, make(chan struct{})
 	c.run, c.follow = r, time.Time{}
+	c.chatAdd(r)
 	card := c.card.ID != ""
 	c.answer, c.card = "", platform.IslandCard{}
 	if c.hide != nil {
@@ -284,6 +371,7 @@ func (v *voiceState) claudeStart(r *claudeRun) {
 		}
 		v.claudeAnswer(ctx, r)
 	}()
+	return r.id
 }
 
 // claudePill shows what Claude is doing on the voice pill, until the answer comes.
@@ -320,10 +408,18 @@ func (v *voiceState) current(r *claudeRun) bool {
 // claudeAnswer gets r's answer onto the island, then keeps it there a while (off the listening loop).
 func (v *voiceState) claudeAnswer(ctx context.Context, r *claudeRun) {
 	defer r.cancel()
+	defer v.chatSave() // its session id, once known (voice_claude_chat.go)
 	started := time.Now()
-	conv, err := v.claudeConvNow(r.send != nil) // send: the run carries a meeting's words
+	var conv claudeConv
+	var err error
+	if r.conv != nil {
+		conv, err = r.conv()
+	} else {
+		conv, err = v.claudeConvNow(r.send != nil) // send: the run carries other people's words
+	}
 	if ctx.Err() != nil {
 		v.claudeLog(r, "cancelled")
+		v.chatFinish(r, turnStopped, "", "")
 		return
 	}
 	if err != nil {
@@ -363,11 +459,13 @@ func (v *voiceState) claudeAnswer(ctx context.Context, r *claudeRun) {
 			if toolRan { // what came before the tool was a preamble ("Let me check."): the answer starts again
 				text.Reset()
 				toolRan = false
+				v.chatText(r, "", status)
 			}
 		case claudecode.Tool:
 			status, toolRan = claudecode.ToolStatus(l.Tool), true
 			say.flush()
 			show(true)
+			v.chatText(r, text.String(), status)
 		case claudecode.Text:
 			text.WriteString(l.Text)
 			say.add(l.Text)
@@ -377,26 +475,33 @@ func (v *voiceState) claudeAnswer(ctx context.Context, r *claudeRun) {
 			} else {
 				show(false)
 			}
+			v.chatText(r, text.String(), status)
 		}
 	})
 	v.claudeIdleFrom()
 	if ctx.Err() != nil { // cancelled ("Orbit, stop", Close) or another question took over: whoever did it showed so
 		v.claudeLog(r, "cancelled")
+		v.chatFinish(r, turnStopped, "", "")
 		return
 	}
 	if err == nil && res.IsError {
 		err = errors.New("Claude: " + nonEmpty(strings.TrimSpace(res.Text), "something went wrong"))
 	}
+	if err != nil && r.conv == nil && v.chatResumeFailed(conv, res, err) {
+		err = errors.New("Couldn't continue the conversation. Ask again to start a new one.")
+	}
 	if err != nil {
 		v.claudeFailed(r, err)
 		return
 	}
-	answer := claudeClean(nonEmpty(res.Text, text.String()))
+	full := nonEmpty(res.Text, text.String())
+	answer := claudeClean(full)
 	if answer == "" {
 		v.claudeFailed(r, errors.New("Claude had no answer"))
 		return
 	}
 	say.flush()
+	v.chatFinish(r, turnDone, full, "")
 	v.claudeDone(r, answer, time.Since(started))
 }
 
@@ -502,7 +607,7 @@ func (v *voiceState) claudeLater(d time.Duration, f func()) {
 // right, and "Listening…" in the live colour while a follow-up may come.
 func (v *voiceState) claudeCard(text string, tail bool, status string, listening bool) {
 	card := platform.IslandCard{ID: claudeCardID, Kind: "info", Icon: "message", Title: "Claude", Style: platform.CardStyleAnswer,
-		Text: text, Tail: tail, Note: status, Buttons: []platform.IslandButton{{ID: "copy", Label: "Copy"}, {ID: "close", Label: "Close"}}}
+		Text: text, Tail: tail, Note: status, Buttons: []platform.IslandButton{{ID: "reply", Label: "Reply"}, {ID: "copy", Label: "Copy"}, {ID: "close", Label: "Close"}}}
 	if listening {
 		card.Accent, card.Note = "live", "Listening…"
 	}
@@ -513,15 +618,17 @@ func (v *voiceState) claudeCard(text string, tail bool, status string, listening
 	v.s.ShowCard(card, v.claudeButton)
 }
 
-// claudeButton is a click on the answer card: Copy (the card stays), Close or a dismissal (an answer still coming
-// stops).
+// claudeButton is a click on the answer card: Reply (the chat opens in the Orbit window; the card stays), Copy (the
+// card stays), Close or a dismissal (an answer still coming stops).
 func (v *voiceState) claudeButton(id string) {
 	c := &v.claude
-	if id == "copy" {
+	if id == "reply" || id == "copy" {
 		c.mu.Lock()
 		text, card := c.answer, c.card
 		c.mu.Unlock()
-		if text != "" && !v.s.opt.Demo {
+		if id == "reply" {
+			v.s.Show(SheetIntent("claude", ""))
+		} else if text != "" && !v.s.opt.Demo {
 			if err := v.s.opt.Desktop.SetClipboard(text); err != nil {
 				logf("voice: couldn't copy Claude's answer: %v", err)
 			}
@@ -573,12 +680,14 @@ func (v *voiceState) claudeFailed(r *claudeRun, err error) {
 	c.mu.Lock()
 	if c.run != r {
 		c.mu.Unlock()
+		v.chatFinish(r, turnStopped, "", "")
 		return
 	}
 	c.run = nil
 	c.mu.Unlock()
 	v.talkStop() // a failed answer says nothing aloud (a preamble may have started)
 	msg := err.Error()
+	v.chatFinish(r, turnError, "", msg)
 	v.claudeLog(r, "failed: "+msg)
 	v.remember(voiceHeard{Heard: r.q, Intent: "claude", Result: msg, At: v.s.now()})
 	v.claude.mu.Lock()
@@ -591,8 +700,16 @@ func (v *voiceState) claudeFailed(r *claudeRun, err error) {
 		Accent: "bad", Until: time.Now().Add(claudeErrShow)}, nil)
 }
 
-// claudeLog is the one log line of a question (as commands are logged: what was said, and how it went).
+// claudeLog is the one log line of a question (as commands are logged: what was said, and how it went). A meeting's
+// questions are logged without words: neither the question nor anything Claude said.
 func (v *voiceState) claudeLog(r *claudeRun, how string) {
+	if r.meeting || r.meetWords {
+		if strings.HasPrefix(how, "failed: Claude: ") {
+			how = "failed: Claude said it couldn't answer"
+		}
+		logf("voice: asked Claude in a meeting: %s", how)
+		return
+	}
 	logf("voice: asked Claude %q: %s", r.q, how)
 }
 
@@ -603,24 +720,18 @@ func (v *voiceState) claudeShutdown() {
 	v.talkClose()
 }
 
-// claudeEnd ends the conversation's process (its folder or model changed; shutting down).
+// claudeEnd ends the conversation and its process, and a meeting's session (its folder, model or servers changed;
+// shutting down).
 func (v *voiceState) claudeEnd() {
-	c := &v.claude
-	c.mu.Lock()
-	conv := c.conv
-	c.conv = nil
-	if c.idle != nil {
-		c.idle.Stop()
-		c.idle = nil
-	}
-	c.mu.Unlock()
-	if conv != nil {
-		conv.Close()
-	}
+	v.meetSessEnd()
+	v.claudeEndPlain(nil) // the conversation goes to the past list (voice_claude_chat.go)
 }
 
 // claudeStatus is whether Claude Code is installed, and its version (checked now and then: it runs it).
 func (v *voiceState) claudeStatus() (bool, string) {
+	if v.s.cfg.Get().Voice.Claude.Where == config.ClaudeWhereWSL { // Claude Code in WSL (voice_claude_where.go)
+		return v.claudeWSLStatus()
+	}
 	c := &v.claude
 	c.mu.Lock()
 	ok, ver, at := c.foundOK, c.version, c.foundAt
@@ -666,7 +777,8 @@ func claudeClean(s string) string {
 	return strings.TrimSpace(mdSpaces.ReplaceAllString(s, " "))
 }
 
-// sentences cuts a streaming answer into sentences for emit, in order: at ". ", "! ", "? " or a line break.
+// sentences cuts a streaming answer into sentences for emit, in order: at ". ", "! ", "? ", "। " (Hindi's full stop)
+// or a line break.
 type sentences struct {
 	buf  string
 	emit func(string)
@@ -677,9 +789,13 @@ func (s *sentences) add(t string) {
 	for {
 		i := strings.IndexFunc(s.buf, func(r rune) bool { return r == '\n' })
 		for j := 0; j+1 < len(s.buf); j++ {
-			if c := s.buf[j]; (c == '.' || c == '!' || c == '?') && (s.buf[j+1] == ' ' || s.buf[j+1] == '\n') {
-				if i < 0 || j < i {
-					i = j
+			c, n := s.buf[j], 1
+			if strings.HasPrefix(s.buf[j:], "।") {
+				c, n = '.', len("।")
+			}
+			if (c == '.' || c == '!' || c == '?') && j+n < len(s.buf) && (s.buf[j+n] == ' ' || s.buf[j+n] == '\n') {
+				if i < 0 || j+n-1 < i {
+					i = j + n - 1
 				}
 				break
 			}

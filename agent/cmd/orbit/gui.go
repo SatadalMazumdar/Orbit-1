@@ -96,6 +96,9 @@ func runGUI(f flags) int {
 			platform.HotkeyMeeting: func() { srv.MeetingHotkey() },
 			platform.HotkeyRecord:  func() { srv.RecordHotkey() },
 		}
+		for _, a := range platform.ClaudeHotkeys { // Ask Claude's (PROTOCOL 49.16)
+			shell.onAction[a] = func() { srv.ClaudeHotkey(a) }
+		}
 		shellOpt = shell
 	}
 

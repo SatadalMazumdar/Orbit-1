@@ -52,7 +52,7 @@ struct DeviceRow: View {
                 .foregroundStyle(device.isOnline ? .primary : .secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(device.name).font(.body.weight(.semibold))
-                Text(meta).font(.caption).foregroundStyle(.secondary)
+                Text(Self.meta(device, store: store)).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             if let b = device.battery, let lvl = b.level {
@@ -65,7 +65,8 @@ struct DeviceRow: View {
         .contentShape(Rectangle())
     }
 
-    @MainActor private var meta: String {
+    /// The line under a device's name (here and in Home's list): note, pending action, online, latency, route.
+    @MainActor static func meta(_ device: Device, store: Store) -> String {
         var parts: [String] = []
         if let n = device.note, !n.isEmpty { parts.append(n) }
         if let p = device.pending, let at = IDs.parseDate(p.at) {

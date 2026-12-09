@@ -176,6 +176,12 @@ func (v *voiceState) talkSay(r *claudeRun, sentence string) {
 	if err != nil {
 		return
 	}
+	hindi := voice.Devanagari(text) // Hindi: only a Hindi voice reads it (voice_hindi.go)
+	var hv speak.Voice
+	hok := false
+	if hindi {
+		hv, hok = talkHindi(v.talkVoices(false), v.s.cfg.Get().Voice.Claude.SpeakVoice)
+	}
 	t := &v.talk
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -186,6 +192,10 @@ func (v *voiceState) talkSay(r *claudeRun, sentence string) {
 		t.run, t.chars, t.full = r.id, 0, false
 	}
 	if t.full {
+		return
+	}
+	if hindi && !v.talkHindiSet(e, hv, hok) { // no voice reads it: this answer is shown, not read, from here on
+		t.full = true
 		return
 	}
 	n := len([]rune(text))

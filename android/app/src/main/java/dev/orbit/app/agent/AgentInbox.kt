@@ -92,6 +92,12 @@ class AgentInbox private constructor(private val app: Context) {
 
     private fun merged(): List<AgentItem> = AgentMsgs.merge(HashMap(perPc))
 
+    /** Debug DemoMode only (src/debug): what a demo PC "said", kept like the messages of a PC out of reach. */
+    internal fun demoSeed(pcId: String, pcName: String, messages: List<AgentMsg>) {
+        perPc[pcId] = pcName to messages
+        _state.update { it.copy(items = merged(), loaded = true) }
+    }
+
     private fun pcName(id: String, stored: String?): String =
         repo.state.value.device(id)?.name?.takeIf { it.isNotBlank() } ?: stored?.takeIf { it.isNotBlank() } ?: "PC"
 

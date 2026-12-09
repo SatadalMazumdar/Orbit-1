@@ -110,5 +110,55 @@ class CapturePlanTest {
         assertNull(CapturePlan.control("kbps 10"))
         assertNull(CapturePlan.control("kbps"))
         assertNull(CapturePlan.control("rm -rf /"))
+        assertEquals(CapturePlan.Control.Size(1080, 1920, 420), CapturePlan.control("size 1081 1920 420")) // even
+        assertNull(CapturePlan.control("size 1080 1920 10"))
+        assertNull(CapturePlan.control("size 1080 1920"))
+        assertEquals("orbit.capture.7", CapturePlan.control(7))
+    }
+
+    @Test fun windowOptions() {
+        assertEquals(
+            CapturePlan.WindowOptions("win-one", 6000, 720, 1600, 280, maxSide = 1600, fps = 60, app = "com.android.chrome"),
+            CapturePlan.parseWindow(arrayOf("win=win-one", "6000", "720", "1600", "280", "max=1600", "fps=60", "app=com.android.chrome", "other=1")),
+        )
+        assertEquals(CapturePlan.WindowOptions("abcd", 500, 1000, 1000, 560, fixed = true), CapturePlan.parseWindow(arrayOf("win=abcd", "500", "1000", "1000", "560", "fixed")))
+        for (bad in listOf(
+            arrayOf("win=ab", "6000", "720", "1600", "280"), arrayOf("abcd", "6000", "720", "1600", "280"),
+            arrayOf("win=abcd;x", "6000", "720", "1600", "280"), arrayOf("win=abcd", "6000", "720", "1600"),
+            arrayOf("win=abcd", "6000", "720", "1600", "900"), arrayOf("win=abcd", "6000", "0", "1600", "280"),
+            arrayOf("win=abcd", "6000", "720", "1600", "280", "app=com.x;reboot"),
+        )) {
+            assertTrue(runCatching { CapturePlan.parseWindow(bad) }.isFailure, bad.joinToString(" "))
+        }
+    }
+
+    @Test fun windowSizes() {
+        // fitted within the largest side, then the capture's steps; the density shrinks with the size
+        assertEquals(
+            listOf(CapturePlan.WindowSize(720, 1600, 280), CapturePlan.WindowSize(576, 1280, 224), CapturePlan.WindowSize(460, 1024, 179), CapturePlan.WindowSize(360, 800, 140)),
+            CapturePlan.windowSizes(1080, 2400, 420, 1600),
+        )
+        assertEquals(CapturePlan.WindowSize(1200, 900, 480), CapturePlan.windowSizes(1200, 900, 480, 1600).first())
+        assertEquals(72, CapturePlan.windowSizes(4000, 4000, 80, 1600).last().dpi) // never below 72
+    }
+
+    @Test fun windowFlags() {
+        val flags = CapturePlan.windowFlagSets(36)
+        assertEquals(
+            "public,own-content,touch,rotates,destroy-content,trusted,own-group,always-unlocked,no-touch-feedback,own-focus,keeps-phone-focus",
+            CapturePlan.flagNames(flags.first()),
+        )
+        assertEquals("public,own-content,touch,rotates,destroy-content", CapturePlan.flagNames(flags.last()))
+        for (sdk in listOf(30, 31, 33, 34, 36)) {
+            val sets = CapturePlan.windowFlagSets(sdk)
+            assertEquals(sets.distinct(), sets)
+            // every set: public, only its own content, touch, its apps closed with it
+            val base = CapturePlan.VD_PUBLIC or CapturePlan.VD_OWN_CONTENT_ONLY or CapturePlan.VD_SUPPORTS_TOUCH or CapturePlan.VD_DESTROY_CONTENT_ON_REMOVAL
+            assertTrue(sets.all { it and base == base })
+            // own focus (34+) only with trusted
+            assertTrue(sets.none { it and CapturePlan.VD_OWN_FOCUS != 0 && it and CapturePlan.VD_TRUSTED == 0 })
+        }
+        assertFalse(CapturePlan.windowFlagSets(30).any { it and CapturePlan.VD_ALWAYS_UNLOCKED != 0 }) // 13+ only
+        assertFalse(CapturePlan.windowFlagSets(33).any { it and CapturePlan.VD_OWN_FOCUS != 0 }) // 14+ only
     }
 }

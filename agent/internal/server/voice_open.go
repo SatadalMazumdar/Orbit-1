@@ -167,6 +167,10 @@ func (v *voiceState) command(heard string, c voice.Spoken) {
 		}
 	}
 	run, ask := voice.Decide(c.Rank)
+	if target, msg, ok, err := s.voiceSentence(c.Rest, run != nil); ok { // a plain sentence (PROTOCOL 49.11)
+		v.result(heard, target, msg, err, "")
+		return
+	}
 	switch {
 	case run != nil:
 		msg, err := s.voiceRunTarget(run.ID)

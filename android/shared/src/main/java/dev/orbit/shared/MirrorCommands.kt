@@ -39,7 +39,8 @@ object MirrorCommands {
     data class Scan(val path: String) : Command
     /**
      * Passed on to Orbit's screen capture (`dev.orbit.app.mirror.Capture`, framed) over its control socket: [line] is
-     * `kbps N` (100–100000) or `key` (a key frame now). No answer; the capture's info packets show what it does.
+     * `kbps N` (100–100000), `key` (a key frame now) or, for an app window, `size W H DPI` (its display's new size and
+     * density). No answer; the capture's info packets show what it does.
      */
     data class Capture(val line: String) : Command
     /** Empty line: ignored. */
@@ -117,10 +118,26 @@ object MirrorCommands {
             "capture" -> when {
                 args.size == 1 && args[0] == "key" -> Capture("key")
                 args.size == 2 && args[0] == "kbps" && args[1].toIntOrNull()?.let { it in 100..100_000 } == true -> Capture("kbps ${args[1].toInt()}")
-                else -> Bad("usage: capture kbps N | capture key")
+                args.size == 4 && args[0] == "size" && windowSize(args[1], args[2], args[3]) ->
+                    Capture("size ${args[1].toInt()} ${args[2].toInt()} ${args[3].toInt()}")
+                else -> Bad("usage: capture kbps N | capture key | capture size W H DPI")
             }
             else -> Bad("unknown command: ${verb.clip()}")
         }
+    }
+
+    /** An app window's size: width and height 16–8192 px (the PC fits them within its largest side), density 72–640 dpi. */
+    private fun windowSize(w: String, h: String, dpi: String): Boolean =
+        w.toIntOrNull() in 16..8192 && h.toIntOrNull() in 16..8192 && dpi.toIntOrNull() in 72..640
+
+    /**
+     * The injector's arguments: none = the phone's screen (0), `display=N` = an app window's display N (1–1000000);
+     * null for anything else.
+     */
+    fun displayArg(args: Array<String>): Int? = when {
+        args.isEmpty() -> 0
+        args.size == 1 && args[0].startsWith("display=") -> args[0].removePrefix("display=").toIntOrNull()?.takeIf { it in 1..1_000_000 }
+        else -> null
     }
 
     /** The only folder `exists` and `scan` look at (where the PC pushes dropped files). */

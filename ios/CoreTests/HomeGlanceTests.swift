@@ -112,4 +112,55 @@ final class HomeGlanceTests: XCTestCase {
         XCTAssertFalse(HomeGlance.ringFits(width: 390, height: 600, slots: 3, largeText: true))
         XCTAssertTrue(HomeGlance.ringFits(width: 390, height: 600, slots: 3, largeText: false))
     }
+    func testMainPCAndItsButtons() {
+        var desk = dev("Desk", online: false); desk.agent = true
+        var laptop = dev("Laptop"); laptop.agent = true
+        let phone = dev("Pixel")
+        XCTAssertEqual(HomeGlance.hero([phone, desk, laptop])?.name, "Laptop") // the first online PC
+        XCTAssertEqual(HomeGlance.hero([phone, desk])?.name, "Desk") // else the first PC
+        XCTAssertNil(HomeGlance.hero([phone]))
+        XCTAssertEqual(HomeGlance.others([phone, desk, laptop], heroId: "laptop").map(\.name), ["Pixel", "Desk"])
+        XCTAssertEqual(HomeGlance.heroActions(["ring", "shutdown", "lock", "sleep", "screen_off", "wake"], online: true),
+                       ["lock", "sleep", "screen_off", "ring"])
+        XCTAssertEqual(HomeGlance.heroActions(["lock", "wake"], online: false), ["wake"])
+        XCTAssertEqual(HomeGlance.heroActions(["lock"], online: false), [])
+    }
+
+    func testNeedsYou() {
+        var desk = dev("Desk"); desk.pending = Pending(action: "shutdown", at: nil)
+        var asleep = dev("Asleep", online: false); asleep.pending = Pending(action: "sleep", at: nil)
+        let buds = dev("Buds", level: 12, parent: "desk")
+        let charging = dev("Watch", level: 5, charging: true)
+        let gone = dev("Keys", online: false, level: 3)
+        let empty = dev("Mouse", level: 0)
+        let a = HomeGlance.attention([desk, asleep, buds, charging, gone, empty], questions: 2)
+        XCTAssertEqual(a.map(\.key), ["questions", "pending:desk", "battery:buds"])
+        XCTAssertEqual(a.last, .lowBattery(buds, level: 12))
+        XCTAssertEqual(HomeGlance.attention([], questions: 0), [])
+        XCTAssertNil(HomeGlance.needsYou(0))
+        XCTAssertEqual(HomeGlance.needsYou(1), "1 thing needs you")
+        XCTAssertEqual(HomeGlance.needsYou(3), "3 things need you")
+        XCTAssertEqual(HomeGlance.badge(desk), 1)
+        XCTAssertEqual(HomeGlance.badge(buds), 1)
+        XCTAssertEqual(HomeGlance.badge(asleep), 0)
+    }
+
+    func testAtAGlanceBatteriesAndOneLine() {
+        let desk = dev("Desk")
+        let laptop = dev("Laptop", online: false, level: 9)
+        let watch = dev("Watch", level: 58, charging: true)
+        let buds = dev("Buds", level: 12, parent: "desk")
+        let keys = dev("Keys", level: 80, parent: "desk")
+        let g = HomeGlance.glance([desk, laptop, watch, buds, keys], needs: 2, unread: 1)
+        // Accessories don't count as devices online; they do for the lowest battery (offline and charging don't).
+        XCTAssertEqual(g.online, 2); XCTAssertEqual(g.count, 3)
+        XCTAssertEqual(g.lowest?.name, "Buds"); XCTAssertEqual(g.lowestLevel, 12)
+        XCTAssertEqual(g.needs, 2); XCTAssertEqual(g.unread, 1)
+        XCTAssertNil(HomeGlance.glance([desk], needs: 0, unread: 0).lowest)
+        XCTAssertEqual(HomeGlance.byBattery([desk, laptop, watch, buds, keys]).map(\.name), ["Buds", "Watch", "Keys", "Laptop"])
+        XCTAssertEqual(HomeGlance.devicesLine([]), "No devices yet")
+        XCTAssertEqual(HomeGlance.devicesLine([desk]), "1 device")
+        XCTAssertEqual(HomeGlance.devicesLine([desk, laptop, watch, buds, keys]), "5 devices · 1 offline · Buds at 12%")
+        XCTAssertEqual(HomeGlance.devicesLine([desk, keys]), "2 devices") // 80% is not worth a word
+    }
 }

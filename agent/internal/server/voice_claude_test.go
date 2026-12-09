@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -31,6 +32,8 @@ type fakeClaude struct {
 	step   chan struct{} // nil: no waiting between lines
 	closed bool
 	died   bool // the process went away by itself
+	// the session id it said ("" none yet)
+	sess string
 }
 
 func (f *fakeClaude) Ask(ctx context.Context, q string, on func(claudecode.Line)) (claudecode.ResultInfo, error) {
@@ -65,6 +68,16 @@ func (f *fakeClaude) Alive() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return !f.closed && !f.died
+}
+
+// SessionID is its id once it was asked something (Claude Code says it then; a resumed one keeps its id).
+func (f *fakeClaude) SessionID() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.asked) == 0 {
+		return ""
+	}
+	return f.sess
 }
 
 func (f *fakeClaude) Close() {
@@ -214,6 +227,9 @@ func newClaudeEnv(t *testing.T) *claudeEnv {
 	})
 	oldFind, oldStart, oldDir, oldSpeak, oldVoices := claudeFind, claudeStart, claudeDir, speakNew, speakVoices
 	oldFollow, oldStay, oldIdle := claudeFollowFor, claudeStay, claudeIdle
+	oldClaudeCfg := claudeConfigFile
+	claudeCfg := filepath.Join(t.TempDir(), ".claude.json") // Claude Code's own file (never the owner's)
+	claudeConfigFile = func() string { return claudeCfg }
 	oldNat, oldNatIn, oldNatSup, oldNatInstall, oldVoiceDir := speakNatural, naturalInstalled, naturalSupported, voiceNaturalInstall, voiceDir
 	dir, vdir := t.TempDir(), t.TempDir()
 	claudeDir = func() string { return dir }
@@ -228,7 +244,7 @@ func newClaudeEnv(t *testing.T) *claudeEnv {
 	claudeStart = func(o claudecode.Options) (claudeConv, error) {
 		ce.mu.Lock()
 		defer ce.mu.Unlock()
-		f := &fakeClaude{say: ce.say, step: ce.step}
+		f := &fakeClaude{say: ce.say, step: ce.step, sess: nonEmpty(o.Resume, fmt.Sprintf("00000000-0000-4000-8000-%012d", len(ce.convs)))}
 		ce.convs, ce.opts = append(ce.convs, f), append(ce.opts, o)
 		return f, nil
 	}
@@ -241,6 +257,7 @@ func newClaudeEnv(t *testing.T) *claudeEnv {
 		goos = oldOS
 		claudeFind, claudeStart, claudeDir, speakNew, speakVoices = oldFind, oldStart, oldDir, oldSpeak, oldVoices
 		claudeFollowFor, claudeStay, claudeIdle = oldFollow, oldStay, oldIdle
+		claudeConfigFile = oldClaudeCfg
 		speakNatural, naturalInstalled, naturalSupported, voiceNaturalInstall, voiceDir = oldNat, oldNatIn, oldNatSup, oldNatInstall, oldVoiceDir
 	})
 	return ce
@@ -321,7 +338,7 @@ func TestVoiceClaudeListen(t *testing.T) {
 	if !ok || c.Text != "Four." || c.Tail || c.Style != platform.CardStyleAnswer || c.Title != "Claude" {
 		t.Fatalf("card %+v", c)
 	}
-	if ce.opts[0].Dir != ce.cfg.Get().Voice.Claude.Dir || ce.opts[0].Prompt == "" || ce.opts[0].Model != "" {
+	if ce.opts[0].Dir != ce.cfg.Get().Voice.Claude.Dir || ce.opts[0].Prompt == "" || ce.opts[0].Model != config.ClaudeModelDefault {
 		t.Fatalf("started with %+v", ce.opts[0])
 	}
 }

@@ -30,6 +30,7 @@
   import { isPhone, isSelf } from './lib/devices';
   import { launcherShown, setupState, shouldShowWhatsNew } from './lib/guide';
   import { DEVICE_SHEETS, INTENT_PALETTE, parseSheetIntent } from './lib/launcher';
+  import { appWinArg } from './screen/appwin';
   import { K, KG, load, save } from './lib/prefs';
   import { session, watchIdle } from './lib/session.svelte';
   import { go, shortcutList } from './lib/shortcuts.svelte';
@@ -47,12 +48,16 @@
   const viewer = $derived(ui.sheet === 'screen' ? import('./screen/ScreenViewer.svelte') : null);
   // a phone's screen over adb (PROTOCOL 24): its own chunk too
   const mirror = $derived(ui.sheet === 'mirror' ? import('./screen/PhoneMirror.svelte') : null);
+  // a phone app in a window of its own (screen/appwin.ts), and the device page's list of a phone's apps
+  const appwin = $derived(ui.sheet === 'appwin' ? import('./screen/AppWindow.svelte') : null);
+  const phoneapps = $derived(ui.sheet === 'phoneapps' ? import('./screen/PhoneAppsSheet.svelte') : null);
   // a phone's camera (PROTOCOL 29): its own chunk (it shares the 20.6 parser with the viewers)
   const camera = $derived(ui.sheet === 'camera' ? import('./components/CameraViewer.svelte') : null);
   // a phone's photos (PROTOCOL 45): its own chunk
   const photos = $derived(ui.sheet === 'photos' ? import('./components/PhotosView.svelte') : null);
   // Orbit Notes (docs/NOTES.md): its own chunk
   const notes = $derived(ui.sheet === 'notes' ? import('./notes/Notes.svelte') : null);
+  const claude = $derived(ui.sheet === 'claude' ? import('./components/ClaudeChat.svelte') : null); // the Ask Claude chat (PROTOCOL 49.14)
 
   $effect(() => {
     if (session.view !== 'app') { stopLive(); return; }
@@ -113,8 +118,8 @@
     const p = session.popout, s = ui.sheet;
     if (!p || session.view !== 'app') return;
     if (s) popShown = true;
-    else if (!popShown) openSheet(p.kind, p.device);
-    else post('/api/app/popout', { close: true }).catch(() => {});
+    else if (!popShown) openSheet(p.kind === 'app' ? 'appwin' : p.kind, p.kind === 'app' ? appWinArg({ device: p.device, pkg: p.pkg!, win: p.win! }) : p.device);
+    else post('/api/app/popout', p.kind === 'app' ? { win: p.win, close: true } : { close: true }).catch(() => {});
   });
 
   // The tray / toasts / Jump List leave an "open" intent for this window (PROTOCOL 19.7, 23).
@@ -152,7 +157,7 @@
   };
 
   function onKey(e: KeyboardEvent) {
-    if (session.launcher || session.view !== 'app' || e.defaultPrevented || ui.sheet === 'screen' || ui.sheet === 'mirror') return;
+    if (session.launcher || session.view !== 'app' || e.defaultPrevented || ui.sheet === 'screen' || ui.sheet === 'mirror' || ui.sheet === 'appwin') return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       ui.paletteInit = '';
@@ -254,12 +259,18 @@
     {#await viewer then m}<m.default id={ui.sheetArg} pop={!!session.popout} take={session.popout?.session} />{/await}
   {:else if mirror}
     {#await mirror then m}<m.default id={ui.sheetArg} pop={!!session.popout} />{/await}
+  {:else if appwin}
+    {#await appwin then m}{#key ui.sheetArg}<m.default arg={ui.sheetArg} pop={session.popout?.kind === 'app'} />{/key}{/await}
+  {:else if phoneapps}
+    {#await phoneapps then m}{#key ui.sheetArg}<m.default id={ui.sheetArg} />{/key}{/await}
   {:else if camera}
     {#await camera then m}{#key ui.sheetArg}<m.default id={ui.sheetArg} />{/key}{/await}
   {:else if photos}
     {#await photos then m}{#key ui.sheetArg}<m.default id={ui.sheetArg} />{/key}{/await}
   {:else if notes}
     {#await notes then m}<m.default />{/await}
+  {:else if claude}
+    {#await claude then m}<m.default />{/await}
   {/if}
   {#if ui.notifs && mods().notifications}<Notifications />{/if}
   {#if agents.inbox}<AgentInbox />{/if}

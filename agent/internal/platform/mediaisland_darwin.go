@@ -1408,9 +1408,9 @@ func mxMediaWingsLayout(box ID, w, h int32, dark bool) {
 	cocoa.Send(p.panel, "setTitle:", cocoa.String(t))
 }
 
-// mxMediaShown: the open card has its media part — something to show, or no island card instead of "Nothing
-// playing".
-func mxMediaShown() bool { return mxw.item != nil || len(mxw.cards) == 0 }
+// mxMediaShown: the open card has its media part — something to show, or no island card (but a quiet one) instead
+// of "Nothing playing".
+func mxMediaShown() bool { return mxw.item != nil || !cardsWaiting(mxw.cards) }
 
 // mxMediaRowLayout adds the shortcut row at y (its buttons after btns / frames, their captions' labels) and
 // returns the buttons, frames and the row's looks.

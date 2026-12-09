@@ -11,7 +11,10 @@ export type Sheet = '' | 'settings' | 'shortcuts' | 'player' | 'onboarding' | 's
   | 'clips' // clipboard history (PROTOCOL 27)
   | 'camera' // a phone's camera (PROTOCOL 29), arg = device id
   | 'photos' // a phone's photos (PROTOCOL 45), arg = device id
-  | 'notes'; // Orbit Notes (docs/NOTES.md), arg = a vault path to open
+  | 'notes' // Orbit Notes (docs/NOTES.md), arg = a vault path to open
+  | 'appwin' // a phone app's viewer in the Orbit window (no native app window here), arg = screen/appwin.ts appWinArg
+  | 'phoneapps' // a phone's apps, each opened in a window of its own (the device page's Phone apps), arg = device id
+  | 'claude'; // the Ask Claude chat (PROTOCOL 49.14)
 
 export const ui = $state({
   device: '' as string, // device view open (id)

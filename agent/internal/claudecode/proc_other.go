@@ -20,3 +20,6 @@ func (p *Proc) Close()                   {}
 func (p *Proc) Ask(ctx context.Context, question string, on func(Line)) (ResultInfo, error) {
 	return ResultInfo{}, ErrUnsupported
 }
+func (p *Proc) Turn(ctx context.Context, question string, on func(Line)) (ResultInfo, error) {
+	return ResultInfo{}, ErrUnsupported
+}

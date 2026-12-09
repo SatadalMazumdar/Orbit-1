@@ -34,3 +34,19 @@ export function pcmPlayer(rate = AUDIO_RATE): PcmPlayer {
     close() { ac.close().catch(() => {}); },
   };
 }
+
+// playPhoneSound: GET url (…/mirror/audio) played here until it ends (resolves) or signal aborts; a refusal or a lost
+// link throws (a TypeError when Orbit can't be reached). Call it in a click: the player starts before the first await.
+export async function playPhoneSound(url: string, signal: AbortSignal): Promise<void> {
+  const player = pcmPlayer();
+  try {
+    const res = await fetch(url, { cache: 'no-store', credentials: 'same-origin', signal });
+    if (!res.ok) { const j = await res.json().catch(() => null); throw new Error(j?.error || `Orbit couldn’t do that (${res.status}). Try again.`); }
+    const reader = res.body!.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      player.push(value);
+    }
+  } finally { player.close(); }
+}

@@ -103,3 +103,16 @@ describe('PC screenshots (PROTOCOL 31)', () => {
     expect(palItems('latest screenshot', ctx()).some((i) => i.id === 'x|latest-shot')).toBe(false);
   });
 });
+
+describe('a phone’s recent apps', () => {
+  test('typing an app’s name offers “<App> on <Phone>”; nothing typed, no rows', () => {
+    const run = vi.fn();
+    const c = ctx({ phoneApps: [{ dev: phone, pkg: 'com.google.android.youtube', label: 'YouTube', sub: 'Phone app · in its own window', run }] });
+    const it = palItems('youtube', c)[0];
+    expect(it).toMatchObject({ k: 'Action', label: 'YouTube on Pixel 8', sub: 'Phone app · in its own window', icon: 'app_window' });
+    it.run();
+    expect(run).toHaveBeenCalled();
+    expect(palItems('', c).some((i) => i.id.startsWith('p|'))).toBe(false);
+    expect(palItems('lock laptop', c)[0].label).toBe('Lock Laptop');
+  });
+});

@@ -645,7 +645,7 @@ func mediaBarSize() (int32, int32) {
 	d := mediaStyle()
 	ring := mediaRingOn()
 	switch {
-	case d.BarText && (mw.item != nil || len(mw.cards) > 0):
+	case d.BarText && (mw.item != nil || cardsWaiting(mw.cards)):
 		return mSlimBarW, d.TextH
 	case mediaBarTime(mediaClock()) != "":
 		w, h := d.textBar(mediaBarTextW())
@@ -662,7 +662,7 @@ func mediaBarSize() (int32, int32) {
 // mediaBarSlim: the bar is a small island of its own (with content: what plays, the time, the ring), not a plain
 // bar.
 func mediaBarSlim() bool {
-	return mediaStyle().BarText && (mw.item != nil || len(mw.cards) > 0) || mediaBarTime(mediaClock()) != "" ||
+	return mediaStyle().BarText && (mw.item != nil || cardsWaiting(mw.cards)) || mediaBarTime(mediaClock()) != "" ||
 		mediaRingOn()
 }
 
@@ -1394,8 +1394,9 @@ func mediaCompactLayout(W, H int32) (art rect, text rect) {
 // mediaRowOn: the card has the shortcut row.
 func mediaRowOn() bool { return len(mw.row) > 0 }
 
-// mediaOn: the open card has its media part — something to show, or no island card above it (the idle text).
-func mediaOn() bool { return mw.item != nil || len(mw.cards) == 0 }
+// mediaOn: the open card has its media part — something to show, or no island card above it but a quiet one (the
+// idle text).
+func mediaOn() bool { return mw.item != nil || !cardsWaiting(mw.cards) }
 
 // mediaRowLayout lays the shortcut row out at y and returns its caption's rect (empty: no row, or tiles, whose
 // caption goes in the text column: mediaPlayerDraw).
@@ -1768,7 +1769,7 @@ func barColor(lk islandLook) uint32 {
 	}
 	if it := mw.item; it != nil && it.Playing {
 		c = mix(c, lk.accent, 0.7)
-	} else if len(mw.cards) > 0 { // a card waits
+	} else if cardsWaiting(mw.cards) { // a card waits
 		c = mix(c, cardAccent(mw.cards[0], mw.dark, lk.accent), 0.7)
 	}
 	return c

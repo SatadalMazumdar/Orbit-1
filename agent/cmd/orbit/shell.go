@@ -131,6 +131,12 @@ type shellFile struct {
 	// MeetingKey and RecordKey: the meeting shortcuts' presets (PROTOCOL 49.10, shell_actions.go); "" = off
 	MeetingKey string `json:"meetingKey,omitempty"`
 	RecordKey  string `json:"recordKey,omitempty"`
+	// the Ask Claude shortcuts' presets (PROTOCOL 49.16, shell_actions.go); "" = off
+	ClaudeKey         string `json:"claudeKey,omitempty"`
+	ClaudeChatKey     string `json:"claudeChatKey,omitempty"`
+	ClaudeNewKey      string `json:"claudeNewKey,omitempty"`
+	ClaudeTerminalKey string `json:"claudeTerminalKey,omitempty"`
+	ClaudeLangKey     string `json:"claudeLangKey,omitempty"`
 }
 
 const maxJumpRemoved = 64
@@ -188,7 +194,8 @@ func (g *shellGlue) State() server.ShellState {
 	defer g.mu.Unlock()
 	return server.ShellState{Hotkey: platform.HotkeyName, HotkeyOn: !g.st.HotkeyOff, HotkeyErr: g.hotkeyErr,
 		Launcher: server.LauncherState{On: !g.st.LauncherOff, Key: g.launcherKeyLocked(), Name: g.launcherName,
-			Err: g.launcherErr}, Meeting: g.actionStateLocked(platform.HotkeyMeeting), Record: g.actionStateLocked(platform.HotkeyRecord)}
+			Err: g.launcherErr}, Meeting: g.actionStateLocked(platform.HotkeyMeeting), Record: g.actionStateLocked(platform.HotkeyRecord),
+		Claude: g.claudeStatesLocked()}
 }
 
 // launcherKeyLocked is the chosen preset, "" (automatic) when shell.json names none of this OS's (a file copied

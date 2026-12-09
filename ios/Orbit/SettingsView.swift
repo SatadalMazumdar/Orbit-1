@@ -15,7 +15,8 @@ struct SettingsView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var showPermissions = false
-    @AppStorage("homeStyle") private var homeStyle: HomeGlance.Style = .simple
+    @State private var showCustomise = false
+    @AppStorage(HomeLayout.key) private var homeLayout = ""
 
     var body: some View {
         NavigationStack {
@@ -35,8 +36,14 @@ struct SettingsView: View {
                     }
                 }
                 Section("Home") {
-                    Picker("Home view", selection: $homeStyle) {
-                        ForEach(HomeGlance.Style.allCases) { Text($0.label).tag($0) }
+                    // The same sheet as Customise Home in Home's bar.
+                    Button { showCustomise = true } label: {
+                        HStack {
+                            Text("Home look").foregroundStyle(.primary)
+                            Spacer()
+                            Text(HomePrefs.summary(HomePrefs.read(homeLayout))).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
                     }
                 }
                 HomeNetworkSection(home: store.home)
@@ -85,6 +92,7 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showPermissions) { PermissionsView(firstRun: false) }
+            .sheet(isPresented: $showCustomise) { HomeCustomise() }
         }
     }
 }

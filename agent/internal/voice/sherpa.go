@@ -93,8 +93,13 @@ const whisperLongest = Rate * 28
 
 // whisperTokens is the most words-and-punctuation pieces a Whisper reading may have per second of audio (the stream
 // option max_tokens_per_second): the library's 6 cut "you can jiggery-pokery it around and make it work" (3.2 s) short
-// of its last word on Windows; it only bounds a reading that loops on a phrase.
-const whisperTokens = "12"
+// of its last word on Windows; it only bounds a reading that loops on a phrase. Hindi takes several pieces a word in
+// Whisper's vocabulary (Devanagari is split into bytes): 12 cut a 5 s Hindi sentence after two thirds of it, so a
+// reading in Hindi and English has whisperTokensHindi (measured: up to about 18 a second for fast Hindi speech).
+const (
+	whisperTokens      = "12"
+	whisperTokensHindi = "32"
+)
 
 // vadConfig is SherpaOnnxVadModelConfig (88 bytes).
 type vadConfig struct {
@@ -135,6 +140,7 @@ type Engine struct {
 	vad     string // the voice detector's model file ("" = none: a model of the catalogue other than the light one)
 	longest int    // the most it reads at once (0 = any length)
 	whisper bool
+	hindi   bool // a multilingual Whisper: it can read Hindi (TranscribeLang)
 }
 
 // Load loads the runtime and the speech model (under a second; about 250 MB of memory).
@@ -160,7 +166,7 @@ func LoadModel(runtimeDir string, m Model, folder string) (*Engine, error) {
 		e, err := load(runtimeDir, "", m.threads, map[uintptr]string{recWhisperEncoder: f(0), recWhisperDecoder: f(1),
 			recTokens: f(2), recWhisperLanguage: "en", recWhisperTask: "transcribe"})
 		if e != nil {
-			e.longest, e.whisper = whisperLongest, true
+			e.longest, e.whisper, e.hindi = whisperLongest, true, m.Hindi
 		}
 		return e, err
 	}
@@ -205,6 +211,14 @@ func load(runtimeDir, vad string, threads int32, set map[uintptr]string) (*Engin
 // Transcribe writes down the speech in samples (16 kHz mono, -1..1): about 25 ms for a second of speech with the
 // light model. A clip longer than the model reads at once is read in equal pieces, joined.
 func (e *Engine) Transcribe(samples []float32) (string, error) {
+	return e.TranscribeLang(samples, LangEnglish)
+}
+
+// TranscribeLang is Transcribe in the languages lang (LangEnglish or LangHindiEnglish). With LangHindiEnglish a model
+// that can read Hindi (Model.Hindi) tells for each clip whether it is English or Hindi, and only those two: Whisper
+// picks the language from the clip's start and writes it all in that one (Hindi in Devanagari, the English words in it
+// as Whisper heard them, usually in Latin letters), never in a third. Any other model reads English as before.
+func (e *Engine) TranscribeLang(samples []float32, lang string) (string, error) {
 	if len(samples) == 0 {
 		return "", nil
 	}
@@ -213,13 +227,14 @@ func (e *Engine) Transcribe(samples []float32) (string, error) {
 	if e.rec == 0 {
 		return "", errors.New("the speech model is closed")
 	}
+	hindi := e.hindi && lang == LangHindiEnglish
 	if e.longest == 0 || len(samples) <= e.longest {
-		return e.read(samples)
+		return e.read(samples, hindi, nil)
 	}
 	n := (len(samples) + e.longest - 1) / e.longest
 	var parts []string
 	for i := range n {
-		t, err := e.read(samples[i*len(samples)/n : (i+1)*len(samples)/n])
+		t, err := e.read(samples[i*len(samples)/n:(i+1)*len(samples)/n], hindi, nil)
 		if err != nil {
 			return "", err
 		}
@@ -230,19 +245,46 @@ func (e *Engine) Transcribe(samples []float32) (string, error) {
 	return strings.Join(parts, " "), nil
 }
 
-// read reads one clip (e.mu held).
-func (e *Engine) read(samples []float32) (string, error) {
+// TranscribeWords is Transcribe with where each word starts (the light model; a Whisper gives no words). A clip
+// longer than the model reads at once has no words either.
+func (e *Engine) TranscribeWords(samples []float32) (string, []WordAt, error) {
+	if len(samples) == 0 {
+		return "", nil, nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.rec == 0 {
+		return "", nil, errors.New("the speech model is closed")
+	}
+	if e.longest > 0 && len(samples) > e.longest {
+		t, err := e.read(samples, false, nil)
+		return t, nil, err
+	}
+	var words []WordAt
+	t, err := e.read(samples, false, &words)
+	return t, words, err
+}
+
+// read reads one clip (e.mu held); hindi: in English or Hindi, whichever the clip is (a Whisper that can); words, if
+// set, gets the words and where each starts.
+func (e *Engine) read(samples []float32, hindi bool, words *[]WordAt) (string, error) {
 	st := call("SherpaOnnxCreateOfflineStream", e.rec)
 	if st == 0 {
 		return "", errors.New("the speech model failed")
 	}
 	defer call("SherpaOnnxDestroyOfflineStream", st)
 	if e.whisper {
-		key, _ := cstr("max_tokens_per_second")
-		val, _ := cstr(whisperTokens)
-		call("SherpaOnnxOfflineStreamSetOption", st, uintptr(unsafe.Pointer(key)), uintptr(unsafe.Pointer(val)))
-		runtime.KeepAlive(key)
-		runtime.KeepAlive(val)
+		tokens := whisperTokens
+		if hindi {
+			tokens = whisperTokensHindi
+		}
+		for _, o := range append([][2]string{{"max_tokens_per_second", tokens}}, whisperLanguage(hindi)...) {
+			key, _ := cstr(o[0])
+			val, _ := cstr(o[1])
+			call("SherpaOnnxOfflineStreamSetOption", st, uintptr(unsafe.Pointer(key)), uintptr(unsafe.Pointer(val)))
+			runtime.KeepAlive(key)
+			runtime.KeepAlive(val)
+		}
 	}
 	call("SherpaOnnxAcceptWaveformOffline", st, Rate, uintptr(unsafe.Pointer(&samples[0])), uintptr(len(samples)))
 	runtime.KeepAlive(samples)
@@ -252,11 +294,38 @@ func (e *Engine) read(samples []float32) (string, error) {
 		return "", errors.New("the speech model failed")
 	}
 	defer call("SherpaOnnxDestroyOfflineRecognizerResult", res)
+	if words != nil && !e.whisper {
+		*words = resultWords(res)
+	}
 	text := *(**byte)(at(res, 0)) // SherpaOnnxOfflineRecognizerResult.text
 	if text == nil {
 		return "", nil
 	}
 	return strings.TrimSpace(goString(text)), nil
+}
+
+// resultWords are a result's words and where each starts, from its pieces (SherpaOnnxOfflineRecognizerResult's
+// timestamps at 8, count at 16, tokens_arr at 32; a piece that starts with a space starts a word).
+func resultWords(res uintptr) []WordAt {
+	n := int(*(*int32)(at(res, 16)))
+	times, toks := *(*unsafe.Pointer)(at(res, 8)), *(*unsafe.Pointer)(at(res, 32))
+	if n <= 0 || times == nil || toks == nil {
+		return nil
+	}
+	var out []WordAt
+	for i := range n {
+		p := *(**byte)(unsafe.Add(toks, i*int(unsafe.Sizeof(uintptr(0)))))
+		if p == nil {
+			continue
+		}
+		tok := goString(p)
+		sec := *(*float32)(unsafe.Add(times, i*4))
+		if len(out) == 0 || strings.HasPrefix(tok, " ") {
+			out = append(out, WordAt{At: int(sec * Rate)})
+		}
+		out[len(out)-1].Text += strings.TrimSpace(tok)
+	}
+	return out
 }
 
 // Close frees the model (after its detectors).

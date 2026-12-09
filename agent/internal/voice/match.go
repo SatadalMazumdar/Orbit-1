@@ -192,6 +192,19 @@ func Ask(text string, aliases []string) (question string, ok bool) {
 // askSplit is Ask; !wake: the wake word may be missing ("ask Claude …" after "Orbit" alone).
 func askSplit(text string, aliases []string, wake bool) (string, bool) {
 	sp, f := wordSpans(text)
+	i, ok := askIndex(f, aliases, wake)
+	switch {
+	case !ok:
+		return "", false
+	case i >= len(f):
+		return "", true
+	}
+	return strings.TrimSpace(text[sp[i][0]:]), true
+}
+
+// askIndex is where the question starts in the words f (len(f): nothing followed the prefix yet); ok: f starts with
+// the ask prefix (askSplit).
+func askIndex(f []string, aliases []string, wake bool) (int, bool) {
 	i := 0
 	for i < len(f) && i < maxLead && isLead(f[i]) {
 		i++
@@ -199,7 +212,7 @@ func askSplit(text string, aliases []string, wake bool) (string, bool) {
 	n := wakeAt(f, i, aliases)
 	switch {
 	case n == 0 && wake:
-		return "", false
+		return 0, false
 	case n == 0:
 		i = 0
 	}
@@ -207,22 +220,27 @@ func askSplit(text string, aliases []string, wake bool) (string, bool) {
 	}
 	k := askWords(f, i)
 	if k == 0 {
-		return "", false
+		return 0, false
 	}
-	if i += k; i >= len(f) {
-		return "", true
-	}
-	return strings.TrimSpace(text[sp[i][0]:]), true
+	return min(i+k, len(f)), true
 }
 
 // askRest is the question in a reading of a stretch whose earlier readings had the ask prefix but this one lost
 // it (the model wobbles): what follows a word like "Claude" among the first few, else what follows the wake word,
 // else all of it.
 func askRest(text string, aliases []string) string {
-	if q, ok := askSplit(text, aliases, false); ok {
-		return q
-	}
 	sp, f := wordSpans(text)
+	if i := askRestIndex(f, aliases); i < len(f) {
+		return strings.TrimSpace(text[sp[i][0]:])
+	}
+	return ""
+}
+
+// askRestIndex is where askRest's question starts in the words f (len(f): none).
+func askRestIndex(f []string, aliases []string) int {
+	if i, ok := askIndex(f, aliases, false); ok {
+		return i
+	}
 	i := 0
 	for i < len(f) && i < maxLead && isLead(f[i]) {
 		i++
@@ -238,8 +256,5 @@ func askRest(text string, aliases []string) string {
 			break
 		}
 	}
-	if i >= len(f) {
-		return ""
-	}
-	return strings.TrimSpace(text[sp[i][0]:])
+	return min(i, len(f))
 }

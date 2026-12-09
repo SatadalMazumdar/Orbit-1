@@ -398,7 +398,7 @@ var (
 	headingRe = regexp.MustCompile(`(?m)^#\s+(.+?)\s*#*\s*$`)
 	tagRe     = regexp.MustCompile(`(?:^|[\s(,;])#([\p{L}\p{N}_][\p{L}\p{N}_/-]*)`)
 	wikiRe    = regexp.MustCompile(`!?\[\[([^\[\]|#\n]*)(#[^\[\]|\n]*)?(?:\|([^\[\]\n]*))?\]\]`)
-	mdLinkRe  = regexp.MustCompile(`!?\[[^\]\n]*\]\(<?([^)>\s]+)>?(?:\s+"[^"]*")?\)`)
+	mdLinkRe  = regexp.MustCompile(`!?\[[^\]\n]*\]\(\s*(?:<([^<>\n]+)>|([^)\s<>]+))(?:\s+"[^"]*")?\s*\)`) // (path) or (<path with spaces>)
 )
 
 // stripCode blanks fenced code blocks and inline code so tags and links inside them aren't read.
@@ -517,7 +517,7 @@ func noteLinks(body string) []string {
 		add(m[1])
 	}
 	for _, m := range mdLinkRe.FindAllStringSubmatch(body, -1) {
-		t := m[1]
+		t := m[1] + m[2]
 		if strings.Contains(t, "://") || strings.HasPrefix(t, "mailto:") || strings.HasPrefix(t, "#") {
 			continue
 		}

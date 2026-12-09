@@ -163,3 +163,62 @@ func TestUserLine(t *testing.T) {
 		t.Fatalf("%+v %v", v, err)
 	}
 }
+
+// A meeting's session: its MCP file and its servers' tools, each allowed by name, never all of them.
+func TestArgsMCP(t *testing.T) {
+	cfg := filepath.Join(filepath.Dir(absPrompt), "meeting", "mcp.json")
+	o := Options{Exe: `C:\claude.exe`, Dir: `C:\Users\A`, Prompt: absPrompt, NoWeb: true, Model: "opus", MCPConfig: cfg,
+		MCPServers: []string{MeetingServer, "github"}}
+	a, err := Args(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := strings.Join(a, " ")
+	for _, want := range []string{"--tools " + ReadTools + " ", "--allowedTools " + ReadTools + ",mcp__orbit-meeting,mcp__github ",
+		"--strict-mcp-config", "--mcp-config " + cfg, "--model opus", "--permission-mode dontAsk"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("no %q in %s", want, line)
+		}
+	}
+	for _, bad := range [][]string{{"mcp__*"}, {"a b"}, {""}, {"x,Bash"}, {"github__*"}} {
+		o.MCPServers = bad
+		if _, err := Args(o); err == nil {
+			t.Errorf("%q passed", bad)
+		}
+	}
+	o.MCPServers, o.MCPConfig = []string{"github"}, ""
+	if _, err := Args(o); err == nil {
+		t.Error("servers without their file")
+	}
+	o.MCPConfig = "mcp.json"
+	if _, err := Args(o); err == nil {
+		t.Error("a relative MCP file")
+	}
+}
+
+// Interrupting a turn: the control request, and Claude Code's answer to it (captured from 2.1.337).
+func TestInterrupt(t *testing.T) {
+	var v struct {
+		Type      string `json:"type"`
+		RequestID string `json:"request_id"`
+		Request   struct {
+			Subtype string `json:"subtype"`
+		} `json:"request"`
+	}
+	b := InterruptLine("orbit-3")
+	if err := json.Unmarshal(b, &v); err != nil || b[len(b)-1] != '\n' || v.Type != "control_request" || v.RequestID != "orbit-3" ||
+		v.Request.Subtype != "interrupt" {
+		t.Fatalf("%s: %+v %v", b, v, err)
+	}
+	l, err := Parse([]byte(`{"type":"control_response","response":{"subtype":"success","request_id":"orbit-3","response":{"still_queued":[]}}}`))
+	if err != nil || l.Kind != Control || l.Request != "orbit-3" {
+		t.Fatalf("%+v %v", l, err)
+	}
+	l, err = Parse([]byte(`{"type":"result","subtype":"error_during_execution","duration_ms":0,"is_error":true,"stop_reason":null,"session_id":"9871c43c-9780-4cdc-b55c-b57631e26577"}`))
+	if err != nil || l.Kind != Result || !l.Result.IsError || l.Result.Subtype != "error_during_execution" {
+		t.Fatalf("%+v %v", l, err)
+	}
+	if ToolStatus("mcp__orbit-meeting__transcript") != "Looking at the meeting…" || ToolStatus("mcp__github__search") != "Working…" {
+		t.Fatal("ToolStatus")
+	}
+}

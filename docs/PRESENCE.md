@@ -6,7 +6,7 @@ away. This file describes how Orbit decides.
 ## 1. Signals
 
 - **Input.** This PC's last keyboard or mouse input (`UserIdle`).
-- **Benchmark.** The user records it once with Settings → Notes → *At my PC or away* → *Put phone next to PC*, or
+- **Benchmark.** The user records it once with Settings → AI agents → *At my PC or away* → *Put phone next to PC*, or
   an agent records it with MCP `calibrate_presence`. The island shows "Put your phone next to your PC". The PC
   sends `presence_probe {id, pc, pcName, samples: 20}` to every paired phone. Each phone measures its Wi-Fi RSSI
   (dBm) once a second, notes its access point (BSSID, which needs location), and checks Bluetooth reach. It answers
