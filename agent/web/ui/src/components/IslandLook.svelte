@@ -156,8 +156,8 @@
       {@render choiceRow('tiles', 'Shortcut style', mac ? 'Tiles are on Windows only for now.' : '',
         c.shortcutStyle.map((o) => ({ id: o.id === 'tiles', name: o.name, desc: o.desc, scene: open(withChoice({ ...look, shortcutsAt: 'in' }, 'tiles', o.id === 'tiles')) })))}
     {/if}
-    <div class="row" id="s-i-status"><span class="grow">Status beside the island<small>{#if mac}On Windows only; on a Mac it stays in the island.{:else}Listening, recording and Claude as small icons on the island’s right. Off, they show in the island.{/if}</small></span>
-      <button type="button" class="switch" role="switch" aria-checked={isl.floatStatus} aria-label="Status beside the island" onclick={() => set({ floatStatus: !isl.floatStatus }, isl.floatStatus ? 'Status in the island' : 'Status beside the island')}></button></div>
+    <div class="row" id="s-i-status"><span class="grow">Status on the right<small>{#if mac}On Windows only; on a Mac it stays in the island.{:else}Closed, dots in the bar show what Orbit is doing; open, icons beside it hold their controls. Off, they show in the island.{/if}</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={isl.floatStatus} aria-label="Status on the right" onclick={() => set({ floatStatus: !isl.floatStatus }, isl.floatStatus ? 'Status in the island' : 'Status on the right')}></button></div>
     <div class="row" id="s-i-answers"><span class="grow">Answers stay<small>How long Claude’s answers stay on the island. Pointing at one holds it; clicking it keeps it.</small></span>
       <div class="seg" role="radiogroup" aria-label="Answers stay">
         {#each ANSWER_STAYS as [k, l] (k)}

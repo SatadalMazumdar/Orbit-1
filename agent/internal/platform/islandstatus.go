@@ -9,9 +9,10 @@ import (
 	"time"
 )
 
-// The status pill (island.floatStatus, docs/SYNC.md 2a, PROTOCOL 49.19): what is on — voice listening, a meeting
-// listened to or recorded, Claude thinking or writing — as icons in a small pill that floats beside the island on its
-// right, the mirror of the floating shortcuts on its left. Things that stay true for as long as they last are no
+// Status on the right (island.floatStatus, docs/SYNC.md 2a, PROTOCOL 49.19): what is on — voice listening, a meeting
+// listened to or recorded, Claude thinking or writing, a dictation — shows on the island's right: closed, as one sign
+// of four dots at the bar's right end (islanddots.go); open, as icons in a small pill beside it, the mirror of the
+// floating shortcuts on its left. Things that stay true for as long as they last are no
 // longer cards pinned on top of the open island's list; the island itself keeps the content (the words being said,
 // "Did you mean…?", Claude's answer, a finished meeting's card).
 //
@@ -30,6 +31,8 @@ type IslandStatus struct {
 	Words  string    // what pointing at it says ("Recording the meeting"); the time since is added
 	Card   string    // the controls a click opens: a Quiet card's ID ("" = it opens the island)
 	Panel  bool      // a click opens the dictation panel beside the pill instead (islanddict.go)
+	Pop    bool      // a click opens Card in a small panel under the pill instead of at the top of the island
+	Sign   string    // the closed island's sign inside its bar (SignHear …; islanddots.go); "" = none while closed
 }
 
 // IslandStatusSupported: this OS draws the status pill (set by the Windows island). Where it is false the agent
@@ -60,7 +63,8 @@ func currentIslandStatus() []IslandStatus {
 	return slices.Clone(islandStatus.list)
 }
 
-// statusBeside: the status pill shows (island.floatStatus with the bar: the Hidden rest keeps today's timer pill).
+// statusBeside: status shows on the island's right (island.floatStatus with the bar: the Hidden rest keeps today's
+// timer pill): the pill beside the open island, the sign inside the closed bar (islanddots.go).
 func statusBeside(p IslandPrefs) bool { return p.FloatSt && p.Bar && IslandStatusSupported }
 
 // The voice card's ID and its words while hearing (server voiceCardID / voiceListening): the status pill's mic is
@@ -68,18 +72,20 @@ func statusBeside(p IslandPrefs) bool { return p.FloatSt && p.Bar && IslandStatu
 const statusVoiceID = "voice"
 
 // statusWith is list with what the island's own cards say: a voice card (CardStyleVoice) in the live colour means
-// Orbit hears someone now (a command after “Orbit”, or the shortcut), so the mic is lively (one is added when none is
-// on: an idle microphone isn't shown).
+// Orbit hears someone now (a command after “Orbit”, or the shortcut), so voice commands' mic is lively and the closed
+// bar's dots bounce (SignHear); one is added when voice commands show none.
 func statusWith(list []IslandStatus, voice *IslandCard) []IslandStatus {
 	if voice == nil || !cardVoice(*voice) || voice.Accent != "live" {
 		return list
 	}
 	out := slices.Clone(list)
-	if i := slices.IndexFunc(out, func(s IslandStatus) bool { return s.Icon == "mic" }); i >= 0 {
-		out[i].Live = true
+	hear := IslandStatus{ID: statusVoiceID, Icon: "mic", Accent: "live", Live: true, Words: "Hearing you", Sign: SignHear}
+	if i := slices.IndexFunc(out, func(s IslandStatus) bool { return s.ID == statusVoiceID }); i >= 0 {
+		hear.Card, hear.Pop = out[i].Card, out[i].Pop // its controls stay where they were
+		out[i] = hear
 		return out
 	}
-	return append(out, IslandStatus{ID: statusVoiceID, Icon: "mic", Accent: "live", Live: true, Words: "Hearing you"})
+	return append(out, hear)
 }
 
 // statusClock is the time since a status started, as the pill shows it: "0:42", "12:04", "1:02:03".
@@ -152,13 +158,14 @@ func statusShape(text string, digitW, colonW int32) (cells []int32, w int32) {
 }
 
 // statusCards are the cards the open island lists with the status pill on: a quiet controls card that an icon opens
-// is left out (its icon is its place now) unless that icon was clicked (open, its ID).
+// is left out (its icon is its place now) unless that icon was clicked (open, its ID) and shows it at the top of the
+// island; one shown in a panel of its own (Pop: voice commands') never comes back into the list.
 func statusCards(cards []IslandCard, list []IslandStatus, open string) []IslandCard {
 	if len(list) == 0 {
 		return cards
 	}
 	owned := func(c IslandCard) bool {
-		return c.Quiet && c.ID != open && slices.ContainsFunc(list, func(s IslandStatus) bool { return s.Card == c.ID })
+		return c.Quiet && slices.ContainsFunc(list, func(s IslandStatus) bool { return s.Card == c.ID && (s.Pop || c.ID != open) })
 	}
 	if !slices.ContainsFunc(cards, owned) {
 		return cards

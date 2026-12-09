@@ -29,7 +29,7 @@ func TestIslandDictFix(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sign := IslandStatus{ID: "dictate", Icon: "check", Accent: "live", Words: "Typed: click to fix", Panel: true}
+	sign := IslandStatus{ID: "dictate", Icon: "check", Accent: "live", Words: "Typed: click to fix", Panel: true, Sign: SignDone}
 	typed := []IslandDictTyped{{ID: 1, Text: "We moved the ignite app to cube netties last week. "},
 		{ID: 2, Text: "It sits on V Senine and has about two million people, most of them in the old town by the river. "}}
 	fixed := []IslandDictTyped{typed[0], {ID: 2, Text: "It sits on the Seine and has about two million people. ", Fixed: true}}
@@ -43,7 +43,7 @@ func TestIslandDictFix(t *testing.T) {
 	render := func(name string, p IslandDictPanel, layout string, ph islandPhase, dark bool) {
 		t.Helper()
 		dp.p, dp.on, dp.open = &p, func(a string) { acts = append(acts, a) }, true
-		stp.list = []IslandStatus{sign}
+		statusSet([]IslandStatus{sign})
 		f := lookRender(lookShot{look: lookOf(layout), dpi: 96, dark: dark, phase: ph, song: true, sc: "beside"})
 		if dp.r.Right <= dp.r.Left {
 			t.Fatalf("%s: no panel", name)

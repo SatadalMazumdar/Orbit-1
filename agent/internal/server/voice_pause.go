@@ -42,6 +42,7 @@ const (
 	meetCtlCardID  = "voice-meeting-controls" // a meeting: Pause / Resume, Stop, and Copy or Record
 	recCopiedFor   = 2 * time.Second          // Copy says "Copied" this long
 	meetPauseWho   = "Orbit"                  // who says in the transcript that the meeting was paused
+	voiceWaiting   = "Listening for “Orbit”"  // voice commands wait for their word (the controls, the pill's mic)
 )
 
 // The steady pills while paused: amber with the pause sign, where listening is a green mic and recording a red dot.
@@ -335,7 +336,7 @@ func (v *voiceState) voiceListens() bool {
 // voiceControls is voice commands' card: Pause or Resume, and Turn off.
 func (v *voiceState) voiceControls() {
 	c := platform.IslandCard{ID: voiceCtlCardID, Kind: "info", Icon: "mic", Title: "Voice commands",
-		Text: "Listening for “Orbit”", Accent: "live", Quiet: true,
+		Text: voiceWaiting, Accent: "live", Quiet: true,
 		Buttons: []platform.IslandButton{{ID: "pause", Label: "Pause"}, {ID: "off", Label: "Turn off"}}}
 	if v.voiceHeld() {
 		c.Icon, c.Text, c.Accent = "pause", "Paused: the microphone is off", "warn"

@@ -4910,10 +4910,11 @@ hm, hmmm; a full stop or question mark on one goes to the word before) go; one s
 capital (scripts without capitals stay); a space after the last word; the model's punctuation and line breaks as they
 are; no word changed, no AI pass.
 
-**The island.** The island doesn't open or change for a dictation, held or hands-free. The status pill (49.19) shows
-its sign: the microphone, lively (its ripple), while one is spoken ("Dictating"); a pencil, steady, while texts are
-read or wait to be typed ("Writing what you said"). A click on the sign opens the **dictation panel**, hanging from the
-pill on the island's right (`platform.IslandDictPanel`, `islanddict*.go`): the texts still waiting to be typed, dimmer,
+**The island.** The island doesn't open or change for a dictation, held or hands-free. Its sign (49.19) shows on
+its right: closed, four dots in the bar that bounce with the voice while one is spoken ("Dictating") and run in a
+steady wave while texts are read or wait to be typed ("Writing what you said"); open, the status pill's microphone,
+lively (its ripple), or its pencil, steady. A click on the sign opens the **dictation panel**, hanging from the
+pill on the island's right, or with the island closed under the bar's right end (`platform.IslandDictPanel`, `islanddict*.go`): the texts still waiting to be typed, dimmer,
 in order, then everything said so far in the dictation being spoken, wrapped, growing to 8 lines and then showing the
 newest; **Stop** and **Cancel** in hands-free; a chip with the language in use ("English" / "Hindi + English"; shown
 only when the chosen model can read Hindi) that switches it for the next dictations and saves `language`. It never
@@ -4966,7 +4967,7 @@ hotwords, Parakeet (a transducer) would need modified beam search and its BPE vo
 the Whisper binding takes no prompt.
 
 **Fix in the panel.** Typed dictations stay in the dictation panel for 10 minutes, the last five, newest last (memory
-only); after one is typed the status pill shows a check, "Typed: click to fix", for 20 s, so the panel can be opened.
+only); after one is typed the sign shows a check ("Typed: click to fix"; closed, the dots settle into one) for 20 s, so the panel can be opened.
 The panel shows the newest three, each its last two lines ("… " before them when cut) and **Fix** (and **Copy** once
 fixed). Fix makes that text editable in the panel: only then does the island take the keyboard
 (`SetForegroundWindow`, the island's window is otherwise `WS_EX_NOACTIVATE`); the caret, ←/→, Ctrl+←/→, Home/End,
@@ -5016,7 +5017,7 @@ above, with or without voice commands…", the two pickers, *Speech model for di
 dictations can read Hindi; else the line "Hindi needs … to read dictations. Until then, they’re read in English."), the
 cleanup and *Your words*.
 
-### 49.19 Nothing stays on the island for good; status beside it
+### 49.19 Nothing stays on the island for good; status on its right
 
 **Reading time.** An answer from Claude (a question by voice, in a meeting, from the hotkey or a shortcut, in Quick
 search) stays **6 s + 0.35 s a word**, at least **10 s**, at most **2 min**, counted from its last word (a streamed
@@ -5034,8 +5035,8 @@ to what it showed (the recording, the music, the time) with its usual motion. Th
 
 | State | What ends it | At the latest |
 |---|---|---|
-| Waiting for a command (voice listens) | true all day: nothing shown | — |
-| A dictation spoken / being written | its stop / its text typed: the status pill's sign, not a card (49.18) | 5 min a dictation |
+| Waiting for a command (voice listens) | true all day: nothing on the closed island; the mic in the open island's pill | — |
+| A dictation spoken / being written | its stop / its text typed: the closed bar's dots or the pill's icon, not a card (49.18) | 5 min a dictation |
 | Words being heard (voice card, live) | the words stop coming | 3 s after the last word |
 | A command's result ("Paused", "Didn't catch …") | its time | 1.6 s |
 | "Did you mean…?" | a choice, ×, its time | 15 s |
@@ -5050,7 +5051,7 @@ to what it showed (the recording, the music, the time) with its usual motion. Th
 | A meeting's message ("Meeting: listening", "Meeting ended") | its time | 3 s (an error 4 s) |
 | "Meeting detected" (a call starts one) | Cancel, its time | 20 s; asking first 15 s |
 | "Record this meeting?" | an answer, the meeting ending, its time | 1 min |
-| A meeting listened to / recorded / paused | true while it lasts: the status pill's icon, not a card | — |
+| A meeting listened to / recorded / paused | true while it lasts: the closed bar's dot and time or the pill's icon, not a card | — |
 | Notes being written | no card (the meeting's row in Settings says so) | — |
 | Notes saved / couldn't be written | Open, its time | 1 min |
 
@@ -5063,37 +5064,85 @@ on the island after the island was turned off, snoozed or its window gone (an an
 leave waited for good). The quick launcher's hotkey over an answer, an answer arriving while the launcher is open,
 a second question, the meeting ending, voice paused and gaming mode with an answer up each end on their own time.
 
-**The status pill** (Windows; `island.floatStatus`, on by default, Settings → Island → *Status beside the island*):
-what is on floats as icons in a small pill beside the island on its **right**, the mirror of the floating shortcuts
-on its left — open, the same height, padding, gap, material and shadow, level with them; tucked away, as high as the
-small island beside it — in every layout and whether the island is open or tucked away. One icon per thing that is
-on:
+**Status on the right** (Windows; `island.floatStatus`, on by default, Settings → Island → *Status on the right*).
+Where what Orbit is doing shows depends on the island:
+
+| Island | Where status shows |
+|---|---|
+| Closed (tucked away) | inside its bar, at the right end: one sign of four small dots. Nothing floats beside it |
+| Open | the status pill beside it on its right, with voice commands' controls in a panel under their mic |
+
+**The closed island's sign.** One sign at a time; the highest in this order shows (`IslandStatus.Sign`):
+
+| Order | What is happening | The four dots | Colour |
+|---|---|---|---|
+| 1 | Hearing you: a dictation spoken (49.18); a command after "Orbit" or the shortcut's voice (the island's live voice card) | bounce with the voice: the microphone's level drives them, so silence is nearly still and speech moves them | live |
+| 2 | A dictation's text being read, cleaned up or waiting to be typed | a steady wave running left to right (1.25 s) | the text's |
+| 3 | Just typed, Fix on offer (20 s) | they settle into a check (0.55 s), then go with it | live |
+| 4 | Claude thinking or writing an answer | the same wave | the island's accent (the answer card's) |
+| 5 | A meeting recorded | a red dot that breathes (2.6 s), then the meeting's time in the bar's small digits | bad |
+| 6 | A meeting listened to, not recorded | the same in the live colour | live |
+| 7 | Voice commands paused, or a meeting paused | four hollow dots, still | warn |
+| — | Voice commands merely waiting for "Orbit" | nothing | — |
+
+During a meeting, when something above it happens, the dots take over and the meeting's dot (red, live, or hollow
+when paused) stays as the first of them, so a recording is never hidden; the bar keeps the width of the dot and the
+time for as long as the meeting is heard, so nothing moves when the dots take over. The sign lives in every closed
+shape: the slim bar with what plays (Minimal: after the battery ring), the time's bar, the battery ring's small
+round (Classic, Compact: the round grows by the dots, one shape, never a second pill), the compact pill, the timer
+pill; the line or the rest pill with nothing else becomes a small round holding just the sign. While a sign is on the
+shape is wider by its room and eases out and back with the island's morph; the dots fade in and out over 0.28 s.
+The voice pill (a command's words being heard) keeps its own lively mic and shows no sign. The dots move at the
+display's frame rate (a frame every 16 ms) while they move, 18 ms while only the meeting's dot breathes, and not at
+all once settled; with Windows' *Show animations* off they are still and differ by fill and colour alone. The level
+is the RMS of the audio being heard (`platform.SetIslandLevel`, -52 dBFS to -16 dBFS as 0 to 1, attack 50 ms,
+release 250 ms), fed only while a dictation listens or a command's words show; it is a number in memory, never kept
+or sent. Pointing at the sign says what it is in a small tip under the bar's right end ("Dictating", "Writing what
+you said", "Recording the meeting, 12:04", "Claude is thinking…"; with a meeting under something else both, "Dictating
+· Recording the meeting, 12:04") and the island stays tucked away. A click on it while a dictation is on or Fix is on
+offer opens the dictation panel (49.18), hanging under the bar's right end; on any other sign it opens the island
+with that thing's controls on top (6 s), or for voice commands paused their panel. Anywhere else on the bar the
+island opens as before.
+
+**The status pill** (open island only): icons in a small pill beside the open island on its **right**, the mirror
+of the floating shortcuts on its left — the same height, padding, gap, material and shadow, level with them. It
+comes and goes with the island's own open and close (it fades with the content in the morph). One icon per thing
+that is on:
 
 | Icon | When | Pointing at it says | A click opens |
 |---|---|---|---|
-| mic, with a ripple (live) | Orbit hears a command meant for it (after "Orbit", or the shortcut): the island's live voice card | "Hearing you" | the island |
-| mic crossed out (amber) | voice commands paused | "Voice commands are paused" | `voice-controls` |
+| mic (live colour, steady) | voice commands wait for "Orbit" | "Listening for “Orbit”" | voice commands' panel |
+| mic, with a ripple (live) | Orbit hears a command meant for it (after "Orbit", or the shortcut): the island's live voice card | "Hearing you" | voice commands' panel |
+| mic crossed out (amber) | voice commands paused | "Voice commands are paused" | voice commands' panel |
 | mic, with a ripple (live) | a dictation is spoken (49.18) | "Dictating" | the dictation panel |
 | pencil (live colour, steady) | dictations are read or wait to be typed | "Writing what you said" | the dictation panel |
+| check | a dictation typed a moment ago | "Typed: click to fix" | the dictation panel (Fix) |
 | mic (green) and the time | a meeting is listened to | "Listening to the meeting, 12:04" | `voice-meeting-controls` (Pause / Resume, Stop, Record) |
 | red dot and the time | a meeting is recorded | "Recording the meeting, 12:04" | `voice-meeting-controls` (… Copy) |
 | pause (amber) | the meeting is paused | "Meeting paused" / "Recording paused" | `voice-meeting-controls` |
 | Claude's (the answer card's) mark, with a ripple | Claude thinks or writes | "Claude is thinking…", what it does, "Claude is answering" | the answer card, if any |
 
-Voice commands merely waiting for "Orbit" show nothing (it is true all day, so it says nothing); their controls
-(`voice-controls`: Pause, Turn off) are where they were before the pill: the quiet card at the end of the open island's
-list. With nothing on, or only that, there is no pill.
+**Voice commands' panel.** Their controls (`voice-controls`: "Listening for “Orbit”" or "Paused: the microphone is
+off", with Pause / Resume and Turn off, 49.12) are no longer a row in the open island's list: a click on their mic
+opens them in a small panel hanging under the pill (`IslandStatus.Pop`), built like the dictation panel (its
+material, radius, shadow and buttons). Its buttons answer the same quiet card, so they do exactly what the row did;
+it stays open across Pause and Resume and closes on a second click on the mic, a click anywhere else, the island
+closing, or voice commands turned off. With a meeting on, voice commands have no icon (the meeting's controls are
+the ones that apply), as before.
+
 The time is the meeting's (`m:ss`, `h:mm:ss`), its digits each in a cell as wide as the widest so nothing shifts.
 The words show at the pill's far end while the mouse is on an icon. A click shows that icon's controls (the quiet
-cards of 49.12, unchanged) at the top of the open island, opening it for 6 s when it was tucked away. With the pill
-on those quiet cards are no longer listed on top of the open island, the timer pill no longer carries the meeting's
-steady sign (it shows timers again), and "Claude is thinking…" is no longer a voice pill in the island; what stays
-in the island is content: the words being said, "Did you mean…?", Claude's answer, a finished meeting's card. With
-nothing on there is no pill. It never takes the focus (it is drawn into the island's own window); at a screen's
-right edge it goes left of the island (outside the floating shortcuts when they are there too), as their rule would
-put it, mirrored. Off, with the island's bar off (the Hidden rest), and on a Mac, the island shows them as before.
-Code: `agent/internal/platform/islandstatus.go`, `islandstatus_windows.go`, `agent/internal/server/island_status.go`,
-`voice_claude_stay.go`.
+cards of 49.12, unchanged) at the top of the open island. With the switch on those quiet cards are no longer listed
+in the open island, the timer pill no longer carries the meeting's steady sign (it shows timers again), and "Claude is
+thinking…" is no longer a voice pill in the island; what stays in the island is content: the words being said, "Did
+you mean…?", Claude's answer, a finished meeting's card. The pill and its panels never take the focus (they are drawn
+into the island's own window); at a screen's right edge they go left of the island (outside the floating shortcuts
+when they are there too), as their rule would put it, mirrored. Off, with the island's bar off (the Hidden rest),
+and on a Mac, the island shows them as before: the timer pill's steady sign, and the quiet cards (voice commands'
+row too) in the open island's list. The Mac keeps that layout; the sign's choice and motion are shared code
+(`islanddots.go`) but only Windows draws them.
+Code: `agent/internal/platform/islandstatus.go`, `islandstatus_windows.go`, `islanddots.go`, `islanddots_windows.go`,
+`islandpop_windows.go`, `agent/internal/server/island_status.go`, `voice_claude_stay.go`.
 
 ### 49.20 The shortcut opens voice, Claude for what Orbit doesn't know, a model for each use
 

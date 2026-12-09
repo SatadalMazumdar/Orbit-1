@@ -76,9 +76,13 @@ What changed in each Orbit release. The same highlights show in the apps under *
   send notifications, add commands to the launcher and the palette (voice finds them too), and hear what you click.
   Orbit runs no extension programs, and extensions only reach Orbit from this PC. Build one in five minutes with
   curl, Python or Node: docs/EXTENSIONS.md.
-- **Status beside the island (Windows).** What is on floats as icons on the island's right, the mirror of the
-  shortcuts on its left: voice listening or paused, a meeting with its time, Claude thinking. Pointing at one says
-  what it is; a click opens its controls. Settings → Island → Status beside the island (on by default).
+- **Status on the island's right (Windows).** Closed, four small dots at the bar's right end show what Orbit is
+  doing: they bounce with your voice while it hears you, run as a wave while it writes what you said or Claude
+  thinks, settle into a check when a dictation is typed, and a recorded meeting shows a breathing red dot with its
+  time. Merely waiting for “Orbit” shows nothing. Open, the same things float as icons beside the island, the
+  mirror of the shortcuts on its left, and a click opens their controls; voice commands' Pause and Turn off live
+  there, under their microphone, not in the island's list. Pointing at a sign says what it is. Settings → Island →
+  Status on the right (on by default).
 - **Files open inside Orbit Notes.** On the phone, sound plays in a player over the note (seek, 10 s back and
   forward, 1×, 1.5×, 2×), video plays full screen, PDFs show their pages and text files show as text, streamed from
   the PC or kept in a cache that trims itself; other files offer **Open with another app** and **Save to phone**.
@@ -93,8 +97,8 @@ What changed in each Orbit release. The same highlights show in the apps under *
   own commands ask first. Never in a meeting.
 - **Dictations stack, and the island stays shut.** Press again while the last dictation is still being written
   and nothing is lost: each is typed in the order you said it, back to back ones together (up to 5 waiting). While
-  you dictate, held or hands-free, only a microphone beside the island says so (a pencil while it writes); click it
-  to see everything you've said so far in a panel on the right, with **Stop** and **Cancel** hands-free.
+  you dictate, held or hands-free, only the dots in the closed bar say so; click them to see everything you've
+  said so far in a panel on the right, with **Stop** and **Cancel** hands-free.
 - **Dictation's own language.** Settings → Voice → Dictation → Language: *As set for voice*, *English*, or *Hindi
   and English* (with a Whisper model that reads Hindi); the chip in the panel switches it too.
 - **Your words in Dictation.** Dictation learns how you write the words it gets wrong. After a dictation is typed,
@@ -119,8 +123,6 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 - Orbit MCP and extensions share `/api/x/v1` again; Orbit MCP works as before. Extensions saved by 4.2–4.7 load
   again (process extensions, panels and the notes permissions don't come back).
-- The status pill no longer shows a microphone just because voice commands are waiting for “Orbit”: it shows what
-  is happening. Voice commands' Pause and Turn off are back at the end of the open island.
 - The phone no longer saves a file from Notes to Downloads when you tap it: only **Save to phone** does.
 - Claude's answers stay on the island as long as they take to read (6 s and 0.35 s a word, 10 s to 2 min), wait
   while you point at them, and stay until closed after a click on the text. Settings → Island → Answers stay: *As

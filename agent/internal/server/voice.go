@@ -423,6 +423,9 @@ func (v *voiceState) listenOnce(ctx context.Context, eng voiceEngine) error {
 				} else {
 					dictating = false
 					sess.Feed(samples)
+					if !playing && v.hearing() { // a command being heard: its loudness moves the closed island's dots
+						islandLevel(platform.RMS(samples))
+					}
 				}
 				if meet != nil {
 					meet.feedMic(samples, playing)
@@ -432,6 +435,16 @@ func (v *voiceState) listenOnce(ctx context.Context, eng voiceEngine) error {
 		}
 	}
 }
+
+// hearing: the island shows what's being said to Orbit now (its live voice card).
+func (v *voiceState) hearing() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.shown != ""
+}
+
+// islandLevel hands the island the loudness of audio just heard (platform.SetIslandLevel; tests replace it).
+var islandLevel = platform.SetIslandLevel
 
 // voicePacket is a piece of captured audio, and whether Orbit was speaking aloud then.
 type voicePacket struct {

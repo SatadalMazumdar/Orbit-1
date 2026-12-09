@@ -71,7 +71,7 @@ export function dictHint(d: Dictation, r: DictRole): string {
   if (err) return err;
   const id = r === 'hold' ? d.hold : d.toggle;
   if (r === 'hold') return id ? `Hold ${nameOf(d, id)}, speak, and let go: the words are typed where the cursor is.` : 'Hold a shortcut while you speak.';
-  return id ? `Press ${nameOf(d, id)} to start, speak, and press it again to stop. Its sign beside the island has Stop and Cancel.` : 'Press once to start and again to stop.';
+  return id ? `Press ${nameOf(d, id)} to start, speak, and press it again to stop. Its sign on the island has Stop and Cancel.` : 'Press once to start and again to stop.';
 }
 
 // dictLangs are the language choices: Hindi and English only with a speech model that can read Hindi (or while it is
@@ -82,7 +82,7 @@ export function dictLangs(d: Dictation): { id: DictLang; label: string }[] {
 
 // dictLangLine is the line under the language choice: why Hindi isn't offered, in the words of the voice setting.
 export function dictLangLine(d: Dictation): string {
-  if (d.hindi || !d.hindiModels.length) return 'What your dictations are read in. Its sign beside the island can switch it too.';
+  if (d.hindi || !d.hindiModels.length) return 'What your dictations are read in. Its sign on the island can switch it too.';
   return `Hindi needs ${d.hindiModels.join(' or ')} to read dictations. Until then, they’re read in English.`;
 }
 

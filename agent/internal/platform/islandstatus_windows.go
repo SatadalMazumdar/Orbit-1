@@ -10,15 +10,15 @@ import (
 	"unsafe"
 )
 
-// The status pill on Windows (islandstatus.go): beside the island on its right, the mirror of the floating
-// shortcuts on its left — their height, padding, gap, material and shadow — in every phase the island shows (the bar,
-// the timer pill, the voice pill, the open island), so what is on stays in sight when the island is tucked away:
+// The status pill on Windows (islandstatus.go): beside the open island on its right, the mirror of the floating
+// shortcuts on its left — their height, padding, gap, material and shadow. It comes and goes with the island's own
+// open and close; tucked away, the island says what is on inside its bar instead (islanddots_windows.go):
 //
 //	(🔒 ☾ 🔔 ⋯)  ( the open island …                 )  ((🎙) (● 12:04) (✉))
-//	             ( The Long and Winding… ◎ ) ((●12:04)(✉))      tucked away: as high as the pill beside it
 //
 // Icons only; pointing at one says what it is in words at the pill's far end ("Recording the meeting, 12:04"); a
-// click opens its controls (a quiet card, IslandStatus.Card) at the top of the open island. It never takes the focus:
+// click opens its controls (a quiet card, IslandStatus.Card) at the top of the open island, or in a small panel under
+// the pill (IslandStatus.Pop: voice commands', islandpop_windows.go). It never takes the focus:
 // it is drawn into the island's own layered window (no window of its own), its targets relative to the card's corner
 // like the shortcuts'. On a screen edge it goes where the shortcuts' rule would put it, mirrored: left when the right
 // edge is too near, outside the shortcuts when they are on the same side.
@@ -56,6 +56,8 @@ func mediaStatusFeed(cards []IslandCard, voice IslandCard, hasVoice bool, phase 
 	defer dictFeed() // the dictation panel's contents (islanddict_windows.go)
 	if !statusBeside(prefs) {
 		stp.list = nil
+		signFeed(nil, false, time.Now())
+		popFeed(nil, cards, phase)
 		return cards
 	}
 	var vc *IslandCard
@@ -63,29 +65,38 @@ func mediaStatusFeed(cards []IslandCard, voice IslandCard, hasVoice bool, phase 
 		vc = &voice
 	}
 	stp.list = statusWith(currentIslandStatus(), vc)
+	signFeed(stp.list, true, time.Now()) // the closed bar's sign (islanddots_windows.go)
+	popFeed(stp.list, cards, phase)      // voice commands' panel (islandpop_windows.go)
 	return statusFirst(statusCards(cards, stp.list, stp.open), stp.open)
 }
 
-// mediaStatusOn: the pill shows in phase ph.
+// mediaStatusOn: the pill shows in phase ph: only beside the open island (closed, its bar has the sign).
 func mediaStatusOn(ph islandPhase) bool {
-	return len(stp.list) > 0 && statusBeside(mw.prefs) && ph != phaseHidden
+	return len(stp.list) > 0 && statusBeside(mw.prefs) && (ph == phaseExpanded || ph == phaseSettings)
 }
 
 // mediaStatusTick is how soon the pill must be drawn again (0 = not by itself): its time each second, a lively
 // icon's ripple.
 func mediaStatusTick(now time.Time) time.Duration {
-	if !mediaStatusOn(mw.phase) {
-		return 0
+	var d time.Duration
+	want := func(w time.Duration) {
+		if w > 0 && (d == 0 || w < d) {
+			d = w
+		}
 	}
-	if d := dictTick(); d > 0 { // the dictation panel open: a click off it closes it
+	want(signTick(now)) // the closed bar's sign (islanddots_windows.go)
+	want(dictTick())    // the dictation panel open: a click off it closes it
+	want(popTick())     // … voice commands' panel too
+	if !mediaStatusOn(mw.phase) {
 		return d
 	}
 	for _, s := range stp.list {
 		if s.Live {
-			return voiceTickMs - 15*time.Millisecond
+			want(voiceTickMs - 15*time.Millisecond)
 		}
 	}
-	return statusNextTick(stp.list, now)
+	want(statusNextTick(stp.list, now))
+	return d
 }
 
 // statusItem is one icon laid out: its cell (round + time), relative to the pill.
@@ -100,16 +111,13 @@ type statusItem struct {
 // mw.targets).
 func mediaStatusLayout(W, H int32, ph islandPhase, now time.Time) []statusItem {
 	stp.r, stp.base = rect{}, len(mw.targets)
-	defer dictPanelLayout(W) // the dictation panel hangs from the pill (islanddict_windows.go)
+	defer popLayout(W)       // voice commands' panel hangs from the pill (islandpop_windows.go)
+	defer dictPanelLayout(W) // the dictation panel hangs from the pill, or from the closed bar's sign (islanddict_windows.go)
 	if !mediaStatusOn(ph) {
 		return nil
 	}
 	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
-	// open, the shortcuts' pill's height; tucked away, the small island's beside it (a thin bar: the slim bar's)
-	sh := s(mFloatH)
-	if ph != phaseExpanded && ph != phaseSettings {
-		sh = min(max(H, s(mSlimBarH)), sh)
-	}
+	sh := s(mFloatBtn) + 2*s(mFloatPad) // the shortcuts' pill's height (mFloatH), rounded as theirs
 	btn := min(sh-s(4), s(mFloatBtn))
 	pad, gap, sep := (sh-btn)/2, s(mFloatGap), s(mFloatSep)
 	dw, cw := statusDigitW()
@@ -198,29 +206,92 @@ func statusDigitW() (digit, colon int32) {
 }
 
 // mediaStatusRender lays the pill out and draws it, and puts the frame on screen together: the card (with the
-// floating shortcuts when they show, mediaSideRender) and the pill. ca fades it with the content.
+// floating shortcuts when they show, mediaSideRender), the pill, the closed sign's tip and the panels. ca fades them
+// with the content.
 func mediaStatusRender(lk islandLook, now time.Time, ph islandPhase, ca float64) {
 	items := mediaStatusLayout(mw.curW, mw.curH, ph, now)
-	sr := stp.r
-	if sr.Right <= sr.Left || mw.out.bmp == 0 {
+	tip := signTipLayout(mw.curW, mw.curH, now)
+	if mw.out.bmp == 0 {
 		return
+	}
+	type layer struct {
+		c *pillCanvas
+		r rect
+	}
+	var over []layer
+	if statusPillRender(lk, now, items) {
+		over = append(over, layer{&stp.out, stp.r})
+	}
+	if tip != "" && signTipRender(lk, tip) {
+		over = append(over, layer{&sg.tipOut, sg.tip})
+	}
+	if dictPanelRender(lk, now, stp.base+len(items)) { // … and the dictation panel
+		over = append(over, layer{&dp.out, dp.r})
+	}
+	if popRender(lk, now) { // … and voice commands' panel
+		over = append(over, layer{&pp.out, pp.r})
+	}
+	if len(over) == 0 {
+		return
+	}
+	// the frame so far (the card, with the shortcuts when they show) and the rest, in the card corner's coordinates
+	m := mw.shM
+	base := mediaFinal()
+	bx, by := -(m + mw.offX), -(m + mw.offY) // the frame's top left
+	ox, oy, ex, ey := bx, by, bx+base.bw, by+base.bh
+	for _, l := range over {
+		ox, oy = min(ox, l.r.Left-m), min(oy, l.r.Top-m)
+		ex, ey = max(ex, l.r.Right+m), max(ey, l.r.Bottom+m)
+	}
+	if !stp.comp.ensure(ex-ox, ey-oy) {
+		return
+	}
+	procGdiFlush.Call()
+	dst := unsafe.Slice((*uint32)(stp.comp.bits), int(stp.comp.bw)*int(stp.comp.bh))
+	clear(dst)
+	statusOver(dst, stp.comp.bw, base, bx-ox, by-oy, 1)
+	for _, l := range over {
+		statusOver(dst, stp.comp.bw, l.c, l.r.Left-m-ox, l.r.Top-m-oy, ca)
+	}
+	mw.offX, mw.offY = -ox-m, -oy-m
+	mw.final = &stp.comp
+}
+
+// statusMaterial fills a w×h shape of radius rad on c in the pill's material: its hairline and its body's gradient.
+func statusMaterial(c *pillCanvas, px []uint32, w, h int32, rad float64, lk islandLook) {
+	fw, fh := float64(w), float64(h)
+	c.fillRoundShade(px, rect{0, 0, w, h}, rad, func(x, y int32) uint32 {
+		return mix(lk.edge0, lk.edge1, float64(y)/fh)
+	}, 0, true)
+	c.fillRoundShade(px, rect{1, 1, w - 1, h - 1}, rad-1, func(x, y int32) uint32 {
+		t := min(max(0.78*float64(x)/fw+0.22*float64(y)/fh, 0), 1)
+		return mix(lk.body0, lk.body1, t*t*(3-2*t))
+	}, 0, false)
+}
+
+// statusShadow is the pill's shadow's strength (darker in the dark).
+func statusShadow() float64 {
+	if mw.dark {
+		return 0.42
+	}
+	return 0.16
+}
+
+// statusPillRender draws the laid-out pill on its shadow (stp.out; false: none).
+func statusPillRender(lk islandLook, now time.Time, items []statusItem) bool {
+	sr := stp.r
+	if sr.Right <= sr.Left {
+		return false
 	}
 	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
 	sw, sh := sr.Right-sr.Left, sr.Bottom-sr.Top
 	c := &stp.c
 	if !c.ensure(sw, sh) {
-		return
+		return false
 	}
 	px := c.begin()
 	rad := float64(sh) / 2
-	fw, fh := float64(sw), float64(sh)
-	c.fillRoundShade(px, rect{0, 0, sw, sh}, rad, func(x, y int32) uint32 {
-		return mix(lk.edge0, lk.edge1, float64(y)/fh)
-	}, 0, true)
-	c.fillRoundShade(px, rect{1, 1, sw - 1, sh - 1}, rad-1, func(x, y int32) uint32 {
-		t := min(max(0.78*float64(x)/fw+0.22*float64(y)/fh, 0), 1)
-		return mix(lk.body0, lk.body1, t*t*(3-2*t))
-	}, 0, false)
+	statusMaterial(c, px, sw, sh, rad, lk)
 	mid := mix(lk.body0, lk.body1, 0.5)
 	var labels []label
 	hovered := mw.hover - stp.base
@@ -231,7 +302,7 @@ func mediaStatusRender(lk islandLook, now time.Time, ph islandPhase, ca float64)
 		dot := rect{it.cell.Left + (btn-d)/2, it.cell.Top + (btn-d)/2, it.cell.Left + (btn-d)/2 + d, it.cell.Top + (btn-d)/2 + d}
 		cx, cy, r := float64(dot.Left+dot.Right)/2, float64(dot.Top+dot.Bottom)/2, float64(d)/2
 		fill := 0.24
-		if i == hovered {
+		if i == hovered || pp.open != "" && pp.open == it.s.Card { // pointed at, or its panel is open
 			fill = 0.34
 		}
 		if it.s.Live { // it hears you, Claude writes: a ripple leaves the round, which breathes with it (as the mic card)
@@ -274,37 +345,7 @@ func mediaStatusRender(lk islandLook, now time.Time, ph islandPhase, ca float64)
 	}
 	procSelectObject.Call(c.mem, old)
 	c.finish(px)
-	strength := 0.16
-	if mw.dark {
-		strength = 0.42
-	}
-	m := mw.shM
-	if !c.shadowInto(&stp.out, m, rad, float64(s(3)), float64(s(5)), strength) {
-		return
-	}
-	panel := dictPanelRender(lk, now, stp.base+len(items))
-	// the frame so far (the card, with the shortcuts when they show) and the pill, in the card corner's coordinates
-	base := mediaFinal()
-	bx, by := -(m + mw.offX), -(m + mw.offY) // the frame's top left
-	ox, oy := min(bx, sr.Left-m), min(by, sr.Top-m)
-	ex, ey := max(bx+base.bw, sr.Right+m), max(by+base.bh, sr.Bottom+m)
-	if panel { // … and the dictation panel
-		ox, oy = min(ox, dp.r.Left-m), min(oy, dp.r.Top-m)
-		ex, ey = max(ex, dp.r.Right+m), max(ey, dp.r.Bottom+m)
-	}
-	if !stp.comp.ensure(ex-ox, ey-oy) {
-		return
-	}
-	procGdiFlush.Call()
-	dst := unsafe.Slice((*uint32)(stp.comp.bits), int(stp.comp.bw)*int(stp.comp.bh))
-	clear(dst)
-	statusOver(dst, stp.comp.bw, base, bx-ox, by-oy, 1)
-	statusOver(dst, stp.comp.bw, &stp.out, sr.Left-m-ox, sr.Top-m-oy, ca)
-	if panel {
-		statusOver(dst, stp.comp.bw, &dp.out, dp.r.Left-m-ox, dp.r.Top-m-oy, ca)
-	}
-	mw.offX, mw.offY = -ox-m, -oy-m
-	mw.final = &stp.comp
+	return c.shadowInto(&stp.out, mw.shM, rad, float64(s(3)), float64(s(5)), statusShadow())
 }
 
 // statusOver draws src (premultiplied) over dst (dw px wide) at x0, y0, faded by k.
@@ -331,9 +372,9 @@ func statusOver(dst []uint32, dw int32, src *pillCanvas, x0, y0 int32, k float64
 	}
 }
 
-// mediaOnStatus: (x, y), relative to the card's corner, is on the status pill.
+// mediaOnStatus: (x, y), relative to the card's corner, is on the status pill, a panel, or the closed bar's sign.
 func mediaOnStatus(x, y int32) bool {
-	return stp.r.Right > stp.r.Left && inRect(stp.r, x, y) || dictOnPanel(x, y)
+	return stp.r.Right > stp.r.Left && inRect(stp.r, x, y) || dictOnPanel(x, y) || popOn(x, y) || signOnZone(x, y)
 }
 
 // mediaOnStatusOpen: the status pill counts as the island itself (the open island stays open while the mouse goes
@@ -342,23 +383,27 @@ func mediaOnStatusOpen(x, y int32) bool {
 	return (mw.phase == phaseExpanded || mw.phase == phaseSettings) && mediaOnStatus(x, y)
 }
 
-// mediaStatusClick is a click on a status icon (false: t isn't one): its controls at the top of the open island,
-// opening it for a moment when it was tucked away.
+// mediaStatusClick is a click on a status icon or the closed bar's sign (false: t is neither): its controls at the
+// top of the open island, or in their own panel under the pill (Pop), opening the island for a moment when it was
+// tucked away.
 func mediaStatusClick(t miTarget) bool {
 	if dictClick(t) { // the dictation's sign and panel (islanddict_windows.go)
 		return true
 	}
+	popped := popClick(t) // voice commands' panel (islandpop_windows.go)
 	if t.kind != tkStatus {
-		return false
+		return popped
 	}
 	now := time.Now()
-	stp.open = t.card
+	if !popped {
+		stp.open = t.card
+	}
 	mi.Lock()
 	if ph := mi.m.phase(now); ph != phaseExpanded && ph != phaseSettings {
 		mi.m.peekStatus(now)
 	}
 	mi.Unlock()
-	mediaRefresh()
+	dictRefresh() // mediaRefresh (tests draw off screen, with no island to refresh)
 	return true
 }
 
@@ -370,6 +415,8 @@ func mediaStatusFree() {
 	stp.comp.free()
 	stp.r, stp.open = rect{}, ""
 	dictFree()
+	popFree()
+	signFree()
 	mi.Lock()
 	mi.m.pointer(time.Now(), false)
 	mi.Unlock()

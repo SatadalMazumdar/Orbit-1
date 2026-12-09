@@ -160,8 +160,12 @@ func (d *dictState) spoken() *dictRun {
 	return d.run
 }
 
-// push queues captured audio (playing: Orbit spoke aloud then: it's heard as quiet, never typed).
+// push queues captured audio (playing: Orbit spoke aloud then: it's heard as quiet, never typed). Its loudness moves
+// the closed island's dots (islandLevel).
 func (r *dictRun) push(samples []float32, playing bool) {
+	if !playing {
+		islandLevel(platform.RMS(samples))
+	}
 	r.mu.Lock()
 	if r.n < dictMaxSample+voice.Rate { // past the limit: the run stops on its own
 		b := make([]float32, len(samples))
@@ -799,11 +803,14 @@ func (v *voiceState) dictStatus() *platform.IslandStatus {
 	defer v.dict.mu.Unlock()
 	switch {
 	case v.dict.run != nil && !v.dict.run.ended.Load():
-		return &platform.IslandStatus{ID: dictStatusID, Icon: "mic", Accent: "live", Live: true, Words: dictTitle, Panel: true}
+		return &platform.IslandStatus{ID: dictStatusID, Icon: "mic", Accent: "live", Live: true, Words: dictTitle, Panel: true,
+			Sign: platform.SignHear}
 	case len(v.dict.q) > 0:
-		return &platform.IslandStatus{ID: dictStatusID, Icon: "edit", Accent: "live", Words: dictWriting, Panel: true}
+		return &platform.IslandStatus{ID: dictStatusID, Icon: "edit", Accent: "live", Words: dictWriting, Panel: true,
+			Sign: platform.SignWrite}
 	case v.dictFixSigned(time.Now()): // typed a moment ago: a click opens Fix (voice_dictfix.go)
-		return &platform.IslandStatus{ID: dictStatusID, Icon: "check", Accent: "live", Words: dictTypedSign, Panel: true}
+		return &platform.IslandStatus{ID: dictStatusID, Icon: "check", Accent: "live", Words: dictTypedSign, Panel: true,
+			Sign: platform.SignDone}
 	}
 	return nil
 }

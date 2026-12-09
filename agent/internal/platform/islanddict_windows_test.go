@@ -31,8 +31,8 @@ func TestIslandDictPanel(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sign := IslandStatus{ID: "dictate", Icon: "mic", Accent: "live", Live: true, Words: "Dictating", Panel: true}
-	rec := IslandStatus{ID: "meeting", Icon: "record", Accent: "bad", Since: testLongAt.Add(-754e9), Words: "Recording the meeting"}
+	sign := IslandStatus{ID: "dictate", Icon: "mic", Accent: "live", Live: true, Words: "Dictating", Panel: true, Sign: SignHear}
+	rec := IslandStatus{ID: "meeting", Icon: "record", Accent: "bad", Since: testLongAt.Add(-754e9), Words: "Recording the meeting", Sign: SignRec}
 	long := strings.Repeat("and then we went down to the river and talked about the plans for the summer ", 8) + "until it got dark"
 	panels := map[string]IslandDictPanel{
 		"short":   {Text: "Hello world, this is a test of dictation", Listening: true},
@@ -47,7 +47,7 @@ func TestIslandDictPanel(t *testing.T) {
 				for _, dark := range []bool{true, false} {
 					p := panels[kind]
 					dp.p, dp.on, dp.open = &p, func(a string) { acts = append(acts, a) }, true
-					stp.list = []IslandStatus{rec, sign}
+					statusSet([]IslandStatus{rec, sign})
 					f := lookRender(lookShot{look: lookOf(layout), dpi: 96, dark: dark, phase: ph, song: true, sc: "beside"})
 					name := fmt.Sprintf("dict-%s-%s-%s-%s", layout, map[islandPhase]string{phaseBar: "tucked", phaseExpanded: "open"}[ph],
 						kind, map[bool]string{true: "dark", false: "light"}[dark])

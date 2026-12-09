@@ -77,7 +77,16 @@ func dictClickedOff() bool {
 	}
 	pt := cursorPos()
 	x, y := pt.X-mw.x, pt.Y-mw.y
-	return !(dp.r.Right > dp.r.Left && inRect(dp.r, x, y)) && !(stp.r.Right > stp.r.Left && inRect(stp.r, x, y))
+	a, _ := dictAnchor()
+	return !(dp.r.Right > dp.r.Left && inRect(dp.r, x, y)) && !(a.Right > a.Left && inRect(a, x, y))
+}
+
+// dictAnchor is what the panel hangs from: the pill beside the open island, else the closed bar's sign (closed).
+func dictAnchor() (a rect, closed bool) {
+	if stp.r.Right > stp.r.Left {
+		return stp.r, false
+	}
+	return sg.zone, sg.zone.Right > sg.zone.Left
 }
 
 // dictTick: while the panel is open, the left button is read this often.
@@ -88,11 +97,13 @@ func dictTick() time.Duration {
 	return 0
 }
 
-// dictPanelLayout lays the panel out under the pill (stp.r, already laid out beside a W-wide island in phase ph):
-// dp.r and its targets (appended to mw.targets).
+// dictPanelLayout lays the panel out under the pill (stp.r, already laid out beside a W-wide island in phase ph),
+// or with the island closed under the bar's right end, where its sign is: dp.r and its targets (appended to
+// mw.targets).
 func dictPanelLayout(W int32) {
 	dp.r = rect{}
-	if !dp.open || dp.p == nil || stp.r.Right <= stp.r.Left {
+	a, closed := dictAnchor()
+	if !dp.open || dp.p == nil || a.Right <= a.Left {
 		return
 	}
 	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
@@ -110,10 +121,16 @@ func dictPanelLayout(W int32) {
 	if row {
 		h += s(mDictRowY) + s(mCardBtn) - s(4)
 	}
-	// beside the pill on its side; the pill's rule (statusRight) for the panel's width when it is on the right
+	// beside the pill on its side; the pill's rule (statusRight) for the panel's width when it is on the right; closed,
+	// its right edge under the bar's right end (from the bar's left when the screen ends first)
 	sep := s(mFloatSep)
-	pillRight := stp.r.Left >= W
-	left := stp.r.Right - pw
+	pillRight := !closed && stp.r.Left >= W
+	left := a.Right - pw
+	if closed {
+		if r, _ := mediaRect(); left < 0 && r.L+left < monitorAt(mw.mons, r.cx(), r.cy()).Work.L {
+			left = 0
+		}
+	}
 	if pillRight {
 		left = stp.r.Left
 		r, _ := mediaRect()
@@ -125,9 +142,9 @@ func dictPanelLayout(W int32) {
 			}
 		}
 	}
-	top := stp.r.Bottom + s(mDictGap)
+	top := a.Bottom + s(mDictGap)
 	if !mediaTop() {
-		top = stp.r.Top - s(mDictGap) - h
+		top = a.Top - s(mDictGap) - h
 	}
 	dp.r = rect{left, top, left + pw, top + h}
 	dictFixTargets(fix, left+pad, top+pad, pw-2*pad)

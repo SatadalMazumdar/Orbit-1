@@ -113,7 +113,7 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   recorded meetings and your notes, and never invents facts. A question never waits: one asked while Claude reads up
   goes first. *Instructions for Claude in meetings* (who you are, your role) are part of its instructions, and Claude
   Code's own MCP servers can be allowed one by one (none by default). The transcript stays in memory and is dropped
-  when the meeting ends; a steady pill on the island (on Windows, a mic with the time in the status pill beside it) shows it's listening. Hover or tap the pill for **Pause** /
+  when the meeting ends; a steady pill on the island (on Windows, a dot with the time at the closed bar's right end) shows it's listening. Hover or tap the pill for **Pause** /
   **Resume** (nothing is heard meanwhile; the transcript says how long it was paused; Claude's conversation stays) and
   **Stop**.
   **Recording and notes** (off by default; Settings → Voice commands → Recording): *Record meetings* also saves both
@@ -150,7 +150,7 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   and words kept. When Claude is slow (8 s), fails or returns something far from what you said, your words are typed as
   they are and the island says so.
   **Your words.** Dictation learns how you write the words it gets wrong: corrections ("ignite → Ignyte", up to six
-  words a side) and spellings ("Kubernetes"). After a dictation is typed, a check beside the island ("Typed: click to
+  words a side) and spellings ("Kubernetes"). After a dictation is typed, a check on the island's right ("Typed: click to
   fix") opens the last five typed in the past 10 minutes, each with **Fix**: edit the text right there and press Enter;
   a small change that sounds like what was heard is learned ("Learned: ignite → Ignyte", with **Undo**) and **Copy**
   puts the fixed text on the clipboard. Orbit never changes the other app's text, and doesn't watch what you edit in
@@ -313,8 +313,11 @@ it to close. While a timer, focus timer or focus runs, a small timer pill shows 
 Claude's answers stay as long as they take to read (10 s to 2 min, held while the mouse is on them; a click on the
 text keeps one until it's closed); Settings → Island → *Answers stay*: As long as they take to read / Until I close
 them. On Windows what is on (voice commands paused, a meeting heard or recorded with its time, Claude thinking, a
-dictation; never voice commands merely waiting for "Orbit") floats as icons in a small pill on the island's right, the mirror of the floating shortcuts; pointing at one says
-what it is, a click opens its controls (Settings → Island → *Status beside the island*, on by default).
+dictation) shows on the island's right: closed, as four small dots at the bar's right end that bounce with your voice,
+wave while writing or thinking, breathe red beside a recording's time, or settle into a check; open, as icons in a
+small pill beside it, the mirror of the floating shortcuts, with voice commands' mic (Pause / Resume, Turn off) there
+too; pointing at one says what it is, a click opens its controls (Settings → Island → *Status on the right*, on by
+default).
 
 The battery ring has an arc per device (phones, this PC, earbuds; amber when low, red when very low, green while
 charging). On Windows it lives in the taskbar by default: Orbit's tray icon (and the dashboard's taskbar button while

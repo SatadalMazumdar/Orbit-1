@@ -13,11 +13,12 @@ import (
 	"unsafe"
 )
 
-// The status pill on Windows (islandstatus_windows.go), off screen: in each layout, tucked away and open, with one,
-// two and three icons, with and without the floating shortcuts, light and dark — beside the island on its right, as
-// high as the shortcuts' pill and level with it, its icons where they answer the mouse, the frame on screen holding
-// it, its width steady as the seconds go by; pointed at, it says what an icon is; at a screen's right edge it goes
-// left; the switch off gives today's island. With ORBIT_RENDER_STATUS=<dir> it writes every frame there as a PNG.
+// The status pill on Windows (islandstatus_windows.go), off screen: in each layout, open, with one, two and three
+// icons, with and without the floating shortcuts, light and dark — beside the island on its right, as high as the
+// shortcuts' pill and level with it, its icons where they answer the mouse, the frame on screen holding it, its
+// width steady as the seconds go by; tucked away (the bar, the timer pill, the voice pill) no pill at all (the bar's
+// own sign says it, TestIslandDots); pointed at, it says what an icon is; at a screen's right edge it goes left; the
+// switch off gives today's island. With ORBIT_RENDER_STATUS=<dir> it writes every frame there as a PNG.
 func TestIslandStatusPill(t *testing.T) {
 	noIslandWindow(t)
 	defer statusCleanup()
@@ -47,7 +48,11 @@ func TestIslandStatusPill(t *testing.T) {
 						f := lookRender(shot)
 						name := fmt.Sprintf("%s-%s-%s-%s-%s", layout, map[islandPhase]string{phaseBar: "tucked", phaseExpanded: "open"}[ph],
 							k, sc, map[bool]string{true: "dark", false: "light"}[dark])
-						statusCheck(t, name, ph, len(sets[k]), sc == "beside" && ph == phaseExpanded)
+						if ph == phaseExpanded {
+							statusCheck(t, name, ph, len(sets[k]), sc == "beside")
+						} else {
+							statusNone(t, name)
+						}
 						if dir != "" {
 							writeOver(t, filepath.Join(dir, name+".png"), f, dark)
 						}
@@ -65,7 +70,7 @@ func TestIslandStatusPill(t *testing.T) {
 		stp.list = []IslandStatus{rec, dictating}
 		f := lookRender(lookShot{look: lookOf(LayoutMinimal), dpi: 96, dark: dark, phase: phaseBar, sc: "beside"})
 		name := "minimal-tucked-meeting-dictating-" + map[bool]string{true: "dark", false: "light"}[dark]
-		statusCheck(t, name, phaseBar, 2, false)
+		statusNone(t, name)
 		if dir != "" {
 			writeOver(t, filepath.Join(dir, name+".png"), f, dark)
 		}
@@ -79,7 +84,7 @@ func TestIslandStatusPill(t *testing.T) {
 		stp.list = sets["3"]
 		f := lookRender(shot)
 		name := map[islandPhase]string{phaseMini: "minimal-timer-3-dark", phaseVoice: "minimal-voice-3-dark"}[ph]
-		statusCheck(t, name, ph, 3, false)
+		statusNone(t, name)
 		if dir != "" {
 			writeOver(t, filepath.Join(dir, name+".png"), f, true)
 		}
@@ -120,7 +125,7 @@ func TestIslandStatusPill(t *testing.T) {
 		r := rec
 		r.Since = at.Add(-el)
 		stp.list = []IslandStatus{r}
-		lookRender(lookShot{look: lookOf(LayoutMinimal), dpi: 96, dark: true, phase: phaseBar, sc: "beside"})
+		lookRender(lookShot{look: lookOf(LayoutMinimal), dpi: 96, dark: true, phase: phaseExpanded, sc: "beside"})
 		widths[stp.r.Right-stp.r.Left] = true
 	}
 	if len(widths) != 1 {
@@ -170,10 +175,7 @@ func statusCheck(t *testing.T, name string, ph islandPhase, n int, level bool) {
 	if r.Right <= r.Left {
 		t.Fatalf("%s: no status pill", name)
 	}
-	want := s(mFloatH) // open: the shortcuts' pill's height; tucked away: the small island's beside it
-	if ph != phaseExpanded {
-		want = min(max(mw.curH, s(mSlimBarH)), want)
-	}
+	want := s(mFloatBtn) + 2*s(mFloatPad) // the shortcuts' pill's height
 	if r.Bottom-r.Top != want {
 		t.Fatalf("%s: the pill is %d high, want %d", name, r.Bottom-r.Top, want)
 	}
@@ -215,6 +217,14 @@ func statusCheck(t *testing.T, name string, ph islandPhase, n int, level bool) {
 	}
 }
 
+// statusNone: the island is tucked away: no pill beside it.
+func statusNone(t *testing.T, name string) {
+	t.Helper()
+	if stp.r.Right > stp.r.Left {
+		t.Fatalf("%s: a pill beside the closed island at %v", name, stp.r)
+	}
+}
+
 // statusTargets are the status icons' targets.
 func statusTargets() []miTarget {
 	var out []miTarget
@@ -231,6 +241,9 @@ func statusCleanup() {
 	dictFree()
 	dp.p, dp.on = nil, nil
 	stp.list, stp.open, stp.r = nil, "", rect{}
+	sg.cur, sg.key, sg.gone = barSign{}, "", time.Time{}
+	signFree()
+	popFree()
 	stp.c.free()
 	stp.out.free()
 	stp.comp.free()
