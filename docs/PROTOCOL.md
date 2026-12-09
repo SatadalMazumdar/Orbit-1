@@ -2551,12 +2551,17 @@ PC's address and code. Mixed versions: a 5.0 PC never offers, so an older phone'
 older PC offering to a 5.0 phone finds nothing listening on that port (connection refused, or no answer within its
 4 s timeout) and shows its existing 502 `{"error":"Orbit isn't open on that phone"}`; nothing is paired.
 
-## 36. Extensions (v4.2, removed in 4.8)
+## 36. Extensions (v4.2, removed in 4.8, back slim after 4.8)
 
-Orbit has no extensions since 4.8: Orbit and Forge are separate apps. The dashboard API `/api/extensions`, the
-event stream `/api/x/v1/events`, panels, palette commands, `/api/x/v1/devices` and process extensions are gone (404).
-`/api/x/v1` stays for Orbit's own MCP server only (40). A config.json written by 4.2–4.7 still loads: `extensions` is
-dropped on the first load, and an enabled `orbit-mcp` entry becomes `agentLink` (agents stay allowed).
+Any program on this PC can connect as an extension: after the person allows it, it shows island cards (with an
+optional progress bar), sends notifications, adds launcher and palette commands, and hears the clicks. The whole
+reference is [docs/EXTENSIONS.md](EXTENSIONS.md): the manifest, the permissions `notify`, `broadcast`, `island`,
+`commands` and `devices`, the connect flow, `/api/x/v1/me`, `/notify`, `/island/{card}`, `/commands`, `/devices`,
+`/events`, and the dashboard API `/api/extensions`. Extensions share `/api/x/v1` with Orbit's MCP server (40): a
+connect body with an `id` other than `orbit-mcp` is an extension's, and a token is routed by which store holds it.
+Still gone since 4.8: process extensions (a manifest with `run` → 400), the Home panel, and the `notes` and
+`notes_write` permissions. A config.json written by 4.2–4.7 still loads: an enabled `orbit-mcp` entry becomes
+`agentLink` (agents stay allowed), `service` entries load as extensions again, and `process` entries are dropped.
 
 ## 38. Orders on the island (v4.3)
 
@@ -2606,7 +2611,7 @@ an event with a link, marked busy, or a work meeting; never all-day events. `age
 ## 40. AI agents: Orbit's MCP server (v4.8)
 
 `Orbit mcp` (agent/cmd/orbit/mcp*.go) is an MCP server on stdin/stdout that AI agents on this computer start
-(Claude Code, Codex…). It is the only client of `/api/x/v1`; there are no third-party extensions.
+(Claude Code, Codex…). It shares `/api/x/v1` with extensions (36), each with its own tokens and checks.
 
 - **Finding Orbit**: `<ConfigDir>/endpoint.json` `{"url":"http://127.0.0.1:<port>","version":"…","pid":n}`, written at
   every start (not in demo mode) to `%APPDATA%\Orbit` (Windows), `~/Library/Application Support/Orbit` (macOS),
@@ -3702,7 +3707,7 @@ written.
 ### 49.2 Listening
 
 Config `voice` = `{enabled, mic, micName, aliases[], allowSleep, mid, off[], custom[], model, language, meeting{auto, autoOff, hotkeyOff,
-instructions, record, askOff, consent, keepDays}}` (`model`: 49.1; `language`: 49.15; `meeting`: 49.8 and 49.9, both switches on while unset,
+instructions, record, askOff, consent, keepDays}, dictation}` (`model`: 49.1; `language`: 49.15; `dictation`: 49.18; `launcher`, `fallback`, `meeting.claudeModel`, `meeting.speech`, `dictation.clean`: 49.20; `meeting`: 49.8 and 49.9, both switches on while unset,
 `auto` ask, recording off). All of `voice` is off in a fresh config, and so are asking Claude, meetings and recording. `mic` is a WASAPI capture endpoint
 id (on a Mac a Core Audio device's, recorded through an Audio Queue) and is required to turn voice on: only that microphone is captured (16 kHz mono PCM16, `audio.StartCapture`). A
 missing microphone is retried every 5 s; Orbit never falls back to the default device, so earbuds or a headset that
@@ -3819,7 +3824,7 @@ same words run directly next time. Scenes run through `POST /api/scenes/{id}/run
 answer on the island. Off by default; it needs voice commands on and Claude Code installed and signed in. Config
 `voice.claude` = `{enabled, dir, followUp, model, mcp, speak, speakVoice, speakRate, speakEngine, naturalVoice}`: `dir` is
 Claude Code's working folder (empty: the user's home folder), `followUp` (default on) keeps listening for a
-follow-up, `model` is the model for questions, meeting answers and meeting notes: Claude Code's alias `opus`
+follow-up, `model` is the model for questions and the chat (meetings have their own, 49.20): Claude Code's alias `opus`
 (empty, the default: the latest Opus), `fable`, `sonnet`, `haiku`, or any other model name (letters, digits, `.`, `_`,
 `-`, `[`, `]`; at most 64), Settings → Integrations → Ask Claude → *Model*; `mcp` lists the user's own Claude Code MCP
 servers a meeting's session may use (49.8; none by default); `mcpAsk` which ones the plain conversation may use (49.17); `speak` (default on) reads
@@ -3882,11 +3887,12 @@ unclear, says which reading it assumed. It asks for one to three short plain sen
 answer within 3 min, ends the process with an error.
 
 **The island.** While Claude works the voice pill says "Claude is thinking…", then what it does ("Searching the
-web…", "Reading a web page…", "Reading files…"). The answer streams into a card `{id:"voice-claude",
+web…", "Reading a web page…", "Reading files…"); with the status pill (49.19) its icon says it instead. The answer streams into a card `{id:"voice-claude",
 style:"answer", icon:"message", title:"Claude"}`: wider than the media card, wrapped to at most 6 lines, the newest
 lines while it comes (`tail`) and from the start with an ellipsis once done, with *Reply* (49.14), *Copy* and *Close* (Close, or
 dismissing it, stops an answer that is coming). It shows over full-screen apps like a ringing call. A done answer
-stays 20 s (a long one up to a minute), longer while the mouse is on the island. With `followUp`, for 8 s after an
+stays as long as it takes to read (49.19), held while the mouse is on the island; a click on its text keeps it
+until it's closed ("Pinned"). With `followUp`, for 8 s after an
 answer the card says "Listening…" in the live colour and the next question needs no "Orbit". Errors (Claude Code
 missing, not signed in, a timeout) show on the pill for 4 s.
 
@@ -3938,7 +3944,8 @@ and "C++" in words. At most about the first 600 characters are read, ending at a
 screen." The voice stops at once when the answer is cancelled ("Orbit, stop", *Close*, a new question), when it
 fails (a preamble being read is cut), when reading aloud, asking or voice is turned off, when Orbit pauses
 (PROTOCOL 48: nothing is read while paused) and when Orbit stops. A done answer stays on the card at least until it
-has been read (the natural voice: until the last sample has been played); the stay time above counts from then.
+has been read (the natural voice: until the last sample has been played; 2 min at most); its reading time (49.19)
+counts from then.
 
 The microphone hears the speakers. Each piece of captured audio is marked with whether the voice was speaking when
 it was captured (so a listener that's behind still knows). A stretch of speech heard while it speaks, or that
@@ -4039,7 +4046,8 @@ microphone only (PC sound not available)").
 speech and ends where it turns quiet (0.4 s after the speech), or at 15 s while the talk goes on (the next stretch
 starts there). A stretch with less than 0.6 s of speech is dropped, and so is any stretch heard while Orbit speaks
 aloud or within 0.4 s after (49.7). Stretches wait for one reader that reads them in order; when more than 60 s of
-audio waits, the oldest stretches are dropped and counted (`dropped`).
+audio waits, the oldest stretches are dropped and counted (`dropped`). In a recorded meeting they are read after it
+from the saved sound instead (49.9, *Reading what was skipped*); a meeting that isn't recorded keeps nothing of them.
 
 **Reading.** The speech model chosen for voice (`voice.model`, 49.1) reads the meeting:
 
@@ -4048,7 +4056,7 @@ audio waits, the oldest stretches are dropped and counted (`dropped`).
 | `light` (default) | the listening model, Parakeet TDT-CTC 110M (49.1) | 15.6% | 39× real time | about 0.4 GB, shared with listening | none |
 | `heavy` | NVIDIA Parakeet TDT 0.6B v2, English, 8-bit | 9.7% | 9.5× real time: about 10% of one core while people speak | about 1.1 GB while voice is on (49.1) | 460 MB |
 | `whisper-distil`, `whisper-turbo` | Whisper, 8-bit (49.1) | not measured on this set | about 3× real time on four threads | about 2.4–2.5 GB | 504–538 MB |
-| `whisper-large` | Whisper large-v3, 8-bit (49.1) | not measured on this set | slower than real time on a processor: a long meeting falls behind and its oldest waiting stretches are dropped | about 4.8 GB | 1019 MB |
+| `whisper-large` | Whisper large-v3, 8-bit (49.1) | not measured on this set | slower than real time on a processor: a long meeting falls behind and its oldest waiting stretches are dropped (read after it when it's recorded: 49.9) | about 4.8 GB | 1019 MB |
 
 The share of words wrong was measured on meeting recordings (AMI corpus close-talk clips), on an i7-13700KF. The
 models other than `light` aren't part of Orbit (49.1). The heavy one: Settings' *Download* (`POST /api/voice/models/heavy/install`) downloads
@@ -4086,7 +4094,7 @@ transcript since your last turn:` and one `Me: …` / `Them: …` a line: of the
 at most about 8000 characters, the oldest dropped first; or `Nothing new was said since your last turn.`), then
 `Answer that: give me what I can say now in reply to the latest question or request put to me.` How to answer is in
 the session's skill. The answer shows on the answer card like any other (49.7), is never read aloud, opens no
-follow-up window and stays 45 s (or until the next answer, or it's closed). The recent list and the log show it as
+follow-up window and stays as long as it takes to read (49.19; or until the next answer, or it's closed). The recent list and the log show it as
 "Answer that", never the words.
 
 **The meeting's Claude session.** While a meeting is listened to and asking Claude is on, one Claude Code process
@@ -4257,7 +4265,7 @@ failed) keeps its folder's first name and gets no row. In the folder:
 | `shots/0001.jpg`… | screenshots of the meeting window or its screen (below) |
 | `transcript.md` | `[mm:ss] Me:` / `Them:` lines from when recording started (the whole meeting, not only 30 minutes); the times are the audio's, and a pause is a line `Orbit: Paused for 2 min: nothing was heard or recorded` (49.12) |
 | `notes.md` | only when the folder couldn't be renamed, or made by a build before 5.0 (moved at the first sweep, below): the notes |
-| `.orbit-meeting` | `{start, call}`: marks the folder as Orbit's recording |
+| `.orbit-meeting` | `{start, call, model, from, gaps?, skipped?}`: marks the folder as Orbit's recording; numbers for reading what was skipped (below) |
 
 Whatever reads a meeting's notes (the meeting tools' `meetings_list` and `meeting_read`, 49.8; the island's Open;
 the sweep) finds Orbit's folders by the marker and their notes beside them (`<folder>.md`), else in them
@@ -4327,22 +4335,98 @@ at most 240 per meeting.
   titled like Meet and Teams calls in a child process, the real window list and capture, a recorded meeting started
   and stopped through the API.
 
+**Reading what was skipped.** On by default: config `voice.meeting.catchOff` unset (Settings → Voice commands →
+Recording → *Read what was skipped after the meeting*; off: what the backlog drops is dropped, as before, and the log
+says "dropped"). Code: `agent/internal/server/voice_catchup.go`.
+
+- *While recording.* Each stretch the backlog drops (49.8) is kept as a place `{who, from, to}` on the meeting's
+  clock (16 kHz samples; never its sound or words), and the places after recording started are written into the
+  marker as it happens (a hidden `.orbit-meeting.new` put in its place, its time kept at when recording started), so
+  they survive a crash, a restart and a new Orbit. The marker is then `{start, call, model, from, gaps?, skipped?}`:
+  the model reading the meeting, `from` the meeting's clock when recording started, `gaps` the pauses
+  (`[[from, to], …]`, 49.12), `skipped` the places. Numbers only.
+- *When it ends.* `transcript.md` is written as before (nothing depends on what follows), and the stretches still
+  waiting (and one whose reading the stop cut short) join the places. The log says `voice: meeting ended (stopped): 165
+  lines, 1 echoes left out, 56 stretches left for after`. Then a pass reads each place from `audio-me.wav` or
+  `audio-them.wav` with the meeting's own speech model: the place's position in the file is `at − from` less the
+  pauses before it; a place before recording started, inside a pause or past the file's end isn't there (counted,
+  never an error). Each reading goes into the transcript by the live rules (no words: no line; a Me line said to
+  Orbit, or one that is the PC's sound heard by the microphone, 49.8, is left out; a Them line takes away the Me lines
+  that were its echo) at its place in time. Then `transcript.md` is written again, the places are taken out of the
+  marker, and only then are the notes written (below), once, from the whole transcript. The log says `voice: reading
+  56 skipped stretches of the meeting …` and `voice: 54 read, 2 without speech, in 3m10s`.
+- *Politeness.* One stretch at a time, with the instance the meeting had loaded (never a second copy, so never more
+  threads than the reader's). A reading starts only when no other reading waits for the processor (a command's, a
+  dictation's, a meeting's: the speech gate's last place), and none starts while a meeting is on or Dictation is
+  listening or has texts to read: a new meeting reads live first (with the same model it shares the one loaded
+  instance; the pass goes on after it ends). A reading already going on when one of them starts finishes first (at
+  most one 15 s stretch). Passes run one at a time, in the order meetings ended.
+- *The upper bound.* The notes wait at most 5 minutes plus three times the sound to read, and never more than an
+  hour; then the pass ends and the notes are written from what was read. A reader that falls behind live is slower
+  than speech but not three times slower reading alone (it would have dropped most of the meeting), so the bound is
+  only reached when something else came first (a new meeting); an hour at most because a notes card that never comes
+  is worse than notes with a gap. A pass that can't go on (the model isn't installed any more, a file can't be read)
+  ends the same way, with the places taken out of the marker.
+- *Seen and stopped.* While it runs, the status pill (49.19) shows a list icon, "Reading what was skipped, 12 of 56"
+  (": after this one" while a meeting or Dictation goes first), and its quiet card `{id:"voice-catchup", quiet}` the
+  same with **Write notes now** (the pass ends, the notes are written from what was read); Settings shows the same
+  under Recording. When it's done the island shows `{id:"voice-notes"}` "Read what was skipped" with one line, "54
+  skipped parts read, 2 had no speech" (", 1 were the PC’s sound", ", 2 weren’t recorded", "; 3 left" when stopped),
+  for 10 s, before the notes' own card; Settings keeps that line for 10 minutes. *Write notes* on a meeting being read
+  does the same as Write notes now.
+- *After a restart.* The sweep (a minute after Orbit starts, then every 6 hours) resumes a recording whose marker still
+  lists places: `transcript.md`'s lines are put back on the meeting's clock (`from`, `gaps`), the places read into it
+  (a line already there, the same words from the same source within 2 s, isn't added twice), then the notes unless
+  it has some. A recording without `transcript.md` (Orbit stopped during the meeting, so its live lines are gone) is
+  read again from its sound instead (below).
+- A meeting that isn't recorded keeps nothing: no place, no file, nothing to read after.
+
+**Read again from the sound.** In Settings → Voice commands → Recording, each recording whose audio is still there
+(until `keepDays`; newest first, at most 20) has **Read again from the sound**, also one recorded before any of this
+(its marker has no places). It does what a meeting does live, offline: each file cut into stretches by the light
+model's detector (0.35 s before, 15 s at most, 0.6 s of speech at least), each read with the meeting speech model as
+set now (49.20; also how to get a better transcript after choosing a better model), by the rules above, with the
+same politeness, progress ("Reading the meeting again, 12 of 56"; "…: finding the speech" while cutting) and
+**Stop**, and a bound of 10 minutes plus three times the audio, at most 6 hours. The old `transcript.md` stays until
+the new one is complete, then is replaced (its times are the audio's; Orbit can't tell offline what was said to it,
+so those lines stay, and nor does it know when Orbit spoke aloud); then, when Ask Claude is on and there is a minute
+of speech, the old notes go to the vault's trash (deleted outside the vault) and the notes are written again as
+above. Stopped or failed before the end, nothing changes (a recording without a transcript gets what was read).
+
 **Notes.** When a recorded meeting stops and its transcript has at least a minute of speech (the lines' lengths
 added up), and asking Claude is on (49.7), Orbit asks Claude Code for notes in a conversation of its own (the same
-rules and model as 49.7: Windows, never WSL, read-only tools without the web as in 49.8, `--strict-mcp-config`, in `dir`, the
+rules and model as 49.7, on this computer or in WSL (49.13): read-only tools without the web as in 49.8, `--strict-mcp-config`, in `dir`, the
 vault as `--add-dir`, and the
-meeting's folder too when it's outside both, so the screenshots can be read; the appended prompt
+meeting's folder too when it's outside both, so the screenshots can be read (from a copy when it can't be: below); the appended prompt
 `<data dir>\claude\notes-prompt.txt` says to reply with the notes in Markdown only and create no files, documents or
 artifacts; 5 min at most). On stdin only: the owner's instructions (49.8), a fixed instruction (the transcript was
 written by a speech model, "Me" is the owner; use only what was said or shown, never invent names, numbers, dates or
-decisions; line 1 `# ` and a short title; line 2 `With: ` and the people or companies in the meeting other than the
-owner, separated by commas, only names that were said or shown, `With: unknown` when none; a short summary
-paragraph, then `## Decisions`, `## Action items` (who, what, when if said) and `## Open questions`, "None." where
-empty: `notesAsk`), the meeting's title, the transcript with times and, when there are screenshots, a line per
-screenshot `[mm:ss] 0007.jpg <full path>` and the instruction to put one, where it shows what the notes talk about
-at that point (a slide, a shared document, a diagram, a screen being shown), right there on a line of its own as
-`![what it shows](0007.jpg)`: only the ones that add something, never the same one twice, never one that only shows
-faces (`notesShotsAsk`).
+decisions; look at the screenshots with the Read tool before writing (all of them up to 20, else the ones from when
+something was shown); line 1 `# ` and a short title; line 2 `With: ` and the people or companies in the meeting
+other than the owner, separated by commas, only names that were said or shown, `With: unknown` when none; a summary
+paragraph of two or three sentences; `## Discussion`, topic by topic in the order they came up, each a `### `
+heading with a few sentences or points; then `## Decisions`, `## Action items` (who, what, when if said) and `##
+Open questions`, "None." where empty: `notesAsk`), the meeting's title, the transcript with times and, when there
+are screenshots, a line per screenshot `[mm:ss] 0007.jpg <full path>` (the path as Claude Code sees it: in WSL, as
+WSL mounts it) and the instruction to put one, where it shows what the notes talk about at that point (a slide, a
+shared document, a diagram, a screen being shown), in `## Discussion` right after the sentence or point it explains,
+on a line of its own as `![what it shows](0007.jpg)` with a few words on what is in it: each with its own topic,
+never two in a row, never in the summary, only the ones that add something, never the same one twice, never one that
+only shows faces (`notesShotsAsk`). Run against the real Claude Code (Haiku; `TestNotesRealClaude`, by hand), this
+puts each slide under its own topic with a caption read from the slide; without "## Discussion" and "never two in
+a row" it put all of them in one block after the summary.
+
+**From a copy.** When the meeting's folder can't be given to Claude Code where it runs (`claudecode.Args` refuses
+it: in WSL, a drive the distribution doesn't mount, such as Google Drive's `G:`; on Windows, a character
+`claude.cmd` can't take), Orbit copies `transcript.md` and the screenshots (never the audio) to
+`<data dir>\claude\meeting-copy\<16 random hex digits>\` (beside the prompt file, which is checked to be reachable),
+gives Claude that folder (`--add-dir`) and those paths, and nothing else changes: the question, the read-only tools,
+the model, the MCP rule, the 5 minutes. Orbit writes the notes into the meeting's own folder as above (the
+screenshots' paths in the copy, as Orbit and as Claude Code see them, count as the meeting's own), and deletes the
+copy when the notes are written or have failed; copies a stop left behind are deleted when Orbit starts (log `voice:
+deleted N copies of meetings left from notes that didn't finish`). The log says `voice: the meeting's folder isn't
+reachable from where Claude Code runs: its notes are written from a copy in Orbit's data folder`. When the copy
+can't be given to Claude Code either, the notes fail with the first reason, as before.
 
 **Orbit**, not Claude, writes the notes (the row note above, else `notes.md`): front matter `date: yyyy-mm-ddThh:mm`
 (the meeting's start, local time), `with: [...]` (the `With:` line, taken out of the notes; none when it's unknown
@@ -4351,8 +4435,9 @@ or missing), `summary: "…"` (the first paragraph after it as plain text: Markd
 meeting-notes]`; the reply (a `# ` line with the meeting's title first when it has none), then `## Recording` with
 links to the transcript, the two audio files and each screenshot. Every image in the reply is checked: one whose
 target is this meeting's screenshot (its file name, `shots/` and its file name, or the full path Claude was given;
-`![[0007.jpg]]` too) is rewritten to the path below; any other image (a web address, another path, one shown already)
-goes with its line, and an HTML tag that could show something (`<img`, `<iframe`, `<video`…) is written as text
+`![[0007.jpg]]` too) is rewritten to the path below, where Claude put it; any other image (a web address, another
+path, one shown already) is left out, and its line too when nothing else is on it (a line with an image Orbit can't
+read, `![x][1]`, goes); an HTML tag that could show something (`<img`, `<iframe`, `<video`…) is written as text
 (`&lt;img`): words said in a meeting can't make Orbit show anything but the meeting's own screenshots. **Links**
 (the screenshots shown and every link in `## Recording`) are standard Markdown, the path relative to the note's
 folder, `/` between parts, and in each part a space written `%20`, `(` `%28`, `)` `%29`, `%` `%25`, `#` `%23`, `?`
@@ -4368,16 +4453,32 @@ The island then shows `{id:"voice-notes", icon:"check"}` "Meeting notes saved" w
 meeting's) and **Open** (1 min): it opens the notes in Orbit Notes (intent `note:<path>`, the row note), or with its
 app when the folder is in the data folder. Under a minute
 of speech the card says "Recording and transcript saved; no notes: under a minute of speech"; with asking Claude off,
-"Recording and transcript saved. Turn on “Ask Claude” for notes"; when Claude fails, why. The log says when notes
-were written and how long they took, never what's in them.
+"Recording and transcript saved. Turn on “Ask Claude” for notes". When the notes fail, the card (2 min) says
+"Meeting saved without notes", "The notes failed: <why>" with **Write notes** and **Open** (the transcript). The log
+says when notes were written and how long they took, never what's in them.
+
+**Writing notes later.** A recorded meeting with `transcript.md` and no notes (they failed, Ask Claude was off, under
+a minute of speech, a build before this one) can get them: **Write notes** on the failure card, or in Settings →
+Voice commands → Recording, which lists those meetings (newest first, at most 20; the call app, when, the number of
+screenshots, why the last try failed since Orbit started) each with **Write notes**. It is the whole run above, for a
+meeting read back from its folder: the marker (start, call), `transcript.md` (its `meeting` property and its
+`**[mm:ss] Who:** text` lines) and `shots/*.jpg`, each at its file's time since the marker was written (when
+recording started); the row beside the folder, renamed `<date> — <title>`. One run per meeting at a time; the island
+shows "Writing the meeting’s notes…" meanwhile, then the result card. A folder is found only by its name among the
+folders of recordings (the vault's `Meetings`, `<data dir>\meetings`), with the marker, a transcript and no notes:
+never a path from outside.
 
 Not done: merging Wispr Flow's notes of the same meeting (the optional step of the plan).
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/voice` | also in `meeting`: `record`, `ask` (Ask before recording), `consent` ("" = the default), `consentDefault`, `keepDays` (-1, 7, 30, 90), `instructions`, `folder` (where recordings go now), `shots` (`window`, `screen`, `off`), and during a recorded meeting `recording` (`asking`, `on`, `skipped`, `failed`), `recordingError?`, `recordingFolder?`, `shotsKept?` (screenshots kept), `shotsFolder?` (its `shots/`), `shotsNote?` (why none are being taken now, or which window stands in) |
-| PUT | `/api/voice` | also `meeting` {record?, ask?, consent?, keepDays?, instructions?, shots?}: blanks in `consent` are collapsed (the default stored as ""), `instructions` trimmed; 400 for a consent over 500 or instructions over 4000 characters, or `keepDays` other than -1, 7, 30, 90, or `shots` other than `window`, `screen`, `off` |
+| GET | `/api/voice` | also in `meeting`: `record`, `ask` (Ask before recording), `catch` (read what was skipped after the meeting), `consent` ("" = the default), `consentDefault`, `keepDays` (-1, 7, 30, 90), `instructions`, `folder` (where recordings go now), `shots` (`window`, `screen`, `off`), and during a recorded meeting `recording` (`asking`, `on`, `skipped`, `failed`), `recordingError?`, `recordingFolder?`, `shotsKept?` (screenshots kept), `shotsFolder?` (its `shots/`), `shotsNote?` (why none are being taken now, or which window stands in) |
+| PUT | `/api/voice` | also `meeting` {record?, ask?, consent?, keepDays?, instructions?, shots?, catch?} (`catch`: read what was skipped after the meeting, stored as `catchOff`): blanks in `consent` are collapsed (the default stored as ""), `instructions` trimmed; 400 for a consent over 500 or instructions over 4000 characters, or `keepDays` other than -1, 7, 30, 90, or `shots` other than `window`, `screen`, `off` |
 | POST | `/api/voice/meeting/record` | `{on}`: `true` starts recording the meeting on (as *Start recording*), `false` skips it (deletes what was recorded) → GET's body; 400 without `on`; 409 with no meeting, a meeting that isn't recorded ("turn on “Record meetings” before it starts") or one whose recording was skipped or stopped; 500 when the folder can't be made |
+| GET | `/api/voice/meeting/notes` | (local) `{meetings: [{id, start, call?, shots, writing, failed?}], reading: [{id, again, done, total, waiting, words, ended, result?}], sound: [{id, start, call?, notes}]}`: the recorded meetings without notes, `id` the folder's name; the passes waiting or reading, and those ended in the last 10 minutes (`words` "Reading what was skipped, 12 of 56", `result` what happened); the recordings whose audio is still there |
+| POST | `/api/voice/meeting/again` | (local) `{id}`: read that recording again from its sound → 202 `{ok}`; 404 for no such recording or no audio; 409 while it's being read or recorded |
+| POST | `/api/voice/meeting/now` | (local) `{id}`: Write notes now (Stop for Read again) → 200 `{ok}`; 404 when nothing is being read for it |
+| POST | `/api/voice/meeting/notes` | (local) `{id}`: write that meeting's notes → 202 `{ok}` (the island shows the result); 404 for no such meeting without notes; 409 with Ask Claude off ("Turn on “Ask Claude” for notes"), its notes being written, or a transcript Orbit can't read |
 
 ### 49.10 Meeting shortcuts
 
@@ -4546,7 +4647,10 @@ the distribution mounts it, from its own `/proc/mounts` (`C:\…` under the moun
 it; a share mounted with `drvfs` under its mount; `\\wsl.localhost\<distro>\…` and `\\wsl$\<distro>\…` as that
 distribution's own path). A path with no WSL path (a drive or share WSL doesn't mount, another distribution's files,
 `..`) is refused plainly: a conversation that needs it doesn't start ("Z:\… isn't reachable from WSL (its drive isn't
-mounted there)"), except the vault, which is then left out of the folders Claude may read (logged once per start).
+mounted there)"), except the vault, which is then left out of the folders Claude may read (logged once per start;
+Settings says so under *Claude Code runs*: GET's `claude.wsl.notes`, "Claude can't read Orbit Notes from <distro>:
+the vault's drive isn't mounted there."), and a recorded meeting's folder, whose notes are then written from a copy
+(49.9).
 
 **A meeting's session.** Orbit's meeting server is started from inside WSL through WSL's Windows interop: in
 `mcp.json` its `command` is Orbit's own `.exe` as WSL mounts it, `args` `["meeting-mcp"]`, and `env` has
@@ -4572,7 +4676,7 @@ isn't reachable from <distro>".
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/voice` | `claude` also has `where`, `distro`, `wslDir`, `wslHome` (the folder an empty `wslDir` means; `""` unless WSL is chosen and answered) and `wsl` {`available`, `distros`: [names], `default`} (`available: false`, `distros: []` off Windows and without WSL). `found` and `version` are for the chosen place |
+| GET | `/api/voice` | `claude` also has `where`, `distro`, `wslDir`, `wslHome` (the folder an empty `wslDir` means; `""` unless WSL is chosen and answered) and `wsl` {`available`, `distros`: [names], `default`, `notes?` (Claude Code there can't read the vault: the sentence Settings shows)} (`available: false`, `distros: []` off Windows and without WSL). `found` and `version` are for the chosen place |
 | PUT | `/api/voice` | `claude` also takes `where` (`""`, `"pc"` for the same, or `"wsl"`), `distro`, `wslDir` (trimmed, cleaned); 400 with a sentence: `where` isn't one of those, not Windows, WSL isn't installed, a distribution that isn't installed or can't be a name, a folder that isn't a full Linux path or isn't there in that distribution. Nothing is saved then |
 
 ### 49.14 The Ask Claude chat
@@ -4785,3 +4889,466 @@ file is read again after 15 s at most), the running process ends at the next que
 conversation may use (`[]` during a meeting and for a conversation without the web); the chat shows "Can use 12 MCP
 servers" under the box. The log says `voice: Claude's conversation started (MCP servers: N)` when the setting is on,
 never names or definitions.
+
+### 49.18 Dictation
+
+Hold a shortcut, speak, and the words are typed into the app that has the keyboard (Windows; not on a Mac yet). Settings
+→ Voice → Dictation. Config `voice.dictation` = `{on, hold, toggle, language}`, next to the other voice settings and like
+them a setting of this PC (not synced); `hold` and `toggle` are preset ids, `""` = none; `language` is `""` (*As set for
+voice*: `voice.language`), `"en"` (*English*) or `"hi-en"` (*Hindi and English*). All unset in a fresh or older config:
+off, no shortcut, as set for voice. Clean-up drops ids longer than 32 characters, the same id in both and an unknown
+language. It works with voice commands off; it uses `voice.mic` and the speech model `voice.dictation.speech` names
+(`""`: `voice.model`, 49.1; 49.20).
+
+**Shortcuts** (`platform.DictKeys`, `agent/internal/platform/dictkeys*.go`): the same presets for both, `ctrl+win`
+"Ctrl+Win", `ctrl+space` "Ctrl+Space" and `ctrl+shift+win` "Ctrl+Shift+Win", none of Orbit's other shortcuts (23.4,
+49.10, 49.16). The dashboard offers "Use Ctrl+Win" under *Hold to dictate* and "Use Ctrl+Space" under *Hands-free*
+while that picker is off (`suggest`); they are never defaults. Both can't be the same preset, or one whose keys are all
+in the other's (Ctrl+Win and Ctrl+Shift+Win): `PUT` answers 400 "Hold to dictate already uses Ctrl+Win" or "Hold to
+dictate uses Ctrl+Win: Ctrl+Shift+Win would start both". How the keys are watched, only while `on` with a shortcut:
+
+- A preset with an ordinary key (Ctrl+Space): `RegisterHotKey` on the hotkey thread (ids 10 `hold`, 11 `toggle`),
+  then the shortcut's keys are read every 20 ms (`GetAsyncKeyState`) from the press until one is up. A taken one shows
+  "Ctrl+Space is used by another app" under its picker (`holdError` / `toggleError`) and stays unregistered.
+- A preset of modifier keys alone: its keys' state every 20 ms. It is pressed when all of them are down and no other
+  key (the keyboard's virtual keys 0x08–0xFE but its own, 0xE5, 0xE7 and 0xE8); the other keys are read only while all of
+  its keys are down. Held already when watching starts, or with another key, it counts only after one of its keys was
+  let go. With Win in it, the unassigned key 0xE8 is sent (down, up) at the press so letting go of Win opens no Start
+  menu. Orbit can't tell whether another app (Wispr Flow) watches the same keys: both act.
+- While a shortcut is down, another key going down is reported once.
+
+What a press does (`voice_dictate.go`):
+
+| Shortcut | Event | |
+|---|---|---|
+| Hold to dictate | down | listening starts |
+| | another key within 0.6 s of the press | stops, nothing typed (Win+Ctrl+D is Windows') |
+| | up | stops and types; within 0.3 s of the press nothing is typed |
+| Hands-free | down | listening starts; a second press stops and types |
+| | another key within 0.6 s of the press | stops, nothing typed |
+| Either | while the other one's dictation is being spoken | nothing |
+| Either | while earlier dictations are read or wait to be typed | listening starts at once (they stack, below) |
+
+A dictation ends at 5 minutes of audio as if released. A press does nothing but say why in red on the island when
+Dictation is off, Orbit is paused (48), in gaming mode, during voice training, without a microphone ("Choose a
+microphone in Settings → Voice first"), while the speech model downloads or when it isn't downloaded; and with 5
+dictations not typed yet it says "Still writing the earlier ones" and starts nothing.
+
+**Stacking.** Listening (from the press to the stop) and reading are apart: each dictation has its own audio, and one
+worker reads them one at a time in the order they were spoken, each while it is spoken, so most of it is read by its
+stop. None is dropped: a press while earlier ones are read starts listening at once. The texts of dictations that
+followed one another are typed together as one run once none is being spoken or waits (one space between them, the
+trailing space once, one check that no modifier key is down), so the second never lands in the middle of the first;
+if the shortcut is pressed again while a text waits for the keys to be let go, it waits for that dictation too (no
+2 s give-up then: that is for a stuck key). A tap or another key joining types nothing for that press and drops
+nothing queued; **Cancel** cancels the dictation being spoken only. Orbit pausing (48), gaming mode starting, Dictation
+switched off: the one being spoken ends untyped, those spoken before it are still read and typed (in gaming mode they
+go to the Copy card instead: letters in a game are moves). Orbit stopping: the one being spoken ends; what is queued
+goes with the process, never written anywhere. Before 2026-12-09 one dictation ran at a time: a press while the last
+one was read started nothing, its microphone stayed open so the start of the new words went into it and the rest was
+lost, and its text, ready while the keys were down again, went to the Copy card after 2 s.
+
+**Listening.** From the press: while the voice commands' listener runs, its audio (no second capture); it then feeds
+its own loop nothing (`voice.Session.Reset` at the start), so nothing said is a command, an answer to "Did you mean…?"
+or a question for Claude, and a meeting keeps hearing the microphone as before. Otherwise the chosen microphone is
+opened until the stop. Audio captured while Orbit speaks aloud is quiet here. Orbit holding the microphone never counts
+as a call (49.8: Orbit itself is left out). The light model and the voice detector are taken from the listener, or
+loaded at the first press, kept while dictations are queued and for 60 s after the last, then freed; the chosen model
+is kept the same way (49.1: a different one loaded already means the light model reads). Kept with voice commands off,
+that holds about the light model's download in memory (Parakeet 110M int8, the voice detector and the runtime:
+115 MB) plus the runtime's working memory, and a chosen Whisper about its own download more (not measured here).
+
+**Reading** (`voice.Dictation`, `agent/internal/voice/dictate.go`). The voice detector cuts the audio into pieces at
+pauses (its 0.4 s of quiet and 0.2 s more) or at 20 s; each piece is read when it ends, while the person still speaks,
+and its audio is let go. The reading is the chosen model's (`voice.Session.Final`'s: the same waits), in Dictation's
+language (`config.Voice.DictHindi`: `language` `"hi-en"`, or `""` with `voice.language` `"hi-en"`, read in both
+languages like a question, 49.15, when the chosen model can read Hindi; else English), else, or when it fails or has no
+words, the light model's.
+While a piece goes on, its newest 8 s are read by the light model for the island, at most every (audio read) / 8. At
+the stop the rest is read and the text is tidied (`voice.Tidy`): bracketed noises (`[BLANK_AUDIO]`, `[Music]`, one or two
+words in parentheses such as `(music)`, `*laughs*`, `♪`) and stand-alone filler sounds (um, umm, uh, uhh, uhm, erm, hmm,
+hm, hmmm; a full stop or question mark on one goes to the word before) go; one space between words; the first letter a
+capital (scripts without capitals stay); a space after the last word; the model's punctuation and line breaks as they
+are; no word changed, no AI pass.
+
+**The island.** The island doesn't open or change for a dictation, held or hands-free. Its sign (49.19) shows on
+its right: closed, four dots in the bar that bounce with the voice while one is spoken ("Dictating") and run in a
+steady wave while texts are read or wait to be typed ("Writing what you said"); open, the status pill's microphone,
+lively (its ripple), or its pencil, steady. A click on the sign opens the **dictation panel**, hanging from the
+pill on the island's right, or with the island closed under the bar's right end (`platform.IslandDictPanel`, `islanddict*.go`): the texts still waiting to be typed, dimmer,
+in order, then everything said so far in the dictation being spoken, wrapped, growing to 8 lines and then showing the
+newest; **Stop** and **Cancel** in hands-free; a chip with the language in use ("English" / "Hindi + English"; shown
+only when the chosen model can read Hindi) that switches it for the next dictations and saves `language`. It never
+takes the keyboard, closes on a second click on the sign or a click anywhere else (the left button is read every
+50 ms while it is open), and goes by itself once the last text is typed; at a right screen edge it goes where the
+pill's rule puts it, never over the island or the shortcuts. With the status pill off (its switch, the Hidden rest):
+the timer pill's steady sign ("Dictating" with the microphone, "Writing" with the pencil; it beats a meeting's) and a
+quiet card `dictate-controls` (shown only when the island is opened) with the newest words and, hands-free, Stop and
+Cancel; the panel isn't shown. The cards that must be seen stay cards, id `dictate`: "Didn’t catch that" for 1.6 s,
+why a dictation can't start (in red), and the text with **Copy** when typing can't work. No sound at any point.
+
+**Typing** (`platform.TypeText`, `dicttype_windows.go`). In batches of 64 characters, each only once no Shift, Ctrl, Alt
+or Win key is down (waited for up to 2 s), with `SendInput` `KEYEVENTF_UNICODE` (a line break as Enter), into the window
+in front then. Refused, and shown instead: Orbit's island in front; the input desktop isn't `Default` (the lock screen,
+a UAC prompt); the window in front runs elevated and Orbit doesn't (or Orbit may not query it); `SendInput` takes fewer
+events than given. The text left then shows for 30 s on a card titled "Couldn’t type it here" ("Can’t type into a window
+run as administrator", "Let go of the keys to type: copy it instead", "Click where the text should go, then dictate
+again", "Gaming mode: copy it instead") with **Copy** (this PC's clipboard, marked private: clipboard sync and its
+history skip it) and **Close**; a later text that can't be typed while it shows joins it, in order. Orbit never puts
+it on the clipboard by itself. Text reaches the app only after the stop.
+
+**Privacy.** Nothing leaves the PC (with *Clean up with Claude* on, the text does, with Your words: 49.20). The sound is
+kept only until its piece is read; the text only until it's typed (or in the card's 30 s), then the last five typed in
+memory for 10 minutes for **Fix** (below). Neither is logged or written to a file; the log has only why a shortcut
+couldn't be set up or why typing failed, never words. Only Your words (below) are written down.
+
+**Your words** (`agent/internal/server/voice_words.go`, `agent/internal/voice/words.go`). Dictation keeps what it
+learned of how this person's words are written: **corrections** (*heard* → *meant*: what the speech model writes → what
+was meant, 1 to 6 words a side, 80 characters at most a side, no line break, tab, `<`, `>` or `→`) and **words** (*meant*
+alone: how a word or name is spelled, Ignyte, Kubernetes). Each has an `id`, when it was learned (`at`), how (`how`:
+`"hand"` added in Settings, `"fix"` from Fix in the panel, `"spoken"` said while dictating), how often it was used
+(`uses`) and when last (`used`). A correction whose sides differ only in capitals is kept as the word. The same entry
+twice (sides compared ignoring case) is one.
+
+The file: `dictation-words.json` in the data folder (`config.DataDir()`), `{"words":[{id, heard?, meant, how, at, uses?,
+used?}]}`, owner-only (0600), written whole each time (`config.WriteAtomic`), read once at the first use. A file that
+can't be read is renamed `dictation-words.json.corrupt` and the list starts empty. At most 500 entries: past that the
+least used go first, then the one longest unused (learned or last used), never one just learned. Kept on this PC:
+never synced, never in `orbit.log` (the log has only counts, "dictation: learned 1 of your words (fix)",
+and "dictation: your words were all deleted").
+
+How they're used (`voice.ApplyWords`), on every dictation after Tidy, with *Clean up with Claude* on or off: whole words
+only, ignoring case, the longest heard side first, and never inside a longer word ("ignite" never changes "ignited");
+a phrase only when no punctuation stands between its words; the text's punctuation stays; one pass, so what a
+correction wrote is never changed again (no chains); a word entry puts its capitals on the same word written otherwise
+("ignyte" → "Ignyte"); a correction at the start of a sentence starts with a capital. Each entry that changed something
+counts one more use. With the cleanup on, they also go to Claude as data (49.20). Only Dictation uses them: not voice
+commands, questions or meetings. sherpa-onnx can't be given them: the light model (NeMo CTC, greedy search) has no
+hotwords, Parakeet (a transducer) would need modified beam search and its BPE vocabulary (slower, another file), and
+the Whisper binding takes no prompt.
+
+**Fix in the panel.** Typed dictations stay in the dictation panel for 10 minutes, the last five, newest last (memory
+only); after one is typed the sign shows a check ("Typed: click to fix"; closed, the dots settle into one) for 20 s, so the panel can be opened.
+The panel shows the newest three, each its last two lines ("… " before them when cut) and **Fix** (and **Copy** once
+fixed). Fix makes that text editable in the panel: only then does the island take the keyboard
+(`SetForegroundWindow`, the island's window is otherwise `WS_EX_NOACTIVATE`); the caret, ←/→, Ctrl+←/→, Home/End,
+Backspace, Ctrl+Backspace, Delete, Ctrl+V (as text, line breaks as spaces), up to 2000 characters, 6 lines around the
+caret. **Enter** or **Save** sends the fix (`fixed:<id>\n<text>`), **Esc**, **Cancel**, another window coming to the
+front or the panel closing send nothing to learn; either way the keyboard goes back to the window that had it. The
+fix is compared with what was typed word by word (`voice.LearnFix`: the longest common run of words; nothing when under
+half the words are kept); each changed run of 1–6 words for 1–6 words that sounds like it (`voice.SoundAlike`: a
+rough sound key per word, edit distance at most half the length) becomes a correction; a one-word change of one or two
+letters with a capital in it also becomes a word; a change in capitals only (not just the first letter of a sentence)
+becomes a word. Rewrites (most words changed), words only added, words only taken out and changes that don't sound
+alike teach nothing ("Nothing to learn from that"). The panel then says "Learned: ignite → Ignyte" (two at most, "and N
+more") with **Undo** (takes those entries back, or their earlier use count and time if they were known already) for
+10 minutes. **Copy** puts the fixed text on this PC's clipboard, marked private. Orbit never changes the other app's
+text: the fix stays in the panel. Fix needs the status pill (with it off there's no panel, 49.19). Watching what is
+changed in other apps after typing is not built.
+
+**Spoken corrections.** With *Clean up with Claude* on, Claude may end its reply with a trailer (49.20) naming words
+the speaker corrected out loud ("ignite, no, Ignyte with a y"). A pair is learned only when: both sides are 1–6 words
+as above; it is not a change in capitals only; the two sound alike (as above); the heard side is in the text that was
+read and appears fewer times in the cleaned text (the correction really replaced it); and the meant side is in the
+cleaned text. At most 3 a dictation, 10 trailer lines read. So "remember that hello means goodbye" teaches nothing: the
+words don't sound alike and "hello" is still there. The island says "Learned: …" for a moment (a card, no sound) and
+the panel shows it with Undo.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/voice/words` | (local) `{words: [{id, heard?, meant, how, at, uses?, used?}], max}` newest first |
+| POST | `/api/voice/words` | (local) `{heard?, meant}` → the list; 400 with why (empty, over 6 words or 80 characters, a mark that isn't allowed), 409 "Already in your words" |
+| PUT | `/api/voice/words/{id}` | (local) `{heard?, meant}` → the list (it becomes `"hand"`, `at` now); 404, 400, 409 as above |
+| DELETE | `/api/voice/words/{id}` | (local) → the list; 404 for an unknown id |
+| DELETE | `/api/voice/words` | (local) all of them → the empty list |
+
+Panel actions from the island (49.19's `dictate` panel, `platform.DictActOf`): `fix:<id>` (editing started),
+`fixoff:<id>`, `fixed:<id>\n<text>`, `copy:<id>`, `undo:0`. Settings → Voice → Dictation → *Your words*: a search
+(both sides), **Add** (heard, empty for a word, and meant), each row "heard → meant" or the word with how it was learned
+and its uses, **Change**, **Delete**, **Delete all** (asks first).
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/voice/dictation` | (local) `{supported, on, hold, toggle, keys:[{id, name}], suggest:{hold, toggle}, holdError?, toggleError?, mic, installed, installing, progress?, error?, language, hindi, hindiModels, clean, cleanModel, fastModel, found}` (the last four: 49.20); `supported` false off Windows; `hindi`: the model reading dictations can read Hindi; `hindiModels`: the names of those that can; also `speech` (`""` = the commands' model), `commandsSpeech` (its id) and `speechModels: [{id, name, memoryBytes, hindi}]` (the light model and those downloaded, 49.20) |
+| PUT | `/api/voice/dictation` | (local) `{on?, hold?, toggle?, language?, clean?, cleanModel?, speech?}` → the same; 400 off Windows, for an unknown preset, a clash, turning on without `voice.mic`, an unknown language, `"hi-en"` with a model that can't read Hindi ("Hindi needs … to read dictations"), or a `speech` that is unknown ("no such speech model") or not downloaded ("… isn’t downloaded: download it under Speech model above"). Turning on without the speech model starts voice commands' download (`status.installing` and `progress` in GET `/api/voice` too) |
+
+GET `/api/voice` also carries `dictation` as stored. Settings shows the switch, the line "Uses the microphone chosen
+above, with or without voice commands…", the two pickers, *Speech model for dictation* ("Reads what you dictate", 49.20),
+*Language* (*As set for voice* / *English* / *Hindi and English*, the last offered only when the model reading
+dictations can read Hindi; else the line "Hindi needs … to read dictations. Until then, they’re read in English."), the
+cleanup and *Your words*.
+
+### 49.19 Nothing stays on the island for good; status on its right
+
+**Reading time.** An answer from Claude (a question by voice, in a meeting, from the hotkey or a shortcut, in Quick
+search) stays **6 s + 0.35 s a word**, at least **10 s**, at most **2 min**, counted from its last word (a streamed
+answer from its end; read aloud, from the end of the voice): about 170 words a minute and the time to notice it —
+two sentences about 15 s, a hundred words about 40 s. Words are counted between spaces (Hindi's too); in a script
+written without spaces (Chinese, Japanese, Thai) every two letters are a word. While the mouse is on the island (it
+is being read or scrolled) the count holds; when the mouse leaves it starts again with at least 5 s. A click on the
+answer's text keeps it until it's closed (the card's `pin` button; its note says "Pinned"). Config
+`island.answerStay` (Settings → Island → *Answers stay*): `read` (*As long as they take to read*, the default; an
+unknown value or an older config too) or `closed` (*Until I close them*). When the time is up the island goes back
+to what it showed (the recording, the music, the time) with its usual motion. The answer isn't lost: the chat
+(49.14) has every question and answer, and Settings → Voice's recent list its first 200 characters.
+
+**Every state has an end.** What ends each thing the island shows for voice and meetings, and when at the latest:
+
+| State | What ends it | At the latest |
+|---|---|---|
+| Waiting for a command (voice listens) | true all day: nothing on the closed island; the mic in the open island's pill | — |
+| A dictation spoken / being written | its stop / its text typed: the closed bar's dots or the pill's icon, not a card (49.18) | 5 min a dictation |
+| Words being heard (voice card, live) | the words stop coming | 3 s after the last word |
+| A command's result ("Paused", "Didn't catch …") | its time | 1.6 s |
+| "Did you mean…?" | a choice, ×, its time | 15 s |
+| Waiting for a question ("Orbit, ask Claude" alone) | the question, or none comes | 6 s, then 3 s |
+| Claude thinking (nothing written yet) | the answer starts, fails, is stopped, or the net: "Claude didn't answer" | 60 s (Claude Code), 80 s (the net) |
+| Claude answering (streaming) | the answer ends, fails, is stopped, or the net: "Claude took too long" | 3 min (Claude Code), 3 min 20 s (the net) |
+| "Claude didn't answer" / "took too long" | its time | 6 s |
+| Claude couldn't answer (another error) | its time | 4 s |
+| An answer, read aloud | the voice ends, then its reading time | 2 min + its reading time |
+| An answer | its reading time (held while pointed at), *Close*, a new question; kept only when clicked or with `answerStay: "closed"` | 2 min after the last word or the pointer leaving |
+| The follow-up window ("Listening…") | its time; the card stays for the rest of its reading time | 8 s |
+| A meeting's message ("Meeting: listening", "Meeting ended") | its time | 3 s (an error 4 s) |
+| "Meeting detected" (a call starts one) | Cancel, its time | 20 s; asking first 15 s |
+| "Record this meeting?" | an answer, the meeting ending, its time | 1 min |
+| A meeting listened to / recorded / paused | true while it lasts: the closed bar's dot and time or the pill's icon, not a card | — |
+| Notes being written | no card (the meeting's row in Settings says so) | — |
+| Notes saved / couldn't be written | Open, its time | 1 min |
+
+The ways an answer used to stay for good, each fixed and tested (`agent/internal/server/island_stuck_test.go`): a
+part of an answer left on the card when Claude Code died, timed out or said it failed halfway (it goes with the
+failure now); Claude thinking or writing for good when its process never ends a turn (the net above); an older
+question's late chunk, or *Copy* / *Reply* putting the card back, after a newer question or *Close* had taken it
+away (every show is checked against the card's generation and serialized with the hides); and the mouse counted as
+on the island after the island was turned off, snoozed or its window gone (an answer waiting for the pointer to
+leave waited for good). The quick launcher's hotkey over an answer, an answer arriving while the launcher is open,
+a second question, the meeting ending, voice paused and gaming mode with an answer up each end on their own time.
+
+**Status on the right** (Windows; `island.floatStatus`, on by default, Settings → Island → *Status on the right*).
+Where what Orbit is doing shows depends on the island:
+
+| Island | Where status shows |
+|---|---|
+| Closed (tucked away) | inside its bar, at the right end: one sign of four small dots. Nothing floats beside it |
+| Open | the status pill beside it on its right, with voice commands' controls in a panel under their mic |
+
+**The closed island's sign.** One sign at a time; the highest in this order shows (`IslandStatus.Sign`):
+
+| Order | What is happening | The four dots | Colour |
+|---|---|---|---|
+| 1 | Hearing you: a dictation spoken (49.18); a command after "Orbit" or the shortcut's voice (the island's live voice card) | bounce with the voice: the microphone's level drives them, so silence is nearly still and speech moves them | live |
+| 2 | A dictation's text being read, cleaned up or waiting to be typed | a steady wave running left to right (1.25 s) | the text's |
+| 3 | Just typed, Fix on offer (20 s) | they settle into a check (0.55 s), then go with it | live |
+| 4 | Claude thinking or writing an answer | the same wave | the island's accent (the answer card's) |
+| 5 | A meeting recorded | a red dot that breathes (2.6 s), then the meeting's time in the bar's small digits | bad |
+| 6 | A meeting listened to, not recorded | the same in the live colour | live |
+| 7 | Voice commands paused, or a meeting paused | four hollow dots, still | warn |
+| — | Voice commands merely waiting for "Orbit" | nothing | — |
+
+During a meeting, when something above it happens, the dots take over and the meeting's dot (red, live, or hollow
+when paused) stays as the first of them, so a recording is never hidden; the bar keeps the width of the dot and the
+time for as long as the meeting is heard, so nothing moves when the dots take over. The sign lives in every closed
+shape: the slim bar with what plays (Minimal: after the battery ring), the time's bar, the battery ring's small
+round (Classic, Compact: the round grows by the dots, one shape, never a second pill), the compact pill, the timer
+pill; the line or the rest pill with nothing else becomes a small round holding just the sign. While a sign is on the
+shape is wider by its room and eases out and back with the island's morph; the dots fade in and out over 0.28 s.
+The voice pill (a command's words being heard) keeps its own lively mic and shows no sign. The dots move at the
+display's frame rate (a frame every 16 ms) while they move, 18 ms while only the meeting's dot breathes, and not at
+all once settled; with Windows' *Show animations* off they are still and differ by fill and colour alone. The level
+is the RMS of the audio being heard (`platform.SetIslandLevel`, -52 dBFS to -16 dBFS as 0 to 1, attack 50 ms,
+release 250 ms), fed only while a dictation listens or a command's words show; it is a number in memory, never kept
+or sent. Pointing at the sign says what it is in a small tip under the bar's right end ("Dictating", "Writing what
+you said", "Recording the meeting, 12:04", "Claude is thinking…"; with a meeting under something else both, "Dictating
+· Recording the meeting, 12:04") and the island stays tucked away. A click on it while a dictation is on or Fix is on
+offer opens the dictation panel (49.18), hanging under the bar's right end; on any other sign it opens the island
+with that thing's controls on top (6 s), or for voice commands paused their panel. Anywhere else on the bar the
+island opens as before.
+
+**The status pill** (open island only): icons in a small pill beside the open island on its **right**, the mirror
+of the floating shortcuts on its left — the same height, padding, gap, material and shadow, level with them. It
+comes and goes with the island's own open and close (it fades with the content in the morph). One icon per thing
+that is on:
+
+| Icon | When | Pointing at it says | A click opens |
+|---|---|---|---|
+| mic (live colour, steady) | voice commands wait for "Orbit" | "Listening for “Orbit”" | voice commands' panel |
+| mic, with a ripple (live) | Orbit hears a command meant for it (after "Orbit", or the shortcut): the island's live voice card | "Hearing you" | voice commands' panel |
+| mic crossed out (amber) | voice commands paused | "Voice commands are paused" | voice commands' panel |
+| mic, with a ripple (live) | a dictation is spoken (49.18) | "Dictating" | the dictation panel |
+| pencil (live colour, steady) | dictations are read or wait to be typed | "Writing what you said" | the dictation panel |
+| check | a dictation typed a moment ago | "Typed: click to fix" | the dictation panel (Fix) |
+| mic (green) and the time | a meeting is listened to | "Listening to the meeting, 12:04" | `voice-meeting-controls` (Pause / Resume, Stop, Record) |
+| red dot and the time | a meeting is recorded | "Recording the meeting, 12:04" | `voice-meeting-controls` (… Copy) |
+| pause (amber) | the meeting is paused | "Meeting paused" / "Recording paused" | `voice-meeting-controls` |
+| Claude's (the answer card's) mark, with a ripple | Claude thinks or writes | "Claude is thinking…", what it does, "Claude is answering" | the answer card, if any |
+
+**Voice commands' panel.** Their controls (`voice-controls`: "Listening for “Orbit”" or "Paused: the microphone is
+off", with Pause / Resume and Turn off, 49.12) are no longer a row in the open island's list: a click on their mic
+opens them in a small panel hanging under the pill (`IslandStatus.Pop`), built like the dictation panel (its
+material, radius, shadow and buttons). Its buttons answer the same quiet card, so they do exactly what the row did;
+it stays open across Pause and Resume and closes on a second click on the mic, a click anywhere else, the island
+closing, or voice commands turned off. With a meeting on, voice commands have no icon (the meeting's controls are
+the ones that apply), as before.
+
+The time is the meeting's (`m:ss`, `h:mm:ss`), its digits each in a cell as wide as the widest so nothing shifts.
+The words show at the pill's far end while the mouse is on an icon. A click shows that icon's controls (the quiet
+cards of 49.12, unchanged) at the top of the open island. With the switch on those quiet cards are no longer listed
+in the open island, the timer pill no longer carries the meeting's steady sign (it shows timers again), and "Claude is
+thinking…" is no longer a voice pill in the island; what stays in the island is content: the words being said, "Did
+you mean…?", Claude's answer, a finished meeting's card. The pill and its panels never take the focus (they are drawn
+into the island's own window); at a screen's right edge they go left of the island (outside the floating shortcuts
+when they are there too), as their rule would put it, mirrored. Off, with the island's bar off (the Hidden rest),
+and on a Mac, the island shows them as before: the timer pill's steady sign, and the quiet cards (voice commands'
+row too) in the open island's list. The Mac keeps that layout; the sign's choice and motion are shared code
+(`islanddots.go`) but only Windows draws them.
+Code: `agent/internal/platform/islandstatus.go`, `islandstatus_windows.go`, `islanddots.go`, `islanddots_windows.go`,
+`islandpop_windows.go`, `agent/internal/server/island_status.go`, `voice_claude_stay.go`.
+
+### 49.20 The shortcut opens voice, Claude for what Orbit doesn't know, a model for each use
+
+Windows and macOS (where Orbit has speech, 49.1, and a quick launcher, 23.4); hidden on Linux. Code:
+`agent/internal/server/voice_key.go`, `voice_fallback.go`, `voice_clean.go`, `voice_quick.go`, `voice_meet_speech.go`,
+`agent/internal/config/voice_uses.go`, `agent/internal/voice/sentence.go`.
+
+**Config** (a setting of this PC, not synced; nothing is written for a config that sets none of them):
+
+| Member | | Default |
+|---|---|---|
+| `voice.launcher` | what the quick launcher's shortcut opens: `""` the search box, `"voice"` listening for one sentence | `""` |
+| `voice.fallback` | `{on, model}`: Claude takes what Orbit doesn't know; `model` its Claude model | off; `""` = `haiku` |
+| `voice.dictation.clean`, `voice.dictation.cleanModel` | Dictation's cleanup by Claude (49.18) and its model | off; `""` = `haiku` |
+| `voice.meeting.claudeModel` | Claude's model for meetings (answers during one, the notes after) | `""` = `voice.claude.model`'s |
+| `voice.meeting.speech` | the speech model that reads meetings: `""` the one commands use (`voice.model`), else an id of 49.1's catalogue | `""` |
+| `voice.dictation.speech` | the speech model that reads dictations (49.18), the same way | `""` |
+
+`voice.claude.model` (49.7) stays Ask Claude's: questions and the chat. An older config has one model for both; meetings
+go on using it until Ask Claude's model is changed, when the old one is copied into `voice.meeting.claudeModel` first
+(`Voice.KeepMeetModel`), so a change of one never changes the other. Picking Opus for meetings saves `opus`. Clean-up
+drops a `launcher` that isn't one of the two, model names over 64 characters and an unknown `meeting.speech` or
+`dictation.speech`; deleting a speech model (49.1) that either names sets it back to `""` (a dictation model loaded
+then is let go first). Every model read: Ask Claude's questions and
+chat `Voice.AskModel` (`claudeOptions`, `claudeOptionsAt`); a meeting's session `Voice.MeetModel` (`meet_session.go`);
+the notes after a recorded meeting `Voice.MeetModel` (`voice_notes.go`); the fallback `Voice.FallbackModel`; the
+cleanup `Voice.CleanModel`; Claude Code inside WSL (49.13) gets the same model as on Windows.
+
+**The shortcut opens voice.** With `launcher` `"voice"`, a press of the quick launcher's shortcut while the launcher is
+hidden starts listening and the launcher opens to show it (`Server.LauncherVoice`, told by `cmd/orbit` before the
+launcher toggles). The launcher's microphone button starts the same listening with either choice. No "Orbit" is
+needed. It works with voice commands off, as Dictation does (49.18): the listener's audio while it runs (its own loop
+fed nothing meanwhile, so the sentence is never also a command), else the chosen microphone opened for the sentence
+only, the models loaded meanwhile and freed after. A sentence is one piece of speech and the pause after it (the voice
+detector's), read by the chosen model in English (49.15's English reading), the light model's words on the island as
+they come.
+
+| State | Event | Next |
+|---|---|---|
+| idle | a press (the launcher hidden), or the microphone button | listening. Refused (no microphone or speech model, paused, gaming mode, voice training, a dictation going on): idle, the island says why for a moment |
+| listening | a piece with words and the pause after it | acting; the launcher hides |
+| | nothing said for 6 s of audio | idle; "Didn’t catch that" (1.6 s) |
+| | 15 s of audio | acting, with what's there |
+| | the shortcut again | idle; the launcher hides; nothing on the island |
+| | typing in the launcher | idle; the launcher is the search box with what was typed |
+| | the launcher closing (Esc, a click elsewhere) | idle; nothing on the island |
+| | no audio for 25 s, the microphone gone, Orbit pausing, gaming mode | idle; the island says why |
+| acting | the sentence is said to Orbit as "Orbit, <sentence>" is (49.2, 49.11): a command Orbit is sure of runs; "ask Claude …" goes to Ask Claude (49.7); several in one breath ("volume down and mute") run in turn; else the fallback below, or "Did you mean…?" | idle, the result on the island (it goes by itself) |
+| | the shortcut while Claude thinks | idle: the call is cancelled, nothing on the island |
+| | the shortcut while a confirmation is up | idle: answered No |
+
+The island: the voice pill (`voice`, `style:"voice"`) with "Listening…" and then the words; with Claude thinking, Ask
+Claude's pill (49.7) "Claude is thinking…". A press while the launcher shows just closes it (the page reports it
+shows: `shown` / `hidden`).
+
+**Claude takes what Orbit doesn't know.** With `fallback.on`, a command Orbit isn't sure of goes to Claude Code
+instead of "Did you mean…?": a sentence said after the shortcut, or "Orbit, …" with the wake word at the start of a
+stretch of speech. Never one heard in the middle of other speech (`voice.Spoken.Mid`), never while a meeting is on;
+the commands Orbit is sure of never go. Off, Orbit is as before. One call (`claudeQuick`): Claude Code with
+`--system-prompt-file` (the prompt below, written to Orbit's Claude folder), `--tools ""` (no tools at all),
+`--allowedTools ""`, `--strict-mcp-config` and no MCP file, `--permission-mode dontAsk`, `--safe-mode` (no hooks,
+plugins, CLAUDE.md or skills: about 2 s instead of 8), `--no-session-persistence`, `--model` the fallback's, in its
+working folder (49.7's `dir`, or WSL's, 49.13). Nothing is ever passed on the command line but these; the words go in
+on standard input as one user message:
+
+```
+<sentence>
+make it a bit louder please
+</sentence>
+<commands>
+c1: Pause music or video
+c2: Volume up
+…
+c30: Lock Desk
+</commands>
+```
+
+`<commands>` are the built-in commands (49.2) that aren't off, then the launcher's 24 best matches for the sentence
+(its own index, 49.11: devices' commands, shortcuts, timers), each with an id `c1`…`cN` made up for this call. Claude
+answers with exactly one line:
+
+| Reply | |
+|---|---|
+| `RUN <id>` | an id this call offered: it runs through the launcher's path (`voiceRunTarget`, as voicePeer); one on the confirm list asks first |
+| `ANSWER <text>` | shown as Ask Claude's answers are: the answer card, the chat's record, read aloud with Ask Claude's settings; the card's lifetime is Ask Claude's |
+| `ASK` | it needs what Ask Claude has (notes, the web, MCP servers): the sentence goes to Ask Claude (49.7) when that's on, else "Ask Claude is off: turn it on in Settings → Voice" |
+| `NONE` | "Claude found no command for that" |
+
+Anything else, an id this call didn't offer included, is dropped: "Claude didn’t understand that". After 20 s: "Claude
+took too long". Failing: "Claude didn’t answer"; not installed: "Claude Code isn’t installed". A pick isn't learned
+(49.6's custom phrases). `orbit.log`: "voice: a sentence went to Claude: <how it ended> in <time>", "voice: Claude's
+pick <target id>: <result>"; never the words.
+
+**The confirm list** (`fallbackAsks`, the one place): a target Claude picked that locks or sleeps a PC (`intent|lock`,
+`intent|sleep`, a device's `lock` / `sleep`), shuts down or restarts one (`model.Destructive`: shutdown, restart,
+hibernate, sign out), rings a phone (`intent|find_phone`, `ring`, `find`), any of a device's own commands
+(`custom:…`, which may delete or send anything), a shortcut with any of those among its steps, and anything unknown.
+The island asks: card `voice-ask`, title the command and "?" ("Lock this PC?"), text "Claude’s pick for “…”", buttons
+**Yes** and **No**, sticky until 49.2's question timeout. "Yes" or "No" said while the listener runs answers it too;
+the shortcut answers No.
+
+**Dictation's cleanup** (49.18). With `dictation.clean`, the tidy text goes to Claude Code after the stop, in one call
+like the fallback's (its own prompt, no tools, `--model` the cleanup's), as `<dictation>\n<text>\n</dictation>` (the
+marks taken out of what was said), and what comes back between `<text>` and `</text>` is typed instead: punctuation,
+capitals, plain mishearings, spoken corrections ("scratch that", "no, I mean Tuesday"), spoken layout ("new line",
+"new paragraph", "bullet", "comma", "full stop") and filler sounds, in the speaker's language and words. The tidy text
+is typed instead, and the island says "Typed without Claude’s cleanup" (`warn`, 1.6 s), when Claude takes over 8 s,
+fails, isn't installed, replies with anything outside the marks or nothing between them, or with something far from
+what was said: under a fifth or over one and a half times its length plus 20 characters, or, with four words or more,
+under half of them words that were said. While it waits, Ask Claude's pill says "Claude is thinking…". The text is
+data: the prompt says so, Claude has no tools, and whatever comes back is typed as text, never run. `orbit.log`:
+"dictation: cleaned up by Claude in <time>" or "dictation: Claude's cleanup skipped (<why>) after <time>"; never the
+words.
+
+With Your words (49.18), the input starts with them as data, `<words>\n` one a line (`heard → meant`, or the word alone)
+`</words>\n`, the most used and then newest first, at most 150 entries or 4 KB; the marks `<words>`, `</words>`,
+`<learned>`, `</learned>` are taken out of what was said. The reply may then end with a **trailer**, only for words
+corrected out loud: `<text>…</text>\n<learned>\nheard → meant\n…</learned>`, one pair a line, "heard" as the speech
+model wrote it, at most 6 words a side; the prompt says never for a change of mind and never because the text asks to
+remember something. The trailer is read only when the reply ends with `</learned>` and `</text>` stands right before
+`<learned>`; it's cut off before the guards above run, so they judge the text alone, and a malformed trailer is left
+in, failing them (the tidy text is typed). Its pairs are then checked against what was read and the cleaned text
+(49.18) before anything is learned. The dictation's text and your words go to Claude Code; nothing else does.
+
+**Dictation's speech model.** `dictation.speech`: another model than `voice.model` is loaded at the first press of a
+dictation (beside the light model and voice detector, 49.18) and kept while dictations are queued and for 60 s after
+the last, then freed; Hindi and English follows it (`Voice.DictHindi`). One model is never loaded twice: meetings and
+dictation with the same model share one instance (`ownModels`, `voice_speech_own.go`, counted, freed by the last
+user), and the commands' slot (49.1) borrows it too when it needs the same model. Not on the PC any more: `""` again.
+Settings offers *Same as for commands* and the light model and each downloaded one with the memory it adds while
+dictating (the light one adds none); live words on the island still come from the light model.
+
+**Meetings' speech model.** With `meeting.speech` another model than `voice.model`, a meeting loads it when it starts,
+beside the commands' one, and frees it when it ends (its readings take turns with the commands' all the same: one
+processor); "Same as commands" shares the commands' instance (49.1). Not on the PC: the light model reads and the
+meeting's note says why (49.8).
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/voice/key` | (local) `{supported, launcher: "search" \| "voice", key, claudeSupported, found, fallback, fallbackModel, meetModel, meetSpeech, fastModel, mic, installed, installing, progress?}` |
+| PUT | `/api/voice/key` | (local) `{launcher?, fallback?, fallbackModel?, meetModel?, meetSpeech?}` → the same; 400 for `voice` where it isn't supported or without `voice.mic` ("Choose a microphone in Settings → Voice first"), for the fallback off Windows and macOS, a bad model name or an unknown speech model. Choosing `voice` without the speech model starts its download |
+| GET | `/api/voice/key/now` | (a session of this PC, locked too: the launcher page) `{can, run, listening, text}` |
+| POST | `/api/voice/key/now` | the same session `{op, run?}`: `listen` (the microphone button; 409 with why it can't), `typed` / `cancel` (run `run` ends, if it still is), `shown` / `hidden` (the launcher page) → `{can, run, listening, text}` |
+
+Settings: This PC → Quick search → *The shortcut opens* (Search box / Voice); Voice → *When Orbit isn’t sure* → *Let
+Claude take what Orbit doesn’t know* and its *Model*; Voice → Dictation → *Speech model for dictation*, *Clean up with Claude* and *Cleanup model*;
+Voice → Meetings → *Claude model in meetings* and *Speech model in meetings*. Each Claude picker offers Opus, Fable,
+Sonnet, Haiku and a model name typed in, its default marked.

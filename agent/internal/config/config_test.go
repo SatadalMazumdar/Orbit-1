@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -316,12 +317,14 @@ func TestPackageLANPort(t *testing.T) {
 }
 
 // A config from 4.2–4.7 with "extensions" loads: the entry of Orbit's MCP server becomes AgentLink (agents stay
-// allowed), every other extension and the key itself are gone after the load.
-func TestExtensionsDropped(t *testing.T) {
+// allowed), the other service extensions load as extensions again (a "process" one, which Orbit started, and the
+// permissions that are gone are dropped).
+func TestExtensionsLoad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	hash := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	os.WriteFile(path, []byte(`{"id":"0123456789abcdef","name":"Desk","port":17800,"extensions":[
-		{"id":"dev.forge","kind":"service","enabled":true,"manifest":{"id":"dev.forge","name":"Forge"},"permissions":["notify"],"token":"`+hash[:63]+`f"},
+		{"id":"dev.forge","kind":"service","enabled":true,"manifest":{"id":"dev.forge","name":"Forge","permissions":["notify","panel","island","notes"]},"permissions":["notify","panel"],"token":"`+hash[:63]+`f"},
+		{"id":"dev.proc","kind":"process","enabled":true,"manifest":{"id":"dev.proc","name":"Proc","permissions":[],"run":{"command":"x"}},"permissions":[],"token":"`+hash+`"},
 		{"id":"orbit-mcp","kind":"service","enabled":true,"manifest":{"id":"orbit-mcp","name":"AI agents (MCP)"},"permissions":["notify"],"token":"`+hash+`","addedAt":"2026-10-01T10:00:00Z"}]}`), 0o600)
 	s, _, err := Load(path)
 	if err != nil {
@@ -331,21 +334,30 @@ func TestExtensionsDropped(t *testing.T) {
 	if l == nil || l.Token != hash || l.AddedAt.IsZero() {
 		t.Fatalf("agent link: %+v", l)
 	}
-	b, _ := os.ReadFile(path)
-	if regexp.MustCompile(`"extensions"|dev\.forge`).Match(b) {
-		t.Fatalf("extensions kept: %s", b)
+	xs := s.Get().Extensions
+	if len(xs) != 1 || xs[0].ID != "dev.forge" || !slices.Equal(xs[0].Permissions, []string{"notify"}) ||
+		!slices.Equal(xs[0].Manifest.Permissions, []string{"notify", "island"}) {
+		t.Fatalf("extensions: %+v", xs)
 	}
-	if s2, _, _ := Load(path); s2.Get().AgentLink == nil || s2.Get().AgentLink.Token != hash {
-		t.Fatal("agent link lost on the next load")
+	b, _ := os.ReadFile(path)
+	if !regexp.MustCompile(`dev\.forge`).Match(b) || regexp.MustCompile(`orbit-mcp|dev\.proc|"panel"|"run"`).Match(b) {
+		t.Fatalf("saved: %s", b)
+	}
+	if s2, _, _ := Load(path); s2.Get().AgentLink == nil || s2.Get().AgentLink.Token != hash || len(s2.Get().Extensions) != 1 {
+		t.Fatal("agent link or extension lost on the next load")
 	}
 	// a disabled or unusable entry doesn't carry over
 	os.WriteFile(path, []byte(`{"id":"0123456789abcdef","name":"Desk","extensions":[{"id":"orbit-mcp","kind":"service","enabled":false,"token":"`+hash+`"}]}`), 0o600)
-	if s, _, _ := Load(path); s.Get().AgentLink != nil {
-		t.Fatal("a disabled extension became the agent link")
+	if s, _, _ := Load(path); s.Get().AgentLink != nil || len(s.Get().Extensions) != 0 {
+		t.Fatal("a disabled Orbit MCP entry became the agent link or an extension")
 	}
 	os.WriteFile(path, []byte(`{"id":"0123456789abcdef","name":"Desk","extensions":"garbage"}`), 0o600)
-	if _, _, err := Load(path); err != nil {
+	if s, _, err := Load(path); err != nil || len(s.Get().Extensions) != 0 {
 		t.Fatalf("extensions of the wrong type: %v", err)
+	}
+	os.WriteFile(path, []byte(`{"id":"0123456789abcdef","name":"Desk","extensions":[{"id":7},{"id":"dev.ok","kind":"service","enabled":true,"manifest":{"id":"dev.ok","name":"OK","permissions":["island"]},"permissions":["island"],"token":"`+hash+`"}]}`), 0o600)
+	if s, _, err := Load(path); err != nil || len(s.Get().Extensions) != 1 {
+		t.Fatalf("an unreadable entry: %v", err)
 	}
 }
 

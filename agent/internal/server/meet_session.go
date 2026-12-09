@@ -187,7 +187,7 @@ func (v *voiceState) meetSessGet(r *meetRun) (s *meetSess, fresh bool, err error
 
 // meetSessStart starts Claude Code for r: the skill, Orbit's meeting tools and the allowed servers, no web.
 func (v *voiceState) meetSessStart(r *meetRun) (*meetSess, error) {
-	o, err := v.claudeOptions()
+	o, err := v.claudeOptionsFor(v.s.cfg.Get().Voice.MeetModel()) // meetings' own model (PROTOCOL 49.20)
 	if err != nil {
 		return nil, err
 	}

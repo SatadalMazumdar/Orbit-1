@@ -453,6 +453,14 @@ func inlineType(ct string) bool {
 	return false
 }
 
+// mediaTypes: sound, video and PDF that Notes plays or shows in place (docs/NOTES.md). Go's own table has only a
+// few of them, and the rest would come from the registry or /etc/mime.types, which differ from PC to PC.
+var mediaTypes = map[string]string{
+	".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg",
+	".opus": "audio/ogg", ".flac": "audio/flac", ".mp4": "video/mp4", ".webm": "video/webm",
+	".mkv": "video/x-matroska", ".mov": "video/quicktime", ".pdf": "application/pdf",
+}
+
 func fileType(p string) string {
 	switch ext := strings.ToLower(path.Ext(p)); ext {
 	case ".md", ".txt", ".log", ".csv", ".json", ".yaml", ".yml", ".ts", ".go", ".py", ".js", ".css":
@@ -460,6 +468,9 @@ func fileType(p string) string {
 	case ".html", ".htm", ".svg", ".xml", ".xhtml":
 		return "application/octet-stream"
 	default:
+		if t := mediaTypes[ext]; t != "" { // the same on every PC, whatever the OS's own table says
+			return t
+		}
 		if t := mime.TypeByExtension(ext); t != "" {
 			t, _, _ = strings.Cut(t, ";")
 			return t

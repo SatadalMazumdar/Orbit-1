@@ -14,6 +14,7 @@
   import QuietRows from './QuietRows.svelte'; // quiet hours and pause for pop-ups (PROTOCOL 33)
   import Sheet from './Sheet.svelte';
   import DevFlowSettings from './DevFlowSettings.svelte'; // --- developer flow (PROTOCOL 28) ---
+  import ExtensionsSettings from './ExtensionsSettings.svelte'; // docs/EXTENSIONS.md 8
   import VoiceSettings from './VoiceSettings.svelte'; // voice commands (PROTOCOL 49)
   import ClipSettings from './ClipSettings.svelte'; // PROTOCOL 27
   import ScreenshotSettings from './ScreenshotSettings.svelte'; // PROTOCOL 29
@@ -40,6 +41,7 @@
   import { PALETTES, applyTheme, paletteColor, sysAccent, themeOf, type ThemeMode } from '../lib/theme.svelte'; // PROTOCOL 34
   import { CATS, DEFAULT_CAT, GROUPS, catOf, labelled, lanPCCode, reflowText, searchSettings, settingsItems, trustedWith, withoutNetwork } from '../lib/settings';
   import { MAX_POPUP_APPS, popupsOf, type Popups } from '../lib/popups'; // PROTOCOL 33
+  import LauncherOpens from './LauncherOpens.svelte'; // the shortcut opens voice (PROTOCOL 49.20)
   import { MAX_ALLOW_APPS, filterApps, focusPrefsOf, meetingOf, normFocusApps, type FocusApp, type FocusPrefs } from '../lib/timers'; // --- meeting reminders + focus (PROTOCOL 25) ---
 
   let cfg = $state<Config | null>(null), cfgErr = $state('');
@@ -438,6 +440,7 @@
             {:else if shown === 'integrations'}
               <VoiceSettings /><!-- voice commands (PROTOCOL 49) -->
               <DevFlowSettings /><!-- developer flow (PROTOCOL 28): Downloads watch -->
+            {:else if shown === 'extensions'}<ExtensionsSettings /><!-- docs/EXTENSIONS.md 8 -->
             {:else if shown === 'labs'}{@render labs()}
             {:else if shown === 'about'}{@render about()}
             {/if}
@@ -487,6 +490,7 @@
         {/if}
         {@render sw(quick.on, 'Quick search', (v) => putShell({ launcherOn: v }, () => `Quick search ${v ? 'on' : 'off'}`))}
       </div>
+      {#if quick.on}<LauncherOpens />{/if}
     {/if}
   </div>
 {/snippet}

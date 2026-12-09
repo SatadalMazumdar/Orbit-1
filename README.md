@@ -310,6 +310,14 @@ agents: Always Orbit* keeps the questions in Orbit.
 Details: [docs/NOTES.md](docs/NOTES.md), [docs/PRESENCE.md](docs/PRESENCE.md). What changed in each release:
 [CHANGELOG.md](CHANGELOG.md).
 
+## Extensions
+
+Any program on your PC can ask to connect to Orbit as an extension. Once you allow it in *Settings → Extensions*,
+it can show cards on the island (with a progress bar and buttons), send notifications, add commands to the launcher
+and the palette, and hear what you click. Orbit never runs an extension program itself, and extensions only talk to
+it from this PC. Build your own in five minutes with curl, Python or Node:
+[docs/EXTENSIONS.md](docs/EXTENSIONS.md).
+
 ## Security and transparency
 
 - Orbit listens only on loopback and the PC's Tailscale addresses (plus the home network, if you turn that on). Each

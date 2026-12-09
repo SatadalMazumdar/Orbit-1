@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Orbit Notes (docs/NOTES.md): the vault API, the live "vault" event and the pure helpers the Notes sheet uses.
 import { ApiError, api, enc, hooks, post } from './api';
+import { fileKind } from './fileview';
 
 export type Kind = 'note' | 'file' | 'folder';
 export interface Entry { path: string; kind: Kind; size?: number; mtime?: number; title?: string; tags?: string[] }
@@ -106,8 +107,8 @@ export const joinPath = (dir: string, name: string) => (dir ? `${dir}/${name}` :
 export const stem = (name: string) => name.replace(/\.[^./]+$/, '');
 export const extOf = (p: string) => (/\.([^./]+)$/.exec(p)?.[1] || '').toLowerCase();
 export const isPdf = (p: string) => extOf(p) === 'pdf';
-export const isMedia = (p: string) => ['mp3', 'm4a', 'wav', 'ogg', 'flac', 'mp4', 'webm', 'mov'].includes(extOf(p));
-export const isVideo = (p: string) => ['mp4', 'webm', 'mov'].includes(extOf(p));
+export const isMedia = (p: string) => fileKind(p) === 'sound' || fileKind(p) === 'video';
+export const isVideo = (p: string) => fileKind(p) === 'video';
 
 export function fmtSize(n = 0): string {
   if (n < 1024) return `${n} B`;
@@ -340,15 +341,22 @@ export function chipHue(value: string, options: string[] = []): number {
   return HUES[i % HUES.length];
 }
 
-// fmtDate: a date field's value ("2026-11-14" or "2026-11-14T09:30") for people; anything else as it is.
-export function fmtDate(v: unknown, now = new Date()): string {
+// fmtDate: a date field's value ("2026-11-14" or "2026-11-14T09:30") for people; anything else as it is. The year
+// shows when it isn't this one, or always (year: on paper, which outlives the year).
+export function fmtDate(v: unknown, now = new Date(), year = false): string {
   const s = cellText(v);
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(s);
   if (!m) return s;
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0));
   if (isNaN(d.getTime())) return s;
-  const day = d.toLocaleDateString('en', { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+  const day = d.toLocaleDateString('en', { day: 'numeric', month: 'short', year: !year && d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
   return m[4] ? `${day}, ${m[4]}:${m[5]}` : day;
+}
+
+// propText: a property's value as the reading view shows it: a date (only a date, or a date and time) as fmtDate
+// shows it, anything else as its text.
+export function propText(v: unknown, year = false): string {
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2})?$/.test(v.trim()) ? fmtDate(v.trim(), new Date(), year) : cellText(v);
 }
 
 // isOverdue: a date before today.

@@ -20,10 +20,14 @@
   import { api } from '../lib/api';
   import { MEET_KEY_LABEL, meetKeyHint, meetKeysOf, setMeetKey, type MeetKeyAction } from '../lib/meetkeys';
   import ClaudeKeys from './ClaudeKeys.svelte'; // the Ask Claude shortcuts (PROTOCOL 49.16)
+  import DictationSettings from './DictationSettings.svelte'; // Dictation (PROTOCOL 49.18)
+  import FallbackSettings from './FallbackSettings.svelte'; // what Orbit doesn't know, to Claude (PROTOCOL 49.20)
+  import MeetModels from './MeetModels.svelte'; // meetings' own models (PROTOCOL 49.20)
   import { host } from '../lib/session.svelte';
   import { openUrl } from '../lib/store.svelte';
   import { openSheet, toast } from '../lib/ui.svelte';
   import { distroBody, distroChoice, placeAt, whereBody, whereRows, whereSaved, wslDirBody, type ClaudeWhere } from '../lib/claudewhere';
+  import MeetingNotes from './MeetingNotes.svelte';
 
   let v = $state<VoiceSettings | null>(null), mics = $state<Mic[]>([]);
   let busy = $state(false), wantOn = $state(false);
@@ -365,7 +369,7 @@
       </select></span></div>
 
     <div class="row" id="s-voice-model"><Icon name="sparkles" /><span class="grow">Speech model
-      <small>Light always listens for “Orbit” and shows your words as you speak; the one in use reads what runs, questions and meetings. Each one is loaded while voice is on.</small></span></div>
+      <small>Light always listens for “Orbit” and shows your words as you speak; the one in use reads commands and questions, and meetings and dictations unless they have their own below. Each one is loaded while voice is on.</small></span></div>
     {#each v.models as m (m.id)}
       {@const st = modelState(m)}
       <div class="row"><span class="grow">{m.name}
@@ -448,6 +452,8 @@
     </form>
   </div>
 
+  <DictationSettings />
+
   <h3 class="label" id="s-voice-claude">Ask Claude</h3>
   <div class="group">
     <div class="row"><Icon name="message" /><span class="grow">Ask Claude<small class:ok={claudeStatus.tone === 'ok'} class:err={claudeStatus.tone === 'err'}>{claudeStatus.text}</small></span>
@@ -464,7 +470,8 @@
           <option value="">On {host.here}</option>
           <option value="wsl">In WSL</option>
         </select>
-        {#if whereErr}<small class="err" role="alert">{whereErr}</small>{/if}</span></div>
+        {#if whereErr}<small class="err" role="alert">{whereErr}</small>{/if}
+        {#if v.claude.where === 'wsl' && v.claude.wsl?.notes}<small>{v.claude.wsl.notes} Meeting notes are still written.</small>{/if}</span></div>
       {#if place.distro === 'text'}
         <div class="row" id="s-voice-claude-distro"><Icon name="server" /><span class="grow">Distribution<small>{v.claude.wsl?.distros[0]}</small></span></div>
       {:else if place.distro === 'select'}
@@ -492,7 +499,7 @@
         <option value="claude">Claude Code</option>
         <option value="codex" disabled>Codex (not supported yet)</option>
       </select></span></div>
-    <div class="row" id="s-voice-claude-model"><Icon name="sparkles" /><span class="grow">Model<small>Opus unless you choose another. Each choice follows the latest model of its kind.</small>
+    <div class="row" id="s-voice-claude-model"><Icon name="sparkles" /><span class="grow">Model<small>For your questions and the chat; meetings have their own below. Opus unless you choose another. Each choice follows the latest model of its kind.</small>
       <select class="input field" aria-label="Model Claude answers with" value={modelSel} disabled={busy} onchange={pickModel}>
         {#each CLAUDE_MODELS as m (m.id)}<option value={m.id}>{m.label}{m.id === 'opus' ? ' (default)' : ''}</option>{/each}
         <option value={MODEL_OTHER}>Another model…</option>
@@ -553,6 +560,8 @@
     <div class="row"><Icon name="shield" /><span class="grow"><small>Only what you say after “ask Claude” (or in a follow-up), and during a meeting what Orbit hears of it, goes to Claude, through Claude Code {placeAt(v.claude, host.here)}. Orbit keeps the questions and answers of the running conversation in memory only, for the chat and “Recently heard” above, until the conversation ends or Orbit restarts. Of earlier conversations it keeps only the id, the first question as a title, the time and the folder. Its log has one line per question.</small></span></div>
   </div>
 
+  <FallbackSettings />
+
   <h3 class="label" id="s-voice-meeting">Meetings</h3>
   <div class="group">
     <div class="row"><span class="grow"><small>Orbit can follow a meeting and suggest what to say. The transcript stays in memory on {host.here} and is dropped when the meeting ends, unless you turn on Record meetings below.</small></span></div>
@@ -589,6 +598,7 @@
       <textarea class="input field" rows="4" maxlength={INSTRUCTIONS_MAX} value={v.meeting.instructions} disabled={busy}
         placeholder="I’m the product manager for Orbit. Answer briefly and never commit me to dates." aria-label="Instructions for Claude in meetings"
         onchange={saveInstructions}></textarea></span></div>
+    <MeetModels models={v.models} commands={v.model} claude={v.claude.found} />
     {#if mcp && v.claude.found}
       {@const ask = v.claude.mcpAsk ?? ''}
       <div class="row" id="s-voice-claude-mcp"><Icon name="puzzle" /><span class="grow">MCP servers outside meetings
@@ -620,7 +630,7 @@
       <div class="row" id="s-voice-record-consent"><Icon name="message" /><span class="grow">Consent message<small>The island offers to copy it, to paste into the meeting’s chat. Recording other people usually needs their consent.</small>
         <textarea class="input field" rows="2" maxlength={CONSENT_MAX} value={v.meeting.consent || v.meeting.consentDefault} disabled={busy}
           aria-label="Consent message" onchange={saveConsent}></textarea></span></div>
-      <div class="row" id="s-voice-record-keep"><Icon name="trash" /><span class="grow">Delete recordings after<small>{host.mac ? 'Audio' : 'Audio and screenshots'} older than this are deleted; the notes and transcript stay.</small>
+      <div class="row" id="s-voice-record-keep"><Icon name="trash" /><span class="grow">Delete recordings after<small>{host.mac ? 'Audio older than this is deleted; the notes and transcript stay.' : 'Audio and the screenshots the notes don’t show are deleted after this; the notes, the screenshots in them and the transcript stay.'}</small>
         <select class="input field" aria-label="Delete recordings after" value={v.meeting.keepDays} disabled={busy}
           onchange={(e) => save({ meeting: { keepDays: Number((e.currentTarget as HTMLSelectElement).value) } })}>
           {#each KEEP_DAYS as k (k.days)}<option value={k.days}>{k.label}</option>{/each}
@@ -632,9 +642,13 @@
             {#each SHOTS as o (o.id)}<option value={o.id}>{o.label}</option>{/each}
           </select></span></div>
       {/if}
+      <div class="row" id="s-voice-record-catch"><Icon name="list_checks" /><span class="grow">Read what was skipped after the meeting<small>{v.meeting.catch !== false ? 'When the speech model falls behind, what it skipped is read from the recording after the meeting, before the notes. Nothing leaves this PC for it.' : 'What the speech model skips when it falls behind isn’t in the transcript or the notes.'}</small></span>
+        <button type="button" class="switch" role="switch" aria-checked={v.meeting.catch !== false} aria-label="Read what was skipped after the meeting" disabled={busy}
+          onclick={() => v && save({ meeting: { catch: v.meeting.catch === false } })}></button></div>
       <div class="row"><Icon name="folder" /><span class="grow">Saved in<small>{v.meeting.folder}</small><small>{SYNC_WARNING}</small>
         {#if !v.claude.enabled}<small>Turn on Ask Claude above for notes after each meeting; without it the recording and transcript are saved.</small>{/if}</span></div>
     {/if}
+    <MeetingNotes />
   </div>
 
   <h3 class="label" id="s-voice-cmds">What you can say</h3>

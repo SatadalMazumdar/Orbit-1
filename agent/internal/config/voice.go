@@ -108,6 +108,39 @@ type Voice struct {
 	Meeting VoiceMeeting `json:"meeting"` // listening to a meeting (PROTOCOL 49.8)
 	// Language is what questions for Claude are said in (PROTOCOL 49.15): SpeechEnglish ("") or SpeechHindiEnglish
 	Language string `json:"language,omitempty"`
+	// Dictation: hold a shortcut, speak, and the words are typed into the app in front (PROTOCOL 49.18)
+	Dictation VoiceDictation `json:"dictation"`
+	// Launcher is what the quick launcher's shortcut opens (PROTOCOL 49.20): LauncherSearch ("") or LauncherVoice
+	Launcher string `json:"launcher,omitempty"`
+	// Fallback: what Orbit doesn't know goes to Claude Code (PROTOCOL 49.20); off by default
+	Fallback VoiceFallback `json:"fallback,omitzero"`
+}
+
+// VoiceDictation is Dictation's settings (PROTOCOL 49.18): off, and each shortcut unset, until picked. Works with voice
+// commands off; uses Voice's microphone and speech model, and its languages unless Language says otherwise.
+type VoiceDictation struct {
+	On     bool   `json:"on,omitempty"`
+	Hold   string `json:"hold,omitempty"`   // hold to dictate: a preset id (platform.DictKeys); "" = none
+	Toggle string `json:"toggle,omitempty"` // hands-free, press to start and again to stop: the same
+	// Clean: the text goes to Claude Code to be tidied before it's typed (PROTOCOL 49.18); off by default
+	Clean      bool   `json:"clean,omitempty"`
+	CleanModel string `json:"cleanModel,omitempty"` // Claude's model for it ("" = ClaudeModelFast)
+	// Language is what dictations are read in: "" (as Language above says), SpeechEnglish or SpeechHindiEnglish
+	Language string `json:"language,omitempty"`
+	// Speech is the speech model that reads dictations (PROTOCOL 49.20): "" the one commands use (Voice.Speech), else
+	// one of SpeechModels
+	Speech string `json:"speech,omitempty"`
+}
+
+// MaxDictKey is the longest preset id kept.
+const MaxDictKey = 32
+
+// Keys is what the shortcut watcher needs ("" while it watches nothing): on, with at least one shortcut.
+func (d VoiceDictation) Keys() string {
+	if !d.On || d.Hold == "" && d.Toggle == "" {
+		return ""
+	}
+	return d.Hold + "\x00" + d.Toggle
 }
 
 // VoiceMeeting is listening to a meeting (PROTOCOL 49.8). A meeting itself is never on after a restart; these are
@@ -139,7 +172,18 @@ type VoiceMeeting struct {
 	Instructions string `json:"instructions,omitempty"`
 	// Shots is what a recording's screenshots are of: MeetShotsScreen, MeetShotsOff, else ("") the meeting's window
 	Shots string `json:"shots,omitempty"`
+	// ClaudeModel is Claude's model for meetings: answers during one, the notes after. "" (an older config, or none
+	// chosen yet) is Claude.Model's, which the first change of Ask Claude's model copies here (Voice.KeepMeetModel).
+	ClaudeModel string `json:"claudeModel,omitempty"`
+	// Speech is the speech model that reads meetings: "" the one commands use (Voice.Speech), else one of SpeechModels
+	Speech string `json:"speech,omitempty"`
+	// CatchOff: what the reader skipped in a recorded meeting is dropped, as before (by default it's read from the
+	// saved sound after the meeting, before the notes: PROTOCOL 49.9)
+	CatchOff bool `json:"catchOff,omitempty"`
 }
+
+// CatchOn: what the reader skipped in a recorded meeting is read from the saved sound after it (the default).
+func (m VoiceMeeting) CatchOn() bool { return !m.CatchOff }
 
 // ShotsMode is what a recording's screenshots are of: MeetShotsWindow, MeetShotsScreen or MeetShotsOff.
 func (m VoiceMeeting) ShotsMode() string {
@@ -190,6 +234,18 @@ func (v Voice) Lang() string {
 		return SpeechHindiEnglish
 	}
 	return SpeechEnglish
+}
+
+// DictHindi: dictations are read in Hindi and English: Dictation's own language when it has one, else the one for
+// questions (Hindi), and a speech model reading dictations (DictSpeech) that can read Hindi.
+func (v Voice) DictHindi() bool {
+	switch v.Dictation.Language {
+	case SpeechEnglish:
+		return false
+	case SpeechHindiEnglish:
+		return slices.Contains(SpeechHindiModels, v.DictSpeech())
+	}
+	return v.Lang() == SpeechHindiEnglish && slices.Contains(SpeechHindiModels, v.DictSpeech())
 }
 
 // Hindi: questions are read in Hindi and English, which needs Hindi and English chosen and a speech model that can
@@ -409,6 +465,15 @@ func (v *Voice) fix() (changed bool) {
 	}
 	if d := v.Meeting.KeepDays; d != 0 && !slices.Contains(MeetKeepDays, d) {
 		v.Meeting.KeepDays, changed = 0, true
+	}
+	if v.fixUses() { // PROTOCOL 49.20 (voice_uses.go)
+		changed = true
+	}
+	if d := &v.Dictation; len(d.Hold) > MaxDictKey || len(d.Toggle) > MaxDictKey || d.Hold != "" && d.Hold == d.Toggle {
+		d.Hold, d.Toggle, changed = "", "", true
+	}
+	if l := v.Dictation.Language; l != "" && l != SpeechEnglish && l != SpeechHindiEnglish {
+		v.Dictation.Language, changed = "", true
 	}
 	return changed
 }

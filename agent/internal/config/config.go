@@ -77,6 +77,8 @@ type Config struct {
 	Screenshots Screenshots `json:"screenshots"`         // screenshots from phones (PROTOCOL 29, screenshots.go)
 	PCShots     PCShots     `json:"pcShots"`             // this PC's screenshots to phones and PCs (PROTOCOL 31, pcshots.go)
 	AgentLink   *AgentLink  `json:"agentLink,omitempty"` // Orbit's own MCP server, allowed to use this Orbit (docs/PROTOCOL.md 40); never sent anywhere
+	// Extensions are the programs on this PC allowed to use the island (docs/EXTENSIONS.md); never sent anywhere.
+	Extensions Extensions `json:"extensions,omitempty"`
 	// RemoteAgents are the machines whose AI agents reach the user through this PC (PROTOCOL 46); never sent anywhere.
 	RemoteAgents []RemoteAgent `json:"remoteAgents,omitempty"`
 	Vault        Vault         `json:"vault"`                 // Orbit Notes (docs/NOTES.md)
@@ -151,7 +153,7 @@ type AgentLink struct {
 
 // migrateAgentLink keeps the connection of `Orbit mcp` from a config written while it was an extension (4.2–4.7:
 // "extensions" [{id: "orbit-mcp", kind: "service", token: <SHA-256>, enabled}]), so agents don't have to be
-// allowed again. Every other extension is dropped with the key (removedKeys).
+// allowed again. The other extensions load as extensions again (fixExtensions drops this one and "process" ones).
 func migrateAgentLink(raw map[string]json.RawMessage, c *Config) {
 	v, ok := raw["extensions"]
 	if !ok || c.AgentLink != nil {
@@ -240,6 +242,8 @@ type Island struct {
 	BatteryRing    *bool  `json:"batteryRing,omitempty"`    // one ring with every device's battery; nil = on (false = off wherever it shows)
 	BatteryRingAt  string `json:"batteryRingAt,omitempty"`  // where it shows: "island" | "taskbar" (RingPlaces); "" = taskbar
 	FloatShortcuts *bool  `json:"floatShortcuts,omitempty"` // the shortcuts float in their own pill left of the open island; nil = on
+	FloatStatus    *bool  `json:"floatStatus,omitempty"`    // what is on (voice, a meeting, Claude) in a pill right of the island; nil = on
+	AnswerStay     string `json:"answerStay,omitempty"`     // how long Claude's answers stay: "read" | "closed" (AnswerStays); "" = read
 	// --- 5.0: the look as separate choices (docs/SYNC.md 2f); unset = the design's (fix fills them in) ---
 	Rest          string `json:"rest,omitempty"`          // notch | pill | line (Rests; Hidden is bar off)
 	Player        string `json:"player,omitempty"`        // compact | card | wide | cover (Players)
@@ -645,7 +649,7 @@ func MigrateDefault() error {
 }
 
 // removedKeys are settings of older versions that must not survive a load (the network key, PROTOCOL 19).
-var removedKeys = []string{"key", "allowLan", "extensions"} // extensions: 4.2–4.7 (migrateAgentLink)
+var removedKeys = []string{"key", "allowLan"}
 
 // Load reads path, filling and persisting defaults. created reports a first run (no file before).
 func Load(path string) (s *Store, created bool, err error) {
@@ -897,6 +901,7 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 	set(c.Voice.fix(), func() {})   // PROTOCOL 49
 	set(c.PCShots.fix(), func() {}) // PROTOCOL 31.4: phone → targets
 	set(c.AgentLink != nil && c.AgentLink.Token == "", func() { c.AgentLink = nil })
+	set(c.fixExtensions(), func() {})   // docs/EXTENSIONS.md
 	set(c.fixRemoteAgents(), func() {}) // PROTOCOL 46
 	set(c.Agents.Questions != "" && c.Agents.Questions != QuestionsOrbit, func() { c.Agents.Questions = "" })
 	set(c.AdbPath != "" && !adb.ValidConfigPath(c.AdbPath, runtime.GOOS), func() { c.AdbPath = "" })
@@ -1038,9 +1043,11 @@ func (c Config) clone() Config {
 		out.AgentLink = &l
 	}
 	out.RemoteAgents = slices.Clone(c.RemoteAgents) // PROTOCOL 46
+	out.Extensions = CloneExtensions(c.Extensions)  // docs/EXTENSIONS.md
 	out.Island.Deliveries = cloneBool(c.Island.Deliveries)
 	out.Island.TimerPill = cloneBool(c.Island.TimerPill)
 	out.Island.BatteryRing, out.Island.FloatShortcuts = cloneBool(c.Island.BatteryRing), cloneBool(c.Island.FloatShortcuts)
+	out.Island.FloatStatus = cloneBool(c.Island.FloatStatus)
 	// PROTOCOL 49: the lists are edited in Update (a learned phrase replaces an older one)
 	out.Voice.Aliases, out.Voice.Off = slices.Clone(c.Voice.Aliases), slices.Clone(c.Voice.Off)
 	out.Voice.Custom = slices.Clone(c.Voice.Custom)

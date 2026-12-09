@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it, vi } from 'vitest';
-import { relPath, renderMarkdown } from '../src/lib/markdown';
-import { pdfMenuItem, pdfWay, waitImages } from '../src/lib/notepdf';
+import { readFileSync } from 'node:fs';
+import { countLine, relPath, renderMarkdown } from '../src/lib/markdown';
+import { paperHtml, paperProps, pdfMenuItem, pdfWay, underTitle, waitImages } from '../src/lib/notepdf';
+import { propText } from '../src/lib/notes.svelte';
 
 // A recorded meeting's note: pictures and links relative to its folder (docs/NOTES.md 1).
 const NOTE_DIR = 'Meetings';
@@ -78,6 +80,85 @@ describe('the PDF’s markup', () => {
     expect(h).toContain('<span class="wl">Other</span>');
     expect(h).toContain('<span class="tag">#tag</span>');
     expect(h).toContain('<a href="https://example.com"');
+  });
+});
+
+// A meeting note's shape (voice_notes.go notesFile): properties that repeat the date and the summary, a title, the
+// summary right under it, a Recording section with a long line of screenshot links.
+const SUMMARY = 'Stock app work. Priya showed that the duplicate check on import misses existing items. I will message Priya by 3:00.';
+const MEETING = `---\ndate: 2026-12-09T10:30\nmeeting: 2026-12-09T10:30\n---\n\n# Duplicate check on import\n\n${SUMMARY}\n\n## Discussion\n\n- Point\n\n`
+  + '## Recording\n\n- [Transcript](transcript.md)\n- [My microphone](me.wav)\n- Screenshots (3, in shots/): [00:02](shots/0001.jpg) [00:12](shots/0002.jpg) [00:42](shots/0003.jpg)\n';
+const PROPS: [string, unknown][] = [['date', '2026-12-09T10:30'], ['meeting', '2026-12-09T10:30'], ['summary', SUMMARY], ['with', ['Priya Nair', 'Sam']]];
+
+describe('a meeting’s screenshots on paper', () => {
+  it('prints the line of links as its count', () => {
+    expect(countLine('Screenshots (69, in shots/): [00:02](shots/0001.jpg) [00:12](shots/0002.jpg)')).toBe('69 screenshots, in shots/');
+    expect(countLine('Screenshots (1, in shots/): [00:02](shots/0001.jpg)')).toBe('1 screenshot, in shots/');
+    expect(countLine('Screenshots (2, in shots/): [00:02](2026-12-09%20%E2%80%94%20Review/shots/0001.jpg) [00:12](x/shots/0002.jpg)')).toBe('2 screenshots, in shots/');
+  });
+  it('leaves every other item as it is', () => {
+    expect(countLine('[Transcript](transcript.md)')).toBeNull();
+    expect(countLine('Screenshots (69, in shots/): see the folder')).toBeNull(); // no links to fold
+    expect(countLine('Screenshots (2, in shots/): [00:02](a.jpg) and more [00:12](b.jpg)')).toBeNull(); // text between links
+    expect(countLine('No screenshots: the screen was locked')).toBeNull();
+  });
+  it('only on paper: the reading view keeps the links', () => {
+    const paper = renderMarkdown(MEETING, { resolve: () => null, dir: 'Meetings', print: true });
+    expect(paper).toContain('<li>3 screenshots, in shots/</li>');
+    expect(paper).not.toContain('00:12');
+    expect(paper).toContain('<li><span class="wl">Transcript</span></li>'); // plain text (print.css: not in the link colour)
+    const read = renderMarkdown(MEETING, { resolve: () => null, dir: 'Meetings' });
+    expect(read).toContain('>00:12</a>');
+    expect(read).not.toContain('3 screenshots');
+  });
+});
+
+describe('properties on paper', () => {
+  it('says each thing once: no summary the note repeats under its title, one of two equal dates', () => {
+    expect(paperProps(PROPS, ['meeting', 'meeting-notes'], MEETING)).toEqual([
+      ['date', 'Dec 9, 2026, 10:30'], ['with', 'Priya Nair, Sam'], ['tags', '#meeting #meeting-notes'],
+    ]);
+  });
+  it('keeps a summary the text doesn’t repeat, and short values that happen to be in it', () => {
+    const src = '# Title\n\nSomething else entirely, written by hand.\n';
+    expect(paperProps([['summary', SUMMARY], ['status', 'else']], [], src)).toEqual([['summary', SUMMARY], ['status', 'else']]);
+  });
+  it('finds the paragraph under the title, or the first one without a title', () => {
+    expect(underTitle(MEETING)).toBe(SUMMARY);
+    expect(underTitle('First **line**\nand `more`\n\nNext')).toBe('First line and more');
+    expect(underTitle('# Title\n\n- a list\n')).toBe('');
+    expect(paperProps([['summary', 'First line and more']], [], 'First **line**\nand `more`\n')).toEqual([]);
+  });
+  it('prints yes and no, leaves empty ones out', () => {
+    expect(paperProps([['done', true], ['paid', false], ['note', ''], ['list', []]], [], '')).toEqual([['done', 'yes'], ['paid', 'no']]);
+  });
+  it('dates read as the reading view shows them, with the year on paper', () => {
+    const y = new Date().getFullYear();
+    expect(propText(`${y}-03-04`)).toBe('Mar 4');
+    expect(propText(`${y}-03-04T09:05`, true)).toBe(`Mar 4, ${y}, 09:05`);
+    expect(propText('2026-12-09 notes')).toBe('2026-12-09 notes'); // not only a date
+    expect(propText(42)).toBe('42');
+  });
+});
+
+describe('the page that is printed', () => {
+  it('puts the properties under the title, as quiet lines', () => {
+    const body = renderMarkdown(MEETING, { print: true });
+    const h = paperHtml(PROPS, ['meeting'], MEETING, body);
+    expect(h.startsWith('<div class="md"><h1>Duplicate check on import</h1><dl class="meta"><dt>date</dt><dd>Dec 9, 2026, 10:30</dd>')).toBe(true);
+    expect(h).not.toContain('class="props"');
+    expect(h.indexOf('</dl>')).toBeLessThan(h.indexOf(`<p>${SUMMARY}</p>`));
+  });
+  it('at the top when the note has no title; nothing when it has no properties', () => {
+    expect(paperHtml([['who', 'A']], [], 'Hello', '<p>Hello</p>')).toBe('<div class="md"><dl class="meta"><dt>who</dt><dd>A</dd></dl><p>Hello</p></div>');
+    expect(paperHtml([], [], '# T', '<h1>T</h1>')).toBe('<div class="md"><h1>T</h1></div>');
+  });
+  it('escapes names and values', () => {
+    expect(paperHtml([['<b>', '<img src=x onerror=alert(1)>']], [], '', '')).not.toMatch(/<b>|<img/);
+  });
+  it('paints the page margins white itself (Orbit’s window paints them in its dark background otherwise)', () => {
+    const css = readFileSync(new URL('../src/lib/print.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/@page\s*{[^}]*background:\s*#fff/);
   });
 });
 

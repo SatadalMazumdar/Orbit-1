@@ -485,6 +485,17 @@ class OrbitApi(
             conn.inputStream.use { sink(it, conn.contentLengthLong.takeIf { n -> n >= 0 }) }
         }
 
+    /**
+     * `GET /api/vault/file` with `Range: bytes=[from]-[to]` (docs/NOTES.md 4: sound and video stream from the PC).
+     * [sink] gets the body, the status (206 for the range, 200 when the whole file came instead) and Content-Range.
+     * The sign-in stays in the header, as for every call; the path is never logged with its query.
+     */
+    suspend fun <T> vaultFileRange(path: String, from: Long, to: Long, sink: (InputStream, Int, String?) -> T): ApiResult<T> =
+        exchange("GET", "/api/vault/file?download=1&path=${queryEscape(path)}", readTimeoutMs = 20_000, replayable = true,
+            headers = mapOf("Range" to VaultFiles.range(from, to)), write = null) { conn ->
+            conn.inputStream.use { sink(it, conn.responseCode, conn.getHeaderField("Content-Range")) }
+        }
+
     /** `POST /api/vault/upload?folder=`: streams [size] bytes (-1 = unknown) from [source] (closed afterwards). */
     suspend fun vaultUpload(
         name: String, size: Long, source: InputStream, folder: String = Vault.FILES, onProgress: ((Long) -> Unit)? = null,

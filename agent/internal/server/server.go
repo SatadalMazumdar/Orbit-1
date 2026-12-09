@@ -523,8 +523,9 @@ func (s *Server) Handler() http.Handler {
 const noControlOverBT = "screen view and control need Tailscale or the home network, not Bluetooth"
 
 // dashboardCSP is index.html's meta policy plus frame-ancestors, which only works as a header. media-src: a phone's
-// videos (PROTOCOL 45) play from this PC's own origin.
-const dashboardCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; font-src 'self'; " +
+// videos (PROTOCOL 45) and the vault's sound and video play from this PC's own origin; frame-src: a PDF of the vault
+// shows in Notes in the browser's own viewer (the file's answer keeps apiCSP's sandbox).
+const dashboardCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; frame-src 'self'; font-src 'self'; " +
 	"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 // apiCSP goes on every /api/ response: opened directly as a page, it loads nothing and runs nothing.
@@ -604,6 +605,7 @@ func (s *Server) Start(addr string) error {
 // (bounded by ctx and shutdownWait); work a late handler tries to start after that is dropped (goBG).
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.linkStop() // endpoint.json goes (agentlink.go)
+	s.xtStop()   // the extensions' event streams end (extensions.go)
 	s.StopCalls()
 	s.StopMics()
 	s.StopPhoneLinks() // phone ↔ PC media streams (phonelink.go)

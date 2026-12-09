@@ -113,6 +113,9 @@ func (s *Server) gameStep() {
 		return
 	}
 	voicePoke(v.changed) // the listener goes, or comes back (voiceState.manage)
+	if on {
+		v.dictCancel() // a dictation being spoken ends; those spoken before it go to the Copy card (voice_dictate.go)
+	}
 	if !on {
 		logf("gaming mode off: voice and meetings are back")
 		return

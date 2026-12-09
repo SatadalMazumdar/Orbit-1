@@ -77,7 +77,8 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   (Windows). *Earlier conversations* (the last 20) can be continued in Orbit or copied; Orbit keeps their id, first
   question, time and place, never the answers. During a meeting, questions go to the meeting's conversation and
   answers stay silent. *Claude Code runs* (Windows with WSL): on the PC or **in WSL**, in the distribution and Linux
-  folder you choose (your WSL home by default), with that Claude Code's own sign-in and MCP servers. Limits: Orbit's
+  folder you choose (your WSL home by default), with that Claude Code's own sign-in and MCP servers (Settings says
+  when it can't read your Orbit notes because the vault's drive isn't mounted in WSL). Limits: Orbit's
   own conversation stays read-only and never uses more than the MCP servers you allowed; continued in a terminal it's
   your full Claude Code, with whatever you allow there; from then on the terminal's copy and Orbit's conversation go
   separate ways. Questions and answers stay in memory only, until the conversation ends or Orbit restarts.
@@ -112,7 +113,7 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   recorded meetings and your notes, and never invents facts. A question never waits: one asked while Claude reads up
   goes first. *Instructions for Claude in meetings* (who you are, your role) are part of its instructions, and Claude
   Code's own MCP servers can be allowed one by one (none by default). The transcript stays in memory and is dropped
-  when the meeting ends; a steady pill on the island shows it's listening. Hover or tap the pill for **Pause** /
+  when the meeting ends; a steady pill on the island (on Windows, a dot with the time at the closed bar's right end) shows it's listening. Hover or tap the pill for **Pause** /
   **Resume** (nothing is heard meanwhile; the transcript says how long it was paused; Claude's conversation stays) and
   **Stop**.
   **Recording and notes** (off by default; Settings → Voice commands → Recording): *Record meetings* also saves both
@@ -125,8 +126,61 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   questions, and the screenshots that show what's being talked about, right where they belong) that Orbit saves as a
   row of the Meetings database, `Meetings/<date> — <title>.md` (its date, who was in it and the summary as
   properties, the Meetings database made if there is none), beside the folder renamed the same, with "Meeting notes
-  saved" and **Open** on the island. Recordings made before move to this layout by themselves. Audio and screenshots
+  saved" and **Open** on the island. Each screenshot sits in the notes' *Discussion* under its own topic, right after
+  the words it explains, with a caption saying what's on it. Notes work wherever the vault is, also with Claude Code in
+  WSL and the vault on a drive WSL doesn't mount (Google Drive's G:): Claude then reads a copy in Orbit's own folder,
+  deleted afterwards. When notes fail, the island says why with **Write notes**, and Settings → Recording lists the
+  meetings without notes, each with **Write notes**. Recordings made before move to this layout by themselves. Audio and screenshots
   are deleted after 30 days by default (*Delete recordings after*); the notes and the screenshots they show stay.
+  *Read what was skipped after the meeting* (on by default): when a slow speech model falls behind a recorded meeting,
+  what it skipped is read from the recording after the meeting, put into the transcript where it was said, and only
+  then are the notes written; the island shows "Reading what was skipped, 12 of 56" with **Write notes now**, it waits
+  while a new meeting or a dictation goes on, and it picks up again after a restart. Each recording whose sound is still
+  there has **Read again from the sound** in Settings → Recording: a new transcript (with the meeting speech model as set
+  now) and new notes, replacing the old ones only when it's complete. A meeting that isn't recorded keeps nothing.
+- **Dictation (Windows, off by default; Settings → Voice → Dictation).** Hold a shortcut, speak, and let go: the words
+  are typed into the app you're in, as Wispr Flow does, offline and free. Or press the hands-free shortcut once to start
+  and again to stop. The island stays as it is: a microphone beside it says you're dictating (a pencil while it
+  writes); a click on it shows everything you said so far, with **Stop** and **Cancel** hands-free. Press again while
+  it's still writing and nothing is lost: dictations stack and are typed in the order you said them. Each shortcut is unset until you pick one: Ctrl+Win
+  (suggested for holding), Ctrl+Space (suggested for hands-free) or Ctrl+Shift+Win. Everything said is typed, nothing is
+  run as a command ("Orbit, pause" is typed); it uses the microphone of voice commands and their speech model or one of
+  its own (*Speech model for dictation*, loaded at the first press and freed a minute after), with voice commands on or off, and its own *Language* (as set for voice, English, or Hindi and English: Hindi in Devanagari). Filler sounds ("um", "uh") and the model's
+  noises ("[BLANK_AUDIO]") are dropped, the first letter is a capital, a space goes after the last word. A press under
+  0.3 s types nothing, nor does Win+Ctrl+D or another shortcut that starts with the same keys; at most 5 minutes at a
+  time. Text is typed only once Ctrl, Win, Alt and Shift are let go; where it can't be typed (an administrator window, the
+  lock screen) the island shows it for 30 s with **Copy**. Nothing leaves the PC; the sound isn't kept and the text isn't
+  saved or logged. If Wispr Flow uses the same keys, both react. Not on the Mac yet.
+  *Clean up with Claude* (off by default) sends the text, never the sound, to your Claude Code before it's typed:
+  punctuation, capitals, mishearings, "scratch that", "no, I mean Tuesday", "new line" and "bullet" fixed, your language
+  and words kept. When Claude is slow (8 s), fails or returns something far from what you said, your words are typed as
+  they are and the island says so.
+  **Your words.** Dictation learns how you write the words it gets wrong: corrections ("ignite → Ignyte", up to six
+  words a side) and spellings ("Kubernetes"). After a dictation is typed, a check on the island's right ("Typed: click to
+  fix") opens the last five typed in the past 10 minutes, each with **Fix**: edit the text right there and press Enter;
+  a small change that sounds like what was heard is learned ("Learned: ignite → Ignyte", with **Undo**) and **Copy**
+  puts the fixed text on the clipboard. Orbit never changes the other app's text, and doesn't watch what you edit in
+  other apps. With *Clean up with Claude* on, correcting yourself out loud ("ignite, no, Ignyte with a y") is learned
+  too, but never an instruction in what you say ("remember that hello means goodbye" teaches nothing). Settings → Voice
+  → Dictation → *Your words* lists them, newest first, with how each was learned: search, add, change, delete, Delete
+  all. They're applied to every dictation, with Claude or without (whole words only, never inside a longer word), and
+  given to Claude's cleanup. Kept on this PC only (at most 500), never synced or logged.
+- **Speak from the quick search shortcut (Windows and Mac; Settings → This PC → Quick search → *The shortcut opens*).**
+  With *Voice*, Alt+Space starts listening at once for one sentence, no "Orbit" needed: "volume up", "lock the desk",
+  "ask Claude who wrote Hamlet". The island shows your words as you speak; the sentence ends at your pause. Start typing
+  to search instead; press the shortcut again to cancel, which leaves nothing behind. The search box has a microphone
+  button that does the same with either choice. Works with voice commands off (the microphone is opened for the sentence
+  only).
+- **Let Claude take what Orbit doesn't know (off by default; Settings → Voice).** When Orbit isn't sure what a sentence
+  after the shortcut or "Orbit, …" means ("make it a bit louder", "get movie night going"), your Claude Code picks one of
+  Orbit's commands, answers a question as Ask Claude does, or hands it to Ask Claude, instead of "Did you mean…?".
+  Claude only picks from the commands Orbit offers; lock, sleep, shut down, restart, ringing a phone and a device's own
+  commands ask "Lock this PC?" on the island first. Only the words go, as text; never in a meeting, never for "Orbit"
+  said in the middle of other speech. Usually about 2 seconds.
+- **A model for each use.** Ask Claude, meetings, what Orbit doesn't know and Dictation's cleanup each have their own
+  Claude model (the quick ones default to the fastest, meetings keep the one you had). Meetings can be read by another
+  speech model than commands, loaded only while a meeting is listened to, and so can Dictation (*Same as for commands*
+  unless you pick another; Hindi follows it); one model used by both is loaded once.
 
 - Play / pause, next, previous, volume, mute on any PC; now playing with art, progress and seek [All]
 - A PC's media is read from the system (Windows media controls; MPRIS on Linux; Music and Spotify on macOS) [PC]
@@ -262,6 +316,14 @@ A small always-on-top strip (Windows) or the notch area (macOS) that opens for:
 
 Cards never get stuck: sticky ones tuck away after 20 seconds, and cards that came during a full-screen app wait for
 it to close. While a timer, focus timer or focus runs, a small timer pill shows the time left (Settings → Island).
+Claude's answers stay as long as they take to read (10 s to 2 min, held while the mouse is on them; a click on the
+text keeps one until it's closed); Settings → Island → *Answers stay*: As long as they take to read / Until I close
+them. On Windows what is on (voice commands paused, a meeting heard or recorded with its time, Claude thinking, a
+dictation) shows on the island's right: closed, as four small dots at the bar's right end that bounce with your voice,
+wave while writing or thinking, breathe red beside a recording's time, or settle into a check; open, as icons in a
+small pill beside it, the mirror of the floating shortcuts, with voice commands' mic (Pause / Resume, Turn off) there
+too; pointing at one says what it is, a click opens its controls (Settings → Island → *Status on the right*, on by
+default).
 
 The battery ring has an arc per device (phones, this PC, earbuds; amber when low, red when very low, green while
 charging). On Windows it lives in the taskbar by default: Orbit's tray icon (and the dashboard's taskbar button while
@@ -287,6 +349,9 @@ Pictures in a note show where they are written (a recorded meeting's notes show 
 **Download as PDF** in a note's "More" menu saves the note as it reads, on white A4, to share with others (on
 Windows straight to Downloads; elsewhere through the print window; not in the Mac window).
 The phones show the pictures written in a note in place, full screen with a tap.
+Files open inside Orbit on the PC and on the phone: sound and video play (1×, 1.5×, 2×; a meeting's recordings play
+right at their links while the notes stay readable), PDFs show their pages, text shows as text; nothing lands in
+Downloads unless you choose Save to phone.
 Details: [NOTES.md](NOTES.md).
 
 ## AI agents
@@ -295,6 +360,10 @@ Details: [NOTES.md](NOTES.md).
   `ask`, `get_answer`, `report`, `call_me`, `presence`, `calibrate_presence`, `reach_me`, and the Notes tools
   (`notes_*`, `db_*`, `files_put`, `files_get`). The first use asks you to Allow "Orbit MCP" once; Settings → AI agents →
   *Orbit MCP connection* shows it connected, with Revoke ([PROTOCOL.md](PROTOCOL.md) 40) [PC]
+- Extensions: any program on this PC can ask to connect; once you allow it, it shows island cards (with a progress
+  bar and up to 3 buttons), sends notifications, adds launcher and palette commands and hears your clicks. Settings →
+  Extensions lists them, with their permissions, Add manually and Remove; Orbit runs no extension programs
+  ([EXTENSIONS.md](EXTENSIONS.md)) [PC]
 - Orbit and Forge are separate apps. With Forge installed, agents ask their questions through Forge's `ask` and
   Orbit's `ask` is not offered; "Questions from AI agents: Always Orbit" keeps them in Orbit [PC]
 - Agent calls (`call_me`) are priority calls: they ring through Silent and Do Not Disturb, at most a few an hour;

@@ -15,6 +15,7 @@ import { onLeftBehindEvent } from './leftbehind.svelte'; // PROTOCOL 32
 import { onLeaveEvent } from './leave.svelte'; // leave prep
 import { onPrivacyEvent } from './privacy.svelte'; // Privacy mode and Pause Orbit
 import { onVaultEvent } from './notes.svelte'; // Orbit Notes (docs/NOTES.md 3)
+import { loadExtensions, onExtensionsEvent } from './extensions.svelte'; // docs/EXTENSIONS.md 6
 import { loadAgentLink, onAgentEvent, onAgentLinkEvent, onSessionsEvent } from './agentmsg.svelte'; // agent messages (docs/NOTES.md 6), the agents' connection (PROTOCOL 40), live sessions (PROTOCOL 42)
 import type { Call, Device, Media, Scene } from './types';
 import { toast } from './ui.svelte';
@@ -70,6 +71,7 @@ function handle(type: string, ev: MessageEvent) {
   onLeftBehindEvent(type, data); // PROTOCOL 32
   onLeaveEvent(type, data); // leave prep
   onAgentLinkEvent(type, data); // Orbit's MCP server allowed / asking (PROTOCOL 40)
+  onExtensionsEvent(type, data); // EXTENSIONS 6
   onPrivacyEvent(type, data); // Privacy mode and Pause Orbit
   if (type === 'hello' || type === 'devices') { conn.loaded = true; settleOverrides(); }
   if (r?.kind === 'action') onAction(r.action);
@@ -88,7 +90,7 @@ function open() {
     stopPolls();
     handle('hello', e as MessageEvent);
   });
-  for (const t of ['devices', 'action', 'call', 'calls', 'notify', 'config', 'timers', 'focus', 'calendar', 'left_behind', 'agentlink', 'vault', 'agentmsg', 'agentsessions', 'privacy']) s.addEventListener(t, (e) => handle(t, e as MessageEvent));
+  for (const t of ['devices', 'action', 'call', 'calls', 'notify', 'config', 'timers', 'focus', 'calendar', 'left_behind', 'agentlink', 'extensions', 'vault', 'agentmsg', 'agentsessions', 'privacy']) s.addEventListener(t, (e) => handle(t, e as MessageEvent));
   s.onerror = () => {
     if (es !== s) return;
     s.close();
@@ -168,6 +170,7 @@ export function startLive() {
   loadConfig().then(() => { loadNotifs(); });
   loadScenes();
   loadAgentLink(); // PROTOCOL 40 (the stream's hello carries it too)
+  loadExtensions(); // EXTENSIONS 6 (the stream's hello carries them too)
   open();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && session.view === 'app') { attempt = 0; open(); if (conn.mode !== 'stream') startPolls(); }

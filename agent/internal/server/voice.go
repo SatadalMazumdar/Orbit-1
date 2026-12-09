@@ -150,7 +150,11 @@ type voiceState struct {
 	talk     talkState   // reading its answers aloud (voice_speak.go)
 	meet     meetState   // listening to a meeting (voice_meeting.go)
 	heavy    heavyState  // the heavy speech model (voice_heavy.go)
+	own      ownModels   // models loaded for a meeting or Dictation of their own (voice_speech_own.go)
 	setup    setupState  // one-click setup (voice_setup.go)
+	dict     dictState   // Dictation (voice_dictate.go)
+	words    wordsState  // Dictation's Your words (voice_words.go)
+	key      keyState    // the launcher's shortcut opening voice (voice_key.go)
 }
 
 var voiceOf sync.Map // *Server → *voiceState
@@ -256,6 +260,7 @@ func (s *Server) startVoice(ctx context.Context) {
 		}
 	})
 	go v.manage(ctx)
+	go v.dictManage(ctx)          // Dictation's shortcuts (PROTOCOL 49.18)
 	go v.callLoop(ctx)            // a call starts a meeting (PROTOCOL 49.8)
 	go v.recSweepLoop(ctx.Done()) // old recordings' audio and screenshots go (PROTOCOL 49.9)
 }
@@ -366,6 +371,8 @@ func (v *voiceState) listenOnce(ctx context.Context, eng voiceEngine) error {
 	var samples []float32
 	var pkts []voicePacket
 	away := false // a training sample has the microphone's attention
+	// the samples go to a dictation (voice_dictate.go)
+	dictating := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -406,7 +413,20 @@ func (v *voiceState) listenOnce(ctx context.Context, eng voiceEngine) error {
 					samples = voiceSamples(samples, pkts[i].pcm)
 				}
 				meet := v.meetMic(sess.Pos(), len(samples)) // a meeting hears the same microphone (PROTOCOL 49.8)
-				sess.Feed(samples)
+				// dictating: it's all text, nothing here acts (PROTOCOL 49.18)
+				if d := v.dictTapped(); d != nil {
+					if !dictating {
+						dictating = true
+						sess.Reset()
+					}
+					d.push(samples, playing)
+				} else {
+					dictating = false
+					sess.Feed(samples)
+					if !playing && v.hearing() { // a command being heard: its loudness moves the closed island's dots
+						islandLevel(platform.RMS(samples))
+					}
+				}
 				if meet != nil {
 					meet.feedMic(samples, playing)
 				}
@@ -415,6 +435,16 @@ func (v *voiceState) listenOnce(ctx context.Context, eng voiceEngine) error {
 		}
 	}
 }
+
+// hearing: the island shows what's being said to Orbit now (its live voice card).
+func (v *voiceState) hearing() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.shown != ""
+}
+
+// islandLevel hands the island the loudness of audio just heard (platform.SetIslandLevel; tests replace it).
+var islandLevel = platform.SetIslandLevel
 
 // voicePacket is a piece of captured audio, and whether Orbit was speaking aloud then.
 type voicePacket struct {
@@ -793,6 +823,7 @@ type voicePut struct {
 		KeepDays     *int    `json:"keepDays"`     // audio and screenshots deleted after: -1 never, 7, 30, 90
 		Instructions *string `json:"instructions"` // the owner's own instructions for Claude in meetings
 		Shots        *string `json:"shots"`        // a recording's screenshots: window | screen | off
+		Catch        *bool   `json:"catch"`        // read what the reader skipped after a recorded meeting
 	} `json:"meeting"` // listening to a meeting (PROTOCOL 49.8)
 	// what questions are said in: en | hi-en (PROTOCOL 49.15)
 	Language *string `json:"language"`
@@ -970,6 +1001,9 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 					v.Meeting.Shots = "" // the default
 				}
 			}
+			if m.Catch != nil {
+				v.Meeting.CatchOff = !*m.Catch
+			}
 		}
 		if cl := in.Claude; cl != nil {
 			if cl.Enabled != nil {
@@ -983,6 +1017,9 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 				v.Claude.FollowUp = &f
 			}
 			if cl.Model != nil {
+				if *cl.Model != v.Claude.Model {
+					v.KeepMeetModel() // meetings keep theirs (PROTOCOL 49.20)
+				}
 				v.Claude.Model = *cl.Model
 			}
 			if cl.Speak != nil {

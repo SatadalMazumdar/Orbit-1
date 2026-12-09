@@ -6,10 +6,13 @@
 #note-print { display: none; }
 
 @media print {
-  @page { size: A4; margin: 18mm 16mm; }
+  /* Chromium paints the page margins in the web view's own background colour, not the page's: in Orbit's window that
+     is the dark canvas (WEBVIEW2_DEFAULT_BACKGROUND_COLOR, platform/webview_guard_windows.go), so margins came out
+     black. The page box's own background covers them, whatever paints under it. */
+  @page { size: A4; margin: 18mm 16mm; background: #fff; }
   html.printing, html.printing body {
     display: block !important; width: auto !important; height: auto !important; min-height: 0 !important; max-height: none !important;
-    overflow: visible !important; background: #fff !important; color-scheme: light !important; /* the page margins too */
+    overflow: visible !important; background: #fff !important; color-scheme: light !important;
   }
   html.printing body > :not(#note-print) { display: none !important; }
   html.printing #note-print { display: block; }
@@ -30,20 +33,29 @@
 #note-print .md th { white-space: normal; }
 #note-print .md tbody tr:hover td { background: none; }
 #note-print .md li.task > input { cursor: default; }
-#note-print .md .pic img { max-height: 230mm; width: auto; object-fit: contain; }
+/* paper type: a written report's size, so text and pictures share pages */
+#note-print .md { font-size: 10.5pt; line-height: 1.55; }
+/* a screenshot as wide as the text, as large as the paper allows for its small text (a 16:9 one is 100 mm high);
+   anything taller is kept to 105 mm, so two pictures and some text share a page */
+#note-print .md .pic img { max-width: 100%; max-height: 105mm; width: auto; height: auto; object-fit: contain; }
+#note-print .md .snd, #note-print audio, #note-print video, #note-print iframe { display: none !important; } /* players play nothing on paper */
 
 /* where pages break: never through a picture, a table row, a task or a callout; never right after a heading */
 #note-print .md .pic, #note-print .md img, #note-print .md tr, #note-print .md li.task, #note-print .md blockquote.callout,
-#note-print .props { break-inside: avoid; page-break-inside: avoid; }
+#note-print .md .meta { break-inside: avoid; page-break-inside: avoid; }
 #note-print .md h1, #note-print .md h2, #note-print .md h3, #note-print .md h4, #note-print .md h5, #note-print .md h6 {
   break-after: avoid; page-break-after: avoid; break-inside: avoid;
 }
 #note-print .md p, #note-print .md li { orphans: 2; widows: 2; }
 #note-print .md thead { display: table-header-group; } /* a table's heading row again on the next page */
 
-/* links inside the vault mean nothing outside Orbit: text, in the link colour (web links stay links) */
-#note-print .md span.wl { color: var(--live); }
-#note-print .md span.tag {
-  display: inline-block; padding: 0 .55em; border-radius: 999px; background: color-mix(in srgb, var(--live) 13%, transparent);
-  color: var(--live); font-size: .82em; line-height: 1.7;
+/* links inside the vault and tags mean nothing outside Orbit: plain text (web links stay links) */
+#note-print .md span.wl, #note-print .md span.tag { color: inherit; }
+
+/* the note's properties (notepdf.ts paperHtml): a few quiet lines under the title, not a box above it */
+#note-print .md .meta {
+  display: grid; grid-template-columns: max-content 1fr; gap: .15em 1.2em; margin: -.1em 0 1.3em; padding-bottom: .8em;
+  border-bottom: 1px solid var(--line); font-size: .86em; line-height: 1.45; color: var(--muted);
 }
+#note-print .md .meta dt { color: var(--faint); }
+#note-print .md .meta dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }

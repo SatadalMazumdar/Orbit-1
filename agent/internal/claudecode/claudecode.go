@@ -65,6 +65,10 @@ type Options struct {
 	// Resume is a conversation to continue (--resume): the session id Claude Code gave it (ValidSession). Claude Code
 	// keeps that id, and finds the conversation only in the folder it ran in.
 	Resume string
+	// Quick: one short call with no tools at all (PROTOCOL 49.20): Prompt replaces Claude Code's own system prompt, the
+	// user's customisations (CLAUDE.md, hooks, plugins, skills) stay out (--safe-mode) and nothing is kept on disk.
+	// No MCP servers, folders to read or resume.
+	Quick bool
 }
 
 var modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$`)
@@ -94,10 +98,7 @@ func Args(o Options) ([]string, error) {
 	if !ValidModel(o.Model) {
 		return nil, errors.New("not a model name: " + o.Model)
 	}
-	path := hostPath // a path Orbit gives it, as Claude Code sees it
-	if o.WSL != nil {
-		path = o.WSL.Mounts.Linux
-	}
+	path := o.Path
 	prompt, err := path(o.Prompt)
 	if o.Prompt == "" || err != nil {
 		return nil, errors.New("no prompt file")
@@ -105,6 +106,12 @@ func Args(o Options) ([]string, error) {
 	tools := Tools
 	if o.NoWeb {
 		tools = ReadTools
+	}
+	if o.Quick {
+		if len(o.MCPServers) > 0 || o.MCPConfig != "" || len(o.AddDirs) > 0 || o.Resume != "" {
+			return nil, errors.New("a quick call has no tools, folders or past")
+		}
+		tools = ""
 	}
 	allowed := tools
 	for _, n := range o.MCPServers {
@@ -116,6 +123,10 @@ func Args(o Options) ([]string, error) {
 	a := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--permission-mode", "dontAsk", "--permission-prompts", "none",
 		"--tools", tools, "--allowedTools", allowed, "--strict-mcp-config", "--append-system-prompt-file", prompt}
+	if o.Quick { // its own system prompt, no customisations, nothing kept
+		a[len(a)-2] = "--system-prompt-file"
+		a = append(a, "--safe-mode", "--no-session-persistence")
+	}
 	if o.MCPConfig != "" {
 		mcp, err := path(o.MCPConfig)
 		if err != nil {
@@ -149,6 +160,15 @@ func Args(o Options) ([]string, error) {
 		}
 	}
 	return a, nil
+}
+
+// Path is p, a path Orbit gives Claude Code (absolute, on this computer), as Claude Code sees it: inside WSL as WSL
+// mounts it, else as it is. An error says plainly that it has none there.
+func (o Options) Path(p string) (string, error) {
+	if o.WSL != nil {
+		return o.WSL.Mounts.Linux(p)
+	}
+	return hostPath(p)
 }
 
 // hostPath is p, which must be absolute: Claude Code runs on this computer.

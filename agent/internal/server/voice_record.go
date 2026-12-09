@@ -90,6 +90,12 @@ type meetRec struct {
 	heldAt int      // the meeting's clock when it was paused
 	skip   int      // samples of pauses left out since recording started
 	gaps   [][2]int // those pauses on the meeting's clock, for transcript.md's times
+	// for the marker (voice_catchup.go): the meeting's start, call and speech model, the places the reader skipped,
+	// and whether it's being written again
+	start          time.Time
+	call, model    string
+	skipped        []voice.Place
+	marking, dirty bool
 }
 
 func (m *meetRec) now() int {
@@ -126,6 +132,9 @@ func (m *meetRec) hold(on bool, at int) {
 		if from := max(m.heldAt, m.from); (m.state == recOn || m.state == recFailed) && at > from {
 			m.skip += at - from
 			m.gaps = append(m.gaps, [2]int{from, at})
+			if m.state == recOn {
+				m.markLater() // the marker has the pauses, for reading what was skipped (voice_catchup.go)
+			}
 		}
 	}
 }
@@ -218,7 +227,9 @@ func (m *meetRec) open(v *voiceState, r *meetRun) error {
 	if err != nil {
 		return err
 	}
-	mark, _ := json.Marshal(map[string]any{"start": r.start.Format(time.RFC3339), "call": r.call})
+	from := r.pos()
+	m.start, m.call, m.model, m.from = r.start, r.call, r.model, from
+	mark, _ := json.Marshal(m.mark()) // {start, call, model, from}: voice_catchup.go
 	if err := os.WriteFile(filepath.Join(dir, recMarker), mark, 0o600); err != nil {
 		os.RemoveAll(dir)
 		return err
@@ -232,7 +243,7 @@ func (m *meetRec) open(v *voiceState, r *meetRun) error {
 		os.RemoveAll(dir)
 		return err
 	}
-	m.state, m.dir, m.note, m.from, m.at = recOn, dir, note, r.pos(), time.Now()
+	m.state, m.dir, m.note, m.at = recOn, dir, note, time.Now()
 	return nil
 }
 
@@ -299,6 +310,7 @@ func (v *voiceState) recSkip(r *meetRun) {
 	}
 	r.mu.Lock()
 	r.t.All = false
+	r.wait.Keep, r.wait.Skipped = false, nil // nothing of it is kept
 	r.mu.Unlock()
 	v.s.HideCard(recCardID)
 	v.s.HideCard(recWinCardID)
@@ -319,12 +331,13 @@ func (m *meetRec) fail(err error) {
 }
 
 // recFinish finishes r's recording when the meeting stopped (end: its clock then; lines: the whole transcript): both
-// audio files as long as the meeting, transcript.md, then the notes (voice_notes.go). Off the caller's goroutine
-// for the notes.
-func (v *voiceState) recFinish(r *meetRun, end int, lines []voice.Line) {
+// audio files as long as the meeting, transcript.md, then the notes (voice_notes.go), after reading what the reader
+// skipped (voice_catchup.go). Off the caller's goroutine for the notes. It returns how many skipped stretches are
+// read after (-1: none are, the switch is off or nothing was recorded).
+func (v *voiceState) recFinish(r *meetRun, end int, lines []voice.Line) int {
 	m := r.rec
 	if m == nil {
-		return
+		return -1
 	}
 	m.stopShots()
 	v.s.HideCard(recCardID)
@@ -336,7 +349,7 @@ func (v *voiceState) recFinish(r *meetRun, end int, lines []voice.Line) {
 	}
 	if was != recOn && was != recFailed {
 		m.mu.Unlock()
-		return
+		return -1
 	}
 	m.state = recEnded
 	var errs []string
@@ -354,6 +367,7 @@ func (v *voiceState) recFinish(r *meetRun, end int, lines []voice.Line) {
 	m.me, m.them = nil, nil
 	rec := recDone{dir: m.dir, note: m.note, at: m.at, start: r.start, call: r.call, from: m.from, shots: m.shots.files(), why: m.why,
 		shotsWhy: m.shots.why, gaps: slices.Clone(m.gaps)}
+	skipped := slices.Clone(m.skipped)
 	m.mu.Unlock()
 	if len(errs) > 0 {
 		logf("voice: recording: %s", strings.Join(errs, "; "))
@@ -371,8 +385,16 @@ func (v *voiceState) recFinish(r *meetRun, end int, lines []voice.Line) {
 	} else {
 		logf("voice: meeting recorded: %d lines, %d screenshots", len(rec.lines), len(rec.shots))
 	}
+	left, on := v.catchAfter(r, rec, skipped) // the notes wait for it
+	if left > 0 {
+		return left
+	}
 	v.meet.notes.Add(1)
 	go func() { defer v.meet.notes.Done(); v.recNotes(rec) }()
+	if !on {
+		return -1
+	}
+	return 0
 }
 
 // recDone is a finished recording, for transcript.md and the notes.
@@ -386,6 +408,9 @@ type recDone struct {
 	shots     []recShot
 	why       string // recording stopped early: why
 	shotsWhy  string // why no screenshot was being taken at the end ("" = they were)
+	// shotsAt are the folder whose screenshots' paths Claude was given for the notes, as Orbit and as Claude Code see
+	// it (nil: dir): a copy when dir can't be reached from where Claude Code runs (voice_notes_copy.go)
+	shotsAt []string
 	// the pauses on the meeting's clock (left out of the audio)
 	gaps [][2]int
 }
@@ -597,6 +622,7 @@ func (v *voiceState) recSweep() {
 	for _, base := range v.recBases() {
 		recSweepIn(base, cur, c.Keep(), time.Now())
 	}
+	v.catchResume() // what an earlier Orbit left unread (voice_catchup.go)
 }
 
 // recSweepIn sweeps the recordings in base (but not the one in cur, being recorded) at now. The screenshots the notes
@@ -651,6 +677,7 @@ func recSweepIn(base, cur string, keep int, now time.Time) {
 
 // recSweepLoop sweeps a minute after Orbit starts, then every recSweepEvery.
 func (v *voiceState) recSweepLoop(stop <-chan struct{}) {
+	notesCopyClean() // copies a stop halfway through a meeting's notes left (voice_notes_copy.go)
 	first := time.NewTimer(recSweepFirst)
 	defer first.Stop()
 	select {

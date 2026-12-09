@@ -10,7 +10,8 @@ the same folder in Obsidian and everything works both ways.
   `Inbox/`, `Files/` and `Databases/`.
 - Notes are `.md` files. Optional YAML front matter holds **properties**; `tags` there and `#tags` in the text are
   tags (`#a/b` is nested; `tag:a` also matches `a/b`). `[[Note]]`, `[[Folder/Note|label]]`, `![[image.png]]` and
-  relative `[text](Note.md)` are links; backlinks are computed.
+  relative `[text](Note.md)` are links; backlinks are computed. The reading view shows a property that is only a
+  date, or a date and time, as a date ("Dec 9, 10:30"; the year when it isn't this one).
 - A link's target is looked for relative to the linking note's folder (`./` and `../` work, never out of the vault),
   then from the vault root, then (for `[[name]]`) as the shortest path with that name. A target starting with `./` or
   `../` is relative only. `[text](<a path with spaces>)` works too. A recorded meeting's note links its screenshots
@@ -20,13 +21,27 @@ the same folder in Obsidian and everything works both ways.
 - The reading view shows a picture from the vault (`![caption](path)`, `![[image.png|caption]]`) where it is written:
   never wider than the text, its caption under it; a click opens it large. One that can't be loaded shows its caption.
   Web pictures (`https://…`) are never loaded: they stay links.
-- **Download as PDF** (a note's "More" menu): the note as the reading view shows it, dark text on white, A4, links
-  to the web kept as links, pictures loaded first, no picture, table row or task cut across pages and no heading
-  left at the foot of one. Orbit's window on Windows saves it to Downloads itself (`POST /api/app/pdf`, section 3)
+- **Download as PDF** (a note's "More" menu): the note as the reading view shows it, in a written report's type size,
+  dark text on white paper edge to edge (A4, 18 / 16 mm margins, whatever the window's theme: the page paints its
+  margins itself, `@page` in `lib/print.css`). Its properties are a few quiet lines under the title, each thing once:
+  none whose text is the paragraph right under the title (a meeting's summary), one of two with the same value (a
+  meeting's date and meeting), dates as the reading view shows them with the year. Links to the web stay links;
+  links inside the vault and tags are plain text; a meeting's line of screenshot links is its count ("69
+  screenshots, in shots/"). Pictures are loaded first, as wide as the text (at most 105 mm high), each with its
+  caption; no picture, table row or task is cut across pages and no heading is left at the foot of one. Orbit's
+  window on Windows saves it to Downloads itself (`POST /api/app/pdf`, section 3)
   and says "Saved to Downloads" with **Show in folder**; anywhere else the browser's print window opens ("Save as
   PDF"). Not in Orbit's Mac window (WKWebView can't print a page).
 - The phones read the same paths and show the pictures in place (a tap opens one full screen); there, in
   `![[picture.png|300]]` a number after the bar is a size, not a caption.
+- Files open inside Orbit, by their extension (the same table on the PC, `lib/fileview.ts`, and on Android,
+  `VaultFiles.kt`): pictures large; sound (wav, mp3, m4a, aac, ogg, opus, flac) and video (mp4, webm, mkv, mov) in
+  a player with 1×, 1.5×, 2×; a PDF as pages; text and code (txt, log, csv, json, yaml, xml, …) as plain monospace
+  text up to 2 MB; `.md` as a note. Anything else shows its name and size with **Download** (PC) or **Open with
+  another app** and **Save to phone** (Android). In the reading view a link to a sound file gets a small player right
+  at the link (a meeting's "My microphone", "The PC's sound"), and a link to a video, PDF or text file opens it in
+  Notes; a link the PC couldn't resolve to such a file is looked for next to the note, as pictures are. Players are
+  never part of Download as PDF.
 - Any other file (images, PDFs, zips…) is a **file**. `Files/` is the shared drive: anything put there is on every
   paired PC.
 - Names starting with `.` (`.orbit`, `.obsidian`, `.trash`, `.git`) are never listed, searched or synced. Deleting
@@ -79,7 +94,7 @@ segments, control or bidi characters, `<>:"|?*`, a trailing space or dot, or a W
 | GET | `/api/vault/search?q=&limit=&notes=1` | | `{hits: [{path, kind, title, score, snippet, tags, mtime}]}`. Query: words (prefix match), `"phrase"`, `-word`, `tag:x` / `#x`, `in:folder` / `path:folder` |
 | GET | `/api/vault/tags` | | `{tags: [{tag, count}]}` |
 | GET | `/api/vault/recent?limit=` | | `{hits}` newest notes first |
-| GET | `/api/vault/file?path=&download=1` | | the bytes (`Content-Type` from the extension; `download=1` → attachment). Images, PDFs, audio, video, text show inline |
+| GET | `/api/vault/file?path=&download=1` | | the bytes (`Content-Type` from the extension; `download=1` → attachment). Images, PDFs, audio, video, text show inline. `Range: bytes=…` → 206 with `Content-Range` (416 when nothing is there): sound and video stream and seek |
 | PUT | `/api/vault/file?path=&ifNew=1` | raw bytes (≤ 512 MB) | Entry. `ifNew=1` → 409 if taken |
 | POST | `/api/vault/upload?folder=` | raw bytes, header `X-Orbit-Name: <url-encoded file name or relative path>` | Entry, at a free name in `folder` (default `Files`). A relative path (`Trip/day 1.md`) keeps its folders: bulk import of a folder = one upload per file |
 | POST | `/api/vault/import?folder=` | a `.zip` (≤ 512 MB) | `{folder, imported, databases, skipped: [{path, reason}]}`. Bulk import: every entry lands under `folder` (default `Imported/<zip time>`), never over an existing file. Notion exports are cleaned up (the 32-hex ids in names and links go) and each Notion database (CSV + row pages) becomes an Orbit database (`databases` counts them); Obsidian vaults work as they are (`.obsidian/` is skipped) |
@@ -130,6 +145,19 @@ else from the PC with `GET /api/vault/file` (Android: the offline copy, then a 6
 picture cache, as it keeps no offline copy yet). Until it loads the picture's place is a quiet placeholder; when it
 can't load, the caption says "Couldn't load this picture", or "Not on this phone yet" without a PC in reach, and a
 tap tries again. A relative link (`[Transcript](Meeting/transcript.md)`) opens that note or file in the reader.
+
+A tap on a file (in a folder or a link in a note) opens it inside Orbit (section 1), never in Downloads. On Android
+sound plays in a player docked under the note (seek bar with times, back and forward 10 s, play / pause, speed), so
+the note stays readable; it stops when closed, when Notes is left or when Orbit goes to the background (no
+background playback, no notification). Video plays full screen with the same controls, a PDF shows its pages
+(`PdfRenderer`, pinch or double-tap to zoom), text shows as selectable monospace text. The bytes come from the copy
+the person saved with **Save to phone** (Downloads/Orbit) when there is one; sound and video otherwise stream from
+the PC a range at a time (`Range` on `GET /api/vault/file`, the sign-in in the header as always), or play from a copy
+when the PC sends the whole file; PDFs and text go through the app's own cache (`cacheDir/vault-files`, 256 MB,
+files looked at longest ago go first). While it loads the viewer says so; without a PC in reach it says "The PC isn't
+reachable" with **Try again**; a file too big to show (text over 2 MB, a PDF over 100 MB) gets its size and the two
+other ways. Only **Save to phone** writes to Downloads/Orbit. The iPhone opens files in Quick Look inside the app
+from a temporary copy; nothing reaches the Files app unless the person shares it from there.
 
 ## 5. AI agents (MCP)
 

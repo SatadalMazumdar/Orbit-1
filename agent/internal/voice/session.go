@@ -100,6 +100,7 @@ type Detector interface {
 type Spoken struct {
 	Rest string
 	Rank []Scored
+	Mid  bool // said in the middle of other speech: never handed to Claude (PROTOCOL 49.20)
 }
 
 // Said is a stretch of speech said to Orbit.
@@ -535,6 +536,7 @@ func (s *Session) midRead(text string, atStart, last bool) bool {
 	for _, c := range run {
 		switch {
 		case c.key != "stop":
+			c.Spoken.Mid = true
 			cmds = append(cmds, c.Spoken)
 		case s.Stop != nil && s.Stop():
 			s.shown, ran = false, true

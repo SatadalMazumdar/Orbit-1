@@ -43,11 +43,10 @@ import (
 //	POST   /api/voice/meeting/pause, …/resume (local) pauses it (and its recording) from the island (voice_pause.go)
 
 const (
-	meetCardFor    = 3 * time.Second        // "Meeting: listening" / "Meeting ended"
-	meetAnswerStay = 45 * time.Second       // an answer stays this long (or until the next one, or dismissed)
-	meetLag        = 200 * time.Millisecond // the PC's sound is read this far behind real time (what's captured is late)
-	meetSoundKeep  = voice.Rate             // queued PC sound beyond this (its clock runs fast) is dropped
-	meetAnswerQ    = "Answer that"          // a meeting's answer in the recent list and the log
+	meetCardFor   = 3 * time.Second        // "Meeting: listening" / "Meeting ended"
+	meetLag       = 200 * time.Millisecond // the PC's sound is read this far behind real time (what's captured is late)
+	meetSoundKeep = voice.Rate             // queued PC sound beyond this (its clock runs fast) is dropped
+	meetAnswerQ   = "Answer that"          // a meeting's answer in the recent list and the log
 )
 
 // meetTick is how often the PC's sound is taken and the meeting checked (a variable for tests).
@@ -86,6 +85,9 @@ type meetState struct {
 	hot  hotkeyState // the quick launcher's hotkey asks for an answer (launcher_hotkey.go)
 	// notes are the recorded meetings' notes being written (voice_notes.go)
 	notes sync.WaitGroup
+	runs  notesRuns // which meetings' notes are being written, and why the last try failed (voice_notes_again.go)
+	// catch reads what recorded meetings' readers skipped, after them (voice_catchup.go)
+	catch catchState
 }
 
 // meetRun is one meeting.
@@ -97,6 +99,7 @@ type meetRun struct {
 	why    string // another model is chosen but the light one reads: why
 	eng    voiceEngine
 	heavy  heavyReader     // nil: the light model reads
+	own    bool            // heavy is the meeting's own, not the commands' (voice_meet_speech.go)
 	ctx    context.Context // ends when it stops
 	cancel context.CancelFunc
 	done   sync.WaitGroup // the clock and the worker
@@ -179,6 +182,7 @@ func (v *voiceState) meetBeginRec(call string, record bool) error {
 		r.call = call
 		if c.Voice.Meeting.Record || record { // PROTOCOL 49.9: asked for (or started) below
 			r.rec = &meetRec{}
+			r.wait.Keep = c.Voice.Meeting.CatchOn() // what the reader skips is read after it (voice_catchup.go)
 		}
 		m.run = r
 	}
@@ -218,9 +222,9 @@ func (v *voiceState) meetOpen(c config.Voice) (*meetRun, error) {
 		return nil, err
 	}
 	r.mic = &voice.Cutter{VAD: r.micVAD, Who: voice.Me, Out: r.queue}
-	if c.Heavy() {
-		if r.heavy, r.why = v.heavyAcquire(c.Speech()); r.heavy != nil {
-			r.model = c.Speech()
+	if id := c.MeetSpeech(); id != config.SpeechLight { // the commands' model, or the meeting's own (PROTOCOL 49.20)
+		if r.heavy, r.own, r.why = v.meetSpeechOpen(c, id); r.heavy != nil {
+			r.model = id
 		}
 	}
 	return r, nil
@@ -245,14 +249,16 @@ func (v *voiceState) meetStop(why string) bool {
 	r.closed = true
 	r.micVAD.Close()
 	r.micMu.Unlock()
+	// left: how many stretches the reader skipped are read after (voice_catchup.go; -1: none are)
+	left := -1
 	if r.rec != nil { // the recording's files, then its notes (voice_record.go)
 		r.mu.Lock()
 		lines := r.t.Lines()
 		r.mu.Unlock()
-		v.recFinish(r, r.pos(), lines)
+		left = v.recFinish(r, r.pos(), lines)
 	}
 	if r.heavy != nil {
-		v.heavyRelease()
+		v.meetSpeechClose(r)
 	}
 	v.release()
 	if r.call != "" {
@@ -273,7 +279,11 @@ func (v *voiceState) meetStop(why string) bool {
 	case meetCallStop:
 		how = "the call ended"
 	}
-	logf("voice: meeting ended (%s): %d lines, %d echoes left out, %d stretches dropped", how, lines, echoes, dropped)
+	if left >= 0 {
+		logf("voice: meeting ended (%s): %d lines, %d echoes left out, %d stretches left for after", how, lines, echoes, left)
+	} else {
+		logf("voice: meeting ended (%s): %d lines, %d echoes left out, %d stretches dropped", how, lines, echoes, dropped)
+	}
 	if why != "" {
 		v.meetCard(text, "")
 	}
@@ -299,8 +309,11 @@ func (r *meetRun) pos() int { return int(time.Since(r.start).Seconds() * voice.R
 // queue hands a stretch to the worker (a Cutter's Out).
 func (r *meetRun) queue(s voice.Stretch) {
 	r.mu.Lock()
+	n := len(r.wait.Skipped)
 	r.wait.Push(s)
+	skipped := r.wait.Skipped[n:]
 	r.mu.Unlock()
+	r.rec.keepSkipped(skipped) // into the recording's marker (voice_catchup.go)
 	voicePoke(r.wake)
 }
 
@@ -506,6 +519,7 @@ func (r *meetRun) work(ctx context.Context) {
 			}
 			text, err := read(s.Samples)
 			if ctx.Err() != nil {
+				r.keepLast(s, text, err)
 				return
 			}
 			if err != nil {
@@ -538,7 +552,7 @@ func (v *voiceState) meetAnswer() error {
 	if err != nil {
 		return err
 	}
-	v.claudeStart(&claudeRun{q: meetAnswerQ, silent: true, stay: meetAnswerStay, meeting: true,
+	v.claudeStart(&claudeRun{q: meetAnswerQ, silent: true, meeting: true,
 		conv: func() (claudeConv, error) { return v.meetSessFor(r) },
 		send: func(conv claudeConv) string { return r.prompt(conv, meetAnswerAsk, "") }})
 	return nil
@@ -576,7 +590,8 @@ type meetView struct {
 	Note      string     `json:"note,omitempty"`    // another model is chosen but the light one reads: why
 	Since     *time.Time `json:"since,omitempty"`
 	Lines     int        `json:"lines"`
-	Dropped   int        `json:"dropped"` // stretches dropped because reading fell behind
+	Dropped   int        `json:"dropped"` // stretches dropped because reading fell behind (read after it when recorded)
+	Catch     bool       `json:"catch"`   // what the reader skips in a recorded meeting is read after it (voice_catchup.go)
 	// paused from the island (voice_pause.go), and since when
 	Paused   bool       `json:"paused"`
 	PausedAt *time.Time `json:"pausedSince,omitempty"`
@@ -605,7 +620,7 @@ func (v *voiceState) meetView() meetView {
 	c := v.s.cfg.Get().Voice.Meeting
 	mv := meetView{Supported: meetSupported(), Auto: c.AutoOn(), Hotkey: c.HotkeyOn(), HotkeyKey: v.s.launcherKeyName(),
 		Record: c.Record, Ask: c.AskOn(), Consent: c.Consent, ConsentDef: config.DefaultMeetConsent, KeepDays: c.Keep(),
-		Instructions: c.Instructions, Folder: recDataDir(), AutoMode: c.AutoMode(), Shots: c.ShotsMode()}
+		Instructions: c.Instructions, Folder: recDataDir(), AutoMode: c.AutoMode(), Shots: c.ShotsMode(), Catch: c.CatchOn()}
 	if d := v.notesDir(); d != "" {
 		mv.Folder = filepath.Join(d, recMeetings)
 	}

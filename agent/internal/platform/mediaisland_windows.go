@@ -514,6 +514,7 @@ func mediaFree() {
 	mw.sideOut.free()
 	mw.comp.free()
 	mw.final, mw.sideR, mw.offX, mw.offY = nil, rect{}, 0, 0
+	mediaStatusFree()
 	for i, f := range mw.fonts {
 		if f != 0 {
 			procDeleteObject.Call(f)
@@ -592,7 +593,8 @@ func mediaRefresh() {
 	mw.batts = currentIslandBatteries()
 	mw.row, mw.more = islandRow(mw.shortcuts, prefs.Shortcuts)
 	voice, hasVoice, rest := splitVoice(cards)
-	mw.cards = rest
+	// with the status pill, the controls its icons open leave the list (islandstatus_windows.go)
+	mw.cards = mediaStatusFeed(rest, voice, hasVoice, phase, prefs)
 	if hasVoice { // the last one is kept: the pill fades out with its words
 		mw.voice = &voice
 	}
@@ -644,17 +646,20 @@ func mediaFloatOn() bool { return mw.prefs.FloatSc && mediaRowOn() }
 func mediaBarSize() (int32, int32) {
 	d := mediaStyle()
 	ring := mediaRingOn()
+	sign := signRoom() // the sign at its right end while one is on (islanddots_windows.go)
 	switch {
 	case d.BarText && (mw.item != nil || cardsWaiting(mw.cards)):
-		return mSlimBarW, d.TextH
+		return mSlimBarW + sign, d.TextH
 	case mediaBarTime(mediaClock()) != "":
 		w, h := d.textBar(mediaBarTextW())
 		if ring {
 			w += mediaRingRoom
 		}
-		return w, h
+		return w + sign, h
 	case ring:
-		return mRingBarW, d.TextH
+		return mRingBarW + sign, d.TextH
+	case sign > 0: // the line or the rest pill: a small round holding the sign
+		return max(signAlone(), d.BarW), d.TextH
 	}
 	return d.textBar(0)
 }
@@ -663,7 +668,7 @@ func mediaBarSize() (int32, int32) {
 // bar.
 func mediaBarSlim() bool {
 	return mediaStyle().BarText && (mw.item != nil || cardsWaiting(mw.cards)) || mediaBarTime(mediaClock()) != "" ||
-		mediaRingOn()
+		mediaRingOn() || signRoom() > 0
 }
 
 // mediaBarPx is mediaBarSize in device px.
@@ -703,18 +708,18 @@ func mediaSizes(phase islandPhase) (int32, int32) {
 		return mediaOpenW(), h
 	case phaseSettings: // never narrower than island.width: its chips need the room
 		return max(mediaStyle().openW(mw.prefs.Width, false), islandWidthPx(mw.prefs.Width)), mSetH + mSetLayoutH
-	case phaseCompact:
+	case phaseCompact: // … and the sign at its right end while one is on (islanddots_windows.go)
 		if mediaSlim() {
-			return mSlimCmpW, mSlimCmpH
+			return mSlimCmpW + signRoom(), mSlimCmpH
 		}
-		return mCmpW, mCmpH
+		return mCmpW + signRoom(), mCmpH
 	case phaseMini:
 		w, _ := mediaMiniPx(time.Now())
 		h := int32(mMiniH)
 		if mediaSlim() {
 			h = mSlimMiniH
 		}
-		return int32((int64(w)*96 + int64(max(mw.dpi, 1)) - 1) / int64(max(mw.dpi, 1))), h // rounded up: the words keep their room
+		return int32((int64(w)*96+int64(max(mw.dpi, 1))-1)/int64(max(mw.dpi, 1))) + signRoom(), h // rounded up: the words keep their room
 	case phaseVoice:
 		w, _ := mediaVoicePx()
 		return int32(int64(w) * 96 / int64(max(mw.dpi, 1))), mVoiceH
@@ -968,6 +973,8 @@ func mediaFrame() {
 		if mw.phase == phaseMini {
 			want(miniNextTick(mw.mini, now))
 		}
+		// the status pill's time, a lively icon's ripple
+		want(mediaStatusTick(now))
 		if mw.phase == phaseBar && mediaBarTime(now) != "" { // the bar's time, on the minute
 			want(clockNextTick(now))
 		}
@@ -1806,13 +1813,14 @@ func mediaRender() {
 		t := min(max(0.78*float64(x)/fw+0.22*float64(y)/fh, 0), 1)
 		return mix(lk.body0, lk.body1, t*t*(3-2*t))
 	})
-	mw.targets, mw.sideR = mw.targets[:0], rect{}
+	mw.targets, mw.sideR, sg.zone, sg.target = mw.targets[:0], rect{}, rect{}, -1
 	ph := drawPhase()
 	if ph == phaseHidden || ph == phaseBar && !mediaBarSlim() {
 		mediaSeeThrough()
 		mw.finish(px)
 		mediaShadow(rad, k, lk)
 		mediaSideRender(lk, now, 1)
+		mediaStatusRender(lk, now, ph, 1)
 		return
 	}
 	ca := contentAlpha()
@@ -1825,15 +1833,16 @@ func mediaRender() {
 	var geom playerGeom
 	oy := int32(0) // the media part's top: under an island card
 	showMedia := ph == phaseCompact
+	cw := W - signPx(ph) // what the closed sign leaves at the right end (islanddots_windows.go)
 	switch ph {
 	case phaseBar:
-		labels, art, showMedia = mediaBarLayout(px, W, H, lk, now)
+		labels, art, showMedia = mediaBarLayout(px, cw, H, lk, now)
 	case phaseMini:
-		labels = mediaMiniLayout(px, W, H, lk, now)
+		labels = mediaMiniLayout(px, cw, H, lk, now)
 	case phaseVoice:
 		labels = mediaVoiceLayout(px, W, H, lk, now)
 	case phaseCompact:
-		art, text = mediaCompactLayout(W, H)
+		art, text = mediaCompactLayout(cw, H)
 	case phaseExpanded:
 		if len(mw.cards) > 0 {
 			labels = mediaCardSection(px, W, lk, now)
@@ -1855,6 +1864,7 @@ func mediaRender() {
 	case phaseSettings:
 		labels = mediaSettingsLayout(W, H, lk)
 	}
+	labels = append(labels, mediaSignDraw(&mw.pillCanvas, px, W, H, ph, lk, now)...)
 	if ph == phaseExpanded && !mediaSlim() { // the grab handle on the side away from the edge: swipe towards the edge to close
 		hw, hh, hm := s(islandGripW), max(s(islandGripH), 2), s(5)
 		hy := H - hm - hh
@@ -1904,7 +1914,7 @@ func mediaRender() {
 		cardAcc = cardAccent(mw.cards[0], mw.dark, lk.accent)
 	}
 	for ti, t := range mw.targets {
-		if t.kind == tkOpen || t.side {
+		if t.kind == tkOpen || t.kind == tkStatus || t.side {
 			continue
 		}
 		labels = append(labels, mediaTarget(&mw.pillCanvas, px, t, ti == mw.hover, lk, cardAcc, now, 0, 0)...)
@@ -1936,6 +1946,7 @@ func mediaRender() {
 	mw.finish(px)
 	mediaShadow(rad, k, lk)
 	mediaSideRender(lk, now, ca)
+	mediaStatusRender(lk, now, ph, ca)
 }
 
 // mediaCaption is the shortcut row's text: the hovered shortcut's name and device, an armed one's "Click again to
@@ -2022,9 +2033,12 @@ func mediaHit(x, y int32) int {
 // mediaOnCard: (x, y), relative to the card's corner, is on the island — the card, or the strip between it and the
 // edge it hangs from (toEdge), not the rest of the shadow around it.
 func mediaOnCard(x, y int32) bool {
+	if signOnZone(x, y) { // the closed bar's sign names itself instead (islanddots_windows.go)
+		return false
+	}
 	mon, dragged := pillMonitor(mw.mons, mw.pos)
 	r := toEdge(iRect{mw.x, mw.y, mw.x + mw.curW, mw.y + mw.curH}, mon, islandTop(mw.pos, dragged))
-	if mw.sideR.Right > mw.sideR.Left && inRect(mw.sideR, x, y) { // the floating shortcuts
+	if mw.sideR.Right > mw.sideR.Left && inRect(mw.sideR, x, y) || mediaOnStatusOpen(x, y) { // the floating shortcuts, the status pill
 		return true
 	}
 	x, y = x+mw.x, y+mw.y
@@ -2070,6 +2084,9 @@ func mediaClick(t miTarget) {
 	now := time.Now()
 	if !strings.HasPrefix(t.act, actSc) {
 		mw.sc.disarm() // anything but the armed shortcut's second click
+	}
+	if mediaStatusClick(t) {
+		return
 	}
 	switch {
 	case strings.HasPrefix(t.act, actSc):
@@ -2471,6 +2488,12 @@ func mediaProc(hwnd, msg, wp, lp uintptr) uintptr {
 		return 1
 	case wmMouseActivate: // never takes the focus
 		return maNoActivate
+	case wmKeyDown, dfxChar: // only while a typed dictation is fixed in the dictation panel (islanddictfix_windows.go)
+		if dictFixKey(msg, wp) {
+			return 0
+		}
+	case wmActivate:
+		dictFixActive(wp&0xFFFF != 0)
 	case wmMouseMove:
 		if !mw.tracking {
 			tme := trackMouseEvent{Flags: tmeLeave, Track: hwnd}
@@ -2510,7 +2533,7 @@ func mediaProc(hwnd, msg, wp, lp uintptr) uintptr {
 			return 1
 		}
 	case wmLButtonDown:
-		if !mediaOnCard(x, y) {
+		if !mediaOnCard(x, y) && !mediaOnStatus(x, y) {
 			return 0
 		}
 		mw.press, mw.down, mw.downPt = mediaHit(x, y), true, cursorPos()
@@ -2706,6 +2729,9 @@ func mediaAnswerSection(px []uint32, W int32, lk islandLook, now time.Time) []la
 	}
 	if len(lines) == 0 {
 		y += lh
+	}
+	if c.Pin && !c.Tail { // a click on the text keeps the answer (its button "pin"; nothing drawn: the hand says so)
+		mw.targets = append(mw.targets, miTarget{r: rect{pad, s(mAnswerTop), W - pad, y}, act: actCardBtn + "pin", kind: tkOpen, card: c.ID})
 	}
 	if len(c.Buttons) > 0 {
 		by := y + s(mAnswerBtnY)

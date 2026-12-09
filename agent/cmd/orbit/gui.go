@@ -86,7 +86,8 @@ func runGUI(f flags) int {
 	var shellOpt server.Shell
 	if !f.demo {
 		shell = newShellGlue(filepath.Join(platform.DataDir(), "shell.json"), flyout, func() {
-			if !srv.LauncherHotkey() { // during a meeting it asks Claude what to say instead (PROTOCOL 49.8)
+			// during a meeting it asks Claude what to say instead (PROTOCOL 49.8); it may open voice (49.20)
+			if !srv.LauncherHotkey() && !srv.LauncherVoice() {
 				launcher()
 			}
 		})

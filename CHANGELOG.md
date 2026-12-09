@@ -19,7 +19,7 @@ What changed in each Orbit release. The same highlights show in the apps under *
   every question you asked in that meeting. A question asked while it reads up goes first. You can allow Claude Code's
   own MCP servers one by one (none by default).
 - **Choose the model.** Settings → Integrations → Ask Claude: Opus (the default), Fable, Sonnet, Haiku or another
-  model, for questions, meeting answers and meeting notes. Codex isn't supported yet.
+  model, for questions and the chat; meetings have their own. Codex isn't supported yet.
 - **Phone apps in their own window.** Open an Android phone's app (say YouTube) in a PC window of its own: from the
   phone screen's Apps grid (**Open in its own window**), the phone's page (**Phone apps**), a Home shortcut or Quick
   search. The app runs on the phone but not on its screen, so the phone stays free; up to 4 at once. The window keeps
@@ -66,9 +66,93 @@ What changed in each Orbit release. The same highlights show in the apps under *
   Rings, Cards), then drag sections into your order, switch off what you don't need, choose each one's style and an
   accent colour: the layout icon on Home, or Settings → Appearance → Home look. Android was checked on an emulator;
   the iPhone version has not been seen running yet.
+- **Dictation (Windows, off by default).** Hold a shortcut (Ctrl + Win suggested) or press one to start and stop
+  (Ctrl + Space suggested), speak, and the words are typed into the app you're in: Settings → Voice → Dictation.
+  It's offline, uses the speech model and languages of voice commands, and works with voice commands off. Filler
+  sounds are dropped, nothing said runs as a command, and where it can't type the island shows the text with
+  **Copy**. Nothing leaves the PC. Not yet tried with real keys and a real microphone.
+- **Extensions are back, kept slim.** Any program on your PC can ask to connect; once you allow it in
+  Settings → Extensions it can show island cards (now with a progress bar, up to 3 buttons, at most 3 cards),
+  send notifications, add commands to the launcher and the palette (voice finds them too), and hear what you click.
+  Orbit runs no extension programs, and extensions only reach Orbit from this PC. Build one in five minutes with
+  curl, Python or Node: docs/EXTENSIONS.md.
+- **Status on the island's right (Windows).** Closed, four small dots at the bar's right end show what Orbit is
+  doing: they bounce with your voice while it hears you, run as a wave while it writes what you said or Claude
+  thinks, settle into a check when a dictation is typed, and a recorded meeting shows a breathing red dot with its
+  time. Merely waiting for “Orbit” shows nothing. Open, the same things float as icons beside the island, the
+  mirror of the shortcuts on its left, and a click opens their controls; voice commands' Pause and Turn off live
+  there, under their microphone, not in the island's list. Pointing at a sign says what it is. Settings → Island →
+  Status on the right (on by default).
+- **Files open inside Orbit Notes.** On the phone, sound plays in a player over the note (seek, 10 s back and
+  forward, 1×, 1.5×, 2×), video plays full screen, PDFs show their pages and text files show as text, streamed from
+  the PC or kept in a cache that trims itself; other files offer **Open with another app** and **Save to phone**.
+  On the PC, sound and video play in the page with a speed control, a PDF shows in the page, and a sound link in a
+  note gets its own small player, so a meeting's note can be listened to in place.
+- **Speak from Quick search's shortcut.** Settings → This PC → Quick search → *The shortcut opens*: Voice. Alt + Space
+  then listens for one sentence, no “Orbit” needed, and shows your words on the island; start typing to search
+  instead, press it again to cancel. The search box has a microphone button too. Works with voice commands off.
+- **Claude for what Orbit doesn’t know.** Settings → Voice → *Let Claude take what Orbit doesn’t know* (off by
+  default): a sentence Orbit isn’t sure of goes to your Claude Code as text, which picks one of Orbit’s commands,
+  answers it, or hands it to Ask Claude, instead of “Did you mean…?”. Locking, sleep, shutdown, ringing and a device’s
+  own commands ask first. Never in a meeting.
+- **Dictations stack, and the island stays shut.** Press again while the last dictation is still being written
+  and nothing is lost: each is typed in the order you said it, back to back ones together (up to 5 waiting). While
+  you dictate, held or hands-free, only the dots in the closed bar say so; click them to see everything you've
+  said so far in a panel on the right, with **Stop** and **Cancel** hands-free.
+- **Dictation's own language.** Settings → Voice → Dictation → Language: *As set for voice*, *English*, or *Hindi
+  and English* (with a Whisper model that reads Hindi); the chip in the panel switches it too.
+- **Your words in Dictation.** Dictation learns how you write the words it gets wrong. After a dictation is typed,
+  click the check beside the island and press **Fix** to correct it right there: a small change that sounds like
+  what was heard is learned (“Learned: ignite → Ignyte”, with **Undo**), and **Copy** puts the fixed text on the
+  clipboard. With *Clean up with Claude* on, correcting yourself out loud (“ignite, no, Ignyte with a y”) is
+  learned too; an instruction in what you say never is. Settings → Voice → Dictation → *Your words* lists them with
+  how each was learned: search, add, change, delete. Applied to every dictation, with Claude or without; kept on
+  this PC only.
+- **A speech model for dictation.** Settings → Voice → Dictation → *Speech model for dictation*: the commands' one
+  (the default) or another downloaded model, loaded at the first press and freed a minute after; Hindi follows it.
+  A model used by meetings, dictation and commands is loaded once.
+- **Dictation cleaned up by Claude.** Settings → Voice → Dictation → *Clean up with Claude* (off by default):
+  punctuation, mishearings, “scratch that”, “new line” and “bullet” fixed before typing. The sound never leaves the PC;
+  when Claude is slow or off, your words are typed as they are.
+- **A model for each use.** Ask Claude, meetings, what Orbit doesn’t know and Dictation’s cleanup each pick their own
+  Claude model; meetings can use their own speech model, loaded only while a meeting is listened to.
+- **Write notes later.** A recorded meeting without notes can get them afterwards: **Write notes** on the island
+  when they fail (with the reason), and Settings → Voice commands → Recording lists those meetings.
+- **Nothing skipped in a recorded meeting.** A heavy speech model reads slower than people talk, and what it
+  couldn't keep up with used to be dropped. Now it is read from the recording after the meeting, put into the
+  transcript where it was said, and the notes wait for it (at most an hour), with progress and **Write notes now**
+  on the island and in Settings. A new meeting, a dictation or a command always goes first, and it picks up again
+  after a restart. Settings → Voice commands → Recording → Read what was skipped after the meeting (on by default).
+  A meeting that isn't recorded keeps nothing, as before.
+- **Read again from the sound.** A recording whose sound is still kept can be read again with the meeting speech
+  model as it is set now, for a new transcript and new notes; the old ones are replaced only when it is complete.
 
 ### Changed
 
+- Orbit MCP and extensions share `/api/x/v1` again; Orbit MCP works as before. Extensions saved by 4.2–4.7 load
+  again (process extensions, panels and the notes permissions don't come back).
+- The phone no longer saves a file from Notes to Downloads when you tap it: only **Save to phone** does.
+- Claude's answers stay on the island as long as they take to read (6 s and 0.35 s a word, 10 s to 2 min), wait
+  while you point at them, and stay until closed after a click on the text. Settings → Island → Answers stay: *As
+  long as they take to read* / *Until I close them*.
+- Meeting notes put each screenshot under its own topic, right after the words it explains, with a caption saying
+  what's on it; Claude looks at the screenshots before writing.
+- Settings says when Claude Code in WSL can't read Orbit Notes because the vault's drive isn't mounted there.
+
+### Fixed
+
+- **A note's PDF looks like paper.** Download as PDF prints on white paper with real margins in either theme
+  (Orbit's window painted the margins black). Text is set at a report's size so text and screenshots share pages,
+  the properties are a few quiet lines under the title without repeating the summary or the date, and a meeting's
+  screenshot links print as “69 screenshots, in shots/”. Links inside Orbit print as plain text.
+- Dates in a note's properties read as dates (“Dec 9, 10:30”) in the reading view.
+- Meeting notes are written even when Claude Code runs in WSL and the vault is on a drive WSL doesn't mount (such
+  as Google Drive's `G:`): Claude reads a copy of the transcript and screenshots in Orbit's own folder, deleted
+  afterwards. Before, such a meeting got no notes at all.
+- With Claude Code in WSL, the notes gave Claude Windows paths for the screenshots, which it couldn't open.
+- A screenshot Claude repeated inside a sentence took the whole sentence out of the notes.
+- Nothing stays on the island for good: a half-written answer goes when Claude fails, Claude that never answers
+  says so after 80 s (3 min 20 s while writing), and an old answer can't come back after a new question or Close.
 - The recording consent message shows for 3 seconds and goes; **Copy** stays on the recording's island controls.
   *Ask before recording* waits up to a minute.
 - Docs: agent settings are under Settings → AI agents, screen view under Settings → Screen sharing.

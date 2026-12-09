@@ -37,6 +37,7 @@
   import { conn, loadDevices } from '../lib/store.svelte';
   import { loadTimeState } from '../lib/timers.svelte';
   import { hideToast, toastState, type Toast } from '../lib/ui.svelte';
+  import { LauncherVoice } from '../lib/launchervoice.svelte'; // the shortcut or the microphone button listening (PROTOCOL 49.20)
 
   const UNDO_SHOW_MS = 6000; // an Undo stays this long (the delay itself may be 30 min: "shutdown desk in 30")
 
@@ -47,6 +48,13 @@
   const reset = (open = true) => op({ op: 'reset', open }).catch(() => {});
   const intent = (open: string) => post('/api/app/open', { intent: open }, { timeout: 4000 });
   const there = (open: string) => intent(open || INTENT_PALETTE); // an id no intent can carry: the Orbit window's palette
+
+  const lv = new LauncherVoice();
+  async function mic() {
+    if (lv.listening) lv.cancel();
+    else { const why = await lv.listen(); if (why) setNote({ msg: why, error: true }); }
+    input?.focus();
+  }
 
   const pal = new PaletteState({
     device: (id) => there(deviceIntent(id)),
@@ -225,7 +233,7 @@
     if (e.key === 'Enter') { e.preventDefault(); enter(); }
     else if (e.key === 'Escape') {
       e.preventDefault();
-      if (pal.q || pal.clipMode) { pal.q = ''; pal.clipMode = false; pal.typed(); } else hide();
+      if (lv.listening) { lv.cancel(); hide(); } else if (pal.q || pal.clipMode) { pal.q = ''; pal.clipMode = false; pal.typed(); } else hide();
     } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && note?.undo) { e.preventDefault(); undo(); }
   }
   // a key while the field isn't focused (a click on the footer, the list): back to the field, and it counts there
@@ -263,6 +271,7 @@
   // (a key typed in between stays). A blur while Hello's prompt has the focus isn't a hide.
   function shown() {
     input?.focus();
+    if (session.view === 'app' || session.view === 'lock') lv.shown();
     if (!away) return;
     away = false;
     gen++;
@@ -281,6 +290,7 @@
   // (none comes while hidden): the next show opens empty, at its size
   async function gone() {
     away = true;
+    lv.hidden();
     fresh();
     await tick();
     measureNow();
@@ -321,6 +331,7 @@
     document.addEventListener('visibilitychange', onVis);
     addEventListener('resize', measure);
     input?.focus();
+    if (document.visibilityState === 'visible') lv.shown(); // opened by the press that started listening
     return () => {
       ro.disconnect(); document.removeEventListener('visibilitychange', onVis); removeEventListener('resize', measure);
       cancelAnimationFrame(raf); clearTimeout(undoT); clearTimeout(waitT);
@@ -332,18 +343,22 @@
 
 <div class="launcher" bind:this={root} role="dialog" aria-label="Orbit quick search">
   <div class="in">
-    <Icon name={locked ? 'lock' : 'search'} size={20} />
+    <Icon name={locked ? 'lock' : lv.listening ? 'mic' : 'search'} size={20} />
     {#if locked && !change}
       <input bind:this={input} bind:value={pin} onkeydown={key} oninput={() => { if (note?.error && !waitUntil) setNote(null); }} type="password" inputmode="numeric"
         maxlength="16" autocomplete="off" spellcheck="false" aria-label="PIN" disabled={!!waitUntil || unlocking}
         aria-controls="lr-list" aria-activedescendant={pin ? undefined : lockRows.length ? `lo-lock-${lockSel}` : undefined}
         placeholder={unlocking ? 'Unlocking…' : 'Orbit is locked · enter your PIN'} />
     {:else}
-      <input bind:this={input} bind:value={pal.q} oninput={() => { pal.typed(); if (note && !note.error) setNote(null); }} onkeydown={key} type="text" role="combobox"
+      <input bind:this={input} bind:value={pal.q} oninput={() => { lv.typed(); pal.typed(); if (note && !note.error) setNote(null); }} onkeydown={key} type="text" role="combobox"
         aria-expanded="true" aria-controls="lr-list" aria-autocomplete="list" readonly={session.view !== 'app'}
         aria-activedescendant={session.view === 'app' ? (pal.items.length ? `lo-${pal.sel}` : undefined) : locked ? `lo-lock-${lockSel}` : undefined}
         autocomplete="off" spellcheck="false" aria-label="Search Orbit"
-        placeholder={change ? 'Orbit needs a new PIN' : pal.phone ? 'Search or run… lock laptop, call mom' : 'Search or run… lock laptop, timer 25 tea'} />
+        placeholder={lv.listening ? lv.text || 'Listening… say what you want' : change ? 'Orbit needs a new PIN' : pal.phone ? 'Search or run… lock laptop, call mom' : 'Search or run… lock laptop, timer 25 tea'} />
+    {/if}
+    {#if session.view === 'app' && (lv.can || lv.listening)}
+      <button type="button" class="mic" class:on={lv.listening} aria-pressed={lv.listening} aria-label={lv.listening ? 'Stop listening' : 'Say it instead'}
+        title={lv.listening ? 'Stop listening' : 'Say it instead'} onclick={mic}><Icon name="mic" size={18} /></button>
     {/if}
     <kbd>Esc</kbd>
   </div>
@@ -370,6 +385,8 @@
       {#if note.error}<Icon name="close" size={13} />{/if}
       <span class="nm" title={note.msg}>{note.msg}</span>
       {#if note.undo}<button type="button" class="btn sm press" onclick={undo} aria-keyshortcuts="Control+Z Meta+Z"><Icon name="undo" size={13} />Undo</button><kbd>{mod}</kbd><kbd>Z</kbd>{/if}
+    {:else if session.view === 'app' && lv.listening}
+      <span>Say what you want, no “Orbit” needed</span><span>Type to search instead</span><span><kbd>Esc</kbd> cancel</span>
     {:else if session.view === 'app'}
       <span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span>
       <span class="r">{pal.clipQ != null ? 'Enter copies it · ' : pal.hint ? `${pal.hint} · ` : ''}{#if host.mac}<kbd>⇧</kbd><kbd>⌘</kbd><kbd>V</kbd>{:else}<kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd>{/if} {pal.clipQ != null ? 'back' : 'clips'}</span>
@@ -412,5 +429,9 @@
   .foot .r { margin-left: auto; min-width: 0; }
   .foot .nm { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
   .foot.err, .foot.err .nm { color: var(--bad); }
+  .mic { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; flex: none; }
+  .mic:hover { background: var(--raised-hover); color: var(--text); }
+  .mic.on { background: var(--accent); color: var(--accent-text); }
+  .in:has(.mic.on) input::placeholder { color: var(--text); }
   .foot .btn.sm { min-height: 24px; padding: 0 8px; font-size: 12px; border-radius: 8px; }
 </style>

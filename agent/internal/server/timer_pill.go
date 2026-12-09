@@ -19,7 +19,8 @@ var islandMiniSet = platform.SetIslandMini
 // meeting (PROTOCOL 49.8) the pill says so instead, whatever island.timerPill says: the owner must always see it.
 func (s *Server) pushTimerPill() {
 	s.voice().controls() // the island's controls for a meeting or voice commands (voice_pause.go)
-	if p := s.voice().steadyPill(); p != nil {
+	// beside the island the status pill says it instead (island_status.go)
+	if p := s.voice().steadyPill(); p != nil && !s.statusBeside() {
 		islandMiniSet(p) // listening, recording or paused (PROTOCOL 49.8, 49.9, 49.12)
 		return
 	}
