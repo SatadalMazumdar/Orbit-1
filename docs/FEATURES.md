@@ -77,7 +77,8 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   (Windows). *Earlier conversations* (the last 20) can be continued in Orbit or copied; Orbit keeps their id, first
   question, time and place, never the answers. During a meeting, questions go to the meeting's conversation and
   answers stay silent. *Claude Code runs* (Windows with WSL): on the PC or **in WSL**, in the distribution and Linux
-  folder you choose (your WSL home by default), with that Claude Code's own sign-in and MCP servers. Limits: Orbit's
+  folder you choose (your WSL home by default), with that Claude Code's own sign-in and MCP servers (Settings says
+  when it can't read your Orbit notes because the vault's drive isn't mounted in WSL). Limits: Orbit's
   own conversation stays read-only and never uses more than the MCP servers you allowed; continued in a terminal it's
   your full Claude Code, with whatever you allow there; from then on the terminal's copy and Orbit's conversation go
   separate ways. Questions and answers stay in memory only, until the conversation ends or Orbit restarts.
@@ -125,7 +126,11 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   questions, and the screenshots that show what's being talked about, right where they belong) that Orbit saves as a
   row of the Meetings database, `Meetings/<date> — <title>.md` (its date, who was in it and the summary as
   properties, the Meetings database made if there is none), beside the folder renamed the same, with "Meeting notes
-  saved" and **Open** on the island. Recordings made before move to this layout by themselves. Audio and screenshots
+  saved" and **Open** on the island. Each screenshot sits in the notes' *Discussion* under its own topic, right after
+  the words it explains, with a caption saying what's on it. Notes work wherever the vault is, also with Claude Code in
+  WSL and the vault on a drive WSL doesn't mount (Google Drive's G:): Claude then reads a copy in Orbit's own folder,
+  deleted afterwards. When notes fail, the island says why with **Write notes**, and Settings → Recording lists the
+  meetings without notes, each with **Write notes**. Recordings made before move to this layout by themselves. Audio and screenshots
   are deleted after 30 days by default (*Delete recordings after*); the notes and the screenshots they show stay.
 - **Dictation (Windows, off by default; Settings → Voice → Dictation).** Hold a shortcut, speak, and let go: the words
   are typed into the app you're in, as Wispr Flow does, offline and free. Or press the hands-free shortcut once to start

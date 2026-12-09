@@ -86,6 +86,7 @@ type meetState struct {
 	hot  hotkeyState // the quick launcher's hotkey asks for an answer (launcher_hotkey.go)
 	// notes are the recorded meetings' notes being written (voice_notes.go)
 	notes sync.WaitGroup
+	runs  notesRuns // which meetings' notes are being written, and why the last try failed (voice_notes_again.go)
 }
 
 // meetRun is one meeting.

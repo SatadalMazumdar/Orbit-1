@@ -135,10 +135,10 @@ func captureLog(t *testing.T) func() string {
 // notes.md says how many screenshots were kept and where, or why there are none; PUT /api/voice sets what they are of.
 func TestShotsNotesAndSetting(t *testing.T) {
 	d := recDone{shots: []recShot{{"shots/0001.jpg", 0}, {"shots/0002.jpg", 160000}}}
-	if f := notesFile(d, notesSplit("# Notes"), "", ""); !strings.Contains(f, "- Screenshots (2, in shots/): [00:00](shots/0001.jpg) [00:10](shots/0002.jpg)") {
+	if f := notesFile(d, notesSplit("# Notes"), nil, ""); !strings.Contains(f, "- Screenshots (2, in shots/): [00:00](shots/0001.jpg) [00:10](shots/0002.jpg)") {
 		t.Fatalf("notes:\n%s", f)
 	}
-	if f := notesFile(recDone{shotsWhy: "off in Settings"}, notesSplit("# Notes"), "", ""); !strings.Contains(f, "- No screenshots: off in Settings") {
+	if f := notesFile(recDone{shotsWhy: "off in Settings"}, notesSplit("# Notes"), nil, ""); !strings.Contains(f, "- No screenshots: off in Settings") {
 		t.Fatalf("notes:\n%s", f)
 	}
 	re := newRecEnv(t)

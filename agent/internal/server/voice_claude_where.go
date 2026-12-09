@@ -267,6 +267,8 @@ type wslView struct {
 	Available bool     `json:"available"`
 	Distros   []string `json:"distros"`
 	Default   string   `json:"default"`
+	// Notes: the Orbit Notes vault isn't reachable from the chosen distribution: why, in a sentence ("" = it is)
+	Notes string `json:"notes,omitempty"`
 }
 
 // claudeWhereView fills where Claude Code runs into cl (GET /api/voice): the settings, the WSL user's home when WSL
@@ -289,8 +291,22 @@ func (v *voiceState) claudeWhereView(cl *voiceClaudeView, c config.VoiceClaude) 
 	if c.Where == config.ClaudeWhereWSL {
 		if info, err := v.wslInfo(c.Distro); err == nil {
 			cl.WSLHome = info.Home
+			cl.WSL.Notes = v.wslNotesNote(info)
 		}
 	}
+}
+
+// wslNotesNote says that Claude Code in the distribution info can't read the Orbit Notes vault, when it can't (its
+// drive isn't mounted there: Google Drive's G:), so Ask Claude and meetings answer without the owner's notes.
+func (v *voiceState) wslNotesNote(info claudecode.WSLInfo) string {
+	nd := v.notesDir()
+	if nd == "" {
+		return ""
+	}
+	if _, err := (claudecode.Mounts{Distro: info.Distro, List: info.Mounts}).Linux(nd); err == nil {
+		return ""
+	}
+	return "Claude can't read Orbit Notes from " + info.Distro + ": the vault's drive isn't mounted there."
 }
 
 // claudeWhereCheck checks and tidies where, distro and wslDir of a PUT /api/voice (nil: not changed), against the

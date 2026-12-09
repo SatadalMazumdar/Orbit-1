@@ -386,6 +386,9 @@ type recDone struct {
 	shots     []recShot
 	why       string // recording stopped early: why
 	shotsWhy  string // why no screenshot was being taken at the end ("" = they were)
+	// shotsAt are the folder whose screenshots' paths Claude was given for the notes, as Orbit and as Claude Code see
+	// it (nil: dir): a copy when dir can't be reached from where Claude Code runs (voice_notes_copy.go)
+	shotsAt []string
 	// the pauses on the meeting's clock (left out of the audio)
 	gaps [][2]int
 }
@@ -651,6 +654,7 @@ func recSweepIn(base, cur string, keep int, now time.Time) {
 
 // recSweepLoop sweeps a minute after Orbit starts, then every recSweepEvery.
 func (v *voiceState) recSweepLoop(stop <-chan struct{}) {
+	notesCopyClean() // copies a stop halfway through a meeting's notes left (voice_notes_copy.go)
 	first := time.NewTimer(recSweepFirst)
 	defer first.Stop()
 	select {

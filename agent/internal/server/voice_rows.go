@@ -92,12 +92,17 @@ func notesSplit(reply string) notesParts {
 		i++
 	}
 	if i < len(lines) {
-		if m := notesWithRe.FindStringSubmatch(lines[i]); m != nil {
+		if m := notesWithRe.FindStringSubmatch(lines[i]); m != nil { // it goes, with the blank lines after it
 			p.with = notesWith(m[1])
-			lines = append(lines[:i:i], lines[i+1:]...)
-			for i < len(lines) && strings.TrimSpace(lines[i]) == "" {
-				i++
+			j := i + 1
+			for j < len(lines) && strings.TrimSpace(lines[j]) == "" {
+				j++
 			}
+			head := append([]string(nil), lines[:i]...)
+			if i > 0 && strings.TrimSpace(head[i-1]) != "" {
+				head = append(head, "") // one blank line after the title
+			}
+			lines, i = append(head, lines[j:]...), len(head)
 		}
 	}
 	var para []string
@@ -379,7 +384,10 @@ func recErr(err error) error {
 // Meetings database. When the folder can't be renamed (a file in use…) or the row can't be written, the notes go in
 // the folder as notes.md, as before, and one line is logged. It returns the note written.
 func (v *voiceState) recPlaceNotes(d *recDone, n notesParts) (recFile, error) {
-	at := d.dir // where the screenshots' paths given to Claude are
+	at := d.shotsAt // where the screenshots' paths given to Claude are
+	if len(at) == 0 {
+		at = []string{d.dir}
+	}
 	if dir, err := v.recRename(d.dir, recRowName(d.begin(), n.title, d.call)); err != nil {
 		logf("voice: couldn't rename the meeting's folder, so its notes are in it as %s: %v", recNotes, recErr(err))
 	} else {
@@ -408,15 +416,18 @@ var (
 )
 
 // notesImages keeps in Claude's notes only images of this meeting's own screenshots (shots, whose paths Claude was
-// given in dir), each once, rewritten to prefix + "shots/0007.jpg" (prefix: the meeting's folder as a link from
-// where the note is; "" in it). Every other image (a web address, another path, one already shown) goes with its
-// line, and HTML that could show something is written as text: words said in a meeting can't make Orbit show
-// anything else.
-func notesImages(body string, shots []recShot, dir, prefix string) string {
+// given in one of dirs: the folder as Orbit and as Claude Code see it), each once, where Claude put them, rewritten
+// to prefix + "shots/0007.jpg" (prefix: the meeting's folder as a link from where the note is; "" in it). Every other
+// image (a web address, another path, one already shown) is left out, and its line too when nothing else is on it;
+// a line with an image Orbit can't read (`![x][1]`) goes. HTML that could show something is written as text: words
+// said in a meeting can't make Orbit show anything else.
+func notesImages(body string, shots []recShot, dirs []string, prefix string) string {
 	own, full := map[string]string{}, map[string]string{} // file name, full path (lower case) → "shots/0007.jpg"
 	for _, s := range shots {
 		own[strings.ToLower(path.Base(s.name))] = s.name
-		full[strings.ToLower(strings.ReplaceAll(filepath.Join(dir, filepath.FromSlash(s.name)), `\`, "/"))] = s.name
+		for _, dir := range dirs {
+			full[strings.ToLower(strings.ReplaceAll(filepath.Join(dir, filepath.FromSlash(s.name)), `\`, "/"))] = s.name
+		}
 	}
 	used := map[string]bool{}
 	lines := strings.Split(strings.ReplaceAll(body, "\x00", ""), "\n")
@@ -432,7 +443,7 @@ func notesImages(body string, shots []recShot, dir, prefix string) string {
 		keep := func(alt, target string) string {
 			name := notesShot(target, own, full)
 			if name == "" || used[name] || containsStr(names, name) {
-				bad = true
+				bad = true // left out
 				return ""
 			}
 			names = append(names, name)
@@ -447,8 +458,11 @@ func notesImages(body string, shots []recShot, dir, prefix string) string {
 			sub := notesImgRe.FindStringSubmatch(m)
 			return keep(sub[1], sub[2])
 		})
-		if bad || strings.Contains(line, "![") { // a picture that isn't one of the meeting's own, or one already shown
+		if strings.Contains(line, "![") { // a picture Orbit can't read
 			continue
+		}
+		if bad && len(good) == 0 && plainListRe.ReplaceAllString(strings.TrimSpace(line), "") == "" {
+			continue // only pictures that aren't the meeting's own, or shown already
 		}
 		for i, g := range good {
 			line = strings.Replace(line, "\x00"+strconv.Itoa(i)+"\x00", g, 1)

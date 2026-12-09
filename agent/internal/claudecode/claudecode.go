@@ -94,10 +94,7 @@ func Args(o Options) ([]string, error) {
 	if !ValidModel(o.Model) {
 		return nil, errors.New("not a model name: " + o.Model)
 	}
-	path := hostPath // a path Orbit gives it, as Claude Code sees it
-	if o.WSL != nil {
-		path = o.WSL.Mounts.Linux
-	}
+	path := o.Path
 	prompt, err := path(o.Prompt)
 	if o.Prompt == "" || err != nil {
 		return nil, errors.New("no prompt file")
@@ -149,6 +146,15 @@ func Args(o Options) ([]string, error) {
 		}
 	}
 	return a, nil
+}
+
+// Path is p, a path Orbit gives Claude Code (absolute, on this computer), as Claude Code sees it: inside WSL as WSL
+// mounts it, else as it is. An error says plainly that it has none there.
+func (o Options) Path(p string) (string, error) {
+	if o.WSL != nil {
+		return o.WSL.Mounts.Linux(p)
+	}
+	return hostPath(p)
 }
 
 // hostPath is p, which must be absolute: Claude Code runs on this computer.

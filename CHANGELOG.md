@@ -76,11 +76,24 @@ What changed in each Orbit release. The same highlights show in the apps under *
   send notifications, add commands to the launcher and the palette (voice finds them too), and hear what you click.
   Orbit runs no extension programs, and extensions only reach Orbit from this PC. Build one in five minutes with
   curl, Python or Node: docs/EXTENSIONS.md.
+- **Write notes later.** A recorded meeting without notes can get them afterwards: **Write notes** on the island
+  when they fail (with the reason), and Settings → Voice commands → Recording lists those meetings.
 
 ### Changed
 
 - Orbit MCP and extensions share `/api/x/v1` again; Orbit MCP works as before. Extensions saved by 4.2–4.7 load
   again (process extensions, panels and the notes permissions don't come back).
+- Meeting notes put each screenshot under its own topic, right after the words it explains, with a caption saying
+  what's on it; Claude looks at the screenshots before writing.
+- Settings says when Claude Code in WSL can't read Orbit Notes because the vault's drive isn't mounted there.
+
+### Fixed
+
+- Meeting notes are written even when Claude Code runs in WSL and the vault is on a drive WSL doesn't mount (such
+  as Google Drive's `G:`): Claude reads a copy of the transcript and screenshots in Orbit's own folder, deleted
+  afterwards. Before, such a meeting got no notes at all.
+- With Claude Code in WSL, the notes gave Claude Windows paths for the screenshots, which it couldn't open.
+- A screenshot Claude repeated inside a sentence took the whole sentence out of the notes.
 - The recording consent message shows for 3 seconds and goes; **Copy** stays on the recording's island controls.
   *Ask before recording* waits up to a minute.
 - Docs: agent settings are under Settings → AI agents, screen view under Settings → Screen sharing.

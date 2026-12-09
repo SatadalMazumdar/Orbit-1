@@ -61,6 +61,9 @@ func TestNotesSplit(t *testing.T) {
 	if p := notesSplit("# T\n\nWe met with: the team.\n\n## Decisions"); p.with != nil || p.summary != "We met with: the team." {
 		t.Fatalf("no With line: %+v", p)
 	}
+	if p := notesSplit("# T\n\nWith: Ana\n\nWe met.\n\n## Decisions"); p.body != "# T\n\nWe met.\n\n## Decisions" || p.summary != "We met." {
+		t.Errorf("a blank line before With: %+v", p) // the With: line goes with the blank lines after it
+	}
 	if p := notesSplit("# T\nWith: Ana\n\n## Decisions\n\nNone."); p.summary != "" || !slices.Equal(p.with, []string{"Ana"}) {
 		t.Fatalf("no summary: %+v", p)
 	}
@@ -101,7 +104,7 @@ func TestNotesImages(t *testing.T) {
 		"![ref][1]",
 		"Outro.",
 	}, "\n")
-	got := notesImages(body, shots, dir, prefix)
+	got := notesImages(body, shots, []string{dir}, prefix)
 	want := strings.Join([]string{
 		"Intro.",
 		"![Pricing slide](" + prefix + "shots/0001.jpg)",
@@ -114,7 +117,7 @@ func TestNotesImages(t *testing.T) {
 	if got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
-	if got := notesImages("![a](0009.jpg)\nok", shots, dir, ""); got != "ok" {
+	if got := notesImages("![a](0009.jpg)\nok", shots, []string{dir}, ""); got != "ok" {
 		t.Fatalf("not a screenshot of this meeting: %q", got)
 	}
 }

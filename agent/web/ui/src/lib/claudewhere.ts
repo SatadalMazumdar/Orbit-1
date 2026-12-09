@@ -4,15 +4,17 @@
 // (or is still chosen). Pure; covered by test/claudewhere.test.ts.
 import type { VoiceClaude } from './voice';
 
-// ClaudeWSL is GET /api/voice claude.wsl: whether WSL is on this PC, its distributions and the default one.
-export interface ClaudeWSL { available: boolean; distros: string[]; default: string }
+// ClaudeWSL is GET /api/voice claude.wsl: whether WSL is on this PC, its distributions and the default one; notes says
+// that Claude Code there can't read Orbit Notes (the vault's drive isn't mounted in the chosen distribution).
+export interface ClaudeWSL { available: boolean; distros: string[]; default: string; notes?: string }
 export type ClaudeWhere = '' | 'wsl';
 
 // wslOf: claude.wsl made safe (an older agent, a Mac or Linux leave it out: not available).
 export function wslOf(raw: unknown): ClaudeWSL {
   const w = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const distros = (Array.isArray(w.distros) ? w.distros : []).filter((d): d is string => typeof d === 'string' && d !== '');
-  return { available: w.available === true, distros, default: typeof w.default === 'string' ? w.default : '' };
+  return { available: w.available === true, distros, default: typeof w.default === 'string' ? w.default : '',
+    ...(typeof w.notes === 'string' && w.notes ? { notes: w.notes } : {}) };
 }
 
 type Place = Pick<VoiceClaude, 'where' | 'distro' | 'wslDir' | 'wslHome' | 'wsl'>;

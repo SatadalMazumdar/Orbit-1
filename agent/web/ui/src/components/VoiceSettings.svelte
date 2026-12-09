@@ -25,6 +25,7 @@
   import { openUrl } from '../lib/store.svelte';
   import { openSheet, toast } from '../lib/ui.svelte';
   import { distroBody, distroChoice, placeAt, whereBody, whereRows, whereSaved, wslDirBody, type ClaudeWhere } from '../lib/claudewhere';
+  import MeetingNotes from './MeetingNotes.svelte';
 
   let v = $state<VoiceSettings | null>(null), mics = $state<Mic[]>([]);
   let busy = $state(false), wantOn = $state(false);
@@ -467,7 +468,8 @@
           <option value="">On {host.here}</option>
           <option value="wsl">In WSL</option>
         </select>
-        {#if whereErr}<small class="err" role="alert">{whereErr}</small>{/if}</span></div>
+        {#if whereErr}<small class="err" role="alert">{whereErr}</small>{/if}
+        {#if v.claude.where === 'wsl' && v.claude.wsl?.notes}<small>{v.claude.wsl.notes} Meeting notes are still written.</small>{/if}</span></div>
       {#if place.distro === 'text'}
         <div class="row" id="s-voice-claude-distro"><Icon name="server" /><span class="grow">Distribution<small>{v.claude.wsl?.distros[0]}</small></span></div>
       {:else if place.distro === 'select'}
@@ -638,6 +640,7 @@
       <div class="row"><Icon name="folder" /><span class="grow">Saved in<small>{v.meeting.folder}</small><small>{SYNC_WARNING}</small>
         {#if !v.claude.enabled}<small>Turn on Ask Claude above for notes after each meeting; without it the recording and transcript are saved.</small>{/if}</span></div>
     {/if}
+    <MeetingNotes />
   </div>
 
   <h3 class="label" id="s-voice-cmds">What you can say</h3>

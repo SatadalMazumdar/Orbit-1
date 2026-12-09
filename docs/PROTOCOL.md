@@ -4334,20 +4334,38 @@ at most 240 per meeting.
 
 **Notes.** When a recorded meeting stops and its transcript has at least a minute of speech (the lines' lengths
 added up), and asking Claude is on (49.7), Orbit asks Claude Code for notes in a conversation of its own (the same
-rules and model as 49.7: Windows, never WSL, read-only tools without the web as in 49.8, `--strict-mcp-config`, in `dir`, the
+rules and model as 49.7, on this computer or in WSL (49.13): read-only tools without the web as in 49.8, `--strict-mcp-config`, in `dir`, the
 vault as `--add-dir`, and the
-meeting's folder too when it's outside both, so the screenshots can be read; the appended prompt
+meeting's folder too when it's outside both, so the screenshots can be read (from a copy when it can't be: below); the appended prompt
 `<data dir>\claude\notes-prompt.txt` says to reply with the notes in Markdown only and create no files, documents or
 artifacts; 5 min at most). On stdin only: the owner's instructions (49.8), a fixed instruction (the transcript was
 written by a speech model, "Me" is the owner; use only what was said or shown, never invent names, numbers, dates or
-decisions; line 1 `# ` and a short title; line 2 `With: ` and the people or companies in the meeting other than the
-owner, separated by commas, only names that were said or shown, `With: unknown` when none; a short summary
-paragraph, then `## Decisions`, `## Action items` (who, what, when if said) and `## Open questions`, "None." where
-empty: `notesAsk`), the meeting's title, the transcript with times and, when there are screenshots, a line per
-screenshot `[mm:ss] 0007.jpg <full path>` and the instruction to put one, where it shows what the notes talk about
-at that point (a slide, a shared document, a diagram, a screen being shown), right there on a line of its own as
-`![what it shows](0007.jpg)`: only the ones that add something, never the same one twice, never one that only shows
-faces (`notesShotsAsk`).
+decisions; look at the screenshots with the Read tool before writing (all of them up to 20, else the ones from when
+something was shown); line 1 `# ` and a short title; line 2 `With: ` and the people or companies in the meeting
+other than the owner, separated by commas, only names that were said or shown, `With: unknown` when none; a summary
+paragraph of two or three sentences; `## Discussion`, topic by topic in the order they came up, each a `### `
+heading with a few sentences or points; then `## Decisions`, `## Action items` (who, what, when if said) and `##
+Open questions`, "None." where empty: `notesAsk`), the meeting's title, the transcript with times and, when there
+are screenshots, a line per screenshot `[mm:ss] 0007.jpg <full path>` (the path as Claude Code sees it: in WSL, as
+WSL mounts it) and the instruction to put one, where it shows what the notes talk about at that point (a slide, a
+shared document, a diagram, a screen being shown), in `## Discussion` right after the sentence or point it explains,
+on a line of its own as `![what it shows](0007.jpg)` with a few words on what is in it: each with its own topic,
+never two in a row, never in the summary, only the ones that add something, never the same one twice, never one that
+only shows faces (`notesShotsAsk`). Run against the real Claude Code (Haiku; `TestNotesRealClaude`, by hand), this
+puts each slide under its own topic with a caption read from the slide; without "## Discussion" and "never two in
+a row" it put all of them in one block after the summary.
+
+**From a copy.** When the meeting's folder can't be given to Claude Code where it runs (`claudecode.Args` refuses
+it: in WSL, a drive the distribution doesn't mount, such as Google Drive's `G:`; on Windows, a character
+`claude.cmd` can't take), Orbit copies `transcript.md` and the screenshots (never the audio) to
+`<data dir>\claude\meeting-copy\<16 random hex digits>\` (beside the prompt file, which is checked to be reachable),
+gives Claude that folder (`--add-dir`) and those paths, and nothing else changes: the question, the read-only tools,
+the model, the MCP rule, the 5 minutes. Orbit writes the notes into the meeting's own folder as above (the
+screenshots' paths in the copy, as Orbit and as Claude Code see them, count as the meeting's own), and deletes the
+copy when the notes are written or have failed; copies a stop left behind are deleted when Orbit starts (log `voice:
+deleted N copies of meetings left from notes that didn't finish`). The log says `voice: the meeting's folder isn't
+reachable from where Claude Code runs: its notes are written from a copy in Orbit's data folder`. When the copy
+can't be given to Claude Code either, the notes fail with the first reason, as before.
 
 **Orbit**, not Claude, writes the notes (the row note above, else `notes.md`): front matter `date: yyyy-mm-ddThh:mm`
 (the meeting's start, local time), `with: [...]` (the `With:` line, taken out of the notes; none when it's unknown
@@ -4356,8 +4374,9 @@ or missing), `summary: "…"` (the first paragraph after it as plain text: Markd
 meeting-notes]`; the reply (a `# ` line with the meeting's title first when it has none), then `## Recording` with
 links to the transcript, the two audio files and each screenshot. Every image in the reply is checked: one whose
 target is this meeting's screenshot (its file name, `shots/` and its file name, or the full path Claude was given;
-`![[0007.jpg]]` too) is rewritten to the path below; any other image (a web address, another path, one shown already)
-goes with its line, and an HTML tag that could show something (`<img`, `<iframe`, `<video`…) is written as text
+`![[0007.jpg]]` too) is rewritten to the path below, where Claude put it; any other image (a web address, another
+path, one shown already) is left out, and its line too when nothing else is on it (a line with an image Orbit can't
+read, `![x][1]`, goes); an HTML tag that could show something (`<img`, `<iframe`, `<video`…) is written as text
 (`&lt;img`): words said in a meeting can't make Orbit show anything but the meeting's own screenshots. **Links**
 (the screenshots shown and every link in `## Recording`) are standard Markdown, the path relative to the note's
 folder, `/` between parts, and in each part a space written `%20`, `(` `%28`, `)` `%29`, `%` `%25`, `#` `%23`, `?`
@@ -4373,8 +4392,20 @@ The island then shows `{id:"voice-notes", icon:"check"}` "Meeting notes saved" w
 meeting's) and **Open** (1 min): it opens the notes in Orbit Notes (intent `note:<path>`, the row note), or with its
 app when the folder is in the data folder. Under a minute
 of speech the card says "Recording and transcript saved; no notes: under a minute of speech"; with asking Claude off,
-"Recording and transcript saved. Turn on “Ask Claude” for notes"; when Claude fails, why. The log says when notes
-were written and how long they took, never what's in them.
+"Recording and transcript saved. Turn on “Ask Claude” for notes". When the notes fail, the card (2 min) says
+"Meeting saved without notes", "The notes failed: <why>" with **Write notes** and **Open** (the transcript). The log
+says when notes were written and how long they took, never what's in them.
+
+**Writing notes later.** A recorded meeting with `transcript.md` and no notes (they failed, Ask Claude was off, under
+a minute of speech, a build before this one) can get them: **Write notes** on the failure card, or in Settings →
+Voice commands → Recording, which lists those meetings (newest first, at most 20; the call app, when, the number of
+screenshots, why the last try failed since Orbit started) each with **Write notes**. It is the whole run above, for a
+meeting read back from its folder: the marker (start, call), `transcript.md` (its `meeting` property and its
+`**[mm:ss] Who:** text` lines) and `shots/*.jpg`, each at its file's time since the marker was written (when
+recording started); the row beside the folder, renamed `<date> — <title>`. One run per meeting at a time; the island
+shows "Writing the meeting’s notes…" meanwhile, then the result card. A folder is found only by its name among the
+folders of recordings (the vault's `Meetings`, `<data dir>\meetings`), with the marker, a transcript and no notes:
+never a path from outside.
 
 Not done: merging Wispr Flow's notes of the same meeting (the optional step of the plan).
 
@@ -4383,6 +4414,8 @@ Not done: merging Wispr Flow's notes of the same meeting (the optional step of t
 | GET | `/api/voice` | also in `meeting`: `record`, `ask` (Ask before recording), `consent` ("" = the default), `consentDefault`, `keepDays` (-1, 7, 30, 90), `instructions`, `folder` (where recordings go now), `shots` (`window`, `screen`, `off`), and during a recorded meeting `recording` (`asking`, `on`, `skipped`, `failed`), `recordingError?`, `recordingFolder?`, `shotsKept?` (screenshots kept), `shotsFolder?` (its `shots/`), `shotsNote?` (why none are being taken now, or which window stands in) |
 | PUT | `/api/voice` | also `meeting` {record?, ask?, consent?, keepDays?, instructions?, shots?}: blanks in `consent` are collapsed (the default stored as ""), `instructions` trimmed; 400 for a consent over 500 or instructions over 4000 characters, or `keepDays` other than -1, 7, 30, 90, or `shots` other than `window`, `screen`, `off` |
 | POST | `/api/voice/meeting/record` | `{on}`: `true` starts recording the meeting on (as *Start recording*), `false` skips it (deletes what was recorded) → GET's body; 400 without `on`; 409 with no meeting, a meeting that isn't recorded ("turn on “Record meetings” before it starts") or one whose recording was skipped or stopped; 500 when the folder can't be made |
+| GET | `/api/voice/meeting/notes` | (local) `{meetings: [{id, start, call?, shots, writing, failed?}]}`: the recorded meetings without notes, `id` the folder's name |
+| POST | `/api/voice/meeting/notes` | (local) `{id}`: write that meeting's notes → 202 `{ok}` (the island shows the result); 404 for no such meeting without notes; 409 with Ask Claude off ("Turn on “Ask Claude” for notes"), its notes being written, or a transcript Orbit can't read |
 
 ### 49.10 Meeting shortcuts
 
@@ -4551,7 +4584,10 @@ the distribution mounts it, from its own `/proc/mounts` (`C:\…` under the moun
 it; a share mounted with `drvfs` under its mount; `\\wsl.localhost\<distro>\…` and `\\wsl$\<distro>\…` as that
 distribution's own path). A path with no WSL path (a drive or share WSL doesn't mount, another distribution's files,
 `..`) is refused plainly: a conversation that needs it doesn't start ("Z:\… isn't reachable from WSL (its drive isn't
-mounted there)"), except the vault, which is then left out of the folders Claude may read (logged once per start).
+mounted there)"), except the vault, which is then left out of the folders Claude may read (logged once per start;
+Settings says so under *Claude Code runs*: GET's `claude.wsl.notes`, "Claude can't read Orbit Notes from <distro>:
+the vault's drive isn't mounted there."), and a recorded meeting's folder, whose notes are then written from a copy
+(49.9).
 
 **A meeting's session.** Orbit's meeting server is started from inside WSL through WSL's Windows interop: in
 `mcp.json` its `command` is Orbit's own `.exe` as WSL mounts it, `args` `["meeting-mcp"]`, and `env` has
@@ -4577,7 +4613,7 @@ isn't reachable from <distro>".
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/voice` | `claude` also has `where`, `distro`, `wslDir`, `wslHome` (the folder an empty `wslDir` means; `""` unless WSL is chosen and answered) and `wsl` {`available`, `distros`: [names], `default`} (`available: false`, `distros: []` off Windows and without WSL). `found` and `version` are for the chosen place |
+| GET | `/api/voice` | `claude` also has `where`, `distro`, `wslDir`, `wslHome` (the folder an empty `wslDir` means; `""` unless WSL is chosen and answered) and `wsl` {`available`, `distros`: [names], `default`, `notes?` (Claude Code there can't read the vault: the sentence Settings shows)} (`available: false`, `distros: []` off Windows and without WSL). `found` and `version` are for the chosen place |
 | PUT | `/api/voice` | `claude` also takes `where` (`""`, `"pc"` for the same, or `"wsl"`), `distro`, `wslDir` (trimmed, cleaned); 400 with a sentence: `where` isn't one of those, not Windows, WSL isn't installed, a distribution that isn't installed or can't be a name, a folder that isn't a full Linux path or isn't there in that distribution. Nothing is saved then |
 
 ### 49.14 The Ask Claude chat
