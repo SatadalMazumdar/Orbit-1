@@ -25,6 +25,8 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   phone or a PC (earbuds, headphones, speakers, mice, keyboards, controllers, watches, tags), each under its host,
   with kind, battery and "last connected" time [All]
 - Online / offline, last seen, "4 of 6 online · 2 charging"; Home groups Charging, Online, Offline [All]
+- A device where Orbit was turned off shows "Off" (not "Seen … ago"): a phone says so as it turns off, a PC answers so
+  when asked. Nothing waits to ring it, and going off raises no alert [PC]
 - Battery with level colours, "Charging · 64 %", "Full", charge-limit hint "Unplug — 80 %" on laptops, last known
   level while offline [All]
 - Network line: Wi-Fi name and signal, Ethernet, Cellular, Tailscale or home network, latency from the viewer [All]
@@ -423,6 +425,17 @@ Details: [NOTES.md](NOTES.md).
   tour. Advanced shows everything. Search always finds every setting and marks the ones in Advanced; a search result,
   a link or "N more in Advanced" opens Advanced for that visit, and errors and warnings show in Simple too. The
   `simple` flag in the settings index (`agent/web/ui/src/lib/settings.ts`) decides each row [PC]
+- Settings → Features, the first page of Settings (Simple, found by searching “features”): one switch for each thing
+  Orbit can do on this PC, the same list and ids as on the phones (`agent/web/ui/src/lib/shared/features.json`). Off hides the feature everywhere on this
+  PC (its Settings rows and sections, Home cards, Quick search commands, Home shortcuts, practice steps) and the agent
+  stops it and refuses its requests from other devices; its settings are kept. A feature with a switch of its own
+  (calls, notifications, screen sharing, the island, voice…) uses that switch, so nothing changes for an existing
+  install. Search still finds the settings of a feature that is off and says "Turned off in Features". Turning on
+  voice, dictation, Ask Claude or screenshots to devices opens its setup row first (PROTOCOL 48.5) [PC]
+- Turn Orbit off: Settings → Privacy mode & pause → "Until I turn it on", the tray or menu bar, or Quick search. Like
+  a pause with no end: nothing reaches or leaves the PC, the microphone is free, AI agents' messages wait in the
+  inbox. It stays off after a restart. The dashboard and Quick search keep working, with "Orbit is off" and a Turn
+  Orbit on button on Home. During a recorded or followed meeting it asks first (PROTOCOL 48.2) [PC]
 - How-tos: every setting has one line on what it does and an example to try in a few seconds. "How to" at the top of
   each Settings section lists the settings showing there (click one to jump to it), and search shows the line under
   each result. A how-to a PC can't use (a Windows-only setting on a Mac) doesn't show. One file holds every text,
@@ -457,7 +470,21 @@ Details: [NOTES.md](NOTES.md).
   and a badge when something needs you
 - Widgets: Status, Battery orbit, Battery bars, Now playing, Ticker, Clock & devices, Power pad, Quick pins,
   Accessories, Find, PC volume
-- Quick Settings tiles: Send clipboard, Screenshot PC; app shortcuts: Lock PC, Goodnight, Send clipboard, Ring PC
+- Quick Settings tiles: Send clipboard, Screenshot PC, Orbit (on / off); app shortcuts: Lock PC, Goodnight, Send
+  clipboard, Ring PC
+- Turn Orbit off (the power button in Home's bar, the first row of Settings, the Orbit tile; on the iPhone, Home's
+  bar and the first row of Settings): after one question, the phone tells its paired PCs once (they show it as Off),
+  then stops everything: nothing syncs, shows, rings or vibrates, nothing it receives is handled, the background
+  service and Orbit's notifications go, and nothing starts again on boot. Orbit still opens and says "Orbit is off"
+  with Turn Orbit on; Settings can be read and changed. It stays off until you turn it on, then everything comes back
+  and catches up. Widgets, tiles, shortcuts and the share sheet say "Orbit is off". On the iPhone, push is
+  unregistered while off and comes back with it [Phone]
+- Features (the second row of Settings, in Simple and Advanced): one switch per feature with a line on what you get.
+  Off, a feature does nothing and asks for nothing; its settings, Home sections and Quick search results are hidden,
+  search says "Turned off in Features" and opens Features, and its settings are kept for when it comes back. A
+  feature that already had a switch (Calls & SMS, Notifications, Remote control, Clipboard sync, Calendar, other
+  devices' notifications; on the iPhone, Notifications while closed) is that switch, with the flow it always had;
+  the others start on. Per phone, never synced. Same words as the dashboard (`features.json`) [Phone]
 - Background connection ("Run in background", a foreground service) so rings, files and messages arrive while closed
 - Calendar on your PCs (opt-in): the next 24 h of events
 - A prominent disclosure before location, notification access, SMS and calls

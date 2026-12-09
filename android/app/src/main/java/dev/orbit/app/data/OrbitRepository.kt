@@ -84,6 +84,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -304,7 +305,7 @@ class OrbitRepository private constructor(private val app: Context) {
     fun startLive() {
         synchronized(lock) {
             liveHolders++
-            if (liveJob?.isActive == true) return
+            if (liveJob?.isActive == true || dev.orbit.shared.OrbitOff.off) return
             liveJob = scope.launch { superviseLive() }
             phoneLink.startLive()
         }
@@ -317,6 +318,42 @@ class OrbitRepository private constructor(private val app: Context) {
             liveJob?.cancel()
             liveJob = null
             phoneLink.stopLive()
+        }
+    }
+
+    /** Turn Orbit off: the streams close; the holders are kept so [resumeLive] reopens them for a visible app. */
+    fun pauseLive() {
+        synchronized(lock) {
+            liveJob?.cancel()
+            liveJob = null
+            phoneLink.stopLive()
+        }
+    }
+
+    /** Turn Orbit on: the streams open again while someone holds them. */
+    fun resumeLive() {
+        synchronized(lock) {
+            if (liveHolders == 0 || liveJob?.isActive == true || dev.orbit.shared.OrbitOff.off) return
+            liveJob = scope.launch { superviseLive() }
+            phoneLink.startLive()
+        }
+    }
+
+    /**
+     * Turn Orbit off (PROTOCOL 11.1): one short report with `off` to every paired PC at once, so they show this phone
+     * as off now; at most [dev.orbit.shared.OrbitOff.GOODBYE_MS] in all, not over Bluetooth, never retried. The only
+     * request that passes the gate while off.
+     */
+    suspend fun sayOff() {
+        val s = settings.snapshot()
+        if (s.agents.isEmpty()) return
+        val kind = if (app.resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone"
+        val bye = dev.orbit.shared.OrbitOff.goodbye(settings.phoneId(), s.phoneName, kind, appVersion)
+        val ms = dev.orbit.shared.OrbitOff.GOODBYE_MS
+        withContext(dev.orbit.shared.OrbitOff.Bypass) {
+            kotlinx.coroutines.withTimeoutOrNull(ms.toLong()) {
+                coroutineScope { s.agents.forEach { a -> launch { runCatching { callAgent(a, s, ms, noBluetooth = true) { report(bye) } } } } }
+            }
         }
     }
 
@@ -478,6 +515,7 @@ class OrbitRepository private constructor(private val app: Context) {
      * re-poll peers (`refresh=1`) and always updates widgets. Never throws.
      */
     suspend fun refresh(manual: Boolean = false): OrbitState {
+        if (dev.orbit.shared.OrbitOff.off) return _state.value // Turn Orbit off: nothing is reported or fetched
         if (BuildConfig.DEBUG) demo?.let { d ->
             val st = d.state()
             _state.value = st
@@ -568,7 +606,7 @@ class OrbitRepository private constructor(private val app: Context) {
         val accessories = live.map { withMemo(it, s.memos[it.id], now) }
         val kind = if (app.resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone"
         val location = if (s.reportEnabled) Locator.last(app) else null
-        val media = PhoneMedia.current()
+        val media = PhoneMedia.current().takeIf { dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.MEDIA) } // Features: Media off reports nothing playing
         val report = Report(id = phoneId, name = s.phoneName, kind = kind, os = "android", version = appVersion,
             battery = battery, network = net, accessories = accessories, location = location,
             btName = Tel.btName(app), telephony = (s.shareTelephony && Tel.capable(app)).takeIf { it }, time = now, media = media,
@@ -808,6 +846,8 @@ class OrbitRepository private constructor(private val app: Context) {
     private suspend fun <T> callAgent(
         a: AgentEntry, s: SettingsData, timeoutMs: Int, noBluetooth: Boolean = false, call: suspend OrbitApi.() -> ApiResult<T>,
     ): ApiResult<T> {
+        // Turn Orbit off: refused before any discovery (OrbitApi checks again before every request).
+        if (!dev.orbit.shared.OrbitOff.allows(kotlin.coroutines.coroutineContext)) return ApiResult.Err(0, dev.orbit.shared.OrbitOff.MESSAGE)
         val token = s.tokenFor(a) ?: return ApiResult.Err(401, "Not paired (pair ${a.name} again)")
         return links.call(a, s, token, timeoutMs, noBluetooth, call)
     }
@@ -1052,6 +1092,7 @@ class OrbitRepository private constructor(private val app: Context) {
      * it is not paired or unreachable.
      */
     suspend fun agentClient(agentId: String, timeoutMs: Int): OrbitApi? {
+        if (dev.orbit.shared.OrbitOff.off) return null
         val s = settings.snapshot()
         val e = s.agent(agentId) ?: return null
         val token = s.tokenFor(e) ?: return null

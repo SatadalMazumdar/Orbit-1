@@ -21,6 +21,8 @@ struct OrbitEntry: TimelineEntry {
     var snapshot: SharedSnapshot?
     /// The devices were just read from a PC (else they are the app's last list).
     var live = false
+    /// Turn Orbit off: the widget says so and fetches nothing.
+    var off = false
 
     /// Devices to show: no accessories, PCs first.
     var devices: [Device] {
@@ -44,6 +46,10 @@ struct OrbitProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<OrbitEntry>) -> Void) {
         Task {
+            if AppGroup.readSwitches() {
+                completion(Timeline(entries: [OrbitEntry(date: Date(), snapshot: nil, off: true)], policy: .never))
+                return
+            }
             var entry = OrbitEntry(date: Date(), snapshot: AppGroup.load())
             if var snap = entry.snapshot, let devices = await Self.fetch(snap) {
                 snap.devices = devices
@@ -107,7 +113,9 @@ struct DevicesWidgetView: View {
         let max = family == .systemSmall ? 3 : family == .systemMedium ? 4 : 9
         let devices = Array(entry.devices.prefix(max))
         VStack(alignment: .leading, spacing: family == .systemSmall ? 6 : 8) {
-            if entry.snapshot == nil {
+            if entry.off {
+                Text(OrbitOff.message).font(.caption).foregroundStyle(.secondary)
+            } else if entry.snapshot == nil {
                 OpenOrbitNote()
             } else if devices.isEmpty {
                 Text("No devices yet").font(.footnote).foregroundStyle(.secondary)
@@ -169,7 +177,9 @@ struct ActionsWidgetView: View {
         let pcs = Array((entry.snapshot?.agents ?? []).prefix(family == .systemSmall ? 1 : 2))
         let scenes = family == .systemSmall ? [] : Array((entry.snapshot?.scenes ?? []).filter { !$0.destructive }.prefix(2))
         VStack(alignment: .leading, spacing: 8) {
-            if entry.snapshot == nil || pcs.isEmpty {
+            if entry.off {
+                Text(OrbitOff.message).font(.caption).foregroundStyle(.secondary)
+            } else if entry.snapshot == nil || pcs.isEmpty {
                 OpenOrbitNote()
             } else {
                 ForEach(pcs) { a in

@@ -215,6 +215,7 @@ type Report struct {
 	Media       *Media      `json:"media,omitempty"`     // its active MediaSession (PROTOCOL 22.1)
 	DNDState                // Do Not Disturb; dndSettable = the phone has DND access (docs/SYNC.md 4)
 	Via         string      `json:"via,omitempty"` // set by the agent: transport the report came over ("lan" | "bt"; "" = Tailscale)
+	Off         bool        `json:"off,omitempty"` // Orbit was turned off on the phone: its last report until it's on (PROTOCOL 11.1)
 	Time        time.Time   `json:"time"`
 }
 
@@ -241,6 +242,7 @@ type Device struct {
 	CustomActions []CustomAction `json:"customActions,omitempty"`
 	Note          string         `json:"note,omitempty"`
 	Hidden        bool           `json:"hidden"`
+	Off           bool           `json:"off,omitempty"`     // Orbit was turned off there (PROTOCOL 11.1): offline, not an error
 	Pending       *Pending       `json:"pending,omitempty"` // agents: copied from Status
 	KeepAwake     bool           `json:"keepAwake,omitempty"`
 	PowerSaver    bool           `json:"powerSaver,omitempty"`

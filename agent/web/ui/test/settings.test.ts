@@ -50,7 +50,7 @@ describe('search', () => {
     expect(found('dark')).toEqual([['look', ['Theme']]]);
     expect(found('pin')).toEqual([['lock', ['Lock Orbit']]]);
     expect(found('localhost')).toEqual([]);
-    expect(found('downloads')).toEqual([['integrations', ['Tell my phones when a download finishes']]]);
+    expect(found('downloads')).toEqual([['features', ['Downloads watcher']], ['integrations', ['Tell my phones when a download finishes']]]); // Settings → Features
     expect(found('zoom')).toEqual([['privacy', ['Turn on while I share my screen']]]);
     expect(found('admin')).toEqual([['screen', ['Admin mode']]]);
   });

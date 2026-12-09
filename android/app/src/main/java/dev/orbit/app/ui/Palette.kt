@@ -55,6 +55,7 @@ import dev.orbit.shared.Suggestion
 
 /** Palette targets: settings sections and settings-like actions ("pair", "add"). */
 val SettingsEntries: List<SettingEntry> = listOf(
+    SettingEntry("features", "Features", listOf("features", "turn on", "turn off", "switches")),
     SettingEntry("quick", "Shortcuts", listOf("pin", "quick", "favourites", "scenes")),
     SettingEntry("permissions", "Permissions", listOf("allow", "grant", "access", "location", "microphone", "camera", "sms", "notification access", "battery")),
     SettingEntry("phone", "General", listOf("this phone", "name", "report", "wifi name", "background", "battery", "widget")),
@@ -90,10 +91,12 @@ fun PaletteOverlay(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     BackHandler(active) { onClose() } // not while fading out: that Back belongs to the screen below
-    val suggestions = remember(query, state, contacts, settings?.usage) {
+    // Features: a result of a feature that is off (Screen, Ring, a page of its settings) isn't offered.
+    val off = rememberFeaturesOff(settings)
+    val suggestions = remember(query, state, contacts, settings?.usage, off) {
         Commands.suggest(query, Commands.Context(
             state.devices, state.scenes, contacts, SettingsEntries, settings?.usage.orEmpty(), System.currentTimeMillis(), state.selfId,
-        ))
+        )).filter { s -> dev.orbit.shared.Features.ofCommand(s.command)?.let { it !in off } ?: true }
     }
     val run: (Suggestion) -> Unit = { s -> onRun(s); onClose() }
 

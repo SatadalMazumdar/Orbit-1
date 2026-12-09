@@ -80,8 +80,9 @@ func (s *Server) link() *linkState {
 func init() {
 	extraRoutes = append(extraRoutes, func(s *Server) {
 		m := s.mux
-		m.HandleFunc("POST /api/x/v1/connect", s.linkConnect)
-		m.HandleFunc("GET /api/x/v1/connect/{request}", s.linkPoll)
+		// asking to connect has no token yet: with AI agents turned off (PROTOCOL 48.5) nothing asks on this PC
+		m.HandleFunc("POST /api/x/v1/connect", s.agentsOn(s.linkConnect))
+		m.HandleFunc("GET /api/x/v1/connect/{request}", s.agentsOn(s.linkPoll))
 		m.HandleFunc("GET /api/x/v1/agent/config", s.linkAgentConfig)
 		m.Handle("GET /api/x/v1/me", s.xtSplit("", false, s.xtMe, s.linkAuth(s.linkMe)))
 		m.Handle("POST /api/x/v1/notify", s.xtSplit(config.ExtPermNotify, true, s.xtNotify, s.linkAuth(s.linkNotify)))
@@ -268,9 +269,18 @@ func (s *Server) linkOK(tok string) bool {
 // linkAuth lets a request with the allowed token through; a wrong one gets 401 after the failure delay. A request
 // from another machine can only be an agent on a paired agent machine (raAuth, PROTOCOL 46).
 func (s *Server) linkAuth(h http.HandlerFunc) http.Handler {
+	// AI agents turned off here (PROTOCOL 48.5), and what the route belongs to (Orbit Notes): after the token, so only
+	// an agent that may call learns it
+	off := func(w http.ResponseWriter, r *http.Request) bool {
+		if !s.featureOn("agents") {
+			writeErr(w, http.StatusForbidden, "module off")
+			return true
+		}
+		return !s.featureRoute(w, r)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !onThisPC(r) {
-			if a, ok := s.raAuth(w, r); ok {
+			if a, ok := s.raAuth(w, r); ok && !off(w, r) {
 				h(w, r.WithContext(context.WithValue(r.Context(), remoteAgentKey{}, a)))
 			}
 			return
@@ -286,8 +296,22 @@ func (s *Server) linkAuth(h http.HandlerFunc) http.Handler {
 			writeErr(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
+		if off(w, r) {
+			return
+		}
 		h(w, r)
 	})
+}
+
+// agentsOn refuses a route while AI agents are turned off in Settings → Features (PROTOCOL 48.5).
+func (s *Server) agentsOn(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.featureOn("agents") {
+			writeErr(w, http.StatusForbidden, "module off")
+			return
+		}
+		h(w, r)
+	}
 }
 
 // linkRate counts a call of kind against limit per minute; false = 429 written.
@@ -500,7 +524,7 @@ func (s *Server) linkNotify(w http.ResponseWriter, r *http.Request) {
 		s.send(s.newMsg(model.MsgAlert, model.MsgToAll, model.AlertBody{Title: agentAlertTitle(name, title), Text: body,
 			DeviceID: s.cfg.ID(), Kind: model.AlertApp, App: name})) // an app-like notification: "In Orbit only" applies (PROTOCOL 33)
 	}
-	okQuiet(w, hushed, until)
+	s.okQuiet(w, hushed, until)
 }
 
 // agentAlertTitle names the agent in front of title, like the toast here, unless title already starts with it.
@@ -567,7 +591,7 @@ func (s *Server) linkPutCard(w http.ResponseWriter, r *http.Request) {
 	}
 	ext := s.callerOf(r).ext // each caller's cards are its own: "x:<ext>:<card>"
 	if hushed, _, until := s.agentHush(cleanText(in.Agent, 60), s.callerOf(r).name, s.opt.Now()); hushed {
-		okQuiet(w, true, until)
+		s.okQuiet(w, true, until)
 		return
 	}
 	icon := "sparkles"

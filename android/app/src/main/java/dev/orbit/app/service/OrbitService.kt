@@ -93,6 +93,8 @@ class OrbitService : Service() {
         super.onCreate()
         Notifier.createChannels(this)
         goForeground()
+        // Turn Orbit off: a start that slipped through (a restart by the system) ends at once, before anything runs.
+        if (dev.orbit.shared.OrbitOff.off) { stopSelf(); return }
         watchNetwork()
         watchAllNetworks()
         // Left-behind watches waiting on a Wi-Fi (PROTOCOL 12): catch up with what changed while the service was down.
@@ -147,6 +149,7 @@ class OrbitService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         goForeground() // must follow every startForegroundService()
+        if (dev.orbit.shared.OrbitOff.off) { stopSelf(); return START_NOT_STICKY }
         // Re-sent by Settings after a phone permission was granted.
         scope.launch(Dispatchers.Main) { if (OrbitSettings.get(this@OrbitService).snapshot().shareTelephony) calls.start() }
         return START_STICKY
@@ -158,7 +161,7 @@ class OrbitService : Service() {
             hearsNetworkChanges = false
             // Leaving a Wi-Fi goes unheard from now on: left-behind watches waiting for it start now (PROTOCOL 12).
             val app = applicationContext
-            starter.launch { runCatching { dev.orbit.app.find.LastSeen.resumeWatches(app) } }
+            if (!dev.orbit.shared.OrbitOff.off) starter.launch { runCatching { dev.orbit.app.find.LastSeen.resumeWatches(app) } }
         }
         if (Parked.BT_DATA_TRANSPORT) runCatching { unregisterReceiver(btReceiver) }
         calls.stop()
@@ -342,7 +345,8 @@ class OrbitService : Service() {
         /** Starts the service when "Run in background" is on (no-op if Android forbids a start from the background). */
         suspend fun ensureRunningNow(context: Context) {
             val app = context.applicationContext
-            if (!OrbitSettings.get(app).snapshot().runInBackground) return
+            if (dev.orbit.shared.OrbitOff.off) return // Turn Orbit off: nothing starts it (boot, widgets, the app)
+            if (!dev.orbit.shared.OrbitOff.mayStart(OrbitSettings.get(app).snapshot().runInBackground)) return
             runCatching { ContextCompat.startForegroundService(app, Intent(app, OrbitService::class.java)) }
         }
 
@@ -361,6 +365,7 @@ class OrbitService : Service() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        if (OrbitPower.isOff(context)) return // Turn Orbit off: stays off over a reboot and an update
         val app = context.applicationContext
         SyncWorker.schedule(app)
         val pending = goAsync()

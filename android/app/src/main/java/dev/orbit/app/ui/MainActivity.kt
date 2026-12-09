@@ -149,6 +149,10 @@ private fun OrbitRoot(vm: MainViewModel) {
     val retrying by vm.refreshing.collectAsStateWithLifecycle()
     val openRequest by vm.openDevice.collectAsStateWithLifecycle()
     val calls by vm.calls.collectAsStateWithLifecycle()
+    // Turn Orbit off (service/OrbitPower.kt): Home becomes "Orbit is off"; Settings can still be read and changed.
+    val orbitOff by vm.orbitOff.collectAsStateWithLifecycle()
+    val powerBusy by vm.powerBusy.collectAsStateWithLifecycle()
+    var askOff by remember { mutableStateOf(false) }
     val consentList by vm.consents.collectAsStateWithLifecycle()
     val ringing by vm.ringing.collectAsStateWithLifecycle()
     val contacts by vm.contacts.collectAsStateWithLifecycle()
@@ -362,6 +366,8 @@ private fun OrbitRoot(vm: MainViewModel) {
                 CompositionLocalProvider(LocalScreenScope provides this) {
                     val device = screen.takeIf { it.startsWith(DEVICE) }?.removePrefix(DEVICE)?.let(state::device)
                     when {
+                        orbitOff && screen != SETTINGS && screen != PERMISSIONS ->
+                            OrbitOffScreen(powerBusy, onTurnOn = { vm.setOrbitOff(false) }, onSettings = { route = SETTINGS })
                         device != null -> DeviceScreen(
                             device, state, s, signals[device.id], busy, labsScreen, toast, undo,
                             DeviceCallbacks(
@@ -401,6 +407,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                         screen == SETTINGS && s != null -> SettingsScreen(
                             vm, state, s, onShowSsid, onBack = { route = HOME }, onScan = scan, onAdd = { addMode = AddMode.Menu },
                             onRunSetup = { route = HOME; vm.setOnboarding(false) },
+                            onTurnOff = { askOff = true },
                             onPermissions = { permsFromSettings = true; permsFocus = null; route = PERMISSIONS },
                             focus = settingsFocus, onFocused = { settingsFocus = null },
                         )
@@ -441,6 +448,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                                 agents = { route = AGENTS },
                                 agent = { route = AGENTS + it },
                                 note = { route = HOME_NOTE + it },
+                                turnOff = { askOff = true },
                             ),
                             radial, btBanner, homeMemory,
                         )
@@ -468,6 +476,7 @@ private fun OrbitRoot(vm: MainViewModel) {
         }, onPractice = if (s?.onboardingDone == true) ({ guideSince = null; practice = true }) else null)
     }
     // Practice (Practice.kt) from Quick start; a step's fix opens its Settings category.
+    if (askOff) TurnOffDialog(onConfirm = { askOff = false; vm.setOrbitOff(true) }, onDismiss = { askOff = false })
     if (practice) PracticeDialog(onSettings = { id -> practice = false; route = SETTINGS; settingsFocus = id }) { practice = false }
     if (onboardingPerms) PermissionsDialog(vm) { onboardingPerms = false }
     if (scanning) QrScannerDialog(

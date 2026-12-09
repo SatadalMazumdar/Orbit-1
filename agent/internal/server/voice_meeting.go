@@ -157,7 +157,9 @@ func (v *voiceState) meetBeginRec(call string, record bool) error {
 	case !meetSupported():
 		return errMeetWindows
 	case v.s.paused():
-		return errors.New("Orbit is paused")
+		return errors.New(v.s.pausedWord())
+	case !v.s.featureOn("meetings"): // turned off here (PROTOCOL 48.5)
+		return errors.New("Meetings are turned off in Settings → Features")
 	case !c.Voice.Enabled:
 		return errors.New("Turn on voice commands first")
 	case v.voiceHeld(): // the microphone was let go (voice_pause.go)

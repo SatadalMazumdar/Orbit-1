@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit
 /** Background refresh (PROTOCOL 8): every 15 min with a network, plus on-demand one-shots. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        if (dev.orbit.shared.OrbitOff.off) return Result.success() // Turn Orbit off: no sync, no restart
         OrbitRepository.get(applicationContext).refresh(manual = inputData.getBoolean(KEY_MANUAL, false))
         OrbitService.ensureRunning(applicationContext) // restart after the system killed it (when a start is allowed)
         // Orbit Notes (docs/NOTES.md 4): waiting edits go out and the offline copy catches up, once Notes is in use.
@@ -35,6 +36,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         fun schedule(context: Context) {
             val req = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES).setConstraints(connected).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, req)
+        }
+
+        /** Turn Orbit off: the periodic sync and a pending refresh stop ([schedule] brings them back). */
+        fun cancel(context: Context) {
+            val wm = WorkManager.getInstance(context)
+            wm.cancelUniqueWork(PERIODIC)
+            wm.cancelUniqueWork(NOW)
         }
 
         /** One refresh as soon as a network is available (survives the caller, e.g. a widget tap). */

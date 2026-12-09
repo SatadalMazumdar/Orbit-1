@@ -72,6 +72,8 @@ class HomeCallbacks(
     val agent: (String) -> Unit = {},
     /** One note (its vault path), from Home's Notes section. */
     val note: (String) -> Unit = {},
+    /** Turn Orbit off (asks first): the bar's power button. */
+    val turnOff: () -> Unit = {},
 )
 
 fun meta(d: Device, state: OrbitState): String {

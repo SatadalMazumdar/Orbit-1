@@ -26,6 +26,9 @@ targets:
       # Settings → How to (Orbit/HowToViews.swift): the dashboard's own file, also bundled by Android. Not copied.
       - path: ../agent/web/ui/src/lib/shared/howto.json
         buildPhase: resources
+      # Settings → Features (Orbit/OrbitPower.swift): the dashboard's file, also bundled by Android. Not copied.
+      - path: ../agent/web/ui/src/lib/shared/features.json
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(ORBIT_BUNDLE_ID)

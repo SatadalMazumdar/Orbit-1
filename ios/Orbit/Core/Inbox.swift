@@ -67,6 +67,7 @@ struct InboxState: Equatable {
                 add(Received(id: m.id, kind: .alert, from: from, title: title, text: b.text ?? "", sensitive: false, time: time))
             case "ring":
                 guard b.target == nil, now.timeIntervalSince(time) < 120 else { continue } // an accessory's ring isn't ours
+                guard Features.isOn("find"), !OrbitOff.isOff else { continue } // Features: Find off doesn't ring
                 ringingFrom = from
                 ringUntil = now.addingTimeInterval(Self.ringFor)
                 ringMsg = m

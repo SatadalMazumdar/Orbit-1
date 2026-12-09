@@ -154,6 +154,11 @@ data class Report(
     @Serializable(with = DndFlagSerializer::class) val dnd: Boolean? = null,
     /** v3.1 (SYNC §4): true while Orbit has Do Not Disturb access here (a PC may then switch it with `dnd_set`). */
     val dndSettable: Boolean? = null,
+    /**
+     * SWITCHES B (PROTOCOL 11.1): true in the one short report a phone sends as Orbit is turned off on it, so the PCs
+     * show it as off at once; omitted otherwise. An older PC ignores the field.
+     */
+    val off: Boolean? = null,
 )
 
 @Serializable

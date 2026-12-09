@@ -91,7 +91,7 @@ import java.time.Instant
 fun SettingsScreen(
     vm: MainViewModel, state: OrbitState, settings: SettingsData, onShowSsid: (Boolean) -> Unit,
     onBack: () -> Unit, onScan: () -> Unit, onAdd: () -> Unit, onRunSetup: () -> Unit, onPermissions: () -> Unit,
-    focus: String? = null, onFocused: () -> Unit = {},
+    focus: String? = null, onFocused: () -> Unit = {}, onTurnOff: () -> Unit = {},
 ) {
     val c = Orbit.colors
     val context = LocalContext.current
@@ -111,10 +111,15 @@ fun SettingsScreen(
     // How-tos (HowToCard.kt): howto.json's phone half, read once; the card is open on this category page only.
     val howTos = remember { loadHowTos(context) }
     var howOpen by rememberSaveable { mutableStateOf(false) }
+    // Features (FeaturesPage.kt): what is off hides its rows here, in both views, and in search.
+    val off = rememberFeaturesOff(settings)
 
     val open: (String, String?, Boolean) -> Unit = { id, row, advanced ->
         focusManager.clearFocus()
         if (id == SettingsCats.PERMS) onPermissions()
+        else if (id == SettingsCats.FEATURES) { visit = false; target = null; cat = id }
+        // Turn Orbit off has no page: its result asks the question (or, while off, turns it on).
+        else if (id == SettingsCats.ORBIT_OFF) { if (vm.orbitOff.value) vm.setOrbitOff(false) else onTurnOff() }
         else {
             visit = advanced || SettingsCats.needsAdvanced(id, row)
             target = row?.let { SettingTarget(it, (target?.seq ?: 0) + 1) }
@@ -126,7 +131,7 @@ fun SettingsScreen(
     val pick: (Boolean) -> Unit = { want ->
         uiPrefs.setSettingsSimple(want)
         visit = false
-        if (want && cat?.let(SettingsCats::hasSimple) == false) close()
+        if (want && cat != SettingsCats.FEATURES && cat?.let { SettingsCats.hasSimple(it, off) } == false) close()
     }
     // A jump from elsewhere (the palette's keywords, Home's connection card) names a category, not its row: it opens
     // in Advanced for the visit, so whatever led there is on the page.
@@ -152,12 +157,24 @@ fun SettingsScreen(
             },
         ) { shown ->
             val k = SettingsCats.cat(shown)
-            if (k == null) {
-                CategoryList(vm, settings, list, query, { query = it }, open, onBack, simple, pick, howTos)
+            if (shown == SettingsCats.FEATURES) {
+                // Features: the same page in Simple and Advanced.
+                Column(Modifier.fillMaxSize()) {
+                    ScreenHeader("Features", onBack = close)
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp),
+                    ) {
+                        FeaturesList(vm, settings)
+                        Spacer(Modifier.navigationBarsPadding())
+                    }
+                }
+            } else if (k == null) {
+                CategoryList(vm, settings, list, query, { query = it }, open, onBack, simple, pick, howTos, onTurnOff, off)
             } else {
                 // A category with nothing Simple (Connections, Calendar) always draws as Advanced.
-                val pageSimple = simple && SettingsCats.hasSimple(k.id)
-                CompositionLocalProvider(LocalSettingTarget provides target, LocalSettingsView provides SettingsView(k.id, pageSimple)) {
+                val pageSimple = simple && SettingsCats.hasSimple(k.id, off)
+                CompositionLocalProvider(LocalSettingTarget provides target, LocalSettingsView provides SettingsView(k.id, pageSimple, off)) {
                 Column(Modifier.fillMaxSize()) {
                     ScreenHeader(k.label, onBack = close)
                     SettingsViewSwitch(pageSimple, pick)
@@ -166,13 +183,13 @@ fun SettingsScreen(
                             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp),
                     ) {
                         // "How to": the settings this page shows now, each with what it does and one to try.
-                        val howRows = remember(k.id, pageSimple, howTos) { SettingsCats.howToRows(k.id, pageSimple, howTos) }
+                        val howRows = remember(k.id, pageSimple, howTos, off) { SettingsCats.howToRows(k.id, pageSimple, howTos, off) }
                         if (howRows.isNotEmpty()) {
                             HowToButton(howOpen) { howOpen = !howOpen }
                             if (howOpen) HowToCard(howRows) { item -> target = SettingTarget(item.target, (target?.seq ?: 0) + 1) }
                         }
                         CategoryPage(k.id, vm, state, settings, onShowSsid, onScan, onAdd, onRunSetup, onPermissions) { dialog = it }
-                        if (pageSimple) MoreInAdvanced(SettingsCats.advancedCount(k.id)) { pick(false) }
+                        if (pageSimple) MoreInAdvanced(SettingsCats.advancedCount(k.id, off)) { pick(false) }
                         Spacer(Modifier.navigationBarsPadding())
                     }
                 }
@@ -213,21 +230,27 @@ fun SettingsScreen(
 private fun CategoryList(
     vm: MainViewModel, settings: SettingsData, list: LazyListState, query: String, onQuery: (String) -> Unit,
     open: (String, String?, Boolean) -> Unit, onBack: () -> Unit, simple: Boolean, onPick: (Boolean) -> Unit,
-    howTos: Map<String, dev.orbit.shared.HowToText>,
+    howTos: Map<String, dev.orbit.shared.HowToText>, onTurnOff: () -> Unit, off: Set<String> = emptySet(),
 ) {
     val c = Orbit.colors
     val context = LocalContext.current
     val results = remember(query) { SettingsCats.search(query) }
+    val orbitOff by vm.orbitOff.collectAsStateWithLifecycle()
+    val powerBusy by vm.powerBusy.collectAsStateWithLifecycle()
     val values = rememberCatValues(vm, settings)
     // Search finds every setting; one only Advanced shows says so quietly and opens there.
     val inAdvanced = "In Advanced" to c.faint
+    // A setting of a feature turned off is still found: it says so and opens Features.
+    val turnedOff = dev.orbit.shared.Features.TURNED_OFF to c.faint
+    val featureOff = { i: dev.orbit.shared.SettingsSearch.Item -> !SettingsCats.itemOn(i, off) }
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenHeader("Settings", "Orbit ${remember { appVersion(context) }}", onBack = onBack)
         SettingsViewSwitch(simple, onPick)
         SearchField(query, onQuery) {
             results.firstOrNull()?.let { (k, items) ->
                 val first = items.firstOrNull()
-                open(k.id, first?.target, if (first != null) !first.simple else !SettingsCats.hasSimple(k.id))
+                if (first != null && featureOff(first)) open(SettingsCats.FEATURES, null, false)
+                else open(k.id, first?.target, if (first != null) !first.simple else !SettingsCats.hasSimple(k.id, off))
             }
         }
         LazyColumn(
@@ -235,9 +258,27 @@ private fun CategoryList(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 48.dp),
         ) {
             if (query.isBlank()) {
+                // Turn Orbit off / on: the first thing here, in Simple and Advanced (not a feature, always there).
+                item(key = "power") {
+                    Column(Modifier.padding(top = 12.dp)) {
+                        OrbitPowerPanel(orbitOff, powerBusy, onTurnOff, onTurnOn = { vm.setOrbitOff(false) }, Modifier)
+                    }
+                }
+                // Features: right below, in Simple and Advanced (not a category: it has no settings of its own).
+                item(key = "features") {
+                    Column {
+                        Spacer(Modifier.height(16.dp))
+                        Panel {
+                            val count = remember(off) { loadFeatures(context).count { it.id !in off } to loadFeatures(context).size }
+                            CatRow("Features", R.drawable.ic_sparkles, "${count.first} of ${count.second} on" to c.muted) {
+                                open(SettingsCats.FEATURES, null, false)
+                            }
+                        }
+                    }
+                }
                 SettingsCats.GROUPS.forEach { g ->
                     // Simple leaves out a category with nothing Simple, and a heading with no category left.
-                    val cats = SettingsCats.ALL.filter { it.group == g && (!simple || SettingsCats.hasSimple(it.id)) }
+                    val cats = SettingsCats.ALL.filter { it.id !in SettingsCats.TOP && it.group == g && SettingsCats.catShown(it.id, off) && (!simple || SettingsCats.hasSimple(it.id, off)) }
                     if (cats.isNotEmpty()) item(key = "group:$g") {
                         Column {
                             if (g.isEmpty() || g == "end") Spacer(Modifier.height(16.dp)) else SectionLabel(g)
@@ -258,16 +299,22 @@ private fun CategoryList(
             } else results.forEach { (k, items) ->
                 item(key = "hit:${k.id}") {
                     Column {
-                        SectionLabel(k.label)
+                        SectionLabel(if (k.id == SettingsCats.ORBIT_OFF && orbitOff) "Turn Orbit on" else k.label)
                         Panel {
                             if (items.isEmpty()) {
-                                val advanced = !SettingsCats.hasSimple(k.id)
-                                CatRow(k.label, k.icon, if (advanced && simple) inAdvanced else values[k.id]) { open(k.id, null, advanced) }
+                                if (!SettingsCats.catShown(k.id, off)) CatRow(k.label, k.icon, turnedOff) { open(SettingsCats.FEATURES, null, false) }
+                                else {
+                                    val advanced = !SettingsCats.hasSimple(k.id, off)
+                                    CatRow(k.label, k.icon, if (advanced && simple) inAdvanced else values[k.id]) { open(k.id, null, advanced) }
+                                }
                             }
                             items.forEachIndexed { i, it ->
                                 if (i > 0) Divider()
                                 // The how line under each result (HowToCard.kt), in the small text style.
-                                CatRow(it.label, k.icon, if (!it.simple && simple) inAdvanced else null, howTos[it.id]?.how) { open(k.id, it.target, !it.simple) }
+                                // While Orbit is off, its row is found as what it does now.
+                                val label = if (it.id == "orbit-off" && orbitOff) "Turn Orbit on" else it.label
+                                if (featureOff(it)) CatRow(label, k.icon, turnedOff, howTos[it.id]?.how) { open(SettingsCats.FEATURES, null, false) }
+                                else CatRow(label, k.icon, if (!it.simple && simple) inAdvanced else null, howTos[it.id]?.how) { open(k.id, it.target, !it.simple) }
                             }
                         }
                     }
@@ -465,16 +512,27 @@ private fun CategoryPage(
             val modules by vm.modules.collectAsStateWithLifecycle()
             Text("Each one stays off until you turn it on, and asks for its permissions only then.",
                 style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-            Panel {
-                ModuleRow(vm, ModuleIds.CALLS, "Calls & SMS", "Answer and place calls, reply to texts from your PCs", R.drawable.ic_phone,
-                    on = ModuleIds.CALLS in modules || settings.shareTelephony) { TelephonyPanel(vm, settings) }
-                Divider()
-                ModuleRow(vm, ModuleIds.NOTIFICATIONS, "Notifications", "Mirror this phone's notifications to your PCs", R.drawable.ic_bell,
-                    on = ModuleIds.NOTIFICATIONS in modules || settings.sendNotifications) { NotificationSyncPanel(vm, settings) { dialog("excluded") } }
-                Divider()
-                ModuleRow(vm, ModuleIds.REMOTE, "Remote control", "Use this phone as a trackpad and keyboard for your PCs", R.drawable.ic_mouse,
-                    on = ModuleIds.REMOTE in modules) {
-                    Hint("Open a PC and tap Remote. The PC asks before the first session unless you allowed it there.")
+            // Features: a module turned off there hides here (its switch is the Features row).
+            val callsShown = settingShown("Calls & SMS")
+            val notifsShown = settingShown("Notifications")
+            val remoteShown = settingShown("Remote control")
+            val shown = listOf("Calls & SMS" to callsShown, "Notifications" to notifsShown, "Remote control" to remoteShown).filter { it.second }.map { it.first }
+            if (shown.isNotEmpty()) Panel {
+                if ("Calls & SMS" in shown) {
+                    ModuleRow(vm, ModuleIds.CALLS, "Calls & SMS", "Answer and place calls, reply to texts from your PCs", R.drawable.ic_phone,
+                        on = ModuleIds.CALLS in modules || settings.shareTelephony) { TelephonyPanel(vm, settings) }
+                }
+                if ("Notifications" in shown) {
+                    if (shown.first() != "Notifications") Divider()
+                    ModuleRow(vm, ModuleIds.NOTIFICATIONS, "Notifications", "Mirror this phone's notifications to your PCs", R.drawable.ic_bell,
+                        on = ModuleIds.NOTIFICATIONS in modules || settings.sendNotifications) { NotificationSyncPanel(vm, settings) { dialog("excluded") } }
+                }
+                if ("Remote control" in shown) {
+                    if (shown.first() != "Remote control") Divider()
+                    ModuleRow(vm, ModuleIds.REMOTE, "Remote control", "Use this phone as a trackpad and keyboard for your PCs", R.drawable.ic_mouse,
+                        on = ModuleIds.REMOTE in modules) {
+                        Hint("Open a PC and tap Remote. The PC asks before the first session unless you allowed it there.")
+                    }
                 }
             }
             // PROTOCOL 33: what other devices send, whatever this phone sends
@@ -493,7 +551,7 @@ private fun CategoryPage(
             // ---- end Smart triggers ----
         }
         SettingsCats.CLIPS -> {
-            Panel { ClipboardPanel(vm, settings) }
+            IndexedRow("Clipboard sync") { Panel { ClipboardPanel(vm, settings) } }
             // Simple shows it too while a screenshot or photo choice still waits for its permission.
             val tick = rememberResumeTick()
             val waiting = remember(tick, settings.shotTargets, settings.photoPcs) {
@@ -520,13 +578,13 @@ private fun CategoryPage(
         SettingsCats.LOCK -> Panel { LockPanel(vm, settings) }
         SettingsCats.SCREEN -> {
             val labs by vm.labsScreen.collectAsStateWithLifecycle()
-            Panel {
+            IndexedRow("Screen view & control") { Panel {
                 SettingRow(
                     "Screen view & control", if (labs) "On for a paired PC · open that PC here to see its screen" else "Off · turn it on in Orbit on your PC (Settings → Screen sharing)",
                     icon = R.drawable.ic_pc,
                 ) { Tag(if (labs) "On" else "Off", if (labs) c.live else c.muted) }
                 Hint("Experimental. Each session still asks on the PC unless you chose “Always allow” there.")
-            }
+            } }
             IndexedRow("Use this phone from your PC") {
             SectionLabel("Use this phone from your PC")
             Panel { AdbHelpPanel(state) }
@@ -568,31 +626,8 @@ private fun CategoryPage(
  */
 @Composable
 private fun ModuleRow(vm: MainViewModel, id: String, title: String, subtitle: String, icon: Int, on: Boolean, details: @Composable () -> Unit) {
-    val context = LocalContext.current
     val c = Orbit.colors
-    // SMS, calls and notification access show their prominent disclosure (Disclosure.kt) before Android asks.
-    val disclose = rememberDisclosureGate()
-    var skipped by remember { mutableStateOf(false) }
-    // Mirroring needs notification access: a system settings screen, not a runtime permission.
-    val listenerPage: () -> Unit = {
-        if (id == ModuleIds.NOTIFICATIONS && !vm.repo.notificationAccessGranted()) disclose.openNotificationAccess()
-    }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-        vm.setModule(id, true)
-        if (skipped || res.values.any { !it }) vm.toast("$title is on · some permissions were not allowed", false) else vm.toast("$title is on")
-        listenerPage()
-    }
-    val set: (Boolean) -> Unit = { want ->
-        if (!want) vm.setModule(id, false)
-        else {
-            val missing = vm.repo.missingPermissionsFor(id)
-            if (missing.isEmpty()) { vm.setModule(id, true); listenerPage() }
-            else disclose.request(missing.toTypedArray()) { ok ->
-                skipped = ok.size < missing.size
-                launcher.launch(ok)
-            }
-        }
-    }
+    val set = rememberModuleSetter(vm, id, title)
     Column(Modifier.animateContentSize(motion(MotionKind.Smooth))) {
         Row(
             Modifier.fillMaxWidth().then(settingHighlight(title)).toggleable(on, role = Role.Switch, onValueChange = set).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -643,4 +678,37 @@ private fun WidgetDevices(vm: MainViewModel, state: OrbitState, settings: Settin
         }
     }
     if (explicit) Row(Modifier.padding(start = 6.dp, bottom = 4.dp)) { TextBtn("Show all devices", { vm.setWidgetDeviceIds(emptyList()) }, c.muted) }
+}
+
+/**
+ * Turns module [id] on or off the one way there is: on shows its prominent disclosure (Disclosure.kt) and asks for what
+ * it's missing, then notification access when it needs it; off just turns it off. ModuleRow and the Features page
+ * (FeaturesPage.kt) both use it, so a feature turned on leads into the flow it always had.
+ */
+@Composable
+fun rememberModuleSetter(vm: MainViewModel, id: String, title: String): (Boolean) -> Unit {
+    // SMS, calls and notification access show their prominent disclosure (Disclosure.kt) before Android asks.
+    val disclose = rememberDisclosureGate()
+    var skipped by remember { mutableStateOf(false) }
+    // Mirroring needs notification access: a system settings screen, not a runtime permission.
+    val listenerPage: () -> Unit = {
+        if (id == ModuleIds.NOTIFICATIONS && !vm.repo.notificationAccessGranted()) disclose.openNotificationAccess()
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        vm.setModule(id, true)
+        if (skipped || res.values.any { !it }) vm.toast("$title is on · some permissions were not allowed", false) else vm.toast("$title is on")
+        listenerPage()
+    }
+    val set: (Boolean) -> Unit = { want ->
+        if (!want) vm.setModule(id, false)
+        else {
+            val missing = vm.repo.missingPermissionsFor(id)
+            if (missing.isEmpty()) { vm.setModule(id, true); listenerPage() }
+            else disclose.request(missing.toTypedArray()) { ok ->
+                skipped = ok.size < missing.size
+                launcher.launch(ok)
+            }
+        }
+    }
+    return set
 }

@@ -47,7 +47,9 @@ var (
 	onSendTo func(id string)
 
 	notifItem *systray.MenuItem // "Notifications (n)"
-	notifN    int               // last SetNotifications
+	powerItem *systray.MenuItem // "Turn Orbit off" / "Turn Orbit on" (PROTOCOL 48.2)
+	offNow    bool
+	notifN    int // last SetNotifications
 
 	searchItem *systray.MenuItem // "Quick search…" (the quick launcher, PROTOCOL 23.4)
 	searchKey  string            // last SetSearchKey
@@ -135,6 +137,10 @@ func onReady(h Handler) {
 	sendTo := systray.AddMenuItem("Send clipboard to", "")
 	sendClip := sendTo.AddSubMenuItem("All phones", "Send this PC's clipboard text to your phones")
 	systray.AddSeparator()
+	power := systray.AddMenuItem(powerLabel(offNow), "Orbit stops syncing and showing anything until you turn it on")
+	if h.OnPower == nil {
+		power.Hide()
+	}
 	auto := systray.AddMenuItemCheckbox("Start with Windows", "", autostart(h))
 	quit := systray.AddMenuItem("Quit Orbit", "")
 
@@ -155,6 +161,9 @@ func onReady(h Handler) {
 	sendItem, onSendTo = sendTo, h.OnSendTo
 	applySendLocked()
 	notifItem = notifs
+	if h.OnPower != nil { // a hidden item is never retitled (SetTitle re-inserts it)
+		powerItem = power
+	}
 	notifs.SetTitle(menuText(notifLabel(notifN)))
 	if h.OnSearch != nil { // SetTitle re-inserts a hidden item (fyne systray), so a hidden one is never touched again
 		searchItem = search
@@ -181,6 +190,8 @@ func onReady(h Handler) {
 				call(h.OnLock)
 			case <-sleep.ClickedCh:
 				call(h.OnSleep)
+			case <-power.ClickedCh:
+				call(h.OnPower)
 			case <-find.ClickedCh:
 				call(h.OnFindPhone)
 			case <-sendClip.ClickedCh:
@@ -456,4 +467,14 @@ func clip(s string) string {
 		u = u[:126]
 	}
 	return string(utf16.Decode(u))
+}
+
+// SetOff relabels "Turn Orbit off" while Orbit is off; may be called before or after the icon exists.
+func SetOff(off bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	offNow = off
+	if ready && powerItem != nil {
+		powerItem.SetTitle(powerLabel(off))
+	}
 }

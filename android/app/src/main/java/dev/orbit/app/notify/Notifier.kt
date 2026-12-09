@@ -124,7 +124,7 @@ object Notifier {
 
     @SuppressLint("MissingPermission") // checked by canPost
     fun post(context: Context, tag: String?, id: Int, n: Notification) {
-        if (!canPost(context)) return
+        if (dev.orbit.shared.OrbitOff.off || !canPost(context)) return // Turn Orbit off: nothing shows
         runCatching { NotificationManagerCompat.from(context).notify(tag, id, n) }
     }
 

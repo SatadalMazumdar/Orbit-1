@@ -7,6 +7,7 @@
 // machine and the undo decisions; Drill.svelte does the calls.
 import { canSend, isPhone, pickPhone, ringPhones } from './devices';
 import type { Clip } from './clips';
+import { FEATURE_UI } from './features';
 import type { Host } from './host';
 import type { Device } from './types';
 import type { VoiceHeard, VoiceSettings, VoiceStatus } from './voice';
@@ -28,6 +29,7 @@ export interface DrillCtx {
   privacy: { on: boolean; paused: boolean } | null; // null: an Orbit without privacy mode and pause
   island: { on: boolean; snoozed: boolean };
   voice: { supported: boolean; on: boolean; micMissing: boolean; gaming: boolean } | null; // null: not known (yet)
+  off?: Set<string>; // features turned off in Settings → Features: their steps aren't listed (lib/features.ts FEATURE_UI)
 }
 
 // Why a step can't run here now, and the Settings place (ui.sheetArg) that fixes it ('' none).
@@ -37,8 +39,9 @@ export const FIX: Record<Block, string> = { phone: 'pair', island_off: 'i-media'
 export interface StepPlan { id: StepId; block: Block | ''; fix: string }
 
 // shown: only what this computer really has. The island runs on Windows and the Mac; voice commands where the agent
-// says they're supported; privacy mode and pause on an Orbit that has them.
+// says they're supported; privacy mode and pause on an Orbit that has them; nothing of a feature that is off.
 function shown(id: StepId, c: DrillCtx): boolean {
+  if (c.off?.size && Object.entries(FEATURE_UI).some(([f, u]) => u.drill?.includes(id) && c.off!.has(f))) return false;
   if (id === 'island') return c.os === 'darwin' || c.os === 'windows';
   if (id === 'voice') return !!c.voice?.supported;
   if (id === 'privacy' || id === 'pause') return c.privacy !== null;

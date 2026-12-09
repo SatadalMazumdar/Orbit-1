@@ -20,7 +20,7 @@ object BatteryAlerts {
 
     fun check(context: Context, prev: OrbitState, cur: OrbitState, s: SettingsData) {
         if (Parked.CHARGE_LIMIT) chargeLimits(context, cur, s) // parked in v3
-        if (prev.lastSyncAt == null || !(s.lowBatteryAlerts || s.fullChargeAlerts)) return
+        if (prev.lastSyncAt == null || !(s.lowBatteryAlerts || s.fullChargeAlerts) || !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.ALERTS)) return
         val before = prev.devices.filter { live(it) }.associateBy { it.id }
         for (d in cur.devices) {
             if (d.hidden || !live(d)) continue

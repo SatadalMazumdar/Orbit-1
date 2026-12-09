@@ -106,6 +106,9 @@ func (s *Server) onCalendarSync(m model.Msg) {
 
 // calEvents are the upcoming events of every phone, merged (same title and start = one) and earliest first.
 func (s *Server) calEvents(now time.Time) []model.CalendarEvent {
+	if !s.featureOn("calendar") { // Calendar turned off here (PROTOCOL 48.5): no reminders, wake calls or plans
+		return nil
+	}
 	st := s.p25()
 	st.mu.Lock()
 	defer st.mu.Unlock()

@@ -30,6 +30,8 @@ var (
 	item      ID // NSStatusItem
 	menu      ID // its NSMenu
 	notifItem ID
+	powerItem ID // "Turn Orbit off" / "Turn Orbit on" (PROTOCOL 48.2)
+	offNow    bool
 	autoItem  ID
 	scenes    ID // the "Scenes" submenu
 	sendMenu  ID // the "Send Clipboard To" submenu (PROTOCOL 27.3)
@@ -180,6 +182,16 @@ func build() {
 	sendMenu = cocoa.Retain(newMenu())
 	cocoa.Send(st, "setSubmenu:", sendMenu)
 	sep(menu)
+	if h.OnPower != nil {
+		mu.Lock()
+		off := offNow
+		mu.Unlock()
+		it := add(menu, powerLabel(off), "", h.OnPower)
+		mu.Lock()
+		powerItem = it
+		mu.Unlock()
+		sep(menu)
+	}
 	autoItem = add(menu, "Open at Login", "", nil)
 	setAction(autoItem, func() {
 		on := !autostart()
@@ -205,6 +217,9 @@ func build() {
 	applyScenesLocked()
 	applySendLocked()
 	cocoa.Send(notifItem, "setTitle:", cocoa.String(notifLabel(notifN)))
+	if powerItem != 0 {
+		cocoa.Send(powerItem, "setTitle:", cocoa.String(powerLabel(offNow)))
+	}
 	cocoa.Send(btn, "setToolTip:", cocoa.String(orDefault(tip)))
 	q := quitting
 	mu.Unlock()
@@ -419,5 +434,16 @@ func Quit() {
 	mu.Unlock()
 	if r {
 		cocoa.Stop()
+	}
+}
+
+// SetOff relabels "Turn Orbit off" while Orbit is off; may be called before or after the item exists.
+func SetOff(off bool) {
+	mu.Lock()
+	offNow = off
+	r, it := ready, powerItem
+	mu.Unlock()
+	if r && it != 0 {
+		cocoa.Async(func() { cocoa.Send(it, "setTitle:", cocoa.String(powerLabel(off))) })
 	}
 }

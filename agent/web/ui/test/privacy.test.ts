@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import { clock, hoursLabel, normPrivacy, pausedText, privacyLine } from '../src/lib/privacy';
 
-const base = { on: false, manual: false, auto: true, sharing: false, sharingWith: '', paused: false, pausedUntil: null };
+const base = { on: false, manual: false, auto: true, sharing: false, sharingWith: '', paused: false, pausedUntil: null, off: false };
 
 describe('normPrivacy', () => {
   test('a view, and nothing for what isn’t one', () => {
@@ -38,6 +38,14 @@ describe('words', () => {
     expect(pausedText({ ...base, paused: true }, now)).toBe('Paused');
     expect(pausedText(base, now)).toBe('');
     expect(clock(null)).toBe('');
+  });
+  test('off until turned on: paused, no end, its own words (PROTOCOL 48.2)', () => {
+    const v = normPrivacy({ on: false, paused: true, pausedUntil: null, off: true });
+    expect(v).toMatchObject({ paused: true, off: true, pausedUntil: null });
+    expect(normPrivacy({ on: false, paused: true, pausedUntil: '2026-12-07T18:40:00Z', off: true })?.pausedUntil).toBeNull();
+    expect(normPrivacy({ on: false, off: true })?.paused).toBe(true); // off is a pause whatever paused says
+    expect(normPrivacy({ on: false, paused: true, pausedUntil: '2026-12-07T18:40:00Z' })?.off).toBe(false); // an older Orbit
+    expect(pausedText(v)).toBe('Orbit is off');
   });
   test('hours', () => {
     expect(hoursLabel(1)).toBe('1 hour');

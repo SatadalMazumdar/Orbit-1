@@ -29,18 +29,11 @@ fun CalendarSection(settings: SettingsData, label: Boolean = true) {
     var tick by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
     val granted = remember(tick, settings.calendarSync) { PhoneCalendar.hasPermission(context) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        tick++
-        if (ok) PhoneCalendar.permissionChanged(context)
-    }
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         tick++
         if (ok) PhoneCalendar.permissionChanged(context) else openAppInfo(context)
     }
-    val set: (Boolean) -> Unit = { on ->
-        PhoneCalendar.setEnabled(context, on)
-        if (on && !PhoneCalendar.hasPermission(context)) ask.launch(Manifest.permission.READ_CALENDAR)
-    }
+    val set = rememberCalendarSetter { tick++ }
     Column {
         if (label) SectionLabel("Calendar")
         Panel {
@@ -53,5 +46,19 @@ fun CalendarSection(settings: SettingsData, label: Boolean = true) {
             }
             Hint("Only title, time, place and meeting link of the next 24 hours go to your paired PCs, kept in memory there. All-day and declined events stay on the phone.")
         }
+    }
+}
+
+/** Turns the calendar on or off; on asks for READ_CALENDAR when it's missing. The Features page uses it too. */
+@Composable
+fun rememberCalendarSetter(onAsked: () -> Unit = {}): (Boolean) -> Unit {
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        onAsked()
+        if (ok) PhoneCalendar.permissionChanged(context)
+    }
+    return { on ->
+        PhoneCalendar.setEnabled(context, on)
+        if (on && !PhoneCalendar.hasPermission(context)) ask.launch(Manifest.permission.READ_CALENDAR)
     }
 }

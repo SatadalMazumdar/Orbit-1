@@ -17,6 +17,7 @@
   import { host } from '../lib/session.svelte';
   import { allowLan, conn, devices, extra, live, mods, selfId } from '../lib/store.svelte';
   import { openDevice, openSheet, reduced } from '../lib/ui.svelte';
+  import { featureOn } from '../lib/features.svelte';
 
   const lists = $derived(homeList(devices(), selfId()));
   let showOther = $state(false), lanBusy = $state(false);
@@ -57,9 +58,10 @@
   </section>
 {/if}
 
-<TimeBar /><!-- timers/focus (PROTOCOL 25) -->
-<LeaveCard /><!-- leave prep -->
-<Transfers /><!-- file transfers, PROTOCOL 43 -->
+<!-- each card goes with its feature (Settings → Features, lib/features.ts FEATURE_UI) -->
+{#if featureOn('focus')}<TimeBar />{/if}<!-- timers/focus (PROTOCOL 25) -->
+{#if featureOn('leave')}<LeaveCard />{/if}<!-- leave prep -->
+{#if featureOn('files')}<Transfers />{/if}<!-- file transfers, PROTOCOL 43 -->
 <Shortcuts />
 
 <h2 class="label dh" id="dev-h">Devices</h2>

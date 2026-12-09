@@ -47,6 +47,7 @@ object Wol {
      */
     suspend fun send(mac: String, broadcast: String? = null, prepare: (DatagramSocket) -> Unit = {}): List<String> =
         withContext(Dispatchers.IO) {
+            if (OrbitOff.off) return@withContext emptyList() // Turn Orbit off: nothing is sent
             val packet = magicPacket(mac)
             val sent = mutableListOf<String>()
             runCatching {

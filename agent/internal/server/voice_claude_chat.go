@@ -664,7 +664,7 @@ func (s *Server) postClaudeChat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "That’s too long to ask.")
 		return
 	case s.paused():
-		writeErr(w, http.StatusConflict, "Orbit is paused.")
+		writeErr(w, http.StatusConflict, s.pausedWord()+".")
 		return
 	case !s.claudeAsks():
 		writeErr(w, http.StatusConflict, chatErrOff)

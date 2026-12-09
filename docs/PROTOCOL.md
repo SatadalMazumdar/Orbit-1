@@ -385,6 +385,44 @@ Agent config additions: `"notify": true` (toast phone notifications), `"location
 - Settings show: battery optimisation (request "unrestricted"), notification access, location, and a hint for
   sideloaded apps: *App info → ⋮ → Allow restricted settings* (Android 13+) before notification access can be granted.
 
+### 11.1 Turn Orbit off (phones, 5.x)
+
+- One switch on the phone ("Turn Orbit off" / "Turn Orbit on"), kept on the phone only, no timer. While off the phone
+  sends nothing and handles nothing it receives (Android: one gate in front of every request, `OrbitOff`; the service,
+  the phone-link server, the event streams and the periodic sync stop, received messages are dropped. iPhone: the
+  same gate where every request is built; the 10 s refresh stops).
+- **Going off, once:** before it stops, the phone posts one `POST /api/report` to each paired PC, in parallel, at most
+  2 s in all, not over Bluetooth, never retried:
+  `{"id","name","kind","os","version","time","network":{"type":"unknown"},"off":true}` — who it is and `off`, nothing
+  about it (no battery, location, media, accessories, Do Not Disturb). A PC that knows `off` shows the phone as
+  **Off** (offline, not an error) from that report until a report without `off` arrives (the phone was turned on).
+  An older PC ignores the unknown field: it keeps the phone's report as the newest one (no battery) and shows it online
+  until the report goes stale (`reportFresh`, 20 min) or Tailscale says the node is offline.
+- **The iPhone** sends the same goodbye from its own report (`{"id","name","kind":"phone","os":"ios","version","time",
+  "off":true}`, no battery), the same way: once, in parallel, 2 s at most, its one request let through the gate
+  (`OrbitOff` in Core/OrbitOff.swift, checked where AgentClient builds every request). Its push is unregistered first
+  (`DELETE /api/push` on each PC, the relay's unregister), while requests still go out.
+- **Turning on:** the next refresh posts an ordinary report (no `off`), then everything catches up as after being
+  offline.
+
+What a PC does with it (`model.Report.Off`, `registry/merge.go`, `server/msg.go`, `server/actions.go`):
+
+- A report with `"off":true` is stored as that phone's newest report, as any report (it survives a restart in
+  `reports.json`), keeping the last known location for Find. From then on the phone is **Off**: `online` false
+  whatever Tailscale says, no battery, no media or Do Not Disturb, no actions, and `"off":true` on its device
+  (`GET /api/devices`, the `devices` event and what other devices fetch; left out otherwise, so an older phone or PC
+  just sees it offline). It doesn't go stale: Off lasts until a report without `off` arrives.
+- Nothing is kept to ring it: `ring`, `ring_stop`, `agent_call` and `agent_call_end` aren't put in its inbox, and
+  the `ring` action on it answers `409 {"error":"Orbit is off on <name>."}`. Other messages wait in the inbox as for
+  any offline phone, so it catches up when it's back.
+- Going off raises nothing on the PC: battery triggers see no battery, left-behind and "left the home network" come
+  from the phone itself, and a device that is off isn't shown as unreachable. The dashboard shows "Off" on its tile
+  and device page where an offline device shows "Seen … ago".
+- **A PC turned off** (48.2) says it the same way to its paired PCs without a new request: they already poll its
+  `GET /api/status`, which answers the `503` with `"off":true`. The poller (`registry.go`, `statusReply`) marks that PC
+  Off (offline, seen now, only waking left among its actions) until it answers `200` again; a timed pause's `503` (no
+  `off`), an error or no answer is offline as before.
+
 ## 12. Find, left-behind, alerts (phone)
 
 - **Ring this phone**: `USAGE_ALARM` sound at max alarm volume (restore afterwards), vibration, high-priority
@@ -3516,15 +3554,39 @@ the screen is shared also sets `autoOff`, so it stays off.
 
 The dashboard on this PC keeps working, so the user can resume. A pause ends by itself at `pausedUntil`.
 
+**Turn Orbit off** (v5.x) is the same pause with no end: `config.privacy.off` (`true`, else left out). It survives a
+restart and lasts until the user turns Orbit on (`DELETE /api/pause`, the tray or menu bar item, Quick search, the
+banner on Home). A timed pause chosen while off replaces it. While off, on top of the pause above:
+
+- the `503` body is `{"error":"Orbit is off on <PC>.","paused":true,"off":true}` (no `until`), `Retry-After: 300`;
+- the microphone is released (voice commands, dictation and the wake word stop) and the media island stops;
+- nothing goes out: no transfer is forwarded, no screenshot is sent, the vault neither pulls nor pokes peers, and a
+  paired device's vault request gets the `503`;
+- AI agents' messages are kept in the inbox, nothing rings: `agentHush` and MCP answers carry `"off":true` and
+  "Orbit is off on <PC> until the user turns it on";
+- the dashboard and Quick search on this PC keep working, so the user can turn it back on.
+
+Paired PCs show this PC as Off from that `503` (11.1). Turning Orbit off while a meeting is recorded or followed
+asks first (48.3, `409`). An older config has no `off`:
+nothing changes for it.
+
 ### 48.3 API (local dashboard only)
 
 - `GET /api/privacy` → `{"on":bool,"manual":bool,"auto":bool,"sharing":bool,"sharingWith":"Zoom"|"<device> through
-  Orbit"|"","paused":bool,"pausedUntil":"<RFC 3339>"|null}` — `on` is privacy mode now, `manual` turned on by hand,
-  `auto` turns on by itself while shared.
+  Orbit"|"","paused":bool,"pausedUntil":"<RFC 3339>"|null,"off":bool}` — `on` is privacy mode now, `manual` turned on
+  by hand, `auto` turns on by itself while shared; `off` is Orbit turned off (`paused` is then true and `pausedUntil`
+  null).
 - `PUT /api/privacy {"on"?:bool,"auto"?:bool}` → the same view.
-- `PUT /api/pause {"hours":1–24}` (or `"minutes"`) → the view; `DELETE /api/pause` resumes.
+- `PUT /api/pause {"hours":1–24}` (or `"minutes"`) → the view; `DELETE /api/pause` resumes, and turns Orbit on.
+- `PUT /api/pause {"off":true}` turns Orbit off → the view. While a meeting is recorded or followed it answers
+  `409 {"error":"A meeting is being recorded. Stop it and turn Orbit off?","meeting":"record"|"listen"}` and changes
+  nothing; `{"off":true,"stop":true}` stops the meeting and turns Orbit off.
+- The `config` event (V3-API 5) carries `"paused":true` while paused and `"orbitOff":true` while off, so every
+  dashboard shows it.
 - Event `privacy` (local session only) carries the view whenever it changes.
 - Home and island shortcut id `privacy` toggles privacy mode (SYNC 2b).
+- Tray (Windows, Linux) and menu bar (Mac): "Turn Orbit off" / "Turn Orbit on". During a meeting it opens Settings at
+  the Pause row, where the question shows.
 
 ### 48.4 Admin mode for screen sharing (Windows)
 
@@ -3584,6 +3646,52 @@ API:
   session) → `{"admin":bool}`: admin mode on or off for that session. 409 `Turn on Admin mode once in Orbit on <PC>
   (Settings → Screen sharing)` while it isn't on and set up. A running stream is handed over (the session stays) so
   the viewer's next stream captures the other way; input switches at once.
+
+### 48.5 Features (v5.x)
+
+One switch per thing Orbit can do, the same list on every device: `agent/web/ui/src/lib/shared/features.json`
+(`{"features":[{"id","name","line","on":["win","mac","linux","android","ios"],"<platform>"?:{"name"?,"line"?}}]}`).
+The PC dashboard shows it as Settings → Features (Simple); the phones show their own rows from the same file. A
+computer lists the features whose `on` has its platform (`media`, `other-notifications`, `phone-mic` and `push` are
+the phones' own); the same id is the same feature on every device (`screenshots`, `alerts` and `sync` are one switch
+on a phone and the PC's matching one; `pc-shots` and `automation` are the PC's other halves).
+
+A feature that already had a master switch uses it, and no second flag is added: `calls`, `notifications`,
+`remote` (`modules.*`), `screen` (`labs.screen`), `clipboard` (`clipboardSync`), `clip-history` (`clipHistoryOff`,
+inverted; off forgets the history as before), `screenshots` (`screenshots.off`, inverted: those from phones), `pc-shots`
+(`pcShots.on`), `island` (`island.media`), `voice` (`voice.enabled`), `dictation` (`voice.dictation.on`), `claude`
+(`voice.claude.enabled`), `downloads` (`watchDownloads`), `quick-search` (the quick launcher's switch in shell.json).
+The others are on unless listed in `config.featuresOff` (`[]string`, left out when empty): `phone-screen`, `files`,
+`find`, `alerts`, `focus`, `sync`, `automation`, `leave`, `calendar`, `notes`, `meetings`, `agents`, `extensions`.
+An older config has no `featuresOff`, so every feature keeps what its own switch says.
+
+While a feature is off (`server/features.go`):
+
+- its routes answer `403 {"error":"module off"}` after authentication, for paired devices and the dashboard alike
+  (`*` is one path segment): `phone-screen` `/api/devices/*/mirror`, `/api/devices/*/adb`; `files` `/api/files`,
+  `/api/uploads`, `/api/transfers`; `alerts` `/api/left-behind`; `focus` `/api/timers`, `/api/focus`; `sync`
+  `/api/devices/*/dnd`; `automation` `/api/rules`; `leave` `/api/leave`; `calendar` `/api/calendar`,
+  `/api/meeting-wake`; `notes` `/api/vault`, `/api/x/v1/vault`; `meetings` `/api/voice/meeting`; `agents`
+  `/api/agent/`, `/api/agentlink`, `/api/agents/remote`, `/api/presence`, `/api/x/v1/agent/`, `/api/x/v1/connect`,
+  `/api/x/v1/presence`, `/api/x/v1/usage`; `extensions` `/api/extensions` and the extension API;
+- its messages (10) are accepted and dropped: `files` `share` of kind `file`; `find` `ring`, `ring_stop`; `alerts`
+  `left_behind`; `focus` `timer`, `focus`; `sync` `media_sync`, `dnd_sync`, `dnd_set`; `automation` `home_state`,
+  `accessory_state`, `rules_here`; `calendar` `calendar_sync`. The `ring` and `ring_stop` actions answer `403`;
+- what it runs here stops: the low-battery and left-behind checks, media and Do Not Disturb sync, smart triggers,
+  leaving reminders, calendar reminders, the vault's sync with peers, meeting follow and recording;
+- its Home shortcuts don't show on the island, and running one says "That’s turned off in Settings → Features".
+
+API (local dashboard only):
+
+- `GET /api/features` → `{"features":[{"id","on"}]}`, every feature in the list's order.
+- `PUT /api/features {"id","on"}` → the same list. A feature with its own switch changes that setting, with what
+  changing it there does (turning `clip-history` off forgets the clips). `400` for an unknown id or no `on`.
+- The `config` event (V3-API 5) carries `"offFeatures":[ids]`, the features off now, so every dashboard follows.
+
+The dashboard hides what an off feature has: its Settings rows (the settings index names each row's feature,
+`SettingsItem.feat`), a Settings section with nothing else, its Home cards, Quick search commands, Home shortcuts
+and practice steps. Search still finds its settings and says "Turned off in Features"; the result opens its switch.
+Turning on a feature that needs setting up first (`pc-shots`, `voice`, `dictation`, `claude`) opens its setup row.
 
 ## 49. Voice commands (v5.0, Windows and macOS)
 

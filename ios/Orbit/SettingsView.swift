@@ -28,6 +28,9 @@ struct SettingsView: View {
         NavigationStack {
             ScrollViewReader { proxy in
             List {
+                // Turn Orbit off / on and Features: the first rows, in Simple and Advanced.
+                OrbitPowerSection()
+                FeaturesSection()
                 Section {
                     Picker("View", selection: $advanced) {
                         Text("Simple").tag(false)
@@ -79,7 +82,7 @@ struct SettingsView: View {
                 } footer: {
                     Text(Privacy.line)
                 }
-                PushSettingsSection()
+                PushSettingsSection() // also Features' Push row's flow: the relay's address is typed here
                 Section {
                     HowToRows(section: "phone")
                     LabeledContent("Name", value: store.phoneName).howToTarget("name")

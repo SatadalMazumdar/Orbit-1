@@ -70,6 +70,8 @@ final class Store: ObservableObject {
     @Published private(set) var health = AgentHealth()
     @Published private(set) var scenes: [SceneItem] = []
     @Published private(set) var agentItems: [AgentItem] = []
+    /// Turn Orbit off (OrbitPower.swift): mirrors OrbitOff, read at start.
+    @Published var orbitOff = false
     @Published private(set) var inbox = InboxState()
     @Published var toast: String?
     @Published var pendingLink: PairLink?
@@ -91,6 +93,9 @@ final class Store: ObservableObject {
     let phoneId: String
 
     init() {
+        // Turn Orbit off and Features live in the App Group, so the widgets and extensions read the same switches.
+        OrbitOff.store = AppGroup.defaults ?? .standard
+        orbitOff = OrbitOff.isOff
         if let id = defaults.string(forKey: "phoneId") {
             phoneId = id
         } else {
@@ -261,6 +266,7 @@ final class Store: ObservableObject {
     /// force: a pull to refresh or a new pairing — PCs that answered 429 are asked again and agent messages are
     /// read now, not on their 30-second turn.
     func refresh(force: Bool = false) async {
+        if OrbitOff.isOff { return } // Turn Orbit off: nothing is fetched or reported
         checkTailscale()
         guard !agents.isEmpty, !refreshing else { return }
         guard tailscaleUp || home.enabled else {

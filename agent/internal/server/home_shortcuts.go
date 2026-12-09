@@ -129,12 +129,40 @@ func (s *Server) putHomeShortcuts(w http.ResponseWriter, r *http.Request) {
 }
 
 // islandShortcuts are Home's shortcuts as the island takes them.
-func islandShortcuts(list []config.HomeShortcut) []platform.IslandShortcut {
-	out := make([]platform.IslandShortcut, len(list))
-	for i, h := range list {
-		out[i] = platform.IslandShortcut{ID: h.ID, Label: h.Label, Icon: h.Icon, Sub: h.Sub, Hold: h.Hold}
+// on: whether a feature is on here; a shortcut of one that is off isn't shown (PROTOCOL 48.5).
+func islandShortcuts(list []config.HomeShortcut, on func(string) bool) []platform.IslandShortcut {
+	out := make([]platform.IslandShortcut, 0, len(list))
+	for _, h := range list {
+		if f := shortcutFeature(h.ID); f != "" && !on(f) {
+			continue
+		}
+		out = append(out, platform.IslandShortcut{ID: h.ID, Label: h.Label, Icon: h.Icon, Sub: h.Sub, Hold: h.Hold})
 	}
 	return out
+}
+
+// shortcutFeature: the feature a Home shortcut belongs to ("" none), the same as the dashboard's (lib/features.ts).
+func shortcutFeature(id string) string {
+	kind, _, arg, _ := parseShortcutID(id)
+	switch kind {
+	case "act":
+		if arg == model.ActRing || arg == "find" {
+			return "find"
+		}
+	case "find":
+		return "find"
+	case "focus":
+		return "focus"
+	case "leave":
+		return "leave"
+	case "gaming":
+		return "agents"
+	case "screen":
+		return "screen"
+	case "mirror", "phoneapp":
+		return "phone-screen"
+	}
+	return ""
 }
 
 var errNoPhones = errors.New("No phones paired yet")
@@ -143,6 +171,9 @@ var errNoPhones = errors.New("No phones paired yet")
 func (s *Server) RunHomeShortcut(id string) error {
 	if !validShortcutID(id) {
 		return errors.New("Shortcut not found")
+	}
+	if f := shortcutFeature(id); f != "" && !s.featureOn(f) { // PROTOCOL 48.5
+		return errors.New("That’s turned off in Settings → Features")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()

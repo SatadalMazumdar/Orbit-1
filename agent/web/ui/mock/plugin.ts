@@ -9,11 +9,14 @@ import { agentMock } from './agentmsg.ts'; // docs/NOTES.md 6
 import { extMock } from './extensions.ts'; // docs/EXTENSIONS.md 6
 import { demo, setupMock, type Dev } from './demo.ts';
 import { readFileSync } from 'node:fs';
+const featuresData = JSON.parse(readFileSync(new URL('../src/lib/shared/features.json', import.meta.url), 'utf8')); // Settings → Features
 
 const islandLook = JSON.parse(readFileSync(new URL('../test/islandlook.fixture.json', import.meta.url), 'utf8'));
 
 export function orbitMock(): Plugin {
   const st = demo();
+  // ORBIT_MOCK_PHONE_OFF=1: the second phone turned Orbit off (PROTOCOL 11.1): offline, Off, nothing to ring
+  if (process.env.ORBIT_MOCK_PHONE_OFF === '1') for (const d of st.devices as any[]) if (d.id === 'android-9b1c4e7f20a35d68') Object.assign(d, { online: false, off: true, battery: undefined, actions: [] });
   const subs = new Set<ServerResponse>();
   const send = (res: ServerResponse, type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
   const publish = (type: string, data: unknown) => { for (const r of subs) send(r, type, data); };
@@ -68,6 +71,17 @@ export function orbitMock(): Plugin {
     }, 3000);
   }
 
+  // Settings → Features and Pause (see the routes)
+  const FEATURE_IDS = (featuresData as { features: { id: string }[] }).features.map((f) => f.id);
+  const featOff = new Set((process.env.ORBIT_MOCK_OFF || '').split(',').map((x) => x.trim()).filter((x) => FEATURE_IDS.includes(x)));
+  const featureList = () => ({ features: FEATURE_IDS.map((id) => ({ id, on: !featOff.has(id) })) });
+  const priv = { on: false, auto: true, off: process.env.ORBIT_MOCK_ORBIT_OFF === '1', until: null as string | null };
+  const privView = () => {
+    const paused = priv.off || (!!priv.until && Date.parse(priv.until) > Date.now());
+    return { on: priv.on, manual: priv.on, auto: priv.auto, sharing: false, paused, off: priv.off, ...(paused && !priv.off ? { pausedUntil: priv.until } : {}) };
+  };
+  const privOut = (res: ServerResponse) => { const v = privView(); publish('privacy', v); return json(res, 200, v); };
+
   function json(res: ServerResponse, code: number, v: unknown) {
     res.statusCode = code;
     res.setHeader('Content-Type', 'application/json');
@@ -91,7 +105,7 @@ export function orbitMock(): Plugin {
         if (!p.startsWith('/api/')) return next();
         if (p === '/api/events') {
           res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
-          send(res, 'hello', { agentLink: am.link(), extensions: xm.state(), devices: devices().devices, self: st.selfId, calls: st.call ? [st.call] : [], config: { labs: st.config.labs, modules: st.config.modules, ...(st.config.lanPrompt ? { lanPrompt: true } : {}) }, now: new Date().toISOString() });
+          send(res, 'hello', { agentLink: am.link(), extensions: xm.state(), devices: devices().devices, self: st.selfId, calls: st.call ? [st.call] : [], config: { labs: st.config.labs, modules: st.config.modules, offFeatures: [...featOff], ...(st.config.lanPrompt ? { lanPrompt: true } : {}) }, now: new Date().toISOString() });
           subs.add(res);
           const ka = setInterval(() => res.write(': keep-alive\n\n'), 20000);
           req.on('close', () => { subs.delete(res); clearInterval(ka); });
@@ -110,6 +124,22 @@ export function orbitMock(): Plugin {
         if (p === '/api/island/try') return json(res, 200, { ok: true });
         if (p.startsWith('/api/app/')) return json(res, 200, { ok: true });
         if (p === '/api/devices') return json(res, 200, url.searchParams.get('all') ? { ...devices(), devices: st.devices } : devices());
+        // Settings → Features (PROTOCOL 48.5): ORBIT_MOCK_OFF=calls,island starts with those off
+        if (p === '/api/features' && m === 'GET') return json(res, 200, featureList());
+        if (p === '/api/features' && m === 'PUT') {
+          if (!FEATURE_IDS.includes(b.id)) return json(res, 400, { error: 'unknown feature' });
+          if (b.on) featOff.delete(b.id); else featOff.add(b.id);
+          publish('config', { offFeatures: [...featOff] });
+          return json(res, 200, featureList());
+        }
+        // Privacy mode and Pause (PROTOCOL 48): ORBIT_MOCK_ORBIT_OFF=1 starts with Orbit off
+        if (p === '/api/privacy' && m === 'GET') return json(res, 200, privView());
+        if (p === '/api/privacy' && m === 'PUT') { if (typeof b.on === 'boolean') priv.on = b.on; if (typeof b.auto === 'boolean') priv.auto = b.auto; return privOut(res); }
+        if (p === '/api/pause' && m === 'PUT') {
+          if (b.off) { priv.off = true; priv.until = null; } else { priv.off = false; priv.until = new Date(Date.now() + (Number(b.hours) || 1) * 3600e3).toISOString(); }
+          return privOut(res);
+        }
+        if (p === '/api/pause' && m === 'DELETE') { priv.off = false; priv.until = null; return privOut(res); }
         if (p === '/api/config' && m === 'GET') return json(res, 200, st.config);
         if (p === '/api/config' && m === 'PUT') { Object.assign(st.config, b); publish('config', { labs: st.config.labs, modules: st.config.modules }); return json(res, 200, st.config); }
         if (p === '/api/scenes' && m === 'GET') return json(res, 200, { scenes: st.scenes });

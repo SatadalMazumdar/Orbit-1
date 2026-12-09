@@ -231,7 +231,7 @@ func (s *Server) startVoice(ctx context.Context) {
 	}
 	v := s.voice()
 	s.cfg.Watch(func(old, new config.Config) {
-		if old.Voice.Key() != new.Voice.Key() {
+		if old.Voice.Key() != new.Voice.Key() || old.Privacy.Off != new.Privacy.Off { // off: the microphone is let go
 			voicePoke(v.changed)
 		}
 		if !new.Voice.Enabled && old.Voice.Enabled { // a meeting needs the listener (PROTOCOL 49.8)
@@ -273,7 +273,7 @@ func (v *voiceState) manage(ctx context.Context) {
 		key := c.Key()
 		rest := v.gameRest() // gaming mode: nothing listens or stays loaded (gaming.go)
 		switch {
-		case key != "" && (rest || !voice.Installed(voiceDir()) || v.micHeld()): // paused: the microphone is let go (voice_pause.go)
+		case key != "" && (rest || !voice.Installed(voiceDir()) || v.micHeld() || v.s.isOff()): // paused (voice_pause.go) or Orbit off (PROTOCOL 48.2): the microphone is let go
 			key = ""
 		case key != "" && c.Heavy() && heavyInstalled(c.Speech()): // the chosen model was installed: the listener loads it
 			key += "\x00installed"
@@ -580,7 +580,7 @@ var voiceActions = map[string][2]string{
 // voiceRun runs an intent and says what happened.
 func (s *Server) voiceRun(intent string) (string, error) {
 	if s.paused() { // PROTOCOL 48: no control while Orbit is paused
-		return "", errors.New("Orbit is paused")
+		return "", errors.New(s.pausedWord())
 	}
 	c := s.cfg.Get()
 	if slices.Contains(c.Voice.Off, intent) {

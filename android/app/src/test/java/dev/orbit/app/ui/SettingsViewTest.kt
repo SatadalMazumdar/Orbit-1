@@ -28,6 +28,7 @@ class SettingsViewTest {
         val counts = cats.associateWith { c -> SettingsCats.ITEMS.count { it.cat == c && it.simple } to SettingsCats.ITEMS.count { it.cat == c } }
         assertEquals(
             mapOf(
+                SettingsCats.ORBIT_OFF to (1 to 1), SettingsCats.FEATURES to (1 to 1),
                 SettingsCats.GENERAL to (2 to 7), SettingsCats.LOOK to (2 to 3), SettingsCats.LOCK to (1 to 2), SettingsCats.PERMS to (1 to 1),
                 SettingsCats.PAIR to (2 to 3), SettingsCats.PAIRED to (2 to 4), SettingsCats.SCREEN to (1 to 2), SettingsCats.MODULES to (3 to 13),
                 SettingsCats.ALERTS to (2 to 5), SettingsCats.SYNC to (2 to 4), SettingsCats.CALENDAR to (0 to 1), SettingsCats.CLIPS to (1 to 5),
@@ -35,7 +36,8 @@ class SettingsViewTest {
             ),
             counts,
         )
-        assertTrue(SettingsCats.ITEMS.count { it.simple } <= 22)
+        assertEquals(24, SettingsCats.ITEMS.count { it.simple })
+        assertEquals(64, SettingsCats.ITEMS.size)
         SettingsCats.ALL.forEach { assertEquals(it.id, counts.getValue(it.id).second - counts.getValue(it.id).first, SettingsCats.advancedCount(it.id)) }
     }
 
@@ -54,7 +56,7 @@ class SettingsViewTest {
         assertFalse(SettingsCats.hasSimple(SettingsCats.CALENDAR))
         val shownGroups = SettingsCats.ALL.filter { SettingsCats.hasSimple(it.id) }.map { it.group }.toSet()
         assertFalse("Advanced" in shownGroups)
-        assertEquals(13, SettingsCats.ALL.count { SettingsCats.hasSimple(it.id) })
+        assertEquals(15, SettingsCats.ALL.count { SettingsCats.hasSimple(it.id) })
     }
 
     // The flag drives what is drawn: a title the code hides must be indexed (a typo would always show)…
@@ -102,5 +104,24 @@ class SettingsViewTest {
         val handledElsewhere = setOf("quick", "permissions", "pair", "add")
         SettingsEntries.filter { it.id !in handledElsewhere }.forEach { assertNotNull(it.id, SettingsCats.catOf(it.id)) }
         assertEquals(SettingsCats.CONN, SettingsCats.catOf("connections"))
+    }
+
+    // Features: every setting of a feature hides when it is off, through the same titles (or its whole category goes).
+    @Test fun everyFeatureSettingCanHide() {
+        SettingsCats.ITEMS.filter { it.feature != null }.forEach { item ->
+            val byRow = listOfNotNull(item.label, item.anchor).any { it in hiddenTitles }
+            val byCat = !SettingsCats.catShown(item.cat, setOf(item.feature!!))
+            assertTrue("“${item.label}” (${item.feature}) has no IndexedRow / settingShown and its category stays", byRow || byCat)
+        }
+    }
+
+    // Features off on top of Simple: the counts above are what an install with every feature on sees.
+    @Test fun nothingOffChangesNothing() {
+        SettingsCats.ALL.forEach {
+            assertEquals(it.id, SettingsCats.hasSimple(it.id), SettingsCats.hasSimple(it.id, emptySet()))
+            assertEquals(it.id, SettingsCats.advancedCount(it.id), SettingsCats.advancedCount(it.id, emptySet()))
+            assertTrue(it.id, SettingsCats.catShown(it.id))
+        }
+        SettingsCats.ITEMS.forEach { assertFalse(it.label, SettingsCats.featureOff(it.cat, it.label, emptySet())) }
     }
 }

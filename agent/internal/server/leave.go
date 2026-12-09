@@ -373,7 +373,7 @@ func (s *Server) leaveCal() {
 	busy := st.plan != nil
 	skipped := st.skipped
 	st.mu.Unlock()
-	if p.Off {
+	if p.Off || !s.featureOn("leave") { // planning off, or Leaving turned off here (PROTOCOL 48.5)
 		return
 	}
 	lead := time.Duration(p.LeadMin()) * time.Minute

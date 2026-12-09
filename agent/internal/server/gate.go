@@ -264,13 +264,14 @@ func (s *Server) learnBT(d config.Device, addr string) {
 }
 
 // labRoute answers 404 for the routes of an experiment that is off (screen view/control while labs.screen is off,
-// docs/V3-API.md 5). It runs after authentication, so only paired devices learn what is switched off.
+// docs/V3-API.md 5), and 403 for those of a feature turned off in Settings → Features (PROTOCOL 48.5,
+// featureRoute). It runs after authentication, so only paired devices learn what is switched off.
 func (s *Server) labRoute(w http.ResponseWriter, r *http.Request) bool {
 	if screenPath(r.URL.Path) && !s.labOn("screen") {
 		writeErr(w, http.StatusNotFound, "not found")
 		return false
 	}
-	return true
+	return s.featureRoute(w, r)
 }
 
 // dev requires an authenticated peer that may use perm ("" = any paired device); "ask" prompts on this PC.

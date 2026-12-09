@@ -264,6 +264,9 @@ func (c *chargeWatch) step(b *model.Battery, limit int) (notify bool) {
 }
 
 func (s *Server) checkCharge() {
+	if !s.featureOn("alerts") { // Battery alerts turned off here (PROTOCOL 48.5)
+		return
+	}
 	cfg := s.cfg.Get()
 	b := s.opt.Battery()
 	s.pw.mu.Lock()

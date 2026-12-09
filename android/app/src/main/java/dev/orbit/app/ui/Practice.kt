@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.orbit.app.ui
 
+import dev.orbit.app.data.FeatureSwitches
+import dev.orbit.shared.Features
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,7 +72,10 @@ fun PracticeDialog(onSettings: ((String) -> Unit)?, onDismiss: () -> Unit) {
         pcVolume = dev?.actions?.containsAll(listOf(Actions.VOLUME_DOWN, Actions.VOLUME_UP)) == true,
         notifAccess = access, sendNotifs = settings?.sendNotifications == true, canPost = canPost,
     )
-    var state by remember { mutableStateOf(Practice.State(Practice.steps(ctx).map { it.step })) }
+    // Features: a step whose feature is off isn't practised (sending text needs Files, the notification needs Notifications, ringing needs Find).
+    val featuresOff = FeatureTable.offIds(settings, FeatureSwitches.off.value)
+    val stepFeature = mapOf(Practice.Step.TEXT to Features.FILES, Practice.Step.NOTIFY to Features.NOTIFICATIONS, Practice.Step.FIND to Features.FIND)
+    var state by remember { mutableStateOf(Practice.State(Practice.steps(ctx).map { it.step }.filter { stepFeature[it] !in featuresOff })) }
     // What the current step changed and must put back, and on which PC.
     var undo by remember { mutableStateOf(Practice.Undo.NONE) }
     var undoPc by remember { mutableStateOf<String?>(null) }

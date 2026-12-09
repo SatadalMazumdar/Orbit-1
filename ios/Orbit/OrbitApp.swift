@@ -22,9 +22,10 @@ struct OrbitApp: App {
                         if url.scheme?.lowercased() == "orbit" { store.toast = PairLink.explain(p) }
                     }
                 }
-                .task(id: phase) {
+                .task(id: TaskKey(phase: phase, off: store.orbitOff)) {
                     // Foreground refresh every 10 s (docs/PROTOCOL.md 8); iOS suspends the app in the background.
-                    guard phase == .active else { return }
+                    // Turn Orbit off: the loop doesn't run; turning on starts it again (the task's id changes).
+                    guard phase == .active, !store.orbitOff else { return }
                     PushCenter.shared.store = store
                     await PushCenter.shared.sync(force: false) // iPhone push, when turned on (Push/PushCenter.swift)
                     while !Task.isCancelled {
@@ -34,4 +35,10 @@ struct OrbitApp: App {
                 }
         }
     }
+}
+
+/// The refresh loop's identity: it restarts when the app comes to the front or Orbit is turned on.
+private struct TaskKey: Equatable {
+    let phase: ScenePhase
+    let off: Bool
 }

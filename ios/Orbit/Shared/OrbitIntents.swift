@@ -58,6 +58,8 @@ struct IntentFailure: Error, CustomLocalizedStringResourceConvertible {
 enum PCActions {
     /// Runs `action` on paired PC `pcId` itself (POST /api/action).
     static func run(_ action: String, on pcId: String) async throws {
+        if AppGroup.readSwitches() { throw IntentFailure("\(OrbitOff.message). Turn it on in Orbit first.") }
+        if let f = Features.of(action: action), !Features.isOn(f) { throw IntentFailure("That’s turned off in Features.") }
         guard let snap = AppGroup.load(), snap.agent(pcId) != nil else {
             throw IntentFailure("Open Orbit and pair this PC first.")
         }
@@ -70,6 +72,7 @@ enum PCActions {
     }
 
     static func runScene(_ id: String) async throws {
+        if AppGroup.readSwitches() { throw IntentFailure("\(OrbitOff.message). Turn it on in Orbit first.") }
         guard let snap = AppGroup.load(), let s = snap.scenes.first(where: { $0.id == id }) else {
             throw IntentFailure("Open Orbit to load your scenes.")
         }

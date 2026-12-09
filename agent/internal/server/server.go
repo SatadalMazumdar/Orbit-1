@@ -58,6 +58,7 @@ type Options struct {
 	OnScreen     func(viewers int) // screen streams opened/closed (tray tooltip); may be nil
 	OnScenes     func()            // this agent's scenes changed (tray menu); may be nil
 	OnUnread     func(n int)       // unread phone notifications changed (tray "Notifications (n)"); may be nil
+	OnOff        func(off bool)    // Orbit turned off until turned on, or back on (tray "Turn Orbit on"); may be nil
 	Shell        Shell             // Windows shell glue: hotkey, Settings pages (shell.go); nil = unsupported
 
 	// Injectable for tests.

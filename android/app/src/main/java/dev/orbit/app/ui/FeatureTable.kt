@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.orbit.app.ui
+
+import dev.orbit.app.data.SettingsData
+import dev.orbit.shared.Features
+
+// The Features table on this phone: for each feature of features.json, what its switch reads and writes and what it
+// hides when it is off. A feature that was already a master switch IS that switch here (nothing new to keep in step);
+// the others are FeatureSwitches. The settings rows a feature hides are the index items that name it
+// (SettingsCats.ITEMS, `feature`): one place, so Simple, Advanced, search, how-tos and the palette agree.
+// FeatureTableTest fails when a feature has no row, a row has no feature, or the words break the rules.
+
+object FeatureTable {
+    /**
+     * One feature. [switch] = what it reads and writes, in words for the report and the tests; [isOn] reads it from
+     * the settings and the new switches; [hides] = what goes away besides its settings rows; [refuses] = what it turns
+     * down when something asks (a PC's message, a shortcut); [new] = a switch of its own (FeatureSwitches).
+     */
+    class Row(
+        val id: String, val switch: String, val hides: String, val refuses: String,
+        val isOn: (SettingsData, Set<String>) -> Boolean, val new: Boolean = false,
+    )
+
+    /** A module, read the way its row in Calls & notifications reads it (Calls and Notifications keep their v2 switch). */
+    private fun module(id: String) = { s: SettingsData, _: Set<String> ->
+        id in s.modules || (id == ModuleIds.CALLS && s.shareTelephony) || (id == ModuleIds.NOTIFICATIONS && s.sendNotifications)
+    }
+    private fun own(id: String) = { _: SettingsData, off: Set<String> -> id !in off }
+
+    val ROWS: List<Row> = listOf(
+        Row(Features.CALLS, "Calls & SMS module (modules.calls)", "Calls & SMS rows",
+            "the PC's calls, texts and contacts requests (as the module did)", module(ModuleIds.CALLS)),
+        Row(Features.NOTIFICATIONS, "Notifications module (modules.notifications)", "Notifications rows",
+            "replies and dismissals from PCs (as the module did)", module(ModuleIds.NOTIFICATIONS)),
+        Row(Features.REMOTE, "Remote control module (modules.remote)", "Remote control row; Touchpad in Quick search and device pages",
+            "opening the touchpad", module(ModuleIds.REMOTE)),
+        Row(Features.SCREEN, "new: screen", "Screen view rows; Screen in Quick search and device pages",
+            "opening a PC's screen", own(Features.SCREEN), new = true),
+        Row(Features.CLIPBOARD, "Clipboard sync (clipboardSync)", "Clipboard sync row",
+            "automatic clipboard both ways (as the setting did)", { s, _ -> s.clipboardSync }),
+        Row(Features.SCREENSHOTS, "new: screenshots", "Screenshot and photo rows",
+            "PC screenshots, this phone's screenshots and photo requests", own(Features.SCREENSHOTS), new = true),
+        Row(Features.FILES, "new: files", "Send on Home and the share sheet's targets",
+            "files, links and text sent to this phone", own(Features.FILES), new = true),
+        Row(Features.FIND, "new: find", "Ring in Quick search and device pages",
+            "rings from PCs and phones", own(Features.FIND), new = true),
+        Row(Features.MEDIA, "new: media", "Media rows; the player on Home; media in Quick search",
+            "media controls from PCs; this phone's now-playing in its report", own(Features.MEDIA), new = true),
+        Row(Features.ALERTS, "new: alerts", "Battery and left-behind rows",
+            "left-behind alerts from other phones", own(Features.ALERTS), new = true),
+        Row(Features.FOCUS, "new: focus", "Focus and timers on Home",
+            "timers and focus sessions from PCs", own(Features.FOCUS), new = true),
+        Row(Features.SYNC, "new: sync", "Do Not Disturb and Home Wi-Fi rows",
+            "Do Not Disturb and synced settings from PCs", own(Features.SYNC), new = true),
+        Row(Features.CALENDAR, "Calendar (calendarSync)", "Calendar row",
+            "nothing; it only sends", { s, _ -> s.calendarSync }),
+        Row(Features.NOTES, "new: notes", "Notes on Home", "the notes sync in the background", own(Features.NOTES), new = true),
+        Row(Features.AGENTS, "new: agents", "AI agent call rows; Agents on Home",
+            "AI agents' calls and presence checks", own(Features.AGENTS), new = true),
+        Row(Features.OTHER_NOTIFICATIONS, "Show other devices' notifications (showOtherNotifications)",
+            "Other devices' notification rows", "other devices' notifications (as the setting did)", { s, _ -> s.showOtherNotifications }),
+        Row(Features.PHONE_MIC, "new: phone-mic", "Always allowed row", "a PC asking for this phone's mic or camera",
+            own(Features.PHONE_MIC), new = true),
+    )
+
+    fun row(id: String): Row? = ROWS.firstOrNull { it.id == id }
+
+    /** Every feature that is off now: its settings rows and everything listed under [Row.hides] are hidden. */
+    fun offIds(s: SettingsData?, newOff: Set<String>): Set<String> =
+        if (s == null) newOff else ROWS.filterNot { it.isOn(s, newOff) }.mapTo(mutableSetOf()) { it.id }
+}

@@ -131,7 +131,7 @@ object Quick {
     }
 
     /** Whether [d] can run [action] now (wake: when offline with wake info; toggles: their on action). */
-    fun canRun(d: Device, action: String): Boolean = when (action) {
+    fun canRun(d: Device, action: String): Boolean = Features.ofAction(action).let { it == null || Features.isOn(it) } && when (action) {
         Actions.WAKE -> d.canWake && !d.online
         Actions.POWER_SAVER -> d.online && Actions.POWER_SAVER_ON in d.actions
         Actions.GAMING -> d.online && Actions.GAMING_ON in d.actions

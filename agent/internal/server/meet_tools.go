@@ -102,6 +102,9 @@ func (s *Server) meetToolAuth(h http.HandlerFunc) http.Handler {
 			writeErr(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
+		if !s.featureRoute(w, r) { // Meetings turned off (PROTOCOL 48.5)
+			return
+		}
 		h(w, r)
 	})
 }

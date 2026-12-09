@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import dev.orbit.app.BuildConfig
 import dev.orbit.app.R
+import dev.orbit.shared.Features
 import dev.orbit.shared.SettingsSearch
 import kotlinx.coroutines.delay
 
@@ -47,12 +48,20 @@ object SettingsCats {
     const val AGENT_CALLS = "agent-calls"
     const val CONN = "connections"
     const val ABOUT = "about"
+    /** The Features page: at the top of the list, in Simple and Advanced (drawn there, not as a category row). */
+    const val FEATURES = "features"
+    /** Turn Orbit off: the panel at the very top of the list (drawn there, not as a category row). */
+    const val ORBIT_OFF = "orbit-off"
+    /** The two at the top of the list, drawn by the list itself: in [ALL] so search finds them. */
+    val TOP = setOf(ORBIT_OFF, FEATURES)
 
     /** Headings in order, by what people come to do; "" and "end" have none (About sits apart at the end). */
     val GROUPS = listOf("", "Privacy & security", "Devices", "Notifications & calls", "Features", "Advanced", "end")
 
     // Ids are deep links too ("modules", "labs"…), so an id keeps its meaning when its label changes.
     val ALL = listOf(
+        SettingsCat(ORBIT_OFF, "Turn Orbit off", R.drawable.ic_power, "", "power stop everything"),
+        SettingsCat(FEATURES, "Features", R.drawable.ic_sparkles, "", "switches"),
         SettingsCat(GENERAL, "General", R.drawable.ic_phone, "", "this phone device name battery background widget"),
         SettingsCat(LOOK, "Appearance", R.drawable.ic_show, "", "look theme colour color dark light"),
         SettingsCat(LOCK, "Lock Orbit", R.drawable.ic_lock, "Privacy & security", "security app lock pin fingerprint"),
@@ -74,13 +83,39 @@ object SettingsCats {
 
     /** [id]: the item's stable key, its how-to in howto.json "phone" (HowToIndexTest checks both ways). */
     private fun item(id: String, cat: String, label: String, words: String = "", anchor: String? = null, simple: Boolean = false) =
-        SettingsSearch.Item(cat, label, words, anchor, simple, id)
+        SettingsSearch.Item(cat, label, words, anchor, simple, id, FEATURE_OF[id])
+
+    /**
+     * The settings each feature hides when it is off (Features; FeatureTable.kt). Kept beside the index so a new row
+     * is tagged where it is added; FeatureTableTest checks every id here is indexed and every feature is known.
+     */
+    private val FEATURE_OF: Map<String, String> = mapOf(
+        Features.CALLS to listOf("m-calls", "share-calls", "pause-on-call"),
+        Features.NOTIFICATIONS to listOf("m-notifs", "send-notifs", "otp", "replies", "excluded"),
+        Features.OTHER_NOTIFICATIONS to listOf("other-notifs", "popups-inorbit", "popups-apps", "notif-list"),
+        Features.REMOTE to listOf("m-remote"),
+        Features.SCREEN to listOf("screen-view"),
+        Features.ALERTS to listOf("low-battery", "full-battery", "left-behind", "left-try"),
+        Features.MEDIA to listOf("y-media", "other-media"),
+        Features.SYNC to listOf("y-dnd", "home-wifi"),
+        Features.CALENDAR to listOf("calendar"),
+        Features.CLIPBOARD to listOf("clip-sync"),
+        Features.SCREENSHOTS to listOf("shots-send", "shots-receive", "photos"),
+        Features.PHONE_MIC to listOf("always-allowed"),
+        Features.AGENTS to listOf("full-screen-calls", "priority-calls", "try-call", "try-priority"),
+    ).flatMap { (f, ids) -> ids.map { it to f } }.toMap()
+
+    /** The index ids each feature hides (for FeatureTableTest and the report). */
+    fun featureItems(): Map<String, List<String>> = FEATURE_OF.entries.groupBy({ it.value }, { it.key })
 
     /**
      * Every setting the search finds; the label (or anchor) is the title of the row it scrolls to. `simple = true` is
      * the one flag behind Settings' Simple view: what someone needs in their first week (SettingsView.kt).
      */
     val ITEMS = listOf(
+        // Never a feature's: found whatever is off (FeatureTableTest).
+        item("orbit-off", ORBIT_OFF, "Turn Orbit off", "turn on power pause stop everything flight airplane quiet", simple = true),
+        item("features", FEATURES, "Features", "turn on off switch calls notifications remote screen clipboard screenshots files find media alerts focus sync calendar notes agents", simple = true),
         item("name", GENERAL, "Name", "rename phone", simple = true),
         item("report", GENERAL, "Share battery and network", "report state"),
         item("wifi-name", GENERAL, "Show Wi-Fi name", "ssid wifi location"),
@@ -157,30 +192,52 @@ object SettingsCats {
         else -> ALIASES[anchor]
     }
 
+    /** Whether index item [i] shows: its feature isn't off ([off] = FeatureTable.offIds). */
+    fun itemOn(i: SettingsSearch.Item, off: Set<String>): Boolean = i.feature == null || i.feature !in off
+
+    /** A category shows unless every one of its settings belongs to a feature that is off (Calendar with Calendar off). */
+    fun catShown(cat: String, off: Set<String> = emptySet()): Boolean {
+        val all = ITEMS.filter { it.cat == cat }
+        return all.isEmpty() || all.any { itemOn(it, off) }
+    }
+
     /** Simple lists a category only when it has a Simple row (Connections and Calendar have none). */
-    fun hasSimple(cat: String): Boolean = ITEMS.any { it.cat == cat && it.simple }
+    fun hasSimple(cat: String, off: Set<String> = emptySet()): Boolean = ITEMS.any { it.cat == cat && it.simple && itemOn(it, off) }
 
     /** The rows of [cat] only Advanced shows: "3 more in Advanced". */
-    fun advancedCount(cat: String): Int = ITEMS.count { it.cat == cat && !it.simple }
+    fun advancedCount(cat: String, off: Set<String> = emptySet()): Int = ITEMS.count { it.cat == cat && !it.simple && itemOn(it, off) }
 
     /**
      * Whether the row titled [title] in [cat] shows in Simple: when a Simple setting is named or anchored there. A
      * row the index doesn't list (a permission under its switch, a hint) belongs to its neighbour and always shows.
      */
     fun simpleRow(cat: String, title: String): Boolean {
-        val named = ITEMS.filter { it.cat == cat && (it.label.equals(title, true) || it.target.equals(title, true)) }
+        val named = named(cat, title)
         return named.isEmpty() || named.any { it.simple }
     }
 
+    /** Whether the row titled [title] in [cat] is hidden by Features: everything named or anchored there is off. */
+    fun featureOff(cat: String, title: String, off: Set<String>): Boolean {
+        if (off.isEmpty()) return false
+        val named = named(cat, title)
+        return named.isNotEmpty() && named.none { itemOn(it, off) }
+    }
+
+    private fun named(cat: String, title: String) =
+        ITEMS.filter { it.cat == cat && (it.label.equals(title, true) || it.target.equals(title, true)) }
+
     /** Whether a jump to [cat] (at the row titled [row]) opens in Advanced: Simple has nothing there, or hides that row. */
-    fun needsAdvanced(cat: String, row: String?): Boolean = !hasSimple(cat) || (row != null && !simpleRow(cat, row))
+    fun needsAdvanced(cat: String, row: String?): Boolean = cat != FEATURES && (!hasSimple(cat) || (row != null && !simpleRow(cat, row)))
 
     /**
-     * The settings of [cat] that show now ([simple]: only the Simple ones), each with its how-to from [texts], in index
-     * order: Settings' "How to" card (HowToCard.kt). A setting without a how-to is left out (HowToIndexTest forbids it).
+     * The settings of [cat] that show now ([simple]: only the Simple ones; none of a feature that is [off]), each with
+     * its how-to from [texts], in index order: Settings' "How to" card (HowToCard.kt). A setting without a how-to is
+     * left out (HowToIndexTest forbids it).
      */
-    fun howToRows(cat: String, simple: Boolean, texts: Map<String, dev.orbit.shared.HowToText>): List<Pair<SettingsSearch.Item, dev.orbit.shared.HowToText>> =
-        ITEMS.filter { it.cat == cat && (!simple || it.simple) }.mapNotNull { i -> texts[i.id]?.let { i to it } }
+    fun howToRows(
+        cat: String, simple: Boolean, texts: Map<String, dev.orbit.shared.HowToText>, off: Set<String> = emptySet(),
+    ): List<Pair<SettingsSearch.Item, dev.orbit.shared.HowToText>> =
+        ITEMS.filter { it.cat == cat && (!simple || it.simple) && itemOn(it, off) }.mapNotNull { i -> texts[i.id]?.let { i to it } }
 
     fun search(query: String): List<Pair<SettingsCat, List<SettingsSearch.Item>>> =
         SettingsSearch.search(query, ALL.map { it.search }, ITEMS).mapNotNull { h -> cat(h.cat.id)?.let { it to h.items } }

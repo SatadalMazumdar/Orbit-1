@@ -82,12 +82,14 @@ object MessageHandler {
      * PC, even when it equals a paired PC's id (a phone may pick any id at pairing).
      */
     suspend fun handle(context: Context, msgs: List<Msg>, via: AgentEntry? = null, direct: Boolean = false) {
-        if (msgs.isEmpty()) return
+        // Turn Orbit off, and a feature turned off in Features: their messages are dropped unread.
+        val kept = dev.orbit.shared.Features.received(dev.orbit.shared.OrbitOff.received(msgs))
+        if (kept.isEmpty()) return
         val app = context.applicationContext
         val selfId = OrbitRepository.get(app).settings.phoneId()
         // Calls first (V3-API 4: answer is never delayed — not even by a file in the same batch); then `pc_shot`
         // announcements, so their `share` file is recognised whatever the order (PROTOCOL 31.1); order kept otherwise.
-        for (m in Msgs.withinCaps(msgs).sortedBy { if (it.type == Msgs.CALL_ACTION || it.type == Msgs.CALL) 0 else if (it.type == Msgs.PC_SHOT || it.type == Msgs.PHONE_SHOT) 1 else 2 }) {
+        for (m in Msgs.withinCaps(kept).sortedBy { if (it.type == Msgs.CALL_ACTION || it.type == Msgs.CALL) 0 else if (it.type == Msgs.PC_SHOT || it.type == Msgs.PHONE_SHOT) 1 else 2 }) {
             if (!markSeen(app, m.id) || m.from == selfId) continue
             runCatching { handleOne(app, m, selfId, via, direct) }
         }
@@ -98,6 +100,7 @@ object MessageHandler {
      * trust gate below is skipped the second time.
      */
     private suspend fun handleOne(ctx: Context, m: Msg, selfId: String, via: AgentEntry?, direct: Boolean, allowed: Boolean = false) {
+        if (dev.orbit.shared.OrbitOff.off) return
         val s = OrbitRepository.get(ctx).settings.snapshot()
         // PROTOCOL 19: `from` is set by the agents. Only paired PCs are trusted for the sensitive types below;
         // names shown to the user come from this phone's pairing list when the sender is a paired PC.
@@ -226,6 +229,8 @@ object MessageHandler {
             }
             Msgs.SHARE -> {
                 val b = m.bodyAs<ShareBody>() ?: return
+                // Features: links and text need Files; a file goes to Screenshots when a PC's screenshot claims it.
+                if (b.kind != Msgs.SHARE_FILE && !dev.orbit.shared.Features.shareKept(shot = false)) return
                 when (b.kind) {
                     Msgs.SHARE_URL -> b.url?.trim()?.takeIf { Msgs.isWebUrl(it) }?.let { url ->
                         // Never opened automatically: the notification names the host; tapping opens a browser.
@@ -245,7 +250,7 @@ object MessageHandler {
                         quiet(ctx, "share:${m.id}", "Text from $from", t, channel = Notifier.CH_RECEIVED, secret = secret)
                         Inbox.add(ctx, Inbox.Item(m.id, Inbox.TEXT, from, "Text", t, fromId = m.from))
                     }
-                    Msgs.SHARE_FILE -> if (!dev.orbit.app.medialink.PcShotSaver.claim(ctx, m, b, paired)) receiveFile(ctx, m, b, from, paired, direct)
+                    Msgs.SHARE_FILE -> if (!dev.orbit.app.medialink.PcShotSaver.claim(ctx, m, b, paired) && dev.orbit.shared.Features.shareKept(shot = false)) receiveFile(ctx, m, b, from, paired, direct)
                 }
             }
             // PROTOCOL 14/19: SMS and calls of this phone, calls of the other phone.

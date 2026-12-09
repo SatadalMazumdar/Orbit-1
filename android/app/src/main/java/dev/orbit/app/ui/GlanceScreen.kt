@@ -245,7 +245,7 @@ fun GlanceScreen(data: HomeData, cb: HomeCallbacks, radial: RadialState, banner:
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
                 UndoSnackbar(data.undo, cb.undo)
                 ToastHost(data.toast, Modifier.align(Alignment.CenterHorizontally))
-                if (players.isNotEmpty()) FloatingPlayer(players, data.state.selfId, data.busy, cb.media)
+                if (players.isNotEmpty() && dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.MEDIA)) FloatingPlayer(players, data.state.selfId, data.busy, cb.media)
             }
             RadialMenuOverlay(radial, radial.device?.let { data.signals[it.id] }, cb.radialPick)
         }
@@ -275,8 +275,9 @@ private class HomeParts(
             HomeBlock.Shortcuts -> !g.noPcs || data.pins.isNotEmpty()
             HomeBlock.Devices -> g.loading || !g.noPcs || state.visible.any { !it.hidden && it.id != state.selfId }
             // Hidden when there are none: the bar's icon is there already.
-            HomeBlock.Agents -> !g.noPcs && g.inbox.isNotEmpty()
-            HomeBlock.Notes -> !g.noPcs
+            // Features: AI agents and Orbit Notes turned off leave Home.
+            HomeBlock.Agents -> !g.noPcs && g.inbox.isNotEmpty() && dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.AGENTS)
+            HomeBlock.Notes -> !g.noPcs && dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.NOTES)
         }
     }
 

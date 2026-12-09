@@ -92,6 +92,9 @@ type Config struct {
 	// elevated screen helper (PROTOCOL 48.4, Windows). The helper is set up once with the user's consent.
 	ScreenAdmin bool `json:"screenAdmin,omitempty"`
 	// --- end PROTOCOL 48 ---
+	// FeaturesOff: the features turned off on this PC that have no switch of their own (PROTOCOL 48.5,
+	// server/features.go); absent = all on, as before. Never synced.
+	FeaturesOff []string `json:"featuresOff,omitempty"`
 	// Onboarded: setup (the dashboard's first-run pages) was finished on this PC. Kept here, not in the browser, so
 	// every Orbit window and browser on this PC knows (boot JSON "onboarded", PUT /api/config).
 	Onboarded bool `json:"onboarded,omitempty"`
@@ -100,19 +103,21 @@ type Config struct {
 // Privacy is privacy mode and the pause (PROTOCOL 48). Privacy mode keeps personal content off this PC's screen and
 // out of its event stream: phone notifications, texts, codes and clipboard previews don't pop up or reach the
 // dashboard while it's on. A pause turns Orbit off for a while: nothing pops up, rings or syncs, and paired devices
-// can't control this PC or reach it.
+// can't control this PC or reach it. Off is the pause with no end ("Turn Orbit off", PROTOCOL 48.2): it lasts over a
+// restart until the user turns Orbit on again, and wins over pausedUntil.
 type Privacy struct {
 	On          bool       `json:"on,omitempty"`          // turned on by hand: stays on until turned off
 	AutoOff     bool       `json:"autoOff,omitempty"`     // don't turn on by itself while this screen is shared (default: it does)
 	PausedUntil *time.Time `json:"pausedUntil,omitempty"` // Orbit is paused until then (nil = not paused)
+	Off         bool       `json:"off,omitempty"`         // Orbit is off until turned on (no end)
 }
 
 // MaxPause is the longest pause.
 const MaxPause = 24 * time.Hour
 
-// Paused reports whether Orbit is paused at now.
+// Paused reports whether Orbit is paused at now: off until turned on, or paused until a time still ahead.
 func (p Privacy) Paused(now time.Time) bool {
-	return p.PausedUntil != nil && now.Before(*p.PausedUntil)
+	return p.Off || p.PausedUntil != nil && now.Before(*p.PausedUntil)
 }
 
 // AgentCalls: what AI agents may do to reach the user by phone (docs/NOTES.md 6). Calls are on by default and ring

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
   // Home header: this PC, how many devices are online, search, notifications, help (Quick start / What's new /
-  // Tour), settings. Under it, a slim line while Orbit is paused (with Resume) or Privacy mode is on.
+  // Tour), settings. Under it, a slim line while Orbit is off (with Turn Orbit on), paused (with Resume) or Privacy mode is on.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
@@ -12,7 +12,7 @@
   import { agents, waitingCount } from '../lib/agentmsg.svelte'; // docs/NOTES.md 6
   import { openGuide, openSheet, ui } from '../lib/ui.svelte';
   import { clock, privacyLine } from '../lib/privacy';
-  import { loadPrivacy, priv, resume } from '../lib/privacy.svelte'; // Privacy mode and Pause Orbit
+  import { loadPrivacy, priv, resume, turnOn } from '../lib/privacy.svelte'; // Privacy mode and Pause Orbit
 
   onMount(() => { loadPrivacy(); });
 
@@ -59,7 +59,10 @@
   <button type="button" class="ib press" onclick={() => openSheet('settings')} aria-label="Settings" title="Settings"><Icon name="settings" /></button>
 </header>
 {#if help && helpBtn}<Menu anchor={helpBtn} items={helpItems} onclose={() => (help = false)} />{/if}
-{#if priv.v?.paused}
+{#if priv.v?.off}
+  <p class="banner pz" role="status"><Icon name="power" size={14} /><span class="grow">Orbit is off</span>
+    <button type="button" class="link" disabled={priv.busy} onclick={turnOn}>Turn Orbit on</button></p>
+{:else if priv.v?.paused}
   {@const until = clock(priv.v.pausedUntil)}
   <p class="banner pz" role="status"><Icon name="pause" size={14} /><span class="grow">Orbit is paused{until ? ` until ${until}` : ''}</span>
     <button type="button" class="link" disabled={priv.busy} onclick={resume}>Resume</button></p>

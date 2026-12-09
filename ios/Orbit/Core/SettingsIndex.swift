@@ -10,14 +10,19 @@ enum SettingsIndex {
         let section: String
         let label: String
         let simple: Bool
+        /// The Features switch it belongs to (features.json id), or nil: off hides it.
+        var feature: String? = nil
     }
 
     static let items: [Item] = [
+        // The first rows of Settings (OrbitPower.swift); never a feature's.
+        Item(id: "orbit-off", section: "power", label: "Turn Orbit off", simple: true),
+        Item(id: "features", section: "features", label: "Features", simple: true),
         Item(id: "paired-pcs", section: "pcs", label: "Paired PCs", simple: true),
         Item(id: "home-look", section: "home", label: "Home look", simple: true),
         Item(id: "home-network", section: "connections", label: "Home network", simple: false),
         Item(id: "permissions", section: "privacy", label: "Permissions and privacy", simple: true),
-        Item(id: "push", section: "push", label: "Notifications while closed", simple: true),
+        Item(id: "push", section: "push", label: "Notifications while closed", simple: true, feature: "push"),
         Item(id: "name", section: "phone", label: "Name", simple: true),
         Item(id: "orbit-id", section: "phone", label: "Orbit ID", simple: false),
         Item(id: "version", section: "phone", label: "Version", simple: true),
@@ -26,8 +31,9 @@ enum SettingsIndex {
         Item(id: "privacy-page", section: "about", label: "Privacy", simple: true),
     ]
 
-    /// The settings of `section` showing now: in Simple only the Simple ones, in Advanced all, in index order.
-    static func shown(_ section: String, advanced: Bool) -> [Item] {
-        items.filter { $0.section == section && (advanced || $0.simple) }
+    /// The settings of `section` showing now: in Simple only the Simple ones, in Advanced all, in index order; none of
+    /// a feature that is `off` (Features).
+    static func shown(_ section: String, advanced: Bool, off: Set<String> = []) -> [Item] {
+        items.filter { $0.section == section && (advanced || $0.simple) && !($0.feature.map(off.contains) ?? false) }
     }
 }

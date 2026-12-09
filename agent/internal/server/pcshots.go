@@ -402,6 +402,9 @@ func (s *Server) queueShotToPC(d config.Device, name string, data []byte, mime s
 // status (0: not reached) and, unless 200, what went wrong.
 func (s *Server) postShotTo(ctx context.Context, d config.Device, name string, data []byte, mime string) (int, string) {
 	label := cleanLabel(d.Name, 32)
+	if s.isOff() { // Orbit off (PROTOCOL 48.2): nothing goes out
+		return 0, s.pausedWord()
+	}
 	dev, found := s.reg.Device(d.ID)
 	if !found || !dev.Agent || dev.Host == "" {
 		return 0, "Couldn't reach " + label

@@ -157,6 +157,8 @@ struct AgentClient {
     }
 
     func request(_ method: String, _ path: String, body: Data?) throws -> URLRequest {
+        // Turn Orbit off (OrbitOff.swift): the one gate. Every request to a PC is built here, so nothing leaves.
+        guard OrbitOff.allows() else { throw APIError(message: OrbitOff.message, kind: .unreachable) }
         guard let url = url(path) else {
             throw APIError(message: pin == nil ? "That isn't a Tailscale address." : "That isn't a home network address.", kind: .badAddress)
         }

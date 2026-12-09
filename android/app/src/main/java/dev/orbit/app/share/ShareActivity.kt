@@ -85,6 +85,16 @@ class ShareActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (dev.orbit.shared.OrbitOff.off) { // Turn Orbit off: the share target says so and sends nothing
+            android.widget.Toast.makeText(this, "${dev.orbit.shared.OrbitOff.MESSAGE}. Turn it on in Orbit to send.", android.widget.Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        if (!dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.FILES)) { // Features: Files and sending off
+            android.widget.Toast.makeText(this, "Files and sending is turned off in Features.", android.widget.Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         val payload = parse(intent)
         if (payload == null) {
             android.widget.Toast.makeText(this, "Nothing Orbit can send", android.widget.Toast.LENGTH_SHORT).show()

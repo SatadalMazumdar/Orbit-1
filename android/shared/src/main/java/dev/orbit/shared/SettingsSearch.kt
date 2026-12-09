@@ -14,10 +14,11 @@ object SettingsSearch {
      * A setting the search finds. [anchor] = the title of the row to scroll to and tint (default: [label]). [simple] =
      * Settings' Simple view shows it too (otherwise only Advanced); search finds every setting either way. [id] = its
      * stable key (kebab-case, kept when the label changes): the phone's how-to (howto.json "phone") is keyed by it.
+     * [feature] = the Features switch it belongs to (features.json id), or null: off hides it everywhere.
      */
     data class Item(
         val cat: String, val label: String, val words: String = "", val anchor: String? = null, val simple: Boolean = false,
-        val id: String = "",
+        val id: String = "", val feature: String? = null,
     ) {
         val target: String get() = anchor ?: label
     }

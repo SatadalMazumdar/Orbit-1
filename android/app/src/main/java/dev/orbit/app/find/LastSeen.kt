@@ -397,6 +397,7 @@ object LeftBehindWatch {
 /** Fixes of the left-behind watch (LeftBehindWatch). Not exported: only Android's location service, through Orbit's own PendingIntent. */
 class LeftBehindWatchReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (dev.orbit.shared.OrbitOff.off) return // Turn Orbit off: does nothing
         val id = LeftBehindWatch.idOf(intent) ?: return
         val fix: android.location.Location? = if (Build.VERSION.SDK_INT >= 33) {
             intent.getParcelableExtra(LocationManager.KEY_LOCATION_CHANGED, android.location.Location::class.java)
@@ -455,6 +456,7 @@ class LeftBehindWatchEnd(context: Context, params: WorkerParameters) : Worker(co
 class LeftBehindResume(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val ctx = applicationContext
+        if (dev.orbit.shared.OrbitOff.off) return Result.success() // Turn Orbit off: Turn on resumes nothing stale
         if (!OrbitService.hearsNetworkChanges) LastSeen.resumeWatches(ctx)
         else if (LastSeen.anyWaiting(ctx)) schedule(ctx)
         return Result.success()
@@ -475,6 +477,7 @@ class LeftBehindResume(context: Context, params: WorkerParameters) : CoroutineWo
 class LeftBehindWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val ctx = applicationContext
+        if (dev.orbit.shared.OrbitOff.off || !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.ALERTS)) return Result.success() // Turn Orbit off, alerts off: no left-behind checks
         val id = inputData.getString(KEY_ID) ?: return Result.success()
         val until = inputData.getLong(KEY_UNTIL, 0L)
         if (LastSeen.evaluate(ctx, id) != LastSeen.Verdict.WAIT) LeftBehindWatch.remove(ctx, id) // decided
@@ -505,6 +508,7 @@ class LeftBehindWorker(context: Context, params: WorkerParameters) : CoroutineWo
 /** ACL_CONNECTED / ACL_DISCONNECTED of bonded devices (manifest receiver; both are exempt from implicit-broadcast limits). */
 class BluetoothReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (dev.orbit.shared.OrbitOff.off) return // Turn Orbit off: does nothing
         val connected = when (intent.action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> true
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> false

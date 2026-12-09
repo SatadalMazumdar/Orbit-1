@@ -1,5 +1,9 @@
 {
  "pc": {
+  "features": {
+   "how": "Turns off what you don’t use: it’s hidden and stops running, its settings kept.",
+   "eg": "Turn off Find my devices: Ring leaves Home and Quick search. Turn it back on."
+  },
   "name": {
    "how": "How {here} is named on your phones and other devices.",
    "eg": "Type a new name and press Enter: your phone shows it."
@@ -680,6 +684,17 @@
   }
  },
  "phone": {
+  "orbit-off": {
+   "how": "Stops everything on {here}: nothing syncs, shows or rings until you turn it on.",
+   "eg": "Turn it off before a flight; turn it on and everything catches up."
+  },
+  "features": {
+   "how": "Turn off what you don’t use on {here}: it stops, asks for nothing and hides.",
+   "eg": "Turn off Calendar if you never use it: its settings go away too.",
+   "ios": {
+    "eg": "Turn off Orbit Notes if you never use them: they leave Home too."
+   }
+  },
   "name": {
    "how": "The name your PCs and other phones show for {here}.",
    "eg": "Tap Name, type “My phone” and save: your PC’s Home shows the new name.",

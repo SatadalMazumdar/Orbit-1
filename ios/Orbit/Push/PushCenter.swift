@@ -227,7 +227,8 @@ final class PushCenter: NSObject, ObservableObject, UNUserNotificationCenterDele
 
     /// While Orbit is open its own inbox shows what PCs send; a push still shows, and a ring plays.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        // Turn Orbit off: a push that still arrives (its relay didn't hear the unregister) shows nothing while open.
+        OrbitOff.isOff ? [] : [.banner, .list, .sound]
     }
 
     /// An answer button or Reply: the answer goes to the PC that asked (iOS keeps Orbit running until it is sent).

@@ -462,10 +462,14 @@ func newMCPOrbit(dir string) *mcpOrbit {
 type quietAnswer struct {
 	Quiet bool      `json:"quiet"`
 	Until time.Time `json:"until"`
+	Off   bool      `json:"off"` // Orbit is off on that PC until the user turns it on (PROTOCOL 48.2)
 }
 
 // why is the reason in a few words: "Quiet hours until 07:00", or the agent is muted.
 func (q quietAnswer) why() string {
+	if q.Off {
+		return "Orbit is off on the user's PC until they turn it on"
+	}
 	if q.Until.IsZero() {
 		return "The user muted this agent in Orbit"
 	}
@@ -481,6 +485,8 @@ func (q quietAnswer) line(kept string) string {
 	switch {
 	case !q.Quiet:
 		return ""
+	case q.Off:
+		return q.why() + ": " + kept + ", the user will see it then."
 	case q.Until.IsZero():
 		return q.why() + ": " + kept + ", nothing was shown."
 	}

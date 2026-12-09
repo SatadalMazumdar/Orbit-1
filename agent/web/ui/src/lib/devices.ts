@@ -137,7 +137,8 @@ export const ago = (iso: unknown, at = Date.now()) => (at - Date.parse(String(is
 export const hostLabel = (host: Partial<Device> | null | undefined, selfId: string, here = 'this PC') =>
   (host ? (isSelf(host, selfId) ? here : nameOf(host)) : '');
 
-// metaLine: one short line under the name. "Home · 18 ms", "Ethernet", "Charging · 64%", "Seen 2 h ago",
+// metaLine: one short line under the name. "Home · 18 ms", "Ethernet", "Charging · 64%", "Seen 2 h ago", "Off"
+// (Orbit was turned off there, PROTOCOL 11.1: offline, not an error),
 // "With Pixel 8", "Last connected 10:42 · this PC". Untrusted strings only reach text nodes; lookups go through own().
 export function metaLine(d: Device, at = Date.now(), hostName = ''): string {
   if (isAcc(d)) {
@@ -149,6 +150,7 @@ export function metaLine(d: Device, at = Date.now(), hostName = ''): string {
     return hostName ? `With ${hostName}` : 'Connected';
   }
   if (!d.online) {
+    if (d.off === true) return 'Off';
     const r = d.lastSeen ? ago(d.lastSeen, at) : '';
     return r ? `Seen ${r}` : unpaired(d) ? 'Not paired' : 'Offline';
   }

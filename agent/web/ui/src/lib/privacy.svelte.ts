@@ -2,11 +2,13 @@
 // Live Privacy mode and Pause Orbit state (lib/privacy.ts), shared by Settings, the Home header, the Home shortcut
 // and the palette. One GET for the first paint, then the event stream's "privacy" events (store.svelte.ts hands
 // them over). Must not import store.svelte.ts (it imports this).
-import { api } from './api';
+import { api, type ApiError } from './api';
 import { hoursLabel, normPrivacy, type PrivacyView } from './privacy';
 import { toast } from './ui.svelte';
 
-export const priv = $state({ v: null as PrivacyView | null, busy: false });
+// ask: the question turning Orbit off raised during a meeting (PUT /api/pause answers 409 with "meeting"), shown
+// where Pause is until answered.
+export const priv = $state({ v: null as PrivacyView | null, busy: false, ask: '' });
 
 // onPrivacyEvent: one stream event (store.svelte.ts handle()). "hello" may carry it as "privacy".
 export function onPrivacyEvent(type: string, data: unknown) {
@@ -41,3 +43,22 @@ export const setPrivacyAuto = (auto: boolean) =>
   send('/api/privacy', 'PUT', { auto }, () => (auto ? 'Privacy mode turns on when you share your screen' : 'Privacy mode won’t turn on by itself'));
 export const pause = (hours: number) => send('/api/pause', 'PUT', { hours }, () => `Orbit paused for ${hoursLabel(hours)}`);
 export const resume = () => send('/api/pause', 'DELETE', undefined, () => 'Orbit is back on');
+
+// turnOff: "Turn Orbit off" (until turned on). During a meeting the agent asks first: the question waits in priv.ask
+// and turnOff(true) stops the meeting too. Answers whether Orbit is off now.
+export async function turnOff(stop = false): Promise<boolean> {
+  if (priv.busy) return false;
+  priv.busy = true;
+  try {
+    const v = normPrivacy(await api('/api/pause', { method: 'PUT', body: stop ? { off: true, stop: true } : { off: true } }));
+    if (v) priv.v = v;
+    priv.ask = '';
+    toast('Orbit is off');
+    return true;
+  } catch (e) {
+    if ((e as ApiError).status === 409) priv.ask = (e as Error).message;
+    else toast((e as Error).message, { error: true });
+    return false;
+  } finally { priv.busy = false; }
+}
+export const turnOn = () => send('/api/pause', 'DELETE', undefined, () => 'Orbit is on');

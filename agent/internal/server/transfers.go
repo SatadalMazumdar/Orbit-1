@@ -332,6 +332,9 @@ func (s *Server) forwardNow(d model.Device, m model.Msg) error {
 	if d.Host == "" {
 		return errors.New("not reachable")
 	}
+	if s.isOff() { // Orbit off (PROTOCOL 48.2): nothing goes out; the queue keeps it until Orbit is on
+		return errors.New(s.pausedWord())
+	}
 	port := cmp.Or(d.Port, model.DefaultPort)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

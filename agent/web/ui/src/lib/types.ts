@@ -15,6 +15,7 @@ export type Trust = 'full' | 'control' | 'ask' | 'custom';
 
 export interface Device {
   id: string; name?: string; kind?: string; os?: string; source?: string; agent?: boolean; online?: boolean;
+  off?: boolean; // Orbit was turned off there (PROTOCOL 11.1)
   lastSeen?: string; host?: string; dns?: string; port?: number; battery?: Battery; network?: Network;
   parentId?: string; connected?: boolean; lastConnected?: string; location?: Location;
   wake?: { mac?: string; broadcast?: string }; actions?: string[]; customActions?: { id: string; label: string; output?: boolean }[];
@@ -94,6 +95,7 @@ export interface Config {
   lan?: { enabled?: boolean; port?: number; networks?: string[]; anyNetwork?: boolean; full?: boolean; labels?: Record<string, string> };
   labs?: { screen?: boolean; iosPush?: boolean }; modules?: Partial<Modules>; lock?: { mode?: string }; lanPrompt?: boolean;
   island?: Partial<Island>; sync?: Partial<SyncFlags> & { at?: string };
+  offFeatures?: string[]; paused?: boolean; orbitOff?: boolean; // features turned off, Orbit paused or off (PROTOCOL 48.3, 48.5)
   [k: string]: unknown;
 }
 

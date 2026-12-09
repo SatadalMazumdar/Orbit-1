@@ -38,6 +38,7 @@
   import { byId, conn, devices, extra, live, loadDevices, mods, selfId, startLive, stopLive } from './lib/store.svelte';
   import { applyTheme, sysAccent, themeOf, watchSystemAccent } from './lib/theme.svelte'; // PROTOCOL 34
   import { closeDevice, closeSheet, guide, markDone, openDevice, openGuide, openPalette, openSheet, runUndo, setOnboarded, ui } from './lib/ui.svelte';
+  import { featureOn } from './lib/features.svelte'; // Settings → Features
 
   const dev = $derived(ui.device ? byId(ui.device) : ui.wide ? devices().find((d) => isSelf(d, selfId())) : undefined);
   const overlay = $derived(!!ui.sheet || ui.palette || ui.notifs || agents.inbox || agents.queue.length > 0);
@@ -280,7 +281,7 @@
   {#if agents.queue.length && !session.popout}<AgentPage />{/if}<!-- full-page agent messages, over everything -->
 {/if}
 {#if !lnch}
-  <LeftBehind /><!-- PROTOCOL 32 -->
+  {#if featureOn('alerts')}<LeftBehind />{/if}<!-- PROTOCOL 32; Settings → Features -->
   <Toast />
 {/if}
 

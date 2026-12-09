@@ -14,11 +14,12 @@ import { parseCommand } from './core';
 import { contactQuery, delayHint, palItems, type Contact, type PalCtx, type PalItem } from './palette';
 import { callQuery, normIntent, saidHint, saidItems, withSaid, type IntentAnswer } from './intent'; // plain sentences (PROTOCOL 49.11)
 import { host } from './session.svelte';
-import { callAct, defaultPhone, devices, extra, loadDevices, media, mods, openLatestShot, run, runScene, selfId, sendClip, takeShot } from './store.svelte';
+import { callAct, defaultPhone, devices, extra, live, loadDevices, media, mods, openLatestShot, run, runScene, selfId, sendClip, takeShot } from './store.svelte';
 import { rollForward, timerTitle } from './timers'; // --- timers/focus (PROTOCOL 25) ---
 import { startTimer, stopTimer, tf, toggleFocus } from './timers.svelte';
 import { cancelLeave, lv, startLeave } from './leave.svelte'; // leave prep
-import { loadPrivacy, pause, priv, resume, togglePrivacy } from './privacy.svelte'; // Privacy mode and Pause Orbit
+import { loadPrivacy, pause, priv, resume, togglePrivacy, turnOff, turnOn } from './privacy.svelte';
+import { offOf, palFeature } from './features'; // Settings → Features (PROTOCOL 48.5) // Privacy mode and Pause Orbit
 import { PAUSE_HOURS, hoursLabel, pausedText } from './privacy';
 import { toggleGaming } from './shortcuts.svelte'; // gaming mode (PROTOCOL 18.1)
 import { canMirror, gamingText, pkgLabel } from './devices';
@@ -87,7 +88,9 @@ export class PaletteState {
 
   // The settings and screens the palette finds ("pair", "permissions", "triggers"…), opened by the host.
   settings = $derived.by(() => {
-    const open = this.h.sheet, self = devices().find((d) => d.id === selfId());
+    const open = this.h.sheet, self = devices().find((d) => d.id === selfId()), off = offOf(live.config);
+    // Turn Orbit off: during a meeting the agent asks first, and Settings shows the question (Pause row)
+    const offAsk = async () => { if (!(await turnOff()) && priv.ask) open('settings', 'pause'); };
     return [
       { label: 'Pair a device', icon: 'qr', words: 'pair phone tablet pc add new code qr', run: () => open('settings', 'pair') },
       { label: 'Settings', icon: 'settings', words: 'settings preferences options config', run: () => open('settings') },
@@ -96,11 +99,11 @@ export class PaletteState {
       { label: 'Calls and notifications settings', icon: 'bell', words: 'modules calls notifications remote enable pop ups', run: () => open('settings', 'modules') },
       { label: 'Lock Orbit', icon: 'lock', words: 'lock orbit app lock pin hello touch id password', run: () => open('settings', 'lock') },
       { label: 'Edit shortcuts', icon: 'edit', words: 'shortcuts scenes quick buttons pin', run: () => open('shortcuts') },
-      { label: 'Notes', icon: 'note', words: 'notes vault notebook obsidian markdown files share database databases inbox journal', run: () => open('notes') }, // docs/NOTES.md
+      { feat: 'notes', label: 'Notes', icon: 'note', words: 'notes vault notebook obsidian markdown files share database databases inbox journal', run: () => open('notes') }, // docs/NOTES.md
       // the Ask Claude chat (PROTOCOL 49.14), where voice and Ask Claude exist
-      ...(host.os !== 'linux' ? [{ label: 'Ask Claude chat', icon: 'message', words: 'claude chat conversation reply continue session ask resume terminal', run: () => open('claude') }] : []),
-      ...claudePalRows(), // the Ask Claude shortcuts' actions (PROTOCOL 49.16): the island shows what happened
-      { label: 'Agent inbox', icon: 'sparkles', words: 'agent agents inbox messages questions reports alerts ask claude codex ai answer', run: () => { agents.inbox = true; } }, // docs/NOTES.md 6
+      ...(host.os !== 'linux' ? [{ feat: 'claude', label: 'Ask Claude chat', icon: 'message', words: 'claude chat conversation reply continue session ask resume terminal', run: () => open('claude') }] : []),
+      ...claudePalRows().map((r) => ({ ...r, feat: 'claude' })), // the Ask Claude shortcuts' actions (PROTOCOL 49.16): the island shows what happened
+      { feat: 'agents', label: 'Agent inbox', icon: 'sparkles', words: 'agent agents inbox messages questions reports alerts ask claude codex ai answer', run: () => { agents.inbox = true; } }, // docs/NOTES.md 6
       ...(import.meta.env?.DEV ? [ // dev mock only (mock/agentmsg.ts): a new message arrives a moment later
         { label: 'Mock: an agent asks a question', icon: 'help', words: 'mock dev agent question ask incoming', run: () => { post('/api/dev/agentmsg', { kind: 'question' }).catch(() => {}); } },
         { label: 'Mock: an agent calls me (urgent)', icon: 'call', words: 'mock dev agent urgent call me alert incoming', run: () => { post('/api/dev/agentmsg', { kind: 'urgent' }).catch(() => {}); } },
@@ -111,23 +114,28 @@ export class PaletteState {
       // Privacy mode and Pause Orbit (lib/privacy.svelte.ts), where the agent has them
       ...(priv.v ? [
         { label: priv.v.on ? 'Turn off privacy mode' : 'Turn on privacy mode', icon: 'hide', words: 'privacy mode private hide notifications screen share sharing presenting', run: togglePrivacy },
-        ...(priv.v.paused
-          ? [{ label: `Resume Orbit · ${pausedText(priv.v)}`, icon: 'play', words: 'resume unpause pause orbit back on', run: resume }]
-          : PAUSE_HOURS.map((h) => ({ label: `Pause Orbit for ${hoursLabel(h)}`, icon: 'pause', words: `pause orbit off break stop ${h} hours hour`, run: () => pause(h) }))),
+        ...(priv.v.off
+          ? [{ label: 'Turn Orbit on', icon: 'power', words: 'turn orbit on back resume start enable unpause', run: turnOn }]
+          : priv.v.paused
+          ? [{ label: `Resume Orbit · ${pausedText(priv.v)}`, icon: 'play', words: 'resume unpause pause orbit back on', run: resume },
+            { label: 'Turn Orbit off', icon: 'power', words: 'turn orbit off stop disable quit until i turn it on', run: () => offAsk() }]
+          : [...PAUSE_HOURS.map((h) => ({ label: `Pause Orbit for ${hoursLabel(h)}`, icon: 'pause', words: `pause orbit off break stop ${h} hours hour`, run: () => pause(h) })),
+            { label: 'Turn Orbit off', icon: 'power', words: 'turn orbit off stop disable quit until i turn it on', run: () => offAsk() }]),
       ] : []),
       // gaming mode on this PC (PROTOCOL 18.1), where the agent has it
       ...(gamingText(self) ? [{ label: self?.gaming ? (self.gamingUntil ? 'Turn off gaming mode' : 'Gaming mode settings') : 'Turn on gaming mode for 3 hours', icon: 'gamepad', words: 'gaming mode game play quiet agents calls', run: toggleGaming }] : []),
       // a meeting (PROTOCOL 49.8): the answer, or why there's none, shows on the island
-      ...(host.os !== 'linux' ? [{ label: 'Answer that', icon: 'message', words: 'meeting answer reply suggest what should i say help me answer claude', run: () => post('/api/voice/meeting/answer').catch(() => {}) }] : []),
+      ...(host.os !== 'linux' ? [{ feat: 'meetings', label: 'Answer that', icon: 'message', words: 'meeting answer reply suggest what should i say help me answer claude', run: () => post('/api/voice/meeting/answer').catch(() => {}) }] : []),
       // the meeting shortcuts' actions (PROTOCOL 49.10): the island shows what happened
       ...(host.os !== 'linux' ? [
-        { label: 'Start or end listening to a meeting', icon: 'mic', words: 'meeting start stop end listen listening follow transcript', run: () => toggleMeet(false).catch(() => {}) },
-        { label: 'Start or stop recording the meeting', icon: 'film', words: 'meeting record recording start stop save notetaker', run: () => toggleMeet(true).catch(() => {}) },
+        { feat: 'meetings', label: 'Start or end listening to a meeting', icon: 'mic', words: 'meeting start stop end listen listening follow transcript', run: () => toggleMeet(false).catch(() => {}) },
+        { feat: 'meetings', label: 'Start or stop recording the meeting', icon: 'film', words: 'meeting record recording start stop save notetaker', run: () => toggleMeet(true).catch(() => {}) },
       ] : []),
-      { label: 'Smart triggers', icon: 'sparkles', words: 'triggers rules automation automate when leave home battery bedtime', run: () => open('rules') }, // PROTOCOL 26
-      { label: 'Extensions', icon: 'puzzle', words: 'extensions extension plugins add-ons apps connect token', run: () => open('settings', 'extensions') },
+      { feat: 'automation', label: 'Smart triggers', icon: 'sparkles', words: 'triggers rules automation automate when leave home battery bedtime', run: () => open('rules') }, // PROTOCOL 26
+      { feat: 'extensions', label: 'Extensions', icon: 'puzzle', words: 'extensions extension plugins add-ons apps connect token', run: () => open('settings', 'extensions') },
       { label: 'Refresh devices', icon: 'refresh', words: 'refresh reload rescan', run: () => loadDevices(true) },
-    ];
+      { label: 'Features', icon: 'toggle', words: 'features turn on off enable disable switch', run: () => open('settings', 'features') }, // PROTOCOL 48.5
+    ].filter((r: { feat?: string }) => !r.feat || !off.has(r.feat)); // Settings → Features: nothing of a feature that is off
   });
   phone = $derived(mods().calls ? defaultPhone() : null);
 
@@ -166,7 +174,7 @@ export class PaletteState {
     // extensions' commands run right here (the agent sends them on): the launcher waits for the answer
     ext: { commands: paletteCommands(xs.list), run: (x) => runCommand(x.ext, x.id) }, // EXTENSIONS 8
   });
-  base: PalItem[] = $derived(palItems(this.q, this.ctx, mods().screen && mods().remote, mods().screen));
+  base: PalItem[] = $derived(palItems(this.q, this.ctx, mods().screen && mods().remote, mods().screen).filter((i) => !offOf(live.config).has(palFeature(i.id))));
   // plain sentences (PROTOCOL 49.11): the agent's answer while it's for the query in the field
   saidNow = $derived(this.said && this.said.q === this.q.trim() ? this.said : null);
   saidRows: PalItem[] = $derived(saidItems(this.saidNow, this.ctx, {

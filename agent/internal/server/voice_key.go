@@ -150,7 +150,7 @@ func (v *voiceState) keyWhyNot() string {
 	v.mu.Unlock()
 	switch {
 	case v.s.paused():
-		return "Orbit is paused"
+		return v.s.pausedWord()
 	case v.gameRest():
 		return "Gaming mode: voice is off"
 	case training:

@@ -20,11 +20,13 @@ struct HomeView: View {
 
     /// The opening motion plays once per app start, not on every return to Home.
     private static var settled = false
+    @State private var askOff = false
 
     var body: some View {
         let layout = HomePrefs.read(layoutJSON)
         NavigationStack(path: $path) {
-            page(layout)
+            // Turn Orbit off: Home says so, with Turn on; Settings stays one tap away in the bar.
+            Group { if store.orbitOff { OrbitOffView() } else { page(layout) } }
                 .navigationTitle("Home")
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: DeviceRoute.self) { DevicePage(id: $0.id) }
@@ -49,6 +51,11 @@ struct HomeView: View {
                 }
                 .fullScreenCover(isPresented: Binding(get: { store.inbox.ringingFrom != nil }, set: { if !$0 { store.stopRinging() } })) {
                     RingView()
+                }
+                .confirmationDialog(OrbitOffText.ask, isPresented: $askOff, titleVisibility: .visible) {
+                    Button(OrbitOffText.turnOff, role: .destructive) { Task { await store.turnOrbitOff() } }
+                } message: {
+                    Text(OrbitOffText.askLine)
                 }
                 .confirmationDialog(confirmScene.map { "Run \($0.scene.name)?" } ?? "",
                                     isPresented: Binding(get: { confirmScene != nil }, set: { if !$0 { confirmScene = nil } }),
@@ -81,12 +88,18 @@ struct HomeView: View {
                 .accessibilityLabel("Settings")
             Button { showCustomise = true } label: { Image(systemName: "square.grid.2x2") }
                 .accessibilityLabel("Customise Home")
+            // Turn Orbit off: always on Home, one tap and a question away.
+            if !store.orbitOff {
+                Button { askOff = true } label: { Image(systemName: "power") }
+                    .accessibilityLabel("Turn Orbit off")
+            }
         }
         // The greeting is Home's title; the bar says nothing (the back button of a device page still says "Home").
         ToolbarItem(placement: .principal) { Text("").accessibilityHidden(true) }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if !store.agents.isEmpty {
+            if !store.agents.isEmpty && !store.orbitOff {
                 let unread = unreadCount
+                if Features.isOn("agents") {
                 Button { path.append(HomeRoute.agents) } label: {
                     Image(systemName: "sparkles")
                         .overlay(alignment: .topTrailing) {
@@ -96,10 +109,16 @@ struct HomeView: View {
                         }
                 }
                 .accessibilityLabel(unread == 0 ? "Agent messages" : unread == 1 ? "Agent messages, 1 unread" : "Agent messages, \(unread) unread")
-                Button { path.append(HomeRoute.notes) } label: { Image(systemName: "note.text") }
-                    .accessibilityLabel("Notes")
-                Button { showSend = true } label: { Image(systemName: "paperplane") }
-                    .accessibilityLabel("Send to your PCs")
+                }
+                // Features: Orbit Notes and Files and sending turned off take their buttons away.
+                if Features.isOn("notes") {
+                    Button { path.append(HomeRoute.notes) } label: { Image(systemName: "note.text") }
+                        .accessibilityLabel("Notes")
+                }
+                if Features.isOn("files") {
+                    Button { showSend = true } label: { Image(systemName: "paperplane") }
+                        .accessibilityLabel("Send to your PCs")
+                }
             }
             Button { showPair = true } label: { Image(systemName: "plus") }
                 .accessibilityLabel("Pair a PC")
@@ -185,8 +204,8 @@ struct HomeView: View {
             case .shortcuts: return !store.scenes.isEmpty
             case .devices: return loading || !noPCs || store.devices.contains { !($0.hidden ?? false) }
             // Hidden when there are none: the bar's icon is there already.
-            case .agents: return !noPCs && !store.agentItems.isEmpty
-            case .notes: return !noPCs
+            case .agents: return !noPCs && !store.agentItems.isEmpty && Features.isOn("agents")
+            case .notes: return !noPCs && Features.isOn("notes")
             }
         }
     }

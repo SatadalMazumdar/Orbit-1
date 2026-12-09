@@ -607,6 +607,8 @@ class OrbitApi(
         method: String, path: String, auth: Boolean, readTimeoutMs: Int, headers: Map<String, String>, keepAlive: Boolean,
         write: ((HttpURLConnection) -> Unit)?, read: (HttpURLConnection) -> T,
     ): Pair<ApiResult<T>, Retry.Failure?> = coroutineScope {
+        // Turn Orbit off: the one gate every request to a paired device passes (nothing is sent while off).
+        if (!OrbitOff.allows(coroutineContext)) return@coroutineScope ApiResult.Err(0, OrbitOff.MESSAGE) to null
         val started = System.nanoTime()
         // Re-checked on every request: a MagicDNS name must still resolve only to allowed (tailnet…) addresses.
         val addr = Tailnet.resolve(host, allow, link.lookup ?: InetAddress::getAllByName)?.first()

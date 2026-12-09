@@ -25,10 +25,14 @@ import androidx.compose.ui.unit.dp
 // flags `simple` (SettingsCats.ITEMS); Advanced draws everything. A row hides by its title, looked up in that one index,
 // so there is no second list to keep: SettingsIndexTest fails when a hidden title isn't indexed, or an Advanced
 // setting isn't hidden in Simple. Hiding never changes a value: a setting turned on in Advanced keeps working.
+// A feature turned off in Features hides its rows the same way, in both views (SettingsCats.featureOff).
 
-/** What a category page draws: [simple] hides the rows [SettingsCats.simpleRow] doesn't keep. */
+/**
+ * What a category page draws: [simple] hides the rows [SettingsCats.simpleRow] doesn't keep; [off] = the features
+ * turned off (FeatureTable.offIds), whose rows hide in both views, through the same lookup.
+ */
 @Immutable
-data class SettingsView(val cat: String, val simple: Boolean)
+data class SettingsView(val cat: String, val simple: Boolean, val off: Set<String> = emptySet())
 
 /** Set on a Settings category page only; elsewhere (onboarding, other screens) every row shows. */
 val LocalSettingsView = compositionLocalOf<SettingsView?> { null }
@@ -40,6 +44,7 @@ val LocalSettingsView = compositionLocalOf<SettingsView?> { null }
 @Composable
 fun settingShown(vararg titles: String, attention: Boolean = false): Boolean {
     val v = LocalSettingsView.current ?: return true
+    if (titles.isNotEmpty() && titles.all { SettingsCats.featureOff(v.cat, it, v.off) }) return false
     return !v.simple || attention || titles.any { SettingsCats.simpleRow(v.cat, it) }
 }
 

@@ -25,7 +25,7 @@
   import AgentSettings from './AgentSettings.svelte'; // AI agents (docs/NOTES.md 6)
   import PhoneAppSettings from './PhoneAppSettings.svelte'; // where phone apps open (PROTOCOL 24)
   import { PAUSE_HOURS, hoursLabel, pausedText, privacyLine } from '../lib/privacy';
-  import { loadPrivacy, pause, priv, resume, setPrivacy, setPrivacyAuto } from '../lib/privacy.svelte'; // Privacy mode, Pause Orbit
+  import { loadPrivacy, pause, priv, resume, setPrivacy, setPrivacyAuto, turnOff, turnOn } from '../lib/privacy.svelte'; // Privacy mode, Pause Orbit
   import { api, enc, post, type ApiError } from '../lib/api';
   import { lockModeOf } from '../lib/boot';
   import { normCode, validNewPin } from '../lib/core';
@@ -40,14 +40,16 @@
   import { openDrill, openGuide, openSheet, reduced, toast, ui } from '../lib/ui.svelte';
   import type { Config, Device, Paired } from '../lib/types';
   import { PALETTES, applyTheme, paletteColor, sysAccent, themeOf, type ThemeMode } from '../lib/theme.svelte'; // PROTOCOL 34
-  import { CATS, DEFAULT_CAT, GROUPS, catOf, labelled, lanPCCode, reflowText, searchSettings, settingsItems, trustedWith, withoutNetwork } from '../lib/settings';
+  import { CATS, DEFAULT_CAT, GROUPS, catOf, catOff, itemOff, labelled, offAnchors, lanPCCode, reflowText, searchSettings, settingsItems, trustedWith, withoutNetwork } from '../lib/settings';
   import { MAX_POPUP_APPS, popupsOf, type Popups } from '../lib/popups'; // PROTOCOL 33
   import LauncherOpens from './LauncherOpens.svelte'; // the shortcut opens voice (PROTOCOL 49.20)
   import { MAX_ALLOW_APPS, filterApps, focusPrefsOf, meetingOf, normFocusApps, type FocusApp, type FocusPrefs } from '../lib/timers'; // --- meeting reminders + focus (PROTOCOL 25) ---
   import { HIDE, VIEW_PREF, applyView, inAdvanced, landsInAdvanced, simpleAnchors, simpleCat, viewOf, type SettingsView } from '../lib/simpleview';
   import { pref, setPref } from '../lib/prefs';
   import { xs } from '../lib/extensions.svelte';
-  import { howTo } from '../lib/howto'; // how to use each setting, with an example (lib/shared/howto.json)
+  import { howTo } from '../lib/howto';
+  import FeaturesSettings from './FeaturesSettings.svelte'; // Settings → Features (PROTOCOL 48.5)
+  import { feats, offNow } from '../lib/features.svelte'; // how to use each setting, with an example (lib/shared/howto.json)
 
   let cfg = $state<Config | null>(null), cfgErr = $state('');
   let conn = $state<any>(null), hidden = $state<Device[] | null>(null), shell = $state<any>(null);
@@ -308,12 +310,14 @@
   const indexed = $derived(new Set(items.map((i) => i.anchor || '')));
   // a category with nothing Simple is still listed in Simple while it needs attention
   const needs = (id: string) => (id === 'conn' && !!(conn?.lan?.prompt || live.config.lanPrompt)) || (id === 'extensions' && xs.pending.length > 0);
-  const listed = (id: string) => !simple || simpleCat(id, items) || needs(id) || id === cat;
+  // features turned off (Settings → Features): their rows hide in both views, a section of nothing else isn't listed
+  const off = $derived(offNow());
+  const listed = (id: string) => id === cat || !catOff(id, items, off) && (!simple || simpleCat(id, items) || needs(id));
   // applyNow marks the open category's rows for the view; Simple's "N more in Advanced" counts the index's rows it hid
   function applyNow() {
     const pb = pane?.querySelector<HTMLElement>('.pb');
     if (!pb) return;
-    more = [...applyView(pb, simple ? simpleSet : null).hidden].filter((a) => indexed.has(a)).length;
+    more = [...applyView(pb, simple ? simpleSet : null, offAnchors(items, offNow())).hidden].filter((a) => indexed.has(a)).length;
     const ks = [...pb.querySelectorAll<HTMLElement>('[id^="s-"]')].filter((e) => !e.closest(`[${HIDE}]`)).map((e) => e.id.slice(2))
       .filter((k, i, a) => a.indexOf(k) === i && indexed.has(k) && howTo(k, host));
     if (ks.join() !== learnKeys.join()) learnKeys = ks;
@@ -352,6 +356,8 @@
   }
 
   function go(id: string, anchor = '') {
+    const it = anchor ? items.find((i) => i.anchor === anchor) : undefined;
+    if (it && itemOff(it, off)) { id = 'features'; anchor = `feature-${it.feat}`; } // a row of a feature that is off: its switch
     const from = cat;
     if (simple && landsInAdvanced(anchor || id, items)) visit = true;
     cat = id;
@@ -378,12 +384,13 @@
   function first(e: KeyboardEvent) { // Enter in the search opens the first match
     if (e.key !== 'Enter' || !found.length) return;
     e.preventDefault();
-    const h = found[0];
-    go(h.cat.id, h.items[0]?.anchor || '');
+    const h = found[0], it = h.items[0];
+    if (it && itemOff(it, off)) go('features', `feature-${it.feat}`);
+    else go(h.cat.id, it?.anchor || '');
   }
   function navVal(id: string) { // the narrow list shows a few current values, like a phone's settings
     if (id === 'paired') return !pairedState.list ? '' : pairedState.list.length ? String(pairedState.list.length) : 'None';
-    if (id === 'privacy') return !priv.v ? '' : priv.v.paused ? 'Paused' : priv.v.on ? 'On' : 'Off';
+    if (id === 'privacy') return !priv.v ? '' : priv.v.off ? 'Orbit is off' : priv.v.paused ? 'Paused' : priv.v.on ? 'On' : 'Off';
     if (id === 'lock') return !cfg ? '' : lockMode === 'pin' ? 'PIN' : lockMode === 'hello' ? host.helloShort : 'Off';
     if (id === 'look') return th.mode === 'system' ? 'System' : th.mode === 'dark' ? 'Dark' : 'Light';
     if (id === 'about') return session.boot?.version || '';
@@ -409,12 +416,14 @@
     const w = () => { wide = mq.matches; };
     mq.addEventListener('change', w);
     addEventListener('keydown', onKey, true);
-    return () => { mq.removeEventListener('change', w); removeEventListener('keydown', onKey, true); clearTimeout(flashT); };
+    return () => { mq.removeEventListener('change', w); removeEventListener('keydown', onKey, true); clearTimeout(flashT); feats.reveal = ''; };
   });
   // A deep link, also while Settings is open (the palette's "Permissions" over Settings).
   $effect(() => {
     const to = ui.sheetArg;
     untrack(() => {
+      const it = items.find((i) => i.anchor === to);
+      if (it && itemOff(it, off)) { cat = 'features'; setTimeout(() => go('features', `feature-${it.feat}`), 120); return; }
       const c = catOf(to, items);
       if (!c) return;
       if (simple && landsInAdvanced(to, items)) visit = true; // a link to a row Simple hides opens Advanced for this visit
@@ -464,7 +473,11 @@
                 {@render navItem(h.cat.id, h.cat.label, h.cat.icon, simple && !simpleCat(h.cat.id, items))}
                 {#each h.items as it, i (i)}
                   {@const h = howTo(it.anchor || it.cat, host)}
+                  {#if itemOff(it, off)}<!-- its feature is off: the row is hidden, so the result opens the feature's switch -->
+                    <button type="button" class="ni sub press" onclick={() => go('features', `feature-${it.feat}`)}><span class="grow">{it.label}</span><small class="adv">Turned off in Features</small></button>
+                  {:else}
                   <button type="button" class="ni sub press" onclick={() => go(it.cat, it.anchor || '')}><span class="grow">{it.label}{#if h}<small class="how">{h.how}</small>{/if}</span>{#if simple && inAdvanced(it, items)}<small class="adv">Advanced</small>{/if}</button>
+                  {/if}
                 {/each}
               {/each}
             </div>
@@ -500,7 +513,8 @@
         {#if cfgErr}<p class="err" role="alert">{cfgErr}</p>{/if}
         {#key shown}
           <div class="pb" in:fade={{ duration: ms(140) }}>
-            {#if shown === 'general'}{@render general()}
+            {#if shown === 'features'}<FeaturesSettings open={(a) => go(catOf(a, items) || shown, a)} />
+            {:else if shown === 'general'}{@render general()}
             {:else if shown === 'look'}{@render look()}
             {:else if shown === 'privacy'}{@render privacy()}
             {:else if shown === 'lock'}{@render lock()}
@@ -623,17 +637,27 @@
     </div>
     <h3 class="label">Pause</h3>
     <div class="group">
-      <div class="row pz" id="s-pause"><Icon name="pause" /><span class="grow">{v.paused ? pausedText(v) : 'Pause Orbit'}
-        <small>Turns Orbit off for a while: no notifications, calls or sync.</small>
-        <small>Paired devices can’t reach or control {host.here} until it’s back.</small></span>
-        {#if v.paused}
+      <div class="row pz" id="s-pause"><Icon name={v.off ? 'power' : 'pause'} /><span class="grow">{v.paused ? pausedText(v) : 'Pause Orbit'}
+        {#if v.off}<small>Nothing reaches or leaves {host.here}, and the microphone is free. This dashboard and Quick search still work.</small>
+        <small>Stays off after a restart, until you turn it on.</small>
+        {:else}<small>Turns Orbit off for a while: no notifications, calls or sync.</small>
+        <small>Paired devices can’t reach or control {host.here} until it’s back.</small>{/if}</span>
+        {#if v.off}
+          <button type="button" class="btn sm primary press" disabled={priv.busy} onclick={turnOn}>Turn Orbit on</button>
+        {:else if v.paused}
           <button type="button" class="btn sm primary press" disabled={priv.busy} onclick={resume}>Resume</button>
         {:else}
           <div class="seg" role="group" aria-label="Pause Orbit for">
             {#each PAUSE_HOURS as h (h)}<button type="button" disabled={priv.busy} onclick={() => pause(h)}>{hoursLabel(h)}</button>{/each}
+            <button type="button" disabled={priv.busy} onclick={() => turnOff()}>Until I turn it on</button>
           </div>
         {/if}
       </div>
+      {#if priv.ask}
+        <div class="row" role="alertdialog" aria-label="Turn Orbit off"><Icon name="alert" /><span class="grow">{priv.ask}</span>
+          <button type="button" class="btn sm press" disabled={priv.busy} onclick={() => (priv.ask = '')}>Cancel</button>
+          <button type="button" class="btn sm primary press" disabled={priv.busy} onclick={() => turnOff(true)}>Stop it and turn Orbit off</button></div>
+      {/if}
     </div>
   {:else if privTried}
     <p class="hint lead">Privacy mode and Pause didn’t load. Close Settings and open it again to retry.</p>

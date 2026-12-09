@@ -73,7 +73,8 @@ class OrbitWidget : GlanceAppWidget() {
             val prefs = currentState<Preferences>() // read first: every update() then recomposes this scope
             val ids by settings.widgetDeviceIds.collectAsState(initialIds)
             val st = OrbitRepository.cachedState(context)
-            Content(st, st.widgetDevices(ids), Feedback.from(prefs, now()))
+            if (dev.orbit.shared.OrbitOff.off) OrbitOffWidget() // Turn Orbit off: says so instead of acting
+            else Content(st, st.widgetDevices(ids), Feedback.from(prefs, now()))
         }
     }
 
@@ -188,6 +189,14 @@ private fun DeviceRow(st: OrbitState, d: Device, fb: Feedback, ring: Dp, compact
                 contentAlignment = Alignment.Center,
             ) { Glyph(icon, tint, 18.dp, description = "${DeviceUi.label(d, primary)} ${d.name}") }
         }
+    }
+}
+
+/** Every Orbit widget while Orbit is off: one line; a tap opens Orbit (Home has Turn on). */
+@Composable
+internal fun OrbitOffWidget() {
+    Box(GlanceModifier.fillMaxSize().widgetBackground().padding(10.dp).clickable(openApp()), contentAlignment = Alignment.CenterStart) {
+        Text(dev.orbit.shared.OrbitOff.MESSAGE, style = W.style(W.muted, 12), maxLines = 2)
     }
 }
 

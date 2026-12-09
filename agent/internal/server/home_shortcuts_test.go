@@ -47,7 +47,7 @@ func TestHomeShortcuts(t *testing.T) {
 			t.Fatalf("saved[%d] = %+v, want %+v", i, hs[i], want[i])
 		}
 	}
-	islandShortcutsSet(islandShortcuts(hs))
+	islandShortcutsSet(islandShortcuts(hs, func(string) bool { return true }))
 	if len(got) != 3 || got[2].ID != "act:dev1:shutdown" || !got[2].Hold {
 		t.Fatalf("island got %+v", got)
 	}
@@ -56,6 +56,13 @@ func TestHomeShortcuts(t *testing.T) {
 	}
 	if err := f.srv.RunHomeShortcut("scene:missing"); err == nil {
 		t.Fatal("ran a missing scene")
+	}
+	// a shortcut of a feature that is off (Settings → Features: screen sharing is labs.screen) doesn't run
+	if err := f.srv.RunHomeShortcut("screen:dev1"); err == nil || !strings.Contains(err.Error(), "Settings → Features") {
+		t.Fatalf("screen shortcut with screen sharing off: %v", err)
+	}
+	if _, err := f.cfg.Update(func(c *config.Config) error { c.Labs.Screen = true; return nil }); err != nil {
+		t.Fatal(err)
 	}
 	if err := f.srv.RunHomeShortcut("screen:dev1"); err != nil {
 		t.Fatalf("screen shortcut: %v", err)

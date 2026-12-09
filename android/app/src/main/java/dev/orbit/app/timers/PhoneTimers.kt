@@ -91,6 +91,7 @@ object PhoneTimers {
 
     /** The phase-end alarm ([TimerReceiver]). */
     fun onAlarm(context: Context, intent: Intent) {
+        if (dev.orbit.shared.OrbitOff.off || !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.FOCUS)) return // Turn Orbit off, Focus off: no "Time's up"
         restore(intent)
         refresh(context.applicationContext)
     }

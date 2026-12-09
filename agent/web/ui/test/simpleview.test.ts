@@ -4,7 +4,8 @@
 import { describe, expect, test } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { ANCHOR_CAT, CATS, WIN_ONLY, catOf, searchSettings, settingsItems, type SettingsItem } from '../src/lib/settings';
+import { ANCHOR_CAT, CATS, WIN_ONLY, catOf, catOff, itemOff, offAnchors, searchSettings, settingsItems, type SettingsItem } from '../src/lib/settings';
+import { FEATURES, featuresHere } from '../src/lib/features';
 import { FIRST, HIDE, applyView, inAdvanced, landsInAdvanced, simpleAnchors, simpleCat, viewOf, VIEW_PREF, type ViewEl } from '../src/lib/simpleview';
 import { CLAUDE_KEY_ACTIONS } from '../src/lib/claudekeys';
 import { DICT_ROLES } from '../src/lib/dictate';
@@ -27,15 +28,16 @@ function renderTree(): string[] {
 // the "s-<anchor>" element ids those files render; {r} / {a} in an id are the values its {#each} runs over
 const EACH: Record<string, string[]> = {
   's-voice-dictate-{r}': DICT_ROLES, 's-voice-claude-key-{a}': CLAUDE_KEY_ACTIONS, 's-voice-meeting-key-{a}': ['meeting', 'record'],
+  's-feature-{f.id}': featuresHere('windows').map((f) => f.id), // Settings → Features, a row per feature here
 };
 function pageIds(): Map<string, string> {
   const ids = new Map<string, string>();
   for (const f of renderTree()) {
-    for (const m of readFileSync(f, 'utf8').matchAll(/(?:id|hoursId|pauseId)=["']s-([a-z][a-z0-9-]*(?:\{\w\})?)["']|'s-([a-z][a-z0-9-]*)'\)\}/g)) {
+    for (const m of readFileSync(f, 'utf8').matchAll(/(?:id|hoursId|pauseId)=["']s-([a-z][a-z0-9-]*(?:\{[\w.]+\})?)["']|'s-([a-z][a-z0-9-]*)'\)\}/g)) {
       const id = m[1] || m[2];
       const each = EACH[`s-${id}`];
       if (id.includes('{') && !each) throw new Error(`${f}: no values for s-${id}`);
-      for (const x of each ? each.map((v) => id.replace(/\{\w\}/, v)) : [id]) ids.set(x, f.split('/src/')[1]);
+      for (const x of each ? each.map((v) => id.replace(/\{[\w.]+\}/, v)) : [id]) ids.set(x, f.split('/src/')[1]);
     }
   }
   return ids;
@@ -73,13 +75,16 @@ describe('what is Simple', () => {
   }));
   test('counts per section', () => {
     expect(per(win)).toEqual({
-      general: '4/5', look: '2/2', privacy: '2/4', lock: '1/1', perms: '2/2', pair: '1/3', paired: '1/2', screen: '1/3',
+      features: '27/27', general: '4/5', look: '2/2', privacy: '2/4', lock: '1/1', perms: '2/2', pair: '1/3', paired: '1/2', screen: '1/3',
       modules: '3/8', focus: '1/2', island: '3/18', sync: '0/3', leave: '0/3', clips: '3/5', notes: '1/3', ai: '2/15',
       conn: '0/7', integrations: '8/58', extensions: '0/1', labs: '0/1', about: '3/7',
     });
   });
   test('about 35 rows in all, and each big feature can still be turned on', () => {
-    expect(simpleAnchors(win).size).toBeLessThanOrEqual(40);
+    // the Features page is Simple and apart: a row per feature, which is how a feature comes back
+    expect(simpleAnchors(win.filter((i) => i.cat !== 'features')).size).toBeLessThanOrEqual(40);
+    for (const f of featuresHere('windows')) expect(simpleAnchors(win).has(`feature-${f.id}`), f.id).toBe(true);
+    for (const f of featuresHere('darwin')) expect(simpleAnchors(mac).has(`feature-${f.id}`), f.id).toBe(true);
     for (const a of ['m-calls', 'm-notifs', 'screen-view', 'i-media', 'clip-history', 'pcshots', 'shots', 'voice', 'voice-dictate', 'voice-record-on', 'n-ai', 'privacy-mode', 'pause', 'lock', 'pair', 'version', 'guide', 'setup'])
       expect(simpleAnchors(win).has(a), a).toBe(true);
   });
@@ -125,13 +130,13 @@ describe('deep links land', () => {
     return [...out].sort();
   };
   test('the callers are the ones checked here', () => {
-    expect(callers()).toEqual(['extensions', 'island', 'lock', 'modules', 'n-gaming-auto', 'pair', 'paired', 'perms', 'privacy', 'screen-view', 'voice-claude']);
+    expect(callers()).toEqual(['extensions', 'features', 'island', 'lock', 'modules', 'n-gaming-auto', 'pair', 'paired', 'pause', 'perms', 'privacy', 'screen-view', 'voice-claude']);
   });
   test('each opens its section, in Advanced when Simple would hide it', () => {
     const lands = Object.fromEntries(callers().map((to) => [to, `${catOf(to, win)}${landsInAdvanced(to, win) ? ' (Advanced)' : ''}`]));
     expect(lands).toEqual({
-      extensions: 'extensions (Advanced)', island: 'island', lock: 'lock', modules: 'modules', 'n-gaming-auto': 'ai (Advanced)', pair: 'pair',
-      paired: 'paired', perms: 'perms', privacy: 'privacy', 'screen-view': 'screen', 'voice-claude': 'integrations',
+      extensions: 'extensions (Advanced)', features: 'features', island: 'island', lock: 'lock', modules: 'modules', 'n-gaming-auto': 'ai (Advanced)', pair: 'pair',
+      paired: 'paired', pause: 'privacy', perms: 'perms', privacy: 'privacy', 'screen-view': 'screen', 'voice-claude': 'integrations',
     });
   });
   test('the other links and old aliases', () => {
@@ -249,5 +254,77 @@ describe('warnings show in Simple', () => {
     const files = Object.fromEntries(renderTree().map((f) => [f.split('/src/')[1], readFileSync(f, 'utf8')]));
     expect(files['components/AgentSettings.svelte']).toMatch(/id="s-n-link" data-attention=\{agentLink\.v\.pending/); // an agent asks to connect
     expect(files['components/VoiceSettings.svelte']).toMatch(/<small data-attention>\{v\.claude\.wsl\.notes\}/); // Claude can't read Orbit Notes
+  });
+});
+
+// Settings → Features (lib/features.ts): a feature that is off hides its rows in both views, by the index's feat.
+describe('features turned off', () => {
+  const ids = new Set(FEATURES.map((f) => f.id));
+  test('every feat in the index is a feature, and the Features page rows have none', () => {
+    expect(win.filter((i) => i.feat && !ids.has(i.feat)).map((i) => i.anchor)).toEqual([]);
+    expect(win.filter((i) => i.cat === 'features' && i.feat)).toEqual([]);
+  });
+  test('one anchor, one feature', () => {
+    for (const a of new Set(win.map((i) => i.anchor).filter(Boolean)))
+      expect(new Set(win.filter((i) => i.anchor === a).map((i) => i.feat || '')).size, a).toBe(1);
+  });
+  test('each feature with a setup row names a row of its own', () => {
+    for (const f of FEATURES) {
+      const rows = win.filter((i) => i.feat === f.id);
+      expect(rows.every((i) => !!i.anchor), f.id).toBe(true);
+    }
+  });
+  test('the rows of a feature that is off hide in Simple and in Advanced, and don’t count as more in Advanced', () => {
+    const a = row('voice'), b = row('voice-mic'), c = row('theme'), d = row('extra');
+    const p = page([group([a, b, c, d])]);
+    const off = new Set(['voice', 'voice-mic']);
+    let r = applyView(p, null, off);
+    expect([a.hidden, b.hidden, c.hidden, d.hidden]).toEqual([true, true, false, false]);
+    expect([...r.hidden]).toEqual([]);
+    expect(c.hasAttribute(FIRST)).toBe(true);
+    r = applyView(p, new Set(['voice', 'theme']), off);
+    expect([a.hidden, b.hidden, c.hidden, d.hidden]).toEqual([true, true, false, true]);
+    expect([...r.hidden]).toEqual(['extra']);
+  });
+  test('off wins over a warning', () => {
+    const a = row('voice', [], { role: 'alert' });
+    applyView(page([group([a])]), null, new Set(['voice']));
+    expect(a.hidden).toBe(true);
+  });
+  test('nothing off, nothing changes', () => {
+    const a = row('voice'), b = row('theme');
+    applyView(page([group([a, b])]), null);
+    expect([a.hidden, b.hidden, a.hasAttribute(FIRST)]).toEqual([false, false, false]);
+  });
+  test('offAnchors, itemOff and catOff read the index', () => {
+    const off = new Set(['voice', 'dictation', 'meetings', 'claude', 'downloads']);
+    const anchors = offAnchors(win, off);
+    expect(anchors.has('voice')).toBe(true);
+    expect(anchors.has('voice-dictate')).toBe(true);
+    expect(anchors.has('theme')).toBe(false);
+    expect(itemOff(win.find((i) => i.anchor === 'voice')!, off)).toBe(true);
+    expect(itemOff(win.find((i) => i.anchor === 'theme')!, off)).toBe(false);
+    expect(catOff('integrations', win, off)).toBe(true); // voice, dictation, meetings, Ask Claude, Downloads
+    expect(catOff('integrations', win, new Set(['voice']))).toBe(false);
+    expect(catOff('general', win, new Set(FEATURES.map((f) => f.id)))).toBe(false); // has rows of no feature
+    expect(catOff('features', win, new Set(FEATURES.map((f) => f.id)))).toBe(false); // the page never hides
+  });
+  test('search still finds a row that is off, to say it’s turned off in Features', () => {
+    const off = new Set(['island']);
+    const hits = searchSettings('island screen share', win).flatMap((h) => h.items);
+    expect(hits.map((i) => i.anchor)).toEqual(['i-share']);
+    expect(hits.map((i) => itemOff(i, off))).toEqual([true]);
+  });
+  test('search finds the Features page, in Simple', () => {
+    for (const q of ['features', 'turn off features', 'enable', 'disable']) {
+      const hit = searchSettings(q, win)[0];
+      expect(hit?.cat.id, q).toBe('features');
+      expect(hit.items.some((i) => i.label === 'Turn features on or off' && !inAdvanced(i, win)), q).toBe(true);
+    }
+    expect(searchSettings('downloads watcher', win)[0].items.map((i) => i.anchor)).toContain('feature-downloads');
+  });
+  test('the Features page lists this computer’s features, by the shared list', () => {
+    expect(win.filter((i) => i.cat === 'features' && i.anchor).map((i) => i.anchor)).toEqual(featuresHere('windows').map((f) => `feature-${f.id}`));
+    expect(mac.filter((i) => i.cat === 'features' && i.anchor).map((i) => i.anchor)).toEqual(featuresHere('darwin').map((f) => `feature-${f.id}`));
   });
 });

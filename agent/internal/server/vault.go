@@ -185,7 +185,11 @@ func noteWritten(w http.ResponseWriter, _ *http.Request, n vault.Note) {
 func (s *Server) vaultDev(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := s.authenticate(w, r, false)
-		if !ok {
+		if !ok || !s.featureRoute(w, r) { // Orbit Notes turned off (PROTOCOL 48.5)
+			return
+		}
+		if !p.Local && s.isOff() { // Orbit off (PROTOCOL 48.2): other devices get nothing
+			s.refusePaused(w)
 			return
 		}
 		if p.Can(auth.PermFiles) != auth.Allow {

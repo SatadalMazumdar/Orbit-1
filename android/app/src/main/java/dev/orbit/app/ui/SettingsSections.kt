@@ -293,11 +293,13 @@ fun AlertsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsData) {
     val tick = rememberResumeTick()
     val stuck = remember(tick, settings.leftBehindAll) { settings.leftBehindAll && LeftBehindHealth.issues(context).isNotEmpty() }
     Column {
+        IndexedRow("Low battery", "Fully charged") { // Features: Battery and left-behind hides these
         SettingRow("Low battery", "Any device at 15% or less",
             { vm.setLowBatteryAlerts(!settings.lowBatteryAlerts) }) { OrbitSwitch(settings.lowBatteryAlerts, vm::setLowBatteryAlerts) }
         Divider()
         SettingRow("Fully charged", "Any device at 100% while plugged in",
             { vm.setFullChargeAlerts(!settings.fullChargeAlerts) }) { OrbitSwitch(settings.fullChargeAlerts, vm::setFullChargeAlerts) }
+        }
         IndexedRow("Left-behind alerts", attention = stuck) {
         Divider()
         Text(
@@ -509,7 +511,10 @@ fun SyncSection(vm: MainViewModel, settings: SettingsData, label: Boolean = true
     val disclose = rememberDisclosureGate()
     Column {
         if (label) SectionLabel("Sync")
+        // Features: Media and Sync each hide their own rows here.
+        val media = settingShown("Sync media")
         Panel {
+            if (media) {
             SettingRow("Sync media", "Start playing on any device and the others pause",
                 { vm.setSyncMedia(!settings.syncMedia) }, icon = R.drawable.ic_play) { OrbitSwitch(settings.syncMedia, vm::setSyncMedia) }
             if (settings.syncMedia && !listener) {
@@ -517,7 +522,9 @@ fun SyncSection(vm: MainViewModel, settings: SettingsData, label: Boolean = true
                     TextBtn("Allow", { disclose.openNotificationAccess() })
                 }
             }
-            Divider()
+            }
+            IndexedRow("Sync Do Not Disturb") {
+            if (media) Divider()
             SettingRow("Sync Do Not Disturb", "Turn Do Not Disturb on or off anywhere and the others follow",
                 { vm.setSyncDnd(!settings.syncDnd) }, icon = R.drawable.ic_bell_off) { OrbitSwitch(settings.syncDnd, vm::setSyncDnd) }
             if (settings.syncDnd && !dndAccess) {
@@ -527,6 +534,7 @@ fun SyncSection(vm: MainViewModel, settings: SettingsData, label: Boolean = true
                             .onFailure { openAppInfo(context) }
                     })
                 }
+            }
             }
             Hint("Both switches are the same on all your PCs and phones.")
             IndexedRow("Show other devices' media") {

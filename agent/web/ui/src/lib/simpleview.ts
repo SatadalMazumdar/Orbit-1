@@ -55,9 +55,11 @@ export function attention(e: ViewEl): boolean {
 
 type Kid = { t: 'unit'; el: ViewEl; owner: string } | { t: 'group'; el: ViewEl; kids: Kid[] } | { t: 'head'; el: ViewEl };
 
-// applyView marks content for a view: simple = the Simple anchors, or null for Advanced (nothing hidden). Returns the
-// anchors it hid (the "N more in Advanced" count) and how many units of an anchor show.
-export function applyView(root: ViewEl, simple: Set<string> | null): { hidden: Set<string>; shown: number } {
+// applyView marks content for a view: simple = the Simple anchors, or null for Advanced (nothing hidden). off = the
+// anchors of features turned off in Settings → Features (lib/settings.ts offAnchors): they hide in both views, even
+// with something needing attention, and don't count as "more in Advanced". Returns the anchors Simple hid (the
+// "N more in Advanced" count) and how many units of an anchor show.
+export function applyView(root: ViewEl, simple: Set<string> | null, off: Set<string> = new Set()): { hidden: Set<string>; shown: number } {
   const units: Extract<Kid, { t: 'unit' }>[] = [];
   const read = (parent: ViewEl, parentOwner: string): Kid[] => {
     const kids: Kid[] = [];
@@ -73,7 +75,7 @@ export function applyView(root: ViewEl, simple: Set<string> | null): { hidden: S
   };
   const top = read(root, '');
   const attn = new Set(units.filter((u) => u.owner && attention(u.el)).map((u) => u.owner));
-  const on = (owner: string) => !simple || simple.has(owner) || attn.has(owner);
+  const on = (owner: string) => !off.has(owner) && (!simple || simple.has(owner) || attn.has(owner));
   const shown = units.filter((u) => u.owner && on(u.owner)).length;
   const hidden = new Set<string>();
   // mark hides or shows each kid and returns whether anything among them shows
@@ -83,9 +85,9 @@ export function applyView(root: ViewEl, simple: Set<string> | null): { hidden: S
     let first = true;
     kids.forEach((k, i) => {
       k.el.toggleAttribute(HIDE, !vis[i]);
-      k.el.toggleAttribute(FIRST, !!simple && vis[i] && first);
+      k.el.toggleAttribute(FIRST, (!!simple || off.size > 0) && vis[i] && first);
       if (vis[i]) first = false;
-      else { const a = k.t === 'unit' ? k.owner : anchorOf(k.el); if (a) hidden.add(a); }
+      else { const a = k.t === 'unit' ? k.owner : anchorOf(k.el); if (a && !off.has(a)) hidden.add(a); }
     });
     return !first;
   };

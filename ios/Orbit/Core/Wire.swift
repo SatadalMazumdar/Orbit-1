@@ -140,6 +140,8 @@ struct Report: Codable {
     var version: String
     var battery: Battery?
     var time: String
+    /// Turn Orbit off (PROTOCOL 11.1): true only in the one goodbye report sent while going off; never sent otherwise.
+    var off: Bool? = nil
 }
 
 /// Scenes (PROTOCOL 16): named lists of actions, merged from every online agent.

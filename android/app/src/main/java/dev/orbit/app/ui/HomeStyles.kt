@@ -102,7 +102,7 @@ internal fun HomeBar(unread: Int, showPlaces: Boolean, onCustomise: () -> Unit, 
         Spacer(Modifier.weight(1f))
         // Same screen as Settings → Appearance → Home.
         IconBtn(R.drawable.ic_layout, "Customise Home", onCustomise, tint = c.text)
-        if (showPlaces) {
+        if (showPlaces && dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.AGENTS)) {
             Box {
                 IconBtn(
                     R.drawable.ic_sparkles, if (unread == 0) "Agent messages" else if (unread == 1) "Agent messages, 1 unread" else "Agent messages, $unread unread",
@@ -115,8 +115,11 @@ internal fun HomeBar(unread: Int, showPlaces: Boolean, onCustomise: () -> Unit, 
                         .widthIn(min = 16.dp).padding(horizontal = 4.dp).clearAndSetSemantics {},
                 )
             }
-            IconBtn(R.drawable.ic_notes, "Notes", cb.notes, tint = c.text)
         }
+        // Features: Orbit Notes off takes its icon away.
+        if (showPlaces && dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.NOTES)) IconBtn(R.drawable.ic_notes, "Notes", cb.notes, tint = c.text)
+        // Turn Orbit off: always on Home, one tap and a question away.
+        IconBtn(R.drawable.ic_power, "Turn Orbit off", cb.turnOff, tint = c.text)
         IconBtn(R.drawable.ic_settings, "Settings", cb.settings, tint = c.text)
     }
 }

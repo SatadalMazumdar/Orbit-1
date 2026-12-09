@@ -87,7 +87,7 @@ fun ShortcutsRow(pins: List<QuickAction>, state: OrbitState, busy: Set<String>, 
     LazyRow(
         Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item(key = "focus") { FocusCell(ShortcutForm.Chip, busy, feedback, cb, Modifier) }
+        if (dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.FOCUS)) item(key = "focus") { FocusCell(ShortcutForm.Chip, busy, feedback, cb, Modifier) }
         items(items, key = { it.key }) { item -> ItemCell(ShortcutForm.Chip, item, busy, feedback, cb, Modifier) }
         item(key = "add") {
             val interaction = remember { MutableInteractionSource() }
@@ -114,9 +114,10 @@ internal fun ShortcutsBlock(
     val skin = LocalHomeSkin.current
     when (form) {
         ShortcutForm.Row -> Column(Modifier.panel()) {
-            FocusCell(form, busy, feedback, cb, Modifier.fillMaxWidth())
-            items.forEach { item ->
-                Box(Modifier.fillMaxWidth().padding(start = 50.dp).height(1.dp).background(c.line))
+            val focus = dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.FOCUS) // Features: Focus and timers off leaves no Focus cell
+            if (focus) FocusCell(form, busy, feedback, cb, Modifier.fillMaxWidth())
+            items.forEachIndexed { i, item ->
+                if (focus || i > 0) Box(Modifier.fillMaxWidth().padding(start = 50.dp).height(1.dp).background(c.line))
                 ItemCell(form, item, busy, feedback, cb, Modifier.fillMaxWidth())
             }
             Box(Modifier.fillMaxWidth().padding(start = 50.dp).height(1.dp).background(c.line))
@@ -131,7 +132,7 @@ internal fun ShortcutsBlock(
         }
         else -> {
             // Focus, the shortcuts, then "+" as the last tile.
-            val cells: List<ShortcutItem?> = listOf(null) + items + listOf(ADD)
+            val cells: List<ShortcutItem?> = (if (dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.FOCUS)) listOf(null) else emptyList()) + items + listOf(ADD)
             // One height for every tile (two lines of name at this font size), or square on a board.
             val tall = (52 + 34 * LocalDensity.current.fontScale).dp
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -198,7 +198,7 @@ func (s *Server) StartMediaIsland() (stop func()) {
 		}
 	}
 	s.cfg.Watch(func(old, new config.Config) {
-		if !reflect.DeepEqual(old.Island, new.Island) || old.Name != new.Name {
+		if !reflect.DeepEqual(old.Island, new.Island) || old.Name != new.Name || old.Privacy.Off != new.Privacy.Off {
 			poke()
 		}
 	})
@@ -278,6 +278,9 @@ func (s *Server) runMediaIsland(ctx context.Context, t *islandTracker, kick, hea
 	var devs []model.Device
 	for {
 		cfg := s.cfg.Get()
+		if cfg.Privacy.Off { // Orbit off (PROTOCOL 48.2): the island shows nothing, like island.media off
+			cfg.Island.Media = false
+		}
 		switch {
 		case cfg.Island.Media && sub == nil:
 			sub = s.events.subscribe(nil) // keeps the devices feed running (v3_devices.go) — public view
@@ -291,7 +294,7 @@ func (s *Server) runMediaIsland(ctx context.Context, t *islandTracker, kick, hea
 		prefs := islandPrefs(cfg.Island, now)
 		prefs.Meeting = s.inMeeting(now) // the call island folds sooner during a meeting (PROTOCOL 25.1)
 		islandPrefsSet(prefs)
-		islandShortcutsSet(islandShortcuts(cfg.HomeShortcuts))
+		islandShortcutsSet(islandShortcuts(cfg.HomeShortcuts, s.featureOn))
 		all := devs
 		if all == nil { // island.media off: the devices without the feed
 			all = s.reg.Snapshot(false)

@@ -83,7 +83,7 @@ func (s *Server) postIntentAsk(w http.ResponseWriter, r *http.Request) {
 	case len([]rune(text)) > intentAskMax:
 		writeErr(w, http.StatusBadRequest, "That’s too long to ask")
 	case s.paused():
-		writeErr(w, http.StatusConflict, "Orbit is paused")
+		writeErr(w, http.StatusConflict, s.pausedWord())
 	case !s.claudeAsks():
 		writeErr(w, http.StatusConflict, "Ask Claude is off")
 	default:
@@ -128,7 +128,10 @@ func (s *Server) voiceSentence(rest string, sure bool) (target, msg string, ok b
 	switch cmd.Kind {
 	case intents.KindTimer, intents.KindFocusTimer:
 		if s.paused() {
-			return "timer", "", true, errors.New("Orbit is paused")
+			return "timer", "", true, errors.New(s.pausedWord())
+		}
+		if !s.featureOn("focus") { // Focus and timers turned off here (PROTOCOL 48.5)
+			return "timer", "", true, errors.New("Focus and timers are turned off in Settings → Features")
 		}
 		if cmd.Kind == intents.KindFocusTimer {
 			s.startTimer("", pomoMinutes, true, false)
@@ -176,7 +179,7 @@ func (s *Server) voiceSentence(rest string, sure bool) (target, msg string, ok b
 func (s *Server) voiceSentenceAct(id, action string, delaySec int, text string) (string, string, bool, error) {
 	target := "act|" + id + "|" + action
 	if s.paused() {
-		return target, "", true, errors.New("Orbit is paused")
+		return target, "", true, errors.New(s.pausedWord())
 	}
 	msg, err := s.voiceActionIn(id, action, delaySec)
 	return target, nonEmpty(msg, text), true, err

@@ -5,7 +5,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { HOWTO_PC, howTo, type HowToEntry, type HowToHost } from '../src/lib/howto';
 import { WIN_ONLY, settingsItems } from '../src/lib/settings';
+import { FEATURES } from '../src/lib/features';
 import data from '../src/lib/shared/howto.json';
+import features from '../src/lib/shared/features.json';
 
 const winHost: HowToHost = { mac: false, win: true, here: 'this PC', mod: 'Ctrl', osName: 'Windows' };
 const macHost: HowToHost = { mac: true, win: false, here: 'this Mac', mod: '⌘', osName: 'macOS' };
@@ -13,7 +15,10 @@ const linuxHost: HowToHost = { mac: false, win: false, here: 'this PC', mod: 'Ct
 const keyOf = (i: { anchor?: string; cat: string }) => i.anchor || i.cat;
 const winKeys = settingsItems({ mac: false, Here: 'This PC', login: 'Start with Windows', hello: 'Windows Hello' }).map(keyOf);
 const macKeys = settingsItems({ mac: true, Here: 'This Mac', login: 'Open at Login', hello: 'Touch ID' }).map(keyOf);
-const allKeys = new Set([...winKeys, ...macKeys]);
+// Settings → Features' rows ("feature-<id>") explain themselves: their line in the shared feature list is the how-to,
+// held to the same rules below. The page itself has a how-to.
+const isFeatureRow = (k: string) => k.startsWith('feature-');
+const allKeys = new Set([...winKeys, ...macKeys].filter((k) => !isFeatureRow(k)));
 const texts = (e: HowToEntry) => [e.how, e.eg, e.mac?.how, e.mac?.eg].filter((s): s is string => !!s);
 
 describe('how-to data', () => {
@@ -62,6 +67,28 @@ describe('how-to data', () => {
   });
 });
 
+describe('the Features rows', () => {
+  test('each row is a feature, with no how-to of its own, and the page has one', () => {
+    const rows = [...winKeys, ...macKeys].filter(isFeatureRow);
+    expect(rows.length).toBeGreaterThan(20);
+    for (const k of rows) {
+      expect(FEATURES.some((f) => `feature-${f.id}` === k), k).toBe(true);
+      expect(Object.hasOwn(HOWTO_PC, k), k).toBe(false);
+    }
+    expect(howTo('features', winHost)).not.toBeNull();
+  });
+  test('their lines keep the how-to rules', () => {
+    for (const f of FEATURES) {
+      for (const s of [f.line, f.win?.line, f.mac?.line, f.linux?.line].filter((x): x is string => !!x)) {
+        expect(s.length, f.id).toBeLessThanOrEqual(90);
+        expect(s, f.id).toMatch(/^[A-Z“]/);
+        expect(s, f.id).toMatch(/[.!?”]$/);
+        expect(s, f.id).not.toMatch(/dynamic island|pomodoro|\bthe app\b|["']/i);
+      }
+    }
+  });
+});
+
 describe('howTo()', () => {
   const all: Record<string, HowToEntry> = {
     a: { how: 'Names {here}.', eg: 'Press {mod}+K on {os}.' },
@@ -95,6 +122,7 @@ describe('howTo()', () => {
 
   test('Windows-only rows stay off a Mac in the real data', () => {
     for (const k of WIN_ONLY) {
+      if (isFeatureRow(k)) continue; // its line is its how-to (below)
       expect(howTo(k, macHost), k).toBeNull();
       expect(howTo(k, winHost), k).not.toBeNull();
     }
@@ -154,5 +182,51 @@ describe('how-to data for the phones', () => {
         expect(t.how, k).toMatch(/[.!?”]$/);
       }
     }
+  });
+});
+
+// Features (lib/shared/features.json): the phones' Features pages read it. Each phone's table (Android
+// ui/FeatureTable.kt `Row(Features.X, …)`, iPhone Core/Features.swift `Row(id: "…", …)`) has a row for exactly the
+// features that list that phone in `on`; every name and line fits and keeps the words rules, with the phone's own
+// words where it has them. The phones test this too (FeatureTableTest, OrbitOffTests).
+describe('features for the phones', () => {
+  const repo = new URL('../../../../', import.meta.url);
+  const read = (path: string) => readFileSync(new URL(path, repo), 'utf8');
+  type Words = { name?: string; line?: string };
+  type Feature = { id: string; name: string; line: string; on: string[]; android?: Words; ios?: Words };
+  const list = (features as unknown as { features: Feature[] }).features;
+  const phones = ['android', 'ios'] as const;
+  const broken = (s: string) =>
+    [/['"]/.test(s) && 'straight quote', /Dynamic Island|Pomodoro|the app/i.test(s) && 'banned word', !/^[A-Z]/.test(s) && 'not sentence case']
+      .filter(Boolean);
+
+  test('ids are unique and every feature names its devices', () => {
+    expect(new Set(list.map((f) => f.id)).size).toBe(list.length);
+    for (const f of list) expect(f.on.length, f.id).toBeGreaterThan(0);
+  });
+
+  test('every name and line fits and keeps the words rules on each phone', () => {
+    for (const p of phones) {
+      for (const f of list.filter((f) => f.on.includes(p))) {
+        const name = f[p]?.name ?? f.name, line = f[p]?.line ?? f.line;
+        expect(name.length, `${p} ${f.id} name`).toBeLessThanOrEqual(28);
+        expect(line.length, `${p} ${f.id} line`).toBeLessThanOrEqual(90);
+        expect([...broken(name), ...broken(line)], `${p} ${f.id}`).toEqual([]);
+      }
+    }
+  });
+
+  test('Android has a row for exactly its features', () => {
+    const consts = Object.fromEntries(
+      [...read('android/shared/src/main/java/dev/orbit/shared/Features.kt').matchAll(/const val ([A-Z_]+) = "([a-z-]+)"/g)].map((m) => [m[1], m[2]]),
+    );
+    const rows = [...read('android/app/src/main/java/dev/orbit/app/ui/FeatureTable.kt').matchAll(/Row\(Features\.([A-Z_]+),/g)].map((m) => consts[m[1]]);
+    expect(rows.every(Boolean)).toBe(true);
+    expect(new Set(rows)).toEqual(new Set(list.filter((f) => f.on.includes('android')).map((f) => f.id)));
+  });
+
+  test('the iPhone has a row for exactly its features', () => {
+    const rows = [...read('ios/Orbit/Core/Features.swift').matchAll(/Row\(id: "([a-z-]+)"/g)].map((m) => m[1]);
+    expect(new Set(rows)).toEqual(new Set(list.filter((f) => f.on.includes('ios')).map((f) => f.id)));
   });
 });

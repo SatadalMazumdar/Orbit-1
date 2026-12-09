@@ -63,4 +63,12 @@ class HowToIndexTest {
     @Test fun practiceIsFoundBySearch() {
         assertEquals(SettingsCats.ABOUT, SettingsCats.search("practice").single().first.id)
     }
+
+    // Features: the card leaves out the settings of a feature turned off, like the page does.
+    @Test fun cardLeavesOutAFeatureTurnedOff() {
+        val off = setOf(dev.orbit.shared.Features.ALERTS)
+        val rows = SettingsCats.howToRows(SettingsCats.ALERTS, simple = false, texts, off).map { it.first.id }
+        assertEquals(listOf("location"), rows)
+        assertTrue(SettingsCats.howToRows(SettingsCats.ALERTS, simple = false, texts).size > rows.size)
+    }
 }

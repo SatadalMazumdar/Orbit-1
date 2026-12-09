@@ -303,7 +303,7 @@ func (v *voiceState) dictWhyNot() string {
 	case !c.Dictation.On:
 		return "Dictation is off"
 	case v.s.paused():
-		return "Orbit is paused"
+		return v.s.pausedWord()
 	case v.gameRest():
 		return "Gaming mode: voice is off"
 	case training:

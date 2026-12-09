@@ -343,7 +343,7 @@ class NotesVault private constructor(private val app: Context) {
 
     /** The 15-minute background refresh: only once Notes is in use on this phone. */
     suspend fun background() {
-        if (!used) return
+        if (!used || !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.NOTES)) return // Features: Orbit Notes off syncs nothing
         runCatching { sync() }
     }
 

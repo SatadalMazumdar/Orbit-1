@@ -19,12 +19,15 @@ import kotlinx.coroutines.launch
 class OrbitApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Turn Orbit off (OrbitPower): read first, so the request gate is closed before anything below can send.
+        dev.orbit.app.service.OrbitPower.init(this)
+        dev.orbit.app.data.FeatureSwitches.init(this) // Features: the new switches, read before anything runs
         dev.orbit.shared.OrbitApi.onNetworkError = { where, e ->
             android.util.Log.w("OrbitNet", "$where: ${e.javaClass.name}: ${e.message}" + (e.cause?.let { " (cause ${it.javaClass.name}: ${it.message})" } ?: ""))
         }
         Notifier.createChannels(this)
         dev.orbit.app.agent.AgentCallCenter.channels(this) // docs/NOTES.md 6 "calls"
-        SyncWorker.schedule(this)
+        if (!dev.orbit.shared.OrbitOff.off) SyncWorker.schedule(this)
         ClipSync.register(this)
         dev.orbit.app.share.ClipImageSync.clearCache(this) // PROTOCOL 41: no received image outlives the process
         AppLock.init()

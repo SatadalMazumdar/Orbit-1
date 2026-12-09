@@ -111,6 +111,9 @@ func build(in input) []model.Device {
 			continue
 		}
 		d.Source, d.Agent, d.Online, d.Host, d.Port = "agent", true, a.online, a.host, a.port
+		if a.off && !a.online && !a.unpaired { // it answered that Orbit is off there (PROTOCOL 11.1)
+			d.Off, d.Battery, d.Actions = true, nil, offActions(d.Actions)
+		}
 		d.LastSeen, d.UpdatedAt = latest(a.lastOK, seen(p)), a.lastOK
 		if a.lastOK.IsZero() {
 			d.UpdatedAt = in.tsAt
@@ -165,6 +168,9 @@ func build(in input) []model.Device {
 			d.Online = in.now.Sub(sr.Received) < reportFresh
 		}
 		d.LastSeen = latest(sr.Received.UTC(), seen(p))
+		if rep.Off { // Orbit turned off on the phone (PROTOCOL 11.1): offline until a report without "off", nothing to ring
+			d.Online, d.Off, d.Battery, d.Actions = false, true, nil, []string{}
+		}
 		if d.Online && in.now.Sub(sr.Received) < reportFresh {
 			d.Media = rep.Media // phones report media on change (PROTOCOL 22.1)
 			d.DNDState = cleanDND(rep.DNDState)
@@ -540,4 +546,12 @@ func cleanDND(d model.DNDState) model.DNDState {
 // Funnel is on for any device of the tailnet, can't be removed, and aren't the owner's devices.
 func funnelRelay(p tailscale.Node) bool {
 	return p.HostName == "funnel-ingress-node" || slices.Contains(p.Tags, "tag:ingress")
+}
+
+// offActions: what a PC where Orbit is off can still be asked: only waking it (a magic packet needs no Orbit).
+func offActions(acts []string) []string {
+	if slices.Contains(acts, model.ActWake) {
+		return []string{model.ActWake}
+	}
+	return []string{}
 }

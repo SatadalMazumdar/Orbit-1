@@ -16,6 +16,14 @@ enum AppGroup {
     /// that lost it), and then widgets and the share extension say "Open Orbit".
     static var defaults: UserDefaults? { id.flatMap { UserDefaults(suiteName: $0) } }
 
+    /// Turn Orbit off and Features read the App Group's defaults in every process (the app, widgets, shortcuts, the
+    /// share extension): each calls this before it acts. True while Orbit is off.
+    @discardableResult
+    static func readSwitches() -> Bool {
+        OrbitOff.store = defaults ?? .standard
+        return OrbitOff.isOff
+    }
+
     private static let snapshotKey = "snapshot"
 
     static func load() -> SharedSnapshot? {

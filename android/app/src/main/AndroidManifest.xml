@@ -329,6 +329,19 @@
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="false" />
         </service>
 
+        <!-- Turn Orbit off / on (OrbitPower): the one toggle tile -->
+        <service
+            android:name=".service.OrbitPowerTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_power"
+            android:label="Orbit"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+
         <!-- PROTOCOL 31.2 "Screenshot PC": the tile grabs the last-used PC; its long-press (QS_TILE_PREFERENCES)
              opens the PC picker, which only grabs on a tap -->
         <service

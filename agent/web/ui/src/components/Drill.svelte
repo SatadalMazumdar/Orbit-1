@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
+  import { offOf } from '../lib/features';
   // The practice drill (lib/drill.ts): one step at a time, in a card at the bottom of the window that stays while the
   // person uses Orbit (the palette, Settings). Do it runs the step's real action; real data (the palette open,
   // privacy mode or pause on, the voice status) or the person's answer says whether it worked. Each step keeps an
@@ -42,6 +43,7 @@
     privacy: priv.v ? { on: priv.v.on, paused: priv.v.paused } : null,
     island: { on: isl.media, snoozed: !!snoozeText(isl.snoozeUntil, new Date(extra.tick)) },
     voice: voiceCtx(voice),
+    off: offOf(live.config), // Settings → Features
   });
   const id = $derived(d ? stepOf(d) : null);
   const plan = $derived(id ? planOf(id, ctx) : null);

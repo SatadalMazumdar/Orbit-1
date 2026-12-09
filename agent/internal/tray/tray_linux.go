@@ -43,6 +43,8 @@ var (
 	onSendTo func(id string)
 
 	notifItem *systray.MenuItem
+	powerItem *systray.MenuItem // "Turn Orbit off" / "Turn Orbit on" (PROTOCOL 48.2)
+	offNow    bool
 	notifN    int
 )
 
@@ -96,6 +98,10 @@ func onReady(h Handler) {
 	sendTo := systray.AddMenuItem("Send clipboard to", "")
 	sendClip := sendTo.AddSubMenuItem("All phones", "Send this computer's clipboard text to your phones")
 	systray.AddSeparator()
+	power := systray.AddMenuItem(powerLabel(offNow), "Orbit stops syncing and showing anything until you turn it on")
+	if h.OnPower == nil {
+		power.Hide()
+	}
 	auto := systray.AddMenuItemCheckbox("Start at login", "", autostart(h))
 	quit := systray.AddMenuItem("Quit Orbit", "")
 
@@ -116,6 +122,9 @@ func onReady(h Handler) {
 	sendItem, onSendTo = sendTo, h.OnSendTo
 	applySendLocked()
 	notifItem = notifs
+	if h.OnPower != nil { // a hidden item is never retitled (SetTitle re-inserts it)
+		powerItem = power
+	}
 	notifs.SetTitle(menuText(notifLabel(notifN)))
 	systray.SetTooltip(clip(tip))
 	q := quitting
@@ -138,6 +147,8 @@ func onReady(h Handler) {
 				call(h.OnLock)
 			case <-sleep.ClickedCh:
 				call(h.OnSleep)
+			case <-power.ClickedCh:
+				call(h.OnPower)
 			case <-find.ClickedCh:
 				call(h.OnFindPhone)
 			case <-sendClip.ClickedCh:
@@ -310,4 +321,14 @@ func clip(s string) string {
 		return s
 	}
 	return string([]rune(s)[:126]) + "…"
+}
+
+// SetOff relabels "Turn Orbit off" while Orbit is off; may be called before or after the icon exists.
+func SetOff(off bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	offNow = off
+	if ready && powerItem != nil {
+		powerItem.SetTitle(powerLabel(off))
+	}
 }

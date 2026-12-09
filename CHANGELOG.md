@@ -7,6 +7,23 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Added
 
+- **Features: turn off what you don't use.** Settings opens on **Features**, on every device: one row per
+  feature, a line on what you get, a switch. A feature that is off does nothing, asks for nothing and is out of
+  the way: its settings, Home tiles, Quick search commands, how-tos and practice steps hide on that device, and
+  search says “Turned off in Features”. Its settings are kept for when you turn it back on. Calls, notifications,
+  the island, voice and the others that already had a switch use that same switch, so nothing changes until you
+  change it. 27 features on a Windows PC, 26 on a Mac, 21 on Linux, 17 on Android, 8 on the iPhone.
+- **Turn Orbit off.** One switch on every device, off until you turn it on, also after a restart. While it is
+  off nothing is sent, nothing received is handled, nothing shows, rings or vibrates, and the microphone is free.
+  Orbit still opens, says “Orbit is off” and offers **Turn Orbit on**; then everything catches up.
+  - Phones: on Home, at the top of Settings and (Android) a Quick Settings tile. Widgets, tiles, shortcuts and
+    the share sheet say “Orbit is off”. The phone tells your PCs once as it goes.
+  - PC and Mac: Settings → Privacy mode & pause → **Until I turn it on** (next to the timed pauses), the tray or
+    menu-bar menu, Quick search, and a banner on Home. During a recorded or followed meeting it asks first.
+  - A phone or PC where Orbit is off shows **Off** on your other devices, not as missing, and nothing waits to
+    ring it (PROTOCOL 11.1).
+  - On the iPhone a notification can still arrive while Orbit is off and closed, if the unregistering didn't
+    reach the relay: iOS gives Orbit no way to stop that one.
 - **Orbit counts what it spends.** Per day, on this PC only: meetings and their minutes (listened, recorded),
   each speech model's readings with the seconds of sound and of compute (and how often the chosen model was too
   slow), Claude Code's calls with the time waited, failures and the tokens and price it reports, and dictations.

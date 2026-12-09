@@ -352,6 +352,9 @@ func (s *Server) deliverFor(m model.Msg, hop bool, ttl time.Duration) {
 	for _, d := range devs {
 		// Only paired phones have inboxes (PROTOCOL 19.3). A phone's contacts broadcast after a call is for the
 		// agents only.
+		if d.Off && ringMsg[m.Type] { // Orbit is off on that phone (PROTOCOL 11.1): nothing waits to ring it later
+			continue
+		}
 		if d.Source == "report" && d.ID != m.From && paired(d, false) &&
 			(m.To == d.ID || (m.To == model.MsgToAll && m.Type != model.MsgContactsSync && m.Type != model.MsgCalendarSync && !ruleMsgForPCs[m.Type] && mayRead(d))) { // ruleMsgForPCs: PROTOCOL 26
 			s.inbox.pushFor(d.ID, m, now, ttl)
@@ -369,6 +372,9 @@ func (s *Server) deliverFor(m model.Msg, hop bool, ttl time.Duration) {
 		s.goBG(func() { s.forwardMsg(d, m, ttl) })
 	}
 }
+
+// ringMsg: the messages that ring a phone, never kept for one where Orbit is off (PROTOCOL 11.1).
+var ringMsg = map[string]bool{model.MsgRing: true, model.MsgRingStop: true, model.MsgAgentCall: true, model.MsgAgentCallEnd: true}
 
 // withTarget sets body.target, keeping every other body field as it was.
 func withTarget(body json.RawMessage, target string) json.RawMessage {
@@ -449,7 +455,7 @@ func (s *Server) msgModuleOn(typ string) bool {
 
 func (s *Server) handle(m model.Msg) {
 	from := s.senderName(m)
-	if phoneOnly[m.Type] && !s.pairedPhone(m.From) || !s.msgModuleOn(m.Type) {
+	if phoneOnly[m.Type] && !s.pairedPhone(m.From) || !s.msgModuleOn(m.Type) || !s.msgFeatureOn(m) {
 		return
 	}
 	switch m.Type {

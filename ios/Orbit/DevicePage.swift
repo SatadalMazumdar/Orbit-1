@@ -19,20 +19,27 @@ struct DevicePage: View {
                 }
                 if store.isPaired(d) && d.isAgent {
                     Section("On \(d.name)") {
-                        NavigationLink {
-                            FilesView(device: d)
-                        } label: {
-                            Label("Files", systemImage: "folder")
+                        // Features: each link goes with its feature.
+                        if Features.isOn("files") {
+                            NavigationLink {
+                                FilesView(device: d)
+                            } label: {
+                                Label("Files", systemImage: "folder")
+                            }
                         }
-                        NavigationLink {
-                            PCScreenView(device: d)
-                        } label: {
-                            Label("Screen", systemImage: "display")
+                        if Features.isOn("screen") {
+                            NavigationLink {
+                                PCScreenView(device: d)
+                            } label: {
+                                Label("Screen", systemImage: "display")
+                            }
                         }
-                        NavigationLink {
-                            PhoneMicView(device: d)
-                        } label: {
-                            Label("Use as microphone", systemImage: "mic")
+                        if Features.isOn("phone-mic") {
+                            NavigationLink {
+                                PhoneMicView(device: d)
+                            } label: {
+                                Label("Use as microphone", systemImage: "mic")
+                            }
                         }
                     }
                 }

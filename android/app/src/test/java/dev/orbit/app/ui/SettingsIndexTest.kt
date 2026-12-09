@@ -2,6 +2,7 @@
 package dev.orbit.app.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -43,5 +44,12 @@ class SettingsIndexTest {
     // Home's notice says "Allow Nearby devices"; searching its words must lead to the permission.
     @Test fun nearbyDevicesFindsPermissions() {
         assertEquals(listOf(SettingsCats.PERMS to "Permissions"), labels("nearby"))
+    }
+
+    // Features: search still finds a setting of a feature turned off (Settings shows it as "Turned off in Features").
+    @Test fun searchFindsSettingsOfAFeatureTurnedOff() {
+        val hit = SettingsCats.search("calendar").flatMap { it.second }.firstOrNull { it.id == "calendar" }
+        assertEquals(dev.orbit.shared.Features.CALENDAR, hit?.feature)
+        assertFalse(SettingsCats.itemOn(hit!!, setOf(dev.orbit.shared.Features.CALENDAR)))
     }
 }
