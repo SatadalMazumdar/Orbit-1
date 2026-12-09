@@ -262,6 +262,7 @@ func (v *voiceState) keyListen(r *keyRun) (string, int) {
 	}
 	defer vad.Close()
 	d := &voice.Dictation{Engine: eng, VAD: vad, Final: v.heavyFinal(), Live: func(t string) { v.keyShow(r, t) }}
+	d.Engine, d.Final = speechCounted(eng, config.SpeechLight, useShortcut), speechUse(d.Final, useShortcut) // usage.go
 	watchdog := time.NewTimer(keyWatchdog)
 	defer watchdog.Stop()
 	// over: a sentence was said, the longest was reached, or nothing was said for keyQuiet

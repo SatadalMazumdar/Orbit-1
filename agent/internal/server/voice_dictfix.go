@@ -59,6 +59,7 @@ func (v *voiceState) dictType(read string) {
 	text := v.wordsApply(read)
 	text, learned := v.dictClean(text, read)
 	if v.dictDeliver(text) {
+		typedCount(text)
 		v.dictKeepTyped(text)
 	}
 	if len(learned) > 0 {

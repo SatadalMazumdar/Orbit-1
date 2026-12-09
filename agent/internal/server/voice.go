@@ -198,7 +198,7 @@ func (v *voiceState) acquire() (voiceEngine, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.engine == nil {
-		e, err := voiceLoad()
+		e, err := usageLoad(config.SpeechLight, voiceLoad)
 		if err != nil {
 			return nil, err
 		}
@@ -363,6 +363,7 @@ func (v *voiceState) listenOnce(ctx context.Context, eng voiceEngine) error {
 	sess := &voice.Session{Engine: eng, VAD: vad, Aliases: c.Aliases, Targets: v.s.voiceTargets, Live: v.showLive, Said: v.said,
 		Asking: v.asking, Answer: v.answer, Playing: func() bool { return playing }, Mid: c.MidOn(), ForOrbit: v.meetSaid,
 		Final: v.heavyFinal(), Question: v.heavyQuestion()}
+	sess.Engine = speechCounted(eng, config.SpeechLight, useCommands)
 	if c.Claude.Enabled { // PROTOCOL 49.7: "Orbit, ask Claude …"; "Orbit, stop" over its voice
 		sess.Asked, sess.AskStart, sess.Dictating, sess.FollowUp = v.claudeAsk, v.claudeWarm, v.showAsk, v.claudeFollowing
 		sess.Stops, sess.Stop = voiceStops, v.claudeStopHeard

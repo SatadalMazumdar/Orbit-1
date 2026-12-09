@@ -142,6 +142,8 @@ type meetHold struct {
 	since  time.Time // … and the time
 	quiet  int       // the meeting's clock when it last resumed: speech isn't expected before (MeetOver)
 	copied time.Time // the consent message was copied from the controls: Copy says "Copied" for a moment
+
+	paused time.Duration // how long it was paused in all (counted when it ends: usage.go)
 }
 
 // held: the meeting is paused.
@@ -203,6 +205,7 @@ func (r *meetRun) holdSet(on bool, at int) bool {
 		h.at, h.since = at, time.Now()
 	} else {
 		h.quiet = at
+		h.paused += time.Since(since)
 	}
 	h.mu.Unlock()
 	rec := r.rec.now() == recOn

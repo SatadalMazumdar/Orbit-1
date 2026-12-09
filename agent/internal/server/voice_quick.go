@@ -62,7 +62,7 @@ func (v *voiceState) claudeQuick(ctx context.Context, file, prompt, model, input
 	}
 	defer conv.Close()
 	var text strings.Builder
-	res, err := conv.Ask(ctx, input, func(l claudecode.Line) {
+	res, err := claudeCount{conv, quickUse(file)}.Ask(ctx, input, func(l claudecode.Line) {
 		if l.Kind == claudecode.Text {
 			text.WriteString(l.Text)
 		}

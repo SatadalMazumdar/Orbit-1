@@ -353,7 +353,7 @@ func (s *meetSess) silentTurn(text func(conv claudeConv) string) {
 	sent, seq := r.sent, r.sentSeq
 	r.mu.Unlock()
 	t0 := time.Now()
-	_, err := s.conv.Ask(ctx, text(s), nil)
+	_, err := claudeCount{s.conv, useMeetingAhead}.Ask(ctx, text(s), nil)
 	switch {
 	case ctx.Err() != nil: // a question took over (or the session ended): it says so, and takes the lines again
 		r.mu.Lock()

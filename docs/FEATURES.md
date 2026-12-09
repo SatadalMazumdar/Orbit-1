@@ -183,6 +183,9 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   Claude model (the quick ones default to the fastest, meetings keep the one you had). Meetings can be read by another
   speech model than commands, loaded only while a meeting is listened to, and so can Dictation (*Same as for commands*
   unless you pick another; Hindi follows it); one model used by both is loaded once.
+- **What Orbit spends, counted (no page; for an AI and the log).** Per day, numbers only: meetings and their minutes,
+  each speech model's sound and compute, Claude's calls, time and tokens, dictations. Read with Orbit's MCP tool
+  `usage`, `GET /api/usage` (local), or the log's daily `usage:` line; it stays on this PC (PROTOCOL 49.21).
 
 - Play / pause, next, previous, volume, mute on any PC; now playing with art, progress and seek [All]
 - A PC's media is read from the system (Windows media controls; MPRIS on Linux; Music and Spotify on macOS) [PC]
@@ -359,7 +362,7 @@ Details: [NOTES.md](NOTES.md).
 ## AI agents
 
 - `orbit mcp`: an MCP server for Claude Code, Codex and other local agents. Tools: `notify`, `island`, `alert`,
-  `ask`, `get_answer`, `report`, `call_me`, `presence`, `calibrate_presence`, `reach_me`, and the Notes tools
+  `ask`, `get_answer`, `report`, `call_me`, `presence`, `calibrate_presence`, `reach_me`, `usage`, and the Notes tools
   (`notes_*`, `db_*`, `files_put`, `files_get`). The first use asks you to Allow "Orbit MCP" once; Settings → AI agents →
   *Orbit MCP connection* shows it connected, with Revoke ([PROTOCOL.md](PROTOCOL.md) 40) [PC]
 - Extensions: any program on this PC can ask to connect; once you allow it, it shows island cards (with a progress

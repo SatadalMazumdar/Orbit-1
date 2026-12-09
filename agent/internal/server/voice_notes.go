@@ -158,7 +158,7 @@ func (v *voiceState) notesWrite(d recDone) (string, []string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), notesWait)
 	defer cancel()
 	var text strings.Builder
-	res, err := conv.Ask(ctx, v.notesQuestion(d, o, at), func(l claudecode.Line) {
+	res, err := claudeCount{conv, useNotes}.Ask(ctx, v.notesQuestion(d, o, at), func(l claudecode.Line) {
 		switch l.Kind {
 		case claudecode.Message: // what came before a tool was a preamble
 			text.Reset()

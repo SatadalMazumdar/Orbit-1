@@ -257,6 +257,7 @@ func (v *voiceState) meetStop(why string) bool {
 		r.mu.Unlock()
 		left = v.recFinish(r, r.pos(), lines)
 	}
+	meetCount(r, left)
 	if r.heavy != nil {
 		v.meetSpeechClose(r)
 	}
@@ -500,9 +501,10 @@ func (q *meetSound) take(n int) ([]float32, bool) {
 // work reads the stretches in order with the meeting's model into the transcript.
 func (r *meetRun) work(ctx context.Context) {
 	defer r.done.Done()
-	read := r.eng.Transcribe
+	read := speechCounted(r.eng, config.SpeechLight, useMeeting).Transcribe
 	if r.heavy != nil { // the listener's commands go first (voice_heavy.go)
-		read = func(s []float32) (string, error) { return r.v.heavyRead(ctx, r.heavy, s, false) }
+		h := speechCounted(r.heavy, r.model, useMeeting)
+		read = func(s []float32) (string, error) { return r.v.heavyRead(ctx, h, s, false) }
 	}
 	for {
 		select {

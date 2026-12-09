@@ -475,7 +475,7 @@ func (v *voiceState) claudeAnswer(ctx context.Context, r *claudeRun) {
 	if r.send != nil {
 		q = r.send(conv)
 	}
-	res, err := conv.Ask(ctx, q, func(l claudecode.Line) {
+	res, err := claudeCount{conv, claudeUse(r)}.Ask(ctx, q, func(l claudecode.Line) {
 		switch l.Kind {
 		case claudecode.Message:
 			if toolRan { // what came before the tool was a preamble ("Let me check."): the answer starts again

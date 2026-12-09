@@ -384,7 +384,7 @@ func (v *voiceState) catchReader(eng voice.Transcriber) func(context.Context, []
 			return "", err
 		}
 		defer v.heavy.gate.leave()
-		return eng.Transcribe(s)
+		return speechCtx(ctx, eng).Transcribe(s)
 	}
 }
 
@@ -407,7 +407,7 @@ func (v *voiceState) catchOpen(id string) (func(context.Context, []float32) (str
 
 // catchStart queues j (secs: the sound it reads, for its bound) and runs it when it's its turn; the notes follow.
 func (v *voiceState) catchStart(j *catchJob, secs int) {
-	j.ctx, j.cancel = context.WithTimeout(context.Background(), catchFor(secs, j.again))
+	j.ctx, j.cancel = context.WithTimeout(catchCtx(j), catchFor(secs, j.again))
 	j.until, _ = j.ctx.Deadline()
 	c := &v.meet.catch
 	c.mu.Lock()
@@ -495,6 +495,7 @@ func (v *voiceState) catchRun(j *catchJob) {
 	}
 	j.result = res
 	c.mu.Unlock()
+	catchCount(j, read, left)
 	how := time.Since(t0).Round(time.Second)
 	switch {
 	case err != nil:

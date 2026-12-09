@@ -5398,3 +5398,74 @@ Settings: This PC → Quick search → *The shortcut opens* (Search box / Voice)
 Claude take what Orbit doesn’t know* and its *Model*; Voice → Dictation → *Speech model for dictation*, *Clean up with Claude* and *Cleanup model*;
 Voice → Meetings → *Claude model in meetings* and *Speech model in meetings*. Each Claude picker offers Opus, Fable,
 Sonnet, Haiku and a model name typed in, its default marked.
+
+### 49.21 What Orbit spends, counted
+
+For deciding whether a model run on this PC or one paid for per use is the better deal, Orbit counts per day, on this
+PC: meetings, the speech models' readings and the compute they take, Claude Code's calls and dictations
+(`internal/usage`; the counting points are one line each where the thing happens, the rest is in
+`server/usage.go`). **Numbers and known names only**: never a word, a name, a title, a path or a window's name. A
+speech model is one of the catalogue's ids (49.1), a use one of the lists below, a Claude model a name Claude Code
+reports (`claude-…`, a cloud provider's `….claude-…`, or an alias); anything else is counted as `other`. Nothing to
+turn on and nothing shows it: no page, menu, setting or island card.
+
+| What | Counted |
+|---|---|
+| Meetings | `count`, `byItself` (for a call) / `byHand`, `listenedSec` (start to end less the pauses), `pausedSec`, `recorded`, `recordedSec` (the recording's length). A meeting counts on the day it ended |
+| Speech, by model, then by use: `commands` (what's said to Orbit, questions too), `shortcut` (the shortcut's voice), `dictation`, `meeting` (as it goes), `after` (what a meeting skipped, read after it), `again` (Read again) | `readings`, `soundSec` (the sound given to the recogniser: the light model reads the words again as they're said, so its sound is more than what was said), `computeSec` (wall time inside the recogniser), `tooSlow` (a command's reading came too late: the light model's was used), for `meeting` `behind` / `behindSec` (stretches skipped as it went) and `leftForAfter`, for `after` `readAfter`, and `neverRead`; per model `loads` and `loadSec`. The voice detector isn't counted |
+| Claude, by use: `ask` (spoken), `chat` (typed), `meeting` (a question in a meeting), `meeting-ahead` (a meeting's words sent ahead of a question), `notes`, `cleanup` (Dictation's), `fallback` (the routing of what Orbit didn't know), `fallback-answer`; then by model | `calls`, `waitSec` (question to answer or failure), `cancelled` (a new question, "stop"), `failures` by kind (`limit`, `timeout`, `other`), and for the calls in `reported`: `tokensIn` (not from the cache), `cacheReadTokens`, `cacheWriteTokens`, `tokensOut`, `costUSD` |
+| Dictation | `count`, `spokenSec` (press to stop), `chars` (characters typed) |
+
+**Tokens and price.** Claude Code already reports them in the mode Orbit runs it (`--output-format stream-json`):
+the `result` line's `modelUsage` has, per model, `inputTokens`, `outputTokens`, `cacheReadInputTokens`,
+`cacheCreationInputTokens` and `costUSD`, Claude Code's estimate at list prices (not a bill: with a subscription
+nothing is charged per call). In a conversation that takes several questions (Ask Claude's, a meeting's session) they
+are running totals of the process, so each answer's share is what they grew by since the answer before
+(`claudecode.spendRun`; a drop means they started again and the new totals are the answer's). A conversation
+continued with `--resume` may start from the totals its transcript saved: its first answer is counted without tokens
+(it isn't in `reported`). A call's model is the one most of its cost went to; tokens of other models it used (a
+subagent, a helper call) count under their own model with no call. A turn given up (a question took over a meeting's
+silent turn) is stated on the conversation's next answer.
+
+**The file.** `usage.json` in Orbit's data folder, owner-only (0600, written through a temporary file), at most once
+a minute and when Orbit stops (a meeting the listener ends as Orbit stops is written then); days more than 400 days
+back go. Never synced, never sent. A bad file is started again
+(one log line); a failed write keeps counting in memory and says so once. Counting can't break what it counts: a
+lock and a few map updates, and a fault loses the count.
+
+```json
+{"version":1,"imported":true,"said":"2026-12-08","days":{"2026-12-09":{
+  "meetings":{"count":1,"byItself":1,"byHand":0,"listenedSec":3240,"pausedSec":0,"recorded":1,"recordedSec":3240},
+  "speech":{"whisper-large":{"loads":1,"loadSec":4.2,"uses":{
+     "meeting":{"readings":310,"soundSec":1860,"computeSec":3120,"behind":102,"behindSec":610,"leftForAfter":102},
+     "after":{"readings":102,"soundSec":610,"computeSec":1015,"readAfter":102}}},
+    "light":{"loads":1,"loadSec":0.6,"uses":{"commands":{"readings":840,"soundSec":1290,"computeSec":96}}}},
+  "claude":{"ask":{"claude-opus-4-5-20251101":{"calls":4,"waitSec":31.2,"reported":4,"tokensIn":40,
+     "cacheReadTokens":81000,"cacheWriteTokens":9000,"tokensOut":1200,"costUSD":0.21}}},
+  "dictation":{"count":6,"spokenSec":95,"chars":1340}}}}
+```
+
+**A start from the past.** Once (`imported`), when Orbit first runs with this, the log (`orbit.log.1`, then
+`orbit.log`) gives what it holds up to that moment: meetings' start and end (and "recording the meeting"), and the
+times of "answered in", "notes written in" and "cleaned up by Claude in". Only the times are taken from a line;
+one that doesn't parse is skipped. It's marked: `fromLog` on the day and in `meetings`, and Claude's model
+`from-log` (the log doesn't say it; spoken and typed questions are both `ask` there).
+
+**The log.** Once a day, the first minute after midnight while Orbit runs, or when it starts if not said yet, a line
+for yesterday (none for a day with nothing): `usage: 9 Dec: meetings 3 (54 min, 54 recorded); speech whisper-large
+31 min of sound in 52 min of compute (1.7x), 102 stretches left for after; Claude 21 calls, 4.1 min ($0.42 by Claude
+Code’s estimate); dictation 2 (0.5 min, 120 characters)`.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/usage?days=30&by=total` | (local: the owner's session) the report: `{from, to, by, note, periods: [{from, to, …a day's counts}], derived}`. `days` 1–400 (30), `by` `day` (each day with something counted) / `week` (Monday to Sunday) / `total` (the default); 400 otherwise |
+| GET | `/api/x/v1/usage?days=30&by=total` | the same, for Orbit's MCP: the token of Orbit's MCP connection (the one `presence` needs, 46), on this PC only; an agent machine gets 403 |
+
+`derived` is over the whole range: `meetingHours`, `recordedHours`; per speech model `soundHours`, `computeHours`,
+`computePerSound` (compute ÷ sound: how many times real time it takes on this PC), `loads`, `loadSec`, `tooSlow`,
+`meetingBehindShare` (of a meeting's sound, the share it fell behind on), `leftForAfter`, `readAfter`, `neverRead` and
+the same by use; Claude's `calls`, `waitHours`, `avgWaitSec`, `cancelled`, `failures`, `reported`, the tokens,
+`costUSD`, and calls, time, failures, tokens and cost `byUse` and `byModel`; the dictations.
+
+**Orbit's MCP:** the read-only tool `usage` (`days` 1–400, default 30; `by` `day` / `week` / `total`, default
+`total`) returns that JSON.

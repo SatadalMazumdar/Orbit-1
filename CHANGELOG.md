@@ -7,6 +7,12 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Added
 
+- **Orbit counts what it spends.** Per day, on this PC only: meetings and their minutes (listened, recorded),
+  each speech model's readings with the seconds of sound and of compute (and how often the chosen model was too
+  slow), Claude Code's calls with the time waited, failures and the tokens and price it reports, and dictations.
+  Numbers and known names only, never a word you said; never synced or sent. No page for it: an AI reads it with
+  the Orbit MCP tool `usage`, your own session with `GET /api/usage`, and the log gets one `usage:` line a day. A
+  one-time import from the log gives meetings and Claude's answer times from before.
 - **Settings: Simple and Advanced, on every device.** Settings opens in **Simple**: the settings someone needs
   in their first week (name, look, pairing, each feature's switch, privacy mode, updates, the tour): 38 of 153 on
   the PC and the Mac, 22 of 62 on Android. **Advanced** is everything, as before. One switch at the top,

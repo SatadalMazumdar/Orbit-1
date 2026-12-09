@@ -247,6 +247,7 @@ type ResultInfo struct {
 	IsError  bool
 	Subtype  string // "success", "error_max_turns", …
 	Duration int64  // ms
+	Spend    Spend  // its tokens and price, as Claude Code reports them (spend.go)
 }
 
 // Parse reads one line of Claude Code's stream-json output. Lines it doesn't know are Other, not errors: the
@@ -305,6 +306,7 @@ func Parse(line []byte) (Line, error) {
 	case "result":
 		l.Kind = Result
 		l.Result = ResultInfo{Text: o.Result, IsError: o.IsError, Subtype: o.Subtype, Duration: o.DurationMs}
+		l.Result.Spend = parseSpend(line)
 	}
 	return l, nil
 }

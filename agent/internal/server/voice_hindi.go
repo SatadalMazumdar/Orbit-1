@@ -47,7 +47,7 @@ func (v *voiceState) heavyQuestion() voice.Transcriber {
 	if eng == nil || id != c.Speech() {
 		return nil
 	}
-	return heavyCommand{v: v, eng: eng, wait: heavyWait(id), lang: voice.LangHindiEnglish}
+	return heavyCommand{v: v, eng: eng, wait: heavyWait(id), lang: voice.LangHindiEnglish, model: id}
 }
 
 // langReader is a model that reads in a choice of languages (voice.Engine).
