@@ -41,6 +41,7 @@
   import { PALETTES, applyTheme, paletteColor, sysAccent, themeOf, type ThemeMode } from '../lib/theme.svelte'; // PROTOCOL 34
   import { CATS, DEFAULT_CAT, GROUPS, catOf, labelled, lanPCCode, reflowText, searchSettings, settingsItems, trustedWith, withoutNetwork } from '../lib/settings';
   import { MAX_POPUP_APPS, popupsOf, type Popups } from '../lib/popups'; // PROTOCOL 33
+  import LauncherOpens from './LauncherOpens.svelte'; // the shortcut opens voice (PROTOCOL 49.20)
   import { MAX_ALLOW_APPS, filterApps, focusPrefsOf, meetingOf, normFocusApps, type FocusApp, type FocusPrefs } from '../lib/timers'; // --- meeting reminders + focus (PROTOCOL 25) ---
 
   let cfg = $state<Config | null>(null), cfgErr = $state('');
@@ -489,6 +490,7 @@
         {/if}
         {@render sw(quick.on, 'Quick search', (v) => putShell({ launcherOn: v }, () => `Quick search ${v ? 'on' : 'off'}`))}
       </div>
+      {#if quick.on}<LauncherOpens />{/if}
     {/if}
   </div>
 {/snippet}

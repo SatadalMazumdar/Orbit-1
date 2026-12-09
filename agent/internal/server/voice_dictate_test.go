@@ -31,6 +31,7 @@ type dictRig struct {
 	mu      sync.Mutex
 	now     time.Time
 	mic     func([]byte) // the open microphone's callback (nil: closed)
+	mics    int          // microphones opened (an old one closing late leaves a newer one alone)
 	opens   chan struct{}
 	typed   []string
 	typeErr error
@@ -65,13 +66,17 @@ func newDictRig(t *testing.T) *dictRig {
 		}
 		r.mu.Lock()
 		r.mic = on
+		r.mics++
+		n := r.mics
 		r.mu.Unlock()
 		r.opens <- struct{}{}
 		st := &fakeMic{done: make(chan struct{})}
 		go func() {
 			<-st.done
 			r.mu.Lock()
-			r.mic = nil
+			if r.mics == n {
+				r.mic = nil
+			}
 			r.mu.Unlock()
 		}()
 		return st, nil

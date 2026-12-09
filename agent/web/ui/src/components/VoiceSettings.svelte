@@ -21,6 +21,8 @@
   import { MEET_KEY_LABEL, meetKeyHint, meetKeysOf, setMeetKey, type MeetKeyAction } from '../lib/meetkeys';
   import ClaudeKeys from './ClaudeKeys.svelte'; // the Ask Claude shortcuts (PROTOCOL 49.16)
   import DictationSettings from './DictationSettings.svelte'; // Dictation (PROTOCOL 49.18)
+  import FallbackSettings from './FallbackSettings.svelte'; // what Orbit doesn't know, to Claude (PROTOCOL 49.20)
+  import MeetModels from './MeetModels.svelte'; // meetings' own models (PROTOCOL 49.20)
   import { host } from '../lib/session.svelte';
   import { openUrl } from '../lib/store.svelte';
   import { openSheet, toast } from '../lib/ui.svelte';
@@ -497,7 +499,7 @@
         <option value="claude">Claude Code</option>
         <option value="codex" disabled>Codex (not supported yet)</option>
       </select></span></div>
-    <div class="row" id="s-voice-claude-model"><Icon name="sparkles" /><span class="grow">Model<small>Opus unless you choose another. Each choice follows the latest model of its kind.</small>
+    <div class="row" id="s-voice-claude-model"><Icon name="sparkles" /><span class="grow">Model<small>For your questions and the chat; meetings have their own below. Opus unless you choose another. Each choice follows the latest model of its kind.</small>
       <select class="input field" aria-label="Model Claude answers with" value={modelSel} disabled={busy} onchange={pickModel}>
         {#each CLAUDE_MODELS as m (m.id)}<option value={m.id}>{m.label}{m.id === 'opus' ? ' (default)' : ''}</option>{/each}
         <option value={MODEL_OTHER}>Another model…</option>
@@ -558,6 +560,8 @@
     <div class="row"><Icon name="shield" /><span class="grow"><small>Only what you say after “ask Claude” (or in a follow-up), and during a meeting what Orbit hears of it, goes to Claude, through Claude Code {placeAt(v.claude, host.here)}. Orbit keeps the questions and answers of the running conversation in memory only, for the chat and “Recently heard” above, until the conversation ends or Orbit restarts. Of earlier conversations it keeps only the id, the first question as a title, the time and the folder. Its log has one line per question.</small></span></div>
   </div>
 
+  <FallbackSettings />
+
   <h3 class="label" id="s-voice-meeting">Meetings</h3>
   <div class="group">
     <div class="row"><span class="grow"><small>Orbit can follow a meeting and suggest what to say. The transcript stays in memory on {host.here} and is dropped when the meeting ends, unless you turn on Record meetings below.</small></span></div>
@@ -594,6 +598,7 @@
       <textarea class="input field" rows="4" maxlength={INSTRUCTIONS_MAX} value={v.meeting.instructions} disabled={busy}
         placeholder="I’m the product manager for Orbit. Answer briefly and never commit me to dates." aria-label="Instructions for Claude in meetings"
         onchange={saveInstructions}></textarea></span></div>
+    <MeetModels models={v.models} commands={v.model} claude={v.claude.found} />
     {#if mcp && v.claude.found}
       {@const ask = v.claude.mcpAsk ?? ''}
       <div class="row" id="s-voice-claude-mcp"><Icon name="puzzle" /><span class="grow">MCP servers outside meetings

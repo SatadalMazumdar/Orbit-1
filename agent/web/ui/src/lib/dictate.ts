@@ -11,6 +11,7 @@ export type Dictation = {
   supported: boolean; on: boolean; hold: string; toggle: string; keys: DictKey[]; suggest: Partial<Record<DictRole, string>>;
   holdError: string; toggleError: string; mic: boolean; installed: boolean; installing: boolean; progress: number; error: string;
   downloadBytes: number;
+  clean: boolean; cleanModel: string; fastModel: string; found: boolean; // Claude's cleanup (PROTOCOL 49.20)
 };
 
 export const DICT_ROLES: DictRole[] = ['hold', 'toggle'];
@@ -27,7 +28,8 @@ export function dictOf(x: any): Dictation | null {
   return { supported: true, on: !!x.on, hold: str(x.hold), toggle: str(x.toggle), keys,
     suggest: { hold: str(suggest.hold), toggle: str(suggest.toggle) }, holdError: str(x.holdError), toggleError: str(x.toggleError),
     mic: !!x.mic, installed: !!x.installed, installing: !!x.installing, progress: typeof x.progress === 'number' ? x.progress : 0,
-    error: str(x.error), downloadBytes: typeof x.downloadBytes === 'number' ? x.downloadBytes : 0 };
+    error: str(x.error), downloadBytes: typeof x.downloadBytes === 'number' ? x.downloadBytes : 0,
+    clean: !!x.clean, cleanModel: str(x.cleanModel), fastModel: str(x.fastModel) || 'haiku', found: !!x.found };
 }
 
 const nameOf = (d: Dictation, id: string) => d.keys.find((k) => k.id === id)?.name || id;
@@ -63,5 +65,6 @@ export function dictLine(d: Dictation): { text: string; tone: '' | 'ok' | 'err' 
 }
 
 export const getDictation = () => api('/api/voice/dictation');
-export const putDictation = (p: Partial<{ on: boolean; hold: string; toggle: string }>) =>
+export type DictPatch = Partial<{ on: boolean; hold: string; toggle: string; clean: boolean; cleanModel: string }>;
+export const putDictation = (p: DictPatch) =>
   api('/api/voice/dictation', { method: 'PUT', body: p });

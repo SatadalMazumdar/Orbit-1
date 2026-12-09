@@ -3707,7 +3707,7 @@ written.
 ### 49.2 Listening
 
 Config `voice` = `{enabled, mic, micName, aliases[], allowSleep, mid, off[], custom[], model, language, meeting{auto, autoOff, hotkeyOff,
-instructions, record, askOff, consent, keepDays}, dictation}` (`model`: 49.1; `language`: 49.15; `dictation`: 49.18; `meeting`: 49.8 and 49.9, both switches on while unset,
+instructions, record, askOff, consent, keepDays}, dictation}` (`model`: 49.1; `language`: 49.15; `dictation`: 49.18; `launcher`, `fallback`, `meeting.claudeModel`, `meeting.speech`, `dictation.clean`: 49.20; `meeting`: 49.8 and 49.9, both switches on while unset,
 `auto` ask, recording off). All of `voice` is off in a fresh config, and so are asking Claude, meetings and recording. `mic` is a WASAPI capture endpoint
 id (on a Mac a Core Audio device's, recorded through an Audio Queue) and is required to turn voice on: only that microphone is captured (16 kHz mono PCM16, `audio.StartCapture`). A
 missing microphone is retried every 5 s; Orbit never falls back to the default device, so earbuds or a headset that
@@ -3824,7 +3824,7 @@ same words run directly next time. Scenes run through `POST /api/scenes/{id}/run
 answer on the island. Off by default; it needs voice commands on and Claude Code installed and signed in. Config
 `voice.claude` = `{enabled, dir, followUp, model, mcp, speak, speakVoice, speakRate, speakEngine, naturalVoice}`: `dir` is
 Claude Code's working folder (empty: the user's home folder), `followUp` (default on) keeps listening for a
-follow-up, `model` is the model for questions, meeting answers and meeting notes: Claude Code's alias `opus`
+follow-up, `model` is the model for questions and the chat (meetings have their own, 49.20): Claude Code's alias `opus`
 (empty, the default: the latest Opus), `fable`, `sonnet`, `haiku`, or any other model name (letters, digits, `.`, `_`,
 `-`, `[`, `]`; at most 64), Settings → Integrations → Ask Claude → *Model*; `mcp` lists the user's own Claude Code MCP
 servers a meeting's session may use (49.8; none by default); `mcpAsk` which ones the plain conversation may use (49.17); `speak` (default on) reads
@@ -4902,14 +4902,14 @@ run as administrator", "Let go of the keys to type: copy it instead", "Click whe
 again") with **Copy** (this PC's clipboard, marked private: clipboard sync and its history skip it) and
 **Close**. Orbit never puts it on the clipboard by itself. Text reaches the app only after the stop.
 
-**Privacy.** Nothing leaves the PC. The sound is kept only until its piece is read; the text only until it's typed (or
+**Privacy.** Nothing leaves the PC (with *Clean up with Claude* on, the text does: 49.20). The sound is kept only until its piece is read; the text only until it's typed (or
 in the card's 30 s). Neither is logged or written to a file; the log has only why a shortcut couldn't be set up or why
 typing failed, never words.
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/voice/dictation` | (local) `{supported, on, hold, toggle, keys:[{id, name}], suggest:{hold, toggle}, holdError?, toggleError?, mic, installed, installing, progress?, error?}`; `supported` false off Windows |
-| PUT | `/api/voice/dictation` | (local) `{on?, hold?, toggle?}` → the same; 400 off Windows, for an unknown preset, a clash, or turning on without `voice.mic`. Turning on without the speech model starts voice commands' download (`status.installing` and `progress` in GET `/api/voice` too) |
+| GET | `/api/voice/dictation` | (local) `{supported, on, hold, toggle, keys:[{id, name}], suggest:{hold, toggle}, holdError?, toggleError?, mic, installed, installing, progress?, error?, clean, cleanModel, fastModel, found}` (the last four: 49.20); `supported` false off Windows |
+| PUT | `/api/voice/dictation` | (local) `{on?, hold?, toggle?, clean?, cleanModel?}` → the same; 400 off Windows, for an unknown preset, a clash, or turning on without `voice.mic`. Turning on without the speech model starts voice commands' download (`status.installing` and `progress` in GET `/api/voice` too) |
 
 GET `/api/voice` also carries `dictation` as stored. Settings shows the switch, the line "Uses the microphone, speech
 model and languages chosen above, with or without voice commands…", and the two pickers.
@@ -4987,3 +4987,131 @@ right edge it goes left of the island (outside the floating shortcuts when they 
 put it, mirrored. Off, with the island's bar off (the Hidden rest), and on a Mac, the island shows them as before.
 Code: `agent/internal/platform/islandstatus.go`, `islandstatus_windows.go`, `agent/internal/server/island_status.go`,
 `voice_claude_stay.go`.
+
+### 49.20 The shortcut opens voice, Claude for what Orbit doesn't know, a model for each use
+
+Windows and macOS (where Orbit has speech, 49.1, and a quick launcher, 23.4); hidden on Linux. Code:
+`agent/internal/server/voice_key.go`, `voice_fallback.go`, `voice_clean.go`, `voice_quick.go`, `voice_meet_speech.go`,
+`agent/internal/config/voice_uses.go`, `agent/internal/voice/sentence.go`.
+
+**Config** (a setting of this PC, not synced; nothing is written for a config that sets none of them):
+
+| Member | | Default |
+|---|---|---|
+| `voice.launcher` | what the quick launcher's shortcut opens: `""` the search box, `"voice"` listening for one sentence | `""` |
+| `voice.fallback` | `{on, model}`: Claude takes what Orbit doesn't know; `model` its Claude model | off; `""` = `haiku` |
+| `voice.dictation.clean`, `voice.dictation.cleanModel` | Dictation's cleanup by Claude (49.18) and its model | off; `""` = `haiku` |
+| `voice.meeting.claudeModel` | Claude's model for meetings (answers during one, the notes after) | `""` = `voice.claude.model`'s |
+| `voice.meeting.speech` | the speech model that reads meetings: `""` the one commands use (`voice.model`), else an id of 49.1's catalogue | `""` |
+
+`voice.claude.model` (49.7) stays Ask Claude's: questions and the chat. An older config has one model for both; meetings
+go on using it until Ask Claude's model is changed, when the old one is copied into `voice.meeting.claudeModel` first
+(`Voice.KeepMeetModel`), so a change of one never changes the other. Picking Opus for meetings saves `opus`. Clean-up
+drops a `launcher` that isn't one of the two, model names over 64 characters and an unknown `meeting.speech`; deleting
+a speech model (49.1) that `meeting.speech` names sets it back to `""`. Every model read: Ask Claude's questions and
+chat `Voice.AskModel` (`claudeOptions`, `claudeOptionsAt`); a meeting's session `Voice.MeetModel` (`meet_session.go`);
+the notes after a recorded meeting `Voice.MeetModel` (`voice_notes.go`); the fallback `Voice.FallbackModel`; the
+cleanup `Voice.CleanModel`; Claude Code inside WSL (49.13) gets the same model as on Windows.
+
+**The shortcut opens voice.** With `launcher` `"voice"`, a press of the quick launcher's shortcut while the launcher is
+hidden starts listening and the launcher opens to show it (`Server.LauncherVoice`, told by `cmd/orbit` before the
+launcher toggles). The launcher's microphone button starts the same listening with either choice. No "Orbit" is
+needed. It works with voice commands off, as Dictation does (49.18): the listener's audio while it runs (its own loop
+fed nothing meanwhile, so the sentence is never also a command), else the chosen microphone opened for the sentence
+only, the models loaded meanwhile and freed after. A sentence is one piece of speech and the pause after it (the voice
+detector's), read by the chosen model in English (49.15's English reading), the light model's words on the island as
+they come.
+
+| State | Event | Next |
+|---|---|---|
+| idle | a press (the launcher hidden), or the microphone button | listening. Refused (no microphone or speech model, paused, gaming mode, voice training, a dictation going on): idle, the island says why for a moment |
+| listening | a piece with words and the pause after it | acting; the launcher hides |
+| | nothing said for 6 s of audio | idle; "Didn’t catch that" (1.6 s) |
+| | 15 s of audio | acting, with what's there |
+| | the shortcut again | idle; the launcher hides; nothing on the island |
+| | typing in the launcher | idle; the launcher is the search box with what was typed |
+| | the launcher closing (Esc, a click elsewhere) | idle; nothing on the island |
+| | no audio for 25 s, the microphone gone, Orbit pausing, gaming mode | idle; the island says why |
+| acting | the sentence is said to Orbit as "Orbit, <sentence>" is (49.2, 49.11): a command Orbit is sure of runs; "ask Claude …" goes to Ask Claude (49.7); several in one breath ("volume down and mute") run in turn; else the fallback below, or "Did you mean…?" | idle, the result on the island (it goes by itself) |
+| | the shortcut while Claude thinks | idle: the call is cancelled, nothing on the island |
+| | the shortcut while a confirmation is up | idle: answered No |
+
+The island: the voice pill (`voice`, `style:"voice"`) with "Listening…" and then the words; with Claude thinking, Ask
+Claude's pill (49.7) "Claude is thinking…". A press while the launcher shows just closes it (the page reports it
+shows: `shown` / `hidden`).
+
+**Claude takes what Orbit doesn't know.** With `fallback.on`, a command Orbit isn't sure of goes to Claude Code
+instead of "Did you mean…?": a sentence said after the shortcut, or "Orbit, …" with the wake word at the start of a
+stretch of speech. Never one heard in the middle of other speech (`voice.Spoken.Mid`), never while a meeting is on;
+the commands Orbit is sure of never go. Off, Orbit is as before. One call (`claudeQuick`): Claude Code with
+`--system-prompt-file` (the prompt below, written to Orbit's Claude folder), `--tools ""` (no tools at all),
+`--allowedTools ""`, `--strict-mcp-config` and no MCP file, `--permission-mode dontAsk`, `--safe-mode` (no hooks,
+plugins, CLAUDE.md or skills: about 2 s instead of 8), `--no-session-persistence`, `--model` the fallback's, in its
+working folder (49.7's `dir`, or WSL's, 49.13). Nothing is ever passed on the command line but these; the words go in
+on standard input as one user message:
+
+```
+<sentence>
+make it a bit louder please
+</sentence>
+<commands>
+c1: Pause music or video
+c2: Volume up
+…
+c30: Lock Desk
+</commands>
+```
+
+`<commands>` are the built-in commands (49.2) that aren't off, then the launcher's 24 best matches for the sentence
+(its own index, 49.11: devices' commands, shortcuts, timers), each with an id `c1`…`cN` made up for this call. Claude
+answers with exactly one line:
+
+| Reply | |
+|---|---|
+| `RUN <id>` | an id this call offered: it runs through the launcher's path (`voiceRunTarget`, as voicePeer); one on the confirm list asks first |
+| `ANSWER <text>` | shown as Ask Claude's answers are: the answer card, the chat's record, read aloud with Ask Claude's settings; the card's lifetime is Ask Claude's |
+| `ASK` | it needs what Ask Claude has (notes, the web, MCP servers): the sentence goes to Ask Claude (49.7) when that's on, else "Ask Claude is off: turn it on in Settings → Voice" |
+| `NONE` | "Claude found no command for that" |
+
+Anything else, an id this call didn't offer included, is dropped: "Claude didn’t understand that". After 20 s: "Claude
+took too long". Failing: "Claude didn’t answer"; not installed: "Claude Code isn’t installed". A pick isn't learned
+(49.6's custom phrases). `orbit.log`: "voice: a sentence went to Claude: <how it ended> in <time>", "voice: Claude's
+pick <target id>: <result>"; never the words.
+
+**The confirm list** (`fallbackAsks`, the one place): a target Claude picked that locks or sleeps a PC (`intent|lock`,
+`intent|sleep`, a device's `lock` / `sleep`), shuts down or restarts one (`model.Destructive`: shutdown, restart,
+hibernate, sign out), rings a phone (`intent|find_phone`, `ring`, `find`), any of a device's own commands
+(`custom:…`, which may delete or send anything), a shortcut with any of those among its steps, and anything unknown.
+The island asks: card `voice-ask`, title the command and "?" ("Lock this PC?"), text "Claude’s pick for “…”", buttons
+**Yes** and **No**, sticky until 49.2's question timeout. "Yes" or "No" said while the listener runs answers it too;
+the shortcut answers No.
+
+**Dictation's cleanup** (49.18). With `dictation.clean`, the tidy text goes to Claude Code after the stop, in one call
+like the fallback's (its own prompt, no tools, `--model` the cleanup's), as `<dictation>\n<text>\n</dictation>` (the
+marks taken out of what was said), and what comes back between `<text>` and `</text>` is typed instead: punctuation,
+capitals, plain mishearings, spoken corrections ("scratch that", "no, I mean Tuesday"), spoken layout ("new line",
+"new paragraph", "bullet", "comma", "full stop") and filler sounds, in the speaker's language and words. The tidy text
+is typed instead, and the island says "Typed without Claude’s cleanup" (`warn`, 1.6 s), when Claude takes over 8 s,
+fails, isn't installed, replies with anything outside the marks or nothing between them, or with something far from
+what was said: under a fifth or over one and a half times its length plus 20 characters, or, with four words or more,
+under half of them words that were said. While it waits, Ask Claude's pill says "Claude is thinking…". The text is
+data: the prompt says so, Claude has no tools, and whatever comes back is typed as text, never run. `orbit.log`:
+"dictation: cleaned up by Claude in <time>" or "dictation: Claude's cleanup skipped (<why>) after <time>"; never the
+words.
+
+**Meetings' speech model.** With `meeting.speech` another model than `voice.model`, a meeting loads it when it starts,
+beside the commands' one, and frees it when it ends (its readings take turns with the commands' all the same: one
+processor); "Same as commands" shares the commands' instance (49.1). Not on the PC: the light model reads and the
+meeting's note says why (49.8).
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/voice/key` | (local) `{supported, launcher: "search" \| "voice", key, claudeSupported, found, fallback, fallbackModel, meetModel, meetSpeech, fastModel, mic, installed, installing, progress?}` |
+| PUT | `/api/voice/key` | (local) `{launcher?, fallback?, fallbackModel?, meetModel?, meetSpeech?}` → the same; 400 for `voice` where it isn't supported or without `voice.mic` ("Choose a microphone in Settings → Voice first"), for the fallback off Windows and macOS, a bad model name or an unknown speech model. Choosing `voice` without the speech model starts its download |
+| GET | `/api/voice/key/now` | (a session of this PC, locked too: the launcher page) `{can, run, listening, text}` |
+| POST | `/api/voice/key/now` | the same session `{op, run?}`: `listen` (the microphone button; 409 with why it can't), `typed` / `cancel` (run `run` ends, if it still is), `shown` / `hidden` (the launcher page) → `{can, run, listening, text}` |
+
+Settings: This PC → Quick search → *The shortcut opens* (Search box / Voice); Voice → *When Orbit isn’t sure* → *Let
+Claude take what Orbit doesn’t know* and its *Model*; Voice → Dictation → *Clean up with Claude* and *Cleanup model*;
+Voice → Meetings → *Claude model in meetings* and *Speech model in meetings*. Each Claude picker offers Opus, Fable,
+Sonnet, Haiku and a model name typed in, its default marked.

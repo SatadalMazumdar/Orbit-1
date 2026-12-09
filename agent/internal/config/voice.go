@@ -110,6 +110,10 @@ type Voice struct {
 	Language string `json:"language,omitempty"`
 	// Dictation: hold a shortcut, speak, and the words are typed into the app in front (PROTOCOL 49.18)
 	Dictation VoiceDictation `json:"dictation"`
+	// Launcher is what the quick launcher's shortcut opens (PROTOCOL 49.20): LauncherSearch ("") or LauncherVoice
+	Launcher string `json:"launcher,omitempty"`
+	// Fallback: what Orbit doesn't know goes to Claude Code (PROTOCOL 49.20); off by default
+	Fallback VoiceFallback `json:"fallback,omitzero"`
 }
 
 // VoiceDictation is Dictation's settings (PROTOCOL 49.18): off, and each shortcut unset, until picked. Works with voice
@@ -118,6 +122,9 @@ type VoiceDictation struct {
 	On     bool   `json:"on,omitempty"`
 	Hold   string `json:"hold,omitempty"`   // hold to dictate: a preset id (platform.DictKeys); "" = none
 	Toggle string `json:"toggle,omitempty"` // hands-free, press to start and again to stop: the same
+	// Clean: the text goes to Claude Code to be tidied before it's typed (PROTOCOL 49.18); off by default
+	Clean      bool   `json:"clean,omitempty"`
+	CleanModel string `json:"cleanModel,omitempty"` // Claude's model for it ("" = ClaudeModelFast)
 }
 
 // MaxDictKey is the longest preset id kept.
@@ -160,6 +167,11 @@ type VoiceMeeting struct {
 	Instructions string `json:"instructions,omitempty"`
 	// Shots is what a recording's screenshots are of: MeetShotsScreen, MeetShotsOff, else ("") the meeting's window
 	Shots string `json:"shots,omitempty"`
+	// ClaudeModel is Claude's model for meetings: answers during one, the notes after. "" (an older config, or none
+	// chosen yet) is Claude.Model's, which the first change of Ask Claude's model copies here (Voice.KeepMeetModel).
+	ClaudeModel string `json:"claudeModel,omitempty"`
+	// Speech is the speech model that reads meetings: "" the one commands use (Voice.Speech), else one of SpeechModels
+	Speech string `json:"speech,omitempty"`
 }
 
 // ShotsMode is what a recording's screenshots are of: MeetShotsWindow, MeetShotsScreen or MeetShotsOff.
@@ -430,6 +442,9 @@ func (v *Voice) fix() (changed bool) {
 	}
 	if d := v.Meeting.KeepDays; d != 0 && !slices.Contains(MeetKeepDays, d) {
 		v.Meeting.KeepDays, changed = 0, true
+	}
+	if v.fixUses() { // PROTOCOL 49.20 (voice_uses.go)
+		changed = true
 	}
 	if d := &v.Dictation; len(d.Hold) > MaxDictKey || len(d.Toggle) > MaxDictKey || d.Hold != "" && d.Hold == d.Toggle {
 		d.Hold, d.Toggle, changed = "", "", true

@@ -143,6 +143,25 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   time. Text is typed only once Ctrl, Win, Alt and Shift are let go; where it can't be typed (an administrator window, the
   lock screen) the island shows it for 30 s with **Copy**. Nothing leaves the PC; the sound isn't kept and the text isn't
   saved or logged. If Wispr Flow uses the same keys, both react. Not on the Mac yet.
+  *Clean up with Claude* (off by default) sends the text, never the sound, to your Claude Code before it's typed:
+  punctuation, capitals, mishearings, "scratch that", "no, I mean Tuesday", "new line" and "bullet" fixed, your language
+  and words kept. When Claude is slow (8 s), fails or returns something far from what you said, your words are typed as
+  they are and the island says so.
+- **Speak from the quick search shortcut (Windows and Mac; Settings → This PC → Quick search → *The shortcut opens*).**
+  With *Voice*, Alt+Space starts listening at once for one sentence, no "Orbit" needed: "volume up", "lock the desk",
+  "ask Claude who wrote Hamlet". The island shows your words as you speak; the sentence ends at your pause. Start typing
+  to search instead; press the shortcut again to cancel, which leaves nothing behind. The search box has a microphone
+  button that does the same with either choice. Works with voice commands off (the microphone is opened for the sentence
+  only).
+- **Let Claude take what Orbit doesn't know (off by default; Settings → Voice).** When Orbit isn't sure what a sentence
+  after the shortcut or "Orbit, …" means ("make it a bit louder", "get movie night going"), your Claude Code picks one of
+  Orbit's commands, answers a question as Ask Claude does, or hands it to Ask Claude, instead of "Did you mean…?".
+  Claude only picks from the commands Orbit offers; lock, sleep, shut down, restart, ringing a phone and a device's own
+  commands ask "Lock this PC?" on the island first. Only the words go, as text; never in a meeting, never for "Orbit"
+  said in the middle of other speech. Usually about 2 seconds.
+- **A model for each use.** Ask Claude, meetings, what Orbit doesn't know and Dictation's cleanup each have their own
+  Claude model (the quick ones default to the fastest, meetings keep the one you had). Meetings can be read by another
+  speech model than commands, loaded only while a meeting is listened to.
 
 - Play / pause, next, previous, volume, mute on any PC; now playing with art, progress and seek [All]
 - A PC's media is read from the system (Windows media controls; MPRIS on Linux; Music and Spotify on macOS) [PC]

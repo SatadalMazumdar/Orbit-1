@@ -469,6 +469,12 @@ func (s *Server) uninstallModel(w http.ResponseWriter, r *http.Request) {
 		}
 		voicePoke(v.changed)
 	}
+	if s.cfg.Get().Voice.Meeting.Speech == id { // meetings' own choice (PROTOCOL 49.20): back to the commands' model
+		if _, err := s.cfg.Update(func(c *config.Config) error { c.Voice.Meeting.Speech = ""; return nil }); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
 	for i := 0; i < 50; i++ { // the listener lets go of the model when it restarts without it
 		v.heavy.mu.Lock()
 		loaded := v.heavy.eng != nil && v.heavy.id == id

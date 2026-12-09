@@ -122,6 +122,8 @@ type claudeRun struct {
 	meetWords bool
 	gen       int         // the answer card's generation it shows on (claudeState.gen)
 	wrote     atomic.Bool // some of the answer was written (claudeWatch)
+	// quiet: a sentence Claude took because Orbit didn't know it (voice_fallback.go): logged without its words
+	quiet bool
 }
 
 // claudeOn: asking Claude is turned on.
@@ -135,7 +137,7 @@ func claudeKey(c config.Voice) string {
 	if !c.Enabled || !c.Claude.Enabled {
 		return ""
 	}
-	return c.Claude.Dir + "\x00" + c.Claude.Model + "\x00" + strings.Join(c.Claude.MCP, ",") +
+	return c.Claude.Dir + "\x00" + c.AskModel() + "\x00" + c.MeetModel() + "\x00" + strings.Join(c.Claude.MCP, ",") +
 		"\x00" + c.Claude.Where + "\x00" + c.Claude.Distro + "\x00" + c.Claude.WSLDir // another place: a new process there
 }
 
@@ -144,7 +146,13 @@ func claudeKey(c config.Voice) string {
 // (written each time: it's tiny, and the data folder may have been cleaned), and the Orbit Notes vault as a folder it
 // may also read.
 func (v *voiceState) claudeOptions() (claudecode.Options, error) {
+	return v.claudeOptionsFor(v.s.cfg.Get().Voice.AskModel())
+}
+
+// claudeOptionsFor is claudeOptions with another model: the one chosen for that use (config/voice_uses.go).
+func (v *voiceState) claudeOptionsFor(model string) (claudecode.Options, error) {
 	c := v.s.cfg.Get().Voice.Claude
+	c.Model = model
 	if c.Where == config.ClaudeWhereWSL { // inside WSL (voice_claude_where.go)
 		return v.claudeWSLOptions(c)
 	}
@@ -771,6 +779,10 @@ func (v *voiceState) claudeFailedFor(r *claudeRun, err error, show time.Duration
 // claudeLog is the one log line of a question (as commands are logged: what was said, and how it went). A meeting's
 // questions are logged without words: neither the question nor anything Claude said.
 func (v *voiceState) claudeLog(r *claudeRun, how string) {
+	if r.quiet {
+		logf("voice: Claude answered a sentence Orbit didn't know: %s", how)
+		return
+	}
 	if r.meeting || r.meetWords {
 		if strings.HasPrefix(how, "failed: Claude: ") {
 			how = "failed: Claude said it couldn't answer"

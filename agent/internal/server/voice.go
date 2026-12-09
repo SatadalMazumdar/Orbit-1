@@ -152,6 +152,7 @@ type voiceState struct {
 	heavy    heavyState  // the heavy speech model (voice_heavy.go)
 	setup    setupState  // one-click setup (voice_setup.go)
 	dict     dictState   // Dictation (voice_dictate.go)
+	key      keyState    // the launcher's shortcut opening voice (voice_key.go)
 }
 
 var voiceOf sync.Map // *Server → *voiceState
@@ -997,6 +998,9 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 				v.Claude.FollowUp = &f
 			}
 			if cl.Model != nil {
+				if *cl.Model != v.Claude.Model {
+					v.KeepMeetModel() // meetings keep theirs (PROTOCOL 49.20)
+				}
 				v.Claude.Model = *cl.Model
 			}
 			if cl.Speak != nil {

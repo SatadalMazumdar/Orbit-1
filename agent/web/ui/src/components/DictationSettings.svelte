@@ -4,7 +4,9 @@
   // one-click suggestion under each, and what it uses. Not shown where this Orbit has no Dictation (only Windows now).
   import { onDestroy, onMount } from 'svelte';
   import Icon from './Icon.svelte';
-  import { DICT_LABEL, DICT_ROLES, dictHint, dictLine, dictOf, dictSuggestion, getDictation, putDictation, type Dictation, type DictRole } from '../lib/dictate';
+  import { DICT_LABEL, DICT_ROLES, dictHint, dictLine, dictOf, dictSuggestion, getDictation, putDictation, type Dictation, type DictPatch, type DictRole } from '../lib/dictate';
+  import ClaudeModelPick from './ClaudeModelPick.svelte'; // Claude's cleanup (PROTOCOL 49.20)
+  import { CLEAN_SENDS, cleanHint, modelLabel } from '../lib/voicekey';
   import { host } from '../lib/session.svelte';
   import { toast } from '../lib/ui.svelte';
 
@@ -18,8 +20,9 @@
   onDestroy(() => clearInterval(timer));
 
   const line = $derived(d ? dictLine(d) : { text: '', tone: '' as const });
+  const ch = $derived(cleanHint(!!d?.clean, !!d?.found));
 
-  async function save(p: Partial<{ on: boolean; hold: string; toggle: string }>, msg?: string) {
+  async function save(p: DictPatch, msg?: string) {
     busy = true;
     try {
       d = dictOf(await putDictation(p));
@@ -44,7 +47,7 @@
     {#if d.installing}
       <div class="row"><span class="grow"><span class="bar"><span style:width="{Math.round(d.progress * 100)}%"></span></span></span></div>
     {/if}
-    <div class="row"><span class="grow"><small>Uses the microphone, speech model and languages chosen above, with or without voice commands. Everything you say is typed, nothing is run as a command. Nothing leaves {host.here}: the sound isn’t kept and the text isn’t saved anywhere.</small></span></div>
+    <div class="row"><span class="grow"><small>Uses the microphone, speech model and languages chosen above, with or without voice commands. Everything you say is typed, nothing is run as a command. {d.clean ? 'The sound never leaves' : 'Nothing leaves'} {host.here}: the sound isn’t kept and the text isn’t saved anywhere.</small></span></div>
     {#each DICT_ROLES as r (r)}
       {@const id = r === 'hold' ? d.hold : d.toggle}
       {@const err = r === 'hold' ? d.holdError : d.toggleError}
@@ -56,6 +59,15 @@
           {#each d.keys as k (k.id)}<option value={k.id}>{k.name}</option>{/each}
         </select></div>
     {/each}
+    <div class="row" id="s-voice-dictate-clean"><Icon name="sparkles" /><span class="grow">Clean up with Claude<small class:err={ch.tone === 'err'}>{ch.text}</small>
+      {#if d.clean}<small>{CLEAN_SENDS}</small>{/if}</span>
+      <button type="button" class="switch" role="switch" aria-checked={d.clean} aria-label="Clean up with Claude" disabled={busy || (!d.clean && !d.found)}
+        onclick={() => d && save({ clean: !d.clean }, d.clean ? 'Claude’s cleanup off' : 'Claude cleans up what you dictate')}></button></div>
+    {#if d.clean}
+      <div class="row" id="s-voice-dictate-clean-model"><Icon name="sparkles" /><span class="grow">Cleanup model<small>The fastest keeps typing quick.</small></span>
+        <ClaudeModelPick saved={d.cleanModel} def={d.fastModel} label="Model for the cleanup" disabled={busy}
+          onsave={(m) => save({ cleanModel: m }, `The cleanup uses ${modelLabel(m || d!.fastModel)}`)} /></div>
+    {/if}
   </div>
 {/if}
 

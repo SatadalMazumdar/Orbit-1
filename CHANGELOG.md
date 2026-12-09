@@ -84,6 +84,18 @@ What changed in each Orbit release. The same highlights show in the apps under *
   the PC or kept in a cache that trims itself; other files offer **Open with another app** and **Save to phone**.
   On the PC, sound and video play in the page with a speed control, a PDF shows in the page, and a sound link in a
   note gets its own small player, so a meeting's note can be listened to in place.
+- **Speak from Quick search's shortcut.** Settings → This PC → Quick search → *The shortcut opens*: Voice. Alt + Space
+  then listens for one sentence, no “Orbit” needed, and shows your words on the island; start typing to search
+  instead, press it again to cancel. The search box has a microphone button too. Works with voice commands off.
+- **Claude for what Orbit doesn’t know.** Settings → Voice → *Let Claude take what Orbit doesn’t know* (off by
+  default): a sentence Orbit isn’t sure of goes to your Claude Code as text, which picks one of Orbit’s commands,
+  answers it, or hands it to Ask Claude, instead of “Did you mean…?”. Locking, sleep, shutdown, ringing and a device’s
+  own commands ask first. Never in a meeting.
+- **Dictation cleaned up by Claude.** Settings → Voice → Dictation → *Clean up with Claude* (off by default):
+  punctuation, mishearings, “scratch that”, “new line” and “bullet” fixed before typing. The sound never leaves the PC;
+  when Claude is slow or off, your words are typed as they are.
+- **A model for each use.** Ask Claude, meetings, what Orbit doesn’t know and Dictation’s cleanup each pick their own
+  Claude model; meetings can use their own speech model, loaded only while a meeting is listened to.
 - **Write notes later.** A recorded meeting without notes can get them afterwards: **Write notes** on the island
   when they fail (with the reason), and Settings → Voice commands → Recording lists those meetings.
 

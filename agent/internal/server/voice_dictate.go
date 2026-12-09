@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"orbit/internal/claudecode"
 	"orbit/internal/config"
 	"orbit/internal/platform"
 	"orbit/internal/voice"
@@ -304,7 +305,7 @@ func (v *voiceState) dictGo(r *dictRun) {
 	case text == "":
 		v.dictSay(dictNothing, "")
 	default:
-		v.dictDeliver(text)
+		v.dictDeliver(v.dictClean(text)) // Claude's cleanup first, when it's on (voice_clean.go)
 	}
 }
 
@@ -535,6 +536,11 @@ type dictView struct {
 	Download   int64              `json:"downloadBytes"`         // … its size
 	Progress   float64            `json:"progress,omitempty"`
 	Error      string             `json:"error,omitempty"` // the download failed
+	// Claude's cleanup (voice_clean.go): on, its model ("" = fastModel), Claude Code there
+	Clean      bool   `json:"clean"`
+	CleanModel string `json:"cleanModel"`
+	FastModel  string `json:"fastModel"`
+	Found      bool   `json:"found"`
 }
 
 func (s *Server) dictView() dictView {
@@ -550,6 +556,10 @@ func (s *Server) dictView() dictView {
 		Download: voice.DownloadSize(), Progress: st.Progress}
 	if !st.Installing && !st.Installed {
 		dv.Error = st.Error
+	}
+	dv.Clean, dv.CleanModel, dv.FastModel = c.Dictation.Clean, c.Dictation.CleanModel, config.ClaudeModelFast
+	if dv.Supported {
+		dv.Found, _ = v.claudeStatus()
 	}
 	v.dict.mu.Lock()
 	dv.HoldErr, dv.ToggleErr = v.dict.errs[dictHold], v.dict.errs[dictToggle]
@@ -572,6 +582,9 @@ func (s *Server) putDictation(w http.ResponseWriter, r *http.Request) {
 		On     *bool   `json:"on"`
 		Hold   *string `json:"hold"`
 		Toggle *string `json:"toggle"`
+		// Claude's cleanup (voice_clean.go)
+		Clean      *bool   `json:"clean"`
+		CleanModel *string `json:"cleanModel"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -598,6 +611,16 @@ func (s *Server) putDictation(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Toggle != nil {
 		d.Toggle = *in.Toggle
+	}
+	if in.Clean != nil {
+		d.Clean = *in.Clean
+	}
+	if m := in.CleanModel; m != nil {
+		if len(*m) > config.MaxClaudeModel || !claudecode.ValidModel(*m) {
+			writeErr(w, http.StatusBadRequest, "not a model name")
+			return
+		}
+		d.CleanModel = *m
 	}
 	if why := dictClash(d, in.Hold != nil); why != "" {
 		writeErr(w, http.StatusBadRequest, why)

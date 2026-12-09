@@ -115,7 +115,7 @@ func (v *voiceState) notesRun(d recDone) {
 // notesWrite asks Claude Code for the notes, in a conversation of their own, and says where the screenshots it was
 // given are (the meeting's folder, or its copy, as Orbit and as Claude Code see it).
 func (v *voiceState) notesWrite(d recDone) (string, []string, error) {
-	o, err := v.claudeOptions()
+	o, err := v.claudeOptionsFor(v.s.cfg.Get().Voice.MeetModel()) // meetings' own model (PROTOCOL 49.20)
 	if err != nil {
 		return "", nil, err
 	}

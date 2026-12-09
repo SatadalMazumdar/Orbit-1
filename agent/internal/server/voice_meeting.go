@@ -97,6 +97,7 @@ type meetRun struct {
 	why    string // another model is chosen but the light one reads: why
 	eng    voiceEngine
 	heavy  heavyReader     // nil: the light model reads
+	own    bool            // heavy is the meeting's own, loaded for it alone (voice_meet_speech.go)
 	ctx    context.Context // ends when it stops
 	cancel context.CancelFunc
 	done   sync.WaitGroup // the clock and the worker
@@ -218,9 +219,9 @@ func (v *voiceState) meetOpen(c config.Voice) (*meetRun, error) {
 		return nil, err
 	}
 	r.mic = &voice.Cutter{VAD: r.micVAD, Who: voice.Me, Out: r.queue}
-	if c.Heavy() {
-		if r.heavy, r.why = v.heavyAcquire(c.Speech()); r.heavy != nil {
-			r.model = c.Speech()
+	if id := c.MeetSpeech(); id != config.SpeechLight { // the commands' model, or the meeting's own (PROTOCOL 49.20)
+		if r.heavy, r.own, r.why = v.meetSpeechOpen(c, id); r.heavy != nil {
+			r.model = id
 		}
 	}
 	return r, nil
@@ -252,7 +253,7 @@ func (v *voiceState) meetStop(why string) bool {
 		v.recFinish(r, r.pos(), lines)
 	}
 	if r.heavy != nil {
-		v.heavyRelease()
+		v.meetSpeechClose(r)
 	}
 	v.release()
 	if r.call != "" {

@@ -65,6 +65,10 @@ type Options struct {
 	// Resume is a conversation to continue (--resume): the session id Claude Code gave it (ValidSession). Claude Code
 	// keeps that id, and finds the conversation only in the folder it ran in.
 	Resume string
+	// Quick: one short call with no tools at all (PROTOCOL 49.20): Prompt replaces Claude Code's own system prompt, the
+	// user's customisations (CLAUDE.md, hooks, plugins, skills) stay out (--safe-mode) and nothing is kept on disk.
+	// No MCP servers, folders to read or resume.
+	Quick bool
 }
 
 var modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$`)
@@ -103,6 +107,12 @@ func Args(o Options) ([]string, error) {
 	if o.NoWeb {
 		tools = ReadTools
 	}
+	if o.Quick {
+		if len(o.MCPServers) > 0 || o.MCPConfig != "" || len(o.AddDirs) > 0 || o.Resume != "" {
+			return nil, errors.New("a quick call has no tools, folders or past")
+		}
+		tools = ""
+	}
 	allowed := tools
 	for _, n := range o.MCPServers {
 		if !ValidServer(n) {
@@ -113,6 +123,10 @@ func Args(o Options) ([]string, error) {
 	a := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--permission-mode", "dontAsk", "--permission-prompts", "none",
 		"--tools", tools, "--allowedTools", allowed, "--strict-mcp-config", "--append-system-prompt-file", prompt}
+	if o.Quick { // its own system prompt, no customisations, nothing kept
+		a[len(a)-2] = "--system-prompt-file"
+		a = append(a, "--safe-mode", "--no-session-persistence")
+	}
 	if o.MCPConfig != "" {
 		mcp, err := path(o.MCPConfig)
 		if err != nil {

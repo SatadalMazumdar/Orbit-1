@@ -179,6 +179,7 @@ func (v *voiceState) command(heard string, c voice.Spoken) {
 	case run != nil:
 		msg, err := s.voiceRunTarget(run.ID)
 		v.result(heard, run.ID, msg, err, "")
+	case v.fallback(heard, c): // Claude takes what Orbit isn't sure of (PROTOCOL 49.20, voice_fallback.go)
 	case len(ask) > 0:
 		v.ask(heard, c.Rest, ask)
 	default:
@@ -191,6 +192,7 @@ type voiceAsked struct {
 	heard, rest string
 	cands       []voice.Scored
 	until       time.Time
+	confirm     bool // a command Claude picked that asks first (voice_fallback.go): never learned, logged without words
 }
 
 // ask shows "Did you mean…?" on the island with the best guesses; the answer runs and is remembered.
@@ -222,6 +224,10 @@ func (v *voiceState) choose(a *voiceAsked, id string) {
 	v.mu.Unlock()
 	i := slices.IndexFunc(a.cands, func(c voice.Scored) bool { return c.ID == id })
 	if !open || id == "" || i < 0 {
+		return
+	}
+	if a.confirm {
+		v.fallbackRun(a.heard, id)
 		return
 	}
 	msg, err := v.s.voiceRunTarget(id)
