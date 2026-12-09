@@ -140,11 +140,14 @@ object Features {
         else -> null
     }
 
-    /** The feature a whole settings page belongs to (a deep link, a Quick search entry), or null when it's shared. */
-    fun ofSettings(id: String): String? = when (id) {
-        "calendar" -> CALENDAR
-        "agent-calls" -> AGENTS
-        "labs", "screen" -> SCREEN
+    /**
+     * The feature a whole settings page belongs to (a deep link, a Quick search entry), or null when it's shared: a
+     * feature's own page ("feature:calls"), or an old id that now opens one.
+     */
+    fun ofSettings(id: String): String? = when {
+        id.startsWith("feature:") -> id.removePrefix("feature:")
+        id == "calendar" -> CALENDAR
+        id == "agent-calls" -> AGENTS
         else -> null
     }
 

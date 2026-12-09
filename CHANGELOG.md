@@ -13,6 +13,12 @@ What changed in each Orbit release. The same highlights show in the apps under *
   search says “Turned off in Features”. Its settings are kept for when you turn it back on. Calls, notifications,
   the island, voice and the others that already had a switch use that same switch, so nothing changes until you
   change it. 27 features on a Windows PC, 26 on a Mac, 21 on Linux, 17 on Android, 8 on the iPhone.
+- **Every feature has its own page (phones).** In Settings → Features each row has its switch and an arrow: tap
+  the row and everything you can set for that feature is on one page (Calls and texts, Phone notifications,
+  Media, Battery and left-behind, AI agents…), with How to and Simple / Advanced as before. While a feature is
+  off its page shows only its switch. The sections those settings came from (Calls & notifications, Sync &
+  automation, Calendar, Clipboard & screenshots, AI agent calls) are gone; search, Quick search and Practice open
+  a setting on its new page. On the iPhone, Notifications while closed moved to its feature's page.
 - **Turn Orbit off.** One switch on every device, off until you turn it on, also after a restart. While it is
   off nothing is sent, nothing received is handled, nothing shows, rings or vibrates, and the microphone is free.
   Orbit still opens, says “Orbit is off” and offers **Turn Orbit on**; then everything catches up.

@@ -78,6 +78,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -273,10 +274,21 @@ fun Field(
 }
 
 @Composable
-fun OrbitSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)?) {
+fun OrbitSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)?) = OrbitSwitchBase(checked, onChange, Modifier)
+
+/**
+ * A switch with its own name for TalkBack, for a row whose tap does something else (Settings → Features: the row opens
+ * the feature's page, the switch turns it on or off).
+ */
+@Composable
+fun NamedSwitch(checked: Boolean, name: String, onChange: (Boolean) -> Unit) =
+    OrbitSwitchBase(checked, onChange, Modifier.semantics { contentDescription = name })
+
+@Composable
+private fun OrbitSwitchBase(checked: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifier) {
     val c = Orbit.colors
     Switch(
-        checked, onChange,
+        checked, onChange, modifier,
         colors = SwitchDefaults.colors(
             checkedThumbColor = c.bg, checkedTrackColor = c.live, checkedBorderColor = c.live,
             uncheckedThumbColor = c.muted, uncheckedTrackColor = c.raised, uncheckedBorderColor = c.line,

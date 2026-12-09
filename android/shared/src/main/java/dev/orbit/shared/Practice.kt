@@ -162,7 +162,7 @@ object Practice {
                 "Orbit shows a notification called “$NOTIF_TITLE” on this phone. It goes to your PCs like any other.",
                 "Show it", "Showing it…", "Do you see “$NOTIF_TITLE” on $pc?",
                 "That’s how your texts and apps reach the PC. It goes away here and there when you go on.",
-                "Check Settings → Calls & notifications: Notifications and Send my notifications should be on.",
+                "Check Settings → Features → Phone notifications: it should be on, and Send my notifications too.",
             )
             Step.FIND -> Words(
                 "Find this phone",

@@ -481,10 +481,18 @@ Details: [NOTES.md](NOTES.md).
   unregistered while off and comes back with it [Phone]
 - Features (the second row of Settings, in Simple and Advanced): one switch per feature with a line on what you get.
   Off, a feature does nothing and asks for nothing; its settings, Home sections and Quick search results are hidden,
-  search says "Turned off in Features" and opens Features, and its settings are kept for when it comes back. A
+  search says "Turned off in Features" and opens its page, and its settings are kept for when it comes back. A
   feature that already had a switch (Calls & SMS, Notifications, Remote control, Clipboard sync, Calendar, other
   devices' notifications; on the iPhone, Notifications while closed) is that switch, with the flow it always had;
   the others start on. Per phone, never synced. Same words as the dashboard (`features.json`) [Phone]
+- A page for every feature: a row in Features has its switch and an arrow; the rest of the row opens the feature's
+  page, with its switch and line at the top and then every setting of that feature, as it looked before (How to,
+  Simple / Advanced and "N more in Advanced" work there too). While the feature is off the page shows only its switch
+  and "Turn it on to see its settings." The sections whose settings all moved (Calls & notifications, Sync &
+  automation, Calendar, Clipboard & screenshots, AI agent calls) are gone; search, Quick search, Practice's fix
+  buttons and old links open the setting on its page (an old section whose settings went to several features opens
+  Features). Turning on Calls and texts, Phone notifications or Calendar from Features asks what it always asked,
+  then opens its page. On the iPhone, Notifications while closed moved to its page [Phone]
 - Background connection ("Run in background", a foreground service) so rings, files and messages arrive while closed
 - Calendar on your PCs (opt-in): the next 24 h of events
 - A prominent disclosure before location, notification access, SMS and calls

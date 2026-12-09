@@ -23,6 +23,8 @@ struct SettingsView: View {
     /// "How to" in each section (HowToViews.swift); Practice from About.
     @StateObject private var how = HowToState()
     @State private var showPractice = false
+    /// The feature whose page is open (Settings → Features → its row).
+    @State private var openFeature: String?
 
     var body: some View {
         NavigationStack {
@@ -30,7 +32,7 @@ struct SettingsView: View {
             List {
                 // Turn Orbit off / on and Features: the first rows, in Simple and Advanced.
                 OrbitPowerSection()
-                FeaturesSection()
+                FeaturesSection(open: $openFeature)
                 Section {
                     Picker("View", selection: $advanced) {
                         Text("Simple").tag(false)
@@ -82,7 +84,7 @@ struct SettingsView: View {
                 } footer: {
                     Text(Privacy.line)
                 }
-                PushSettingsSection() // also Features' Push row's flow: the relay's address is typed here
+                // Notifications while closed is on its feature's page now (Features → its row: FeaturePageView).
                 Section {
                     HowToRows(section: "phone")
                     LabeledContent("Name", value: store.phoneName).howToTarget("name")
@@ -144,6 +146,9 @@ struct SettingsView: View {
                 withAnimation { proxy.scrollTo("set-" + t, anchor: .center) }
                 how.target = nil
             }
+            }
+            .navigationDestination(item: $openFeature) { id in
+                if let f = FeaturesSection.list.first(where: { $0.id == id }) { FeaturePageView(feature: f, how: how) }
             }
             .environment(\.howTo, how)
             .onAppear { how.advanced = advanced }

@@ -110,22 +110,36 @@ struct OrbitPowerSection: View {
     }
 }
 
-/// Settings → Features: one row per feature, name and what you get, a switch. Push is its own switch (PushCenter),
-/// whose row leads to the flow it always had; the others are Features' own.
+/// Settings → Features: one row per feature, name and what you get, a switch and an arrow. The switch turns it on or
+/// off; the rest of the row opens its page (FeaturePageView, through `open`). Push is its own switch (PushCenter),
+/// whose page is the flow it always had; the others are Features' own.
 struct FeaturesSection: View {
+    @Binding var open: String?
     @ObservedObject private var push = PushCenter.shared
     @State private var tick = 0
-    private static let list: [Features.Feature] =
+    static let list: [Features.Feature] =
         Features.parse(Bundle.main.url(forResource: "features", withExtension: "json").flatMap { try? Data(contentsOf: $0) })
 
     var body: some View {
         Section {
             ForEach(Self.list, id: \.id) { f in
-                Toggle(isOn: binding(f.id)) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(f.name)
-                        Text(f.line).font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    // The row opens the page; the switch beside it is its own control, each named for VoiceOver.
+                    Button { open = f.id } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(f.name).foregroundStyle(.primary)
+                            Text(f.line).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(f.name)
+                    .accessibilityHint("Opens its settings")
+                    Toggle(f.name, isOn: FeatureSwitch.binding(f.id, push: push) { tick += 1 })
+                        .labelsHidden()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                 }
             }
         } header: {
@@ -135,11 +149,54 @@ struct FeaturesSection: View {
         }
         .id(tick)
     }
+}
 
-    private func binding(_ id: String) -> Binding<Bool> {
+/// A feature's switch: Push's is PushCenter's (its flow as always), the others Features' own.
+enum FeatureSwitch {
+    @MainActor
+    static func binding(_ id: String, push: PushCenter, changed: @escaping () -> Void) -> Binding<Bool> {
         if id == "push" {
             return Binding(get: { push.on }, set: { on in Task { if on { await push.turnOn() } else { await push.turnOff() } } })
         }
-        return Binding(get: { Features.isOn(id) }, set: { Features.set(id, on: $0); tick += 1 })
+        return Binding(get: { Features.isOn(id) }, set: { Features.set(id, on: $0); changed() })
     }
+}
+
+/// A feature's page (Settings → Features → its row): its switch and line, then its settings, the items of
+/// SettingsIndex whose `feature` is it. While it is off: only the switch and one line. Push's page is its own section,
+/// whose switch is the feature's and which takes the relay's address while it is off (that is how it turns on).
+struct FeaturePageView: View {
+    let feature: Features.Feature
+    @ObservedObject var how: HowToState
+    @ObservedObject private var push = PushCenter.shared
+    @State private var tick = 0
+
+    var body: some View {
+        List {
+            if feature.id == "push" {
+                Section { Text(feature.line).font(.footnote).foregroundStyle(.secondary) }
+                PushSettingsSection()
+            } else {
+                Section {
+                    Toggle(feature.name, isOn: FeatureSwitch.binding(feature.id, push: push) { tick += 1 })
+                } footer: {
+                    Text(feature.line)
+                }
+                Section {
+                    Text(Features.isOn(feature.id) ? FeaturePageText.nothingToSet : FeaturePageText.turnOn)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .id(tick)
+        .environment(\.howTo, how)
+        .navigationTitle(feature.name)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// The words of a feature's page (the same as Android's).
+enum FeaturePageText {
+    static let turnOn = "Turn it on to see its settings."
+    static let nothingToSet = "Nothing to set here: it works by itself while it’s on."
 }

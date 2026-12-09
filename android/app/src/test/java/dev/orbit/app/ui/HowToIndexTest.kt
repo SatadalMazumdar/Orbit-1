@@ -67,8 +67,20 @@ class HowToIndexTest {
     // Features: the card leaves out the settings of a feature turned off, like the page does.
     @Test fun cardLeavesOutAFeatureTurnedOff() {
         val off = setOf(dev.orbit.shared.Features.ALERTS)
-        val rows = SettingsCats.howToRows(SettingsCats.ALERTS, simple = false, texts, off).map { it.first.id }
-        assertEquals(listOf("location"), rows)
-        assertTrue(SettingsCats.howToRows(SettingsCats.ALERTS, simple = false, texts).size > rows.size)
+        val alerts = SettingsCats.page(dev.orbit.shared.Features.ALERTS)
+        assertTrue(SettingsCats.howToRows(alerts, simple = false, texts, off).isEmpty())
+        assertEquals(4, SettingsCats.howToRows(alerts, simple = false, texts).size)
+        // Location stayed in its section, whatever Alerts is.
+        assertEquals(listOf("location"), SettingsCats.howToRows(SettingsCats.ALERTS, simple = false, texts, off).map { it.first.id })
+    }
+
+    // FEATPAGES: "How to" on a feature's page lists that page's settings, its switch first, and nothing of another's.
+    @Test fun aFeaturePageCardListsItsOwnSettings() {
+        val calls = SettingsCats.page(dev.orbit.shared.Features.CALLS)
+        assertEquals(listOf("m-calls", "share-calls", "pause-on-call"), SettingsCats.howToRows(calls, simple = false, texts).map { it.first.id })
+        assertEquals(listOf("m-calls"), SettingsCats.howToRows(calls, simple = true, texts).map { it.first.id })
+        SettingsCats.FEATURE_PAGES.forEach { p ->
+            SettingsCats.howToRows(p.id, simple = false, texts).forEach { (i, _) -> assertEquals(i.id, SettingsCats.featureOf(p.id), i.feature) }
+        }
     }
 }

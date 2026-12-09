@@ -14,14 +14,15 @@ object FeatureTable {
     /**
      * One feature. [switch] = what it reads and writes, in words for the report and the tests; [isOn] reads it from
      * the settings and the new switches; [hides] = what goes away besides its settings rows; [refuses] = what it turns
-     * down when something asks (a PC's message, a shortcut); [new] = a switch of its own (FeatureSwitches).
+     * down when something asks (a PC's message, a shortcut); [new] = a switch of its own (FeatureSwitches). [master] =
+     * the index item that is this switch (a setting before Features), drawn as its page's switch, not twice.
      */
     class Row(
         val id: String, val switch: String, val hides: String, val refuses: String,
-        val isOn: (SettingsData, Set<String>) -> Boolean, val new: Boolean = false,
+        val isOn: (SettingsData, Set<String>) -> Boolean, val new: Boolean = false, val master: String? = null,
     )
 
-    /** A module, read the way its row in Calls & notifications reads it (Calls and Notifications keep their v2 switch). */
+    /** A module, read the way its switch always read it (Calls and Notifications keep their v2 switch). */
     private fun module(id: String) = { s: SettingsData, _: Set<String> ->
         id in s.modules || (id == ModuleIds.CALLS && s.shareTelephony) || (id == ModuleIds.NOTIFICATIONS && s.sendNotifications)
     }
@@ -29,15 +30,15 @@ object FeatureTable {
 
     val ROWS: List<Row> = listOf(
         Row(Features.CALLS, "Calls & SMS module (modules.calls)", "Calls & SMS rows",
-            "the PC's calls, texts and contacts requests (as the module did)", module(ModuleIds.CALLS)),
+            "the PC's calls, texts and contacts requests (as the module did)", module(ModuleIds.CALLS), master = "m-calls"),
         Row(Features.NOTIFICATIONS, "Notifications module (modules.notifications)", "Notifications rows",
-            "replies and dismissals from PCs (as the module did)", module(ModuleIds.NOTIFICATIONS)),
+            "replies and dismissals from PCs (as the module did)", module(ModuleIds.NOTIFICATIONS), master = "m-notifs"),
         Row(Features.REMOTE, "Remote control module (modules.remote)", "Remote control row; Touchpad in Quick search and device pages",
-            "opening the touchpad", module(ModuleIds.REMOTE)),
+            "opening the touchpad", module(ModuleIds.REMOTE), master = "m-remote"),
         Row(Features.SCREEN, "new: screen", "Screen view rows; Screen in Quick search and device pages",
             "opening a PC's screen", own(Features.SCREEN), new = true),
         Row(Features.CLIPBOARD, "Clipboard sync (clipboardSync)", "Clipboard sync row",
-            "automatic clipboard both ways (as the setting did)", { s, _ -> s.clipboardSync }),
+            "automatic clipboard both ways (as the setting did)", { s, _ -> s.clipboardSync }, master = "clip-sync"),
         Row(Features.SCREENSHOTS, "new: screenshots", "Screenshot and photo rows",
             "PC screenshots, this phone's screenshots and photo requests", own(Features.SCREENSHOTS), new = true),
         Row(Features.FILES, "new: files", "Send on Home and the share sheet's targets",
@@ -53,17 +54,21 @@ object FeatureTable {
         Row(Features.SYNC, "new: sync", "Do Not Disturb and Home Wi-Fi rows",
             "Do Not Disturb and synced settings from PCs", own(Features.SYNC), new = true),
         Row(Features.CALENDAR, "Calendar (calendarSync)", "Calendar row",
-            "nothing; it only sends", { s, _ -> s.calendarSync }),
+            "nothing; it only sends", { s, _ -> s.calendarSync }, master = "calendar"),
         Row(Features.NOTES, "new: notes", "Notes on Home", "the notes sync in the background", own(Features.NOTES), new = true),
         Row(Features.AGENTS, "new: agents", "AI agent call rows; Agents on Home",
             "AI agents' calls and presence checks", own(Features.AGENTS), new = true),
         Row(Features.OTHER_NOTIFICATIONS, "Show other devices' notifications (showOtherNotifications)",
-            "Other devices' notification rows", "other devices' notifications (as the setting did)", { s, _ -> s.showOtherNotifications }),
+            "Other devices' notification rows", "other devices' notifications (as the setting did)", { s, _ -> s.showOtherNotifications },
+            master = "other-notifs"),
         Row(Features.PHONE_MIC, "new: phone-mic", "Always allowed row", "a PC asking for this phone's mic or camera",
             own(Features.PHONE_MIC), new = true),
     )
 
     fun row(id: String): Row? = ROWS.firstOrNull { it.id == id }
+
+    /** Features whose turning on leads into a setup (a disclosure, a permission): from Features, it then opens its page. */
+    val SETUP = setOf(Features.CALLS, Features.NOTIFICATIONS, Features.CALENDAR)
 
     /** Every feature that is off now: its settings rows and everything listed under [Row.hides] are hidden. */
     fun offIds(s: SettingsData?, newOff: Set<String>): Set<String> =

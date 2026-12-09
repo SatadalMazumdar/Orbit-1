@@ -156,11 +156,26 @@ fun NotificationSyncPanel(vm: MainViewModel, settings: SettingsData, onExcluded:
         SettingRow("Excluded apps", if (settings.excludedApps.isEmpty()) "None" else "${settings.excludedApps.size} apps never sent",
             onExcluded, trailing = { Glyph(R.drawable.ic_chevron_right, c.muted, 16.dp) })
         }
+        // Calls and texts' page draws it (it is a Calls setting); here it hides, but stays for anywhere else.
         IndexedRow("Pause PC media on incoming call") {
         Divider()
-        SettingRow("Pause PC media on incoming call", "Sends Stop to every online PC",
-            { vm.setPauseOnCall(!settings.pauseOnCall) }) { OrbitSwitch(settings.pauseOnCall, vm::setPauseOnCall) }
+        PauseOnCallRow(vm, settings)
         }
+    }
+}
+
+/** "Pause PC media on incoming call": done by the notification listener, so it needs notification access. */
+@Composable
+fun PauseOnCallRow(vm: MainViewModel, settings: SettingsData) {
+    val c = Orbit.colors
+    val context = LocalContext.current
+    val tick = rememberResumeTick()
+    val access = remember(tick) { OrbitNotificationListener.isEnabled(context) }
+    val needs = settings.pauseOnCall && !access
+    SettingRow("Pause PC media on incoming call",
+        if (needs) "Off until you allow notification access in Settings → Permissions" else "Sends Stop to every online PC",
+        { vm.setPauseOnCall(!settings.pauseOnCall) }, subtitleColor = if (needs) c.warn else c.muted) {
+        OrbitSwitch(settings.pauseOnCall, vm::setPauseOnCall)
     }
 }
 
@@ -536,7 +551,9 @@ fun SyncSection(vm: MainViewModel, settings: SettingsData, label: Boolean = true
                 }
             }
             }
-            Hint("Both switches are the same on all your PCs and phones.")
+            // Media's page and Sync's each draw their own switch from here.
+            val dnd = settingShown("Sync Do Not Disturb")
+            Hint(if (media && dnd) "Both switches are the same on all your PCs and phones." else "This switch is the same on all your PCs and phones.")
             IndexedRow("Show other devices' media") {
             Divider()
             SettingRow("Show other devices' media", "A notification with controls while a PC or another phone plays",

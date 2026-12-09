@@ -154,7 +154,7 @@ internal fun permissionCatalog(sdk: Int, telephony: Boolean): List<PermSpec> = b
     if (sdk >= 34) add(PermSpec("full_screen", G_ALERTS, "Full-screen alerts",
         "Left-behind alerts and call confirmations over the lock screen. Without it, a plain notification.", R.drawable.ic_bell))
     add(PermSpec("dnd", G_ALERTS, "Do Not Disturb access",
-        "Do Not Disturb follows your PCs (Settings → Sync). Without it, this phone can't follow.", R.drawable.ic_bell_off))
+        "Do Not Disturb follows your PCs (Settings → Features → Sync and automation). Without it, this phone can't follow.", R.drawable.ic_bell_off))
 
     add(PermSpec("location", G_LOCATION, "Location",
         "Wi-Fi name, where you left your earbuds, Locate. Without it, none of these.", R.drawable.ic_map_pin,
@@ -488,7 +488,7 @@ private fun TurnOnModules(vm: MainViewModel, entries: List<PermEntry>) {
             if ("listener" in newly && !s.moduleOn(Modules.NOTIFICATIONS)) add(Modules.NOTIFICATIONS to "Notifications")
         }
         modules.forEach { (id, _) -> vm.setModule(id, true) }
-        if (modules.isNotEmpty()) vm.toast("${modules.joinToString(" and ") { it.second }} on · turn off in Settings → Calls & notifications")
+        if (modules.isNotEmpty()) vm.toast("${modules.joinToString(" and ") { it.second }} on · turn off in Settings → Features")
     }
 }
 

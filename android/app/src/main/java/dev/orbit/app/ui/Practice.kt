@@ -189,8 +189,8 @@ fun PracticeDialog(onSettings: ((String) -> Unit)?, onDismiss: () -> Unit) {
 /** The Settings category that fixes [b] (null: nothing on this phone does). */
 internal fun fixCategory(b: Practice.Block): String? = when (b) {
     Practice.Block.PAIR -> SettingsCats.PAIR
-    // Notification access goes through Calls & notifications, which shows Android's required notice first.
-    Practice.Block.ACCESS, Practice.Block.SEND_OFF -> SettingsCats.MODULES
+    // Notification access goes through Phone notifications' page, which shows Android's required notice first.
+    Practice.Block.ACCESS, Practice.Block.SEND_OFF -> SettingsCats.page(dev.orbit.shared.Features.NOTIFICATIONS)
     Practice.Block.POST -> SettingsCats.GENERAL
     Practice.Block.OFFLINE, Practice.Block.NO_VOLUME -> null
 }

@@ -81,7 +81,7 @@ internal enum class Disclosure(
         "The notifications that appear on this phone (app name, title and text) and what's playing in media apps.",
         "Shows this phone's notifications on your PCs (and lets you dismiss them there), shows and controls what's " +
             "playing, and pauses media during calls. Only apps you haven't excluded are sent.",
-        "Settings → Calls & notifications → Notifications, or Android's Settings → Notification access → Orbit.",
+        "Settings → Features → Phone notifications, or Android's Settings → Notification access → Orbit.",
     ),
     SMS(
         "SMS",
@@ -89,7 +89,7 @@ internal enum class Disclosure(
         "Your text messages: Orbit reads your SMS conversations, is told when a new SMS arrives, and sends the texts " +
             "you write on your PCs (a text asked for from anywhere but that PC's own screen is confirmed here first).",
         "Lets you read, get notified about and reply to your texts from your PCs: cross-device SMS sync.",
-        "Settings → Calls & notifications → Calls & SMS (turn off “Share calls & SMS with my devices”), or Android's Settings → Apps → " +
+        "Settings → Features → Calls and texts (turn off “Share calls & SMS with my devices”), or Android's Settings → Apps → " +
             "Orbit → Permissions → SMS.",
     ),
     CALLS(
@@ -99,7 +99,7 @@ internal enum class Disclosure(
             "contacts' names and numbers, and the ability to answer, decline, end and place calls.",
         "Shows who's calling on your PCs with the caller's name, lets you answer, decline or hang up from a PC, " +
             "place a call from a PC (“call mom”), and lists recent calls there.",
-        "Settings → Calls & notifications → Calls & SMS, or Android's Settings → Apps → Orbit → Permissions (Phone, Call logs, Contacts).",
+        "Settings → Features → Calls and texts, or Android's Settings → Apps → Orbit → Permissions (Phone, Call logs, Contacts).",
     );
 
     companion object {

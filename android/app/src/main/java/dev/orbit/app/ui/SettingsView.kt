@@ -25,7 +25,8 @@ import androidx.compose.ui.unit.dp
 // flags `simple` (SettingsCats.ITEMS); Advanced draws everything. A row hides by its title, looked up in that one index,
 // so there is no second list to keep: SettingsIndexTest fails when a hidden title isn't indexed, or an Advanced
 // setting isn't hidden in Simple. Hiding never changes a value: a setting turned on in Advanced keeps working.
-// A feature turned off in Features hides its rows the same way, in both views (SettingsCats.featureOff).
+// A feature turned off in Features hides its rows the same way, in both views (SettingsCats.featureOff), and a row
+// the index puts on another page hides (SettingsCats.elsewhere): a feature's page shows only its own settings.
 
 /**
  * What a category page draws: [simple] hides the rows [SettingsCats.simpleRow] doesn't keep; [off] = the features
@@ -39,13 +40,17 @@ val LocalSettingsView = compositionLocalOf<SettingsView?> { null }
 
 /**
  * Whether the row titled one of [titles] shows: always outside Settings and in Advanced; in Simple when the index
- * keeps it, or when it needs [attention] (a permission missing for something that is on), wherever it lives.
+ * keeps it, or when it needs [attention] (a permission missing for something that is on), wherever it lives. Never on
+ * a page the index doesn't put it on.
  */
 @Composable
 fun settingShown(vararg titles: String, attention: Boolean = false): Boolean {
     val v = LocalSettingsView.current ?: return true
-    if (titles.isNotEmpty() && titles.all { SettingsCats.featureOff(v.cat, it, v.off) }) return false
-    return !v.simple || attention || titles.any { SettingsCats.simpleRow(v.cat, it) }
+    // A block two pages share draws on each only the rows indexed there (SettingsBlocks.kt).
+    val here = titles.filterNot { SettingsCats.elsewhere(v.cat, it) }
+    if (titles.isNotEmpty() && here.isEmpty()) return false
+    if (here.isNotEmpty() && here.all { SettingsCats.featureOff(v.cat, it, v.off) }) return false
+    return !v.simple || attention || here.any { SettingsCats.simpleRow(v.cat, it) }
 }
 
 /** Draws [content] (a row with the divider above it, or a whole block) when [settingShown]. */

@@ -18,12 +18,12 @@ import dev.orbit.app.calendar.PhoneCalendar
 import dev.orbit.app.data.SettingsData
 
 /**
- * Settings → Calendar (PROTOCOL 25.1): "Show my calendar on my PCs", off by default. Turning it on asks for
+ * Settings → Features → Calendar (PROTOCOL 25.1): "Show my calendar on my PCs", off by default. Turning it on asks for
  * READ_CALENDAR; while it is missing the switch stays on but a row says so, with the system prompt (or App info, once
  * Android stops asking) one tap away — it never fails silently.
  */
 @Composable
-fun CalendarSection(settings: SettingsData, label: Boolean = true) {
+fun CalendarSection(settings: SettingsData, label: Boolean = true, switch: Boolean = true) {
     val c = Orbit.colors
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
@@ -37,7 +37,8 @@ fun CalendarSection(settings: SettingsData, label: Boolean = true) {
     Column {
         if (label) SectionLabel("Calendar")
         Panel {
-            SettingRow("Show my calendar on my PCs", "Your next meetings on the PC's island, with a Join button",
+            // On Calendar's page the page's switch is this one ([switch] = false), so it isn't drawn twice.
+            if (switch) SettingRow("Show my calendar on my PCs", "Your next meetings on the PC's island, with a Join button",
                 { set(!settings.calendarSync) }, icon = R.drawable.ic_bell) { OrbitSwitch(settings.calendarSync, set) }
             if (settings.calendarSync && !granted) {
                 SettingRow("Allow calendar access", "Needed to read your events of the next 24 hours", subtitleColor = c.warn, icon = R.drawable.ic_key) {

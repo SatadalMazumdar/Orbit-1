@@ -55,17 +55,34 @@ class FeatureTableTest {
 
     @Test fun offHidesItsRowsEverywhereAndKeepsTheRest() {
         val off = setOf(Features.CALENDAR, Features.MEDIA, Features.SYNC)
-        assertFalse(SettingsCats.catShown(SettingsCats.CALENDAR, off))
-        assertTrue(SettingsCats.catShown(SettingsCats.CALENDAR))
-        // Sync & automation: everything there is Media or Sync.
-        assertFalse(SettingsCats.catShown(SettingsCats.SYNC, off))
-        assertTrue(SettingsCats.featureOff(SettingsCats.SYNC, "Sync media", off))
-        assertFalse(SettingsCats.featureOff(SettingsCats.SYNC, "Sync media", emptySet()))
-        assertFalse(SettingsCats.hasSimple(SettingsCats.SYNC, off))
-        assertEquals(0, SettingsCats.advancedCount(SettingsCats.SYNC, off))
-        assertTrue(SettingsCats.howToRows(SettingsCats.SYNC, false, mapOf("y-media" to dev.orbit.shared.HowToText("a", "b")), off).isEmpty())
-        // A row shared by an off feature and an on one stays.
-        assertFalse(SettingsCats.featureOff(SettingsCats.MODULES, "Notifications", setOf(Features.NOTIFICATIONS)))
+        val calendar = SettingsCats.page(Features.CALENDAR)
+        val media = SettingsCats.page(Features.MEDIA)
+        assertFalse(SettingsCats.catShown(calendar, off))
+        assertTrue(SettingsCats.catShown(calendar))
+        assertFalse(SettingsCats.catShown(media, off))
+        assertTrue(SettingsCats.featureOff(media, "Sync media", off))
+        assertFalse(SettingsCats.featureOff(media, "Sync media", emptySet()))
+        assertFalse(SettingsCats.hasSimple(media, off))
+        assertEquals(0, SettingsCats.advancedCount(media, off))
+        assertTrue(SettingsCats.howToRows(media, false, mapOf("y-media" to dev.orbit.shared.HowToText("a", "b")), off).isEmpty())
+        // Another feature turned off never hides a page's own rows.
+        assertFalse(SettingsCats.featureOff(SettingsCats.page(Features.NOTIFICATIONS), "Notifications", setOf(Features.OTHER_NOTIFICATIONS)))
+    }
+
+    // FEATPAGES: every Android feature has a page, named as Features names it, in its order; its switch, when it was a
+    // setting before, is one of its page's settings.
+    @Test fun everyFeatureHasItsPage() {
+        val android = android()
+        assertEquals(android.map { SettingsCats.page(it.id) }, SettingsCats.FEATURE_PAGES.map { it.id })
+        assertEquals(android.map { it.name }, SettingsCats.FEATURE_PAGES.map { it.label })
+        SettingsCats.FEATURE_PAGES.forEach { assertEquals(it.id, SettingsCats.PAGES, it.group) }
+        FeatureTable.ROWS.filter { it.master != null }.forEach { r ->
+            val m = SettingsCats.ITEMS.single { it.id == r.master }
+            assertEquals(r.id, r.id, m.feature)
+            assertTrue(r.id, SettingsCats.isSwitch(m))
+        }
+        assertEquals(6, FeatureTable.ROWS.count { it.master != null })
+        assertTrue(FeatureTable.SETUP.all { FeatureTable.row(it)?.new == false })
     }
 
     // Features and Turn Orbit off: found by search, in Simple, never hidden by a feature being off.

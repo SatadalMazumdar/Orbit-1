@@ -3,13 +3,16 @@ import SwiftUI
 
 /// Settings → "Notifications while closed": iPhone push through a relay (docs/PROTOCOL.md 44), a preview, off by
 /// default. It needs a relay someone runs (orbit-relay, agent/cmd/orbit-relay) and a build signed for push.
+/// It is the page of the feature "Notifications while closed" (Settings → Features → its row): its switch is the
+/// feature's switch, and while it is off the relay's address is typed here, before it can turn on.
 @MainActor
 struct PushSettingsSection: View {
     @ObservedObject private var push = PushCenter.shared
+    static let page = SettingsIndex.page("push")
 
     var body: some View {
         Section {
-            HowToRows(section: "push")
+            HowToRows(section: Self.page)
             Toggle("Notifications while closed", isOn: Binding(get: { push.on }, set: { on in
                 Task {
                     if on { await push.turnOn() } else { await push.turnOff() }
@@ -31,7 +34,7 @@ struct PushSettingsSection: View {
                     .disabled(push.working)
             }
         } header: {
-            HowToTitle("Notifications while closed (preview)", section: "push")
+            HowToTitle("Notifications while closed (preview)", section: Self.page)
         } footer: {
             Text("Your PCs send agent questions, links, text, files and Find my phone through a relay to Apple’s push service, end-to-end encrypted: only this iPhone can read them. Turn on iPhone push in Orbit on each PC too (Settings → Labs). Find my phone can’t ring through the silent switch.")
         }
