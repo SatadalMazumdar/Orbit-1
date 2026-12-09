@@ -20,9 +20,13 @@ struct SettingsView: View {
     /// Simple (what a new install shows) or Advanced, as in Settings on the PC and on Android: this iPhone's own
     /// choice. Simple leaves out Home network, the Orbit ID and the list of what iPhone can't do; hiding changes nothing.
     @AppStorage("settingsAdvanced") private var advanced = false
+    /// "How to" in each section (HowToViews.swift); Practice from About.
+    @StateObject private var how = HowToState()
+    @State private var showPractice = false
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             List {
                 Section {
                     Picker("View", selection: $advanced) {
@@ -32,8 +36,9 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                 }
-                Section("Paired PCs") {
-                    if store.agents.isEmpty { Text("None yet").foregroundStyle(.secondary) }
+                Section {
+                    HowToRows(section: "pcs")
+                    if store.agents.isEmpty { Text("None yet").foregroundStyle(.secondary).howToTarget("paired-pcs") }
                     ForEach(store.agents) { a in
                         VStack(alignment: .leading) {
                             Text(a.name)
@@ -44,9 +49,13 @@ struct SettingsView: View {
                         .swipeActions {
                             Button("Remove", role: .destructive) { store.unpair(a) }
                         }
+                        .howToTarget(a.id == store.agents.first?.id ? "paired-pcs" : nil)
                     }
+                } header: {
+                    HowToTitle("Paired PCs", section: "pcs")
                 }
-                Section("Home") {
+                Section {
+                    HowToRows(section: "home")
                     // The same sheet as Customise Home in Home's bar.
                     Button { showCustomise = true } label: {
                         HStack {
@@ -56,24 +65,33 @@ struct SettingsView: View {
                             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                         }
                     }
+                    .howToTarget("home-look")
+                } header: {
+                    HowToTitle("Home", section: "home")
                 }
                 if advanced { HomeNetworkSection(home: store.home) }
                 Section {
+                    HowToRows(section: "privacy")
                     Button { showPermissions = true } label: { Label("Permissions and privacy", systemImage: "hand.raised") }
+                        .howToTarget("permissions")
+                } header: {
+                    HowToTitle("Privacy", section: "privacy")
                 } footer: {
                     Text(Privacy.line)
                 }
                 PushSettingsSection()
                 Section {
-                    LabeledContent("Name", value: store.phoneName)
-                    if advanced { LabeledContent("Orbit ID", value: store.phoneId) }
-                    LabeledContent("Version", value: Store.version)
+                    HowToRows(section: "phone")
+                    LabeledContent("Name", value: store.phoneName).howToTarget("name")
+                    if advanced { LabeledContent("Orbit ID", value: store.phoneId).howToTarget("orbit-id") }
+                    LabeledContent("Version", value: Store.version).howToTarget("version")
                 } header: {
-                    Text("This iPhone")
+                    HowToTitle("This iPhone", section: "phone")
                 } footer: {
                     if !advanced { moreInAdvanced(1) }
                 }
                 Section {
+                    HowToRows(section: "about")
                     HStack {
                         Text("Orbit for iPhone")
                         Spacer()
@@ -93,25 +111,46 @@ struct SettingsView: View {
                             Label(l, systemImage: "minus.circle").font(.footnote).foregroundStyle(.secondary)
                         }
                     }
+                    .howToTarget("iphone-limits")
+                    }
+                    // Practice: a few real things to try, each one put back after (PracticeView).
+                    Button { showPractice = true } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("Practice", systemImage: "graduationcap")
+                            Text("Get to know Orbit: a few real things to try, each one put back after")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                     // Licence: Orbit's own code only (the iPhone app has no third-party code); a Markdown link in Text.
                     Text("Copyright © Orbit contributors. Orbit is free software under the GNU GPL, version 3 or later, and comes with no warranty. [Licence](https://www.gnu.org/licenses/gpl-3.0.html) · [App Store permission](https://github.com/pyANSH/Orbit/blob/main/LICENSE-APPSTORE.md) · [Source code](https://github.com/pyANSH/Orbit)")
                         .font(.footnote).foregroundStyle(.secondary)
+                        .howToTarget("licences")
                     // Privacy: the privacy page (PRIVACY.md in the repository), in the browser.
                     Link(destination: URL(string: "https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md")!) {
                         Label("Privacy", systemImage: "hand.raised")
                     }
+                    .howToTarget("privacy-page")
                 } header: {
-                    Text("About")
+                    HowToTitle("About", section: "about")
                 } footer: {
                     if !advanced { moreInAdvanced(1) }
                 }
             }
+            .onChange(of: how.target) { _, t in
+                guard let t else { return }
+                withAnimation { proxy.scrollTo("set-" + t, anchor: .center) }
+                how.target = nil
+            }
+            }
+            .environment(\.howTo, how)
+            .onAppear { how.advanced = advanced }
+            .onChange(of: advanced) { _, v in how.advanced = v }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showPermissions) { PermissionsView(firstRun: false) }
             .sheet(isPresented: $showCustomise) { HomeCustomise() }
+            .sheet(isPresented: $showPractice) { PracticeView().environmentObject(store) }
         }
     }
 

@@ -168,6 +168,7 @@ private fun OrbitRoot(vm: MainViewModel) {
     var onboardingPerms by rememberSaveable { mutableStateOf(false) }
     // The guide opened by itself after an update: the last version seen before it ("" = never recorded).
     var guideSince by rememberSaveable { mutableStateOf<String?>(null) }
+    var practice by rememberSaveable { mutableStateOf(false) } // Practice.kt, from Quick start
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val radial = remember { RadialState() }
     // Home's scroll position and opening motion (HomeMemory): here, outside the screen transition, so Back from a device
@@ -464,8 +465,10 @@ private fun OrbitRoot(vm: MainViewModel) {
         GuideDialog(news, { guideSince = null }, onPermissions = {
             guideSince = null
             if (s?.onboardingDone == true) { permsFromSettings = false; permsFocus = null; route = PERMISSIONS } else onboardingPerms = true
-        })
+        }, onPractice = if (s?.onboardingDone == true) ({ guideSince = null; practice = true }) else null)
     }
+    // Practice (Practice.kt) from Quick start; a step's fix opens its Settings category.
+    if (practice) PracticeDialog(onSettings = { id -> practice = false; route = SETTINGS; settingsFocus = id }) { practice = false }
     if (onboardingPerms) PermissionsDialog(vm) { onboardingPerms = false }
     if (scanning) QrScannerDialog(
         accept = { dev.orbit.shared.PhonePairUri.isPhone(it) || dev.orbit.shared.PairUri.parse(it) != null },

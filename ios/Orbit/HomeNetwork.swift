@@ -173,9 +173,11 @@ struct HomeNetworkSection: View {
 
     var body: some View {
         Section {
+            HowToRows(section: "connections")
             Toggle(isOn: $home.enabled) {
                 Label("Home network", systemImage: "wifi")
             }
+            .howToTarget("home-network")
             .onChange(of: home.enabled) { _, on in
                 // Home shows the change at once, and a PC is tried there now rather than on the next turn.
                 store.objectWillChange.send()
@@ -188,7 +190,7 @@ struct HomeNetworkSection: View {
                 }
             }
         } header: {
-            Text("Connections")
+            HowToTitle("Connections", section: "connections")
         } footer: {
             Text("Reaches your PCs over your Wi-Fi when Tailscale isn't connected. Orbit sends nothing until the PC proves the key it showed at pairing. \(HomeNetwork.warning)")
         }

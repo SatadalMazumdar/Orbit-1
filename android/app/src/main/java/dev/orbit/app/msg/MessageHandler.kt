@@ -147,7 +147,10 @@ object MessageHandler {
                 dev.orbit.app.notify.NotifReplies.onRequest(ctx, m, it, paired != null, from)
             }
             // Only a PC rings this phone (or its accessories): never another phone, directly or relayed (PhoneScope).
-            Msgs.RING, Msgs.RING_STOP -> if (fromPc(ctx, m, paired, direct)) ring(ctx, m.type == Msgs.RING, m.bodyAs<RingBody>()?.target, selfId, from)
+            // PROTOCOL 50: once the sound really plays, the paired PC that rang hears so (AckSender).
+            Msgs.RING, Msgs.RING_STOP -> if (fromPc(ctx, m, paired, direct)) ring(ctx, m.type == Msgs.RING, m.bodyAs<RingBody>()?.target, selfId, from) { rang ->
+                if (rang) AckSender.send(ctx, m, fromPairedPc = paired != null)
+            }
             // docs/NOTES.md 6 "calls": an agent's unanswered question, escalated into a call by a paired PC. The answer
             // goes back to that PC, so only a PC paired with this phone can call.
             dev.orbit.shared.AgentCalls.CALL -> if (paired != null) m.bodyAs<dev.orbit.shared.AgentCallBody>()?.let {
@@ -216,7 +219,8 @@ object MessageHandler {
                     if (s.clipboardSync && paired != null) setClipboard(ctx, b.text, secret)
                     return
                 }
-                setClipboard(ctx, b.text, secret)
+                // PROTOCOL 50: the paired PC that sent it hears it's on the clipboard, only when it really is.
+                if (setClipboard(ctx, b.text, secret)) AckSender.send(ctx, m, fromPairedPc = paired != null)
                 quiet(ctx, "clip", "Clipboard from $from", b.text, secret = secret)
                 Inbox.add(ctx, Inbox.Item(m.id, Inbox.CLIP, from, "Clipboard", b.text, fromId = m.from))
             }
@@ -338,10 +342,13 @@ object MessageHandler {
         Notifier.post(ctx, mirrorTag(m.from, b.key), Notifier.ID_ITEM, n)
     }
 
-    /** `ring` / `ring_stop`: this phone, or one of its accessories (`target` = "acc:bt:…"). */
-    private suspend fun ring(ctx: Context, start: Boolean, target: String?, selfId: String, from: String) {
+    /**
+     * `ring` / `ring_stop`: this phone, or one of its accessories (`target` = "acc:bt:…"). [onRang]: this phone's own
+     * ring started (true: a sound plays) or couldn't (false); never called for an accessory or a stop.
+     */
+    private suspend fun ring(ctx: Context, start: Boolean, target: String?, selfId: String, from: String, onRang: (Boolean) -> Unit = {}) {
         if (target == null || target == selfId) {
-            if (start) Ringer.start(ctx, from) else Ringer.stop(ctx)
+            if (start) Ringer.start(ctx, from, onRang) else Ringer.stop(ctx)
             return
         }
         val acc = target.removePrefix("acc:")
@@ -351,9 +358,9 @@ object MessageHandler {
         } else AccessoryRinger.stop(ctx, acc)
     }
 
-    /** [secret]: Android 13+ marks it sensitive (no clipboard preview, keyboards don't suggest it). */
-    private suspend fun setClipboard(ctx: Context, text: String, secret: Boolean = false) = withContext(Dispatchers.Main) {
-        val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return@withContext
+    /** [secret]: Android 13+ marks it sensitive (no clipboard preview, keyboards don't suggest it). True when it's set. */
+    private suspend fun setClipboard(ctx: Context, text: String, secret: Boolean = false): Boolean = withContext(Dispatchers.Main) {
+        val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return@withContext false
         ClipSync.remember(text) // never echoed back
         ClipSync.markOwnWrite()
         val clip = ClipData.newPlainText("Orbit", text)
@@ -363,7 +370,7 @@ object MessageHandler {
                 if (Build.VERSION.SDK_INT >= 34) putBoolean(ClipDescription.EXTRA_IS_REMOTE_DEVICE, true)
             }
         }
-        runCatching { cm.setPrimaryClip(clip) }
+        runCatching { cm.setPrimaryClip(clip) }.isSuccess
     }
 
     /**

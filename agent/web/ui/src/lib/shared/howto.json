@@ -679,5 +679,339 @@
    "eg": "Click Read to open the privacy page."
   }
  },
- "phone": {}
+ "phone": {
+  "name": {
+   "how": "The name your PCs and other phones show for {here}.",
+   "eg": "Tap Name, type “My phone” and save: your PC’s Home shows the new name.",
+   "ios": {
+    "how": "The name your PCs show for {here}.",
+    "eg": "Open Orbit on your PC: {here} shows on Home with this name."
+   }
+  },
+  "report": {
+   "how": "Lets your other devices see this phone’s battery and network.",
+   "eg": "Leave it on, then look at this phone’s tile on your PC: it shows the battery.",
+   "only": "android"
+  },
+  "wifi-name": {
+   "how": "Shows which Wi-Fi this phone is on. It needs location access.",
+   "eg": "Turn it on, then open this phone on your PC: the Wi-Fi name shows there.",
+   "only": "android"
+  },
+  "background": {
+   "how": "Keeps Orbit ready for rings, clipboard and files when you close it.",
+   "eg": "Turn it on, close Orbit, then ring this phone from your PC: it still rings.",
+   "only": "android"
+  },
+  "battery-opt": {
+   "how": "Lets Orbit run without Android’s battery limits, so it misses nothing.",
+   "eg": "If it says Optimised, tap Allow and pick Unrestricted.",
+   "only": "android"
+  },
+  "post-notifs": {
+   "how": "Lets Orbit show notifications here, such as rings and text from your PCs.",
+   "eg": "If it’s off, tap Allow, then send text from your PC: a notification shows.",
+   "only": "android"
+  },
+  "widget": {
+   "how": "Picks the devices the Orbit widget shows, and their order.",
+   "eg": "Uncheck one device, then look at the widget on your home screen.",
+   "only": "android"
+  },
+  "theme": {
+   "how": "Dark or light. System follows Android’s own setting.",
+   "eg": "Tap Light, then Dark, and watch this screen change.",
+   "only": "android"
+  },
+  "reduce-motion": {
+   "how": "Fades instead of moving animations. It also follows Android’s Remove animations.",
+   "eg": "Turn it on, then go back: pages fade instead of sliding.",
+   "only": "android"
+  },
+  "home-look": {
+   "how": "How Home looks: its sections, their order and the accent colour.",
+   "eg": "Open Home look, pick another look, then go back to Home."
+  },
+  "lock": {
+   "how": "Asks for your fingerprint, face or PIN before Orbit opens.",
+   "eg": "Turn it on, leave Orbit, then open it again: it asks you to unlock.",
+   "only": "android"
+  },
+  "lock-actions": {
+   "how": "Shut down, restart, sign out and screen control ask you to unlock first.",
+   "eg": "Turn it on, then pick Shut down on a PC: Orbit asks to unlock. Cancel there.",
+   "only": "android"
+  },
+  "permissions": {
+   "how": "Every permission Orbit uses, why, and which ones are still off.",
+   "eg": "Open it and allow one that’s off, or read why Orbit needs it.",
+   "ios": {
+    "how": "What Orbit may use on {here}, and what it never reads.",
+    "eg": "Open it to see what’s allowed and what isn’t."
+   }
+  },
+  "scan": {
+   "how": "Pairs with a PC or your other phone by scanning its code.",
+   "eg": "On your PC open Orbit → Pair a device, then scan the code it shows.",
+   "only": "android"
+  },
+  "phone-code": {
+   "how": "Shows a code your other phone scans to pair with this one.",
+   "eg": "Tap it here, then scan the code with Orbit on your other phone.",
+   "only": "android"
+  },
+  "add-device": {
+   "how": "Adds earbuds, a watch, a tag or any device by its address.",
+   "eg": "Tap Add a device and pick your earbuds: their battery shows on Home.",
+   "only": "android"
+  },
+  "paired-pcs": {
+   "how": "The PCs paired with {here}. Unpair one you no longer use.",
+   "eg": "Find your PC here: it says Online when Orbit can reach it.",
+   "ios": {
+    "how": "The PCs paired with {here}. Swipe one left to remove it.",
+    "eg": "Find your PC here: its address shows under its name."
+   }
+  },
+  "paired-phones": {
+   "how": "Your other phones paired with this one, with no PC in between.",
+   "eg": "Pair your other phone with “Show this phone’s code”: it shows up here.",
+   "only": "android"
+  },
+  "share-location": {
+   "how": "Shares this phone’s rough place with your phones, for left-behind alerts and Find.",
+   "eg": "Turn it on, then open this phone on your other phone: its place shows.",
+   "only": "android"
+  },
+  "hidden": {
+   "how": "Devices you hid from Home. Show one again from here.",
+   "eg": "Hide a device from its page, then tap Show here to bring it back.",
+   "only": "android"
+  },
+  "screen-view": {
+   "how": "See and control a PC’s screen from {here}. Your PC turns it on.",
+   "eg": "Turn on Screen sharing in Orbit on your PC, then open that PC here.",
+   "only": "android"
+  },
+  "use-from-pc": {
+   "how": "Lets your PC show and control this phone over wireless debugging.",
+   "eg": "Turn on Wireless debugging here, then open this phone in Orbit on your PC.",
+   "only": "android"
+  },
+  "m-calls": {
+   "how": "Calls and texts of this phone on your PCs: answer, call and reply there.",
+   "eg": "Turn it on, then have someone text you: reply from your PC.",
+   "only": "android"
+  },
+  "share-calls": {
+   "how": "Lets your PCs see your texts and calls, and send and answer them.",
+   "eg": "Leave it on, then call this phone from another one: your PC shows the call.",
+   "only": "android"
+  },
+  "m-notifs": {
+   "how": "Sends this phone’s notifications to your PCs.",
+   "eg": "Turn it on and allow access, then get a message: it shows on your PC.",
+   "only": "android"
+  },
+  "send-notifs": {
+   "how": "Shows this phone’s notifications on your PCs and phones.",
+   "eg": "Leave it on, then get a message: your PC shows it too.",
+   "only": "android"
+  },
+  "otp": {
+   "how": "Off hides one-time codes in what you send. On sends them for copying on the PC.",
+   "eg": "Turn it on, then sign in somewhere with a text code: copy it on your PC.",
+   "only": "android"
+  },
+  "replies": {
+   "how": "Reply to messages and press notification buttons from your PCs.",
+   "eg": "Turn it on, then get a message: reply from its notification on your PC.",
+   "only": "android"
+  },
+  "other-notifs": {
+   "how": "Shows notifications from your other phone here.",
+   "eg": "Turn it on, then get a message on your other phone: it shows here too.",
+   "only": "android"
+  },
+  "excluded": {
+   "how": "Apps whose notifications stay on this phone and never go to your PCs.",
+   "eg": "Add an app you don’t need on the PC: its notifications stop going there.",
+   "only": "android"
+  },
+  "pause-on-call": {
+   "how": "Pauses music and videos on your PCs when a call comes in.",
+   "eg": "Play a video on your PC, then call this phone: the video pauses.",
+   "only": "android"
+  },
+  "m-remote": {
+   "how": "Use this phone as a trackpad and keyboard for your PCs.",
+   "eg": "Turn it on, open a PC here and tap Remote: move the pointer with a finger.",
+   "only": "android"
+  },
+  "popups-inorbit": {
+   "how": "Whether your other devices’ notifications pop up here or wait in Orbit.",
+   "eg": "Pick In Orbit only: they wait in Orbit’s list instead of popping up.",
+   "only": "android"
+  },
+  "popups-apps": {
+   "how": "Apps that still pop up when you keep the rest in Orbit.",
+   "eg": "Add your messages app: it pops up, everything else waits in Orbit.",
+   "only": "android"
+  },
+  "notif-list": {
+   "how": "The notifications your other devices sent, kept in Orbit.",
+   "eg": "Open it to read what came in, or clear the list.",
+   "only": "android"
+  },
+  "low-battery": {
+   "how": "Tells you when one of your devices drops to 15% or less.",
+   "eg": "Leave it on: when your earbuds run low, this phone tells you.",
+   "only": "android"
+  },
+  "full-battery": {
+   "how": "Tells you when a device reaches 100% while plugged in.",
+   "eg": "Charge your laptop to full: this phone says it’s done.",
+   "only": "android"
+  },
+  "left-behind": {
+   "how": "Warns you when you walk away from your earbuds, watch or other phone.",
+   "eg": "Turn it on for your earbuds, then leave them at home: this phone warns you.",
+   "only": "android"
+  },
+  "left-try": {
+   "how": "Shows the left-behind alert on this phone only, with your sound.",
+   "eg": "Tap Test alert: you hear and feel how the warning comes.",
+   "only": "android"
+  },
+  "location": {
+   "how": "Lets Orbit use this phone’s location for left-behind alerts and Find.",
+   "eg": "Tap it and allow all the time, then turn on Left-behind alerts.",
+   "only": "android"
+  },
+  "y-media": {
+   "how": "Start playing on any device and the others pause.",
+   "eg": "Play music here, then start a video on your PC: the music pauses.",
+   "only": "android"
+  },
+  "y-dnd": {
+   "how": "Turn Do Not Disturb on or off anywhere and your other devices follow.",
+   "eg": "Turn on Do Not Disturb on this phone: your PC goes quiet too.",
+   "only": "android"
+  },
+  "other-media": {
+   "how": "Shows controls here while a PC or another phone plays something.",
+   "eg": "Play music on your PC: a notification with pause and skip shows here.",
+   "only": "android"
+  },
+  "home-wifi": {
+   "how": "Your home Wi-Fi, so rules on your PCs know when you’re home.",
+   "eg": "Add your Wi-Fi here, then leave home: your PC’s rules see that you left.",
+   "only": "android"
+  },
+  "calendar": {
+   "how": "Shows your next meetings on your PCs, with a Join button.",
+   "eg": "Turn it on and allow calendar access: your next meeting shows on the PC.",
+   "only": "android"
+  },
+  "clip-sync": {
+   "how": "Copy here, paste on your PCs, and back.",
+   "eg": "Turn it on, copy a word here, then paste it on your PC.",
+   "only": "android"
+  },
+  "shots-send": {
+   "how": "Sends each new screenshot to the PCs or phones you pick.",
+   "eg": "Pick your PC, then take a screenshot: it shows up on the PC.",
+   "only": "android"
+  },
+  "shots-receive": {
+   "how": "Saves screenshots your PCs and phones send to Pictures/Orbit.",
+   "eg": "Leave it on, then send a screenshot from your PC: it’s in your gallery.",
+   "only": "android"
+  },
+  "photos": {
+   "how": "Lets the PCs you pick browse this phone’s photos.",
+   "eg": "Pick your PC, then open this phone’s photos in Orbit on the PC.",
+   "only": "android"
+  },
+  "always-allowed": {
+   "how": "PCs that may start this phone’s mic or camera without asking.",
+   "eg": "Tap one to remove it: next time that PC asks first.",
+   "only": "android"
+  },
+  "full-screen-calls": {
+   "how": "Lets an AI agent’s call cover the lock screen, like a phone call.",
+   "eg": "Allow it, then tap Try a call: it fills the screen.",
+   "only": "android"
+  },
+  "priority-calls": {
+   "how": "Lets urgent agent calls ring through Silent and Do Not Disturb.",
+   "eg": "Allow it, then tap Try a priority call: it rings even on Silent.",
+   "only": "android"
+  },
+  "try-call": {
+   "how": "Rings like a real agent call, so you know how one looks.",
+   "eg": "Tap Try a call, then answer it.",
+   "only": "android"
+  },
+  "try-priority": {
+   "how": "Rings with the alarm sound, also on Silent, so you know how it sounds.",
+   "eg": "Tap Try a priority call, then stop it.",
+   "only": "android"
+  },
+  "tailscale": {
+   "how": "Reaches your PCs from anywhere through Tailscale.",
+   "eg": "Switch to mobile data: your PC still shows Online on Home.",
+   "only": "android"
+  },
+  "home-network": {
+   "how": "Reaches your PCs over your Wi-Fi when Tailscale isn’t connected.",
+   "eg": "Turn it on, then switch Tailscale off at home: your PC stays Online."
+  },
+  "version": {
+   "how": "Which version of Orbit {here} has.",
+   "eg": "Compare it with your PC’s version in Settings → About there."
+  },
+  "guide": {
+   "how": "This version’s news, a short tour, Quick start and Practice.",
+   "eg": "Open it and swipe through the tour.",
+   "only": "android"
+  },
+  "releases": {
+   "how": "What changed in every version of Orbit.",
+   "eg": "Open it to see what’s new in this version.",
+   "only": "android"
+  },
+  "licences": {
+   "how": "Orbit’s licence, its source code and the notices of what it uses.",
+   "eg": "Open it to read the GPL licence.",
+   "ios": {
+    "how": "Orbit’s licence and a link to its source code.",
+    "eg": "Tap Licence to read it."
+   }
+  },
+  "privacy-page": {
+   "how": "What Orbit keeps, where, and every case where something leaves your devices.",
+   "eg": "Tap Privacy to read it."
+  },
+  "setup": {
+   "how": "Goes through welcome and pairing again.",
+   "eg": "Run it to see the first steps again.",
+   "only": "android"
+  },
+  "push": {
+   "how": "Shows your PCs’ messages and Find my phone while Orbit is closed.",
+   "eg": "Turn it on, close Orbit, then send text from your PC: a notification shows.",
+   "only": "ios"
+  },
+  "orbit-id": {
+   "how": "The id your PCs know {here} by.",
+   "eg": "Find the same id on your PC under Settings → Paired devices.",
+   "only": "ios"
+  },
+  "iphone-limits": {
+   "how": "What Orbit can’t do on an iPhone, because iOS doesn’t allow it.",
+   "eg": "Read the list before you look for something that isn’t here.",
+   "only": "ios"
+  }
+ }
 }

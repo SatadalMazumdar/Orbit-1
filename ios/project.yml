@@ -23,6 +23,9 @@ targets:
     platform: iOS
     sources:
       - path: Orbit
+      # Settings → How to (Orbit/HowToViews.swift): the dashboard's own file, also bundled by Android. Not copied.
+      - path: ../agent/web/ui/src/lib/shared/howto.json
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(ORBIT_BUNDLE_ID)

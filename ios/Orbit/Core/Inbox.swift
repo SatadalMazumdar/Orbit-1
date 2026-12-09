@@ -13,6 +13,9 @@ struct Received: Identifiable, Equatable {
     /// A one-time code or other secret: no preview, and the copy expires.
     var sensitive: Bool
     var time: Date
+    /// The message it came in (a clipboard's), and when it arrived here: its `ack` (PROTOCOL 50) goes out on Copy.
+    var source: Msg? = nil
+    var arrived: Date? = nil
 }
 
 /// The iPhone's side of the PCs' message queue. iOS suspends the app in the background, so it reads the queue
@@ -21,6 +24,9 @@ struct InboxState: Equatable {
     private(set) var received: [Received] = []
     private(set) var ringingFrom: String?
     private(set) var ringUntil: Date?
+    /// The `ring` that started the current ring and when it arrived: its `ack` goes out once the sound plays.
+    private(set) var ringMsg: Msg?
+    private(set) var ringAt: Date?
     /// Files PCs sent (newest last); the app fetches them (TransferCenter), so they aren't in `received`.
     private(set) var files: [IncomingShare] = []
     private var seen: [String] = []
@@ -39,7 +45,8 @@ struct InboxState: Equatable {
             switch m.type {
             case "clipboard":
                 guard let t = b.text, !t.isEmpty else { continue }
-                add(Received(id: m.id, kind: .clipboard, from: from, title: "Clipboard", text: t, sensitive: b.sensitive ?? false, time: time))
+                add(Received(id: m.id, kind: .clipboard, from: from, title: "Clipboard", text: t, sensitive: b.sensitive ?? false, time: time,
+                             source: m, arrived: now))
             case "share":
                 switch b.kind {
                 case "url":
@@ -62,6 +69,8 @@ struct InboxState: Equatable {
                 guard b.target == nil, now.timeIntervalSince(time) < 120 else { continue } // an accessory's ring isn't ours
                 ringingFrom = from
                 ringUntil = now.addingTimeInterval(Self.ringFor)
+                ringMsg = m
+                ringAt = now
             case "ring_stop":
                 guard b.target == nil else { continue }
                 stopRinging()
@@ -74,6 +83,16 @@ struct InboxState: Equatable {
     mutating func stopRinging() {
         ringingFrom = nil
         ringUntil = nil
+        ringMsg = nil
+        ringAt = nil
+    }
+
+    /// The ring to confirm, once: the sound has started (RingView). Nil when there is none or it was taken.
+    mutating func takeRing() -> (msg: Msg, at: Date)? {
+        guard let m = ringMsg, let at = ringAt else { return nil }
+        ringMsg = nil
+        ringAt = nil
+        return (m, at)
     }
 
     /// Whether the ring is still on at `now` (it stops by itself after 30 s, like on Android).

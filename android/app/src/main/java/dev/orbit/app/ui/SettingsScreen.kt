@@ -108,6 +108,9 @@ fun SettingsScreen(
     // Advanced for this visit to a category: a search result or a jump to a row Simple hides. Ends with the category.
     var visit by rememberSaveable { mutableStateOf(false) }
     val simple = savedSimple && !visit
+    // How-tos (HowToCard.kt): howto.json's phone half, read once; the card is open on this category page only.
+    val howTos = remember { loadHowTos(context) }
+    var howOpen by rememberSaveable { mutableStateOf(false) }
 
     val open: (String, String?, Boolean) -> Unit = { id, row, advanced ->
         focusManager.clearFocus()
@@ -118,7 +121,7 @@ fun SettingsScreen(
             cat = id
         }
     }
-    val close = { cat = null; target = null; visit = false }
+    val close = { cat = null; target = null; visit = false; howOpen = false }
     // The switch: remembered on this phone; the same category stays open while it still has rows to show.
     val pick: (Boolean) -> Unit = { want ->
         uiPrefs.setSettingsSimple(want)
@@ -150,7 +153,7 @@ fun SettingsScreen(
         ) { shown ->
             val k = SettingsCats.cat(shown)
             if (k == null) {
-                CategoryList(vm, settings, list, query, { query = it }, open, onBack, simple, pick)
+                CategoryList(vm, settings, list, query, { query = it }, open, onBack, simple, pick, howTos)
             } else {
                 // A category with nothing Simple (Connections, Calendar) always draws as Advanced.
                 val pageSimple = simple && SettingsCats.hasSimple(k.id)
@@ -162,6 +165,12 @@ fun SettingsScreen(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp),
                     ) {
+                        // "How to": the settings this page shows now, each with what it does and one to try.
+                        val howRows = remember(k.id, pageSimple, howTos) { SettingsCats.howToRows(k.id, pageSimple, howTos) }
+                        if (howRows.isNotEmpty()) {
+                            HowToButton(howOpen) { howOpen = !howOpen }
+                            if (howOpen) HowToCard(howRows) { item -> target = SettingTarget(item.target, (target?.seq ?: 0) + 1) }
+                        }
                         CategoryPage(k.id, vm, state, settings, onShowSsid, onScan, onAdd, onRunSetup, onPermissions) { dialog = it }
                         if (pageSimple) MoreInAdvanced(SettingsCats.advancedCount(k.id)) { pick(false) }
                         Spacer(Modifier.navigationBarsPadding())
@@ -182,8 +191,9 @@ fun SettingsScreen(
         "pairphone" -> PairPhoneDialog(vm, onScan = { dialog = null; onScan() }) { dialog = null }
         "guide" -> {
             val news = remember { Releases.upTo(loadReleases(context), appVersion(context)).take(1) }
-            GuideDialog(news, { dialog = null }, onPermissions = { dialog = null; onPermissions() })
+            GuideDialog(news, { dialog = null }, onPermissions = { dialog = null; onPermissions() }, onPractice = { dialog = "practice" })
         }
+        "practice" -> PracticeDialog(onSettings = { id -> dialog = null; query = ""; open(id, null, true) }) { dialog = null }
         "name" -> TextDialog(
             "Phone name", "Name", settings.phoneName, "Save",
             onConfirm = { vm.setPhoneName(it); dialog = null }, onDismiss = { dialog = null },
@@ -203,6 +213,7 @@ fun SettingsScreen(
 private fun CategoryList(
     vm: MainViewModel, settings: SettingsData, list: LazyListState, query: String, onQuery: (String) -> Unit,
     open: (String, String?, Boolean) -> Unit, onBack: () -> Unit, simple: Boolean, onPick: (Boolean) -> Unit,
+    howTos: Map<String, dev.orbit.shared.HowToText>,
 ) {
     val c = Orbit.colors
     val context = LocalContext.current
@@ -255,7 +266,8 @@ private fun CategoryList(
                             }
                             items.forEachIndexed { i, it ->
                                 if (i > 0) Divider()
-                                CatRow(it.label, k.icon, if (!it.simple && simple) inAdvanced else null) { open(k.id, it.target, !it.simple) }
+                                // The how line under each result (HowToCard.kt), in the small text style.
+                                CatRow(it.label, k.icon, if (!it.simple && simple) inAdvanced else null, howTos[it.id]?.how) { open(k.id, it.target, !it.simple) }
                             }
                         }
                     }
@@ -266,11 +278,11 @@ private fun CategoryList(
     }
 }
 
-/** A category (or search result) row: icon, label, current value, chevron. */
+/** A category (or search result) row: icon, label, [sub] (a result's how line), current value, chevron. */
 @Composable
-private fun CatRow(label: String, icon: Int, value: Pair<String, Color>?, onClick: () -> Unit) {
+private fun CatRow(label: String, icon: Int, value: Pair<String, Color>?, sub: String? = null, onClick: () -> Unit) {
     val c = Orbit.colors
-    SettingRow(label, null, onClick, icon = icon, trailing = {
+    SettingRow(label, sub, onClick, icon = icon, trailing = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             value?.let { (text, color) ->
                 Text(text, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -525,6 +537,10 @@ private fun CategoryPage(
                 SettingRow("Orbit ${remember { appVersion(context) }}", settings.phoneId.ifEmpty { null }, icon = R.drawable.ic_orbit)
                 Divider()
                 SettingRow("Tour and what's new", "This version's news, a short tour and Quick start", { dialog("guide") }, icon = R.drawable.tour_sparkles)
+                Divider()
+                // Practice.kt: a few real things to try, each one put back after. An action, not a setting: not indexed.
+                SettingRow("Practice", "Get to know Orbit: a few real things to try, each one put back after", { dialog("practice") },
+                    icon = R.drawable.tour_list_checks)
                 IndexedRow("All release notes") {
                 Divider()
                 SettingRow("All release notes", "Every version's changes", { dialog("whatsnew") }, icon = R.drawable.ic_orbit)

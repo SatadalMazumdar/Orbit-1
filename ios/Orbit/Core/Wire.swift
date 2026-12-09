@@ -216,6 +216,9 @@ struct MsgBody: Codable, Hashable {
     var batch: String?
     var count: Int?
     var total: Int64?
+    // `ack` (PROTOCOL 50): what it confirms ("ring" or "clipboard") and the id of that message.
+    var of: String?
+    var id: String?
 }
 
 /// A message envelope (PROTOCOL 10). The agent sets `from`/`fromName` itself for messages a device posts.
@@ -227,6 +230,8 @@ struct Msg: Codable, Hashable {
     var to: String
     var time: String?
     var body: MsgBody?
+    /// The paired PC that relayed another device's message (set by the agent, PROTOCOL 19.3).
+    var relayedBy: String?
 }
 
 struct InboxResponse: Codable {

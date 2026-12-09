@@ -438,6 +438,16 @@ Details: [NOTES.md](NOTES.md).
   tour, 22 settings) and Advanced (everything), switched at the top and remembered on the phone. Search always finds
   every setting and marks the ones in Advanced; a section in Simple ends with "3 more in Advanced". The iPhone app
   has the same switch (Simple leaves out Home network, the Orbit ID and the limits list) [Phone]
+- How-tos on the phones: "How to" at the top of each Settings category (on the iPhone, in each section's header) lists
+  the settings showing there, Simple or Advanced, each with one line on what it does and "Try: …"; tap one to jump to
+  it. Android's search shows the line under each result. Same file as the dashboard (`howto.json`, its `phone` half,
+  keyed by each phone's settings index ids); a phone shows only the how-tos of settings it has [Phone]
+- Practice on the phones (Quick start → Practice on Android, Settings → About → Practice on both): send text to a PC,
+  turn its volume down one step and back, a sample notification on your PC (Android only), and where Ring is. Each
+  step is real, can be skipped, says why it can't run and opens the fix, and is put back afterwards [Phone]
+- The phones confirm a ring and a clipboard (PROTOCOL 50 `ack`): once the sound really plays or the text is really on
+  the clipboard, straight to the PC that sent it, so the dashboard's practice moves on by itself. On the iPhone a ring
+  is confirmed while Orbit is open, a clipboard when you tap Copy [Phone]
 - Home: one page of sections: the greeting and status (tap: the devices it talks about), At a glance (online, the
   lowest battery, what needs you, unread agent messages), Needs you, the main PC with big Lock / Sleep / Screen /
   Clipboard buttons, Shortcuts, Devices, Agents and Notes. The player floats at the bottom; pull down to search

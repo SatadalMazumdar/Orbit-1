@@ -203,9 +203,13 @@ class OrbitNotificationListener : NotificationListenerService() {
         }.getOrDefault(false)
     }
 
-    /** Own package, ongoing (except a delivery app's order tracking), group summaries, system UI, Tailscale, user-excluded apps. */
+    /**
+     * Own package (except practice's one sample, [Practice.NOTIF_TAG], which goes out like any app's), ongoing (except
+     * a delivery app's order tracking), group summaries, system UI, Tailscale, user-excluded apps.
+     */
     private fun skip(sbn: StatusBarNotification, n: Notification, s: SettingsData): Boolean =
-        sbn.packageName == packageName || sbn.isOngoing && sbn.packageName !in DELIVERY_PACKAGES ||
+        sbn.packageName == packageName && sbn.tag != dev.orbit.shared.Practice.NOTIF_TAG ||
+            sbn.isOngoing && sbn.packageName !in DELIVERY_PACKAGES ||
             n.flags and Notification.FLAG_GROUP_SUMMARY != 0 ||
             sbn.packageName in SKIP_PACKAGES || sbn.packageName in s.excludedApps
 

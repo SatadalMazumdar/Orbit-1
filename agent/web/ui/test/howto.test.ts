@@ -1,6 +1,7 @@
 // How-tos (lib/howto.ts, lib/shared/howto.json): one line and an example for every setting in the
 // Settings index, keyed by its anchor (or its section id when it has none). The phones read the
 // same file, so a setting without a how-to, or a how-to without a setting, fails here.
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { HOWTO_PC, howTo, type HowToEntry, type HowToHost } from '../src/lib/howto';
 import { WIN_ONLY, settingsItems } from '../src/lib/settings';
@@ -96,6 +97,62 @@ describe('howTo()', () => {
     for (const k of WIN_ONLY) {
       expect(howTo(k, macHost), k).toBeNull();
       expect(howTo(k, winHost), k).not.toBeNull();
+    }
+  });
+});
+
+// The phones' half: keyed by each phone's own settings index (Android ui/SettingsIndex.kt `item("id", …)`, iPhone
+// Core/SettingsIndex.swift `Item(id: "…", …)`). Every phone setting has one, every one belongs to a phone setting
+// (Android ∪ iPhone), and `only` keeps it to the phone that has it. The phones test this too (HowToIndexTest,
+// LearnTests); here it runs with the dashboard's CI.
+describe('how-to data for the phones', () => {
+  const repo = new URL('../../../../', import.meta.url);
+  const ids = (path: string, re: RegExp) => new Set([...readFileSync(new URL(path, repo), 'utf8').matchAll(re)].map((m) => m[1]));
+  const android = ids('android/app/src/main/java/dev/orbit/app/ui/SettingsIndex.kt', /item\("([a-z0-9-]+)"/g);
+  const ios = ids('ios/Orbit/Core/SettingsIndex.swift', /id: "([a-z0-9-]+)"/g);
+  type PhoneEntry = { how: string; eg: string; only?: 'android' | 'ios'; ios?: { how?: string; eg?: string } };
+  const phone = (data as unknown as { phone: Record<string, PhoneEntry> }).phone;
+  const forPhone = (e: PhoneEntry, p: 'android' | 'ios') => {
+    const here = p === 'ios' ? 'this iPhone' : 'this phone', os = p === 'ios' ? 'iOS' : 'Android';
+    const fill = (s: string) => s.replaceAll('{here}', here).replaceAll('{mod}', 'Ctrl').replaceAll('{os}', os);
+    return { how: fill((p === 'ios' && e.ios?.how) || e.how), eg: fill((p === 'ios' && e.ios?.eg) || e.eg) };
+  };
+
+  test('both indexes were read', () => {
+    expect(android.size).toBeGreaterThan(40);
+    expect(ios.size).toBeGreaterThan(5);
+  });
+
+  test('every phone setting has a how-to for that phone', () => {
+    expect([...android].filter((k) => !Object.hasOwn(phone, k) || phone[k].only === 'ios')).toEqual([]);
+    expect([...ios].filter((k) => !Object.hasOwn(phone, k) || phone[k].only === 'android')).toEqual([]);
+  });
+
+  test('every phone how-to belongs to a phone setting', () => {
+    expect(Object.keys(phone).filter((k) => !android.has(k) && !ios.has(k))).toEqual([]);
+    for (const [k, e] of Object.entries(phone)) {
+      if (e.only === 'android') expect(ios.has(k), k).toBe(false);
+      if (e.only === 'ios') expect(android.has(k), k).toBe(false);
+    }
+  });
+
+  test('short plain words on each phone', () => {
+    for (const [k, e] of Object.entries(phone)) {
+      expect(Object.keys(e).every((f) => ['how', 'eg', 'only', 'ios'].includes(f)), k).toBe(true);
+      if (e.only) expect(['android', 'ios'], k).toContain(e.only);
+      for (const s of [e.how, e.eg, e.ios?.how, e.ios?.eg].filter((x): x is string => !!x)) {
+        expect(s, k).not.toMatch(/dynamic island|pomodoro|\bthe app\b/i);
+        expect(s, k).not.toMatch(/["']/);
+        for (const p of s.match(/\{(\w+)\}/g) || []) expect(['{here}', '{mod}', '{os}'], k).toContain(p);
+      }
+      for (const p of ['android', 'ios'] as const) {
+        if (e.only && e.only !== p) continue;
+        const t = forPhone(e, p);
+        expect(t.how.length, `${k} how (${p})`).toBeLessThanOrEqual(90);
+        expect(t.eg.length, `${k} example (${p})`).toBeLessThanOrEqual(100);
+        expect(t.how, k).toMatch(/^[A-Z“]/);
+        expect(t.how, k).toMatch(/[.!?”]$/);
+      }
     }
   });
 });

@@ -9,12 +9,14 @@ struct PushSettingsSection: View {
 
     var body: some View {
         Section {
+            HowToRows(section: "push")
             Toggle("Notifications while closed", isOn: Binding(get: { push.on }, set: { on in
                 Task {
                     if on { await push.turnOn() } else { await push.turnOff() }
                 }
             }))
             .disabled(push.working)
+            .howToTarget("push")
             if !push.on {
                 TextField("Relay address (https://…)", text: $push.relay)
                     .textInputAutocapitalization(.never)
@@ -29,7 +31,7 @@ struct PushSettingsSection: View {
                     .disabled(push.working)
             }
         } header: {
-            Text("Notifications while closed (preview)")
+            HowToTitle("Notifications while closed (preview)", section: "push")
         } footer: {
             Text("Your PCs send agent questions, links, text, files and Find my phone through a relay to Apple’s push service, end-to-end encrypted: only this iPhone can read them. Turn on iPhone push in Orbit on each PC too (Settings → Labs). Find my phone can’t ring through the silent switch.")
         }

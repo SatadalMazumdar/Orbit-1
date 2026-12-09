@@ -85,6 +85,7 @@ struct RingView: View {
             // ring_stop or 30 s.
             while !Task.isCancelled, store.inbox.isRinging(Date()) {
                 Ringer.play()
+                store.rang() // the sound plays: the PC that rang hears so once (PROTOCOL 50)
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
             store.stopRinging()

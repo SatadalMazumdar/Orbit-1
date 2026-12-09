@@ -84,6 +84,7 @@ final class Store: ObservableObject {
     /// Which paired agent listed each device (the one asked to run its actions).
     private var via: [String: String] = [:]
     private var agentMsgsAt = Date.distantPast
+    private var acks = AckLog()
     private let defaults = UserDefaults.standard
 
     /// This iPhone's Orbit id, generated once: "ios-" + 16 hex.
@@ -513,11 +514,51 @@ final class Store: ObservableObject {
         }
         inbox.remove(r.id)
         toast = "Copied"
+        // PROTOCOL 50: the PC that sent this clipboard learns it's on this iPhone's clipboard now.
+        if r.kind == .clipboard, let m = r.source, let at = r.arrived { sendAck(m, at: at) }
     }
 
     func discard(_ r: Received) { inbox.remove(r.id) }
 
     func stopRinging() { inbox.stopRinging() }
+
+    /// RingView: the ring sound has started. The PC that rang learns it (PROTOCOL 50), once.
+    func rang() {
+        if let r = inbox.takeRing() { sendAck(r.msg, at: r.at) }
+    }
+
+    /// PROTOCOL 50: confirms `m` (a ring or clipboard this iPhone acted on, at `at`) straight to the paired PC that
+    /// sent it: once, never to "*" or through another PC, and not after 30 s. An answer from the PC ends it.
+    private func sendAck(_ m: Msg, at: Date) {
+        guard Ack.fresh(at, now: Date()),
+              let ack = Ack.make(answering: m, phoneId: phoneId, pairedPCs: Set(agents.map(\.id)), now: Date()),
+              let a = agent(ack.to), acks.first(m.type, m.id) else { return }
+        let c = client(a)
+        Task {
+            _ = await Ack.deliver(ack, at: at, post: { try await c.post($0) },
+                                  answered: { ($0 as? APIError)?.status != nil }, now: { Date() },
+                                  sleep: { s in _ = try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000)) })
+        }
+    }
+
+    // MARK: practice (PracticeView)
+
+    /// The PC practice uses: the first paired one that answered lately, else the first paired one; and its device.
+    func practicePC() -> (agent: PairedAgent, device: Device?)? {
+        let pcs = agents.filter { !health.needsPair.contains($0.id) }
+        let pick = pcs.first { a in devices.first { $0.id == a.id }?.isOnline == true } ?? pcs.first
+        return pick.map { a in (a, devices.first { $0.id == a.id }) }
+    }
+
+    /// Runs `action` on paired PC `a` without a toast; true when the PC ran it.
+    func practiceAction(_ action: String, on a: PairedAgent) async -> Bool {
+        do {
+            let r = try await client(a).action(action)
+            return r.ok ?? true
+        } catch {
+            return false
+        }
+    }
 
     private func show(_ error: Error, from a: PairedAgent) {
         if let e = error as? APIError, e.kind == .http(401) {
