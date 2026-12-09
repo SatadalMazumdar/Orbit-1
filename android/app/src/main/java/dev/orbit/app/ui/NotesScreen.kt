@@ -13,6 +13,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -54,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +91,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.orbit.app.R
+import dev.orbit.app.msg.FileSaver
+import dev.orbit.app.notes.NotesFiles
 import dev.orbit.app.notes.NotesPicker
 import dev.orbit.app.notes.NotesVault
 import dev.orbit.shared.ApiResult
@@ -98,6 +103,7 @@ import dev.orbit.shared.MdTarget
 import dev.orbit.shared.Vault
 import dev.orbit.shared.VaultDb
 import dev.orbit.shared.VaultEntry
+import dev.orbit.shared.VaultFiles
 import dev.orbit.shared.VaultLocal
 import dev.orbit.shared.VaultLocalHit
 import dev.orbit.shared.VaultLocalNote
@@ -154,6 +160,8 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
     var renaming by remember { mutableStateOf<VaultEntry?>(null) }
     var deleting by remember { mutableStateOf<VaultEntry?>(null) }
     var viewing by remember { mutableStateOf<Pair<String, String>?>(null) } // a picture full screen: its path, caption
+    var sound by remember { mutableStateOf<VaultEntry?>(null) } // playing in the panel under the page
+    var opened by remember { mutableStateOf<VaultEntry?>(null) } // a video, PDF or text full screen, or the sheet for anything else
     var refreshing by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(Instant.now()) }
     val page = stack.last()
@@ -186,14 +194,18 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
         scope.launch { refreshing = true; vault.sync(preferredPc); now = Instant.now(); refreshing = false }
     }
 
+    // A tap on a file opens it here (docs/NOTES.md 4, NotesFileViewer.kt); nothing goes to Downloads unless "Save to phone".
     fun openFile(e: VaultEntry) {
+        when (VaultFiles.kind(e.path)) {
+            VaultFiles.Kind.PICTURE -> viewing = e.path to ""
+            VaultFiles.Kind.SOUND -> sound = e
+            else -> opened = e
+        }
+    }
+    /** Save to phone: the file goes to Downloads/Orbit (the person's own copy, used first from then on). */
+    fun saveToPhone(e: VaultEntry) {
         scope.launch {
-            val known = vault.recent(e)
-            if (known != null) {
-                if (viewFile(context, Uri.parse(known.uri), known.mime)) return@launch
-                vault.forget(e) // deleted from Downloads meanwhile
-            }
-            snack = Snack("Getting ${e.name}…")
+            snack = Snack("Saving ${e.name}…")
             val d = vault.download(e)
             snack = when {
                 d.error != null -> Snack(d.error)
@@ -204,6 +216,26 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
             }
         }
     }
+    /** Open with another app: the phone's copy, or one fetched into the app's cache, handed over read-only. */
+    fun openWith(e: VaultEntry) {
+        scope.launch {
+            val files = NotesFiles.get(context)
+            snack = Snack("Getting ${e.name}…")
+            val uri = when (val g = files.copy(vault, e, OPEN_WITH_MAX)) {
+                is NotesFiles.Got.Ok -> when (val s = g.source) {
+                    is NotesFiles.Source.Saved -> s.uri
+                    is NotesFiles.Source.Cached -> runCatching { files.shareUri(s.file) }.getOrNull()
+                    is NotesFiles.Source.Stream -> null
+                }
+                NotesFiles.Got.Away -> { snack = Snack("The PC isn't reachable. ${e.name} isn't on this phone."); return@launch }
+                is NotesFiles.Got.Failed -> { snack = Snack(g.why); return@launch }
+                is NotesFiles.Got.TooBig -> { snack = Snack("${e.name} is ${dev.orbit.shared.Format.bytes(g.size)}. Save it to the phone instead."); return@launch }
+            }
+            snack = null
+            if (uri == null || !viewFile(context, uri, FileSaver.mimeOf(e.name))) snack = Snack("No app on this phone opens ${e.name}")
+        }
+    }
+    val fileActions = remember { FileActions(openWith = { openWith(it) }, save = { saveToPhone(it) }) }
     fun open(path: String, terms: List<String> = emptyList()) {
         val file = state.entries.firstOrNull { it.path == path }
         when {
@@ -348,9 +380,19 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
                     is NotesPage.Db -> DbPage(vault, shown.db, list, onOpen = ::open)
                 }
             }
+            // Sound plays under the page, so a meeting's notes stay readable while listening.
+            val playing = remember { arrayOfNulls<VaultEntry>(1) }
+            sound?.let { playing[0] = it }
+            AnimatedVisibility(
+                sound != null,
+                enter = expandVertically(tween(if (reduced) 100 else 220)) + fadeIn(tween(if (reduced) 100 else 180)),
+                exit = shrinkVertically(tween(if (reduced) 100 else 180)) + fadeOut(tween(120)),
+            ) {
+                playing[0]?.let { e -> key(e.path) { SoundPanel(e, fileActions) { sound = null } } }
+            }
         }
         AnimatedVisibility(
-            snack != null, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            snack != null, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(start = 16.dp, end = 16.dp, bottom = if (sound != null) 200.dp else 12.dp),
             enter = fadeIn(tween(140)), exit = fadeOut(tween(140)),
         ) {
             val shown = remember { arrayOfNulls<Snack>(1) }
@@ -360,6 +402,14 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
     }
 
     viewing?.let { (path, alt) -> PictureViewer(path, alt, state) { viewing = null } }
+    opened?.let { e ->
+        when (VaultFiles.kind(e.path)) {
+            VaultFiles.Kind.VIDEO -> VideoViewer(e, fileActions) { opened = null }
+            VaultFiles.Kind.PDF -> PdfViewer(e, fileActions) { opened = null }
+            VaultFiles.Kind.TEXT -> TextViewer(e, fileActions) { opened = null }
+            else -> FileSheet(e, fileActions) { opened = null }
+        }
+    }
     adding?.let { folder ->
         AddSheet(
             folder, onDismiss = { adding = null },
@@ -442,6 +492,9 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
         )
     }
 }
+
+/** The largest file "Open with another app" copies into the app's cache first (Save to phone takes any size). */
+private const val OPEN_WITH_MAX = VaultFiles.CACHE_MAX
 
 /** Opens a downloaded file in another app; false when it is gone or nothing can show it. */
 private fun viewFile(context: Context, uri: Uri, mime: String): Boolean {

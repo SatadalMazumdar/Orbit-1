@@ -79,6 +79,11 @@ What changed in each Orbit release. The same highlights show in the apps under *
 - **Status beside the island (Windows).** What is on floats as icons on the island's right, the mirror of the
   shortcuts on its left: voice listening or paused, a meeting with its time, Claude thinking. Pointing at one says
   what it is; a click opens its controls. Settings → Island → Status beside the island (on by default).
+- **Files open inside Orbit Notes.** On the phone, sound plays in a player over the note (seek, 10 s back and
+  forward, 1×, 1.5×, 2×), video plays full screen, PDFs show their pages and text files show as text, streamed from
+  the PC or kept in a cache that trims itself; other files offer **Open with another app** and **Save to phone**.
+  On the PC, sound and video play in the page with a speed control, a PDF shows in the page, and a sound link in a
+  note gets its own small player, so a meeting's note can be listened to in place.
 - **Write notes later.** A recorded meeting without notes can get them afterwards: **Write notes** on the island
   when they fail (with the reason), and Settings → Voice commands → Recording lists those meetings.
 
@@ -86,6 +91,7 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 - Orbit MCP and extensions share `/api/x/v1` again; Orbit MCP works as before. Extensions saved by 4.2–4.7 load
   again (process extensions, panels and the notes permissions don't come back).
+- The phone no longer saves a file from Notes to Downloads when you tap it: only **Save to phone** does.
 - Claude's answers stay on the island as long as they take to read (6 s and 0.35 s a word, 10 s to 2 min), wait
   while you point at them, and stay until closed after a click on the text. Settings → Island → Answers stay: *As
   long as they take to read* / *Until I close them*.

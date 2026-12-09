@@ -2,6 +2,7 @@
 // Orbit Notes (docs/NOTES.md): a small Markdown → HTML renderer for the reading view. Everything from the note is
 // escaped; the only markup is what this file writes. Links allow http(s) and mailto only; anything without a scheme
 // is a link inside the vault. Obsidian extras: [[wiki links]], ![[embeds]], #tags, ==highlights==, - [ ] tasks.
+import { fileKind, soundPlayer } from './fileview';
 
 export interface MdOpts {
   resolve?: (target: string) => string | null; // a link target → its vault path (null: no such note yet)
@@ -53,6 +54,18 @@ function vaultLink(target: string, path: string | null, inner: string, o: MdOpts
   return `<a href="#" class="wl${path ? '' : ' missing'}" data-target="${esc(target)}"${path ? ` data-path="${esc(path)}"` : ''}>${inner}</a>`;
 }
 
+// fileNextToNote: a link to a file Notes opens in place (sound, video, PDF, text, a picture) that the resolver
+// doesn't know is looked for next to the note, as pictures are; null for anything else (a missing note).
+function fileNextToNote(t: string, o: MdOpts): string | null {
+  const k = fileKind(t);
+  return o.dir !== undefined && k !== 'note' && k !== 'other' ? relPath(o.dir, t) : null;
+}
+
+// sound: a small player right after a link to a sound file, so a meeting's recording plays in place.
+function sound(path: string | null, label: string, fileUrl: (p: string) => string, o: MdOpts): string {
+  return path && !o.print && fileKind(path) === 'sound' ? soundPlayer(fileUrl(path), label.trim() || path.slice(path.lastIndexOf('/') + 1), esc) : '';
+}
+
 export function safeHref(u: string): string | null {
   const t = u.trim();
   if (/^(https?:|mailto:)/i.test(t)) return t;
@@ -91,7 +104,7 @@ function spans(text: string, o: MdOpts): string {
     if (bang && isImagePath(path || t)) return hold(picture(fileUrl(path || t), path || t, /^\d+(x\d+)?$/.test((alias ?? '').trim()) ? '' : alias ?? '', o)); // ![[a.png|300]]: a width, not a caption
     const label = (alias ?? '').trim() || (t ? t.replace(/\.md$/i, '') + (head || '') : (head || '').slice(1));
     if (!t) return hold(`<span class="wl">${esc(label)}</span>`);
-    return hold(vaultLink(t, path, esc(label), o));
+    return hold(vaultLink(t, path, esc(label), o) + sound(path, label, fileUrl, o));
   });
   // ![alt](src), [text](href) and the same with the target in angle brackets: (<a path with spaces>)
   s = s.replace(/(!?)\[([^\]\n]*)\]\(\s*(?:<([^<>\n]+)>|([^)\s<>]+))(?:\s+"[^"]*")?\s*\)/g, (_, bang, label: string, angled: string | undefined, plain: string | undefined) => {
@@ -108,7 +121,8 @@ function spans(text: string, o: MdOpts): string {
     if (ext) return hold(`<a href="${esc(ext)}" target="_blank" rel="noopener noreferrer">${inner}</a>`);
     if (/^[a-z][\w+.-]*:/i.test(href) || href.startsWith('#')) return hold(inner); // javascript:, data:… and anchors: text only
     const t = safeDecode(href.split('#')[0]);
-    return hold(vaultLink(t, o.resolve?.(t) ?? null, inner, o));
+    const p = o.resolve?.(t) ?? fileNextToNote(t, o);
+    return hold(vaultLink(t, p, inner, o) + sound(p, label, fileUrl, o));
   });
   // <https://autolinks> (anything else in angle brackets stays text)
   s = s.replace(/<(https?:\/\/[^\s<>\u0000]+|mailto:[^\s<>\u0000]+)>/gi, (_, u: string) => hold(`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^mailto:/i, ''))}</a>`));

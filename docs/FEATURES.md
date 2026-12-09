@@ -308,6 +308,9 @@ Pictures in a note show where they are written (a recorded meeting's notes show 
 **Download as PDF** in a note's "More" menu saves the note as it reads, on white A4, to share with others (on
 Windows straight to Downloads; elsewhere through the print window; not in the Mac window).
 The phones show the pictures written in a note in place, full screen with a tap.
+Files open inside Orbit on the PC and on the phone: sound and video play (1×, 1.5×, 2×; a meeting's recordings play
+right at their links while the notes stay readable), PDFs show their pages, text shows as text; nothing lands in
+Downloads unless you choose Save to phone.
 Details: [NOTES.md](NOTES.md).
 
 ## AI agents

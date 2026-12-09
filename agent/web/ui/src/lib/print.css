@@ -31,6 +31,7 @@
 #note-print .md tbody tr:hover td { background: none; }
 #note-print .md li.task > input { cursor: default; }
 #note-print .md .pic img { max-height: 230mm; width: auto; object-fit: contain; }
+#note-print .md .snd, #note-print audio, #note-print video, #note-print iframe { display: none !important; } /* players play nothing on paper */
 
 /* where pages break: never through a picture, a table row, a task or a callout; never right after a heading */
 #note-print .md .pic, #note-print .md img, #note-print .md tr, #note-print .md li.task, #note-print .md blockquote.callout,

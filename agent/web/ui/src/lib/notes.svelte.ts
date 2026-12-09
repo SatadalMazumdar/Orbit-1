@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Orbit Notes (docs/NOTES.md): the vault API, the live "vault" event and the pure helpers the Notes sheet uses.
 import { ApiError, api, enc, hooks, post } from './api';
+import { fileKind } from './fileview';
 
 export type Kind = 'note' | 'file' | 'folder';
 export interface Entry { path: string; kind: Kind; size?: number; mtime?: number; title?: string; tags?: string[] }
@@ -106,8 +107,8 @@ export const joinPath = (dir: string, name: string) => (dir ? `${dir}/${name}` :
 export const stem = (name: string) => name.replace(/\.[^./]+$/, '');
 export const extOf = (p: string) => (/\.([^./]+)$/.exec(p)?.[1] || '').toLowerCase();
 export const isPdf = (p: string) => extOf(p) === 'pdf';
-export const isMedia = (p: string) => ['mp3', 'm4a', 'wav', 'ogg', 'flac', 'mp4', 'webm', 'mov'].includes(extOf(p));
-export const isVideo = (p: string) => ['mp4', 'webm', 'mov'].includes(extOf(p));
+export const isMedia = (p: string) => fileKind(p) === 'sound' || fileKind(p) === 'video';
+export const isVideo = (p: string) => fileKind(p) === 'video';
 
 export function fmtSize(n = 0): string {
   if (n < 1024) return `${n} B`;

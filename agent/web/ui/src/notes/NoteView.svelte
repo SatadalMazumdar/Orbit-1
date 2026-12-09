@@ -11,6 +11,7 @@
   import { api, ApiError } from '../lib/api';
   import { continueList, indentLines, relPath, renderMarkdown, toggleTask, wordCount, wrapSelection, type TextEdit } from '../lib/markdown';
   import { hereWay, markBroken, pdfMenuItem, savePdf } from '../lib/notepdf';
+  import { nextSpeed, speedLabel } from '../lib/fileview';
   import { baseName, cellText, fmtWhen, joinPath, noteFile, parentOf, shownProps, vault, vaultLive, type Note } from '../lib/notes.svelte';
   import { host } from '../lib/session.svelte';
   import { toast } from '../lib/ui.svelte';
@@ -120,6 +121,12 @@
       note = { ...note, content: next }; text = next; // shown at once; put back if the save fails
       try { note = await vault.save(was.path, next, was.hash); text = note.content; }
       catch (er) { note = was; text = was.content; toast((er as ApiError).status === 409 ? 'The note changed somewhere else — try again' : (er as Error).message, { error: true }); load(true); }
+      return;
+    }
+    const rate = t.closest<HTMLButtonElement>('.snd .rate'); // a sound link's speed: 1×, 1.5×, 2×
+    if (rate) {
+      const au = rate.parentElement?.querySelector('audio');
+      if (au) { au.playbackRate = nextSpeed(au.playbackRate); rate.textContent = speedLabel(au.playbackRate); rate.setAttribute('aria-label', `Playback speed ${speedLabel(au.playbackRate)}`); }
       return;
     }
     const img = t.closest<HTMLImageElement>('.pic img');

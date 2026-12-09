@@ -19,6 +19,28 @@ const PNG = png(320, 200, (x, y) => (y > 0.16 && y < 0.2 && x > 0.08 && x < 0.5 
 const BEACH = png(320, 240, (x, y) => (y < 0.55 ? mix([56, 132, 220], [190, 225, 250], y / 0.55) : y < 0.7 ? mix([20, 150, 170], [60, 190, 190], x) : mix([238, 214, 160], [214, 180, 120], y)));
 const MAP = png(320, 240, (x, y) => ((Math.abs(x - y) < 0.02 || Math.abs(x + y - 1.1) < 0.015) ? [250, 250, 250] : (Math.floor(x * 6) + Math.floor(y * 5)) % 2 ? [205, 228, 200] : [226, 236, 215]));
 
+// wav: a quiet tone (16 kHz mono), the demo meeting's recordings; pdf: a small real PDF of [n] pages of text.
+function wav(sec: number, hz: number): Buffer {
+  const n = 16000 * sec, b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0, 'latin1'); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8, 'latin1'); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(16000, 24); b.writeUInt32LE(32000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36, 'latin1'); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin((2 * Math.PI * hz * i) / 16000) * 900 * Math.min(1, (n - i) / 4000)), 44 + i * 2);
+  return b;
+}
+function pdf(title: string, n: number): Buffer {
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${Array.from({ length: n }, (_, i) => `${3 + i * 2} 0 R`).join(' ')}] /Count ${n} >>`];
+  for (let i = 0; i < n; i++) {
+    const t = `BT /F1 26 Tf 64 760 Td (${title}) Tj ET BT /F1 13 Tf 64 728 Td (Page ${i + 1} of ${n}) Tj ET 0.06 0.6 0.45 rg 64 520 467 160 re f 0.3 g BT /F1 12 Tf 64 480 Td (Made up for the Notes demo.) Tj ET`;
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${3 + n * 2} 0 R >> >> /Contents ${4 + i * 2} 0 R >>`, `<< /Length ${t.length} >>\nstream\n${t}\nendstream`);
+  }
+  objs.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  let out = '%PDF-1.4\n';
+  const offs = objs.map((o, i) => { const at = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return at; });
+  const x = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
 function seed(): Map<string, Item> {
   const m = new Map<string, Item>();
   const put = (p: string, content: string, ago: number) => m.set(p, { content, mtime: now - ago * 60000 });
@@ -37,7 +59,15 @@ function seed(): Map<string, Item> {
   m.set('Files/Trip/map.png', { bytes: MAP, mtime: now - 210 * 60000 });
   m.set('Files/backup.zip', { bytes: Buffer.from('PK'), mtime: now - 5 * 86400000 });
   put('Projects/Reading.md', `---\ntags: [reading]\n---\n# Reading view\n\nA paragraph with **bold**, *italic*, ~~struck~~, ==highlight==, \`inline code\` and a [link](https://example.com). Long lines wrap at a comfortable measure so the eye finds the next line without effort.\n\n## Lists\n\n1. First\n2. Second\n   - nested bullet\n   - another\n3. Third\n\n- [ ] An open task\n- [x] A finished task\n\n## Callouts\n\n> [!note]\n> Plain note.\n\n> [!warning] Careful\n> This one warns.\n\n> [!danger] Stop\n> This one is red.\n\n> An ordinary quote, set apart from the text.\n\n### Code\n\n\`\`\`ts\nexport const answer = (n: number) => n * 42;\n\`\`\`\n\n---\n\n| Field | Type | Notes |\n|---|---|--:|\n| status | select | 3 |\n| due | date | 12 |\n`, 25);
-  m.set('Files/Invoice 2026-10.pdf', { bytes: Buffer.from('%PDF-1.4 mock'), mtime: now - 3 * 86400000 });
+  m.set('Files/Invoice 2026-10.pdf', { bytes: pdf('Invoice 2026-10', 2), mtime: now - 3 * 86400000 });
+  m.set('Files/build.log', { bytes: Buffer.from(Array.from({ length: 60 }, (_, i) => `12:${String(i).padStart(2, '0')}:07 INFO  step ${i + 1}/60  ${i % 7 ? 'compile' : 'test'} ok (${(i * 37) % 900} ms)`).join('\n') + '\n12:59:59 DONE  build passed\n'), mtime: now - 50 * 60000 });
+  // a recorded meeting (voice_notes.go): the note, and its folder with the transcript, both sides' sound, screenshots
+  const mt = 'Meetings/2026-12-09 — Release planning', ml = '2026-12-09%20—%20Release%20planning/';
+  put(`${mt}.md`, `---\nmeeting: 2026-12-09T10:00\ntags: [meeting, meeting-notes]\nsummary: Ship 5.0 on Thursday; notes on the phone first.\n---\n# Release planning\n\n## Decisions\n\n- Ship 5.0 on **Thursday**.\n- Files in notes open inside Orbit.\n\n![The release board](${ml}shots/0001.jpg)\n\n## Recording\n\n- [Transcript](${ml}transcript.md)\n- [My microphone](${ml}audio-me.wav)\n- [The PC's sound](${ml}audio-them.wav)\n- Screenshots (1, in shots/): [00:42](${ml}shots/0001.jpg)\n`, 35);
+  put(`${mt}/transcript.md`, `# Release planning: transcript\n\n**[00:00] Me:** Let's look at the board.\n\n**[00:42] Them:** Thursday works for us.\n`, 35);
+  m.set(`${mt}/audio-me.wav`, { bytes: wav(6, 330), mtime: now - 35 * 60000 });
+  m.set(`${mt}/audio-them.wav`, { bytes: wav(6, 247), mtime: now - 35 * 60000 });
+  m.set(`${mt}/shots/0001.jpg`, { bytes: PNG, mtime: now - 35 * 60000 });
   return m;
 }
 
@@ -105,7 +135,9 @@ export function vaultMock(publish: (type: string, data?: unknown) => void) {
   const note = (p: string) => {
     const it = v.get(p)!, c = it.content!, f = fm(c);
     const backlinks = [...v.entries()].filter(([k, x]) => k !== p && x.content && linksOf(x.content).some((l) => resolve(l) === p)).map(([k, x]) => ({ path: k, title: titleOf(k, x.content!) }));
-    return { path: p, title: titleOf(p, c), content: c, props: f.props, propOrder: f.order, tags: tagsOf(c), links: linksOf(c).map((t) => ({ target: t, path: resolve(t) || undefined })),
+    // [text](relative/path): next to the note first, as the agent resolves it (vault.go resolve)
+    const rel = [...f.body.matchAll(/\]\(([^)\s:]+)\)/g)].map((m) => { const t = decodeURIComponent(m[1]); return { target: t, path: find(cleanRel(`${parent(p)}/${t}`)) || resolve(t) || undefined }; });
+    return { path: p, title: titleOf(p, c), content: c, props: f.props, propOrder: f.order, tags: tagsOf(c), links: [...new Map([...linksOf(c).map((t) => ({ target: t, path: resolve(t) || undefined })), ...rel].map((l) => [l.target, l])).values()],
       backlinks, hash: hash(p), size: c.length, mtime: it.mtime };
   };
   const entry = (p: string) => { const it = v.get(p)!; return it.content !== undefined && p.endsWith('.md') ? { path: p, kind: 'note', size: it.content.length, mtime: it.mtime, title: titleOf(p, it.content), tags: tagsOf(it.content) } : { path: p, kind: 'file', size: it.bytes?.length ?? it.content?.length ?? 0, mtime: it.mtime }; };
@@ -169,7 +201,7 @@ export function vaultMock(publish: (type: string, data?: unknown) => void) {
     if (r === '/file' && m === 'GET') {
       const k = find(path); if (!k) return json(res, 404, { error: 'not found' }), true;
       const it = v.get(k)!, ext = k.split('.').pop()!.toLowerCase();
-      res.setHeader('Content-Type', ext === 'png' ? 'image/png' : ext === 'pdf' ? 'application/pdf' : 'text/plain; charset=utf-8');
+      res.setHeader('Content-Type', ({ png: 'image/png', jpg: 'image/jpeg', pdf: 'application/pdf', wav: 'audio/wav', zip: 'application/octet-stream' } as Record<string, string>)[ext] ?? 'text/plain; charset=utf-8');
       if (url.searchParams.get('download')) res.setHeader('Content-Disposition', `attachment; filename="${base(k)}"`);
       res.end(it.bytes ?? it.content ?? '');
       return true;

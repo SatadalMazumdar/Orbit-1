@@ -58,6 +58,15 @@
 .md .pic .cap { display: block; margin-top: .45em; font-size: .82em; line-height: 1.45; color: var(--muted); }
 .md .pic.broken img { display: none; }
 .md .pic.broken .cap { margin: 0; padding: .55em .8em; border: 1px dashed var(--line); border-radius: 12px; }
+/* a sound file's link plays in place (markdown.ts sound): the browser's own player and a speed button */
+.md .snd { display: flex; align-items: center; gap: 6px; max-width: 520px; margin: .4em 0 .6em; }
+.md .snd audio { flex: 1; min-width: 0; height: 40px; border-radius: 999px; }
+.md .snd .rate {
+  flex: none; min-width: 44px; height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface);
+  color: var(--text); font: 600 12.5px/1 var(--font); font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.md .snd .rate:hover { background: var(--raised); }
+.md .snd .rate:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .md .tbl { overflow-x: auto; margin: 0 0 1.1em; border: 1px solid var(--line); border-radius: 12px; scrollbar-width: thin; }
 .md table { border-collapse: collapse; width: 100%; font-size: .9em; line-height: 1.5; }
 .md th, .md td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); }
