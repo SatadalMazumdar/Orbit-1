@@ -10,8 +10,11 @@ object SettingsSearch {
     /** A settings category; [words] = extra keywords. */
     data class Cat(val id: String, val label: String, val words: String = "")
 
-    /** A setting the search finds. [anchor] = the title of the row to scroll to and tint (default: [label]). */
-    data class Item(val cat: String, val label: String, val words: String = "", val anchor: String? = null) {
+    /**
+     * A setting the search finds. [anchor] = the title of the row to scroll to and tint (default: [label]). [simple] =
+     * Settings' Simple view shows it too (otherwise only Advanced); search finds every setting either way.
+     */
+    data class Item(val cat: String, val label: String, val words: String = "", val anchor: String? = null, val simple: Boolean = false) {
         val target: String get() = anchor ?: label
     }
 

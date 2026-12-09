@@ -28,6 +28,15 @@ class UiPrefs private constructor(private val prefs: SharedPreferences) {
         _reduceMotion.value = on
     }
 
+    private val _settingsSimple = MutableStateFlow(!prefs.getBoolean(SETTINGS_ADVANCED, false))
+    /** Settings shows the Simple view (what a new install shows) or Advanced: this phone's own choice, never synced. */
+    val settingsSimple: StateFlow<Boolean> = _settingsSimple.asStateFlow()
+
+    fun setSettingsSimple(simple: Boolean) {
+        prefs.edit { putBoolean(SETTINGS_ADVANCED, !simple) }
+        _settingsSimple.value = simple
+    }
+
     /** Saves [layout] at once: Home and the theme follow it. The old "Home style" key goes with the first save. */
     fun setHomeLayout(layout: HomeLayout) {
         prefs.edit { putString(HOME_LAYOUT, layout.toJson()); remove(HOME_STYLE) }
@@ -53,6 +62,7 @@ class UiPrefs private constructor(private val prefs: SharedPreferences) {
         private const val HOME_LAYOUT = "home_layout"
         private const val REDUCE = "reduce_motion"
         private const val SEEN_VERSION = "seen_version"
+        private const val SETTINGS_ADVANCED = "settings_advanced"
 
         @Volatile private var instance: UiPrefs? = null
         fun get(context: Context): UiPrefs = instance ?: synchronized(this) {

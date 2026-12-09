@@ -30,6 +30,7 @@ fun AgentCallsSection(label: Boolean = true) {
                 "Full-screen calls", if (fullScreen) "Allowed · a call covers the lock screen" else "Not allowed · a call is a pop-up with Answer",
                 icon = R.drawable.ic_sparkles, subtitleColor = if (fullScreen) c.muted else c.warn,
             ) { if (!fullScreen) TextBtn("Allow", { LeftBehindHealth.open(context, LeftBehindHealth.Fix.FULL_SCREEN) }) }
+            IndexedRow("Priority calls through Do Not Disturb") {
             Divider()
             SettingRow(
                 "Priority calls through Do Not Disturb",
@@ -40,12 +41,15 @@ fun AgentCallsSection(label: Boolean = true) {
                 },
                 icon = R.drawable.ic_bell, subtitleColor = if (bypass) c.muted else c.warn,
             ) { if (!dndAccess) TextBtn("Allow", { AgentCallCenter.openDndAccess(context) }) }
+            }
+            IndexedRow("Try a call", "Try a priority call") {
             Divider()
             SettingRow("Try a call", "Rings like a real one; follows Silent and Do Not Disturb", icon = R.drawable.ic_ring) {
                 TextBtn("Call", { AgentCallCenter.test(context, priority = false) })
             }
             SettingRow("Try a priority call", "Alarm sound, also on Silent, for up to a minute", icon = R.drawable.ic_ring) {
                 TextBtn("Call", { AgentCallCenter.test(context, priority = true) })
+            }
             }
             Hint("An agent can only call about a question it already asked and you haven't answered. Which agents may call, and whether priority calls are on, is set on the PC: Settings → AI agents.")
         }

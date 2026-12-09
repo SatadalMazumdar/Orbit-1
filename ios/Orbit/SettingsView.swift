@@ -17,10 +17,21 @@ struct SettingsView: View {
     @State private var showPermissions = false
     @State private var showCustomise = false
     @AppStorage(HomeLayout.key) private var homeLayout = ""
+    /// Simple (what a new install shows) or Advanced, as in Settings on the PC and on Android: this iPhone's own
+    /// choice. Simple leaves out Home network, the Orbit ID and the list of what iPhone can't do; hiding changes nothing.
+    @AppStorage("settingsAdvanced") private var advanced = false
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Picker("View", selection: $advanced) {
+                        Text("Simple").tag(false)
+                        Text("Advanced").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
                 Section("Paired PCs") {
                     if store.agents.isEmpty { Text("None yet").foregroundStyle(.secondary) }
                     ForEach(store.agents) { a in
@@ -46,17 +57,21 @@ struct SettingsView: View {
                         }
                     }
                 }
-                HomeNetworkSection(home: store.home)
+                if advanced { HomeNetworkSection(home: store.home) }
                 Section {
                     Button { showPermissions = true } label: { Label("Permissions and privacy", systemImage: "hand.raised") }
                 } footer: {
                     Text(Privacy.line)
                 }
                 PushSettingsSection()
-                Section("This iPhone") {
+                Section {
                     LabeledContent("Name", value: store.phoneName)
-                    LabeledContent("Orbit ID", value: store.phoneId)
+                    if advanced { LabeledContent("Orbit ID", value: store.phoneId) }
                     LabeledContent("Version", value: Store.version)
+                } header: {
+                    Text("This iPhone")
+                } footer: {
+                    if !advanced { moreInAdvanced(1) }
                 }
                 Section {
                     HStack {
@@ -69,6 +84,7 @@ struct SettingsView: View {
                             .foregroundStyle(.orange)
                             .accessibilityLabel("Experimental")
                     }
+                    if advanced {
                     Text("While it is open it shows your devices with battery and online state, runs lock, sleep, media, volume, power, wake, ring and shortcuts, sends text and links to your PCs, shows what they send you, and answers your AI agents' questions.")
                         .font(.footnote).foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 4) {
@@ -76,6 +92,7 @@ struct SettingsView: View {
                         ForEach(SettingsView.iPhoneLimits, id: \.self) { l in
                             Label(l, systemImage: "minus.circle").font(.footnote).foregroundStyle(.secondary)
                         }
+                    }
                     }
                     // Licence: Orbit's own code only (the iPhone app has no third-party code); a Markdown link in Text.
                     Text("Copyright © Orbit contributors. Orbit is free software under the GNU GPL, version 3 or later, and comes with no warranty. [Licence](https://www.gnu.org/licenses/gpl-3.0.html) · [App Store permission](https://github.com/pyANSH/Orbit/blob/main/LICENSE-APPSTORE.md) · [Source code](https://github.com/pyANSH/Orbit)")
@@ -86,6 +103,8 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("About")
+                } footer: {
+                    if !advanced { moreInAdvanced(1) }
                 }
             }
             .navigationTitle("Settings")
@@ -94,5 +113,11 @@ struct SettingsView: View {
             .sheet(isPresented: $showPermissions) { PermissionsView(firstRun: false) }
             .sheet(isPresented: $showCustomise) { HomeCustomise() }
         }
+    }
+
+    /// The quiet last line of a section in Simple: shows Advanced; the list stays where it is.
+    private func moreInAdvanced(_ count: Int) -> some View {
+        Button("\(count) more in Advanced") { advanced = true }
+            .font(.footnote)
     }
 }

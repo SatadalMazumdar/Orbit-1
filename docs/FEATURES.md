@@ -418,6 +418,10 @@ Details: [NOTES.md](NOTES.md).
 ## Android app
 
 - Home, Messages, Calls, Settings; swipe a card left to lock or sleep, right to ring
+- Settings in two views, Simple (what a new install shows: name, look, pairing, each feature's switch, updates and the
+  tour, 22 settings) and Advanced (everything), switched at the top and remembered on the phone. Search always finds
+  every setting and marks the ones in Advanced; a section in Simple ends with "3 more in Advanced". The iPhone app
+  has the same switch (Simple leaves out Home network, the Orbit ID and the limits list) [Phone]
 - Home: one page of sections: the greeting and status (tap: the devices it talks about), At a glance (online, the
   lowest battery, what needs you, unread agent messages), Needs you, the main PC with big Lock / Sleep / Screen /
   Clipboard buttons, Shortcuts, Devices, Agents and Notes. The player floats at the bottom; pull down to search

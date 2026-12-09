@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.orbit.app.R
 import dev.orbit.app.data.OrbitState
 import dev.orbit.app.data.SettingsData
+import dev.orbit.app.find.LeftBehindHealth
 import dev.orbit.app.find.Locator
 import dev.orbit.app.lock.AppLock
 import dev.orbit.app.notify.Notifier
@@ -85,11 +86,15 @@ fun BackgroundPanel(vm: MainViewModel, settings: SettingsData) {
     Column {
         SettingRow("Run in background", "Receive rings, clipboard and files when Orbit is closed",
             { vm.setRunInBackground(!settings.runInBackground) }) { OrbitSwitch(settings.runInBackground, vm::setRunInBackground) }
+        // Advanced rows that Simple shows too while they warn.
+        IndexedRow("Battery", attention = !unrestricted) {
         Divider()
         SettingRow(
             "Battery", if (unrestricted) "Unrestricted" else "Optimised · Android may pause Orbit",
             subtitleColor = if (unrestricted) c.muted else c.warn,
         ) { if (!unrestricted) TextBtn("Allow", { requestUnrestricted(context) }) }
+        }
+        IndexedRow("Notifications", attention = !notifOk) {
         Divider()
         SettingRow("Notifications", if (notifOk) "Allowed" else "Off · rings and files can't show",
             subtitleColor = if (notifOk) c.muted else c.warn) {
@@ -97,6 +102,7 @@ fun BackgroundPanel(vm: MainViewModel, settings: SettingsData) {
                 if (Build.VERSION.SDK_INT >= 33 && !granted(context, NOTIFICATIONS)) notifLauncher.launch(NOTIFICATIONS)
                 else openNotificationSettings(context)
             })
+        }
         }
         Hint("Xiaomi, OPPO, realme, vivo: also turn on Autostart for Orbit in the phone's app settings.")
     }
@@ -123,26 +129,38 @@ fun NotificationSyncPanel(vm: MainViewModel, settings: SettingsData, onExcluded:
                 TextBtn("App info", { openAppInfo(context) }, c.muted)
             }
         }
+        IndexedRow("Send my notifications") {
         Divider()
         SettingRow("Send my notifications", "Show this phone's notifications on your PCs and phones",
             { vm.setSendNotifications(!settings.sendNotifications) }) { OrbitSwitch(settings.sendNotifications, vm::setSendNotifications) }
+        }
+        IndexedRow("Forward one-time codes") {
         Divider()
         SettingRow("Forward one-time codes", "Off: codes in sent notifications and SMS are hidden (••••••)",
             { vm.setForwardOtp(!settings.forwardOtp) }) { OrbitSwitch(settings.forwardOtp, vm::setForwardOtp) }
+        }
+        IndexedRow("Replies from PCs") {
         Divider()
         SettingRow("Replies from PCs", "Reply to messages and press notification buttons from your PCs",
             { vm.setNotifActions(!settings.notifActions) }) { OrbitSwitch(settings.notifActions, vm::setNotifActions) }
+        }
+        IndexedRow("Show other devices' notifications") {
         Divider()
         SettingRow("Show other devices' notifications","Mirror notifications from your other phone here",
             { vm.setShowOtherNotifications(!settings.showOtherNotifications) }) {
             OrbitSwitch(settings.showOtherNotifications, vm::setShowOtherNotifications)
         }
+        }
+        IndexedRow("Excluded apps") {
         Divider()
         SettingRow("Excluded apps", if (settings.excludedApps.isEmpty()) "None" else "${settings.excludedApps.size} apps never sent",
             onExcluded, trailing = { Glyph(R.drawable.ic_chevron_right, c.muted, 16.dp) })
+        }
+        IndexedRow("Pause PC media on incoming call") {
         Divider()
         SettingRow("Pause PC media on incoming call", "Sends Stop to every online PC",
             { vm.setPauseOnCall(!settings.pauseOnCall) }) { OrbitSwitch(settings.pauseOnCall, vm::setPauseOnCall) }
+        }
     }
 }
 
@@ -270,12 +288,17 @@ fun AlertsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsData) {
     val remembered = settings.memos.filterKeys { id -> own.none { it.first == id } }
         .map { (id, m) -> Triple(id, m.name.ifBlank { id }, m.kind) }
     val accessories = (own + remembered).distinctBy { it.first }
+    // Left-behind alerts are Advanced; Simple shows them too while they are on and something keeps them from showing.
+    val context = LocalContext.current
+    val tick = rememberResumeTick()
+    val stuck = remember(tick, settings.leftBehindAll) { settings.leftBehindAll && LeftBehindHealth.issues(context).isNotEmpty() }
     Column {
         SettingRow("Low battery", "Any device at 15% or less",
             { vm.setLowBatteryAlerts(!settings.lowBatteryAlerts) }) { OrbitSwitch(settings.lowBatteryAlerts, vm::setLowBatteryAlerts) }
         Divider()
         SettingRow("Fully charged", "Any device at 100% while plugged in",
             { vm.setFullChargeAlerts(!settings.fullChargeAlerts) }) { OrbitSwitch(settings.fullChargeAlerts, vm::setFullChargeAlerts) }
+        IndexedRow("Left-behind alerts", attention = stuck) {
         Divider()
         Text(
             "Left behind · alert when you leave its Wi-Fi or go 200 m away while it stayed disconnected",
@@ -292,6 +315,7 @@ fun AlertsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsData) {
             SettingRow(name, Kinds.label(kind), { vm.setLeftBehind(id, !on) }, icon = Kinds.icon(kind)) {
                 OrbitSwitch(on) { vm.setLeftBehind(id, it) }
             }
+        }
         }
     }
 }
@@ -351,11 +375,13 @@ fun TelephonyPanel(vm: MainViewModel, settings: SettingsData) {
         vm.refresh() // report "telephony"
     }
     val disclose = rememberDisclosureGate() // SMS / calls: prominent disclosure before Android asks
+    // Simple leaves out the inner switch (the module's switch above already sets it); the permissions always show.
+    val share = settingShown("Share calls & SMS with my devices")
     Column {
-        SettingRow("Share calls & SMS with my devices", "See and send texts, answer and place calls from your PCs",
+        if (share) SettingRow("Share calls & SMS with my devices", "See and send texts, answer and place calls from your PCs",
             { vm.setShareTelephony(!settings.shareTelephony) }) { OrbitSwitch(settings.shareTelephony, vm::setShareTelephony) }
         if (!feature) {
-            Divider()
+            if (share) Divider()
             SettingRow("No phone service", "This device can't send SMS or make calls")
         } else {
             val rows = listOf(
@@ -366,10 +392,10 @@ fun TelephonyPanel(vm: MainViewModel, settings: SettingsData) {
                 Triple("Contacts", arrayOf(Tel.CONTACTS), "Names instead of numbers"),
             )
             var missing = false
-            rows.forEach { (title, perms, what) ->
+            rows.forEachIndexed { i, (title, perms, what) ->
                 val ok = remember(tick, resume) { Tel.allGranted(context, perms) }
                 if (!ok) missing = true
-                Divider()
+                if (share || i > 0) Divider()
                 SettingRow(title, if (ok) "Allowed" else "Off · $what", subtitleColor = if (ok) c.muted else c.warn) {
                     if (!ok) TextBtn("Allow", { disclose.request(perms) { if (it.isNotEmpty()) launcher.launch(it) } })
                 }
@@ -417,7 +443,7 @@ fun LockPanel(vm: MainViewModel, settings: SettingsData) {
             { setLock(!settings.appLock) }, subtitleColor = if (available || !settings.appLock) c.muted else c.warn) {
             OrbitSwitch(settings.appLock, setLock)
         }
-        if (settings.appLock) {
+        if (settings.appLock && settingShown("Also for power actions & screen control")) {
             Divider()
             SettingRow("Also for power actions & screen control", "Shut down, restart, sign out and screen control ask first, also from widgets",
                 { vm.setLockActions(!settings.lockActions) }) { OrbitSwitch(settings.lockActions, vm::setLockActions) }
@@ -503,6 +529,7 @@ fun SyncSection(vm: MainViewModel, settings: SettingsData, label: Boolean = true
                 }
             }
             Hint("Both switches are the same on all your PCs and phones.")
+            IndexedRow("Show other devices' media") {
             Divider()
             SettingRow("Show other devices' media", "A notification with controls while a PC or another phone plays",
                 { vm.setShowOtherMedia(!settings.showOtherMedia) }, icon = R.drawable.ic_speaker) {
@@ -515,6 +542,7 @@ fun SyncSection(vm: MainViewModel, settings: SettingsData, label: Boolean = true
                 SettingRow("Snoozed until $time", "From the notification's Snooze 1 h", icon = R.drawable.ic_sleep) {
                     TextBtn("Resume", { vm.resumeOtherMedia() })
                 }
+            }
             }
         }
     }

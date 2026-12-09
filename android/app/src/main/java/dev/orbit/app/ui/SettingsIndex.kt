@@ -72,68 +72,72 @@ object SettingsCats {
 
     fun cat(id: String?): SettingsCat? = ALL.firstOrNull { it.id == id }
 
-    private fun item(cat: String, label: String, words: String = "", anchor: String? = null) = SettingsSearch.Item(cat, label, words, anchor)
+    private fun item(cat: String, label: String, words: String = "", anchor: String? = null, simple: Boolean = false) =
+        SettingsSearch.Item(cat, label, words, anchor, simple)
 
-    /** Every setting the search finds; the label (or anchor) is the title of the row it scrolls to. */
+    /**
+     * Every setting the search finds; the label (or anchor) is the title of the row it scrolls to. `simple = true` is
+     * the one flag behind Settings' Simple view: what someone needs in their first week (SettingsView.kt).
+     */
     val ITEMS = listOf(
-        item(GENERAL, "Name", "rename phone"),
+        item(GENERAL, "Name", "rename phone", simple = true),
         item(GENERAL, "Share battery and network", "report state"),
         item(GENERAL, "Show Wi-Fi name", "ssid wifi location"),
-        item(GENERAL, "Run in background", "background closed autostart rings files"),
+        item(GENERAL, "Run in background", "background closed autostart rings files", simple = true),
         item(GENERAL, "Battery", "optimisation optimization unrestricted doze"),
         item(GENERAL, "Notifications", "allow post rings"),
         item(GENERAL, "Widget devices", "widget home screen order"),
-        item(LOOK, "Theme", "dark light system mode"),
+        item(LOOK, "Theme", "dark light system mode", simple = true),
         item(LOOK, "Reduce motion", "animations"),
-        item(LOOK, "Home look", "home screen layout customise customize sections order accent colour color overview focus board console rings cards greeting"),
-        item(LOCK, "Lock Orbit", "pin password fingerprint face biometric"),
+        item(LOOK, "Home look", "home screen layout customise customize sections order accent colour color overview focus board console rings cards greeting", simple = true),
+        item(LOCK, "Lock Orbit", "pin password fingerprint face biometric", simple = true),
         item(LOCK, "Also for power actions & screen control", "shut down restart sign out", anchor = "Lock Orbit"),
-        item(PERMS, "Permissions", "allow grant access location microphone camera sms notification nearby bluetooth contacts calendar photos"),
-        item(PAIR, "Scan a pairing code", "qr pc phone camera"),
-        item(PAIR, "Show this phone's code", "pair phone qr"),
+        item(PERMS, "Permissions", "allow grant access location microphone camera sms notification nearby bluetooth contacts calendar photos", simple = true),
+        item(PAIR, "Scan a pairing code", "qr pc phone camera", simple = true),
+        item(PAIR, "Show this phone's code", "pair phone qr", simple = true),
         item(PAIR, "Add a device", "bluetooth nas address earbuds watch tag other"),
-        item(PAIRED, "Paired PCs", "unpair trust computer"),
-        item(PAIRED, "Paired phones", "unpair trust phone"),
+        item(PAIRED, "Paired PCs", "unpair trust computer", simple = true),
+        item(PAIRED, "Paired phones", "unpair trust phone", simple = true),
         item(PAIRED, "Share location with my phones", "location find left behind"),
         item(PAIRED, "Hidden devices", "unhide show hidden"),
-        item(SCREEN, "Screen view & control", "screen share remote desktop labs experimental"),
+        item(SCREEN, "Screen view & control", "screen share remote desktop labs experimental", simple = true),
         item(SCREEN, "Use this phone from your PC", "adb wireless debugging developer mirror screen"),
-        item(MODULES, "Calls & SMS", "phone call answer sms text reply telephony", anchor = "Calls & SMS"),
+        item(MODULES, "Calls & SMS", "phone call answer sms text reply telephony", anchor = "Calls & SMS", simple = true),
         item(MODULES, "Share calls & SMS with my devices", "phone call sms text", anchor = "Calls & SMS"),
-        item(MODULES, "Notifications", "mirror send notification access", anchor = "Notifications"),
+        item(MODULES, "Notifications", "mirror send notification access", anchor = "Notifications", simple = true),
         item(MODULES, "Send my notifications", "mirror share", anchor = "Notifications"),
         item(MODULES, "Forward one-time codes", "otp 2fa sms", anchor = "Notifications"),
         item(MODULES, "Replies from PCs", "reply answer message whatsapp telegram button action", anchor = "Notifications"),
         item(MODULES, "Show other devices' notifications", "mirror other phone", anchor = "Notifications"),
         item(MODULES, "Excluded apps", "exclude block", anchor = "Notifications"),
         item(MODULES, "Pause PC media on incoming call", "pause call", anchor = "Notifications"),
-        item(MODULES, "Remote control", "trackpad keyboard mouse"),
+        item(MODULES, "Remote control", "trackpad keyboard mouse", simple = true),
         item(MODULES, "Notifications from other devices", "in orbit only pop up popup quiet keep inside mirrored alerts"),
         item(MODULES, "Allowed to pop up", "allow allowlist approved apps popup", anchor = "Notifications from other devices"),
         item(MODULES, "Notifications in Orbit", "list inbox received mirrored alerts clear dismiss"),
-        item(ALERTS, "Low battery", "battery alert"),
-        item(ALERTS, "Fully charged", "charge 100"),
+        item(ALERTS, "Low battery", "battery alert", simple = true),
+        item(ALERTS, "Fully charged", "charge 100", simple = true),
         item(ALERTS, "Left-behind alerts", "forget earbuds watch accessories"),
         item(ALERTS, "Test alert", "try left behind sound vibration", anchor = "Left-behind alerts"),
         item(ALERTS, "Location", "gps background last seen"),
-        item(SYNC, "Sync media", "pause play music"),
-        item(SYNC, "Sync Do Not Disturb", "dnd quiet"),
+        item(SYNC, "Sync media", "pause play music", simple = true),
+        item(SYNC, "Sync Do Not Disturb", "dnd quiet", simple = true),
         item(SYNC, "Show other devices' media", "notification controls snooze"),
         item(SYNC, "Home Wi-Fi", "home away smart triggers wifi automation rules"),
         item(CALENDAR, "Show my calendar on my PCs", "meetings events island join"),
-        item(CLIPS, "Clipboard sync", "copy paste"),
+        item(CLIPS, "Clipboard sync", "copy paste", simple = true),
         item(CLIPS, "Send new screenshots to", "screenshot send"),
         item(CLIPS, "Receive screenshots", "screenshot pictures"),
         item(CLIPS, "Share photos with", "photos gallery browse"),
         item(CLIPS, "Always allowed", "mic microphone camera revoke"),
-        item(AGENT_CALLS, "Full-screen calls", "lock screen"),
+        item(AGENT_CALLS, "Full-screen calls", "lock screen", simple = true),
         item(AGENT_CALLS, "Priority calls through Do Not Disturb", "dnd silent alarm"),
         item(AGENT_CALLS, "Try a call", "test ring"),
         item(AGENT_CALLS, "Try a priority call", "test ring alarm"),
         item(CONN, "Tailscale", "vpn tailnet"),
         item(CONN, "Home network", "lan wifi local"),
-        item(ABOUT, "Updates", "update version new release play store"),
-        item(ABOUT, "Tour and what's new", "tour quick start guide help"),
+        item(ABOUT, "Updates", "update version new release play store", simple = true),
+        item(ABOUT, "Tour and what's new", "tour quick start guide help", simple = true),
         item(ABOUT, "All release notes", "changelog"),
         item(ABOUT, "Open-source licences", "license licence gpl source code notices third party"),
         item(ABOUT, "Privacy", "privacy policy data what leaves tracking analytics"),
@@ -151,6 +155,24 @@ object SettingsCats {
         ALL.any { it.id == anchor } -> anchor
         else -> ALIASES[anchor]
     }
+
+    /** Simple lists a category only when it has a Simple row (Connections and Calendar have none). */
+    fun hasSimple(cat: String): Boolean = ITEMS.any { it.cat == cat && it.simple }
+
+    /** The rows of [cat] only Advanced shows: "3 more in Advanced". */
+    fun advancedCount(cat: String): Int = ITEMS.count { it.cat == cat && !it.simple }
+
+    /**
+     * Whether the row titled [title] in [cat] shows in Simple: when a Simple setting is named or anchored there. A
+     * row the index doesn't list (a permission under its switch, a hint) belongs to its neighbour and always shows.
+     */
+    fun simpleRow(cat: String, title: String): Boolean {
+        val named = ITEMS.filter { it.cat == cat && (it.label.equals(title, true) || it.target.equals(title, true)) }
+        return named.isEmpty() || named.any { it.simple }
+    }
+
+    /** Whether a jump to [cat] (at the row titled [row]) opens in Advanced: Simple has nothing there, or hides that row. */
+    fun needsAdvanced(cat: String, row: String?): Boolean = !hasSimple(cat) || (row != null && !simpleRow(cat, row))
 
     fun search(query: String): List<Pair<SettingsCat, List<SettingsSearch.Item>>> =
         SettingsSearch.search(query, ALL.map { it.search }, ITEMS).mapNotNull { h -> cat(h.cat.id)?.let { it to h.items } }
