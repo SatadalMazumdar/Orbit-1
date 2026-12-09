@@ -141,6 +141,11 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Fixed
 
+- **A note's PDF looks like paper.** Download as PDF prints on white paper with real margins in either theme
+  (Orbit's window painted the margins black). Text is set at a report's size so text and screenshots share pages,
+  the properties are a few quiet lines under the title without repeating the summary or the date, and a meeting's
+  screenshot links print as “69 screenshots, in shots/”. Links inside Orbit print as plain text.
+- Dates in a note's properties read as dates (“Dec 9, 10:30”) in the reading view.
 - Meeting notes are written even when Claude Code runs in WSL and the vault is on a drive WSL doesn't mount (such
   as Google Drive's `G:`): Claude reads a copy of the transcript and screenshots in Orbit's own folder, deleted
   afterwards. Before, such a meeting got no notes at all.

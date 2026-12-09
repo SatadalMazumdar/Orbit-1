@@ -8,7 +8,7 @@ export interface MdOpts {
   resolve?: (target: string) => string | null; // a link target → its vault path (null: no such note yet)
   fileUrl?: (path: string) => string; // a vault path → the URL of its bytes
   dir?: string; // the note's folder: a picture the resolver doesn't know is looked for there ("" = the vault root)
-  print?: boolean; // for Download as PDF: pictures load at once, links inside the vault are plain text
+  print?: boolean; // for Download as PDF: pictures load at once, links inside the vault are plain text, countLine
 }
 
 const IMG = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
@@ -244,9 +244,19 @@ function list(lines: string[], c: Ctx): string {
       const done = task[1] !== ' ';
       return `<li class="task${done ? ' done' : ''}"><input type="checkbox" data-task="${n}"${done ? ' checked' : ''} aria-label="Done">${'<span>'}${inline(task[2], c.o)}</span>${sub}</li>`;
     }
-    return `<li>${inline(it.text, c.o)}${sub}</li>`;
+    return `<li>${inline(c.o.print ? countLine(it.text) ?? it.text : it.text, c.o)}${sub}</li>`;
   });
   return ordered ? `<ol${start !== 1 ? ` start="${start}"` : ''}>${lis.join('')}</ol>` : `<ul>${lis.join('')}</ul>`;
+}
+
+// countLine: a list item that is a label with a count and a folder followed only by links, as a meeting's
+// "Screenshots (69, in shots/): [00:02](…) [00:12](…) …", on paper: "69 screenshots, in shots/". The links lead
+// nowhere outside Orbit. null for any other item.
+export function countLine(text: string): string | null {
+  const m = /^([^\[\]()]+?) \((\d+), in ([^()\[\]]+)\):(?:\s*\[[^\[\]\n]*\]\([^()\n]*\))+\s*$/.exec(text.trim());
+  if (!m) return null;
+  const label = m[1].trim().toLowerCase();
+  return `${m[2]} ${m[2] === '1' ? label.replace(/s$/, '') : label}, in ${m[3].trim()}`;
 }
 
 // toggleTask flips the n-th "- [ ]" task of the note (in reading order, code blocks skipped) and returns the new

@@ -10,7 +10,8 @@ the same folder in Obsidian and everything works both ways.
   `Inbox/`, `Files/` and `Databases/`.
 - Notes are `.md` files. Optional YAML front matter holds **properties**; `tags` there and `#tags` in the text are
   tags (`#a/b` is nested; `tag:a` also matches `a/b`). `[[Note]]`, `[[Folder/Note|label]]`, `![[image.png]]` and
-  relative `[text](Note.md)` are links; backlinks are computed.
+  relative `[text](Note.md)` are links; backlinks are computed. The reading view shows a property that is only a
+  date, or a date and time, as a date ("Dec 9, 10:30"; the year when it isn't this one).
 - A link's target is looked for relative to the linking note's folder (`./` and `../` work, never out of the vault),
   then from the vault root, then (for `[[name]]`) as the shortest path with that name. A target starting with `./` or
   `../` is relative only. `[text](<a path with spaces>)` works too. A recorded meeting's note links its screenshots
@@ -20,9 +21,15 @@ the same folder in Obsidian and everything works both ways.
 - The reading view shows a picture from the vault (`![caption](path)`, `![[image.png|caption]]`) where it is written:
   never wider than the text, its caption under it; a click opens it large. One that can't be loaded shows its caption.
   Web pictures (`https://…`) are never loaded: they stay links.
-- **Download as PDF** (a note's "More" menu): the note as the reading view shows it, dark text on white, A4, links
-  to the web kept as links, pictures loaded first, no picture, table row or task cut across pages and no heading
-  left at the foot of one. Orbit's window on Windows saves it to Downloads itself (`POST /api/app/pdf`, section 3)
+- **Download as PDF** (a note's "More" menu): the note as the reading view shows it, in a written report's type size,
+  dark text on white paper edge to edge (A4, 18 / 16 mm margins, whatever the window's theme: the page paints its
+  margins itself, `@page` in `lib/print.css`). Its properties are a few quiet lines under the title, each thing once:
+  none whose text is the paragraph right under the title (a meeting's summary), one of two with the same value (a
+  meeting's date and meeting), dates as the reading view shows them with the year. Links to the web stay links;
+  links inside the vault and tags are plain text; a meeting's line of screenshot links is its count ("69
+  screenshots, in shots/"). Pictures are loaded first, as wide as the text (at most 105 mm high), each with its
+  caption; no picture, table row or task is cut across pages and no heading is left at the foot of one. Orbit's
+  window on Windows saves it to Downloads itself (`POST /api/app/pdf`, section 3)
   and says "Saved to Downloads" with **Show in folder**; anywhere else the browser's print window opens ("Save as
   PDF"). Not in Orbit's Mac window (WKWebView can't print a page).
 - The phones read the same paths and show the pictures in place (a tap opens one full screen); there, in

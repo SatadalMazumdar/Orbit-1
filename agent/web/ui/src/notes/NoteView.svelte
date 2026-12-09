@@ -10,9 +10,9 @@
   import Menu, { type MenuItem } from './Menu.svelte';
   import { api, ApiError } from '../lib/api';
   import { continueList, indentLines, relPath, renderMarkdown, toggleTask, wordCount, wrapSelection, type TextEdit } from '../lib/markdown';
-  import { hereWay, markBroken, pdfMenuItem, savePdf } from '../lib/notepdf';
+  import { hereWay, markBroken, paperHtml, pdfMenuItem, savePdf } from '../lib/notepdf';
   import { nextSpeed, speedLabel } from '../lib/fileview';
-  import { baseName, cellText, fmtWhen, joinPath, noteFile, parentOf, shownProps, vault, vaultLive, type Note } from '../lib/notes.svelte';
+  import { baseName, cellText, fmtWhen, joinPath, noteFile, parentOf, propText, shownProps, vault, vaultLive, type Note } from '../lib/notes.svelte';
   import { host } from '../lib/session.svelte';
   import { toast } from '../lib/ui.svelte';
 
@@ -24,7 +24,7 @@
   let note = $state<Note | null>(null), err = $state(''), mode = $state<'read' | 'edit'>(untrack(() => (edit ? 'edit' : 'read')));
   let text = $state(''), saving = $state(false), conflict = $state(false), stale = $state(false), offline = $state(false);
   let mono = $state(pref('orbit.notes.mono', '0') === '1'), menu = $state(false);
-  let saveT = 0, area = $state<HTMLTextAreaElement>(), art = $state<HTMLElement>();
+  let saveT = 0, area = $state<HTMLTextAreaElement>();
   let pdfBusy = $state(false), saved = $state(''), savedT = 0;
   const way = hereWay(); // how this page makes a PDF (null: Orbit's Mac window can't)
   const dirty = $derived(!!note && text !== note.content);
@@ -173,14 +173,13 @@
     { id: 'mono', label: 'Monospace editor', icon: 'type', checked: mono },
     { id: 'delete', label: 'Delete', icon: 'trash', danger: true, sep: true },
   ]);
-  // Download as PDF: the reading view (properties and text) on its own, saved or printed (lib/notepdf.ts)
+  // Download as PDF: the reading view's text with its properties under the title, saved or printed (lib/notepdf.ts)
   async function pdf() {
     if (!note || !way || pdfBusy) return;
     if (mode === 'edit') { await setMode('read'); await tick(); }
     pdfBusy = true; saved = ''; clearTimeout(savedT);
     try {
-      const props = art?.querySelector('.props')?.outerHTML || '';
-      const r = await savePdf({ title: note.title, html: `${props}<div class="md">${md(true)}</div>`, way });
+      const r = await savePdf({ title: note.title, html: paperHtml(propList, note.tags, note.content, md(true)), way });
       if (r.saved) { saved = r.saved; savedT = window.setTimeout(() => (saved = ''), 15000); }
     } catch (e) { toast((e as Error).message || 'Couldn’t make the PDF', { error: true }); }
     finally { pdfBusy = false; }
@@ -205,7 +204,7 @@
 {:else if !note}
   <div class="sk" aria-busy="true" aria-label="Loading"><span class="nsk w4"></span><span class="nsk t"></span><span class="nsk w9"></span><span class="nsk w8"></span><span class="nsk w9"></span><span class="nsk w6"></span></div>
 {:else}
-  <article class="note nview" bind:this={art}>
+  <article class="note nview">
     <div class="bar">
       <nav class="crumb" aria-label="Folder">
         {#each crumbs as c, i (i)}<button type="button" onclick={() => onopen(crumbs.slice(0, i + 1).join('/'))}>{c}</button><span aria-hidden="true">/</span>{:else}<span class="root">Vault</span>{/each}
@@ -254,7 +253,7 @@
       {#if propList.length || note.tags.length}
         <dl class="props">
           {#each propList as [k, v] (k)}
-            <dt>{k}</dt><dd>{#if typeof v === 'boolean'}<Icon name={v ? 'check' : 'close'} size={14} />{:else if Array.isArray(v)}{#each v as x, i (i)}<span class="pill">{cellText(x)}</span>{/each}{:else}{cellText(v)}{/if}</dd>
+            <dt>{k}</dt><dd>{#if typeof v === 'boolean'}<Icon name={v ? 'check' : 'close'} size={14} />{:else if Array.isArray(v)}{#each v as x, i (i)}<span class="pill">{cellText(x)}</span>{/each}{:else}{propText(v)}{/if}</dd>
           {/each}
           {#if note.tags.length}
             <dt>tags</dt><dd>{#each note.tags as t (t)}<button type="button" class="pill tagp press" onclick={() => ontag(t)}>#{t}</button>{/each}</dd>
