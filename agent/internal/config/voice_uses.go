@@ -6,8 +6,8 @@ import "slices"
 
 // A model for each use (PROTOCOL 49.20). Claude: meetings (Meeting.ClaudeModel), Ask Claude (Claude.Model),
 // what Orbit doesn't know (Fallback.Model) and Dictation's cleanup (Dictation.CleanModel), each "" for its default.
-// Speech: commands and Dictation (Model), meetings (Meeting.Speech, "" the same). And what the quick launcher's
-// shortcut opens (Launcher).
+// Speech: commands (Model), Dictation (Dictation.Speech, "" the same), meetings (Meeting.Speech, "" the same). And
+// what the quick launcher's shortcut opens (Launcher).
 
 // What the quick launcher's shortcut opens (Voice.Launcher).
 const (
@@ -74,6 +74,14 @@ func (v Voice) MeetSpeech() string {
 	return v.Speech()
 }
 
+// DictSpeech is the speech model that reads dictations: their own choice, else the one commands use (Speech).
+func (v Voice) DictSpeech() string {
+	if m := v.Dictation.Speech; m != "" && slices.Contains(SpeechModels, m) {
+		return m
+	}
+	return v.Speech()
+}
+
 // fixUses drops bad values of the settings above.
 func (v *Voice) fixUses() (changed bool) {
 	for _, m := range []*string{&v.Meeting.ClaudeModel, &v.Fallback.Model, &v.Dictation.CleanModel} {
@@ -86,6 +94,9 @@ func (v *Voice) fixUses() (changed bool) {
 	}
 	if m := v.Meeting.Speech; m != "" && !slices.Contains(SpeechModels, m) {
 		v.Meeting.Speech, changed = "", true
+	}
+	if m := v.Dictation.Speech; m != "" && !slices.Contains(SpeechModels, m) {
+		v.Dictation.Speech, changed = "", true
 	}
 	return changed
 }

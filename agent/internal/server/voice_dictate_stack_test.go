@@ -411,7 +411,7 @@ func TestDictateLanguage(t *testing.T) {
 		v.heavy.mu.Lock()
 		v.heavy.id = model
 		v.heavy.mu.Unlock()
-		h, ok := v.dictFinal(r.e.cfg.Get().Voice).(heavyCommand)
+		h, ok := v.dictFinal(r.e.cfg.Get().Voice, &dictModels{heavy: model, read: &fakeVoiceEngine{}}).(heavyCommand)
 		return h.lang, ok
 	}
 	for _, c := range []struct{ voiceLang, dictLang, model, want string }{

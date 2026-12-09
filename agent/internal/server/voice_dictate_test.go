@@ -47,7 +47,9 @@ func newDictRig(t *testing.T) *dictRig {
 	oldWatch, oldTyper, oldMods, oldClock, oldKeys, oldClash, oldWait, oldLog := dictWatch, dictTyper, dictMods, dictClock, dictKeys,
 		dictKeysClash, dictModsWait, logf
 	oldKeep, oldPanel, oldStSup, oldStSet, oldMini := dictKeep, dictPanelSet, islandStatusSupported, islandStatusSet, islandMiniSet
+	oldWords, oldSign, oldRecent := wordsPath, dictFixSign, dictRecentFor // Your words (voice_words.go, voice_dictfix.go)
 	t.Cleanup(func() {
+		wordsPath, dictFixSign, dictRecentFor = oldWords, oldSign, oldRecent
 		voiceSupported, audioCapture, voiceLoad, voiceDir, goos = oldSup, oldCap, oldLoad, oldDir, oldOS
 		dictWatch, dictTyper, dictMods, dictClock, dictKeys, dictKeysClash, dictModsWait, logf = oldWatch, oldTyper, oldMods, oldClock,
 			oldKeys, oldClash, oldWait, oldLog
@@ -57,6 +59,9 @@ func newDictRig(t *testing.T) *dictRig {
 	islandStatusSet = func([]platform.IslandStatus) {}
 	islandMiniSet = func(*platform.IslandMini) {}
 	dictKeep = 50 * time.Millisecond
+	words := filepath.Join(t.TempDir(), "dictation-words.json")
+	wordsPath = func() string { return words }
+	dictFixSign, dictRecentFor = 30*time.Millisecond, 60*time.Millisecond // typed texts go quickly here
 	goos = "windows"
 	vdir := t.TempDir() // the light model "installed"
 	for _, d := range []string{filepath.Base(voice.PathsIn("").Runtime), "parakeet-tdt-ctc-110m-en-int8", "silero-vad-5"} {

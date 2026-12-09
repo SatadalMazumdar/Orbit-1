@@ -118,9 +118,11 @@ type dictState struct {
 	q         []*dictRun        // the dictations not typed yet, in the order spoken (run, while spoken, is the last)
 	working   bool              // dictGo reads them
 	more      chan struct{}     // a dictation joined q (dictGo, keeping the model, waits on it)
+	letGo     chan struct{}     // … or the models are to go now (a speech model is being deleted)
 	errs      map[string]string // role → why its shortcut isn't set up (another app has it)
 	copyText  string            // the text the Copy card shows …
 	copyUntil time.Time         // … until then: a later text that can't be typed joins it, in order
+	fix       dictFix           // the texts typed a moment ago, for Fix (voice_dictfix.go)
 }
 
 // dictRun is one dictation, from the press until its text is typed.
@@ -376,7 +378,7 @@ func (v *voiceState) dictGo() {
 		}
 		switch {
 		case len(ready) > 0:
-			v.dictDeliver(v.dictClean(dictTexts(ready))) // Claude's cleanup first, when it's on (voice_clean.go)
+			v.dictType(dictTexts(ready)) // your words, Claude's cleanup when it's on, typing (voice_dictfix.go)
 		case nothing:
 			v.dictSay(dictNothing, "")
 		}
@@ -462,6 +464,10 @@ func (v *voiceState) dictDrop(r *dictRun) {
 func (v *voiceState) dictIdle() bool {
 	v.dict.mu.Lock()
 	more := v.dict.more
+	if v.dict.letGo == nil {
+		v.dict.letGo = make(chan struct{}, 1)
+	}
+	letGo := v.dict.letGo
 	v.dict.mu.Unlock()
 	t := time.NewTimer(dictKeep)
 	defer t.Stop()
@@ -469,6 +475,7 @@ func (v *voiceState) dictIdle() bool {
 	case <-more:
 		return false
 	case <-t.C:
+	case <-letGo:
 	}
 	v.dict.mu.Lock()
 	defer v.dict.mu.Unlock()
@@ -541,10 +548,12 @@ func (v *voiceState) dictHear(r *dictRun) {
 // dictModels are the speech models dictGo keeps loaded between dictations.
 type dictModels struct {
 	eng   voiceEngine // the light model (nil: not loaded)
-	heavy string      // the chosen model, loaded ("" = none)
+	heavy string      // the model that reads dictations, loaded ("" = none: the light one reads them)
+	read  heavyReader // … it
+	free  func()      // … letting go of it
 }
 
-// dictLoad loads the models for a dictation (once; the chosen one again when Settings chose another).
+// dictLoad loads the models for a dictation (once; the one that reads them again when Settings chose another).
 func (v *voiceState) dictLoad(m *dictModels, c config.Voice) error {
 	if m.eng == nil {
 		eng, err := v.acquire()
@@ -553,18 +562,18 @@ func (v *voiceState) dictLoad(m *dictModels, c config.Voice) error {
 		}
 		m.eng = eng
 	}
-	want := ""
-	if c.Heavy() { // the chosen model reads it, as it reads a command (already loaded while voice commands are on)
-		want = c.Speech()
+	want := c.DictSpeech() // Dictation's own, or the commands' (PROTOCOL 49.20)
+	if want == config.SpeechLight {
+		want = ""
 	}
 	if m.heavy != want {
-		if m.heavy != "" {
-			v.heavyRelease()
-			m.heavy = ""
+		if m.free != nil {
+			m.free()
 		}
-		if want != "" {
-			if _, why := v.heavyAcquire(want); why == "" {
-				m.heavy = want
+		m.heavy, m.read, m.free = "", nil, nil
+		if want != "" { // the commands' instance when it's theirs, else one of its own (voice_speech_own.go)
+			if eng, free, why := v.speechOpen(want); eng != nil {
+				m.heavy, m.read, m.free = want, eng, free
 			} else {
 				logf("dictation: %s", why)
 			}
@@ -575,13 +584,24 @@ func (v *voiceState) dictLoad(m *dictModels, c config.Voice) error {
 
 // dictFree lets the models go (freed unless voice commands or a meeting use them).
 func (v *voiceState) dictFree(m *dictModels) {
-	if m.heavy != "" {
-		v.heavyRelease()
+	if m.free != nil {
+		m.free()
 	}
 	if m.eng != nil {
 		v.release()
 	}
 	*m = dictModels{}
+}
+
+// dictLetGo frees the models Dictation keeps after its last dictation now, not after dictKeep (a model is deleted).
+func (v *voiceState) dictLetGo() {
+	v.dict.mu.Lock()
+	if v.dict.letGo == nil {
+		v.dict.letGo = make(chan struct{}, 1)
+	}
+	letGo := v.dict.letGo
+	v.dict.mu.Unlock()
+	voicePoke(letGo)
 }
 
 // dictListen reads r as it's spoken, until its stop, and returns the tidy text; false when it was cancelled (or
@@ -602,7 +622,7 @@ func (v *voiceState) dictListen(r *dictRun, m *dictModels) (string, bool) {
 		return fail(err)
 	}
 	defer vad.Close()
-	d := &voice.Dictation{Engine: m.eng, VAD: vad, Final: v.dictFinal(c), Live: func(t string) { v.dictLive(r, t) }}
+	d := &voice.Dictation{Engine: m.eng, VAD: vad, Final: v.dictFinal(c, m), Live: func(t string) { v.dictLive(r, t) }}
 	feed := func() {
 		pieces, _ := r.take()
 		for _, p := range pieces {
@@ -627,15 +647,17 @@ func (v *voiceState) dictListen(r *dictRun, m *dictModels) (string, bool) {
 	}
 }
 
-// dictFinal reads a dictation's pieces: the chosen model while it's loaded, in Hindi and English when Dictation's
-// language says so (as heavyQuestion reads a question), else in English; nil: the light model reads them.
-func (v *voiceState) dictFinal(c config.Voice) voice.Transcriber {
-	final := v.heavyFinal()
-	h, ok := final.(heavyCommand)
-	if !ok || !c.DictHindi() {
-		return final
+// dictFinal reads a dictation's pieces: the model that reads dictations (Dictation's own or the commands') while it's
+// loaded, in Hindi and English when Dictation's language says so (as heavyQuestion reads a question), else in English;
+// nil: the light model reads them. The words shown while someone speaks are the light model's either way.
+func (v *voiceState) dictFinal(c config.Voice, m *dictModels) voice.Transcriber {
+	if m.read == nil {
+		return nil
 	}
-	h.lang = voice.LangHindiEnglish
+	h := heavyCommand{v: v, eng: m.read, wait: heavyWait(m.heavy)}
+	if c.DictHindi() {
+		h.lang = voice.LangHindiEnglish
+	}
 	return h
 }
 
@@ -700,14 +722,16 @@ func (v *voiceState) dictPanelShow() {
 	v.s.ShowCard(c, v.dictAct)
 }
 
-// dictPanel is what the panel shows now (nil: no dictation spoken or waiting to be typed).
+// dictPanel is what the panel shows now (nil: no dictation spoken or waiting to be typed, and none typed a moment ago).
 func (v *voiceState) dictPanel() *platform.IslandDictPanel {
 	v.dict.mu.Lock()
 	defer v.dict.mu.Unlock()
-	if len(v.dict.q) == 0 {
+	now := time.Now()
+	if len(v.dict.q) == 0 && !v.dictFixShows(now) {
 		return nil
 	}
 	p := &platform.IslandDictPanel{Lang: v.dictLangChip()}
+	v.dictFixPanel(p, now) // the typed ones, with Fix (voice_dictfix.go)
 	for _, r := range v.dict.q {
 		r.mu.Lock()
 		said := r.said
@@ -726,7 +750,7 @@ func (v *voiceState) dictPanel() *platform.IslandDictPanel {
 func (v *voiceState) dictLangChip() string {
 	c := v.s.cfg.Get().Voice
 	switch {
-	case !slices.Contains(config.SpeechHindiModels, c.Speech()):
+	case !slices.Contains(config.SpeechHindiModels, c.DictSpeech()):
 		return ""
 	case c.DictHindi():
 		return "Hindi + English"
@@ -737,6 +761,9 @@ func (v *voiceState) dictLangChip() string {
 // dictAct is a button of the panel or of the controls card: Stop, Cancel (the dictation being spoken), or the
 // language chip (the other language, for the next dictations, saved).
 func (v *voiceState) dictAct(act string) {
+	if v.dictFixAct(act) { // Fix, Copy, Undo (voice_dictfix.go)
+		return
+	}
 	r := v.dict.spoken()
 	switch act {
 	case platform.DictActStop:
@@ -775,6 +802,8 @@ func (v *voiceState) dictStatus() *platform.IslandStatus {
 		return &platform.IslandStatus{ID: dictStatusID, Icon: "mic", Accent: "live", Live: true, Words: dictTitle, Panel: true}
 	case len(v.dict.q) > 0:
 		return &platform.IslandStatus{ID: dictStatusID, Icon: "edit", Accent: "live", Words: dictWriting, Panel: true}
+	case v.dictFixSigned(time.Now()): // typed a moment ago: a click opens Fix (voice_dictfix.go)
+		return &platform.IslandStatus{ID: dictStatusID, Icon: "check", Accent: "live", Words: dictTypedSign, Panel: true}
 	}
 	return nil
 }
@@ -782,7 +811,7 @@ func (v *voiceState) dictStatus() *platform.IslandStatus {
 // dictPill is Dictation's steady pill with the status pill off (nil: none).
 func (v *voiceState) dictPill() *platform.IslandMini {
 	switch s := v.dictStatus(); {
-	case s == nil:
+	case s == nil || s.Icon == "check": // Fix needs the panel, which needs the status pill
 		return nil
 	case s.Live:
 		return &platform.IslandMini{Icon: "mic", Title: dictTitle, Text: dictTitle, Accent: "live", Steady: true}
@@ -847,17 +876,17 @@ func (v *voiceState) dictCopyCard(title, text string) {
 
 // dictDeliver types text into the app in front, a batch at a time, each only once no modifier key is down (with Ctrl
 // or Win held, letters would be shortcuts there). What can't be typed shows on the island with Copy; so does all of it
-// in gaming mode (letters in a game are moves).
-func (v *voiceState) dictDeliver(text string) {
+// in gaming mode (letters in a game are moves). True: all of it was typed.
+func (v *voiceState) dictDeliver(text string) bool {
 	if v.gameRest() {
 		v.dictCopyCard(dictGaming, text)
-		return
+		return false
 	}
 	rs := []rune(text)
 	for i := 0; i < len(rs); i += dictBatch {
 		if !dictModsUp() {
 			v.dictCopyCard(dictKeysHeld, string(rs[i:]))
-			return
+			return false
 		}
 		if err := dictTyper(string(rs[i:min(i+dictBatch, len(rs))])); err != nil {
 			logf("dictation: couldn't type: %v", err) // never the text
@@ -869,9 +898,10 @@ func (v *voiceState) dictDeliver(text string) {
 				title = dictIslandTill
 			}
 			v.dictCopyCard(title, string(rs[i:]))
-			return
+			return false
 		}
 	}
+	return true
 }
 
 // dictModsUp waits up to dictModsWait for every modifier key to be up; false if one still is.
@@ -904,8 +934,12 @@ type dictView struct {
 	Progress   float64            `json:"progress,omitempty"`
 	Error      string             `json:"error,omitempty"` // the download failed
 	Language   string             `json:"language"`        // "" (as set for voice), "en" or "hi-en"
-	Hindi      bool               `json:"hindi"`           // the chosen speech model can read Hindi: "hi-en" is offered
+	Hindi      bool               `json:"hindi"`           // the model reading dictations can read Hindi: "hi-en" is offered
 	HindiNeeds []string           `json:"hindiModels"`     // … the models that can (their names)
+	// the speech model that reads dictations (PROTOCOL 49.20, voice_dict_speech.go)
+	Speech      string            `json:"speech"`         // "" = the one commands use
+	Commands    string            `json:"commandsSpeech"` // … that one (an id)
+	SpeechCanBe []dictSpeechModel `json:"speechModels"`   // the models on this PC it can be
 	// Claude's cleanup (voice_clean.go): on, its model ("" = fastModel), Claude Code there
 	Clean      bool   `json:"clean"`
 	CleanModel string `json:"cleanModel"`
@@ -924,7 +958,8 @@ func (s *Server) dictView() dictView {
 	dv := dictView{Supported: voiceSupported() && len(keys) > 0, On: c.Dictation.On, Hold: c.Dictation.Hold, Toggle: c.Dictation.Toggle,
 		Keys: keys, Suggest: dictSuggest, Mic: c.Mic != "", Installed: st.Installed, Installing: st.Installing,
 		Download: voice.DownloadSize(), Progress: st.Progress, Language: c.Dictation.Language,
-		Hindi: slices.Contains(config.SpeechHindiModels, c.Speech())}
+		Hindi: slices.Contains(config.SpeechHindiModels, c.DictSpeech()), Speech: c.Dictation.Speech, Commands: c.Speech(),
+		SpeechCanBe: dictSpeechModels()}
 	for _, id := range config.SpeechHindiModels {
 		dv.HindiNeeds = append(dv.HindiNeeds, modelName(id))
 	}
@@ -957,6 +992,7 @@ func (s *Server) putDictation(w http.ResponseWriter, r *http.Request) {
 		Hold     *string `json:"hold"`
 		Toggle   *string `json:"toggle"`
 		Language *string `json:"language"`
+		Speech   *string `json:"speech"` // PROTOCOL 49.20
 		// Claude's cleanup (voice_clean.go)
 		Clean      *bool   `json:"clean"`
 		CleanModel *string `json:"cleanModel"`
@@ -977,13 +1013,21 @@ func (s *Server) putDictation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cur := s.cfg.Get().Voice
+	next := cur // with the speech model asked for (the language follows it)
+	if m := in.Speech; m != nil {
+		if why := dictSpeechWhyNot(*m); why != "" {
+			writeErr(w, http.StatusBadRequest, why)
+			return
+		}
+		next.Dictation.Speech = *m
+	}
 	if l := in.Language; l != nil {
 		switch {
 		case *l != "" && *l != config.SpeechEnglish && *l != config.SpeechHindiEnglish:
 			writeErr(w, http.StatusBadRequest, "unknown language")
 			return
-		case *l == config.SpeechHindiEnglish && !slices.Contains(config.SpeechHindiModels, cur.Speech()):
-			writeErr(w, http.StatusBadRequest, "Hindi needs "+strings.Join(s.dictView().HindiNeeds, " or ")+" in use above")
+		case *l == config.SpeechHindiEnglish && !slices.Contains(config.SpeechHindiModels, next.DictSpeech()):
+			writeErr(w, http.StatusBadRequest, "Hindi needs "+strings.Join(s.dictView().HindiNeeds, " or ")+" to read dictations")
 			return
 		}
 	}
@@ -1009,6 +1053,9 @@ func (s *Server) putDictation(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Language != nil {
 		d.Language = *in.Language
+	}
+	if in.Speech != nil {
+		d.Speech = *in.Speech
 	}
 	if why := dictClash(d, in.Hold != nil); why != "" {
 		writeErr(w, http.StatusBadRequest, why)

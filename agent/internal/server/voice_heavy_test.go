@@ -325,4 +325,13 @@ func TestVoiceModels(t *testing.T) {
 	if _, err := os.Stat(heavy.Folder(dir)); err != nil {
 		t.Error("deleting one deleted another")
 	}
+	// deleting the one Dictation reads with (and meetings) puts theirs back to the commands' one
+	me.cfg.Update(func(c *config.Config) error {
+		c.Voice.Dictation.Speech, c.Voice.Meeting.Speech = "heavy", "heavy"
+		return nil
+	})
+	if w := me.req("DELETE", "/api/voice/models/heavy/install", local, testKey, ""); w.Code != 200 ||
+		me.cfg.Get().Voice.Dictation.Speech != "" || me.cfg.Get().Voice.Meeting.Speech != "" {
+		t.Fatalf("delete Dictation's: %d %s", w.Code, w.Body)
+	}
 }

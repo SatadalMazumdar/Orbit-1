@@ -369,7 +369,7 @@
       </select></span></div>
 
     <div class="row" id="s-voice-model"><Icon name="sparkles" /><span class="grow">Speech model
-      <small>Light always listens for “Orbit” and shows your words as you speak; the one in use reads what runs, questions and meetings. Each one is loaded while voice is on.</small></span></div>
+      <small>Light always listens for “Orbit” and shows your words as you speak; the one in use reads commands and questions, and meetings and dictations unless they have their own below. Each one is loaded while voice is on.</small></span></div>
     {#each v.models as m (m.id)}
       {@const st = modelState(m)}
       <div class="row"><span class="grow">{m.name}

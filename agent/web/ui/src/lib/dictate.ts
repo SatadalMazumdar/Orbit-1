@@ -12,7 +12,9 @@ export type Dictation = {
   holdError: string; toggleError: string; mic: boolean; installed: boolean; installing: boolean; progress: number; error: string;
   downloadBytes: number; language: DictLang; hindi: boolean; hindiModels: string[];
   clean: boolean; cleanModel: string; fastModel: string; found: boolean; // Claude's cleanup (PROTOCOL 49.20)
+  speech: string; commandsSpeech: string; speechModels: DictSpeech[]; // the speech model reading dictations ("" = the commands' one)
 };
+export type DictSpeech = { id: string; name: string; memoryBytes: number; hindi: boolean };
 
 // What dictations are read in: as set for voice (Settings → Voice → Languages), English, or Hindi and English.
 export type DictLang = '' | 'en' | 'hi-en';
@@ -39,7 +41,26 @@ export function dictOf(x: any): Dictation | null {
     error: str(x.error), downloadBytes: typeof x.downloadBytes === 'number' ? x.downloadBytes : 0,
     clean: !!x.clean, cleanModel: str(x.cleanModel), fastModel: str(x.fastModel) || 'haiku', found: !!x.found,
     language: (['', 'en', 'hi-en'] as const).find((l) => l === x.language) ?? '', hindi: !!x.hindi,
-    hindiModels: (Array.isArray(x.hindiModels) ? x.hindiModels : []).filter((m: unknown) => typeof m === 'string') };
+    hindiModels: (Array.isArray(x.hindiModels) ? x.hindiModels : []).filter((m: unknown) => typeof m === 'string'),
+    speech: str(x.speech), commandsSpeech: str(x.commandsSpeech),
+    speechModels: (Array.isArray(x.speechModels) ? x.speechModels : []).filter((m: any) => m && typeof m.id === 'string' && typeof m.name === 'string')
+      .map((m: any) => ({ id: m.id, name: m.name, memoryBytes: typeof m.memoryBytes === 'number' ? m.memoryBytes : 0, hindi: !!m.hindi })) };
+}
+
+// dictSpeechOptions: "Same as for commands" and each other speech model on this PC, with the memory it adds while
+// dictating (none for the light one: it's always loaded while voice is on). One that's set but gone stays listed.
+export function dictSpeechOptions(d: Dictation): { id: string; label: string }[] {
+  const size = (b: number) => (b >= 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} GB` : `${Math.round(b / (1 << 20))} MB`);
+  const out = [{ id: '', label: 'Same as for commands' },
+    ...d.speechModels.filter((m) => m.id !== d.commandsSpeech).map((m) => ({ id: m.id, label: m.memoryBytes && m.id !== 'light' ? `${m.name} (+${size(m.memoryBytes)} while dictating)` : m.name }))];
+  if (d.speech && !out.some((o) => o.id === d.speech)) out.push({ id: d.speech, label: d.speech });
+  return out;
+}
+
+// dictSpeechLine is the line under the speech model picker.
+export function dictSpeechLine(d: Dictation): string {
+  if (!d.speech) return 'Reads what you dictate. The one chosen for commands above, unless another on this PC is picked.';
+  return 'Reads what you dictate. Loaded at the first press, beside the one commands use, and freed a minute after the last dictation: the memory shown is added meanwhile.';
 }
 
 const nameOf = (d: Dictation, id: string) => d.keys.find((k) => k.id === id)?.name || id;
@@ -62,7 +83,7 @@ export function dictLangs(d: Dictation): { id: DictLang; label: string }[] {
 // dictLangLine is the line under the language choice: why Hindi isn't offered, in the words of the voice setting.
 export function dictLangLine(d: Dictation): string {
   if (d.hindi || !d.hindiModels.length) return 'What your dictations are read in. Its sign beside the island can switch it too.';
-  return `Hindi needs ${d.hindiModels.join(' or ')} in use above. Until then, dictations are read in English.`;
+  return `Hindi needs ${d.hindiModels.join(' or ')} to read dictations. Until then, they’re read in English.`;
 }
 
 // dictSuggestion is the one-click suggestion under a picker with nothing picked ("" when there's none, it's taken by
@@ -87,6 +108,6 @@ export function dictLine(d: Dictation): { text: string; tone: '' | 'ok' | 'err' 
 }
 
 export const getDictation = () => api('/api/voice/dictation');
-export type DictPatch = Partial<{ on: boolean; hold: string; toggle: string; clean: boolean; cleanModel: string; language: DictLang }>;
+export type DictPatch = Partial<{ on: boolean; hold: string; toggle: string; clean: boolean; cleanModel: string; language: DictLang; speech: string }>;
 export const putDictation = (p: DictPatch) =>
   api('/api/voice/dictation', { method: 'PUT', body: p });

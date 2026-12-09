@@ -31,7 +31,7 @@
   {/if}
   {#if speech.length > 1 || k.meetSpeech}
     <div class="row" id="s-voice-meeting-speech"><Icon name="mic" /><span class="grow">Speech model in meetings
-      <small>{k.meetSpeech ? 'Loaded when a meeting starts, beside the one commands use, and freed when it ends: the memory shown is added while a meeting is listened to.' : 'Meetings are read by the speech model chosen above. Another one on this PC can read them instead.'}</small></span>
+      <small>{k.meetSpeech ? 'Reads meetings. Loaded when a meeting starts, beside the one commands use, and freed when it ends: the memory shown is added while a meeting is listened to.' : 'Reads meetings: the speech model chosen above, unless another one on this PC is picked.'}</small></span>
       <select class="input field" aria-label="Speech model in meetings" value={k.meetSpeech} disabled={busy}
         onchange={(e) => { const id = (e.currentTarget as HTMLSelectElement).value; save({ meetSpeech: id }, id ? `Meetings are read by ${models.find((m) => m.id === id)?.name ?? id}` : 'Meetings use the commands’ speech model').catch(() => {}); }}>
         {#each speech as o (o.id)}<option value={o.id}>{o.label}</option>{/each}

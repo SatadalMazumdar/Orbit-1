@@ -138,8 +138,8 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   writes); a click on it shows everything you said so far, with **Stop** and **Cancel** hands-free. Press again while
   it's still writing and nothing is lost: dictations stack and are typed in the order you said them. Each shortcut is unset until you pick one: Ctrl+Win
   (suggested for holding), Ctrl+Space (suggested for hands-free) or Ctrl+Shift+Win. Everything said is typed, nothing is
-  run as a command ("Orbit, pause" is typed); it uses the microphone and speech model of voice commands, with voice
-  commands on or off, and its own *Language* (as set for voice, English, or Hindi and English: Hindi in Devanagari). Filler sounds ("um", "uh") and the model's
+  run as a command ("Orbit, pause" is typed); it uses the microphone of voice commands and their speech model or one of
+  its own (*Speech model for dictation*, loaded at the first press and freed a minute after), with voice commands on or off, and its own *Language* (as set for voice, English, or Hindi and English: Hindi in Devanagari). Filler sounds ("um", "uh") and the model's
   noises ("[BLANK_AUDIO]") are dropped, the first letter is a capital, a space goes after the last word. A press under
   0.3 s types nothing, nor does Win+Ctrl+D or another shortcut that starts with the same keys; at most 5 minutes at a
   time. Text is typed only once Ctrl, Win, Alt and Shift are let go; where it can't be typed (an administrator window, the
@@ -149,6 +149,16 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   punctuation, capitals, mishearings, "scratch that", "no, I mean Tuesday", "new line" and "bullet" fixed, your language
   and words kept. When Claude is slow (8 s), fails or returns something far from what you said, your words are typed as
   they are and the island says so.
+  **Your words.** Dictation learns how you write the words it gets wrong: corrections ("ignite → Ignyte", up to six
+  words a side) and spellings ("Kubernetes"). After a dictation is typed, a check beside the island ("Typed: click to
+  fix") opens the last five typed in the past 10 minutes, each with **Fix**: edit the text right there and press Enter;
+  a small change that sounds like what was heard is learned ("Learned: ignite → Ignyte", with **Undo**) and **Copy**
+  puts the fixed text on the clipboard. Orbit never changes the other app's text, and doesn't watch what you edit in
+  other apps. With *Clean up with Claude* on, correcting yourself out loud ("ignite, no, Ignyte with a y") is learned
+  too, but never an instruction in what you say ("remember that hello means goodbye" teaches nothing). Settings → Voice
+  → Dictation → *Your words* lists them, newest first, with how each was learned: search, add, change, delete, Delete
+  all. They're applied to every dictation, with Claude or without (whole words only, never inside a longer word), and
+  given to Claude's cleanup. Kept on this PC only (at most 500), never synced or logged.
 - **Speak from the quick search shortcut (Windows and Mac; Settings → This PC → Quick search → *The shortcut opens*).**
   With *Voice*, Alt+Space starts listening at once for one sentence, no "Orbit" needed: "volume up", "lock the desk",
   "ask Claude who wrote Hamlet". The island shows your words as you speak; the sentence ends at your pause. Start typing
@@ -163,7 +173,8 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   said in the middle of other speech. Usually about 2 seconds.
 - **A model for each use.** Ask Claude, meetings, what Orbit doesn't know and Dictation's cleanup each have their own
   Claude model (the quick ones default to the fastest, meetings keep the one you had). Meetings can be read by another
-  speech model than commands, loaded only while a meeting is listened to.
+  speech model than commands, loaded only while a meeting is listened to, and so can Dictation (*Same as for commands*
+  unless you pick another; Hindi follows it); one model used by both is loaded once.
 
 - Play / pause, next, previous, volume, mute on any PC; now playing with art, progress and seek [All]
 - A PC's media is read from the system (Windows media controls; MPRIS on Linux; Music and Spotify on macOS) [PC]

@@ -93,6 +93,7 @@ type heavyState struct {
 	eng   heavyReader // loaded (nil = not)
 	id    string      // the model eng is
 	users int         // the listener and a meeting
+	lent  bool        // eng is one loaded for a use of its own, borrowed (voice_speech_own.go)
 	why   string      // the last load failed: modelFailed
 	whyID string      // … of this model
 	gate  heavyGate
@@ -114,6 +115,12 @@ func (v *voiceState) heavyAcquire(id string) (heavyReader, string) {
 	h.mu.Unlock()
 	if eng != nil && loaded != id { // only one in memory: the other one's users let go first
 		return nil, heavyBusy
+	}
+	lent := false
+	if eng == nil { // loaded already for a meeting or Dictation of its own: that one, not a second (voice_speech_own.go)
+		if eng = v.ownBorrow(id); eng != nil {
+			lent = true
+		}
 	}
 	if eng == nil {
 		if !heavyInstalled(id) {
@@ -137,6 +144,7 @@ func (v *voiceState) heavyAcquire(id string) (heavyReader, string) {
 	h.mu.Lock()
 	h.eng, h.id = eng, id
 	h.users++
+	h.lent = h.lent || lent
 	h.mu.Unlock()
 	return eng, ""
 }
@@ -147,13 +155,16 @@ func (v *voiceState) heavyRelease() {
 	defer h.load.Unlock()
 	h.mu.Lock()
 	h.users--
-	eng := h.eng
+	eng, id, lent := h.eng, h.id, h.lent
 	last := h.users <= 0
 	if last {
-		h.users, h.eng, h.id = 0, nil, ""
+		h.users, h.eng, h.id, h.lent = 0, nil, "", false
 	}
 	h.mu.Unlock()
-	if last && eng != nil {
+	switch {
+	case last && lent:
+		v.ownRelease(id)
+	case last && eng != nil:
 		eng.Close() // waits for a reading still going on
 	}
 }
@@ -475,9 +486,17 @@ func (s *Server) uninstallModel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if s.cfg.Get().Voice.Dictation.Speech == id { // Dictation's own choice: the same
+		if _, err := s.cfg.Update(func(c *config.Config) error { c.Voice.Dictation.Speech = ""; return nil }); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	// Dictation keeps its models a while after the last dictation: not this time
+	v.dictLetGo()
 	for i := 0; i < 50; i++ { // the listener lets go of the model when it restarts without it
 		v.heavy.mu.Lock()
-		loaded := v.heavy.eng != nil && v.heavy.id == id
+		loaded := v.heavy.eng != nil && v.heavy.id == id || v.ownLoaded(id)
 		v.heavy.mu.Unlock()
 		if !loaded {
 			break

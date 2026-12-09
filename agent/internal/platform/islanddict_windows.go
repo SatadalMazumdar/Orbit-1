@@ -59,6 +59,7 @@ type dictKey struct {
 // dictFeed takes the panel's contents (mediaStatusFeed): no dictation closes it; a left click off the panel and the
 // pill closes it too.
 func dictFeed() {
+	defer dictFixGone() // a text being fixed: the fix ends with the panel, or with its dictation (islanddictfix_windows.go)
 	dp.p, dp.on = currentIslandDict()
 	if dp.p == nil || !statusBeside(mw.prefs) {
 		dp.open = false
@@ -98,7 +99,13 @@ func dictPanelLayout(W int32) {
 	pw, pad := s(mDictW), s(mDictPad)
 	lines := dictLayout(*dp.p, pw-2*pad)
 	lh := s(mAnswerLine)
-	h := pad + max(int32(len(lines)), 1)*lh + pad
+	fix := dictFixLayout(*dp.p, pw-2*pad) // the typed dictations with Fix, at the top (islanddictfix_windows.go)
+	fixH := dictFixHeight(fix, len(lines) > 0)
+	n := int32(len(lines))
+	if fixH == 0 {
+		n = max(n, 1)
+	}
+	h := pad + fixH + n*lh + pad
 	row := dp.p.Buttons && dp.p.Listening || dp.p.Lang != ""
 	if row {
 		h += s(mDictRowY) + s(mCardBtn) - s(4)
@@ -123,6 +130,7 @@ func dictPanelLayout(W int32) {
 		top = stp.r.Top - s(mDictGap) - h
 	}
 	dp.r = rect{left, top, left + pw, top + h}
+	dictFixTargets(fix, left+pad, top+pad, pw-2*pad)
 	if !row {
 		return
 	}
@@ -185,7 +193,11 @@ func dictPanelRender(lk islandLook, now time.Time, base int) bool {
 	var labels []label
 	pad, lh := s(mDictPad), s(mAnswerLine)
 	y := pad
-	for _, l := range dictLayout(*dp.p, pw-2*pad) {
+	lines := dictLayout(*dp.p, pw-2*pad)
+	fix := dictFixLayout(*dp.p, pw-2*pad)
+	labels = append(labels, dictFixDraw(c, px, lk, fix, pad, y, pw-2*pad)...)
+	y += dictFixHeight(fix, len(lines) > 0)
+	for _, l := range lines {
 		col := lk.fg
 		if l.dim {
 			col = lk.sub
@@ -221,6 +233,9 @@ func dictPanelRender(lk islandLook, now time.Time, base int) bool {
 // panel (the island stays as it is); a button or the chip goes to the agent.
 func dictClick(t miTarget) bool {
 	if strings.HasPrefix(t.act, actDict) {
+		if dictFixClick(strings.TrimPrefix(t.act, actDict)) { // Fix, Save, Cancel (islanddictfix_windows.go)
+			return true
+		}
 		if on := dp.on; on != nil {
 			go on(strings.TrimPrefix(t.act, actDict))
 		}
@@ -245,6 +260,7 @@ func dictOnPanel(x, y int32) bool { return dp.r.Right > dp.r.Left && inRect(dp.r
 
 // dictFree: the window is gone.
 func dictFree() {
+	dictFixFree()
 	dp.c.free()
 	dp.out.free()
 	dp.r, dp.open, dp.lines, dp.key = rect{}, false, nil, dictKey{}

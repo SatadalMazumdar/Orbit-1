@@ -24,6 +24,11 @@ type IslandDictPanel struct {
 	Listening bool     // a dictation is being spoken (Text is its words)
 	Buttons   bool     // … hands-free: Stop and Cancel
 	Lang      string   // the language chip's words ("English", "Hindi + English"; "" = no chip: one choice only)
+	// Fixing what was typed (islanddictfix.go): the dictations typed in the last minutes, oldest first, each with Fix;
+	// what the last fix or spoken correction taught ("Learned: ignite → Ignyte"; "" none) and whether Undo takes it back
+	Typed   []IslandDictTyped
+	Learned string
+	Undo    bool
 }
 
 // The panel's buttons and chip (the act on() gets).
@@ -51,7 +56,7 @@ func SetIslandDictPanel(p *IslandDictPanel, on func(act string)) {
 	same := dictPanelEqual(p, islandDict.p)
 	if p != nil {
 		c := *p
-		c.Waiting = slices.Clone(p.Waiting)
+		c.Waiting, c.Typed = slices.Clone(p.Waiting), slices.Clone(p.Typed)
 		p = &c
 	}
 	islandDict.p, islandDict.on = p, on
@@ -73,7 +78,8 @@ func dictPanelEqual(a, b *IslandDictPanel) bool {
 		return a == b
 	}
 	return slices.Equal(a.Waiting, b.Waiting) && a.Text == b.Text && a.Listening == b.Listening &&
-		a.Buttons == b.Buttons && a.Lang == b.Lang
+		a.Buttons == b.Buttons && a.Lang == b.Lang && slices.Equal(a.Typed, b.Typed) && a.Learned == b.Learned &&
+		a.Undo == b.Undo
 }
 
 // dictLine is a line of the panel's text: dim for a text waiting to be typed.
@@ -84,7 +90,8 @@ type dictLine struct {
 
 // dictPanelText is the panel's lines in a width of maxW (measure: a string's width): each waiting text, dim, then the
 // words being spoken ("Listening…" before the first; "Writing what you said…" when none is spoken and no waiting
-// text is read yet); the newest dictPanelMax lines when there are more.
+// text is read yet; nothing when none is spoken or waits: only typed ones are shown); the newest dictPanelMax lines
+// when there are more.
 func dictPanelText(p IslandDictPanel, maxW int32, measure func(string) int32) []dictLine {
 	var out []dictLine
 	add := func(text string, dim bool) {
@@ -106,7 +113,7 @@ func dictPanelText(p IslandDictPanel, maxW int32, measure func(string) int32) []
 		add("Listening…", true)
 	case p.Listening:
 		add(p.Text, false)
-	case !read:
+	case !read && len(p.Waiting) > 0:
 		out = nil
 		add("Writing what you said…", true)
 	}

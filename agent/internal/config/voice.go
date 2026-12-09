@@ -127,6 +127,9 @@ type VoiceDictation struct {
 	CleanModel string `json:"cleanModel,omitempty"` // Claude's model for it ("" = ClaudeModelFast)
 	// Language is what dictations are read in: "" (as Language above says), SpeechEnglish or SpeechHindiEnglish
 	Language string `json:"language,omitempty"`
+	// Speech is the speech model that reads dictations (PROTOCOL 49.20): "" the one commands use (Voice.Speech), else
+	// one of SpeechModels
+	Speech string `json:"speech,omitempty"`
 }
 
 // MaxDictKey is the longest preset id kept.
@@ -228,15 +231,15 @@ func (v Voice) Lang() string {
 }
 
 // DictHindi: dictations are read in Hindi and English: Dictation's own language when it has one, else the one for
-// questions (Hindi), and a speech model that can read Hindi.
+// questions (Hindi), and a speech model reading dictations (DictSpeech) that can read Hindi.
 func (v Voice) DictHindi() bool {
 	switch v.Dictation.Language {
 	case SpeechEnglish:
 		return false
 	case SpeechHindiEnglish:
-		return slices.Contains(SpeechHindiModels, v.Speech())
+		return slices.Contains(SpeechHindiModels, v.DictSpeech())
 	}
-	return v.Hindi()
+	return v.Lang() == SpeechHindiEnglish && slices.Contains(SpeechHindiModels, v.DictSpeech())
 }
 
 // Hindi: questions are read in Hindi and English, which needs Hindi and English chosen and a speech model that can

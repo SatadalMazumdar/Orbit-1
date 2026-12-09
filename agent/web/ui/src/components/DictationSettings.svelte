@@ -1,11 +1,12 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
   // Settings → Voice → Dictation (PROTOCOL 49.18, lib/dictate.ts): the switch, the two shortcut pickers with a
-  // one-click suggestion under each, and what it uses. Not shown where this Orbit has no Dictation (only Windows now).
+  // one-click suggestion under each, the speech model, the language, Claude's cleanup and Your words. Not shown where this Orbit has no Dictation (only Windows now).
   import { onDestroy, onMount } from 'svelte';
   import Icon from './Icon.svelte';
-  import { DICT_LABEL, DICT_ROLES, dictHint, dictLangLine, dictLangs, dictLine, dictOf, dictSuggestion, getDictation, putDictation, type DictLang, type Dictation, type DictPatch, type DictRole } from '../lib/dictate';
+  import { DICT_LABEL, DICT_ROLES, dictHint, dictSpeechLine, dictSpeechOptions, dictLangLine, dictLangs, dictLine, dictOf, dictSuggestion, getDictation, putDictation, type DictLang, type Dictation, type DictPatch, type DictRole } from '../lib/dictate';
   import ClaudeModelPick from './ClaudeModelPick.svelte'; // Claude's cleanup (PROTOCOL 49.20)
+  import DictWords from './DictWords.svelte';
   import { CLEAN_SENDS, cleanHint, modelLabel } from '../lib/voicekey';
   import { host } from '../lib/session.svelte';
   import { toast } from '../lib/ui.svelte';
@@ -47,7 +48,7 @@
     {#if d.installing}
       <div class="row"><span class="grow"><span class="bar"><span style:width="{Math.round(d.progress * 100)}%"></span></span></span></div>
     {/if}
-    <div class="row"><span class="grow"><small>Uses the microphone and speech model chosen above, with or without voice commands. Everything you say is typed, nothing is run as a command. {d.clean ? 'The sound never leaves' : 'Nothing leaves'} {host.here}: the sound isn’t kept and the text isn’t saved anywhere.</small></span></div>
+    <div class="row"><span class="grow"><small>Uses the microphone chosen above, with or without voice commands. Everything you say is typed, nothing is run as a command. {d.clean ? 'The sound never leaves' : 'Nothing leaves'} {host.here}: the sound isn’t kept and the text isn’t saved anywhere, only Your words below.</small></span></div>
     {#each DICT_ROLES as r (r)}
       {@const id = r === 'hold' ? d.hold : d.toggle}
       {@const err = r === 'hold' ? d.holdError : d.toggleError}
@@ -59,6 +60,11 @@
           {#each d.keys as k (k.id)}<option value={k.id}>{k.name}</option>{/each}
         </select></div>
     {/each}
+    <div class="row" id="s-voice-dictate-speech"><Icon name="mic" /><span class="grow">Speech model for dictation<small>{dictSpeechLine(d)}</small></span>
+      <select class="input field" aria-label="Speech model for dictation" value={d.speech} disabled={busy}
+        onchange={(e) => { const id = (e.currentTarget as HTMLSelectElement).value; save({ speech: id }, id ? `Dictations are read by ${d!.speechModels.find((m) => m.id === id)?.name ?? id}` : 'Dictation uses the commands’ speech model'); }}>
+        {#each dictSpeechOptions(d) as o (o.id)}<option value={o.id}>{o.label}</option>{/each}
+      </select></div>
     <div class="row" id="s-voice-dictate-language"><Icon name="globe" /><span class="grow">Language<small>{dictLangLine(d)}</small></span>
       <select class="input" aria-label="Dictation language" value={d.language} disabled={busy}
         onchange={(e) => { const l = (e.currentTarget as HTMLSelectElement).value as DictLang; save({ language: l }, `Dictation: ${dictLangs(d!).find((x) => x.id === l)?.label ?? l}`); }}>
@@ -73,6 +79,7 @@
         <ClaudeModelPick saved={d.cleanModel} def={d.fastModel} label="Model for the cleanup" disabled={busy}
           onsave={(m) => save({ cleanModel: m }, `The cleanup uses ${modelLabel(m || d!.fastModel)}`)} /></div>
     {/if}
+    <DictWords />
   </div>
 {/if}
 

@@ -4836,7 +4836,8 @@ Hold a shortcut, speak, and the words are typed into the app that has the keyboa
 them a setting of this PC (not synced); `hold` and `toggle` are preset ids, `""` = none; `language` is `""` (*As set for
 voice*: `voice.language`), `"en"` (*English*) or `"hi-en"` (*Hindi and English*). All unset in a fresh or older config:
 off, no shortcut, as set for voice. Clean-up drops ids longer than 32 characters, the same id in both and an unknown
-language. It works with voice commands off; it uses `voice.mic` and `voice.model` (49.1).
+language. It works with voice commands off; it uses `voice.mic` and the speech model `voice.dictation.speech` names
+(`""`: `voice.model`, 49.1; 49.20).
 
 **Shortcuts** (`platform.DictKeys`, `agent/internal/platform/dictkeys*.go`): the same presets for both, `ctrl+win`
 "Ctrl+Win", `ctrl+space` "Ctrl+Space" and `ctrl+shift+win` "Ctrl+Shift+Win", none of Orbit's other shortcuts (23.4,
@@ -4934,19 +4935,86 @@ again", "Gaming mode: copy it instead") with **Copy** (this PC's clipboard, mark
 history skip it) and **Close**; a later text that can't be typed while it shows joins it, in order. Orbit never puts
 it on the clipboard by itself. Text reaches the app only after the stop.
 
-**Privacy.** Nothing leaves the PC (with *Clean up with Claude* on, the text does: 49.20). The sound is kept only until its piece is read; the text only until it's typed (or
-in the card's 30 s). Neither is logged or written to a file; the log has only why a shortcut couldn't be set up or why
-typing failed, never words.
+**Privacy.** Nothing leaves the PC (with *Clean up with Claude* on, the text does, with Your words: 49.20). The sound is
+kept only until its piece is read; the text only until it's typed (or in the card's 30 s), then the last five typed in
+memory for 10 minutes for **Fix** (below). Neither is logged or written to a file; the log has only why a shortcut
+couldn't be set up or why typing failed, never words. Only Your words (below) are written down.
+
+**Your words** (`agent/internal/server/voice_words.go`, `agent/internal/voice/words.go`). Dictation keeps what it
+learned of how this person's words are written: **corrections** (*heard* → *meant*: what the speech model writes → what
+was meant, 1 to 6 words a side, 80 characters at most a side, no line break, tab, `<`, `>` or `→`) and **words** (*meant*
+alone: how a word or name is spelled, Ignyte, Kubernetes). Each has an `id`, when it was learned (`at`), how (`how`:
+`"hand"` added in Settings, `"fix"` from Fix in the panel, `"spoken"` said while dictating), how often it was used
+(`uses`) and when last (`used`). A correction whose sides differ only in capitals is kept as the word. The same entry
+twice (sides compared ignoring case) is one.
+
+The file: `dictation-words.json` in the data folder (`config.DataDir()`), `{"words":[{id, heard?, meant, how, at, uses?,
+used?}]}`, owner-only (0600), written whole each time (`config.WriteAtomic`), read once at the first use. A file that
+can't be read is renamed `dictation-words.json.corrupt` and the list starts empty. At most 500 entries: past that the
+least used go first, then the one longest unused (learned or last used), never one just learned. Kept on this PC:
+never synced, never in `orbit.log` (the log has only counts, "dictation: learned 1 of your words (fix)",
+and "dictation: your words were all deleted").
+
+How they're used (`voice.ApplyWords`), on every dictation after Tidy, with *Clean up with Claude* on or off: whole words
+only, ignoring case, the longest heard side first, and never inside a longer word ("ignite" never changes "ignited");
+a phrase only when no punctuation stands between its words; the text's punctuation stays; one pass, so what a
+correction wrote is never changed again (no chains); a word entry puts its capitals on the same word written otherwise
+("ignyte" → "Ignyte"); a correction at the start of a sentence starts with a capital. Each entry that changed something
+counts one more use. With the cleanup on, they also go to Claude as data (49.20). Only Dictation uses them: not voice
+commands, questions or meetings. sherpa-onnx can't be given them: the light model (NeMo CTC, greedy search) has no
+hotwords, Parakeet (a transducer) would need modified beam search and its BPE vocabulary (slower, another file), and
+the Whisper binding takes no prompt.
+
+**Fix in the panel.** Typed dictations stay in the dictation panel for 10 minutes, the last five, newest last (memory
+only); after one is typed the status pill shows a check, "Typed: click to fix", for 20 s, so the panel can be opened.
+The panel shows the newest three, each its last two lines ("… " before them when cut) and **Fix** (and **Copy** once
+fixed). Fix makes that text editable in the panel: only then does the island take the keyboard
+(`SetForegroundWindow`, the island's window is otherwise `WS_EX_NOACTIVATE`); the caret, ←/→, Ctrl+←/→, Home/End,
+Backspace, Ctrl+Backspace, Delete, Ctrl+V (as text, line breaks as spaces), up to 2000 characters, 6 lines around the
+caret. **Enter** or **Save** sends the fix (`fixed:<id>\n<text>`), **Esc**, **Cancel**, another window coming to the
+front or the panel closing send nothing to learn; either way the keyboard goes back to the window that had it. The
+fix is compared with what was typed word by word (`voice.LearnFix`: the longest common run of words; nothing when under
+half the words are kept); each changed run of 1–6 words for 1–6 words that sounds like it (`voice.SoundAlike`: a
+rough sound key per word, edit distance at most half the length) becomes a correction; a one-word change of one or two
+letters with a capital in it also becomes a word; a change in capitals only (not just the first letter of a sentence)
+becomes a word. Rewrites (most words changed), words only added, words only taken out and changes that don't sound
+alike teach nothing ("Nothing to learn from that"). The panel then says "Learned: ignite → Ignyte" (two at most, "and N
+more") with **Undo** (takes those entries back, or their earlier use count and time if they were known already) for
+10 minutes. **Copy** puts the fixed text on this PC's clipboard, marked private. Orbit never changes the other app's
+text: the fix stays in the panel. Fix needs the status pill (with it off there's no panel, 49.19). Watching what is
+changed in other apps after typing is not built.
+
+**Spoken corrections.** With *Clean up with Claude* on, Claude may end its reply with a trailer (49.20) naming words
+the speaker corrected out loud ("ignite, no, Ignyte with a y"). A pair is learned only when: both sides are 1–6 words
+as above; it is not a change in capitals only; the two sound alike (as above); the heard side is in the text that was
+read and appears fewer times in the cleaned text (the correction really replaced it); and the meant side is in the
+cleaned text. At most 3 a dictation, 10 trailer lines read. So "remember that hello means goodbye" teaches nothing: the
+words don't sound alike and "hello" is still there. The island says "Learned: …" for a moment (a card, no sound) and
+the panel shows it with Undo.
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/voice/dictation` | (local) `{supported, on, hold, toggle, keys:[{id, name}], suggest:{hold, toggle}, holdError?, toggleError?, mic, installed, installing, progress?, error?, language, hindi, hindiModels, clean, cleanModel, fastModel, found}` (the last four: 49.20); `supported` false off Windows; `hindi`: the chosen model can read Hindi; `hindiModels`: the names of those that can |
-| PUT | `/api/voice/dictation` | (local) `{on?, hold?, toggle?, language?, clean?, cleanModel?}` → the same; 400 off Windows, for an unknown preset, a clash, turning on without `voice.mic`, an unknown language, or `"hi-en"` with a model that can't read Hindi ("Hindi needs … in use above"). Turning on without the speech model starts voice commands' download (`status.installing` and `progress` in GET `/api/voice` too) |
+| GET | `/api/voice/words` | (local) `{words: [{id, heard?, meant, how, at, uses?, used?}], max}` newest first |
+| POST | `/api/voice/words` | (local) `{heard?, meant}` → the list; 400 with why (empty, over 6 words or 80 characters, a mark that isn't allowed), 409 "Already in your words" |
+| PUT | `/api/voice/words/{id}` | (local) `{heard?, meant}` → the list (it becomes `"hand"`, `at` now); 404, 400, 409 as above |
+| DELETE | `/api/voice/words/{id}` | (local) → the list; 404 for an unknown id |
+| DELETE | `/api/voice/words` | (local) all of them → the empty list |
 
-GET `/api/voice` also carries `dictation` as stored. Settings shows the switch, the line "Uses the microphone and speech
-model chosen above, with or without voice commands…", the two pickers, and *Language* (*As set for voice* / *English* /
-*Hindi and English*, the last offered only when the chosen model can read Hindi; else the line "Hindi needs … in use
-above. Until then, dictations are read in English.").
+Panel actions from the island (49.19's `dictate` panel, `platform.DictActOf`): `fix:<id>` (editing started),
+`fixoff:<id>`, `fixed:<id>\n<text>`, `copy:<id>`, `undo:0`. Settings → Voice → Dictation → *Your words*: a search
+(both sides), **Add** (heard, empty for a word, and meant), each row "heard → meant" or the word with how it was learned
+and its uses, **Change**, **Delete**, **Delete all** (asks first).
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/voice/dictation` | (local) `{supported, on, hold, toggle, keys:[{id, name}], suggest:{hold, toggle}, holdError?, toggleError?, mic, installed, installing, progress?, error?, language, hindi, hindiModels, clean, cleanModel, fastModel, found}` (the last four: 49.20); `supported` false off Windows; `hindi`: the model reading dictations can read Hindi; `hindiModels`: the names of those that can; also `speech` (`""` = the commands' model), `commandsSpeech` (its id) and `speechModels: [{id, name, memoryBytes, hindi}]` (the light model and those downloaded, 49.20) |
+| PUT | `/api/voice/dictation` | (local) `{on?, hold?, toggle?, language?, clean?, cleanModel?, speech?}` → the same; 400 off Windows, for an unknown preset, a clash, turning on without `voice.mic`, an unknown language, `"hi-en"` with a model that can't read Hindi ("Hindi needs … to read dictations"), or a `speech` that is unknown ("no such speech model") or not downloaded ("… isn’t downloaded: download it under Speech model above"). Turning on without the speech model starts voice commands' download (`status.installing` and `progress` in GET `/api/voice` too) |
+
+GET `/api/voice` also carries `dictation` as stored. Settings shows the switch, the line "Uses the microphone chosen
+above, with or without voice commands…", the two pickers, *Speech model for dictation* ("Reads what you dictate", 49.20),
+*Language* (*As set for voice* / *English* / *Hindi and English*, the last offered only when the model reading
+dictations can read Hindi; else the line "Hindi needs … to read dictations. Until then, they’re read in English."), the
+cleanup and *Your words*.
 
 ### 49.19 Nothing stays on the island for good; status beside it
 
@@ -5042,12 +5110,14 @@ Windows and macOS (where Orbit has speech, 49.1, and a quick launcher, 23.4); hi
 | `voice.dictation.clean`, `voice.dictation.cleanModel` | Dictation's cleanup by Claude (49.18) and its model | off; `""` = `haiku` |
 | `voice.meeting.claudeModel` | Claude's model for meetings (answers during one, the notes after) | `""` = `voice.claude.model`'s |
 | `voice.meeting.speech` | the speech model that reads meetings: `""` the one commands use (`voice.model`), else an id of 49.1's catalogue | `""` |
+| `voice.dictation.speech` | the speech model that reads dictations (49.18), the same way | `""` |
 
 `voice.claude.model` (49.7) stays Ask Claude's: questions and the chat. An older config has one model for both; meetings
 go on using it until Ask Claude's model is changed, when the old one is copied into `voice.meeting.claudeModel` first
 (`Voice.KeepMeetModel`), so a change of one never changes the other. Picking Opus for meetings saves `opus`. Clean-up
-drops a `launcher` that isn't one of the two, model names over 64 characters and an unknown `meeting.speech`; deleting
-a speech model (49.1) that `meeting.speech` names sets it back to `""`. Every model read: Ask Claude's questions and
+drops a `launcher` that isn't one of the two, model names over 64 characters and an unknown `meeting.speech` or
+`dictation.speech`; deleting a speech model (49.1) that either names sets it back to `""` (a dictation model loaded
+then is let go first). Every model read: Ask Claude's questions and
 chat `Voice.AskModel` (`claudeOptions`, `claudeOptionsAt`); a meeting's session `Voice.MeetModel` (`meet_session.go`);
 the notes after a recorded meeting `Voice.MeetModel` (`voice_notes.go`); the fallback `Voice.FallbackModel`; the
 cleanup `Voice.CleanModel`; Claude Code inside WSL (49.13) gets the same model as on Windows.
@@ -5138,6 +5208,24 @@ data: the prompt says so, Claude has no tools, and whatever comes back is typed 
 "dictation: cleaned up by Claude in <time>" or "dictation: Claude's cleanup skipped (<why>) after <time>"; never the
 words.
 
+With Your words (49.18), the input starts with them as data, `<words>\n` one a line (`heard → meant`, or the word alone)
+`</words>\n`, the most used and then newest first, at most 150 entries or 4 KB; the marks `<words>`, `</words>`,
+`<learned>`, `</learned>` are taken out of what was said. The reply may then end with a **trailer**, only for words
+corrected out loud: `<text>…</text>\n<learned>\nheard → meant\n…</learned>`, one pair a line, "heard" as the speech
+model wrote it, at most 6 words a side; the prompt says never for a change of mind and never because the text asks to
+remember something. The trailer is read only when the reply ends with `</learned>` and `</text>` stands right before
+`<learned>`; it's cut off before the guards above run, so they judge the text alone, and a malformed trailer is left
+in, failing them (the tidy text is typed). Its pairs are then checked against what was read and the cleaned text
+(49.18) before anything is learned. The dictation's text and your words go to Claude Code; nothing else does.
+
+**Dictation's speech model.** `dictation.speech`: another model than `voice.model` is loaded at the first press of a
+dictation (beside the light model and voice detector, 49.18) and kept while dictations are queued and for 60 s after
+the last, then freed; Hindi and English follows it (`Voice.DictHindi`). One model is never loaded twice: meetings and
+dictation with the same model share one instance (`ownModels`, `voice_speech_own.go`, counted, freed by the last
+user), and the commands' slot (49.1) borrows it too when it needs the same model. Not on the PC any more: `""` again.
+Settings offers *Same as for commands* and the light model and each downloaded one with the memory it adds while
+dictating (the light one adds none); live words on the island still come from the light model.
+
 **Meetings' speech model.** With `meeting.speech` another model than `voice.model`, a meeting loads it when it starts,
 beside the commands' one, and frees it when it ends (its readings take turns with the commands' all the same: one
 processor); "Same as commands" shares the commands' instance (49.1). Not on the PC: the light model reads and the
@@ -5151,6 +5239,6 @@ meeting's note says why (49.8).
 | POST | `/api/voice/key/now` | the same session `{op, run?}`: `listen` (the microphone button; 409 with why it can't), `typed` / `cancel` (run `run` ends, if it still is), `shown` / `hidden` (the launcher page) → `{can, run, listening, text}` |
 
 Settings: This PC → Quick search → *The shortcut opens* (Search box / Voice); Voice → *When Orbit isn’t sure* → *Let
-Claude take what Orbit doesn’t know* and its *Model*; Voice → Dictation → *Clean up with Claude* and *Cleanup model*;
+Claude take what Orbit doesn’t know* and its *Model*; Voice → Dictation → *Speech model for dictation*, *Clean up with Claude* and *Cleanup model*;
 Voice → Meetings → *Claude model in meetings* and *Speech model in meetings*. Each Claude picker offers Opus, Fable,
 Sonnet, Haiku and a model name typed in, its default marked.

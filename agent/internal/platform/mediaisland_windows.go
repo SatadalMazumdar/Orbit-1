@@ -2480,6 +2480,12 @@ func mediaProc(hwnd, msg, wp, lp uintptr) uintptr {
 		return 1
 	case wmMouseActivate: // never takes the focus
 		return maNoActivate
+	case wmKeyDown, dfxChar: // only while a typed dictation is fixed in the dictation panel (islanddictfix_windows.go)
+		if dictFixKey(msg, wp) {
+			return 0
+		}
+	case wmActivate:
+		dictFixActive(wp&0xFFFF != 0)
 	case wmMouseMove:
 		if !mw.tracking {
 			tme := trackMouseEvent{Flags: tmeLeave, Track: hwnd}

@@ -19,7 +19,7 @@ What changed in each Orbit release. The same highlights show in the apps under *
   every question you asked in that meeting. A question asked while it reads up goes first. You can allow Claude Code's
   own MCP servers one by one (none by default).
 - **Choose the model.** Settings → Integrations → Ask Claude: Opus (the default), Fable, Sonnet, Haiku or another
-  model, for questions, meeting answers and meeting notes. Codex isn't supported yet.
+  model, for questions and the chat; meetings have their own. Codex isn't supported yet.
 - **Phone apps in their own window.** Open an Android phone's app (say YouTube) in a PC window of its own: from the
   phone screen's Apps grid (**Open in its own window**), the phone's page (**Phone apps**), a Home shortcut or Quick
   search. The app runs on the phone but not on its screen, so the phone stays free; up to 4 at once. The window keeps
@@ -97,6 +97,16 @@ What changed in each Orbit release. The same highlights show in the apps under *
   to see everything you've said so far in a panel on the right, with **Stop** and **Cancel** hands-free.
 - **Dictation's own language.** Settings → Voice → Dictation → Language: *As set for voice*, *English*, or *Hindi
   and English* (with a Whisper model that reads Hindi); the chip in the panel switches it too.
+- **Your words in Dictation.** Dictation learns how you write the words it gets wrong. After a dictation is typed,
+  click the check beside the island and press **Fix** to correct it right there: a small change that sounds like
+  what was heard is learned (“Learned: ignite → Ignyte”, with **Undo**), and **Copy** puts the fixed text on the
+  clipboard. With *Clean up with Claude* on, correcting yourself out loud (“ignite, no, Ignyte with a y”) is
+  learned too; an instruction in what you say never is. Settings → Voice → Dictation → *Your words* lists them with
+  how each was learned: search, add, change, delete. Applied to every dictation, with Claude or without; kept on
+  this PC only.
+- **A speech model for dictation.** Settings → Voice → Dictation → *Speech model for dictation*: the commands' one
+  (the default) or another downloaded model, loaded at the first press and freed a minute after; Hindi follows it.
+  A model used by meetings, dictation and commands is loaded once.
 - **Dictation cleaned up by Claude.** Settings → Voice → Dictation → *Clean up with Claude* (off by default):
   punctuation, mishearings, “scratch that”, “new line” and “bullet” fixed before typing. The sound never leaves the PC;
   when Claude is slow or off, your words are typed as they are.

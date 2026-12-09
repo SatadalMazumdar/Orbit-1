@@ -150,8 +150,10 @@ type voiceState struct {
 	talk     talkState   // reading its answers aloud (voice_speak.go)
 	meet     meetState   // listening to a meeting (voice_meeting.go)
 	heavy    heavyState  // the heavy speech model (voice_heavy.go)
+	own      ownModels   // models loaded for a meeting or Dictation of their own (voice_speech_own.go)
 	setup    setupState  // one-click setup (voice_setup.go)
 	dict     dictState   // Dictation (voice_dictate.go)
+	words    wordsState  // Dictation's Your words (voice_words.go)
 	key      keyState    // the launcher's shortcut opening voice (voice_key.go)
 }
 

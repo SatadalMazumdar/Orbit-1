@@ -97,7 +97,7 @@ type meetRun struct {
 	why    string // another model is chosen but the light one reads: why
 	eng    voiceEngine
 	heavy  heavyReader     // nil: the light model reads
-	own    bool            // heavy is the meeting's own, loaded for it alone (voice_meet_speech.go)
+	own    bool            // heavy is the meeting's own, not the commands' (voice_meet_speech.go)
 	ctx    context.Context // ends when it stops
 	cancel context.CancelFunc
 	done   sync.WaitGroup // the clock and the worker
