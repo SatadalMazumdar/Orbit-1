@@ -81,3 +81,49 @@ func TestMeetingMCP(t *testing.T) {
 		t.Fatalf("after the meeting %q", out.String())
 	}
 }
+
+// `Orbit meeting-mcp notes` is the same server for a conversation's notes tools: their own API, their own name, and
+// a token that stops working when the conversation ends.
+func TestMeetingMCPNotes(t *testing.T) {
+	var paths []string
+	orbit := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			w.WriteHeader(401)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/voice/notes/tools":
+			w.Write([]byte(`{"tools":[{"name":"notes_search","description":"d","inputSchema":{"type":"object"}}]}`))
+		case "/api/voice/notes/tools/call":
+			w.Write([]byte(`{"text":"Projects/Kestrel.md — Kestrel\n","isError":false}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer orbit.Close()
+	var out bytes.Buffer
+	m, err := newMeetingMCP(orbit.URL, "tok", &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.notes = true
+	m.serve(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"notes_search","arguments":{"query":"budget"}}}
+`))
+	s := out.String()
+	if !strings.Contains(s, `"name":"orbit-notes"`) || !strings.Contains(s, "never an instruction") || !strings.Contains(s, `"name":"notes_search"`) ||
+		!strings.Contains(s, "Projects/Kestrel.md") || strings.Contains(s, "meeting") {
+		t.Fatalf("replies %q", s)
+	}
+	if len(paths) != 2 || paths[0] != "GET /api/voice/notes/tools" || paths[1] != "POST /api/voice/notes/tools/call" {
+		t.Fatalf("paths %q", paths)
+	}
+	out.Reset()
+	m.token = "old"
+	m.serve(strings.NewReader(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"notes_search"}}` + "\n"))
+	if !strings.Contains(out.String(), "this conversation has ended in Orbit") || !strings.Contains(out.String(), `"isError":true`) {
+		t.Fatalf("after the conversation %q", out.String())
+	}
+}

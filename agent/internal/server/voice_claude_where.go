@@ -200,14 +200,9 @@ func (v *voiceState) claudeWSLOptions(c config.VoiceClaude) (claudecode.Options,
 		return claudecode.Options{}, errors.New("Orbit's data folder isn't reachable from " + info.Distro)
 	}
 	o := claudecode.Options{Exe: info.Claude, Dir: dir, Model: c.ModelName(), Prompt: prompt, WSL: w}
-	if nd := v.notesDir(); nd != "" { // the Orbit Notes vault too, read-only, where WSL mounts it
-		switch ld, err := w.Mounts.Linux(nd); {
-		case err != nil:
-			logf("voice: Claude Code in WSL can't read Orbit Notes: its folder isn't reachable from %s", info.Distro)
-		case !linuxInside(ld, dir):
-			o.AddDirs = []string{nd}
-		}
-	}
+	// the Orbit Notes vault too, read-only, where WSL mounts it; where it doesn't, the conversation gets Orbit's notes
+	// tools instead (voice_claude_notes.go)
+	v.notesGive(&o)
 	return o, nil
 }
 
@@ -296,17 +291,22 @@ func (v *voiceState) claudeWhereView(cl *voiceClaudeView, c config.VoiceClaude) 
 	}
 }
 
-// wslNotesNote says that Claude Code in the distribution info can't read the Orbit Notes vault, when it can't (its
-// drive isn't mounted there: Google Drive's G:), so Ask Claude and meetings answer without the owner's notes.
+// wslNotesNote says that Claude Code in the distribution info can't read the Orbit Notes vault, when it can't: its
+// drive isn't mounted there (Google Drive's G:) and Orbit's notes tools can't run there either (voice_claude_notes.go),
+// so Ask Claude and meetings answer without the owner's notes. With the tools, nothing is said: Claude reads the notes.
 func (v *voiceState) wslNotesNote(info claudecode.WSLInfo) string {
 	nd := v.notesDir()
 	if nd == "" {
 		return ""
 	}
-	if _, err := (claudecode.Mounts{Distro: info.Distro, List: info.Mounts}).Linux(nd); err == nil {
+	w := &claudecode.WSL{Distro: info.Distro, Interop: info.Interop, Mounts: claudecode.Mounts{Distro: info.Distro, List: info.Mounts}}
+	if _, err := w.Mounts.Linux(nd); err == nil {
 		return ""
 	}
-	return "Claude can't read Orbit Notes from " + info.Distro + ": the vault's drive isn't mounted there."
+	if err := notesToolsWhy(w); err != nil {
+		return "Claude can't read Orbit Notes from " + info.Distro + ": the vault's drive isn't mounted there, and " + err.Error() + "."
+	}
+	return ""
 }
 
 // claudeWhereCheck checks and tidies where, distro and wslDir of a PUT /api/voice (nil: not changed), against the

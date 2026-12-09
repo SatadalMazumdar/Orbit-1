@@ -455,14 +455,14 @@ func TestRecordSettings(t *testing.T) {
 	}
 	re.cfg.Update(func(c *config.Config) error { c.Voice.Enabled = true; return nil })
 	re.v.meetStart()
-	if s := meetSkill(re.cfg.Get().Voice.Meeting.Instructions, re.v.notesDir(), nil); !strings.HasSuffix(s, "## The user's own instructions for meetings\n\nI lead QA.\n") {
+	if s := meetSkill(re.cfg.Get().Voice.Meeting.Instructions, re.v.notesDir() != "", re.v.notesDir(), nil); !strings.HasSuffix(s, "## The user's own instructions for meetings\n\nI lead QA.\n") {
 		t.Fatalf("skill %q", s)
 	}
 	// the vault, once it's there, is where the meeting's session looks too, and Claude may read it
 	if _, err := re.srv.vaultOpen(); err != nil {
 		t.Fatal(err)
 	}
-	if s := meetSkill("", re.v.notesDir(), nil); !strings.Contains(s, "The same notes are the files in "+re.srv.vaultDir()+",") {
+	if s := meetSkill("", true, re.v.notesDir(), nil); !strings.Contains(s, "The same notes are the files in "+re.srv.vaultDir()+",") {
 		t.Fatalf("skill %q", s)
 	}
 	if o, err := re.v.claudeOptions(); err != nil || !slices.Equal(o.AddDirs, []string{re.srv.vaultDir()}) {

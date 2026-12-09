@@ -223,8 +223,12 @@ func (v *voiceState) meetSessStart(r *meetRun) (*meetSess, error) {
 	c := v.s.cfg.Get().Voice
 	s.instr = strings.TrimSpace(c.Meeting.Instructions)
 	servers, defs := v.claudeMCPAllowed(o.Dir)
+	folder := "" // the vault as files, where Claude Code can reach it; else the notes tools only
+	if v.notesWayOf(o) == notesFiles {
+		folder, _ = o.Path(v.notesDir())
+	}
 	o.Prompt = filepath.Join(s.dir, "skill.md")
-	if err := os.WriteFile(o.Prompt, []byte(meetSkill(s.instr, v.notesDir(), servers)), 0o600); err != nil {
+	if err := os.WriteFile(o.Prompt, []byte(meetSkill(s.instr, v.notesDir() != "", folder, servers)), 0o600); err != nil {
 		return fail(err)
 	}
 	cfg, err := v.meetMCPConfig(s.token, defs, o.WSL)

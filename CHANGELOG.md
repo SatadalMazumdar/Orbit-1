@@ -141,6 +141,12 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Fixed
 
+- **Claude reads your notes from WSL.** With Claude Code in WSL and Orbit Notes on a drive WSL doesn't mount (such
+  as Google Drive's `G:`), Ask Claude, the chat and meetings used to answer without your notes. Claude now reads
+  them through Orbit's own read-only notes tools (search, read a note, list a folder, a database's rows); nothing
+  that writes is within its reach. Settings says Claude can't read Orbit Notes only when even those can't run
+  (WSL's interop off), and why.
+- A meeting's Claude can also list a notes folder and a database's rows, and reads a long note in parts.
 - **A note's PDF looks like paper.** Download as PDF prints on white paper with real margins in either theme
   (Orbit's window painted the margins black). Text is set at a report's size so text and screenshots share pages,
   the properties are a few quiet lines under the title without repeating the summary or the date, and a meeting's

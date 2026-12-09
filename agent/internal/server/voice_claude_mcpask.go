@@ -38,25 +38,39 @@ type claudeAskState struct {
 	forKey string
 	names  []string
 	defs   map[string]json.RawMessage
+
+	notes map[string]bool // the notes tools' tokens of the conversations alive (voice_claude_notes.go)
 }
 
 // claudeAskFile is a plain conversation's MCP file.
 type claudeAskFile struct {
 	cwd   string   // the conversation's working folder
 	dir   string   // its folder ("" = none: no servers)
-	key   string   // what the file holds, hashed ("" = no servers)
-	names []string // the servers allowed, sorted
+	key   string   // the user's servers in the file, hashed ("" = none)
+	names []string // the user's servers allowed, sorted
+	// notesTok: the file also has Orbit's notes server, with this token (voice_claude_notes.go; "" = not)
+	notesTok string
 }
 
-// askConv is a plain conversation with an MCP file: the file goes when it ends.
+// askConv is a plain conversation with an MCP file: the file (and its notes token) goes when it ends.
 type askConv struct {
 	claudeConv
-	dir string
+	end func()
 }
 
-func (a askConv) Close() {
+func (a *askConv) Close() {
 	a.claudeConv.Close()
-	os.RemoveAll(a.dir)
+	a.end()
+}
+
+// claudeAskDrop removes f's folder and its notes token (its conversation ended, or didn't start).
+func (v *voiceState) claudeAskDrop(f claudeAskFile) {
+	if f.dir != "" {
+		os.RemoveAll(f.dir)
+	}
+	if f.notesTok != "" {
+		v.notesTokenDrop(f.notesTok)
+	}
 }
 
 // claudeAskServers are the MCP servers the plain conversation may use in folder dir now, sorted, and their
@@ -133,9 +147,11 @@ func (v *voiceState) claudeAskKey(dir string) string {
 	return key
 }
 
-// claudeAskWrite gives o (a plain conversation with the web, about to start) its MCP servers: their file, in a folder
-// of its own, and their names. Folders a crash left go first. The caller removes the folder if the start fails.
-func (v *voiceState) claudeAskWrite(o *claudecode.Options) (claudeAskFile, error) {
+// claudeAskWrite gives o (a plain conversation, about to start; noWeb: without the web) its MCP servers: their file,
+// in a folder of its own, and their names: the user's own (never without the web), and Orbit's notes server when
+// Claude Code can't reach the vault's folder (claudeAskNotes). Folders a crash left go first. The caller drops the
+// file (claudeAskDrop) if the start fails.
+func (v *voiceState) claudeAskWrite(o *claudecode.Options, noWeb bool) (claudeAskFile, error) {
 	c := &v.claude
 	c.mu.Lock()
 	live := c.ask.run.dir
@@ -147,10 +163,17 @@ func (v *voiceState) claudeAskWrite(o *claudecode.Options) (claudeAskFile, error
 			}
 		}
 	}
-	names, defs := v.claudeAskServers(o.Dir)
-	file, key, err := claudeAskMCP(names, defs)
-	if err != nil || key == "" {
+	var names []string
+	var defs map[string]json.RawMessage
+	if !noWeb && v.s.cfg.Get().Voice.Claude.MCPAsk != "" {
+		names, defs = v.claudeAskServers(o.Dir)
+	}
+	_, key, err := claudeAskMCP(names, defs)
+	if err != nil {
 		return claudeAskFile{}, err
+	}
+	if key == "" && v.notesWayOf(*o) != notesTools {
+		return claudeAskFile{}, nil
 	}
 	id, err := meetToken()
 	if err != nil {
@@ -160,11 +183,33 @@ func (v *voiceState) claudeAskWrite(o *claudecode.Options) (claudeAskFile, error
 	if err := os.MkdirAll(f.dir, 0o700); err != nil {
 		return claudeAskFile{}, err
 	}
-	o.MCPConfig = filepath.Join(f.dir, "mcp.json")
-	if err := os.WriteFile(o.MCPConfig, file, 0o600); err != nil {
-		os.RemoveAll(f.dir)
+	fail := func(err error) (claudeAskFile, error) {
+		v.claudeAskDrop(f)
 		return claudeAskFile{}, err
 	}
-	o.MCPServers = names
+	servers := map[string]any{}
+	for n, d := range defs {
+		servers[n] = d
+	}
+	allowed := slices.Clone(names)
+	notes, err := v.claudeAskNotes(o, &f, servers)
+	if err != nil {
+		return fail(err)
+	}
+	if notes {
+		allowed = append(allowed, claudecode.NotesServer)
+	}
+	if len(allowed) == 0 { // the notes tools can't run there, and no server of the user's
+		return fail(nil)
+	}
+	file, err := json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  ")
+	if err != nil {
+		return fail(err)
+	}
+	o.MCPConfig = filepath.Join(f.dir, "mcp.json")
+	if err := os.WriteFile(o.MCPConfig, file, 0o600); err != nil {
+		return fail(err)
+	}
+	o.MCPServers = allowed
 	return f, nil
 }

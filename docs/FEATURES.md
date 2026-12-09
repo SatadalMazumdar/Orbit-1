@@ -77,8 +77,10 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   (Windows). *Earlier conversations* (the last 20) can be continued in Orbit or copied; Orbit keeps their id, first
   question, time and place, never the answers. During a meeting, questions go to the meeting's conversation and
   answers stay silent. *Claude Code runs* (Windows with WSL): on the PC or **in WSL**, in the distribution and Linux
-  folder you choose (your WSL home by default), with that Claude Code's own sign-in and MCP servers (Settings says
-  when it can't read your Orbit notes because the vault's drive isn't mounted in WSL). Limits: Orbit's
+  folder you choose (your WSL home by default), with that Claude Code's own sign-in and MCP servers. When the vault's
+  drive isn't mounted in WSL (Google Drive's G:), Claude reads your Orbit notes through Orbit's own read-only notes
+  tools instead (search, read, list a folder, a database's rows), in Ask Claude, the chat and meetings; Settings says
+  only when even those can't run there. Limits: Orbit's
   own conversation stays read-only and never uses more than the MCP servers you allowed; continued in a terminal it's
   your full Claude Code, with whatever you allow there; from then on the terminal's copy and Orbit's conversation go
   separate ways. Questions and answers stay in memory only, until the conversation ends or Orbit restarts.
