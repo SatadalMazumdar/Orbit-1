@@ -423,6 +423,10 @@ Details: [NOTES.md](NOTES.md).
   tour. Advanced shows everything. Search always finds every setting and marks the ones in Advanced; a search result,
   a link or "N more in Advanced" opens Advanced for that visit, and errors and warnings show in Simple too. The
   `simple` flag in the settings index (`agent/web/ui/src/lib/settings.ts`) decides each row [PC]
+- How-tos: every setting has one line on what it does and an example to try in a few seconds. "How to" at the top of
+  each Settings section lists the settings showing there (click one to jump to it), and search shows the line under
+  each result. A how-to a PC can't use (a Windows-only setting on a Mac) doesn't show. One file holds every text,
+  keyed by the settings index: `agent/web/ui/src/lib/shared/howto.json`, read by the phones too [PC]
 - Android: every permission on first run's first page (and Settings → Permissions) with Allow all, each optional, under the privacy line (what leaves the phone: docs/TRANSPARENCY.md); no tab asks by itself later [Phone]
 - Theme System / Dark / Light and an accent colour; reduced motion [All]
 - App lock: PIN, Windows Hello or Touch ID on PCs; fingerprint / face / PIN on the phone [PC/Phone]

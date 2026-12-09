@@ -37,7 +37,7 @@
   import { host, session } from '../lib/session.svelte';
   import { allowLan, applyConfig, byId, devices, live, loadDevices, mods, now, openUrl, selfId } from '../lib/store.svelte';
   import { RING_CHOICES, RING_SAID, SIDES, SIDE_TITLES, dndNote, islandOf, mediaNote, snoozeText, ringChoice, ringPatch, snoozeUntil, syncDevices, syncOf, type SnoozeKind } from '../lib/sync';
-  import { openGuide, openSheet, reduced, toast, ui } from '../lib/ui.svelte';
+  import { openDrill, openGuide, openSheet, reduced, toast, ui } from '../lib/ui.svelte';
   import type { Config, Device, Paired } from '../lib/types';
   import { PALETTES, applyTheme, paletteColor, sysAccent, themeOf, type ThemeMode } from '../lib/theme.svelte'; // PROTOCOL 34
   import { CATS, DEFAULT_CAT, GROUPS, catOf, labelled, lanPCCode, reflowText, searchSettings, settingsItems, trustedWith, withoutNetwork } from '../lib/settings';
@@ -47,6 +47,7 @@
   import { HIDE, VIEW_PREF, applyView, inAdvanced, landsInAdvanced, simpleAnchors, simpleCat, viewOf, type SettingsView } from '../lib/simpleview';
   import { pref, setPref } from '../lib/prefs';
   import { xs } from '../lib/extensions.svelte';
+  import { howTo } from '../lib/howto'; // how to use each setting, with an example (lib/shared/howto.json)
 
   let cfg = $state<Config | null>(null), cfgErr = $state('');
   let conn = $state<any>(null), hidden = $state<Device[] | null>(null), shell = $state<any>(null);
@@ -313,7 +314,13 @@
     const pb = pane?.querySelector<HTMLElement>('.pb');
     if (!pb) return;
     more = [...applyView(pb, simple ? simpleSet : null).hidden].filter((a) => indexed.has(a)).length;
+    const ks = [...pb.querySelectorAll<HTMLElement>('[id^="s-"]')].filter((e) => !e.closest(`[${HIDE}]`)).map((e) => e.id.slice(2))
+      .filter((k, i, a) => a.indexOf(k) === i && indexed.has(k) && howTo(k, host));
+    if (ks.join() !== learnKeys.join()) learnKeys = ks;
   }
+  // "How to" on a section: each setting showing in it now, one line and an example (lib/howto.ts)
+  let learn = $state(false), learnKeys = $state<string[]>([]);
+  const labelOf = (k: string) => items.find((i) => i.anchor === k)?.label || k;
   $effect(() => { if (pane) applyNow(); }); // again when the view changes
   // rows come and go with their settings (a switch shows its details, an error appears): mark them before they paint
   $effect(() => {
@@ -456,7 +463,8 @@
               {#each found as h (h.cat.id)}
                 {@render navItem(h.cat.id, h.cat.label, h.cat.icon, simple && !simpleCat(h.cat.id, items))}
                 {#each h.items as it, i (i)}
-                  <button type="button" class="ni sub press" onclick={() => go(it.cat, it.anchor || '')}><span class="grow">{it.label}</span>{#if simple && inAdvanced(it, items)}<small class="adv">Advanced</small>{/if}</button>
+                  {@const h = howTo(it.anchor || it.cat, host)}
+                  <button type="button" class="ni sub press" onclick={() => go(it.cat, it.anchor || '')}><span class="grow">{it.label}{#if h}<small class="how">{h.how}</small>{/if}</span>{#if simple && inAdvanced(it, items)}<small class="adv">Advanced</small>{/if}</button>
                 {/each}
               {/each}
             </div>
@@ -477,7 +485,18 @@
 
     {#if cur}
       <section class="pane" tabindex="-1" aria-label={cur.label} bind:this={pane}>
-        {#if wide}<h2 class="pt">{cur.label}</h2>{/if}
+        <div class="ph">{#if wide}<h2 class="pt">{cur.label}</h2>{/if}
+          <button type="button" class="btn sm ghost press" aria-expanded={learn} onclick={() => (learn = !learn)}><Icon name="help" size={14} />How to</button></div>
+        {#if learn}
+          {@const sec = howTo(cur.id, host)}
+          <div class="group learn" role="group" aria-label={`How to use ${cur.label}`} transition:slide={{ duration: ms(200) }}>
+            {#if sec}<div class="row"><span class="grow">{sec.how}<small>Try: {sec.eg}</small></span></div>{/if}
+            {#each learnKeys as k (k)}
+              {@const h = howTo(k, host)}
+              {#if h}<button type="button" class="row lr press" onclick={() => go(shown, k)}><span class="grow"><b>{labelOf(k)}</b><small>{h.how}</small><small class="eg">Try: {h.eg}</small></span><Icon name="chevron_right" size={16} /></button>{/if}
+            {/each}
+          </div>
+        {/if}
         {#if cfgErr}<p class="err" role="alert">{cfgErr}</p>{/if}
         {#key shown}
           <div class="pb" in:fade={{ duration: ms(140) }}>
@@ -819,7 +838,7 @@
 <!-- the island: the media island first, then how it looks, where it sits, its cards, meetings -->
 {#snippet island()}
   <div class="group">
-    <div class="row" id="s-i-media"><Icon name="music" /><span class="grow">Show the island<small>What’s playing on any of your devices, cards and questions, on top of {host.here}.</small>{#if isl.media}<small>Drag it to the top or bottom of any screen.</small>{:else}<small>Off: calls still show in their own island; meetings, timers and questions come as notifications.</small>{/if}</span>{@render sw(isl.media, 'Show the island', (v) => setIsland({ media: v }))}</div>
+    <div class="row" id="s-i-media"><Icon name="music" /><span class="grow">Show the island<small>What’s playing on any of your devices, cards and questions, on top of {host.here}.</small>{#if isl.media}{#if !host.mac}<small>Drag it to the top or bottom of any screen.</small>{/if}{:else}<small>Off: calls still show in their own island; meetings, timers and questions come as notifications.</small>{/if}</span>{@render sw(isl.media, 'Show the island', (v) => setIsland({ media: v }))}</div>
     {#if isl.media}
       <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Include {host.here}<small>Also show media playing here.</small></span>{@render sw(isl.thisPc, `Include ${host.here}`, (v) => setIsland({ thisPc: v }))}</div>
       <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Pop up on new songs<small>Off: new songs don’t open it. Questions, calls, meetings and timers still do.</small></span>{@render sw(isl.popUp, 'Pop up on new songs', (v) => setIsland({ popUp: v }, v ? 'Pops up on new songs' : 'Opens only when you go to it'))}</div>
@@ -1068,10 +1087,11 @@
   </div>
   <h3 class="label">Help</h3>
   <div class="group">
-    <div class="row guide" id="s-guide"><span class="grow">Get to know Orbit<small>A short tour, a checklist and what’s new.</small></span>
+    <div class="row guide" id="s-guide"><span class="grow">Get to know Orbit<small>A short tour, a checklist, practice and what’s new.</small></span>
       <span class="gl">
         <button type="button" class="btn sm press" onclick={() => openGuide('tour')}><Icon name="play" size={14} />Take the tour</button>
         <button type="button" class="btn sm press" onclick={() => openGuide('start')}><Icon name="list_checks" size={14} />Quick start</button>
+        <button type="button" class="btn sm press" onclick={() => openDrill()}><Icon name="play" size={14} />Practice</button>
         <button type="button" class="btn sm press" onclick={() => openGuide('new')}><Icon name="sparkles" size={14} />What’s new</button>
       </span></div>
     <!-- docs/ONBOARDING.md: the first-run checks again (Tailscale, firewall, permissions, phone) -->
@@ -1133,6 +1153,15 @@
   .in-adv { display: block; margin-top: 4px; padding: 8px 4px; font-size: var(--fs-meta); color: var(--muted); }
   .in-adv:hover { color: var(--text); }
   .ni .adv { margin-left: auto; font-size: 11px; color: var(--faint); }
+  .ni .how { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.35; }
+  /* "How to" (lib/howto.ts) */
+  .ph { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .st:not(.wide) .ph { justify-content: flex-end; padding-bottom: 6px; }
+  .learn { margin-bottom: 10px; }
+  .lr { width: 100%; text-align: left; color: var(--text); }
+  .lr b { font-weight: 500; }
+  .lr .eg { color: var(--text); }
+  .lr:hover { background: var(--raised); }
   .ni .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
   @keyframes flash { from { background-color: color-mix(in srgb, var(--live) 18%, var(--surface)); } }
   .row b { font-weight: 500; display: block; }

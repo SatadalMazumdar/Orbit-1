@@ -9,7 +9,7 @@
   import { quickSteps, type StepId, type StepState } from '../lib/guide';
   import { host } from '../lib/session.svelte';
   import { devices, extra, findPhone, loadScenes, mods, selfId } from '../lib/store.svelte';
-  import { guide, markDone, openPalette, openSheet } from '../lib/ui.svelte';
+  import { guide, markDone, openDrill, openPalette, openSheet } from '../lib/ui.svelte';
   import type { RingModel } from '../lib/ring';
 
   const steps = $derived(quickSteps({ devices: devices(), selfId: selfId(), mods: mods(), scenes: extra.scenes?.length ?? 0, marks: guide.marks }));
@@ -84,6 +84,13 @@
       </li>
     {/each}
   </ol>
+
+  <!-- the practice drill (Drill.svelte): a guided run that does each thing for real, then puts it back -->
+  <button type="button" class="practice press" onclick={openDrill}>
+    <span class="mark" aria-hidden="true"><Icon name="play" size={16} /></span>
+    <span class="grow"><b>Practice</b><small>A few minutes, one step at a time. Each step does something real, then puts it back.</small></span>
+    <Icon name="arrow_right" size={16} />
+  </button>
 </div>
 
 <style>
@@ -112,6 +119,13 @@
   }
   .done .mark { background: var(--live); color: var(--accent-text); animation: pop var(--dur-bouncy) var(--ease-bouncy); }
   @keyframes pop { from { transform: scale(.4); } }
+  .practice {
+    display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-height: 56px; text-align: left; color: var(--text);
+    background: color-mix(in srgb, var(--live) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--live) 30%, var(--line)); border-radius: var(--r-card);
+  }
+  .practice:hover { background: color-mix(in srgb, var(--live) 14%, var(--surface)); }
+  .practice .mark { background: color-mix(in srgb, var(--live) 18%, var(--raised)); color: var(--live); }
+  .practice > :global(.icon) { color: var(--muted); flex: none; }
   .grow { flex: 1; min-width: 0; }
   .grow b { display: block; font-weight: 500; }
   .grow small { display: block; color: var(--muted); font-size: var(--fs-meta); line-height: 1.4; }

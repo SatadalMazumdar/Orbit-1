@@ -393,7 +393,8 @@ own call island (Windows) or the notch (Mac); meeting reminders and Leave come a
 their urgent notification, timers' ends as a notification; codes (OTP) don't show.
 
 **Dashboard.** Settings → Island: a live preview of the look (at rest and open) with *Try it* (`POST
-/api/island/try`, this PC only: a sample card, "Your island", for 8 s; 409 while the island is off or snoozed), then
+/api/island/try`, this PC only: a sample card, "Your island", for 8 s; 409 while the island is off or snoozed;
+`DELETE` takes it down early, as the practice drill does when it moves on), then
 three groups, each choice a row of small previews with its name (a radio group: arrows, Home and End move and
 pick): *At rest* (Shape, Show the time, Show the date, the battery ring on Windows, How it opens), *Open* (Player,
 Shortcuts, Shortcut style, Width) and *Colour* (Accent: Same as Orbit, the theme's swatches or your own colour;

@@ -13,9 +13,19 @@ What changed in each Orbit release. The same highlights show in the apps under *
   Numbers and known names only, never a word you said; never synced or sent. No page for it: an AI reads it with
   the Orbit MCP tool `usage`, your own session with `GET /api/usage`, and the log gets one `usage:` line a day. A
   one-time import from the log gives meetings and Claude's answer times from before.
+- **How to, for every setting (PC and Mac).** Each setting has one line on what it does and an example to try in
+  a few seconds. **How to** at the top of a Settings section lists the settings showing there (click one to jump
+  to it), and search shows the line under each result. The phones get theirs next.
+- **Practice.** Quick start → **Practice** (or Settings → About) walks through quick search, ringing your phone,
+  sending text to it, privacy mode, the island, a voice command and pause. Each step does the real thing, can be
+  skipped, and is put back afterwards; a step this PC can't do yet says why and opens the setting that fixes it.
+  A phone that confirms it rang or got the text ticks the step by itself (PROTOCOL 50); otherwise Orbit asks.
+- **The exact command to connect Claude Code.** Settings → AI agents shows the `claude mcp add` line for this
+  computer, whichever way Orbit was installed.
 - **Settings: Simple and Advanced, on every device.** Settings opens in **Simple**: the settings someone needs
   in their first week (name, look, pairing, each feature's switch, privacy mode, updates, the tour): 38 of 154 on
-  the PC and the Mac, 22 of 62 on Android. **Advanced** is everything, as before. One switch at the top,
+  the PC (a Mac has fewer: the Windows-only ones don't show), 22 of 62 on Android. **Advanced** is everything,
+  as before. One switch at the top,
   remembered on that device. Search still finds every setting and says when one is in Advanced; opening it, a
   link to it or “N more in Advanced” at a section's end shows Advanced for that visit; anything that needs your
   attention shows in both. On iPhone, Simple leaves out Home network, the Orbit ID and the list of what iPhone
@@ -164,6 +174,9 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Fixed
 
+- **A Mac shows only what a Mac can do.** Settings, its search and the how-tos no longer show options that only
+  work on Windows (gaming mode's auto-detect, the status dots' pill, shortcut tiles, the island outline). Clipboard
+  history says ⌘ K, and moving notes to Google Drive shows a Mac path.
 - **Claude reads your notes from WSL.** With Claude Code in WSL and Orbit Notes on a drive WSL doesn't mount (such
   as Google Drive's `G:`), Ask Claude, the chat and meetings used to answer without your notes. Claude now reads
   them through Orbit's own read-only notes tools (search, read a note, list a folder, a database's rows); nothing

@@ -29,6 +29,7 @@ change something here, it edits this file in the same change.
 | `calls` | `{calls:[Call]}` | a call appeared or disappeared |
 | `notify` | `FeedItem` (PROTOCOL 13) | new mirrored notification (only to subscribers with the notify permission) |
 | `config` | `{labs:{screen:bool}, modules:{calls:bool, notifications:bool, remote:bool}, lanPrompt?:true, island:{…}, sync:{media, dnd, at?}}` (`island`/`sync`: docs/SYNC.md 1) | settings changed, or `lanPrompt` flipped (section 5) |
+| `ack` | `{device, of:"ring"\|"clipboard", id?, at}` (`at` = unix ms it arrived) | a paired phone confirmed it rang or got the clipboard this PC sent it (PROTOCOL 50); to this PC’s dashboard only |
 
 ## 2. Action lifecycle
 

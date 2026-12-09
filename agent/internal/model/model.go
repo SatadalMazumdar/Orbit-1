@@ -494,6 +494,15 @@ const (
 	MsgNotificationActionResult = "notification_action_result" // body NotificationActionResultBody; phone → the PC that asked
 )
 
+// PROTOCOL 50: a phone confirms it rang or got the clipboard.
+const MsgAck = "ack" // body AckBody; phone → the PC that sent the ring or clipboard
+
+// AckBody answers one ring or clipboard message (PROTOCOL 50).
+type AckBody struct {
+	Of string `json:"of"`           // "ring" or "clipboard"
+	ID string `json:"id,omitempty"` // the id of the Msg it answers
+}
+
 // SyncSettingsBody: the two sync switches changed on From at At (docs/SYNC.md 3; newest At wins).
 type SyncSettingsBody struct {
 	Media bool      `json:"media"`

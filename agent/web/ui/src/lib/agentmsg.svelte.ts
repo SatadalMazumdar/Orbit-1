@@ -309,11 +309,12 @@ export const agentSettings = async () => normSettings(await api('/api/agent/sett
 export const putAgentSettings = async (s: AgentSettingsPatch) => normSettings(await api('/api/agent/settings', { method: 'PUT', body: s }));
 
 // ---- the AI agent connection (docs/PROTOCOL.md 40): Orbit's MCP server, allowed once, revocable ----
-export type AgentLink = { connected: boolean; addedAt?: string; pending?: { request: string; at: string } };
+export type AgentLink = { connected: boolean; addedAt?: string; pending?: { request: string; at: string }; command?: string }; // command: how to add Orbit's MCP server on this computer
 export const normLink = (r: any): AgentLink => {
   const out: AgentLink = { connected: r?.connected === true };
   if (out.connected && time(r?.addedAt)) out.addedAt = r.addedAt;
   if (typeof r?.pending?.request === 'string' && r.pending.request) out.pending = { request: r.pending.request, at: time(r.pending.at) };
+  if (typeof r?.command === 'string' && r.command.startsWith('claude mcp add ') && r.command.length <= 600) out.command = r.command;
   return out;
 };
 export const agentLink = $state<{ v: AgentLink }>({ v: { connected: false } });

@@ -314,6 +314,7 @@ Envelope `Msg`:
 | `media_sync` | `{device, app?, title?, at}` | a device where the user started playing, `sync.media` on (`to:"*"`) | pause own media if playing and started before `at` |
 | `dnd_sync` | `{on, device, at}` | a device where the user switched DND, `sync.dnd` on (`to:"*"`) | follow (switch DND, or — Windows — keep Orbit's toasts quiet) |
 | `dnd_set` | `{on}` | a PC's dashboard → one device with `dndSettable` | switch own DND |
+| `ack` | `{of, id?}` | phone → the PC that sent the `ring` or `clipboard` | agent: the `ack` event (50); never relayed |
 
 ### Delivery (agent side)
 
@@ -2631,7 +2632,8 @@ an event with a link, marked busy, or a work meeting; never all-day events. `age
   `mcp-connect.json` next to it.
 - **Stored**: config `agentLink` `{token: <SHA-256 hex>, addedAt}`; never in `GET /api/config` and never sent to
   other devices. Revoke deletes it: the token stops working at once and the next agent call asks again.
-- **Dashboard** (local session only): `GET /api/agentlink` → `{connected, addedAt?, pending?: {request, at}}`;
+- **Dashboard** (local session only): `GET /api/agentlink` → `{connected, addedAt?, pending?: {request, at}, command?}`
+  (`command`: the `claude mcp add --scope user orbit -- <this program> mcp` line for this computer, as Settings shows it);
   `POST /api/agentlink/pending/{request}` `{allow}` → `{ok}` (404 gone); `DELETE /api/agentlink` → `{ok}` (Revoke).
   Live: event `agentlink` (the same object) and `hello.agentLink`.
 - **Routes** (Bearer token): `GET /me` → `{id, name, questions, orbit: {version, device, name}}`; `POST /notify`
@@ -5495,3 +5497,29 @@ the same by use; Claude's `calls`, `waitHours`, `avgWaitSec`, `cancelled`, `fail
 
 **Orbit's MCP:** the read-only tool `usage` (`days` 1–400, default 30; `by` `day` / `week` / `total`, default
 `total`) returns that JSON.
+
+## 50. Phones confirm a ring and a clipboard (v5.0)
+
+The dashboard's practice drill rings a phone (`ring`, 10) and sends it the clipboard (`clipboard`, 10). With `ack` a
+phone says it really rang or got the text. Agent: `internal/server/msg.go`.
+
+| type | body | direction | receiver does |
+|---|---|---|---|
+| `ack` | `{of: "ring" \| "clipboard", id?}` | phone → the PC that sent the `ring` or `clipboard` | agent: publishes the `ack` event (V3-API 1) |
+
+- `id` = the `id` of the `Msg` it answers. Every `ring` and `clipboard` a PC sends has one (16 hex, random, 10), so a
+  phone can always echo it. The dashboard's request doesn't get that id back (`POST /api/devices/{id}/action` answers
+  an `ActionResult`, `POST /api/clipboard` `{ok, message}`), so the dashboard matches an ack by phone and `of`, sent
+  after its own request.
+- The phone sends it once it rang (started playing) or set its clipboard, `to` = the message's `from`, never `*`.
+- The agent handles it only when `to` is its own id, straight from a **paired phone** (an ack a PC relays in a
+  phone's name is dropped), with a body of at most 256 bytes, `of` `ring` or `clipboard` and an
+  `id` that is empty or a valid message id (≤ 64 characters); anything else is dropped silently and answered `{"ok":true}`
+  like a handled one, so the phone's outbox doesn't retry it. An `ack` for another device or `*` is never queued
+  in a phone's inbox or forwarded to another agent: an ack is for the PC that sent the ring or clipboard only.
+- Permission on `POST /api/msg` (19.5): `notify`. No module gate, no toast, no notification.
+- Event `ack`: `{"device":"<phone id>","of":"ring","id":"1a2b3c4d5e6f7081","at":1765270000000}` (`at` = unix ms
+  when it arrived here; `id` left out when the phone sent none), to this PC's dashboard only (other devices'
+  event streams never see it).
+- **Older phones never send `ack`.** No ack within a few seconds is not a failure: the dashboard falls back to
+  asking the user ("Did your phone ring?", "Did the text arrive?").

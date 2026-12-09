@@ -44,7 +44,17 @@ export const CATS: SettingsCat[] = [
 
 export const DEFAULT_CAT = 'general';
 
+// Settings a Mac doesn't have (each section hides these rows on a Mac too), so search and the how-tos skip them there.
+export const WIN_ONLY = new Set(['n-gaming-auto', 'i-status', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
+  'voice-claude-wsldir', 'voice-record-shots', 'voice-dictate', 'voice-dictate-hold', 'voice-dictate-toggle', 'voice-dictate-speech',
+  'voice-dictate-language', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-words']);
+
 export function settingsItems(h: SettingsHost): SettingsItem[] {
+  const all = allItems(h);
+  return h.mac ? all.filter((i) => !i.anchor || !WIN_ONLY.has(i.anchor)) : all;
+}
+
+function allItems(h: SettingsHost): SettingsItem[] {
   const os = h.osName || (h.mac ? 'macOS' : 'Windows');
   return [
     { cat: 'general', label: 'Name', anchor: 'name', words: 'rename', simple: true },
@@ -195,7 +205,7 @@ export function settingsItems(h: SettingsHost): SettingsItem[] {
     { cat: 'integrations', label: 'What you can say', anchor: 'voice-cmds', words: 'voice commands list phrases say' },
     { cat: 'integrations', label: 'Tell my phones when a download finishes', anchor: 'dev-downloads', words: 'developer downloads watch finished' },
     { cat: 'labs', label: 'iPhone push', anchor: 'labs-iospush', words: 'ios iphone apns push relay notifications' },
-    { cat: 'about', label: 'Updates', anchor: 'version', words: 'update version', simple: true },
+    { cat: 'about', label: 'Version', anchor: 'version', words: 'update updates version which', simple: true },
     { cat: 'about', label: 'Tour and what’s new', anchor: 'guide', words: 'tour quick start changelog help', simple: true },
     { cat: 'about', label: 'Run setup again', anchor: 'setup', words: 'onboarding firewall check', simple: true },
     { cat: 'about', label: 'Keyboard shortcuts', anchor: 'keys', words: 'keys hotkeys' },

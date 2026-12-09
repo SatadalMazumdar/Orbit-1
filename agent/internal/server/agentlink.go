@@ -109,6 +109,20 @@ type linkView struct {
 	Connected bool       `json:"connected"`
 	AddedAt   *time.Time `json:"addedAt,omitempty"`
 	Pending   *linkPend  `json:"pending,omitempty"` // a request waiting for Allow / Deny
+	Command   string     `json:"command,omitempty"` // how to add Orbit's MCP server to Claude Code on this computer
+}
+
+// mcpAddCommand is the line Settings → AI agents shows: this program as Claude Code can start it (the packaged
+// app through its execution alias, see meetSelf), quoted when the path needs it. "" when it can't be found.
+func mcpAddCommand() string {
+	exe, err := meetSelf()
+	if err != nil || exe == "" {
+		return ""
+	}
+	if strings.ContainsAny(exe, " \t\"'$&()") {
+		exe = `"` + exe + `"`
+	}
+	return "claude mcp add --scope user orbit -- " + exe + " mcp"
 }
 
 type linkPend struct {
@@ -118,7 +132,7 @@ type linkPend struct {
 
 // linkView is GET /api/agentlink and the dashboard's "agentlink" event.
 func (s *Server) linkView() linkView {
-	var v linkView
+	v := linkView{Command: mcpAddCommand()}
 	if l := s.cfg.Get().AgentLink; l != nil {
 		v.Connected = true
 		t := l.AddedAt.UTC()

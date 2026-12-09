@@ -11,12 +11,14 @@ import (
 
 // The island's look (docs/SYNC.md 2f): the dashboard draws its choices' previews from the same data the islands
 // draw with (GET /api/island/look), and "Try it" puts a sample card on this PC's real island (POST
-// /api/island/try). Both are for the dashboard on this PC only.
+// /api/island/try; DELETE takes it down early, e.g. when the practice drill moves on). All for the dashboard on
+// this PC only.
 
 func init() {
 	extraRoutes = append(extraRoutes, func(s *Server) {
 		s.mux.Handle("GET /api/island/look", s.localOnly(s.getIslandLook))
 		s.mux.Handle("POST /api/island/try", s.localOnly(s.postIslandTry))
+		s.mux.Handle("DELETE /api/island/try", s.localOnly(s.deleteIslandTry))
 	})
 }
 
@@ -43,5 +45,11 @@ func (s *Server) postIslandTry(w http.ResponseWriter, r *http.Request) {
 	s.ShowCard(platform.IslandCard{ID: islandTryCard, Kind: "info", Icon: "sparkles", Title: "Your island",
 		Text: "A sample card. It goes by itself.", Until: time.Now().Add(islandTryFor),
 		Buttons: []platform.IslandButton{{ID: "ok", Label: "Looks good", Primary: true}}}, nil) // a click closes it
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// deleteIslandTry takes the sample card down now. Fine when it's gone already.
+func (s *Server) deleteIslandTry(w http.ResponseWriter, r *http.Request) {
+	s.HideCard(islandTryCard)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

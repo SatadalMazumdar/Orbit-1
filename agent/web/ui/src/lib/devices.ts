@@ -59,6 +59,10 @@ export const unpaired = (d: Partial<Device> | null | undefined) => d?.note === '
 // Phones (report devices) take messages through their inbox even when Tailscale shows them offline.
 export const canSend = (d: Device, selfId: string) => !isSelf(d, selfId) && !isAcc(d) && !unpaired(d) && (d.source === 'report' || (!!d.agent && d.online === true));
 export const telephony = (d: Partial<Device> | null | undefined) => d?.source === 'report' && acts(d).includes('sms');
+// ringPhones: the phones Find my phone can ring. pickPhone: the one to use: the chosen default phone (pref "phone"),
+// else an online one, else the first; null when there is none.
+export const ringPhones = (devs: Device[]) => devs.filter((d) => d.kind === 'phone' && !d.parentId && acts(d).includes('ring'));
+export const pickPhone = (list: Device[], pref: string): Device | null => list.find((d) => d.id === pref) || list.find((d) => d.online) || list[0] || null;
 export const actLabel = (d: Partial<Device> | null | undefined, a: string) => (a.startsWith('custom:')
   ? (Array.isArray(d?.customActions) ? d!.customActions! : []).find((c) => c && `custom:${c.id}` === a)?.label || a.slice(7)
   : own(ACT, a)?.[0] || a);

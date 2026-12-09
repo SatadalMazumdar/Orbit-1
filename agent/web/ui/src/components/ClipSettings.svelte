@@ -24,7 +24,7 @@
 </script>
 
 <div class="group">
-  <div class="row" id="s-clip-history"><Icon name="clipboard" /><span class="grow">Clipboard history<small>Keeps your last {st?.max || 50} clips from {host.here} and your devices. Passwords from password managers are never kept.</small><small>Open it with Ctrl+Shift+V, or Ctrl+K and type “clip”.</small></span>
+  <div class="row" id="s-clip-history"><Icon name="clipboard" /><span class="grow">Clipboard history<small>Keeps your last {st?.max || 50} clips from {host.here} and your devices. Passwords from password managers are never kept.</small><small>Open it with {host.mod} K and type “clip”. In quick search, {host.mod} Shift V switches to it.</small></span>
     <button type="button" class="switch" role="switch" aria-checked={!!st?.on} aria-label="Clipboard history" disabled={!st} onclick={() => st && set({ history: !st.on }, st.on ? 'Clipboard history off · clips deleted' : 'Clipboard history on')}></button></div>
   {#if st?.on}
     <div class="row"><span class="grow"><small>{st.stored ? 'Saved encrypted for your account on this computer.' : 'Kept in memory only.'}</small></span>

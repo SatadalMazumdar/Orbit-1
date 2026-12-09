@@ -69,4 +69,11 @@ func TestIslandDesignsAPI(t *testing.T) {
 	if len(cards()) != 0 {
 		t.Fatal("“Looks good” left the sample card up")
 	}
+	// DELETE takes it down early (the practice drill moving on), and is fine when it's gone already
+	as(localPeer, f.srv.postIslandTry, "POST", "/api/island/try", "", nil)
+	for i := 0; i < 2; i++ {
+		if w := as(localPeer, f.srv.deleteIslandTry, "DELETE", "/api/island/try", "", nil); w.Code != http.StatusOK || len(cards()) != 0 {
+			t.Fatalf("delete %d: %d, cards %v", i, w.Code, cards())
+		}
+	}
 }

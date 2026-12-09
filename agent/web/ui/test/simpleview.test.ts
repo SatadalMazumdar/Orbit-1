@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { ANCHOR_CAT, CATS, catOf, searchSettings, settingsItems, type SettingsItem } from '../src/lib/settings';
+import { ANCHOR_CAT, CATS, WIN_ONLY, catOf, searchSettings, settingsItems, type SettingsItem } from '../src/lib/settings';
 import { FIRST, HIDE, applyView, inAdvanced, landsInAdvanced, simpleAnchors, simpleCat, viewOf, VIEW_PREF, type ViewEl } from '../src/lib/simpleview';
 import { CLAUDE_KEY_ACTIONS } from '../src/lib/claudekeys';
 import { DICT_ROLES } from '../src/lib/dictate';
@@ -58,8 +58,10 @@ describe('one index, no second list', () => {
   test('the flag is on whole rows only: one anchor, one answer', () => {
     for (const a of anchors) expect(new Set(win.filter((i) => i.anchor === a).map((i) => !!i.simple)).size, a).toBe(1);
   });
-  test('the same rows are Simple on Windows and on the Mac', () => {
-    expect([...simpleAnchors(mac)]).toEqual([...simpleAnchors(win)]);
+  test('the same rows are Simple on Windows and on the Mac, less what a Mac doesn’t have', () => {
+    expect([...simpleAnchors(mac)]).toEqual([...simpleAnchors(win)].filter((a) => !WIN_ONLY.has(a)));
+    expect(mac.filter((i) => i.anchor && WIN_ONLY.has(i.anchor))).toEqual([]);
+    expect([...WIN_ONLY].filter((a) => !win.some((i) => i.anchor === a))).toEqual([]);
   });
 });
 
