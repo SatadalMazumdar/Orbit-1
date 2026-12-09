@@ -161,8 +161,11 @@ func TestRecordMeeting(t *testing.T) {
 	r.mu.Unlock()
 
 	re.v.meetStop("")
-	me, err1 := os.ReadFile(filepath.Join(dir, recMeFile))
-	them, err2 := os.ReadFile(filepath.Join(dir, recThemFile))
+	// the notes rename the folder off this goroutine: wait for them, then read the recording where it is now
+	meetWait(t, "the notes", func() bool { c, _ := re.card(notesCardID); return c.Title == "Meeting notes saved" })
+	now := filepath.Join(re.srv.vaultDir(), recMeetings, r.start.Format("2006-01-02")+" — Release planning")
+	me, err1 := os.ReadFile(filepath.Join(now, recMeFile))
+	them, err2 := os.ReadFile(filepath.Join(now, recThemFile))
 	if err1 != nil || err2 != nil || len(me) != len(them) || int(binary.LittleEndian.Uint32(me[40:])) != len(me)-wavHeader ||
 		string(me[:4]) != "RIFF" || binary.LittleEndian.Uint32(me[24:]) != voice.Rate {
 		t.Fatalf("audio: %v %v, %d and %d bytes", err1, err2, len(me), len(them))
@@ -173,7 +176,7 @@ func TestRecordMeeting(t *testing.T) {
 	if !slices.ContainsFunc(chunks(me[wavHeader:]), func(v int16) bool { return v == 16384 }) {
 		t.Fatal("the microphone's words aren't in its file")
 	}
-	tr, _ := os.ReadFile(filepath.Join(dir, recTranscript))
+	tr, _ := os.ReadFile(filepath.Join(now, recTranscript))
 	if !strings.Contains(string(tr), "**[00:01] Them:** Can you take the release on Friday?") ||
 		!strings.Contains(string(tr), "**[00:42] Me:** Yes, Friday works.") || strings.Contains(string(tr), "before recording") {
 		t.Fatalf("transcript.md:\n%s", tr)
