@@ -4,6 +4,7 @@
   // one-click suggestion under each, the speech model, the language, Claude's cleanup and Your words. Not shown where this Orbit has no Dictation (only Windows now).
   import { onDestroy, onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import { master, onPage } from '../lib/features.svelte'; // on its feature's page, the page's top switch is this row's
   import { DICT_LABEL, DICT_ROLES, dictHint, dictSpeechLine, dictSpeechOptions, dictLangLine, dictLangs, dictLine, dictOf, dictSuggestion, getDictation, putDictation, type DictLang, type Dictation, type DictPatch, type DictRole } from '../lib/dictate';
   import ClaudeModelPick from './ClaudeModelPick.svelte'; // Claude's cleanup (PROTOCOL 49.20)
   import DictWords from './DictWords.svelte';
@@ -12,6 +13,8 @@
   import { toast } from '../lib/ui.svelte';
 
   let d = $state<Dictation | null>(null), busy = $state(false);
+  const flip = () => d && save({ on: !d.on }, d.on ? 'Dictation off' : 'Dictation on');
+  master('dictation', () => d && { on: d.on, disabled: busy, flip, line: dictStatus });
   let timer: ReturnType<typeof setInterval> | undefined;
   const load = () => getDictation().then((x) => (d = dictOf(x))).catch(() => {});
   onMount(() => {
@@ -39,12 +42,15 @@
   };
 </script>
 
+{#snippet dictStatus()}<small class:ok={line.tone === 'ok'} class:err={line.tone === 'err'}>{line.text}</small>{/snippet}
+
 {#if d}
-  <h3 class="label" id="s-voice-dictate">Dictation</h3>
+  <h3 class="label" id={onPage('dictation') ? undefined : 's-voice-dictate'} data-anchor={onPage('dictation') ? 'voice-dictate' : undefined}>Dictation</h3>
   <div class="group">
-    <div class="row"><Icon name="keyboard" /><span class="grow">Dictation<small class:ok={line.tone === 'ok'} class:err={line.tone === 'err'}>{line.text}</small></span>
-      <button type="button" class="switch" role="switch" aria-checked={d.on} aria-label="Dictation" disabled={busy}
-        onclick={() => d && save({ on: !d.on }, d.on ? 'Dictation off' : 'Dictation on')}></button></div>
+    {#if !onPage('dictation')}
+      <div class="row"><Icon name="keyboard" /><span class="grow">Dictation{@render dictStatus()}</span>
+        <button type="button" class="switch" role="switch" aria-checked={d.on} aria-label="Dictation" disabled={busy} onclick={flip}></button></div>
+    {/if}
     {#if d.installing}
       <div class="row"><span class="grow"><span class="bar"><span style:width="{Math.round(d.progress * 100)}%"></span></span></span></div>
     {/if}

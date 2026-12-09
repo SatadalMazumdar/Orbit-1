@@ -75,6 +75,14 @@ export function orbitMock(): Plugin {
   const FEATURE_IDS = (featuresData as { features: { id: string }[] }).features.map((f) => f.id);
   const featOff = new Set((process.env.ORBIT_MOCK_OFF || '').split(',').map((x) => x.trim()).filter((x) => FEATURE_IDS.includes(x)));
   const featureList = () => ({ features: FEATURE_IDS.map((id) => ({ id, on: !featOff.has(id) })) });
+  const voiceMock: Record<string, any> = {
+    enabled: true, mic: 'mic1', micName: 'Headset microphone', aliases: [], mid: true, model: 'light', downloadBytes: 0, prompts: [], commands: [],
+    models: [{ id: 'light', name: 'Light', kind: 'parakeet', line: 'Quick, for commands.', licence: 'CC-BY-4.0', downloadBytes: 120 << 20, memoryBytes: 300 << 20, installed: true, installing: false, chosen: true, loaded: true }],
+    status: { supported: true, installed: true, installing: false, listening: true },
+    claude: { enabled: true, found: true, version: '2.1.0', dir: '', home: 'C:\\Users\\you', followUp: true, model: '', speak: true, speakVoice: '', speakRate: 0, voices: [] },
+    meeting: { supported: true, auto: true, hotkey: true, hotkeyName: 'Alt+Space', on: false, sound: true, lines: 0, dropped: 0, record: true, ask: true, consent: '', consentDefault: 'I’m recording this meeting for my notes. Is that OK?', keepDays: 30, instructions: '', folder: 'C:\\Users\\you\\Orbit Notes\\Meetings' },
+  };
+  const devflowMock = { watchDownloads: true };
   const priv = { on: false, auto: true, off: process.env.ORBIT_MOCK_ORBIT_OFF === '1', until: null as string | null };
   const privView = () => {
     const paused = priv.off || (!!priv.until && Date.parse(priv.until) > Date.now());
@@ -140,6 +148,13 @@ export function orbitMock(): Plugin {
           return privOut(res);
         }
         if (p === '/api/pause' && m === 'DELETE') { priv.off = false; priv.until = null; return privOut(res); }
+        // Voice, Ask Claude and meetings (PROTOCOL 49), the downloads watcher (28), meeting wake-up (39): just enough
+        // for the feature pages to show their rows (lib/voice.ts fills the rest)
+        if (p === '/api/voice' && m === 'GET') return json(res, 200, voiceMock);
+        if (p === '/api/voice' && m === 'PUT') { Object.assign(voiceMock, b, b.claude ? { claude: { ...voiceMock.claude, ...b.claude } } : {}, b.meeting ? { meeting: { ...voiceMock.meeting, ...b.meeting } } : {}); return json(res, 200, voiceMock); }
+        if (p === '/api/devflow' && m === 'GET') return json(res, 200, devflowMock);
+        if (p === '/api/devflow' && m === 'PUT') { Object.assign(devflowMock, b); return json(res, 200, devflowMock); }
+        if (p === '/api/meeting-wake' && m === 'GET') return json(res, 200, { off: false, nudge: 10, call: 5, last: 1, awayAfter: 5, priority: true, workCall: true, workWords: ['standup', 'review'] });
         if (p === '/api/config' && m === 'GET') return json(res, 200, st.config);
         if (p === '/api/config' && m === 'PUT') { Object.assign(st.config, b); publish('config', { labs: st.config.labs, modules: st.config.modules }); return json(res, 200, st.config); }
         if (p === '/api/scenes' && m === 'GET') return json(res, 200, { scenes: st.scenes });

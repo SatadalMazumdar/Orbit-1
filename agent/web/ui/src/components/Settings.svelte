@@ -6,6 +6,10 @@
   // Worded for the host (host.ts): "This Mac", Touch ID, Open at Login. Categories go by what people come to do
   // (lib/settings.ts GROUPS); AI agents (AgentSettings) and Notes (NotesSettings) are their own categories.
   // Simple and Advanced (lib/simpleview.ts): the header's switch; Simple hides the rows the index doesn't flag simple.
+  // Feature pages (Settings → Features → a feature, FeaturePage.svelte): every row whose index item names a feature
+  // shows on that feature's page and nowhere else. A page renders the parts (snippets and components below) that hold
+  // its rows (lib/settings.ts PARTS, pageParts), and hides the rest of them by the index, so each row is the same row it
+  // was; a section whose rows all moved isn't listed, and its id opens where they went (lib/settings.ts placeOf).
   import { onMount, tick, untrack } from 'svelte';
   import { fade, slide } from 'svelte/transition';
   import HoldButton from './HoldButton.svelte';
@@ -40,7 +44,7 @@
   import { openDrill, openGuide, openSheet, reduced, toast, ui } from '../lib/ui.svelte';
   import type { Config, Device, Paired } from '../lib/types';
   import { PALETTES, applyTheme, paletteColor, sysAccent, themeOf, type ThemeMode } from '../lib/theme.svelte'; // PROTOCOL 34
-  import { CATS, DEFAULT_CAT, GROUPS, catOf, catOff, itemOff, labelled, offAnchors, lanPCCode, reflowText, searchSettings, settingsItems, trustedWith, withoutNetwork } from '../lib/settings';
+  import { ANCHOR_FEAT, CATS, DEFAULT_CAT, GROUPS, catOff, featureAnchors, featurePage, hereOf, homeOf, itemOff, labelled, movedAnchors, offAnchors, lanPCCode, pageFeature, pageParts, placeOf, reflowText, searchPages, sectionGone, settingsItems, stayItems, trustedWith, withoutNetwork, type SettingsItem } from '../lib/settings';
   import { MAX_POPUP_APPS, popupsOf, type Popups } from '../lib/popups'; // PROTOCOL 33
   import LauncherOpens from './LauncherOpens.svelte'; // the shortcut opens voice (PROTOCOL 49.20)
   import { MAX_ALLOW_APPS, filterApps, focusPrefsOf, meetingOf, normFocusApps, type FocusApp, type FocusPrefs } from '../lib/timers'; // --- meeting reminders + focus (PROTOCOL 25) ---
@@ -49,7 +53,9 @@
   import { xs } from '../lib/extensions.svelte';
   import { howTo } from '../lib/howto';
   import FeaturesSettings from './FeaturesSettings.svelte'; // Settings → Features (PROTOCOL 48.5)
-  import { feats, offNow } from '../lib/features.svelte'; // how to use each setting, with an example (lib/shared/howto.json)
+  import FeaturePage from './FeaturePage.svelte'; // a feature's own page, with all of its settings
+  import { feats, flipFeature, master, masters, onPage, offNow } from '../lib/features.svelte'; // how to use each setting, with an example (lib/shared/howto.json)
+  import { FEATURE_ICON, FEATURE_UI, featuresHere, offOf } from '../lib/features';
 
   let cfg = $state<Config | null>(null), cfgErr = $state('');
   let conn = $state<any>(null), hidden = $state<Device[] | null>(null), shell = $state<any>(null);
@@ -127,6 +133,8 @@
       toast(r?.launcher?.on && r.launcher.error ? r.launcher.error : msg(r), { error: !!(r?.launcher?.on && r.launcher.error) });
     } catch (e) { shell = before; toast((e as Error).message, { error: true }); }
   }
+  const setQuick = (v: boolean) => putShell({ launcherOn: v }, () => `Quick search ${v ? 'on' : 'off'}`);
+  const setScreen = (v: boolean) => put({ labs: { ...(cfg?.labs || {}), screen: v } }, v ? 'Screen view on' : 'Screen view off');
   const setModule = (k: 'calls' | 'notifications' | 'remote', on: boolean) =>
     put({ modules: { calls: m.calls, notifications: m.notifications, remote: m.remote, [k]: on } }, `${k === 'calls' ? 'Calls' : k === 'notifications' ? 'Notifications' : 'Remote control'} ${on ? 'on' : 'off'}`);
 
@@ -134,6 +142,15 @@
   const sy = $derived(syncOf(cfg || live.config));
   const isl = $derived(islandOf(cfg || live.config));
   const ring = $derived(ringChoice(isl)); // where the battery ring shows (SYNC 2e)
+
+  // Features whose own switch is a row here: on the feature's page that row isn't drawn; the page's top switch is it,
+  // with its lines (lib/features.svelte.ts master, FEATURE_UI.master)
+  master('calls', () => ({ on: m.calls, flip: () => setModule('calls', !m.calls), line: callsLine }));
+  master('notifications', () => ({ on: m.notifications, flip: () => setModule('notifications', !m.notifications) }));
+  master('remote', () => ({ on: m.remote, flip: () => setModule('remote', !m.remote), line: remoteLine }));
+  master('screen', () => ({ on: m.screen, flip: () => setScreen(!m.screen), line: screenLine }));
+  master('island', () => ({ on: isl.media, flip: () => setIsland({ media: !isl.media }), line: islandLine }));
+  master('quick-search', () => quick && { on: quick.on, flip: () => setQuick(!quick.on), line: quickLine });
   const ringNote = $derived(
     ring === 'taskbar' ? 'Orbit’s taskbar icon becomes the ring, with an arc per device. Point at it to see levels. Windows only.'
     : ring === 'off' ? 'No battery ring anywhere.'
@@ -293,13 +310,23 @@
   // ---- categories, search, deep links ----
   const WIDE = '(min-width: 680px)';
   let wide = $state(typeof matchMedia === 'function' && matchMedia(WIDE).matches);
-  let cat = $state(''), q = $state('');
+  let cat = $state(''), q = $state(''); // cat: the page open, a section's id or "feature:<id>" (lib/settings.ts)
   let root = $state<HTMLElement>(), pane = $state<HTMLElement>(), qEl = $state<HTMLInputElement>();
   const items = $derived(settingsItems(host));
+  const here = $derived(hereOf(host)); // the features this computer has: each has a page
   const shown = $derived(cat || (wide ? DEFAULT_CAT : '')); // narrow + '' = the category list
-  const cur = $derived(CATS.find((c) => c.id === shown));
-  const found = $derived(searchSettings(q, items));
+  const fid = $derived(pageFeature(shown)); // a feature's page is open
+  const feature = $derived(fid ? featuresHere(host.os).find((f) => f.id === fid) : undefined);
+  const cur = $derived(fid ? (feature ? { id: shown, label: feature.name, icon: FEATURE_ICON[fid] || 'other' } : undefined) : CATS.find((c) => c.id === shown));
+  const navAt = $derived(fid ? 'features' : shown); // the sidebar marks Features while one of its pages is open
+  // the feature whose page is open: its master row's component hands its switch to the page's top switch
+  $effect.pre(() => { feats.page = fid && feature ? fid : ''; });
+  const parts = $derived(pageParts(shown, items, here));
+  const found = $derived(searchPages(q, items, here));
   const scroller = () => root?.closest<HTMLElement>('.body');
+  // a page's name and icon in the sidebar and search: a section's, or its feature's
+  const pageName = (page: string) => { const f = pageFeature(page); const x = f ? featuresHere(host.os).find((y) => y.id === f) : undefined; return f ? x?.name || f : CATS.find((c) => c.id === page)?.label || page; };
+  const pageIcon = (page: string) => { const f = pageFeature(page); return f ? FEATURE_ICON[f] || 'other' : CATS.find((c) => c.id === page)?.icon || 'settings'; };
 
   // ---- Simple and Advanced (lib/simpleview.ts). pick is remembered on this device; visit is Advanced for this visit
   // only (a search result, a deep link or "N more in Advanced" that Simple hides), until Settings closes. ----
@@ -312,13 +339,20 @@
   const needs = (id: string) => (id === 'conn' && !!(conn?.lan?.prompt || live.config.lanPrompt)) || (id === 'extensions' && xs.pending.length > 0);
   // features turned off (Settings → Features): their rows hide in both views, a section of nothing else isn't listed
   const off = $derived(offNow());
-  const listed = (id: string) => id === cat || !catOff(id, items, off) && (!simple || simpleCat(id, items) || needs(id));
-  // applyNow marks the open category's rows for the view; Simple's "N more in Advanced" counts the index's rows it hid
+  // a section whose rows all moved to feature pages isn't listed; Simple lists a section by the rows it kept
+  const stay = $derived(stayItems(items, here));
+  const listed = (id: string) => id === cat || !sectionGone(id, items, here) && !catOff(id, items, off) && (!simple || simpleCat(id, stay) || needs(id));
+  // applyNow marks the open page's rows for the view; Simple's "N more in Advanced" counts the index's rows it hid.
+  // A section hides the rows that moved to feature pages; a feature's page keeps only its own (lib/simpleview.ts).
   function applyNow() {
     const pb = pane?.querySelector<HTMLElement>('.pb');
-    if (!pb) return;
-    more = [...applyView(pb, simple ? simpleSet : null, offAnchors(items, offNow())).hidden].filter((a) => indexed.has(a)).length;
-    const ks = [...pb.querySelectorAll<HTMLElement>('[id^="s-"]')].filter((e) => !e.closest(`[${HIDE}]`)).map((e) => e.id.slice(2))
+    if (!pb) { more = 0; if (learnKeys.length) learnKeys = []; return; }
+    const f = pageFeature(shown);
+    const hide = offAnchors(items, offNow());
+    const keep = f ? new Set([...featureAnchors(items, f), ...Object.keys(ANCHOR_FEAT).filter((a) => ANCHOR_FEAT[a] === f)]) : null;
+    for (const a of movedAnchors(items, here)) if (!keep?.has(a)) hide.add(a); // other features' rows (and headings)
+    more = [...applyView(pb, simple ? simpleSet : null, hide, keep, f ? feature?.name : '').hidden].filter((a) => indexed.has(a)).length;
+    const ks = [...(pane ?? pb).querySelectorAll<HTMLElement>('[id^="s-"]')].filter((e) => !e.closest(`[${HIDE}]`)).map((e) => e.id.slice(2))
       .filter((k, i, a) => a.indexOf(k) === i && indexed.has(k) && howTo(k, host));
     if (ks.join() !== learnKeys.join()) learnKeys = ks;
   }
@@ -355,22 +389,58 @@
     keep();
   }
 
+  // offPage: a row of a feature that is off opens that feature's page, which shows its switch
+  const offPage = (feat: string) => (here.has(feat) ? featurePage(feat) : 'features');
   function go(id: string, anchor = '') {
     const it = anchor ? items.find((i) => i.anchor === anchor) : undefined;
-    if (it && itemOff(it, off)) { id = 'features'; anchor = `feature-${it.feat}`; } // a row of a feature that is off: its switch
+    if (it && itemOff(it, off)) { id = offPage(it.feat!); anchor = id === 'features' ? `feature-${it.feat}` : ''; }
     const from = cat;
     if (simple && landsInAdvanced(anchor || id, items)) visit = true;
     cat = id;
     tick().then(async () => {
       applyNow();
-      const el = anchor && anchor !== id ? document.getElementById(`s-${anchor}`) : null;
+      let el = anchor && anchor !== id ? document.getElementById(`s-${anchor}`) : null;
+      // a row that comes with its settings (voice, Ask Claude load theirs when the page opens): wait a moment for it
+      for (let i = 0; !el && anchor && anchor !== id && i < 12; i++) {
+        await new Promise((r) => setTimeout(r, 150));
+        if (cat !== id) return;
+        el = document.getElementById(`s-${anchor}`);
+        if (el) applyNow();
+      }
       if (el?.closest(`[${HIDE}]`)) { visit = true; await tick(); applyNow(); } // a row Simple hides that the index can't name (an alias)
-      if (el) { reveal(el); return; }
+      if (el) {
+        reveal(el);
+        if (pageFeature(from) && anchor === `feature-${pageFeature(from)}`) el.querySelector<HTMLElement>('.go')?.focus({ preventScroll: true }); // back from its page
+        return;
+      }
       scroller()?.scrollTo({ top: 0 });
-      if (!id && from) root?.querySelector<HTMLElement>(`[data-cat="${from}"]`)?.focus({ preventScroll: true }); // back to the list
+      if (pageFeature(id)) pane?.querySelector<HTMLElement>('[data-page-head]')?.focus({ preventScroll: true }); // a feature's page: its name
+      else if (!id && from) root?.querySelector<HTMLElement>(`[data-cat="${from}"]`)?.focus({ preventScroll: true }); // back to the list
       else if (id && !wide) pane?.focus({ preventScroll: true });
     });
   }
+  // jump: open whatever a deep link names (a page, an old section, a row), where it is now (lib/settings.ts placeOf)
+  function jump(to: string) {
+    const p = placeOf(to, items, here);
+    if (p.page) go(p.page, p.anchor);
+  }
+  // open: a search result, on the page it's on now; a feature's row on the Features page opens the feature's page
+  function open(it: SettingsItem) {
+    const f = it.cat === 'features' && it.anchor?.startsWith('feature-') ? it.anchor.slice(8) : '';
+    if (f && here.has(f)) go(featurePage(f));
+    else go(homeOf(it, here), it.anchor || '');
+  }
+  // back from a feature's page: the Features page, at that feature's row
+  const backToFeatures = () => go('features', `feature-${fid}`);
+  // a feature switched anywhere may change settings this page read (calls, the island, Quick search…): read them again
+  let offSeen = '';
+  $effect(() => {
+    const k = [...offOf(live.config)].sort().join();
+    untrack(() => {
+      if (offSeen && k !== offSeen) api('/api/config').then((c) => { cfg = c; }).catch(() => {});
+      offSeen = k || ' ';
+    });
+  });
   let flashT = 0;
   function reveal(el: HTMLElement) {
     const h = el.matches('h3');
@@ -385,8 +455,8 @@
     if (e.key !== 'Enter' || !found.length) return;
     e.preventDefault();
     const h = found[0], it = h.items[0];
-    if (it && itemOff(it, off)) go('features', `feature-${it.feat}`);
-    else go(h.cat.id, it?.anchor || '');
+    if (it) open(it);
+    else go(h.page);
   }
   function navVal(id: string) { // the narrow list shows a few current values, like a phone's settings
     if (id === 'paired') return !pairedState.list ? '' : pairedState.list.length ? String(pairedState.list.length) : 'None';
@@ -409,6 +479,7 @@
     }
     if (e.key !== 'Escape') return;
     if (t === qEl && q) { e.preventDefault(); q = ''; return; }
+    if (fid) { e.preventDefault(); backToFeatures(); return; } // a feature's page: back to Features
     if (!wide && cat) { e.preventDefault(); go(''); }
   }
   onMount(() => {
@@ -422,13 +493,14 @@
   $effect(() => {
     const to = ui.sheetArg;
     untrack(() => {
-      const it = items.find((i) => i.anchor === to);
-      if (it && itemOff(it, off)) { cat = 'features'; setTimeout(() => go('features', `feature-${it.feat}`), 120); return; }
-      const c = catOf(to, items);
-      if (!c) return;
+      // where it is now: an old section opens the feature page that took its rows (lib/settings.ts placeOf)
+      const p = placeOf(to, items, here);
+      if (!p.page) return;
+      const it = p.anchor ? items.find((i) => i.anchor === p.anchor) : undefined;
+      if (it && itemOff(it, off)) { cat = offPage(it.feat!); setTimeout(() => go(cat, cat === 'features' ? `feature-${it.feat}` : ''), 120); return; }
       if (simple && landsInAdvanced(to, items)) visit = true; // a link to a row Simple hides opens Advanced for this visit
-      cat = c;
-      if (to !== c) setTimeout(() => go(c, to), 120); // after the sheet slides in
+      cat = p.page;
+      if (p.anchor || pageFeature(p.page)) setTimeout(() => go(p.page, p.anchor), 120); // after the sheet slides in
     });
   });
   // About → Open-source licences: the third-party notices and the GPL, embedded in the agent (GET /api/app/licences).
@@ -455,7 +527,7 @@
   </div>
 {/snippet}
 
-<Sheet title={!wide && cur ? cur.label : 'Settings'} onback={!wide && cur ? () => go('') : undefined} wide={wide} tools={viewSwitch}>
+<Sheet title={!wide && cur ? (fid ? 'Features' : cur.label) : 'Settings'} onback={!wide && cur ? () => (fid ? backToFeatures() : go('')) : undefined} wide={wide} tools={viewSwitch}>
   <div class="st" class:wide bind:this={root}>
     {#if wide || !cur}
       <nav class="nav" aria-label="Settings">
@@ -469,14 +541,14 @@
           {#if !found.length}<p class="hint none">No settings match “{q.trim()}”. Try another word.</p>
           {:else}
             <div class="nl" role="group" aria-label="Matching settings">
-              {#each found as h (h.cat.id)}
-                {@render navItem(h.cat.id, h.cat.label, h.cat.icon, simple && !simpleCat(h.cat.id, items))}
+              {#each found as h (h.page)}<!-- by the page each setting is on now: its section, or its feature's page -->
+                {@render navItem(h.page, pageName(h.page), pageIcon(h.page), simple && !pageFeature(h.page) && !simpleCat(h.page, stay))}
                 {#each h.items as it, i (i)}
                   {@const h = howTo(it.anchor || it.cat, host)}
-                  {#if itemOff(it, off)}<!-- its feature is off: the row is hidden, so the result opens the feature's switch -->
-                    <button type="button" class="ni sub press" onclick={() => go('features', `feature-${it.feat}`)}><span class="grow">{it.label}</span><small class="adv">Turned off in Features</small></button>
+                  {#if itemOff(it, off)}<!-- its feature is off: the row is hidden, so the result opens the feature's page, which shows its switch -->
+                    <button type="button" class="ni sub press" onclick={() => open(it)}><span class="grow">{it.label}</span><small class="adv">Turned off in Features</small></button>
                   {:else}
-                  <button type="button" class="ni sub press" onclick={() => go(it.cat, it.anchor || '')}><span class="grow">{it.label}{#if h}<small class="how">{h.how}</small>{/if}</span>{#if simple && inAdvanced(it, items)}<small class="adv">Advanced</small>{/if}</button>
+                  <button type="button" class="ni sub press" onclick={() => open(it)}><span class="grow">{it.label}{#if h}<small class="how">{h.how}</small>{/if}</span>{#if simple && inAdvanced(it, items)}<small class="adv">Advanced</small>{/if}</button>
                   {/if}
                 {/each}
               {/each}
@@ -498,60 +570,87 @@
 
     {#if cur}
       <section class="pane" tabindex="-1" aria-label={cur.label} bind:this={pane}>
-        <div class="ph">{#if wide}<h2 class="pt">{cur.label}</h2>{/if}
-          <button type="button" class="btn sm ghost press" aria-expanded={learn} onclick={() => (learn = !learn)}><Icon name="help" size={14} />How to</button></div>
-        {#if learn}
-          {@const sec = howTo(cur.id, host)}
-          <div class="group learn" role="group" aria-label={`How to use ${cur.label}`} transition:slide={{ duration: ms(200) }}>
-            {#if sec}<div class="row"><span class="grow">{sec.how}<small>Try: {sec.eg}</small></span></div>{/if}
-            {#each learnKeys as k (k)}
-              {@const h = howTo(k, host)}
-              {#if h}<button type="button" class="row lr press" onclick={() => go(shown, k)}><span class="grow"><b>{labelOf(k)}</b><small>{h.how}</small><small class="eg">Try: {h.eg}</small></span><Icon name="chevron_right" size={16} /></button>{/if}
-            {/each}
-          </div>
+        {#if fid && feature}
+          <FeaturePage name={feature.name} line={feature.line} icon={cur.icon} on={!off.has(fid)} busy={feats.busy === fid} setup={!!FEATURE_UI[fid]?.setup} {wide}
+            anchor={FEATURE_UI[fid]?.master} sw={masters[fid]}
+            onback={backToFeatures} onflip={(v) => flipFeature(fid, feature.name, v, jump)} tools={learnButton}>{@render body(cur)}</FeaturePage>
+        {:else}
+          <div class="ph">{#if wide}<h2 class="pt">{cur.label}</h2>{/if}{@render learnButton()}</div>
+          {@render body(cur)}
         {/if}
-        {#if cfgErr}<p class="err" role="alert">{cfgErr}</p>{/if}
-        {#key shown}
-          <div class="pb" in:fade={{ duration: ms(140) }}>
-            {#if shown === 'features'}<FeaturesSettings open={(a) => go(catOf(a, items) || shown, a)} />
-            {:else if shown === 'general'}{@render general()}
-            {:else if shown === 'look'}{@render look()}
-            {:else if shown === 'privacy'}{@render privacy()}
-            {:else if shown === 'lock'}{@render lock()}
-            {:else if shown === 'perms'}<PermsSettings />
-            {:else if shown === 'pair'}{@render pair()}
-            {:else if shown === 'paired'}{@render paired()}
-            {:else if shown === 'screen'}{@render screenSharing()}
-            {:else if shown === 'modules'}{@render modules()}
-            {:else if shown === 'focus'}{@render focus()}
-            {:else if shown === 'island'}{@render island()}
-            {:else if shown === 'sync'}{@render syncing()}
-            {:else if shown === 'leave'}<LeaveSettings />
-            {:else if shown === 'clips'}
-              <h3 class="label first" id="s-clips">Clipboard</h3>
-              <ClipSettings /><!-- PROTOCOL 27 -->
-              <ScreenshotSettings /><!-- screenshots from phones (PROTOCOL 29) -->
-            {:else if shown === 'notes'}<NotesSettings />
-            {:else if shown === 'ai'}<AgentSettings />
-            {:else if shown === 'conn'}{@render connections()}
-            {:else if shown === 'integrations'}
-              <VoiceSettings /><!-- voice commands (PROTOCOL 49) -->
-              <DevFlowSettings /><!-- developer flow (PROTOCOL 28): Downloads watch -->
-            {:else if shown === 'extensions'}<ExtensionsSettings /><!-- docs/EXTENSIONS.md 8 -->
-            {:else if shown === 'labs'}{@render labs()}
-            {:else if shown === 'about'}{@render about()}
-            {/if}
-          </div>
-        {/key}
-        {#if simple && more}<button type="button" class="in-adv press" onclick={() => setView('advanced', true)}>{more} more in Advanced</button>{/if}
       </section>
     {/if}
   </div>
 </Sheet>
 
+{#snippet learnButton()}
+  <button type="button" class="btn sm ghost press" aria-expanded={learn} onclick={() => (learn = !learn)}><Icon name="help" size={14} />How to</button>
+{/snippet}
+
+<!-- the open page: "How to", then its rows. A feature's page has its line as its how-to, and when nothing is set
+  there says so. -->
+{#snippet body(c: { id: string; label: string })}
+  {#if learn}
+    {@const sec = fid ? (feature ? { how: feature.line, eg: '' } : null) : howTo(c.id, host)}
+    <div class="group learn" role="group" aria-label={`How to use ${c.label}`} transition:slide={{ duration: ms(200) }}>
+      {#if sec}<div class="row"><span class="grow">{sec.how}{#if sec.eg}<small>Try: {sec.eg}</small>{/if}</span></div>{/if}
+      {#each learnKeys as k (k)}
+        {@const h = howTo(k, host)}
+        {#if h}<button type="button" class="row lr press" onclick={() => go(shown, k)}><span class="grow"><b>{labelOf(k)}</b><small>{h.how}</small><small class="eg">Try: {h.eg}</small></span><Icon name="chevron_right" size={16} /></button>{/if}
+      {/each}
+    </div>
+  {/if}
+  {#if cfgErr}<p class="err" role="alert">{cfgErr}</p>{/if}
+  {#key shown}
+    <div class="pb" in:fade={{ duration: ms(140) }}>
+      {#if shown === 'features'}<FeaturesSettings open={jump} />
+      {:else}
+        {#each parts as k (k)}{@render part(k)}{/each}
+        {#if fid && !parts.length}<p class="hint lead">Nothing to set. It works while it’s on.</p>{/if}
+      {/if}
+    </div>
+  {/key}
+  {#if simple && more}<button type="button" class="in-adv press" onclick={() => setView('advanced', true)}>{more} more in Advanced</button>{/if}
+{/snippet}
+
+<!-- The parts of the pages (lib/settings.ts PARTS): a section renders those of its rows that stay, a feature's page
+  those that hold its rows. -->
+{#snippet part(k: string)}
+  {#if k === 'general'}{@render general()}
+  {:else if k === 'quickSearch'}{@render quickSearch()}
+  {:else if k === 'look'}{@render look()}
+  {:else if k === 'privacy'}{@render privacy()}
+  {:else if k === 'islandShare'}{@render islandShare()}
+  {:else if k === 'lock'}{@render lock()}
+  {:else if k === 'PermsSettings'}<PermsSettings />
+  {:else if k === 'pair'}{@render pair()}
+  {:else if k === 'paired'}{@render paired()}
+  {:else if k === 'screenSharing'}{@render screenSharing()}
+  {:else if k === 'PhoneAppSettings'}<PhoneAppSettings />
+  {:else if k === 'modules'}{@render modules()}
+  {:else if k === 'focus'}{@render focus()}
+  {:else if k === 'island'}{@render island()}
+  {:else if k === 'meetings'}{@render meetings()}
+  {:else if k === 'syncing'}{@render syncing()}
+  {:else if k === 'triggers'}{@render triggers()}
+  {:else if k === 'LeaveSettings'}<LeaveSettings />
+  {:else if k === 'clipboard'}{@render clipboard()}
+  {:else if k === 'ScreenshotSettings'}<ScreenshotSettings /><!-- screenshots from phones (PROTOCOL 29) -->
+  {:else if k === 'NotesSettings'}<NotesSettings />
+  {:else if k === 'AgentSettings'}<AgentSettings />
+  {:else if k === 'connections'}{@render connections()}
+  {:else if k === 'leftHome'}{@render leftHome()}
+  {:else if k === 'VoiceSettings'}<VoiceSettings /><!-- voice commands (PROTOCOL 49) -->
+  {:else if k === 'DevFlowSettings'}<DevFlowSettings /><!-- developer flow (PROTOCOL 28): Downloads watch -->
+  {:else if k === 'ExtensionsSettings'}<ExtensionsSettings /><!-- docs/EXTENSIONS.md 8 -->
+  {:else if k === 'labs'}{@render labs()}
+  {:else if k === 'about'}{@render about()}
+  {/if}
+{/snippet}
+
 {#snippet navItem(id: string, label: string, icon: string, adv = false)}
   {@const v = wide ? '' : navVal(id)}
-  <button type="button" class="ni press" data-cat={id} aria-current={shown === id ? 'page' : undefined} onclick={() => go(id)}>
+  <button type="button" class="ni press" data-cat={id} aria-current={navAt === id ? 'page' : undefined} onclick={() => go(id)}>
     <Icon name={icon} size={wide ? 16 : 18} /><span class="grow">{label}</span>
     {#if adv}<small class="adv">Advanced</small>{:else if simple && !simpleCat(id, items) && needs(id)}<span class="dot" role="img" aria-label="Needs your attention"></span>{/if}
     {#if !wide}{#if v}<small>{v}</small>{/if}<Icon name="chevron_right" size={16} />{/if}
@@ -572,26 +671,42 @@
       </div>
     </div>
     <div class="row" id="s-login"><span class="grow">{host.login}</span>{@render sw(!!cfg?.autostart, host.login, (v) => put({ autostart: v }))}</div>
-    {#if quick}
-      <!-- quick search (PROTOCOL 23.4): the palette over any app, from a global hotkey -->
-      <div class="row qs" id="s-quick"><span class="grow">Quick search
-        {#if !quick.on}<small>Search and run commands from any app with a keyboard shortcut.</small>
-        {:else if quick.error}<small class="err">{quick.error}</small>
-        {:else if quickKeys.length}<small>{#each quickKeys as k, i (i)}<kbd>{k}</kbd>{' '}{/each}opens it from any app, like the palette here.</small><small>If nothing opens, another app may use that shortcut. Pick another one.</small>
-        {:else}<small>Search and run commands from any app.</small>{/if}
-      </span>
-        {#if quick.on}
-          <select class="input" value={quick.key} aria-label="Quick search shortcut"
-            onchange={(e) => { const v = e.currentTarget.value; putShell({ launcherKey: v }, (r) => `Quick search shortcut: ${r?.launcher?.name || quick?.keys.find((k) => k.id === v)?.name || 'Automatic'}`); }}>
-            <option value="">Automatic</option>
-            {#each quick.keys as k (k.id)}<option value={k.id}>{k.name}</option>{/each}
-          </select>
-        {/if}
-        {@render sw(quick.on, 'Quick search', (v) => putShell({ launcherOn: v }, () => `Quick search ${v ? 'on' : 'off'}`))}
-      </div>
-      {#if quick.on}<LauncherOpens />{/if}
-    {/if}
   </div>
+{/snippet}
+
+{#snippet quickLine()}
+  {#if quick?.error}<small class="err">{quick.error}</small>
+  {:else if quickKeys.length}<small>{#each quickKeys as k, i (i)}<kbd>{k}</kbd>{' '}{/each}opens it from any app, like the palette here.</small><small>If nothing opens, another app may use that shortcut. Pick another one.</small>
+  {:else if quick?.on}<small>Search and run commands from any app.</small>{/if}
+{/snippet}
+{#snippet quickPick()}
+  {#if quick}
+    <select class="input" value={quick.key} aria-label="Quick search shortcut"
+      onchange={(e) => { const v = e.currentTarget.value; putShell({ launcherKey: v }, (r) => `Quick search shortcut: ${r?.launcher?.name || quick?.keys.find((k) => k.id === v)?.name || 'Automatic'}`); }}>
+      <option value="">Automatic</option>
+      {#each quick.keys as k (k.id)}<option value={k.id}>{k.name}</option>{/each}
+    </select>
+  {/if}
+{/snippet}
+
+<!-- quick search (PROTOCOL 23.4): the palette over any app, from a global hotkey (Features → Quick search) -->
+{#snippet quickSearch()}
+  {#if quick}
+    <div class="group">
+      {#if onPage('quick-search')}
+        <!-- its page: the switch and its lines are the page's own (quickLine); the shortcut stays here -->
+        {#if quick.on}<div class="row qs" data-anchor="quick"><span class="grow">Shortcut</span>{@render quickPick()}</div>{/if}
+      {:else}
+      <div class="row qs" id="s-quick"><span class="grow">Quick search
+        {#if !quick.on}<small>Search and run commands from any app with a keyboard shortcut.</small>{:else}{@render quickLine()}{/if}
+      </span>
+        {#if quick.on}{@render quickPick()}{/if}
+        {@render sw(quick.on, 'Quick search', (v) => setQuick(v))}
+      </div>
+      {/if}
+      {#if quick.on}<LauncherOpens />{/if}
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet look()}
@@ -662,6 +777,10 @@
   {:else if privTried}
     <p class="hint lead">Privacy mode and Pause didn’t load. Close Settings and open it again to retry.</p>
   {/if}
+{/snippet}
+
+<!-- the island in screen shares (Features → Island) -->
+{#snippet islandShare()}
   <h3 class="label">Screen shares</h3>
   <div class="group">
     <div class="row" id="s-i-share"><Icon name="monitor" /><span class="grow">Show the island in screen shares<small>Off: the island and call island are hidden from screen shares, recordings and screenshots. Only you see them.</small></span>{@render sw(isl.inShare, 'Show the island in screen shares', (v) => setIsland({ inShare: v }, v ? 'Island shows in screen shares' : 'Island hidden from screen shares'))}</div>
@@ -741,12 +860,16 @@
   {/if}
 {/snippet}
 
+{#snippet screenLine()}{#if host.mac}<small>To share this Mac’s screen, macOS asks once for Screen Recording (to view) and Accessibility (to control).</small>{/if}{/snippet}
+
 <!-- screen view and control (cfg.labs.screen) and admin mode (GET|PUT /api/screen/admin) -->
 {#snippet screenSharing()}
   <p class="hint lead">An early feature. It works, but may change.</p>
   <div class="group">
-    <div class="row" id="s-screen-view"><Icon name="monitor" /><span class="grow">Screen view and control<small>See and control your other PCs’ screens. They still ask before sharing.</small>{#if host.mac}<small>To share this Mac’s screen, macOS asks once for Screen Recording (to view) and Accessibility (to control).</small>{/if}</span>
-      {@render sw(m.screen, 'Screen view and control', (v) => put({ labs: { ...(cfg?.labs || {}), screen: v } }, v ? 'Screen view on' : 'Screen view off'))}</div>
+    {#if !onPage('screen')}
+      <div class="row" id="s-screen-view"><Icon name="monitor" /><span class="grow">Screen view and control<small>See and control your other PCs’ screens. They still ask before sharing.</small>{@render screenLine()}</span>
+        {@render sw(m.screen, 'Screen view and control', (v) => setScreen(v))}</div>
+    {/if}
     {#if admin?.supported}
       {@const aerr = adminErr || admin.error}
       <div class="row" id="s-screen-admin"><Icon name="shield" /><span class="grow">Admin mode
@@ -758,14 +881,16 @@
         {@render sw(admin.on, 'Admin mode', (v) => setAdmin(v), adminBusy)}</div>
     {/if}
   </div>
-  <PhoneAppSettings />
 {/snippet}
+
+{#snippet callsLine()}{#if host.mac}<small>The audio stays on the phone.</small>{/if}{/snippet}
+{#snippet remoteLine()}{#if host.mac}<small>macOS asks for Accessibility once.</small>{/if}{/snippet}
 
 {#snippet modules()}
   <div class="group">
-    <div class="row" id="s-m-calls"><Icon name="call" /><span class="grow">Calls<small>{host.mac ? `Answer, decline and make your phone’s calls from ${host.here}. The audio stays on the phone.` : `Answer and make your phone’s calls on ${host.here}.`}</small><small>Reply to texts too.</small></span>{@render sw(m.calls, 'Calls', (v) => setModule('calls', v))}</div>
-    <div class="row" id="s-m-notifs"><Icon name="bell" /><span class="grow">Notifications<small>See your phones’ notifications here, and reply to texts.</small></span>{@render sw(m.notifications, 'Notifications', (v) => setModule('notifications', v))}</div>
-    <div class="row" id="s-m-remote"><Icon name="mouse" /><span class="grow">Remote control<small>Use a paired phone as a trackpad and keyboard for {host.here}.{host.mac ? ' macOS asks for Accessibility once.' : ''}</small></span>{@render sw(m.remote, 'Remote control', (v) => setModule('remote', v))}</div>
+    {#if !onPage('calls')}<div class="row" id="s-m-calls"><Icon name="call" /><span class="grow">Calls<small>{host.mac ? `Answer, decline and make your phone’s calls from ${host.here}. The audio stays on the phone.` : `Answer and make your phone’s calls on ${host.here}.`}</small><small>Reply to texts too.</small></span>{@render sw(m.calls, 'Calls', (v) => setModule('calls', v))}</div>{/if}
+    {#if !onPage('notifications')}<div class="row" id="s-m-notifs"><Icon name="bell" /><span class="grow">Notifications<small>See your phones’ notifications here, and reply to texts.</small></span>{@render sw(m.notifications, 'Notifications', (v) => setModule('notifications', v))}</div>{/if}
+    {#if !onPage('remote')}<div class="row" id="s-m-remote"><Icon name="mouse" /><span class="grow">Remote control<small>Use a paired phone as a trackpad and keyboard for {host.here}.{host.mac ? ' macOS asks for Accessibility once.' : ''}</small></span>{@render sw(m.remote, 'Remote control', (v) => setModule('remote', v))}</div>{/if}
   </div>
   {#if m.notifications}
     <!-- pop-ups (PROTOCOL 33): everything stays in Orbit's Notifications; only these also reach the system's list -->
@@ -860,12 +985,14 @@
 {/snippet}
 
 <!-- the island: the media island first, then how it looks, where it sits, its cards, meetings -->
+{#snippet islandLine()}{#if isl.media}{#if !host.mac}<small>Drag it to the top or bottom of any screen.</small>{/if}{:else}<small>Off: calls still show in their own island; meetings, timers and questions come as notifications.</small>{/if}{/snippet}
+
 {#snippet island()}
   <div class="group">
-    <div class="row" id="s-i-media"><Icon name="music" /><span class="grow">Show the island<small>What’s playing on any of your devices, cards and questions, on top of {host.here}.</small>{#if isl.media}{#if !host.mac}<small>Drag it to the top or bottom of any screen.</small>{/if}{:else}<small>Off: calls still show in their own island; meetings, timers and questions come as notifications.</small>{/if}</span>{@render sw(isl.media, 'Show the island', (v) => setIsland({ media: v }))}</div>
+    {#if !onPage('island')}<div class="row" id="s-i-media"><Icon name="music" /><span class="grow">Show the island<small>What’s playing on any of your devices, cards and questions, on top of {host.here}.</small>{@render islandLine()}</span>{@render sw(isl.media, 'Show the island', (v) => setIsland({ media: v }))}</div>{/if}
     {#if isl.media}
-      <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Include {host.here}<small>Also show media playing here.</small></span>{@render sw(isl.thisPc, `Include ${host.here}`, (v) => setIsland({ thisPc: v }))}</div>
-      <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Pop up on new songs<small>Off: new songs don’t open it. Questions, calls, meetings and timers still do.</small></span>{@render sw(isl.popUp, 'Pop up on new songs', (v) => setIsland({ popUp: v }, v ? 'Pops up on new songs' : 'Opens only when you go to it'))}</div>
+      <div class="row" data-anchor={onPage('island') ? 'i-media' : undefined} transition:slide={{ duration: ms(200) }}><span class="grow">Include {host.here}<small>Also show media playing here.</small></span>{@render sw(isl.thisPc, `Include ${host.here}`, (v) => setIsland({ thisPc: v }))}</div>
+      <div class="row" data-anchor={onPage('island') ? 'i-media' : undefined} transition:slide={{ duration: ms(200) }}><span class="grow">Pop up on new songs<small>Off: new songs don’t open it. Questions, calls, meetings and timers still do.</small></span>{@render sw(isl.popUp, 'Pop up on new songs', (v) => setIsland({ popUp: v }, v ? 'Pops up on new songs' : 'Opens only when you go to it'))}</div>
       <div class="row" id="s-i-hide" transition:slide={{ duration: ms(200) }}><span class="grow">Hide after</span>
         <div class="seg" role="radiogroup" aria-label="Hide the island after">
           {#each [[5, '5 s'], [10, '10 s'], [15, '15 s'], [30, '30 s'], [0, 'Never']] as const as [k, l] (k)}
@@ -952,7 +1079,10 @@
     {/if}
     <div class="row" id="s-i-timer"><Icon name="timer" /><span class="grow">Timer pill<small>While a timer, focus timer or focus runs, a small pill shows the time left.</small><small>Point at it for the timer’s buttons.</small></span>{@render sw(isl.timerPill, 'Timer pill', (v) => setIsland({ timerPill: v }, v ? 'Timer pill on' : 'Timer pill off'))}</div>
   </div>
+{/snippet}
 
+<!-- meeting reminders and the wake-up call, from the phone's calendar (Features → Calendar) -->
+{#snippet meetings()}
   <h3 class="label">Meetings</h3>
   <div class="group">
     <!-- --- meeting reminders (PROTOCOL 25.1) --- -->
@@ -1014,7 +1144,10 @@
       </div>
     {/if}
   </div>
-  <!-- smart triggers (PROTOCOL 26) -->
+{/snippet}
+
+<!-- smart triggers (PROTOCOL 26; Features → Smart triggers) -->
+{#snippet triggers()}
   <h3 class="label">Automation</h3>
   <div class="group"><div class="row" id="s-triggers"><Icon name="sparkles" /><span class="grow">Smart triggers<small>Run actions on their own: when you leave home, sit down here, a battery runs low or it’s bedtime.</small></span><button type="button" class="btn sm press" onclick={() => openSheet('rules')}>Open triggers</button></div></div>
 {/snippet}
@@ -1055,10 +1188,22 @@
         {/if}
       {/each}
     {/if}
-    {#if cfg && 'leftHomeNotice' in cfg}
-      <div class="row" id="s-c-left"><span class="grow">Tell me when a device leaves home<small>Get a notification when a phone leaves your home Wi-Fi while {host.here} and your other devices stay. Trusted home networks only.</small></span>{@render sw(cfg.leftHomeNotice === true, 'Tell me when a device leaves home', (v) => put({ leftHomeNotice: v }))}</div>
-    {/if}
   </div>
+{/snippet}
+
+<!-- a phone left home while this PC stays (Features → Battery alerts: the left-behind alerts) -->
+{#snippet leftHome()}
+  {#if cfg && 'leftHomeNotice' in cfg}
+    <div class="group">
+      <div class="row" id="s-c-left"><span class="grow">Tell me when a device leaves home<small>Get a notification when a phone leaves your home Wi-Fi while {host.here} and your other devices stay. Trusted home networks only.</small></span>{@render sw(cfg.leftHomeNotice === true, 'Tell me when a device leaves home', (v) => put({ leftHomeNotice: v }))}</div>
+    </div>
+  {/if}
+{/snippet}
+
+<!-- clipboard history, copied images and codes on the island (PROTOCOL 27) -->
+{#snippet clipboard()}
+  <h3 class="label first" id="s-clips">Clipboard</h3>
+  <ClipSettings />
 {/snippet}
 
 {#snippet lock()}
@@ -1085,8 +1230,10 @@
   </div>
 {/snippet}
 
+<!-- Labs' one row went to Features → AI agents (the Labs section is gone), headed by what it does: without a heading
+     it would read as part of "Muted agents" above it -->
 {#snippet labs()}
-  <p class="hint lead">Early features. They work, but may change or go away. Screen view moved to Screen sharing.</p>
+  <h3 class="label">Reaching an iPhone</h3>
   <div class="group">
     <div class="row" id="s-labs-iospush"><Icon name="phone" /><span class="grow">iPhone push<small>AI agents’ questions and calls reach a paired iPhone through its push relay. Only the iPhone can read them.</small><small>Needs Orbit for iPhone with push, which isn’t released yet.</small></span>
       {@render sw(cfg?.labs?.iosPush === true, 'iPhone push', (v) => put({ labs: { ...(cfg?.labs || {}), iosPush: v } }, v ? 'iPhone push on' : 'iPhone push off'))}</div>

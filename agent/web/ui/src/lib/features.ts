@@ -5,7 +5,8 @@
 // which are off in the config event ("offFeatures"). This file is the dashboard's half of the table: what each
 // feature hides here, and where turning it on starts when it needs a setup first. Its Settings rows are named in the
 // settings index (lib/settings.ts SettingsItem.feat), so the page, search and "How to" hide them in one place
-// (lib/simpleview.ts). Pure, so tests can run it; the live state is in features.svelte.ts.
+// (lib/simpleview.ts), and the same field puts them on the feature's own page (Settings → Features → the feature,
+// lib/settings.ts homeOf). Pure, so tests can run it; the live state is in features.svelte.ts.
 import data from './shared/features.json';
 import type { StepId } from './drill';
 
@@ -24,28 +25,44 @@ export function featuresHere(os: string): { id: string; name: string; line: stri
   return FEATURES.filter((f) => f.on.includes(p)).map((f) => ({ id: f.id, name: f[p]?.name || f.name, line: f[p]?.line || f.line }));
 }
 
+// featureIds: the ids of the features this computer has (the feature pages Settings has here).
+export const featureIds = (os: string) => new Set(featuresHere(os).map((f) => f.id));
+
+// Each feature's icon (lib/icons.ts), on its row in Settings → Features and on its page.
+export const FEATURE_ICON: Record<string, string> = {
+  calls: 'call', notifications: 'bell', remote: 'pointer', screen: 'monitor', 'phone-screen': 'phone', clipboard: 'clipboard',
+  'clip-history': 'list', screenshots: 'image', 'pc-shots': 'camera', files: 'folder', find: 'radar', island: 'app_window',
+  alerts: 'battery', focus: 'timer', sync: 'swap', automation: 'list_checks', leave: 'map_pin', calendar: 'calendar', notes: 'note',
+  voice: 'mic', dictation: 'type', meetings: 'users', claude: 'message', agents: 'sparkles', 'quick-search': 'search',
+  extensions: 'puzzle', downloads: 'download',
+};
+
 // What a feature hides on this dashboard besides its Settings rows (those name their feature in the settings index):
 //   home: Home's cards (TimeBar, LeaveCard, Transfers, the call cards);
 //   drill: the practice steps (lib/drill.ts);
 //   setup: the Settings row that sets it up: turning it on opens that row instead of only flipping the switch, since
-//          the feature asks for something first (a download, a microphone, Claude Code, a device to send to).
+//          the feature asks for something first (a download, a microphone, Claude Code, a device to send to);
+//   master: the anchor of the Settings row whose switch is the feature's own switch (the setting the agent's feature
+//           switch reads and writes, server/features.go get/set). On the feature's page that row's switch isn't drawn
+//           again: the page's top switch takes its anchor and its behaviour (features.svelte.ts master), and the
+//           row's other lines show under it.
 // Quick search commands go by palFeature, Home shortcuts by shortcutFeature (the agent's island uses the same, server/
 // home_shortcuts.go).
-export interface FeatureUI { home?: string[]; drill?: StepId[]; setup?: string }
+export interface FeatureUI { home?: string[]; drill?: StepId[]; setup?: string; master?: string }
 
 export const FEATURE_UI: Record<string, FeatureUI> = {
-  calls: { home: ['calls'] },
-  notifications: {},
-  remote: {},
-  screen: {},
+  calls: { home: ['calls'], master: 'm-calls' },
+  notifications: { master: 'm-notifs' },
+  remote: { master: 'm-remote' },
+  screen: { master: 'screen-view' },
   'phone-screen': {},
   clipboard: {},
-  'clip-history': {},
-  screenshots: {},
-  'pc-shots': { setup: 'pcshots' },
+  'clip-history': { master: 'clip-history' },
+  screenshots: { master: 'shots' },
+  'pc-shots': { setup: 'pcshots', master: 'pcshots' },
   files: { home: ['transfers'] },
   find: { drill: ['ring'] },
-  island: { drill: ['island'] },
+  island: { drill: ['island'], master: 'i-media' },
   alerts: { home: ['leftbehind'] },
   focus: { home: ['timebar'] },
   sync: {},
@@ -53,14 +70,14 @@ export const FEATURE_UI: Record<string, FeatureUI> = {
   leave: { home: ['leave'] },
   calendar: {},
   notes: {},
-  voice: { drill: ['voice'], setup: 'voice' },
-  dictation: { setup: 'voice-dictate' },
+  voice: { drill: ['voice'], setup: 'voice', master: 'voice' },
+  dictation: { setup: 'voice-dictate', master: 'voice-dictate' },
   meetings: {},
-  claude: { setup: 'voice-claude' },
+  claude: { setup: 'voice-claude', master: 'voice-claude' },
   agents: {},
-  'quick-search': {},
+  'quick-search': { master: 'quick' },
   extensions: {},
-  downloads: {},
+  downloads: { master: 'dev-downloads' },
 };
 
 // shortcutFeature: the feature a Home shortcut belongs to ('' none): a shortcut of a feature that is off isn't shown.

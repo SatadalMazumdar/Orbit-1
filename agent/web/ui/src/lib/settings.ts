@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Settings categories and the search index (Settings.svelte). One category shows at a time: a sidebar on a wide
 // window, a list you open on a narrow one. Every row of every category has an item here, so search finds it. Deep links (ui.sheetArg, "settings:<anchor>") name a category or a row
-// inside one; catOf maps either to its category.
+// inside one; catOf maps either to the category it was made in, placeOf to the page it is on now (a row of a
+// feature is on that feature's page: "feature pages" below).
 
-import { featuresHere } from './features';
+import { FEATURE_UI, featureIds, featuresHere } from './features';
 
 export interface SettingsHost { mac: boolean; Here: string; login: string; hello: string; osName?: string; os?: string }
 
@@ -152,7 +153,7 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'conn', label: 'Full access on the home network', anchor: 'c-full', words: 'lan wifi trusted permissions everything' },
     { cat: 'conn', label: 'Trust this network', anchor: 'c-trust', words: 'lan wifi trusted home' },
     { cat: 'conn', label: 'Home networks', anchor: 'c-nets', words: 'lan wifi trusted home rename label remove forget several' },
-    { cat: 'conn', label: 'Tell me when a device leaves home', anchor: 'c-left', words: 'left behind wifi away notice' },
+    { cat: 'conn', label: 'Tell me when a device leaves home', anchor: 'c-left', words: 'left behind wifi away notice', feat: 'alerts' },
     { cat: 'extensions', label: 'Add an extension manually', anchor: 'extensions', words: 'apps plugins add-ons manifest token paste connect', feat: 'extensions' },
     { cat: 'integrations', label: 'Voice commands', anchor: 'voice', words: 'voice speech orbit say talk microphone mic wake word hey assistant offline', feat: 'voice', simple: true },
     { cat: 'integrations', label: 'Microphone for voice commands', anchor: 'voice-mic', words: 'mic microphone headset earbuds voice', feat: 'voice', simple: true },
@@ -237,7 +238,8 @@ export function catOff(cat: string, items: SettingsItem[], off: Set<string>): bo
 }
 
 // Deep-link anchors that name no category and no search item (the old one-page sections). Rows that moved keep
-// their anchors in the items above (s-i-share is in Privacy now, the n-* agent rows in AI agents), so catOf follows.
+// their anchors in the items above (s-i-share was in Privacy, the n-* agent rows in AI agents), so catOf follows;
+// placeOf opens them where they are now.
 export const ANCHOR_CAT: Record<string, string> = { pc: 'general', dev: 'integrations' };
 
 // catOf: the category a deep link opens; '' when it names nothing.
@@ -245,6 +247,124 @@ export function catOf(anchor: string, items: SettingsItem[] = []): string {
   if (!anchor) return '';
   if (CATS.some((c) => c.id === anchor)) return anchor;
   return ANCHOR_CAT[anchor] || items.find((i) => i.anchor === anchor)?.cat || '';
+}
+
+// ---- feature pages (Settings → Features → a feature) ----
+// Every setting whose index item names a feature (feat) lives on that feature's own page, and nowhere else; the rest
+// stay in their sections. A section left with nothing isn't listed, and its id still opens where its rows went.
+// Pages are ids too: a section's id, or "feature:<id>" for a feature's page. A feature this computer doesn't have
+// (featuresHere: Linux has no island, voice…) has no page here, so its rows stay where they were.
+
+export const FEATURE_PAGE = 'feature:';
+export const featurePage = (id: string) => `${FEATURE_PAGE}${id}`;
+// pageFeature: the feature a page id is the page of ('' for a section).
+export const pageFeature = (page: string) => (page.startsWith(FEATURE_PAGE) ? page.slice(FEATURE_PAGE.length) : '');
+// hereOf: the features this computer has (lib/features.ts), for the host the index was made for.
+export const hereOf = (h: SettingsHost) => featureIds(h.os || (h.mac ? 'darwin' : 'windows'));
+
+// homeOf: the page a setting is on.
+export const homeOf = (i: SettingsItem, here: Set<string>) => (i.feat && here.has(i.feat) ? featurePage(i.feat) : i.cat);
+// featureAnchors: the anchors on a feature's page. movedAnchors: the anchors that left their section for a page.
+export const featureAnchors = (items: SettingsItem[], feat: string) => new Set(items.filter((i) => i.anchor && i.feat === feat).map((i) => i.anchor!));
+export const movedAnchors = (items: SettingsItem[], here: Set<string>) =>
+  new Set(items.filter((i) => i.anchor && i.feat && here.has(i.feat)).map((i) => i.anchor!));
+// stayItems: the items still in their sections.
+export const stayItems = (items: SettingsItem[], here: Set<string>) => items.filter((i) => homeOf(i, here) === i.cat);
+// sectionGone: every setting of the section moved to a feature page, so it isn't listed (Features never goes).
+export function sectionGone(cat: string, items: SettingsItem[], here: Set<string>): boolean {
+  const its = items.filter((i) => i.cat === cat);
+  return cat !== 'features' && its.length > 0 && its.every((i) => homeOf(i, here) !== cat);
+}
+// heirs: the feature pages a section's settings went to, in index order.
+export const heirs = (cat: string, items: SettingsItem[], here: Set<string>) =>
+  [...new Set(items.filter((i) => i.cat === cat && i.feat && here.has(i.feat)).map((i) => i.feat!))];
+// sectionPage: where an old section id opens. A section that keeps rows opens itself. One that's gone opens the
+// feature page that took its rows: the feature of the same name ("island", "focus", "extensions"…) when there is
+// one, else the only one; when its rows went to several features, the Features list.
+export function sectionPage(cat: string, items: SettingsItem[], here: Set<string>): string {
+  if (!sectionGone(cat, items, here)) return cat;
+  const hs = heirs(cat, items, here);
+  return hs.includes(cat) ? featurePage(cat) : hs.length === 1 ? featurePage(hs[0]) : 'features';
+}
+
+// Aliases that live on a feature's page: "dev" is the Developer heading above the downloads watcher. On its page that
+// row is the page's own switch (FEATURE_UI.master), so the alias lands there.
+export const ANCHOR_FEAT: Record<string, string> = { dev: 'downloads' };
+
+// placeOf: where a deep link (ui.sheetArg, "settings:<x>") opens: { page, anchor } (anchor '' = the page's top).
+// It may name a page, an old section, a row's anchor or an alias; page '' when it names nothing.
+export function placeOf(to: string, items: SettingsItem[], here: Set<string>): { page: string; anchor: string } {
+  const none = { page: '', anchor: '' };
+  if (!to) return none;
+  const f = pageFeature(to);
+  if (f) return { page: here.has(f) ? to : 'features', anchor: here.has(f) ? '' : `feature-${f}` };
+  if (CATS.some((c) => c.id === to)) return { page: sectionPage(to, items, here), anchor: '' };
+  const it = items.find((i) => i.anchor === to);
+  if (it) return { page: homeOf(it, here), anchor: to };
+  if (ANCHOR_FEAT[to] && here.has(ANCHOR_FEAT[to])) return { page: featurePage(ANCHOR_FEAT[to]), anchor: FEATURE_UI[ANCHOR_FEAT[to]]?.master || to };
+  if (ANCHOR_CAT[to]) return { page: sectionPage(ANCHOR_CAT[to], items, here), anchor: to };
+  return none;
+}
+
+// What each section renders, in order: Settings.svelte's snippets (lower case) and components (capitalised), with
+// the features of the rows each one holds ('' = rows of no feature). A section page renders the parts holding rows
+// that stay; a feature's page renders the parts holding its rows, and the page hides the other rows by the index
+// (lib/simpleview.ts applyView, keep). test/simpleview.test.ts reads the sources to hold this table to them.
+export interface SettingsPart { cat: string; key: string; feats: string[] }
+export const PARTS: SettingsPart[] = [
+  { cat: 'general', key: 'general', feats: [''] },
+  { cat: 'general', key: 'quickSearch', feats: ['quick-search'] },
+  { cat: 'look', key: 'look', feats: [''] },
+  { cat: 'privacy', key: 'privacy', feats: [''] },
+  { cat: 'privacy', key: 'islandShare', feats: ['island'] },
+  { cat: 'lock', key: 'lock', feats: [''] },
+  { cat: 'perms', key: 'PermsSettings', feats: [''] },
+  { cat: 'pair', key: 'pair', feats: [''] },
+  { cat: 'paired', key: 'paired', feats: [''] },
+  { cat: 'screen', key: 'screenSharing', feats: ['screen'] },
+  { cat: 'screen', key: 'PhoneAppSettings', feats: ['phone-screen'] },
+  { cat: 'modules', key: 'modules', feats: ['calls', 'notifications', 'remote'] },
+  { cat: 'focus', key: 'focus', feats: ['focus'] },
+  { cat: 'island', key: 'island', feats: ['island'] },
+  { cat: 'island', key: 'meetings', feats: ['calendar'] },
+  { cat: 'sync', key: 'syncing', feats: ['sync'] },
+  { cat: 'sync', key: 'triggers', feats: ['automation'] },
+  { cat: 'leave', key: 'LeaveSettings', feats: ['leave'] },
+  { cat: 'clips', key: 'clipboard', feats: ['clip-history', 'clipboard', 'notifications'] },
+  { cat: 'clips', key: 'ScreenshotSettings', feats: ['pc-shots', 'screenshots'] },
+  { cat: 'notes', key: 'NotesSettings', feats: ['notes'] },
+  { cat: 'ai', key: 'AgentSettings', feats: ['agents'] },
+  { cat: 'conn', key: 'connections', feats: [''] },
+  { cat: 'conn', key: 'leftHome', feats: ['alerts'] },
+  { cat: 'integrations', key: 'VoiceSettings', feats: ['voice', 'claude', 'dictation', 'meetings'] },
+  { cat: 'integrations', key: 'DevFlowSettings', feats: ['downloads'] },
+  { cat: 'extensions', key: 'ExtensionsSettings', feats: ['extensions'] },
+  { cat: 'labs', key: 'labs', feats: ['agents'] },
+  { cat: 'about', key: 'about', feats: [''] },
+];
+
+// pageParts: the parts a page renders, in order. A section: its parts with rows that stay. A feature's page: the parts
+// with its rows, the section that holds most of them first (Island before the one row from Privacy), then by section.
+export function pageParts(page: string, items: SettingsItem[], here: Set<string>): string[] {
+  const f = pageFeature(page);
+  if (!f) return PARTS.filter((p) => p.cat === page && p.feats.some((x) => !x || !here.has(x))).map((p) => p.key);
+  const n = (cat: string) => items.filter((i) => i.cat === cat && i.feat === f).length;
+  const order = (cat: string) => CATS.findIndex((c) => c.id === cat);
+  return PARTS.map((p, i) => ({ p, i })).filter(({ p }) => p.feats.includes(f))
+    .sort((a, b) => n(b.p.cat) - n(a.p.cat) || order(a.p.cat) - order(b.p.cat) || a.i - b.i).map(({ p }) => p.key);
+}
+
+// searchPages: search (searchSettings) by the page each result is on now. A section whose name matched with no
+// setting opens where its id leads (sectionPage). Each page once, in the order its first result comes.
+export interface PageHit { page: string; items: SettingsItem[] }
+export function searchPages(query: string, items: SettingsItem[], here: Set<string>): PageHit[] {
+  const out = new Map<string, PageHit>();
+  const at = (page: string) => out.get(page) || out.set(page, { page, items: [] }).get(page)!;
+  for (const h of searchSettings(query, items)) {
+    if (!h.items.length) at(sectionPage(h.cat.id, items, here));
+    for (const i of h.items) at(homeOf(i, here)).items.push(i);
+  }
+  return [...out.values()];
 }
 
 const words = (s: string) => s.toLowerCase().replace(/[’']/g, '').split(/[^a-z0-9]+/).filter(Boolean);

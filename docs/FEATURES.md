@@ -437,12 +437,27 @@ Details: [NOTES.md](NOTES.md).
   (calls, notifications, screen sharing, the island, voice…) uses that switch, so nothing changes for an existing
   install. Search still finds the settings of a feature that is off and says "Turned off in Features". Turning on
   voice, dictation, Ask Claude or screenshots to devices opens its setup row first (PROTOCOL 48.5) [PC]
+- Each feature has its own page: every row of Settings → Features has an arrow (click anywhere on the row but the
+  switch). The page has a way back, the feature's name, its switch with its line, and every setting of that feature,
+  under the small headings they had, with "How to" and Simple / Advanced as in a section; while the feature is off it
+  shows only the switch and "Turn it on to see its settings." One switch per page: when the feature's switch is a
+  setting that had its own row ("Show the island", Calls, Voice commands, Ask Claude…), the page's switch is that
+  setting, where search and "How to" land, with that row's lines under it; a heading that would only repeat the page's
+  name isn't shown. A setting is on a feature's page when its item in the
+  settings index names that feature (`feat`), and nowhere else. The sections left with nothing (Screen sharing, Calls
+  & notifications, Focus, Island, Sync & automation, Leaving, Clipboard & screenshots, Notes, AI agents,
+  Integrations, Extensions, Labs) are gone from the sidebar; General, Appearance, Privacy mode & pause, Lock Orbit,
+  Permissions, Pair a device, Paired devices, Connections and About stay. Search, links from the island,
+  notifications, Quick search, practice and the tour open each setting on its feature's page; an old section's id
+  opens the feature page that took its rows, or the Features list when they went to several. On Linux the features it
+  doesn't have (island, voice, dictation, meetings, Ask Claude, Quick search) have no page, and their rows stay where
+  they were [PC]
 - Turn Orbit off: Settings → Privacy mode & pause → "Until I turn it on", the tray or menu bar, or Quick search. Like
   a pause with no end: nothing reaches or leaves the PC, the microphone is free, AI agents' messages wait in the
   inbox. It stays off after a restart. The dashboard and Quick search keep working, with "Orbit is off" and a Turn
   Orbit on button on Home. During a recorded or followed meeting it asks first (PROTOCOL 48.2) [PC]
 - How-tos: every setting has one line on what it does and an example to try in a few seconds. "How to" at the top of
-  each Settings section lists the settings showing there (click one to jump to it), and search shows the line under
+  each Settings section and feature page lists the settings showing there (click one to jump to it), and search shows the line under
   each result. A how-to a PC can't use (a Windows-only setting on a Mac) doesn't show. One file holds every text,
   keyed by the settings index: `agent/web/ui/src/lib/shared/howto.json`, read by the phones too [PC]
 - Android: every permission on first run's first page (and Settings → Permissions) with Allow all, each optional, under the privacy line (what leaves the phone: docs/TRANSPARENCY.md); no tab asks by itself later [Phone]
