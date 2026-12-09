@@ -8,18 +8,15 @@ import SwiftUI
 @MainActor
 struct PushSettingsSection: View {
     @ObservedObject private var push = PushCenter.shared
-    static let page = SettingsIndex.page("push")
 
     var body: some View {
         Section {
-            HowToRows(section: Self.page)
             Toggle("Notifications while closed", isOn: Binding(get: { push.on }, set: { on in
                 Task {
                     if on { await push.turnOn() } else { await push.turnOff() }
                 }
             }))
             .disabled(push.working)
-            .howToTarget("push")
             if !push.on {
                 TextField("Relay address (https://…)", text: $push.relay)
                     .textInputAutocapitalization(.never)
@@ -34,7 +31,7 @@ struct PushSettingsSection: View {
                     .disabled(push.working)
             }
         } header: {
-            HowToTitle("Notifications while closed (preview)", section: Self.page)
+            Text("Notifications while closed (preview)")
         } footer: {
             Text("Your PCs send agent questions, links, text, files and Find my phone through a relay to Apple’s push service, end-to-end encrypted: only this iPhone can read them. Turn on iPhone push in Orbit on each PC too (Settings → Labs). Find my phone can’t ring through the silent switch.")
         }

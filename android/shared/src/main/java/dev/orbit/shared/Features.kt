@@ -4,7 +4,7 @@ package dev.orbit.shared
 import kotlinx.serialization.Serializable
 
 // Features: one switch per thing Orbit does, on the Features page at the top of Settings. The names and lines are the
-// dashboard's file agent/web/ui/src/lib/shared/features.json (bundled as an app asset, like howto.json); a phone reads
+// dashboard's file agent/web/ui/src/lib/shared/features.json (bundled as an app asset); a phone reads
 // the entries whose `on` lists it, with its own words where it has them. Off means the feature does nothing, asks for
 // nothing and shows nothing; its settings are kept. A feature with a master switch already (calls, notifications,
 // remote, clipboard, calendar, other devices' notifications) is that switch; the others get one here, per device and

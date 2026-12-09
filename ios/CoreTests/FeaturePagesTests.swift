@@ -49,17 +49,18 @@ final class FeaturePagesTests: XCTestCase {
         }
     }
 
-    // The page's "How to" and Simple: the same items, the same Simple flags; nothing of the page in another section.
+    // A page shows its own settings, all of them, and none while its feature is off; nothing of the page in another
+    // section. Every section shows every setting it has.
     func testAPageShowsOnlyItsOwnSettings() {
         let push = SettingsIndex.page("push")
-        XCTAssertEqual(SettingsIndex.shown(push, advanced: false).map(\.id), ["push"])
-        XCTAssertEqual(SettingsIndex.advancedCount(push), 0)
-        XCTAssertTrue(SettingsIndex.shown(push, advanced: true, off: ["push"]).isEmpty)
+        XCTAssertEqual(SettingsIndex.shown(push).map(\.id), ["push"])
+        XCTAssertTrue(SettingsIndex.shown(push, off: ["push"]).isEmpty)
         for s in ["pcs", "home", "connections", "privacy", "phone", "about"] {
-            XCTAssertTrue(SettingsIndex.shown(s, advanced: true).allSatisfy { $0.feature == nil }, s)
+            XCTAssertTrue(SettingsIndex.shown(s).allSatisfy { $0.feature == nil }, s)
         }
-        // Simple shows the same settings as before: 10 of 13.
-        XCTAssertEqual(SettingsIndex.items.filter(\.simple).count, 10)
+        XCTAssertEqual(SettingsIndex.shown("phone").map(\.id), ["name", "orbit-id", "version"])
+        XCTAssertEqual(SettingsIndex.shown("connections").map(\.id), ["home-network"])
         XCTAssertEqual(SettingsIndex.items.count, 13)
+        XCTAssertEqual(Set(SettingsIndex.items.map(\.id)).count, SettingsIndex.items.count, "ids are unique")
     }
 }

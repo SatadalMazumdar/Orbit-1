@@ -7,7 +7,7 @@ import dev.orbit.shared.Features
 // The Features table on this phone: for each feature of features.json, what its switch reads and writes and what it
 // hides when it is off. A feature that was already a master switch IS that switch here (nothing new to keep in step);
 // the others are FeatureSwitches. The settings rows a feature hides are the index items that name it
-// (SettingsCats.ITEMS, `feature`): one place, so Simple, Advanced, search, how-tos and the palette agree.
+// (SettingsCats.ITEMS, `feature`): one place, so the pages, search and the palette agree.
 // FeatureTableTest fails when a feature has no row, a row has no feature, or the words break the rules.
 
 object FeatureTable {

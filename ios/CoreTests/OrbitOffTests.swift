@@ -108,7 +108,7 @@ final class OrbitOffTests: XCTestCase {
         Features.set("find", on: false)
         Features.set("media", on: false)
         XCTAssertEqual(Actions.buttons(for: d), ["lock"])
-        XCTAssertTrue(SettingsIndex.shown(SettingsIndex.page("push"), advanced: true, off: ["push"]).isEmpty)
-        XCTAssertEqual(SettingsIndex.shown(SettingsIndex.page("push"), advanced: true).map(\.id), ["push"])
+        XCTAssertTrue(SettingsIndex.shown(SettingsIndex.page("push"), off: ["push"]).isEmpty)
+        XCTAssertEqual(SettingsIndex.shown(SettingsIndex.page("push")).map(\.id), ["push"])
     }
 }

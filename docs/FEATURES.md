@@ -423,14 +423,7 @@ Details: [NOTES.md](NOTES.md).
   What it understood is the top row; Enter runs it. Offline, on the PC. With Ask Claude on, text it doesn't understand
   can go to Claude (*Ask Claude: …*; the answer shows on the island) [PC]
 - Onboarding and setup checks (Tailscale, firewall, permissions); What's new; keyboard shortcuts [PC/Phone]
-- Settings in two views, **Simple** and **Advanced**, switched at the top and remembered on each PC (not synced). Simple,
-  the first view, shows about 35 rows: who this PC is and how it looks, privacy mode and pause, lock, permissions,
-  pairing and paired devices, each big feature on or off with the choice it needs, quiet hours, the island's look and
-  place, the vault folder, connecting and pausing AI agents, voice, dictation and meeting recording, updates and the
-  tour. Advanced shows everything. Search always finds every setting and marks the ones in Advanced; a search result,
-  a link or "N more in Advanced" opens Advanced for that visit, and errors and warnings show in Simple too. The
-  `simple` flag in the settings index (`agent/web/ui/src/lib/settings.ts`) decides each row [PC]
-- Settings → Features, the first page of Settings (Simple, found by searching “features”): one switch for each thing
+- Settings → Features, the first page of Settings (found by searching “features”): one switch for each thing
   Orbit can do on this PC, the same list and ids as on the phones (`agent/web/ui/src/lib/shared/features.json`). Off hides the feature everywhere on this
   PC (its Settings rows and sections, Home cards, Quick search commands, Home shortcuts, practice steps) and the agent
   stops it and refuses its requests from other devices; its settings are kept. A feature with a switch of its own
@@ -439,10 +432,10 @@ Details: [NOTES.md](NOTES.md).
   voice, dictation, Ask Claude or screenshots to devices opens its setup row first (PROTOCOL 48.5) [PC]
 - Each feature has its own page: every row of Settings → Features has an arrow (click anywhere on the row but the
   switch). The page has a way back, the feature's name, its switch with its line, and every setting of that feature,
-  under the small headings they had, with "How to" and Simple / Advanced as in a section; while the feature is off it
+  under the small headings they had; while the feature is off it
   shows only the switch and "Turn it on to see its settings." One switch per page: when the feature's switch is a
   setting that had its own row ("Show the island", Calls, Voice commands, Ask Claude…), the page's switch is that
-  setting, where search and "How to" land, with that row's lines under it; a heading that would only repeat the page's
+  setting, where search lands, with that row's lines under it; a heading that would only repeat the page's
   name isn't shown. A setting is on a feature's page when its item in the
   settings index names that feature (`feat`), and nowhere else. The sections left with nothing (Screen sharing, Calls
   & notifications, Focus, Island, Sync & automation, Leaving, Clipboard & screenshots, Notes, AI agents,
@@ -456,10 +449,9 @@ Details: [NOTES.md](NOTES.md).
   a pause with no end: nothing reaches or leaves the PC, the microphone is free, AI agents' messages wait in the
   inbox. It stays off after a restart. The dashboard and Quick search keep working, with "Orbit is off" and a Turn
   Orbit on button on Home. During a recorded or followed meeting it asks first (PROTOCOL 48.2) [PC]
-- How-tos: every setting has one line on what it does and an example to try in a few seconds. "How to" at the top of
-  each Settings section and feature page lists the settings showing there (click one to jump to it), and search shows the line under
-  each result. A how-to a PC can't use (a Windows-only setting on a Mac) doesn't show. One file holds every text,
-  keyed by the settings index: `agent/web/ui/src/lib/shared/howto.json`, read by the phones too [PC]
+- Settings shows every setting of a section or feature page, always: no Simple / Advanced views and no "How to".
+  Each setting's own line under its name is the help; Practice (Quick start → Practice, or Settings → About) walks
+  through the real thing [PC]
 - Android: every permission on first run's first page (and Settings → Permissions) with Allow all, each optional, under the privacy line (what leaves the phone: docs/TRANSPARENCY.md); no tab asks by itself later [Phone]
 - Theme System / Dark / Light and an accent colour; reduced motion [All]
 - App lock: PIN, Windows Hello or Touch ID on PCs; fingerprint / face / PIN on the phone [PC/Phone]
@@ -467,14 +459,6 @@ Details: [NOTES.md](NOTES.md).
 ## Android app
 
 - Home, Messages, Calls, Settings; swipe a card left to lock or sleep, right to ring
-- Settings in two views, Simple (what a new install shows: name, look, pairing, each feature's switch, updates and the
-  tour, 22 settings) and Advanced (everything), switched at the top and remembered on the phone. Search always finds
-  every setting and marks the ones in Advanced; a section in Simple ends with "3 more in Advanced". The iPhone app
-  has the same switch (Simple leaves out Home network, the Orbit ID and the limits list) [Phone]
-- How-tos on the phones: "How to" at the top of each Settings category (on the iPhone, in each section's header) lists
-  the settings showing there, Simple or Advanced, each with one line on what it does and "Try: …"; tap one to jump to
-  it. Android's search shows the line under each result. Same file as the dashboard (`howto.json`, its `phone` half,
-  keyed by each phone's settings index ids); a phone shows only the how-tos of settings it has [Phone]
 - Practice on the phones (Quick start → Practice on Android, Settings → About → Practice on both): send text to a PC,
   turn its volume down one step and back, a sample notification on your PC (Android only), and where Ring is. Each
   step is real, can be skipped, says why it can't run and opens the fix, and is put back afterwards [Phone]
@@ -499,15 +483,15 @@ Details: [NOTES.md](NOTES.md).
   with Turn Orbit on; Settings can be read and changed. It stays off until you turn it on, then everything comes back
   and catches up. Widgets, tiles, shortcuts and the share sheet say "Orbit is off". On the iPhone, push is
   unregistered while off and comes back with it [Phone]
-- Features (the second row of Settings, in Simple and Advanced): one switch per feature with a line on what you get.
+- Features (the second row of Settings): one switch per feature with a line on what you get.
   Off, a feature does nothing and asks for nothing; its settings, Home sections and Quick search results are hidden,
   search says "Turned off in Features" and opens its page, and its settings are kept for when it comes back. A
   feature that already had a switch (Calls & SMS, Notifications, Remote control, Clipboard sync, Calendar, other
   devices' notifications; on the iPhone, Notifications while closed) is that switch, with the flow it always had;
   the others start on. Per phone, never synced. Same words as the dashboard (`features.json`) [Phone]
 - A page for every feature: a row in Features has its switch and an arrow; the rest of the row opens the feature's
-  page, with its switch and line at the top and then every setting of that feature, as it looked before (How to,
-  Simple / Advanced and "N more in Advanced" work there too). While the feature is off the page shows only its switch
+  page, with its switch and line at the top and then every setting of that feature, as it looked before. While the
+  feature is off the page shows only its switch
   and "Turn it on to see its settings." The sections whose settings all moved (Calls & notifications, Sync &
   automation, Calendar, Clipboard & screenshots, AI agent calls) are gone; search, Quick search, Practice's fix
   buttons and old links open the setting on its page (an old section whose settings went to several features opens

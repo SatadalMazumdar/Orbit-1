@@ -45,7 +45,7 @@ object SettingsCats {
     const val PAIRED = "paired"
     const val CONN = "connections"
     const val ABOUT = "about"
-    /** The Features page: at the top of the list, in Simple and Advanced (drawn there, not as a category row). */
+    /** The Features page: at the top of the list (drawn there, not as a category row). */
     const val FEATURES = "features"
     /** Turn Orbit off: the panel at the very top of the list (drawn there, not as a category row). */
     const val ORBIT_OFF = "orbit-off"
@@ -119,12 +119,11 @@ object SettingsCats {
     fun cat(id: String?): SettingsCat? = ALL.firstOrNull { it.id == id }
 
     /**
-     * [id]: the item's stable key, its how-to in howto.json "phone" (HowToIndexTest checks both ways). [cat]: the
-     * section it belongs to when it names no feature; one that names a feature ([FEATURE_OF]) is on that feature's page
-     * instead, and [cat] is where it was before (its old route, [HOME]).
+     * [id]: the item's stable key. [cat]: the section it belongs to when it names no feature; one that names a feature
+     * ([FEATURE_OF]) is on that feature's page instead, and [cat] is where it was before (its old route, [HOME]).
      */
-    private fun item(id: String, cat: String, label: String, words: String = "", anchor: String? = null, simple: Boolean = false) =
-        Entry(cat, SettingsSearch.Item(FEATURE_OF[id]?.let { page(it) } ?: cat, label, words, anchor, simple, id, FEATURE_OF[id]))
+    private fun item(id: String, cat: String, label: String, words: String = "", anchor: String? = null) =
+        Entry(cat, SettingsSearch.Item(FEATURE_OF[id]?.let { page(it) } ?: cat, label, words, anchor, id, FEATURE_OF[id]))
 
     private class Entry(val home: String, val item: SettingsSearch.Item)
 
@@ -151,72 +150,69 @@ object SettingsCats {
     /** The index ids each feature hides (for FeatureTableTest and the report). */
     fun featureItems(): Map<String, List<String>> = FEATURE_OF.entries.groupBy({ it.value }, { it.key })
 
-    /**
-     * Every setting the search finds; the label (or anchor) is the title of the row it scrolls to. `simple = true` is
-     * the one flag behind Settings' Simple view: what someone needs in their first week (SettingsView.kt).
-     */
+    /** Every setting the search finds; the label (or anchor) is the title of the row it scrolls to. */
     private val ENTRIES = listOf(
         // Never a feature's: found whatever is off (FeatureTableTest).
-        item("orbit-off", ORBIT_OFF, "Turn Orbit off", "turn on power pause stop everything flight airplane quiet", simple = true),
-        item("features", FEATURES, "Features", "turn on off switch calls notifications remote screen clipboard screenshots files find media alerts focus sync calendar notes agents", simple = true),
-        item("name", GENERAL, "Name", "rename phone", simple = true),
+        item("orbit-off", ORBIT_OFF, "Turn Orbit off", "turn on power pause stop everything flight airplane quiet"),
+        item("features", FEATURES, "Features", "turn on off switch calls notifications remote screen clipboard screenshots files find media alerts focus sync calendar notes agents"),
+        item("name", GENERAL, "Name", "rename phone"),
         item("report", GENERAL, "Share battery and network", "report state"),
         item("wifi-name", GENERAL, "Show Wi-Fi name", "ssid wifi location"),
-        item("background", GENERAL, "Run in background", "background closed autostart rings files", simple = true),
+        item("background", GENERAL, "Run in background", "background closed autostart rings files"),
         item("battery-opt", GENERAL, "Battery", "optimisation optimization unrestricted doze"),
         item("post-notifs", GENERAL, "Notifications", "allow post rings"),
         item("widget", GENERAL, "Widget devices", "widget home screen order"),
-        item("theme", LOOK, "Theme", "dark light system mode", simple = true),
+        item("theme", LOOK, "Theme", "dark light system mode"),
         item("reduce-motion", LOOK, "Reduce motion", "animations"),
-        item("home-look", LOOK, "Home look", "home screen layout customise customize sections order accent colour color overview focus board console rings cards greeting", simple = true),
-        item("lock", LOCK, "Lock Orbit", "pin password fingerprint face biometric", simple = true),
+        item("home-look", LOOK, "Home look", "home screen layout customise customize sections order accent colour color overview focus board console rings cards greeting"),
+        item("lock", LOCK, "Lock Orbit", "pin password fingerprint face biometric"),
         item("lock-actions", LOCK, "Also for power actions & screen control", "shut down restart sign out", anchor = "Lock Orbit"),
-        item("permissions", PERMS, "Permissions", "allow grant access location microphone camera sms notification nearby bluetooth contacts calendar photos", simple = true),
-        item("scan", PAIR, "Scan a pairing code", "qr pc phone camera", simple = true),
-        item("phone-code", PAIR, "Show this phone's code", "pair phone qr", simple = true),
+        item("permissions", PERMS, "Permissions", "allow grant access location microphone camera sms notification nearby bluetooth contacts calendar photos"),
+        item("scan", PAIR, "Scan a pairing code", "qr pc phone camera"),
+        item("phone-code", PAIR, "Show this phone's code", "pair phone qr"),
         item("add-device", PAIR, "Add a device", "bluetooth nas address earbuds watch tag other"),
-        item("paired-pcs", PAIRED, "Paired PCs", "unpair trust computer", simple = true),
-        item("paired-phones", PAIRED, "Paired phones", "unpair trust phone", simple = true),
+        item("paired-pcs", PAIRED, "Paired PCs", "unpair trust computer"),
+        item("paired-phones", PAIRED, "Paired phones", "unpair trust phone"),
         item("share-location", PAIRED, "Share location with my phones", "location find left behind"),
         item("hidden", PAIRED, "Hidden devices", "unhide show hidden"),
-        item("screen-view", SCREEN, "Screen view & control", "screen share remote desktop labs experimental", simple = true),
+        item("screen-view", SCREEN, "Screen view & control", "screen share remote desktop labs experimental"),
         item("use-from-pc", CONN, "Use this phone from your PC", "adb wireless debugging developer mirror screen"),
-        item("m-calls", MODULES, "Calls & SMS", "phone call answer sms text reply telephony", anchor = "Calls & SMS", simple = true),
+        item("m-calls", MODULES, "Calls & SMS", "phone call answer sms text reply telephony", anchor = "Calls & SMS"),
         item("share-calls", MODULES, "Share calls & SMS with my devices", "phone call sms text", anchor = "Calls & SMS"),
-        item("m-notifs", MODULES, "Notifications", "mirror send notification access", anchor = "Notifications", simple = true),
+        item("m-notifs", MODULES, "Notifications", "mirror send notification access", anchor = "Notifications"),
         item("send-notifs", MODULES, "Send my notifications", "mirror share", anchor = "Notifications"),
         item("otp", MODULES, "Forward one-time codes", "otp 2fa sms", anchor = "Notifications"),
         item("replies", MODULES, "Replies from PCs", "reply answer message whatsapp telegram button action", anchor = "Notifications"),
         item("other-notifs", MODULES, "Show other devices' notifications", "mirror other phone", anchor = "Notifications"),
         item("excluded", MODULES, "Excluded apps", "exclude block", anchor = "Notifications"),
         item("pause-on-call", MODULES, "Pause PC media on incoming call", "pause call"),
-        item("m-remote", MODULES, "Remote control", "trackpad keyboard mouse", simple = true),
+        item("m-remote", MODULES, "Remote control", "trackpad keyboard mouse"),
         item("popups-inorbit", MODULES, "Notifications from other devices", "in orbit only pop up popup quiet keep inside mirrored alerts"),
         item("popups-apps", MODULES, "Allowed to pop up", "allow allowlist approved apps popup", anchor = "Notifications from other devices"),
         item("notif-list", MODULES, "Notifications in Orbit", "list inbox received mirrored alerts clear dismiss"),
-        item("low-battery", ALERTS, "Low battery", "battery alert", simple = true),
-        item("full-battery", ALERTS, "Fully charged", "charge 100", simple = true),
+        item("low-battery", ALERTS, "Low battery", "battery alert"),
+        item("full-battery", ALERTS, "Fully charged", "charge 100"),
         item("left-behind", ALERTS, "Left-behind alerts", "forget earbuds watch accessories"),
         item("left-try", ALERTS, "Test alert", "try left behind sound vibration", anchor = "Left-behind alerts"),
         item("location", ALERTS, "Location", "gps background last seen"),
-        item("y-media", SYNC, "Sync media", "pause play music", simple = true),
-        item("y-dnd", SYNC, "Sync Do Not Disturb", "dnd quiet", simple = true),
+        item("y-media", SYNC, "Sync media", "pause play music"),
+        item("y-dnd", SYNC, "Sync Do Not Disturb", "dnd quiet"),
         item("other-media", SYNC, "Show other devices' media", "notification controls snooze"),
         item("home-wifi", SYNC, "Home Wi-Fi", "home away smart triggers wifi automation rules"),
         item("calendar", CALENDAR, "Show my calendar on my PCs", "meetings events island join"),
-        item("clip-sync", CLIPS, "Clipboard sync", "copy paste", simple = true),
+        item("clip-sync", CLIPS, "Clipboard sync", "copy paste"),
         item("shots-send", CLIPS, "Send new screenshots to", "screenshot send"),
         item("shots-receive", CLIPS, "Receive screenshots", "screenshot pictures"),
         item("photos", CLIPS, "Share photos with", "photos gallery browse"),
         item("always-allowed", CLIPS, "Always allowed", "mic microphone camera revoke"),
-        item("full-screen-calls", AGENT_CALLS, "Full-screen calls", "lock screen", simple = true),
+        item("full-screen-calls", AGENT_CALLS, "Full-screen calls", "lock screen"),
         item("priority-calls", AGENT_CALLS, "Priority calls through Do Not Disturb", "dnd silent alarm"),
         item("try-call", AGENT_CALLS, "Try a call", "test ring"),
         item("try-priority", AGENT_CALLS, "Try a priority call", "test ring alarm"),
         item("tailscale", CONN, "Tailscale", "vpn tailnet"),
         item("home-network", CONN, "Home network", "lan wifi local"),
-        item("version", ABOUT, "Updates", "update version new release play store", simple = true),
-        item("guide", ABOUT, "Tour and what's new", "tour quick start guide help practice get to know", simple = true),
+        item("version", ABOUT, "Updates", "update version new release play store"),
+        item("guide", ABOUT, "Tour and what's new", "tour quick start guide help practice get to know"),
         item("releases", ABOUT, "All release notes", "changelog"),
         item("licences", ABOUT, "Open-source licences", "license licence gpl source code notices third party"),
         item("privacy-page", ABOUT, "Privacy", "privacy policy data what leaves tracking analytics"),
@@ -270,27 +266,8 @@ object SettingsCats {
         return all.isEmpty() || all.any { itemOn(it, off) }
     }
 
-    /** Simple lists a category only when it has a Simple row (Connections and Calendar have none). */
-    fun hasSimple(cat: String, off: Set<String> = emptySet()): Boolean = ITEMS.any { it.cat == cat && it.simple && itemOn(it, off) }
-
-    /**
-     * The rows of [cat] only Advanced shows: "3 more in Advanced". A feature's own switch isn't one of them: its page
-     * draws it at the top in both views ([isSwitch]).
-     */
-    fun advancedCount(cat: String, off: Set<String> = emptySet()): Int =
-        ITEMS.count { it.cat == cat && !it.simple && itemOn(it, off) && !isSwitch(it) }
-
     /** Whether [i] is its feature's switch (FeatureTable `master`: Calls & SMS, Calendar…), drawn as its page's switch. */
     fun isSwitch(i: SettingsSearch.Item): Boolean = i.feature?.let { FeatureTable.row(it)?.master } == i.id
-
-    /**
-     * Whether the row titled [title] in [cat] shows in Simple: when a Simple setting is named or anchored there. A
-     * row the index doesn't list (a permission under its switch, a hint) belongs to its neighbour and always shows.
-     */
-    fun simpleRow(cat: String, title: String): Boolean {
-        val named = named(cat, title)
-        return named.isEmpty() || named.any { it.simple }
-    }
 
     /** Whether the row titled [title] in [cat] is hidden by Features: everything named or anchored there is off. */
     fun featureOff(cat: String, title: String, off: Set<String>): Boolean {
@@ -308,25 +285,6 @@ object SettingsCats {
 
     private fun named(cat: String, title: String) =
         ITEMS.filter { it.cat == cat && (it.label.equals(title, true) || it.target.equals(title, true)) }
-
-    /**
-     * Whether a category always draws as Advanced: it has nothing Simple (Connections). A feature's page never does: in
-     * Simple it shows its switch, its Simple settings and "N more in Advanced".
-     */
-    fun onlyAdvanced(cat: String, off: Set<String> = emptySet()): Boolean = !isPage(cat) && !hasSimple(cat, off)
-
-    /** Whether a jump to [cat] (at the row titled [row]) opens in Advanced: Simple has nothing there, or hides that row. */
-    fun needsAdvanced(cat: String, row: String?): Boolean = cat != FEATURES && (onlyAdvanced(cat) || (row != null && !simpleRow(cat, row)))
-
-    /**
-     * The settings of [cat] that show now ([simple]: only the Simple ones; none of a feature that is [off]), each with
-     * its how-to from [texts], in index order: Settings' "How to" card (HowToCard.kt). A setting without a how-to is
-     * left out (HowToIndexTest forbids it).
-     */
-    fun howToRows(
-        cat: String, simple: Boolean, texts: Map<String, dev.orbit.shared.HowToText>, off: Set<String> = emptySet(),
-    ): List<Pair<SettingsSearch.Item, dev.orbit.shared.HowToText>> =
-        ITEMS.filter { it.cat == cat && (!simple || it.simple) && itemOn(it, off) }.mapNotNull { i -> texts[i.id]?.let { i to it } }
 
     fun search(query: String): List<Pair<SettingsCat, List<SettingsSearch.Item>>> =
         SettingsSearch.search(query, ALL.map { it.search }, ITEMS).mapNotNull { h -> cat(h.cat.id)?.let { it to h.items } }

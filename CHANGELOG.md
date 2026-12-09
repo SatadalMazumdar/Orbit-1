@@ -9,7 +9,7 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 - **Features: turn off what you don't use.** Settings opens on **Features**, on every device: one row per
   feature, a line on what you get, a switch. A feature that is off does nothing, asks for nothing and is out of
-  the way: its settings, Home tiles, Quick search commands, how-tos and practice steps hide on that device, and
+  the way: its settings, Home tiles, Quick search commands and practice steps hide on that device, and
   search says “Turned off in Features”. Its settings are kept for when you turn it back on. Calls, notifications,
   the island, voice and the others that already had a switch use that same switch, so nothing changes until you
   change it. 27 features on a Windows PC, 26 on a Mac, 21 on Linux, 17 on Android, 8 on the iPhone.
@@ -37,10 +37,6 @@ What changed in each Orbit release. The same highlights show in the apps under *
   Numbers and known names only, never a word you said; never synced or sent. No page for it: an AI reads it with
   the Orbit MCP tool `usage`, your own session with `GET /api/usage`, and the log gets one `usage:` line a day. A
   one-time import from the log gives meetings and Claude's answer times from before.
-- **How to, for every setting, on every device.** Each setting has one line on what it does and an example to
-  try in a few seconds. **How to** at the top of a Settings section lists the settings showing there (click or
-  tap one to jump to it); search on the PC, the Mac and Android shows the line under each result. One set of
-  texts for all of them, and a device only shows what it has: 154 on the PC, 62 on Android, 11 on the iPhone.
 - **Practice.** A short walk through the real thing, each step skippable and put back afterwards; a step that
   can't run yet says why and opens the setting that fixes it.
   - On the PC and the Mac (Quick start → **Practice**, or Settings → About): quick search, ringing your phone,
@@ -51,15 +47,7 @@ What changed in each Orbit release. The same highlights show in the apps under *
     ticks those steps by itself. On the iPhone: a ring while Orbit is open, a clipboard when you tap Copy.
 - **The exact command to connect Claude Code.** Settings → AI agents shows the `claude mcp add` line for this
   computer, whichever way Orbit was installed.
-- **Settings: Simple and Advanced, on every device.** Settings opens in **Simple**: the settings someone needs
-  in their first week (name, look, pairing, each feature's switch, privacy mode, updates, the tour): 38 of 154 on
-  the PC (a Mac has fewer: the Windows-only ones don't show), 22 of 62 on Android. **Advanced** is everything,
-  as before. One switch at the top,
-  remembered on that device. Search still finds every setting and says when one is in Advanced; opening it, a
-  link to it or “N more in Advanced” at a section's end shows Advanced for that visit; anything that needs your
-  attention shows in both. On iPhone, Simple leaves out Home network, the Orbit ID and the list of what iPhone
-  can't do. Hiding a setting never changes it. Search also finds about 25 dictation and Ask Claude settings it
-  didn't list before.
+- **Settings search finds more.** About 25 dictation and Ask Claude settings it didn't list before.
 - **Plain sentences in Quick search and voice.** Type (Alt+Space) or say “set a timer for 25 minutes”, “lock my
   laptop”, “put the desk to sleep in half an hour” or “ring my phone”: Orbit shows what it understood as the top row
   before you press Enter. It works offline and only for what Quick search and voice commands already do; text it
@@ -215,7 +203,7 @@ What changed in each Orbit release. The same highlights show in the apps under *
   again of that recording with the same speech model goes on from there ("Continuing: 118 of 341 already read")
   and gives the same transcript as a run that never stopped; another model starts over. The kept part is deleted
   when the pass completes or the recording's sound is deleted.
-- **A Mac shows only what a Mac can do.** Settings, its search and the how-tos no longer show options that only
+- **A Mac shows only what a Mac can do.** Settings and its search no longer show options that only
   work on Windows (gaming mode's auto-detect, the status dots' pill, shortcut tiles, the island outline). Clipboard
   history says ⌘ K, and moving notes to Google Drive shows a Mac path.
 - **Claude reads your notes from WSL.** With Claude Code in WSL and Orbit Notes on a drive WSL doesn't mount (such

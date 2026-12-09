@@ -2,8 +2,8 @@
 import Foundation
 
 /// Features (docs/FEATURES.md): one switch per thing Orbit does on this iPhone, on the Features section at the top of
-/// Settings. The words are the dashboard's file agent/web/ui/src/lib/shared/features.json (bundled by project.yml, like
-/// howto.json); the iPhone reads the entries whose `on` lists "ios", with its `ios` words where it has them. Off: the
+/// Settings. The words are the dashboard's file agent/web/ui/src/lib/shared/features.json (bundled by project.yml); the
+/// iPhone reads the entries whose `on` lists "ios", with its `ios` words where it has them. Off: the
 /// feature does nothing and shows nothing; its settings are kept. Push already had a switch (PushCenter.on): its row
 /// is that switch. The others are new, here, per device and never synced; nothing stored = on.
 enum Features {

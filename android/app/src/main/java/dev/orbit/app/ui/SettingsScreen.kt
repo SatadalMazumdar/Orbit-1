@@ -68,9 +68,6 @@ import dev.orbit.app.BuildConfig
 import dev.orbit.app.R
 import dev.orbit.app.data.OrbitState
 import dev.orbit.app.data.SettingsData
-import dev.orbit.app.find.Locator
-import dev.orbit.app.medialink.PhonePhotos
-import dev.orbit.app.medialink.ScreenshotWatcher
 import dev.orbit.app.phonelink.PhoneTls
 import dev.orbit.shared.Device
 import dev.orbit.shared.Format
@@ -82,9 +79,8 @@ import java.time.Instant
  * Settings, the same layout as the desktop's narrow window (PR #3): a search field, then the categories in grouped
  * cards (icon, label, a current value, chevron). A category opens on its own page; Back returns to the list. Search:
  * every typed word must start a word of a setting's name or keywords ([SettingsCats.ITEMS]); a result opens its
- * category, scrolls to the row and tints it. [focus] (palette, deep links) opens a category once.
- * Simple / Advanced (SettingsView.kt): the switch on top picks the view this phone remembers; search always finds
- * everything, and a result or jump to a row only Advanced shows opens that category in Advanced for the visit.
+ * category, scrolls to the row and tints it. [focus] (palette, deep links) opens a category once. A page draws every
+ * setting it has; only a feature turned off hides some (SettingsRows.kt).
  * Features: each feature has a page (its switch, its line, then its settings: SettingsBlocks.kt), opened from its row
  * in Features, from search and from every old route into the sections its settings left.
  */
@@ -104,15 +100,7 @@ fun SettingsScreen(
     val list = rememberLazyListState()
     val toast by vm.toast.collectAsStateWithLifecycle()
     val reduced = Orbit.reducedMotion
-    val uiPrefs = remember { UiPrefs.get(context) }
-    val savedSimple by uiPrefs.settingsSimple.collectAsStateWithLifecycle()
-    // Advanced for this visit to a category: a search result or a jump to a row Simple hides. Ends with the category.
-    var visit by rememberSaveable { mutableStateOf(false) }
-    val simple = savedSimple && !visit
-    // How-tos (HowToCard.kt): howto.json's phone half, read once; the card is open on this category page only.
-    val howTos = remember { loadHowTos(context) }
-    var howOpen by rememberSaveable { mutableStateOf(false) }
-    // Features (FeaturesPage.kt): what is off hides its rows here, in both views, and in search.
+    // Features (FeaturesPage.kt): what is off hides its rows here and in search.
     val off = rememberFeaturesOff(settings)
     // One setter for the Features list and the pages, here so a setup it starts (a disclosure, Android's permission
     // prompt) outlives going from the list to the page.
@@ -121,32 +109,23 @@ fun SettingsScreen(
     // Where Back from a feature's page goes: Features when it was opened there, else where it came from.
     var back by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val open: (String, String?, Boolean) -> Unit = { id, row, advanced ->
+    val open: (String, String?) -> Unit = { id, row ->
         focusManager.clearFocus()
         if (id == SettingsCats.PERMS) onPermissions()
-        else if (id == SettingsCats.FEATURES) { visit = false; target = null; back = null; howOpen = false; cat = id }
+        else if (id == SettingsCats.FEATURES) { target = null; back = null; cat = id }
         // Turn Orbit off has no page: its result asks the question (or, while off, turns it on).
         else if (id == SettingsCats.ORBIT_OFF) { if (vm.orbitOff.value) vm.setOrbitOff(false) else onTurnOff() }
         else {
-            visit = advanced || SettingsCats.needsAdvanced(id, row)
             target = row?.let { SettingTarget(it, (target?.seq ?: 0) + 1) }
             back = if (cat == SettingsCats.FEATURES && SettingsCats.isPage(id)) SettingsCats.FEATURES else null
-            howOpen = false
             cat = id
         }
     }
-    val close = { cat = back; back = null; target = null; visit = false; howOpen = false }
-    // The switch: remembered on this phone; the same category stays open while it still has rows to show.
-    val pick: (Boolean) -> Unit = { want ->
-        uiPrefs.setSettingsSimple(want)
-        visit = false
-        if (want && cat != SettingsCats.FEATURES && cat?.let { SettingsCats.onlyAdvanced(it, off) } == true) close()
-    }
-    // A jump from elsewhere (the palette's keywords, Home's connection card) names a category, not its row: it opens
-    // in Advanced for the visit, so whatever led there is on the page.
+    val close = { cat = back; back = null; target = null }
+    // A jump from elsewhere (the palette's keywords, Home's connection card) names a category, and sometimes its row.
     LaunchedEffect(focus) {
         val f = focus ?: return@LaunchedEffect
-        SettingsCats.catOf(f)?.let { query = ""; open(it, SettingsCats.rowOf(f), true) }
+        SettingsCats.catOf(f)?.let { query = ""; open(it, SettingsCats.rowOf(f)) }
         onFocused()
     }
     // Registered after the app's own Back handler, so they win: Back closes the category, then clears the search.
@@ -167,31 +146,27 @@ fun SettingsScreen(
         ) { shown ->
             val k = SettingsCats.cat(shown)
             if (shown == SettingsCats.FEATURES) {
-                // Features: the same page in Simple and Advanced.
                 Column(Modifier.fillMaxSize()) {
                     ScreenHeader("Features", onBack = close)
                     Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp),
                     ) {
-                        FeaturesList(vm, settings, setFeature) { id -> open(SettingsCats.page(id), null, false) }
+                        FeaturesList(vm, settings, setFeature) { id -> open(SettingsCats.page(id), null) }
                         Spacer(Modifier.navigationBarsPadding())
                     }
                 }
             } else if (k == null) {
-                CategoryList(vm, settings, list, query, { query = it }, open, onBack, simple, pick, howTos, onTurnOff, off)
+                CategoryList(vm, settings, list, query, { query = it }, open, onBack, onTurnOff, off)
             } else {
-                // A category with nothing Simple (Connections) always draws as Advanced; a feature's page never does.
-                val pageSimple = simple && !SettingsCats.onlyAdvanced(k.id, off)
                 // A feature's page: while the feature is off, only its switch and one line.
                 val feature = SettingsCats.featureOf(k.id)
                 val featureOn = feature == null || feature !in off
                 // Anything to set besides the page's own switch (Clipboard sync has only its switch).
                 val anything = SettingsCats.ITEMS.any { it.cat == k.id && !SettingsCats.isSwitch(it) }
-                CompositionLocalProvider(LocalSettingTarget provides target, LocalSettingsView provides SettingsView(k.id, pageSimple, off)) {
+                CompositionLocalProvider(LocalSettingTarget provides target, LocalRowFilter provides RowFilter(k.id, off)) {
                 Column(Modifier.fillMaxSize()) {
                     ScreenHeader(k.label, onBack = close)
-                    if (featureOn && anything) SettingsViewSwitch(pageSimple, pick)
                     Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp),
@@ -201,15 +176,8 @@ fun SettingsScreen(
                             FeatureTop(feature, k, f?.line, featureOn) { setFeature(feature, it) }
                         }
                         if (featureOn) {
-                            // "How to": the settings this page shows now, each with what it does and one to try.
-                            val howRows = remember(k.id, pageSimple, howTos, off) { SettingsCats.howToRows(k.id, pageSimple, howTos, off) }
-                            if (howRows.isNotEmpty()) {
-                                HowToButton(howOpen) { howOpen = !howOpen }
-                                if (howOpen) HowToCard(howRows) { item -> target = SettingTarget(item.target, (target?.seq ?: 0) + 1) }
-                            }
                             CategoryPage(k.id, vm, state, settings, onShowSsid, onScan, onAdd, onRunSetup, onPermissions) { dialog = it }
                             if (feature != null && !anything && SettingsBlocks.of(k.id).isEmpty()) FeatureNote(FeatureText.NOTHING_TO_SET)
-                            if (pageSimple) MoreInAdvanced(SettingsCats.advancedCount(k.id, off)) { pick(false) }
                         } else FeatureNote(FeatureText.TURN_ON)
                         Spacer(Modifier.navigationBarsPadding())
                     }
@@ -231,7 +199,7 @@ fun SettingsScreen(
             val news = remember { Releases.upTo(loadReleases(context), appVersion(context)).take(1) }
             GuideDialog(news, { dialog = null }, onPermissions = { dialog = null; onPermissions() }, onPractice = { dialog = "practice" })
         }
-        "practice" -> PracticeDialog(onSettings = { id -> dialog = null; query = ""; open(id, null, true) }) { dialog = null }
+        "practice" -> PracticeDialog(onSettings = { id -> dialog = null; query = ""; open(id, null) }) { dialog = null }
         "name" -> TextDialog(
             "Phone name", "Name", settings.phoneName, "Save",
             onConfirm = { vm.setPhoneName(it); dialog = null }, onDismiss = { dialog = null },
@@ -250,8 +218,7 @@ fun SettingsScreen(
 @Composable
 private fun CategoryList(
     vm: MainViewModel, settings: SettingsData, list: LazyListState, query: String, onQuery: (String) -> Unit,
-    open: (String, String?, Boolean) -> Unit, onBack: () -> Unit, simple: Boolean, onPick: (Boolean) -> Unit,
-    howTos: Map<String, dev.orbit.shared.HowToText>, onTurnOff: () -> Unit, off: Set<String> = emptySet(),
+    open: (String, String?) -> Unit, onBack: () -> Unit, onTurnOff: () -> Unit, off: Set<String> = emptySet(),
 ) {
     val c = Orbit.colors
     val context = LocalContext.current
@@ -259,20 +226,16 @@ private fun CategoryList(
     val orbitOff by vm.orbitOff.collectAsStateWithLifecycle()
     val powerBusy by vm.powerBusy.collectAsStateWithLifecycle()
     val values = rememberCatValues(vm, settings)
-    // Search finds every setting; one only Advanced shows says so quietly and opens there.
-    val inAdvanced = "In Advanced" to c.faint
     // A setting of a feature turned off is still found: it says so and opens Features.
     val turnedOff = dev.orbit.shared.Features.TURNED_OFF to c.faint
     val featureOff = { i: dev.orbit.shared.SettingsSearch.Item -> !SettingsCats.itemOn(i, off) }
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenHeader("Settings", "Orbit ${remember { appVersion(context) }}", onBack = onBack)
-        SettingsViewSwitch(simple, onPick)
         SearchField(query, onQuery) {
             results.firstOrNull()?.let { (k, items) ->
                 val first = items.firstOrNull()
                 // A setting of a feature turned off opens its page, which shows the switch.
-                if (first != null && featureOff(first)) open(k.id, null, false)
-                else open(k.id, first?.target, if (first != null) !first.simple else SettingsCats.onlyAdvanced(k.id, off))
+                open(k.id, first?.takeUnless(featureOff)?.target)
             }
         }
         LazyColumn(
@@ -280,35 +243,34 @@ private fun CategoryList(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 48.dp),
         ) {
             if (query.isBlank()) {
-                // Turn Orbit off / on: the first thing here, in Simple and Advanced (not a feature, always there).
+                // Turn Orbit off / on: the first thing here (not a feature, always there).
                 item(key = "power") {
                     Column(Modifier.padding(top = 12.dp)) {
                         OrbitPowerPanel(orbitOff, powerBusy, onTurnOff, onTurnOn = { vm.setOrbitOff(false) }, Modifier)
                     }
                 }
-                // Features: right below, in Simple and Advanced (not a category: it has no settings of its own).
+                // Features: right below (not a category: it has no settings of its own).
                 item(key = "features") {
                     Column {
                         Spacer(Modifier.height(16.dp))
                         Panel {
                             val count = remember(off) { loadFeatures(context).count { it.id !in off } to loadFeatures(context).size }
                             CatRow("Features", R.drawable.ic_sparkles, "${count.first} of ${count.second} on" to c.muted) {
-                                open(SettingsCats.FEATURES, null, false)
+                                open(SettingsCats.FEATURES, null)
                             }
                         }
                     }
                 }
                 // The feature pages aren't listed here: Features lists them.
                 SettingsCats.GROUPS.filter { it != SettingsCats.PAGES }.forEach { g ->
-                    // Simple leaves out a category with nothing Simple, and a heading with no category left.
-                    val cats = SettingsCats.ALL.filter { it.id !in SettingsCats.TOP && it.group == g && SettingsCats.catShown(it.id, off) && (!simple || SettingsCats.hasSimple(it.id, off)) }
+                    val cats = SettingsCats.ALL.filter { it.id !in SettingsCats.TOP && it.group == g && SettingsCats.catShown(it.id, off) }
                     if (cats.isNotEmpty()) item(key = "group:$g") {
                         Column {
                             if (g.isEmpty() || g == "end") Spacer(Modifier.height(16.dp)) else SectionLabel(g)
                             Panel {
                                 cats.forEachIndexed { i, k ->
                                     if (i > 0) Divider()
-                                    CatRow(k.label, k.icon, values[k.id]) { open(k.id, null, false) }
+                                    CatRow(k.label, k.icon, values[k.id]) { open(k.id, null) }
                                 }
                             }
                         }
@@ -326,19 +288,17 @@ private fun CategoryList(
                         Panel {
                             if (items.isEmpty()) {
                                 if (!SettingsCats.catShown(k.id, off)) {
-                                    CatRow(k.label, k.icon, turnedOff) { open(if (SettingsCats.isPage(k.id)) k.id else SettingsCats.FEATURES, null, false) }
+                                    CatRow(k.label, k.icon, turnedOff) { open(if (SettingsCats.isPage(k.id)) k.id else SettingsCats.FEATURES, null) }
                                 } else {
-                                    val advanced = SettingsCats.onlyAdvanced(k.id, off)
-                                    CatRow(k.label, k.icon, if (advanced && simple) inAdvanced else values[k.id]) { open(k.id, null, advanced) }
+                                    CatRow(k.label, k.icon, values[k.id]) { open(k.id, null) }
                                 }
                             }
                             items.forEachIndexed { i, it ->
                                 if (i > 0) Divider()
-                                // The how line under each result (HowToCard.kt), in the small text style.
                                 // While Orbit is off, its row is found as what it does now.
                                 val label = if (it.id == "orbit-off" && orbitOff) "Turn Orbit on" else it.label
-                                if (featureOff(it)) CatRow(label, k.icon, turnedOff, howTos[it.id]?.how) { open(k.id, null, false) }
-                                else CatRow(label, k.icon, if (!it.simple && simple) inAdvanced else null, howTos[it.id]?.how) { open(k.id, it.target, !it.simple) }
+                                if (featureOff(it)) CatRow(label, k.icon, turnedOff) { open(k.id, null) }
+                                else CatRow(label, k.icon, null) { open(k.id, it.target) }
                             }
                         }
                     }
@@ -349,11 +309,11 @@ private fun CategoryList(
     }
 }
 
-/** A category (or search result) row: icon, label, [sub] (a result's how line), current value, chevron. */
+/** A category (or search result) row: icon, label, current value, chevron. */
 @Composable
-private fun CatRow(label: String, icon: Int, value: Pair<String, Color>?, sub: String? = null, onClick: () -> Unit) {
+private fun CatRow(label: String, icon: Int, value: Pair<String, Color>?, onClick: () -> Unit) {
     val c = Orbit.colors
-    SettingRow(label, sub, onClick, icon = icon, trailing = {
+    SettingRow(label, null, onClick, icon = icon, trailing = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             value?.let { (text, color) ->
                 Text(text, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -435,24 +395,18 @@ private fun BlockView(
             Panel {
                 SettingRow("Name", settings.phoneName, { dialog("name") }, icon = R.drawable.ic_phone,
                     trailing = { Glyph(R.drawable.ic_edit, c.muted, 16.dp) })
-                IndexedRow("Share battery and network") {
                 Divider()
                 SettingRow("Share battery and network", "Your other devices see this phone's battery and network",
                     { vm.setReportEnabled(!settings.reportEnabled) }) { OrbitSwitch(settings.reportEnabled, vm::setReportEnabled) }
-                }
-                IndexedRow("Show Wi-Fi name") {
                 Divider()
                 SettingRow("Show Wi-Fi name", "Shows which Wi-Fi this phone is on. Needs location access", { onShowSsid(!settings.showSsid) }) {
                     OrbitSwitch(settings.showSsid, onShowSsid)
                 }
-                }
             }
             SectionLabel("Background & battery")
             Panel { BackgroundPanel(vm, settings) }
-            IndexedRow("Widget devices") {
             SectionLabel("Widget devices")
             Panel { WidgetDevices(vm, state, settings) }
-            }
         }
         Block.LOOK -> {
             val prefs = remember { UiPrefs.get(context) }
@@ -464,11 +418,9 @@ private fun BlockView(
                         Box(Modifier.weight(1f)) { TextChip(label, selected = theme == tid) { prefs.setTheme(tid) } }
                     }
                 }
-                IndexedRow("Reduce motion") {
                 Divider()
                 SettingRow("Reduce motion", "Fades instead of moving animations. Also follows Android's Remove animations",
                     { prefs.setReduceMotion(!reduce) }) { OrbitSwitch(reduce) { prefs.setReduceMotion(it) } }
-                }
                 Divider()
                 HomeLookRow(prefs)
             }
@@ -481,10 +433,8 @@ private fun BlockView(
                     "Show this phone's code", if (PhoneTls.supported) "Pair your other phone with this one" else "Needs Android 10 or newer on both phones",
                     if (PhoneTls.supported) ({ dialog("pairphone") }) else null, icon = R.drawable.ic_qr, trailing = chevron,
                 )
-                IndexedRow("Add a device") {
                 Divider()
                 SettingRow("Add a device", "Bluetooth, a tag, or any device by its address", onAdd, icon = R.drawable.ic_plus, trailing = chevron)
-                }
             }
             Hint("On a PC: open Orbit → Pair a device, then scan its code here.")
         }
@@ -519,7 +469,7 @@ private fun BlockView(
                 }
             }
             PhoneLinkSection(vm, state, onScan) // PHONE-LINK 2–4
-            if (state.hiddenDevices.isNotEmpty() && settingShown("Hidden devices")) {
+            if (state.hiddenDevices.isNotEmpty()) {
                 SectionLabel("Hidden devices")
                 Panel {
                     state.hiddenDevices.forEachIndexed { i, d ->
@@ -551,24 +501,14 @@ private fun BlockView(
             // ---- end Smart triggers ----
         }
         Block.PC_MEDIA -> {
-            // Simple shows it too while a screenshot or photo choice still waits for its permission.
-            val tick = rememberResumeTick()
-            val waiting = remember(tick, settings.shotTargets, settings.photoPcs) {
-                (settings.shotTargets.isNotEmpty() && !ScreenshotWatcher.hasPermission(context)) ||
-                    (settings.photoPcs.isNotEmpty() && !PhonePhotos.hasPermission(context))
-            }
-            // Two pages share it: the screenshot rows' attention counts only where they are drawn.
-            val shotsHere = LocalSettingsView.current?.let { !SettingsCats.elsewhere(it.cat, "Send new screenshots to") } ?: true
-            IndexedRow("Send new screenshots to", "Receive screenshots", "Share photos with", "Always allowed", attention = waiting && shotsHere) {
+            IndexedRow("Send new screenshots to", "Receive screenshots", "Share photos with", "Always allowed") {
             PcMediaSection(settings) // PROTOCOL 29.5: screenshots, "Always allow"; each page draws its own rows
             }
         }
         Block.ALERTS -> Panel {
             AlertsPanel(vm, state, settings)
-            // Location matters here for left-behind alerts: Simple shows it while they are on without it.
-            val tick = rememberResumeTick()
-            val noLocation = remember(tick) { !Locator.hasPermission(context) }
-            IndexedRow("Location", attention = settings.leftBehindAll && noLocation) {
+            // Location: what left-behind alerts need.
+            IndexedRow("Location") {
             Divider()
             LocationPanel()
             }
@@ -588,10 +528,8 @@ private fun BlockView(
             } }
         }
         Block.ADB -> {
-            IndexedRow("Use this phone from your PC") {
             SectionLabel("Use this phone from your PC")
             Panel { AdbHelpPanel(state) }
-            }
         }
         Block.ABOUT -> {
             Panel {
@@ -602,22 +540,14 @@ private fun BlockView(
                 // Practice.kt: a few real things to try, each one put back after. An action, not a setting: not indexed.
                 SettingRow("Practice", "Get to know Orbit: a few real things to try, each one put back after", { dialog("practice") },
                     icon = R.drawable.tour_list_checks)
-                IndexedRow("All release notes") {
                 Divider()
                 SettingRow("All release notes", "Every version's changes", { dialog("whatsnew") }, icon = R.drawable.ic_orbit)
-                }
-                IndexedRow("Open-source licences") {
                 Divider()
                 SettingRow("Open-source licences", "Orbit's licence, its source code and third-party notices", { dialog("licences") }, icon = R.drawable.ic_file)
-                }
-                IndexedRow("Privacy") {
                 Divider()
                 SettingRow("Privacy", "What Orbit keeps, where, and what leaves your devices", { openPrivacy(context) }, icon = R.drawable.tour_shield)
-                }
-                IndexedRow("Run setup again") {
                 Divider()
                 SettingRow("Run setup again", "Go through welcome and pairing again", onRunSetup, icon = R.drawable.ic_restart)
-                }
             }
         }
     }

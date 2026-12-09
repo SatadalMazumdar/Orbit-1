@@ -32,14 +32,14 @@ import dev.orbit.app.data.SettingsData
 import dev.orbit.shared.Feature
 import dev.orbit.shared.Features
 
-// Settings → Features: one row per feature (icon, name, what you get, a switch, an arrow), the same in Simple and
-// Advanced. The row opens the feature's page (SettingsScreen): its switch, its line, and every setting whose index item
+// Settings → Features: one row per feature (icon, name, what you get, a switch, an arrow). The row opens the
+// feature's page (SettingsScreen): its switch, its line, and every setting whose index item
 // names it (SettingsBlocks.kt). A feature that was already a master switch reads and writes that switch, through the
 // flow it always had (a module's disclosure and permissions, the calendar's permission); the others are
 // FeatureSwitches. Off hides the feature's settings (its page shows only the switch), its Home blocks and its Quick
 // search results; its settings are kept for when it comes back.
 
-/** features.json's Android half, read once (an app asset, like howto.json). */
+/** features.json's Android half, read once (an app asset). */
 fun loadFeatures(context: Context): List<Feature> =
     Features.parse(runCatching { context.assets.open("features.json").bufferedReader().use { it.readText() } }.getOrNull(), Features.ANDROID)
 

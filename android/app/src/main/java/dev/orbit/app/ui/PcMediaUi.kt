@@ -216,9 +216,7 @@ fun PcMediaSection(settings: SettingsData) {
     val chosen = ShotTargets.resolve(settings.shotTargets, settings.agents.map { it.id }.toSet(), linked.phones.map { it.id }.toSet())
         .map { it.key }.toSet()
     val names = choices.filter { it.first in chosen }.map { it.second }
-    // Simple shows the screenshot rows too while a choice still waits for its permission (as the section did).
-    val waiting = (chosen.isNotEmpty() && !granted) || (settings.photoPcs.isNotEmpty() && !photosGranted)
-    val shots = settingShown("Send new screenshots to", attention = waiting)
+    val shots = settingShown("Send new screenshots to")
     Column {
         SectionLabel("PC media")
         Panel {
@@ -236,7 +234,7 @@ fun PcMediaSection(settings: SettingsData) {
             }
             Hint("Pick any number of PCs and phones. Screenshots older than a minute are never sent. If a PC has “Screenshots from phones” off, they arrive there as a normal file; a phone needs a PC both are paired with to carry the file.")
             }
-            IndexedRow("Receive screenshots", attention = waiting) {
+            IndexedRow("Receive screenshots") {
             if (shots) Divider()
             // PROTOCOL 31.1/31.4: screenshots a PC or phone sends here go to Pictures/Orbit; off → it hears "Off on <phone>".
             val receive = settings.receivePcShots
@@ -246,7 +244,7 @@ fun PcMediaSection(settings: SettingsData) {
                 OrbitSwitch(receive, setReceive)
             }
             }
-            if (settings.agents.isNotEmpty() && settingShown("Share photos with", attention = waiting)) {
+            if (settings.agents.isNotEmpty() && settingShown("Share photos with")) {
                 Divider()
                 val photoNames = settings.agents.filter { it.id in settings.photoPcs }.map { it.name }
                 SettingRow("Share photos with", if (photoNames.isEmpty()) "Off" else "${Photos.summary(photoNames)} · browse, save, ask to delete",

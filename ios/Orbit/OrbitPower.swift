@@ -167,7 +167,6 @@ enum FeatureSwitch {
 /// whose switch is the feature's and which takes the relay's address while it is off (that is how it turns on).
 struct FeaturePageView: View {
     let feature: Features.Feature
-    @ObservedObject var how: HowToState
     @ObservedObject private var push = PushCenter.shared
     @State private var tick = 0
 
@@ -189,7 +188,6 @@ struct FeaturePageView: View {
             }
         }
         .id(tick)
-        .environment(\.howTo, how)
         .navigationTitle(feature.name)
         .navigationBarTitleDisplayMode(.inline)
     }

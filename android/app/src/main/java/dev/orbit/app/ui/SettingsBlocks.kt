@@ -9,7 +9,7 @@ import dev.orbit.shared.Features
 // the rows indexed there: settingShown hides a row the index puts on another page (SettingsCats.elsewhere).
 // SettingsPagesTest fails when a setting is drawn outside its index item's page, on two pages, or nowhere.
 
-/** One block; [ids] = the index items whose rows it can draw (before [SettingsCats.elsewhere] and Simple hide some). */
+/** One block; [ids] = the index items whose rows it can draw (before [SettingsCats.elsewhere] hides some). */
 enum class Block(vararg ids: String) {
     GENERAL("name", "report", "wifi-name", "background", "battery-opt", "post-notifs", "widget"),
     LOOK("theme", "reduce-motion", "home-look"),

@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Settings' Simple and Advanced views (lib/simpleview.ts): the index's simple flag drives both what the page hides
-// and what search calls "Advanced"; every row on the page has an index entry; deep links land; warnings show.
+// Which rows a Settings page shows (lib/pagerows.ts) and where each setting lives (lib/settings.ts): every row on the
+// page has an index entry and every entry a row; a feature that is off hides its rows; each setting is on one page;
+// deep links land.
 import { describe, expect, test } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ANCHOR_CAT, ANCHOR_FEAT, CATS, PARTS, WIN_ONLY, catOff, featureAnchors, featurePage, heirs, hereOf, homeOf, itemOff, movedAnchors, offAnchors, pageFeature, pageParts, placeOf,
-  searchPages, searchSettings, sectionGone, sectionPage, settingsItems, stayItems, type SettingsHost, type SettingsItem } from '../src/lib/settings';
+  searchPages, searchSettings, sectionGone, sectionPage, settingsItems, type SettingsHost, type SettingsItem } from '../src/lib/settings';
 import { FEATURES, FEATURE_ICON, FEATURE_UI, featuresHere } from '../src/lib/features';
 import { FIX } from '../src/lib/drill';
-import { FIRST, HIDE, applyView, inAdvanced, landsInAdvanced, simpleAnchors, simpleCat, viewOf, VIEW_PREF, type ViewEl } from '../src/lib/simpleview';
+import { FIRST, HIDE, markRows, type RowEl } from '../src/lib/pagerows';
 import { CLAUDE_KEY_ACTIONS } from '../src/lib/claudekeys';
 import { DICT_ROLES } from '../src/lib/dictate';
 
@@ -59,62 +60,22 @@ describe('one index, no second list', () => {
     const bad = [...ids].filter(([id]) => !anchors.has(id) && !CATS.some((c) => c.id === id) && !(id in ANCHOR_CAT)).map(([id, f]) => `${f}: s-${id}`);
     expect(bad).toEqual([]);
   });
-  test('every anchor in the index is rendered, Simple or not', () => {
+  test('every anchor in the index is rendered', () => {
     expect([...anchors].filter((a) => !ids.has(a!))).toEqual([]);
   });
-  test('the flag is on whole rows only: one anchor, one answer', () => {
-    for (const a of anchors) expect(new Set(win.filter((i) => i.anchor === a).map((i) => !!i.simple)).size, a).toBe(1);
-  });
-  test('the same rows are Simple on Windows and on the Mac, less what a Mac doesn’t have', () => {
-    expect([...simpleAnchors(mac)]).toEqual([...simpleAnchors(win)].filter((a) => !WIN_ONLY.has(a)));
+  test('a Mac’s index is Windows’ less what a Mac doesn’t have', () => {
+    expect(mac.map((i) => i.anchor)).toEqual(win.filter((i) => !i.anchor || !WIN_ONLY.has(i.anchor)).map((i) => i.anchor));
     expect(mac.filter((i) => i.anchor && WIN_ONLY.has(i.anchor))).toEqual([]);
     expect([...WIN_ONLY].filter((a) => !win.some((i) => i.anchor === a))).toEqual([]);
   });
 });
 
-// What is Simple, per section (Simple / all). A change here is a product decision: update docs/FEATURES.md with it.
-describe('what is Simple', () => {
-  const per = (items: SettingsItem[]) => Object.fromEntries(CATS.map((c) => {
-    const a = [...new Set(items.filter((i) => i.cat === c.id && i.anchor).map((i) => i.anchor))];
-    return [c.id, `${a.filter((x) => simpleAnchors(items).has(x!)).length}/${a.length}`];
-  }));
-  test('counts per section', () => {
-    expect(per(win)).toEqual({
-      features: '27/27', general: '4/5', look: '2/2', privacy: '2/4', lock: '1/1', perms: '2/2', pair: '1/3', paired: '1/2', screen: '1/3',
-      modules: '3/8', focus: '1/2', island: '3/18', sync: '0/3', leave: '0/3', clips: '3/5', notes: '1/3', ai: '2/15',
-      conn: '0/7', integrations: '8/58', extensions: '0/1', labs: '0/1', about: '3/7',
-    });
-  });
-  test('about 35 rows in all, and each big feature can still be turned on', () => {
-    // the Features page is Simple and apart: a row per feature, which is how a feature comes back
-    expect(simpleAnchors(win.filter((i) => i.cat !== 'features')).size).toBeLessThanOrEqual(40);
-    for (const f of featuresHere('windows')) expect(simpleAnchors(win).has(`feature-${f.id}`), f.id).toBe(true);
-    for (const f of featuresHere('darwin')) expect(simpleAnchors(mac).has(`feature-${f.id}`), f.id).toBe(true);
-    for (const a of ['m-calls', 'm-notifs', 'screen-view', 'i-media', 'clip-history', 'pcshots', 'shots', 'voice', 'voice-dictate', 'voice-record-on', 'n-ai', 'privacy-mode', 'pause', 'lock', 'pair', 'version', 'guide', 'setup'])
-      expect(simpleAnchors(win).has(a), a).toBe(true);
-  });
-  test('expert rows stay in Advanced', () => {
-    for (const a of ['voice-model', 'voice-claude-model', 'voice-claude-where', 'voice-claude-distro', 'c-ts', 'c-lan', 'c-trust', 'screen-admin',
-      'i-colour', 'i-batt', 'i-timer', 'n-link', 'n-remote', 'extensions', 'labs-iospush', 'log', 'popups-apps', 'f-apps', 'quick-opens'])
-      expect(simpleAnchors(win).has(a), a).toBe(false);
-  });
-  test('the Advanced sections are not in Simple', () => {
-    expect(CATS.filter((c) => !simpleCat(c.id, win)).map((c) => c.id)).toEqual(['sync', 'leave', 'conn', 'extensions', 'labs']);
-  });
-});
-
 describe('search', () => {
-  const marks = (q: string) => searchSettings(q, win).flatMap((h) => h.items.map((i) => `${i.anchor || i.cat}${inAdvanced(i, win) ? ' (Advanced)' : ''}`));
-  test('searches everything and says which results are in Advanced', () => {
-    expect(marks('tailscale')).toEqual(['agents (Advanced)', 'n-remote (Advanced)', 'c-ts (Advanced)']);
+  const marks = (q: string) => searchSettings(q, win).flatMap((h) => h.items.map((i) => i.anchor || i.cat));
+  test('searches every setting', () => {
+    expect(marks('tailscale')).toEqual(['agents', 'n-remote', 'c-ts']);
     expect(marks('dark')).toEqual(['theme']);
-    expect(marks('dictation')).toEqual(expect.arrayContaining(['voice-dictate', 'voice-dictate-hold', 'voice-dictate-toggle (Advanced)', 'voice-dictate-clean (Advanced)']));
-  });
-  test('the mark is the flag', () => {
-    for (const i of win) expect(inAdvanced(i, win), i.label).toBe(i.anchor ? !i.simple : !simpleCat(i.cat, win));
-  });
-  test('opening a result in Advanced opens Advanced', () => {
-    for (const i of win) if (i.anchor) expect(landsInAdvanced(i.anchor, win), i.anchor).toBe(inAdvanced(i, win));
+    expect(marks('dictation')).toEqual(expect.arrayContaining(['voice-dictate', 'voice-dictate-hold', 'voice-dictate-toggle', 'voice-dictate-clean']));
   });
 });
 
@@ -139,10 +100,10 @@ describe('deep links land', () => {
   });
   // Where each lands now that a feature's settings are on its page (lib/settings.ts placeOf): an old section that's
   // gone opens the feature page that took its rows, or the Features list when they went to several.
-  test('each opens where its setting is now, in Advanced when Simple would hide it', () => {
-    const lands = Object.fromEntries(callers().map((to) => [to, `${placeOf(to, win, here).page}${landsInAdvanced(to, win) ? ' (Advanced)' : ''}`]));
+  test('each opens where its setting is now', () => {
+    const lands = Object.fromEntries(callers().map((to) => [to, placeOf(to, win, here).page]));
     expect(lands).toEqual({
-      extensions: 'feature:extensions (Advanced)', features: 'features', island: 'feature:island', lock: 'lock', modules: 'features', 'n-gaming-auto': 'feature:agents (Advanced)', pair: 'pair',
+      extensions: 'feature:extensions', features: 'features', island: 'feature:island', lock: 'lock', modules: 'features', 'n-gaming-auto': 'feature:agents', pair: 'pair',
       paired: 'paired', pause: 'privacy', perms: 'perms', privacy: 'privacy', 'screen-view': 'feature:screen', 'voice-claude': 'feature:claude',
     });
   });
@@ -155,37 +116,28 @@ describe('deep links land', () => {
     for (const [f, u] of Object.entries(FEATURE_UI)) if (u.setup) expect(at(u.setup), f).toBe(`feature:${f}#${u.setup}`);
   });
   test('the other links and old aliases', () => {
-    expect(landsInAdvanced('pc', win)).toBe(false);
-    expect(landsInAdvanced('dev', win)).toBe(false); // its section has Simple rows: the row check in Settings switches
-    expect(landsInAdvanced('conn', win)).toBe(true);
-    expect(landsInAdvanced('c-full', win)).toBe(true);
-    expect(landsInAdvanced('popups', win)).toBe(true);
-    expect(landsInAdvanced('', win)).toBe(false);
-    expect(landsInAdvanced('nope', win)).toBe(false);
+    const at = (to: string) => { const p = placeOf(to, win, here); return `${p.page}#${p.anchor}`; };
+    expect(['pc', 'dev', 'conn', 'c-full', 'popups', '', 'nope'].map(at)).toEqual([
+      'general#pc', 'feature:downloads#dev-downloads', 'conn#', 'conn#c-full', 'feature:notifications#popups', '#', '#',
+    ]);
   });
 });
 
-describe('the choice', () => {
-  test('Simple unless Advanced was chosen', () => {
-    expect(viewOf(undefined)).toBe('simple');
-    expect(viewOf('simple')).toBe('simple');
-    expect(viewOf('advanced')).toBe('advanced');
-    expect(viewOf('ADVANCED')).toBe('simple');
-  });
-  test('remembered on this device, in the screen preferences', async () => {
-    const store = new Map<string, string>();
+// Simple and Advanced are gone: the choice an earlier build stored on this device is dropped, and gone at the next save.
+describe('an earlier build’s view choice', () => {
+  test('is not kept', async () => {
+    const store = new Map<string, string>([['orbit.prefs', JSON.stringify({ settingsView: 'advanced', other: 1 })]]);
     (globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
     const prefs = await import('../src/lib/prefs');
-    expect(viewOf(prefs.pref(VIEW_PREF, 'simple'))).toBe('simple');
-    prefs.setPref(VIEW_PREF, 'advanced');
-    expect(JSON.parse(store.get(prefs.K.prefs)!)[VIEW_PREF]).toBe('advanced');
-    expect(viewOf(prefs.pref(VIEW_PREF, 'simple'))).toBe('advanced');
+    expect(prefs.pref('settingsView', 'none')).toBe('none');
+    prefs.setPref('other', 2);
+    expect(JSON.parse(store.get(prefs.K.prefs)!)).toEqual({ other: 2 });
     delete (globalThis as any).localStorage;
   });
 });
 
-// A small stand-in for the DOM: enough for applyView.
-class El implements ViewEl {
+// A small stand-in for the DOM: enough for markRows.
+class El implements RowEl {
   attrs = new Map<string, string>();
   children: El[];
   classList: { contains(c: string): boolean };
@@ -205,74 +157,50 @@ const h3 = (id = '') => new El('H3', id ? `s-${id}` : '', 'label');
 const group = (kids: El[], id = '') => new El('DIV', id ? `s-${id}` : '', 'group', kids);
 const page = (kids: El[]) => new El('DIV', '', 'pb', kids);
 
-describe('the page follows the flag', () => {
+describe('the page marks its rows', () => {
   test('rows hide by their anchor; rows without one go with the row or heading before them', () => {
     const detail = row(), intro = row(), sub = row();
     const p = page([
       group([row('on'), detail, row('off'), sub]),
       h3('head'), group([intro, row('on2')]),
     ]);
-    const r = applyView(p, new Set(['on', 'on2']));
+    markRows(p, new Set(['off', 'head']));
     expect([detail.hidden, sub.hidden, intro.hidden]).toEqual([false, true, true]);
-    expect([...r.hidden].sort()).toEqual(['head', 'off']);
-    expect(r.shown).toBe(3);
   });
   test('a group with nothing showing hides, and its heading with it; a heading without an id starts afresh', () => {
     const g = group([row('a'), row('b')]), head = h3('sec'), plain = h3(), g2 = group([row()]);
     const p = page([group([row('keep')]), head, g, plain, g2]);
-    applyView(p, new Set(['keep']));
+    markRows(p, new Set(['a', 'b', 'sec']));
     expect([g.hidden, head.hidden]).toEqual([true, true]);
-    expect([plain.hidden, g2.hidden]).toEqual([false, false]); // a row of no anchor always shows
+    expect([plain.hidden, g2.hidden]).toEqual([false, false]); // a row of no anchor shows
   });
   test('a group with an id owns its rows', () => {
     const inner = row(), g = group([inner], 'drive');
-    applyView(page([group([row('dir')]), h3(), g]), new Set(['dir']));
+    markRows(page([group([row('dir')]), h3(), g]), new Set(['drive']));
     expect([inner.hidden, g.hidden]).toEqual([true, true]);
-    applyView(page([group([row('dir')]), h3(), g]), new Set(['dir', 'drive']));
+    markRows(page([group([row('dir')]), h3(), g]), new Set(['dir']));
     expect([inner.hidden, g.hidden]).toEqual([false, false]);
   });
-  test('Advanced hides nothing; switching back and forth leaves no marks', () => {
+  test('nothing to hide leaves no marks, also after a page that hid some', () => {
     const a = row('a'), b = row('b'), p = page([group([a, b])]);
-    applyView(p, new Set(['a']));
+    markRows(p, new Set(['b']));
     expect(b.hidden).toBe(true);
-    const r = applyView(p, null);
-    expect([a.hidden, b.hidden, r.hidden.size, a.hasAttribute(FIRST)]).toEqual([false, false, 0, false]);
+    markRows(p);
+    expect([a.hidden, b.hidden, a.hasAttribute(FIRST)]).toEqual([false, false, false]);
   });
   test('the first row showing in a group is marked, so it draws no line above it', () => {
     const a = row('a'), b = row('b'), c = row('c');
-    applyView(page([group([a, b, c])]), new Set(['b', 'c']));
+    markRows(page([group([a, b, c])]), new Set(['a']));
     expect([a.hasAttribute(FIRST), b.hasAttribute(FIRST), c.hasAttribute(FIRST)]).toEqual([false, true, false]);
   });
-  test('a section with nothing Simple keeps its intro and counts every hidden row', () => {
+  test('a section’s intro line shows even when every row hides', () => {
     const intro = new El('P', '', 'hint lead');
-    const r = applyView(page([intro, group([row('x'), row('y')]), h3('z'), group([row()])]), new Set());
+    markRows(page([intro, group([row('x'), row('y')]), h3('z'), group([row()])]), new Set(['x', 'y', 'z']));
     expect(intro.hidden).toBe(false);
-    expect([...r.hidden].sort()).toEqual(['x', 'y', 'z']);
-    expect(r.shown).toBe(0);
   });
 });
 
-describe('warnings show in Simple', () => {
-  test('an error, an alert, a warning or data-attention brings its row into Simple', () => {
-    for (const bad of [new El('SMALL', '', 'err'), new El('SMALL', '', '', [], { role: 'alert' }), new El('DIV', '', 'warn'), new El('SMALL', '', '', [], { 'data-attention': '' })]) {
-      const r1 = row('quiet'), r2 = row('loud', [new El('SPAN', '', 'grow', [bad])]);
-      applyView(page([group([row('simple'), r1, r2])]), new Set(['simple']));
-      expect([r1.hidden, r2.hidden]).toEqual([true, false]);
-    }
-  });
-  test('a warning after its row brings the row along', () => {
-    const r = row('mcp'), warn = new El('DIV', '', 'warn', [], { role: 'note' });
-    applyView(page([group([row('simple'), r, warn])]), new Set(['simple']));
-    expect([r.hidden, warn.hidden]).toEqual([false, false]);
-  });
-  test('the rows that carry a warning mark it in the page', () => {
-    const files = Object.fromEntries(renderTree().map((f) => [f.split('/src/')[1], readFileSync(f, 'utf8')]));
-    expect(files['components/AgentSettings.svelte']).toMatch(/id="s-n-link" data-attention=\{agentLink\.v\.pending/); // an agent asks to connect
-    expect(files['components/VoiceSettings.svelte']).toMatch(/<small data-attention>\{v\.claude\.wsl\.notes\}/); // Claude can't read Orbit Notes
-  });
-});
-
-// Settings → Features (lib/features.ts): a feature that is off hides its rows in both views, by the index's feat.
+// Settings → Features (lib/features.ts): a feature that is off hides its rows, by the index's feat.
 describe('features turned off', () => {
   const ids = new Set(FEATURES.map((f) => f.id));
   test('every feat in the index is a feature, and the Features page rows have none', () => {
@@ -289,26 +217,21 @@ describe('features turned off', () => {
       expect(rows.every((i) => !!i.anchor), f.id).toBe(true);
     }
   });
-  test('the rows of a feature that is off hide in Simple and in Advanced, and don’t count as more in Advanced', () => {
+  test('the rows of a feature that is off hide', () => {
     const a = row('voice'), b = row('voice-mic'), c = row('theme'), d = row('extra');
     const p = page([group([a, b, c, d])]);
-    const off = new Set(['voice', 'voice-mic']);
-    let r = applyView(p, null, off);
+    markRows(p, new Set(['voice', 'voice-mic']));
     expect([a.hidden, b.hidden, c.hidden, d.hidden]).toEqual([true, true, false, false]);
-    expect([...r.hidden]).toEqual([]);
     expect(c.hasAttribute(FIRST)).toBe(true);
-    r = applyView(p, new Set(['voice', 'theme']), off);
-    expect([a.hidden, b.hidden, c.hidden, d.hidden]).toEqual([true, true, false, true]);
-    expect([...r.hidden]).toEqual(['extra']);
   });
-  test('off wins over a warning', () => {
-    const a = row('voice', [], { role: 'alert' });
-    applyView(page([group([a])]), null, new Set(['voice']));
+  test('a row of a feature that is off hides, also with an alert in it', () => {
+    const a = row('voice', [new El('SMALL', '', 'err', [], { role: 'alert' })]);
+    markRows(page([group([a])]), new Set(['voice']));
     expect(a.hidden).toBe(true);
   });
   test('nothing off, nothing changes', () => {
     const a = row('voice'), b = row('theme');
-    applyView(page([group([a, b])]), null);
+    markRows(page([group([a, b])]));
     expect([a.hidden, b.hidden, a.hasAttribute(FIRST)]).toEqual([false, false, false]);
   });
   test('offAnchors, itemOff and catOff read the index', () => {
@@ -330,11 +253,11 @@ describe('features turned off', () => {
     expect(hits.map((i) => i.anchor)).toEqual(['i-share']);
     expect(hits.map((i) => itemOff(i, off))).toEqual([true]);
   });
-  test('search finds the Features page, in Simple', () => {
+  test('search finds the Features page', () => {
     for (const q of ['features', 'turn off features', 'enable', 'disable']) {
       const hit = searchSettings(q, win)[0];
       expect(hit?.cat.id, q).toBe('features');
-      expect(hit.items.some((i) => i.label === 'Turn features on or off' && !inAdvanced(i, win)), q).toBe(true);
+      expect(hit.items.some((i) => i.label === 'Turn features on or off'), q).toBe(true);
     }
     expect(searchSettings('downloads watcher', win)[0].items.map((i) => i.anchor)).toContain('feature-downloads');
   });
@@ -346,7 +269,7 @@ describe('features turned off', () => {
 
 // ---- feature pages (Settings → Features → a feature): every setting whose index item names a feature is on that
 // feature's page and nowhere else (lib/settings.ts homeOf, PARTS, pageParts, placeOf; Settings.svelte renders them;
-// lib/simpleview.ts applyView keep hides the other rows of the parts a page shares).
+// lib/pagerows.ts markRows keep hides the other rows of the parts a page shares).
 
 // The ids each part renders, read from the sources: a snippet of Settings.svelte (with the snippets it renders and the
 // components in it), or a component with the components it imports.
@@ -461,11 +384,6 @@ describe.each([['Windows', WIN, win], ['Mac', MAC, mac], ['Linux', LINUX, linux]
     }
     for (const f of FEATURES) expect(placeOf(featurePage(f.id), items, here).page, f.id).toBe(here.has(f.id) ? featurePage(f.id) : 'features');
   });
-  test('the same settings are Simple, now grouped by page', () => {
-    const simpleOn = (pg: string) => shows(pg).filter((a) => items.some((i) => i.anchor === a && i.simple));
-    const total = pages.reduce((n, pg) => n + simpleOn(pg).length, 0);
-    expect(total).toBe(anchorsOf(items.filter((i) => i.simple && i.cat !== 'features')).length);
-  });
 });
 
 // One switch per page: a feature whose switch is an existing setting (server/features.go get/set, or the shell's quick
@@ -530,32 +448,29 @@ describe('feature pages: what moved (Windows)', () => {
     expect(heirs('integrations', win, here)).toEqual(['quick-search', 'voice', 'claude', 'dictation', 'meetings', 'downloads'].filter((f) => win.some((i) => i.cat === 'integrations' && i.feat === f)));
   });
   test('the sections that stay keep only rows of no feature', () => {
-    const left = Object.fromEntries(CATS.filter((c) => c.id !== 'features' && !sectionGone(c.id, win, here)).map((c) => [c.id, stayItems(win, here).filter((i) => i.cat === c.id && i.anchor).map((i) => i.anchor).join(' ')]));
+    const stay = win.filter((i) => homeOf(i, here) === i.cat);
+    const left = Object.fromEntries(CATS.filter((c) => c.id !== 'features' && !sectionGone(c.id, win, here)).map((c) => [c.id, stay.filter((i) => i.cat === c.id && i.anchor).map((i) => i.anchor).join(' ')]));
     expect(left).toEqual({
       general: 'name type login', look: 'theme colour', privacy: 'privacy-mode privacy-auto pause', lock: 'lock', perms: 'perms-os perms-devices',
       pair: 'pair agents agents-lan', paired: 'paired paired hidden', conn: 'c-ts c-lan c-auto c-full c-trust c-nets',
       about: 'version guide setup keys log licences privacy-page',
     });
   });
-  test('Simple per page (Simple / all): the same totals as per section, regrouped', () => {
-    const per = (pg: string) => {
-      const f = pageFeature(pg);
-      const a = anchorsOf(win.filter((i) => (f ? i.feat === f : homeOf(i, here) === pg)));
-      return `${a.filter((x) => win.some((i) => i.anchor === x && i.simple)).length}/${a.length}`;
-    };
+  // How many settings each page shows (Windows). A change here is a product decision: update docs/FEATURES.md with it.
+  test('settings per page: the same total as per section, regrouped', () => {
+    const per = (pg: string) => { const f = pageFeature(pg); return anchorsOf(win.filter((i) => (f ? i.feat === f : homeOf(i, here) === pg))).length; };
     const pages = [...CATS.map((c) => c.id).filter((c) => !sectionGone(c, win, here)), ...featuresHere('windows').map((f) => featurePage(f.id))];
     const counts = Object.fromEntries(pages.map((pg) => [pg, per(pg)]));
     expect(counts).toEqual({
-      features: '27/27', general: '3/3', look: '2/2', privacy: '2/3', lock: '1/1', perms: '2/2', pair: '1/3', paired: '1/2', conn: '0/6', about: '3/7',
-      'feature:calls': '1/1', 'feature:notifications': '2/7', 'feature:remote': '0/1', 'feature:screen': '1/2', 'feature:phone-screen': '0/1',
-      'feature:clipboard': '0/1', 'feature:clip-history': '1/1', 'feature:screenshots': '1/1', 'feature:pc-shots': '1/1', 'feature:files': '0/0', 'feature:find': '0/0',
-      'feature:island': '3/17', 'feature:alerts': '0/1', 'feature:focus': '1/2', 'feature:sync': '0/2', 'feature:automation': '0/1', 'feature:leave': '0/3',
-      'feature:calendar': '0/2', 'feature:notes': '1/3', 'feature:voice': '2/10', 'feature:dictation': '2/8', 'feature:meetings': '3/18', 'feature:claude': '1/21',
-      'feature:agents': '2/16', 'feature:quick-search': '1/2', 'feature:extensions': '0/1', 'feature:downloads': '0/1',
+      features: 27, general: 3, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 6, about: 7,
+      'feature:calls': 1, 'feature:notifications': 7, 'feature:remote': 1, 'feature:screen': 2, 'feature:phone-screen': 1,
+      'feature:clipboard': 1, 'feature:clip-history': 1, 'feature:screenshots': 1, 'feature:pc-shots': 1, 'feature:files': 0, 'feature:find': 0,
+      'feature:island': 17, 'feature:alerts': 1, 'feature:focus': 2, 'feature:sync': 2, 'feature:automation': 1, 'feature:leave': 3,
+      'feature:calendar': 2, 'feature:notes': 3, 'feature:voice': 10, 'feature:dictation': 8, 'feature:meetings': 18, 'feature:claude': 21,
+      'feature:agents': 16, 'feature:quick-search': 2, 'feature:extensions': 1, 'feature:downloads': 1,
     });
-    const sum = (xs: string[], i: number) => xs.reduce((n, s) => n + Number(s.split('/')[i]), 0);
-    const bySection = CATS.map((c) => { const a = anchorsOf(win.filter((i) => i.cat === c.id)); return `${a.filter((x) => win.some((i) => i.anchor === x && i.simple)).length}/${a.length}`; });
-    expect([sum(Object.values(counts), 0), sum(Object.values(counts), 1)]).toEqual([sum(bySection, 0), sum(bySection, 1)]);
+    const sum = (xs: number[]) => xs.reduce((n, x) => n + x, 0);
+    expect(sum(Object.values(counts))).toBe(sum(CATS.map((c) => anchorsOf(win.filter((i) => i.cat === c.id)).length)));
   });
   test('a feature’s page puts the section with most of its rows first', () => {
     expect(pageParts('feature:island', win, here)).toEqual(['island', 'islandShare']);
@@ -594,52 +509,42 @@ describe('feature pages: what moved (Windows)', () => {
 });
 
 describe('feature pages: the page keeps its own rows', () => {
-  test('rows of other anchors hide and don’t count as more in Advanced', () => {
+  test('rows of other anchors hide', () => {
     const a = row('mine'), b = row('theirs'), c = row('mine2');
-    const r = applyView(page([group([a, b, c])]), new Set(['mine']), new Set(), new Set(['mine', 'mine2']));
-    expect([a.hidden, b.hidden, c.hidden]).toEqual([false, true, true]);
-    expect([...r.hidden]).toEqual(['mine2']);
+    markRows(page([group([a, b, c])]), new Set(), new Set(['mine', 'mine2']));
+    expect([a.hidden, b.hidden, c.hidden]).toEqual([false, true, false]);
   });
   test('a line of no anchor goes with the next anchor (an intro), else the last one', () => {
     const intro = new El('P', '', 'hint lead'), g = group([row('screen-view'), row('screen-admin')]);
-    applyView(page([intro, g]), null, new Set(), new Set(['screen-view']));
+    markRows(page([intro, g]), new Set(), new Set(['screen-view']));
     expect(intro.hidden).toBe(false);
-    applyView(page([intro, g]), null, new Set(), new Set(['phone-apps']));
+    markRows(page([intro, g]), new Set(), new Set(['phone-apps']));
     expect([intro.hidden, g.hidden]).toEqual([true, true]);
     const loading = new El('P', '', 'hint'); // nothing of any anchor yet: a page's own loading line shows
-    applyView(page([loading]), null, new Set(), new Set(['leave-try']));
+    markRows(page([loading]), new Set(), new Set(['leave-try']));
     expect(loading.hidden).toBe(false);
-  });
-  test('in Simple, a line of no anchor still shows as it did in its section', () => {
-    const intro = new El('P', '', 'hint lead');
-    applyView(page([intro, group([row('f-calls'), row('f-apps')])]), new Set(['f-calls']), new Set(), new Set(['f-calls', 'f-apps']));
-    expect(intro.hidden).toBe(false);
   });
   test('the heading of another feature’s rows hides with them, even over a row of this one', () => {
     const head = h3('voice'), lang = row('voice-language'), mic = row('voice-mic');
-    applyView(page([head, group([mic, lang])]), null, new Set(['voice', 'voice-mic']), new Set(['voice-language']));
+    markRows(page([head, group([mic, lang])]), new Set(['voice', 'voice-mic']), new Set(['voice-language']));
     expect([head.hidden, mic.hidden, lang.hidden]).toEqual([true, true, false]);
   });
   test('a section hides the rows that moved, and a heading left with nothing', () => {
     const head = h3(), share = row('i-share'), mode = row('privacy-mode');
-    const r = applyView(page([group([mode]), head, group([share])]), null, new Set(['i-share']));
-    expect([mode.hidden, head.hidden, share.hidden, r.hidden.size]).toEqual([false, true, true, 0]);
+    markRows(page([group([mode]), head, group([share])]), new Set(['i-share']));
+    expect([mode.hidden, head.hidden, share.hidden]).toEqual([false, true, true]);
   });
   test('a heading that only repeats the page’s name hides; what it heads still belongs to it', () => {
     const named = (t: string, id = '', attrs: Record<string, string> = {}) => Object.assign(new El('H3', id ? `s-${id}` : '', 'label', [], attrs), { textContent: t });
     const head = named(' Meetings '), r1 = row('voice-meeting'), other = named('Recording'), r2 = row('voice-record');
-    const r = applyView(page([head, group([r1]), other, group([r2])]), new Set(['voice-meeting']), new Set(), new Set(['voice-meeting', 'voice-record']), 'Meetings');
-    expect([head.hidden, r1.hidden, other.hidden, r2.hidden]).toEqual([true, false, true, true]);
-    expect([...r.hidden]).toEqual(['voice-record']); // the title heading isn't "more in Advanced"
-    applyView(page([head, group([r1])]), null, new Set(), null, ''); // no title (a section): it shows
+    markRows(page([head, group([r1]), other, group([r2])]), new Set(), new Set(['voice-meeting', 'voice-record']), 'Meetings');
+    expect([head.hidden, r1.hidden, other.hidden, r2.hidden]).toEqual([true, false, false, false]);
+    markRows(page([head, group([r1])]), new Set(), null, ''); // no title (a section): it shows
     expect(head.hidden).toBe(false);
   });
   test('data-anchor: what follows a row that moved to the page’s top switch stays that row’s', () => {
     const head = new El('H3', '', 'label', [], { 'data-anchor': 'shots' }), copy = row(), save = row(), pc = row('pcshots');
-    applyView(page([group([pc]), head, group([copy, save])]), null, new Set(), new Set(['shots']));
+    markRows(page([group([pc]), head, group([copy, save])]), new Set(), new Set(['shots']));
     expect([pc.hidden, copy.hidden, save.hidden]).toEqual([true, false, false]);
-    const extra = row('', [], { 'data-anchor': 'i-media' }), hide = row('i-hide'); // Simple: the master's lines go with its flag
-    applyView(page([group([extra, hide])]), new Set(['i-media']), new Set(), new Set(['i-media', 'i-hide']));
-    expect([extra.hidden, hide.hidden]).toEqual([false, true]);
   });
 });

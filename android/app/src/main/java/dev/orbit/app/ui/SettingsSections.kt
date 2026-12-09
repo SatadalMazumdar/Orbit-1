@@ -45,7 +45,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.orbit.app.R
 import dev.orbit.app.data.OrbitState
 import dev.orbit.app.data.SettingsData
-import dev.orbit.app.find.LeftBehindHealth
 import dev.orbit.app.find.Locator
 import dev.orbit.app.lock.AppLock
 import dev.orbit.app.notify.Notifier
@@ -86,15 +85,11 @@ fun BackgroundPanel(vm: MainViewModel, settings: SettingsData) {
     Column {
         SettingRow("Run in background", "Receive rings, clipboard and files when Orbit is closed",
             { vm.setRunInBackground(!settings.runInBackground) }) { OrbitSwitch(settings.runInBackground, vm::setRunInBackground) }
-        // Advanced rows that Simple shows too while they warn.
-        IndexedRow("Battery", attention = !unrestricted) {
         Divider()
         SettingRow(
             "Battery", if (unrestricted) "Unrestricted" else "Optimised · Android may pause Orbit",
             subtitleColor = if (unrestricted) c.muted else c.warn,
         ) { if (!unrestricted) TextBtn("Allow", { requestUnrestricted(context) }) }
-        }
-        IndexedRow("Notifications", attention = !notifOk) {
         Divider()
         SettingRow("Notifications", if (notifOk) "Allowed" else "Off · rings and files can't show",
             subtitleColor = if (notifOk) c.muted else c.warn) {
@@ -102,7 +97,6 @@ fun BackgroundPanel(vm: MainViewModel, settings: SettingsData) {
                 if (Build.VERSION.SDK_INT >= 33 && !granted(context, NOTIFICATIONS)) notifLauncher.launch(NOTIFICATIONS)
                 else openNotificationSettings(context)
             })
-        }
         }
         Hint("Xiaomi, OPPO, realme, vivo: also turn on Autostart for Orbit in the phone's app settings.")
     }
@@ -303,10 +297,6 @@ fun AlertsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsData) {
     val remembered = settings.memos.filterKeys { id -> own.none { it.first == id } }
         .map { (id, m) -> Triple(id, m.name.ifBlank { id }, m.kind) }
     val accessories = (own + remembered).distinctBy { it.first }
-    // Left-behind alerts are Advanced; Simple shows them too while they are on and something keeps them from showing.
-    val context = LocalContext.current
-    val tick = rememberResumeTick()
-    val stuck = remember(tick, settings.leftBehindAll) { settings.leftBehindAll && LeftBehindHealth.issues(context).isNotEmpty() }
     Column {
         IndexedRow("Low battery", "Fully charged") { // Features: Battery and left-behind hides these
         SettingRow("Low battery", "Any device at 15% or less",
@@ -315,7 +305,7 @@ fun AlertsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsData) {
         SettingRow("Fully charged", "Any device at 100% while plugged in",
             { vm.setFullChargeAlerts(!settings.fullChargeAlerts) }) { OrbitSwitch(settings.fullChargeAlerts, vm::setFullChargeAlerts) }
         }
-        IndexedRow("Left-behind alerts", attention = stuck) {
+        IndexedRow("Left-behind alerts") {
         Divider()
         Text(
             "Left behind · alert when you leave its Wi-Fi or go 200 m away while it stayed disconnected",
@@ -392,7 +382,7 @@ fun TelephonyPanel(vm: MainViewModel, settings: SettingsData) {
         vm.refresh() // report "telephony"
     }
     val disclose = rememberDisclosureGate() // SMS / calls: prominent disclosure before Android asks
-    // Simple leaves out the inner switch (the module's switch above already sets it); the permissions always show.
+    // Hidden like any indexed row (SettingsRows.kt); the permissions always show.
     val share = settingShown("Share calls & SMS with my devices")
     Column {
         if (share) SettingRow("Share calls & SMS with my devices", "See and send texts, answer and place calls from your PCs",
@@ -460,7 +450,7 @@ fun LockPanel(vm: MainViewModel, settings: SettingsData) {
             { setLock(!settings.appLock) }, subtitleColor = if (available || !settings.appLock) c.muted else c.warn) {
             OrbitSwitch(settings.appLock, setLock)
         }
-        if (settings.appLock && settingShown("Also for power actions & screen control")) {
+        if (settings.appLock) {
             Divider()
             SettingRow("Also for power actions & screen control", "Shut down, restart, sign out and screen control ask first, also from widgets",
                 { vm.setLockActions(!settings.lockActions) }) { OrbitSwitch(settings.lockActions, vm::setLockActions) }

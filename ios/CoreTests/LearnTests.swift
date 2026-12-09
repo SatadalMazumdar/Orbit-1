@@ -7,89 +7,9 @@ import XCTest
 @testable import Orbit
 #endif
 
-/// How-tos (Core/HowTo.swift, Core/SettingsIndex.swift), the ring and clipboard `ack` (Core/Ack.swift, PROTOCOL 50) and
-/// practice (Core/Practice.swift). Fakes only: nothing rings, nothing is posted to a real PC.
+/// The ring and clipboard `ack` (Core/Ack.swift, PROTOCOL 50) and practice (Core/Practice.swift). Fakes only: nothing
+/// rings, nothing is posted to a real PC.
 final class LearnTests: XCTestCase {
-    /// The repository's root, from this file (CoreTests/LearnTests.swift).
-    private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent()
-    private static let howtoFile = root.appendingPathComponent("agent/web/ui/src/lib/shared/howto.json")
-
-    private func realEntries() throws -> [String: HowTo.Entry] {
-        let data = try Data(contentsOf: Self.howtoFile)
-        let e = HowTo.entries(data)
-        XCTAssertFalse(e.isEmpty, "howto.json has no phone half")
-        return e
-    }
-
-    /// Android's index ids, read from its source (android/app/.../ui/SettingsIndex.kt): `item("id", …)`.
-    private func androidIds() throws -> Set<String> {
-        let src = try String(contentsOf: Self.root.appendingPathComponent("android/app/src/main/java/dev/orbit/app/ui/SettingsIndex.kt"),
-                             encoding: .utf8)
-        let re = try NSRegularExpression(pattern: #"item\("([a-z0-9-]+)""#)
-        let ns = src as NSString
-        return Set(re.matches(in: src, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 1)) })
-    }
-
-    // MARK: how-tos
-
-    func testParsesFillsAndHidesAndroidOnly() {
-        let json = #"{"pc":{"x":{"how":"PC.","eg":"PC."}},"phone":{"a":{"how":"Names {here} on {os}.","eg":"Press {mod} K."},"b":{"how":"Android only.","eg":"Try.","only":"android"},"c":{"how":"Base.","eg":"Base.","ios":{"eg":"Mine."}},"d":{"how":"iPhone only.","eg":"Try.","only":"ios"}}}"#
-        let h = HowTo.parse(Data(json.utf8))
-        XCTAssertEqual(h["a"], HowTo(how: "Names this iPhone on iOS.", eg: "Press Ctrl K."))
-        XCTAssertNil(h["b"])
-        XCTAssertEqual(h["c"], HowTo(how: "Base.", eg: "Mine."))
-        XCTAssertNotNil(h["d"])
-        XCTAssertNil(h["x"]) // the dashboard's half is never read
-    }
-
-    func testBadDataShowsNoHowTos() {
-        XCTAssertTrue(HowTo.parse(nil).isEmpty)
-        XCTAssertTrue(HowTo.parse(Data("not json".utf8)).isEmpty)
-        XCTAssertTrue(HowTo.parse(Data("{}".utf8)).isEmpty)
-    }
-
-    func testEverySettingHasAHowToAndEveryHowToASetting() throws {
-        let e = try realEntries()
-        let ios = Set(SettingsIndex.items.map(\.id))
-        XCTAssertEqual(ios.count, SettingsIndex.items.count, "ids are unique")
-        for id in ios {
-            XCTAssertNotNil(HowTo.of(e[id]), "\(id) has no iPhone how-to")
-        }
-        let android = try androidIds()
-        XCTAssertGreaterThan(android.count, 40)
-        for (k, v) in e {
-            XCTAssertTrue(ios.contains(k) || android.contains(k), "\(k) is in no phone's settings index")
-            if v.only == "ios" { XCTAssertTrue(ios.contains(k), "\(k) is for the iPhone, which has no such setting") }
-            if v.only == "android" { XCTAssertFalse(ios.contains(k), "\(k) is Android's only, but the iPhone lists it") }
-            if let o = v.only { XCTAssertTrue(o == "ios" || o == "android", k) }
-        }
-    }
-
-    func testShortPlainWords() throws {
-        for (k, e) in try realEntries() {
-            for s in [e.how, e.eg, e.ios?.how, e.ios?.eg].compactMap({ $0 }) {
-                XCTAssertNil(s.range(of: #"dynamic island|pomodoro|\bthe app\b"#, options: [.regularExpression, .caseInsensitive]), k)
-                XCTAssertFalse(s.contains("\"") || s.contains("'"), "\(k): straight quote")
-                let re = try NSRegularExpression(pattern: #"\{\w+\}"#)
-                let ns = s as NSString
-                for m in re.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
-                    XCTAssertTrue(HowTo.placeholders.contains(ns.substring(with: m.range)), "\(k): \(s)")
-                }
-            }
-            guard let t = HowTo.of(e) else { continue }
-            XCTAssertLessThanOrEqual(t.how.count, HowTo.maxHow, k)
-            XCTAssertLessThanOrEqual(t.eg.count, HowTo.maxEg, k)
-            XCTAssertFalse(t.eg.isEmpty, k)
-        }
-    }
-
-    func testShownFollowsSimpleAndAdvanced() {
-        XCTAssertEqual(SettingsIndex.shown("phone", advanced: false).map(\.id), ["name", "version"])
-        XCTAssertEqual(SettingsIndex.shown("phone", advanced: true).map(\.id), ["name", "orbit-id", "version"])
-        XCTAssertTrue(SettingsIndex.shown("connections", advanced: false).isEmpty)
-    }
-
     // MARK: ack (PROTOCOL 50)
 
     private let paired: Set<String> = ["pc1"]

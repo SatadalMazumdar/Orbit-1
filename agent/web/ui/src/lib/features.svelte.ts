@@ -16,7 +16,7 @@ export const feats = $state({ loaded: false, busy: '', reveal: '', page: '' });
 // feature's own page: the row isn't drawn there; its component hands its switch here (master) and the page's top
 // switch is that switch, with the row's anchor, its state, its behaviour (a warning first, a download, a toast) and
 // its lines (line: rendered under the feature's line). onPage: the row's component is on its feature's page, so it
-// leaves the row out (and gives the row's anchor to what used to follow it, data-anchor, lib/simpleview.ts).
+// leaves the row out (and gives the row's anchor to what used to follow it, data-anchor, lib/pagerows.ts).
 export interface MasterSwitch { on: boolean; disabled?: boolean; flip: () => void; line?: Snippet }
 export const masters: Record<string, MasterSwitch | undefined> = $state({});
 export const onPage = (feat: string) => feats.page === feat;

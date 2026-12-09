@@ -62,9 +62,6 @@ class FeatureTableTest {
         assertFalse(SettingsCats.catShown(media, off))
         assertTrue(SettingsCats.featureOff(media, "Sync media", off))
         assertFalse(SettingsCats.featureOff(media, "Sync media", emptySet()))
-        assertFalse(SettingsCats.hasSimple(media, off))
-        assertEquals(0, SettingsCats.advancedCount(media, off))
-        assertTrue(SettingsCats.howToRows(media, false, mapOf("y-media" to dev.orbit.shared.HowToText("a", "b")), off).isEmpty())
         // Another feature turned off never hides a page's own rows.
         assertFalse(SettingsCats.featureOff(SettingsCats.page(Features.NOTIFICATIONS), "Notifications", setOf(Features.OTHER_NOTIFICATIONS)))
     }
@@ -85,15 +82,14 @@ class FeatureTableTest {
         assertTrue(FeatureTable.SETUP.all { FeatureTable.row(it)?.new == false })
     }
 
-    // Features and Turn Orbit off: found by search, in Simple, never hidden by a feature being off.
+    // Features and Turn Orbit off: found by search, never hidden by a feature being off.
     @Test fun featuresAndOrbitOffAreAlwaysFound() {
         assertEquals(SettingsCats.FEATURES, SettingsCats.catOf(SettingsCats.FEATURES))
-        assertFalse(SettingsCats.needsAdvanced(SettingsCats.FEATURES, null))
         val everything = FeatureTable.ROWS.map { it.id }.toSet()
         listOf("features" to "features", "orbit-off" to "turn orbit off", "orbit-off" to "turn on", "orbit-off" to "flight").forEach { (id, q) ->
             val hit = SettingsCats.search(q).flatMap { it.second }.firstOrNull { it.id == id }
-            assertTrue("“$q” doesn't find $id", hit != null && hit.simple && hit.feature == null && SettingsCats.itemOn(hit, everything))
+            assertTrue("“$q” doesn't find $id", hit != null && hit.feature == null && SettingsCats.itemOn(hit, everything))
         }
-        SettingsCats.TOP.forEach { assertTrue(it, SettingsCats.catShown(it, everything) && SettingsCats.hasSimple(it, everything)) }
+        SettingsCats.TOP.forEach { assertTrue(it, SettingsCats.catShown(it, everything)) }
     }
 }

@@ -306,7 +306,7 @@ private fun QuickStartPage(onPermissions: (() -> Unit)?, onPractice: (() -> Unit
     ) {
         Text("Set up Orbit in a minute", style = MaterialTheme.typography.headlineSmall, color = c.text)
         Spacer(Modifier.height(8.dp))
-        Text("A few things make everything work. You can change each one later in Settings: Simple shows the essentials, Advanced has the rest.", style = MaterialTheme.typography.bodyLarge, color = c.muted)
+        Text("A few things make everything work. You can change each one later in Settings.", style = MaterialTheme.typography.bodyLarge, color = c.muted)
         Spacer(Modifier.height(20.dp))
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.card.dp)).background(c.surface)) {
             steps.forEachIndexed { i, st ->

@@ -5,10 +5,9 @@
   // (ui.sheetArg) open a category, or a row inside one, and highlight it.
   // Worded for the host (host.ts): "This Mac", Touch ID, Open at Login. Categories go by what people come to do
   // (lib/settings.ts GROUPS); AI agents (AgentSettings) and Notes (NotesSettings) are their own categories.
-  // Simple and Advanced (lib/simpleview.ts): the header's switch; Simple hides the rows the index doesn't flag simple.
   // Feature pages (Settings → Features → a feature, FeaturePage.svelte): every row whose index item names a feature
   // shows on that feature's page and nowhere else. A page renders the parts (snippets and components below) that hold
-  // its rows (lib/settings.ts PARTS, pageParts), and hides the rest of them by the index, so each row is the same row it
+  // its rows (lib/settings.ts PARTS, pageParts), and hides the rest of them by the index (lib/pagerows.ts), so each row is the same row it
   // was; a section whose rows all moved isn't listed, and its id opens where they went (lib/settings.ts placeOf).
   import { onMount, tick, untrack } from 'svelte';
   import { fade, slide } from 'svelte/transition';
@@ -44,17 +43,14 @@
   import { openDrill, openGuide, openSheet, reduced, toast, ui } from '../lib/ui.svelte';
   import type { Config, Device, Paired } from '../lib/types';
   import { PALETTES, applyTheme, paletteColor, sysAccent, themeOf, type ThemeMode } from '../lib/theme.svelte'; // PROTOCOL 34
-  import { ANCHOR_FEAT, CATS, DEFAULT_CAT, GROUPS, catOff, featureAnchors, featurePage, hereOf, homeOf, itemOff, labelled, movedAnchors, offAnchors, lanPCCode, pageFeature, pageParts, placeOf, reflowText, searchPages, sectionGone, settingsItems, stayItems, trustedWith, withoutNetwork, type SettingsItem } from '../lib/settings';
+  import { ANCHOR_FEAT, CATS, DEFAULT_CAT, GROUPS, catOff, featureAnchors, featurePage, hereOf, homeOf, itemOff, labelled, movedAnchors, offAnchors, lanPCCode, pageFeature, pageParts, placeOf, reflowText, searchPages, sectionGone, settingsItems, trustedWith, withoutNetwork, type SettingsItem } from '../lib/settings';
   import { MAX_POPUP_APPS, popupsOf, type Popups } from '../lib/popups'; // PROTOCOL 33
   import LauncherOpens from './LauncherOpens.svelte'; // the shortcut opens voice (PROTOCOL 49.20)
   import { MAX_ALLOW_APPS, filterApps, focusPrefsOf, meetingOf, normFocusApps, type FocusApp, type FocusPrefs } from '../lib/timers'; // --- meeting reminders + focus (PROTOCOL 25) ---
-  import { HIDE, VIEW_PREF, applyView, inAdvanced, landsInAdvanced, simpleAnchors, simpleCat, viewOf, type SettingsView } from '../lib/simpleview';
-  import { pref, setPref } from '../lib/prefs';
-  import { xs } from '../lib/extensions.svelte';
-  import { howTo } from '../lib/howto';
+  import { markRows } from '../lib/pagerows'; // which rows of the open page show
   import FeaturesSettings from './FeaturesSettings.svelte'; // Settings → Features (PROTOCOL 48.5)
   import FeaturePage from './FeaturePage.svelte'; // a feature's own page, with all of its settings
-  import { feats, flipFeature, master, masters, onPage, offNow } from '../lib/features.svelte'; // how to use each setting, with an example (lib/shared/howto.json)
+  import { feats, flipFeature, master, masters, onPage, offNow } from '../lib/features.svelte';
   import { FEATURE_ICON, FEATURE_UI, featuresHere, offOf } from '../lib/features';
 
   let cfg = $state<Config | null>(null), cfgErr = $state('');
@@ -328,66 +324,29 @@
   const pageName = (page: string) => { const f = pageFeature(page); const x = f ? featuresHere(host.os).find((y) => y.id === f) : undefined; return f ? x?.name || f : CATS.find((c) => c.id === page)?.label || page; };
   const pageIcon = (page: string) => { const f = pageFeature(page); return f ? FEATURE_ICON[f] || 'other' : CATS.find((c) => c.id === page)?.icon || 'settings'; };
 
-  // ---- Simple and Advanced (lib/simpleview.ts). pick is remembered on this device; visit is Advanced for this visit
-  // only (a search result, a deep link or "N more in Advanced" that Simple hides), until Settings closes. ----
-  let pick = $state<SettingsView>(viewOf(pref(VIEW_PREF, 'simple')));
-  let visit = $state(false), more = $state(0);
-  const simple = $derived(!visit && pick === 'simple');
-  const simpleSet = $derived(simpleAnchors(items));
-  const indexed = $derived(new Set(items.map((i) => i.anchor || '')));
-  // a category with nothing Simple is still listed in Simple while it needs attention
-  const needs = (id: string) => (id === 'conn' && !!(conn?.lan?.prompt || live.config.lanPrompt)) || (id === 'extensions' && xs.pending.length > 0);
-  // features turned off (Settings → Features): their rows hide in both views, a section of nothing else isn't listed
+  // features turned off (Settings → Features): their rows hide, a section of nothing else isn't listed
   const off = $derived(offNow());
-  // a section whose rows all moved to feature pages isn't listed; Simple lists a section by the rows it kept
-  const stay = $derived(stayItems(items, here));
-  const listed = (id: string) => id === cat || !sectionGone(id, items, here) && !catOff(id, items, off) && (!simple || simpleCat(id, stay) || needs(id));
-  // applyNow marks the open page's rows for the view; Simple's "N more in Advanced" counts the index's rows it hid.
-  // A section hides the rows that moved to feature pages; a feature's page keeps only its own (lib/simpleview.ts).
+  // a section whose rows all moved to feature pages isn't listed
+  const listed = (id: string) => id === cat || !sectionGone(id, items, here) && !catOff(id, items, off);
+  // applyNow marks the open page's rows: a feature's that is off hides, a section hides the rows that moved to feature
+  // pages, and a feature's page keeps only its own (lib/pagerows.ts).
   function applyNow() {
     const pb = pane?.querySelector<HTMLElement>('.pb');
-    if (!pb) { more = 0; if (learnKeys.length) learnKeys = []; return; }
+    if (!pb) return;
     const f = pageFeature(shown);
     const hide = offAnchors(items, offNow());
     const keep = f ? new Set([...featureAnchors(items, f), ...Object.keys(ANCHOR_FEAT).filter((a) => ANCHOR_FEAT[a] === f)]) : null;
     for (const a of movedAnchors(items, here)) if (!keep?.has(a)) hide.add(a); // other features' rows (and headings)
-    more = [...applyView(pb, simple ? simpleSet : null, hide, keep, f ? feature?.name : '').hidden].filter((a) => indexed.has(a)).length;
-    const ks = [...(pane ?? pb).querySelectorAll<HTMLElement>('[id^="s-"]')].filter((e) => !e.closest(`[${HIDE}]`)).map((e) => e.id.slice(2))
-      .filter((k, i, a) => a.indexOf(k) === i && indexed.has(k) && howTo(k, host));
-    if (ks.join() !== learnKeys.join()) learnKeys = ks;
+    markRows(pb, hide, keep, f ? feature?.name : '');
   }
-  // "How to" on a section: each setting showing in it now, one line and an example (lib/howto.ts)
-  let learn = $state(false), learnKeys = $state<string[]>([]);
-  const labelOf = (k: string) => items.find((i) => i.anchor === k)?.label || k;
-  $effect(() => { if (pane) applyNow(); }); // again when the view changes
-  // rows come and go with their settings (a switch shows its details, an error appears): mark them before they paint
+  $effect(() => { if (pane) applyNow(); }); // again when the page or what's off changes
+  // rows come and go with their settings (a switch shows its details, a page loads its rows): mark them before they paint
   $effect(() => {
     if (!pane) return;
     const mo = new MutationObserver(applyNow);
-    mo.observe(pane, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'role', 'data-attention'] });
+    mo.observe(pane, { childList: true, subtree: true, attributes: true, attributeFilter: ['id', 'data-anchor'] });
     return () => mo.disconnect();
   });
-  // place: the rows at the top of the window now; the function it returns puts the first that still shows back where
-  // it was, so switching views keeps your place
-  function place(): () => void {
-    const sc = scroller(), pb = pane?.querySelector<HTMLElement>('.pb');
-    if (!sc || !pb) return () => {};
-    const top = sc.getBoundingClientRect().top;
-    const at = [...pb.querySelectorAll<HTMLElement>('.row, .label')].filter((e) => e.offsetParent && e.getBoundingClientRect().bottom > top)
-      .map((e) => [e, e.getBoundingClientRect().top - top] as const).sort((a, b) => Number(a[1] < -1) - Number(b[1] < -1)); // whole rows first
-    return () => {
-      const hit = at.find(([e]) => e.isConnected && !e.closest(`[${HIDE}]`));
-      if (hit) sc.scrollTop += hit[0].getBoundingClientRect().top - top - hit[1];
-    };
-  }
-  async function setView(v: SettingsView, once = false) {
-    const keep = place();
-    if (once) visit = true;
-    else { visit = false; pick = v; setPref(VIEW_PREF, v); }
-    await tick();
-    applyNow();
-    keep();
-  }
 
   // offPage: a row of a feature that is off opens that feature's page, which shows its switch
   const offPage = (feat: string) => (here.has(feat) ? featurePage(feat) : 'features');
@@ -395,7 +354,6 @@
     const it = anchor ? items.find((i) => i.anchor === anchor) : undefined;
     if (it && itemOff(it, off)) { id = offPage(it.feat!); anchor = id === 'features' ? `feature-${it.feat}` : ''; }
     const from = cat;
-    if (simple && landsInAdvanced(anchor || id, items)) visit = true;
     cat = id;
     tick().then(async () => {
       applyNow();
@@ -407,7 +365,6 @@
         el = document.getElementById(`s-${anchor}`);
         if (el) applyNow();
       }
-      if (el?.closest(`[${HIDE}]`)) { visit = true; await tick(); applyNow(); } // a row Simple hides that the index can't name (an alias)
       if (el) {
         reveal(el);
         if (pageFeature(from) && anchor === `feature-${pageFeature(from)}`) el.querySelector<HTMLElement>('.go')?.focus({ preventScroll: true }); // back from its page
@@ -498,7 +455,6 @@
       if (!p.page) return;
       const it = p.anchor ? items.find((i) => i.anchor === p.anchor) : undefined;
       if (it && itemOff(it, off)) { cat = offPage(it.feat!); setTimeout(() => go(cat, cat === 'features' ? `feature-${it.feat}` : ''), 120); return; }
-      if (simple && landsInAdvanced(to, items)) visit = true; // a link to a row Simple hides opens Advanced for this visit
       cat = p.page;
       if (p.anchor || pageFeature(p.page)) setTimeout(() => go(p.page, p.anchor), 120); // after the sheet slides in
     });
@@ -519,15 +475,7 @@
   <button type="button" class="switch" role="switch" aria-checked={on} aria-label={label} {disabled} onclick={() => onchange(!on)}></button>
 {/snippet}
 
-{#snippet viewSwitch()}
-  <div class="seg" role="radiogroup" aria-label="Settings view">
-    {#each [['simple', 'Simple'], ['advanced', 'Advanced']] as const as [k, l] (k)}
-      <button type="button" role="radio" aria-checked={simple === (k === 'simple')} onclick={() => setView(k)}>{l}</button>
-    {/each}
-  </div>
-{/snippet}
-
-<Sheet title={!wide && cur ? (fid ? 'Features' : cur.label) : 'Settings'} onback={!wide && cur ? () => (fid ? backToFeatures() : go('')) : undefined} wide={wide} tools={viewSwitch}>
+<Sheet title={!wide && cur ? (fid ? 'Features' : cur.label) : 'Settings'} onback={!wide && cur ? () => (fid ? backToFeatures() : go('')) : undefined} wide={wide}>
   <div class="st" class:wide bind:this={root}>
     {#if wide || !cur}
       <nav class="nav" aria-label="Settings">
@@ -542,13 +490,12 @@
           {:else}
             <div class="nl" role="group" aria-label="Matching settings">
               {#each found as h (h.page)}<!-- by the page each setting is on now: its section, or its feature's page -->
-                {@render navItem(h.page, pageName(h.page), pageIcon(h.page), simple && !pageFeature(h.page) && !simpleCat(h.page, stay))}
+                {@render navItem(h.page, pageName(h.page), pageIcon(h.page))}
                 {#each h.items as it, i (i)}
-                  {@const h = howTo(it.anchor || it.cat, host)}
                   {#if itemOff(it, off)}<!-- its feature is off: the row is hidden, so the result opens the feature's page, which shows its switch -->
-                    <button type="button" class="ni sub press" onclick={() => open(it)}><span class="grow">{it.label}</span><small class="adv">Turned off in Features</small></button>
+                    <button type="button" class="ni sub press" onclick={() => open(it)}><span class="grow">{it.label}</span><small class="tag">Turned off in Features</small></button>
                   {:else}
-                  <button type="button" class="ni sub press" onclick={() => open(it)}><span class="grow">{it.label}{#if h}<small class="how">{h.how}</small>{/if}</span>{#if simple && inAdvanced(it, items)}<small class="adv">Advanced</small>{/if}</button>
+                  <button type="button" class="ni sub press" onclick={() => open(it)}><span class="grow">{it.label}</span></button>
                   {/if}
                 {/each}
               {/each}
@@ -557,9 +504,9 @@
         {:else}
           {#each GROUPS as g (g.id)}
             {@const cs = CATS.filter((c) => c.group === g.id && listed(c.id))}
-            {#if cs.length}<!-- Simple lists only categories with a Simple row, without the "Advanced" heading -->
+            {#if cs.length}
             <div class="ng" class:end={g.id === 'end'}>
-              {#if g.label && !(simple && g.id === 'advanced')}<h3 class="label">{g.label}</h3>{/if}
+              {#if g.label}<h3 class="label">{g.label}</h3>{/if}
               <div class="nl">{#each cs as c (c.id)}{@render navItem(c.id, c.label, c.icon)}{/each}</div>
             </div>
             {/if}
@@ -573,33 +520,18 @@
         {#if fid && feature}
           <FeaturePage name={feature.name} line={feature.line} icon={cur.icon} on={!off.has(fid)} busy={feats.busy === fid} setup={!!FEATURE_UI[fid]?.setup} {wide}
             anchor={FEATURE_UI[fid]?.master} sw={masters[fid]}
-            onback={backToFeatures} onflip={(v) => flipFeature(fid, feature.name, v, jump)} tools={learnButton}>{@render body(cur)}</FeaturePage>
+            onback={backToFeatures} onflip={(v) => flipFeature(fid, feature.name, v, jump)}>{@render body()}</FeaturePage>
         {:else}
-          <div class="ph">{#if wide}<h2 class="pt">{cur.label}</h2>{/if}{@render learnButton()}</div>
-          {@render body(cur)}
+          {#if wide}<h2 class="pt">{cur.label}</h2>{/if}
+          {@render body()}
         {/if}
       </section>
     {/if}
   </div>
 </Sheet>
 
-{#snippet learnButton()}
-  <button type="button" class="btn sm ghost press" aria-expanded={learn} onclick={() => (learn = !learn)}><Icon name="help" size={14} />How to</button>
-{/snippet}
-
-<!-- the open page: "How to", then its rows. A feature's page has its line as its how-to, and when nothing is set
-  there says so. -->
-{#snippet body(c: { id: string; label: string })}
-  {#if learn}
-    {@const sec = fid ? (feature ? { how: feature.line, eg: '' } : null) : howTo(c.id, host)}
-    <div class="group learn" role="group" aria-label={`How to use ${c.label}`} transition:slide={{ duration: ms(200) }}>
-      {#if sec}<div class="row"><span class="grow">{sec.how}{#if sec.eg}<small>Try: {sec.eg}</small>{/if}</span></div>{/if}
-      {#each learnKeys as k (k)}
-        {@const h = howTo(k, host)}
-        {#if h}<button type="button" class="row lr press" onclick={() => go(shown, k)}><span class="grow"><b>{labelOf(k)}</b><small>{h.how}</small><small class="eg">Try: {h.eg}</small></span><Icon name="chevron_right" size={16} /></button>{/if}
-      {/each}
-    </div>
-  {/if}
+<!-- the open page: its rows. A feature's page with nothing to set says so. -->
+{#snippet body()}
   {#if cfgErr}<p class="err" role="alert">{cfgErr}</p>{/if}
   {#key shown}
     <div class="pb" in:fade={{ duration: ms(140) }}>
@@ -610,7 +542,6 @@
       {/if}
     </div>
   {/key}
-  {#if simple && more}<button type="button" class="in-adv press" onclick={() => setView('advanced', true)}>{more} more in Advanced</button>{/if}
 {/snippet}
 
 <!-- The parts of the pages (lib/settings.ts PARTS): a section renders those of its rows that stay, a feature's page
@@ -648,11 +579,10 @@
   {/if}
 {/snippet}
 
-{#snippet navItem(id: string, label: string, icon: string, adv = false)}
+{#snippet navItem(id: string, label: string, icon: string)}
   {@const v = wide ? '' : navVal(id)}
   <button type="button" class="ni press" data-cat={id} aria-current={navAt === id ? 'page' : undefined} onclick={() => go(id)}>
     <Icon name={icon} size={wide ? 16 : 18} /><span class="grow">{label}</span>
-    {#if adv}<small class="adv">Advanced</small>{:else if simple && !simpleCat(id, items) && needs(id)}<span class="dot" role="img" aria-label="Needs your attention"></span>{/if}
     {#if !wide}{#if v}<small>{v}</small>{/if}<Icon name="chevron_right" size={16} />{/if}
   </button>
 {/snippet}
@@ -1317,23 +1247,11 @@
   .pb > .label.first, .pb > .label:first-child { padding-top: 2px; }
   .lead { padding: 0 4px 4px; }
   .pb :global(.flash) { animation: flash 1.6s ease-out; }
-  /* Simple (lib/simpleview.ts): hidden rows take no room; the first row showing draws no divider above itself */
-  .pb :global([data-adv]) { display: none !important; }
+  /* lib/pagerows.ts: hidden rows take no room; the first row showing draws no divider above itself */
+  .pb :global([data-hide]) { display: none !important; }
   .pb :global(.group > [data-first]) { border-top: 0; }
   .pb :global(.label[data-first]) { padding-top: 2px; }
-  .in-adv { display: block; margin-top: 4px; padding: 8px 4px; font-size: var(--fs-meta); color: var(--muted); }
-  .in-adv:hover { color: var(--text); }
-  .ni .adv { margin-left: auto; font-size: 11px; color: var(--faint); }
-  .ni .how { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.35; }
-  /* "How to" (lib/howto.ts) */
-  .ph { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .st:not(.wide) .ph { justify-content: flex-end; padding-bottom: 6px; }
-  .learn { margin-bottom: 10px; }
-  .lr { width: 100%; text-align: left; color: var(--text); }
-  .lr b { font-weight: 500; }
-  .lr .eg { color: var(--text); }
-  .lr:hover { background: var(--raised); }
-  .ni .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
+  .ni .tag { margin-left: auto; font-size: 11px; color: var(--faint); }
   @keyframes flash { from { background-color: color-mix(in srgb, var(--live) 18%, var(--surface)); } }
   .row b { font-weight: 500; display: block; }
   .row :global(.icon) { color: var(--muted); }

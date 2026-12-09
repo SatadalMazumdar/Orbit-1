@@ -4,8 +4,8 @@
 // /api/features, server/features.go: a feature that had a master switch reads and writes that setting) and says
 // which are off in the config event ("offFeatures"). This file is the dashboard's half of the table: what each
 // feature hides here, and where turning it on starts when it needs a setup first. Its Settings rows are named in the
-// settings index (lib/settings.ts SettingsItem.feat), so the page, search and "How to" hide them in one place
-// (lib/simpleview.ts), and the same field puts them on the feature's own page (Settings → Features → the feature,
+// settings index (lib/settings.ts SettingsItem.feat), so the page and search hide them in one place
+// (lib/pagerows.ts), and the same field puts them on the feature's own page (Settings → Features → the feature,
 // lib/settings.ts homeOf). Pure, so tests can run it; the live state is in features.svelte.ts.
 import data from './shared/features.json';
 import type { StepId } from './drill';

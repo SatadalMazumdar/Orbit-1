@@ -113,6 +113,7 @@ final class Store: ObservableObject {
             health = h
         }
         UIDevice.current.isBatteryMonitoringEnabled = true
+        defaults.removeObject(forKey: "settingsAdvanced") // Settings' Simple / Advanced view is gone
     }
 
     var phoneName: String { UIDevice.current.name }

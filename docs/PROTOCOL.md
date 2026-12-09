@@ -3651,7 +3651,7 @@ API:
 
 One switch per thing Orbit can do, the same list on every device: `agent/web/ui/src/lib/shared/features.json`
 (`{"features":[{"id","name","line","on":["win","mac","linux","android","ios"],"<platform>"?:{"name"?,"line"?}}]}`).
-The PC dashboard shows it as Settings → Features (Simple); the phones show their own rows from the same file. A
+The PC dashboard shows it as Settings → Features; the phones show their own rows from the same file. A
 computer lists the features whose `on` has its platform (`media`, `other-notifications`, `phone-mic` and `push` are
 the phones' own); the same id is the same feature on every device (`screenshots`, `alerts` and `sync` are one switch
 on a phone and the PC's matching one; `pc-shots` and `automation` are the PC's other halves).

@@ -158,8 +158,6 @@ private fun LocationPanel(vm: MainViewModel, shareLocation: Boolean) {
     val loc = remember(tick) { Locator.hasPermission(context) }
     val locLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tick++ }
     val disclose = rememberDisclosureGate()
-    // Advanced only; Simple shows it too while it is on without the location permission.
-    IndexedRow("Share location with my phones", attention = shareLocation && !loc) {
     Panel {
         SettingRow("Share location with my phones", "Coarse position for left-behind alerts and Find (full trust only)",
             { vm.setShareLocation(!shareLocation) }, icon = R.drawable.ic_map_pin) { OrbitSwitch(shareLocation, vm::setShareLocation) }
@@ -169,7 +167,6 @@ private fun LocationPanel(vm: MainViewModel, shareLocation: Boolean) {
             }
         }
         Hint("Your phones sync and send to each other; they can't control one another. Ring, media and Do Not Disturb for a phone come from your PCs.")
-    }
     }
 }
 
