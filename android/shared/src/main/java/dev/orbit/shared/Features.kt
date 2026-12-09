@@ -148,6 +148,7 @@ object Features {
         id.startsWith("feature:") -> id.removePrefix("feature:")
         id == "calendar" -> CALENDAR
         id == "agent-calls" -> AGENTS
+        id == "alerts" -> ALERTS
         else -> null
     }
 

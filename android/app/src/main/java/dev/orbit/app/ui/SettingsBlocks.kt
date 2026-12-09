@@ -17,7 +17,6 @@ enum class Block(vararg ids: String) {
     PAIR("scan", "phone-code", "add-device"),
     PAIRED("paired-pcs", "paired-phones", "share-location", "hidden"),
     ADB("use-from-pc"),
-    LOCATION("location"),
     CONNECTIONS("tailscale", "home-network"),
     ABOUT("version", "guide", "releases", "licences", "privacy-page", "setup"),
 
@@ -31,7 +30,8 @@ enum class Block(vararg ids: String) {
     /** Remote control's details: a hint, nothing to set. */
     REMOTE_HINT,
     SCREEN_VIEW("screen-view"),
-    ALERTS("low-battery", "full-battery", "left-behind", "left-try"),
+    /** AlertsPanel and, below it, the Location row (its section's whole page before). */
+    ALERTS("low-battery", "full-battery", "left-behind", "left-try", "location"),
     /** SyncSection: Media's two rows and Sync's Do Not Disturb. */
     SYNC("y-media", "y-dnd", "other-media"),
     HOME_WIFI("home-wifi"),
@@ -52,9 +52,7 @@ object SettingsBlocks {
         SettingsCats.LOCK to listOf(Block.LOCK),
         SettingsCats.PAIR to listOf(Block.PAIR),
         SettingsCats.PAIRED to listOf(Block.PAIRED),
-        SettingsCats.SCREEN to listOf(Block.ADB),
-        SettingsCats.ALERTS to listOf(Block.LOCATION),
-        SettingsCats.CONN to listOf(Block.CONNECTIONS),
+        SettingsCats.CONN to listOf(Block.CONNECTIONS, Block.ADB),
         SettingsCats.ABOUT to listOf(Block.ABOUT),
     )
 

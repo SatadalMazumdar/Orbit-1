@@ -33,12 +33,12 @@ class SettingsViewTest {
             mapOf(
                 SettingsCats.ORBIT_OFF to (1 to 1), SettingsCats.FEATURES to (1 to 1),
                 SettingsCats.GENERAL to (2 to 7), SettingsCats.LOOK to (2 to 3), SettingsCats.LOCK to (1 to 2), SettingsCats.PERMS to (1 to 1),
-                SettingsCats.PAIR to (2 to 3), SettingsCats.PAIRED to (2 to 4), SettingsCats.SCREEN to (0 to 1),
-                SettingsCats.ALERTS to (0 to 1), SettingsCats.CONN to (0 to 2), SettingsCats.ABOUT to (2 to 6),
+                SettingsCats.PAIR to (2 to 3), SettingsCats.PAIRED to (2 to 4),
+                SettingsCats.CONN to (0 to 3), SettingsCats.ABOUT to (2 to 6),
                 page(Features.CALLS) to (1 to 3), page(Features.NOTIFICATIONS) to (1 to 5), page(Features.REMOTE) to (1 to 1),
                 page(Features.SCREEN) to (1 to 1), page(Features.CLIPBOARD) to (1 to 1), page(Features.SCREENSHOTS) to (0 to 3),
                 page(Features.FILES) to (0 to 0), page(Features.FIND) to (0 to 0), page(Features.MEDIA) to (1 to 2),
-                page(Features.ALERTS) to (2 to 4), page(Features.FOCUS) to (0 to 0), page(Features.SYNC) to (1 to 2),
+                page(Features.ALERTS) to (2 to 5), page(Features.FOCUS) to (0 to 0), page(Features.SYNC) to (1 to 2),
                 page(Features.CALENDAR) to (0 to 1), page(Features.NOTES) to (0 to 0), page(Features.AGENTS) to (1 to 4),
                 page(Features.OTHER_NOTIFICATIONS) to (0 to 4), page(Features.PHONE_MIC) to (0 to 1),
             ),
@@ -65,14 +65,12 @@ class SettingsViewTest {
         assertEquals(listOf("Updates", "Tour and what's new"), simpleLabels(SettingsCats.ABOUT))
     }
 
-    // Connections and the two leftovers have nothing Simple: the list leaves them out, and the "Advanced" and
-    // "Notifications & calls" headings with them. A feature's page is never left out: it shows its switch.
+    // Connections has nothing Simple: the list leaves it out, and the "Advanced" heading with it. A feature's page is never left out: it shows its switch.
     @Test fun categoriesWithNothingSimpleAreLeftOut() {
-        listOf(SettingsCats.CONN, SettingsCats.SCREEN, SettingsCats.ALERTS).forEach { assertFalse(it, SettingsCats.hasSimple(it)) }
+        assertFalse(SettingsCats.hasSimple(SettingsCats.CONN))
         val listed = SettingsCats.ALL.filter { it.group != SettingsCats.PAGES }
         val shownGroups = listed.filter { SettingsCats.hasSimple(it.id) }.map { it.group }.toSet()
         assertFalse("Advanced" in shownGroups)
-        assertFalse("Notifications & calls" in shownGroups)
         assertEquals(9, listed.count { SettingsCats.hasSimple(it.id) })
         SettingsCats.FEATURE_PAGES.forEach { assertFalse(it.id, SettingsCats.onlyAdvanced(it.id)) }
         assertTrue(SettingsCats.onlyAdvanced(SettingsCats.CONN))
@@ -161,8 +159,9 @@ class SettingsViewTest {
         }
         // The sections all of whose rows moved are gone; the rest stay with what's left.
         SettingsCats.GONE.forEach { assertEquals(it, null, SettingsCats.cat(it)) }
-        assertEquals(listOf("use-from-pc"), SettingsCats.ITEMS.filter { it.cat == SettingsCats.SCREEN }.map { it.id })
-        assertEquals(listOf("location"), SettingsCats.ITEMS.filter { it.cat == SettingsCats.ALERTS }.map { it.id })
+        // Follow-up: Location went to Battery and left-behind's page, "Use this phone from your PC" to Connections.
+        assertEquals(listOf("use-from-pc", "tailscale", "home-network"), SettingsCats.ITEMS.filter { it.cat == SettingsCats.CONN }.map { it.id })
+        assertEquals(page(Features.ALERTS), SettingsCats.ITEMS.single { it.id == "location" }.cat)
     }
 
     // Features: every setting of a feature hides when it is off, through the same titles (or its whole category goes).

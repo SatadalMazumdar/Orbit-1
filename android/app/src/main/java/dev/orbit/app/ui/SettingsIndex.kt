@@ -43,10 +43,6 @@ object SettingsCats {
     const val PERMS = "permissions"
     const val PAIR = "pairing"
     const val PAIRED = "paired"
-    /** Now only "Use this phone from your PC" (Screen view & control went to the Screen sharing page). */
-    const val SCREEN = "screen"
-    /** Now only Location (the battery and left-behind alerts went to their page). */
-    const val ALERTS = "alerts"
     const val CONN = "connections"
     const val ABOUT = "about"
     /** The Features page: at the top of the list, in Simple and Advanced (drawn there, not as a category row). */
@@ -62,8 +58,12 @@ object SettingsCats {
     const val CALENDAR = "calendar"
     const val CLIPS = "clips"
     const val AGENT_CALLS = "agent-calls"
+    /** Battery & left-behind alerts, Location included: all on Battery and left-behind's page. */
+    const val ALERTS = "alerts"
+    /** Screen sharing: Screen view & control went to its page, "Use this phone from your PC" to Connections. */
+    const val SCREEN = "screen"
     /** The sections above: no category any more. */
-    val GONE = setOf(MODULES, SYNC, CALENDAR, CLIPS, AGENT_CALLS)
+    val GONE = setOf(MODULES, SYNC, CALENDAR, CLIPS, AGENT_CALLS, ALERTS, SCREEN)
 
     /** A feature's page (features.json id): its switch, its line and the settings whose index item names it. */
     fun page(feature: String) = PAGE + feature
@@ -75,7 +75,7 @@ object SettingsCats {
     const val PAGES = "pages"
 
     /** Headings in order, by what people come to do; "" and "end" have none (About sits apart at the end). */
-    val GROUPS = listOf("", PAGES, "Privacy & security", "Devices", "Notifications & calls", "Advanced", "end")
+    val GROUPS = listOf("", PAGES, "Privacy & security", "Devices", "Advanced", "end")
 
     /**
      * The feature pages, in features.json's order, named as Features names them on Android (FeatureTableTest checks
@@ -112,10 +112,7 @@ object SettingsCats {
         SettingsCat(PERMS, "Permissions", R.drawable.tour_shield, "Privacy & security", "privacy access allow grant"),
         SettingsCat(PAIR, "Pair a device", R.drawable.ic_qr, "Devices", "add new pc phone scan qr"),
         SettingsCat(PAIRED, "Paired devices", R.drawable.ic_link, "Devices", "trust unpair pcs phones computers"),
-        // Left with one row each when their feature settings moved (FEATPAGES report: where they could go).
-        SettingsCat(SCREEN, "Use this phone from your PC", R.drawable.ic_pc, "Devices", "adb wireless debugging mirror"),
-        SettingsCat(ALERTS, "Location", R.drawable.ic_map_pin, "Notifications & calls", "gps last seen left behind"),
-        SettingsCat(CONN, "Connections", R.drawable.ic_globe, "Advanced", "network tailscale lan"),
+        SettingsCat(CONN, "Connections", R.drawable.ic_globe, "Advanced", "network tailscale lan adb"),
         SettingsCat(ABOUT, "About", R.drawable.ic_help, "end", "version"),
     )
 
@@ -141,7 +138,7 @@ object SettingsCats {
         Features.OTHER_NOTIFICATIONS to listOf("other-notifs", "popups-inorbit", "popups-apps", "notif-list"),
         Features.REMOTE to listOf("m-remote"),
         Features.SCREEN to listOf("screen-view"),
-        Features.ALERTS to listOf("low-battery", "full-battery", "left-behind", "left-try"),
+        Features.ALERTS to listOf("low-battery", "full-battery", "left-behind", "left-try", "location"),
         Features.MEDIA to listOf("y-media", "other-media"),
         Features.SYNC to listOf("y-dnd", "home-wifi"),
         Features.CALENDAR to listOf("calendar"),
@@ -183,7 +180,7 @@ object SettingsCats {
         item("share-location", PAIRED, "Share location with my phones", "location find left behind"),
         item("hidden", PAIRED, "Hidden devices", "unhide show hidden"),
         item("screen-view", SCREEN, "Screen view & control", "screen share remote desktop labs experimental", simple = true),
-        item("use-from-pc", SCREEN, "Use this phone from your PC", "adb wireless debugging developer mirror screen"),
+        item("use-from-pc", CONN, "Use this phone from your PC", "adb wireless debugging developer mirror screen"),
         item("m-calls", MODULES, "Calls & SMS", "phone call answer sms text reply telephony", anchor = "Calls & SMS", simple = true),
         item("share-calls", MODULES, "Share calls & SMS with my devices", "phone call sms text", anchor = "Calls & SMS"),
         item("m-notifs", MODULES, "Notifications", "mirror send notification access", anchor = "Notifications", simple = true),
@@ -238,6 +235,12 @@ object SettingsCats {
         "labs" to SCREEN,
     )
 
+    /** Old ids whose rows went to a category that stays, and the row a jump there scrolls to. */
+    private val MOVED_ROWS = mapOf(SCREEN to (CONN to "Use this phone from your PC"))
+
+    /** The row a jump to old id [anchor] scrolls to, or null (most ids name a whole page). */
+    fun rowOf(anchor: String?): String? = MOVED_ROWS[ALIASES[anchor] ?: anchor]?.second
+
     /**
      * A gone section's id → where its rows went: the one page that took them all, or Features when they went to
      * several (Calls & notifications → Calls and texts, Phone notifications, Remote control…).
@@ -252,6 +255,7 @@ object SettingsCats {
         val id = ALIASES[anchor] ?: anchor ?: return null
         return when {
             ALL.any { it.id == id } -> id
+            id in MOVED_ROWS -> MOVED_ROWS.getValue(id).first
             id in GONE -> moved(id)
             else -> null
         }

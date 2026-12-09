@@ -31,11 +31,15 @@ class SettingsIndexTest {
     }
 
     @Test fun oldIdsStillOpenTheirCategory() {
-        assertEquals(SettingsCats.SCREEN, SettingsCats.catOf("labs"))
-        assertEquals(SettingsCats.SCREEN, SettingsCats.catOf("screen"))
+        // Follow-up: "Use this phone from your PC" moved to Connections; the old ids open it there, at that row.
+        assertEquals(SettingsCats.CONN, SettingsCats.catOf("labs"))
+        assertEquals(SettingsCats.CONN, SettingsCats.catOf("screen"))
+        assertEquals("Use this phone from your PC", SettingsCats.rowOf("screen"))
+        assertEquals("Use this phone from your PC", SettingsCats.rowOf("labs"))
+        assertEquals(null, SettingsCats.rowOf("alerts"))
         assertEquals(SettingsCats.GENERAL, SettingsCats.catOf("phone"))
         assertEquals(SettingsCats.PAIRED, SettingsCats.catOf("pcs"))
-        assertEquals(SettingsCats.ALERTS, SettingsCats.catOf("alerts"))
+        assertEquals(SettingsCats.page(dev.orbit.shared.Features.ALERTS), SettingsCats.catOf("alerts"))
         // FEATPAGES: a section that's gone opens the one page that took its rows, or Features when several did.
         assertEquals(SettingsCats.FEATURES, SettingsCats.catOf("modules"))
         assertEquals(SettingsCats.FEATURES, SettingsCats.catOf("sync"))
@@ -49,7 +53,7 @@ class SettingsIndexTest {
     }
 
     @Test fun synonymsFindMovedSettings() {
-        assertEquals(listOf(SettingsCats.SCREEN to "Use this phone from your PC"), labels("adb"))
+        assertEquals(listOf(SettingsCats.CONN to "Use this phone from your PC"), labels("adb"))
         assertEquals(listOf(SettingsCats.page(dev.orbit.shared.Features.SYNC) to "Home Wi-Fi"), labels("smart triggers"))
         assertEquals(listOf(SettingsCats.page(dev.orbit.shared.Features.REMOTE) to "Remote control"), labels("trackpad"))
     }

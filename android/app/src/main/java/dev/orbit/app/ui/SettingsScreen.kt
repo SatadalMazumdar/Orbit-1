@@ -146,7 +146,7 @@ fun SettingsScreen(
     // in Advanced for the visit, so whatever led there is on the page.
     LaunchedEffect(focus) {
         val f = focus ?: return@LaunchedEffect
-        SettingsCats.catOf(f)?.let { query = ""; open(it, null, true) }
+        SettingsCats.catOf(f)?.let { query = ""; open(it, SettingsCats.rowOf(f), true) }
         onFocused()
     }
     // Registered after the app's own Back handler, so they win: Back closes the category, then clears the search.
@@ -563,12 +563,13 @@ private fun BlockView(
             PcMediaSection(settings) // PROTOCOL 29.5: screenshots, "Always allow"; each page draws its own rows
             }
         }
-        Block.ALERTS -> Panel { AlertsPanel(vm, state, settings) }
-        Block.LOCATION -> Panel {
-            // Location matters for left-behind alerts: Simple shows it while they are on without it.
+        Block.ALERTS -> Panel {
+            AlertsPanel(vm, state, settings)
+            // Location matters here for left-behind alerts: Simple shows it while they are on without it.
             val tick = rememberResumeTick()
             val noLocation = remember(tick) { !Locator.hasPermission(context) }
             IndexedRow("Location", attention = settings.leftBehindAll && noLocation) {
+            Divider()
             LocationPanel()
             }
         }

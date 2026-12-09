@@ -69,9 +69,9 @@ class HowToIndexTest {
         val off = setOf(dev.orbit.shared.Features.ALERTS)
         val alerts = SettingsCats.page(dev.orbit.shared.Features.ALERTS)
         assertTrue(SettingsCats.howToRows(alerts, simple = false, texts, off).isEmpty())
-        assertEquals(4, SettingsCats.howToRows(alerts, simple = false, texts).size)
-        // Location stayed in its section, whatever Alerts is.
-        assertEquals(listOf("location"), SettingsCats.howToRows(SettingsCats.ALERTS, simple = false, texts, off).map { it.first.id })
+        assertEquals(5, SettingsCats.howToRows(alerts, simple = false, texts).size)
+        // Follow-up: Location lives on this page now, so it leaves with the rest.
+        assertTrue("location" in SettingsCats.howToRows(alerts, simple = false, texts).map { it.first.id })
     }
 
     // FEATPAGES: "How to" on a feature's page lists that page's settings, its switch first, and nothing of another's.
