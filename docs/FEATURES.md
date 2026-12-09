@@ -139,11 +139,16 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   *Read what was skipped after the meeting* (on by default): when a slow speech model falls behind a recorded meeting,
   what it skipped is read from the recording after the meeting, put into the transcript where it was said, and only
   then are the notes written; the island shows "Reading what was skipped, 12 of 56, about 3 min left" with **Write
-  notes now**, it waits while a new meeting or a dictation goes on, and it picks up again after a restart. Several
-  meetings are read side by side, each with its own progress and button ("Reading 2 meetings, 310 of 600" when the
-  island has room for one line), and Claude writes up to three meetings' notes at once. Each recording whose sound is still
-  there has **Read again from the sound** in Settings → Recording: a new transcript (with the meeting speech model as set
-  now) and new notes, replacing the old ones only when it's complete. A meeting that isn't recorded keeps nothing.
+  notes now**, it waits while a new meeting or a dictation goes on, and it picks up again after a restart; the notes
+  wait for it an hour at most. Several meetings each get their own progress and button at once ("Reading 2 meetings,
+  310 of 600" when the island has room for one line), and are read in turn, one finished before the next begins: what
+  a meeting skipped first, then Read again, each in the order it was started, the others saying what they wait for
+  ("waiting for ‘…’ to be read first"). Claude writes up to three meetings' notes at once. Each recording whose sound is
+  still there has **Read again from the sound** in Settings → Recording: a new transcript (with the meeting speech model
+  as set now) and new notes, replacing the old ones only when it's complete. Only its own reading counts against its
+  time (24 hours of reading at most), never the waiting; stopped before the end, what it read is kept, and the next Read
+  again with the same model goes on from there ("Continuing: 118 of 341 already read"). A meeting that isn't recorded
+  keeps nothing.
 - **Dictation (Windows, off by default; Settings → Voice → Dictation).** Hold a shortcut, speak, and let go: the words
   are typed into the app you're in, as Wispr Flow does, offline and free. Or press the hands-free shortcut once to start
   and again to stop. The island stays as it is: a microphone beside it says you're dictating (a pencil while it

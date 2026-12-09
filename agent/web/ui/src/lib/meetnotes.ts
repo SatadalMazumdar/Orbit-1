@@ -69,12 +69,14 @@ export function leftWords(secs: number): string {
 }
 
 // readingAll is one line for the meetings being read when there are several ("Reading 2 meetings, 310 of 600, about
-// 8 min left"); "" for one or none (its own row says it).
+// 8 min left"); "" for one or none (its own row says it). The time only when each one tells its own (they read at
+// once): one waiting for its turn has none yet.
 export function readingAll(list: Reading[]): string {
   const on = list.filter((r) => !r.ended);
   if (on.length < 2) return '';
   const sum = (f: (r: Reading) => number) => on.reduce((n, r) => n + f(r), 0);
-  return `Reading ${on.length} meetings, ${sum((r) => r.done)} of ${sum((r) => r.total)}${leftWords(Math.max(...on.map((r) => r.left)))}`;
+  const left = on.every((r) => r.left > 0) ? Math.max(...on.map((r) => r.left)) : 0;
+  return `Reading ${on.length} meetings, ${sum((r) => r.done)} of ${sum((r) => r.total)}${leftWords(left)}`;
 }
 
 export interface MeetLists { noNotes: NoNotes[]; reading: Reading[]; sound: Sound[] }

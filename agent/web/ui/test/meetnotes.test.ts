@@ -36,7 +36,8 @@ describe('meetings without notes', () => {
   it('says the meetings being read side by side in one line, with the time left', () => {
     const r = { id: 'a', again: true, done: 120, total: 342, waiting: false, left: 0, words: 'Reading again, 120 of 342', ended: false, result: '' };
     expect(readingAll([r])).toBe('');
-    expect(readingAll([r, { ...r, id: 'b', done: 190, total: 258, left: 470 }, { ...r, id: 'c', ended: true }])).toBe('Reading 2 meetings, 310 of 600, about 8 min left');
+    expect(readingAll([{ ...r, left: 300 }, { ...r, id: 'b', done: 190, total: 258, left: 470 }, { ...r, id: 'c', ended: true }])).toBe('Reading 2 meetings, 310 of 600, about 8 min left');
+    expect(readingAll([r, { ...r, id: 'b', done: 190, total: 258, left: 470 }])).toBe('Reading 2 meetings, 310 of 600'); // one waits its turn
     expect(readingOf({ reading: [{ id: 'a', left: 95.4 }] })[0].left).toBe(95);
     expect([0, 40, 90].map(leftWords)).toEqual(['', ', under a minute left', ', about 2 min left']);
   });

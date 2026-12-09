@@ -202,6 +202,18 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Fixed
 
+- **Reading a meeting again finishes.** A pass's clock now counts only its own reading, never the time it waits
+  for another meeting to be read, or for a meeting or a dictation to end. Read again may read for up to 24 hours
+  (Whisper large-v3 reads about 3.2 times the sound on a fast PC, more than the old bound of 3 times allowed, so
+  long meetings never finished); the notes after a meeting still come within the hour.
+- **Meetings waiting to be read are read one after another** instead of a slice each: what a meeting skipped
+  first, then Read again, each in the order it was started. The others say what they wait for ("Waiting for ‘…’
+  to be read first", "Waiting for the meeting to end") and show a time left only once they read, from their own
+  speed.
+- **Read again keeps what it read.** Stopped, timed out, or interrupted by a restart or shutdown, the next Read
+  again of that recording with the same speech model goes on from there ("Continuing: 118 of 341 already read")
+  and gives the same transcript as a run that never stopped; another model starts over. The kept part is deleted
+  when the pass completes or the recording's sound is deleted.
 - **A Mac shows only what a Mac can do.** Settings, its search and the how-tos no longer show options that only
   work on Windows (gaming mode's auto-detect, the status dots' pill, shortcut tiles, the island outline). Clipboard
   history says ⌘ K, and moving notes to Google Drive shows a Mac path.

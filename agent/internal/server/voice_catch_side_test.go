@@ -288,7 +288,7 @@ func TestCatchSideStopAndBreak(t *testing.T) {
 	re.v.meet.notes.Wait()
 	meetWait(t, "the notes", func() bool { return notes.Load() == 3 })
 	v := re.v.catchViews()
-	if !strings.HasSuffix(v[0].Result, " left") || v[1].Result != "4 skipped parts read, 0 had no speech"  {
+	if !strings.HasSuffix(v[0].Result, " left") || v[1].Result != "4 skipped parts read, 0 had no speech" {
 		t.Fatalf("views %+v", v)
 	}
 }
@@ -300,6 +300,7 @@ func TestCatchSideLive(t *testing.T) {
 	eng := newSideEng(texts)
 	for i := 1; i <= 4; i++ {
 		texts[i] = fmt.Sprintf("clip %d", i)
+		eng.delay[i] = 30 * time.Millisecond // long enough for the two readers' readings to meet
 	}
 	re, notes := sideEnv(t, eng, 2)
 	if err := re.v.meetStart(); err != nil {
@@ -309,7 +310,7 @@ func TestCatchSideLive(t *testing.T) {
 	re.v.recSweep()
 	meetWait(t, "the pass to wait", func() bool { v := re.v.catchViews(); return len(v) == 1 && v[0].Waiting })
 	time.Sleep(50 * time.Millisecond)
-	if _, reads, _ := eng.stats(); reads != 0 || re.v.catchStatus().Words != "Reading what was skipped: after this one" {
+	if _, reads, _ := eng.stats(); reads != 0 || re.v.catchStatus().Words != "Reading what was skipped: waiting for the meeting to end" {
 		t.Fatalf("%d read during the meeting; %+v", reads, re.v.catchStatus())
 	}
 	re.v.meetStop("")
@@ -480,21 +481,44 @@ func TestCatchNotesAtOnce(t *testing.T) {
 	}
 }
 
-// The time left once the speed tells it, and the words for it.
+// The time left: from the pass's own reading time in this run (not the time it waited, nor what an earlier Read again
+// read), and only while it reads; the words for it, and for what a pass waits for.
 func TestCatchLeft(t *testing.T) {
-	j := &catchJob{places: make([]voice.Place, 100), done: 10, began: time.Now().Add(-time.Minute)}
+	var c catchState
+	j := &catchJob{places: make([]voice.Place, 100), done: 10, spent: time.Minute}
+	if l := j.left(); l != 0 {
+		t.Fatalf("left %v while it doesn't read", l)
+	}
+	if w := c.words(j, catchLiveNow{}); w != "Reading what was skipped: waiting its turn" {
+		t.Fatal(w)
+	}
+	if w := c.words(j, catchLiveNow{meet: true}); w != "Reading what was skipped: waiting for the meeting to end" {
+		t.Fatal(w)
+	}
+	if w := c.words(j, catchLiveNow{dict: true}); w != "Reading what was skipped: waiting for the dictation to end" {
+		t.Fatal(w)
+	}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	before := &catchJob{dir: "/x/2026-12-09 10-00 Teams call", ctx: ctx, seq: 1}
+	j.ctx, j.seq, j.again = ctx, 2, true
+	c.jobs = []*catchJob{before, j}
+	if w := c.words(j, catchLiveNow{}); w != "Reading again: waiting for ‘2026-12-09 10-00 Teams call’ to be read first" {
+		t.Fatal(w)
+	}
+	j.reading = 1
 	if l := j.left(); l < 8*time.Minute || l > 10*time.Minute {
 		t.Fatalf("left %v", l)
 	}
-	if w := j.catchWords(false); w != "Reading what was skipped: waiting its turn" {
+	if w := c.words(j, catchLiveNow{}); w != "Reading again, 10 of 100, about 9 min left" {
 		t.Fatal(w)
 	}
-	j.reading, j.again = 1, true
-	if w := j.catchWords(false); w != "Reading again, 10 of 100, about 9 min left" {
-		t.Fatal(w)
+	j.kept, j.done, j.spent = 8, 12, time.Minute // 4 read in this run: 15 s each, 88 to go
+	if l := j.left(); l != 22*time.Minute {
+		t.Fatalf("left %v", l)
 	}
-	j.done, j.began = 2, time.Now().Add(-time.Hour)
-	if w := j.catchWords(false); w != "Reading again, 2 of 100" { // too few read to tell
+	j.kept, j.done, j.spent = 0, 2, time.Hour
+	if w := c.words(j, catchLiveNow{}); w != "Reading again, 2 of 100" { // too few read to tell
 		t.Fatal(w)
 	}
 	for d, want := range map[time.Duration]string{0: "", 40 * time.Second: ", under a minute left", 90 * time.Second: ", about 2 min left"} {
