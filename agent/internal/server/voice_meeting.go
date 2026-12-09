@@ -43,11 +43,10 @@ import (
 //	POST   /api/voice/meeting/pause, …/resume (local) pauses it (and its recording) from the island (voice_pause.go)
 
 const (
-	meetCardFor    = 3 * time.Second        // "Meeting: listening" / "Meeting ended"
-	meetAnswerStay = 45 * time.Second       // an answer stays this long (or until the next one, or dismissed)
-	meetLag        = 200 * time.Millisecond // the PC's sound is read this far behind real time (what's captured is late)
-	meetSoundKeep  = voice.Rate             // queued PC sound beyond this (its clock runs fast) is dropped
-	meetAnswerQ    = "Answer that"          // a meeting's answer in the recent list and the log
+	meetCardFor   = 3 * time.Second        // "Meeting: listening" / "Meeting ended"
+	meetLag       = 200 * time.Millisecond // the PC's sound is read this far behind real time (what's captured is late)
+	meetSoundKeep = voice.Rate             // queued PC sound beyond this (its clock runs fast) is dropped
+	meetAnswerQ   = "Answer that"          // a meeting's answer in the recent list and the log
 )
 
 // meetTick is how often the PC's sound is taken and the meeting checked (a variable for tests).
@@ -539,7 +538,7 @@ func (v *voiceState) meetAnswer() error {
 	if err != nil {
 		return err
 	}
-	v.claudeStart(&claudeRun{q: meetAnswerQ, silent: true, stay: meetAnswerStay, meeting: true,
+	v.claudeStart(&claudeRun{q: meetAnswerQ, silent: true, meeting: true,
 		conv: func() (claudeConv, error) { return v.meetSessFor(r) },
 		send: func(conv claudeConv) string { return r.prompt(conv, meetAnswerAsk, "") }})
 	return nil

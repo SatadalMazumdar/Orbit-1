@@ -242,6 +242,8 @@ type Island struct {
 	BatteryRing    *bool  `json:"batteryRing,omitempty"`    // one ring with every device's battery; nil = on (false = off wherever it shows)
 	BatteryRingAt  string `json:"batteryRingAt,omitempty"`  // where it shows: "island" | "taskbar" (RingPlaces); "" = taskbar
 	FloatShortcuts *bool  `json:"floatShortcuts,omitempty"` // the shortcuts float in their own pill left of the open island; nil = on
+	FloatStatus    *bool  `json:"floatStatus,omitempty"`    // what is on (voice, a meeting, Claude) in a pill right of the island; nil = on
+	AnswerStay     string `json:"answerStay,omitempty"`     // how long Claude's answers stay: "read" | "closed" (AnswerStays); "" = read
 	// --- 5.0: the look as separate choices (docs/SYNC.md 2f); unset = the design's (fix fills them in) ---
 	Rest          string `json:"rest,omitempty"`          // notch | pill | line (Rests; Hidden is bar off)
 	Player        string `json:"player,omitempty"`        // compact | card | wide | cover (Players)
@@ -1045,6 +1047,7 @@ func (c Config) clone() Config {
 	out.Island.Deliveries = cloneBool(c.Island.Deliveries)
 	out.Island.TimerPill = cloneBool(c.Island.TimerPill)
 	out.Island.BatteryRing, out.Island.FloatShortcuts = cloneBool(c.Island.BatteryRing), cloneBool(c.Island.FloatShortcuts)
+	out.Island.FloatStatus = cloneBool(c.Island.FloatStatus)
 	// PROTOCOL 49: the lists are edited in Update (a learned phrase replaces an older one)
 	out.Voice.Aliases, out.Voice.Off = slices.Clone(c.Voice.Aliases), slices.Clone(c.Voice.Off)
 	out.Voice.Custom = slices.Clone(c.Voice.Custom)

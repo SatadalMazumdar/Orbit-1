@@ -304,11 +304,11 @@ func TestVoiceMeetingAPI(t *testing.T) {
 
 // The whole way: the microphone (through the listener, which still runs commands) and the PC's sound make the
 // transcript, Me and Them in the order said, commands left out; "answer that" sends it to the meeting's session with
-// the ask and shows the answer silently for 45 s; the next answer in the same session sends only what's new; a
+// the ask and shows the answer silently for its reading time; the next answer in the same session sends only what's new; a
 // question for Claude during the meeting goes to the same session with the new lines.
 func TestVoiceMeetingListen(t *testing.T) {
 	me := newMeetEnv(t, map[int]string{1: "I can take that one.", 2: "Orbit, volume up", 3: "Can you take the release?"})
-	claudeStay = 50 * time.Millisecond // an answer's usual stay; a meeting's is meetAnswerStay
+	answerMin, answerMax = time.Second, time.Second // an answer's reading time (a meeting's too): long enough to look at it
 	me.set(func() { me.sound = playPaced(pcm48(3, 1.5)) })
 	if err := me.v.meetStart(); err != nil {
 		t.Fatal(err)

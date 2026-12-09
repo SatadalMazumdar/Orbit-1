@@ -320,6 +320,7 @@ func (v *voiceState) controls() {
 	case listens:
 		v.voiceControls()
 	}
+	v.s.pushIslandStatus() // the status pill's icons follow (island_status.go)
 }
 
 // voiceListens: voice commands are on and can listen here (or are paused).

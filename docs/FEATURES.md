@@ -113,7 +113,7 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   recorded meetings and your notes, and never invents facts. A question never waits: one asked while Claude reads up
   goes first. *Instructions for Claude in meetings* (who you are, your role) are part of its instructions, and Claude
   Code's own MCP servers can be allowed one by one (none by default). The transcript stays in memory and is dropped
-  when the meeting ends; a steady pill on the island shows it's listening. Hover or tap the pill for **Pause** /
+  when the meeting ends; a steady pill on the island (on Windows, a mic with the time in the status pill beside it) shows it's listening. Hover or tap the pill for **Pause** /
   **Resume** (nothing is heard meanwhile; the transcript says how long it was paused; Claude's conversation stays) and
   **Stop**.
   **Recording and notes** (off by default; Settings → Voice commands → Recording): *Record meetings* also saves both
@@ -278,6 +278,11 @@ A small always-on-top strip (Windows) or the notch area (macOS) that opens for:
 
 Cards never get stuck: sticky ones tuck away after 20 seconds, and cards that came during a full-screen app wait for
 it to close. While a timer, focus timer or focus runs, a small timer pill shows the time left (Settings → Island).
+Claude's answers stay as long as they take to read (10 s to 2 min, held while the mouse is on them; a click on the
+text keeps one until it's closed); Settings → Island → *Answers stay*: As long as they take to read / Until I close
+them. On Windows what is on (voice listening or paused, a meeting heard or recorded with its time, Claude thinking)
+floats as icons in a small pill on the island's right, the mirror of the floating shortcuts; pointing at one says
+what it is, a click opens its controls (Settings → Island → *Status beside the island*, on by default).
 
 The battery ring has an arc per device (phones, this PC, earbuds; amber when low, red when very low, green while
 charging). On Windows it lives in the taskbar by default: Orbit's tray icon (and the dashboard's taskbar button while

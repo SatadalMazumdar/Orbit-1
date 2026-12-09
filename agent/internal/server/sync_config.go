@@ -51,6 +51,8 @@ type islandPut struct {
 	BatteryRing    *bool           `json:"batteryRing"`    // the battery ring (docs/SYNC.md 2e)
 	BatteryRingAt  *string         `json:"batteryRingAt"`  // where it shows: island | taskbar (config.RingPlaces)
 	FloatShortcuts *bool           `json:"floatShortcuts"` // the shortcuts in their own pill beside the island
+	FloatStatus    *bool           `json:"floatStatus"`    // what is on in its own pill right of the island
+	AnswerStay     *string         `json:"answerStay"`     // how long Claude's answers stay (config.AnswerStays)
 
 	snooze, clearSnooze bool
 	until               time.Time
@@ -133,6 +135,9 @@ func (p *islandPut) check() string {
 	}
 	if p.BatteryRingAt != nil && !config.ValidRingPlace(*p.BatteryRingAt) {
 		return "island.batteryRingAt must be one of " + strings.Join(config.RingPlaces, ", ")
+	}
+	if p.AnswerStay != nil && !slices.Contains(config.AnswerStays, *p.AnswerStay) {
+		return "island.answerStay must be one of " + strings.Join(config.AnswerStays, ", ")
 	}
 	if p.MeetingLead != nil && (*p.MeetingLead < 1 || *p.MeetingLead > config.MaxMeetingLead) {
 		return "island.meetingLead must be 1..15 minutes"
@@ -224,6 +229,13 @@ func (p *islandPut) apply(c *config.Island) {
 	if p.FloatShortcuts != nil {
 		on := *p.FloatShortcuts
 		c.FloatShortcuts = &on
+	}
+	if p.FloatStatus != nil {
+		on := *p.FloatStatus
+		c.FloatStatus = &on
+	}
+	if p.AnswerStay != nil {
+		c.AnswerStay = *p.AnswerStay
 	}
 	if p.MeetingLead != nil {
 		c.MeetingLead = *p.MeetingLead

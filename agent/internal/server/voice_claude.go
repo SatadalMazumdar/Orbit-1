@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"orbit/internal/claudecode"
@@ -38,11 +39,9 @@ const (
 
 // Times of an answer (variables for tests).
 var (
-	claudeIdle      = 5 * time.Minute  // a conversation ends after this long without a question
-	claudeFollowFor = 8 * time.Second  // the follow-up window after an answer
-	claudeStay      = 20 * time.Second // an answer stays this long after it's done; a long one longer
-	claudeStayMax   = time.Minute
-	claudeRecheck   = time.Second // the mouse is on the island when the answer should go: look again then
+	claudeIdle      = 5 * time.Minute // a conversation ends after this long without a question
+	claudeFollowFor = 8 * time.Second // the follow-up window after an answer
+	claudeRecheck   = time.Second     // a done answer's clock looks at the mouse this often (answerClock)
 )
 
 // claudeConv is one Claude Code conversation (claudecode.Proc; a fake in tests).
@@ -78,7 +77,12 @@ type claudeState struct {
 	follow   time.Time   // a follow-up may come without "Orbit" until then
 	answer   string      // the answer on the card ("" = no card)
 	card     platform.IslandCard
-	hide     *time.Timer    // takes the card away (or ends the follow-up window first)
+	hide     *time.Timer    // the done answer's clock (claudeTick): ends the follow-up window, takes the card away
+	gen      int            // the card's generation: a new question, a hide or a stop makes every older show stale
+	showMu   sync.Mutex     // one show or hide of the answer card at a time, each checked against gen (claudeCard)
+	clock    answerClock    // the done answer's time left (voice_claude_stay.go)
+	kept     bool           // the answer was clicked: it stays until it's closed
+	doing    string         // what Claude does while it answers, for the status pill ("" = thinking)
 	startMu  sync.Mutex     // one Start at a time
 	answers  sync.WaitGroup // answer goroutines, and their wait for the voice (tests wait for them)
 	foundAt  time.Time      // when found / version were checked
@@ -111,12 +115,13 @@ type claudeRun struct {
 	send func(conv claudeConv) string
 	// conv is the conversation it goes to (nil: the running one, claudeConvNow): a meeting's session
 	conv    func() (claudeConv, error)
-	meeting bool          // asked in a meeting: logged without its words
-	silent  bool          // never read aloud, and no follow-up window after it (a meeting)
-	stay    time.Duration // the done answer stays this long (0: by its length)
-	voice   bool          // it was spoken
+	meeting bool // asked in a meeting: logged without its words
+	silent  bool // never read aloud, and no follow-up window after it (a meeting)
+	voice   bool // it was spoken
 	// meetWords: its conversation carried a meeting's words (one continued from a meeting's): logged without words
 	meetWords bool
+	gen       int         // the answer card's generation it shows on (claudeState.gen)
+	wrote     atomic.Bool // some of the answer was written (claudeWatch)
 }
 
 // claudeOn: asking Claude is turned on.
@@ -328,7 +333,7 @@ func (v *voiceState) claudeAsk(q string) {
 	v.claudeStart(r)
 }
 
-// claudeStart asks r (its q, send, silent and stay set). A question asked while another is answered replaces it, and
+// claudeStart asks r (its q, send and silent set). A question asked while another is answered replaces it, and
 // the last answer's card goes (its "Listening…" would be wrong from now on). Its id (its turn's in the chat); 0: it
 // wasn't asked.
 func (v *voiceState) claudeStart(r *claudeRun) int {
@@ -350,22 +355,19 @@ func (v *voiceState) claudeStart(r *claudeRun) int {
 	r.id, r.cancel, r.done = c.runs, cancel, make(chan struct{})
 	c.run, c.follow = r, time.Time{}
 	c.chatAdd(r)
-	card := c.card.ID != ""
-	c.answer, c.card = "", platform.IslandCard{}
-	if c.hide != nil {
-		c.hide.Stop()
-		c.hide = nil
-	}
 	c.mu.Unlock()
-	v.talkStop() // the last answer, if it's still being read
-	if card {
-		v.s.HideCard(claudeCardID)
-	}
+	v.talkStop()   // the last answer, if it's still being read
+	v.claudeHide() // the last answer's card (a newer generation: a late show of the one replaced can't bring it back)
+	c.mu.Lock()
+	r.gen, c.doing = c.gen, ""
+	c.mu.Unlock()
 	v.claudePill("Claude is thinking…")
+	stop := v.claudeWatch(r) // the net: never thinking or writing for good (voice_claude_stay.go)
 	c.answers.Add(1)
 	go func() {
 		defer c.answers.Done()
 		defer close(r.done)
+		defer stop()
 		if prev != nil { // its process is being ended: this one needs a new one
 			<-prev.done
 		}
@@ -376,6 +378,13 @@ func (v *voiceState) claudeStart(r *claudeRun) int {
 
 // claudePill shows what Claude is doing on the voice pill, until the answer comes.
 func (v *voiceState) claudePill(text string) {
+	if v.s.statusBeside() { // the status pill's Claude says it (island_status.go): nothing in the island itself
+		v.claude.mu.Lock()
+		v.claude.doing = text
+		v.claude.mu.Unlock()
+		v.s.pushIslandStatus()
+		return
+	}
 	v.claude.mu.Lock()
 	v.claude.pillMine = true
 	v.claude.mu.Unlock()
@@ -446,8 +455,14 @@ func (v *voiceState) claudeAnswer(ctx context.Context, r *claudeRun) {
 			}
 			return
 		}
+		if !r.wrote.Swap(true) {
+			v.claude.mu.Lock()
+			v.claude.doing = "Claude is answering"
+			v.claude.mu.Unlock()
+			v.s.pushIslandStatus()
+		}
 		v.claudePillOff()
-		v.claudeCard(t, true, status, false)
+		v.claudeCard(r.gen, t, true, status, false)
 	}
 	q := r.q
 	if r.send != nil {
@@ -516,21 +531,20 @@ func (v *voiceState) claudeDone(r *claudeRun, answer string, took time.Duration)
 	}
 	c.run = nil
 	c.mu.Unlock()
+	v.s.pushIslandStatus() // Claude's icon goes
 	v.claudePillOff()
 	v.remember(voiceHeard{Heard: r.q, Intent: "claude", Result: voiceClipN(answer, claudeRecentMax), OK: true, At: v.s.now()})
 	v.claudeLog(r, "answered in "+took.Round(100*time.Millisecond).String())
-	stay := min(claudeStay+time.Duration(len([]rune(answer))/40)*time.Second, claudeStayMax)
-	if r.stay > 0 {
-		stay = r.stay
-	}
+	stay := answerStay(answer) // as long as it takes to read (voice_claude_stay.go)
 	follow := v.s.cfg.Get().Voice.Claude.FollowUpOn() && !r.silent
 	spoken := v.talkLeft(r)
 	if spoken == nil {
-		v.claudeListen(answer, stay, follow)
+		v.claudeListen(r.gen, answer, stay, follow)
 		return
 	}
-	// still being read: no "Listening…" yet (the microphone would hear the voice); the card waits for it
-	v.claudeCard(answer, false, "", false)
+	// still being read: no "Listening…" yet (the microphone would hear the voice); the card waits for it, and its
+	// reading time starts when the voice ends (talkWait at most)
+	v.claudeCard(r.gen, answer, false, "", false)
 	c.answers.Add(1)
 	go func() {
 		defer c.answers.Done()
@@ -539,57 +553,67 @@ func (v *voiceState) claudeDone(r *claudeRun, answer string, took time.Duration)
 		case <-time.After(talkWait):
 		}
 		c.mu.Lock()
-		same := c.answer == answer && c.run == nil // not closed, stopped or replaced meanwhile
+		same := c.gen == r.gen && c.answer == answer && c.run == nil // not closed, stopped or replaced meanwhile
 		c.mu.Unlock()
 		if same {
-			v.claudeListen(answer, stay, follow)
+			v.claudeListen(r.gen, answer, stay, follow)
 		}
 	}()
 }
 
-// claudeListen opens the follow-up window under a done answer (follow) and keeps the card stay long.
-func (v *voiceState) claudeListen(answer string, stay time.Duration, follow bool) {
+// claudeListen starts a done answer's clock (stay to read it) and opens the follow-up window under it (follow).
+func (v *voiceState) claudeListen(gen int, answer string, stay time.Duration, follow bool) {
 	c := &v.claude
-	if follow {
-		c.mu.Lock()
-		c.follow = time.Now().Add(claudeFollowFor)
+	now := time.Now()
+	c.mu.Lock()
+	if c.gen != gen {
 		c.mu.Unlock()
+		return
 	}
-	v.claudeCard(answer, false, "", follow)
+	c.clock = newAnswerClock(now, stay)
 	if follow {
-		v.claudeLater(claudeFollowFor, func() { v.claudeFollowEnd(answer, stay-claudeFollowFor) })
-	} else {
-		v.claudeLater(stay, func() { v.claudeExpire(answer) })
+		c.follow = now.Add(claudeFollowFor)
 	}
+	c.mu.Unlock()
+	v.claudeCard(gen, answer, false, "", follow)
+	v.claudeLater(min(claudeRecheck, stay), func() { v.claudeTick(gen) })
 }
 
-// claudeFollowEnd: the follow-up window closed with answer still on the card; it stays left more.
-func (v *voiceState) claudeFollowEnd(answer string, left time.Duration) {
+// claudeTick moves a done answer's clock on: "Listening…" goes when the follow-up window closes, the card goes when
+// its time is up — held while the mouse is on the island, never for one that's kept (clicked, or island.answerStay
+// "closed").
+func (v *voiceState) claudeTick(gen int) {
 	c := &v.claude
+	now := time.Now()
+	kept := v.s.cfg.Get().Island.AnswersKept()
+	pointer := claudePointer()
 	c.mu.Lock()
-	same := c.answer == answer && c.run == nil
+	if c.gen != gen || c.run != nil || c.answer == "" {
+		c.mu.Unlock()
+		return
+	}
+	text, following := c.answer, now.Before(c.follow)
+	relabel := c.card.Accent == "live" && !following
+	kept = kept || c.kept
+	left := c.clock.step(now, pointer)
 	c.mu.Unlock()
-	if !same {
+	if relabel {
+		v.claudeCard(gen, text, false, "", false)
+	}
+	if !kept && left <= 0 {
+		v.claudeHideGen(gen)
 		return
 	}
-	v.claudeCard(answer, false, "", false)
-	v.claudeLater(max(left, time.Second), func() { v.claudeExpire(answer) })
-}
-
-// claudeExpire takes answer's card away, unless the mouse is on the island (being read: look again soon).
-func (v *voiceState) claudeExpire(answer string) {
-	c := &v.claude
-	c.mu.Lock()
-	same := c.answer == answer && c.run == nil
-	c.mu.Unlock()
-	if !same {
-		return
+	next := claudeRecheck
+	if !kept {
+		next = min(next, left)
 	}
-	if platform.IslandPointerOn() {
-		v.claudeLater(claudeRecheck, func() { v.claudeExpire(answer) })
-		return
+	if following {
+		next = min(next, c.follow.Sub(now))
+	} else if kept {
+		return // nothing changes by itself any more: it stays until it's closed
 	}
-	v.claudeHide()
+	v.claudeLater(max(next, 10*time.Millisecond), func() { v.claudeTick(gen) })
 }
 
 // claudeLater runs f after d (one pending at a time: a newer answer replaces it).
@@ -605,14 +629,23 @@ func (v *voiceState) claudeLater(d time.Duration, f func()) {
 
 // claudeCard shows the answer card: text (tail: still coming, its newest lines show), a status at the title's
 // right, and "Listening…" in the live colour while a follow-up may come.
-func (v *voiceState) claudeCard(text string, tail bool, status string, listening bool) {
+func (v *voiceState) claudeCard(gen int, text string, tail bool, status string, listening bool) {
 	card := platform.IslandCard{ID: claudeCardID, Kind: "info", Icon: "message", Title: "Claude", Style: platform.CardStyleAnswer,
-		Text: text, Tail: tail, Note: status, Buttons: []platform.IslandButton{{ID: "reply", Label: "Reply"}, {ID: "copy", Label: "Copy"}, {ID: "close", Label: "Close"}}}
+		Text: text, Tail: tail, Note: status, Pin: true, Buttons: []platform.IslandButton{{ID: "reply", Label: "Reply"}, {ID: "copy", Label: "Copy"}, {ID: "close", Label: "Close"}}}
+	c := &v.claude
+	c.showMu.Lock() // checked and shown in one go: a hide or a newer question can't come between (a stale card stuck for good)
+	defer c.showMu.Unlock()
+	c.mu.Lock()
+	if c.gen != gen {
+		c.mu.Unlock()
+		return
+	}
+	if c.kept && !tail {
+		card.Note = "Pinned"
+	}
 	if listening {
 		card.Accent, card.Note = "live", "Listening…"
 	}
-	c := &v.claude
-	c.mu.Lock()
 	c.answer, c.card = text, card
 	c.mu.Unlock()
 	v.s.ShowCard(card, v.claudeButton)
@@ -622,20 +655,34 @@ func (v *voiceState) claudeCard(text string, tail bool, status string, listening
 // card stays), Close or a dismissal (an answer still coming stops).
 func (v *voiceState) claudeButton(id string) {
 	c := &v.claude
-	if id == "reply" || id == "copy" {
+	if id == "reply" || id == "copy" || id == "pin" {
 		c.mu.Lock()
-		text, card := c.answer, c.card
+		text, card, gen := c.answer, c.card, c.gen
+		pinned := id == "pin" && !c.kept && c.run == nil && text != ""
+		if pinned { // a click on the answer itself: it stays until it's closed
+			c.kept = true
+		}
 		c.mu.Unlock()
-		if id == "reply" {
+		switch {
+		case id == "reply":
 			v.s.Show(SheetIntent("claude", ""))
-		} else if text != "" && !v.s.opt.Demo {
+		case id == "copy" && text != "" && !v.s.opt.Demo:
 			if err := v.s.opt.Desktop.SetClipboard(text); err != nil {
 				logf("voice: couldn't copy Claude's answer: %v", err)
 			}
 		}
-		if card.ID != "" {
-			v.s.ShowCard(card, v.claudeButton) // a click takes a card away: put it back
+		if pinned {
+			v.claudeCard(gen, text, false, "", card.Accent == "live")
+			return
 		}
+		c.showMu.Lock() // a click takes a card away: put it back, unless it was hidden or replaced meanwhile
+		c.mu.Lock()
+		same := c.gen == gen && card.ID != ""
+		c.mu.Unlock()
+		if same {
+			v.s.ShowCard(card, v.claudeButton)
+		}
+		c.showMu.Unlock()
 		return
 	}
 	v.claudeStop()
@@ -653,6 +700,7 @@ func (v *voiceState) claudeStop() bool {
 	v.talkStop()
 	if r != nil {
 		r.cancel() // its answer logs it
+		v.s.pushIslandStatus()
 	}
 	if up {
 		v.claudePillOff()
@@ -661,11 +709,14 @@ func (v *voiceState) claudeStop() bool {
 	return up
 }
 
-// claudeHide takes the answer card away.
+// claudeHide takes the answer card away (a new generation: whatever was about to show it again doesn't).
 func (v *voiceState) claudeHide() {
 	c := &v.claude
+	c.showMu.Lock()
+	defer c.showMu.Unlock()
 	c.mu.Lock()
-	c.answer, c.card, c.follow = "", platform.IslandCard{}, time.Time{}
+	c.gen++
+	c.answer, c.card, c.follow, c.kept = "", platform.IslandCard{}, time.Time{}, false
 	if c.hide != nil {
 		c.hide.Stop()
 		c.hide = nil
@@ -674,8 +725,23 @@ func (v *voiceState) claudeHide() {
 	v.s.HideCard(claudeCardID)
 }
 
+// claudeHideGen takes the answer card away if it is still generation gen's (its time is up).
+func (v *voiceState) claudeHideGen(gen int) {
+	c := &v.claude
+	c.mu.Lock()
+	same := c.gen == gen
+	c.mu.Unlock()
+	if same {
+		v.claudeHide()
+	}
+}
+
 // claudeFailed says on the island that r couldn't be answered.
-func (v *voiceState) claudeFailed(r *claudeRun, err error) {
+func (v *voiceState) claudeFailed(r *claudeRun, err error) { v.claudeFailedFor(r, err, claudeErrShow) }
+
+// claudeFailedFor says it for show. What was shown of the answer goes with it: a part of an answer stopped by a
+// timeout or a process that died would otherwise stay on the island for good (nothing else takes it away).
+func (v *voiceState) claudeFailedFor(r *claudeRun, err error, show time.Duration) {
 	c := &v.claude
 	c.mu.Lock()
 	if c.run != r {
@@ -685,7 +751,9 @@ func (v *voiceState) claudeFailed(r *claudeRun, err error) {
 	}
 	c.run = nil
 	c.mu.Unlock()
-	v.talkStop() // a failed answer says nothing aloud (a preamble may have started)
+	v.s.pushIslandStatus()
+	v.talkStop()   // a failed answer says nothing aloud (a preamble may have started)
+	v.claudeHide() // the part of the answer shown, if any
 	msg := err.Error()
 	v.chatFinish(r, turnError, "", msg)
 	v.claudeLog(r, "failed: "+msg)
@@ -697,7 +765,7 @@ func (v *voiceState) claudeFailed(r *claudeRun, err error) {
 	v.shown = ""
 	v.mu.Unlock()
 	v.s.ShowCard(platform.IslandCard{ID: voiceCardID, Kind: "info", Icon: "mic", Style: voiceCardStyle, Text: voiceClipN(msg, 80),
-		Accent: "bad", Until: time.Now().Add(claudeErrShow)}, nil)
+		Accent: "bad", Until: time.Now().Add(show)}, nil)
 }
 
 // claudeLog is the one log line of a question (as commands are logged: what was said, and how it went). A meeting's

@@ -76,6 +76,9 @@ What changed in each Orbit release. The same highlights show in the apps under *
   send notifications, add commands to the launcher and the palette (voice finds them too), and hear what you click.
   Orbit runs no extension programs, and extensions only reach Orbit from this PC. Build one in five minutes with
   curl, Python or Node: docs/EXTENSIONS.md.
+- **Status beside the island (Windows).** What is on floats as icons on the island's right, the mirror of the
+  shortcuts on its left: voice listening or paused, a meeting with its time, Claude thinking. Pointing at one says
+  what it is; a click opens its controls. Settings → Island → Status beside the island (on by default).
 - **Write notes later.** A recorded meeting without notes can get them afterwards: **Write notes** on the island
   when they fail (with the reason), and Settings → Voice commands → Recording lists those meetings.
 
@@ -83,6 +86,9 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 - Orbit MCP and extensions share `/api/x/v1` again; Orbit MCP works as before. Extensions saved by 4.2–4.7 load
   again (process extensions, panels and the notes permissions don't come back).
+- Claude's answers stay on the island as long as they take to read (6 s and 0.35 s a word, 10 s to 2 min), wait
+  while you point at them, and stay until closed after a click on the text. Settings → Island → Answers stay: *As
+  long as they take to read* / *Until I close them*.
 - Meeting notes put each screenshot under its own topic, right after the words it explains, with a caption saying
   what's on it; Claude looks at the screenshots before writing.
 - Settings says when Claude Code in WSL can't read Orbit Notes because the vault's drive isn't mounted there.
@@ -94,6 +100,8 @@ What changed in each Orbit release. The same highlights show in the apps under *
   afterwards. Before, such a meeting got no notes at all.
 - With Claude Code in WSL, the notes gave Claude Windows paths for the screenshots, which it couldn't open.
 - A screenshot Claude repeated inside a sentence took the whole sentence out of the notes.
+- Nothing stays on the island for good: a half-written answer goes when Claude fails, Claude that never answers
+  says so after 80 s (3 min 20 s while writing), and an old answer can't come back after a new question or Close.
 - The recording consent message shows for 3 seconds and goes; **Copy** stays on the recording's island controls.
   *Ask before recording* waits up to a minute.
 - Docs: agent settings are under Settings → AI agents, screen view under Settings → Screen sharing.

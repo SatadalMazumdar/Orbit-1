@@ -23,7 +23,7 @@ import (
 // once the voice is done, then the usual stay applies.
 func TestVoiceClaudeSpeak(t *testing.T) {
 	ce := newClaudeEnv(t)
-	claudeFollowFor, claudeStay = 300*time.Millisecond, 400*time.Millisecond
+	claudeFollowFor, answerMin, answerMax = 300*time.Millisecond, 400*time.Millisecond, 400*time.Millisecond
 	ce.speech.hold = true
 	ce.say = answers("See [the forecast](https://example.com/paris) for **Paris**. It's at https://weather.example.com/today too. Done.")
 	ce.v.claudeAsk("what's the weather")
@@ -31,7 +31,7 @@ func TestVoiceClaudeSpeak(t *testing.T) {
 	if got := ce.speech.spoken(); !slices.Equal(got, []string{"See the forecast for Paris.", "It's at a link too.", "Done."}) {
 		t.Fatalf("read %q", got)
 	}
-	time.Sleep(claudeFollowFor + claudeStay + 100*time.Millisecond)
+	time.Sleep(claudeFollowFor + answerMax + 100*time.Millisecond)
 	c, ok := ce.card(claudeCardID)
 	if !ok || c.Note != "" || c.Accent != "" || ce.v.claudeFollowing() || !ce.v.talkPlaying() {
 		t.Fatalf("while read: card %+v (%v), following %v", c, ok, ce.v.claudeFollowing())

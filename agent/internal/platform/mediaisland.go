@@ -89,6 +89,7 @@ type IslandPrefs struct {
 	Mini          bool          // the timer pill: a small pill stays while a timer runs or focus is on (island.timerPill, SYNC 2d)
 	Batteries     bool          // the battery ring (island.batteryRing): one ring per device's battery on the island's right
 	FloatSc       bool          // the shortcuts float in their own pill left of the open island (island.floatShortcuts)
+	FloatSt       bool          // what is on floats in a status pill right of the island (island.floatStatus; islandstatus.go)
 	// Look is the island's look on both platforms (islanddesign.go; docs/SYNC.md 2f): its shape at rest, the
 	// player's layout, the shortcuts' style, background, outline, corners and accent.
 	Look IslandLook
@@ -101,7 +102,7 @@ type IslandPrefs struct {
 // DefaultIslandPrefs are config.Island's defaults (used until the agent sets them).
 var DefaultIslandPrefs = IslandPrefs{On: true, HideAfter: 10 * time.Second, Bar: true, Reveal: true, PopUp: true, Shortcuts: true,
 	Opening: DefaultOpening, Side: DefaultSide, Width: DefaultIslandWidth, Mini: true, Batteries: true, FloatSc: true,
-	Look: DefaultIslandLook}
+	FloatSt: true, Look: DefaultIslandLook}
 
 // Island layouts (island.layout, docs/SYNC.md 2e): how the Windows island was built before 5.0 — minimal, compact
 // or classic. 5.0 reads a stored one as the nearest look (IslandLookOfDesign) and still writes it, for an older
@@ -266,6 +267,9 @@ type IslandCard struct {
 	// or tints its bar; it shows only when the island is opened, after the other cards. A click on it never takes
 	// it away (its handler updates it).
 	Quiet bool
+	// Pin: a click on an answer card's text (Windows) is its button "pin" (Claude's answer stays until it's closed).
+	// Fixed for a card's ID, so cardsEqual needn't compare it.
+	Pin bool
 }
 
 // Card styles (IslandCard.Style).
@@ -1263,6 +1267,8 @@ type mediaMachine struct {
 	voice     bool      // Windows: a voice card is there (phaseVoice); the other cards wait behind it untouched
 	answer    bool      // Windows: the first card is an answer (CardStyleAnswer): the island stays open while it's there
 	until     time.Time // the earliest card's Until (zero = none): it is dropped then
+	// statusPeek: a status icon was clicked while tucked away (islandstatus.go): open with its controls until then
+	statusPeek time.Time
 }
 
 // feedMini: a timer runs or focus is on (the timer pill shows while tucked away, with island.timerPill).
@@ -1328,6 +1334,8 @@ func (m *mediaMachine) setPrefs(p IslandPrefs) {
 	}
 	if !p.On {
 		m.cardPeek, m.cardDue = time.Time{}, false
+		m.hover = false
+		islandHover.Store(false) // nothing shows: no mouse is on it (an answer waiting for the mouse to leave would wait for good)
 	}
 	m.prefs = p
 }
@@ -1377,6 +1385,7 @@ func (m *mediaMachine) pointer(now time.Time, on bool) {
 	islandHover.Store(on)
 	if on { // the card is seen: once the mouse leaves it goes like any other, a Sticky one too
 		m.leftAt, m.peekTill, m.cardPeek, m.cardDue = time.Time{}, time.Time{}, time.Time{}, false
+		m.statusPeek = time.Time{}
 		return
 	}
 	m.leftAt = now
@@ -1449,6 +1458,8 @@ func (m *mediaMachine) phase(now time.Time) islandPhase {
 	case m.card && stillAhead(now, m.cardPeek):
 		m.cardDue = false // it has its peek
 		return phaseExpanded
+	case stillAhead(now, m.statusPeek): // a status icon was clicked: its controls
+		return phaseExpanded
 	case fresh && stillAhead(now, m.peekTill):
 		return phaseExpanded
 	case m.mac && m.card && m.cardUrgnt: // a sign-in code matters more than the timer
@@ -1489,6 +1500,7 @@ func (m *mediaMachine) next(now time.Time) time.Duration {
 	}
 	at(m.peekTill)
 	at(m.until) // a card's Until: it goes on time, not at the next unrelated wake
+	at(m.statusPeek)
 	if m.card {
 		at(m.cardPeek)
 	}

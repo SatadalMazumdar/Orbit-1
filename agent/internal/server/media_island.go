@@ -149,7 +149,7 @@ func islandPrefs(isl config.Island, now time.Time) platform.IslandPrefs {
 		CallHideAfter: time.Duration(isl.CallHideAfter) * time.Second, Bar: isl.Bar, Reveal: isl.Reveal, PopUp: isl.PopUp,
 		Shortcuts: isl.Shortcuts, Opening: isl.Opening, Side: isl.Side, Width: isl.Width, InShare: isl.InShare,
 		Mini: isl.TimerPillOn(), Batteries: isl.BatteryRingPlace() == config.RingIsland,
-		FloatSc: isl.FloatShortcutsOn(), Look: isl.Look(), ShowTime: isl.ShowTime,
+		FloatSc: isl.FloatShortcutsOn(), FloatSt: isl.FloatStatusOn(), Look: isl.Look(), ShowTime: isl.ShowTime,
 		ShowDate: isl.ShowDate}
 }
 

@@ -514,6 +514,7 @@ func mediaFree() {
 	mw.sideOut.free()
 	mw.comp.free()
 	mw.final, mw.sideR, mw.offX, mw.offY = nil, rect{}, 0, 0
+	mediaStatusFree()
 	for i, f := range mw.fonts {
 		if f != 0 {
 			procDeleteObject.Call(f)
@@ -592,7 +593,8 @@ func mediaRefresh() {
 	mw.batts = currentIslandBatteries()
 	mw.row, mw.more = islandRow(mw.shortcuts, prefs.Shortcuts)
 	voice, hasVoice, rest := splitVoice(cards)
-	mw.cards = rest
+	// with the status pill, the controls its icons open leave the list (islandstatus_windows.go)
+	mw.cards = mediaStatusFeed(rest, voice, hasVoice, phase, prefs)
 	if hasVoice { // the last one is kept: the pill fades out with its words
 		mw.voice = &voice
 	}
@@ -968,6 +970,8 @@ func mediaFrame() {
 		if mw.phase == phaseMini {
 			want(miniNextTick(mw.mini, now))
 		}
+		// the status pill's time, a lively icon's ripple
+		want(mediaStatusTick(now))
 		if mw.phase == phaseBar && mediaBarTime(now) != "" { // the bar's time, on the minute
 			want(clockNextTick(now))
 		}
@@ -1813,6 +1817,7 @@ func mediaRender() {
 		mw.finish(px)
 		mediaShadow(rad, k, lk)
 		mediaSideRender(lk, now, 1)
+		mediaStatusRender(lk, now, ph, 1)
 		return
 	}
 	ca := contentAlpha()
@@ -1904,7 +1909,7 @@ func mediaRender() {
 		cardAcc = cardAccent(mw.cards[0], mw.dark, lk.accent)
 	}
 	for ti, t := range mw.targets {
-		if t.kind == tkOpen || t.side {
+		if t.kind == tkOpen || t.kind == tkStatus || t.side {
 			continue
 		}
 		labels = append(labels, mediaTarget(&mw.pillCanvas, px, t, ti == mw.hover, lk, cardAcc, now, 0, 0)...)
@@ -1936,6 +1941,7 @@ func mediaRender() {
 	mw.finish(px)
 	mediaShadow(rad, k, lk)
 	mediaSideRender(lk, now, ca)
+	mediaStatusRender(lk, now, ph, ca)
 }
 
 // mediaCaption is the shortcut row's text: the hovered shortcut's name and device, an armed one's "Click again to
@@ -2024,7 +2030,7 @@ func mediaHit(x, y int32) int {
 func mediaOnCard(x, y int32) bool {
 	mon, dragged := pillMonitor(mw.mons, mw.pos)
 	r := toEdge(iRect{mw.x, mw.y, mw.x + mw.curW, mw.y + mw.curH}, mon, islandTop(mw.pos, dragged))
-	if mw.sideR.Right > mw.sideR.Left && inRect(mw.sideR, x, y) { // the floating shortcuts
+	if mw.sideR.Right > mw.sideR.Left && inRect(mw.sideR, x, y) || mediaOnStatusOpen(x, y) { // the floating shortcuts, the status pill
 		return true
 	}
 	x, y = x+mw.x, y+mw.y
@@ -2070,6 +2076,9 @@ func mediaClick(t miTarget) {
 	now := time.Now()
 	if !strings.HasPrefix(t.act, actSc) {
 		mw.sc.disarm() // anything but the armed shortcut's second click
+	}
+	if mediaStatusClick(t) {
+		return
 	}
 	switch {
 	case strings.HasPrefix(t.act, actSc):
@@ -2510,7 +2519,7 @@ func mediaProc(hwnd, msg, wp, lp uintptr) uintptr {
 			return 1
 		}
 	case wmLButtonDown:
-		if !mediaOnCard(x, y) {
+		if !mediaOnCard(x, y) && !mediaOnStatus(x, y) {
 			return 0
 		}
 		mw.press, mw.down, mw.downPt = mediaHit(x, y), true, cursorPos()
@@ -2706,6 +2715,9 @@ func mediaAnswerSection(px []uint32, W int32, lk islandLook, now time.Time) []la
 	}
 	if len(lines) == 0 {
 		y += lh
+	}
+	if c.Pin && !c.Tail { // a click on the text keeps the answer (its button "pin"; nothing drawn: the hand says so)
+		mw.targets = append(mw.targets, miTarget{r: rect{pad, s(mAnswerTop), W - pad, y}, act: actCardBtn + "pin", kind: tkOpen, card: c.ID})
 	}
 	if len(c.Buttons) > 0 {
 		by := y + s(mAnswerBtnY)

@@ -226,7 +226,7 @@ func newClaudeEnv(t *testing.T) *claudeEnv {
 		return nil
 	})
 	oldFind, oldStart, oldDir, oldSpeak, oldVoices := claudeFind, claudeStart, claudeDir, speakNew, speakVoices
-	oldFollow, oldStay, oldIdle := claudeFollowFor, claudeStay, claudeIdle
+	oldFollow, oldMin, oldMax, oldIdle := claudeFollowFor, answerMin, answerMax, claudeIdle
 	oldClaudeCfg := claudeConfigFile
 	claudeCfg := filepath.Join(t.TempDir(), ".claude.json") // Claude Code's own file (never the owner's)
 	claudeConfigFile = func() string { return claudeCfg }
@@ -256,7 +256,7 @@ func newClaudeEnv(t *testing.T) *claudeEnv {
 		ce.v.claude.answers.Wait() // answers still ending read the timings below
 		goos = oldOS
 		claudeFind, claudeStart, claudeDir, speakNew, speakVoices = oldFind, oldStart, oldDir, oldSpeak, oldVoices
-		claudeFollowFor, claudeStay, claudeIdle = oldFollow, oldStay, oldIdle
+		claudeFollowFor, answerMin, answerMax, claudeIdle = oldFollow, oldMin, oldMax, oldIdle
 		claudeConfigFile = oldClaudeCfg
 		speakNatural, naturalInstalled, naturalSupported, voiceNaturalInstall, voiceDir = oldNat, oldNatIn, oldNatSup, oldNatInstall, oldVoiceDir
 	})
@@ -347,7 +347,7 @@ func TestVoiceClaudeListen(t *testing.T) {
 // done; every sentence read aloud as it comes; the follow-up window, shown as listening; then the card goes.
 func TestVoiceClaudeStream(t *testing.T) {
 	ce := newClaudeEnv(t)
-	claudeFollowFor, claudeStay = 300*time.Millisecond, 600*time.Millisecond
+	claudeFollowFor, answerMin, answerMax = 300*time.Millisecond, 600*time.Millisecond, 600*time.Millisecond
 	ce.step = make(chan struct{})
 	ce.say = func(q string) ([]claudecode.Line, claudecode.ResultInfo, error) {
 		return []claudecode.Line{{Kind: claudecode.Message}, {Kind: claudecode.Text, Text: "Let me check."}, {Kind: claudecode.Tool, Tool: "WebSearch"},

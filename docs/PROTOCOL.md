@@ -3887,11 +3887,12 @@ unclear, says which reading it assumed. It asks for one to three short plain sen
 answer within 3 min, ends the process with an error.
 
 **The island.** While Claude works the voice pill says "Claude is thinking…", then what it does ("Searching the
-web…", "Reading a web page…", "Reading files…"). The answer streams into a card `{id:"voice-claude",
+web…", "Reading a web page…", "Reading files…"); with the status pill (49.19) its icon says it instead. The answer streams into a card `{id:"voice-claude",
 style:"answer", icon:"message", title:"Claude"}`: wider than the media card, wrapped to at most 6 lines, the newest
 lines while it comes (`tail`) and from the start with an ellipsis once done, with *Reply* (49.14), *Copy* and *Close* (Close, or
 dismissing it, stops an answer that is coming). It shows over full-screen apps like a ringing call. A done answer
-stays 20 s (a long one up to a minute), longer while the mouse is on the island. With `followUp`, for 8 s after an
+stays as long as it takes to read (49.19), held while the mouse is on the island; a click on its text keeps it
+until it's closed ("Pinned"). With `followUp`, for 8 s after an
 answer the card says "Listening…" in the live colour and the next question needs no "Orbit". Errors (Claude Code
 missing, not signed in, a timeout) show on the pill for 4 s.
 
@@ -3943,7 +3944,8 @@ and "C++" in words. At most about the first 600 characters are read, ending at a
 screen." The voice stops at once when the answer is cancelled ("Orbit, stop", *Close*, a new question), when it
 fails (a preamble being read is cut), when reading aloud, asking or voice is turned off, when Orbit pauses
 (PROTOCOL 48: nothing is read while paused) and when Orbit stops. A done answer stays on the card at least until it
-has been read (the natural voice: until the last sample has been played); the stay time above counts from then.
+has been read (the natural voice: until the last sample has been played; 2 min at most); its reading time (49.19)
+counts from then.
 
 The microphone hears the speakers. Each piece of captured audio is marked with whether the voice was speaking when
 it was captured (so a listener that's behind still knows). A stretch of speech heard while it speaks, or that
@@ -4091,7 +4093,7 @@ transcript since your last turn:` and one `Me: …` / `Them: …` a line: of the
 at most about 8000 characters, the oldest dropped first; or `Nothing new was said since your last turn.`), then
 `Answer that: give me what I can say now in reply to the latest question or request put to me.` How to answer is in
 the session's skill. The answer shows on the answer card like any other (49.7), is never read aloud, opens no
-follow-up window and stays 45 s (or until the next answer, or it's closed). The recent list and the log show it as
+follow-up window and stays as long as it takes to read (49.19; or until the next answer, or it's closed). The recent list and the log show it as
 "Answer that", never the words.
 
 **The meeting's Claude session.** While a meeting is listened to and asking Claude is on, one Claude Code process
@@ -4911,3 +4913,77 @@ typing failed, never words.
 
 GET `/api/voice` also carries `dictation` as stored. Settings shows the switch, the line "Uses the microphone, speech
 model and languages chosen above, with or without voice commands…", and the two pickers.
+
+### 49.19 Nothing stays on the island for good; status beside it
+
+**Reading time.** An answer from Claude (a question by voice, in a meeting, from the hotkey or a shortcut, in Quick
+search) stays **6 s + 0.35 s a word**, at least **10 s**, at most **2 min**, counted from its last word (a streamed
+answer from its end; read aloud, from the end of the voice): about 170 words a minute and the time to notice it —
+two sentences about 15 s, a hundred words about 40 s. Words are counted between spaces (Hindi's too); in a script
+written without spaces (Chinese, Japanese, Thai) every two letters are a word. While the mouse is on the island (it
+is being read or scrolled) the count holds; when the mouse leaves it starts again with at least 5 s. A click on the
+answer's text keeps it until it's closed (the card's `pin` button; its note says "Pinned"). Config
+`island.answerStay` (Settings → Island → *Answers stay*): `read` (*As long as they take to read*, the default; an
+unknown value or an older config too) or `closed` (*Until I close them*). When the time is up the island goes back
+to what it showed (the recording, the music, the time) with its usual motion. The answer isn't lost: the chat
+(49.14) has every question and answer, and Settings → Voice's recent list its first 200 characters.
+
+**Every state has an end.** What ends each thing the island shows for voice and meetings, and when at the latest:
+
+| State | What ends it | At the latest |
+|---|---|---|
+| Waiting for a command (voice listens) | true while it lasts: the status pill's mic, not a card | — |
+| Words being heard (voice card, live) | the words stop coming | 3 s after the last word |
+| A command's result ("Paused", "Didn't catch …") | its time | 1.6 s |
+| "Did you mean…?" | a choice, ×, its time | 15 s |
+| Waiting for a question ("Orbit, ask Claude" alone) | the question, or none comes | 6 s, then 3 s |
+| Claude thinking (nothing written yet) | the answer starts, fails, is stopped, or the net: "Claude didn't answer" | 60 s (Claude Code), 80 s (the net) |
+| Claude answering (streaming) | the answer ends, fails, is stopped, or the net: "Claude took too long" | 3 min (Claude Code), 3 min 20 s (the net) |
+| "Claude didn't answer" / "took too long" | its time | 6 s |
+| Claude couldn't answer (another error) | its time | 4 s |
+| An answer, read aloud | the voice ends, then its reading time | 2 min + its reading time |
+| An answer | its reading time (held while pointed at), *Close*, a new question; kept only when clicked or with `answerStay: "closed"` | 2 min after the last word or the pointer leaving |
+| The follow-up window ("Listening…") | its time; the card stays for the rest of its reading time | 8 s |
+| A meeting's message ("Meeting: listening", "Meeting ended") | its time | 3 s (an error 4 s) |
+| "Meeting detected" (a call starts one) | Cancel, its time | 20 s; asking first 15 s |
+| "Record this meeting?" | an answer, the meeting ending, its time | 1 min |
+| A meeting listened to / recorded / paused | true while it lasts: the status pill's icon, not a card | — |
+| Notes being written | no card (the meeting's row in Settings says so) | — |
+| Notes saved / couldn't be written | Open, its time | 1 min |
+
+The ways an answer used to stay for good, each fixed and tested (`agent/internal/server/island_stuck_test.go`): a
+part of an answer left on the card when Claude Code died, timed out or said it failed halfway (it goes with the
+failure now); Claude thinking or writing for good when its process never ends a turn (the net above); an older
+question's late chunk, or *Copy* / *Reply* putting the card back, after a newer question or *Close* had taken it
+away (every show is checked against the card's generation and serialized with the hides); and the mouse counted as
+on the island after the island was turned off, snoozed or its window gone (an answer waiting for the pointer to
+leave waited for good). The quick launcher's hotkey over an answer, an answer arriving while the launcher is open,
+a second question, the meeting ending, voice paused and gaming mode with an answer up each end on their own time.
+
+**The status pill** (Windows; `island.floatStatus`, on by default, Settings → Island → *Status beside the island*):
+what is on floats as icons in a small pill beside the island on its **right**, the mirror of the floating shortcuts
+on its left — open, the same height, padding, gap, material and shadow, level with them; tucked away, as high as the
+small island beside it — in every layout and whether the island is open or tucked away. One icon per thing that is
+on:
+
+| Icon | When | Pointing at it says | A click opens |
+|---|---|---|---|
+| mic (the island's accent) | voice commands listen | "Listening for “Orbit”" | `voice-controls` (Pause / Resume, Turn off) |
+| mic, with a ripple (live) | it hears someone: anything through the island's live-words path (commands, a question, dictation) | as above, or "Hearing you" | as above |
+| mic crossed out (amber) | voice commands paused | "Voice commands are paused" | `voice-controls` |
+| mic (green) and the time | a meeting is listened to | "Listening to the meeting, 12:04" | `voice-meeting-controls` (Pause / Resume, Stop, Record) |
+| red dot and the time | a meeting is recorded | "Recording the meeting, 12:04" | `voice-meeting-controls` (… Copy) |
+| pause (amber) | the meeting is paused | "Meeting paused" / "Recording paused" | `voice-meeting-controls` |
+| Claude's (the answer card's) mark, with a ripple | Claude thinks or writes | "Claude is thinking…", what it does, "Claude is answering" | the answer card, if any |
+
+The time is the meeting's (`m:ss`, `h:mm:ss`), its digits each in a cell as wide as the widest so nothing shifts.
+The words show at the pill's far end while the mouse is on an icon. A click shows that icon's controls (the quiet
+cards of 49.12, unchanged) at the top of the open island, opening it for 6 s when it was tucked away. With the pill
+on those quiet cards are no longer listed on top of the open island, the timer pill no longer carries the meeting's
+steady sign (it shows timers again), and "Claude is thinking…" is no longer a voice pill in the island; what stays
+in the island is content: the words being said, "Did you mean…?", Claude's answer, a finished meeting's card. With
+nothing on there is no pill. It never takes the focus (it is drawn into the island's own window); at a screen's
+right edge it goes left of the island (outside the floating shortcuts when they are there too), as their rule would
+put it, mirrored. Off, with the island's bar off (the Hidden rest), and on a Mac, the island shows them as before.
+Code: `agent/internal/platform/islandstatus.go`, `islandstatus_windows.go`, `agent/internal/server/island_status.go`,
+`voice_claude_stay.go`.
