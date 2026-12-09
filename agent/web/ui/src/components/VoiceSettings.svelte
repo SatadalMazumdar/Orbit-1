@@ -630,7 +630,7 @@
       <div class="row" id="s-voice-record-consent"><Icon name="message" /><span class="grow">Consent message<small>The island offers to copy it, to paste into the meeting’s chat. Recording other people usually needs their consent.</small>
         <textarea class="input field" rows="2" maxlength={CONSENT_MAX} value={v.meeting.consent || v.meeting.consentDefault} disabled={busy}
           aria-label="Consent message" onchange={saveConsent}></textarea></span></div>
-      <div class="row" id="s-voice-record-keep"><Icon name="trash" /><span class="grow">Delete recordings after<small>{host.mac ? 'Audio' : 'Audio and screenshots'} older than this are deleted; the notes and transcript stay.</small>
+      <div class="row" id="s-voice-record-keep"><Icon name="trash" /><span class="grow">Delete recordings after<small>{host.mac ? 'Audio older than this is deleted; the notes and transcript stay.' : 'Audio and the screenshots the notes don’t show are deleted after this; the notes, the screenshots in them and the transcript stay.'}</small>
         <select class="input field" aria-label="Delete recordings after" value={v.meeting.keepDays} disabled={busy}
           onchange={(e) => save({ meeting: { keepDays: Number((e.currentTarget as HTMLSelectElement).value) } })}>
           {#each KEEP_DAYS as k (k.days)}<option value={k.days}>{k.label}</option>{/each}
