@@ -118,6 +118,14 @@ What changed in each Orbit release. The same highlights show in the apps under *
   Claude model; meetings can use their own speech model, loaded only while a meeting is listened to.
 - **Write notes later.** A recorded meeting without notes can get them afterwards: **Write notes** on the island
   when they fail (with the reason), and Settings → Voice commands → Recording lists those meetings.
+- **Nothing skipped in a recorded meeting.** A heavy speech model reads slower than people talk, and what it
+  couldn't keep up with used to be dropped. Now it is read from the recording after the meeting, put into the
+  transcript where it was said, and the notes wait for it (at most an hour), with progress and **Write notes now**
+  on the island and in Settings. A new meeting, a dictation or a command always goes first, and it picks up again
+  after a restart. Settings → Voice commands → Recording → Read what was skipped after the meeting (on by default).
+  A meeting that isn't recorded keeps nothing, as before.
+- **Read again from the sound.** A recording whose sound is still kept can be read again with the meeting speech
+  model as it is set now, for a new transcript and new notes; the old ones are replaced only when it is complete.
 
 ### Changed
 

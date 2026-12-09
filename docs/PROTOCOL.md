@@ -4046,7 +4046,8 @@ microphone only (PC sound not available)").
 speech and ends where it turns quiet (0.4 s after the speech), or at 15 s while the talk goes on (the next stretch
 starts there). A stretch with less than 0.6 s of speech is dropped, and so is any stretch heard while Orbit speaks
 aloud or within 0.4 s after (49.7). Stretches wait for one reader that reads them in order; when more than 60 s of
-audio waits, the oldest stretches are dropped and counted (`dropped`).
+audio waits, the oldest stretches are dropped and counted (`dropped`). In a recorded meeting they are read after it
+from the saved sound instead (49.9, *Reading what was skipped*); a meeting that isn't recorded keeps nothing of them.
 
 **Reading.** The speech model chosen for voice (`voice.model`, 49.1) reads the meeting:
 
@@ -4055,7 +4056,7 @@ audio waits, the oldest stretches are dropped and counted (`dropped`).
 | `light` (default) | the listening model, Parakeet TDT-CTC 110M (49.1) | 15.6% | 39× real time | about 0.4 GB, shared with listening | none |
 | `heavy` | NVIDIA Parakeet TDT 0.6B v2, English, 8-bit | 9.7% | 9.5× real time: about 10% of one core while people speak | about 1.1 GB while voice is on (49.1) | 460 MB |
 | `whisper-distil`, `whisper-turbo` | Whisper, 8-bit (49.1) | not measured on this set | about 3× real time on four threads | about 2.4–2.5 GB | 504–538 MB |
-| `whisper-large` | Whisper large-v3, 8-bit (49.1) | not measured on this set | slower than real time on a processor: a long meeting falls behind and its oldest waiting stretches are dropped | about 4.8 GB | 1019 MB |
+| `whisper-large` | Whisper large-v3, 8-bit (49.1) | not measured on this set | slower than real time on a processor: a long meeting falls behind and its oldest waiting stretches are dropped (read after it when it's recorded: 49.9) | about 4.8 GB | 1019 MB |
 
 The share of words wrong was measured on meeting recordings (AMI corpus close-talk clips), on an i7-13700KF. The
 models other than `light` aren't part of Orbit (49.1). The heavy one: Settings' *Download* (`POST /api/voice/models/heavy/install`) downloads
@@ -4264,7 +4265,7 @@ failed) keeps its folder's first name and gets no row. In the folder:
 | `shots/0001.jpg`… | screenshots of the meeting window or its screen (below) |
 | `transcript.md` | `[mm:ss] Me:` / `Them:` lines from when recording started (the whole meeting, not only 30 minutes); the times are the audio's, and a pause is a line `Orbit: Paused for 2 min: nothing was heard or recorded` (49.12) |
 | `notes.md` | only when the folder couldn't be renamed, or made by a build before 5.0 (moved at the first sweep, below): the notes |
-| `.orbit-meeting` | `{start, call}`: marks the folder as Orbit's recording |
+| `.orbit-meeting` | `{start, call, model, from, gaps?, skipped?}`: marks the folder as Orbit's recording; numbers for reading what was skipped (below) |
 
 Whatever reads a meeting's notes (the meeting tools' `meetings_list` and `meeting_read`, 49.8; the island's Open;
 the sweep) finds Orbit's folders by the marker and their notes beside them (`<folder>.md`), else in them
@@ -4333,6 +4334,64 @@ at most 240 per meeting.
 - Tested end to end on a real desktop by `TestShotsE2E` (`ORBIT_WINDOW_TESTS=1`, CI's Windows job): real windows
   titled like Meet and Teams calls in a child process, the real window list and capture, a recorded meeting started
   and stopped through the API.
+
+**Reading what was skipped.** On by default: config `voice.meeting.catchOff` unset (Settings → Voice commands →
+Recording → *Read what was skipped after the meeting*; off: what the backlog drops is dropped, as before, and the log
+says "dropped"). Code: `agent/internal/server/voice_catchup.go`.
+
+- *While recording.* Each stretch the backlog drops (49.8) is kept as a place `{who, from, to}` on the meeting's
+  clock (16 kHz samples; never its sound or words), and the places after recording started are written into the
+  marker as it happens (a hidden `.orbit-meeting.new` put in its place, its time kept at when recording started), so
+  they survive a crash, a restart and a new Orbit. The marker is then `{start, call, model, from, gaps?, skipped?}`:
+  the model reading the meeting, `from` the meeting's clock when recording started, `gaps` the pauses
+  (`[[from, to], …]`, 49.12), `skipped` the places. Numbers only.
+- *When it ends.* `transcript.md` is written as before (nothing depends on what follows), and the stretches still
+  waiting (and one whose reading the stop cut short) join the places. The log says `voice: meeting ended (stopped): 165
+  lines, 1 echoes left out, 56 stretches left for after`. Then a pass reads each place from `audio-me.wav` or
+  `audio-them.wav` with the meeting's own speech model: the place's position in the file is `at − from` less the
+  pauses before it; a place before recording started, inside a pause or past the file's end isn't there (counted,
+  never an error). Each reading goes into the transcript by the live rules (no words: no line; a Me line said to
+  Orbit, or one that is the PC's sound heard by the microphone, 49.8, is left out; a Them line takes away the Me lines
+  that were its echo) at its place in time. Then `transcript.md` is written again, the places are taken out of the
+  marker, and only then are the notes written (below), once, from the whole transcript. The log says `voice: reading
+  56 skipped stretches of the meeting …` and `voice: 54 read, 2 without speech, in 3m10s`.
+- *Politeness.* One stretch at a time, with the instance the meeting had loaded (never a second copy, so never more
+  threads than the reader's). A reading starts only when no other reading waits for the processor (a command's, a
+  dictation's, a meeting's: the speech gate's last place), and none starts while a meeting is on or Dictation is
+  listening or has texts to read: a new meeting reads live first (with the same model it shares the one loaded
+  instance; the pass goes on after it ends). A reading already going on when one of them starts finishes first (at
+  most one 15 s stretch). Passes run one at a time, in the order meetings ended.
+- *The upper bound.* The notes wait at most 5 minutes plus three times the sound to read, and never more than an
+  hour; then the pass ends and the notes are written from what was read. A reader that falls behind live is slower
+  than speech but not three times slower reading alone (it would have dropped most of the meeting), so the bound is
+  only reached when something else came first (a new meeting); an hour at most because a notes card that never comes
+  is worse than notes with a gap. A pass that can't go on (the model isn't installed any more, a file can't be read)
+  ends the same way, with the places taken out of the marker.
+- *Seen and stopped.* While it runs, the status pill (49.19) shows a list icon, "Reading what was skipped, 12 of 56"
+  (": after this one" while a meeting or Dictation goes first), and its quiet card `{id:"voice-catchup", quiet}` the
+  same with **Write notes now** (the pass ends, the notes are written from what was read); Settings shows the same
+  under Recording. When it's done the island shows `{id:"voice-notes"}` "Read what was skipped" with one line, "54
+  skipped parts read, 2 had no speech" (", 1 were the PC’s sound", ", 2 weren’t recorded", "; 3 left" when stopped),
+  for 10 s, before the notes' own card; Settings keeps that line for 10 minutes. *Write notes* on a meeting being read
+  does the same as Write notes now.
+- *After a restart.* The sweep (a minute after Orbit starts, then every 6 hours) resumes a recording whose marker still
+  lists places: `transcript.md`'s lines are put back on the meeting's clock (`from`, `gaps`), the places read into it
+  (a line already there, the same words from the same source within 2 s, isn't added twice), then the notes unless
+  it has some. A recording without `transcript.md` (Orbit stopped during the meeting, so its live lines are gone) is
+  read again from its sound instead (below).
+- A meeting that isn't recorded keeps nothing: no place, no file, nothing to read after.
+
+**Read again from the sound.** In Settings → Voice commands → Recording, each recording whose audio is still there
+(until `keepDays`; newest first, at most 20) has **Read again from the sound**, also one recorded before any of this
+(its marker has no places). It does what a meeting does live, offline: each file cut into stretches by the light
+model's detector (0.35 s before, 15 s at most, 0.6 s of speech at least), each read with the meeting speech model as
+set now (49.20; also how to get a better transcript after choosing a better model), by the rules above, with the
+same politeness, progress ("Reading the meeting again, 12 of 56"; "…: finding the speech" while cutting) and
+**Stop**, and a bound of 10 minutes plus three times the audio, at most 6 hours. The old `transcript.md` stays until
+the new one is complete, then is replaced (its times are the audio's; Orbit can't tell offline what was said to it,
+so those lines stay, and nor does it know when Orbit spoke aloud); then, when Ask Claude is on and there is a minute
+of speech, the old notes go to the vault's trash (deleted outside the vault) and the notes are written again as
+above. Stopped or failed before the end, nothing changes (a recording without a transcript gets what was read).
 
 **Notes.** When a recorded meeting stops and its transcript has at least a minute of speech (the lines' lengths
 added up), and asking Claude is on (49.7), Orbit asks Claude Code for notes in a conversation of its own (the same
@@ -4413,10 +4472,12 @@ Not done: merging Wispr Flow's notes of the same meeting (the optional step of t
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/voice` | also in `meeting`: `record`, `ask` (Ask before recording), `consent` ("" = the default), `consentDefault`, `keepDays` (-1, 7, 30, 90), `instructions`, `folder` (where recordings go now), `shots` (`window`, `screen`, `off`), and during a recorded meeting `recording` (`asking`, `on`, `skipped`, `failed`), `recordingError?`, `recordingFolder?`, `shotsKept?` (screenshots kept), `shotsFolder?` (its `shots/`), `shotsNote?` (why none are being taken now, or which window stands in) |
-| PUT | `/api/voice` | also `meeting` {record?, ask?, consent?, keepDays?, instructions?, shots?}: blanks in `consent` are collapsed (the default stored as ""), `instructions` trimmed; 400 for a consent over 500 or instructions over 4000 characters, or `keepDays` other than -1, 7, 30, 90, or `shots` other than `window`, `screen`, `off` |
+| GET | `/api/voice` | also in `meeting`: `record`, `ask` (Ask before recording), `catch` (read what was skipped after the meeting), `consent` ("" = the default), `consentDefault`, `keepDays` (-1, 7, 30, 90), `instructions`, `folder` (where recordings go now), `shots` (`window`, `screen`, `off`), and during a recorded meeting `recording` (`asking`, `on`, `skipped`, `failed`), `recordingError?`, `recordingFolder?`, `shotsKept?` (screenshots kept), `shotsFolder?` (its `shots/`), `shotsNote?` (why none are being taken now, or which window stands in) |
+| PUT | `/api/voice` | also `meeting` {record?, ask?, consent?, keepDays?, instructions?, shots?, catch?} (`catch`: read what was skipped after the meeting, stored as `catchOff`): blanks in `consent` are collapsed (the default stored as ""), `instructions` trimmed; 400 for a consent over 500 or instructions over 4000 characters, or `keepDays` other than -1, 7, 30, 90, or `shots` other than `window`, `screen`, `off` |
 | POST | `/api/voice/meeting/record` | `{on}`: `true` starts recording the meeting on (as *Start recording*), `false` skips it (deletes what was recorded) → GET's body; 400 without `on`; 409 with no meeting, a meeting that isn't recorded ("turn on “Record meetings” before it starts") or one whose recording was skipped or stopped; 500 when the folder can't be made |
-| GET | `/api/voice/meeting/notes` | (local) `{meetings: [{id, start, call?, shots, writing, failed?}]}`: the recorded meetings without notes, `id` the folder's name |
+| GET | `/api/voice/meeting/notes` | (local) `{meetings: [{id, start, call?, shots, writing, failed?}], reading: [{id, again, done, total, waiting, words, ended, result?}], sound: [{id, start, call?, notes}]}`: the recorded meetings without notes, `id` the folder's name; the passes waiting or reading, and those ended in the last 10 minutes (`words` "Reading what was skipped, 12 of 56", `result` what happened); the recordings whose audio is still there |
+| POST | `/api/voice/meeting/again` | (local) `{id}`: read that recording again from its sound → 202 `{ok}`; 404 for no such recording or no audio; 409 while it's being read or recorded |
+| POST | `/api/voice/meeting/now` | (local) `{id}`: Write notes now (Stop for Read again) → 200 `{ok}`; 404 when nothing is being read for it |
 | POST | `/api/voice/meeting/notes` | (local) `{id}`: write that meeting's notes → 202 `{ok}` (the island shows the result); 404 for no such meeting without notes; 409 with Ask Claude off ("Turn on “Ask Claude” for notes"), its notes being written, or a transcript Orbit can't read |
 
 ### 49.10 Meeting shortcuts

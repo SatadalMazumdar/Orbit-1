@@ -236,12 +236,16 @@ type heavyGate struct {
 	busy   bool
 	urgent int           // urgent readings waiting
 	free   chan struct{} // closed (and replaced) when the gate frees or an urgent one gives up
+	// the other readings waiting: a pass after a meeting goes after them all (enterLast, voice_catchup.go)
+	waiting int
 }
 
 func (g *heavyGate) enter(ctx context.Context, urgent bool) error {
 	g.mu.Lock()
 	if urgent {
 		g.urgent++
+	} else {
+		g.waiting++
 	}
 	for g.busy || !urgent && g.urgent > 0 {
 		if g.free == nil {
@@ -257,6 +261,9 @@ func (g *heavyGate) enter(ctx context.Context, urgent bool) error {
 			if urgent {
 				g.urgent--
 				g.wake() // the others may go now
+			} else {
+				g.waiting--
+				g.wake()
 			}
 			g.mu.Unlock()
 			return ctx.Err()
@@ -265,6 +272,8 @@ func (g *heavyGate) enter(ctx context.Context, urgent bool) error {
 	g.busy = true
 	if urgent {
 		g.urgent--
+	} else {
+		g.waiting--
 	}
 	g.mu.Unlock()
 	return nil

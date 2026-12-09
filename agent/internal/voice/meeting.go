@@ -146,10 +146,21 @@ func (c *Cutter) end(speech int) {
 }
 
 // Backlog holds the stretches waiting to be read, oldest first: at most meetBehind of audio, older ones are dropped.
+// With Keep (a recorded meeting, read again after it ends) a dropped stretch's place is kept in Skipped, never its
+// samples.
 type Backlog struct {
 	list    []Stretch
 	n       int // samples waiting
 	Dropped int // stretches dropped in all
+	Keep    bool
+	Skipped []Place // the places of the stretches dropped, oldest first (with Keep)
+}
+
+// Place is where a stretch was: who, and from..to on the meeting's clock. Numbers only: no sound, no words.
+type Place struct {
+	Who  string `json:"who"`
+	From int    `json:"from"`
+	To   int    `json:"to"`
 }
 
 // Push adds a stretch.
@@ -157,10 +168,29 @@ func (b *Backlog) Push(s Stretch) {
 	b.list = append(b.list, s)
 	b.n += len(s.Samples)
 	for b.n > meetBehind && len(b.list) > 1 {
+		if b.Keep {
+			b.Skipped = append(b.Skipped, Place{Who: b.list[0].Who, From: b.list[0].From, To: b.list[0].To})
+		}
 		b.n -= len(b.list[0].Samples)
 		b.list = b.list[1:]
 		b.Dropped++
 	}
+}
+
+// Back puts a stretch whose reading didn't finish back in front.
+func (b *Backlog) Back(s Stretch) {
+	b.list = append([]Stretch{s}, b.list...)
+	b.n += len(s.Samples)
+}
+
+// Rest takes the places of the stretches still waiting, oldest first, and empties it.
+func (b *Backlog) Rest() []Place {
+	var out []Place
+	for _, s := range b.list {
+		out = append(out, Place{Who: s.Who, From: s.From, To: s.To})
+	}
+	b.list, b.n = nil, 0
+	return out
 }
 
 // Pop takes the oldest stretch.
@@ -192,19 +222,19 @@ type Transcript struct {
 }
 
 // Add puts a stretch's reading into the transcript (unless it's empty, was said to Orbit, or is an echo); a Them line
-// takes away the Me lines that were its echo.
-func (t *Transcript) Add(who string, from, to int, text string) {
+// takes away the Me lines that were its echo. It reports whether the line went in.
+func (t *Transcript) Add(who string, from, to int, text string) bool {
 	text = strings.Join(strings.Fields(text), " ")
 	if len(Words(text)) == 0 {
-		return
+		return false
 	}
 	l := Line{Who: who, From: from, To: to, Text: text}
 	switch {
 	case who == Me && t.toOrbit(l):
-		return
+		return false
 	case who == Me && t.echo(l):
 		t.Echoes++
-		return
+		return false
 	}
 	t.seq++
 	l.Seq = t.seq
@@ -224,6 +254,14 @@ func (t *Transcript) Add(who string, from, to int, text string) {
 		t.Echoes += len(echoes)
 	}
 	t.Trim(to)
+	return true
+}
+
+// Clone is a copy that shares nothing with t.
+func (t *Transcript) Clone() Transcript {
+	c := *t
+	c.lines, c.said = slices.Clone(t.lines), slices.Clone(t.said)
+	return c
 }
 
 // ForOrbit leaves from..to out: it was said to Orbit (Session.ForOrbit, on the meeting's clock). Me lines already

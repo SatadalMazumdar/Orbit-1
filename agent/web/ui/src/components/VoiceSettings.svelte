@@ -642,6 +642,9 @@
             {#each SHOTS as o (o.id)}<option value={o.id}>{o.label}</option>{/each}
           </select></span></div>
       {/if}
+      <div class="row" id="s-voice-record-catch"><Icon name="list_checks" /><span class="grow">Read what was skipped after the meeting<small>{v.meeting.catch !== false ? 'When the speech model falls behind, what it skipped is read from the recording after the meeting, before the notes. Nothing leaves this PC for it.' : 'What the speech model skips when it falls behind isn’t in the transcript or the notes.'}</small></span>
+        <button type="button" class="switch" role="switch" aria-checked={v.meeting.catch !== false} aria-label="Read what was skipped after the meeting" disabled={busy}
+          onclick={() => v && save({ meeting: { catch: v.meeting.catch === false } })}></button></div>
       <div class="row"><Icon name="folder" /><span class="grow">Saved in<small>{v.meeting.folder}</small><small>{SYNC_WARNING}</small>
         {#if !v.claude.enabled}<small>Turn on Ask Claude above for notes after each meeting; without it the recording and transcript are saved.</small>{/if}</span></div>
     {/if}

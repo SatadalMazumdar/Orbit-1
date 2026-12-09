@@ -132,6 +132,12 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   deleted afterwards. When notes fail, the island says why with **Write notes**, and Settings → Recording lists the
   meetings without notes, each with **Write notes**. Recordings made before move to this layout by themselves. Audio and screenshots
   are deleted after 30 days by default (*Delete recordings after*); the notes and the screenshots they show stay.
+  *Read what was skipped after the meeting* (on by default): when a slow speech model falls behind a recorded meeting,
+  what it skipped is read from the recording after the meeting, put into the transcript where it was said, and only
+  then are the notes written; the island shows "Reading what was skipped, 12 of 56" with **Write notes now**, it waits
+  while a new meeting or a dictation goes on, and it picks up again after a restart. Each recording whose sound is still
+  there has **Read again from the sound** in Settings → Recording: a new transcript (with the meeting speech model as set
+  now) and new notes, replacing the old ones only when it's complete. A meeting that isn't recorded keeps nothing.
 - **Dictation (Windows, off by default; Settings → Voice → Dictation).** Hold a shortcut, speak, and let go: the words
   are typed into the app you're in, as Wispr Flow does, offline and free. Or press the hands-free shortcut once to start
   and again to stop. The island stays as it is: a microphone beside it says you're dictating (a pencil while it

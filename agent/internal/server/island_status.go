@@ -71,5 +71,8 @@ func (v *voiceState) statusNow() []platform.IslandStatus {
 		list = append(list, platform.IslandStatus{ID: "claude", Icon: "message", Accent: "live", Live: true, Words: doing,
 			Card: claudeCardID, Sign: platform.SignThink})
 	}
+	if c := v.catchStatus(); c != nil { // reading what a meeting's reader skipped, after it (voice_catchup.go): last
+		list = append(list, *c)
+	}
 	return list
 }

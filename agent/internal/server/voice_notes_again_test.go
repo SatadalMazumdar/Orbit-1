@@ -275,7 +275,7 @@ func TestNotesRescue(t *testing.T) {
 		t.Fatalf("card %+v", c)
 	}
 	w = re.req("GET", "/api/voice/meeting/notes", local, testKey, "")
-	if w.Body.String() != "{\"meetings\":[]}\n" {
+	if w.Body.String() != "{\"meetings\":[],\"reading\":[],\"sound\":[]}\n" {
 		t.Fatalf("list after: %s", w.Body)
 	}
 

@@ -262,7 +262,8 @@ func (s *Server) voiceNotesList(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []noNotesView{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"meetings": list})
+	// reading: what was skipped, or a whole recording again; sound: the recordings Read again works on (voice_catchup.go)
+	writeJSON(w, http.StatusOK, map[string]any{"meetings": list, "reading": s.voice().catchViews(), "sound": s.voice().soundList()})
 }
 
 func (s *Server) voiceNotesWrite(w http.ResponseWriter, r *http.Request) {
@@ -274,6 +275,10 @@ func (s *Server) voiceNotesWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	v := s.voice()
 	dir := v.noNotesDir(in.ID)
+	if dir != "" && v.catchStop(dir) { // its skipped parts are being read: stop, the notes follow (voice_catchup.go)
+		writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+		return
+	}
 	if dir == "" {
 		writeErr(w, http.StatusNotFound, "That meeting isn't there, or it has notes")
 		return

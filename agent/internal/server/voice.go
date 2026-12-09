@@ -823,6 +823,7 @@ type voicePut struct {
 		KeepDays     *int    `json:"keepDays"`     // audio and screenshots deleted after: -1 never, 7, 30, 90
 		Instructions *string `json:"instructions"` // the owner's own instructions for Claude in meetings
 		Shots        *string `json:"shots"`        // a recording's screenshots: window | screen | off
+		Catch        *bool   `json:"catch"`        // read what the reader skipped after a recorded meeting
 	} `json:"meeting"` // listening to a meeting (PROTOCOL 49.8)
 	// what questions are said in: en | hi-en (PROTOCOL 49.15)
 	Language *string `json:"language"`
@@ -999,6 +1000,9 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 				if *m.Shots == config.MeetShotsWindow {
 					v.Meeting.Shots = "" // the default
 				}
+			}
+			if m.Catch != nil {
+				v.Meeting.CatchOff = !*m.Catch
 			}
 		}
 		if cl := in.Claude; cl != nil {

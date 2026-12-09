@@ -177,7 +177,13 @@ type VoiceMeeting struct {
 	ClaudeModel string `json:"claudeModel,omitempty"`
 	// Speech is the speech model that reads meetings: "" the one commands use (Voice.Speech), else one of SpeechModels
 	Speech string `json:"speech,omitempty"`
+	// CatchOff: what the reader skipped in a recorded meeting is dropped, as before (by default it's read from the
+	// saved sound after the meeting, before the notes: PROTOCOL 49.9)
+	CatchOff bool `json:"catchOff,omitempty"`
 }
+
+// CatchOn: what the reader skipped in a recorded meeting is read from the saved sound after it (the default).
+func (m VoiceMeeting) CatchOn() bool { return !m.CatchOff }
 
 // ShotsMode is what a recording's screenshots are of: MeetShotsWindow, MeetShotsScreen or MeetShotsOff.
 func (m VoiceMeeting) ShotsMode() string {
