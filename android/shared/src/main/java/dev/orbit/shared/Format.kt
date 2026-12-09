@@ -80,7 +80,8 @@ object Format {
         }
         if (!d.online) {
             val seen = relativeTime(d.lastSeenAt, now)
-            return if (seen.isEmpty()) "Offline" else "Offline${SEP}seen $seen"
+            val state = if (d.note == Away.NOT_HOME_NOTE) Away.NOT_HOME else "Offline" // HOMEFIRST: not an error
+            return if (seen.isEmpty()) state else "$state${SEP}seen $seen"
         }
         val latency = d.network?.latencyMs?.let { "$it ms" }
         if (via == Transport.BLUETOOTH) return listOfNotNull(via.label, latency).joinToString(SEP)

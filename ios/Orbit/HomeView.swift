@@ -23,6 +23,9 @@ struct HomeView: View {
     /// The opening motion plays once per app start, not on every return to Home.
     private static var settled = false
     @State private var askOff = false
+    /// HOMEFIRST: the first PC just paired: Learn Orbit is offered once no pairing sheet is showing any more.
+    @State private var learnOffer = false
+    @State private var showLearn = false
 
     var body: some View {
         let layout = HomePrefs.read(layoutJSON)
@@ -55,6 +58,18 @@ struct HomeView: View {
                                      set: { if $0 == nil { store.pendingLink = nil } })) { box in
                     ConfirmPairView(link: box.link)
                 }
+                .onChange(of: store.agents.count) { old, new in
+                    if old == 0 && new > 0 { learnOffer = true }
+                }
+                .alert(store.agents.first.map { "Connected to \($0.name)" } ?? "Connected",
+                       isPresented: Binding(get: { learnOffer && !showPair && store.pendingLink == nil && store.welcomeDone },
+                                            set: { if !$0 { learnOffer = false } })) {
+                    Button("Learn Orbit") { learnOffer = false; showLearn = true }
+                    Button("Later", role: .cancel) { learnOffer = false }
+                } message: {
+                    Text("Try a few real things with your PC, each one put back after.")
+                }
+                .sheet(isPresented: $showLearn) { PracticeView().environmentObject(store) }
                 .fullScreenCover(isPresented: Binding(get: { !store.welcomeDone }, set: { if !$0 { store.welcomeDone = true } })) {
                     PermissionsView(firstRun: true)
                 }
@@ -271,28 +286,28 @@ struct HomeView: View {
     /// devices sent.
     @ViewBuilder private func urgent(noPCs: Bool) -> some View {
         let problem: String? = !store.tailscaleUp && !store.home.enabled ? nil : store.lastError
-        let tailscaleOff = !noPCs && !store.tailscaleUp && !store.home.enabled
-        if noPCs || tailscaleOff || problem != nil || !store.needsPair.isEmpty || !store.inbox.received.isEmpty {
+        // Only when no way is left (the person turned Home network off, no Tailscale): never about Tailscale (HOMEFIRST).
+        let homeOff = !noPCs && !store.tailscaleUp && !store.home.enabled
+        if noPCs || homeOff || problem != nil || !store.needsPair.isEmpty || !store.inbox.received.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 if noPCs {
                     WelcomeView(showPair: $showPair).frame(maxWidth: .infinity).homePanel()
                 }
-                // The home network (when on) stands in for Tailscale: the error then says what failed.
-                if tailscaleOff {
+                if homeOff {
                     VStack(alignment: .leading, spacing: 8) {
-                        Label("Tailscale isn't connected on this iPhone. Open Tailscale and turn it on.", systemImage: "network.slash")
+                        Label("Home network is off. Turn it on in Settings → Connections to reach your PCs on your Wi-Fi.", systemImage: "wifi.slash")
                             .font(.footnote)
                             .foregroundStyle(.orange)
-                        Link("Open Tailscale", destination: PermissionsView.tailscaleURL)
-                            .font(.footnote.weight(.semibold))
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .homePanel()
                 } else if let problem, !noPCs {
-                    Label(problem, systemImage: "exclamationmark.triangle")
+                    // "Not at home" is where the PC is, not an error (HOMEFIRST): a quiet line, no warning.
+                    let away = problem.contains(Away.notHomeNote)
+                    Label(problem, systemImage: away ? "house" : "exclamationmark.triangle")
                         .font(.footnote)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(away ? Color.secondary : Color.orange)
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .homePanel()
@@ -477,11 +492,11 @@ struct WelcomeView: View {
                 .foregroundStyle(.secondary)
             Text("Control your PCs and Macs")
                 .font(.title2.weight(.semibold))
-            Text("Install Orbit on a Windows PC or Mac and connect this iPhone to the same Tailscale account. Then open **Pair a device** in Orbit on the PC and scan its QR code here or with this iPhone's Camera.")
+            Text("Install Orbit on a Windows PC or Mac. On the PC, open Orbit, then **Add a phone**, and scan its code here or with this iPhone's Camera, on the same Wi-Fi.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             Button { showPair = true } label: {
-                Text("Pair a PC").frame(maxWidth: .infinity)
+                Text("Connect to your PC").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)

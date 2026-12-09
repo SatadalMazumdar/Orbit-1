@@ -314,7 +314,7 @@ final class ScreenModel: ObservableObject {
         let pipe = StreamPipe(renderer: r, sender: sender) { [weak self] e in
             Task { @MainActor in self?.handle(e, gen: gen) }
         }
-        reader = StreamReader(request: req, idle: idle, onData: { pipe.feed($0) }, onEnd: { [weak self] end in
+        reader = StreamReader(request: req, pin: client.pin, idle: idle, onData: { pipe.feed($0) }, onEnd: { [weak self] end in
             Task { @MainActor in self?.ended(end, gen: gen) }
         })
     }

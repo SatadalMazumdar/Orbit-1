@@ -2,7 +2,8 @@
 
 Orbit is a remote for your own devices. A desktop agent runs on each PC (Windows, macOS, Linux) and serves a
 dashboard and an HTTP API on TCP port 17800; the Android app (and the experimental iPhone app) pairs with each PC.
-Devices talk directly over Tailscale or, optionally, the home network. There is no Orbit server.
+Devices talk directly over the home network; with Tailscale (optional, "Away from home") also when one isn't home.
+There is no Orbit server.
 
 Tags: **PC** = desktop agent and dashboard · **Phone** = Android app · **All** = every client. Platform limits are
 listed per platform below; the details for macOS are in [MAC-FEATURES.md](MAC-FEATURES.md).
@@ -424,7 +425,11 @@ Details: [NOTES.md](NOTES.md).
   half called tea", "put the desk to sleep in half an hour", "lock my laptop", "I'm leaving in 20 minutes", "call mom".
   What it understood is the top row; Enter runs it. Offline, on the PC. With Ask Claude on, text it doesn't understand
   can go to Claude (*Ask Claude: …*; the answer shows on the island) [PC]
-- Onboarding and setup checks (Tailscale, firewall, permissions); What's new; keyboard shortcuts [PC/Phone]
+- Setup in two pages on the PC: "Set up this PC" (Is this your home network?, only the missing permissions, only
+  what failed, "Away from home (optional)" folded), then "Add your phone" (the QR, at home also a 16-character code
+  to type on an Android phone or another PC; once paired "✓ <phone> is connected" and a check that speaks only on
+  failure), ending in **Learn Orbit** or **Open Orbit**; Settings → About → Run setup again opens the same two
+  (docs/ONBOARDING.md); What's new; keyboard shortcuts [PC/Phone]
 - Settings → Features, the first page of Settings (found by searching “features”): one switch for each thing
   Orbit can do on this PC, the same list and ids as on the phones (`agent/web/ui/src/lib/shared/features.json`). Off hides the feature everywhere on this
   PC (its Settings rows and sections, Home cards, Quick search commands, Home shortcuts, practice steps) and the agent
@@ -442,7 +447,7 @@ Details: [NOTES.md](NOTES.md).
   settings index names that feature (`feat`), and nowhere else. The sections left with nothing (Screen sharing, Calls
   & notifications, Focus, Island, Sync & automation, Leaving, Clipboard & screenshots, Notes, AI agents,
   Integrations, Extensions, Labs) are gone from the sidebar; General, Appearance, Privacy mode & pause, Lock Orbit,
-  Permissions, Pair a device, Paired devices, Connections and About stay. Search, links from the island,
+  Permissions, Add a phone or PC, Paired devices, Connections and About stay. Search, links from the island,
   notifications, Quick search, practice and the tour open each setting on its feature's page; an old section's id
   opens the feature page that took its rows, or the Features list when they went to several. On Linux the features it
   doesn't have (island, voice, dictation, meetings, Ask Claude, Quick search) have no page, and their rows stay where
@@ -452,7 +457,7 @@ Details: [NOTES.md](NOTES.md).
   inbox. It stays off after a restart. The dashboard and Quick search keep working, with "Orbit is off" and a Turn
   Orbit on button on Home. During a recorded or followed meeting it asks first (PROTOCOL 48.2) [PC]
 - Settings shows every setting of a section or feature page, always: no Simple / Advanced views and no "How to".
-  Each setting's own line under its name is the help; Practice (Quick start → Practice, or Settings → About) walks
+  Each setting's own line under its name is the help; Learn Orbit (Quick start → Learn Orbit, the end of setup, or Settings → About) walks
   through the real thing [PC]
 - Android: every permission on first run's first page (and Settings → Permissions) with Allow all, each optional, under the privacy line (what leaves the phone: docs/TRANSPARENCY.md); no tab asks by itself later [Phone]
 - Theme System / Dark / Light and an accent colour; reduced motion [All]
@@ -460,8 +465,20 @@ Details: [NOTES.md](NOTES.md).
 
 ## Android app
 
+- Setup in two pages: **Connect to your PC** (scan the code, or type the 16-character code on the same Wi-Fi; no
+  Tailscale; the connection test runs by itself and speaks only on failure) and **Allow what you'll use** (the
+  permission list with Allow all) ending in **Learn Orbit** / **Open Orbit** [Phone]
+- Home first on the phones: the Home network switch is on by default (also after an update that never touched it);
+  at home the PC is asked over the home network first, then Tailscale, then Bluetooth; Settings → Connections shows
+  Home network, the home Wi-Fi list and **Away from home** (“Off · Add Tailscale to use Orbit anywhere” / “On ·
+  through Tailscale”). Without Tailscale a PC this phone can't reach from where it is reads “Not at home” (“Works at
+  home. Add Tailscale to reach it from anywhere”), and the left-behind alert between phones shows off with “Needs
+  Tailscale” (the choice comes back with Tailscale). The iPhone asks both ways at once when it could use either,
+  and files, screen and microphone work over the home network without Tailscale [Phone]
+
 - Home, Messages, Calls, Settings; swipe a card left to lock or sleep, right to ring
-- Practice on the phones (Quick start → Practice on Android, Settings → About → Practice on both): send text to a PC,
+- Learn Orbit on the phones (the drill, formerly Practice: Android's setup page 2 and Quick start, Settings → About →
+  Learn Orbit on both; the iPhone also offers it once the first PC is paired): send text to a PC,
   turn its volume down one step and back, a sample notification on your PC (Android only), and where Ring is. Each
   step is real, can be skipped, says why it can't run and opens the fix, and is put back afterwards [Phone]
 - The phones confirm a ring and a clipboard (PROTOCOL 50 `ack`): once the sound really plays or the text is really on
@@ -528,11 +545,18 @@ Details: [NOTES.md](NOTES.md).
 
 ## Connections and security
 
-- **Tailscale** (recommended): Orbit listens only on loopback and the PC's Tailscale addresses and accepts only
-  devices on your own Tailscale account (`tailscale whois`; shared-in and tagged devices are refused)
-- **Home network** (off by default): phones reach the PC over the LAN with TLS 1.3 and a key pinned at pairing,
-  only on networks you trust (Windows: the Wi-Fi name or network profile; macOS / Linux: the router's MAC and address
-  range, so a café Wi-Fi never counts). Unpaired devices on the network only learn that Orbit runs there
+- **Home network** (on by default, 5.1): phones and PCs reach the PC over the LAN with TLS 1.3 and a key pinned at
+  pairing, only on networks you said are home (Windows: the Wi-Fi name or network profile; macOS / Linux: the
+  router's MAC and address range, so a café Wi-Fi never counts). "Is this your home network?" is asked once per
+  network, in setup, Settings → Connections and above Home's devices; "Not here" is remembered. With or without
+  Tailscale; the Home network switch turns it off. Unpaired devices on the network only learn that Orbit runs there.
+  Pairing a phone (QR, or the 16-character code on Android) or another PC (the same code) needs no Tailscale [PC]
+- **Away from home** (optional): Tailscale. Orbit listens on loopback and the PC's Tailscale addresses too and accepts
+  only devices on your own Tailscale account (`tailscale whois`; shared-in and tagged devices are refused). Without
+  it, three things say "Needs Tailscale" in place: a phone that isn't home ("Not at home", its actions off), the
+  left-behind rows ("Tell me when a device leaves home", the "I leave home" trigger) and agent machines [PC]
+- Settings → Connections: Home network (switch, home networks, rename, forget), Away from home ("Off · Add Tailscale
+  to use Orbit anywhere" with how, or "On · through Tailscale"), Bluetooth; Full access on the home network below [PC]
 - **Bluetooth**: the Android app doesn't use a Bluetooth data link (parked). Bluetooth is used only for accessory
   battery, tags, left-behind and a "within range" check. Screen view and control are refused over Bluetooth
 - Pairing per device with a one-time code or QR (5 min, single use); each device has its own token; unpair one

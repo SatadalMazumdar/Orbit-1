@@ -166,7 +166,7 @@ describe('the state machine', () => {
   });
   test('the summary line', () => {
     expect(summaryLine({ done: 6, total: 6 })).toBe('All done. You’ve tried everything here.');
-    expect(summaryLine({ done: 2, total: 6 })).toBe('2 of 6 done. Try the rest any time: Settings → About → Practice.');
+    expect(summaryLine({ done: 2, total: 6 })).toBe('2 of 6 done. Try the rest any time: Settings → About → Learn Orbit.');
   });
   test('watch steps start by themselves and are checked from real data', () => {
     expect(STEP_IDS.filter((id) => START[id] === 'watch')).toEqual(['palette', 'voice']);

@@ -401,13 +401,16 @@ func (s *Server) postLANAllow(w http.ResponseWriter, r *http.Request) {
 	ok(w)
 }
 
-// lanOn: the home network transport should run — switched on, or "lanAuto" while this PC has no Tailscale
-// (docs/V3-API.md 5; same pinned key, TLS 1.3 and trusted networks either way).
+// lanOn: the home network transport should run — switched on, or "lanAuto" (the default), with or without
+// Tailscale (PROTOCOL 20.1, 5.1 "home first"). It serves only on the networks the user confirmed as home (syncLAN),
+// with the same pinned key and TLS 1.3 either way; "lanAuto": false is the Home network switch turned off.
 func (s *Server) lanOn(c config.Config) bool {
-	return c.LAN.Enabled || c.LAN.Full || c.LANAuto && !s.hasTailscale()
+	return c.LAN.Enabled || c.LAN.Full || c.LANAuto
 }
 
-// hasTailscale: this PC has a Tailscale address (the listener's, else the adapter's).
+// hasTailscale is THE rule for "Away from home" on this PC (PROTOCOL 20.9): this PC has a Tailscale address (the
+// listener's, else the adapter's). Without it, devices not at home, the left-behind alerts and agent machines say
+// "Needs Tailscale"; everything else runs over the home network.
 func (s *Server) hasTailscale() bool {
 	if len(s.tailscaleIPs()) > 0 {
 		return true
@@ -842,10 +845,17 @@ type altState struct {
 		Error   string   `json:"error,omitempty"`
 		Network string   `json:"network"` // current network name ("" = unknown)
 		Trusted bool     `json:"trusted"`
-		Auto    bool     `json:"auto,omitempty"`   // on because of "lanAuto" (no Tailscale here), not the switch
-		Full    bool     `json:"full,omitempty"`   // "Everything on the home network" (lan.full)
-		Prompt  bool     `json:"prompt,omitempty"` // auto, waiting for "Allow" (POST /api/connections/lan/allow)
-		Label   string   `json:"label,omitempty"`  // how network reads when its name isn't fit to show (a GUID-keyed wired network)
+		Auto    bool     `json:"auto,omitempty"` // on because of "lanAuto" (the default), not "enabled"
+		On      bool     `json:"on"`             // the Home network switch: enabled, full or lanAuto (5.1)
+		// Ask: the current network is named, not confirmed and not answered "Not here" yet: the dashboard asks "Is
+		// this your home network?" once (PROTOCOL 20.1, 5.1). AskTag is the answer's id (POST /api/setup/fix/
+		// lan.trust.<tag> or lan.nothome.<tag>).
+		Ask    bool   `json:"ask,omitempty"`
+		AskTag string `json:"askTag,omitempty"`
+		Wired  bool   `json:"wired,omitempty"`  // the current network is a cable, not Wi-Fi ("this network")
+		Full   bool   `json:"full,omitempty"`   // "Everything on the home network" (lan.full)
+		Prompt bool   `json:"prompt,omitempty"` // auto, waiting for "Allow" (POST /api/connections/lan/allow)
+		Label  string `json:"label,omitempty"`  // how network reads when its name isn't fit to show (a GUID-keyed wired network)
 		// Legacy: trusted entries from before 4.9 that name no network on macOS / Linux (en0, wlan0); "Trust this
 		// network" replaces them (PROTOCOL 20.1).
 		Legacy []string `json:"legacy,omitempty"`
@@ -909,6 +919,10 @@ func (s *Server) getConnections(w http.ResponseWriter, r *http.Request) {
 	st.LAN.Port = c.LAN.Port
 	st.LAN.Auto = !c.LAN.Enabled && !c.LAN.Full && s.lanOn(c)
 	st.LAN.Full = c.LAN.Full
+	st.LAN.On = s.lanOn(c)
+	if q, ok := s.homeQuestion(c); ok {
+		st.LAN.Ask, st.LAN.AskTag, st.LAN.Wired = true, netTag(q.Name), q.Type == "ethernet"
+	}
 	s.alt.mu.Lock()
 	st.LAN.Active, st.LAN.Error, st.LAN.Pin, st.LAN.Prompt = s.alt.lan != nil, s.alt.lanErr, s.alt.pin, s.alt.prompt
 	for _, ip := range s.alt.lanIPs {
@@ -918,7 +932,10 @@ func (s *Server) getConnections(w http.ResponseWriter, r *http.Request) {
 	s.alt.mu.Unlock()
 	if s.reg != nil {
 		st.Tailscale.IP, _ = s.reg.TailscaleSelf()
-		st.Tailscale.Active = st.Tailscale.IP != ""
+	}
+	st.Tailscale.Active = s.hasTailscale() // "Away from home" (PROTOCOL 20.9): the one rule
+	if !st.Tailscale.Active {
+		st.Tailscale.IP = ""
 	}
 	writeJSON(w, http.StatusOK, st)
 }

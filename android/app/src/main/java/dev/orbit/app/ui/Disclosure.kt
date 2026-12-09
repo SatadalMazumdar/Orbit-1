@@ -196,8 +196,8 @@ internal fun DisclosureScreen(d: Disclosure, onContinue: () -> Unit, onNotNow: (
                     Fact(R.drawable.ic_key, "What Orbit accesses", d.data)
                     Divider()
                     Fact(R.drawable.tour_shield, "Where it goes",
-                        "Only to your own paired devices (your PCs and phones), directly over Tailscale or your home " +
-                            "network. Orbit has no servers: nothing is sent to the developer or to any third party, and " +
+                        "Only to your own paired devices (your PCs and phones), directly over your home network, or " +
+                            "Tailscale if you use it away from home. Orbit has no servers: nothing is sent to the developer or to any third party, and " +
                             "it isn't used for ads.")
                     Divider()
                     Fact(d.icon, "Why", d.why)

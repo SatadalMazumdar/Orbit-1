@@ -86,8 +86,9 @@ func build(in input) []model.Device {
 	add(d)
 	hosts = append(hosts, host{d.ID, true, in.now, in.self.Accessories, slices.Contains(d.Actions, model.ActRing), true})
 
-	// agents; if one id shows up under two addresses a reachable copy wins, over Tailscale before the home network
-	// (PROTOCOL 20), else the most recently reachable one
+	// agents; if one id shows up under two addresses a reachable copy wins, over the home network before Tailscale
+	// (home first, PROTOCOL 20.9: the home copy is pinned and on a confirmed network), else the most recently
+	// reachable one
 	agents := slices.Clone(in.agents)
 	reach := func(a agent) bool { return a.online && !a.unpaired }
 	sort.SliceStable(agents, func(i, j int) bool {
@@ -95,7 +96,7 @@ func build(in input) []model.Device {
 			return ri
 		}
 		if agents[i].lan != agents[j].lan {
-			return !agents[i].lan
+			return agents[i].lan
 		}
 		return agents[i].lastOK.After(agents[j].lastOK)
 	})

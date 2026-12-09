@@ -9,13 +9,17 @@ import dev.orbit.app.data.AgentEntry
 import dev.orbit.app.data.OrbitSettings
 import dev.orbit.app.data.SettingsData
 import dev.orbit.app.sync.NetworkCollector
+import dev.orbit.app.rules.HomeAway
 import dev.orbit.shared.ApiResult
+import dev.orbit.shared.Away
+import dev.orbit.shared.HomeNet
 import dev.orbit.shared.Lan
 import dev.orbit.shared.LanDiscovery
 import dev.orbit.shared.Link
 import dev.orbit.shared.OrbitApi
 import dev.orbit.shared.PairInfo
 import dev.orbit.shared.Ping
+import dev.orbit.shared.Rules
 import dev.orbit.shared.Steps
 import dev.orbit.shared.Transport
 import dev.orbit.shared.WarmLink
@@ -32,9 +36,9 @@ import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Transport selection per paired agent (PROTOCOL 20.4): Tailscale (tailnet address, requests bound to the phone's
- * Tailscale VPN network, never sent over any other network) → home network
- * (switch on + LAN info known; UDP rediscovery when the stored IPs fail) → Bluetooth (switch on). A step that can't
+ * Transport selection per paired agent (PROTOCOL 20.4, HOMEFIRST, [Steps.order]): at home the home network (switch on +
+ * LAN info known; UDP rediscovery when the stored IPs fail) → Tailscale (tailnet address, requests bound to the phone's
+ * Tailscale VPN network, never sent over any other network) → Bluetooth (switch on); away Tailscale first. A step that can't
  * connect within [STEP_MS] falls through to the next; a request that reached the PC never does (no duplicates).
  * Tailscale gets the request's full timeout when no later step can answer right now, and one full-length second
  * try when it was cut short and everything else failed too ([Steps]).
@@ -84,7 +88,7 @@ class Links(private val app: Context, private val settings: OrbitSettings) {
         val btHint = if (!noBluetooth && s.btEnabled && !s.lanEnabled && a.links.btAddr == null) BT_ADDR_HINT else null
         if (order.isEmpty()) {
             val why = when {
-                noBluetooth && a.host.isBlank() -> "Needs Tailscale or Home network (not Bluetooth)"
+                noBluetooth && a.host.isBlank() -> "Needs the home network (not Bluetooth)"
                 btHint != null -> "No connection to ${a.name}. $btHint"
                 s.btEnabled && a.links.btOff && a.links.btAddr != null -> "No connection to ${a.name} (Bluetooth is off on it)"
                 a.host.isBlank() -> "Turn on Home network or Bluetooth in Settings → Connections"
@@ -97,6 +101,7 @@ class Links(private val app: Context, private val settings: OrbitSettings) {
         var directFailed = 0
         var tsErr: ApiResult.Err? = null
         var tsCutShort = false
+        val home = atHome(a, s)
         // The PC answered (or the request got through and then failed) on [t]: nothing else is tried.
         fun reached(t: Transport, r: ApiResult<T>): Pair<Transport?, ApiResult<T>> {
             // Only a transport the PC answered on is remembered: a network error mid-exchange (code 0) may be
@@ -126,7 +131,9 @@ class Links(private val app: Context, private val settings: OrbitSettings) {
                         tsCutShort = step != null && tsErr?.message == OrbitApi.TIMED_OUT
                     }
                 }
-                Transport.LAN -> lan(a, token, timeoutMs, call)
+                // First at home with Tailscale behind it on a network that only holds the PC's address (not a known
+                // home Wi-Fi): one quick try, so a café on the same address range costs no more than today.
+                Transport.LAN -> lan(a, token, timeoutMs, call, quick = home.quick && Transport.TAILSCALE in order.drop(i + 1))
                 Transport.BLUETOOTH -> bluetooth(a, token, timeoutMs, call)
             }
             if (r !is ApiResult.Err || !r.unreachable) return reached(t, r)
@@ -148,7 +155,7 @@ class Links(private val app: Context, private val settings: OrbitSettings) {
             memo.remove(a.id)
             _via.update { it - a.id }
         }
-        val l = Steps.shown(tsErr, last)
+        val l = Steps.shown(tsErr, last, notHome = Away.notHome(NetworkCollector.tailnetNetwork(app) != null, home.atHome))
         if (btHint != null) return null to l.copy(message = "${l.message}. $btHint")
         return null to l
     }
@@ -175,6 +182,15 @@ class Links(private val app: Context, private val settings: OrbitSettings) {
         val lanIps = if (pin != null) info.lanIps else emptyList()
         val net = NetworkCollector.lanNetwork(app)?.first
         var tsCutShort = false
+        // HOMEFIRST: the PC's home address is on this network: pair there first (1.5 s connect), Tailscale after.
+        if (pin != null && net != null && info.host.isNotEmpty() && lanIps.any { inSubnet(net, it) }) {
+            for (ip in lanIps) {
+                last = OrbitApi(ip, info.lanPort, null, timeoutMs, Lan::isPrivate, lanLink(pin, net)).call()
+                if (last !is ApiResult.Err || !last.unreachable) return Transport.LAN to last
+            }
+            last = onTailnet(info.host, info.port, null, timeoutMs, null, call)
+            return (if (last !is ApiResult.Err || !last.unreachable) Transport.TAILSCALE else null) to last
+        }
         if (info.host.isNotEmpty()) {
             val step = Steps.tailscaleMs(lanNow = lanIps.isNotEmpty() && net != null, btNow = false)
             last = onTailnet(info.host, info.port, null, timeoutMs, step, call)
@@ -229,19 +245,29 @@ class Links(private val app: Context, private val settings: OrbitSettings) {
 
     private fun order(a: AgentEntry, s: SettingsData): List<Transport> {
         val now = SystemClock.elapsedRealtime()
-        val all = buildList {
-            if (a.host.isNotBlank()) add(Transport.TAILSCALE)
-            if (s.lanEnabled && a.links.lanUsable) add(Transport.LAN)
-            // Only the bonded PC whose address came from the QR or a verified status (PROTOCOL 20.2). Bluetooth off
-            // on the PC: still tried now and then, its radio may be back.
-            val btInUse = _via.value[a.id] == Transport.BLUETOOTH || a.id in bt.live.value
-            if (s.btEnabled && a.links.btAddr != null && WarmLink.btAllowed(a.links.btOff, btInUse, btTriedAt[a.id], now)) {
-                add(Transport.BLUETOOTH)
-            }
-        }
-        val m = memo[a.id]?.takeIf { it.until > SystemClock.elapsedRealtime() && it.t in all }?.t ?: return all
-        return listOf(m) + (all - m)
+        // Only the bonded PC whose address came from the QR or a verified status (PROTOCOL 20.2). Bluetooth off
+        // on the PC: still tried now and then, its radio may be back.
+        val btInUse = _via.value[a.id] == Transport.BLUETOOTH || a.id in bt.live.value
+        val btOk = s.btEnabled && a.links.btAddr != null && WarmLink.btAllowed(a.links.btOff, btInUse, btTriedAt[a.id], now)
+        val lanOk = s.lanEnabled && a.links.lanUsable
+        val m = memo[a.id]?.takeIf { it.until > now }?.t
+        return Steps.order(a.host.isNotBlank(), lanOk, btOk, atHome = lanOk && atHome(a, s).atHome, remembered = m)
     }
+
+    /** Where the phone is for [a] ([Steps.atHome]); [quick]: at home only because the network holds the PC's address. */
+    private class Home(val atHome: Boolean, val quick: Boolean)
+
+    private fun atHome(a: AgentEntry, s: SettingsData): Home {
+        val net = NetworkCollector.lanNetwork(app)?.first ?: return Home(false, false)
+        val wifi = Rules.atHome(s.homeWifi.entries, listOfNotNull(HomeAway.currentPrint(app)))
+        val subnet = !wifi && a.links.lanIps.any { inSubnet(net, it) }
+        return Home(Steps.atHome(onLan = true, homeWifi = wifi, pcInSubnet = subnet), quick = subnet)
+    }
+
+    /** [ip] lies in one of [net]'s own subnets. */
+    private fun inSubnet(net: Network, ip: String): Boolean =
+        runCatching { app.getSystemService(ConnectivityManager::class.java)?.getLinkProperties(net)?.linkAddresses }.getOrNull()
+            .orEmpty().any { HomeNet.sameSubnet(it.address, it.prefixLength, ip) }
 
     private fun remember(agentId: String, t: Transport) {
         val now = SystemClock.elapsedRealtime()
@@ -272,16 +298,19 @@ class Links(private val app: Context, private val settings: OrbitSettings) {
     private fun lanLink(pin: String, net: Network?) =
         Link(pin = pin, connectTimeoutMs = STEP_MS, open = net?.let { n -> { url -> n.openConnection(url) } })
 
-    private suspend fun <T> lan(a: AgentEntry, token: String?, timeoutMs: Int, call: suspend OrbitApi.() -> ApiResult<T>): ApiResult<T> {
+    private suspend fun <T> lan(
+        a: AgentEntry, token: String?, timeoutMs: Int, call: suspend OrbitApi.() -> ApiResult<T>, quick: Boolean = false,
+    ): ApiResult<T> {
         val net = NetworkCollector.lanNetwork(app)?.first ?: return ApiResult.Err(0, "Not on Wi-Fi", true)
         val pin = a.links.pin ?: return ApiResult.Err(0, "Home network not set up", true)
         val port = a.links.lanPort ?: Lan.DEFAULT_PORT
         var last: ApiResult<T> = ApiResult.Err(0, "PC not found on this network", true)
-        val tried = a.links.lanIps.take(MAX_LAN_TRIES)
+        val tried = a.links.lanIps.take(if (quick) 1 else MAX_LAN_TRIES)
         for (ip in tried) {
             last = OrbitApi(ip, port, token, timeoutMs, Lan::isPrivate, lanLink(pin, net)).call()
             if (last !is ApiResult.Err || !last.unreachable) return last
         }
+        if (quick) return last
         val hit = discover(a, net, port, pin) ?: return last
         if (hit.ip in tried && hit.port == port) return last
         settings.editAgent(a.id) { e ->
@@ -326,6 +355,41 @@ class Links(private val app: Context, private val settings: OrbitSettings) {
         }.getOrNull()
     }
 
+    /**
+     * Typed-code pairing (HOMEFIRST, [LanPairCode]): asks this Wi-Fi who runs Orbit (the same `discover` broadcast,
+     * PROTOCOL 20.1) and returns every well-formed answer within [DISCOVER_MS]; the caller keeps only the one whose pin
+     * gives the typed check. Null when the phone is not on Wi-Fi / Ethernet.
+     */
+    suspend fun discoverAll(port: Int = Lan.DEFAULT_PORT): List<LanDiscovery.Answer>? = withContext(Dispatchers.IO) {
+        val net = NetworkCollector.lanNetwork(app)?.first ?: return@withContext null
+        val targets = buildList {
+            add(InetAddress.getByName("255.255.255.255"))
+            runCatching { app.getSystemService(ConnectivityManager::class.java)?.getLinkProperties(net)?.linkAddresses }.getOrNull()
+                .orEmpty().mapNotNullTo(this) { Lan.broadcastOf(it.address, it.prefixLength) }
+        }.distinct()
+        val out = ArrayList<LanDiscovery.Answer>()
+        runCatching {
+            DatagramSocket().use { sock ->
+                net.bindSocket(sock)
+                sock.broadcast = true
+                sock.soTimeout = 250
+                targets.forEach { t -> runCatching { sock.send(DatagramPacket(LanDiscovery.REQUEST, LanDiscovery.REQUEST.size, t, port)) } }
+                val buf = ByteArray(1024)
+                val deadline = SystemClock.elapsedRealtime() + DISCOVER_MS
+                while (SystemClock.elapsedRealtime() < deadline && out.size < 16) {
+                    val p = DatagramPacket(buf, buf.size)
+                    try {
+                        sock.receive(p)
+                    } catch (_: SocketTimeoutException) {
+                        continue
+                    }
+                    LanDiscovery.parse(buf.copyOf(p.length), p.address)?.let { out += it }
+                }
+            }
+        }
+        out
+    }
+
     private suspend fun <T> bluetooth(
         a: AgentEntry, token: String?, timeoutMs: Int, call: suspend OrbitApi.() -> ApiResult<T>,
     ): ApiResult<T> {
@@ -338,7 +402,7 @@ class Links(private val app: Context, private val settings: OrbitSettings) {
     }
 
     companion object {
-        const val BT_ADDR_HINT = "Re-scan this PC's pairing code or connect once over Tailscale/home network to enable Bluetooth."
+        const val BT_ADDR_HINT = "Re-scan this PC's pairing code or connect once over the home network to enable Bluetooth."
         /** Connect timeout of each step but the last (PROTOCOL 20.4). */
         const val STEP_MS = Steps.STEP_MS
         const val MEMO_MS = 60_000L

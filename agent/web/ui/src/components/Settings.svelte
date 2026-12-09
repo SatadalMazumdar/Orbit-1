@@ -41,6 +41,8 @@
   import { allowLan, applyConfig, byId, devices, live, loadDevices, mods, now, openUrl, selfId } from '../lib/store.svelte';
   import { RING_CHOICES, RING_SAID, SIDES, SIDE_TITLES, dndNote, islandOf, mediaNote, snoozeText, ringChoice, ringPatch, snoozeUntil, syncDevices, syncOf, type SnoozeKind } from '../lib/sync';
   import { openDrill, openGuide, openSheet, reduced, toast, ui } from '../lib/ui.svelte';
+  import { ASK_WHY, AWAY_HOW, NEEDS_TS, awayOn, homeAsk, homeName, useLine } from '../lib/homefirst'; // 5.1 home first
+  import { answerHome } from '../lib/away.svelte';
   import type { Config, Device, Paired } from '../lib/types';
   import { PALETTES, applyTheme, paletteColor, sysAccent, themeOf, type ThemeMode } from '../lib/theme.svelte'; // PROTOCOL 34
   import { ANCHOR_FEAT, CATS, DEFAULT_CAT, GROUPS, catOff, featureAnchors, featurePage, hereOf, homeOf, itemOff, labelled, movedAnchors, offAnchors, lanPCCode, pageFeature, pageParts, placeOf, reflowText, searchPages, sectionGone, settingsItems, trustedWith, withoutNetwork, type SettingsItem } from '../lib/settings';
@@ -103,9 +105,19 @@
     await put({ lan: { ...lan, ...withoutNetwork(lan.networks, lan.labels, n) } }, 'Network removed');
     refreshConn();
   }
+  // the Home network switch (5.1): lanAuto (the default) or enabled or full is on; off turns all three off
+  const homeOn = () => (cfg?.lan ? cfg.lanAuto !== false || cfg.lan.enabled === true || cfg.lan.full === true : null);
   async function setHomeOn(on: boolean) {
-    await put({ lan: { ...cfg!.lan!, enabled: on, ...(on ? {} : { full: false }) } }, on ? 'Home network on' : 'Home network off');
+    await put({ lanAuto: on, lan: { ...cfg!.lan!, enabled: on, ...(on ? {} : { full: false }) } }, on ? 'Home network on' : 'Home network off');
     refreshConn();
+  }
+  // "Use ‘<Wi-Fi>’ as your home network?": the quiet card for people updating (asked once per network)
+  let askBusy = $state(false);
+  async function answer(tag: string, home: boolean) {
+    askBusy = true;
+    const e = await answerHome(tag, home);
+    askBusy = false;
+    if (e) toast(e, { error: true }); else { toast(home ? 'Home network saved' : 'Orbit won’t ask about this network again'); refreshConn(); load(); }
   }
   const m = $derived(mods());
   const hotkey = $derived(shell?.supported && shell.hotkeyOn && !shell.hotkeyError ? hotkeyKeys(shell.hotkey) : []);
@@ -720,7 +732,7 @@
 {#snippet pair()}
   <div class="group" id="s-pair"><PairCode auto={ui.sheetArg === 'pair'} /></div>
   {#if agents?.length}
-    <h3 class="label" id="s-agents">Other PCs on your Tailscale network</h3>
+    <h3 class="label" id="s-agents">Other PCs you can reach from anywhere</h3>
     <div class="group">
       {#each agents as g (g.id)}
         <div class="row">
@@ -733,7 +745,7 @@
             <input class="input mono" bind:value={agentCode} maxlength="12" placeholder="ABCD-EFGH" aria-label={`Code shown on ${g.name}`} autocomplete="off" spellcheck="false" />
             <button class="btn primary sm press" disabled={agentBusy}>{#if agentBusy}<span class="spin"></span>{/if}Pair</button>
             <button type="button" class="btn sm press" onclick={() => (pairWith = '')}>Cancel</button>
-            <small class:err={!!agentMsg}>{agentMsg || `On ${g.name}, open Settings → Pair a device → Show pairing code. Then enter the code here.`}</small>
+            <small class:err={!!agentMsg}>{agentMsg || `On ${g.name}, open Settings → Add a phone or PC → Add a phone. Then enter the first 8 characters of its code here.`}</small>
           </form>
         {/if}
       {/each}
@@ -744,7 +756,7 @@
     <form class="row pf" onsubmit={(e) => pairAgent(e, '')}>
       <input class="input mono" bind:value={agentCode} onfocus={() => { if (pairWith) { pairWith = ''; agentCode = ''; agentMsg = ''; } }} maxlength="24" placeholder="ABCD-EFGH-JKMN-PQRS" aria-label="Code shown on the other PC" autocomplete="off" spellcheck="false" />
       <button class="btn primary sm press" disabled={agentBusy}>{#if agentBusy}<span class="spin"></span>{/if}Pair</button>
-      <small class:err={!!agentMsg && !pairWith}>{(!pairWith && agentMsg) || 'No Tailscale needed. On the other PC, open Settings → Pair a device → Show pairing code, and type the longer code here. Both PCs must be on a trusted home network.'}</small>
+      <small class:err={!!agentMsg && !pairWith}>{(!pairWith && agentMsg) || 'On the other PC, open Settings → Add a phone or PC → Add a phone, and type the 16-character code it shows here. Both PCs must be on your home network.'}</small>
     </form>
   </div>
 {/snippet}
@@ -753,7 +765,7 @@
   <h3 class="label first" id="s-paired">{pairedTitle(pairedState.list?.length ?? null, pairedState.max)}</h3>
   <div class="group">
     {#if !pairedState.list}<div class="row"><span class="spin"></span></div>
-    {:else if !pairedState.list.length}<div class="row"><small class="grow">Nothing is paired yet. Pair a phone or another PC to use it from here.</small><button type="button" class="btn sm primary press" onclick={() => go('pair')}><Icon name="qr" size={14} />Pair a device</button></div>{/if}
+    {:else if !pairedState.list.length}<div class="row"><small class="grow">Nothing is paired yet. Pair a phone or another PC to use it from here.</small><button type="button" class="btn sm primary press" onclick={() => go('pair')}><Icon name="qr" size={14} />Add a phone</button></div>{/if}
     {#each pairedState.list || [] as p (p.id)}
       {@const lv = levelOf(p)}
       <div class="pr">
@@ -1083,32 +1095,30 @@
 {/snippet}
 
 {#snippet connections()}
+  <!-- 5.1 home first: Home network (the default), Away from home (Tailscale, optional), Bluetooth; the rest below -->
+  {@const awayNow = awayOn(conn)}
   <div class="group">
-    <div class="row" id="s-c-ts"><Icon name="shield" /><span class="grow">Tailscale<small>{!conn ? 'Checking…' : conn.tailscale?.active ? `Connected · ${conn.tailscale.ip || ''}` : `Not connected on ${host.here}`}</small></span>
-      <span class="pill" class:on={conn?.tailscale?.active}>{conn?.tailscale?.active ? 'On' : 'Off'}</span></div>
-    <div class="row" id="s-c-lan"><Icon name="wifi" /><span class="grow">Home network<small>{conn?.lan?.active ? `Listening on ${(conn.lan.ips || []).join(', ')}${conn.lan.network ? ` · ${conn.lan.label || conn.lan.network}` : ''}` : conn?.lan?.error || 'Your phones and PCs use it when Tailscale is off. Trusted networks only.'}</small></span>
+    <div class="row" id="s-c-lan"><Icon name="wifi" /><span class="grow">Home network<small>{!conn ? 'Checking…' : homeOn() === false ? 'Off. Your devices reach ' + host.here + ' only away from home or over Bluetooth.' : conn.lan?.active ? `On · ${homeName(conn.lan.label || conn.lan.network || '') || 'this network'} · your phones and PCs connect here, encrypted` : conn.lan?.prompt || live.config.lanPrompt ? 'Waiting for your OK to let Orbit through the firewall' : conn.lan?.error && conn.lan.error !== 'not on a trusted network' && conn.lan.error !== 'no home network connection' ? conn.lan.error : 'On · works when ' + host.here + ' is on one of your home networks'}</small></span>
       {#if conn?.lan?.prompt || live.config.lanPrompt}
-        <button type="button" class="btn sm primary press" onclick={() => allowLan().then((ok) => { if (ok) setTimeout(() => api('/api/connections').then((r) => (conn = r)).catch(() => {}), 2000); })} title={host.lanAsk ? host.lanAsk[0].toUpperCase() + host.lanAsk.slice(1) : undefined}>Allow</button>
-      {:else if cfg?.lan}{@render sw(cfg.lan.enabled === true || cfg.lan.full === true, 'Home network', (v) => setHomeOn(v))}
+        <button type="button" class="btn sm primary press" onclick={() => allowLan().then((ok) => { if (ok) refreshConn(); })} title={host.lanAsk ? host.lanAsk[0].toUpperCase() + host.lanAsk.slice(1) : undefined}>Allow</button>
+      {:else if cfg?.lan}{@render sw(homeOn() !== false, 'Home network', (v) => setHomeOn(v))}
       {:else}<span class="pill" class:on={conn?.lan?.active}>{conn?.lan?.active ? 'On' : 'Off'}</span>{/if}</div>
-    {#if host.lanHint}<div class="row"><small class="grow">{host.lanHint}</small></div>{/if}
-    {#if cfg && 'lanAuto' in cfg}
-      <div class="row" id="s-c-auto"><span class="grow">Use the home network automatically<small>When {host.here} has no Tailscale. It stays encrypted, for paired devices only.</small></span>{@render sw(cfg.lanAuto !== false, 'Use the home network automatically', (v) => put({ lanAuto: v }))}</div>
+    {#if homeAsk(conn) && homeOn() !== false}
+      {@const a = homeAsk(conn)!}
+      <div class="row ask" id="s-c-trust"><span class="grow">{useLine(a)}<small>{ASK_WHY}</small></span>
+        <button type="button" class="btn sm primary press" disabled={askBusy} onclick={() => answer(a.tag, true)}>Yes</button>
+        <button type="button" class="btn sm press" disabled={askBusy} onclick={() => answer(a.tag, false)}>Not here</button></div>
+    {:else if conn?.lan?.legacy?.length && !conn?.lan?.trusted}
+      <div class="row" id="s-c-trust"><span class="grow">Trust your home network again<small>Orbit now tells networks apart by their router, so {conn.lan.legacy.join(', ')} is no longer trusted.</small><small>Open this page on your home network and trust it here.</small></span>
+        {#if conn.lan.network}<button type="button" class="btn sm press" onclick={() => trustNetwork(conn.lan.network)}>Trust this network</button>{/if}</div>
     {/if}
-    {#if cfg && cfg.lan}
-      <div class="row" id="s-c-full"><span class="grow">Full access on the home network<small>On a trusted home network, phones reach {host.here} without Tailscale and get every permission without asking.</small><small>Anything you set to Deny stays denied.</small></span>{@render sw(cfg.lan.full === true, 'Full access on the home network', (v) => setHomeFull(v))}</div>
-      {#if conn?.lan?.network && !conn.lan.trusted}
-        <div class="row" id="s-c-trust"><span class="grow">{conn.lan.label || conn.lan.network}{#if conn.lan.legacy?.length}<small>Is this your home network? Orbit now tells networks apart by their router, so {conn.lan.legacy.join(', ')} is no longer trusted.</small>{:else}<small>Not a trusted home network yet.</small>{/if}<small>Trust it only if it’s your own network.</small></span><button type="button" class="btn sm press" onclick={() => trustNetwork(conn.lan.network)}>Trust this network</button></div>
-      {:else if conn?.lan?.legacy?.length && !conn?.lan?.trusted}
-        <div class="row" id="s-c-trust"><span class="grow">Trust your home network again<small>Orbit now tells networks apart by their router, so {conn.lan.legacy.join(', ')} is no longer trusted.</small><small>Open this page on your home network and trust it here.</small></span></div>
-      {/if}
-      <div class="row" id="s-c-nets"><span class="grow">Home networks<small>{conn?.lan?.networks?.length ? 'Orbit works without Tailscale on these. Remove one you no longer use.' : 'None yet. Trust your network above when you’re at home.'}</small></span></div>
+    {#if cfg?.lan}
       {#each conn?.lan?.networks || [] as n (n.name)}
-        <div class="row">
-          <Icon name="wifi" />
-          <span class="grow">{n.label || n.show || n.name}<small>{[n.label && (n.show || n.name), n.current && 'On it now', n.legacy && 'From an older Orbit, matches no network'].filter(Boolean).join(' · ')}</small></span>
+        <div class="row sub">
+          <Icon name="home" />
+          <span class="grow">{n.label || homeName(n.show || n.name) || n.show || n.name}<small>{[n.label && homeName(n.show || n.name), n.current && 'On it now', n.legacy && 'From an older Orbit, matches no network'].filter(Boolean).join(' · ') || 'Home network'}</small></span>
           {#if !n.legacy}<button type="button" class="ib sm press" onclick={() => { netEdit = netEdit === n.name ? '' : n.name; netLabel = n.label || ''; }} aria-label={`Rename ${n.label || n.show || n.name}`} title="Rename"><Icon name="edit" size={15} /></button>{/if}
-          <HoldButton cls="ib sm" label={`remove ${n.label || n.show || n.name}`} onconfirm={() => forgetNetwork(n.name)}><Icon name="trash" size={15} /></HoldButton>
+          <HoldButton cls="ib sm" label={`forget ${n.label || n.show || n.name}`} onconfirm={() => forgetNetwork(n.name)}><Icon name="trash" size={15} /></HoldButton>
         </div>
         {#if netEdit === n.name}
           <form class="row pf" onsubmit={(e) => labelNetwork(e, n.name)} transition:slide={{ duration: ms(200) }}>
@@ -1118,14 +1128,29 @@
         {/if}
       {/each}
     {/if}
+    <div class="row" id="s-c-ts"><Icon name="globe" /><span class="grow">Away from home
+      {#if !conn}<small>Checking…</small>
+      {:else if awayNow}<small>On · through Tailscale{conn.tailscale?.ip ? ` · ${conn.tailscale.ip}` : ''}</small>
+      {:else}<small>Off · Add Tailscale to use Orbit anywhere</small><small>{AWAY_HOW}</small>{/if}</span>
+      {#if conn && !awayNow}<button type="button" class="btn sm press" onclick={() => openUrl('https://tailscale.com/download')}>Get Tailscale</button>{/if}
+      {#if awayNow}<span class="pill on">On</span>{/if}</div>
+    <div class="row" id="s-c-bt"><Icon name="bluetooth" /><span class="grow">Bluetooth<small>{conn?.bt?.active ? 'On · paired phones nearby reach ' + host.here + ' without Wi-Fi' : conn?.bt?.error || 'Off'}</small></span>
+      {#if cfg && cfg.bluetooth && typeof cfg.bluetooth === 'object'}{@render sw((cfg.bluetooth as { enabled?: boolean }).enabled === true, 'Bluetooth', (v) => put({ bluetooth: { enabled: v } }, v ? 'Bluetooth on' : 'Bluetooth off').then(refreshConn))}
+      {:else}<span class="pill" class:on={conn?.bt?.active}>{conn?.bt?.active ? 'On' : 'Off'}</span>{/if}</div>
+    {#if host.lanHint}<div class="row"><small class="grow">{host.lanHint}</small></div>{/if}
+    {#if cfg && cfg.lan}
+      <div class="row" id="s-c-full"><span class="grow">Full access on the home network<small>On a home network, paired phones get every permission without asking.</small><small>Anything you set to Deny stays denied.</small></span>{@render sw(cfg.lan.full === true, 'Full access on the home network', (v) => setHomeFull(v))}</div>
+    {/if}
   </div>
 {/snippet}
 
 <!-- a phone left home while this PC stays (Features → Battery alerts: the left-behind alerts) -->
 {#snippet leftHome()}
   {#if cfg && 'leftHomeNotice' in cfg}
+    {@const off = awayOn(conn) === false}
     <div class="group">
-      <div class="row" id="s-c-left"><span class="grow">Tell me when a device leaves home<small>Get a notification when a phone leaves your home Wi-Fi while {host.here} and your other devices stay. Trusted home networks only.</small></span>{@render sw(cfg.leftHomeNotice === true, 'Tell me when a device leaves home', (v) => put({ leftHomeNotice: v }))}</div>
+      <!-- the phone tells this PC it left over Tailscale only: without it the row is off, its choice kept for later -->
+      <div class="row" id="s-c-left" class:needs={off}><span class="grow">Tell me when a device leaves home<small>Get a notification when a phone leaves your home Wi-Fi while {host.here} and your other devices stay.</small>{#if off}<small class="nt">{NEEDS_TS} · <button type="button" class="link" onclick={() => go('conn')}>Connections</button></small>{/if}</span>{@render sw(!off && cfg.leftHomeNotice === true, 'Tell me when a device leaves home', (v) => put({ leftHomeNotice: v }), off)}</div>
     </div>
   {/if}
 {/snippet}
@@ -1188,15 +1213,15 @@
   </div>
   <h3 class="label">Help</h3>
   <div class="group">
-    <div class="row guide" id="s-guide"><span class="grow">Get to know Orbit<small>A short tour, a checklist, practice and what’s new.</small></span>
+    <div class="row guide" id="s-guide"><span class="grow">Get to know Orbit<small>A short tour, a checklist, Learn Orbit and what’s new.</small></span>
       <span class="gl">
         <button type="button" class="btn sm press" onclick={() => openGuide('tour')}><Icon name="play" size={14} />Take the tour</button>
         <button type="button" class="btn sm press" onclick={() => openGuide('start')}><Icon name="list_checks" size={14} />Quick start</button>
-        <button type="button" class="btn sm press" onclick={() => openDrill()}><Icon name="play" size={14} />Practice</button>
+        <button type="button" class="btn sm press" onclick={() => openDrill()}><Icon name="play" size={14} />Learn Orbit</button>
         <button type="button" class="btn sm press" onclick={() => openGuide('new')}><Icon name="sparkles" size={14} />What’s new</button>
       </span></div>
-    <!-- docs/ONBOARDING.md: the first-run checks again (Tailscale, firewall, permissions, phone) -->
-    <div class="row" id="s-setup"><span class="grow">Setup<small>Checks Tailscale, the firewall, permissions and your phone, with a fix for each.</small></span>
+    <!-- docs/ONBOARDING.md: the same two setup pages again -->
+    <div class="row" id="s-setup"><span class="grow">Setup<small>Your home network, permissions and your phone, on two pages.</small></span>
       <button type="button" class="btn sm press" onclick={() => openSheet('onboarding')}><Icon name="list_checks" size={14} />Run setup again</button></div>
     <div class="row" id="s-keys"><span class="grow">Keyboard<small><kbd>{host.mod}</kbd> <kbd>K</kbd> or type: search and run · <kbd>1</kbd>–<kbd>9</kbd> shortcuts · <kbd>{host.mod}</kbd> <kbd>Z</kbd> undo · <kbd>Esc</kbd> back · <kbd>/</kbd> search settings{#if hotkey.length}{' '}· {#each hotkey as k, i (i)}<kbd>{k}</kbd>{' '}{/each}open Orbit{/if}</small></span></div>
     <div class="row" id="s-log"><span class="grow">Log<small class="mono">{host.log} · port {session.boot?.port || live.config.port || 17800}</small></span></div>
@@ -1205,6 +1230,12 @@
 
 <style>
   .link { color: var(--live); font-weight: 500; }
+  button.link { all: unset; cursor: pointer; color: var(--live); font-weight: 500; }
+  button.link:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; border-radius: 2px; }
+  .row.ask { background: color-mix(in srgb, var(--live) 7%, transparent); flex-wrap: wrap; }
+  .row.sub { padding-left: 46px; }
+  .row.needs .grow > :not(small.nt) { opacity: .6; }
+  small.nt { color: var(--muted); font-weight: 500; }
   .row small.on { color: var(--live); }
   .link:hover { text-decoration: underline; }
   .st { display: grid; gap: 8px; }

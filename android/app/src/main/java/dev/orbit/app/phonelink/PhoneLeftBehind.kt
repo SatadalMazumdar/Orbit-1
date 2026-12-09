@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.orbit.app.phonelink
 
+import dev.orbit.shared.Away
 import android.content.Context
 import android.os.SystemClock
 import dev.orbit.app.data.OrbitSettings
@@ -36,9 +37,12 @@ object PhoneLeftBehind {
         // ---- Smart triggers (PROTOCOL 26) ---- the "Left-behind alerts" master switch covers the other phones too
         if (!s.leftBehindAll) return
         // ---- end Smart triggers ----
+        // HOMEFIRST: between phones it needs Tailscale (away, only Tailscale tells where the other phone is); the
+        // per-phone choices are kept and apply again once Tailscale is connected.
+        val away = Away.available(dev.orbit.app.sync.NetworkCollector.tailnetNetwork(ctx) != null)
         val store = PhoneStore.get(ctx)
         val link = PhoneLink.get(ctx)
-        val phones = store.value.phones.filter { it.leftBehind }
+        val phones = store.value.phones.filter { Away.leftBehind(it.leftBehind, away) }
         if (phones.isEmpty()) return
         val wifi = WifiHere.now(ctx)
         for (p in phones) runCatching { check(ctx, s, wifi, store, link, p) }

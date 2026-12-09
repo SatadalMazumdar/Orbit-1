@@ -586,7 +586,8 @@ func TestLabsAndModules(t *testing.T) {
 	}
 }
 
-// lanAuto: the home network transport turns on when this PC has no Tailscale address.
+// lanAuto (the Home network switch, default on): the home network transport runs with or without Tailscale
+// (5.1 home first); it still serves only on confirmed networks (syncLAN).
 func TestLANAuto(t *testing.T) {
 	var ips []netip.Addr
 	e := newEnv(t, func(o *Options, _ *registry.Options) { o.TailscaleIPs = func() []netip.Addr { return ips } })
@@ -596,8 +597,8 @@ func TestLANAuto(t *testing.T) {
 		t.Error("no Tailscale + lanAuto: off")
 	}
 	ips = []netip.Addr{netip.MustParseAddr("100.64.0.1")}
-	if e.srv.lanOn(c) {
-		t.Error("with Tailscale: auto on")
+	if !e.srv.lanOn(c) {
+		t.Error("with Tailscale: home network off")
 	}
 	c.LAN.Enabled = true
 	if !e.srv.lanOn(c) {

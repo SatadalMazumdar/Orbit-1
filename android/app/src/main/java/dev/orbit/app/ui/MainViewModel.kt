@@ -573,6 +573,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         done(ActionOutcome(info != null, err ?: ""))
     }
 
+    /** Typed-code pairing on the home network (HOMEFIRST): finds the PC, then asks like a scanned QR. */
+    fun addByCode(typed: String, done: (ActionOutcome) -> Unit) = viewModelScope.launch {
+        val (info, err) = try {
+            repo.findByCode(typed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null to (e.message ?: "Failed")
+        }
+        if (info != null) offerPair(info, external = false)
+        done(ActionOutcome(info != null, err ?: ""))
+    }
+
     fun addExtraDevice(name: String, host: String, kind: String, done: (ActionOutcome) -> Unit) =
         submit({ repo.addExtraDevice(name, host, kind) }, done)
 

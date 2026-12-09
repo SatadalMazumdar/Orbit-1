@@ -138,6 +138,6 @@ final class ModelTests: XCTestCase {
     }
 
     func testPrivacyLine() {
-        XCTAssertEqual(Privacy.line, "Your data stays on your own devices, inside your Tailscale network. Nothing is sent to us or shared with anyone else.")
+        XCTAssertEqual(Privacy.line, "Your data stays on your own devices: on your home Wi-Fi, or over Tailscale if you add it for away from home. Nothing is sent to us or shared with anyone else.")
     }
 }

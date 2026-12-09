@@ -381,12 +381,14 @@ func TestSetupAsksHomeNetwork(t *testing.T) {
 		o.Listen = func(string, string) (net.Listener, error) { return net.Listen("tcp4", "127.0.0.1:0") }
 	})
 	defer e.srv.stopAlt(context.Background())
+	e.cfg.Update(func(c *config.Config) error { c.LANAuto = true; return nil }) // the default (5.1)
 	e.srv.syncAlt()
 	if lanInfo(e) != nil || len(e.cfg.Get().LAN.Networks) != 0 {
 		t.Fatal("a network was trusted without asking")
 	}
 	c := checksOf(t, e.req("GET", "/api/setup", local, "session", ""))["lan"]
-	if c.Fix == nil || c.Fix.ID != "lan.trust."+netTag(home) || !strings.Contains(c.Detail, "Is “"+home+"” your home network?") {
+	if c.Fix == nil || c.Fix.ID != "lan.trust."+netTag(home) || c.No == nil || c.No.ID != "lan.nothome."+netTag(home) ||
+		c.Network != "this network" || !strings.Contains(c.Detail, "Is “this network” your home network?") || c.Optional {
 		t.Fatalf("no question: %+v", c)
 	}
 	// the PC moved to another network before the click: nothing is trusted

@@ -17,7 +17,7 @@ struct SettingsView: View {
     @State private var showPermissions = false
     @State private var showCustomise = false
     @AppStorage(HomeLayout.key) private var homeLayout = ""
-    /// Practice from About.
+    /// Learn Orbit (the drill, PracticeView) from About.
     @State private var showPractice = false
     /// The feature whose page is open (Settings → Features → its row).
     @State private var openFeature: String?
@@ -86,11 +86,11 @@ struct SettingsView: View {
                             Label(l, systemImage: "minus.circle").font(.footnote).foregroundStyle(.secondary)
                         }
                     }
-                    // Practice: a few real things to try, each one put back after (PracticeView).
+                    // Learn Orbit: a few real things to try, each one put back after (PracticeView).
                     Button { showPractice = true } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Label("Practice", systemImage: "graduationcap")
-                            Text("Get to know Orbit: a few real things to try, each one put back after")
+                            Label("Learn Orbit", systemImage: "graduationcap")
+                            Text("A few real things to try, each one put back after")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }

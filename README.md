@@ -38,7 +38,8 @@ Connect, Phone Link, Coucou, CodeIsland and Claude Code Remote Control, includin
 
 ### Limits, up front
 
-- **Tailscale or your home network** between your devices. Away from home, Tailscale is needed.
+- **Your home network** between your devices; nothing else to install or sign up for. To use Orbit with a device
+  that isn't home, add Tailscale (optional).
 - **Agent calls ring Android phones.** The iPhone app is experimental, works only while it is open, and has no
   agent calls.
 - **The island** is on Windows and macOS. On Linux, agent questions show as desktop notifications.
@@ -69,12 +70,12 @@ through them ([docs/NOTES.md](docs/NOTES.md#6-agent-messages-alerts-questions-re
 
 ## What you need
 
-- **Tailscale or your home network.** [Tailscale](https://tailscale.com/download) on every device, signed in to the
-  same account, works anywhere. Orbit accepts only devices owned by your own Tailscale account; shared-in and tagged
-  devices are refused.
-- No Tailscale? Phones and PCs reach each other over your **home network** (Wi-Fi/LAN, TLS 1.3, keys pinned at
-  pairing), only on networks you trust. Setup asks; or use *Settings → Connections*. AI agent machines and anything
-  away from home still need Tailscale.
+- **Your home network.** Phones and PCs reach each other over your Wi-Fi or LAN (TLS 1.3, keys pinned at pairing),
+  only on networks you said are home. Setup asks once per network ("Is ‘Home’ your home network?"); *Settings →
+  Connections → Home network* lists them.
+- **Away from home (optional): Tailscale.** [Tailscale](https://tailscale.com/download) on every device, signed in
+  to the same account, lets Orbit reach a device that isn't home, and turns on the left-behind alerts and agent
+  machines. Orbit accepts only devices owned by your own Tailscale account; shared-in and tagged devices are refused.
 
 ## Install
 
@@ -173,8 +174,8 @@ The Mac app is the same agent as on Windows, but it is limited, and nobody has t
 
 The iPhone app (iOS 17+) works **while it is open**: iOS suspends it in the background. Notifications while it is
 closed come through iPhone push, a preview that is off by default and needs a relay and a build signed for push
-(PROTOCOL 44). It needs Tailscale (or the home network); other iOS permissions are asked only when a feature needs
-them. Your data stays on your own devices.
+(PROTOCOL 44). It works on your home Wi-Fi with nothing else installed; Tailscale is optional, to reach your PCs away
+from home. iOS permissions are asked only when a feature needs them. Your data stays on your own devices.
 
 | Android feature | iPhone today | Could be built on iPhone | Not possible on iPhone, and why |
 |---|---|---|---|
@@ -206,9 +207,10 @@ them. Your data stays on your own devices.
 It isn't in the App Store. `Orbit-iOS.ipa` on the release is unsigned. Install it with a sideloading tool that signs
 it with your Apple ID (AltStore, Sideloadly), install it from TestFlight when you are invited, or build and run it
 from Xcode ([docs/BUILDING.md](docs/BUILDING.md)). To pair, tap **+** → **Scan the QR code** and scan the PC's
-code, or scan it with the iPhone **Camera** app and tap **Open in Orbit**, then **Pair**. Or tap **+** → enter the
-PC's Tailscale address or name (from the Tailscale app) and the pairing code. A PC without Tailscale can be paired by
-scanning its code while the iPhone is on the same Wi-Fi; Orbit then turns on **Home network** (Settings).
+code, or scan it with the iPhone **Camera** app and tap **Open in Orbit**, then **Pair**, with the iPhone on the same
+Wi-Fi as the PC: no Tailscale needed. For a PC that isn't on this Wi-Fi, tap **+** → enter the PC's Tailscale address
+or name (from the Tailscale app) and the pairing code. On Android, **Type a code instead** pairs with the
+16-character code the PC shows, on the same Wi-Fi.
 
 ## Using your phone as a PC microphone
 
@@ -320,7 +322,8 @@ it from this PC. Build your own in five minutes with curl, Python or Node:
 
 ## Security and transparency
 
-- Orbit listens only on loopback and the PC's Tailscale addresses (plus the home network, if you turn that on). Each
+- Orbit listens only on loopback, the PC's Tailscale addresses, and the home networks you confirmed (never a
+  wildcard or a public address). Each
   device is paired separately and gets its own token. Each device also has its own Allow / Ask / Deny switches for
   power, screen, clipboard, files, calls and more.
 - Screen view and control are off until you turn them on (*Settings → Screen sharing*). Every session is confirmed on the PC,

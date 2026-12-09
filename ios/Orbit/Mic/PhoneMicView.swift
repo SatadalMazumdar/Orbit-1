@@ -106,7 +106,7 @@ final class PhoneMicModel: ObservableObject {
             streamer = m
             m.onLevel = { [weak self] l in self?.level = l }
             m.onEnd = { [weak self] _ in self?.ended("\(pc) stopped the microphone, or the connection was lost.") }
-            try m.start(try c.micUploadRequest(stream: s.stream))
+            try m.start(try c.micUploadRequest(stream: s.stream), pin: c.pin)
             state = .on
         } catch {
             streamer?.stop()

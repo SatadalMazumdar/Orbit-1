@@ -110,7 +110,7 @@ object Messenger {
 
     /** "Sending 12.0 MB over Bluetooth takes about 2 min." */
     fun slowText(bytes: Long): String =
-        "Sending ${Format.bytes(bytes)} over Bluetooth takes about ${maxOf(1, bytes / (150L * 1024) / 60)} min. Tailscale or the home network is much faster."
+        "Sending ${Format.bytes(bytes)} over Bluetooth takes about ${maxOf(1, bytes / (150L * 1024) / 60)} min. The home network is much faster."
 
     /** A file to send: [open] is called once per upload attempt; [size] -1 = unknown. */
     class OutFile(val name: String, val size: Long, val open: () -> InputStream?)

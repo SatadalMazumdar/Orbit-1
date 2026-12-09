@@ -211,7 +211,7 @@ func TestSetupChecks(t *testing.T) {
 	// not installed
 	stubs4 := &setupStubs{stErr: tailscale.ErrNotFound}
 	c = checksOf(t, setupEnv(t, stubs4, nil).req("GET", "/api/setup", local, "session", ""))
-	if c["tailscale.installed"].State != "bad" || c["tailscale.installed"].Fix.ID != "tailscale.install" || c["tailscale.running"].State != "unknown" {
+	if c["tailscale.installed"].State != "unknown" || !c["tailscale.installed"].Optional || c["tailscale.installed"].Fix.ID != "tailscale.install" || c["tailscale.running"].State != "unknown" {
 		t.Errorf("not installed: %+v", c["tailscale.installed"])
 	}
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.orbit.app.ui
 
+import dev.orbit.shared.Away
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -31,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -173,12 +175,13 @@ fun PauseOnCallRow(vm: MainViewModel, settings: SettingsData) {
     }
 }
 
-/** PROTOCOL 20.4 warning texts (the PC dashboard shows the same). */
-const val LAN_WARNING = "Encrypted and paired-only, but your home network is shared with every device on it. Turn this on " +
-    "only on networks you trust, never forward the port on your router, and prefer Tailscale whenever you can."
+/** PROTOCOL 20.4 warning text (HOMEFIRST: the home network is the default, so it says what keeps it safe). */
+const val LAN_WARNING = "Encrypted and paired-only: Orbit answers only your paired devices, with a key checked on both " +
+    "ends, and only on networks you called home. Never forward its port on your router."
+
 /**
- * Connections (PROTOCOL 20.4, V3-API 5): Tailscale first and recommended; the home network is the fallback (on by
- * itself when a PC has no Tailscale). The Bluetooth data link is parked.
+ * Connections (PROTOCOL 20.4, HOMEFIRST): Home network (on by default; which networks are home), then Away from home
+ * (Tailscale, optional: the only place that says what it adds). The Bluetooth data link is parked.
  */
 @Composable
 fun ConnectionsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsData) {
@@ -187,17 +190,14 @@ fun ConnectionsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsDat
     val tick = rememberResumeTick()
     // On = the Tailscale VPN network is up (an IPv6-only tailnet has no IPv4 to show).
     val ts = remember(tick, state.lastSyncAt) { NetworkCollector.tailnetNetwork(context) }
-    val tsOn = ts != null
+    val away = Away.available(ts != null)
     val tsIp = ts?.let { Tailnet.ownIpv4(it) ?: it.addresses.firstOrNull(Tailnet::isTailnet)?.hostAddress?.substringBefore('%') }
+    val installed = remember(tick) { context.packageManager.getLaunchIntentForPackage(TAILSCALE_PKG) != null }
+    var how by rememberSaveable { mutableStateOf(false) }
     fun names(ready: (dev.orbit.app.data.AgentEntry) -> Boolean): String =
         settings.agents.filter(ready).joinToString(", ") { it.name }
     val inUse = { t: Transport -> settings.agents.filter { state.via[it.id] == t }.joinToString(", ") { it.name } }
     Column {
-        SettingRow(
-            "Tailscale", if (tsOn) "Recommended · On" + (tsIp?.let { " · $it" } ?: "") else "Recommended · Off on this phone",
-            icon = R.drawable.ic_globe, subtitleColor = if (tsOn) c.muted else c.warn,
-        ) { if (!tsOn) TextBtn("Open", { openTailscale(context) }) }
-        Divider()
         val lanReady = names { it.links.lanUsable }
         SettingRow(
             "Home network",
@@ -205,13 +205,22 @@ fun ConnectionsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsDat
                 !settings.lanEnabled -> "Off"
                 inUse(Transport.LAN).isNotEmpty() -> "On · in use for ${inUse(Transport.LAN)}"
                 lanReady.isNotEmpty() -> "On · ready for $lanReady"
-                else -> "On · also turn on Home network in Orbit on your PC"
+                else -> "On · pair a PC on this Wi-Fi to use it"
             },
             { vm.setLanEnabled(!settings.lanEnabled) }, icon = R.drawable.ic_wifi,
         ) { OrbitSwitch(settings.lanEnabled, vm::setLanEnabled) }
         Divider()
         // the phone's list of home networks (also home / away for smart triggers); the PC keeps its own list
         HomeWifiRow(settings, "Your home networks. Added when a PC answers over one, or by you")
+        Divider()
+        SettingRow(
+            "Away from home", Away.rowText(away, installed) + (tsIp?.takeIf { away }?.let { " · $it" } ?: ""),
+            { how = !how }, icon = R.drawable.ic_globe,
+        ) { if (!away) TextBtn(if (installed) "Open" else "Get", { openTailscale(context) }) }
+        if (how || away) {
+            val inTs = inUse(Transport.TAILSCALE)
+            Hint(if (away) "Used by itself when a device isn't at home" + (if (inTs.isNotEmpty()) " · in use for $inTs" else "") + "." else Away.HOW)
+        }
         Hint(LAN_WARNING)
     }
 }
@@ -241,7 +250,7 @@ fun AdbHelpPanel(state: OrbitState) {
                 "In Orbit on your PC, open this phone and enter this address with the port and code shown here.",
         )
         SettingRow(
-            "Address for your PC", ip ?: "Turn on Tailscale or join Wi-Fi first", icon = R.drawable.ic_globe,
+            "Address for your PC", ip ?: "Join your Wi-Fi first", icon = R.drawable.ic_globe,
             subtitleColor = if (ip != null) c.text else c.warn,
         )
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {

@@ -16,6 +16,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.orbit.shared.HomeNet
 import dev.orbit.shared.Alerts
 import dev.orbit.shared.Battery
 import dev.orbit.shared.Location
@@ -149,8 +150,11 @@ data class SettingsData(
     /** Epoch ms of the last visit to Messages (unread strip). */
     val inboxSeenAt: Long = 0,
     // --- v2.2 connections (PROTOCOL 20.4) ---
-    /** "Home network": reach PCs over the LAN (HTTPS, pinned key) when Tailscale doesn't answer. Off by default. */
-    val lanEnabled: Boolean = false,
+    /**
+     * "Home network": reach PCs over the LAN (HTTPS, pinned key), first when at home (HOMEFIRST). On by default, also
+     * for updates that never touched it ([HomeNet.on]); turning it off is kept.
+     */
+    val lanEnabled: Boolean = HomeNet.DEFAULT_ON,
     /**
      * "Bluetooth": reach bonded PCs over RFCOMM when neither Tailscale nor the home network answers. On by default
      * once Nearby devices is allowed ([OrbitSettings.enableBtByDefault]); an explicit choice ([btUserSet]) wins.
@@ -597,7 +601,7 @@ class OrbitSettings private constructor(private val app: Context) {
         lastCallFrom = p[LAST_CALL_FROM],
         onboardingDone = p[ONBOARDED] ?: agents.isNotEmpty(),
         inboxSeenAt = p[INBOX_SEEN] ?: 0L,
-        lanEnabled = p[LAN_ON] ?: false,
+        lanEnabled = HomeNet.on(p[LAN_ON]),
         // Parked in v3: the Bluetooth data transport never turns on.
         btEnabled = Parked.BT_DATA_TRANSPORT && (p[BT_ON] ?: p[BT_AUTO] ?: false),
         btUserSet = p[BT_ON] != null,

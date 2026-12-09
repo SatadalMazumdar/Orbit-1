@@ -80,7 +80,7 @@ export function demo() {
       { id: 's:9c1d', name: 'Goodnight', icon: 'moon', steps: [{ deviceId: '5e6f7a8b9c0d1e2f', action: 'shutdown', delaySec: 60 }, { deviceId: selfId, action: 'sleep' }] },
       { id: 's:4e2a', name: 'Movie', icon: 'film', steps: [{ deviceId: selfId, action: 'volume_set', value: 60 }, { deviceId: selfId, action: 'keep_awake_on' }] },
     ],
-    config: { id: selfId, name: 'Desk PC', kind: 'pc', autostart: true, lanAuto: true, leftHomeNotice: false, lan: { enabled: false, port: 17801, networks: [], anyNetwork: false, full: false }, lanPrompt: !!process.env.ORBIT_LAN_PROMPT, labs: { screen: false }, modules: { calls: true, notifications: true, remote: true }, lock: { mode: 'off' },
+    config: { id: selfId, name: 'Desk PC', kind: 'pc', autostart: true, lanAuto: true, leftHomeNotice: true, bluetooth: { enabled: true }, lan: { enabled: false, port: 17801, networks: [], anyNetwork: false, full: false }, lanPrompt: !!process.env.ORBIT_LAN_PROMPT, labs: { screen: false }, modules: { calls: true, notifications: true, remote: true }, lock: { mode: 'off' },
       island: { media: true, thisPc: true, snoozeUntil: null, snoozedDevices: [], pos: null, hideAfter: 10, callHideAfter: 0, bar: true, reveal: true, popUp: true }, sync: { media: false, dnd: false } } as Record<string, any>,
     // phone ↔ PC media (PROTOCOL 29.3): this PC has VB-CABLE (ORBIT_NO_CABLE=1 shows the install hint) and loopback
     link: { cable: process.env.ORBIT_NO_CABLE ? '' : 'CABLE Input', loopback: true } as { cable: string; loopback: boolean },
@@ -104,25 +104,50 @@ export function demo() {
 // (POST /api/pair/code, answered by plugin.ts) is "scanned" by the Galaxy S24 4 s later. changed() republishes the
 // devices.
 type St = ReturnType<typeof demo>;
+// Home first (5.1) scenes for screenshots: ORBIT_MOCK_TS=0 (no Tailscale), ORBIT_MOCK_HOME=ask|yes|no, ORBIT_MOCK_PERM=1
+// (a missing permission on Windows), or at run time POST /api/mock/scene {ts, home, perm} (plugin.ts).
+export const scene = {
+  ts: process.env.ORBIT_MOCK_TS !== '0', home: (process.env.ORBIT_MOCK_HOME || 'yes') as 'ask' | 'yes' | 'no', perm: !!process.env.ORBIT_MOCK_PERM,
+};
+const TAG = '1a2b3c4d5e6f';
+export function connections() {
+  return {
+    tailscale: scene.ts ? { active: true, ip: '100.64.100.16' } : { active: false },
+    lan: { active: scene.home === 'yes', on: true, ips: scene.home === 'yes' ? ['192.168.1.20'] : [], port: 17801, network: 'Home', trusted: scene.home === 'yes',
+      ...(scene.home === 'ask' ? { ask: true, askTag: TAG } : {}), networks: scene.home === 'yes' ? [{ name: 'Home', current: true }] : [] },
+    bt: { active: true, addr: 'AA:BB:CC:DD:EE:00' },
+  };
+}
 export function setupMock(st: St, changed: () => void) {
   const mac = !!process.env.ORBIT_MOCK_MAC, mode = process.env.ORBIT_MOCK_SETUP || '';
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const on = { firewall: false, lan: false, autostart: false, screen: false };
+  const on = { firewall: true, lan: false, autostart: true, screen: false };
   const S24 = { id: 'android-77a0c4e19b2d3f58', name: 'Galaxy S24', ip: '100.64.100.9' };
   const checks = () => [
-    { id: 'tailscale.installed', group: 'tailscale', title: 'Tailscale is installed', detail: 'Version 1.88.3', state: 'ok' },
-    { id: 'tailscale.running', group: 'tailscale', title: 'Tailscale is running', detail: 'Connected', state: 'ok' },
-    { id: 'tailscale.login', group: 'tailscale', title: 'Signed in', detail: 'alex@example.com · tail0000aa.ts.net', state: 'ok' },
-    { id: 'tailscale.address', group: 'tailscale', title: 'This ' + (mac ? 'Mac' : 'PC') + ' has a Tailscale address', detail: '100.64.100.16 · desk.tail0000aa.ts.net', state: 'ok' },
+    ...(scene.ts ? [
+      { id: 'tailscale.installed', group: 'tailscale', title: 'Tailscale installed', detail: 'Version 1.88.3', state: 'ok', optional: true },
+      { id: 'tailscale.running', group: 'tailscale', title: 'Tailscale running', detail: 'Connected', state: 'ok', optional: true },
+      { id: 'tailscale.login', group: 'tailscale', title: 'Signed in to Tailscale', detail: 'alex@example.com · tail0000aa.ts.net', state: 'ok', optional: true },
+      { id: 'tailscale.address', group: 'tailscale', title: 'Tailscale address', detail: '100.64.100.16 · desk.tail0000aa.ts.net', state: 'ok', optional: true },
+    ] : [
+      { id: 'tailscale.installed', group: 'tailscale', title: 'Tailscale installed', detail: 'Optional: lets Orbit reach your devices away from home', state: 'unknown', optional: true, fix: { id: 'tailscale.install', label: 'Get Tailscale' } },
+      { id: 'tailscale.running', group: 'tailscale', title: 'Tailscale running', detail: 'Install Tailscale first', state: 'unknown', optional: true },
+      { id: 'tailscale.login', group: 'tailscale', title: 'Signed in to Tailscale', detail: 'Start Tailscale first', state: 'unknown', optional: true },
+      { id: 'tailscale.address', group: 'tailscale', title: 'Tailscale address', detail: 'Appears once Tailscale is connected', state: 'unknown', optional: true },
+    ]),
     mac
       ? { id: 'firewall', group: 'network', title: 'Firewall lets Orbit in', detail: on.firewall ? 'Orbit is allowed' : 'The firewall blocks incoming connections to Orbit', state: on.firewall ? 'ok' : 'bad',
         fix: { id: on.firewall ? '' : 'firewall.open', label: 'Open Firewall settings' } }
       : { id: 'firewall', group: 'network', title: 'Firewall lets Orbit in', detail: on.firewall ? 'Inbound rule for TCP 17800 · Private, Tailscale' : 'No inbound rule for Orbit on TCP 17800', state: on.firewall ? 'ok' : 'bad',
         ...(on.firewall ? {} : { fix: { id: 'firewall.allow', label: 'Allow' } }) },
-    { id: 'listen.tailscale', group: 'network', title: 'Reachable over Tailscale', detail: on.firewall ? 'http://100.64.100.16:17800 answers' : 'Answers here, but the firewall may block other devices', state: on.firewall ? 'ok' : 'warn',
+    { id: 'listen.tailscale', group: 'network', title: 'Orbit reachable over Tailscale', optional: true, detail: on.firewall ? 'http://100.64.100.16:17800 answers' : 'Answers here, but the firewall may block other devices', state: on.firewall ? 'ok' : 'warn',
       ...(on.firewall ? {} : { fix: { id: 'listen.restart', label: 'Restart listener' } }) },
-    { id: 'lan', group: 'network', title: 'Home network', detail: on.lan ? 'Listening on 192.168.1.20:17800' : 'Off: phones reach Orbit over Tailscale only', state: on.lan ? 'ok' : 'warn', optional: true,
-      ...(on.lan ? {} : { fix: { id: 'lan.on', label: 'Turn on' } }) },
+    scene.home === 'ask'
+      ? { id: 'lan', group: 'network', title: 'Home network', detail: 'Is “Home” your home network? Orbit will work here without Tailscale. Say yes only for your own network.', state: 'warn',
+        network: 'Home', fix: { id: `lan.trust.${TAG}`, label: 'Yes' }, no: { id: `lan.nothome.${TAG}`, label: 'Not here' }, optional: scene.ts }
+      : scene.home === 'yes'
+        ? { id: 'lan', group: 'network', title: 'Home network', network: 'Home', detail: 'Listening on 192.168.1.20:17801', state: 'ok', optional: scene.ts }
+        : { id: 'lan', group: 'network', title: 'Home network', detail: 'Not on your home network now. Orbit works when this PC is on it', state: 'unknown', optional: scene.ts },
     ...(mac ? [
       { id: 'os.accessibility', group: 'permissions', title: 'Accessibility', detail: 'Lock this Mac exactly and control it from your other devices', state: 'ok' },
       { id: 'os.screen', group: 'permissions', title: 'Screen & System Audio Recording', detail: 'View this Mac’s screen and take screenshots', state: on.screen ? 'ok' : 'bad',
@@ -142,7 +167,7 @@ export function setupMock(st: St, changed: () => void) {
     }, 4000);
     if (!p.startsWith('/api/setup')) return null;
     if (mode === '404') return [404, { error: 'not found' }];
-    if (p === '/api/setup' && m === 'GET') { await sleep(300); return [200, { platform: mode || (mac ? 'darwin' : 'windows'), checks: checks() }]; }
+    if (p === '/api/setup' && m === 'GET') { await sleep(300); return [200, { platform: mode || (mac ? 'darwin' : 'windows'), checks: checks(), away: scene.ts }]; }
     const fx = /^\/api\/setup\/fix\/([^/]+)$/.exec(p);
     if (fx && m === 'POST') {
       const f = decodeURIComponent(fx[1]);
@@ -151,6 +176,8 @@ export function setupMock(st: St, changed: () => void) {
       else if (f === 'firewall.open') setTimeout(() => (on.firewall = true), 5000); // the user flips it in System Settings
       else if (f === 'os.screen') setTimeout(() => (on.screen = true), 5000);
       else if (f === 'lan.on') on.lan = true;
+      else if (f.startsWith('lan.trust.')) scene.home = 'yes';
+      else if (f.startsWith('lan.nothome.')) scene.home = 'no';
       else if (f === 'autostart.on') on.autostart = true;
       else if (!['tailscale.install', 'tailscale.open', 'tailscale.login'].includes(f)) return [200, { ok: false, error: `Unknown fix “${f}”` }];
       return [200, { ok: true, checks: checks() }];
@@ -169,3 +196,6 @@ export function setupMock(st: St, changed: () => void) {
     return [405, { error: 'method not allowed' }];
   };
 }
+
+// a real QR for screenshots (an example pairing link, no secrets)
+export const MOCK_QR = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAFAAQMAAAD3XjfpAAAABlBMVEX///8AAABVwtN+AAADDklEQVR42uyazW3sMAyER9BBR5XgUtSZ7O1MpagEH3UQPA8k5Y2TlwqYFYwgwH6+EPwZjozP+ZzP+dtnJ8keBvYBYHsNAJnxLBMlym/0CFYAqYchSE3kQOGJmdvMLZ4Aiksw8Uq9Jh7yDzlyAyQ2ChaenkFsFxAob0hgyGap4RrcqeHBRpLILbJFegYBpG7Vz4EKlAkgtwn8UjNOQGt7Nb2fs8T3839/dALeuETICkISIZIT5ddB5wKsSUcceQH70GhJAzgxAQnP6RJEImW+bRc2a/YCRjagILdHUngC97GRPLAdiSRfkhEy2EnpeSCbR7ACQdge2HdRc5mUKUdkAuWbiHME6nx7jY0DEFGjopUneCLaGw7BINRqe7uyDZIRsFKAT3Af22WCXeqAVgFW+o3kBDyCFRsHgs63Q5MCspmtOrBNxR+o1U/t9KsBtDs2bQIzN4/gPrZDIrQdMDmjv0QS2vm+ZY8jkB0qWoOZEKrgpNtZhB6z0BP43lGOFSqVrvKwAfKSV5B6TLeSjCeszauMpUdQFnFgHxA5M2xNISksAVnRXILW8GTQmeek8019F7EfkNsfB+UR3UO+2CtQ5uqMBSiPdc8VqDVzPf4SAE9YGj3C4wkMtsLp4mpqD+pGmcAV49UjqM6jKJ6abnEftS1SkYfucQXq/maL3AXI7qq/0xa5r1JwBSKRWgRVyyKYOyOPjYRMj6CkAzay6xt9J2+NKyBIl6COONpK89L7s7W8GTJz8wmi3rqn2s2Zec3xNNe1eASt4QHiUxyJrwG1ooCfg90baAqOCvJ9UwgUvUKjRxBATSrfxJrpYQCWCLyNSI9gWKW/1rkLKLbGyHjXBPEI1lu+SUasOyT9XZd2zuwSvHHbVHqF1f3y1ks8n5gb0O6G3+7MZfcKyIw/VlJXYAWQuoUnWClMbXvksptdgmnp1sAl4jjx5Ukh0zFovguwq2Cndbs16PyCqltJHu+i1zuV9uiPrkAAqWN5D/e3XBoh3p/4+APv73vWt1yv932hhednf3QCfs7nfI6v828A5XiBdPGrrXkAAAAASUVORK5CYII=';

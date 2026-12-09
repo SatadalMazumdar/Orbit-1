@@ -334,10 +334,11 @@ extension AgentClient {
         let _: ActionResponse = try await send("POST", ScreenPaths.input(session: session), body: input, retry: false)
     }
 
-    /// The GET request of a stream (video or MJPEG), checked like every other request: Tailscale must be up and the
-    /// host a tailnet address. from = this iPhone's name, shown on the PC.
+    /// The GET request of a stream (video or MJPEG), checked like every other request (`checkRoute`: Tailscale up for a
+    /// tailnet address, or the PC's pinned key on the home network; the reader then checks that key, `pin`).
+    /// from = this iPhone's name, shown on the PC.
     func streamRequest(_ path: String, from: String, accept: String) throws -> URLRequest {
-        guard tailscaleUp() else { throw APIError(message: Self.tailscaleOffText, kind: .tailscaleOff) }
+        try checkRoute()
         var req = try request("GET", path, body: nil)
         req.setValue(accept, forHTTPHeaderField: "Accept")
         req.setValue(ScreenPaths.headerSafe(from), forHTTPHeaderField: "X-Orbit-From")

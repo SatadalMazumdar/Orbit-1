@@ -113,7 +113,7 @@ object SettingsCats {
         SettingsCat(PERMS, "Permissions", R.drawable.tour_shield, "Privacy & security", "privacy access allow grant"),
         SettingsCat(PAIR, "Pair a device", R.drawable.ic_qr, "Devices", "add new pc phone scan qr"),
         SettingsCat(PAIRED, "Paired devices", R.drawable.ic_link, "Devices", "trust unpair pcs phones computers"),
-        SettingsCat(CONN, "Connections", R.drawable.ic_globe, "Advanced", "network tailscale lan adb"),
+        SettingsCat(CONN, "Connections", R.drawable.ic_globe, "Advanced", "network home wifi away tailscale lan adb"),
         SettingsCat(ABOUT, "About", R.drawable.ic_help, "end", "version"),
     )
 
@@ -210,10 +210,10 @@ object SettingsCats {
         item("priority-calls", AGENT_CALLS, "Priority calls through Do Not Disturb", "dnd silent alarm"),
         item("try-call", AGENT_CALLS, "Try a call", "test ring"),
         item("try-priority", AGENT_CALLS, "Try a priority call", "test ring alarm"),
-        item("tailscale", CONN, "Tailscale", "vpn tailnet"),
         item("home-network", CONN, "Home network", "lan wifi local"),
+        item("tailscale", CONN, "Away from home", "tailscale vpn tailnet anywhere remote"),
         item("version", ABOUT, "Updates", "update version new release play store"),
-        item("guide", ABOUT, "Tour and what's new", "tour quick start guide help practice get to know"),
+        item("guide", ABOUT, "Tour and what's new", "tour quick start guide help practice learn orbit get to know"),
         item("releases", ABOUT, "All release notes", "changelog"),
         item("licences", ABOUT, "Open-source licences", "license licence gpl source code notices third party"),
         item("privacy-page", ABOUT, "Privacy", "privacy policy data what leaves tracking analytics"),

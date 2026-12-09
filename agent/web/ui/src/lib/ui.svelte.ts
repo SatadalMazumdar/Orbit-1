@@ -121,7 +121,7 @@ export function setOnboarded(tell = true) {
   if (tell) api('/api/config', { method: 'PUT', body: { onboarded: true } }).catch(() => {});
 }
 export function hidePill() { guide.pillOff = true; save(KG.pillOff, 1); }
-// openDrill: the practice drill, a card over Home that stays while the person uses Orbit (Quick start → Practice,
+// openDrill: the practice drill, a card over Home that stays while the person uses Orbit (Quick start → Learn Orbit,
 // Settings → About). A sheet in the way closes first, so the steps happen where people use them.
 export function openDrill() {
   if (ui.sheet) closeSheet().then(() => { ui.drill = true; }); else ui.drill = true;

@@ -64,7 +64,7 @@ import dev.orbit.shared.TagGatt
 import dev.orbit.shared.Tailnet
 import kotlinx.coroutines.launch
 
-enum class AddMode { Menu, Address, Bluetooth, Other, Tag, FindHubTag, BluetoothTag }
+enum class AddMode { Menu, Code, Address, Bluetooth, Other, Tag, FindHubTag, BluetoothTag }
 
 @Composable
 fun AddSheet(
@@ -77,7 +77,8 @@ fun AddSheet(
         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
             when (mode) {
                 AddMode.Menu -> AddMenu(onScan = { onDismiss(); onScan() }, onPick = { mode = it })
-                AddMode.Address -> AddressForm(vm, settings, back, onDismiss)
+                AddMode.Code -> CodeForm(vm, back) { mode = AddMode.Address }
+                AddMode.Address -> AddressForm(vm, settings, { mode = AddMode.Code }, onDismiss)
                 AddMode.Bluetooth -> BluetoothChooser(vm, settings, btGranted, onRequestBluetooth, back)
                 AddMode.Other -> OtherForm(vm, back, onDismiss)
                 AddMode.Tag -> TagChooser(back) { mode = it }
@@ -100,13 +101,13 @@ private fun SheetTitle(title: String, onBack: (() -> Unit)? = null) {
 private fun AddMenu(onScan: () -> Unit, onPick: (AddMode) -> Unit) {
     SheetTitle("Add")
     Panel {
-        SettingRow("Scan QR from PC", "Orbit on your PC → Pair a device", onScan, R.drawable.ic_qr)
+        SettingRow("Scan QR from PC", "On your PC: open Orbit, then Add a phone", onScan, R.drawable.ic_qr)
         Divider()
-        SettingRow("Enter address and code", "A PC's Tailscale address and the code it shows", { onPick(AddMode.Address) }, R.drawable.ic_link)
+        SettingRow("Type a code", "The code under the QR on your PC, on the same Wi-Fi", { onPick(AddMode.Code) }, R.drawable.ic_link)
         Divider()
         SettingRow("Bluetooth device", "Earbuds, watch, mouse… with battery", { onPick(AddMode.Bluetooth) }, R.drawable.ic_bluetooth)
         Divider()
-        SettingRow("Other device", "Anything on your Tailscale network, checked by ping", { onPick(AddMode.Other) }, R.drawable.ic_globe)
+        SettingRow("Other device", "Anything with an address, checked by ping", { onPick(AddMode.Other) }, R.drawable.ic_globe)
         Divider()
         SettingRow("Tag", "Find Hub tags and Bluetooth tags", { onPick(AddMode.Tag) }, R.drawable.ic_tag)
     }
@@ -115,6 +116,49 @@ private fun AddMenu(onScan: () -> Unit, onPick: (AddMode) -> Unit) {
 @Composable
 private fun FormError(error: String?) {
     error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Orbit.colors.bad, modifier = Modifier.padding(top = 8.dp)) }
+}
+
+/**
+ * Pair by typed code on the home network (HOMEFIRST, [dev.orbit.shared.LanPairCode]): the 16-character code the PC
+ * shows; the phone finds that PC on the Wi-Fi and asks to confirm, like a scanned QR. [onAddress]: the older way, a
+ * Tailscale address and the 8-character code.
+ */
+@Composable
+private fun CodeForm(vm: MainViewModel, onBack: () -> Unit, onAddress: () -> Unit) {
+    val c = Orbit.colors
+    var code by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun submit() {
+        if (dev.orbit.shared.LanPairCode.parse(code) == null) {
+            error = "Type all 16 characters your PC shows"
+            return
+        }
+        busy = true
+        // Finds the PC for the confirm dialog; the code is sent only after that, to the PC whose key it names.
+        vm.addByCode(code) { r: ActionOutcome ->
+            busy = false
+            if (!r.ok) error = r.message
+        }
+    }
+
+    SheetTitle("Type a code", onBack)
+    Text("On your PC: open Orbit, then Add a phone, and type the code shown under the QR. Keep this phone on the same Wi-Fi as the PC.",
+        style = MaterialTheme.typography.bodySmall, color = c.muted)
+    Spacer(Modifier.height(12.dp))
+    Field(
+        code, { code = it.take(24); error = null }, "Code",
+        placeholder = "XXXX-XXXX-XXXX-XXXX", mono = true,
+        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Done),
+        onDone = { if (!busy) submit() },
+    )
+    FormError(error)
+    Spacer(Modifier.height(16.dp))
+    PrimaryButton("Find my PC", ::submit, Modifier.fillMaxWidth(), busy = busy)
+    Spacer(Modifier.height(8.dp))
+    TextBtn("Use a Tailscale address instead", onAddress, c.muted)
+    Spacer(Modifier.height(32.dp))
 }
 
 @Composable
@@ -144,8 +188,8 @@ private fun AddressForm(vm: MainViewModel, settings: SettingsData?, onBack: () -
         }
     }
 
-    SheetTitle("Enter address and code", onBack)
-    Text("A PC running Orbit on your Tailscale network. Each PC is paired separately.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+    SheetTitle("Tailscale address and code", onBack)
+    Text("For a PC that is not on this Wi-Fi: its Tailscale address and the 8-character code it shows. Each PC is paired separately.", style = MaterialTheme.typography.bodySmall, color = c.muted)
     Spacer(Modifier.height(12.dp))
     Field(
         host, { host = it; error = null }, "Address", placeholder = "100.64.100.16 or desk-pc",

@@ -125,7 +125,7 @@ enum Practice {
         let pc = c.pc.isEmpty ? "Your PC" : c.pc
         switch b {
         case .pair: return ("Pair a PC first.", "")
-        case .offline: return ("\(pc) is offline. Open Orbit on it, or check Tailscale.", "")
+        case .offline: return ("\(pc) is offline. Open Orbit on it, on the same Wi-Fi as this iPhone.", "")
         case .noVolume: return ("\(pc) can’t change its volume from Orbit.", "")
         }
     }

@@ -13,7 +13,7 @@ object Practice {
     /** The text the first step puts on the PC's clipboard. */
     const val SAMPLE = "Hello from your phone"
     /** The notification the notification step shows (and the tag the listener lets through for it). */
-    const val NOTIF_TITLE = "Orbit practice"
+    const val NOTIF_TITLE = "Learn Orbit"
     const val NOTIF_TAG = "orbit-practice"
 
     /**

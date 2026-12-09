@@ -106,7 +106,7 @@ class SettingsRowsTest {
         // The sections all of whose rows moved are gone; the rest stay with what's left.
         SettingsCats.GONE.forEach { assertEquals(it, null, SettingsCats.cat(it)) }
         // Follow-up: Location went to Battery and left-behind's page, "Use this phone from your PC" to Connections.
-        assertEquals(listOf("use-from-pc", "tailscale", "home-network"), SettingsCats.ITEMS.filter { it.cat == SettingsCats.CONN }.map { it.id })
+        assertEquals(listOf("use-from-pc", "home-network", "tailscale"), SettingsCats.ITEMS.filter { it.cat == SettingsCats.CONN }.map { it.id })
         assertEquals(page(Features.ALERTS), SettingsCats.ITEMS.single { it.id == "location" }.cat)
     }
 

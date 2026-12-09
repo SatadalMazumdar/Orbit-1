@@ -1,32 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// First-run setup (docs/ONBOARDING.md): the desktop slideshow's checks, fixes and connection test (§2), plus the
-// pure helpers the slides use. Windows and macOS only; Linux / --demo (and agents
-// without GET /api/setup) keep the old three-step welcome.
+// First-run setup (docs/ONBOARDING.md): the two pages' checks, fixes and connection test (§2), plus the pure
+// helpers the pages use. Every platform; Linux and --demo have no OS permissions to ask for.
 import { api, enc, post, type ApiError } from './api';
 
 export type CheckState = 'ok' | 'warn' | 'bad' | 'unknown';
 export type CheckGroup = 'tailscale' | 'network' | 'permissions' | 'phone';
 export interface Fix { id: string; label: string }
-export interface Check { id: string; group: CheckGroup; title: string; detail: string; state: CheckState; optional?: boolean; fix?: Fix }
-export interface SetupInfo { platform: string; checks: Check[] }
+export interface Check {
+  id: string; group: CheckGroup; title: string; detail: string; state: CheckState; optional?: boolean; fix?: Fix;
+  no?: Fix; network?: string; wired?: boolean; // the home network question: "Not here", the network, a cable
+}
+export interface SetupInfo { platform: string; checks: Check[]; away?: boolean | null; ready?: boolean }
 export interface FixResult { ok: boolean; checks?: Check[]; error?: string }
 export interface TestResult {
   id?: string; name: string; ip: string; kind: 'pc' | 'phone'; paired: boolean; ok: boolean;
   ms?: number; via?: 'direct' | 'relay' | 'lan'; error?: string;
 }
 
-// ---- slides ----
-export const SLIDES = ['welcome', 'tailscale', 'network', 'permissions', 'phone', 'test', 'done'] as const;
-export type Slide = (typeof SLIDES)[number];
-export const SLIDE_TITLE: Record<Slide, string> = {
-  welcome: 'Welcome', tailscale: 'Tailscale', network: 'Network & firewall', permissions: 'Permissions',
-  phone: 'Your phone', test: 'Connection test', done: 'Done',
-};
+// ---- pages (5.1: two pages replace the seven slides) ----
+// "Set up this PC" (the home network question, missing permissions, what failed, "Away from home" folded), then
+// "Add your phone" (the QR, the check that runs by itself, Learn Orbit / Open Orbit).
+export const PAGES = ['pc', 'phone'] as const;
+export type Page = (typeof PAGES)[number];
+export const PAGE_TITLE: Record<Page, string> = { pc: 'Set up this PC', phone: 'Add your phone' };
 
 const STATES: CheckState[] = ['ok', 'warn', 'bad', 'unknown'];
 const GROUPS: CheckGroup[] = ['tailscale', 'network', 'permissions', 'phone'];
-// the order rows show in on their slide (§2's table); unknown ids keep the agent's order after these
-const ORDER = ['tailscale.installed', 'tailscale.running', 'tailscale.login', 'tailscale.address', 'firewall', 'listen.tailscale', 'lan'];
+// the order rows show in; unknown ids keep the agent's order after these
+const ORDER = ['lan', 'firewall', 'listen.tailscale', 'tailscale.installed', 'tailscale.running', 'tailscale.login', 'tailscale.address'];
 const rank = (id: string) => {
   const i = ORDER.indexOf(id);
   if (i >= 0) return i;
@@ -34,8 +35,11 @@ const rank = (id: string) => {
   if (id === 'autostart') return 200;
   return 150;
 };
+const sorted = (rows: Check[]) => rows.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c.id) - rank(b.c.id) || a.i - b.i).map((x) => x.c);
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
+const fixOf = (f: unknown): Fix | undefined =>
+  f && typeof f === 'object' && str((f as Fix).id) ? { id: str((f as Fix).id), label: str((f as Fix).label) || 'Fix' } : undefined;
 
 // normChecks: the agent's checks, junk dropped, fields defaulted (an unknown state reads as "unknown").
 export function normChecks(raw: unknown): Check[] {
@@ -48,8 +52,11 @@ export function normChecks(raw: unknown): Check[] {
     if (!id || seen.has(id) || !GROUPS.includes(group)) continue;
     seen.add(id);
     const state = STATES.includes(c.state) ? (c.state as CheckState) : 'unknown';
-    const fix = c.fix && typeof c.fix === 'object' && str(c.fix.id) ? { id: str(c.fix.id), label: str(c.fix.label) || 'Fix' } : undefined;
-    out.push({ id, group, title: str(c.title) || id, detail: str(c.detail), state, ...(c.optional ? { optional: true } : {}), ...(fix ? { fix } : {}) });
+    const fix = fixOf(c.fix), no = fixOf(c.no);
+    out.push({
+      id, group, title: str(c.title) || id, detail: str(c.detail), state, ...(c.optional ? { optional: true } : {}), ...(fix ? { fix } : {}),
+      ...(no ? { no } : {}), ...(str(c.network) ? { network: str(c.network) } : {}), ...(c.wired === true ? { wired: true } : {}),
+    });
   }
   return out;
 }
@@ -63,48 +70,43 @@ export function mergeChecks(cur: Check[] | null, fresh: Check[]): Check[] {
   return out;
 }
 
-// desktopSetup: the platforms that get the slideshow.
+// desktopSetup: the platforms with OS permissions to ask for (Linux and the demo skip that part).
 export const desktopSetup = (platform: unknown) => platform === 'windows' || platform === 'darwin';
 
-// slideGroup: the check group a slide lists (null: welcome, test, done).
-export function slideGroup(s: Slide): CheckGroup | null {
-  return s === 'tailscale' || s === 'network' || s === 'permissions' || s === 'phone' ? s : null;
-}
-
-// checksFor: a slide's rows, in §2's order (os.* permissions, then autostart). Done lists every row.
-export function checksFor(checks: Check[] | null, s: Slide): Check[] {
-  if (!checks) return [];
-  const g = slideGroup(s);
-  const rows = s === 'done' ? checks.slice() : g ? checks.filter((c) => c.group === g) : [];
-  return rows.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c.id) - rank(b.c.id) || a.i - b.i).map((x) => x.c);
-}
-
-// needsWork: a row that keeps its slide from being complete (and keeps the 3 s re-check running).
+// needsWork: a row that isn't done yet (and keeps the 3 s re-check running).
 export const needsWork = (c: Check) => !c.optional && c.state !== 'ok';
 
-// slideComplete: every required row is ok (unloaded checks: not complete). Welcome / done: always; the test slide:
-// every result reachable once a test ran.
-export function slideComplete(s: Slide, checks: Check[] | null, results?: TestResult[] | null): boolean {
-  if (s === 'welcome' || s === 'done') return true;
-  if (s === 'test') return !!results && results.length > 0 && results.every((r) => r.ok);
-  if (!checks) return false;
-  return !checksFor(checks, s).some(needsWork);
+// homeQuestion: the "Is this your home network?" row, while it asks (a "Yes" and a "Not here").
+export const homeQuestion = (checks: Check[] | null): Check | null =>
+  checks?.find((c) => c.id === 'lan' && c.fix && c.no) || null;
+
+// homeLine: the quiet line under the question once it is settled: "Home network: Home" (ok) or null.
+export function homeLine(checks: Check[] | null): Check | null {
+  const c = checks?.find((x) => x.id === 'lan');
+  return c && c.state === 'ok' ? c : null;
 }
 
-// shouldPoll: a slide whose rows are loaded and still have work (or not loaded yet) re-checks every 3 s.
-export function shouldPoll(s: Slide, checks: Check[] | null): boolean {
-  if (s === 'welcome' || s === 'test') return false;
-  if (!checks) return true;
-  return checksFor(checks, s).some(needsWork);
+// pageOneRows: what page 1 lists besides the question and the permissions: only what failed and has a fix (the
+// firewall, start with the computer, the home network's "Allow" / "Try again"), never Tailscale, never a tick.
+export function pageOneRows(checks: Check[] | null): Check[] {
+  if (!checks) return [];
+  return sorted(checks.filter((c) => (c.group === 'network' || c.group === 'permissions') && !c.id.startsWith('os.') &&
+    c.id !== 'listen.tailscale' && c.state !== 'ok' && !!c.fix && !c.no && !c.optional));
 }
 
-// summary: n of m required rows ready, and the ones still not ok (red first, then amber, then unknown).
-export function summary(checks: Check[] | null): { ready: number; total: number; remaining: Check[] } {
-  const req = checksFor(checks, 'done').filter((c) => !c.optional);
-  const w: Record<CheckState, number> = { bad: 0, warn: 1, unknown: 2, ok: 3 };
-  const remaining = req.filter((c) => c.state !== 'ok').map((c, i) => ({ c, i })).sort((a, b) => w[a.c.state] - w[b.c.state] || a.i - b.i).map((x) => x.c);
-  return { ready: req.length - remaining.length, total: req.length, remaining };
+// awayRows: the Tailscale rows "Away from home (optional)" opens, in order; the ones with something to do first.
+export function awayRows(checks: Check[] | null): Check[] {
+  return sorted((checks || []).filter((c) => c.group === 'tailscale' || c.id === 'listen.tailscale'));
 }
+
+// pageOnePoll: page 1 re-checks every 3 s while something on it still waits (or nothing is loaded yet).
+export const pageOnePoll = (checks: Check[] | null) => !checks || !!homeQuestion(checks) || pageOneRows(checks).length > 0;
+
+// allSet: every required row ok, the phone aside (the agent's "ready"; computed when an older agent leaves it out).
+export const allSet = (checks: Check[] | null) => !!checks && !checks.some((c) => c.id !== 'phone.paired' && needsWork(c));
+
+// testFailures: the automatic check after pairing speaks only about what failed.
+export const testFailures = (results: TestResult[] | null) => (results || []).filter((r) => !r.ok);
 
 // testRow: one connection-test result as a row: "Pixel 9" · "direct · 12 ms" / "via relay · 84 ms" / "not reachable".
 export function testRow(r: TestResult): { title: string; detail: string; state: CheckState } {
@@ -136,7 +138,7 @@ export function newPhone<T extends { id: string; kind?: string }>(before: Iterab
 export async function getSetup(signal?: AbortSignal): Promise<SetupInfo | null> {
   try {
     const r = await api('/api/setup', { timeout: 8000, signal });
-    return { platform: str(r.platform), checks: normChecks(r.checks) };
+    return { platform: str(r.platform), checks: normChecks(r.checks), away: typeof r.away === 'boolean' ? r.away : null, ready: r.ready === true };
   } catch (e) {
     if ((e as ApiError).status === 404) return null;
     throw e;

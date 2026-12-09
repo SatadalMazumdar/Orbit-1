@@ -50,7 +50,7 @@ type Config struct {
 	Devices        []Device            `json:"devices"`             // paired devices (PROTOCOL 19.2)
 	Labs           Labs                `json:"labs"`                // experimental features (docs/V3-API.md 5)
 	Modules        Modules             `json:"modules"`             // optional modules (docs/V3-API.md 5)
-	LANAuto        bool                `json:"lanAuto"`             // home network transport on by itself while there is no Tailscale (default true)
+	LANAuto        bool                `json:"lanAuto"`             // home network transport on by itself on the networks confirmed as home, with or without Tailscale (default true; the Home network switch)
 	LeftHomeNotice bool                `json:"leftHomeNotice"`      // notify when one phone leaves home while this PC is on a trusted home network (PROTOCOL 26.5)
 	Island         Island              `json:"island"`              // media island (docs/SYNC.md 1, 2)
 	HomeShortcuts  []HomeShortcut      `json:"homeShortcuts"`       // the dashboard's Home shortcuts, for the island (SYNC 2b)
@@ -378,6 +378,9 @@ type LAN struct {
 	// Full: "Everything on the home network" (PROTOCOL 20.8, optional): the transport runs on trusted networks even
 	// while this PC has Tailscale, and paired devices coming in over it get every "ask" permission as allow.
 	Full bool `json:"full,omitempty"`
+	// NotHome: networks the user answered "Not here" for (the "Is this your home network?" question is asked once per
+	// network, PROTOCOL 20.1). Asking only: a network is served only when it is in Networks.
+	NotHome []string `json:"notHome,omitempty"`
 	// Allowed: the user let Orbit through the Windows firewall for it (the dashboard's "Allow Orbit on your home
 	// network?"). lanAuto never raises that UAC prompt by itself; switching the transport on (Enabled) does.
 	Allowed bool `json:"allowed,omitempty"`
@@ -1027,6 +1030,7 @@ func (c Config) clone() Config {
 		out.Island.Pos = &p
 	}
 	out.LAN.Networks = slices.Clone(c.LAN.Networks)
+	out.LAN.NotHome = slices.Clone(c.LAN.NotHome)
 	out.Adb = maps.Clone(c.Adb)
 	out.Devices = make([]Device, len(c.Devices))
 	for i, d := range c.Devices {

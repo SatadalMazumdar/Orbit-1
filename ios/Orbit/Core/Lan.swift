@@ -77,6 +77,31 @@ enum Lan {
         }
     }
 
+    /// HOMEFIRST: the Home network switch is on unless the person turned it off (`stored`: what was saved, nil =
+    /// never touched, also after an update).
+    static func switchOn(stored: Bool?) -> Bool { stored ?? true }
+
+    /// How a refresh tries one PC (PROTOCOL 20.4, HOMEFIRST).
+    enum Order: Equatable {
+        /// The home network, then Tailscale.
+        case homeFirst
+        /// Tailscale, then the home network.
+        case tailscaleFirst
+        /// Both at once; the first answer wins (no wait for the other's timeout).
+        case race
+    }
+
+    /// `home`: a home network client exists (switch on, key known, this iPhone is in a subnet of the PC's address,
+    /// so most likely at home); `tailscale`: the PC has a tailnet address and Tailscale is connected here;
+    /// `answeredHome`: the PC answered on the home network in the last minute. At home the home network comes first;
+    /// when Tailscale could answer too and the home network hasn't answered lately, both are asked at once, so a
+    /// PC that is away (or a café on the same address range) costs no more time than before.
+    static func order(home: Bool, tailscale: Bool, answeredHome: Bool) -> Order {
+        if !home { return .tailscaleFirst }
+        if !tailscale || answeredHome { return .homeFirst }
+        return .race
+    }
+
     /// The addresses to try, in the PC's order: those in a subnet this iPhone is on.
     static func reachable(_ ips: [String], _ nets: [Net]) -> [String] {
         ips.filter { sameSubnet($0, nets) }
@@ -166,4 +191,25 @@ extension AgentClient {
     func connectInfo() async throws -> StatusConnect {
         try await send("GET", "/api/status")
     }
+}
+
+/// Home first (HOMEFIRST): the home network is how Orbit works, Tailscale only adds "Away from home". Without it a
+/// PC this iPhone can't reach from where it is says "Not at home", never that Tailscale is missing.
+enum Away {
+    /// The one "has Tailscale" rule on the iPhone: Tailscale's tunnel is up here (`Interfaces.tailscaleUp`).
+    static func available(tailscaleUp: Bool) -> Bool { tailscaleUp }
+
+    /// Settings → Connections, "Away from home".
+    static func rowText(available: Bool) -> String {
+        available ? "On · through Tailscale" : "Off · Add Tailscale to use Orbit anywhere"
+    }
+
+    static let how = "Install Tailscale on this iPhone and on your PCs, and sign in with the same account on each. Orbit then uses it by itself when a device isn't at home."
+
+    /// A PC this iPhone can't reach from where it is, without Tailscale.
+    static let notHome = "Not at home"
+    static let notHomeNote = "Works at home. Add Tailscale to reach it from anywhere"
+
+    /// What a PC that can't be reached away from home says (also the error of a request that needed Tailscale).
+    static func notHomeText(_ pc: String) -> String { "\(pc) is \(notHome.lowercased()). \(notHomeNote)." }
 }

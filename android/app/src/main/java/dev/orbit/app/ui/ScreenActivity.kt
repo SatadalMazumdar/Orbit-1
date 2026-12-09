@@ -824,7 +824,7 @@ private fun ScreenRoot(
  */
 private fun overBluetooth(repo: OrbitRepository, deviceId: String) = repo.transport(deviceId) == Transport.BLUETOOTH
 
-private const val NO_BLUETOOTH = "Screen and trackpad need Tailscale or your home network: Orbit doesn't control a PC over Bluetooth"
+private const val NO_BLUETOOTH = "Screen and trackpad need your home network: Orbit doesn't control a PC over Bluetooth"
 
 private suspend fun connect(repo: OrbitRepository, deviceId: String, name: String): Conn {
     val api = repo.agentClient(deviceId, CONNECT_MS) ?: return Conn.Failed("Not paired with this PC")

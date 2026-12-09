@@ -882,12 +882,13 @@ pinned (20.1b, 5.0); never Bluetooth. AI agent machines (`orba_` tokens) stay Ta
 
 | Transport | Default | Encryption | Who gets in |
 |---|---|---|---|
-| Tailscale | always on | WireGuard | token pinned to the WhoIs node (19.3) |
-| Home network | off | TLS 1.3, server key pinned at pairing | paired token, private source IP, trusted network only |
+| Tailscale ("Away from home", optional) | on when installed | WireGuard | token pinned to the WhoIs node (19.3) |
+| Home network | on (5.1: `lanAuto`, on networks the user confirmed) | TLS 1.3, server key pinned at pairing | paired token, private source IP, trusted network only |
 | Home network, PC ↔ PC (5.0) | with the home network | TLS 1.3, both keys pinned at pairing (client certificate) | PC token + its pinned client certificate, source in a trusted adapter's subnet |
 | Bluetooth | on (v2.7; PC: when it has a radio, phone: with the Nearby devices permission) | Bluetooth link encryption (bonded devices only) | paired token over RFCOMM |
 
-Tailscale stays the recommended path: the dashboard and the phone say so next to the other two switches.
+Home first (5.1, 20.9): the home network is the default way in and needs no account; Tailscale is "Away from home",
+an option for reaching devices that aren't home, the left-behind alerts and agent machines.
 
 ### 20.1 Home network (LAN)
 - Agent config `"lan": {"enabled": false, "port": 17801, "networks": ["Home-WiFi"], "anyNetwork": false}`.
@@ -988,7 +989,7 @@ trusted adapter's subnet). Client sends
 - **Finding paired PCs**: every 30 s with the registry, a PC with an active listener broadcasts `{"orbit":"discover"}`
   from each trusted IPv4 adapter (to `255.255.255.255` and the directed broadcast) and keeps answers only for paired
   PC ids whose answer pin equals the stored pin, from a source in that adapter's subnet. Those PCs are listed with
-  `via:"lan"`; a reachable Tailscale copy of the same PC wins. Forgotten 2 min after the last answer.
+  `via:"lan"`; a reachable home network copy of the same PC wins over its Tailscale copy (5.1, 20.9; before 5.1 Tailscale won). Forgotten 2 min after the last answer.
 - **Outgoing**: requests to such a PC go to `https://<ip>:<port>` with TLS 1.3, `VerifyConnection` comparing the
   server certificate with the record's pin (no CA, no host name), this PC's certificate sent when asked. The token is
   written only after the pin matched. At most 2 connections per PC at once (its limit is 6 per address).
@@ -997,11 +998,50 @@ trusted adapter's subnet). Client sends
   SHA-256(`"orbit-pc-pair\0" ‖ code ‖ "\0" ‖ pin`). On PC B, `POST /api/pair/agent {"code":"<16 characters>"}` (no
   `id`) broadcasts, keeps only answers whose pin gives the typed check (none: 404; two different PCs: 409), and
   sends `POST /api/pair {code, id, name, kind, token}` over TLS pinned to that pin with its client certificate.
+- **A phone by typed code without Tailscale (Android, 5.x)**: the same 16 characters. The phone sends the
+  `{"orbit":"discover","v":1}` broadcast on its Wi-Fi (to `255.255.255.255` and the subnet broadcast, port 17801),
+  keeps for 1.5 s every well-formed `here` answer from a private address, keeps only the one whose pin gives the typed
+  check (none: "No PC with this code on this Wi-Fi"; two different ids: refused), asks the user to confirm, then pairs
+  exactly like a QR without `host` (`POST https://<ip>:<port>/api/pair {code, id, name, kind, os}` over TLS 1.3 pinned to
+  that pin; no client certificate: a phone token). The 8-character code alone is never sent on the Wi-Fi. No new
+  route or field: the PC's dashboard has to show `lanCode` on its Add-a-phone page as well. The iPhone can't (no UDP
+  broadcast without Apple's multicast entitlement): it pairs by QR on the Wi-Fi, or by Tailscale address + code.
   PC A accepts a PC pairing over the home network only with a client certificate, B's token and a source in a
   trusted subnet, and stores B's pin from that connection; B stores A's. The code is never sent to an unchecked key.
   Codes keep 19.2's limits (5 wrong tries per address, 20 in total, single use, 5 min).
 - **Older versions**: a 4.x PC sends no client certificate: its token is refused over the home network (fails
   closed) and works over Tailscale as before. A 4.x PC never answers a 16-character code.
+
+### 20.9 Home first (5.1)
+- **Listener**: `lanOn` = `lan.enabled` or `lan.full` or `lanAuto` (default true), **with or without Tailscale**
+  (before 5.1, `lanAuto` ran it only on PCs without Tailscale). It still binds only the adapters whose network is in
+  `lan.networks` (or every private adapter with `anyNetwork`), so a network nobody confirmed is never served and
+  discovery never answers there. The Home network switch in Settings → Connections writes `lanAuto` and
+  `lan.enabled` together (off: both false, and `lan.full` false); `lanAuto: false` from an older dashboard is kept.
+  `lan.full` keeps only its second meaning (every "ask" as allow for phones on the home network).
+- **"Is this your home network?" once per network**: config `lan.notHome` (list of network names, at most 16, never
+  one that is also in `networks`, kept by `PUT /api/config` when a client leaves it out) records "Not here".
+  `GET /api/connections` adds `lan.on` (the switch), `lan.ask` (true while the preferred adapter's named network
+  is neither confirmed nor answered, the switch is on, not "Unidentified network", not `anyNetwork`), `lan.askTag`
+  (12 hex characters, the answer's id) and `lan.wired` (a cable: "this network"). Answers are the setup fixes
+  `POST /api/setup/fix/lan.trust.<tag>` (adds it to `networks`, removes it from `notHome`, sets `enabled` and
+  `allowed`: the click is the consent for the firewall prompt) and `POST /api/setup/fix/lan.nothome.<tag>` (adds
+  it to `notHome`; serves nothing). Both answer only for the network the PC is on now; local session only.
+- **Away from home**: one rule, `hasTailscale` (this PC has a Tailscale address: the listener's, else the adapter's).
+  `GET /api/connections`' `tailscale.active` and `GET /api/setup`'s `away` are that rule (`tailscale.ip` only while
+  it holds). Without it the dashboard shows, once each and in place: a phone that isn't reachable as "Not at home"
+  with its actions off ("Works at home. Add Tailscale to reach it from anywhere"); "Tell me when a device leaves
+  home" and the "I leave home" smart trigger as "Needs Tailscale" (the person's choice is kept and comes back with
+  Tailscale); agent machines (46) as "Needs Tailscale" (`POST /api/agents/remote/code` answers 503 with that
+  sentence).
+- **Pairing**: unchanged on the wire. `POST /api/pair/code` answers whenever the home network listener runs or a
+  Tailscale address is readable; the QR then carries `host=` (empty without Tailscale) plus `lan`, `lport`, `pin`,
+  and the answer carries `lanCode` (20.1b). The dashboard shows `lanCode` under the QR, grouped in fours, as the code
+  to type on an Android phone or another PC at home (the phone finds the PC by the `discover` broadcast to UDP 17801,
+  keeps only answers whose pin gives the typed check, and posts the first 8 characters over TLS pinned to that pin,
+  exactly as 20.1b; the iPhone pairs by QR only). With neither way in it answers 503 "Connect this PC to your home
+  Wi-Fi first, …".
+- No message, field or route another device reads changed shape: `proto` stays 1. New fields are optional.
 
 ### 20.2 Bluetooth (RFCOMM)
 - Agent config `"bluetooth": {"enabled": true, "userSet": false}`. **On by default since v2.7.** Configs of older
@@ -1094,7 +1134,21 @@ trusted adapter's subnet). Client sends
   v2 readers ignore unknown parameters.
 
 ### 20.4 Client order (phone)
-- Per agent: Tailscale (tailnet address, request bound to the phone's Tailscale VPN network, 19.3) → home network (if the phone's "Home network" switch is on and
+- **Home first (5.x, HOMEFIRST; Android `Steps.order`, iPhone `Lan.order`)**: at home the home network is tried
+  first, then Tailscale, then Bluetooth; away, Tailscale first as below. Android counts as "at home" for a PC when it
+  is on Wi-Fi / Ethernet and that network is one of its home Wi-Fi networks (the list learnt when a PC answers over
+  the home network, or added by the user) or holds one of the PC's stored addresses (same subnet). In the second case
+  only (not a known home Wi-Fi) the home step is one 1.5 s try of the first stored address, without UDP
+  rediscovery, so a café on the same address range costs no more than before. The iPhone has a home client only on a
+  subnet holding the PC's address; while Tailscale could answer too and the home network hasn't answered in the last
+  minute it asks both at once (report + devices, both harmless twice) and the first answer wins. What answered is
+  remembered for 60 s and goes first (dropped on any network change), so nothing waits for a timeout twice.
+  Without Tailscale on the phone and not at home, a PC that answered on no transport is shown as **Not at home**
+  ("Works at home. Add Tailscale to reach it from anywhere"), not offline; "Tailscale is off on this phone" is never
+  shown as a PC's state.
+- **Defaults (5.x)**: the phones' "Home network" switch is on by default, also for updates that never touched it
+  (Android: `lan_enabled` absent = on; iPhone: `lanEnabled` absent = on); an explicit Off is kept.
+- Before 5.x, per agent: Tailscale (tailnet address, request bound to the phone's Tailscale VPN network, 19.3) → home network (if the phone's "Home network" switch is on and
   the agent's LAN info is known; rediscover by UDP when the stored IP fails) → Bluetooth (if the phone's "Bluetooth"
   switch is on and the PC's Bluetooth address is known and bonded, 20.2). The working transport is remembered for 60 s; connect timeouts 1.5 s per step
   that has another step behind it. The Tailscale step gets the request's full timeout when no later step can answer
@@ -1129,15 +1183,23 @@ trusted adapter's subnet). Client sends
   "Not bonded — pair this phone with <PC> in Bluetooth settings" (button: Android Bluetooth settings), "Waiting for
   <PC> to share its Bluetooth address — open Orbit on the PC once while on Tailscale", "Bluetooth is off on <PC>",
   "<PC> has no Bluetooth", and the phone-side states (switch off, permission missing, phone Bluetooth off).
-- Phone settings "Connections": Tailscale (status line, "Recommended"), Home network switch, Bluetooth switch, each
-  with the warning text below; the device card shows the transport in use ("Wi-Fi · Home network", "Bluetooth").
+- Phone settings "Connections" (5.x): **Home network** (switch, its state per PC), **Home Wi-Fi** (which networks
+  are home; forget one), **Away from home** ("Off · Add Tailscale to use Orbit anywhere" with Get / Open, a short how
+  when tapped; or "On · through Tailscale"), then the warning text below. Before 5.x: Tailscale (status line,
+  "Recommended"), Home network switch, Bluetooth switch, each with the warning text below; the device card shows the transport in use ("Wi-Fi · Home network", "Bluetooth").
   "Tailscale on" = the Tailscale VPN network (19.3) is up, also on an IPv6-only tailnet (no IPv4 shown then).
-- Warning text (both sides): *"Encrypted and paired-only, but your home network is shared with every device on it.
-  Turn this on only on networks you trust, never forward the port on your router, and prefer Tailscale whenever you
-  can."* Bluetooth: *"Works when the PC is in Bluetooth range, even with no internet. Slow — screen sharing is limited
+- Warning text (phones, 5.x): Android *"Encrypted and paired-only: Orbit answers only your paired devices, with a key
+  checked on both ends, and only on networks you called home. Never forward its port on your router."*; iPhone
+  *"Encrypted and paired-only: Orbit sends nothing until the PC proves the key it showed at pairing. Never forward its
+  port on your router."* (Before 5.x both sides said *"…Turn this on only on networks you trust, never forward the
+  port on your router, and prefer Tailscale whenever you can."*) Bluetooth: *"Works when the PC is in Bluetooth range, even with no internet. Slow — screen sharing is limited
   to Touchpad mode."*
-- **iPhone (5.0)**: Tailscale → home network only (no Bluetooth: iOS apps can't open RFCOMM to a PC). The "Home
-  network" switch (Settings, off by default) gates the home network step; pairing from a QR without `host` turns it
+- **iPhone (5.0)**: Tailscale → home network only (no Bluetooth: iOS apps can't open RFCOMM to a PC; 5.x: home
+  first / both at once, above). The "Home network" switch (Settings, on by default from 5.x) gates the home network
+  step. Every request — JSON, files (`raw`), the screen stream and the microphone upload — passes the same route check
+  (`AgentClient.checkRoute`): a home client needs its pinned key and never Tailscale, a Tailscale client needs
+  Tailscale up; the stream reader and the microphone upload check the pinned key in their own TLS sessions
+  (`PinCheck.answer`, TLS 1.3). A refresh stops only when the switch is off and Tailscale is down; pairing from a QR without `host` turns it
   on. The iPhone stores `ips`, `port` and `pin` per PC from the QR and from `GET /api/status` (`connect.lan`; a new
   pin only over Tailscale, read at most every 2 min), and tries an address only while one of its own Wi-Fi / Ethernet
   (`en…`) IPv4 networks contains it. Requests are HTTPS with TLS 1.3, the leaf certificate's SHA-256 compared with
@@ -2531,7 +2593,8 @@ this PC's and phone notifications are managed in Orbit.
 The contract is [ONBOARDING.md](ONBOARDING.md) sections 2 and 3; this section records what the agent settled.
 All routes are local dashboard session only (403 for paired devices).
 
-**GET /api/setup** → `{"platform":"windows"|"darwin"|"linux","checks":[Check…]}`, always 200, within 4 s (3.5 s
+**GET /api/setup** → `{"platform":"windows"|"darwin"|"linux","checks":[Check…],"away":bool,"ready":bool}` (5.1:
+`away` = 20.9's rule; `ready` = every non-optional check but `phone.paired` is ok), always 200, within 4 s (3.5 s
 budget). The slow parts — `tailscale status --json`, the firewall check, the `/health` self-probe — run
 concurrently and are reused for 5 s; a successful fix drops the cache. Check order: `tailscale.installed`,
 `tailscale.running`, `tailscale.login`, `tailscale.address`, `firewall`, `listen.tailscale`, `lan`, `os.<id>`…,
@@ -2553,7 +2616,12 @@ concurrently and are reused for 5 s; a successful fix drops the cache. Check ord
 - `listen.tailscale`: `GET http://<this PC's 100.x>:<port>/health` must answer `ok` within 2 s. Fix
   `listen.restart`: re-reads the Tailscale addresses, closes and re-binds the Tailscale listeners (loopback stays),
   then refreshes discovery.
-- `lan` (optional): ok while the home-network server listens (detail: its addresses); off → warn, fix `lan.on` (sets
+- 5.1: `tailscale.*` and `listen.tailscale` are always `optional` (ids kept; "not installed" is `unknown`, not
+  `bad`); `firewall` is optional on Windows without Tailscale (that rule is the tailnet one); `autostart` is optional
+  where it isn't available. `lan` is required only without Tailscale and with the Home network switch on; while it
+  asks (20.9) it carries `fix` "Yes" (`lan.trust.<tag>`), `no` "Not here" (`lan.nothome.<tag>`), `network` (the
+  Wi-Fi name without the gateway part) and `wired`. A PC with no Tailscale and a confirmed home network is `ready`.
+- `lan` (before 5.1, optional): ok while the home-network server listens (detail: its addresses); off → warn, fix `lan.on` (sets
   `lan.enabled` and `lan.allowed` — the click is the consent for the firewall prompt — and re-checks the transports);
   on but failing → warn with the reason, fix `lan.on` (“Try again”).
 - `os.<id>`: from `GET /api/os/perms`; not granted → bad, unknown → unknown, both with fix `os.<id>` (only ids that

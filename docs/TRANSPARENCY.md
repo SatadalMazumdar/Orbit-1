@@ -213,13 +213,13 @@ your iPhone (only with the *iPhone push* preview on) and, for links you open, to
 ## Android app: what leaves the phone
 
 The Android app's Permissions page (first run's first page, and Settings → Permissions) opens with: “Your data
-stays on your own devices, inside your Tailscale network or home Wi-Fi (or over Bluetooth between them). Nothing is
+stays on your own devices: on your home Wi-Fi, over Tailscale if you add it for away from home, or over Bluetooth between them. Nothing is
 sent to us or shared with anyone else.” Its **What leaves this device** page is this list:
 
 | What | When | Where it goes |
 |---|---|---|
-| Notifications, texts, calls, files, clipboard, battery, location (each only if allowed and turned on) | While paired | Only the PCs and phones the user paired: over Tailscale (WireGuard), the home Wi-Fi (TLS 1.3, key pinned at pairing) or Bluetooth between them. On the home Wi-Fi the phone announces itself over mDNS (`_orbit._tcp`) so its devices find it; on any other Wi-Fi it doesn't |
-| Encrypted traffic between the user's devices | When Tailscale can't connect them directly | Tailscale's relays; end-to-end encrypted, Tailscale can't read it (Tailscale's own policy covers the account) |
+| Notifications, texts, calls, files, clipboard, battery, location (each only if allowed and turned on) | While paired | Only the PCs and phones the user paired: over the home Wi-Fi (TLS 1.3, key pinned at pairing; on by default, first at home), Tailscale (WireGuard) if the user added it for away from home, or Bluetooth between them. To pair by typed code the phone broadcasts `{"orbit":"discover"}` on its Wi-Fi once and sends the code only to the PC whose key matches the code's check. On the home Wi-Fi the phone announces itself over mDNS (`_orbit._tcp`) so its devices find it; on any other Wi-Fi it doesn't |
+| Encrypted traffic between the user's devices | Only if the user added Tailscale (optional, for away from home), when Tailscale can't connect them directly | Tailscale's relays; end-to-end encrypted, Tailscale can't read it (Tailscale's own policy covers the account) |
 | The phone's location (Locate, left-behind alerts) | With location allowed | Android's own location service (`LocationManager`); on phones with Google services that service is Google's, under Google's terms. Orbit links no Google library and sends Google nothing itself. The QR scanner (CameraX + ZXing) runs on the phone alone |
 | Answers and messages to an AI agent | The user answers an agent's question on the phone | The agent on the user's PC, which may send it to its provider (Claude Code: Anthropic) |
 | Crash reports | Only if the user lets Android share usage & diagnostics | Android reports any app's crashes to Google; for the Play build Google shows the developer the crash (code location, phone model, Android version). Orbit has no crash reporting of its own |
@@ -233,7 +233,7 @@ The iPhone app's **What leaves this device** page (Permissions and privacy) list
 
 | What | When | Where it goes |
 |---|---|---|
-| Battery, requests to run actions, text and links you send | While the app is open | Only the PCs and Macs you paired: over Tailscale (WireGuard), or with Settings → *Home network* on, over your Wi-Fi to the PC's private address with TLS 1.3, only after the PC proved the key it showed at pairing (no Wi-Fi name is read, no broadcast is sent) |
+| Battery, requests to run actions, text and links you send | While the app is open | Only the PCs and Macs you paired: over your Wi-Fi to the PC's private address with TLS 1.3, only after the PC proved the key it showed at pairing (Settings → *Home network*, on by default; no Wi-Fi name is read, no broadcast is sent), or over Tailscale (WireGuard) if you added it for away from home |
 | Camera frames | Only while the pairing scanner is open | Nowhere: the code is read on the iPhone (AVFoundation) and only an `orbit://pair` link is used |
 | Crash reports | Only if you share analytics with app developers, or in TestFlight | Apple passes them to the developer; Orbit adds nothing |
 | Links | Only when tapped | Your browser |
@@ -252,7 +252,7 @@ the iPhone, and nothing goes anywhere but your paired PCs.
 
 | What | When | Where it goes |
 |---|---|---|
-| The microphone's sound (16 kHz mono) | Only while you use the iPhone as a PC's microphone, on that screen; leaving the screen or Orbit stops it | That PC, over Tailscale (PROTOCOL 29) |
+| The microphone's sound (16 kHz mono) | Only while you use the iPhone as a PC's microphone, on that screen; leaving the screen or Orbit stops it | That PC, over your Wi-Fi (pinned key) or Tailscale (PROTOCOL 29) |
 | The APNs push token and a per-PC public key | Only with Settings → *Notifications while closed* on (off by default) | The relay address you typed (`PUT /v1/devices`, signed), which passes pushes to Apple. Each PC gets its pair key and this iPhone's public box key (`PUT /api/push`). Turning it off removes both |
 | Notifications from your PCs | With push on | Sealed on the PC to a key only this iPhone holds; the relay and Apple see ciphertext and “Orbit / New message”. The Notification Service Extension opens it on the iPhone |
 | Answers from a notification | You tap an answer button or Reply | The PC that asked, over Tailscale |

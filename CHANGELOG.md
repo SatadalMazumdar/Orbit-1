@@ -7,6 +7,23 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Added
 
+- **Orbit works on your home network, without Tailscale.** Say yes once when Orbit asks “Is ‘…’ your home
+  network?” and your phone and your other PCs connect over your Wi-Fi: calls, notifications, clipboard, files,
+  screens, notes, everything. A phone or another PC pairs with no Tailscale on either side, by QR or by typing
+  the 16-character code shown under it (Android and PCs; the iPhone scans). At home the home network is tried
+  first, then Tailscale, then Bluetooth, also when Tailscale is on. On the phones the Home network switch is on
+  by default (also after updating, unless you turned it off); the PC serves only on networks you said yes to.
+  - **Tailscale is optional: “Away from home”.** Settings → Connections starts with Home network, Away from
+    home and Bluetooth. Without Tailscale three things say so in place and nothing else changes: a device that
+    isn't at home reads “Not at home”, the left-behind alerts and “When I leave home” rules say “Needs
+    Tailscale”, and so do agent machines. They come back by themselves when Tailscale is connected.
+  - On the iPhone, files, screen sharing and the microphone work over the home network when Tailscale is off.
+- **Setup is two pages.** On the PC and the Mac: “Set up this PC” (the home network question, only the
+  permissions that are missing, only the checks that failed) and “Add your phone” (the QR and the code; the
+  check runs by itself once the phone pairs), ending in **Learn Orbit** or **Open Orbit**. On Android: “Connect
+  to your PC” and “Allow what you'll use”. It was seven slides and five pages. The iPhone no longer asks for
+  Tailscale on its first page and offers Learn Orbit when the first PC pairs. Run setup again opens the same
+  pages.
 - **Meetings has its own page.** One click from Home on the PC and the Mac (the header button, or “Meetings” in
   Quick search): the meeting on now with Start, Pause and End; every meeting newest first, by day, with what is
   happening to it (“Reading… 118 of 341”, “No notes yet”) and a search; one meeting with its notes, transcript,
@@ -20,7 +37,7 @@ What changed in each Orbit release. The same highlights show in the apps under *
   - With Meetings off there is no button, no search row, no page and no route, on any device.
 - **Features: turn off what you don't use.** Settings opens on **Features**, on every device: one row per
   feature, a line on what you get, a switch. A feature that is off does nothing, asks for nothing and is out of
-  the way: its settings, Home tiles, Quick search commands and practice steps hide on that device, and
+  the way: its settings, Home tiles, Quick search commands and Learn Orbit steps hide on that device, and
   search says “Turned off in Features”. Its settings are kept for when you turn it back on. Calls, notifications,
   the island, voice and the others that already had a switch use that same switch, so nothing changes until you
   change it. 27 features on a Windows PC, 26 on a Mac, 21 on Linux, 17 on Android, 8 on the iPhone.
@@ -29,7 +46,7 @@ What changed in each Orbit release. The same highlights show in the apps under *
   AI agents…). The page has one switch, the feature's own; while it is off the page shows only that. The
   sections those settings came from are gone from Settings on the PC and on the phones (on Android: Calls &
   notifications, Sync & automation, Calendar, Clipboard & screenshots, AI agent calls); search, Quick search,
-  Practice and every link open a setting on its new page. “Tell me when a device leaves home” is on the Battery
+  Learn Orbit and every link open a setting on its new page. “Tell me when a device leaves home” is on the Battery
   alerts page. On the iPhone, Notifications while closed moved to its feature's page.
 - **Turn Orbit off.** One switch on every device, off until you turn it on, also after a restart. While it is
   off nothing is sent, nothing received is handled, nothing shows, rings or vibrates, and the microphone is free.
@@ -48,13 +65,13 @@ What changed in each Orbit release. The same highlights show in the apps under *
   Numbers and known names only, never a word you said; never synced or sent. No page for it: an AI reads it with
   the Orbit MCP tool `usage`, your own session with `GET /api/usage`, and the log gets one `usage:` line a day. A
   one-time import from the log gives meetings and Claude's answer times from before.
-- **Practice.** A short walk through the real thing, each step skippable and put back afterwards; a step that
+- **Learn Orbit.** A short walk through the real thing, each step skippable and put back afterwards; a step that
   can't run yet says why and opens the setting that fixes it.
-  - On the PC and the Mac (Quick start → **Practice**, or Settings → About): quick search, ringing your phone,
+  - On the PC and the Mac (setup, Quick start → **Learn Orbit**, or Settings → About): quick search, ringing your phone,
     sending text to it, privacy mode, the island, a voice command and pause.
-  - On Android (Quick start or Settings → About) and the iPhone (Settings → About): sending text to your PC,
+  - On Android (setup, Quick start or Settings → About) and the iPhone (Settings → About): sending text to your PC,
     turning its volume down and back, a sample notification on your PC (Android) and where Ring is.
-  - Android and the iPhone tell the PC when they really rang or got the text (PROTOCOL 50), so the PC's practice
+  - Android and the iPhone tell the PC when they really rang or got the text (PROTOCOL 50), so the PC's Learn Orbit
     ticks those steps by itself. On the iPhone: a ring while Orbit is open, a clipboard when you tap Copy.
 - **The exact command to connect Claude Code.** Settings → AI agents shows the `claude mcp add` line for this
   computer, whichever way Orbit was installed.

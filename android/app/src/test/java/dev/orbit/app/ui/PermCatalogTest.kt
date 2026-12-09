@@ -134,7 +134,7 @@ class PermCatalogTest {
     }
 
     @Test fun privacyLineIsTheAgreedWording() {
-        assertTrue(PRIVACY_LINE.startsWith("Your data stays on your own devices, inside your Tailscale network"))
+        assertTrue(PRIVACY_LINE.startsWith("Your data stays on your own devices: on your home Wi-Fi"))
         assertTrue(PRIVACY_LINE.endsWith("Nothing is sent to us or shared with anyone else."))
         assertTrue(PRIVACY_EXCEPTIONS.startsWith("The exceptions:"))
         assertFalse(LEAVES.any { (_, title, _) -> title.isBlank() })

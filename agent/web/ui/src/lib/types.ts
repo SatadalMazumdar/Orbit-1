@@ -92,7 +92,7 @@ export interface Quiet { hours?: boolean; from?: string; to?: string; until?: st
 export interface Config {
   name?: string; kind?: string; autostart?: boolean; lanAuto?: boolean; leftHomeNotice?: boolean;
   popups?: { mode?: string; apps?: string[]; quiet?: Quiet; inOrbitOnly?: boolean }; // PROTOCOL 33
-  lan?: { enabled?: boolean; port?: number; networks?: string[]; anyNetwork?: boolean; full?: boolean; labels?: Record<string, string> };
+  lan?: { enabled?: boolean; port?: number; networks?: string[]; anyNetwork?: boolean; full?: boolean; labels?: Record<string, string>; notHome?: string[] };
   labs?: { screen?: boolean; iosPush?: boolean }; modules?: Partial<Modules>; lock?: { mode?: string }; lanPrompt?: boolean;
   island?: Partial<Island>; sync?: Partial<SyncFlags> & { at?: string };
   offFeatures?: string[]; paused?: boolean; orbitOff?: boolean; // features turned off, Orbit paused or off (PROTOCOL 48.3, 48.5)

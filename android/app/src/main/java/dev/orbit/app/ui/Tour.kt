@@ -333,7 +333,7 @@ private fun QuickStartPage(onPermissions: (() -> Unit)?, onPractice: (() -> Unit
         )
         if (onPractice != null) {
             Spacer(Modifier.height(16.dp))
-            GhostButton("Practice", onPractice, Modifier.fillMaxWidth(), icon = R.drawable.tour_list_checks)
+            GhostButton("Learn Orbit", onPractice, Modifier.fillMaxWidth(), icon = R.drawable.tour_list_checks)
             Spacer(Modifier.height(4.dp))
             Text("Try a few things for real, each one put back after.", style = MaterialTheme.typography.bodySmall, color = c.faint)
         }

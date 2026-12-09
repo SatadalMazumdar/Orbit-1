@@ -17,7 +17,7 @@ enum class Block(vararg ids: String) {
     PAIR("scan", "phone-code", "add-device"),
     PAIRED("paired-pcs", "paired-phones", "share-location", "hidden"),
     ADB("use-from-pc"),
-    CONNECTIONS("tailscale", "home-network"),
+    CONNECTIONS("home-network", "tailscale"),
     ABOUT("version", "guide", "releases", "licences", "privacy-page", "setup"),
 
     /** Calls & SMS's details (TelephonyPanel): what was under its module switch. */

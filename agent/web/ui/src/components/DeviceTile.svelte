@@ -2,6 +2,8 @@
 <script lang="ts">
   // One device on Home: ring, name, one meta line and its one primary action. Click the tile → device view
   // (shared-element transition). Files dropped on a phone/PC tile are sent to it. Accessories are small tiles.
+  import { away } from '../lib/away.svelte'; // 5.1: a phone not at home while away is off
+  import { NOT_HOME, NOT_HOME_WHY, notAtHome } from '../lib/homefirst';
   import Icon from './Icon.svelte';
   import OrbitRing from './OrbitRing.svelte';
   import { ringOf } from '../lib/ring';
@@ -24,7 +26,8 @@
   const host = $derived(acc ? byId(d.parentId || '') : undefined);
   const lost = $derived(acc ? leftBehind(d, now(), host) : null);
   const spot = $derived(acc ? spotMap(d) : ''); // where it dropped: a left-behind alert (phones) or just a map (PCs)
-  const base = $derived(pend || lost?.text || metaLine(d, now(), hostLabel(host, selfId(), thisHost.here)));
+  const away_ = $derived(notAtHome(d, away.on)); // "Not at home", actions off with why (no Tailscale here)
+  const base = $derived(pend || lost?.text || (away_ ? NOT_HOME : metaLine(d, now(), hostLabel(host, selfId(), thisHost.here))));
   // accessories are narrow: the battery joins the meta line instead of the corner
   const meta = $derived(acc && bat && !lost ? `${bat.lv}%${ring.charging ? ' · charging' : ''} · ${base}` : base);
   const primary = $derived(primaryOf(d, selfId()));
@@ -79,7 +82,7 @@
   {/if}
   {#if shown && !acc}
     <button type="button" class="act press" class:wake={shown === 'wake'} class:on={shown === 'ring_stop'} aria-busy={busy}
-      disabled={busy && shown !== 'ring_stop'} onclick={primaryTap} aria-label={`${pLabel} ${nameOf(d)}`}>
+      disabled={(busy && shown !== 'ring_stop') || away_} title={away_ ? NOT_HOME_WHY : undefined} onclick={primaryTap} aria-label={`${pLabel} ${nameOf(d)}`}>
       <Icon name={pIcon} size={15} />{pLabel}
     </button>
   {:else if shown && acc}
@@ -115,6 +118,7 @@
     background: var(--raised); font-weight: 500; font-size: 13px; margin-top: auto;
   }
   .act:hover:not(:disabled) { background: var(--raised-hover); }
+  .act:disabled { opacity: .5; cursor: default; }
   .act.wake { background: color-mix(in srgb, var(--live) 16%, var(--raised)); color: var(--live); }
   .act.on { background: var(--accent); color: var(--accent-text); }
   .act[aria-busy='true'] { opacity: .6; }

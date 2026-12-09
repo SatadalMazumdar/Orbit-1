@@ -17,15 +17,19 @@ final class StreamReader: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     private var cancelled = false
     private let onData: (Data) -> Bool
     private let onEnd: (End) -> Void
+    /// The PC's pinned key when the stream goes over the home network (HOMEFIRST); nil over Tailscale.
+    private let pin: String?
 
     /// idle: seconds without a byte before the stream counts as lost (the video stream sends a keep-alive every
     /// 2 s; an MJPEG stream sends nothing while the screen stands still).
     /// onData returns false when the bytes aren't a stream it can read: reading stops there (onEnd isn't called).
-    init(request: URLRequest, idle: TimeInterval, onData: @escaping (Data) -> Bool, onEnd: @escaping (End) -> Void) {
+    init(request: URLRequest, pin: String? = nil, idle: TimeInterval, onData: @escaping (Data) -> Bool, onEnd: @escaping (End) -> Void) {
         self.onData = onData
         self.onEnd = onEnd
+        self.pin = pin
         super.init()
         let c = URLSessionConfiguration.ephemeral
+        if pin != nil { c.tlsMinimumSupportedProtocolVersion = .TLSv13 }
         c.timeoutIntervalForRequest = idle
         c.timeoutIntervalForResource = 24 * 3600
         c.waitsForConnectivity = false
@@ -37,6 +41,12 @@ final class StreamReader: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         let s = URLSession(configuration: c, delegate: self, delegateQueue: q)
         session = s
         s.dataTask(with: request).resume()
+    }
+
+    /// Over the home network the handshake finishes only with the PC's pinned key, like every other request.
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        PinCheck.answer(challenge, pin: pin, completionHandler: completionHandler)
     }
 
     /// Stops reading; onEnd is not called after this.

@@ -96,14 +96,14 @@ describe('deep links land', () => {
     return [...out].sort();
   };
   test('the callers are the ones checked here', () => {
-    expect(callers()).toEqual(['extensions', 'features', 'island', 'lock', 'modules', 'n-gaming-auto', 'pair', 'paired', 'pause', 'perms', 'privacy', 'screen-view', 'voice-claude', 'voice-meeting']);
+    expect(callers()).toEqual(['conn', 'extensions', 'features', 'island', 'lock', 'modules', 'n-gaming-auto', 'pair', 'paired', 'pause', 'perms', 'privacy', 'screen-view', 'voice-claude', 'voice-meeting']);
   });
   // Where each lands now that a feature's settings are on its page (lib/settings.ts placeOf): an old section that's
   // gone opens the feature page that took its rows, or the Features list when they went to several.
   test('each opens where its setting is now', () => {
     const lands = Object.fromEntries(callers().map((to) => [to, placeOf(to, win, here).page]));
     expect(lands).toEqual({
-      extensions: 'feature:extensions', features: 'features', island: 'feature:island', lock: 'lock', modules: 'features', 'n-gaming-auto': 'feature:agents', pair: 'pair',
+      conn: 'conn', extensions: 'feature:extensions', features: 'features', island: 'feature:island', lock: 'lock', modules: 'features', 'n-gaming-auto': 'feature:agents', pair: 'pair',
       paired: 'paired', pause: 'privacy', perms: 'perms', privacy: 'privacy', 'screen-view': 'feature:screen', 'voice-claude': 'feature:claude', 'voice-meeting': 'feature:meetings',
     });
   });
@@ -452,7 +452,7 @@ describe('feature pages: what moved (Windows)', () => {
     const left = Object.fromEntries(CATS.filter((c) => c.id !== 'features' && !sectionGone(c.id, win, here)).map((c) => [c.id, stay.filter((i) => i.cat === c.id && i.anchor).map((i) => i.anchor).join(' ')]));
     expect(left).toEqual({
       general: 'name type login', look: 'theme colour', privacy: 'privacy-mode privacy-auto pause', lock: 'lock', perms: 'perms-os perms-devices',
-      pair: 'pair agents agents-lan', paired: 'paired paired hidden', conn: 'c-ts c-lan c-auto c-full c-trust c-nets',
+      pair: 'pair agents agents-lan', paired: 'paired paired hidden', conn: 'c-lan c-ts c-bt c-full c-trust',
       about: 'version guide setup keys log licences privacy-page',
     });
   });
@@ -462,7 +462,7 @@ describe('feature pages: what moved (Windows)', () => {
     const pages = [...CATS.map((c) => c.id).filter((c) => !sectionGone(c, win, here)), ...featuresHere('windows').map((f) => featurePage(f.id))];
     const counts = Object.fromEntries(pages.map((pg) => [pg, per(pg)]));
     expect(counts).toEqual({
-      features: 27, general: 3, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 6, about: 7,
+      features: 27, general: 3, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
       'feature:calls': 1, 'feature:notifications': 7, 'feature:remote': 1, 'feature:screen': 2, 'feature:phone-screen': 1,
       'feature:clipboard': 1, 'feature:clip-history': 1, 'feature:screenshots': 1, 'feature:pc-shots': 1, 'feature:files': 0, 'feature:find': 0,
       'feature:island': 17, 'feature:alerts': 1, 'feature:focus': 2, 'feature:sync': 2, 'feature:automation': 1, 'feature:leave': 3,

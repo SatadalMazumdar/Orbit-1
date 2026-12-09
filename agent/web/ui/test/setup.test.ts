@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// First-run setup (docs/ONBOARDING.md): the slides' pure helpers.
+// First-run setup (docs/ONBOARDING.md): the two pages' pure helpers.
 import { describe, expect, test } from 'vitest';
 import {
-  SLIDES, checksFor, desktopSetup, mergeChecks, newPhone, normChecks, normResults, shouldPoll, slideComplete,
-  slideGroup, summary, testRow, type Check,
+  PAGES, allSet, awayRows, desktopSetup, homeLine, homeQuestion, mergeChecks, newPhone, normChecks, normResults, pageOnePoll,
+  pageOneRows, testFailures, testRow, type Check,
 } from '../src/lib/setup';
 
 const c = (id: string, group: Check['group'], state: Check['state'], extra: Partial<Check> = {}): Check => ({ id, group, title: id, detail: '', state, ...extra });
@@ -21,13 +21,10 @@ const ALL: Check[] = [
 ];
 
 describe('setup', () => {
-  test('seven slides in the spec order', () => {
-    expect(SLIDES).toEqual(['welcome', 'tailscale', 'network', 'permissions', 'phone', 'test', 'done']);
-    expect(slideGroup('network')).toBe('network');
-    expect(slideGroup('welcome')).toBeNull();
-    expect(slideGroup('test')).toBeNull();
+  test('two pages: this PC, then the phone', () => {
+    expect(PAGES).toEqual(['pc', 'phone']);
   });
-  test('only Windows and macOS get the slideshow', () => {
+  test('only Windows and macOS have OS permissions to ask for', () => {
     expect(desktopSetup('windows')).toBe(true);
     expect(desktopSetup('darwin')).toBe(true);
     expect(desktopSetup('linux')).toBe(false);
@@ -48,36 +45,40 @@ describe('setup', () => {
     ]);
     expect(normChecks(null)).toEqual([]);
   });
-  test('checksFor groups rows per slide in the spec order', () => {
-    expect(checksFor(ALL, 'tailscale').map((x) => x.id)).toEqual(['tailscale.installed', 'tailscale.running', 'tailscale.login', 'tailscale.address']);
-    expect(checksFor(ALL, 'network').map((x) => x.id)).toEqual(['firewall', 'listen.tailscale', 'lan']);
-    expect(checksFor(ALL, 'permissions').map((x) => x.id)).toEqual(['os.screen', 'autostart']);
-    expect(checksFor(ALL, 'phone').map((x) => x.id)).toEqual(['phone.paired']);
-    expect(checksFor(ALL, 'welcome')).toEqual([]);
-    expect(checksFor(null, 'tailscale')).toEqual([]);
-    expect(checksFor(ALL, 'done')).toHaveLength(ALL.length);
+  test('page 1 lists only what failed and has a fix: never Tailscale, never a tick, never the permissions', () => {
+    expect(pageOneRows(ALL).map((x) => x.id)).toEqual(['firewall', 'autostart']);
+    expect(pageOneRows(null)).toEqual([]);
+    const ok = ALL.map((x) => ({ ...x, state: 'ok' as const }));
+    expect(pageOneRows(ok)).toEqual([]);
+    // the question isn't a failure row; it is asked on its own
+    const q = c('lan', 'network', 'warn', { fix: { id: 'lan.trust.0123456789ab', label: 'Yes' }, no: { id: 'lan.nothome.0123456789ab', label: 'Not here' }, network: 'Home' });
+    expect(pageOneRows([q])).toEqual([]);
+    expect(homeQuestion([q])?.network).toBe('Home');
+    expect(homeQuestion(ALL)).toBeNull();
+    expect(pageOnePoll([q])).toBe(true);
+    expect(pageOnePoll(ok)).toBe(false);
+    expect(pageOnePoll(null)).toBe(true);
+    // a failed home network (the firewall "Allow") is a row with its fix
+    expect(pageOneRows([c('lan', 'network', 'warn', { fix: { id: 'lan.on', label: 'Allow' } })]).map((x) => x.id)).toEqual(['lan']);
+    expect(homeLine([c('lan', 'network', 'ok', { network: 'Home' })])?.network).toBe('Home');
   });
-  test('a slide is complete when every required row is ok; optional rows never block', () => {
-    expect(slideComplete('tailscale', ALL)).toBe(true);
-    expect(slideComplete('network', ALL)).toBe(false);
-    const fixed = mergeChecks(ALL, [c('firewall', 'network', 'ok'), c('listen.tailscale', 'network', 'ok')]);
-    expect(slideComplete('network', fixed)).toBe(true); // lan is optional and still warn
-    expect(slideComplete('permissions', ALL)).toBe(false);
-    expect(slideComplete('tailscale', null)).toBe(false);
-    expect(slideComplete('welcome', null)).toBe(true);
-    expect(slideComplete('done', null)).toBe(true);
-    expect(slideComplete('test', ALL, null)).toBe(false);
-    expect(slideComplete('test', ALL, [])).toBe(false);
-    expect(slideComplete('test', ALL, normResults([{ name: 'P', ip: '1', ok: true }]))).toBe(true);
-    expect(slideComplete('test', ALL, normResults([{ name: 'P', ip: '1', ok: true }, { name: 'Q', ip: '2', ok: false }]))).toBe(false);
+  test('away from home lists the Tailscale rows in order', () => {
+    expect(awayRows(ALL).map((x) => x.id)).toEqual(['listen.tailscale', 'tailscale.installed', 'tailscale.running', 'tailscale.login', 'tailscale.address']);
   });
-  test('polls while a slide has work, never on welcome / test', () => {
-    expect(shouldPoll('network', ALL)).toBe(true);
-    expect(shouldPoll('tailscale', ALL)).toBe(false);
-    expect(shouldPoll('tailscale', null)).toBe(true);
-    expect(shouldPoll('welcome', null)).toBe(false);
-    expect(shouldPoll('test', ALL)).toBe(false);
-    expect(shouldPoll('done', ALL)).toBe(true);
+  test('all set: every required row ok, the phone aside; optional Tailscale rows never count', () => {
+    expect(allSet(ALL)).toBe(false);
+    const noTs = [c('tailscale.installed', 'tailscale', 'unknown', { optional: true }), c('listen.tailscale', 'network', 'unknown', { optional: true }),
+      c('lan', 'network', 'ok'), c('autostart', 'permissions', 'ok'), c('phone.paired', 'phone', 'bad')];
+    expect(allSet(noTs)).toBe(true);
+    expect(allSet(null)).toBe(false);
+  });
+  test('the check after pairing speaks only about failures', () => {
+    expect(testFailures([{ name: 'A', ip: '1', kind: 'phone', paired: true, ok: true }, { name: 'B', ip: '2', kind: 'phone', paired: true, ok: false }]).map((r) => r.name)).toEqual(['B']);
+    expect(testFailures(null)).toEqual([]);
+  });
+  test('normChecks keeps the home question\'s "Not here", network and cable', () => {
+    const [q] = normChecks([{ id: 'lan', group: 'network', state: 'warn', fix: { id: 'lan.trust.a', label: 'Yes' }, no: { id: 'lan.nothome.a', label: 'Not here' }, network: 'Home', wired: true }]);
+    expect(q).toMatchObject({ no: { id: 'lan.nothome.a', label: 'Not here' }, network: 'Home', wired: true });
   });
   test('mergeChecks replaces by id, keeps the rest, appends new rows', () => {
     const m = mergeChecks(ALL, [c('firewall', 'network', 'ok'), c('os.mic', 'permissions', 'bad')]);
@@ -85,13 +86,6 @@ describe('setup', () => {
     expect(m).toHaveLength(ALL.length + 1);
     expect(m.slice(0, 3).map((x) => x.id)).toEqual(ALL.slice(0, 3).map((x) => x.id));
     expect(mergeChecks(null, [c('a', 'network', 'ok')])).toHaveLength(1);
-  });
-  test('summary: n of m required rows ready, the rest red first', () => {
-    const s = summary(ALL);
-    expect(s.total).toBe(9); // lan is optional
-    expect(s.ready).toBe(5);
-    expect(s.remaining.map((x) => x.id)).toEqual(['firewall', 'autostart', 'listen.tailscale', 'phone.paired']);
-    expect(summary(null)).toEqual({ ready: 0, total: 0, remaining: [] });
   });
   test('testRow words a result', () => {
     expect(testRow({ name: 'Pixel 9', ip: '100.1.1.1', kind: 'phone', paired: true, ok: true, ms: 12.4, via: 'direct' }))

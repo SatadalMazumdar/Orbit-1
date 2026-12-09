@@ -174,7 +174,7 @@ class PhoneHost private constructor(private val app: Context) : PhoneBackend {
         val lan = lanAddress()?.hostAddress?.takeIf { Lan.isPrivateLiteral(it) }
         if (ts.isEmpty() && lan == null) {
             api.codes.cancel()
-            return null to "Turn on Tailscale or join your home Wi-Fi to pair a phone"
+            return null to "Join your home Wi-Fi to pair a phone"
         }
         val info = PhonePairInfo(id, name, ts, listOfNotNull(lan), PHONE_PORT, PhoneTls.pin(id), issued.code)
         _pairing.value = info

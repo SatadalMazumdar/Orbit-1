@@ -135,7 +135,7 @@ fun PracticeDialog(onSettings: ((String) -> Unit)?, onDismiss: () -> Unit) {
         ) {
             val step = state.step
             if (step == null) {
-                Text("Practice", style = MaterialTheme.typography.titleLarge, color = c.text)
+                Text("Learn Orbit", style = MaterialTheme.typography.titleLarge, color = c.text)
                 Text(Practice.summaryLine(Practice.summary(state)), style = MaterialTheme.typography.bodyLarge, color = c.muted)
                 PrimaryButton("Done", onDismiss, Modifier.fillMaxWidth())
                 return@Column

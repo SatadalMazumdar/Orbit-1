@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The practice drill (components/Drill.svelte): a short guided run a person starts with a button (Quick start →
-// Practice, Settings → About). Each step does one real, harmless thing, checks that it worked — from real data where
+// Learn Orbit, Settings → About). Each step does one real, harmless thing, checks that it worked — from real data where
 // there is some (the palette opened, privacy mode on, a voice command heard), else by asking “Did it work?” — and
 // puts back what it changed when the person moves on or stops. Only steps this computer can do are listed; a step
 // that can't run yet says why and which setting fixes it. Pure: the words, which steps show, the step state
@@ -271,5 +271,5 @@ export function blockWords(b: Block): { why: string; go: string } {
 export function summaryLine(r: { done: number; total: number }): string {
   if (r.total === 0) return 'Nothing to practise on this computer yet.';
   if (r.done === r.total) return 'All done. You’ve tried everything here.';
-  return `${r.done} of ${r.total} done. Try the rest any time: Settings → About → Practice.`;
+  return `${r.done} of ${r.total} done. Try the rest any time: Settings → About → Learn Orbit.`;
 }

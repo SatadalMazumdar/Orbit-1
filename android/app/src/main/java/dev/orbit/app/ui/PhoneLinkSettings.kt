@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.orbit.app.ui
 
+import dev.orbit.app.sync.NetworkCollector
+import dev.orbit.shared.Away
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -67,7 +69,7 @@ import kotlinx.coroutines.delay
  * other phones control this phone" with its checklist. Every permission is asked only from its own Allow button.
  */
 @Composable
-fun PhoneLinkSection(vm: MainViewModel, state: OrbitState, onScan: () -> Unit) {
+fun PhoneLinkSection(vm: MainViewModel, state: OrbitState, onScan: () -> Unit, onAway: () -> Unit = {}) {
     val c = Orbit.colors
     val data by vm.phoneStore.data.collectAsStateWithLifecycle()
     val errors by vm.phoneLink.errors.collectAsStateWithLifecycle()
@@ -80,7 +82,7 @@ fun PhoneLinkSection(vm: MainViewModel, state: OrbitState, onScan: () -> Unit) {
             if (data.phones.isEmpty()) SettingRow("No phones paired", "Pair your other phone to control it directly — no PC needed")
             data.phones.forEachIndexed { i, p ->
                 if (i > 0) Divider()
-                PhoneRow(vm, state, p, errors[p.id], p.id in live) { unpair = p.id }
+                PhoneRow(vm, state, p, errors[p.id], p.id in live, onAway) { unpair = p.id }
             }
             Divider()
             Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -102,7 +104,7 @@ fun PhoneLinkSection(vm: MainViewModel, state: OrbitState, onScan: () -> Unit) {
 }
 
 @Composable
-private fun PhoneRow(vm: MainViewModel, state: OrbitState, p: PairedPhone, error: String?, live: Boolean, onUnpair: () -> Unit) {
+private fun PhoneRow(vm: MainViewModel, state: OrbitState, p: PairedPhone, error: String?, live: Boolean, onAway: () -> Unit, onUnpair: () -> Unit) {
     val c = Orbit.colors
     var open by rememberSaveable(p.id) { mutableStateOf(false) }
     val d = state.device(p.id)
@@ -139,8 +141,17 @@ private fun PhoneRow(vm: MainViewModel, state: OrbitState, p: PairedPhone, error
                 PhoneTrust.CONTROL -> "Sync only (media, Do Not Disturb, timers) — not location or sending."
                 else -> "Each request shows Allow / Deny here; no answer in 30 s means no."
             })
-            SettingRow("Left-behind alert", "Notify when you walk away from ${p.name}", { vm.setPhoneLeftBehind(p.id, !p.leftBehind) }, icon = R.drawable.ic_radar) {
-                OrbitSwitch(p.leftBehind) { vm.setPhoneLeftBehind(p.id, it) }
+            // HOMEFIRST: it needs Tailscale to know where the other phone is once apart; without it the row shows off and
+            // disabled, and the person's choice comes back by itself with Tailscale (Away.leftBehind).
+            val context = LocalContext.current
+            val tick = rememberResumeTick()
+            val away = remember(tick, state.lastSyncAt) { Away.available(NetworkCollector.tailnetNetwork(context) != null) }
+            if (away) {
+                SettingRow("Left-behind alert", "Notify when you walk away from ${p.name}", { vm.setPhoneLeftBehind(p.id, !p.leftBehind) }, icon = R.drawable.ic_radar) {
+                    OrbitSwitch(p.leftBehind) { vm.setPhoneLeftBehind(p.id, it) }
+                }
+            } else {
+                SettingRow("Left-behind alert", Away.NEEDS, onAway, icon = R.drawable.ic_radar) { OrbitSwitch(false, null) }
             }
         }
     }

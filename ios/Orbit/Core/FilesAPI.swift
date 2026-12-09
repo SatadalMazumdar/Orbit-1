@@ -117,7 +117,7 @@ extension AgentClient {
 
     /// A request whose body or answer isn't JSON (file bytes), with the same checks and errors as `send`.
     func raw(_ method: String, _ path: String, body: Data? = nil, headers: [String: String] = [:], retry: Bool = false) async throws -> Data {
-        guard tailscaleUp() else { throw APIError(message: Self.tailscaleOffText, kind: .tailscaleOff) }
+        try checkRoute() // the home network needs no Tailscale (HOMEFIRST)
         var req = try request(method, path, body: body)
         if body != nil { req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type") }
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }

@@ -194,7 +194,7 @@
 
 <section class="drill" bind:this={root} tabindex="-1" aria-labelledby="drill-h">
   <header class="top">
-    <span class="brand"><Icon name="list_checks" size={16} />Practice</span>
+    <span class="brand"><Icon name="list_checks" size={16} />Learn Orbit</span>
     {#if d && !d.over}
       <span class="count">{progress(d)}</span>
       <button type="button" class="btn ghost sm press" disabled={busy} onclick={() => leave('stop')}>Stop</button>

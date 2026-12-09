@@ -270,8 +270,10 @@ final class Store: ObservableObject {
         if OrbitOff.isOff { return } // Turn Orbit off: nothing is fetched or reported
         checkTailscale()
         guard !agents.isEmpty, !refreshing else { return }
+        // HOMEFIRST: a refresh stops only when neither way can be tried (the Home network switch turned off and no
+        // Tailscale); it never stops because Tailscale is down while the home network is on.
         guard tailscaleUp || home.enabled else {
-            lastError = AgentClient.tailscaleOffText
+            lastError = "Home network is off. Turn it on in Settings → Connections to reach your PCs on your Wi-Fi."
             return
         }
         refreshing = true
@@ -285,19 +287,38 @@ final class Store: ObservableObject {
         var results: [Fetched] = []
         await withTaskGroup(of: Fetched.self) { g in
             for a in paired {
-                // Tailscale first, then the home network (PROTOCOL 20.4); the home network first while it answered
-                // lately or Tailscale is off.
+                // HOMEFIRST (PROTOCOL 20.4, Lan.order): at home the home network first; while Tailscale could answer
+                // too and the home network hasn't lately, both are asked at once and the first answer wins; away,
+                // Tailscale.
                 let ts = Tailnet.isTailnet(a.host) ? tailscaleClient(a) : nil
                 let lan = homeClient(a)
-                let steps = (home.preferred(a.id) || !tailscaleUp ? [lan, ts] : [ts, lan]).compactMap { $0 }
-                let noRoute = APIError(message: home.enabled ? "\(a.name) isn't on this network. Join its Wi-Fi or connect Tailscale."
-                                       : "Turn on Home network in Settings to reach \(a.name).", kind: .unreachable)
+                let order = Lan.order(home: lan != nil, tailscale: ts != nil && tailscaleUp, answeredHome: home.preferred(a.id))
+                let steps = (order == .tailscaleFirst ? [ts, lan] : [lan, ts]).compactMap { $0 }
+                let race = order == .race && steps.count == 2
+                let noRoute = APIError(message: home.enabled ? Away.notHomeText(a.name)
+                                       : "Turn on Home network in Settings → Connections to reach \(a.name).", kind: .unreachable)
                 let wantStatus = home.statusDue(a.id, now: now)
                 g.addTask {
                     var f = Fetched(agent: a, devices: .failure(noRoute))
                     var shown: Error?
                     var c = steps.first ?? AgentClient(host: a.host, port: a.port)
-                    for step in steps {
+                    if race {
+                        let (won, failed) = await Self.firstAnswer(steps, rep)
+                        if let won {
+                            c = won.0
+                            switch won.1 {
+                            case .success(let list):
+                                f.devices = .success(list)
+                                f.overHome = c.pin != nil
+                            case .failure(let e):
+                                shown = e
+                            }
+                        } else {
+                            // Neither answered: Tailscale's failure is the one shown (it is on: that's why it raced).
+                            shown = failed.first { $0.0.pin == nil }?.1 ?? failed.first?.1
+                        }
+                    }
+                    for step in steps where !race {
                         c = step
                         try? await c.report(rep)
                         do {
@@ -329,6 +350,39 @@ final class Store: ObservableObject {
             for await r in g { results.append(r) }
         }
         merge(results, now: now)
+    }
+
+    /// HOMEFIRST: asks both clients at once (report, then devices: both harmless twice) and returns the first that
+    /// the PC answered on (a list, or an HTTP error, which is the PC's answer), the other one cancelled; when neither
+    /// answered, nil and every failure.
+    private nonisolated static func firstAnswer(_ steps: [AgentClient], _ rep: Report) async
+        -> ((AgentClient, Result<[Device], Error>)?, [(AgentClient, Error)]) {
+        await withTaskGroup(of: (AgentClient, Result<[Device], Error>).self,
+                            returning: ((AgentClient, Result<[Device], Error>)?, [(AgentClient, Error)]).self) { g in
+            for c in steps {
+                g.addTask {
+                    try? await c.report(rep)
+                    do { return (c, .success(try await c.devices().devices)) } catch { return (c, .failure(error)) }
+                }
+            }
+            var failed: [(AgentClient, Error)] = []
+            for await r in g {
+                if answered(r.1) {
+                    g.cancelAll()
+                    return (r, [])
+                }
+                if case .failure(let e) = r.1 { failed.append((r.0, e)) }
+            }
+            return (nil, failed)
+        }
+    }
+
+    /// The PC answered: a device list, or an HTTP status.
+    private nonisolated static func answered(_ r: Result<[Device], Error>) -> Bool {
+        switch r {
+        case .success: return true
+        case .failure(let e): return (e as? APIError)?.status != nil
+        }
     }
 
     private func merge(_ results: [Fetched], now: Date) {

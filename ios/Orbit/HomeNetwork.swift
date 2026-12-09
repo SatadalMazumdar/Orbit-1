@@ -4,7 +4,7 @@ import Foundation
 import Security
 import SwiftUI
 
-/// The home network link (docs/PROTOCOL.md 20.1, 20.4): the "Home network" switch (off by default), what this iPhone
+/// The home network link (docs/PROTOCOL.md 20.1, 20.4): the "Home network" switch (on by default, HOMEFIRST), what this iPhone
 /// knows about each paired PC's home network address and key, and which PCs answered there lately. The rules are in
 /// Core/Lan.swift; why the iPhone trusts the pinned key alone (no Wi-Fi names, no broadcast discovery) is written there.
 @MainActor
@@ -14,7 +14,7 @@ final class HomeNetwork: ObservableObject {
     /// How often a PC's `connect` (its home network addresses and key) is read again.
     static let statusEvery: TimeInterval = 120
 
-    static let warning = "Encrypted and paired-only, but your home network is shared with every device on it. Turn this on only on networks you trust, never forward the port on your router, and prefer Tailscale whenever you can."
+    static let warning = "Encrypted and paired-only: Orbit sends nothing until the PC proves the key it showed at pairing. Never forward its port on your router."
 
     @Published var enabled: Bool {
         didSet { defaults.set(enabled, forKey: "lanEnabled") }
@@ -26,7 +26,7 @@ final class HomeNetwork: ObservableObject {
     private let defaults = UserDefaults.standard
 
     init() {
-        enabled = defaults.bool(forKey: "lanEnabled")
+        enabled = Lan.switchOn(stored: defaults.object(forKey: "lanEnabled") as? Bool)
         if let d = defaults.data(forKey: "lanLinks"), let l = try? JSONDecoder().decode([String: LanLinks].self, from: d) {
             links = l
         }
@@ -136,6 +136,17 @@ final class PinCheck: NSObject, URLSessionTaskDelegate {
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        Self.answer(challenge, pin: pin, completionHandler: completionHandler)
+    }
+
+    /// The pinned-key answer to a TLS challenge, for every session that may carry a home network request (the
+    /// stream reader and the microphone upload too). `pin` nil: a Tailscale request, the system's own handling.
+    static func answer(_ challenge: URLAuthenticationChallenge, pin: String?,
+                       completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        guard let pin else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
         let space = challenge.protectionSpace
         switch space.authenticationMethod {
         case NSURLAuthenticationMethodServerTrust:
@@ -187,16 +198,24 @@ struct HomeNetworkSection: View {
                         .font(.footnote)
                 }
             }
+            // HOMEFIRST: the one place that says what Tailscale adds.
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent("Away from home", value: Away.rowText(available: Away.available(tailscaleUp: store.tailscaleUp)))
+                if !Away.available(tailscaleUp: store.tailscaleUp) {
+                    Text(Away.how).font(.footnote).foregroundStyle(.secondary)
+                    Link("Get Tailscale", destination: PermissionsView.tailscaleURL).font(.footnote.weight(.semibold))
+                }
+            }
         } header: {
             Text("Connections")
         } footer: {
-            Text("Reaches your PCs over your Wi-Fi when Tailscale isn't connected. Orbit sends nothing until the PC proves the key it showed at pairing. \(HomeNetwork.warning)")
+            Text("Home network reaches your PCs over your Wi-Fi, first when you're at home. \(HomeNetwork.warning)")
         }
     }
 
     @MainActor private func state(_ a: PairedAgent) -> String {
         if home.preferred(a.id) { return "In use" }
-        guard home.known(a.id) else { return "Turn on Home network in Orbit on \(a.name)" }
+        guard home.known(a.id) else { return "Scan \(a.name)'s code again on your Wi-Fi" }
         let ips = home.links[a.id]?.ips ?? []
         return Lan.reachable(ips, Lan.currentNets()).isEmpty ? "Not on this network" : "Ready"
     }

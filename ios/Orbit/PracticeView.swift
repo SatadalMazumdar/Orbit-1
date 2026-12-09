@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 
-/// Practice (Settings → About): one step at a time (Core/Practice.swift), each one real and harmless, each skippable.
+/// Learn Orbit (Settings → About, and offered once the first PC is paired): one step at a time (Core/Practice.swift), each one real and harmless, each skippable.
 /// The volume goes back up when the person goes on, stops or closes. Nothing runs until a button is pressed.
 struct PracticeView: View {
     @EnvironmentObject var store: Store
@@ -32,7 +32,7 @@ struct PracticeView: View {
             }
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .navigationTitle("Practice")
+            .navigationTitle("Learn Orbit")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }

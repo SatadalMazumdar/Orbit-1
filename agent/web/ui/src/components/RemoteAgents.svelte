@@ -10,11 +10,14 @@
   import { hookCommand, mcpCommand, remoteAgents, scopeLine, type RemoteList } from '../lib/remoteagents';
   import { host } from '../lib/session.svelte';
   import { toast } from '../lib/ui.svelte';
+  import { away, watchAway } from '../lib/away.svelte'; // 5.1: agent machines reach this PC through Tailscale only
+  import { NEEDS_TS } from '../lib/homefirst';
 
   let list = $state<RemoteList | null>(null), busy = $state(false), adding = $state(false), ring = $state(false), notes = $state(false);
   let poll = 0;
   const load = () => remoteAgents.list().then((l) => (list = l)).catch(() => { /* an older Orbit */ });
-  onMount(load);
+  onMount(() => { load(); watchAway(); });
+  const tsOff = $derived(away.on === false);
   onDestroy(() => clearInterval(poll));
   // while a code is shown, look for the machine that uses it
   $effect(() => {
@@ -30,9 +33,9 @@
   const showCode = () => run(async () => { await remoteAgents.code(ring, notes); adding = false; });
 </script>
 
-<div class="row col" id="s-n-remote"><Icon name="server" /><span class="grow">Agents on other machines<small>An agent on a server, cloud VM, laptop or Raspberry Pi on your Tailscale network can reach you through {host.here}.</small><small>That machine needs only the <span class="mono">orbit</span> program and your Tailscale account. Its token works only from there, and only for messages{list?.agents.length ? '' : `. It can’t control ${host.here}, its files or your phone`}.</small></span>
+<div class="row col" id="s-n-remote"><Icon name="server" /><span class="grow">Agents on other machines<small>An agent on a server, cloud VM, laptop or Raspberry Pi on your Tailscale network can reach you through {host.here}.</small>{#if tsOff}<small class="nt">{NEEDS_TS}: turn on Away from home in Settings → Connections.</small>{/if}<small>That machine needs only the <span class="mono">orbit</span> program and your Tailscale account. Its token works only from there, and only for messages{list?.agents.length ? '' : `. It can’t control ${host.here}, its files or your phone`}.</small></span>
   {#if !list?.code && !adding}
-    <button type="button" class="btn sm press" disabled={busy || !list || list.agents.length >= list.max} onclick={() => (adding = true)}><Icon name="plus" size={14} />Add a machine</button>
+    <button type="button" class="btn sm press" disabled={busy || !list || list.agents.length >= list.max || tsOff} title={tsOff ? NEEDS_TS : undefined} onclick={() => (adding = true)}><Icon name="plus" size={14} />Add a machine</button>
   {/if}
   {#if adding}
     <div class="box">
@@ -64,6 +67,7 @@
 </div>
 
 <style>
+  .nt { color: var(--muted); font-weight: 500; }
   .row.col { flex-wrap: wrap; }
   .box, .ra { flex: 1 1 100%; display: grid; gap: 6px; padding: 8px 0 4px 32px; }
   .ck { display: flex; align-items: center; gap: 8px; font-size: 13px; }

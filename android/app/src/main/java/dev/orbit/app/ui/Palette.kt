@@ -75,7 +75,7 @@ val SettingsEntries: List<SettingEntry> = listOf(
     SettingEntry("feature:alerts", "Battery and left-behind", listOf("low battery", "fully charged", "left behind", "earbuds", "location", "gps")),
     SettingEntry("feature:calendar", "Calendar", listOf("meetings", "events")),
     SettingEntry("feature:agents", "AI agents", listOf("ai", "agents", "agent calls", "full screen", "priority")),
-    SettingEntry("connections", "Connections", listOf("tailscale", "home network", "lan")),
+    SettingEntry("connections", "Connections", listOf("home network", "away from home", "tailscale", "lan")),
     SettingEntry("lock", "Lock Orbit", listOf("lock", "app lock", "pin", "fingerprint", "security")),
     SettingEntry("labs", "Use this phone from your PC", listOf("wireless debugging", "adb", "mirror")),
     SettingEntry("appearance", "Appearance", listOf("theme", "dark", "light", "motion", "animations", "home style")),

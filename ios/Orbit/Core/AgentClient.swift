@@ -180,15 +180,7 @@ struct AgentClient {
     /// retry: send once more after a dropped connection (default: GET only; also callers whose request carries an
     /// id the agent deduplicates).
     func send<In: Encodable, Out: Decodable>(_ method: String, _ path: String, body: In?, retry: Bool? = nil) async throws -> Out {
-        // Checked on every request, not only when pairing: the token goes to a tailnet address over Tailscale, or into
-        // a TLS connection that proved the PC's pinned key, or nowhere.
-        if let pin {
-            guard Pin.isValid(pin), let t = transport as? PinnedHTTPTransport, Pin.same(t.pin, pin) else {
-                throw APIError(message: "Orbit can't check the key of \(name ?? host). Pair it again.", kind: .badAddress)
-            }
-        } else {
-            guard tailscaleUp() else { throw APIError(message: Self.tailscaleOffText, kind: .tailscaleOff) }
-        }
+        try checkRoute()
         let req = try request(method, path, body: try body.map { try JSONEncoder().encode($0) })
         let canRetry = retry ?? (method == "GET")
         var attempt = 0
@@ -216,7 +208,21 @@ struct AgentClient {
         }
     }
 
-    static let tailscaleOffText = "Tailscale isn't connected on this iPhone. Open Tailscale and turn it on."
+    /// Checked on every request (JSON, raw, streams, the microphone upload), not only when pairing: the token goes to a
+    /// tailnet address over Tailscale, or into a TLS connection that proves the PC's pinned key, or nowhere. A home
+    /// network client never needs Tailscale (HOMEFIRST).
+    func checkRoute() throws {
+        if let pin {
+            guard Pin.isValid(pin), let t = transport as? PinnedHTTPTransport, Pin.same(t.pin, pin) else {
+                throw APIError(message: "Orbit can't check the key of \(name ?? host). Pair it again.", kind: .badAddress)
+            }
+        } else {
+            guard tailscaleUp() else { throw APIError(message: Self.tailscaleOffText, kind: .tailscaleOff) }
+        }
+    }
+
+    /// A request that could go only over Tailscale while it isn't connected here: the PC is "Not at home".
+    static let tailscaleOffText = "\(Away.notHome). \(Away.notHomeNote)."
 
     /// Sorts a transport error: a connection that broke mid-request may be retried; the rest never are.
     static func classify(_ error: Error) -> APIError.Kind {
@@ -247,7 +253,7 @@ struct AgentClient {
         case .some(.networkConnectionLost):
             return "The connection to \(pc) dropped. Try again."
         default:
-            return "Can't reach \(pc). Check that Tailscale is connected on both."
+            return "Can't reach \(pc) over Tailscale."
         }
     }
 
@@ -264,7 +270,7 @@ struct AgentClient {
              .some(.serverCertificateHasBadDate), .some(.serverCertificateHasUnknownRoot), .some(.serverCertificateNotYetValid):
             return "The device at \(pc)'s home network address didn't show the key it was paired with, so Orbit sent it nothing."
         case .some(.timedOut), .some(.cannotConnectToHost):
-            return "No answer from \(pc) on the home network. Check that it's on and that Home network is on in Orbit on it."
+            return "No answer from \(pc) on the home network. Check that it's on and on the same Wi-Fi."
         case .some(.notConnectedToInternet), .some(.dataNotAllowed):
             return "This iPhone is offline."
         case .some(.networkConnectionLost):

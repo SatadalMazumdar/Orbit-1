@@ -92,7 +92,7 @@ export class PaletteState {
     // Turn Orbit off: during a meeting the agent asks first, and Settings shows the question (Pause row)
     const offAsk = async () => { if (!(await turnOff()) && priv.ask) open('settings', 'pause'); };
     return [
-      { label: 'Pair a device', icon: 'qr', words: 'pair phone tablet pc add new code qr', run: () => open('settings', 'pair') },
+      { label: 'Add a phone', icon: 'qr', words: 'pair a device phone tablet pc add new code qr', run: () => open('settings', 'pair') },
       { label: 'Settings', icon: 'settings', words: 'settings preferences options config', run: () => open('settings') },
       { label: 'Paired devices & trust', icon: 'shield', words: 'trust paired unpair', run: () => open('settings', 'paired') },
       { label: 'Permissions', icon: 'shield', words: 'permissions allow ask deny access privacy accessibility screen recording', run: () => open('settings', 'perms') },

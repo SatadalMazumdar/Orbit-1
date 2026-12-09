@@ -232,6 +232,11 @@ type setupCheck struct {
 	State    string    `json:"state"` // ok | warn | bad | unknown
 	Optional bool      `json:"optional,omitempty"`
 	Fix      *setupFix `json:"fix,omitempty"`
+	// The home network question (id "lan", 5.1): No is the "Not here" answer next to Fix ("Yes"), Network the
+	// network's name as it reads, Wired true for a cable ("this network").
+	No      *setupFix `json:"no,omitempty"`
+	Network string    `json:"network,omitempty"`
+	Wired   bool      `json:"wired,omitempty"`
 }
 
 const (
@@ -258,11 +263,14 @@ func (s *Server) setupChecks(ctx context.Context) []setupCheck {
 	add := func(c setupCheck) { out = append(out, c) }
 
 	// Tailscale
+	// The tailscale.* checks and listen.tailscale are "Away from home" (5.1): optional, so no client counts them
+	// as problems; the ids stay. A PC with no Tailscale and a confirmed home network is all set.
+	tsAt := len(out)
 	cli := s.opt.Setup.TailscaleCLI()
 	open := fix("tailscale.open", "Open Tailscale")
 	if cli == "" {
-		add(setupCheck{ID: "tailscale.installed", Group: "tailscale", Title: "Tailscale installed", State: stBad,
-			Detail: "Orbit connects your devices through Tailscale (free)", Fix: fix("tailscale.install", "Get Tailscale")})
+		add(setupCheck{ID: "tailscale.installed", Group: "tailscale", Title: "Tailscale installed", State: stUnknown,
+			Detail: "Optional: lets Orbit reach your devices away from home", Fix: fix("tailscale.install", "Get Tailscale")})
 	} else {
 		add(setupCheck{ID: "tailscale.installed", Group: "tailscale", Title: "Tailscale installed", State: stOK, Detail: cli})
 	}
@@ -330,9 +338,16 @@ func (s *Server) setupChecks(ctx context.Context) []setupCheck {
 		addr.State, addr.Detail = stBad, "This PC has no Tailscale address yet"
 	}
 	add(addr)
+	for i := tsAt; i < len(out); i++ {
+		out[i].Optional = true
+	}
+	away := s.hasTailscale()
 
 	// Network
-	fw := setupCheck{ID: "firewall", Group: "network", Title: "Firewall lets your devices in", State: snap.fw[0], Detail: snap.fw[1]}
+	fw := setupCheck{ID: "firewall", Group: "network", Title: "Firewall lets your devices in", State: snap.fw[0], Detail: snap.fw[1],
+		// Windows' rule is the Tailscale one (scoped to tailnet addresses); the home network's own rule is the lan
+		// row's "Allow". macOS' check is the app's own block, which stops the home network too.
+		Optional: !away && setupPlatform() == "windows"}
 	if fw.State != stOK && s.opt.Setup.FirewallFix != "" {
 		label := "Allow Orbit"
 		if s.opt.Setup.FirewallFix == "firewall.open" {
@@ -342,7 +357,7 @@ func (s *Server) setupChecks(ctx context.Context) []setupCheck {
 	}
 	add(fw)
 
-	lt := setupCheck{ID: "listen.tailscale", Group: "network", Title: "Orbit reachable over Tailscale"}
+	lt := setupCheck{ID: "listen.tailscale", Group: "network", Title: "Orbit reachable over Tailscale", Optional: true}
 	switch hp := net.JoinHostPort(snap.hip, strconv.Itoa(s.opt.Port)); {
 	case snap.hip == "":
 		lt.State, lt.Detail = stUnknown, "Appears once Tailscale is connected"
@@ -370,7 +385,7 @@ func (s *Server) setupChecks(ctx context.Context) []setupCheck {
 	as := setupCheck{ID: "autostart", Group: "permissions", Title: "Start with this computer"}
 	switch {
 	case s.opt.SetAutostart == nil:
-		as.State, as.Detail = stUnknown, "Not available here"
+		as.State, as.Detail, as.Optional = stUnknown, "Not available here", true
 	case cfg.Autostart:
 		as.State, as.Detail = stOK, "Orbit starts when you sign in"
 	default:
@@ -395,34 +410,44 @@ func (s *Server) setupChecks(ctx context.Context) []setupCheck {
 
 // lanCheck: the home network transport (optional).
 func (s *Server) lanCheck(c config.Config) setupCheck {
-	ch := setupCheck{ID: "lan", Group: "network", Title: "Home network", Optional: true}
+	away := s.hasTailscale()
+	// Required only while it is the one way in: no Tailscale and the Home network switch on.
+	ch := setupCheck{ID: "lan", Group: "network", Title: "Home network", Optional: away || !s.lanOn(c)}
 	s.alt.mu.Lock()
 	on, ips, port, lerr := s.alt.lan != nil, slices.Clone(s.alt.lanIPs), s.alt.lanPort, s.alt.lanErr
 	s.alt.mu.Unlock()
-	cur, trusted := "", c.LAN.AnyNetwork
+	cur := ""
 	for _, n := range s.opt.LANNets() { // the preferred adapter's network, as GET /api/connections names it
 		if n.Name != "" {
-			cur, trusted = n.Name, trusted || TrustedLAN(c.LAN.Networks, n)
+			cur = homeNetName(n)
 			break
 		}
 	}
+	q, ask := s.homeQuestion(c)
 	switch {
-	case !on && cur != "" && !trusted && !platform.GenericNetworkName(cur) && !s.hasTailscale():
-		// no Tailscale: ask, never trust a network silently (the click names the network it trusts)
-		ch.State, ch.Detail, ch.Fix = stWarn, "No Tailscale here. Is “"+cur+"” your home network? Say yes only for your own network.",
-			fix("lan.trust."+netTag(cur), "Yes, it’s my home network")
+	case !s.lanOn(c):
+		ch.State, ch.Detail, ch.Fix = stWarn, "Turned off in Settings → Connections", fix("lan.on", "Turn on")
+	case ask:
+		// asked once per network: "Yes" trusts it, "Not here" stops the question for it (setup page 1, 5.1)
+		ch.State, ch.Network, ch.Wired = stWarn, homeNetName(q), q.Type == "ethernet"
+		ch.Detail = "Is “" + ch.Network + "” your home network? Orbit will work here without Tailscale. Say yes only for your own network."
+		ch.Fix, ch.No = fix("lan.trust."+netTag(q.Name), "Yes"), fix("lan.nothome."+netTag(q.Name), "Not here")
 	case on:
 		var a []string
 		for _, ip := range ips {
 			a = append(a, net.JoinHostPort(ip.String(), strconv.Itoa(port)))
 		}
-		ch.State, ch.Detail = stOK, "Listening on "+strings.Join(a, ", ")
-	case !s.lanOn(c):
-		ch.State, ch.Detail, ch.Fix = stWarn, "Off — your phone can also reach this PC over your home Wi-Fi", fix("lan.on", "Turn on")
-	case lerr != "":
+		ch.State, ch.Network, ch.Detail = stOK, cur, "Listening on "+strings.Join(a, ", ")
+	case lerr == lanAskFirst:
+		ch.State, ch.Detail, ch.Fix = stWarn, "Let Orbit through the firewall on your home network", fix("lan.on", "Allow")
+	case lerr != "" && lerr != "not on a trusted network" && lerr != "no home network connection":
 		ch.State, ch.Detail, ch.Fix = stWarn, lerr, fix("lan.on", "Try again")
-	default:
+	case cur == "":
+		ch.State, ch.Detail = stUnknown, "Connect this PC to your home Wi-Fi"
+	case lerr == "" && c.LAN.AnyNetwork:
 		ch.State, ch.Detail = stUnknown, "Starting…"
+	default: // on a network the user said isn't home
+		ch.State, ch.Detail = stUnknown, "Not on your home network now. Orbit works when this PC is on it"
 	}
 	return ch
 }
@@ -431,7 +456,10 @@ func (s *Server) lanCheck(c config.Config) setupCheck {
 func (s *Server) getSetup(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), setupBudget)
 	defer cancel()
-	writeJSON(w, http.StatusOK, map[string]any{"platform": setupPlatform(), "checks": s.setupChecks(ctx)})
+	checks := s.setupChecks(ctx)
+	// away: Tailscale ("Away from home") is on here; ready: every required check but the phone is ok (5.1)
+	writeJSON(w, http.StatusOK, map[string]any{"platform": setupPlatform(), "checks": checks, "away": s.hasTailscale(),
+		"ready": setupAllSet(checks)})
 }
 
 // ---- fixes ---------------------------------------------------------------------------------------------
@@ -458,6 +486,9 @@ func (s *Server) runSetupFix(ctx context.Context, id string) error {
 	if tag, ok := strings.CutPrefix(id, "lan.trust."); ok {
 		return s.trustCurrentNetwork(tag)
 	}
+	if tag, ok := strings.CutPrefix(id, "lan.nothome."); ok {
+		return s.notHomeNetwork(tag)
+	}
 	switch id {
 	case "tailscale.install", "tailscale.open", "tailscale.login", "firewall.allow", "firewall.open", "listen.restart",
 		"lan.on", "autostart.on":
@@ -483,7 +514,7 @@ func (s *Server) runSetupFix(ctx context.Context, id string) error {
 		return s.rebindTailscale(ctx)
 	case "lan.on":
 		if _, err := s.cfg.Update(func(c *config.Config) error {
-			c.LAN.Enabled, c.LAN.Allowed = true, true // the click is the consent the firewall prompt needs
+			c.LAN.Enabled, c.LAN.Allowed, c.LANAuto = true, true, true // the click is the consent the firewall prompt needs
 			return nil
 		}); err != nil {
 			return err
@@ -504,6 +535,16 @@ func (s *Server) runSetupFix(ctx context.Context, id string) error {
 }
 
 // netTag names a network in a fix id (names hold "/" and spaces): 12 hex characters of its SHA-256.
+// setupAllSet: every required check is ok, the phone aside (setup's second page pairs it).
+func setupAllSet(checks []setupCheck) bool {
+	for _, c := range checks {
+		if !c.Optional && c.State != stOK && c.ID != "phone.paired" {
+			return false
+		}
+	}
+	return true
+}
+
 func netTag(name string) string {
 	h := sha256.Sum256([]byte(name))
 	return hex.EncodeToString(h[:6])
@@ -531,6 +572,7 @@ func (s *Server) trustCurrentNetwork(tag string) error {
 			}
 			c.LAN.Networks = append(c.LAN.Networks, name)
 		}
+		c.LAN.NotHome = cleanNotHome(c.LAN.NotHome, c.LAN.Networks)
 		c.LAN.Enabled, c.LAN.Allowed = true, true // the click is the consent the firewall prompt needs
 		return nil
 	}); err != nil {

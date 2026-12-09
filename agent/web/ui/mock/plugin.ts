@@ -8,7 +8,7 @@ import { vaultMock } from './vault.ts'; // docs/NOTES.md 3
 import { agentMock } from './agentmsg.ts'; // docs/NOTES.md 6
 import { extMock } from './extensions.ts'; // docs/EXTENSIONS.md 6
 import { meetingsMock } from './meetings.ts'; // the Meetings page (PROTOCOL 49.9)
-import { demo, setupMock, type Dev } from './demo.ts';
+import { MOCK_QR, connections, demo, scene, setupMock, type Dev } from './demo.ts';
 import { readFileSync } from 'node:fs';
 const featuresData = JSON.parse(readFileSync(new URL('../src/lib/shared/features.json', import.meta.url), 'utf8')); // Settings → Features
 
@@ -204,13 +204,26 @@ export function orbitMock(): Plugin {
           { id: 'automation', label: 'Automation: System Events', why: 'Shut down, restart or log out this Mac from your other devices', granted: false, unknown: true, optional: true },
           { id: 'bluetooth', label: 'Bluetooth', why: 'Show which of your Bluetooth accessories are connected to this Mac', granted: false, optional: true },
           { id: 'localnet', label: 'Local Network', why: 'Reach your phone over your home Wi-Fi and wake devices there. macOS doesn’t let Orbit check this one', granted: false, unknown: true, optional: true },
+        ] : scene.perm ? [
+          { id: 'mic', label: 'Microphone', why: 'Voice commands and calls through this PC', granted: false },
+          { id: 'notifications', label: 'Notifications', why: 'Calls, alerts and messages from your devices pop up here', granted: true },
         ] : [] });
         if (/^\/api\/os\/perms\/[^/]+\/open$/.test(p)) return json(res, 200, { ok: true });
         if (pm && m === 'DELETE') { st.paired = st.paired.filter((q) => q.id !== decodeURIComponent(pm[1])); return json(res, 200, { ok: true }); }
-        if (p === '/api/pair/code' && m === 'POST') return json(res, 200, { code: 'K7Q2M9XD', display: 'K7Q2-M9XD', expiresAt: new Date(Date.now() + 300000).toISOString(), qr: '' });
+        if (p === '/api/pair/code' && m === 'POST') {
+          if (!scene.ts && scene.home !== 'yes') return json(res, 503, { error: "Connect this PC to your home Wi-Fi first, and say yes when Orbit asks if it's your home network. Or use Tailscale to pair from anywhere." });
+          return json(res, 200, { code: 'K7Q2M9XD', display: 'K7Q2-M9XD', expiresAt: new Date(Date.now() + 300000).toISOString(), qr: MOCK_QR,
+            ...(scene.ts ? { host: '100.64.100.16', dns: 'desk.tail0000aa.ts.net' } : {}), ...(scene.home === 'yes' ? { lanCode: 'K7Q2-M9XD-4HPA-W8RT' } : {}) });
+        }
         if (p === '/api/pair/agents') return json(res, 200, { agents: [] });
         if (p === '/api/connections/lan/allow') { st.config.lanPrompt = false; publish('config', { labs: st.config.labs, modules: st.config.modules }); return json(res, 200, { ok: true }); }
-        if (p === '/api/connections') return json(res, 200, { tailscale: { active: true, ip: '100.64.100.16' }, lan: { active: false } });
+        if (p === '/api/connections') return json(res, 200, connections());
+        if (p === '/api/mock/scene' && m === 'POST') { // screenshots (demo.ts scene); unpair: the Galaxy S24 can be "scanned" again
+          const { unpair, ...rest } = b as Record<string, unknown>;
+          if (unpair) { st.paired = st.paired.filter((x) => x.id !== 'android-77a0c4e19b2d3f58'); st.devices = st.devices.filter((x) => x.id !== 'android-77a0c4e19b2d3f58'); pubDevices(); }
+          Object.assign(scene, rest);
+          return json(res, 200, scene);
+        }
         if (p === '/api/update/state') return json(res, 200, { state: 'idle', enabled: true, checkedAt: new Date(Date.now() - 3600e3).toISOString() });
         if (p === '/api/action' || /^\/api\/devices\/[^/]+\/action$/.test(p)) {
           const id = p === '/api/action' ? st.selfId : decodeURIComponent(p.split('/')[3]);

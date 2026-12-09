@@ -174,7 +174,7 @@ private fun OrbitRoot(vm: MainViewModel) {
     var onboardingPerms by rememberSaveable { mutableStateOf(false) }
     // The guide opened by itself after an update: the last version seen before it ("" = never recorded).
     var guideSince by rememberSaveable { mutableStateOf<String?>(null) }
-    var practice by rememberSaveable { mutableStateOf(false) } // Practice.kt, from Quick start
+    var practice by rememberSaveable { mutableStateOf(false) } // Learn Orbit (Practice.kt), from Quick start or setup
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val radial = remember { RadialState() }
     // Home's scroll position and opening motion (HomeMemory): here, outside the screen transition, so Back from a device
@@ -350,7 +350,9 @@ private fun OrbitRoot(vm: MainViewModel) {
     val s = settings
     if (s != null && !s.onboardingDone) {
         Box(Modifier.fillMaxSize().background(c.bg)) {
-            OnboardingScreen(vm, state, s, onScan = scan, onCode = { addMode = AddMode.Address }, onPermissions = { onboardingPerms = true }) { vm.setOnboarding(true) }
+            // Learn Orbit starts right from setup: setup is done, the drill opens over Home (HOMEFIRST).
+            OnboardingScreen(vm, state, s, onScan = scan, onCode = { addMode = AddMode.Code },
+                onLearn = { vm.setOnboarding(true); practice = true }) { vm.setOnboarding(true) }
             ToastHost(toast, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
         }
     } else SharedTransitionLayout(Modifier.fillMaxSize().background(c.bg)) {
@@ -452,7 +454,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                                 palette = { paletteOpen = true },
                                 settings = { route = SETTINGS },
                                 scan = scan,
-                                address = { addMode = AddMode.Address },
+                                address = { addMode = AddMode.Code },
                                 connections = { route = SETTINGS; settingsFocus = "connections" },
                                 refresh = vm::retryConnection,
                                 cancelPending = { d -> run(d, Actions.CANCEL) },
@@ -539,7 +541,7 @@ private fun OrbitRoot(vm: MainViewModel) {
         if (old == null) ConfirmDialog(
             "Pair with ${p.name} (${p.address})?", "Pair",
             onConfirm = { addMode = null; vm.confirmPair(pp) }, onDismiss = vm::cancelPair,
-            text = "Only pair if this is your PC and you just opened “Pair a device” on it. ${p.name} will be able to " +
+            text = "Only pair if this is your PC and you just opened “Add a phone” on it. ${p.name} will be able to " +
                 "send this phone messages, files and requests." + if (p.overLan) " Pairing over your home network (key checked)." else "",
             danger = false, secure = true,
         ) else ConfirmDialog(
@@ -548,7 +550,7 @@ private fun OrbitRoot(vm: MainViewModel) {
             text = "This phone is already paired with ${old.name}. Replacing swaps its saved pairing and key for the ones in this code.\n\n" +
                 "Now: " + pairingLine(old.host, old.links.lanIps, old.links.pin) + "\n" +
                 "New: " + pairingLine(p.host.ifEmpty { old.host }, p.lanIps.ifEmpty { old.links.lanIps }, p.pin ?: old.links.pin) + "\n\n" +
-                "Only continue if you just opened “Pair a device” on that PC.",
+                "Only continue if you just opened “Add a phone” on that PC.",
             secure = true,
         )
     }

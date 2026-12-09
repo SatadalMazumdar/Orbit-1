@@ -176,7 +176,10 @@ fun SettingsScreen(
                             FeatureTop(feature, k, f?.line, featureOn) { setFeature(feature, it) }
                         }
                         if (featureOn) {
-                            CategoryPage(k.id, vm, state, settings, onShowSsid, onScan, onAdd, onRunSetup, onPermissions) { dialog = it }
+                            CategoryPage(k.id, vm, state, settings, onShowSsid, onScan, onAdd, onRunSetup, onPermissions) {
+                                // "Needs Tailscale" lines link to Connections' Away from home row (HOMEFIRST).
+                                if (it == GO_AWAY) open(SettingsCats.CONN, "Away from home") else dialog = it
+                            }
                             if (feature != null && !anything && SettingsBlocks.of(k.id).isEmpty()) FeatureNote(FeatureText.NOTHING_TO_SET)
                         } else FeatureNote(FeatureText.TURN_ON)
                         Spacer(Modifier.navigationBarsPadding())
@@ -468,7 +471,7 @@ private fun BlockView(
                     GhostButton("Add device", onAdd, Modifier.weight(1f), icon = R.drawable.ic_plus)
                 }
             }
-            PhoneLinkSection(vm, state, onScan) // PHONE-LINK 2–4
+            PhoneLinkSection(vm, state, onScan) { dialog(GO_AWAY) } // PHONE-LINK 2–4
             if (state.hiddenDevices.isNotEmpty()) {
                 SectionLabel("Hidden devices")
                 Panel {
@@ -538,7 +541,7 @@ private fun BlockView(
                 SettingRow("Tour and what's new", "This version's news, a short tour and Quick start", { dialog("guide") }, icon = R.drawable.tour_sparkles)
                 Divider()
                 // Practice.kt: a few real things to try, each one put back after. An action, not a setting: not indexed.
-                SettingRow("Practice", "Get to know Orbit: a few real things to try, each one put back after", { dialog("practice") },
+                SettingRow("Learn Orbit", "A few real things to try, each one put back after", { dialog("practice") },
                     icon = R.drawable.tour_list_checks)
                 Divider()
                 SettingRow("All release notes", "Every version's changes", { dialog("whatsnew") }, icon = R.drawable.ic_orbit)
@@ -547,7 +550,7 @@ private fun BlockView(
                 Divider()
                 SettingRow("Privacy", "What Orbit keeps, where, and what leaves your devices", { openPrivacy(context) }, icon = R.drawable.tour_shield)
                 Divider()
-                SettingRow("Run setup again", "Go through welcome and pairing again", onRunSetup, icon = R.drawable.ic_restart)
+                SettingRow("Run setup again", "Connect to your PC and allow what you'll use, again", onRunSetup, icon = R.drawable.ic_restart)
             }
         }
     }
@@ -618,3 +621,6 @@ fun rememberModuleSetter(vm: MainViewModel, id: String, title: String): (Boolean
     }
     return set
 }
+
+/** A `dialog` value that opens Settings → Connections at "Away from home" instead of a dialog. */
+const val GO_AWAY = "go:away"

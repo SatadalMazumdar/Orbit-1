@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 
-/// Pairing: scan the PC's QR code in Orbit, or type the PC's Tailscale address and the code from its *Pair a device*
-/// screen.
+/// Pairing: scan the PC's QR code in Orbit (works on the home network, no Tailscale), or, for a PC that isn't on
+/// this Wi-Fi, type its Tailscale address and the code from its *Add a phone* screen. (No typed code over the home
+/// network: finding the PC on the Wi-Fi needs UDP broadcast, which iOS allows only with Apple's multicast entitlement.)
 struct PairView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -20,7 +21,7 @@ struct PairView: View {
                         Label("Scan the QR code", systemImage: "qrcode.viewfinder")
                     }
                 } footer: {
-                    Text("Quickest: in Orbit on the PC, open **Pair a device** and scan its QR code here or with this iPhone's Camera. Or type what the PC shows:")
+                    Text("On your PC, open Orbit, then **Add a phone**, and scan its code here or with this iPhone's Camera, on the same Wi-Fi. No account needed.")
                 }
                 Section {
                     TextField("Tailscale address or name", text: $host)
@@ -31,7 +32,7 @@ struct PairView: View {
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                 } header: {
-                    Text("PC")
+                    Text("Or, away from home: a Tailscale address")
                 } footer: {
                     Text("The PC's address (100.x.y.z) or name is in the Tailscale app on this iPhone, under the PC.")
                 }
@@ -50,7 +51,7 @@ struct PairView: View {
                     .disabled(working || host.isEmpty || code.isEmpty)
                 }
             }
-            .navigationTitle("Pair a PC")
+            .navigationTitle("Connect to your PC")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

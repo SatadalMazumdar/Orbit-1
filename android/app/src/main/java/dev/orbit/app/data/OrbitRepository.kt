@@ -20,6 +20,8 @@ import dev.orbit.app.tel.CallActions
 import dev.orbit.app.tel.CallSurface
 import dev.orbit.app.tel.RemoteCalls
 import dev.orbit.app.tel.Tel
+import dev.orbit.shared.Away
+import dev.orbit.shared.LanPairCode
 import dev.orbit.shared.PhoneScope
 import dev.orbit.app.widget.Widgets
 import dev.orbit.shared.Accessory
@@ -626,7 +628,8 @@ class OrbitRepository private constructor(private val app: Context) {
         val known = syncs.map { r ->
             Device(id = r.agent.id, name = r.agent.name, kind = "pc", source = "agent", agent = true, online = false,
                 host = r.agent.host.ifBlank { null }, port = r.agent.port,
-                note = r.error?.takeIf { !r.networkError })
+                // HOMEFIRST: unreachable without Tailscale while away: "Not at home", with what would reach it.
+                note = if (r.error == Away.NOT_HOME) Away.NOT_HOME_NOTE else r.error?.takeIf { !r.networkError })
         }
         val extras = extrasJob.await().map { (x, online) ->
             Device(id = x.id, name = x.name, kind = x.kind, source = "manual", online = online, host = x.host,
@@ -1145,6 +1148,21 @@ class OrbitRepository private constructor(private val app: Context) {
     }
 
     // --- pairing & agents ---
+
+    /**
+     * Typed-code pairing on the home network (HOMEFIRST, [LanPairCode]): finds the PC whose key gives the typed 16-character
+     * code's check among the Wi-Fi's discovery answers, for the confirm dialog. Nothing is sent to any PC here: the code
+     * goes out only after the user confirmed, over TLS pinned to that PC's key ([pair]).
+     */
+    suspend fun findByCode(typed: String): Pair<PairInfo?, String?> {
+        val t = LanPairCode.parse(typed) ?: return null to "Type all 16 characters your PC shows"
+        val answers = links.discoverAll() ?: return null to "Connect this phone to your home Wi-Fi first"
+        return when (val f = LanPairCode.pick(answers, t)) {
+            is LanPairCode.Found.One -> LanPairCode.info(f.answer, t) to null
+            LanPairCode.Found.Several -> null to "Two PCs answered this code. Scan the QR code instead"
+            LanPairCode.Found.None -> null to "No PC with this code on this Wi-Fi. Check that the PC is on the same Wi-Fi and its code is still shown"
+        }
+    }
 
     /**
      * Manual pairing, step 1: pings [host] (a Tailscale IP, or a MagicDNS name resolving only into the tailnet) for

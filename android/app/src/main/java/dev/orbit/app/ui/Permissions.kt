@@ -540,7 +540,7 @@ internal fun PrivacyCard(onDetails: () -> Unit) {
 }
 
 internal const val PRIVACY_LINE =
-    "Your data stays on your own devices, inside your Tailscale network or home Wi-Fi (or over Bluetooth between them). " +
+    "Your data stays on your own devices: on your home Wi-Fi, over Tailscale if you add it for away from home, or over Bluetooth between them. " +
         "Nothing is sent to us or shared with anyone else."
 internal const val PRIVACY_EXCEPTIONS =
     "The exceptions: this phone's location comes from Android's location service (Google's, on phones with Google services), " +
@@ -551,11 +551,11 @@ internal const val PRIVACY_EXCEPTIONS =
 internal val LEAVES: List<Triple<Int, String, String>> = listOf(
     Triple(R.drawable.ic_pc, "Your own devices",
         "Notifications, texts, calls, files, clipboard, battery and (if you allow it) location go only to the PCs and " +
-            "phones you paired: over Tailscale (encrypted by WireGuard), your home Wi-Fi (TLS with a key pinned at " +
-            "pairing) or Bluetooth between them. On your home Wi-Fi, Orbit announces itself so your devices find each other. " +
+            "phones you paired: over your home Wi-Fi (TLS with a key pinned at pairing), Tailscale if you use it away " +
+            "from home (encrypted by WireGuard) or Bluetooth between them. On your home Wi-Fi, Orbit announces itself so your devices find each other. " +
             "Orbit has no servers, no analytics, no ads and no tracking."),
-    Triple(R.drawable.ic_globe, "Tailscale",
-        "Tailscale's service connects your devices and relays traffic it can't send directly. That traffic stays " +
+    Triple(R.drawable.ic_globe, "Tailscale (optional)",
+        "Only if you add it for away from home: Tailscale's service connects your devices and relays traffic it can't send directly. That traffic stays " +
             "end-to-end encrypted: Tailscale can't read it. Tailscale's own privacy policy applies to your account."),
     Triple(R.drawable.ic_map_pin, "Location",
         "Locate and left-behind alerts ask Android for this phone's location. On phones with Google services, Android's " +

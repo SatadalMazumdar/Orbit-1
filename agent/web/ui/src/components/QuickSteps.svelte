@@ -87,7 +87,7 @@
   <!-- the practice drill (Drill.svelte): a guided run that does each thing for real, then puts it back -->
   <button type="button" class="practice press" onclick={openDrill}>
     <span class="mark" aria-hidden="true"><Icon name="play" size={16} /></span>
-    <span class="grow"><b>Practice</b><small>A few minutes, one step at a time. Each step does something real, then puts it back.</small></span>
+    <span class="grow"><b>Learn Orbit</b><small>A few minutes, one step at a time. Each step does something real, then puts it back.</small></span>
     <Icon name="arrow_right" size={16} />
   </button>
 </div>
