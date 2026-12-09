@@ -411,6 +411,13 @@ Details: [NOTES.md](NOTES.md).
   What it understood is the top row; Enter runs it. Offline, on the PC. With Ask Claude on, text it doesn't understand
   can go to Claude (*Ask Claude: …*; the answer shows on the island) [PC]
 - Onboarding and setup checks (Tailscale, firewall, permissions); What's new; keyboard shortcuts [PC/Phone]
+- Settings in two views, **Simple** and **Advanced**, switched at the top and remembered on each PC (not synced). Simple,
+  the first view, shows about 35 rows: who this PC is and how it looks, privacy mode and pause, lock, permissions,
+  pairing and paired devices, each big feature on or off with the choice it needs, quiet hours, the island's look and
+  place, the vault folder, connecting and pausing AI agents, voice, dictation and meeting recording, updates and the
+  tour. Advanced shows everything. Search always finds every setting and marks the ones in Advanced; a search result,
+  a link or "N more in Advanced" opens Advanced for that visit, and errors and warnings show in Simple too. The
+  `simple` flag in the settings index (`agent/web/ui/src/lib/settings.ts`) decides each row [PC]
 - Android: every permission on first run's first page (and Settings → Permissions) with Allow all, each optional, under the privacy line (what leaves the phone: docs/TRANSPARENCY.md); no tab asks by itself later [Phone]
 - Theme System / Dark / Light and an accent colour; reduced motion [All]
 - App lock: PIN, Windows Hello or Touch ID on PCs; fingerprint / face / PIN on the phone [PC/Phone]

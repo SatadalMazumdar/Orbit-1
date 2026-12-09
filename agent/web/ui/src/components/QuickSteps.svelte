@@ -54,6 +54,7 @@
     <div class="ht">
       <p class="count"><b>{done}</b> of {steps.length} done</p>
       <p class="muted">{all ? 'You’re all set. Everything’s in orbit.' : 'Each one opens the right place. Come back any time: Settings → About.'}</p>
+      <p class="muted">Settings shows the essentials. Advanced, at its top, has everything else.</p>
     </div>
   </section>
 

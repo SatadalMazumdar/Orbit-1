@@ -471,7 +471,7 @@
           <option value="wsl">In WSL</option>
         </select>
         {#if whereErr}<small class="err" role="alert">{whereErr}</small>{/if}
-        {#if v.claude.where === 'wsl' && v.claude.wsl?.notes}<small>{v.claude.wsl.notes} Meeting notes are still written.</small>{/if}</span></div>
+        {#if v.claude.where === 'wsl' && v.claude.wsl?.notes}<small data-attention>{v.claude.wsl.notes} Meeting notes are still written.</small>{/if}</span></div>
       {#if place.distro === 'text'}
         <div class="row" id="s-voice-claude-distro"><Icon name="server" /><span class="grow">Distribution<small>{v.claude.wsl?.distros[0]}</small></span></div>
       {:else if place.distro === 'select'}

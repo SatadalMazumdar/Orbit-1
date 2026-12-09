@@ -5,6 +5,7 @@
   // (ui.sheetArg) open a category, or a row inside one, and highlight it.
   // Worded for the host (host.ts): "This Mac", Touch ID, Open at Login. Categories go by what people come to do
   // (lib/settings.ts GROUPS); AI agents (AgentSettings) and Notes (NotesSettings) are their own categories.
+  // Simple and Advanced (lib/simpleview.ts): the header's switch; Simple hides the rows the index doesn't flag simple.
   import { onMount, tick, untrack } from 'svelte';
   import { fade, slide } from 'svelte/transition';
   import HoldButton from './HoldButton.svelte';
@@ -43,6 +44,9 @@
   import { MAX_POPUP_APPS, popupsOf, type Popups } from '../lib/popups'; // PROTOCOL 33
   import LauncherOpens from './LauncherOpens.svelte'; // the shortcut opens voice (PROTOCOL 49.20)
   import { MAX_ALLOW_APPS, filterApps, focusPrefsOf, meetingOf, normFocusApps, type FocusApp, type FocusPrefs } from '../lib/timers'; // --- meeting reminders + focus (PROTOCOL 25) ---
+  import { HIDE, VIEW_PREF, applyView, inAdvanced, landsInAdvanced, simpleAnchors, simpleCat, viewOf, type SettingsView } from '../lib/simpleview';
+  import { pref, setPref } from '../lib/prefs';
+  import { xs } from '../lib/extensions.svelte';
 
   let cfg = $state<Config | null>(null), cfgErr = $state('');
   let conn = $state<any>(null), hidden = $state<Device[] | null>(null), shell = $state<any>(null);
@@ -294,11 +298,60 @@
   const found = $derived(searchSettings(q, items));
   const scroller = () => root?.closest<HTMLElement>('.body');
 
+  // ---- Simple and Advanced (lib/simpleview.ts). pick is remembered on this device; visit is Advanced for this visit
+  // only (a search result, a deep link or "N more in Advanced" that Simple hides), until Settings closes. ----
+  let pick = $state<SettingsView>(viewOf(pref(VIEW_PREF, 'simple')));
+  let visit = $state(false), more = $state(0);
+  const simple = $derived(!visit && pick === 'simple');
+  const simpleSet = $derived(simpleAnchors(items));
+  const indexed = $derived(new Set(items.map((i) => i.anchor || '')));
+  // a category with nothing Simple is still listed in Simple while it needs attention
+  const needs = (id: string) => (id === 'conn' && !!(conn?.lan?.prompt || live.config.lanPrompt)) || (id === 'extensions' && xs.pending.length > 0);
+  const listed = (id: string) => !simple || simpleCat(id, items) || needs(id) || id === cat;
+  // applyNow marks the open category's rows for the view; Simple's "N more in Advanced" counts the index's rows it hid
+  function applyNow() {
+    const pb = pane?.querySelector<HTMLElement>('.pb');
+    if (!pb) return;
+    more = [...applyView(pb, simple ? simpleSet : null).hidden].filter((a) => indexed.has(a)).length;
+  }
+  $effect(() => { if (pane) applyNow(); }); // again when the view changes
+  // rows come and go with their settings (a switch shows its details, an error appears): mark them before they paint
+  $effect(() => {
+    if (!pane) return;
+    const mo = new MutationObserver(applyNow);
+    mo.observe(pane, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'role', 'data-attention'] });
+    return () => mo.disconnect();
+  });
+  // place: the rows at the top of the window now; the function it returns puts the first that still shows back where
+  // it was, so switching views keeps your place
+  function place(): () => void {
+    const sc = scroller(), pb = pane?.querySelector<HTMLElement>('.pb');
+    if (!sc || !pb) return () => {};
+    const top = sc.getBoundingClientRect().top;
+    const at = [...pb.querySelectorAll<HTMLElement>('.row, .label')].filter((e) => e.offsetParent && e.getBoundingClientRect().bottom > top)
+      .map((e) => [e, e.getBoundingClientRect().top - top] as const).sort((a, b) => Number(a[1] < -1) - Number(b[1] < -1)); // whole rows first
+    return () => {
+      const hit = at.find(([e]) => e.isConnected && !e.closest(`[${HIDE}]`));
+      if (hit) sc.scrollTop += hit[0].getBoundingClientRect().top - top - hit[1];
+    };
+  }
+  async function setView(v: SettingsView, once = false) {
+    const keep = place();
+    if (once) visit = true;
+    else { visit = false; pick = v; setPref(VIEW_PREF, v); }
+    await tick();
+    applyNow();
+    keep();
+  }
+
   function go(id: string, anchor = '') {
     const from = cat;
+    if (simple && landsInAdvanced(anchor || id, items)) visit = true;
     cat = id;
-    tick().then(() => {
+    tick().then(async () => {
+      applyNow();
       const el = anchor && anchor !== id ? document.getElementById(`s-${anchor}`) : null;
+      if (el?.closest(`[${HIDE}]`)) { visit = true; await tick(); applyNow(); } // a row Simple hides that the index can't name (an alias)
       if (el) { reveal(el); return; }
       scroller()?.scrollTo({ top: 0 });
       if (!id && from) root?.querySelector<HTMLElement>(`[data-cat="${from}"]`)?.focus({ preventScroll: true }); // back to the list
@@ -357,6 +410,7 @@
     untrack(() => {
       const c = catOf(to, items);
       if (!c) return;
+      if (simple && landsInAdvanced(to, items)) visit = true; // a link to a row Simple hides opens Advanced for this visit
       cat = c;
       if (to !== c) setTimeout(() => go(c, to), 120); // after the sheet slides in
     });
@@ -377,7 +431,15 @@
   <button type="button" class="switch" role="switch" aria-checked={on} aria-label={label} {disabled} onclick={() => onchange(!on)}></button>
 {/snippet}
 
-<Sheet title={!wide && cur ? cur.label : 'Settings'} onback={!wide && cur ? () => go('') : undefined} wide={wide}>
+{#snippet viewSwitch()}
+  <div class="seg" role="radiogroup" aria-label="Settings view">
+    {#each [['simple', 'Simple'], ['advanced', 'Advanced']] as const as [k, l] (k)}
+      <button type="button" role="radio" aria-checked={simple === (k === 'simple')} onclick={() => setView(k)}>{l}</button>
+    {/each}
+  </div>
+{/snippet}
+
+<Sheet title={!wide && cur ? cur.label : 'Settings'} onback={!wide && cur ? () => go('') : undefined} wide={wide} tools={viewSwitch}>
   <div class="st" class:wide bind:this={root}>
     {#if wide || !cur}
       <nav class="nav" aria-label="Settings">
@@ -392,20 +454,22 @@
           {:else}
             <div class="nl" role="group" aria-label="Matching settings">
               {#each found as h (h.cat.id)}
-                {@render navItem(h.cat.id, h.cat.label, h.cat.icon)}
+                {@render navItem(h.cat.id, h.cat.label, h.cat.icon, simple && !simpleCat(h.cat.id, items))}
                 {#each h.items as it, i (i)}
-                  <button type="button" class="ni sub press" onclick={() => go(it.cat, it.anchor || '')}><span class="grow">{it.label}</span></button>
+                  <button type="button" class="ni sub press" onclick={() => go(it.cat, it.anchor || '')}><span class="grow">{it.label}</span>{#if simple && inAdvanced(it, items)}<small class="adv">Advanced</small>{/if}</button>
                 {/each}
               {/each}
             </div>
           {/if}
         {:else}
           {#each GROUPS as g (g.id)}
-            {@const cs = CATS.filter((c) => c.group === g.id)}
+            {@const cs = CATS.filter((c) => c.group === g.id && listed(c.id))}
+            {#if cs.length}<!-- Simple lists only categories with a Simple row, without the "Advanced" heading -->
             <div class="ng" class:end={g.id === 'end'}>
-              {#if g.label}<h3 class="label">{g.label}</h3>{/if}
+              {#if g.label && !(simple && g.id === 'advanced')}<h3 class="label">{g.label}</h3>{/if}
               <div class="nl">{#each cs as c (c.id)}{@render navItem(c.id, c.label, c.icon)}{/each}</div>
             </div>
+            {/if}
           {/each}
         {/if}
       </nav>
@@ -446,15 +510,17 @@
             {/if}
           </div>
         {/key}
+        {#if simple && more}<button type="button" class="in-adv press" onclick={() => setView('advanced', true)}>{more} more in Advanced</button>{/if}
       </section>
     {/if}
   </div>
 </Sheet>
 
-{#snippet navItem(id: string, label: string, icon: string)}
+{#snippet navItem(id: string, label: string, icon: string, adv = false)}
   {@const v = wide ? '' : navVal(id)}
   <button type="button" class="ni press" data-cat={id} aria-current={shown === id ? 'page' : undefined} onclick={() => go(id)}>
     <Icon name={icon} size={wide ? 16 : 18} /><span class="grow">{label}</span>
+    {#if adv}<small class="adv">Advanced</small>{:else if simple && !simpleCat(id, items) && needs(id)}<span class="dot" role="img" aria-label="Needs your attention"></span>{/if}
     {#if !wide}{#if v}<small>{v}</small>{/if}<Icon name="chevron_right" size={16} />{/if}
   </button>
 {/snippet}
@@ -1060,6 +1126,14 @@
   .pb > .label.first, .pb > .label:first-child { padding-top: 2px; }
   .lead { padding: 0 4px 4px; }
   .pb :global(.flash) { animation: flash 1.6s ease-out; }
+  /* Simple (lib/simpleview.ts): hidden rows take no room; the first row showing draws no divider above itself */
+  .pb :global([data-adv]) { display: none !important; }
+  .pb :global(.group > [data-first]) { border-top: 0; }
+  .pb :global(.label[data-first]) { padding-top: 2px; }
+  .in-adv { display: block; margin-top: 4px; padding: 8px 4px; font-size: var(--fs-meta); color: var(--muted); }
+  .in-adv:hover { color: var(--text); }
+  .ni .adv { margin-left: auto; font-size: 11px; color: var(--faint); }
+  .ni .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
   @keyframes flash { from { background-color: color-mix(in srgb, var(--live) 18%, var(--surface)); } }
   .row b { font-weight: 500; display: block; }
   .row :global(.icon) { color: var(--muted); }

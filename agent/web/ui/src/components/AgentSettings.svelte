@@ -62,7 +62,7 @@
     <small>Add Orbit’s MCP server to Claude Code, Codex or another agent: <span class="mono">claude mcp add orbit -- Orbit mcp</span></small>
     <small>The agent can then use your notes and databases, ask you questions, show alerts, leave reports and call you.</small>
     <small>Orbit asks you to allow it the first time.</small></span></div>
-  <div class="row" id="s-n-link"><Icon name="lock" /><span class="grow">Orbit MCP connection<small>{agentLink.v.pending ? 'An agent on this computer wants to use Orbit: notifications, island cards, questions, calls and your notes.' : agentLink.v.connected ? `Connected${agentLink.v.addedAt ? ` since ${new Date(agentLink.v.addedAt).toLocaleDateString()}` : ''}. Revoking access cuts off every agent until you allow it again.` : 'Not connected. Orbit asks you when an agent first connects.'}</small></span>
+  <div class="row" id="s-n-link" data-attention={agentLink.v.pending ? true : undefined}><Icon name="lock" /><span class="grow">Orbit MCP connection<small>{agentLink.v.pending ? 'An agent on this computer wants to use Orbit: notifications, island cards, questions, calls and your notes.' : agentLink.v.connected ? `Connected${agentLink.v.addedAt ? ` since ${new Date(agentLink.v.addedAt).toLocaleDateString()}` : ''}. Revoking access cuts off every agent until you allow it again.` : 'Not connected. Orbit asks you when an agent first connects.'}</small></span>
     {#if agentLink.v.pending}
       {@const rq = agentLink.v.pending.request}
       <button type="button" class="btn sm press" disabled={linkBusy} onclick={() => linkDo(() => answerAgentLink(rq, false), 'Orbit MCP denied')}>Deny</button>

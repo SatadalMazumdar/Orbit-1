@@ -174,6 +174,7 @@
         </div>
         <h1>{sum.remaining.length ? `${sum.ready} of ${sum.total} ready` : paired ? `${paired} is in orbit` : 'You’re set'}</h1>
         <p class="muted">{sum.remaining.length ? 'Orbit works now; these can be fixed any time from here or Settings.' : `Press ${host.mod} K or type to run anything (“lock laptop”, “sleep desk in 30”).`}</p>
+        <p class="muted">Settings shows the essentials. Advanced, at its top, has everything else.</p>
         {#if sum.remaining.length}
           <div class="card list">
             {#each sum.remaining as c (c.id)}

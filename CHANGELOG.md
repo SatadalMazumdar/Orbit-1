@@ -7,12 +7,14 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Added
 
-- **Settings: Simple and Advanced (Android, iPhone).** Settings opens in **Simple**: the 22 settings someone
-  needs first on Android (name, look, pairing, each feature's switch, updates, the tour). **Advanced** is
-  everything, as before. One switch at the top, remembered on that phone. Search still finds every setting and
-  says when one is in Advanced; a section in Simple ends with “N more in Advanced”; anything that needs your
+- **Settings: Simple and Advanced, on every device.** Settings opens in **Simple**: the settings someone needs
+  in their first week (name, look, pairing, each feature's switch, privacy mode, updates, the tour): 38 of 153 on
+  the PC and the Mac, 22 of 62 on Android. **Advanced** is everything, as before. One switch at the top,
+  remembered on that device. Search still finds every setting and says when one is in Advanced; opening it, a
+  link to it or “N more in Advanced” at a section's end shows Advanced for that visit; anything that needs your
   attention shows in both. On iPhone, Simple leaves out Home network, the Orbit ID and the list of what iPhone
-  can't do. Hiding a setting never changes it.
+  can't do. Hiding a setting never changes it. Search also finds about 25 dictation and Ask Claude settings it
+  didn't list before.
 - **Plain sentences in Quick search and voice.** Type (Alt+Space) or say “set a timer for 25 minutes”, “lock my
   laptop”, “put the desk to sleep in half an hour” or “ring my phone”: Orbit shows what it understood as the top row
   before you press Enter. It works offline and only for what Quick search and voice commands already do; text it
