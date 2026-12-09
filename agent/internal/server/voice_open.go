@@ -88,6 +88,7 @@ func (s *Server) voiceTargets() []voice.Target {
 		n := strings.ToLower(sc.Name)
 		out = append(out, voice.Target{ID: "scene|" + sc.ID, Label: "Shortcut: " + sc.Name, Phrases: []string{n, "run " + n}})
 	}
+	out = append(out, s.xtVoiceTargets()...) // extensions' commands (docs/EXTENSIONS.md)
 	// the user's own phrases point at targets above: add them as more ways of saying those
 	for _, cu := range c.Voice.Custom {
 		if i := slices.IndexFunc(out, func(t voice.Target) bool { return t.ID == cu.Target }); i >= 0 {
@@ -108,6 +109,9 @@ func title(s string) string {
 func (s *Server) voiceRunTarget(id string) (string, error) {
 	if s.paused() {
 		return "", errors.New("Orbit is paused")
+	}
+	if text, mine, err := s.xtVoiceRun(id); mine { // an extension's command
+		return text, err
 	}
 	f := strings.Split(id, "|")
 	switch {

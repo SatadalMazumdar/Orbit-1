@@ -66,9 +66,21 @@ What changed in each Orbit release. The same highlights show in the apps under *
   Rings, Cards), then drag sections into your order, switch off what you don't need, choose each one's style and an
   accent colour: the layout icon on Home, or Settings → Appearance → Home look. Android was checked on an emulator;
   the iPhone version has not been seen running yet.
+- **Dictation (Windows, off by default).** Hold a shortcut (Ctrl + Win suggested) or press one to start and stop
+  (Ctrl + Space suggested), speak, and the words are typed into the app you're in: Settings → Voice → Dictation.
+  It's offline, uses the speech model and languages of voice commands, and works with voice commands off. Filler
+  sounds are dropped, nothing said runs as a command, and where it can't type the island shows the text with
+  **Copy**. Nothing leaves the PC. Not yet tried with real keys and a real microphone.
+- **Extensions are back, kept slim.** Any program on your PC can ask to connect; once you allow it in
+  Settings → Extensions it can show island cards (now with a progress bar, up to 3 buttons, at most 3 cards),
+  send notifications, add commands to the launcher and the palette (voice finds them too), and hear what you click.
+  Orbit runs no extension programs, and extensions only reach Orbit from this PC. Build one in five minutes with
+  curl, Python or Node: docs/EXTENSIONS.md.
 
 ### Changed
 
+- Orbit MCP and extensions share `/api/x/v1` again; Orbit MCP works as before. Extensions saved by 4.2–4.7 load
+  again (process extensions, panels and the notes permissions don't come back).
 - The recording consent message shows for 3 seconds and goes; **Copy** stays on the recording's island controls.
   *Ask before recording* waits up to a minute.
 - Docs: agent settings are under Settings → AI agents, screen view under Settings → Screen sharing.

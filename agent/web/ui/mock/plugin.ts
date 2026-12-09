@@ -6,6 +6,7 @@ import type { Plugin } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { vaultMock } from './vault.ts'; // docs/NOTES.md 3
 import { agentMock } from './agentmsg.ts'; // docs/NOTES.md 6
+import { extMock } from './extensions.ts'; // docs/EXTENSIONS.md 6
 import { demo, setupMock, type Dev } from './demo.ts';
 import { readFileSync } from 'node:fs';
 
@@ -20,6 +21,7 @@ export function orbitMock(): Plugin {
   const pubDevices = () => publish('devices', devices());
   const vm = vaultMock(publish); // Orbit Notes (docs/NOTES.md 3)
   const am = agentMock(publish); // agent messages (docs/NOTES.md 6)
+  const xm = extMock(publish); // extensions (docs/EXTENSIONS.md 6)
   const setup = setupMock(st, () => pubDevices());
   const find = (id: string) => st.devices.find((d) => d.id === id);
   // camera viewers (PROTOCOL 29.3) per phone; camRec = one 20.6 record ("OV" · type · flags · u32 length · payload)
@@ -89,7 +91,7 @@ export function orbitMock(): Plugin {
         if (!p.startsWith('/api/')) return next();
         if (p === '/api/events') {
           res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
-          send(res, 'hello', { agentLink: am.link(), devices: devices().devices, self: st.selfId, calls: st.call ? [st.call] : [], config: { labs: st.config.labs, modules: st.config.modules, ...(st.config.lanPrompt ? { lanPrompt: true } : {}) }, now: new Date().toISOString() });
+          send(res, 'hello', { agentLink: am.link(), extensions: xm.state(), devices: devices().devices, self: st.selfId, calls: st.call ? [st.call] : [], config: { labs: st.config.labs, modules: st.config.modules, ...(st.config.lanPrompt ? { lanPrompt: true } : {}) }, now: new Date().toISOString() });
           subs.add(res);
           const ka = setInterval(() => res.write(': keep-alive\n\n'), 20000);
           req.on('close', () => { subs.delete(res); clearInterval(ka); });
@@ -99,6 +101,7 @@ export function orbitMock(): Plugin {
         const b = m === 'GET' || m === 'DELETE' ? {} : await body(req);
         if (await vm(p, m, url, b, req, res)) return; // Orbit Notes
         if (am(p, m, b, res)) return; // agent messages
+        if (xm.handle(p, m, b, req, res)) return; // EXTENSIONS 6
         { const r = await setup(p, m, b); if (r) return json(res, r[0], r[1]); } // first-run setup (docs/ONBOARDING.md)
         if (p === '/api/status') return json(res, 200, { id: st.selfId, name: 'Desk PC', version: '3.0.0-dev' });
         if (p === '/api/app/session') return json(res, 200, { ok: true, locked: false });

@@ -163,6 +163,7 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 func publicConfig(c config.Config) config.Config {
 	c.Lock.PinHash = ""
 	c.AgentLink = nil    // the AI agents' token hash; the dashboard reads GET /api/agentlink (docs/PROTOCOL.md 40)
+	c.Extensions = nil   // their token hashes; the dashboard reads GET /api/extensions (docs/EXTENSIONS.md 6)
 	c.RemoteAgents = nil // token hashes; the dashboard reads GET /api/agents/remote (PROTOCOL 46)
 	for i := range c.Devices {
 		c.Devices[i].TokenHash, c.Devices[i].OutToken = "", ""

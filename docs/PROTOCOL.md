@@ -2551,12 +2551,17 @@ PC's address and code. Mixed versions: a 5.0 PC never offers, so an older phone'
 older PC offering to a 5.0 phone finds nothing listening on that port (connection refused, or no answer within its
 4 s timeout) and shows its existing 502 `{"error":"Orbit isn't open on that phone"}`; nothing is paired.
 
-## 36. Extensions (v4.2, removed in 4.8)
+## 36. Extensions (v4.2, removed in 4.8, back slim after 4.8)
 
-Orbit has no extensions since 4.8: Orbit and Forge are separate apps. The dashboard API `/api/extensions`, the
-event stream `/api/x/v1/events`, panels, palette commands, `/api/x/v1/devices` and process extensions are gone (404).
-`/api/x/v1` stays for Orbit's own MCP server only (40). A config.json written by 4.2–4.7 still loads: `extensions` is
-dropped on the first load, and an enabled `orbit-mcp` entry becomes `agentLink` (agents stay allowed).
+Any program on this PC can connect as an extension: after the person allows it, it shows island cards (with an
+optional progress bar), sends notifications, adds launcher and palette commands, and hears the clicks. The whole
+reference is [docs/EXTENSIONS.md](EXTENSIONS.md): the manifest, the permissions `notify`, `broadcast`, `island`,
+`commands` and `devices`, the connect flow, `/api/x/v1/me`, `/notify`, `/island/{card}`, `/commands`, `/devices`,
+`/events`, and the dashboard API `/api/extensions`. Extensions share `/api/x/v1` with Orbit's MCP server (40): a
+connect body with an `id` other than `orbit-mcp` is an extension's, and a token is routed by which store holds it.
+Still gone since 4.8: process extensions (a manifest with `run` → 400), the Home panel, and the `notes` and
+`notes_write` permissions. A config.json written by 4.2–4.7 still loads: an enabled `orbit-mcp` entry becomes
+`agentLink` (agents stay allowed), `service` entries load as extensions again, and `process` entries are dropped.
 
 ## 38. Orders on the island (v4.3)
 
@@ -2606,7 +2611,7 @@ an event with a link, marked busy, or a work meeting; never all-day events. `age
 ## 40. AI agents: Orbit's MCP server (v4.8)
 
 `Orbit mcp` (agent/cmd/orbit/mcp*.go) is an MCP server on stdin/stdout that AI agents on this computer start
-(Claude Code, Codex…). It is the only client of `/api/x/v1`; there are no third-party extensions.
+(Claude Code, Codex…). It shares `/api/x/v1` with extensions (36), each with its own tokens and checks.
 
 - **Finding Orbit**: `<ConfigDir>/endpoint.json` `{"url":"http://127.0.0.1:<port>","version":"…","pid":n}`, written at
   every start (not in demo mode) to `%APPDATA%\Orbit` (Windows), `~/Library/Application Support/Orbit` (macOS),
@@ -3702,7 +3707,7 @@ written.
 ### 49.2 Listening
 
 Config `voice` = `{enabled, mic, micName, aliases[], allowSleep, mid, off[], custom[], model, language, meeting{auto, autoOff, hotkeyOff,
-instructions, record, askOff, consent, keepDays}}` (`model`: 49.1; `language`: 49.15; `meeting`: 49.8 and 49.9, both switches on while unset,
+instructions, record, askOff, consent, keepDays}, dictation}` (`model`: 49.1; `language`: 49.15; `dictation`: 49.18; `meeting`: 49.8 and 49.9, both switches on while unset,
 `auto` ask, recording off). All of `voice` is off in a fresh config, and so are asking Claude, meetings and recording. `mic` is a WASAPI capture endpoint
 id (on a Mac a Core Audio device's, recorded through an Audio Queue) and is required to turn voice on: only that microphone is captured (16 kHz mono PCM16, `audio.StartCapture`). A
 missing microphone is retried every 5 s; Orbit never falls back to the default device, so earbuds or a headset that
@@ -4785,3 +4790,88 @@ file is read again after 15 s at most), the running process ends at the next que
 conversation may use (`[]` during a meeting and for a conversation without the web); the chat shows "Can use 12 MCP
 servers" under the box. The log says `voice: Claude's conversation started (MCP servers: N)` when the setting is on,
 never names or definitions.
+
+### 49.18 Dictation
+
+Hold a shortcut, speak, and the words are typed into the app that has the keyboard (Windows; not on a Mac yet). Settings
+→ Voice → Dictation. Config `voice.dictation` = `{on, hold, toggle}`, next to the other voice settings and like them a
+setting of this PC (not synced); `hold` and `toggle` are preset ids, `""` = none. All unset in a fresh or older config:
+off, no shortcut. Clean-up drops ids longer than 32 characters and the same id in both. It works with voice commands off;
+it uses `voice.mic`, `voice.model` and `voice.language` (49.1, 49.15).
+
+**Shortcuts** (`platform.DictKeys`, `agent/internal/platform/dictkeys*.go`): the same presets for both, `ctrl+win`
+"Ctrl+Win", `ctrl+space` "Ctrl+Space" and `ctrl+shift+win` "Ctrl+Shift+Win", none of Orbit's other shortcuts (23.4,
+49.10, 49.16). The dashboard offers "Use Ctrl+Win" under *Hold to dictate* and "Use Ctrl+Space" under *Hands-free*
+while that picker is off (`suggest`); they are never defaults. Both can't be the same preset, or one whose keys are all
+in the other's (Ctrl+Win and Ctrl+Shift+Win): `PUT` answers 400 "Hold to dictate already uses Ctrl+Win" or "Hold to
+dictate uses Ctrl+Win: Ctrl+Shift+Win would start both". How the keys are watched, only while `on` with a shortcut:
+
+- A preset with an ordinary key (Ctrl+Space): `RegisterHotKey` on the hotkey thread (ids 10 `hold`, 11 `toggle`),
+  then the shortcut's keys are read every 20 ms (`GetAsyncKeyState`) from the press until one is up. A taken one shows
+  "Ctrl+Space is used by another app" under its picker (`holdError` / `toggleError`) and stays unregistered.
+- A preset of modifier keys alone: its keys' state every 20 ms. It is pressed when all of them are down and no other
+  key (the keyboard's virtual keys 0x08–0xFE but its own, 0xE5, 0xE7 and 0xE8); the other keys are read only while all of
+  its keys are down. Held already when watching starts, or with another key, it counts only after one of its keys was
+  let go. With Win in it, the unassigned key 0xE8 is sent (down, up) at the press so letting go of Win opens no Start
+  menu. Orbit can't tell whether another app (Wispr Flow) watches the same keys: both act.
+- While a shortcut is down, another key going down is reported once.
+
+What a press does (`voice_dictate.go`):
+
+| Shortcut | Event | |
+|---|---|---|
+| Hold to dictate | down | listening starts |
+| | another key within 0.6 s of the press | stops, nothing typed (Win+Ctrl+D is Windows') |
+| | up | stops and types; within 0.3 s of the press nothing is typed |
+| Hands-free | down | listening starts; a second press stops and types |
+| | another key within 0.6 s of the press | stops, nothing typed |
+| Either | while the other one's dictation runs | nothing |
+
+A dictation ends at 5 minutes of audio as if released. A press does nothing but say why in red on the island when
+Dictation is off, Orbit is paused (48), in gaming mode, during voice training, without a microphone ("Choose a
+microphone in Settings → Voice first"), while the speech model downloads or when it isn't downloaded.
+
+**Listening.** From the press: while the voice commands' listener runs, its audio (no second capture); it then feeds
+its own loop nothing (`voice.Session.Reset` at the start), so nothing said is a command, an answer to "Did you mean…?"
+or a question for Claude, and a meeting keeps hearing the microphone as before. Otherwise the chosen microphone is
+opened until the stop. Audio captured while Orbit speaks aloud is quiet here. Orbit holding the microphone never counts
+as a call (49.8: Orbit itself is left out). The light model and the voice detector are taken from the listener, or
+loaded for the dictation and freed after; the chosen model is loaded the same way (49.1: a different one loaded already
+means the light model reads).
+
+**Reading** (`voice.Dictation`, `agent/internal/voice/dictate.go`). The voice detector cuts the audio into pieces at
+pauses (its 0.4 s of quiet and 0.2 s more) or at 20 s; each piece is read when it ends, while the person still speaks,
+and its audio is let go. The reading is the chosen model's (`voice.Session.Final`'s: the same waits; with Hindi and
+English chosen, `Question`'s, in both languages, 49.15), else, or when it fails or has no words, the light model's.
+While a piece goes on, its newest 8 s are read by the light model for the island, at most every (audio read) / 8. At
+the stop the rest is read and the text is tidied (`voice.Tidy`): bracketed noises (`[BLANK_AUDIO]`, `[Music]`, one or two
+words in parentheses such as `(music)`, `*laughs*`, `♪`) and stand-alone filler sounds (um, umm, uh, uhh, uhm, erm, hmm,
+hm, hmmm; a full stop or question mark on one goes to the word before) go; one space between words; the first letter a
+capital (scripts without capitals stay); a space after the last word; the model's punctuation and line breaks as they
+are; no word changed, no AI pass.
+
+**The island.** Card id `dictate`. Held: the mic pill (`style:"voice"`, `accent:"live"`), "Dictating" and then the
+newest words. Hands-free: `style:"answer"`, title "Dictating", the words (`tail`), buttons `stop` (**Stop**: types) and
+`cancel` (**Cancel**, or dismissing it: types nothing). Nothing heard: "Didn’t catch that" for 1.6 s. Typed: the card
+goes. No sound at any point.
+
+**Typing** (`platform.TypeText`, `dicttype_windows.go`). In batches of 64 characters, each only once no Shift, Ctrl, Alt
+or Win key is down (waited for up to 2 s), with `SendInput` `KEYEVENTF_UNICODE` (a line break as Enter), into the window
+in front then. Refused, and shown instead: Orbit's island in front; the input desktop isn't `Default` (the lock screen,
+a UAC prompt); the window in front runs elevated and Orbit doesn't (or Orbit may not query it); `SendInput` takes fewer
+events than given. The text left then shows for 30 s on a card titled "Couldn’t type it here" ("Can’t type into a window
+run as administrator", "Let go of the keys to type: copy it instead", "Click where the text should go, then dictate
+again") with **Copy** (this PC's clipboard, marked private: clipboard sync and its history skip it) and
+**Close**. Orbit never puts it on the clipboard by itself. Text reaches the app only after the stop.
+
+**Privacy.** Nothing leaves the PC. The sound is kept only until its piece is read; the text only until it's typed (or
+in the card's 30 s). Neither is logged or written to a file; the log has only why a shortcut couldn't be set up or why
+typing failed, never words.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/voice/dictation` | (local) `{supported, on, hold, toggle, keys:[{id, name}], suggest:{hold, toggle}, holdError?, toggleError?, mic, installed, installing, progress?, error?}`; `supported` false off Windows |
+| PUT | `/api/voice/dictation` | (local) `{on?, hold?, toggle?}` → the same; 400 off Windows, for an unknown preset, a clash, or turning on without `voice.mic`. Turning on without the speech model starts voice commands' download (`status.installing` and `progress` in GET `/api/voice` too) |
+
+GET `/api/voice` also carries `dictation` as stored. Settings shows the switch, the line "Uses the microphone, speech
+model and languages chosen above, with or without voice commands…", and the two pickers.

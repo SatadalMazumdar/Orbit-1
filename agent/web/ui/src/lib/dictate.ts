@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Dictation (Settings → Voice → Dictation, PROTOCOL 49.18): hold a shortcut, speak, and the words are typed into the
+// app in front; or press one to start and again to stop. Off, each shortcut unset, until picked; Windows only for
+// now. dictOf, dictHint and dictLine are pure — tested in test/dictate.test.ts.
+import { api } from './api';
+import { mb } from './voice';
+
+export type DictRole = 'hold' | 'toggle';
+export type DictKey = { id: string; name: string };
+export type Dictation = {
+  supported: boolean; on: boolean; hold: string; toggle: string; keys: DictKey[]; suggest: Partial<Record<DictRole, string>>;
+  holdError: string; toggleError: string; mic: boolean; installed: boolean; installing: boolean; progress: number; error: string;
+  downloadBytes: number;
+};
+
+export const DICT_ROLES: DictRole[] = ['hold', 'toggle'];
+export const DICT_LABEL: Record<DictRole, string> = { hold: 'Hold to dictate', toggle: 'Hands-free' };
+
+const str = (x: unknown) => (typeof x === 'string' ? x : '');
+
+// dictOf reads GET /api/voice/dictation (null: an older Orbit or not this OS).
+export function dictOf(x: any): Dictation | null {
+  if (!x || typeof x !== 'object' || !x.supported) return null;
+  const keys = (Array.isArray(x.keys) ? x.keys : []).filter((k: any) => k && typeof k.id === 'string' && typeof k.name === 'string');
+  if (!keys.length) return null;
+  const suggest = x.suggest && typeof x.suggest === 'object' ? x.suggest : {};
+  return { supported: true, on: !!x.on, hold: str(x.hold), toggle: str(x.toggle), keys,
+    suggest: { hold: str(suggest.hold), toggle: str(suggest.toggle) }, holdError: str(x.holdError), toggleError: str(x.toggleError),
+    mic: !!x.mic, installed: !!x.installed, installing: !!x.installing, progress: typeof x.progress === 'number' ? x.progress : 0,
+    error: str(x.error), downloadBytes: typeof x.downloadBytes === 'number' ? x.downloadBytes : 0 };
+}
+
+const nameOf = (d: Dictation, id: string) => d.keys.find((k) => k.id === id)?.name || id;
+
+// dictHint is the line under a picker: what the shortcut does, or why it isn't set up.
+export function dictHint(d: Dictation, r: DictRole): string {
+  const err = r === 'hold' ? d.holdError : d.toggleError;
+  if (err) return err;
+  const id = r === 'hold' ? d.hold : d.toggle;
+  if (r === 'hold') return id ? `Hold ${nameOf(d, id)}, speak, and let go: the words are typed where the cursor is.` : 'Hold a shortcut while you speak.';
+  return id ? `Press ${nameOf(d, id)} to start, speak, and press it again to stop. The island has Stop and Cancel.` : 'Press once to start and again to stop.';
+}
+
+// dictSuggestion is the one-click suggestion under a picker with nothing picked ("" when there's none, it's taken by
+// the other picker, or something is picked).
+export function dictSuggestion(d: Dictation, r: DictRole): DictKey | null {
+  const id = d.suggest[r] || '';
+  const mine = r === 'hold' ? d.hold : d.toggle, other = r === 'hold' ? d.toggle : d.hold;
+  if (mine || !id || id === other) return null;
+  return d.keys.find((k) => k.id === id) ?? null;
+}
+
+// dictLine is the switch's status line.
+export function dictLine(d: Dictation): { text: string; tone: '' | 'ok' | 'err' } {
+  if (d.installing) return { text: `Downloading the speech model… ${Math.round(d.progress * 100)}%`, tone: '' };
+  if (d.error) return { text: d.error, tone: 'err' };
+  if (!d.installed) return { text: `Needs a one-time ${mb(d.downloadBytes)} download. Recognition then runs offline.`, tone: d.on ? 'err' : '' };
+  if (!d.on) return { text: 'Speak and the words are typed into the app you’re in.', tone: '' };
+  if (!d.mic) return { text: 'Choose a microphone above.', tone: 'err' };
+  if (!d.hold && !d.toggle) return { text: 'Pick a shortcut below.', tone: '' };
+  const keys = [d.hold, d.toggle].filter(Boolean).map((id) => nameOf(d, id)).join(' or ');
+  return { text: `On: ${keys} from any app.`, tone: 'ok' };
+}
+
+export const getDictation = () => api('/api/voice/dictation');
+export const putDictation = (p: Partial<{ on: boolean; hold: string; toggle: string }>) =>
+  api('/api/voice/dictation', { method: 'PUT', body: p });

@@ -20,6 +20,7 @@
   import { api } from '../lib/api';
   import { MEET_KEY_LABEL, meetKeyHint, meetKeysOf, setMeetKey, type MeetKeyAction } from '../lib/meetkeys';
   import ClaudeKeys from './ClaudeKeys.svelte'; // the Ask Claude shortcuts (PROTOCOL 49.16)
+  import DictationSettings from './DictationSettings.svelte'; // Dictation (PROTOCOL 49.18)
   import { host } from '../lib/session.svelte';
   import { openUrl } from '../lib/store.svelte';
   import { openSheet, toast } from '../lib/ui.svelte';
@@ -447,6 +448,8 @@
       <button class="btn sm primary press" disabled={busy || !newPhrase.trim() || !newTarget}>Add</button></span>
     </form>
   </div>
+
+  <DictationSettings />
 
   <h3 class="label" id="s-voice-claude">Ask Claude</h3>
   <div class="group">

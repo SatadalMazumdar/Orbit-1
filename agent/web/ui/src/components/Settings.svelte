@@ -14,6 +14,7 @@
   import QuietRows from './QuietRows.svelte'; // quiet hours and pause for pop-ups (PROTOCOL 33)
   import Sheet from './Sheet.svelte';
   import DevFlowSettings from './DevFlowSettings.svelte'; // --- developer flow (PROTOCOL 28) ---
+  import ExtensionsSettings from './ExtensionsSettings.svelte'; // docs/EXTENSIONS.md 8
   import VoiceSettings from './VoiceSettings.svelte'; // voice commands (PROTOCOL 49)
   import ClipSettings from './ClipSettings.svelte'; // PROTOCOL 27
   import ScreenshotSettings from './ScreenshotSettings.svelte'; // PROTOCOL 29
@@ -438,6 +439,7 @@
             {:else if shown === 'integrations'}
               <VoiceSettings /><!-- voice commands (PROTOCOL 49) -->
               <DevFlowSettings /><!-- developer flow (PROTOCOL 28): Downloads watch -->
+            {:else if shown === 'extensions'}<ExtensionsSettings /><!-- docs/EXTENSIONS.md 8 -->
             {:else if shown === 'labs'}{@render labs()}
             {:else if shown === 'about'}{@render about()}
             {/if}

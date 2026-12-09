@@ -7,9 +7,10 @@ import { ALIAS, DELAYABLE, HOLD, KIND_LABEL, actIcon, actLabel, can, isAcc, isPC
 import { parseTimerCmd } from './timers';
 import { leaveCmd } from './leave';
 import type { Device, Scene } from './types';
+import type { ExtPalCmd } from './extensions';
 
 export interface PalItem {
-  k: 'Action' | 'Device' | 'Shortcut' | 'Settings' | 'Call' | 'Contact' | 'Clip' | 'Claude'; // Clip: clipboard history (lib/clips.ts); Claude: Ask Claude (lib/intent.ts)
+  k: 'Action' | 'Device' | 'Shortcut' | 'Settings' | 'Call' | 'Contact' | 'Clip' | 'Claude' | 'Extension'; // Clip: clipboard history (lib/clips.ts); Claude: Ask Claude (lib/intent.ts); Extension: docs/EXTENSIONS.md
   id: string; label: string; sub?: string; icon: string; text: string; hold?: boolean; boost?: number; score?: number;
   run: () => unknown; // a promise when it does something async (the launcher waits for it, Launcher.svelte)
 }
@@ -34,6 +35,7 @@ export interface PalCtx {
   latestShot?: (() => unknown) | null; // opens the newest screenshot received here (PROTOCOL 31.3)
   leave?: LeaveCtx | null; // leave prep (agent leave.go), else absent
   phoneApps?: PhoneAppRow[]; // the recently opened apps of phones whose screen this PC shows (screen/phoneapps.svelte.ts)
+  ext?: { commands: ExtPalCmd[]; run: (c: ExtPalCmd) => unknown } | null; // extensions' commands (docs/EXTENSIONS.md 8)
 }
 
 // A phone's recently opened app (pref mirApps): "YouTube on Pixel", opened as Settings → Phone apps open says.
@@ -141,6 +143,11 @@ export function palItems(q: string, c: PalCtx, remote = false, shots = remote): 
   }
   if (toks.length) for (const p of c.phoneApps || []) { // only for a typed name: the rows stay out of the empty list
     add({ k: 'Action', id: `p|${p.dev.id}|${p.pkg}`, label: `${p.label} on ${nameOf(p.dev)}`, sub: p.sub, icon: 'app_window', text: `${p.label} app open phone ${nameOf(p.dev)}`, run: p.run });
+  }
+  // extensions' commands: the title, with the extension's name under it; found by title, name, hint and keywords
+  for (const x of c.ext?.commands || []) {
+    add({ k: 'Extension', id: `e|${x.ext}|${x.id}`, label: x.title, sub: x.hint ? `${x.extName} · ${x.hint}` : x.extName, icon: x.icon || 'puzzle',
+      text: `${x.extName} ${x.title} ${x.hint} ${x.keywords.join(' ')}`, run: () => c.ext!.run(x) });
   }
   if (c.latestShot) add({ k: 'Action', id: 'x|latest-shot', label: 'Open the latest screenshot', sub: 'From a phone, or grabbed from a PC', icon: 'image', text: 'latest last newest screenshot screen shot phone picture image open', run: c.latestShot });
   for (const s of c.settings) add({ k: 'Settings', id: `x|${s.label}`, label: s.label, icon: s.icon, text: `${s.label} ${s.words}`, run: s.run });

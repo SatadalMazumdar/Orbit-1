@@ -151,6 +151,7 @@ type voiceState struct {
 	meet     meetState   // listening to a meeting (voice_meeting.go)
 	heavy    heavyState  // the heavy speech model (voice_heavy.go)
 	setup    setupState  // one-click setup (voice_setup.go)
+	dict     dictState   // Dictation (voice_dictate.go)
 }
 
 var voiceOf sync.Map // *Server → *voiceState
@@ -256,6 +257,7 @@ func (s *Server) startVoice(ctx context.Context) {
 		}
 	})
 	go v.manage(ctx)
+	go v.dictManage(ctx)          // Dictation's shortcuts (PROTOCOL 49.18)
 	go v.callLoop(ctx)            // a call starts a meeting (PROTOCOL 49.8)
 	go v.recSweepLoop(ctx.Done()) // old recordings' audio and screenshots go (PROTOCOL 49.9)
 }
@@ -366,6 +368,8 @@ func (v *voiceState) listenOnce(ctx context.Context, eng voiceEngine) error {
 	var samples []float32
 	var pkts []voicePacket
 	away := false // a training sample has the microphone's attention
+	// the samples go to a dictation (voice_dictate.go)
+	dictating := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -406,7 +410,17 @@ func (v *voiceState) listenOnce(ctx context.Context, eng voiceEngine) error {
 					samples = voiceSamples(samples, pkts[i].pcm)
 				}
 				meet := v.meetMic(sess.Pos(), len(samples)) // a meeting hears the same microphone (PROTOCOL 49.8)
-				sess.Feed(samples)
+				// dictating: it's all text, nothing here acts (PROTOCOL 49.18)
+				if d := v.dictTapped(); d != nil {
+					if !dictating {
+						dictating = true
+						sess.Reset()
+					}
+					d.push(samples, playing)
+				} else {
+					dictating = false
+					sess.Feed(samples)
+				}
 				if meet != nil {
 					meet.feedMic(samples, playing)
 				}

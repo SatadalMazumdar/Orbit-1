@@ -25,6 +25,8 @@ import { canMirror, gamingText, pkgLabel } from './devices';
 import { openPhoneAppWin, phoneAppLabel, phoneAppsOpen, phoneRecents } from '../screen/phoneapps.svelte'; // a phone's apps (PROTOCOL 24)
 import { toggleMeet } from './meetkeys'; // the meeting shortcuts' actions (PROTOCOL 49.10)
 import { claudePalRows, loadClaudePal } from './claudepal.svelte'; // the Ask Claude shortcuts' actions (PROTOCOL 49.16)
+import { paletteCommands } from './extensions'; // docs/EXTENSIONS.md 8
+import { runCommand, xs } from './extensions.svelte';
 import type { Device } from './types';
 import { toast, type Sheet } from './ui.svelte';
 
@@ -123,6 +125,7 @@ export class PaletteState {
         { label: 'Start or stop recording the meeting', icon: 'film', words: 'meeting record recording start stop save notetaker', run: () => toggleMeet(true).catch(() => {}) },
       ] : []),
       { label: 'Smart triggers', icon: 'sparkles', words: 'triggers rules automation automate when leave home battery bedtime', run: () => open('rules') }, // PROTOCOL 26
+      { label: 'Extensions', icon: 'puzzle', words: 'extensions extension plugins add-ons apps connect token', run: () => open('settings', 'extensions') },
       { label: 'Refresh devices', icon: 'refresh', words: 'refresh reload rescan', run: () => loadDevices(true) },
     ];
   });
@@ -160,6 +163,8 @@ export class PaletteState {
     } : null,
     leave: lv.ok ? { on: !!lv.plan, start: (m) => startLeave(m), cancel: cancelLeave } : null, // leave prep (lib/leave.svelte.ts)
     phoneApps: this.phoneApps,
+    // extensions' commands run right here (the agent sends them on): the launcher waits for the answer
+    ext: { commands: paletteCommands(xs.list), run: (x) => runCommand(x.ext, x.id) }, // EXTENSIONS 8
   });
   base: PalItem[] = $derived(palItems(this.q, this.ctx, mods().screen && mods().remote, mods().screen));
   // plain sentences (PROTOCOL 49.11): the agent's answer while it's for the query in the field

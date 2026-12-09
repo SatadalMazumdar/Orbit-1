@@ -28,7 +28,8 @@ import (
 // The AI agent connection (docs/PROTOCOL.md 40): Orbit's own MCP server (`Orbit mcp`, which Claude Code, Codex and
 // other agents on this computer start) uses this Orbit through /api/x/v1. Loopback only, never from a web page, and
 // with one token: the first call asks to connect, the user allows it once (island card, or Settings → Notes → For
-// AI agents), and Revoke there takes it back. Nothing else connects here (Orbit has no extensions since 4.8).
+// AI agents), and Revoke there takes it back. Extensions (docs/EXTENSIONS.md) share these paths with their own
+// connect flow and tokens: extensions.go and xtSplit decide which one a request is for.
 
 const (
 	linkID          = "orbit-mcp" // AgentMsg.Ext of its messages; its notifications are from "x:orbit-mcp"
@@ -82,10 +83,10 @@ func init() {
 		m.HandleFunc("POST /api/x/v1/connect", s.linkConnect)
 		m.HandleFunc("GET /api/x/v1/connect/{request}", s.linkPoll)
 		m.HandleFunc("GET /api/x/v1/agent/config", s.linkAgentConfig)
-		m.Handle("GET /api/x/v1/me", s.linkAuth(s.linkMe))
-		m.Handle("POST /api/x/v1/notify", s.linkAuth(s.linkNotify))
-		m.Handle("PUT /api/x/v1/island/{card}", s.linkAuth(s.linkPutCard))
-		m.Handle("DELETE /api/x/v1/island/{card}", s.linkAuth(s.linkDeleteCard))
+		m.Handle("GET /api/x/v1/me", s.xtSplit("", false, s.xtMe, s.linkAuth(s.linkMe)))
+		m.Handle("POST /api/x/v1/notify", s.xtSplit(config.ExtPermNotify, true, s.xtNotify, s.linkAuth(s.linkNotify)))
+		m.Handle("PUT /api/x/v1/island/{card}", s.xtSplit(config.ExtPermIsland, true, s.xtPutCard, s.linkAuth(s.linkPutCard)))
+		m.Handle("DELETE /api/x/v1/island/{card}", s.xtSplit(config.ExtPermIsland, true, s.xtDeleteCard, s.linkAuth(s.linkDeleteCard)))
 		m.Handle("GET /api/agentlink", s.localOnly(s.getAgentLink))
 		m.Handle("POST /api/agentlink/pending/{request}", s.localOnly(s.postAgentLinkPending))
 		m.Handle("DELETE /api/agentlink", s.localOnly(s.deleteAgentLink))
@@ -319,7 +320,8 @@ func (x *linkState) pendingLocked() *linkRequest {
 }
 
 // linkConnect: POST /api/x/v1/connect (X-Orbit-Extension: 1, any body) → 202 {request, poll, expiresIn}. Only a
-// process of the user running Orbit may ask; a new request replaces the one still pending.
+// process of the user running Orbit may ask; a new request replaces the one still pending. A body naming an
+// extension id is an extension's request (xtConnectBody).
 func (s *Server) linkConnect(w http.ResponseWriter, r *http.Request) {
 	if !linkGuard(w, r) {
 		return
@@ -331,6 +333,9 @@ func (s *Server) linkConnect(w http.ResponseWriter, r *http.Request) {
 	if same, err := s.sameUser(r); !same {
 		logf("agents: connect refused: the caller isn't this OS user (%v)", err)
 		writeErr(w, http.StatusForbidden, "only programs of the user running Orbit can connect")
+		return
+	}
+	if s.xtConnectBody(w, r) {
 		return
 	}
 	now := s.now()
@@ -373,7 +378,7 @@ func (s *Server) linkConnect(w http.ResponseWriter, r *http.Request) {
 // linkPoll: GET /api/x/v1/connect/{request} (Bearer <poll>) → 202 pending, 200 allowed + token (once), 403 denied,
 // 404 unknown, expired or already collected.
 func (s *Server) linkPoll(w http.ResponseWriter, r *http.Request) {
-	if !linkGuard(w, r) {
+	if !linkGuard(w, r) || s.xtPoll(w, r) {
 		return
 	}
 	id := r.PathValue("request")
@@ -495,6 +500,9 @@ func agentAlertTitle(name, title string) string {
 // linkToast handles "orbit:x:…" toast clicks (an agent's notification): the notification centre opens. false = not
 // ours.
 func (s *Server) linkToast(rest string) bool {
+	if s.xtToast(rest) { // an extension's notification
+		return true
+	}
 	if _, isX := strings.CutPrefix(rest, "x:"); !isX {
 		return false
 	}

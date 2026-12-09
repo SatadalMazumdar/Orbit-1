@@ -127,6 +127,17 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   properties, the Meetings database made if there is none), beside the folder renamed the same, with "Meeting notes
   saved" and **Open** on the island. Recordings made before move to this layout by themselves. Audio and screenshots
   are deleted after 30 days by default (*Delete recordings after*); the notes and the screenshots they show stay.
+- **Dictation (Windows, off by default; Settings → Voice → Dictation).** Hold a shortcut, speak, and let go: the words
+  are typed into the app you're in, as Wispr Flow does, offline and free. Or press the hands-free shortcut once to start
+  and again to stop (the island has **Stop** and **Cancel**). Each shortcut is unset until you pick one: Ctrl+Win
+  (suggested for holding), Ctrl+Space (suggested for hands-free) or Ctrl+Shift+Win. Everything said is typed, nothing is
+  run as a command ("Orbit, pause" is typed); it uses the microphone, speech model and languages of voice commands (Hindi
+  in Devanagari with *Hindi and English*), with voice commands on or off. Filler sounds ("um", "uh") and the model's
+  noises ("[BLANK_AUDIO]") are dropped, the first letter is a capital, a space goes after the last word. A press under
+  0.3 s types nothing, nor does Win+Ctrl+D or another shortcut that starts with the same keys; at most 5 minutes at a
+  time. Text is typed only once Ctrl, Win, Alt and Shift are let go; where it can't be typed (an administrator window, the
+  lock screen) the island shows it for 30 s with **Copy**. Nothing leaves the PC; the sound isn't kept and the text isn't
+  saved or logged. If Wispr Flow uses the same keys, both react. Not on the Mac yet.
 
 - Play / pause, next, previous, volume, mute on any PC; now playing with art, progress and seek [All]
 - A PC's media is read from the system (Windows media controls; MPRIS on Linux; Music and Spotify on macOS) [PC]
@@ -295,6 +306,10 @@ Details: [NOTES.md](NOTES.md).
   `ask`, `get_answer`, `report`, `call_me`, `presence`, `calibrate_presence`, `reach_me`, and the Notes tools
   (`notes_*`, `db_*`, `files_put`, `files_get`). The first use asks you to Allow "Orbit MCP" once; Settings → AI agents →
   *Orbit MCP connection* shows it connected, with Revoke ([PROTOCOL.md](PROTOCOL.md) 40) [PC]
+- Extensions: any program on this PC can ask to connect; once you allow it, it shows island cards (with a progress
+  bar and up to 3 buttons), sends notifications, adds launcher and palette commands and hears your clicks. Settings →
+  Extensions lists them, with their permissions, Add manually and Remove; Orbit runs no extension programs
+  ([EXTENSIONS.md](EXTENSIONS.md)) [PC]
 - Orbit and Forge are separate apps. With Forge installed, agents ask their questions through Forge's `ask` and
   Orbit's `ask` is not offered; "Questions from AI agents: Always Orbit" keeps them in Orbit [PC]
 - Agent calls (`call_me`) are priority calls: they ring through Silent and Do Not Disturb, at most a few an hour;

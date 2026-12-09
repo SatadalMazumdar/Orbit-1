@@ -604,6 +604,7 @@ func (s *Server) Start(addr string) error {
 // (bounded by ctx and shutdownWait); work a late handler tries to start after that is dropped (goBG).
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.linkStop() // endpoint.json goes (agentlink.go)
+	s.xtStop()   // the extensions' event streams end (extensions.go)
 	s.StopCalls()
 	s.StopMics()
 	s.StopPhoneLinks() // phone ↔ PC media streams (phonelink.go)

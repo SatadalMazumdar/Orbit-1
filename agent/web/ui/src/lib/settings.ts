@@ -36,6 +36,7 @@ export const CATS: SettingsCat[] = [
   { id: 'ai', label: 'AI agents', icon: 'sparkles', group: 'features', words: 'mcp claude codex ai' },
   { id: 'conn', label: 'Connections', icon: 'wifi', group: 'advanced', words: 'network' },
   { id: 'integrations', label: 'Integrations', icon: 'puzzle', group: 'advanced', words: 'developer voice speech microphone' },
+  { id: 'extensions', label: 'Extensions', icon: 'puzzle', group: 'advanced', words: 'apps plugins add-ons scripts connect token island developer' }, // docs/EXTENSIONS.md
   { id: 'labs', label: 'Labs', icon: 'sparkles', group: 'advanced', words: 'experimental' },
   { id: 'about', label: 'About', icon: 'help', group: 'end', words: 'version' },
 ];
@@ -128,6 +129,7 @@ export function settingsItems(h: SettingsHost): SettingsItem[] {
     { cat: 'conn', label: 'Trust this network', anchor: 'c-trust', words: 'lan wifi trusted home' },
     { cat: 'conn', label: 'Home networks', anchor: 'c-nets', words: 'lan wifi trusted home rename label remove forget several' },
     { cat: 'conn', label: 'Tell me when a device leaves home', anchor: 'c-left', words: 'left behind wifi away notice' },
+    { cat: 'extensions', label: 'Add an extension manually', anchor: 'extensions', words: 'apps plugins add-ons manifest token paste connect' },
     { cat: 'integrations', label: 'Voice commands', anchor: 'voice', words: 'voice speech orbit say talk microphone mic wake word hey assistant offline' },
     { cat: 'integrations', label: 'Microphone for voice commands', anchor: 'voice-mic', words: 'mic microphone headset earbuds voice' },
     { cat: 'integrations', label: 'Teach Orbit your voice', anchor: 'voice-train', words: 'train learn voice pronunciation accent' },

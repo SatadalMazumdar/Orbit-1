@@ -108,6 +108,27 @@ type Voice struct {
 	Meeting VoiceMeeting `json:"meeting"` // listening to a meeting (PROTOCOL 49.8)
 	// Language is what questions for Claude are said in (PROTOCOL 49.15): SpeechEnglish ("") or SpeechHindiEnglish
 	Language string `json:"language,omitempty"`
+	// Dictation: hold a shortcut, speak, and the words are typed into the app in front (PROTOCOL 49.18)
+	Dictation VoiceDictation `json:"dictation"`
+}
+
+// VoiceDictation is Dictation's settings (PROTOCOL 49.18): off, and each shortcut unset, until picked. Works with voice
+// commands off; uses Voice's microphone, speech model and languages.
+type VoiceDictation struct {
+	On     bool   `json:"on,omitempty"`
+	Hold   string `json:"hold,omitempty"`   // hold to dictate: a preset id (platform.DictKeys); "" = none
+	Toggle string `json:"toggle,omitempty"` // hands-free, press to start and again to stop: the same
+}
+
+// MaxDictKey is the longest preset id kept.
+const MaxDictKey = 32
+
+// Keys is what the shortcut watcher needs ("" while it watches nothing): on, with at least one shortcut.
+func (d VoiceDictation) Keys() string {
+	if !d.On || d.Hold == "" && d.Toggle == "" {
+		return ""
+	}
+	return d.Hold + "\x00" + d.Toggle
 }
 
 // VoiceMeeting is listening to a meeting (PROTOCOL 49.8). A meeting itself is never on after a restart; these are
@@ -409,6 +430,9 @@ func (v *Voice) fix() (changed bool) {
 	}
 	if d := v.Meeting.KeepDays; d != 0 && !slices.Contains(MeetKeepDays, d) {
 		v.Meeting.KeepDays, changed = 0, true
+	}
+	if d := &v.Dictation; len(d.Hold) > MaxDictKey || len(d.Toggle) > MaxDictKey || d.Hold != "" && d.Hold == d.Toggle {
+		d.Hold, d.Toggle, changed = "", "", true
 	}
 	return changed
 }
