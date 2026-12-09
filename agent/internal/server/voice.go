@@ -825,6 +825,7 @@ type voicePut struct {
 		Instructions *string `json:"instructions"` // the owner's own instructions for Claude in meetings
 		Shots        *string `json:"shots"`        // a recording's screenshots: window | screen | off
 		Catch        *bool   `json:"catch"`        // read what the reader skipped after a recorded meeting
+		Readers      *int    `json:"readers"`      // stretches read side by side after meetings (0: decide)
 	} `json:"meeting"` // listening to a meeting (PROTOCOL 49.8)
 	// what questions are said in: en | hi-en (PROTOCOL 49.15)
 	Language *string `json:"language"`
@@ -1004,6 +1005,12 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 			}
 			if m.Catch != nil {
 				v.Meeting.CatchOff = !*m.Catch
+			}
+			if m.Readers != nil {
+				if *m.Readers < 0 || *m.Readers > config.MeetReadersMost {
+					return errors.New("stretches read side by side: 0 to 8")
+				}
+				v.Meeting.Readers = *m.Readers
 			}
 		}
 		if cl := in.Claude; cl != nil {

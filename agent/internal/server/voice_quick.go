@@ -5,7 +5,6 @@ package server
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -32,7 +31,7 @@ func (v *voiceState) claudeQuick(ctx context.Context, file, prompt, model, input
 		return "", err
 	}
 	o.Prompt = filepath.Join(claudeDir(), file)
-	if err := os.WriteFile(o.Prompt, []byte(prompt), 0o600); err != nil {
+	if err := promptWrite(o.Prompt, prompt); err != nil { // another quick call may start at the same time
 		return "", err
 	}
 	o.Quick, o.AddDirs, o.Resume = true, nil, ""

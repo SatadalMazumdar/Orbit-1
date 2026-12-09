@@ -240,8 +240,10 @@ type heavyGate struct {
 	busy   bool
 	urgent int           // urgent readings waiting
 	free   chan struct{} // closed (and replaced) when the gate frees or an urgent one gives up
-	// the other readings waiting: a pass after a meeting goes after them all (enterLast, voice_catchup.go)
+	// the other readings waiting: a pass after a meeting goes after them all (enterBack, voice_catch_side.go)
 	waiting int
+	back    int         // readings after a meeting running (enterBack)
+	per     map[any]int // … of each model
 }
 
 func (g *heavyGate) enter(ctx context.Context, urgent bool) error {

@@ -14,7 +14,7 @@ What changed in each Orbit release. The same highlights show in the apps under *
   the Orbit MCP tool `usage`, your own session with `GET /api/usage`, and the log gets one `usage:` line a day. A
   one-time import from the log gives meetings and Claude's answer times from before.
 - **Settings: Simple and Advanced, on every device.** Settings opens in **Simple**: the settings someone needs
-  in their first week (name, look, pairing, each feature's switch, privacy mode, updates, the tour): 38 of 153 on
+  in their first week (name, look, pairing, each feature's switch, privacy mode, updates, the tour): 38 of 154 on
   the PC and the Mac, 22 of 62 on Android. **Advanced** is everything, as before. One switch at the top,
   remembered on that device. Search still finds every setting and says when one is in Advanced; opening it, a
   link to it or “N more in Advanced” at a section's end shows Advanced for that visit; anything that needs your
@@ -140,6 +140,15 @@ What changed in each Orbit release. The same highlights show in the apps under *
   A meeting that isn't recorded keeps nothing, as before.
 - **Read again from the sound.** A recording whose sound is still kept can be read again with the meeting speech
   model as it is set now, for a new transcript and new notes; the old ones are replaced only when it is complete.
+- **Meetings are read side by side.** Read again on a second recording, or a meeting that ends while another is
+  still being read, starts at once with its own progress and its own Stop / Write notes now; before, it waited
+  until the first was stopped. One line on the island says them all (“Reading 2 meetings, 310 of 600, about
+  8 min left”), and the time left shows once the speed is known. Claude writes several meetings' notes at once
+  (three at most, the rest in order); questions and dictation cleanup never wait for them.
+- **Read side by side.** Settings → Voice commands → Recording → *Read side by side*: how many stretches of sound
+  are read at once after meetings (1 to 8, or let Orbit decide). Measured on a 24-thread PC with Whisper large-v3,
+  two at once were slower than one, so Orbit reads one at a time unless you set more, and never beside a meeting
+  or a dictation. On Windows that reading runs at below-normal priority.
 
 ### Changed
 

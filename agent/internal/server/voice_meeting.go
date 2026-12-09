@@ -594,6 +594,9 @@ type meetView struct {
 	Lines     int        `json:"lines"`
 	Dropped   int        `json:"dropped"` // stretches dropped because reading fell behind (read after it when recorded)
 	Catch     bool       `json:"catch"`   // what the reader skips in a recorded meeting is read after it (voice_catchup.go)
+	// stretches read side by side after meetings: the setting (0: decide), and what deciding gives on this PC
+	Readers     int `json:"readers"`
+	ReadersAuto int `json:"readersAuto"`
 	// paused from the island (voice_pause.go), and since when
 	Paused   bool       `json:"paused"`
 	PausedAt *time.Time `json:"pausedSince,omitempty"`
@@ -622,7 +625,8 @@ func (v *voiceState) meetView() meetView {
 	c := v.s.cfg.Get().Voice.Meeting
 	mv := meetView{Supported: meetSupported(), Auto: c.AutoOn(), Hotkey: c.HotkeyOn(), HotkeyKey: v.s.launcherKeyName(),
 		Record: c.Record, Ask: c.AskOn(), Consent: c.Consent, ConsentDef: config.DefaultMeetConsent, KeepDays: c.Keep(),
-		Instructions: c.Instructions, Folder: recDataDir(), AutoMode: c.AutoMode(), Shots: c.ShotsMode(), Catch: c.CatchOn()}
+		Instructions: c.Instructions, Folder: recDataDir(), AutoMode: c.AutoMode(), Shots: c.ShotsMode(), Catch: c.CatchOn(),
+		Readers: c.Readers, ReadersAuto: catchSlotsAuto()}
 	if d := v.notesDir(); d != "" {
 		mv.Folder = filepath.Join(d, recMeetings)
 	}

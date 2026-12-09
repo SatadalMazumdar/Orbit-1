@@ -55,7 +55,8 @@ export interface SpeechModelView {
 // meetings), folder (where recordings go); recording is this meeting's (recordingFolder: where it goes). shots is
 // what its screenshots are of (Windows); shotsKept, shotsFolder and shotsNote are this recording's: how many were
 // kept, the shots/ folder they are in, and why none are being taken now (or which window stands in). catch: what the
-// reader skips in a recorded meeting is read from the saved sound after it, before the notes (on by default).
+// reader skips in a recorded meeting is read from the saved sound after it, before the notes (on by default);
+// readers: how many stretches are read side by side after meetings (0: decided from this PC: readersAuto).
 export type Recording = 'asking' | 'on' | 'skipped' | 'failed';
 export type MeetShots = 'window' | 'screen' | 'off';
 export interface VoiceMeeting {
@@ -65,7 +66,7 @@ export interface VoiceMeeting {
   recording?: Recording; recordingError?: string; recordingFolder?: string;
   paused?: boolean; pausedSince?: string; // paused from the island or here (PROTOCOL 49.12)
   shots?: MeetShots; shotsKept?: number; shotsFolder?: string; shotsNote?: string;
-  catch?: boolean;
+  catch?: boolean; readers?: number; readersAuto?: number;
 }
 export interface VoiceSettings {
   enabled: boolean; mic?: string; micName?: string; aliases: string[]; allowSleep?: boolean; mid: boolean; off: string[];
@@ -76,7 +77,7 @@ export interface VoiceSettings {
 }
 export type VoicePatch = Partial<Pick<VoiceSettings, 'enabled' | 'mic' | 'micName' | 'allowSleep' | 'mid' | 'off' | 'aliases' | 'model' | 'language'>>
   & { custom?: { phrase: string; target: string }[]; claude?: Partial<Pick<VoiceClaude, 'enabled' | 'dir' | 'followUp' | 'model' | 'speak' | 'speakVoice' | 'speakRate' | 'speakEngine' | 'naturalVoice' | 'where' | 'distro' | 'wslDir' | 'mcpAsk'>>;
-    meeting?: Partial<Pick<VoiceMeeting, 'auto' | 'autoMode' | 'hotkey' | 'record' | 'ask' | 'consent' | 'keepDays' | 'instructions' | 'shots' | 'catch'>> };
+    meeting?: Partial<Pick<VoiceMeeting, 'auto' | 'autoMode' | 'hotkey' | 'record' | 'ask' | 'consent' | 'keepDays' | 'instructions' | 'shots' | 'catch' | 'readers'>> };
 export interface Mic { id: string; name: string }
 export interface Sample { prompt: string; heard: string[]; intent: string }
 

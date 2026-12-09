@@ -645,6 +645,14 @@
       <div class="row" id="s-voice-record-catch"><Icon name="list_checks" /><span class="grow">Read what was skipped after the meeting<small>{v.meeting.catch !== false ? 'When the speech model falls behind, what it skipped is read from the recording after the meeting, before the notes. Nothing leaves this PC for it.' : 'What the speech model skips when it falls behind isn’t in the transcript or the notes.'}</small></span>
         <button type="button" class="switch" role="switch" aria-checked={v.meeting.catch !== false} aria-label="Read what was skipped after the meeting" disabled={busy}
           onclick={() => v && save({ meeting: { catch: v.meeting.catch === false } })}></button></div>
+      {#if v.meeting.readersAuto}
+        <div class="row" id="s-voice-record-readers"><Icon name="gauge" /><span class="grow">Read side by side<small>How many stretches are read at once after meetings and for Read again, for all the meetings being read. On most PCs more at once is slower, not quicker. Nothing is read while a meeting or a dictation is on.</small>
+          <select class="input field" aria-label="Read side by side" value={v.meeting.readers ?? 0} disabled={busy}
+            onchange={(e) => save({ meeting: { readers: Number((e.currentTarget as HTMLSelectElement).value) } })}>
+            <option value={0}>Decide for me ({v.meeting.readersAuto} on this PC)</option>
+            {#each [1, 2, 3, 4, 6, 8] as n (n)}<option value={n}>{n}</option>{/each}
+          </select></span></div>
+      {/if}
       <div class="row"><Icon name="folder" /><span class="grow">Saved in<small>{v.meeting.folder}</small><small>{SYNC_WARNING}</small>
         {#if !v.claude.enabled}<small>Turn on Ask Claude above for notes after each meeting; without it the recording and transcript are saved.</small>{/if}</span></div>
     {/if}

@@ -136,8 +136,10 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   are deleted after 30 days by default (*Delete recordings after*); the notes and the screenshots they show stay.
   *Read what was skipped after the meeting* (on by default): when a slow speech model falls behind a recorded meeting,
   what it skipped is read from the recording after the meeting, put into the transcript where it was said, and only
-  then are the notes written; the island shows "Reading what was skipped, 12 of 56" with **Write notes now**, it waits
-  while a new meeting or a dictation goes on, and it picks up again after a restart. Each recording whose sound is still
+  then are the notes written; the island shows "Reading what was skipped, 12 of 56, about 3 min left" with **Write
+  notes now**, it waits while a new meeting or a dictation goes on, and it picks up again after a restart. Several
+  meetings are read side by side, each with its own progress and button ("Reading 2 meetings, 310 of 600" when the
+  island has room for one line), and Claude writes up to three meetings' notes at once. Each recording whose sound is still
   there has **Read again from the sound** in Settings → Recording: a new transcript (with the meeting speech model as set
   now) and new notes, replacing the old ones only when it's complete. A meeting that isn't recorded keeps nothing.
 - **Dictation (Windows, off by default; Settings → Voice → Dictation).** Hold a shortcut, speak, and let go: the words

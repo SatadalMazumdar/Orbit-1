@@ -358,11 +358,12 @@ func TestCatchWaits(t *testing.T) {
 func TestCatchGateLast(t *testing.T) {
 	var g heavyGate
 	ctx := context.Background()
+	off, one := func() bool { return false }, func() int { return 1 }
 	if err := g.enter(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	order := make(chan string, 3)
-	go func() { g.enterLast(ctx); order <- "after"; g.leave() }()
+	go func() { g.enterBack(ctx, "m", true, off, one); order <- "after"; g.leaveBack("m") }()
 	time.Sleep(20 * time.Millisecond)
 	go func() { g.enter(ctx, false); order <- "meeting"; time.Sleep(10 * time.Millisecond); g.leave() }()
 	go func() { g.enter(ctx, true); order <- "command"; time.Sleep(10 * time.Millisecond); g.leave() }()
@@ -375,7 +376,7 @@ func TestCatchGateLast(t *testing.T) {
 	cctx, cancel := context.WithCancel(ctx)
 	g.enter(ctx, false)
 	cancel()
-	if err := g.enterLast(cctx); err == nil {
+	if err := g.enterBack(cctx, "m", true, off, one); err == nil {
 		t.Fatal("a cancelled wait went in")
 	}
 	g.leave()

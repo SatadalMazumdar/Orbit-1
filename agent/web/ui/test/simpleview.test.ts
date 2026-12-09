@@ -73,7 +73,7 @@ describe('what is Simple', () => {
     expect(per(win)).toEqual({
       general: '4/5', look: '2/2', privacy: '2/4', lock: '1/1', perms: '2/2', pair: '1/3', paired: '1/2', screen: '1/3',
       modules: '3/8', focus: '1/2', island: '3/18', sync: '0/3', leave: '0/3', clips: '3/5', notes: '1/3', ai: '2/15',
-      conn: '0/7', integrations: '8/57', extensions: '0/1', labs: '0/1', about: '3/7',
+      conn: '0/7', integrations: '8/58', extensions: '0/1', labs: '0/1', about: '3/7',
     });
   });
   test('about 35 rows in all, and each big feature can still be turned on', () => {

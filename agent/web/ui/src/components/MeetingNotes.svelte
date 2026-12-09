@@ -6,7 +6,7 @@
   // still there, with Read again from the sound. Shows nothing when there are none (or the agent is older).
   import { onDestroy, onMount } from 'svelte';
   import Icon from './Icon.svelte';
-  import { getMeetLists, noNotesHint, notesNow, readAgain, readingHint, writeNotes, type NoNotes, type Reading, type Sound } from '../lib/meetnotes';
+  import { getMeetLists, noNotesHint, notesNow, readAgain, readingAll, readingHint, writeNotes, type NoNotes, type Reading, type Sound } from '../lib/meetnotes';
   import { toast } from '../lib/ui.svelte';
 
   let list = $state<NoNotes[]>([]);
@@ -16,6 +16,7 @@
   let gone = false;
 
   const busy = $derived(new Set(reading.filter((r) => !r.ended).map((r) => r.id)));
+  const all = $derived(readingAll(reading)); // several read side by side: one line for them all
   const heard = $derived(new Set(sound.map((s) => s.id)));
   const noted = $derived(new Set(list.map((m) => m.id)));
 
@@ -53,6 +54,7 @@
   onDestroy(() => { gone = true; clearTimeout(timer); });
 </script>
 
+{#if all}<div class="row"><Icon name="list_checks" /><span class="grow">{all}</span></div>{/if}
 {#each reading as r (r.id)}
   <div class="row"><Icon name={r.ended ? 'check' : 'list_checks'} /><span class="grow">{nameOf(r.id)}<small>{readingHint(r)}</small></span>
     {#if !r.ended}<button type="button" class="btn sm press" onclick={() => now(r)}>{r.again ? 'Stop' : 'Write notes now'}</button>{/if}</div>

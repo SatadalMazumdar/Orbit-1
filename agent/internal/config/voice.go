@@ -180,7 +180,13 @@ type VoiceMeeting struct {
 	// CatchOff: what the reader skipped in a recorded meeting is dropped, as before (by default it's read from the
 	// saved sound after the meeting, before the notes: PROTOCOL 49.9)
 	CatchOff bool `json:"catchOff,omitempty"`
+	// Readers is how many stretches the passes after meetings read side by side, all of them together: 0 (the
+	// default) decides: one, measured quickest (PROTOCOL 49.9); at most MeetReadersMost
+	Readers int `json:"readers,omitempty"`
 }
+
+// MeetReadersMost is the most voice.meeting.readers may be.
+const MeetReadersMost = 8
 
 // CatchOn: what the reader skipped in a recorded meeting is read from the saved sound after it (the default).
 func (m VoiceMeeting) CatchOn() bool { return !m.CatchOff }

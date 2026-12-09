@@ -92,7 +92,9 @@ func (v *voiceState) notesRun(d recDone) {
 		return // being written already
 	}
 	t0 := time.Now()
+	v.meet.catch.claude.take() // at most notesAtOnce at once, in order (voice_catch_side.go)
 	text, at, err := v.notesWrite(d)
+	v.meet.catch.claude.give()
 	var n notesParts
 	var f recFile
 	if err == nil {
@@ -121,7 +123,7 @@ func (v *voiceState) notesWrite(d recDone) (string, []string, error) {
 	}
 	o.Prompt = filepath.Join(claudeDir(), "notes-prompt.txt")
 	o.NoWeb = true // the transcript holds other people's words: no web, so they can't have Claude send files out
-	if err := os.WriteFile(o.Prompt, []byte(notesPrompt), 0o600); err != nil {
+	if err := promptWrite(o.Prompt, notesPrompt); err != nil { // other notes may be written at the same time
 		return "", nil, err
 	}
 	at := d.dir // where Claude reads the screenshots

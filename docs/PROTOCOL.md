@@ -4399,12 +4399,31 @@ says "dropped"). Code: `agent/internal/server/voice_catchup.go`.
   that were its echo) at its place in time. Then `transcript.md` is written again, the places are taken out of the
   marker, and only then are the notes written (below), once, from the whole transcript. The log says `voice: reading
   56 skipped stretches of the meeting …` and `voice: 54 read, 2 without speech, in 3m10s`.
-- *Politeness.* One stretch at a time, with the instance the meeting had loaded (never a second copy, so never more
-  threads than the reader's). A reading starts only when no other reading waits for the processor (a command's, a
-  dictation's, a meeting's: the speech gate's last place), and none starts while a meeting is on or Dictation is
+- *Politeness.* With the instance the meeting had loaded (never a second copy). A reading starts only when no other
+  reading runs or waits for the processor (a command's, a dictation's, a meeting's: the speech gate's last place;
+  none of those ever waits for a reading that hasn't started), and none starts while a meeting is on or Dictation is
   listening or has texts to read: a new meeting reads live first (with the same model it shares the one loaded
   instance; the pass goes on after it ends). A reading already going on when one of them starts finishes first (at
-  most one 15 s stretch). Passes run one at a time, in the order meetings ended.
+  most one 15 s stretch). On Windows each reading runs at below-normal thread priority, so the owner's own work gets
+  the processor first. Code: `voice_catch_side.go`.
+- *Side by side.* Passes run side by side, each from the moment its meeting ends or Read again is pressed: starting
+  one never stops, restarts or delays another, and each has its own progress and its own Write notes now / Stop.
+  Their readings share the processor: at most `voice.meeting.readers` at once across all passes (Settings → Voice
+  commands → Recording → *Read side by side*, 1 to 8; 0, the default, decides: one on every PC). A Whisper can read
+  that many of one meeting's stretches at once on its one loaded copy (sherpa-onnx decodes a stream per reading;
+  measured: the same words as one at a time); the other models read one at a time. Each line goes into the
+  transcript in the places' order whatever order the readings finish in, so the transcript, the echo rule and the
+  counts are those of reading one at a time; a pass stopped mid-way keeps what was read. Why one: measured offline
+  with Whisper large-v3 on a 24-thread i7-13700KF (each reading at 4 threads; the test runs at low priority):
+
+  | at once | stretches a minute | each reading | processors used | memory |
+  |---|---|---|---|---|
+  | 1 | 3.7 | 16.3 s | 16% | 1.9 GB |
+  | 2 on the one copy | 3.2 | 35.8 s | 20% | 1.9 GB |
+  | 2 on two copies | 2.9 | 38.8 s | 27% | 3.7 GB |
+
+  More at once is slower, not quicker; and a live reading with one reading beside it took 35.7 s instead of 16.3 s,
+  which is why nothing reads beside live work.
 - *The upper bound.* The notes wait at most 5 minutes plus three times the sound to read, and never more than an
   hour; then the pass ends and the notes are written from what was read. A reader that falls behind live is slower
   than speech but not three times slower reading alone (it would have dropped most of the meeting), so the bound is
@@ -4412,9 +4431,13 @@ says "dropped"). Code: `agent/internal/server/voice_catchup.go`.
   is worse than notes with a gap. A pass that can't go on (the model isn't installed any more, a file can't be read)
   ends the same way, with the places taken out of the marker.
 - *Seen and stopped.* While it runs, the status pill (49.19) shows a list icon, "Reading what was skipped, 12 of 56"
-  (": after this one" while a meeting or Dictation goes first), and its quiet card `{id:"voice-catchup", quiet}` the
-  same with **Write notes now** (the pass ends, the notes are written from what was read); Settings shows the same
-  under Recording. When it's done the island shows `{id:"voice-notes"}` "Read what was skipped" with one line, "54
+  (", about 8 min left" once three stretches and 20 s of reading tell the speed; ": after this one" while a meeting or
+  Dictation goes first; ": waiting its turn" while other passes read), and its quiet card `{id:"voice-catchup", quiet,
+  progress}` the same with **Write notes now** (the pass ends, the notes are written from what was read); Settings
+  shows the same under Recording. With several passes the pill shows one line for them all, "Reading 2 meetings, 310
+  of 600, about 8 min left" (a click opens the first one's card), each pass has a quiet card of its own
+  (`voice-catchup`, `voice-catchup-1`, …, its text starting with the recording's folder name), and Settings shows that
+  line above a row for each. When it's done the island shows `{id:"voice-notes"}` "Read what was skipped" with one line, "54
   skipped parts read, 2 had no speech" (", 1 were the PC’s sound", ", 2 weren’t recorded", "; 3 left" when stopped),
   for 10 s, before the notes' own card; Settings keeps that line for 10 minutes. *Write notes* on a meeting being read
   does the same as Write notes now.
@@ -4430,7 +4453,8 @@ says "dropped"). Code: `agent/internal/server/voice_catchup.go`.
 (its marker has no places). It does what a meeting does live, offline: each file cut into stretches by the light
 model's detector (0.35 s before, 15 s at most, 0.6 s of speech at least), each read with the meeting speech model as
 set now (49.20; also how to get a better transcript after choosing a better model), by the rules above, with the
-same politeness, progress ("Reading the meeting again, 12 of 56"; "…: finding the speech" while cutting) and
+same politeness, progress ("Reading again, 12 of 56"; "…: finding the speech" while cutting, at below-normal priority
+and also while a meeting is on: the detector is light) and
 **Stop**, and a bound of 10 minutes plus three times the audio, at most 6 hours. The old `transcript.md` stays until
 the new one is complete, then is replaced (its times are the audio's; Orbit can't tell offline what was said to it,
 so those lines stay, and nor does it know when Orbit spoke aloud); then, when Ask Claude is on and there is a minute
@@ -4443,7 +4467,9 @@ rules and model as 49.7, on this computer or in WSL (49.13): read-only tools wit
 vault as `--add-dir`, and the
 meeting's folder too when it's outside both, so the screenshots can be read (from a copy when it can't be: below); the appended prompt
 `<data dir>\claude\notes-prompt.txt` says to reply with the notes in Markdown only and create no files, documents or
-artifacts; 5 min at most). On stdin only: the owner's instructions (49.8), a fixed instruction (the transcript was
+artifacts, written only when it changes, so several runs can start at once; 5 min at most). The notes of several
+meetings are written at once, at most three Claude Code runs (`notesAtOnce`, `voice_catch_side.go`): the rest wait
+their turn in the order they came; a question to Claude and a dictation's cleanup never wait for them. On stdin only: the owner's instructions (49.8), a fixed instruction (the transcript was
 written by a speech model, "Me" is the owner; use only what was said or shown, never invent names, numbers, dates or
 decisions; look at the screenshots with the Read tool before writing (all of them up to 20, else the ones from when
 something was shown); line 1 `# ` and a short title; line 2 `With: ` and the people or companies in the meeting
@@ -4516,10 +4542,10 @@ Not done: merging Wispr Flow's notes of the same meeting (the optional step of t
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/voice` | also in `meeting`: `record`, `ask` (Ask before recording), `catch` (read what was skipped after the meeting), `consent` ("" = the default), `consentDefault`, `keepDays` (-1, 7, 30, 90), `instructions`, `folder` (where recordings go now), `shots` (`window`, `screen`, `off`), and during a recorded meeting `recording` (`asking`, `on`, `skipped`, `failed`), `recordingError?`, `recordingFolder?`, `shotsKept?` (screenshots kept), `shotsFolder?` (its `shots/`), `shotsNote?` (why none are being taken now, or which window stands in) |
-| PUT | `/api/voice` | also `meeting` {record?, ask?, consent?, keepDays?, instructions?, shots?, catch?} (`catch`: read what was skipped after the meeting, stored as `catchOff`): blanks in `consent` are collapsed (the default stored as ""), `instructions` trimmed; 400 for a consent over 500 or instructions over 4000 characters, or `keepDays` other than -1, 7, 30, 90, or `shots` other than `window`, `screen`, `off` |
+| GET | `/api/voice` | also in `meeting`: `record`, `ask` (Ask before recording), `catch` (read what was skipped after the meeting), `readers` (stretches read side by side after meetings, 0: decide), `readersAuto` (what deciding gives on this PC), `consent` ("" = the default), `consentDefault`, `keepDays` (-1, 7, 30, 90), `instructions`, `folder` (where recordings go now), `shots` (`window`, `screen`, `off`), and during a recorded meeting `recording` (`asking`, `on`, `skipped`, `failed`), `recordingError?`, `recordingFolder?`, `shotsKept?` (screenshots kept), `shotsFolder?` (its `shots/`), `shotsNote?` (why none are being taken now, or which window stands in) |
+| PUT | `/api/voice` | also `meeting` {record?, ask?, consent?, keepDays?, instructions?, shots?, catch?, readers?} (`catch`: read what was skipped after the meeting, stored as `catchOff`; `readers` 0 to 8, else 400): blanks in `consent` are collapsed (the default stored as ""), `instructions` trimmed; 400 for a consent over 500 or instructions over 4000 characters, or `keepDays` other than -1, 7, 30, 90, or `shots` other than `window`, `screen`, `off` |
 | POST | `/api/voice/meeting/record` | `{on}`: `true` starts recording the meeting on (as *Start recording*), `false` skips it (deletes what was recorded) → GET's body; 400 without `on`; 409 with no meeting, a meeting that isn't recorded ("turn on “Record meetings” before it starts") or one whose recording was skipped or stopped; 500 when the folder can't be made |
-| GET | `/api/voice/meeting/notes` | (local) `{meetings: [{id, start, call?, shots, writing, failed?}], reading: [{id, again, done, total, waiting, words, ended, result?}], sound: [{id, start, call?, notes}]}`: the recorded meetings without notes, `id` the folder's name; the passes waiting or reading, and those ended in the last 10 minutes (`words` "Reading what was skipped, 12 of 56", `result` what happened); the recordings whose audio is still there |
+| GET | `/api/voice/meeting/notes` | (local) `{meetings: [{id, start, call?, shots, writing, failed?}], reading: [{id, again, done, total, waiting, left?, words, ended, result?}], sound: [{id, start, call?, notes}]}`: the recorded meetings without notes, `id` the folder's name; the passes waiting or reading, and those ended in the last 10 minutes (`words` "Reading what was skipped, 12 of 56", `left` about how many seconds it still reads once the speed tells, `result` what happened; several run side by side); the recordings whose audio is still there |
 | POST | `/api/voice/meeting/again` | (local) `{id}`: read that recording again from its sound → 202 `{ok}`; 404 for no such recording or no audio; 409 while it's being read or recorded |
 | POST | `/api/voice/meeting/now` | (local) `{id}`: Write notes now (Stop for Read again) → 200 `{ok}`; 404 when nothing is being read for it |
 | POST | `/api/voice/meeting/notes` | (local) `{id}`: write that meeting's notes → 202 `{ok}` (the island shows the result); 404 for no such meeting without notes; 409 with Ask Claude off ("Turn on “Ask Claude” for notes"), its notes being written, or a transcript Orbit can't read |

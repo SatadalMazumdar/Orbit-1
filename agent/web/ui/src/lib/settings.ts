@@ -191,6 +191,7 @@ export function settingsItems(h: SettingsHost): SettingsItem[] {
     { cat: 'integrations', label: 'Delete recordings after', anchor: 'voice-record-keep', words: 'delete recordings retention keep days audio images storage', simple: true },
     { cat: 'integrations', label: 'Meeting screenshots', anchor: 'voice-record-shots', words: 'meeting recording screenshots screen window capture images shots whole screen off' },
     { cat: 'integrations', label: 'Read what was skipped after the meeting', anchor: 'voice-record-catch', words: 'meeting recording skipped behind catch up transcript' },
+    { cat: 'integrations', label: 'Read side by side', anchor: 'voice-record-readers', words: 'meeting recording read again side by side parallel at once speed stretches processor' },
     { cat: 'integrations', label: 'What you can say', anchor: 'voice-cmds', words: 'voice commands list phrases say' },
     { cat: 'integrations', label: 'Tell my phones when a download finishes', anchor: 'dev-downloads', words: 'developer downloads watch finished' },
     { cat: 'labs', label: 'iPhone push', anchor: 'labs-iospush', words: 'ios iphone apns push relay notifications' },
