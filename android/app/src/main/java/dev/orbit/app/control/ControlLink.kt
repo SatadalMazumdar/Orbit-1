@@ -6,7 +6,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import dev.orbit.app.R
 import dev.orbit.app.data.AgentEntry
@@ -17,6 +16,7 @@ import dev.orbit.shared.ApiResult
 import dev.orbit.shared.Control
 import dev.orbit.shared.ControlBody
 import dev.orbit.shared.ControlLines
+import dev.orbit.shared.ControlRules
 import dev.orbit.shared.Msg
 import dev.orbit.shared.OrbitApi
 import dev.orbit.shared.OrbitOff
@@ -44,14 +44,16 @@ import java.util.concurrent.atomic.AtomicInteger
  * The phone acts only on lines of a stream it opened itself, to a PC it is paired with.
  */
 object ControlLink {
-    private const val TAG = "OrbitControl"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private class Session(val pcId: String, val pcName: String, val gen: Int) {
         @Volatile var job: Job? = null
         @Volatile var api: OrbitApi? = null
         @Volatile var live = false
-        @Volatile var busySent = false
+        /** elapsedRealtime of the last line from the PC (its start until the first one) */
+        @Volatile var lastLineAt = SystemClock.elapsedRealtime()
+        /** elapsedRealtime of the last `busy` this stream's PC heard (null: none) */
+        @Volatile var lastBusyAt: Long? = null
         val replies = Channel<String>(64, BufferOverflow.DROP_OLDEST)
     }
 
@@ -73,39 +75,65 @@ object ControlLink {
         val screen = Control.screenAsk(b.screen)
         if (b.open != true && screen == null) return
         if (refused(pc.id)) {
-            Log.i(TAG, "control from ${pc.id} refused: stopped on the phone a moment ago")
-            scope.launch { reply(app, pc.id, ControlLines.busy("Stopped on the phone a moment ago. Try again in a minute.")) }
+            busy(app, pc.id, "Stopped on the phone a moment ago. Try again in a minute.")
             return
         }
         if (screen != null) ControlCapture.request(app, pc, screen)
-        if (ControlService.instance == null) {
-            // Control from your PC is off: one notice at most every 10 minutes; the report says on: false
-            if (b.open == true) offNotice(app)
-            if (screen == null) scope.launch { reply(app, pc.id, ControlLines.busy("Control from your PC is off on the phone")) }
-            return
+        when (ControlRules.onWake(ControlState.refresh(app))) {
+            ControlRules.Wake.OPEN -> open(app, pc)
+            // Turned on, and Android is (re)binding it: wait for it a moment instead of saying it's off.
+            ControlRules.Wake.WAIT -> scope.launch {
+                ControlLog.w("${pc.id} wants control; waiting for Android to start the service")
+                val s = ControlState.awaitConnected(app, ControlRules.BIND_GRACE_MS)
+                if (s == ControlRules.Service.ON) open(app, pc) else notNow(app, pc, b.open == true, screen == null, s)
+            }
+            else -> notNow(app, pc, b.open == true, screen == null, ControlState.status.value)
         }
-        open(app, pc)
     }
 
-    /** Opens the stream to [pc] (keeping the one it has to that PC). */
+    /** The service can't take a PC's control now: the PC hears why; the person sees what helps (at most every 10 min). */
+    private fun notNow(app: Context, pc: AgentEntry, open: Boolean, tellPc: Boolean, s: ControlRules.Service) {
+        if (s == ControlRules.Service.ON) return open(app, pc)
+        val notRunning = s == ControlRules.Service.NOT_RUNNING
+        if (open) offNotice(app, notRunning)
+        val why = ControlRules.busyWhy(s, OrbitOff.off) ?: ControlRules.SERVICE_OFF
+        if (tellPc) busy(app, pc.id, why)
+    }
+
+    /** `busy` to [pcId] outside a stream's lines, logged with its reason. */
+    private fun busy(app: Context, pcId: String, why: String) {
+        ControlLog.w("busy to $pcId: $why")
+        scope.launch { reply(app, pcId, ControlLines.busy(why)) }
+    }
+
+    /**
+     * Opens the stream to [pc]. One that exists to the same PC is kept while it runs and heard a line lately; one
+     * that heard nothing for the dead-stream time (stuck on a connection the PC already closed: a switch, a network
+     * change) is replaced ([ControlRules.keepSession]).
+     */
     private fun open(app: Context, pc: AgentEntry) {
         val s = synchronized(lock) {
             val cur = current
-            if (cur != null && cur.pcId == pc.id && cur.job?.isActive == true) return
+            if (cur != null) {
+                val quiet = SystemClock.elapsedRealtime() - cur.lastLineAt
+                if (ControlRules.keepSession(cur.pcId == pc.id, cur.job?.isActive == true, quiet)) return
+                if (cur.pcId == pc.id && cur.job?.isActive == true) ControlLog.w("stream to ${pc.id} heard nothing for ${quiet / 1000} s: replaced")
+            }
             Session(pc.id, pc.name, gens.incrementAndGet()).also { current = it; cur?.job?.cancel() }
         }
+        ControlLog.w("opening the control stream to ${pc.id}")
         s.job = scope.launch { run(app, s) }
     }
 
     private suspend fun run(app: Context, s: Session) {
         try {
             val api = OrbitRepository.get(app).agentClient(s.pcId, 5000)
-            if (api == null) { Log.i(TAG, "can't reach ${s.pcId} for the control stream"); return }
+            if (api == null) { ControlLog.w("can't reach ${s.pcId} for the control stream"); return }
             s.api = api
             // the replies, one at a time in order; ends once the stream ended and what was queued went out
             scope.launch { for (j in s.replies) api.controlReply(j) }
             val r = api.controlStream { line -> onLine(app, s, line) }
-            if (r is ApiResult.Err) Log.i(TAG, "control stream ended: ${r.code} ${r.message}")
+            ControlLog.w("control stream to ${s.pcId} ended" + if (r is ApiResult.Err) ": ${r.code} ${r.message}" else "")
         } finally {
             end(app, s)
         }
@@ -122,17 +150,28 @@ object ControlLink {
 
     private fun onLine(app: Context, s: Session, raw: String) {
         if (current !== s) throw java.io.IOException("replaced")
+        s.lastLineAt = SystemClock.elapsedRealtime()
         val say: (String) -> Unit = { s.replies.trySend(it) }
         val svc = ControlService.instance
         if (OrbitOff.off || svc == null) {
-            // turned off on the phone meanwhile: the PC brings its mouse back
-            if (!s.busySent) {
-                s.busySent = true
-                say(ControlLines.busy(if (OrbitOff.off) "Orbit is turned off on the phone" else "Control from your PC is off on the phone"))
+            val state = if (OrbitOff.off) ControlRules.Service.OFF else ControlState.refresh(app)
+            val why = ControlRules.busyWhy(state, OrbitOff.off)
+            val l = ControlLines.parse(raw)
+            if (why == null) {
+                // Android is (re)starting the service: the stream stays good; what it says to do is lost meanwhile
+                if (l is ControlLines.Ping) say(ControlLines.pong(l.n))
+                return
+            }
+            // the PC brings its mouse back and asks again later; it hears why every couple of seconds, not once per line
+            val now = SystemClock.elapsedRealtime()
+            if (ControlRules.busyDue(s.lastBusyAt?.let { now - it })) {
+                s.lastBusyAt = now
+                ControlLog.w("busy to ${s.pcId}: $why")
+                say(ControlLines.busy(why))
             }
             return
         }
-        if (!s.live) { s.live = true; ControlNotice.update(app) }
+        if (!s.live) { s.live = true; ControlLog.w("control stream to ${s.pcId} is live"); ControlNotice.update(app) }
         when (val l = ControlLines.parse(raw)) {
             is ControlLines.Pointer -> svc.pointer(l.x, l.y, l.buttons, say)
             ControlLines.Hide -> svc.hide()
@@ -157,10 +196,21 @@ object ControlLink {
         runCatching { OrbitRepository.get(app).callAgentById(pcId, 5000) { controlReply(json) } }
     }
 
-    /** The service went away (turned off in Android's settings): the PC hears it, the stream ends. */
-    fun serviceGone() {
+    /**
+     * The current service instance went away. Turned off in Android's settings: the PC hears it and the stream ends.
+     * Still turned on (Android is rebinding it): the stream stays; its lines wait for the new instance
+     * ([ControlRules.Service.STARTING]), and if none comes the PC hears why ([onLine]).
+     */
+    fun serviceGone(ctx: Context) {
         val s = current ?: return
-        if (!s.busySent) { s.busySent = true; s.replies.trySend(ControlLines.busy("Control from your PC was turned off on the phone")) }
+        if (ControlState.enabledInSettings(ctx)) {
+            ControlLog.w("service went away while turned on: keeping the stream to ${s.pcId} for Android to start it again")
+            return
+        }
+        val why = "Control from your PC was turned off on the phone"
+        s.lastBusyAt = SystemClock.elapsedRealtime()
+        ControlLog.w("busy to ${s.pcId}: $why")
+        s.replies.trySend(ControlLines.busy(why))
         scope.launch { kotlinx.coroutines.delay(500); s.job?.cancel() } // the busy reply first
     }
 
@@ -172,6 +222,7 @@ object ControlLink {
         pcs.forEach { refusedUntil[it] = until }
         val s = current
         if (s != null) {
+            ControlLog.w("busy to ${s.pcId}: Stopped on the phone")
             s.replies.trySend(ControlLines.busy("Stopped on the phone"))
             scope.launch { kotlinx.coroutines.delay(500); s.job?.cancel() }
         }
@@ -190,7 +241,8 @@ object ControlLink {
         ControlService.instance?.releaseAll()
         ControlCapture.stop(app, null)
         if (api != null) scope.launch {
-            withContext(OrbitOff.Bypass) { runCatching { api.controlReply(ControlLines.busy("Orbit is turned off on the phone")) } }
+            ControlLog.w("busy to ${s.pcId}: ${ControlRules.ORBIT_OFF}")
+            withContext(OrbitOff.Bypass) { runCatching { api.controlReply(ControlLines.busy(ControlRules.ORBIT_OFF)) } }
         }
         ControlNotice.update(app)
     }
@@ -208,8 +260,12 @@ object ControlLink {
         return false
     }
 
-    /** "Your PC wants to control this phone · Turn on Control from your PC", at most once every 10 minutes. */
-    private fun offNotice(app: Context) {
+    /**
+     * "Your PC wants to control this phone", at most once every 10 minutes, saying what helps: "Turn on Control from
+     * your PC" when it's off; when it is on but Android hasn't started it, turning it off and on again (never asking
+     * for a switch the person already turned on).
+     */
+    private fun offNotice(app: Context, notRunning: Boolean) {
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val last = prefs.getLong(OFF_NOTICE_AT, 0L)
@@ -217,7 +273,7 @@ object ControlLink {
         prefs.edit().putLong(OFF_NOTICE_AT, now).apply()
         val n = Notifier.builder(app, Notifier.CH_CONFIRM)
             .setContentTitle("Your PC wants to control this phone")
-            .setContentText("Turn on Control from your PC")
+            .setContentText(if (notRunning) "Control from your PC is on but not running. Turn it off and on again." else "Turn on Control from your PC")
             .setAutoCancel(true)
             .setTimeoutAfter(Control.OFF_NOTICE_EVERY_MS)
             .setContentIntent(openControl(app))

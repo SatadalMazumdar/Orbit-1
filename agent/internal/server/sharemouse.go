@@ -283,7 +283,7 @@ func (s *Server) deviceState(d shareDevice) string {
 	if !d.dev.Online {
 		return "offline"
 	}
-	if known != "" {
+	if known != "" && !(d.phone && s.viaApp(d.dev.ID)) { // the Orbit app way has no link attempt: its report decides
 		return known
 	}
 	return "ready"
@@ -640,7 +640,10 @@ func (s *Server) shareLink(ctx context.Context, d shareDevice) shareSink {
 		if _, isApp := l.(*appLink); !d.phone || isApp == app {
 			return l
 		}
-		go l.close() // the way to control the phone changed (PROTOCOL 52.2): its other link goes
+		// the way to control the phone changed (PROTOCOL 52.2): its other link goes, and with it the state that way's
+		// last attempt left
+		go l.close()
+		delete(st.states, d.dev.ID)
 	}
 	var l shareSink
 	switch {
@@ -810,8 +813,19 @@ func (s *Server) shareSetSize(id string, sz sharemouse.Size) {
 
 // shareSetState records the state a link attempt left for a device.
 func (s *Server) shareSetState(id, state string) {
+	s.shareSetLinkState(nil, id, state)
+}
+
+// shareSetLinkState records the state link l's attempt left for a device, only while l is still the device's link: an
+// attempt that ends after its link was closed (the way to control the phone changed, it was unplaced) says nothing.
+// nil l: a probe without a link.
+func (s *Server) shareSetLinkState(l shareSink, id, state string) {
 	st := s.smState()
 	st.mu.Lock()
+	if l != nil && st.links[id] != l {
+		st.mu.Unlock()
+		return
+	}
 	changed := st.states[id] != state
 	st.states[id] = state
 	st.mu.Unlock()

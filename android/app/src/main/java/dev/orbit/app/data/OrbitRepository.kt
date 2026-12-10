@@ -562,6 +562,16 @@ class OrbitRepository private constructor(private val app: Context) {
         return refresh()
     }
 
+    /**
+     * CTRL-CONTRACT 2: [st], a refresh's result, carried this phone's report to at least one paired PC (reports off:
+     * nothing to carry, nothing to retry).
+     */
+    suspend fun reportReachedPc(st: OrbitState): Boolean {
+        val s = settings.snapshot()
+        if (!s.reportEnabled) return true
+        return dev.orbit.shared.ControlRules.reportReached(s.agents.map { it.id }, st.agentErrors.keys)
+    }
+
     /** Waits for a running refresh (started before a settings change), then runs a fresh manual one. */
     private suspend fun refreshAfterChange(): OrbitState {
         synchronized(lock) { inflight }?.let { runCatching { it.await() } }
@@ -623,7 +633,7 @@ class OrbitRepository private constructor(private val app: Context) {
             btName = Tel.btName(app), telephony = (s.shareTelephony && Tel.capable(app)).takeIf { it }, time = now, media = media,
             dnd = dev.orbit.app.phonelink.PhoneControls.dnd(app), // SYNC §4: flat dnd + dndSettable
             dndSettable = dev.orbit.app.phonelink.PhoneControls.dndAccess(app),
-            control = dev.orbit.app.control.ControlState.caps()) // CTRL-CONTRACT 2
+            control = dev.orbit.app.control.ControlState.caps(app)) // CTRL-CONTRACT 2
 
         val extrasJob = async { s.extraDevices.map { x -> async { x to TcpProbe.reachable(x.host) } }.awaitAll() }
         val phonesJob = async { runCatching { phoneLink.refresh() } } // PHONE-LINK 1: paired phones, directly

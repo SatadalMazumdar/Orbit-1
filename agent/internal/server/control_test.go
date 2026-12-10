@@ -421,6 +421,20 @@ func (rg *appRig) cross(t *testing.T) {
 	waitUntil(t, func() bool { ph, id := rg.where(); return ph == sharemouse.Away && id == "ph1" })
 }
 
+// leave brings the mouse back with Ctrl+Alt+Esc.
+func (rg *appRig) leave(t *testing.T) {
+	t.Helper()
+	now := time.Now()
+	f := rg.h.filter
+	for _, k := range []sharemouse.Key{{VK: sharemouse.VKLControl, Scan: 0x1D}, {VK: sharemouse.VKLMenu, Scan: 0x38}, {VK: sharemouse.VKEscape, Scan: 0x01}} {
+		f.Key(k, false, false, now)
+	}
+	rg.back(t)
+	for _, k := range []sharemouse.Key{{VK: sharemouse.VKEscape, Scan: 0x01}, {VK: sharemouse.VKLMenu, Scan: 0x38}, {VK: sharemouse.VKLControl, Scan: 0x1D}} {
+		f.Key(k, true, false, now)
+	}
+}
+
 func (rg *appRig) back(t *testing.T) {
 	t.Helper()
 	waitUntil(t, func() bool { ph, _ := rg.where(); return ph == sharemouse.Home })
@@ -571,9 +585,14 @@ func TestShareAppPhone(t *testing.T) {
 		t.Fatalf("busy: %d", c)
 	}
 	rg.back(t)
-	if st := rg.e.srv.smView().Devices[0]; st.State != "setup" || st.Why != "app" {
+	// A busy is a moment, not a state: the dashboard keeps saying what the report says (on), and the next push asks
+	// the phone again; its good answer clears the busy and the push after that crosses.
+	if st := rg.e.srv.smView().Devices[0]; st.State != "ready" || st.Why != "" {
 		t.Fatalf("after busy %+v", st)
 	}
+	time.Sleep(sharemouse.Cooldown)
+	rg.cross(t)
+	rg.leave(t)
 
 	// Orbit turned off on the phone (its report): offline, never a target; nothing crosses.
 	d := *rg.dev.Load()

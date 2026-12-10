@@ -9,3 +9,7 @@
 # PROTOCOL 24, shared mouse: the receiver a PC's adb names (`am broadcast -n dev.orbit/dev.orbit.app.pointer.PointerWake`)
 # keeps its name (the manifest keeps it too; this says why).
 -keep class dev.orbit.app.pointer.PointerWake { <init>(); }
+# CTRL-CONTRACT: "Control from your PC" logs its state changes, streams and the reason for every busy at warning level
+# (ColorOS and others drop an app's info lines in release builds). Nothing here strips android.util.Log
+# (no -assumenosideeffects); keep it that way, so the next report from a real phone can be read from logcat.
+-keep class dev.orbit.app.control.ControlLog { *; }

@@ -6029,8 +6029,13 @@ allows no such control). Agent: `internal/server/control.go`, `phonecontrol.go`,
   `off` is never `on`, whatever it says).
 - `keys`: `full` (Android 13+: real key presses into the focused field) or `text` (older: text is put into the
   focused field; Enter, Backspace and arrows best-effort). Anything else is read as `text`.
-- The phone sends a fresh report within 2 s whenever `on` changes. The agent keeps it with the device
+- The phone sends a fresh report within 2 s whenever `on` changes, and tries it again (1, 2, 4, 8, 15 s, then every
+  30 s, for 15 minutes) until at least one paired PC took it. The agent keeps it with the device
   (`model.Device.control`).
+- One truth on the phone: `on` = turned on in Android's settings **and** a service instance connected. Turned on but
+  not connected (Android binding or rebinding it) is "starting" for up to 3 s: the report keeps what it said, a wake
+  waits for it; only after that is it "not running" (`on: false`; the phone says to turn it off and on again, never to
+  turn it on). Only the current service instance clears it (an older one going away after a rebind changes nothing).
 
 ### 52.2 The choice per phone: `GET` / `PUT /api/phonecontrol` (this PC's dashboard only)
 
@@ -6049,7 +6054,9 @@ in `config.json`), else `app`, so a Phone screen that already works stays as it 
 
 `PUT {"id", "via"}` → 200 with the `GET` body, or 400 `{"error": "<sentence>"}` (unknown phone, an iPhone, a `via`
 that isn't one of the two). A change ends the phone's Phone screen, the shared mouse on it, its shared-mouse link
-and its control stream; the next ones use the new way. Event `phonecontrol` (no payload, local session only) when
+and its control stream, and leaves nothing of the old way behind: the state its last link attempt left (an attempt
+still running when the switch came says nothing when it ends) and the 3 s wake throttle. The next ones use the new
+way; a switch to `app` queues `control {open}` at once (the phone online), so the stream is there by the first push. Event `phonecontrol` (no payload, local session only) when
 anything in the `GET` body changes; the dashboard refetches.
 
 ### 52.3 Waking the phone: message `control`
@@ -6059,7 +6066,11 @@ PC only** (never forwarded to another agent; the phone's long poll of `GET /api/
 most 60 s): body `{"open": true}` (the shared mouse or Phone screen wants the stream; queued at most every 3 s) or
 `{"screen": {"session", "max", "kbps"}}` (Phone screen wants the screen, 52.5). On `open`, a phone with Control from
 your PC on opens the stream (or keeps the one it has); with it off, it shows one notification at most every 10
-minutes ("Your PC wants to control this phone") and reports `control.on: false`.
+minutes ("Your PC wants to control this phone") and reports `control.on: false`. Turned on but not connected yet
+(52.1, starting), it waits up to 3 s for Android to connect it, then opens; still not, it answers `busy` ("…on, but
+Android hasn't started it…") and its notification says to turn it off and on again. A stream it has to the same PC is
+kept only while it heard a line within 5 s; one that heard nothing (stuck on a connection the PC already closed) is
+replaced.
 
 ### 52.4 The stream: `GET /api/control/stream`, `POST /api/control/reply`
 
@@ -6088,15 +6099,20 @@ stream). Unknown `t`: ignored by the phone.
 Pings go every 500 ms while the mouse is on the phone or a Phone screen viewer is open (one at once when the mouse
 arrives), and every 2 s otherwise: the phone drops a stream that sends no line for 5 s (lifting any finger), and
 does not reconnect by itself. A stream with neither use for 5 minutes is closed by the PC; the next crossing or
-viewer queues `control {open}` again. Moves are merged: at most one `p` line every
+viewer queues `control {open}` again, and so does one whose phone answered no ping for 5 s (it may be gone on the
+phone's side; the new stream replaces it). Moves are merged: at most one `p` line every
 8 ms while only moves wait; a change of buttons keeps its place in order (no click is lost), keys and everything else
 never wait. A phone that takes none of 4096 waiting lines loses the stream.
 
 Replies, one small JSON object per `POST /api/control/reply` (409 when the phone has no stream open):
 `{"t":"pong","n"}`; `{"t":"clip","s"}` or `{"t":"clip","none":true}`; `{"t":"error","why"}` (a sentence, logged, shown
 to a Phone screen viewer); `{"t":"busy","why"}` (the phone can't be controlled now: Orbit or Control from your PC turned off,
-the phone locked with a secure lock, or Stop pressed; all alike: the mouse comes back, the phone shows `setup` for
-5 s, then its next report says the rest).
+the phone locked with a secure lock, or Stop pressed; all alike: the mouse comes back and the sentence is logged).
+A busy is a moment, never a state: it never changes the device's state on the dashboard (the report alone says
+`setup`), it refuses the next crossing, which asks again with a `ping`, and it ends at the first `pong` to a ping sent
+after it, or after 5 s. While it can't be controlled, the phone answers `busy` at most every 2 s on a live stream
+(instead of `pong`). A `busy` or `error` with no stream open (a refusal before one opened) is logged and told to a
+waiting Phone screen viewer, then answered 409.
 
 **The shared mouse through the app** (the phone's `via` is `app`): the pointer nearing the phone's stretch queues
 `control {open}`; until the stream is there the crossing simply doesn't happen (the device stays `ready`, no error).

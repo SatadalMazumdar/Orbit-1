@@ -21,6 +21,7 @@ class OrbitApp : Application() {
         super.onCreate()
         // Turn Orbit off (OrbitPower): read first, so the request gate is closed before anything below can send.
         dev.orbit.app.service.OrbitPower.init(this)
+        dev.orbit.app.control.ControlState.refresh(this) // CTRL-CONTRACT: Control from your PC's one truth, and its setting watched
         dev.orbit.app.data.FeatureSwitches.init(this) // Features: the new switches, read before anything runs
         dev.orbit.shared.OrbitApi.onNetworkError = { where, e ->
             android.util.Log.w("OrbitNet", "$where: ${e.javaClass.name}: ${e.message}" + (e.cause?.let { " (cause ${it.javaClass.name}: ${it.message})" } ?: ""))

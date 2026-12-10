@@ -74,8 +74,9 @@ class ControlService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         overlay = PointerOverlay(applicationContext, this)
-        instance = this
-        ControlState.setConnected(this, true)
+        val old = synchronized(Companion) { instance.also { instance = this } }
+        ControlLog.w("service connected${if (old != null && old !== this) " (replacing an older instance)" else ""}")
+        ControlState.connected(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit // reads nothing from events
@@ -93,11 +94,17 @@ class ControlService : AccessibilityService() {
         super.onDestroy()
     }
 
+    /**
+     * From both onUnbind and onDestroy. Only the current instance clears the state and tells the stream: an older one
+     * going away after a newer one connected (a rebind) changes nothing.
+     */
     private fun gone() {
-        if (instance === this) instance = null
         overlay?.hide()
-        ControlState.setConnected(this, false)
-        ControlLink.serviceGone()
+        val wasCurrent = synchronized(Companion) { (instance === this).also { if (it) instance = null } }
+        if (!wasCurrent) return
+        ControlLog.w("service disconnected")
+        ControlState.disconnected(this)
+        ControlLink.serviceGone(this)
     }
 
     // ---- what ControlLink hands over (any thread) ----

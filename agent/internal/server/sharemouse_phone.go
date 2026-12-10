@@ -73,12 +73,15 @@ func (l *phoneLink) state() string {
 }
 
 func (l *phoneLink) setState(v string) {
+	if l.ctx.Err() != nil {
+		return // closed (the way changed, unplaced): an attempt that ends now must leave nothing behind
+	}
 	l.mu.Lock()
 	changed := l.st != v
 	l.st = v
 	l.mu.Unlock()
 	if changed {
-		l.s.shareSetState(l.dev.ID, v)
+		l.s.shareSetLinkState(l, l.dev.ID, v)
 	}
 }
 

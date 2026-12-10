@@ -156,10 +156,13 @@ func (s *Server) putPhoneControl(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.phoneControlView())
 }
 
-// phoneControlSwitched ends what runs on the phone the old way: its Phone screen, the shared mouse there and its link,
-// and its control stream.
+// phoneControlSwitched ends what runs on the phone the old way and leaves nothing of it behind: its Phone screen, the
+// shared mouse there, its link (a closed link never writes a state again: shareSetLinkState), the state its last
+// attempt left, its control stream and the wake throttle. Switched to the Orbit app, the phone is woken at once, so
+// its stream is open by the first push.
 func (s *Server) phoneControlSwitched(id string) {
-	logf("control: %s is now controlled %s", s.devName(id), map[bool]string{true: "through the Orbit app", false: "over Wireless debugging"}[s.viaApp(id)])
+	app := s.viaApp(id)
+	logf("control: %s is now controlled %s", s.devName(id), map[bool]string{true: "through the Orbit app", false: "over Wireless debugging"}[app])
 	go s.stopMirror(id)
 	st := s.smState()
 	if _, on := st.m.Where(); on == id {
@@ -173,7 +176,12 @@ func (s *Server) phoneControlSwitched(id string) {
 	if l != nil {
 		l.close()
 	}
-	s.ctrl().endPhone(id)
+	s.ctrl().forgetPhone(id)
+	if app {
+		if d, ok := s.reg.Device(id); ok && d.Online && !d.Off {
+			s.ctrlWake(id, model.ControlBody{Open: true}, true)
+		}
+	}
 	s.shareKick()
 	s.sharePublish()
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -14,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.orbit.app.R
 import dev.orbit.app.control.ControlState
+import dev.orbit.shared.ControlRules
 
 // "Control from your PC" (CTRL-CONTRACT): the row in Settings → Connections → Use this phone from your PC, and the help
 // for Android 13+'s "restricted setting". The Permissions page has the same row ("control"); both open Android's
@@ -25,17 +27,35 @@ fun ControlPanel() {
     val c = Orbit.colors
     val context = LocalContext.current
     val tick = rememberResumeTick()
-    val connected by ControlState.connected.collectAsStateWithLifecycle()
-    val on = remember(tick, connected) { ControlState.isOn(context) }
+    val live by ControlState.status.collectAsStateWithLifecycle()
+    // one truth (ControlState): turned on in Android's settings and connected; turned on but not connected yet is
+    // "starting", never "off": the person is never asked to turn on what is on
+    LaunchedEffect(tick) { ControlState.refresh(context) } // back from Android's settings: look again
+    val status = live
+    val on = status != ControlRules.Service.OFF
     val gate = rememberDisclosureGate()
     Column {
         SettingRow(
             "Control from your PC",
-            if (on) "On · your PC's mouse, keyboard and Phone screen work here" else "Off · turn it on to use this phone from your PC without Wireless debugging",
+            when (status) {
+                ControlRules.Service.ON -> "On · your PC's mouse, keyboard and Phone screen work here"
+                ControlRules.Service.STARTING -> "On · Android is starting it…"
+                ControlRules.Service.NOT_RUNNING -> "On, but Android hasn't started it · turn it off and on again in Android's settings"
+                ControlRules.Service.OFF -> "Off · turn it on to use this phone from your PC without Wireless debugging"
+            },
             icon = R.drawable.ic_pc,
-            subtitleColor = if (on) c.live else c.muted,
+            subtitleColor = when (status) {
+                ControlRules.Service.ON, ControlRules.Service.STARTING -> c.live
+                else -> c.muted
+            },
         ) {
             if (on) TextBtn("Settings", { ControlState.openSettings(context) }) else TextBtn("Turn on", { gate.openControl() })
+        }
+        if (status == ControlRules.Service.NOT_RUNNING) {
+            Hint(
+                "It's turned on, but Android hasn't started it (some phones hold it back after an update or after their " +
+                    "settings were changed). Tap Settings, turn Control from your PC off, then on again.",
+            )
         }
         if (!on) {
             Hint(

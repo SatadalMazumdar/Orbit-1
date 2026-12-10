@@ -40,6 +40,9 @@ const (
 	ctrlClipWait  = 2 * time.Second
 	ctrlMaxText   = 4096  // characters of one "text" line
 	ctrlMaxClip   = 16384 // characters of one "clip" line
+	// ctrlStale: a stream whose phone answered no ping for this long (idle pings go every 2 s) may be dead on the
+	// phone's side: the next visit wakes the phone again, which replaces it.
+	ctrlStale = 5 * time.Second
 )
 
 // ctrlWrite: a write to the phone blocked this long: the stream is dead.
@@ -174,6 +177,15 @@ func (h *ctrlHub) tell(id, why string) {
 	}
 }
 
+// forgetPhone drops what this PC remembers about the phone's control: its stream ends and the next wake goes out at
+// once (the way to control it changed).
+func (h *ctrlHub) forgetPhone(id string) {
+	h.endPhone(id)
+	h.mu.Lock()
+	delete(h.woke, id)
+	h.mu.Unlock()
+}
+
 // wake queues "control" for the phone in its inbox here (never forwarded to another PC). force: even when one was
 // queued less than ctrlWakeAgain ago (a screen request carries its own session).
 func (s *Server) ctrlWake(id string, body model.ControlBody, force bool) {
@@ -288,10 +300,12 @@ func (c *ctrlConn) ended() bool {
 
 func (c *ctrlConn) wanted() bool { return c.mouse.Load() > 0 || c.screens.Load() > 0 }
 
-// ctrlBusy is the phone's "busy" answer: it holds for ctrlBusyFor (the phone's next report says the rest).
+// ctrlBusy is the phone's "busy" answer. It is a moment, never a state: it holds for at most ctrlBusyFor, and the
+// phone's next good answer (a pong to a ping sent after it) clears it at once. The phone's report says the rest.
 type ctrlBusy struct {
-	why string
-	at  time.Time
+	why  string
+	at   time.Time
+	ping int64 // the last ping sent when the busy came: a pong to a later one clears it
 }
 
 const ctrlBusyFor = 5 * time.Second
@@ -301,6 +315,14 @@ func (c *ctrlConn) busyWhy() string {
 		return p.why
 	}
 	return ""
+}
+
+// ping asks the phone for an answer now.
+func (c *ctrlConn) ping() { c.sendJSON(map[string]any{"t": "ping", "n": c.pingN.Add(1)}) }
+
+// fresh: the phone answered a ping within ctrlStale (a stream just opened counts as answered).
+func (c *ctrlConn) fresh(now time.Time) bool {
+	return now.Sub(time.Unix(0, c.lastPong.Load())) < ctrlStale
 }
 
 func (c *ctrlConn) poke() {
@@ -466,7 +488,7 @@ func (s *Server) controlStream(w http.ResponseWriter, r *http.Request) {
 			// no line for 5 s) keeps it until the 5 minutes are up.
 			if wanted || time.Since(lastPing) >= ctrlPingIdle {
 				lastPing = time.Now()
-				c.sendJSON(map[string]any{"t": "ping", "n": c.pingN.Add(1)})
+				c.ping()
 			}
 		}
 		for {
@@ -514,18 +536,29 @@ func (s *Server) controlReply(w http.ResponseWriter, r *http.Request) {
 	}
 	h := s.ctrl()
 	c := h.conn(p.DeviceID)
-	if c == nil {
-		writeErr(w, http.StatusConflict, "no control stream is open")
-		return
-	}
 	why := cleanTitle(in.Why)
 	if len(why) > 300 {
 		why = why[:300]
+	}
+	if c == nil {
+		// a refusal before any stream opened (Stop a moment ago, Control from your PC not running): the log says
+		// why the phone didn't come, and a Phone screen viewer waiting for it hears it
+		if (in.T == "busy" || in.T == "error") && why != "" {
+			logf("control: %s says no: %s", s.devName(p.DeviceID), why)
+			h.tell(p.DeviceID, why)
+		}
+		writeErr(w, http.StatusConflict, "no control stream is open")
+		return
 	}
 	switch in.T {
 	case "pong":
 		if in.N > 0 && in.N <= c.pingN.Load() {
 			c.lastPong.Store(s.now().UnixNano())
+			// a good answer to a ping sent after a busy: the phone can be controlled again
+			if b := c.busy.Load(); b != nil && in.N > b.ping && c.busy.CompareAndSwap(b, nil) {
+				logf("control: %s answers again", s.devName(p.DeviceID))
+				go s.sharePublish()
+			}
 		}
 	case "clip":
 		if len([]rune(in.S)) > ctrlMaxClip {
@@ -545,8 +578,8 @@ func (s *Server) controlReply(w http.ResponseWriter, r *http.Request) {
 		if why == "" {
 			why = "The phone can't be controlled right now."
 		}
-		c.busy.Store(&ctrlBusy{why: why, at: time.Now()})
-		logf("control: %s is busy: %s", s.devName(p.DeviceID), why)
+		c.busy.Store(&ctrlBusy{why: why, at: time.Now(), ping: c.pingN.Load()})
+		logf("control: %s is busy: %s", s.devName(p.DeviceID), why) // the phone's sentence: why it said no
 		h.tell(p.DeviceID, why)
 		go s.sharePublish()
 	}

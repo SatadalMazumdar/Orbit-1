@@ -114,8 +114,8 @@ func (l *pcLink) setState(v string) {
 	changed := l.st != v
 	l.st = v
 	l.mu.Unlock()
-	if changed && v != "" {
-		l.s.shareSetState(l.dev.ID, v)
+	if changed && v != "" && l.ctx.Err() == nil {
+		l.s.shareSetLinkState(l, l.dev.ID, v)
 	}
 }
 

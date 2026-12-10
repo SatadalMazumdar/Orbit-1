@@ -36,14 +36,10 @@ func newAppLink(s *Server, dev model.Device) *appLink { return &appLink{s: s, de
 
 func (l *appLink) setTile(t sharemouse.Size) { l.tile.Store(&t) }
 
-// state: "setup" while the phone says it can't be controlled (Orbit or Control from your PC went off there);
-// else "" (the report decides, deviceState).
-func (l *appLink) state() string {
-	if c := l.s.ctrl().conn(l.dev.ID); c != nil && c.busyWhy() != "" {
-		return "setup"
-	}
-	return ""
-}
+// state is always "": the phone's report alone decides (deviceState). A "busy" from the phone is a moment, not a
+// state: it brings the mouse back and refuses the next crossing until the phone answers a ping again (or for at most
+// ctrlBusyFor), and it never turns into "setup" ("turn on Control from your PC") while the report says it is on.
+func (l *appLink) state() string { return "" }
 
 func (l *appLink) close() {
 	l.closed.Store(true)
@@ -57,9 +53,14 @@ func (l *appLink) close() {
 	}
 }
 
-// warm asks the phone to open its stream ahead of a visit (at most every few seconds).
+// warm asks the phone to open its stream ahead of a visit (at most every few seconds): when there is none, or the
+// one there is hasn't answered a ping for a while (the phone may have lost it, e.g. it changed networks: the new
+// stream it opens replaces it).
 func (l *appLink) warm() {
-	if l.closed.Load() || l.s.ctrl().conn(l.dev.ID) != nil {
+	if l.closed.Load() {
+		return
+	}
+	if c := l.s.ctrl().conn(l.dev.ID); c != nil && c.fresh(l.s.now()) {
 		return
 	}
 	l.s.ctrlWake(l.dev.ID, model.ControlBody{Open: true}, false)
@@ -93,11 +94,18 @@ func (l *appLink) conn() *ctrlConn {
 
 func (l *appLink) Enter(pos sharemouse.FPoint) bool {
 	c := l.s.ctrl().conn(l.dev.ID)
-	if c == nil || l.closed.Load() || c.busyWhy() != "" {
+	if c == nil || l.closed.Load() {
 		l.warm()
 		return false
 	}
+	if c.busyWhy() != "" {
+		c.ping() // asked again: a good answer clears the busy, and the next push crosses
+		return false
+	}
 	now := l.s.now()
+	if !c.fresh(now) { // it may be dead on the phone's side: if it is, the phone opens a new one (and this visit ends in 1.5 s)
+		l.s.ctrlWake(l.dev.ID, model.ControlBody{Open: true}, false)
+	}
 	x, y := l.norm(pos)
 	l.mu.Lock()
 	l.on, l.x, l.y, l.buttons = c, x, y, 0
@@ -106,7 +114,7 @@ func (l *appLink) Enter(pos sharemouse.FPoint) bool {
 	c.use(now)
 	c.mouse.Store(1)
 	l.entered.Store(true)
-	c.sendJSON(map[string]any{"t": "ping", "n": c.pingN.Add(1)}) // the first answer comes at once, not in 500 ms
+	c.ping() // the first answer comes at once, not in 500 ms
 	go func() {
 		if text, ok := l.s.shareClipOut(); ok {
 			c.sendJSON(map[string]string{"t": "clip", "s": clampShareText(text)})
