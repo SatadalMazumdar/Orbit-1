@@ -298,8 +298,8 @@ func TestCatchWaits(t *testing.T) {
 	re := newRecEnv(t)
 	re.eng.texts = map[int]string{1: "alpha words", 2: "beta words"}
 	re.setSay(answers("# Waited\nWith: unknown\n\nIt waited.\n\n## Decisions\n\nNone."))
-	oldPoll, oldMost, oldBase := catchPoll, catchMost, catchBase
-	t.Cleanup(func() { catchPoll, catchMost, catchBase = oldPoll, oldMost, oldBase })
+	oldPoll, oldMost := catchPoll, catchMost
+	t.Cleanup(func() { catchPoll, catchMost = oldPoll, oldMost })
 	catchPoll = 10 * time.Millisecond
 	lines := []voice.Line{{Who: voice.Them, From: 0, To: 70 * sec, Text: "a long talk"}, {Who: voice.Me, From: 70 * sec, To: 71 * sec, Text: "the end"}}
 	mk := catchMark{Skipped: []voice.Place{{Who: voice.Me, From: 72 * sec, To: 74 * sec}}}
@@ -311,7 +311,7 @@ func TestCatchWaits(t *testing.T) {
 	meetWait(t, "the pass to wait", func() bool { v := re.v.catchViews(); return len(v) == 1 && v[0].Waiting })
 	c, ok := re.card(catchCardID)
 	if st := re.v.catchStatus(); !ok || !c.Quiet || len(c.Buttons) != 1 || c.Buttons[0].Label != "Write notes now" || st == nil ||
-		st.Words != "Reading what was skipped: after this one" || st.Card != catchCardID {
+		st.Words != "Reading what was skipped: waiting for the meeting to end" || st.Card != catchCardID {
 		t.Fatalf("card %+v, status %+v", c, st)
 	}
 	if code, body := re.call("POST", "/api/voice/meeting/now", `{"id":"`+filepath.Base(a)+`"}`); code != 200 {
@@ -325,8 +325,8 @@ func TestCatchWaits(t *testing.T) {
 		t.Fatalf("notes %q", n)
 	}
 
-	// the upper bound
-	catchBase, catchMost = 0, 200*time.Millisecond
+	// the upper bound: the notes wait catchMost on the wall clock at most, whatever the pass waits for
+	catchMost = 200 * time.Millisecond
 	re.srv.HideCard(notesCardID)
 	catchFolder(t, re, "2026-12-09 11-00 Meeting", mk, 80, []catchSeg{{2, 72, 74}}, nil, lines)
 	re.v.recSweep()
@@ -358,11 +358,12 @@ func TestCatchWaits(t *testing.T) {
 func TestCatchGateLast(t *testing.T) {
 	var g heavyGate
 	ctx := context.Background()
+	off, one := func() bool { return false }, func() int { return 1 }
 	if err := g.enter(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	order := make(chan string, 3)
-	go func() { g.enterLast(ctx); order <- "after"; g.leave() }()
+	go func() { g.enterBack(ctx, "m", true, off, one); order <- "after"; g.leaveBack("m") }()
 	time.Sleep(20 * time.Millisecond)
 	go func() { g.enter(ctx, false); order <- "meeting"; time.Sleep(10 * time.Millisecond); g.leave() }()
 	go func() { g.enter(ctx, true); order <- "command"; time.Sleep(10 * time.Millisecond); g.leave() }()
@@ -375,7 +376,7 @@ func TestCatchGateLast(t *testing.T) {
 	cctx, cancel := context.WithCancel(ctx)
 	g.enter(ctx, false)
 	cancel()
-	if err := g.enterLast(cctx); err == nil {
+	if err := g.enterBack(cctx, "m", true, off, one); err == nil {
 		t.Fatal("a cancelled wait went in")
 	}
 	g.leave()

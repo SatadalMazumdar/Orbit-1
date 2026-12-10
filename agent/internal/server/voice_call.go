@@ -164,7 +164,7 @@ func (v *voiceState) callLoop(ctx context.Context) {
 		case <-t.C:
 		}
 		c := v.s.cfg.Get().Voice
-		if !c.Enabled || !c.Meeting.AutoOn() {
+		if !c.Enabled || !c.Meeting.AutoOn() || !v.s.featureOn("meetings") { // Meetings off here (PROTOCOL 48.5): no offers
 			v.meet.mu.Lock()
 			asked := v.meet.call.ask != nil
 			v.meet.call = callWatch{}

@@ -5,7 +5,8 @@
   // Windows microphone and notifications), what each is for, its state, and a button that shows the OS prompt or
   // opens the right settings page (POST /api/os/perms/{id}/open). Nothing here blocks: the slide's Start always goes
   // on. Without permissions to ask (Linux, demo) only the privacy line shows. Checks again every 3 s while one is
-  // off, and when the window comes back from System Settings.
+  // off, and when the window comes back from System Settings. missingOnly (setup page 1, 5.1): only the permissions
+  // still missing, no heading when none, no privacy line (the page has its own); `missing` counts them.
   import { onMount } from 'svelte';
   import CheckRow from './CheckRow.svelte';
   import VoiceSetup from '../VoiceSetup.svelte';
@@ -15,7 +16,10 @@
   import { openUrl } from '../../lib/store.svelte';
 
   const DETAILS = 'https://github.com/pyANSH/Orbit/blob/main/docs/TRANSPARENCY.md';
+  let { missingOnly = false, missing = $bindable(0) }: { missingOnly?: boolean; missing?: number } = $props();
   let perms = $state<OSPerm[] | null>(null);
+  const shown = $derived(missingOnly ? (perms || []).filter((p) => !p.granted) : perms || []);
+  $effect(() => { missing = (perms || []).filter((p) => !p.granted && !p.optional).length; });
   let busy = $state<Record<string, boolean>>({}), err = $state<Record<string, string>>({});
   const load = () => api('/api/os/perms').then((r) => (perms = normOSPerms(r.perms))).catch(() => (perms ??= []));
   async function ask(p: OSPerm) {
@@ -39,26 +43,28 @@
     return () => { removeEventListener('focus', back); document.removeEventListener('visibilitychange', back); };
   });
   // the optional exceptions to the privacy line (docs/TRANSPARENCY.md); Ask Claude runs on Windows and macOS
-  const except = 'Only if you turn them on: at home, devices also talk directly over your Wi-Fi (encrypted), Ask Claude sends your question to your own Claude account, and iPhone push goes through a relay that can’t read it.';
+  const except = 'Only if you turn them on: Ask Claude sends your question to your own Claude account, and iPhone push goes through a relay that can’t read it.';
 </script>
 
-{#if perms?.length}
+{#if shown.length}
   <section class="perms">
-    <h2>What {host.osName} will ask for</h2>
+    <h2>{missingOnly ? `${host.osName} needs to allow` : `What ${host.osName} will ask for`}</h2>
     <div class="card list" aria-live="polite">
-      {#each perms as p (p.id)}
+      {#each shown as p (p.id)}
         <CheckRow state={p.granted ? 'ok' : p.unknown ? 'unknown' : 'bad'} title={p.label} detail={p.why} optional={p.optional}
           fix={p.unknown ? 'Check' : 'Allow'} busy={busy[p.id]} error={err[p.id]} onfix={() => ask(p)} />
       {/each}
     </div>
-    <small class="hint">You can allow these later too, in Settings → Permissions.</small>
+    {#if !missingOnly}<small class="hint">You can allow these later too, in Settings → Permissions.</small>{/if}
   </section>
 {/if}
-{#if host.mac}
-  <section class="perms"><VoiceSetup heading="Voice commands" /></section>
+{#if !missingOnly}
+  {#if host.mac}
+    <section class="perms"><VoiceSetup heading="Voice commands" /></section>
+  {/if}
+  <p class="privacy">Your data stays on your own devices. At home they talk directly over your Wi-Fi (encrypted, paired devices only). Nothing is sent to us or shared with anyone else.
+    {except} <button type="button" class="link" onclick={() => openUrl(DETAILS)}>Details</button></p>
 {/if}
-<p class="privacy">Your data stays on your own devices, inside your Tailscale network. Nothing is sent to us or shared with anyone else.
-  {except} <button type="button" class="link" onclick={() => openUrl(DETAILS)}>Details</button></p>
 
 <style>
   .perms { width: 100%; display: grid; gap: 8px; text-align: left; }

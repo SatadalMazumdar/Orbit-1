@@ -1,0 +1,435 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package platform
+
+import (
+	"image"
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"orbit/internal/sharemouse"
+)
+
+func TestMacShareKeyTable(t *testing.T) {
+	cases := []struct {
+		name string
+		code uint16
+		want macVK
+	}{
+		// letters by position on a US layout
+		{"A", 0x00, macVK{'A', 0x1E, false}}, {"S", 0x01, macVK{'S', 0x1F, false}}, {"Q", 0x0C, macVK{'Q', 0x10, false}},
+		{"W", 0x0D, macVK{'W', 0x11, false}}, {"Z", 0x06, macVK{'Z', 0x2C, false}}, {"M", 0x2E, macVK{'M', 0x32, false}},
+		{"C", 0x08, macVK{'C', 0x2E, false}}, {"V", 0x09, macVK{'V', 0x2F, false}}, {"X", 0x07, macVK{'X', 0x2D, false}},
+		// digits
+		{"1", 0x12, macVK{'1', 0x02, false}}, {"5", 0x17, macVK{'5', 0x06, false}}, {"0", 0x1D, macVK{'0', 0x0B, false}},
+		// punctuation
+		{"-", 0x1B, macVK{0xBD, 0x0C, false}}, {"=", 0x18, macVK{0xBB, 0x0D, false}}, {"[", 0x21, macVK{0xDB, 0x1A, false}},
+		{"]", 0x1E, macVK{0xDD, 0x1B, false}}, {";", 0x29, macVK{0xBA, 0x27, false}}, {"'", 0x27, macVK{0xDE, 0x28, false}},
+		{"`", 0x32, macVK{0xC0, 0x29, false}}, {"\\", 0x2A, macVK{0xDC, 0x2B, false}}, {",", 0x2B, macVK{0xBC, 0x33, false}},
+		{".", 0x2F, macVK{0xBE, 0x34, false}}, {"/", 0x2C, macVK{0xBF, 0x35, false}}, {"ISO §", 0x0A, macVK{0xE2, 0x56, false}},
+		// modifiers, left and right
+		{"Shift", 0x38, macVK{0xA0, 0x2A, false}}, {"Right Shift", 0x3C, macVK{0xA1, 0x36, false}},
+		{"Control", 0x3B, macVK{0xA2, 0x1D, false}}, {"Right Control", 0x3E, macVK{0xA3, 0x1D, true}},
+		{"Option", 0x3A, macVK{0xA4, 0x38, false}}, {"Right Option", 0x3D, macVK{0xA5, 0x38, true}},
+		{"Command", 0x37, macVK{0x5B, 0x5B, true}}, {"Right Command", 0x36, macVK{0x5C, 0x5C, true}},
+		{"Caps Lock", 0x39, macVK{0x14, 0x3A, false}},
+		// arrows and editing
+		{"←", 0x7B, macVK{0x25, 0x4B, true}}, {"→", 0x7C, macVK{0x27, 0x4D, true}}, {"↑", 0x7E, macVK{0x26, 0x48, true}},
+		{"↓", 0x7D, macVK{0x28, 0x50, true}}, {"Home", 0x73, macVK{0x24, 0x47, true}}, {"End", 0x77, macVK{0x23, 0x4F, true}},
+		{"Page Up", 0x74, macVK{0x21, 0x49, true}}, {"Page Down", 0x79, macVK{0x22, 0x51, true}},
+		{"Delete", 0x33, macVK{0x08, 0x0E, false}}, {"Forward Delete", 0x75, macVK{0x2E, 0x53, true}},
+		{"Help", 0x72, macVK{0x2D, 0x52, true}},
+		// function keys
+		{"F1", 0x7A, macVK{0x70, 0x3B, false}}, {"F2", 0x78, macVK{0x71, 0x3C, false}}, {"F3", 0x63, macVK{0x72, 0x3D, false}},
+		{"F4", 0x76, macVK{0x73, 0x3E, false}}, {"F5", 0x60, macVK{0x74, 0x3F, false}}, {"F6", 0x61, macVK{0x75, 0x40, false}},
+		{"F7", 0x62, macVK{0x76, 0x41, false}}, {"F8", 0x64, macVK{0x77, 0x42, false}}, {"F9", 0x65, macVK{0x78, 0x43, false}},
+		{"F10", 0x6D, macVK{0x79, 0x44, false}}, {"F11", 0x67, macVK{0x7A, 0x57, false}}, {"F12", 0x6F, macVK{0x7B, 0x58, false}},
+		{"F13", 0x69, macVK{0x7C, 0x64, false}}, {"F19", 0x50, macVK{0x82, 0x6A, false}},
+		// the rest
+		{"Return", 0x24, macVK{0x0D, 0x1C, false}}, {"keypad Enter", 0x4C, macVK{0x0D, 0x1C, true}},
+		{"Esc", 0x35, macVK{0x1B, 0x01, false}}, {"Tab", 0x30, macVK{0x09, 0x0F, false}}, {"Space", 0x31, macVK{0x20, 0x39, false}},
+		{"keypad 7", 0x59, macVK{0x67, 0x47, false}}, {"keypad /", 0x4B, macVK{0x6F, 0x35, true}},
+	}
+	for _, c := range cases {
+		k, ok := macShareKey(c.code)
+		if !ok || k != (sharemouse.Key{VK: c.want.VK, Scan: c.want.Scan, Ext: c.want.Ext}) {
+			t.Errorf("%s (%#x): %+v %v, want %+v", c.name, c.code, k, ok, c.want)
+		}
+	}
+	for _, code := range []uint16{0x3F, 0x47, 0x66, 0x68, 0x5D, 0x5E, 0x5F} { // Fn, Clear, Eisu, Kana, Yen, _, JIS ,
+		if _, ok := macShareKey(code); ok {
+			t.Errorf("%#x is sent", code)
+		}
+	}
+	// every key is a distinct key over there, apart from keypad = (the = key: Windows has no keypad =)
+	seen := map[macVK]uint16{}
+	for code, k := range macShareKeys {
+		k.Scan = 0
+		if prev, dup := seen[k]; dup && code != 0x51 && prev != 0x51 {
+			t.Errorf("mac %#x and %#x both send VK %#x ext %v", code, prev, k.VK, k.Ext)
+		}
+		seen[k] = code
+	}
+}
+
+// What a Mac receiving these keys (screen_darwin.go's press) makes of them: the same key again.
+func TestMacShareKeysRoundTrip(t *testing.T) {
+	for code, k := range macShareKeys {
+		switch code {
+		case 0x48, 0x49, 0x4A: // volume keys: system-defined events on a Mac (macMediaKeys)
+			if _, ok := macMediaKeys[k.VK]; !ok {
+				t.Errorf("%#x: VK %#x isn't a media key", code, k.VK)
+			}
+			continue
+		case 0x51: // keypad = goes as =
+			continue
+		}
+		got, flag, ok := macKey(Key{VK: k.VK, Ext: k.Ext})
+		if !ok || k.VK == 0x0D && k.Ext {
+			got, flag, ok = macKeyExtra(k.VK, k.Ext)
+		}
+		if !ok || got != code {
+			t.Errorf("mac %#x → VK %#x ext %v → mac %#x %v", code, k.VK, k.Ext, got, ok)
+		}
+		if b, mod := macModifierBits[code]; mod && flag != b.any {
+			t.Errorf("mac %#x: flag %#x, want %#x", code, flag, b.any)
+		}
+	}
+}
+
+func TestMacModifierDown(t *testing.T) {
+	ctl := macFlagControl
+	cases := []struct {
+		name  string
+		code  uint16
+		flags uint64
+		held  bool
+		want  bool
+	}{
+		{"left ctrl down", 0x3B, ctl | macDevLCtrl, false, true},
+		{"left ctrl up", 0x3B, 0, true, false},
+		{"right ctrl down, left held", 0x3E, ctl | macDevLCtrl | macDevRCtrl, false, true},
+		{"left ctrl up, right held", 0x3B, ctl | macDevRCtrl, true, false},
+		{"right cmd down", 0x36, macFlagCommand | macDevRCmd, false, true},
+		{"left shift down while right shift held", 0x38, macFlagShift | macDevLShift | macDevRShift, false, true},
+		{"right option up", 0x3D, 0, true, false},
+		{"no left/right bits: down", 0x3A, macFlagOption, false, true},
+		{"no left/right bits: up while the other is held", 0x3A, macFlagOption, true, false},
+		{"not a modifier", 0x00, ctl, false, false},
+	}
+	for _, c := range cases {
+		if got := macModifierDown(c.code, c.flags, c.held); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+func key(code uint16) sharemouse.Key { k, _ := macShareKey(code); return k }
+
+func TestMacKeysCommand(t *testing.T) {
+	const cmd, rcmd, c, v, tab = 0x37, 0x36, 0x08, 0x09, 0x30
+	lwin, rwin, lctrl, rctrl := key(cmd), key(rcmd), macKeyLCtrl, macKeyRCtrl
+	down, up := macEvKeyDown, macEvKeyUp
+	fl := macEvFlagsChanged
+	type step struct {
+		typ   int
+		code  uint16
+		flags uint64
+		want  []macKeyOut
+	}
+	run := func(name string, ctrl bool, steps []step) {
+		var s macKeys
+		for i, st := range steps {
+			got, known := s.event(st.typ, st.code, st.flags, ctrl)
+			if !known || len(got) != len(st.want) {
+				t.Errorf("%s step %d: %+v %v, want %+v", name, i, got, known, st.want)
+				continue
+			}
+			for j := range got {
+				if got[j] != st.want[j] {
+					t.Errorf("%s step %d: %+v, want %+v", name, i, got, st.want)
+					break
+				}
+			}
+		}
+	}
+	cmdOn := macFlagCommand | macDevLCmd
+	run("Command+C, V to a Windows PC", true, []step{
+		{fl, cmd, cmdOn, nil},
+		{down, c, cmdOn, []macKeyOut{{K: lctrl}, {K: key(c), Real: true}}},
+		{up, c, cmdOn, []macKeyOut{{K: key(c), Up: true, Real: true}}},
+		{down, v, cmdOn, []macKeyOut{{K: key(v), Real: true}}},
+		{up, v, cmdOn, []macKeyOut{{K: key(v), Up: true, Real: true}}},
+		{fl, cmd, 0, []macKeyOut{{K: lctrl, Up: true, Real: true}}},
+	})
+	run("Right Command+C", true, []step{
+		{fl, rcmd, macFlagCommand | macDevRCmd, nil},
+		{down, c, macFlagCommand | macDevRCmd, []macKeyOut{{K: rctrl}, {K: key(c), Real: true}}},
+		{fl, rcmd, 0, []macKeyOut{{K: rctrl, Up: true, Real: true}}},
+	})
+	run("Command+Tab stays the Windows key", true, []step{
+		{fl, cmd, cmdOn, nil},
+		{down, tab, cmdOn, []macKeyOut{{K: lwin}, {K: key(tab), Real: true}}},
+		{down, c, cmdOn, []macKeyOut{{K: key(c), Real: true}}},
+		{fl, cmd, 0, []macKeyOut{{K: lwin, Up: true, Real: true}}},
+	})
+	run("Command alone", true, []step{
+		{fl, cmd, cmdOn, nil},
+		{fl, cmd, 0, []macKeyOut{{K: lwin}, {K: lwin, Up: true, Real: true}}},
+	})
+	run("Command held before the mouse left comes up", true, []step{
+		{fl, cmd, 0, []macKeyOut{{K: lwin, Up: true, Real: true}}},
+	})
+	run("to another Mac Command is Command", false, []step{
+		{fl, cmd, cmdOn, []macKeyOut{{K: lwin, Real: true}}},
+		{down, c, cmdOn, []macKeyOut{{K: key(c), Real: true}}},
+		{fl, rcmd, cmdOn | macDevRCmd, []macKeyOut{{K: rwin, Real: true}}},
+		{fl, cmd, macFlagCommand | macDevRCmd, []macKeyOut{{K: lwin, Up: true, Real: true}}},
+	})
+	run("Caps Lock toggles: a press over there", true, []step{
+		{fl, 0x39, macFlagCapsLock, []macKeyOut{{K: key(0x39), Real: true}, {K: key(0x39), Up: true}}},
+		{fl, 0x39, 0, []macKeyOut{{K: key(0x39), Real: true}, {K: key(0x39), Up: true}}},
+	})
+	var s macKeys
+	if out, known := s.event(fl, 0x3F, macFlagFn, true); known || out != nil {
+		t.Errorf("Fn: %+v %v", out, known)
+	}
+	for _, vk := range []uint16{'C', 'V', 'X', 'A', 'Z'} {
+		if !macCtrlShortcuts[vk] {
+			t.Errorf("Command+%c isn't Ctrl", rune(vk))
+		}
+	}
+	for _, vk := range []uint16{0x09, 0x20, 0x25, 0x26, 0x27, 0x28, 0x1B} {
+		if macCtrlShortcuts[vk] {
+			t.Errorf("Command+VK %#x is Ctrl", vk)
+		}
+	}
+}
+
+// The whole key path of the event tap: macOS events through macKeys and the real HookFilter into the queue.
+func TestMacKeysThroughTheFilter(t *testing.T) {
+	q := sharemouse.NewQueue()
+	f := &sharemouse.HookFilter{Q: q}
+	now := time.Unix(100, 0)
+	f.Reset(false, false, now)
+	var s macKeys
+	feed := func(typ int, code uint16, flags uint64) bool {
+		outs, known := s.event(typ, code, flags, true)
+		if !known || len(outs) == 0 {
+			return true
+		}
+		return macFeedKeys(f, outs, now)
+	}
+	cmdOn := macFlagCommand | macDevLCmd
+	ctlOpt := macFlagControl | macDevLCtrl | macFlagOption | macDevLAlt
+	steps := []struct {
+		typ     int
+		code    uint16
+		flags   uint64
+		swallow bool
+	}{
+		{macEvFlagsChanged, 0x37, cmdOn, true},
+		{macEvKeyDown, 0x08, cmdOn, true},
+		{macEvKeyUp, 0x08, cmdOn, true},
+		{macEvFlagsChanged, 0x37, 0, true},
+		{macEvKeyUp, 0x00, 0, false}, // A held before the mouse left: comes up here
+		{macEvFlagsChanged, 0x3B, macFlagControl | macDevLCtrl, true},
+		{macEvFlagsChanged, 0x3A, ctlOpt, true},
+		{macEvKeyDown, 0x35, ctlOpt, true}, // Control+Option+Esc
+		{macEvKeyUp, 0x35, ctlOpt, true},
+	}
+	for i, st := range steps {
+		if got := feed(st.typ, st.code, st.flags); got != st.swallow {
+			t.Errorf("step %d: swallow %v", i, got)
+		}
+	}
+	evs, over := q.Take(nil, now)
+	if over {
+		t.Fatal("overflow")
+	}
+	want := []sharemouse.Event{
+		{Kind: sharemouse.EvKey, K: macKeyLCtrl},
+		{Kind: sharemouse.EvKey, K: key(0x08)},
+		{Kind: sharemouse.EvKey, K: key(0x08), Up: true},
+		{Kind: sharemouse.EvKey, K: macKeyLCtrl, Up: true},
+		{Kind: sharemouse.EvKey, K: key(0x3B)},
+		{Kind: sharemouse.EvKey, K: key(0x3A)},
+		{Kind: sharemouse.EvChord},
+	}
+	if len(evs) != len(want) {
+		t.Fatalf("queued %+v, want %+v", evs, want)
+	}
+	for i := range evs {
+		if evs[i] != want[i] {
+			t.Errorf("event %d: %+v, want %+v", i, evs[i], want[i])
+		}
+	}
+	if f.ChordAt().IsZero() {
+		t.Error("the chord isn't pending")
+	}
+}
+
+func TestShareTargetOS(t *testing.T) {
+	defer ShareTargetOS("")
+	for os, want := range map[string]bool{"": true, "windows": true, "linux": true, "android": true, "mac": false,
+		"macOS": false, "darwin": false, " Mac ": false} {
+		ShareTargetOS(os)
+		if got := shareCtrlForCmd(); got != want {
+			t.Errorf("%q: ctrl for Command %v", os, got)
+		}
+	}
+}
+
+func TestMacDeltas(t *testing.T) {
+	d := macDeltas{scale: 2}
+	if x, y := d.add(1, 0.5); x != 2 || y != 1 {
+		t.Errorf("Retina: %d,%d", x, y)
+	}
+	d = macDeltas{scale: 1.5}
+	sx := 0
+	for range 3 {
+		x, _ := d.add(1, 0)
+		sx += x
+	}
+	if sx != 4 || math.Abs(d.fx-0.5) > 1e-9 {
+		t.Errorf("1.5: %d (carry %v)", sx, d.fx)
+	}
+	if x, _ := d.add(-1, 0); x != -1 { // 0.5 − 1.5 = −1
+		t.Errorf("back: %d", x)
+	}
+	d = macDeltas{}
+	if x, y := d.add(3, -2); x != 3 || y != -2 {
+		t.Errorf("no scale: %d,%d", x, y)
+	}
+	slow := macDeltas{scale: 1}
+	n := 0
+	for range 10 {
+		x, _ := slow.add(0.25, 0)
+		n += x
+	}
+	if n != 2 {
+		t.Errorf("slow movement lost: %d", n)
+	}
+}
+
+func mrect(x, y, w, h int) macRect {
+	return macRect{X: float64(x), Y: float64(y), W: float64(w), H: float64(h)}
+}
+
+func TestMacPixelOrigins(t *testing.T) {
+	retina := macDisp{B: mrect(0, 0, 1512, 982), PixW: 3024, PixH: 1964}
+	cases := []struct {
+		name string
+		ds   []macDisp
+		want []image.Point
+	}{
+		{"one Retina display", []macDisp{retina}, []image.Point{{0, 0}}},
+		{"a 1x display right of a Retina one, 100 points higher", []macDisp{retina,
+			{B: mrect(1512, -100, 1920, 1080), PixW: 1920, PixH: 1080}}, []image.Point{{0, 0}, {3024, -200}}},
+		{"left", []macDisp{retina, {B: mrect(-1920, 0, 1920, 1080), PixW: 1920, PixH: 1080}},
+			[]image.Point{{0, 0}, {-1920, 0}}},
+		{"above, 200 points right", []macDisp{retina, {B: mrect(200, -1080, 1920, 1080), PixW: 1920, PixH: 1080}},
+			[]image.Point{{0, 0}, {400, -1080}}},
+		{"below", []macDisp{retina, {B: mrect(0, 982, 1920, 1080), PixW: 3840, PixH: 2160}},
+			[]image.Point{{0, 0}, {0, 1964}}},
+		{"all 1x: the points", []macDisp{{B: mrect(0, 0, 1920, 1080), PixW: 1920, PixH: 1080},
+			{B: mrect(1920, 300, 1280, 1024), PixW: 1280, PixH: 1024}, {B: mrect(-1440, -900, 1440, 900), PixW: 1440, PixH: 900},
+			{B: mrect(-1440, 0, 1440, 900), PixW: 1440, PixH: 900}},
+			[]image.Point{{0, 0}, {1920, 300}, {-1440, -900}, {-1440, 0}}},
+		{"a chain: the third against the second", []macDisp{retina,
+			{B: mrect(1512, 0, 1920, 1080), PixW: 1920, PixH: 1080}, {B: mrect(3432, 0, 1000, 1000), PixW: 2000, PixH: 2000}},
+			[]image.Point{{0, 0}, {3024, 0}, {4944, 0}}},
+		// main 1x, B 2x on its right, C 1x below main, D 1x right of C (and below B): placed against C it would
+		// overlap B, so every origin is the point origin × 2
+		{"a mixed grid falls back to one scale", []macDisp{{B: mrect(0, 0, 100, 100), PixW: 100, PixH: 100},
+			{B: mrect(0, 100, 100, 100), PixW: 100, PixH: 100}, {B: mrect(100, 0, 100, 100), PixW: 200, PixH: 200},
+			{B: mrect(100, 100, 100, 100), PixW: 100, PixH: 100}},
+			[]image.Point{{0, 0}, {0, 200}, {200, 0}, {200, 200}}},
+	}
+	for _, c := range cases {
+		got := macPixelOrigins(c.ds)
+		for i := range c.want {
+			if got[i] != c.want[i] {
+				t.Errorf("%s: %v, want %v", c.name, got, c.want)
+				break
+			}
+		}
+		for i := range c.ds {
+			for j := i + 1; j < len(c.ds); j++ {
+				ri := image.Rect(got[i].X, got[i].Y, got[i].X+c.ds[i].PixW, got[i].Y+c.ds[i].PixH)
+				rj := image.Rect(got[j].X, got[j].Y, got[j].X+c.ds[j].PixW, got[j].Y+c.ds[j].PixH)
+				if ri.Overlaps(rj) {
+					t.Errorf("%s: %d and %d overlap", c.name, i, j)
+				}
+			}
+		}
+	}
+	if len(macPixelOrigins(nil)) != 0 {
+		t.Error("no displays")
+	}
+}
+
+func TestMacLayoutConversions(t *testing.T) {
+	l := newMacLayout([]macDisp{{B: mrect(0, 0, 1512, 982), PixW: 3024, PixH: 1964},
+		{B: mrect(1512, -100, 1920, 1080), PixW: 1920, PixH: 1080}})
+	for _, c := range []struct {
+		pt   macPoint
+		want image.Point
+	}{
+		{macPoint{0, 0}, image.Pt(0, 0)},
+		{macPoint{100.25, 50}, image.Pt(200, 100)},
+		{macPoint{1511.9, 981.9}, image.Pt(3023, 1963)},
+		{macPoint{1512, -100}, image.Pt(3024, -200)},
+		{macPoint{1600, 0}, image.Pt(3024+88, -200+100)},
+		{macPoint{5000, 0}, image.Pt(3024+1919, -200+100)}, // off every display: clamped onto the nearest
+	} {
+		if got, ok := l.toPixels(c.pt); !ok || got != c.want {
+			t.Errorf("%v → %v %v, want %v", c.pt, got, ok, c.want)
+		}
+	}
+	for _, px := range []image.Point{{0, 0}, {201, 99}, {3023, 1963}, {3024, -200}, {4943, 879}, {3500, 500}} {
+		pt, ok := l.toPoints(px)
+		if !ok {
+			t.Fatalf("%v: no point", px)
+		}
+		if back, _ := l.toPixels(pt); back != px {
+			t.Errorf("%v → %v → %v", px, pt, back)
+		}
+	}
+	if s := l.scaleAt(macPoint{10, 10}); s != 2 {
+		t.Errorf("Retina scale %v", s)
+	}
+	if s := l.scaleAt(macPoint{2000, 10}); s != 1 {
+		t.Errorf("1x scale %v", s)
+	}
+	// the park point of the server (in from the main display's bottom-right) is on the Retina display
+	park, _ := sharemouse.Park([]sharemouse.Screen{{Index: 0, W: 3024, H: 1964, Primary: true}})
+	if pt, _ := l.toPoints(image.Pt(park.X, park.Y)); !l.ds[0].B.contains(pt.X, pt.Y) {
+		t.Errorf("park %v → %v", park, pt)
+	}
+}
+
+func TestMacShareNeeds(t *testing.T) {
+	if n := macShareNeeds(true, true, false, false); n == nil || len(n) != 0 {
+		t.Errorf("all allowed: %#v (want an empty array)", n)
+	}
+	n := macShareNeeds(false, false, false, false)
+	if len(n) != 2 || n[0].ID != NeedMacAccessibility || n[1].ID != NeedMacInputMonitoring {
+		t.Fatalf("%+v", n)
+	}
+	for _, x := range n {
+		if x.Action != "open" || x.Command != "" || !strings.Contains(x.Text, "System Settings → Privacy & Security") ||
+			strings.Contains(x.Text, "reopen") {
+			t.Errorf("%+v", x)
+		}
+	}
+	if !strings.Contains(n[0].Text, "Accessibility") || !strings.Contains(n[1].Text, "Input Monitoring") {
+		t.Errorf("%+v", n)
+	}
+	n = macShareNeeds(true, false, false, true)
+	if len(n) != 1 || n[0].ID != NeedMacInputMonitoring || !strings.Contains(n[0].Text, "quit and reopen Orbit") {
+		t.Errorf("asked: %+v", n)
+	}
+}

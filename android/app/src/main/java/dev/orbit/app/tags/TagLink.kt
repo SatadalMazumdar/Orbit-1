@@ -82,6 +82,7 @@ object TagLink {
 
     /** CompanionDeviceService: [mac] came into range / went away. */
     fun onPresence(context: Context, mac: String, present: Boolean) {
+        if (dev.orbit.shared.OrbitOff.off) return // Turn Orbit off: does nothing
         val app = context.applicationContext
         val id = TagGatt.accessoryId(mac) ?: return
         if (TagStore.get(app, id) == null) return

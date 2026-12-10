@@ -17,9 +17,14 @@
   import { host } from '../lib/session.svelte';
   import { allowLan, conn, devices, extra, live, mods, selfId } from '../lib/store.svelte';
   import { openDevice, openSheet, reduced } from '../lib/ui.svelte';
+  import { featureOn } from '../lib/features.svelte';
+  import { away, answerHome, watchAway } from '../lib/away.svelte'; // 5.1 home first
+  import { ASK_WHY, askLine } from '../lib/homefirst';
+  import { onMount } from 'svelte';
 
   const lists = $derived(homeList(devices(), selfId()));
-  let showOther = $state(false), lanBusy = $state(false);
+  let showOther = $state(false), lanBusy = $state(false), askBusy = $state(false);
+  onMount(() => { watchAway(); });
   const calls = $derived(mods().calls ? [...live.calls, ...(extra.endedCall && !live.calls.some((c) => c.phoneId === extra.endedCall!.phoneId) ? [extra.endedCall] : [])] : []);
   const ms = (n: number) => (reduced() ? 0 : n);
 
@@ -52,17 +57,26 @@
   <section class="lan" transition:fade={{ duration: ms(200) }} aria-labelledby="lan-h">
     <span class="li"><Icon name="wifi" size={18} /></span>
     <div><h2 id="lan-h">Allow Orbit on your home network?</h2>
-      <p>{host.Here} has no Tailscale, so your phone reaches it over your Wi-Fi (encrypted, paired devices only).{#if host.lanAsk}{' '}{host.lanAsk[0].toUpperCase() + host.lanAsk.slice(1)}.{/if}</p></div>
+      <p>Your phone reaches {host.here} over your home Wi-Fi (encrypted, paired devices only).{#if host.lanAsk}{' '}{host.lanAsk[0].toUpperCase() + host.lanAsk.slice(1)}.{/if}</p></div>
     <button type="button" class="btn sm primary press" disabled={lanBusy} onclick={async () => { lanBusy = true; await allowLan(); lanBusy = false; }}>Allow</button>
   </section>
 {/if}
 
-<TimeBar /><!-- timers/focus (PROTOCOL 25) -->
-<LeaveCard /><!-- leave prep -->
-<Transfers /><!-- file transfers, PROTOCOL 43 -->
+<!-- each card goes with its feature (Settings → Features, lib/features.ts FEATURE_UI) -->
+{#if featureOn('focus')}<TimeBar />{/if}<!-- timers/focus (PROTOCOL 25) -->
+{#if featureOn('leave')}<LeaveCard />{/if}<!-- leave prep -->
+{#if featureOn('files')}<Transfers />{/if}<!-- file transfers, PROTOCOL 43 -->
 <Shortcuts />
 
 <h2 class="label dh" id="dev-h">Devices</h2>
+{#if away.ask && !live.config.lanPrompt}
+  <!-- "Is this your home network?" once per network, until answered (5.1); Settings → Connections asks too -->
+  <div class="ask" id="home-ask" transition:fade={{ duration: ms(200) }}>
+    <Icon name="wifi" size={16} /><span class="grow">{askLine(away.ask)}<small>{ASK_WHY}</small></span>
+    <button type="button" class="btn sm primary press" disabled={askBusy} onclick={async () => { askBusy = true; await answerHome(away.ask!.tag, true); askBusy = false; }}>Yes</button>
+    <button type="button" class="btn sm press" disabled={askBusy} onclick={async () => { askBusy = true; await answerHome(away.ask!.tag, false); askBusy = false; }}>Not here</button>
+  </div>
+{/if}
 {#if !conn.loaded}
   <div class="sk-grid" aria-busy="true" aria-label="Loading devices">
     {#each [0, 1, 2, 3] as i (i)}<div class="sk"></div>{/each}
@@ -83,12 +97,12 @@
   {#if lists.main.length <= 1}
     <div class="empty" in:fade>
       <p><b>Only {host.here} so far.</b> Pair your phone to ring it, see its battery and send it files; pair your other PCs to wake and lock them from here.</p>
-      <button type="button" class="btn primary press" onclick={() => openSheet('settings', 'pair')}><Icon name="qr" size={16} />Pair a device</button>
+      <button type="button" class="btn primary press" onclick={() => openSheet('settings', 'pair')}><Icon name="qr" size={16} />Add a phone</button>
     </div>
   {/if}
   {#if lists.other.length}
     <button type="button" class="more press" aria-expanded={showOther} onclick={() => (showOther = !showOther)}>
-      Other devices on your Tailscale network ({lists.other.length})<Icon name={showOther ? 'chevron_up' : 'chevron_down'} size={14} />
+      Other devices without Orbit ({lists.other.length})<Icon name={showOther ? 'chevron_up' : 'chevron_down'} size={14} />
     </button>
     {#if showOther}
       <ul class="other" transition:fade={{ duration: ms(160) }}>
@@ -103,6 +117,10 @@
 {/if}
 
 <style>
+  .ask { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 10px; border-radius: var(--r-card); background: var(--surface); }
+  .ask > :global(.icon) { color: var(--live); flex: none; }
+  .ask .grow { flex: 1; min-width: 12em; display: grid; gap: 1px; }
+  .ask small { color: var(--muted); font-size: var(--fs-meta); }
   .callw { margin-bottom: 12px; }
   .lan { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 14px; margin-bottom: 12px; border-radius: var(--r-card); background: var(--surface); border: 1px solid color-mix(in srgb, var(--live) 30%, var(--line)); }
   .lan > div { flex: 1 1 200px; }

@@ -2,7 +2,8 @@
 
 Orbit is a remote for your own devices. A desktop agent runs on each PC (Windows, macOS, Linux) and serves a
 dashboard and an HTTP API on TCP port 17800; the Android app (and the experimental iPhone app) pairs with each PC.
-Devices talk directly over Tailscale or, optionally, the home network. There is no Orbit server.
+Devices talk directly over the home network; with Tailscale (optional, "Away from home") also when one isn't home.
+There is no Orbit server.
 
 Tags: **PC** = desktop agent and dashboard · **Phone** = Android app · **All** = every client. Platform limits are
 listed per platform below; the details for macOS are in [MAC-FEATURES.md](MAC-FEATURES.md).
@@ -25,6 +26,8 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   phone or a PC (earbuds, headphones, speakers, mice, keyboards, controllers, watches, tags), each under its host,
   with kind, battery and "last connected" time [All]
 - Online / offline, last seen, "4 of 6 online · 2 charging"; Home groups Charging, Online, Offline [All]
+- A device where Orbit was turned off shows "Off" (not "Seen … ago"): a phone says so as it turns off, a PC answers so
+  when asked. Nothing waits to ring it, and going off raises no alert [PC]
 - Battery with level colours, "Charging · 64 %", "Full", charge-limit hint "Unplug — 80 %" on laptops, last known
   level while offline [All]
 - Network line: Wi-Fi name and signal, Ethernet, Cellular, Tailscale or home network, latency from the viewer [All]
@@ -77,8 +80,10 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   (Windows). *Earlier conversations* (the last 20) can be continued in Orbit or copied; Orbit keeps their id, first
   question, time and place, never the answers. During a meeting, questions go to the meeting's conversation and
   answers stay silent. *Claude Code runs* (Windows with WSL): on the PC or **in WSL**, in the distribution and Linux
-  folder you choose (your WSL home by default), with that Claude Code's own sign-in and MCP servers (Settings says
-  when it can't read your Orbit notes because the vault's drive isn't mounted in WSL). Limits: Orbit's
+  folder you choose (your WSL home by default), with that Claude Code's own sign-in and MCP servers. When the vault's
+  drive isn't mounted in WSL (Google Drive's G:), Claude reads your Orbit notes through Orbit's own read-only notes
+  tools instead (search, read, list a folder, a database's rows), in Ask Claude, the chat and meetings; Settings says
+  only when even those can't run there. Limits: Orbit's
   own conversation stays read-only and never uses more than the MCP servers you allowed; continued in a terminal it's
   your full Claude Code, with whatever you allow there; from then on the terminal's copy and Orbit's conversation go
   separate ways. Questions and answers stay in memory only, until the conversation ends or Orbit restarts.
@@ -129,15 +134,22 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   saved" and **Open** on the island. Each screenshot sits in the notes' *Discussion* under its own topic, right after
   the words it explains, with a caption saying what's on it. Notes work wherever the vault is, also with Claude Code in
   WSL and the vault on a drive WSL doesn't mount (Google Drive's G:): Claude then reads a copy in Orbit's own folder,
-  deleted afterwards. When notes fail, the island says why with **Write notes**, and Settings → Recording lists the
-  meetings without notes, each with **Write notes**. Recordings made before move to this layout by themselves. Audio and screenshots
+  deleted afterwards. When notes fail, the island says why with **Write notes**, and the Meetings page shows "No
+  notes yet" with **Write notes**. Recordings made before move to this layout by themselves. Audio and screenshots
   are deleted after 30 days by default (*Delete recordings after*); the notes and the screenshots they show stay.
   *Read what was skipped after the meeting* (on by default): when a slow speech model falls behind a recorded meeting,
   what it skipped is read from the recording after the meeting, put into the transcript where it was said, and only
-  then are the notes written; the island shows "Reading what was skipped, 12 of 56" with **Write notes now**, it waits
-  while a new meeting or a dictation goes on, and it picks up again after a restart. Each recording whose sound is still
-  there has **Read again from the sound** in Settings → Recording: a new transcript (with the meeting speech model as set
-  now) and new notes, replacing the old ones only when it's complete. A meeting that isn't recorded keeps nothing.
+  then are the notes written; the island shows "Reading what was skipped, 12 of 56, about 3 min left" with **Write
+  notes now**, it waits while a new meeting or a dictation goes on, and it picks up again after a restart; the notes
+  wait for it an hour at most. Several meetings each get their own progress and button at once ("Reading 2 meetings,
+  310 of 600" when the island has room for one line), and are read in turn, one finished before the next begins: what
+  a meeting skipped first, then Read again, each in the order it was started, the others saying what they wait for
+  ("waiting for ‘…’ to be read first"). Claude writes up to three meetings' notes at once. Each recording whose sound is
+  still there has **Read again** on the Meetings page: a new transcript (with the meeting speech model
+  as set now) and new notes, replacing the old ones only when it's complete. Only its own reading counts against its
+  time (24 hours of reading at most), never the waiting; stopped before the end, what it read is kept, and the next Read
+  again with the same model goes on from there ("Continuing: 118 of 341 already read"). A meeting that isn't recorded
+  keeps nothing.
 - **Dictation (Windows, off by default; Settings → Voice → Dictation).** Hold a shortcut, speak, and let go: the words
   are typed into the app you're in, as Wispr Flow does, offline and free. Or press the hands-free shortcut once to start
   and again to stop. The island stays as it is: a microphone beside it says you're dictating (a pencil while it
@@ -181,6 +193,9 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   Claude model (the quick ones default to the fastest, meetings keep the one you had). Meetings can be read by another
   speech model than commands, loaded only while a meeting is listened to, and so can Dictation (*Same as for commands*
   unless you pick another; Hindi follows it); one model used by both is loaded once.
+- **What Orbit spends, counted (no page; for an AI and the log).** Per day, numbers only: meetings and their minutes,
+  each speech model's sound and compute, Claude's calls, time and tokens, dictations. Read with Orbit's MCP tool
+  `usage`, `GET /api/usage` (local), or the log's daily `usage:` line; it stays on this PC (PROTOCOL 49.21).
 
 - Play / pause, next, previous, volume, mute on any PC; now playing with art, progress and seek [All]
 - A PC's media is read from the system (Windows media controls; MPRIS on Linux; Music and Spotify on macOS) [PC]
@@ -283,7 +298,14 @@ banner shows while shared. Never over Bluetooth.
 - Control a PC from the phone over Tailscale or the home network: trackpad and touch modes, keyboard with sticky
   modifiers, paste, video off (touchpad only). Home or "Open Orbit" keeps it in a small window with an End button;
   out of sight (another app, phone locked) it ends by itself after 20 seconds [Phone → PC]
-- A phone's screen on a PC over your own adb (Wireless debugging), from the local dashboard only [PC]. With the Orbit
+- A phone's screen on a PC, from the local dashboard only [PC], one of two ways, chosen per phone (Settings → Phone
+  screen → Control your phones, and each phone's row in Shared mouse and keyboard): through the **Orbit app** (turn on
+  "Control from your PC" on the phone once; when the PC first tries, the phone shows a notification that opens it; on
+  Android 14 and later the phone asks each time its screen is shown, tap Start on the phone; the phone's sound stays
+  on the phone), or through **Wireless debugging** (your own adb on the PC, pairing once; brings the phone's sound and
+  asks nothing). A phone this PC already reaches over Wireless debugging keeps that way; any other starts on the Orbit
+  app. The choice covers the phone's screen and the shared mouse both; its row says each way's state ("Ready", "Off on
+  the phone", "Not set up", "Needs an update", "Offline") and what to do. Over Wireless debugging, with the Orbit
   app on the phone it records with Orbit's own capture: the quality follows what the Wi-Fi or Tailscale link carries so
   the picture stays close to real time (on a slow link it drops late pictures, or shrinks the picture, rather than
   falling seconds behind), it turns with the phone without restarting, and it says so when the phone stops sending or
@@ -305,6 +327,47 @@ banner shows while shared. Never over Bluetooth.
   paid streaming) shows black; some apps don't run on a second screen and say so, or close; the sound is the whole
   phone's, not one app's, and plays in one window at a time; up to 4 app windows per phone at once.
 - There is no phone-to-phone control, and the phone's own screen is never shared with another phone.
+
+## Shared mouse and keyboard
+
+Settings → Features → Shared mouse and keyboard, off until turned on [PC]. Move this PC's mouse off the side of its
+screen and it carries on on the phone or PC beside it; what you type goes to the device the mouse is on, and copy and
+paste follows. **Ctrl+Alt+Esc** (Control+Option+Esc on a Mac) always brings the mouse back to this PC; the page says
+so at the top. Windows, macOS and Linux each share their own mouse and keyboard and take another PC's.
+
+- What to allow first, at the top of the page while anything is missing ("First, allow Orbit"; until then the mouse
+  stays on this PC): on a Mac, Accessibility and Input Monitoring, each with **Open settings** (Orbit opens that page
+  of System Settings); on Linux, what that desktop needs, for example a command to run once in a terminal (shown with
+  **Copy**) or a missing X11 tool or desktop permission. The page checks again when you come back to it, and every few
+  seconds while it's open or the feature is on. Settings search finds it by "permission", and on a Mac by
+  "accessibility" and "input monitoring", on Linux by "udev".
+- How the mouse goes over: pushed against the side where a device is (Windows, macOS, Linux on X11 and on Wayland
+  desktops that allow input capture); on a Wayland desktop that doesn't, **Ctrl+Alt and an arrow key** move it to the
+  device on that side, and the page says so instead.
+
+- Set up on the PC only: the page draws this PC's screens to scale (numbered when there are two or more) and each of
+  your other PCs and Android phones as a tile of its size on the side it's on. Drag a tile (mouse or touch) along a
+  side or to another side or screen; it always lands on a free spot (never where another screen touches that side,
+  never on another device), shows where while dragged, and is saved when dropped. Devices not placed are listed with
+  **Place** (the first free spot: right of the main screen, then left, above, below, then the other screens) and can
+  be dragged onto the drawing; a placed one has **Remove**.
+- Without a mouse: a tile takes focus, the arrow keys move it along its side (Shift: bigger steps), Delete takes it
+  off; each device's **Side** choice (Left, Right, Above, Below, and the screen when there are several) does what a
+  drag does. Screen readers hear the device, its side and its state.
+- Each device's state in words, on the drawing and in the list: ready; offline; for a phone that needs setting up,
+  by its way: "On the phone, turn on Control from your PC" (the Orbit app) or "Set up Wireless debugging for this
+  phone" (with its pairing steps); "Update Orbit on this device"; "That PC will ask the first time the mouse arrives"; "That PC doesn't allow it" (with the switch to turn on
+  there). A device that isn't ready stays placed and is drawn quieter. The device the mouse is on says so.
+- Copy and paste across devices (on by default), and "Let my other PCs use their mouse and keyboard here" (on by
+  default): the PC the mouse comes to asks its person the first time.
+- A phone is controlled the way chosen for it (its row has the choice: Orbit app or Wireless debugging, the same
+  choice as Phone screen's). Through the Orbit app the phone draws the mouse pointer itself and needs only "Control
+  from your PC" turned on; through Wireless debugging it rides on Phone screen's adb link.
+- No limit on how many: place as many of your PCs and phones as fit beside your screens, and use them one after
+  another. When many sit close together the drawing leaves out names that would run into each other (the list below
+  it names every device, and a device says its name on hover).
+- A system that can't share its own mouse at all shows only "Let my other PCs use their mouse and keyboard here".
+  No iPhone.
 
 ## Island (Windows and macOS)
 
@@ -349,6 +412,8 @@ Pictures in a note show where they are written (a recorded meeting's notes show 
 **Download as PDF** in a note's "More" menu saves the note as it reads, on white A4, to share with others (on
 Windows straight to Downloads; elsewhere through the print window; not in the Mac window).
 The phones show the pictures written in a note in place, full screen with a tap.
+The phones also have a Meetings screen, one tap from Home, that lists the recorded meetings of the vault and shows
+each one's notes, transcript and pictures (see Android app).
 Files open inside Orbit on the PC and on the phone: sound and video play (1×, 1.5×, 2×; a meeting's recordings play
 right at their links while the notes stay readable), PDFs show their pages, text shows as text; nothing lands in
 Downloads unless you choose Save to phone.
@@ -357,7 +422,7 @@ Details: [NOTES.md](NOTES.md).
 ## AI agents
 
 - `orbit mcp`: an MCP server for Claude Code, Codex and other local agents. Tools: `notify`, `island`, `alert`,
-  `ask`, `get_answer`, `report`, `call_me`, `presence`, `calibrate_presence`, `reach_me`, and the Notes tools
+  `ask`, `get_answer`, `report`, `call_me`, `presence`, `calibrate_presence`, `reach_me`, `usage`, and the Notes tools
   (`notes_*`, `db_*`, `files_put`, `files_get`). The first use asks you to Allow "Orbit MCP" once; Settings → AI agents →
   *Orbit MCP connection* shows it connected, with Revoke ([PROTOCOL.md](PROTOCOL.md) 40) [PC]
 - Extensions: any program on this PC can ask to connect; once you allow it, it shows island cards (with a progress
@@ -408,14 +473,65 @@ Details: [NOTES.md](NOTES.md).
   half called tea", "put the desk to sleep in half an hour", "lock my laptop", "I'm leaving in 20 minutes", "call mom".
   What it understood is the top row; Enter runs it. Offline, on the PC. With Ask Claude on, text it doesn't understand
   can go to Claude (*Ask Claude: …*; the answer shows on the island) [PC]
-- Onboarding and setup checks (Tailscale, firewall, permissions); What's new; keyboard shortcuts [PC/Phone]
+- Setup in two pages on the PC: "Set up this PC" (Is this your home network?, only the missing permissions, only
+  what failed, "Away from home (optional)" folded), then "Add your phone" (the QR, at home also a 16-character code
+  to type on an Android phone or another PC; once paired "✓ <phone> is connected" and a check that speaks only on
+  failure), ending in **Learn Orbit** or **Open Orbit**; Settings → About → Run setup again opens the same two
+  (docs/ONBOARDING.md); What's new; keyboard shortcuts [PC/Phone]
+- Settings → Features, the first page of Settings (found by searching “features”): one switch for each thing
+  Orbit can do on this PC, the same list and ids as on the phones (`agent/web/ui/src/lib/shared/features.json`). Off hides the feature everywhere on this
+  PC (its Settings rows and sections, Home cards, Quick search commands, Home shortcuts, practice steps) and the agent
+  stops it and refuses its requests from other devices; its settings are kept. A feature with a switch of its own
+  (calls, notifications, screen sharing, the island, voice…) uses that switch, so nothing changes for an existing
+  install. Search still finds the settings of a feature that is off and says "Turned off in Features". Turning on
+  voice, dictation, Ask Claude or screenshots to devices opens its setup row first (PROTOCOL 48.5) [PC]
+- Each feature has its own page: every row of Settings → Features has an arrow (click anywhere on the row but the
+  switch). The page has a way back, the feature's name, its switch with its line, and every setting of that feature,
+  under the small headings they had; while the feature is off it
+  shows only the switch and "Turn it on to see its settings." One switch per page: when the feature's switch is a
+  setting that had its own row ("Show the island", Calls, Voice commands, Ask Claude…), the page's switch is that
+  setting, where search lands, with that row's lines under it; a heading that would only repeat the page's
+  name isn't shown. A setting is on a feature's page when its item in the
+  settings index names that feature (`feat`), and nowhere else. The sections left with nothing (Screen sharing, Calls
+  & notifications, Focus, Island, Sync & automation, Leaving, Clipboard & screenshots, Notes, AI agents,
+  Integrations, Extensions, Labs) are gone from the sidebar; General, Appearance, Privacy mode & pause, Lock Orbit,
+  Permissions, Add a phone or PC, Paired devices, Connections and About stay. Search, links from the island,
+  notifications, Quick search, practice and the tour open each setting on its feature's page; an old section's id
+  opens the feature page that took its rows, or the Features list when they went to several. On Linux the features it
+  doesn't have (island, voice, dictation, meetings, Ask Claude, Quick search) have no page, and their rows stay where
+  they were [PC]
+- Turn Orbit off: Settings → Privacy mode & pause → "Until I turn it on", the tray or menu bar, or Quick search. Like
+  a pause with no end: nothing reaches or leaves the PC, the microphone is free, AI agents' messages wait in the
+  inbox. It stays off after a restart. The dashboard and Quick search keep working, with "Orbit is off" and a Turn
+  Orbit on button on Home. During a recorded or followed meeting it asks first (PROTOCOL 48.2) [PC]
+- Settings shows every setting of a section or feature page, always: no Simple / Advanced views and no "How to".
+  Each setting's own line under its name is the help; Learn Orbit (Quick start → Learn Orbit, the end of setup, or Settings → About) walks
+  through the real thing [PC]
 - Android: every permission on first run's first page (and Settings → Permissions) with Allow all, each optional, under the privacy line (what leaves the phone: docs/TRANSPARENCY.md); no tab asks by itself later [Phone]
 - Theme System / Dark / Light and an accent colour; reduced motion [All]
 - App lock: PIN, Windows Hello or Touch ID on PCs; fingerprint / face / PIN on the phone [PC/Phone]
 
 ## Android app
 
+- Setup in two pages: **Connect to your PC** (scan the code, or type the 16-character code on the same Wi-Fi; no
+  Tailscale; the connection test runs by itself and speaks only on failure) and **Allow what you'll use** (the
+  permission list with Allow all) ending in **Learn Orbit** / **Open Orbit** [Phone]
+- Home first on the phones: the Home network switch is on by default (also after an update that never touched it);
+  at home the PC is asked over the home network first, then Tailscale, then Bluetooth; Settings → Connections shows
+  Home network, the home Wi-Fi list and **Away from home** (“Off · Add Tailscale to use Orbit anywhere” / “On ·
+  through Tailscale”). Without Tailscale a PC this phone can't reach from where it is reads “Not at home” (“Works at
+  home. Add Tailscale to reach it from anywhere”), and the left-behind alert between phones shows off with “Needs
+  Tailscale” (the choice comes back with Tailscale). The iPhone asks both ways at once when it could use either,
+  and files, screen and microphone work over the home network without Tailscale [Phone]
+
 - Home, Messages, Calls, Settings; swipe a card left to lock or sleep, right to ring
+- Learn Orbit on the phones (the drill, formerly Practice: Android's setup page 2 and Quick start, Settings → About →
+  Learn Orbit on both; the iPhone also offers it once the first PC is paired): send text to a PC,
+  turn its volume down one step and back, a sample notification on your PC (Android only), and where Ring is. Each
+  step is real, can be skipped, says why it can't run and opens the fix, and is put back afterwards [Phone]
+- The phones confirm a ring and a clipboard (PROTOCOL 50 `ack`): once the sound really plays or the text is really on
+  the clipboard, straight to the PC that sent it, so the dashboard's practice moves on by itself. On the iPhone a ring
+  is confirmed while Orbit is open, a clipboard when you tap Copy [Phone]
 - Home: one page of sections: the greeting and status (tap: the devices it talks about), At a glance (online, the
   lowest battery, what needs you, unread agent messages), Needs you, the main PC with big Lock / Sleep / Screen /
   Clipboard buttons, Shortcuts, Devices, Agents and Notes. The player floats at the bottom; pull down to search
@@ -425,7 +541,38 @@ Details: [NOTES.md](NOTES.md).
   and a badge when something needs you
 - Widgets: Status, Battery orbit, Battery bars, Now playing, Ticker, Clock & devices, Power pad, Quick pins,
   Accessories, Find, PC volume
-- Quick Settings tiles: Send clipboard, Screenshot PC; app shortcuts: Lock PC, Goodnight, Send clipboard, Ring PC
+- Quick Settings tiles: Send clipboard, Screenshot PC, Orbit (on / off); app shortcuts: Lock PC, Goodnight, Send
+  clipboard, Ring PC
+- Turn Orbit off (the power button in Home's bar, the first row of Settings, the Orbit tile; on the iPhone, Home's
+  bar and the first row of Settings): after one question, the phone tells its paired PCs once (they show it as Off),
+  then stops everything: nothing syncs, shows, rings or vibrates, nothing it receives is handled, the background
+  service and Orbit's notifications go, and nothing starts again on boot. Orbit still opens and says "Orbit is off"
+  with Turn Orbit on; Settings can be read and changed. It stays off until you turn it on, then everything comes back
+  and catches up. Widgets, tiles, shortcuts and the share sheet say "Orbit is off". On the iPhone, push is
+  unregistered while off and comes back with it [Phone]
+- Features (the second row of Settings): one switch per feature with a line on what you get.
+  Off, a feature does nothing and asks for nothing; its settings, Home sections and Quick search results are hidden,
+  search says "Turned off in Features" and opens its page, and its settings are kept for when it comes back. A
+  feature that already had a switch (Calls & SMS, Notifications, Remote control, Clipboard sync, Calendar, other
+  devices' notifications; on the iPhone, Notifications while closed) is that switch, with the flow it always had;
+  the others start on. Per phone, never synced. Same words as the dashboard (`features.json`) [Phone]
+- A page for every feature: a row in Features has its switch and an arrow; the rest of the row opens the feature's
+  page, with its switch and line at the top and then every setting of that feature, as it looked before. While the
+  feature is off the page shows only its switch
+  and "Turn it on to see its settings." The sections whose settings all moved (Calls & notifications, Sync &
+  automation, Calendar, Clipboard & screenshots, AI agent calls) are gone; search, Quick search, Practice's fix
+  buttons and old links open the setting on its page (an old section whose settings went to several features opens
+  Features). Turning on Calls and texts, Phone notifications or Calendar from Features asks what it always asked,
+  then opens its page. On the iPhone, Notifications while closed moved to its page [Phone]
+- Meetings on the phones (Android and iPhone): one tap from Home (a Meetings row with Notes, and an icon in Home's
+  bar) opens every meeting a PC recorded, newest first by day ("Today", "Yesterday", then dates), each with its time,
+  title, the summary's first line, and "No notes yet" or "Notes are being written" when it has none; search finds
+  titles, people and summaries. A meeting opens on its Notes, Transcript and Pictures, shown by the phone's own note
+  reader (pictures in place, sound playing under the notes on Android); "Open in Notes" opens the same note in Notes
+  to edit it. Read-only: starting, stopping, writing notes and Read again stay on the PC. It reads the vault Notes
+  reads (Android: the phone's own copy, also offline; iPhone: a paired PC), and is offered only with the phone's
+  Meetings switch and Orbit Notes on and a meeting to show or a paired Windows PC or Mac; off, there is no entry, no
+  screen and a link into it lands on Home [Phone]
 - Background connection ("Run in background", a foreground service) so rings, files and messages arrive while closed
 - Calendar on your PCs (opt-in): the next 24 h of events
 - A prominent disclosure before location, notification access, SMS and calls
@@ -446,11 +593,18 @@ Details: [NOTES.md](NOTES.md).
 
 ## Connections and security
 
-- **Tailscale** (recommended): Orbit listens only on loopback and the PC's Tailscale addresses and accepts only
-  devices on your own Tailscale account (`tailscale whois`; shared-in and tagged devices are refused)
-- **Home network** (off by default): phones reach the PC over the LAN with TLS 1.3 and a key pinned at pairing,
-  only on networks you trust (Windows: the Wi-Fi name or network profile; macOS / Linux: the router's MAC and address
-  range, so a café Wi-Fi never counts). Unpaired devices on the network only learn that Orbit runs there
+- **Home network** (on by default, 5.1): phones and PCs reach the PC over the LAN with TLS 1.3 and a key pinned at
+  pairing, only on networks you said are home (Windows: the Wi-Fi name or network profile; macOS / Linux: the
+  router's MAC and address range, so a café Wi-Fi never counts). "Is this your home network?" is asked once per
+  network, in setup, Settings → Connections and above Home's devices; "Not here" is remembered. With or without
+  Tailscale; the Home network switch turns it off. Unpaired devices on the network only learn that Orbit runs there.
+  Pairing a phone (QR, or the 16-character code on Android) or another PC (the same code) needs no Tailscale [PC]
+- **Away from home** (optional): Tailscale. Orbit listens on loopback and the PC's Tailscale addresses too and accepts
+  only devices on your own Tailscale account (`tailscale whois`; shared-in and tagged devices are refused). Without
+  it, three things say "Needs Tailscale" in place: a phone that isn't home ("Not at home", its actions off), the
+  left-behind rows ("Tell me when a device leaves home", the "I leave home" trigger) and agent machines [PC]
+- Settings → Connections: Home network (switch, home networks, rename, forget), Away from home ("Off · Add Tailscale
+  to use Orbit anywhere" with how, or "On · through Tailscale"), Bluetooth; Full access on the home network below [PC]
 - **Bluetooth**: the Android app doesn't use a Bluetooth data link (parked). Bluetooth is used only for accessory
   battery, tags, left-behind and a "within range" check. Screen view and control are refused over Bluetooth
 - Pairing per device with a one-time code or QR (5 min, single use); each device has its own token; unpair one
@@ -509,3 +663,4 @@ SMS and calls through the dashboard, smart triggers, timers) work the same on ev
 | Home network connection | Partial | Trusted networks are matched by interface, not Wi-Fi name |
 | `tel:` links | Works | `orbit-dial.desktop` (`.deb` only) |
 | Jump List, taskbar badge, "Send to" | No | Windows only |
+| Shared mouse and keyboard | Works | Shares its own and takes another PC's; first the input devices must be allowed (the page shows the command). Wayland without input capture: Ctrl+Alt+arrow instead of the screen side |

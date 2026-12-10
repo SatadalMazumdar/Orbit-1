@@ -152,12 +152,14 @@
     {@render choiceRow('player', 'Player', '', opt('player', c.player, open), 's-i-player')}
     {@render choiceRow('shortcutsAt', 'Shortcuts', mac ? 'Beside it is on Windows only; on a Mac they stay in the island.' : '',
       opt('shortcutsAt', c.shortcutsAt, open), 's-i-shortcuts')}
-    {#if look.shortcutsAt !== 'off'}
+    {#if !mac && look.shortcutsAt !== 'off'}<!-- tiles: Windows only (platform/mediaisland_player_windows.go) -->
       {@render choiceRow('tiles', 'Shortcut style', mac ? 'Tiles are on Windows only for now.' : '',
         c.shortcutStyle.map((o) => ({ id: o.id === 'tiles', name: o.name, desc: o.desc, scene: open(withChoice({ ...look, shortcutsAt: 'in' }, 'tiles', o.id === 'tiles')) })))}
     {/if}
+    {#if !mac}<!-- the status pill: Windows only (platform.IslandStatusSupported) -->
     <div class="row" id="s-i-status"><span class="grow">Status on the right<small>{#if mac}On Windows only; on a Mac it stays in the island.{:else}Closed, dots in the bar show what Orbit is doing; open, icons beside it hold their controls. Off, they show in the island.{/if}</small></span>
       <button type="button" class="switch" role="switch" aria-checked={isl.floatStatus} aria-label="Status on the right" onclick={() => set({ floatStatus: !isl.floatStatus }, isl.floatStatus ? 'Status in the island' : 'Status on the right')}></button></div>
+    {/if}
     <div class="row" id="s-i-answers"><span class="grow">Answers stay<small>How long Claude’s answers stay on the island. Pointing at one holds it; clicking it keeps it.</small></span>
       <div class="seg" role="radiogroup" aria-label="Answers stay">
         {#each ANSWER_STAYS as [k, l] (k)}
@@ -193,7 +195,9 @@
       </div>
     </div>
     {@render choiceRow('background', 'Background', '', opt('background', c.background, open))}
+    {#if !mac}<!-- outlines: Windows only (the Mac island draws no edge) -->
     {@render choiceRow('outline', 'Outline', mac ? 'Outlines are on Windows only for now.' : '', opt('outline', c.outline, open))}
+    {/if}
     {@render choiceRow('corners', 'Corners', '', opt('corners', c.corners, open))}
   </div>
 {/if}

@@ -92,16 +92,24 @@ class PcShotTileService : TileService() {
             val pc = runCatching { PcShotRunner.candidates(this@PcShotTileService).second }.getOrNull()
             // A locked phone never shows which PC it last grabbed (31.2 tile, reviewer item): generic text only.
             val locked = getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
+            val off = dev.orbit.app.service.OrbitPower.isOff(this@PcShotTileService)
+            val featureOff = !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.SCREENSHOTS) // Features: Screenshots and photos off
             qsTile?.apply {
-                state = Tile.STATE_INACTIVE
+                state = if (off || featureOff) Tile.STATE_UNAVAILABLE else Tile.STATE_INACTIVE // Turn Orbit off: the tile can't be used
                 label = "Screenshot PC"
-                if (Build.VERSION.SDK_INT >= 29) subtitle = if (locked) "Screenshot PC" else pc?.name ?: "No PC paired"
+                if (Build.VERSION.SDK_INT >= 29) subtitle = when {
+                    off -> "Orbit is off"
+                    featureOff -> "Turned off in Features"
+                    locked -> "Screenshot PC"
+                    else -> pc?.name ?: "No PC paired"
+                }
                 updateTile()
             }
         }
     }
 
     override fun onClick() {
+        if (dev.orbit.app.service.OrbitPower.isOff(this) || !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.SCREENSHOTS)) return
         val run = {
             CoroutineScope(Dispatchers.Main.immediate).launch {
                 val pc = PcShotRunner.candidates(this@PcShotTileService).second

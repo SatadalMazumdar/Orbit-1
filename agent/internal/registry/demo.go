@@ -45,6 +45,7 @@ func DemoConfig() config.Config {
 				map[string]auth.Decision{auth.PermTelephony: auth.Ask, auth.PermFiles: auth.Ask, auth.PermLocation: auth.Deny,
 					auth.PermScreenControl: auth.Deny}),
 		},
+		PhoneVia: map[string]string{"android-9b1c4e7f20a35d68": config.PhoneViaAdb}, // Q: Wireless debugging (PROTOCOL 52.2)
 		Manual: []config.Manual{{ID: "m:0a1b2c3d", Name: "Old PC", Host: "192.168.1.50", Kind: "pc",
 			MAC: "1C:00:00:00:22:9F", Broadcast: "192.168.1.255"}},
 		Commands: []config.Command{{ID: "steam", Label: "Open Steam", Run: `C:\Program Files (x86)\Steam\steam.exe`, Args: []string{}}},
@@ -118,6 +119,7 @@ func (r *Registry) loadDemo() {
 				Location: &model.Location{Lat: 12.9719, Lon: 77.6412, AccuracyM: 40, Time: flipGone, Source: "disconnect"}}}}}
 	r.reports["android-3f2a9c71d0e4b5a6"] = storedReport{Received: ago(40 * time.Second), Report: model.Report{
 		ID: "android-3f2a9c71d0e4b5a6", Name: "Pixel 8", Kind: "phone", OS: "android", Version: r.opt.Version, BtName: "Pixel 8", Telephony: true,
+		Control:  &model.Control{V: 1, On: true, Keys: model.ControlKeysFull}, // controlled through the Orbit app (PROTOCOL 52)
 		Battery:  &model.Battery{Level: 81},
 		Network:  model.Network{Type: "wifi", SSID: "Home", Signal: 90, LanIP: "192.168.1.41", TailscaleIP: pixelIP},
 		Location: &model.Location{Lat: 12.9716, Lon: 77.5946, AccuracyM: 12, Time: ago(time.Minute), Source: "gps"},

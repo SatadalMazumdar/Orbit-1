@@ -27,6 +27,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -58,7 +59,9 @@ object PhoneCalendar {
         val app = context.applicationContext
         synchronized(this) { if (started) return; started = true }
         scope.launch {
-            OrbitSettings.get(app).data.map { it.calendarSync }.distinctUntilChanged().collectLatest { on ->
+            // Turn Orbit off: the observer and the sending stop with it and come back with it.
+            combine(OrbitSettings.get(app).data.map { it.calendarSync }, dev.orbit.app.service.OrbitPower.off) { on, off -> on && !off }
+                .distinctUntilChanged().collectLatest { on ->
                 if (!on) { unwatch(app); return@collectLatest }
                 watch(app)
                 while (true) {
@@ -84,7 +87,7 @@ object PhoneCalendar {
     fun permissionChanged(context: Context) {
         val app = context.applicationContext
         scope.launch {
-            if (!OrbitSettings.get(app).snapshot().calendarSync) return@launch
+            if (!OrbitSettings.get(app).snapshot().calendarSync || dev.orbit.shared.OrbitOff.off) return@launch
             watch(app)
             sendNow(app)
         }

@@ -4,7 +4,7 @@ Decisions 2026-11-04 (user): media playing on **any** device shows on top of the
 snoozed (from the island and from Settings), is movable to any position on any monitor and remembers where.
 Two optional sync flags: **media sync** (start playing anywhere → everything else pauses) and **Do Not Disturb
 sync** (turn DND on/off on any device → all devices follow). Phones show other devices' media as a media-style
-notification (no overlay window: SYSTEM_ALERT_WINDOW stays removed for Play Protect / transparency).
+notification (no overlay window for this: SYSTEM_ALERT_WINDOW is used only for the shared mouse's pointer, PROTOCOL 24).
 
 ## 1. Config (PC: `GET/PUT /api/config`, published in the `config` event)
 
@@ -393,7 +393,8 @@ own call island (Windows) or the notch (Mac); meeting reminders and Leave come a
 their urgent notification, timers' ends as a notification; codes (OTP) don't show.
 
 **Dashboard.** Settings → Island: a live preview of the look (at rest and open) with *Try it* (`POST
-/api/island/try`, this PC only: a sample card, "Your island", for 8 s; 409 while the island is off or snoozed), then
+/api/island/try`, this PC only: a sample card, "Your island", for 8 s; 409 while the island is off or snoozed;
+`DELETE` takes it down early, as the practice drill does when it moves on), then
 three groups, each choice a row of small previews with its name (a radio group: arrows, Home and End move and
 pick): *At rest* (Shape, Show the time, Show the date, the battery ring on Windows, How it opens), *Open* (Player,
 Shortcuts, Shortcut style, Width) and *Colour* (Accent: Same as Orbit, the theme's swatches or your own colour;

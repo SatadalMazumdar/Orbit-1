@@ -110,7 +110,7 @@ extension AgentClient {
 
     /// The streamed upload's request (its body comes from a stream, sent chunked).
     func micUploadRequest(stream: String) throws -> URLRequest {
-        guard tailscaleUp() else { throw APIError(message: Self.tailscaleOffText, kind: .tailscaleOff) }
+        try checkRoute() // the home network needs no Tailscale; the streamer checks the pinned key (HOMEFIRST)
         var req = try request("POST", MicLink.streamPath(stream), body: nil)
         req.setValue(MicLink.contentType, forHTTPHeaderField: "Content-Type")
         return req

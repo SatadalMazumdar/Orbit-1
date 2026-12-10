@@ -89,6 +89,8 @@ type Proc struct {
 	session string
 	closed  bool
 	reqs    int // control requests sent (their ids)
+
+	spend spendRun // each answer's share of the tokens and price (spend.go)
 }
 
 // Start starts Claude Code for a conversation. It gets ready by itself (hooks, settings: a few seconds) and then
@@ -112,6 +114,7 @@ func Start(o Options) (*Proc, error) {
 	cmd.Dir = dir
 	p := &Proc{cmd: cmd, lines: make(chan Line, 256), quit: make(chan struct{}), done: make(chan struct{}), stder: &tailWriter{},
 		wsl: o.WSL != nil}
+	p.spend.resumed = o.Resume != ""
 	if p.stdin, err = cmd.StdinPipe(); err != nil {
 		return nil, err
 	}
@@ -254,7 +257,7 @@ drain: // what came between two answers (status lines)
 				}
 				continue
 			case Result:
-				return l.Result, nil
+				return p.spend.turn(l.Result), nil
 			}
 			first.Stop()
 			if on != nil {

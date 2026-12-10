@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.orbit.app.ui
 
+import dev.orbit.shared.Away
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -31,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -123,35 +125,63 @@ fun NotificationSyncPanel(vm: MainViewModel, settings: SettingsData, onExcluded:
                 TextBtn("App info", { openAppInfo(context) }, c.muted)
             }
         }
+        IndexedRow("Send my notifications") {
         Divider()
         SettingRow("Send my notifications", "Show this phone's notifications on your PCs and phones",
             { vm.setSendNotifications(!settings.sendNotifications) }) { OrbitSwitch(settings.sendNotifications, vm::setSendNotifications) }
+        }
+        IndexedRow("Forward one-time codes") {
         Divider()
         SettingRow("Forward one-time codes", "Off: codes in sent notifications and SMS are hidden (••••••)",
             { vm.setForwardOtp(!settings.forwardOtp) }) { OrbitSwitch(settings.forwardOtp, vm::setForwardOtp) }
+        }
+        IndexedRow("Replies from PCs") {
         Divider()
         SettingRow("Replies from PCs", "Reply to messages and press notification buttons from your PCs",
             { vm.setNotifActions(!settings.notifActions) }) { OrbitSwitch(settings.notifActions, vm::setNotifActions) }
+        }
+        IndexedRow("Show other devices' notifications") {
         Divider()
         SettingRow("Show other devices' notifications","Mirror notifications from your other phone here",
             { vm.setShowOtherNotifications(!settings.showOtherNotifications) }) {
             OrbitSwitch(settings.showOtherNotifications, vm::setShowOtherNotifications)
         }
+        }
+        IndexedRow("Excluded apps") {
         Divider()
         SettingRow("Excluded apps", if (settings.excludedApps.isEmpty()) "None" else "${settings.excludedApps.size} apps never sent",
             onExcluded, trailing = { Glyph(R.drawable.ic_chevron_right, c.muted, 16.dp) })
+        }
+        // Calls and texts' page draws it (it is a Calls setting); here it hides, but stays for anywhere else.
+        IndexedRow("Pause PC media on incoming call") {
         Divider()
-        SettingRow("Pause PC media on incoming call", "Sends Stop to every online PC",
-            { vm.setPauseOnCall(!settings.pauseOnCall) }) { OrbitSwitch(settings.pauseOnCall, vm::setPauseOnCall) }
+        PauseOnCallRow(vm, settings)
+        }
     }
 }
 
-/** PROTOCOL 20.4 warning texts (the PC dashboard shows the same). */
-const val LAN_WARNING = "Encrypted and paired-only, but your home network is shared with every device on it. Turn this on " +
-    "only on networks you trust, never forward the port on your router, and prefer Tailscale whenever you can."
+/** "Pause PC media on incoming call": done by the notification listener, so it needs notification access. */
+@Composable
+fun PauseOnCallRow(vm: MainViewModel, settings: SettingsData) {
+    val c = Orbit.colors
+    val context = LocalContext.current
+    val tick = rememberResumeTick()
+    val access = remember(tick) { OrbitNotificationListener.isEnabled(context) }
+    val needs = settings.pauseOnCall && !access
+    SettingRow("Pause PC media on incoming call",
+        if (needs) "Off until you allow notification access in Settings → Permissions" else "Sends Stop to every online PC",
+        { vm.setPauseOnCall(!settings.pauseOnCall) }, subtitleColor = if (needs) c.warn else c.muted) {
+        OrbitSwitch(settings.pauseOnCall, vm::setPauseOnCall)
+    }
+}
+
+/** PROTOCOL 20.4 warning text (HOMEFIRST: the home network is the default, so it says what keeps it safe). */
+const val LAN_WARNING = "Encrypted and paired-only: Orbit answers only your paired devices, with a key checked on both " +
+    "ends, and only on networks you called home. Never forward its port on your router."
+
 /**
- * Connections (PROTOCOL 20.4, V3-API 5): Tailscale first and recommended; the home network is the fallback (on by
- * itself when a PC has no Tailscale). The Bluetooth data link is parked.
+ * Connections (PROTOCOL 20.4, HOMEFIRST): Home network (on by default; which networks are home), then Away from home
+ * (Tailscale, optional: the only place that says what it adds). The Bluetooth data link is parked.
  */
 @Composable
 fun ConnectionsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsData) {
@@ -160,17 +190,14 @@ fun ConnectionsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsDat
     val tick = rememberResumeTick()
     // On = the Tailscale VPN network is up (an IPv6-only tailnet has no IPv4 to show).
     val ts = remember(tick, state.lastSyncAt) { NetworkCollector.tailnetNetwork(context) }
-    val tsOn = ts != null
+    val away = Away.available(ts != null)
     val tsIp = ts?.let { Tailnet.ownIpv4(it) ?: it.addresses.firstOrNull(Tailnet::isTailnet)?.hostAddress?.substringBefore('%') }
+    val installed = remember(tick) { context.packageManager.getLaunchIntentForPackage(TAILSCALE_PKG) != null }
+    var how by rememberSaveable { mutableStateOf(false) }
     fun names(ready: (dev.orbit.app.data.AgentEntry) -> Boolean): String =
         settings.agents.filter(ready).joinToString(", ") { it.name }
     val inUse = { t: Transport -> settings.agents.filter { state.via[it.id] == t }.joinToString(", ") { it.name } }
     Column {
-        SettingRow(
-            "Tailscale", if (tsOn) "Recommended · On" + (tsIp?.let { " · $it" } ?: "") else "Recommended · Off on this phone",
-            icon = R.drawable.ic_globe, subtitleColor = if (tsOn) c.muted else c.warn,
-        ) { if (!tsOn) TextBtn("Open", { openTailscale(context) }) }
-        Divider()
         val lanReady = names { it.links.lanUsable }
         SettingRow(
             "Home network",
@@ -178,13 +205,22 @@ fun ConnectionsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsDat
                 !settings.lanEnabled -> "Off"
                 inUse(Transport.LAN).isNotEmpty() -> "On · in use for ${inUse(Transport.LAN)}"
                 lanReady.isNotEmpty() -> "On · ready for $lanReady"
-                else -> "On · also turn on Home network in Orbit on your PC"
+                else -> "On · pair a PC on this Wi-Fi to use it"
             },
             { vm.setLanEnabled(!settings.lanEnabled) }, icon = R.drawable.ic_wifi,
         ) { OrbitSwitch(settings.lanEnabled, vm::setLanEnabled) }
         Divider()
         // the phone's list of home networks (also home / away for smart triggers); the PC keeps its own list
         HomeWifiRow(settings, "Your home networks. Added when a PC answers over one, or by you")
+        Divider()
+        SettingRow(
+            "Away from home", Away.rowText(away, installed) + (tsIp?.takeIf { away }?.let { " · $it" } ?: ""),
+            { how = !how }, icon = R.drawable.ic_globe,
+        ) { if (!away) TextBtn(if (installed) "Open" else "Get", { openTailscale(context) }) }
+        if (how || away) {
+            val inTs = inUse(Transport.TAILSCALE)
+            Hint(if (away) "Used by itself when a device isn't at home" + (if (inTs.isNotEmpty()) " · in use for $inTs" else "") + "." else Away.HOW)
+        }
         Hint(LAN_WARNING)
     }
 }
@@ -214,7 +250,7 @@ fun AdbHelpPanel(state: OrbitState) {
                 "In Orbit on your PC, open this phone and enter this address with the port and code shown here.",
         )
         SettingRow(
-            "Address for your PC", ip ?: "Turn on Tailscale or join Wi-Fi first", icon = R.drawable.ic_globe,
+            "Address for your PC", ip ?: "Join your Wi-Fi first", icon = R.drawable.ic_globe,
             subtitleColor = if (ip != null) c.text else c.warn,
         )
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -271,11 +307,14 @@ fun AlertsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsData) {
         .map { (id, m) -> Triple(id, m.name.ifBlank { id }, m.kind) }
     val accessories = (own + remembered).distinctBy { it.first }
     Column {
+        IndexedRow("Low battery", "Fully charged") { // Features: Battery and left-behind hides these
         SettingRow("Low battery", "Any device at 15% or less",
             { vm.setLowBatteryAlerts(!settings.lowBatteryAlerts) }) { OrbitSwitch(settings.lowBatteryAlerts, vm::setLowBatteryAlerts) }
         Divider()
         SettingRow("Fully charged", "Any device at 100% while plugged in",
             { vm.setFullChargeAlerts(!settings.fullChargeAlerts) }) { OrbitSwitch(settings.fullChargeAlerts, vm::setFullChargeAlerts) }
+        }
+        IndexedRow("Left-behind alerts") {
         Divider()
         Text(
             "Left behind · alert when you leave its Wi-Fi or go 200 m away while it stayed disconnected",
@@ -292,6 +331,7 @@ fun AlertsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsData) {
             SettingRow(name, Kinds.label(kind), { vm.setLeftBehind(id, !on) }, icon = Kinds.icon(kind)) {
                 OrbitSwitch(on) { vm.setLeftBehind(id, it) }
             }
+        }
         }
     }
 }
@@ -351,11 +391,13 @@ fun TelephonyPanel(vm: MainViewModel, settings: SettingsData) {
         vm.refresh() // report "telephony"
     }
     val disclose = rememberDisclosureGate() // SMS / calls: prominent disclosure before Android asks
+    // Hidden like any indexed row (SettingsRows.kt); the permissions always show.
+    val share = settingShown("Share calls & SMS with my devices")
     Column {
-        SettingRow("Share calls & SMS with my devices", "See and send texts, answer and place calls from your PCs",
+        if (share) SettingRow("Share calls & SMS with my devices", "See and send texts, answer and place calls from your PCs",
             { vm.setShareTelephony(!settings.shareTelephony) }) { OrbitSwitch(settings.shareTelephony, vm::setShareTelephony) }
         if (!feature) {
-            Divider()
+            if (share) Divider()
             SettingRow("No phone service", "This device can't send SMS or make calls")
         } else {
             val rows = listOf(
@@ -366,10 +408,10 @@ fun TelephonyPanel(vm: MainViewModel, settings: SettingsData) {
                 Triple("Contacts", arrayOf(Tel.CONTACTS), "Names instead of numbers"),
             )
             var missing = false
-            rows.forEach { (title, perms, what) ->
+            rows.forEachIndexed { i, (title, perms, what) ->
                 val ok = remember(tick, resume) { Tel.allGranted(context, perms) }
                 if (!ok) missing = true
-                Divider()
+                if (share || i > 0) Divider()
                 SettingRow(title, if (ok) "Allowed" else "Off · $what", subtitleColor = if (ok) c.muted else c.warn) {
                     if (!ok) TextBtn("Allow", { disclose.request(perms) { if (it.isNotEmpty()) launcher.launch(it) } })
                 }
@@ -483,7 +525,10 @@ fun SyncSection(vm: MainViewModel, settings: SettingsData, label: Boolean = true
     val disclose = rememberDisclosureGate()
     Column {
         if (label) SectionLabel("Sync")
+        // Features: Media and Sync each hide their own rows here.
+        val media = settingShown("Sync media")
         Panel {
+            if (media) {
             SettingRow("Sync media", "Start playing on any device and the others pause",
                 { vm.setSyncMedia(!settings.syncMedia) }, icon = R.drawable.ic_play) { OrbitSwitch(settings.syncMedia, vm::setSyncMedia) }
             if (settings.syncMedia && !listener) {
@@ -491,7 +536,9 @@ fun SyncSection(vm: MainViewModel, settings: SettingsData, label: Boolean = true
                     TextBtn("Allow", { disclose.openNotificationAccess() })
                 }
             }
-            Divider()
+            }
+            IndexedRow("Sync Do Not Disturb") {
+            if (media) Divider()
             SettingRow("Sync Do Not Disturb", "Turn Do Not Disturb on or off anywhere and the others follow",
                 { vm.setSyncDnd(!settings.syncDnd) }, icon = R.drawable.ic_bell_off) { OrbitSwitch(settings.syncDnd, vm::setSyncDnd) }
             if (settings.syncDnd && !dndAccess) {
@@ -502,7 +549,11 @@ fun SyncSection(vm: MainViewModel, settings: SettingsData, label: Boolean = true
                     })
                 }
             }
-            Hint("Both switches are the same on all your PCs and phones.")
+            }
+            // Media's page and Sync's each draw their own switch from here.
+            val dnd = settingShown("Sync Do Not Disturb")
+            Hint(if (media && dnd) "Both switches are the same on all your PCs and phones." else "This switch is the same on all your PCs and phones.")
+            IndexedRow("Show other devices' media") {
             Divider()
             SettingRow("Show other devices' media", "A notification with controls while a PC or another phone plays",
                 { vm.setShowOtherMedia(!settings.showOtherMedia) }, icon = R.drawable.ic_speaker) {
@@ -515,6 +566,7 @@ fun SyncSection(vm: MainViewModel, settings: SettingsData, label: Boolean = true
                 SettingRow("Snoozed until $time", "From the notification's Snooze 1 h", icon = R.drawable.ic_sleep) {
                     TextBtn("Resume", { vm.resumeOtherMedia() })
                 }
+            }
             }
         }
     }

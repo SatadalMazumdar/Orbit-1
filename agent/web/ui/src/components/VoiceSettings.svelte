@@ -5,6 +5,7 @@
   // few sentences and learns how this user's "Orbit" is heard. Windows and macOS only: hidden elsewhere.
   import { onDestroy, onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import { master, onPage } from '../lib/features.svelte'; // on its feature's page, the page's top switch is this row's
   import { answerMeeting, claudeLine, CONSENT_MAX, COST, getMics, getVoice, hotkeyHint, installModel, installNatural,
     installVoice, INSTRUCTIONS_MAX, KEEP_DAYS, learnVoice, mb, meetLine, NATURAL_RAM, naturalLine, promptIntent, putVoice, quoted, rateLabel,
     pauseMeeting, recordHint, recordLine, recordMeeting, sampleVoice, sayVoice, setMeeting, SHOTS, shotsHint, SPEAK_RATE, SYNC_WARNING, systemVoice,
@@ -49,6 +50,8 @@
   onDestroy(() => { clearInterval(timer); stopTraining = true; });
 
   const line = $derived(statusLine(v));
+  master('voice', () => v && { on: v.enabled || wantOn, disabled: busy || v.status.installing, flip: toggle, line: voiceStatus });
+  master('claude', () => v && { on: v.claude.enabled, disabled: busy || (!v.claude.found && !v.claude.enabled), flip: toggleClaude, line: claudeStatusLine });
   const micKnown = $derived(!!v?.mic && mics.some((m) => m.id === v!.mic));
   const heardRight = $derived(samples.filter((s) => s.intent && s.intent === promptIntent(s.prompt, v?.commands ?? [])).length);
 
@@ -327,13 +330,18 @@
   };
 </script>
 
+{#snippet voiceStatus()}<small class:ok={line.tone === 'ok'} class:err={line.tone === 'err'}>{line.text}</small>{/snippet}
+{#snippet claudeStatusLine()}<small class:ok={claudeStatus.tone === 'ok'} class:err={claudeStatus.tone === 'err'}>{claudeStatus.text}</small>{/snippet}
+
 {#if v?.status.supported}
-  <h3 class="label first" id="s-voice">Voice commands</h3>
+  <h3 class="label first" id={onPage('voice') ? undefined : 's-voice'} data-anchor={onPage('voice') ? 'voice' : undefined}>Voice commands</h3>
   <div class="group">
     <VoiceSetup onchange={load} />
-    <div class="row"><Icon name="mic" /><span class="grow">Voice commands<small class:ok={line.tone === 'ok'} class:err={line.tone === 'err'}>{line.text}</small></span>
-      <button type="button" class="switch" role="switch" aria-checked={v.enabled || wantOn} aria-label="Voice commands" disabled={busy || v.status.installing}
-        onclick={toggle}></button></div>
+    {#if !onPage('voice')}
+      <div class="row"><Icon name="mic" /><span class="grow">Voice commands{@render voiceStatus()}</span>
+        <button type="button" class="switch" role="switch" aria-checked={v.enabled || wantOn} aria-label="Voice commands" disabled={busy || v.status.installing}
+          onclick={toggle}></button></div>
+    {/if}
     {#if warn}
       <div class="warn" role="alertdialog" aria-labelledby="vw-t" aria-describedby="vw-d">
         <Icon name="alert" />
@@ -454,11 +462,13 @@
 
   <DictationSettings />
 
-  <h3 class="label" id="s-voice-claude">Ask Claude</h3>
+  <h3 class="label" id={onPage('claude') ? undefined : 's-voice-claude'} data-anchor={onPage('claude') ? 'voice-claude' : undefined}>Ask Claude</h3>
   <div class="group">
-    <div class="row"><Icon name="message" /><span class="grow">Ask Claude<small class:ok={claudeStatus.tone === 'ok'} class:err={claudeStatus.tone === 'err'}>{claudeStatus.text}</small></span>
-      <button type="button" class="switch" role="switch" aria-checked={v.claude.enabled} aria-label="Ask Claude"
-        disabled={busy || (!v.claude.found && !v.claude.enabled)} onclick={toggleClaude}></button></div>
+    {#if !onPage('claude')}
+      <div class="row"><Icon name="message" /><span class="grow">Ask Claude{@render claudeStatusLine()}</span>
+        <button type="button" class="switch" role="switch" aria-checked={v.claude.enabled} aria-label="Ask Claude"
+          disabled={busy || (!v.claude.found && !v.claude.enabled)} onclick={toggleClaude}></button></div>
+    {/if}
     <div class="row"><span class="grow"><small>Say “Orbit, ask Claude” and your question, like “Orbit, ask Claude what’s the weather in Paris tomorrow?”. Take your time: Orbit waits until you stop talking. The answer shows on the island; say “Orbit, stop” to stop it.</small>
       <small>Claude Code answers with your own Claude account. It can read files in the folder below and in your Orbit notes, and search the web, but it can’t change, run or delete anything.</small></span></div>
     <div class="row" id="s-voice-claude-chat"><Icon name="message" /><span class="grow">Chat<small>Type to Claude, see the whole conversation, and continue it later or in a terminal.</small></span>
@@ -645,6 +655,14 @@
       <div class="row" id="s-voice-record-catch"><Icon name="list_checks" /><span class="grow">Read what was skipped after the meeting<small>{v.meeting.catch !== false ? 'When the speech model falls behind, what it skipped is read from the recording after the meeting, before the notes. Nothing leaves this PC for it.' : 'What the speech model skips when it falls behind isn’t in the transcript or the notes.'}</small></span>
         <button type="button" class="switch" role="switch" aria-checked={v.meeting.catch !== false} aria-label="Read what was skipped after the meeting" disabled={busy}
           onclick={() => v && save({ meeting: { catch: v.meeting.catch === false } })}></button></div>
+      {#if v.meeting.readersAuto}
+        <div class="row" id="s-voice-record-readers"><Icon name="gauge" /><span class="grow">Read side by side<small>How many stretches are read at once after meetings and for Read again, for all the meetings being read. On most PCs more at once is slower, not quicker. Nothing is read while a meeting or a dictation is on.</small>
+          <select class="input field" aria-label="Read side by side" value={v.meeting.readers ?? 0} disabled={busy}
+            onchange={(e) => save({ meeting: { readers: Number((e.currentTarget as HTMLSelectElement).value) } })}>
+            <option value={0}>Decide for me ({v.meeting.readersAuto} on this PC)</option>
+            {#each [1, 2, 3, 4, 6, 8] as n (n)}<option value={n}>{n}</option>{/each}
+          </select></span></div>
+      {/if}
       <div class="row"><Icon name="folder" /><span class="grow">Saved in<small>{v.meeting.folder}</small><small>{SYNC_WARNING}</small>
         {#if !v.claude.enabled}<small>Turn on Ask Claude above for notes after each meeting; without it the recording and transcript are saved.</small>{/if}</span></div>
     {/if}

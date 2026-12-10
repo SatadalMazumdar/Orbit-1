@@ -19,12 +19,16 @@ import kotlinx.coroutines.launch
 class OrbitApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Turn Orbit off (OrbitPower): read first, so the request gate is closed before anything below can send.
+        dev.orbit.app.service.OrbitPower.init(this)
+        dev.orbit.app.control.ControlState.refresh(this) // CTRL-CONTRACT: Control from your PC's one truth, and its setting watched
+        dev.orbit.app.data.FeatureSwitches.init(this) // Features: the new switches, read before anything runs
         dev.orbit.shared.OrbitApi.onNetworkError = { where, e ->
             android.util.Log.w("OrbitNet", "$where: ${e.javaClass.name}: ${e.message}" + (e.cause?.let { " (cause ${it.javaClass.name}: ${it.message})" } ?: ""))
         }
         Notifier.createChannels(this)
         dev.orbit.app.agent.AgentCallCenter.channels(this) // docs/NOTES.md 6 "calls"
-        SyncWorker.schedule(this)
+        if (!dev.orbit.shared.OrbitOff.off) SyncWorker.schedule(this)
         ClipSync.register(this)
         dev.orbit.app.share.ClipImageSync.clearCache(this) // PROTOCOL 41: no received image outlives the process
         AppLock.init()
@@ -38,6 +42,8 @@ class OrbitApp : Application() {
         dev.orbit.app.timers.PhoneFocus.check(this) // a focus session past 4 h ends (restores what it changed)
         // PROTOCOL 29.5: "Send new screenshots to <PC>" (observer only while on and allowed)
         dev.orbit.app.medialink.ScreenshotWatcher.start(this)
+        // PROTOCOL 24, shared mouse: the pointer picture's socket, for a PC that shares its mouse through adb
+        dev.orbit.app.pointer.PointerListener.start(this)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             // Security v2: the shared network key is gone; agents paired with it must be paired again.
             runCatching { OrbitSettings.get(this@OrbitApp).migrateV2() }

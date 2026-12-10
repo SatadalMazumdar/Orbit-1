@@ -178,7 +178,8 @@ private fun LinkRow(
 /**
  * Settings → PC media (PROTOCOL 29.5 + 31.4): "Send new screenshots to" — any of the paired PCs **and** linked phones
  * (off by default; asks for photo access when the first is picked) — and the PCs that may start the mic / camera
- * without asking ("Always allow", revocable here).
+ * without asking ("Always allow", revocable here). The screenshot and photo rows are on Screenshots and photos' page,
+ * Always allowed on Phone mic and camera's (SettingsBlocks.kt): each row hides where the index doesn't put it.
  */
 @Composable
 fun PcMediaSection(settings: SettingsData) {
@@ -215,9 +216,11 @@ fun PcMediaSection(settings: SettingsData) {
     val chosen = ShotTargets.resolve(settings.shotTargets, settings.agents.map { it.id }.toSet(), linked.phones.map { it.id }.toSet())
         .map { it.key }.toSet()
     val names = choices.filter { it.first in chosen }.map { it.second }
+    val shots = settingShown("Send new screenshots to")
     Column {
         SectionLabel("PC media")
         Panel {
+            if (shots) {
             SettingRow("Send new screenshots to", if (names.isEmpty()) "Off" else "${ShotTargets.summary(names)} · each new one, once", icon = R.drawable.ic_send)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -230,7 +233,9 @@ fun PcMediaSection(settings: SettingsData) {
                 }
             }
             Hint("Pick any number of PCs and phones. Screenshots older than a minute are never sent. If a PC has “Screenshots from phones” off, they arrive there as a normal file; a phone needs a PC both are paired with to carry the file.")
-            Divider()
+            }
+            IndexedRow("Receive screenshots") {
+            if (shots) Divider()
             // PROTOCOL 31.1/31.4: screenshots a PC or phone sends here go to Pictures/Orbit; off → it hears "Off on <phone>".
             val receive = settings.receivePcShots
             val setReceive: (Boolean) -> Unit = { on -> scope.launch { OrbitSettings.get(context).setReceivePcShots(on) } }
@@ -238,7 +243,8 @@ fun PcMediaSection(settings: SettingsData) {
                 onClick = { setReceive(!receive) }, icon = R.drawable.ic_camera) {
                 OrbitSwitch(receive, setReceive)
             }
-            if (settings.agents.isNotEmpty()) {
+            }
+            if (settings.agents.isNotEmpty() && settingShown("Share photos with")) {
                 Divider()
                 val photoNames = settings.agents.filter { it.id in settings.photoPcs }.map { it.name }
                 SettingRow("Share photos with", if (photoNames.isEmpty()) "Off" else "${Photos.summary(photoNames)} · browse, save, ask to delete",
@@ -255,7 +261,8 @@ fun PcMediaSection(settings: SettingsData) {
                 }
                 Hint("Only someone at a PC you pick can open your photos and videos there, from its Orbit window. Deleting from a PC always asks here first.")
             }
-            Divider()
+            IndexedRow("Always allowed") {
+            if (shots) Divider()
             val allowed = settings.mediaAllow.mapNotNull { key -> MediaLinks.allowKeyParts(key)?.let { (pc, kind) -> settings.agent(pc)?.let { Triple(key, it.name, kind) } } }
                 .sortedBy { it.second }
             if (allowed.isEmpty()) {
@@ -267,6 +274,7 @@ fun PcMediaSection(settings: SettingsData) {
                 }
             }
             Hint("Every link shows a notification with Stop while it runs.")
+            }
         }
     }
 }

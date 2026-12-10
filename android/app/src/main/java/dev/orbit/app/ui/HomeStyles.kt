@@ -93,16 +93,16 @@ private const val ARC_LAG_MS = 120
 /** UiPrefs flag: the "tap / hold" tip was closed or the user long-pressed a device once. */
 internal const val HOLD_HINT = "home_hold_hint"
 
-/** Icons only: search, then Customise, agents (unread badge), notes and settings. */
+/** Icons only: search, then Customise, agents (unread badge), notes, meetings and settings. */
 @Composable
-internal fun HomeBar(unread: Int, showPlaces: Boolean, onCustomise: () -> Unit, cb: HomeCallbacks) {
+internal fun HomeBar(unread: Int, showPlaces: Boolean, onCustomise: () -> Unit, cb: HomeCallbacks, meetings: Boolean = false) {
     val c = Orbit.colors
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconBtn(R.drawable.ic_search, "Search and commands", cb.palette, tint = c.text)
         Spacer(Modifier.weight(1f))
         // Same screen as Settings → Appearance → Home.
         IconBtn(R.drawable.ic_layout, "Customise Home", onCustomise, tint = c.text)
-        if (showPlaces) {
+        if (showPlaces && dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.AGENTS)) {
             Box {
                 IconBtn(
                     R.drawable.ic_sparkles, if (unread == 0) "Agent messages" else if (unread == 1) "Agent messages, 1 unread" else "Agent messages, $unread unread",
@@ -115,8 +115,13 @@ internal fun HomeBar(unread: Int, showPlaces: Boolean, onCustomise: () -> Unit, 
                         .widthIn(min = 16.dp).padding(horizontal = 4.dp).clearAndSetSemantics {},
                 )
             }
-            IconBtn(R.drawable.ic_notes, "Notes", cb.notes, tint = c.text)
         }
+        // Features: Orbit Notes off takes its icon away.
+        if (showPlaces && dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.NOTES)) IconBtn(R.drawable.ic_notes, "Notes", cb.notes, tint = c.text)
+        // Meetings (MEET): only while Home offers it (Meetings.offered); its switch off takes it away.
+        if (showPlaces && meetings) IconBtn(R.drawable.ic_meetings, "Meetings", cb.meetings, tint = c.text)
+        // Turn Orbit off: always on Home, one tap and a question away.
+        IconBtn(R.drawable.ic_power, "Turn Orbit off", cb.turnOff, tint = c.text)
         IconBtn(R.drawable.ic_settings, "Settings", cb.settings, tint = c.text)
     }
 }

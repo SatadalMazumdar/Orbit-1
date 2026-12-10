@@ -41,9 +41,11 @@ object Ringer {
 
     val isRinging: Boolean get() = player != null || tone != null
 
-    fun start(context: Context, from: String) {
+    /** [onStarted]: called on the main thread once it's known whether a sound really plays (true) or none could (false). */
+    fun start(context: Context, from: String, onStarted: ((Boolean) -> Unit)? = null) {
         val app = context.applicationContext
-        main.post { startNow(app, from) }
+        if (dev.orbit.shared.OrbitOff.off || !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.FIND)) { main.post { onStarted?.invoke(false) }; return } // Turn Orbit off: no sound
+        main.post { startNow(app, from); onStarted?.invoke(isRinging) }
     }
 
     fun stop(context: Context) {

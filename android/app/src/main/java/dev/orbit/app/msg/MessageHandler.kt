@@ -82,12 +82,14 @@ object MessageHandler {
      * PC, even when it equals a paired PC's id (a phone may pick any id at pairing).
      */
     suspend fun handle(context: Context, msgs: List<Msg>, via: AgentEntry? = null, direct: Boolean = false) {
-        if (msgs.isEmpty()) return
+        // Turn Orbit off, and a feature turned off in Features: their messages are dropped unread.
+        val kept = dev.orbit.shared.Features.received(dev.orbit.shared.OrbitOff.received(msgs))
+        if (kept.isEmpty()) return
         val app = context.applicationContext
         val selfId = OrbitRepository.get(app).settings.phoneId()
         // Calls first (V3-API 4: answer is never delayed — not even by a file in the same batch); then `pc_shot`
         // announcements, so their `share` file is recognised whatever the order (PROTOCOL 31.1); order kept otherwise.
-        for (m in Msgs.withinCaps(msgs).sortedBy { if (it.type == Msgs.CALL_ACTION || it.type == Msgs.CALL) 0 else if (it.type == Msgs.PC_SHOT || it.type == Msgs.PHONE_SHOT) 1 else 2 }) {
+        for (m in Msgs.withinCaps(kept).sortedBy { if (it.type == Msgs.CALL_ACTION || it.type == Msgs.CALL) 0 else if (it.type == Msgs.PC_SHOT || it.type == Msgs.PHONE_SHOT) 1 else 2 }) {
             if (!markSeen(app, m.id) || m.from == selfId) continue
             runCatching { handleOne(app, m, selfId, via, direct) }
         }
@@ -98,6 +100,7 @@ object MessageHandler {
      * trust gate below is skipped the second time.
      */
     private suspend fun handleOne(ctx: Context, m: Msg, selfId: String, via: AgentEntry?, direct: Boolean, allowed: Boolean = false) {
+        if (dev.orbit.shared.OrbitOff.off) return
         val s = OrbitRepository.get(ctx).settings.snapshot()
         // PROTOCOL 19: `from` is set by the agents. Only paired PCs are trusted for the sensitive types below;
         // names shown to the user come from this phone's pairing list when the sender is a paired PC.
@@ -147,7 +150,10 @@ object MessageHandler {
                 dev.orbit.app.notify.NotifReplies.onRequest(ctx, m, it, paired != null, from)
             }
             // Only a PC rings this phone (or its accessories): never another phone, directly or relayed (PhoneScope).
-            Msgs.RING, Msgs.RING_STOP -> if (fromPc(ctx, m, paired, direct)) ring(ctx, m.type == Msgs.RING, m.bodyAs<RingBody>()?.target, selfId, from)
+            // PROTOCOL 50: once the sound really plays, the paired PC that rang hears so (AckSender).
+            Msgs.RING, Msgs.RING_STOP -> if (fromPc(ctx, m, paired, direct)) ring(ctx, m.type == Msgs.RING, m.bodyAs<RingBody>()?.target, selfId, from) { rang ->
+                if (rang) AckSender.send(ctx, m, fromPairedPc = paired != null)
+            }
             // docs/NOTES.md 6 "calls": an agent's unanswered question, escalated into a call by a paired PC. The answer
             // goes back to that PC, so only a PC paired with this phone can call.
             dev.orbit.shared.AgentCalls.CALL -> if (paired != null) m.bodyAs<dev.orbit.shared.AgentCallBody>()?.let {
@@ -170,6 +176,9 @@ object MessageHandler {
             }
             // PROTOCOL 29.4: phone ↔ PC media, only from a paired PC and addressed to this phone.
             Msgs.MEDIA_LINK -> if (paired != null && m.to == selfId) dev.orbit.app.medialink.PcMedia.onMessage(ctx, m, paired)
+            // CTRL-CONTRACT 4: a paired PC wants to control (or see) this phone through the app: only a PC paired with this
+            // phone, addressed to it; the phone then opens the stream to that PC itself.
+            Msgs.CONTROL -> if (paired != null && m.to == selfId) dev.orbit.app.control.ControlLink.onMessage(ctx, m, paired)
             // PROTOCOL 45: a paired PC's dashboard browses this phone's photos (PhonePhotos checks the setting and origin).
             Msgs.PHOTOS_REQ -> if (paired != null && m.to == selfId) dev.orbit.app.medialink.PhonePhotos.onMessage(ctx, m, paired)
             // PROTOCOL 31.1: a paired PC's screenshot announcement (its bytes follow as a `share` file).
@@ -216,12 +225,15 @@ object MessageHandler {
                     if (s.clipboardSync && paired != null) setClipboard(ctx, b.text, secret)
                     return
                 }
-                setClipboard(ctx, b.text, secret)
+                // PROTOCOL 50: the paired PC that sent it hears it's on the clipboard, only when it really is.
+                if (setClipboard(ctx, b.text, secret)) AckSender.send(ctx, m, fromPairedPc = paired != null)
                 quiet(ctx, "clip", "Clipboard from $from", b.text, secret = secret)
                 Inbox.add(ctx, Inbox.Item(m.id, Inbox.CLIP, from, "Clipboard", b.text, fromId = m.from))
             }
             Msgs.SHARE -> {
                 val b = m.bodyAs<ShareBody>() ?: return
+                // Features: links and text need Files; a file goes to Screenshots when a PC's screenshot claims it.
+                if (b.kind != Msgs.SHARE_FILE && !dev.orbit.shared.Features.shareKept(shot = false)) return
                 when (b.kind) {
                     Msgs.SHARE_URL -> b.url?.trim()?.takeIf { Msgs.isWebUrl(it) }?.let { url ->
                         // Never opened automatically: the notification names the host; tapping opens a browser.
@@ -241,7 +253,7 @@ object MessageHandler {
                         quiet(ctx, "share:${m.id}", "Text from $from", t, channel = Notifier.CH_RECEIVED, secret = secret)
                         Inbox.add(ctx, Inbox.Item(m.id, Inbox.TEXT, from, "Text", t, fromId = m.from))
                     }
-                    Msgs.SHARE_FILE -> if (!dev.orbit.app.medialink.PcShotSaver.claim(ctx, m, b, paired)) receiveFile(ctx, m, b, from, paired, direct)
+                    Msgs.SHARE_FILE -> if (!dev.orbit.app.medialink.PcShotSaver.claim(ctx, m, b, paired) && dev.orbit.shared.Features.shareKept(shot = false)) receiveFile(ctx, m, b, from, paired, direct)
                 }
             }
             // PROTOCOL 14/19: SMS and calls of this phone, calls of the other phone.
@@ -338,10 +350,13 @@ object MessageHandler {
         Notifier.post(ctx, mirrorTag(m.from, b.key), Notifier.ID_ITEM, n)
     }
 
-    /** `ring` / `ring_stop`: this phone, or one of its accessories (`target` = "acc:bt:…"). */
-    private suspend fun ring(ctx: Context, start: Boolean, target: String?, selfId: String, from: String) {
+    /**
+     * `ring` / `ring_stop`: this phone, or one of its accessories (`target` = "acc:bt:…"). [onRang]: this phone's own
+     * ring started (true: a sound plays) or couldn't (false); never called for an accessory or a stop.
+     */
+    private suspend fun ring(ctx: Context, start: Boolean, target: String?, selfId: String, from: String, onRang: (Boolean) -> Unit = {}) {
         if (target == null || target == selfId) {
-            if (start) Ringer.start(ctx, from) else Ringer.stop(ctx)
+            if (start) Ringer.start(ctx, from, onRang) else Ringer.stop(ctx)
             return
         }
         val acc = target.removePrefix("acc:")
@@ -351,9 +366,9 @@ object MessageHandler {
         } else AccessoryRinger.stop(ctx, acc)
     }
 
-    /** [secret]: Android 13+ marks it sensitive (no clipboard preview, keyboards don't suggest it). */
-    private suspend fun setClipboard(ctx: Context, text: String, secret: Boolean = false) = withContext(Dispatchers.Main) {
-        val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return@withContext
+    /** [secret]: Android 13+ marks it sensitive (no clipboard preview, keyboards don't suggest it). True when it's set. */
+    private suspend fun setClipboard(ctx: Context, text: String, secret: Boolean = false): Boolean = withContext(Dispatchers.Main) {
+        val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return@withContext false
         ClipSync.remember(text) // never echoed back
         ClipSync.markOwnWrite()
         val clip = ClipData.newPlainText("Orbit", text)
@@ -363,7 +378,7 @@ object MessageHandler {
                 if (Build.VERSION.SDK_INT >= 34) putBoolean(ClipDescription.EXTRA_IS_REMOTE_DEVICE, true)
             }
         }
-        runCatching { cm.setPrimaryClip(clip) }
+        runCatching { cm.setPrimaryClip(clip) }.isSuccess
     }
 
     /**

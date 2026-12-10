@@ -18,6 +18,7 @@ func SetSendTargets([]Target)  {}
 func SetNotifications(int)     {}
 func SetSearchKey(string)      {}
 func SetRing([]byte, string)   {}
+func SetOff(bool)              {}
 func Quit() {
 	select {
 	case <-quit:

@@ -54,6 +54,8 @@ object Notifier {
     const val CH_LEFT_BEHIND = "left_behind"
     /** "Orbit is using your mic for Desk PC" and the other running PC media links (PROTOCOL 29.5; low, no sound). */
     const val CH_LINKS = "media_links"
+    /** CTRL-CONTRACT 6: "<PC> is controlling this phone" (with Stop), and a PC asking for it while it's off. */
+    const val CH_CONTROL = "pc_control"
 
     // Fixed notification ids; tags separate the per-item ones.
     const val ID_SERVICE = 1
@@ -69,6 +71,10 @@ object Notifier {
     const val ID_LINK_LISTEN = 22
     const val ID_LINK_SPEAKERS = 23
     const val ID_LINK_CAMERA = 24
+    /** A PC controls this phone through the app (mouse, keys): ongoing, with Stop. */
+    const val ID_CONTROL = 25
+    /** A PC sees this screen through the app: the capture's foreground service, with Stop. */
+    const val ID_CONTROL_SCREEN = 26
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -116,6 +122,10 @@ object Notifier {
             ch(CH_LINKS, "PC media", NotificationManager.IMPORTANCE_LOW,
                 "Shown while your mic, camera or audio is linked with a PC, with Stop", silent = true),
         )
+        nm.createNotificationChannel(
+            ch(CH_CONTROL, "PC control", NotificationManager.IMPORTANCE_LOW,
+                "Shown while a PC controls or sees this phone through Orbit, with Stop", silent = true),
+        )
     }
 
     fun canPost(context: Context): Boolean =
@@ -124,7 +134,7 @@ object Notifier {
 
     @SuppressLint("MissingPermission") // checked by canPost
     fun post(context: Context, tag: String?, id: Int, n: Notification) {
-        if (!canPost(context)) return
+        if (dev.orbit.shared.OrbitOff.off || !canPost(context)) return // Turn Orbit off: nothing shows
         runCatching { NotificationManagerCompat.from(context).notify(tag, id, n) }
     }
 

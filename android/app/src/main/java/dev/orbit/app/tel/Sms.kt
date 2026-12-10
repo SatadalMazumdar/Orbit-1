@@ -111,7 +111,7 @@ object Sms {
 /** SMS_RECEIVED (any app with RECEIVE_SMS gets it, not only the default SMS app) → `sms` inbound. */
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION || dev.orbit.shared.OrbitOff.off) return
         val parts = runCatching { Telephony.Sms.Intents.getMessagesFromIntent(intent) }.getOrNull().orEmpty().filterNotNull()
         if (parts.isEmpty()) return
         // One broadcast can carry the parts of one long message (or several messages): join per sender.

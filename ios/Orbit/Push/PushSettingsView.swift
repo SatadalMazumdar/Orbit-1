@@ -3,6 +3,8 @@ import SwiftUI
 
 /// Settings → "Notifications while closed": iPhone push through a relay (docs/PROTOCOL.md 44), a preview, off by
 /// default. It needs a relay someone runs (orbit-relay, agent/cmd/orbit-relay) and a build signed for push.
+/// It is the page of the feature "Notifications while closed" (Settings → Features → its row): its switch is the
+/// feature's switch, and while it is off the relay's address is typed here, before it can turn on.
 @MainActor
 struct PushSettingsSection: View {
     @ObservedObject private var push = PushCenter.shared

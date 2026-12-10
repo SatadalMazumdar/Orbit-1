@@ -178,9 +178,7 @@ func (v *voiceState) claudeOptionsFor(model string) (claudecode.Options, error) 
 		return claudecode.Options{}, err
 	}
 	o := claudecode.Options{Exe: exe, Dir: dir, Model: c.ModelName(), Prompt: prompt}
-	if nd := v.notesDir(); nd != "" && !inDirs(nd, []string{dir}) { // the Orbit Notes vault too, read-only
-		o.AddDirs = []string{nd}
-	}
+	v.notesGive(&o) // the Orbit Notes vault too, read-only, where Claude Code can be given it (voice_claude_notes.go)
 	return o, nil
 }
 
@@ -239,25 +237,26 @@ func (v *voiceState) claudeConvNow(noWeb bool) (claudeConv, error) {
 		return nil, err
 	}
 	o.NoWeb, o.Resume = noWeb, resume
-	ask = claudeAskFile{cwd: o.Dir}
-	if !noWeb && v.s.cfg.Get().Voice.Claude.MCPAsk != "" { // never with other people's words (PROTOCOL 49.17)
-		if ask, err = v.claudeAskWrite(&o); err != nil {
-			return nil, err
-		}
-		ask.cwd = o.Dir
+	// the user's MCP servers, never with other people's words (PROTOCOL 49.17), and Orbit's notes tools when the
+	// vault's folder can't be given (voice_claude_notes.go)
+	if ask, err = v.claudeAskWrite(&o, noWeb); err != nil {
+		return nil, err
 	}
+	ask.cwd = o.Dir
 	conv, err = claudeStart(o)
 	if err != nil {
-		if ask.dir != "" {
-			os.RemoveAll(ask.dir)
-		}
+		v.claudeAskDrop(ask)
 		return nil, errors.New("couldn't start Claude Code: " + err.Error())
 	}
 	if ask.dir != "" {
-		conv = askConv{conv, ask.dir}
+		f := ask
+		conv = &askConv{conv, func() { v.claudeAskDrop(f) }} // a pointer: conversations are compared
 	}
 	if !noWeb && v.s.cfg.Get().Voice.Claude.MCPAsk != "" {
 		logf("voice: Claude's conversation started (MCP servers: %d)", len(ask.names))
+	}
+	if ask.notesTok != "" {
+		logf("voice: Claude reads Orbit Notes through Orbit's notes tools: the vault's folder isn't reachable where Claude Code runs")
 	}
 	c.mu.Lock()
 	old := c.conv
@@ -476,7 +475,7 @@ func (v *voiceState) claudeAnswer(ctx context.Context, r *claudeRun) {
 	if r.send != nil {
 		q = r.send(conv)
 	}
-	res, err := conv.Ask(ctx, q, func(l claudecode.Line) {
+	res, err := claudeCount{conv, claudeUse(r)}.Ask(ctx, q, func(l claudecode.Line) {
 		switch l.Kind {
 		case claudecode.Message:
 			if toolRan { // what came before the tool was a preamble ("Let me check."): the answer starts again

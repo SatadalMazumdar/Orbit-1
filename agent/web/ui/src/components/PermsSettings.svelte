@@ -63,7 +63,7 @@
 </script>
 
 {#if os?.length}
-  <div class="group">
+  <div class="group" id="s-perms-os">
     {#each os as p (p.id)}
       <div class="row"><Icon name={OS_ICON[p.id] || 'shield'} />
         <span class="grow"><b>{p.label}</b><small>{p.why}{p.granted || p.unknown ? '' : `. Not allowed on ${host.here} yet.`}</small></span>
@@ -74,7 +74,7 @@
   </div>
 {/if}
 
-<div class="group">
+<div class="group" id="s-perms-devices">
   {#if !pairedState.list}<div class="row"><span class="spin"></span></div>
   {:else if !pairedState.list.length}<div class="row"><small>Nothing is paired yet. Pair a phone or PC, then choose what it can do here.</small></div>
   {:else if pairedState.list.length > 1}

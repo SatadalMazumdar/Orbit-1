@@ -24,7 +24,7 @@ object CallSurface {
     /** Posts / updates / cancels the notifications for [calls]. [enabled]: the Calls module is on. */
     @Synchronized
     fun sync(context: Context, calls: List<CallInfo>, selfId: String, enabled: Boolean) {
-        val want = if (!enabled) emptyMap() else calls
+        val want = if (!enabled || dev.orbit.shared.OrbitOff.off) emptyMap() else calls
             .filter { it.phoneId != selfId && !it.ended }
             .associateBy { it.phoneId }
         for (phoneId in shown.keys - want.keys) Notifier.cancel(context, RemoteCalls.tag(phoneId), Notifier.ID_CALL)

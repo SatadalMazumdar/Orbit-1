@@ -65,6 +65,13 @@ func (s *Server) xtAuth(perm string, enabled bool, h xtHandler) http.Handler {
 			writeErr(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
+		if !s.featureOn("extensions") { // extensions turned off here (PROTOCOL 48.5)
+			writeErr(w, http.StatusForbidden, "module off")
+			return
+		}
+		if !s.featureRoute(w, r) { // and what the route belongs to (Orbit Notes, AI agents)
+			return
+		}
 		xtServe(w, r, e, perm, enabled, h)
 	})
 }
@@ -87,6 +94,13 @@ func xtServe(w http.ResponseWriter, r *http.Request, e config.Extension, perm st
 func (s *Server) xtSplit(perm string, enabled bool, h xtHandler, link http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if e, found := s.xtByToken(bearer(r)); found {
+			if !s.featureOn("extensions") { // extensions turned off here (PROTOCOL 48.5)
+				writeErr(w, http.StatusForbidden, "module off")
+				return
+			}
+			if !s.featureRoute(w, r) { // and what the route belongs to (Orbit Notes, AI agents)
+				return
+			}
 			if linkGuard(w, r) {
 				xtServe(w, r, e, perm, enabled, h)
 			}
@@ -367,7 +381,7 @@ func (s *Server) xtNotify(w http.ResponseWriter, r *http.Request, e config.Exten
 		s.send(s.newMsg(model.MsgAlert, model.MsgToAll, model.AlertBody{Title: agentAlertTitle(name, title), Text: body,
 			DeviceID: s.cfg.ID(), Kind: model.AlertApp, App: name})) // an app-like notification: "In Orbit only" applies (PROTOCOL 33)
 	}
-	okQuiet(w, hushed, until)
+	s.okQuiet(w, hushed, until)
 }
 
 // xtToast handles "orbit:x:<ext>:<notification>" toast clicks on an extension's notification: the extension gets
@@ -509,7 +523,7 @@ func (s *Server) xtPutCard(w http.ResponseWriter, r *http.Request, e config.Exte
 		return
 	}
 	if hushed, _, until := s.agentHush(cleanText(in.Agent, 60), e.Manifest.Name, s.opt.Now()); hushed {
-		okQuiet(w, true, until)
+		s.okQuiet(w, true, until)
 		return
 	}
 	icon := islandIcon(e.Manifest.Icon)

@@ -23,6 +23,8 @@ import (
 //
 // A pause turns Orbit off for a while: nothing pops up or rings, no message goes out or comes in, and paired
 // devices can't reach or control this PC (503 with "paused"). The dashboard on this PC keeps working, to resume.
+// "Turn Orbit off" is the same pause with no end (config.privacy.off): it lasts over a restart until the user turns
+// Orbit on, and also lets the microphone go (voice.go manage) and keeps the island empty (island_status.go).
 
 func init() {
 	extraRoutes = append(extraRoutes, func(s *Server) {
@@ -59,7 +61,8 @@ type privacyView struct {
 	Sharing     bool       `json:"sharing"`     // this screen is shared now
 	SharingWith string     `json:"sharingWith"` // with what ("Zoom", "a phone through Orbit"), "" when unknown or not shared
 	Paused      bool       `json:"paused"`
-	PausedUntil *time.Time `json:"pausedUntil"`
+	PausedUntil *time.Time `json:"pausedUntil"` // nil while off (no end)
+	Off         bool       `json:"off"`         // off until turned on (paused is true too)
 }
 
 // sharingWith: what this screen is shared with now — a paired device's screen session, else the app the last look
@@ -88,7 +91,10 @@ func (s *Server) privacyView() privacyView {
 	with := s.sharingWith()
 	v := privacyView{Manual: p.On, Auto: !p.AutoOff, Sharing: with != "", SharingWith: with}
 	v.On = v.Manual || v.Auto && v.Sharing
-	if p.Paused(s.opt.Now()) {
+	switch {
+	case p.Off:
+		v.Paused, v.Off = true, true
+	case p.Paused(s.opt.Now()):
 		v.Paused, v.PausedUntil = true, p.PausedUntil
 	}
 	return v
@@ -97,8 +103,19 @@ func (s *Server) privacyView() privacyView {
 // privacyOn: privacy mode is on now.
 func (s *Server) privacyOn() bool { return s.privacyView().On }
 
-// paused: Orbit is paused now.
+// paused: Orbit is paused now, for a while or until turned on.
 func (s *Server) paused() bool { return s.cfg.Get().Privacy.Paused(s.opt.Now()) }
+
+// isOff: Orbit is off until turned on (a pause with no end).
+func (s *Server) isOff() bool { return s.cfg.Get().Privacy.Off }
+
+// pausedWord is what refusals say while paused: "Orbit is off" or "Orbit is paused".
+func (s *Server) pausedWord() string {
+	if s.isOff() {
+		return "Orbit is off"
+	}
+	return "Orbit is paused"
+}
 
 // publishPrivacy tells the dashboard when the view changed (and logs the changes that matter).
 func (s *Server) publishPrivacy() {
@@ -107,7 +124,7 @@ func (s *Server) publishPrivacy() {
 	st.mu.Lock()
 	old := st.last
 	changed := v.On != old.On || v.Manual != old.Manual || v.Auto != old.Auto || v.SharingWith != old.SharingWith ||
-		v.Paused != old.Paused || !timeEq(v.PausedUntil, old.PausedUntil)
+		v.Paused != old.Paused || v.Off != old.Off || !timeEq(v.PausedUntil, old.PausedUntil)
 	st.last = v
 	st.mu.Unlock()
 	if !changed {
@@ -124,14 +141,18 @@ func (s *Server) publishPrivacy() {
 			logf("privacy mode off")
 		}
 	}
-	if v.Paused != old.Paused {
-		if v.Paused {
-			logf("Orbit paused until %s", v.PausedUntil.Local().Format("15:04"))
-		} else {
-			logf("Orbit resumed")
-		}
+	switch {
+	case v.Off && !old.Off:
+		logf("Orbit turned off until turned on")
+	case v.Paused && v.PausedUntil != nil && (!old.Paused || old.Off || !timeEq(v.PausedUntil, old.PausedUntil)):
+		logf("Orbit paused until %s", v.PausedUntil.Local().Format("15:04"))
+	case !v.Paused && old.Paused:
+		logf("Orbit resumed")
 	}
 	s.events.PublishLocal("privacy", v)
+	if v.Off != old.Off && s.opt.OnOff != nil { // the tray's "Turn Orbit off" / "Turn Orbit on"
+		s.opt.OnOff(v.Off)
+	}
 }
 
 func timeEq(a, b *time.Time) bool {
@@ -213,13 +234,30 @@ func (s *Server) TogglePrivacy() error {
 	return err
 }
 
-// putPause: {"hours":1–24} (or {"minutes":n}) pauses Orbit from now.
+// putPause: {"hours":1–24} (or {"minutes":n}) pauses Orbit from now; {"off":true} turns it off until turned on
+// (a meeting followed or recorded here answers 409 with "meeting" unless "stop":true: the dashboard asks first).
 func (s *Server) putPause(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Hours   float64 `json:"hours"`
 		Minutes float64 `json:"minutes"`
+		Off     bool    `json:"off"`
+		Stop    bool    `json:"stop"` // stop a meeting being followed or recorded
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if in.Off {
+		if m := s.meetingNow(); m != "" && !in.Stop {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			json.NewEncoder(w).Encode(map[string]any{"error": offMeetingAsk(m), "meeting": m})
+			return
+		}
+		if err := s.TurnOff(); err != nil {
+			writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, s.privacyView())
 		return
 	}
 	d := time.Duration(in.Hours*float64(time.Hour)) + time.Duration(in.Minutes*float64(time.Minute))
@@ -228,7 +266,7 @@ func (s *Server) putPause(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	until := s.opt.Now().Add(d).UTC().Truncate(time.Second)
-	if _, err := s.cfg.Update(func(c *config.Config) error { c.Privacy.PausedUntil = &until; return nil }); err != nil {
+	if _, err := s.cfg.Update(func(c *config.Config) error { c.Privacy.PausedUntil, c.Privacy.Off = &until, false; return nil }); err != nil {
 		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
@@ -237,23 +275,83 @@ func (s *Server) putPause(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deletePause(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.cfg.Update(func(c *config.Config) error { c.Privacy.PausedUntil = nil; return nil }); err != nil {
+	if err := s.TurnOn(); err != nil {
 		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
 	}
-	s.publishPrivacy()
 	writeJSON(w, http.StatusOK, s.privacyView())
 }
 
-// refusePaused answers a paired device while Orbit is paused: 503 with when it's back.
+// TurnOff turns Orbit off until turned on (the tray, the dashboard): a meeting followed or recorded here stops
+// with it (voice.go watches the pause). The feature switches stay as they are.
+func (s *Server) TurnOff() error {
+	_, err := s.cfg.Update(func(c *config.Config) error { c.Privacy.Off, c.Privacy.PausedUntil = true, nil; return nil })
+	s.publishPrivacy()
+	return err
+}
+
+// TurnOn ends "off" and any pause: everything comes back as it was and catches up as after being offline.
+func (s *Server) TurnOn() error {
+	_, err := s.cfg.Update(func(c *config.Config) error { c.Privacy.Off, c.Privacy.PausedUntil = false, nil; return nil })
+	s.publishPrivacy()
+	return err
+}
+
+// OnOrbitOff sets what runs when Orbit turns off or on (the tray's label) and runs it once now. Call it before Run.
+func (s *Server) OnOrbitOff(f func(off bool)) {
+	s.opt.OnOff = f
+	f(s.isOff())
+}
+
+// TogglePower is the tray's "Turn Orbit off" / "Turn Orbit on". During a meeting it opens Settings → Privacy mode &
+// pause instead, where the dashboard asks before stopping the meeting.
+func (s *Server) TogglePower() {
+	switch {
+	case s.isOff():
+		if err := s.TurnOn(); err != nil {
+			logf("turn Orbit on: %v", err)
+		}
+	case s.meetingNow() != "":
+		s.Show(SheetIntent("settings", "pause"))
+	default:
+		if err := s.TurnOff(); err != nil {
+			logf("turn Orbit off: %v", err)
+		}
+	}
+}
+
+// meetingNow: "record" while a meeting is recorded here, "listen" while one is followed, "" otherwise.
+func (s *Server) meetingNow() string {
+	r := s.voice().meetNow()
+	switch {
+	case r == nil:
+		return ""
+	case r.rec.now() == recOn || r.rec.now() == recAsking:
+		return "record"
+	}
+	return "listen"
+}
+
+// offMeetingAsk is the question the dashboard shows before turning Orbit off during a meeting.
+func offMeetingAsk(m string) string {
+	if m == "record" {
+		return "A meeting is being recorded. Stop it and turn Orbit off?"
+	}
+	return "Orbit is following a meeting. Stop it and turn Orbit off?"
+}
+
+// refusePaused answers a paired device while Orbit is paused: 503 with when it's back, or "off" with no end.
 func (s *Server) refusePaused(w http.ResponseWriter) {
 	c := s.cfg.Get()
-	until := c.Privacy.PausedUntil.Local()
+	body := map[string]any{"paused": true}
+	if c.Privacy.Off || c.Privacy.PausedUntil == nil {
+		body["error"], body["off"] = "Orbit is off on "+nonEmpty(c.Name, "this PC")+".", true
+	} else {
+		body["error"] = "Orbit is paused on " + nonEmpty(c.Name, "this PC") + " until " + c.Privacy.PausedUntil.Local().Format("3:04 PM") + "."
+		body["until"] = c.Privacy.PausedUntil
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Retry-After", "300")
 	w.WriteHeader(http.StatusServiceUnavailable)
-	json.NewEncoder(w).Encode(map[string]any{
-		"error":  "Orbit is paused on " + nonEmpty(c.Name, "this PC") + " until " + until.Format("3:04 PM") + ".",
-		"paused": true, "until": c.Privacy.PausedUntil,
-	})
+	json.NewEncoder(w).Encode(body)
 }

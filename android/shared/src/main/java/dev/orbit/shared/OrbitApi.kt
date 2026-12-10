@@ -411,6 +411,37 @@ class OrbitApi(
     suspend fun phoneListenMute(on: Boolean): ApiResult<ListenMuteResult> =
         call("POST", "/api/phone/link/listen/mute", "{\"on\":$on}", idempotent = true)
 
+    // --- control through the Orbit app, without adb (CTRL-CONTRACT 4, 5; PROTOCOL 52) ---
+
+    /**
+     * `GET /api/control/stream`: NDJSON lines from the PC, each handed to [onLine] on this (IO) thread as it arrives,
+     * until the PC ends the stream, no line comes for [Control.DEAD_MS] (the read times out: the stream is dead) or the
+     * caller is cancelled (closes the socket).
+     */
+    suspend fun controlStream(onLine: (String) -> Unit): ApiResult<Unit> =
+        exchange("GET", "/api/control/stream", readTimeoutMs = Control.DEAD_MS, replayable = false,
+            headers = mapOf("Accept" to "application/x-ndjson", "Cache-Control" to "no-cache"), write = null) { conn ->
+            conn.inputStream.use { ControlLines.readLines(it, onLine) }
+        }
+
+    /** `POST /api/control/reply`: one small JSON object ([ControlLines.pong], `clip`, `error`, `busy`). Not retried. */
+    suspend fun controlReply(json: String): ApiResult<Unit> =
+        exchange("POST", "/api/control/reply", readTimeoutMs = 4000, replayable = false, idempotent = false, write = jsonBody(json)) { conn ->
+            readCapped(conn.inputStream, MAX_BODY); Unit
+        }
+
+    /**
+     * `POST /api/control/screen?session=`: the framed screen capture as one long chunked body that [pump] writes (and
+     * flushes) until it returns. The PC ends it early by closing the connection (the next write fails); cancelling the
+     * caller closes the socket.
+     */
+    suspend fun controlScreen(session: String, pump: (OutputStream) -> Unit): ApiResult<Unit> =
+        exchange("POST", "/api/control/screen?session=${queryEscape(session)}", readTimeoutMs = 15_000, replayable = false, write = { conn ->
+            conn.setRequestProperty("Content-Type", "application/octet-stream")
+            conn.setChunkedStreamingMode(64 * 1024)
+            conn.outputStream.use { pump(it) }
+        }) { conn -> readCapped(conn.inputStream, MAX_BODY); Unit }
+
     // --- your phone's photos on a PC (PROTOCOL 45) ---
 
     /** `POST /api/phone/photos/{req}`: a page, a delete result or a refusal for the PC's `photos_req`. Not retried. */
@@ -607,6 +638,8 @@ class OrbitApi(
         method: String, path: String, auth: Boolean, readTimeoutMs: Int, headers: Map<String, String>, keepAlive: Boolean,
         write: ((HttpURLConnection) -> Unit)?, read: (HttpURLConnection) -> T,
     ): Pair<ApiResult<T>, Retry.Failure?> = coroutineScope {
+        // Turn Orbit off: the one gate every request to a paired device passes (nothing is sent while off).
+        if (!OrbitOff.allows(coroutineContext)) return@coroutineScope ApiResult.Err(0, OrbitOff.MESSAGE) to null
         val started = System.nanoTime()
         // Re-checked on every request: a MagicDNS name must still resolve only to allowed (tailnet…) addresses.
         val addr = Tailnet.resolve(host, allow, link.lookup ?: InetAddress::getAllByName)?.first()

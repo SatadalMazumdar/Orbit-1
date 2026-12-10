@@ -48,8 +48,8 @@ object OtherMedia {
         scope.launch { // off the main thread: the repository reads its cache from disk when first created
             val repo = OrbitRepository.get(app)
             val prefs = OrbitSettings.get(app).data.map { it.showOtherMedia to it.otherMediaSnoozeUntil }.distinctUntilChanged()
-            combine(repo.state, prefs, tick) { st, p, _ -> st to p }.collect { (st, p) ->
-                runCatching { render(app, st.devices, st.selfId, p.first, p.second) }
+            combine(repo.state, prefs, tick, dev.orbit.app.service.OrbitPower.off, dev.orbit.app.data.FeatureSwitches.off) { st, p, _, off, f -> Triple(st, p, off || dev.orbit.shared.Features.MEDIA in f) }.collect { (st, p, off) ->
+                runCatching { render(app, st.devices, st.selfId, p.first && !off, p.second) } // Turn Orbit off: not shown
             }
         }
     }

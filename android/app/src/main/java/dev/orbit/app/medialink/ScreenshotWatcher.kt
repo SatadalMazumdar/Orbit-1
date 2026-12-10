@@ -33,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -75,14 +76,16 @@ object ScreenshotWatcher {
         synchronized(this) { if (started) return; started = true }
         scope.launch {
             runCatching { OrbitSettings.get(app).migrateShotTargets() }
-            OrbitSettings.get(app).data.map { it.shotTargets.isNotEmpty() }.distinctUntilChanged().collect { apply(app, it) }
+            // Turn Orbit off: the observer goes with it and comes back with it.
+            combine(OrbitSettings.get(app).data.map { it.shotTargets.isNotEmpty() }, dev.orbit.app.service.OrbitPower.off, dev.orbit.app.data.FeatureSwitches.off) { on, off, f -> on && !off && dev.orbit.shared.Features.SCREENSHOTS !in f }
+                .distinctUntilChanged().collect { apply(app, it) }
         }
     }
 
     /** Photo access was just granted / revoked (Settings). */
     fun permissionChanged(ctx: Context) {
         val app = ctx.applicationContext
-        scope.launch { apply(app, OrbitSettings.get(app).snapshot().shotTargets.isNotEmpty()) }
+        scope.launch { apply(app, OrbitSettings.get(app).snapshot().shotTargets.isNotEmpty() && !dev.orbit.shared.OrbitOff.off && dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.SCREENSHOTS)) }
     }
 
     private suspend fun apply(app: Context, on: Boolean) = withContext(Dispatchers.Main) {

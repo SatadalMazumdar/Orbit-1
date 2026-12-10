@@ -143,7 +143,7 @@ func (s *Server) observeMedia(m *model.Media) *model.MediaSyncBody {
 	st.playStart = now
 	byOrbit := now.Sub(st.orbitMedia) < syncEcho || now.Sub(st.appliedMedia) < syncEcho
 	st.mu.Unlock()
-	if byOrbit || !s.cfg.Get().Sync.Media || s.callInProgress() {
+	if byOrbit || !s.cfg.Get().Sync.Media || s.callInProgress() || !s.featureOn("sync") {
 		return nil
 	}
 	body := model.MediaSyncBody{Device: s.cfg.ID(), App: m.App, Title: m.Title, At: now}
@@ -172,7 +172,7 @@ func (s *Server) observeDND(on, ok bool) *model.DNDSyncBody {
 	}
 	st.mu.Unlock()
 	s.devicesChanged()
-	if echo || !s.cfg.Get().Sync.DND {
+	if echo || !s.cfg.Get().Sync.DND || !s.featureOn("sync") {
 		return nil
 	}
 	body := model.DNDSyncBody{On: on, Device: s.cfg.ID(), At: now}

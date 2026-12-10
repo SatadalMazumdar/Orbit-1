@@ -50,6 +50,10 @@ func (s *Server) mirrorAudio(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		return
 	}
+	if s.viaApp(d.ID) { // PROTOCOL 52.5: no phone sound through the Orbit app in this version
+		writeErr(w, http.StatusConflict, appNoSound)
+		return
+	}
 	m := s.anyStream(d.ID) // the phone's screen or one of its app windows: the whole phone's sound either way
 	if m == nil {
 		writeErr(w, http.StatusConflict, "open "+nameOrID(d)+"’s screen first")

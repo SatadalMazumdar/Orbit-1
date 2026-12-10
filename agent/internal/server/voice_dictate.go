@@ -303,7 +303,7 @@ func (v *voiceState) dictWhyNot() string {
 	case !c.Dictation.On:
 		return "Dictation is off"
 	case v.s.paused():
-		return "Orbit is paused"
+		return v.s.pausedWord()
 	case v.gameRest():
 		return "Gaming mode: voice is off"
 	case training:
@@ -369,6 +369,7 @@ func (v *voiceState) dictGo() {
 			continue
 		}
 		text, ok := v.dictListen(r, m)
+		dictCount(r, ok)
 		switch {
 		case !ok: // cancelled (or it couldn't be read: the island said why)
 		case text == "":
@@ -627,6 +628,7 @@ func (v *voiceState) dictListen(r *dictRun, m *dictModels) (string, bool) {
 	}
 	defer vad.Close()
 	d := &voice.Dictation{Engine: m.eng, VAD: vad, Final: v.dictFinal(c, m), Live: func(t string) { v.dictLive(r, t) }}
+	d.Engine = speechCounted(m.eng, config.SpeechLight, useDictation) // its readings counted (usage.go)
 	feed := func() {
 		pieces, _ := r.take()
 		for _, p := range pieces {
@@ -658,7 +660,7 @@ func (v *voiceState) dictFinal(c config.Voice, m *dictModels) voice.Transcriber 
 	if m.read == nil {
 		return nil
 	}
-	h := heavyCommand{v: v, eng: m.read, wait: heavyWait(m.heavy)}
+	h := heavyCommand{v: v, eng: m.read, wait: heavyWait(m.heavy), model: m.heavy, use: useDictation}
 	if c.DictHindi() {
 		h.lang = voice.LangHindiEnglish
 	}

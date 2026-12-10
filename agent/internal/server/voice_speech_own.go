@@ -64,6 +64,7 @@ func (v *voiceState) ownAcquire(id string) (heavyReader, string) {
 		return nil, modelFailed(id)
 	}
 	logf("voice: the speech model %s loaded on its own in %s", id, time.Since(t0).Round(100*time.Millisecond))
+	usageNow.Load().Loaded(id, time.Since(t0))
 	o.mu.Lock()
 	if o.m == nil {
 		o.m = map[string]*ownModel{}

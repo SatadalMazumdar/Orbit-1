@@ -10,8 +10,15 @@ object SettingsSearch {
     /** A settings category; [words] = extra keywords. */
     data class Cat(val id: String, val label: String, val words: String = "")
 
-    /** A setting the search finds. [anchor] = the title of the row to scroll to and tint (default: [label]). */
-    data class Item(val cat: String, val label: String, val words: String = "", val anchor: String? = null) {
+    /**
+     * A setting the search finds. [anchor] = the title of the row to scroll to and tint (default: [label]). [id] = its
+     * stable key (kebab-case, kept when the label changes). [feature] = the Features switch it belongs to (features.json
+     * id), or null: off hides it everywhere.
+     */
+    data class Item(
+        val cat: String, val label: String, val words: String = "", val anchor: String? = null,
+        val id: String = "", val feature: String? = null,
+    ) {
         val target: String get() = anchor ?: label
     }
 

@@ -70,6 +70,8 @@ final class Store: ObservableObject {
     @Published private(set) var health = AgentHealth()
     @Published private(set) var scenes: [SceneItem] = []
     @Published private(set) var agentItems: [AgentItem] = []
+    /// Turn Orbit off (OrbitPower.swift): mirrors OrbitOff, read at start.
+    @Published var orbitOff = false
     @Published private(set) var inbox = InboxState()
     @Published var toast: String?
     @Published var pendingLink: PairLink?
@@ -84,12 +86,16 @@ final class Store: ObservableObject {
     /// Which paired agent listed each device (the one asked to run its actions).
     private var via: [String: String] = [:]
     private var agentMsgsAt = Date.distantPast
+    private var acks = AckLog()
     private let defaults = UserDefaults.standard
 
     /// This iPhone's Orbit id, generated once: "ios-" + 16 hex.
     let phoneId: String
 
     init() {
+        // Turn Orbit off and Features live in the App Group, so the widgets and extensions read the same switches.
+        OrbitOff.store = AppGroup.defaults ?? .standard
+        orbitOff = OrbitOff.isOff
         if let id = defaults.string(forKey: "phoneId") {
             phoneId = id
         } else {
@@ -107,6 +113,7 @@ final class Store: ObservableObject {
             health = h
         }
         UIDevice.current.isBatteryMonitoringEnabled = true
+        defaults.removeObject(forKey: "settingsAdvanced") // Settings' Simple / Advanced view is gone
     }
 
     var phoneName: String { UIDevice.current.name }
@@ -260,10 +267,13 @@ final class Store: ObservableObject {
     /// force: a pull to refresh or a new pairing — PCs that answered 429 are asked again and agent messages are
     /// read now, not on their 30-second turn.
     func refresh(force: Bool = false) async {
+        if OrbitOff.isOff { return } // Turn Orbit off: nothing is fetched or reported
         checkTailscale()
         guard !agents.isEmpty, !refreshing else { return }
+        // HOMEFIRST: a refresh stops only when neither way can be tried (the Home network switch turned off and no
+        // Tailscale); it never stops because Tailscale is down while the home network is on.
         guard tailscaleUp || home.enabled else {
-            lastError = AgentClient.tailscaleOffText
+            lastError = "Home network is off. Turn it on in Settings → Connections to reach your PCs on your Wi-Fi."
             return
         }
         refreshing = true
@@ -277,19 +287,38 @@ final class Store: ObservableObject {
         var results: [Fetched] = []
         await withTaskGroup(of: Fetched.self) { g in
             for a in paired {
-                // Tailscale first, then the home network (PROTOCOL 20.4); the home network first while it answered
-                // lately or Tailscale is off.
+                // HOMEFIRST (PROTOCOL 20.4, Lan.order): at home the home network first; while Tailscale could answer
+                // too and the home network hasn't lately, both are asked at once and the first answer wins; away,
+                // Tailscale.
                 let ts = Tailnet.isTailnet(a.host) ? tailscaleClient(a) : nil
                 let lan = homeClient(a)
-                let steps = (home.preferred(a.id) || !tailscaleUp ? [lan, ts] : [ts, lan]).compactMap { $0 }
-                let noRoute = APIError(message: home.enabled ? "\(a.name) isn't on this network. Join its Wi-Fi or connect Tailscale."
-                                       : "Turn on Home network in Settings to reach \(a.name).", kind: .unreachable)
+                let order = Lan.order(home: lan != nil, tailscale: ts != nil && tailscaleUp, answeredHome: home.preferred(a.id))
+                let steps = (order == .tailscaleFirst ? [ts, lan] : [lan, ts]).compactMap { $0 }
+                let race = order == .race && steps.count == 2
+                let noRoute = APIError(message: home.enabled ? Away.notHomeText(a.name)
+                                       : "Turn on Home network in Settings → Connections to reach \(a.name).", kind: .unreachable)
                 let wantStatus = home.statusDue(a.id, now: now)
                 g.addTask {
                     var f = Fetched(agent: a, devices: .failure(noRoute))
                     var shown: Error?
                     var c = steps.first ?? AgentClient(host: a.host, port: a.port)
-                    for step in steps {
+                    if race {
+                        let (won, failed) = await Self.firstAnswer(steps, rep)
+                        if let won {
+                            c = won.0
+                            switch won.1 {
+                            case .success(let list):
+                                f.devices = .success(list)
+                                f.overHome = c.pin != nil
+                            case .failure(let e):
+                                shown = e
+                            }
+                        } else {
+                            // Neither answered: Tailscale's failure is the one shown (it is on: that's why it raced).
+                            shown = failed.first { $0.0.pin == nil }?.1 ?? failed.first?.1
+                        }
+                    }
+                    for step in steps where !race {
                         c = step
                         try? await c.report(rep)
                         do {
@@ -321,6 +350,39 @@ final class Store: ObservableObject {
             for await r in g { results.append(r) }
         }
         merge(results, now: now)
+    }
+
+    /// HOMEFIRST: asks both clients at once (report, then devices: both harmless twice) and returns the first that
+    /// the PC answered on (a list, or an HTTP error, which is the PC's answer), the other one cancelled; when neither
+    /// answered, nil and every failure.
+    private nonisolated static func firstAnswer(_ steps: [AgentClient], _ rep: Report) async
+        -> ((AgentClient, Result<[Device], Error>)?, [(AgentClient, Error)]) {
+        await withTaskGroup(of: (AgentClient, Result<[Device], Error>).self,
+                            returning: ((AgentClient, Result<[Device], Error>)?, [(AgentClient, Error)]).self) { g in
+            for c in steps {
+                g.addTask {
+                    try? await c.report(rep)
+                    do { return (c, .success(try await c.devices().devices)) } catch { return (c, .failure(error)) }
+                }
+            }
+            var failed: [(AgentClient, Error)] = []
+            for await r in g {
+                if answered(r.1) {
+                    g.cancelAll()
+                    return (r, [])
+                }
+                if case .failure(let e) = r.1 { failed.append((r.0, e)) }
+            }
+            return (nil, failed)
+        }
+    }
+
+    /// The PC answered: a device list, or an HTTP status.
+    private nonisolated static func answered(_ r: Result<[Device], Error>) -> Bool {
+        switch r {
+        case .success: return true
+        case .failure(let e): return (e as? APIError)?.status != nil
+        }
     }
 
     private func merge(_ results: [Fetched], now: Date) {
@@ -513,11 +575,51 @@ final class Store: ObservableObject {
         }
         inbox.remove(r.id)
         toast = "Copied"
+        // PROTOCOL 50: the PC that sent this clipboard learns it's on this iPhone's clipboard now.
+        if r.kind == .clipboard, let m = r.source, let at = r.arrived { sendAck(m, at: at) }
     }
 
     func discard(_ r: Received) { inbox.remove(r.id) }
 
     func stopRinging() { inbox.stopRinging() }
+
+    /// RingView: the ring sound has started. The PC that rang learns it (PROTOCOL 50), once.
+    func rang() {
+        if let r = inbox.takeRing() { sendAck(r.msg, at: r.at) }
+    }
+
+    /// PROTOCOL 50: confirms `m` (a ring or clipboard this iPhone acted on, at `at`) straight to the paired PC that
+    /// sent it: once, never to "*" or through another PC, and not after 30 s. An answer from the PC ends it.
+    private func sendAck(_ m: Msg, at: Date) {
+        guard Ack.fresh(at, now: Date()),
+              let ack = Ack.make(answering: m, phoneId: phoneId, pairedPCs: Set(agents.map(\.id)), now: Date()),
+              let a = agent(ack.to), acks.first(m.type, m.id) else { return }
+        let c = client(a)
+        Task {
+            _ = await Ack.deliver(ack, at: at, post: { try await c.post($0) },
+                                  answered: { ($0 as? APIError)?.status != nil }, now: { Date() },
+                                  sleep: { s in _ = try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000)) })
+        }
+    }
+
+    // MARK: practice (PracticeView)
+
+    /// The PC practice uses: the first paired one that answered lately, else the first paired one; and its device.
+    func practicePC() -> (agent: PairedAgent, device: Device?)? {
+        let pcs = agents.filter { !health.needsPair.contains($0.id) }
+        let pick = pcs.first { a in devices.first { $0.id == a.id }?.isOnline == true } ?? pcs.first
+        return pick.map { a in (a, devices.first { $0.id == a.id }) }
+    }
+
+    /// Runs `action` on paired PC `a` without a toast; true when the PC ran it.
+    func practiceAction(_ action: String, on a: PairedAgent) async -> Bool {
+        do {
+            let r = try await client(a).action(action)
+            return r.ok ?? true
+        } catch {
+            return false
+        }
+    }
 
     private func show(_ error: Error, from a: PairedAgent) {
         if let e = error as? APIError, e.kind == .http(401) {

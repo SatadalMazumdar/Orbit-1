@@ -48,6 +48,8 @@ class OrbitNotificationListener : NotificationListenerService() {
     private val labels = HashMap<String, String>()
 
     override fun onListenerConnected() {
+        // Turn Orbit off: the listener lets go until Orbit is turned on (OrbitPower asks Android to bind it again).
+        if (dev.orbit.shared.OrbitOff.off) { runCatching { requestUnbind() }; return }
         instance = this
         settingsJob?.cancel()
         settingsJob = scope.launch { OrbitSettings.get(this@OrbitNotificationListener).data.collect { settings = it } }
@@ -67,6 +69,7 @@ class OrbitNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (dev.orbit.shared.OrbitOff.off) return
         val s = settings ?: return
         val n = sbn.notification ?: return
         if (n.category == Notification.CATEGORY_CALL && s.pauseOnCall && synchronized(calls) { calls.add(sbn.key) }) {
@@ -107,6 +110,7 @@ class OrbitNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (dev.orbit.shared.OrbitOff.off) return
         synchronized(calls) { calls.remove(sbn.key) }
         forgetActions(sbn.key)
         val wasSent = synchronized(sent) { sent.remove(sbn.key) != null }
@@ -203,9 +207,13 @@ class OrbitNotificationListener : NotificationListenerService() {
         }.getOrDefault(false)
     }
 
-    /** Own package, ongoing (except a delivery app's order tracking), group summaries, system UI, Tailscale, user-excluded apps. */
+    /**
+     * Own package (except practice's one sample, [Practice.NOTIF_TAG], which goes out like any app's), ongoing (except
+     * a delivery app's order tracking), group summaries, system UI, Tailscale, user-excluded apps.
+     */
     private fun skip(sbn: StatusBarNotification, n: Notification, s: SettingsData): Boolean =
-        sbn.packageName == packageName || sbn.isOngoing && sbn.packageName !in DELIVERY_PACKAGES ||
+        sbn.packageName == packageName && sbn.tag != dev.orbit.shared.Practice.NOTIF_TAG ||
+            sbn.isOngoing && sbn.packageName !in DELIVERY_PACKAGES ||
             n.flags and Notification.FLAG_GROUP_SUMMARY != 0 ||
             sbn.packageName in SKIP_PACKAGES || sbn.packageName in s.excludedApps
 
@@ -227,6 +235,11 @@ class OrbitNotificationListener : NotificationListenerService() {
         )
 
         @Volatile private var instance: OrbitNotificationListener? = null
+
+        /** Turn Orbit off: the running listener lets go of the notifications (media sessions included). */
+        fun unbind() {
+            instance?.let { l -> runCatching { l.requestUnbind() } }
+        }
 
         /** PROTOCOL 47: key → the buttons offered to PCs and their actions (bounded, 24 h, gone with the notification). */
         private val actions = NotifActionStore<Notification.Action>()

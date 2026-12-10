@@ -198,7 +198,7 @@ func (v *voiceState) acquire() (voiceEngine, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.engine == nil {
-		e, err := voiceLoad()
+		e, err := usageLoad(config.SpeechLight, voiceLoad)
 		if err != nil {
 			return nil, err
 		}
@@ -231,7 +231,7 @@ func (s *Server) startVoice(ctx context.Context) {
 	}
 	v := s.voice()
 	s.cfg.Watch(func(old, new config.Config) {
-		if old.Voice.Key() != new.Voice.Key() {
+		if old.Voice.Key() != new.Voice.Key() || old.Privacy.Off != new.Privacy.Off { // off: the microphone is let go
 			voicePoke(v.changed)
 		}
 		if !new.Voice.Enabled && old.Voice.Enabled { // a meeting needs the listener (PROTOCOL 49.8)
@@ -273,7 +273,7 @@ func (v *voiceState) manage(ctx context.Context) {
 		key := c.Key()
 		rest := v.gameRest() // gaming mode: nothing listens or stays loaded (gaming.go)
 		switch {
-		case key != "" && (rest || !voice.Installed(voiceDir()) || v.micHeld()): // paused: the microphone is let go (voice_pause.go)
+		case key != "" && (rest || !voice.Installed(voiceDir()) || v.micHeld() || v.s.isOff()): // paused (voice_pause.go) or Orbit off (PROTOCOL 48.2): the microphone is let go
 			key = ""
 		case key != "" && c.Heavy() && heavyInstalled(c.Speech()): // the chosen model was installed: the listener loads it
 			key += "\x00installed"
@@ -363,6 +363,7 @@ func (v *voiceState) listenOnce(ctx context.Context, eng voiceEngine) error {
 	sess := &voice.Session{Engine: eng, VAD: vad, Aliases: c.Aliases, Targets: v.s.voiceTargets, Live: v.showLive, Said: v.said,
 		Asking: v.asking, Answer: v.answer, Playing: func() bool { return playing }, Mid: c.MidOn(), ForOrbit: v.meetSaid,
 		Final: v.heavyFinal(), Question: v.heavyQuestion()}
+	sess.Engine = speechCounted(eng, config.SpeechLight, useCommands)
 	if c.Claude.Enabled { // PROTOCOL 49.7: "Orbit, ask Claude …"; "Orbit, stop" over its voice
 		sess.Asked, sess.AskStart, sess.Dictating, sess.FollowUp = v.claudeAsk, v.claudeWarm, v.showAsk, v.claudeFollowing
 		sess.Stops, sess.Stop = voiceStops, v.claudeStopHeard
@@ -579,7 +580,7 @@ var voiceActions = map[string][2]string{
 // voiceRun runs an intent and says what happened.
 func (s *Server) voiceRun(intent string) (string, error) {
 	if s.paused() { // PROTOCOL 48: no control while Orbit is paused
-		return "", errors.New("Orbit is paused")
+		return "", errors.New(s.pausedWord())
 	}
 	c := s.cfg.Get()
 	if slices.Contains(c.Voice.Off, intent) {
@@ -824,6 +825,7 @@ type voicePut struct {
 		Instructions *string `json:"instructions"` // the owner's own instructions for Claude in meetings
 		Shots        *string `json:"shots"`        // a recording's screenshots: window | screen | off
 		Catch        *bool   `json:"catch"`        // read what the reader skipped after a recorded meeting
+		Readers      *int    `json:"readers"`      // stretches read side by side after meetings (0: decide)
 	} `json:"meeting"` // listening to a meeting (PROTOCOL 49.8)
 	// what questions are said in: en | hi-en (PROTOCOL 49.15)
 	Language *string `json:"language"`
@@ -1003,6 +1005,12 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 			}
 			if m.Catch != nil {
 				v.Meeting.CatchOff = !*m.Catch
+			}
+			if m.Readers != nil {
+				if *m.Readers < 0 || *m.Readers > config.MeetReadersMost {
+					return errors.New("stretches read side by side: 0 to 8")
+				}
+				v.Meeting.Readers = *m.Readers
 			}
 		}
 		if cl := in.Claude; cl != nil {

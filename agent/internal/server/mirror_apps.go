@@ -232,7 +232,7 @@ func pushName(raw string) string {
 // reply is written (409).
 func (s *Server) mirrorAsking(w http.ResponseWriter, r *http.Request) (*mirror, model.Device, bool) {
 	d, found := s.adbPhone(w, r)
-	if !found {
+	if !found || !s.adbOnly(w, d) {
 		return nil, d, false
 	}
 	var m *mirror
@@ -272,7 +272,7 @@ func askErr(w http.ResponseWriter, err error) {
 // stream the list of the last few minutes is used, else a short-lived injector is asked.
 func (s *Server) mirrorApps(w http.ResponseWriter, r *http.Request) {
 	d, found := s.adbPhone(w, r)
-	if !found {
+	if !found || !s.adbOnly(w, d) {
 		return
 	}
 	if s.anyStream(d.ID) == nil {
@@ -351,7 +351,7 @@ func (s *Server) mirrorIcon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, found := s.adbPhone(w, r)
-	if !found {
+	if !found || !s.adbOnly(w, d) {
 		return
 	}
 	png, cached := s.cachedIcon(d.ID, pkg)
@@ -505,4 +505,14 @@ func cleanPushDir(dir string) {
 			os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}
+}
+
+// adbOnly refuses what needs Wireless debugging (the phone's app list, launching apps, files dropped on it) for a
+// phone this PC controls through the Orbit app (PROTOCOL 52.5); false when the reply is written.
+func (s *Server) adbOnly(w http.ResponseWriter, d model.Device) bool {
+	if s.viaApp(d.ID) {
+		writeErr(w, http.StatusConflict, "This needs Wireless debugging. Choose Wireless debugging for this phone to use it.")
+		return false
+	}
+	return true
 }

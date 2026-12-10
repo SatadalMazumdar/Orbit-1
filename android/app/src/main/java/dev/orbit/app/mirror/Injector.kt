@@ -2,6 +2,7 @@
 package dev.orbit.app.mirror
 
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.os.PersistableBundle
 import android.os.SystemClock
 import android.util.Base64
 import android.view.InputDevice
@@ -20,6 +22,7 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import dev.orbit.shared.MirrorCommands
+import dev.orbit.shared.SharedInput
 import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -37,6 +40,10 @@ import java.util.concurrent.TimeUnit
  * injects touches, wheel scrolls, keys and text through the platform's InputManager and reports the display size on
  * stdout. With `display=N` it works on an app window's display ([AppWindow]) instead of the phone's screen: its events
  * carry that display's id, apps start there, and it exits when that display goes.
+ *
+ * Shared mouse and keyboard (`caps`, `pointer`, `keydown` / `keyup`, `clip get` / `clip set`): a PC's mouse as mouse
+ * events, its keys as real key events, and the phone's clipboard read and written as the shell user. Whatever is still
+ * held (buttons, keys, the hover) is let go when stdin closes or the process exits normally.
  *
  * Runs outside any app: no Context, no Application, no Looper. Uses only the Android framework (hidden APIs through
  * reflection, which app_process processes may call) and the Kotlin stdlib; never touch AndroidX or app code from here.
@@ -104,16 +111,20 @@ object Injector {
             emit(MirrorCommands.error(inputError)); null
         }
         val session = Session(screen, input, inputError)
+        // killed politely (System.exit elsewhere, the VM shutting down): nothing stays pressed on the phone
+        runCatching { Runtime.getRuntime().addShutdownHook(Thread({ session.releaseAll() }, "orbit-release")) }
 
+        val maxKeyCode = runCatching { KeyEvent.getMaxKeyCode() }.getOrDefault(MirrorCommands.KEY_CODE_CEILING)
         val reader = BufferedReader(InputStreamReader(System.`in`, Charsets.UTF_8))
         while (true) {
             val line = reader.readLine() ?: break // stdin closed: the PC ended the session
             try {
-                session.handle(MirrorCommands.parse(line))
+                session.handle(MirrorCommands.parse(line, maxKeyCode))
             } catch (t: Throwable) {
                 emit(MirrorCommands.error(describe(t)))
             }
         }
+        session.releaseAll()
     }
 
     /** One command at a time, on the stdin thread. */
@@ -127,7 +138,15 @@ object Injector {
         private var lastY = 0f
         private val keyMap: KeyCharacterMap? by lazy { runCatching { KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD) }.getOrNull() }
 
-        fun handle(c: MirrorCommands.Command) {
+        // shared mouse and keyboard: what the phone was told is held
+        private val sharedMouse = SharedInput.Mouse()
+        private val sharedKeys = SharedInput.Keys()
+        private var mouseDownTime = 0L
+        private val lock = Any()
+
+        fun handle(c: MirrorCommands.Command) = synchronized(lock) { handleLocked(c) }
+
+        private fun handleLocked(c: MirrorCommands.Command) {
             when (c) {
                 MirrorCommands.Blank -> Unit
                 MirrorCommands.Ping -> emit(MirrorCommands.PONG)
@@ -147,8 +166,74 @@ object Injector {
                 is MirrorCommands.Exists -> emit(MirrorCommands.exists(c.path, runCatching { File(c.path).exists() }.getOrDefault(true)))
                 is MirrorCommands.Scan -> { Phone.scan(c.path); emit(MirrorCommands.scanned(c.path)) }
                 is MirrorCommands.Capture -> CaptureLink.send(c.line)
+                MirrorCommands.Caps -> emit(MirrorCommands.CAPS)
+                is MirrorCommands.Pointer -> withInput { pointer(it, c) }
+                is MirrorCommands.KeyChange -> withInput { keyChange(it, c) }
+                MirrorCommands.ClipGet -> emit(PhoneClipboard.get())
+                is MirrorCommands.ClipSet -> emit(PhoneClipboard.set(c.text))
             }
         }
+
+        /** Lets go of every button, key and hover still held. Safe to call twice and from another thread. */
+        fun releaseAll() = synchronized(lock) {
+            val i = input ?: return@synchronized
+            runCatching { mouse(i, sharedMouse.release()) }
+            for (k in sharedKeys.releaseAll()) runCatching { i.inject(keyEvent(k, SystemClock.uptimeMillis())) }
+        }
+
+        /** `pointer X Y B`: hover, press, drag or release, worked out from the last line ([SharedInput.Mouse]). */
+        private fun pointer(input: InputSink, c: MirrorCommands.Pointer) {
+            // a press reads the size afresh (the phone may have just turned); moves use the size polled every 500 ms
+            val pressing = c.buttons != 0 && sharedMouse.buttons == 0
+            val size = (if (pressing) screen.refresh() else null) ?: screen.current ?: screen.refresh()
+                ?: return emit(MirrorCommands.error("display size unavailable"))
+            val steps = sharedMouse.next(MirrorCommands.scale(c.x, size.w), MirrorCommands.scale(c.y, size.h), c.buttons)
+            mouse(input, steps)
+        }
+
+        /**
+         * Mouse events as a mouse plugged into the phone makes them: SOURCE_MOUSE, TOOL_TYPE_MOUSE, the buttons held as
+         * the button state, the button that changed as the action button of BUTTON_PRESS / BUTTON_RELEASE (what
+         * right-click menus and Chrome look at), and the modifier keys held as the meta state (Shift+click, Ctrl+click).
+         */
+        private fun mouse(input: InputSink, steps: List<SharedInput.Step>) {
+            var reported = false
+            for (s in steps) {
+                val now = SystemClock.uptimeMillis()
+                if (s.kind == SharedInput.Kind.DOWN) mouseDownTime = now
+                val gesture = s.touching || s.kind == SharedInput.Kind.UP
+                coords[0].clear()
+                coords[0].x = s.x
+                coords[0].y = s.y
+                coords[0].pressure = if (s.touching) 1f else 0f
+                val e = MotionEvent.obtain(
+                    if (gesture) mouseDownTime else now, now, s.kind.action, 1, mouse, coords,
+                    sharedKeys.meta, s.buttonState, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0,
+                )
+                val why: String? = try {
+                    if (s.actionButton != 0) setActionButton(e, s.actionButton)
+                    if (input.inject(e)) null else ""
+                } catch (t: Throwable) {
+                    ": " + describe(if (t is InvocationTargetException) t.targetException ?: t else t)
+                } finally { e.recycle() }
+                if (why != null && !reported) { // one line per `pointer`, the first failure's
+                    reported = true
+                    emit(MirrorCommands.error("mouse ${s.kind.name.lowercase().replace('_', ' ')} was not injected$why"))
+                }
+            }
+        }
+
+        /** `keydown N` / `keyup N`: a real down or up, with the meta state of the modifiers held and a repeat count. */
+        private fun keyChange(input: InputSink, c: MirrorCommands.KeyChange) {
+            val now = SystemClock.uptimeMillis()
+            val step = if (c.down) sharedKeys.down(c.code, now) else sharedKeys.up(c.code) ?: return
+            if (!input.inject(keyEvent(step, now))) emit(MirrorCommands.error("key ${c.code} was not injected"))
+        }
+
+        private fun keyEvent(k: SharedInput.KeyStep, now: Long) = KeyEvent(
+            k.downTime, now, if (k.down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, k.code, k.repeat, k.meta,
+            KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD,
+        )
 
         private inline fun withInput(block: (InputSink) -> Unit) {
             val i = input ?: return emit(MirrorCommands.error(inputError ?: "input injection unavailable"))
@@ -189,7 +274,8 @@ object Injector {
             coords[0].y = MirrorCommands.scale(c.y, size.h)
             coords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, c.dy)
             coords[0].setAxisValue(MotionEvent.AXIS_HSCROLL, c.dx)
-            val e = MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1, mouse, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
+            // during a shared-mouse drag the wheel carries the buttons held, and Ctrl+wheel its Ctrl, as a real mouse's
+            val e = MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1, mouse, coords, sharedKeys.meta, sharedMouse.buttons, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
             val ok = try { input.inject(e) } finally { e.recycle() }
             if (!ok) emit(MirrorCommands.error("scroll was not injected"))
         }
@@ -241,6 +327,95 @@ object Injector {
             } catch (t: Throwable) {
                 emit(MirrorCommands.error("rotate unsupported: " + describe(t)))
             }
+        }
+    }
+
+    /** MotionEvent.setActionButton (hidden, Android 6+), looked up once; null when this Android has none. */
+    private val actionButtonSetter: Method? by lazy {
+        runCatching { MotionEvent::class.java.getMethod("setActionButton", Int::class.javaPrimitiveType) }.getOrNull()
+    }
+
+    /**
+     * Sets the action button of a BUTTON_PRESS / BUTTON_RELEASE. Without it (an Android that lacks the method) the
+     * press still goes, and a right click still opens menus through the button state of its down.
+     */
+    private fun setActionButton(e: MotionEvent, button: Int) {
+        actionButtonSetter?.invoke(e, button)
+    }
+
+    /**
+     * The phone's clipboard for `clip get` / `clip set`, through the platform's IClipboard as the shell user (which
+     * Android lets read the clipboard in the background, unlike an app). The method's shape changed over the versions:
+     * `(pkg)` up to 9, `(pkg, userId)` on 10, `(pkg, attributionTag, userId)` on 11–13, `(pkg, attributionTag, userId,
+     * deviceId)` on 14+ (setPrimaryClip the same with the ClipData first); some makers add their own. Every method of
+     * that name is tried with its parameters filled by type until one answers, and that one is kept.
+     */
+    internal object PhoneClipboard {
+        private const val SHELL = "com.android.shell"
+        private const val DEVICE_ID_DEFAULT = 0 // Context.DEVICE_ID_DEFAULT
+        private const val EXTRA_IS_REMOTE_DEVICE = "android.content.extra.IS_REMOTE_DEVICE" // ClipDescription, 13+
+
+        private var service: Any? = null
+        private var getter: Method? = null
+        private var setter: Method? = null
+
+        private val userId: Int by lazy {
+            runCatching { Class.forName("android.app.ActivityManager").getMethod("getCurrentUser").invoke(null) as Int }.getOrDefault(0)
+        }
+
+        fun get(): String = try {
+            MirrorCommands.clipReply(text(call("getPrimaryClip", null, getter) { getter = it } as? ClipData))
+        } catch (t: Throwable) {
+            MirrorCommands.error("cannot read the phone's clipboard: " + describe(t))
+        }
+
+        fun set(text: String): String = try {
+            val clip = ClipData.newPlainText("Orbit", text)
+            // Android 13+: the clipboard preview says it came from another device
+            if (Build.VERSION.SDK_INT >= 33) runCatching { clip.description.extras = PersistableBundle().apply { putBoolean(EXTRA_IS_REMOTE_DEVICE, true) } }
+            call("setPrimaryClip", clip, setter) { setter = it }
+            MirrorCommands.CLIP_OK
+        } catch (t: Throwable) {
+            MirrorCommands.error("cannot set the phone's clipboard: " + describe(t))
+        }
+
+        /** The clip's text; null when there's none or it isn't text (an image, a link to a file). */
+        private fun text(clip: ClipData?): String? {
+            if (clip == null || clip.itemCount == 0) return null
+            return clip.getItemAt(0)?.text?.toString()
+        }
+
+        private fun iface(): Any = service ?: serviceInterface("clipboard", "android.content.IClipboard").also { service = it }
+
+        /** [name] with the remembered method, else each candidate until one works (and is remembered by [keep]). */
+        private fun call(name: String, clip: ClipData?, known: Method?, keep: (Method) -> Unit): Any? {
+            val target = iface()
+            if (known != null) return invoke(known, target, *args(known, clip))
+            val candidates = target.javaClass.methods.filter { it.name == name }.sortedByDescending { it.parameterTypes.size }
+            if (candidates.isEmpty()) throw NoSuchMethodException("IClipboard.$name")
+            var last: Throwable? = null
+            for (m in candidates) {
+                val a = try { args(m, clip) } catch (t: IllegalArgumentException) { last = t; continue }
+                try {
+                    return invoke(m, target, *a).also { keep(m) }
+                } catch (t: SecurityException) { last = t
+                } catch (t: IllegalArgumentException) { last = t }
+            }
+            throw last ?: NoSuchMethodException("IClipboard.$name")
+        }
+
+        /** Parameters by type: the ClipData, then the shell's package, null attribution tag, user id, default device. */
+        private fun args(m: Method, clip: ClipData?): Array<Any?> {
+            var strings = 0
+            var ints = 0
+            return m.parameterTypes.map { t ->
+                when (t) {
+                    ClipData::class.java -> clip ?: throw IllegalArgumentException("no clip")
+                    String::class.java -> if (strings++ == 0) SHELL else null
+                    Int::class.javaPrimitiveType -> if (ints++ == 0) userId else DEVICE_ID_DEFAULT
+                    else -> throw IllegalArgumentException("unexpected parameter ${t.simpleName} in ${m.name}")
+                }
+            }.toTypedArray()
         }
     }
 

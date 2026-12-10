@@ -59,7 +59,8 @@
 <h3 class="label first">Connect</h3>
 <div class="group">
   <div class="row" id="s-n-ai"><Icon name="sparkles" /><span class="grow">Connect an agent
-    <small>Add Orbit’s MCP server to Claude Code, Codex or another agent: <span class="mono">claude mcp add orbit -- Orbit mcp</span></small>
+    <small>Add Orbit’s MCP server to Claude Code, Codex or another agent. For Claude Code, run this in a terminal:</small>
+    <small class="mono cmd">{agentLink.v.command || 'claude mcp add --scope user orbit -- orbit mcp'}</small>
     <small>The agent can then use your notes and databases, ask you questions, show alerts, leave reports and call you.</small>
     <small>Orbit asks you to allow it the first time.</small></span></div>
   <div class="row" id="s-n-link"><Icon name="lock" /><span class="grow">Orbit MCP connection<small>{agentLink.v.pending ? 'An agent on this computer wants to use Orbit: notifications, island cards, questions, calls and your notes.' : agentLink.v.connected ? `Connected${agentLink.v.addedAt ? ` since ${new Date(agentLink.v.addedAt).toLocaleDateString()}` : ''}. Revoking access cuts off every agent until you allow it again.` : 'Not connected. Orbit asks you when an agent first connects.'}</small></span>
@@ -113,8 +114,10 @@
       {:else}
         <button type="button" class="btn sm press" disabled={agBusy} onclick={() => setAgent({ gaming: { on: true, hours: 3 } }, 'Gaming mode on for 3 hours')}>Turn on for 3 hours</button>
       {/if}</div>
+    {#if host.win}<!-- full-screen games are noticed on Windows only (platform/gaming_other.go) -->
     <div class="row" id="s-n-gaming-auto"><Icon name="app_window" /><span class="grow">Gaming mode during full-screen games<small>Turns on while a game or another app runs full screen on {host.here}, and off when it closes. Windows only.</small></span>
       <button type="button" class="switch" role="switch" aria-checked={ag.gaming.auto} aria-label="Gaming mode during full-screen games" disabled={agBusy} onclick={() => ag && setAgent({ gaming: { auto: !ag.gaming.auto } }, ag.gaming.auto ? 'Full-screen games don’t turn on gaming mode' : 'Full-screen games turn on gaming mode')}></button></div>
+    {/if}
   </div>
 
   <h3 class="label">Muted agents</h3>
@@ -145,4 +148,5 @@
   .ml li { display: flex; align-items: center; gap: 10px; padding: 6px 0 6px 32px; font-size: 13px; }
   .ml .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .none { flex: 1 1 100%; padding-left: 32px; color: var(--muted); }
+  .cmd { overflow-wrap: anywhere; user-select: all; font-size: 12px; }
 </style>

@@ -81,7 +81,7 @@ internal enum class Disclosure(
         "The notifications that appear on this phone (app name, title and text) and what's playing in media apps.",
         "Shows this phone's notifications on your PCs (and lets you dismiss them there), shows and controls what's " +
             "playing, and pauses media during calls. Only apps you haven't excluded are sent.",
-        "Settings → Calls & notifications → Notifications, or Android's Settings → Notification access → Orbit.",
+        "Settings → Features → Phone notifications, or Android's Settings → Notification access → Orbit.",
     ),
     SMS(
         "SMS",
@@ -89,7 +89,7 @@ internal enum class Disclosure(
         "Your text messages: Orbit reads your SMS conversations, is told when a new SMS arrives, and sends the texts " +
             "you write on your PCs (a text asked for from anywhere but that PC's own screen is confirmed here first).",
         "Lets you read, get notified about and reply to your texts from your PCs: cross-device SMS sync.",
-        "Settings → Calls & notifications → Calls & SMS (turn off “Share calls & SMS with my devices”), or Android's Settings → Apps → " +
+        "Settings → Features → Calls and texts (turn off “Share calls & SMS with my devices”), or Android's Settings → Apps → " +
             "Orbit → Permissions → SMS.",
     ),
     CALLS(
@@ -99,12 +99,26 @@ internal enum class Disclosure(
             "contacts' names and numbers, and the ability to answer, decline, end and place calls.",
         "Shows who's calling on your PCs with the caller's name, lets you answer, decline or hang up from a PC, " +
             "place a call from a PC (“call mom”), and lists recent calls there.",
-        "Settings → Calls & notifications → Calls & SMS, or Android's Settings → Apps → Orbit → Permissions (Phone, Call logs, Contacts).",
+        "Settings → Features → Calls and texts, or Android's Settings → Apps → Orbit → Permissions (Phone, Call logs, Contacts).",
+    ),
+    /** CTRL-CONTRACT: Orbit's Accessibility service, which isn't an accessibility tool (Google Play's prominent disclosure). */
+    CONTROL(
+        "Control from your PC",
+        R.drawable.ic_pc,
+        "Only the text field you're typing in, and only when your PC types, pastes or copies there: its text and what's " +
+            "selected. Nothing else on the screen is read, and nothing is recorded or logged.",
+        "Orbit uses Android's Accessibility service so a PC you paired can use this phone with its mouse and keyboard: " +
+            "Orbit draws the PC's pointer here, taps, drags and scrolls where you click, types, copies and pastes, and Phone " +
+            "screen works, all without Wireless debugging. It does nothing unless a paired PC is controlling this phone, " +
+            "and a notification then shows which one, with Stop.",
+        "Android's Settings → Accessibility → Control from your PC, or Orbit's Settings → Permissions → Control from your PC.",
     );
 
     companion object {
         /** Not an Android permission: the system "Notification access" page, gated like one. Never passed to a launcher. */
         const val NOTIFICATION_ACCESS_PAGE = "dev.orbit.disclosure.NOTIFICATION_ACCESS"
+        /** Not an Android permission: Android's Accessibility page for "Control from your PC", gated like one. */
+        const val CONTROL_PAGE = "dev.orbit.disclosure.CONTROL"
 
         @SuppressLint("InlinedApi")
         fun of(permission: String): Disclosure? = when (permission) {
@@ -114,11 +128,15 @@ internal enum class Disclosure(
             Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_PHONE_STATE, Manifest.permission.CALL_PHONE,
             Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_CONTACTS -> CALLS
             NOTIFICATION_ACCESS_PAGE -> NOTIFICATION_ACCESS
+            CONTROL_PAGE -> CONTROL
             else -> null
         }
 
-        fun allowed(context: Context, permission: String): Boolean =
-            if (permission == NOTIFICATION_ACCESS_PAGE) OrbitNotificationListener.isEnabled(context) else granted(context, permission)
+        fun allowed(context: Context, permission: String): Boolean = when (permission) {
+            NOTIFICATION_ACCESS_PAGE -> OrbitNotificationListener.isEnabled(context)
+            CONTROL_PAGE -> dev.orbit.app.control.ControlState.isOn(context)
+            else -> granted(context, permission)
+        }
 
         /** The disclosures [perms] need, in order: one per group with something not allowed yet. */
         fun needed(context: Context, perms: Collection<String>): List<Disclosure> =
@@ -153,6 +171,12 @@ internal class DisclosureGate(private val context: Context) {
     /** The system "Notification access" page, after its disclosure; [declined] on "Not now", [opened] once it opens. */
     fun openNotificationAccess(declined: () -> Unit = {}, opened: () -> Unit = {}) =
         request(arrayOf(Disclosure.NOTIFICATION_ACCESS_PAGE)) { if (it.isEmpty()) declined() else { opened(); openListenerSettings(context) } }
+
+    /** Android's Accessibility page for "Control from your PC", after its disclosure; [declined] on "Not now". */
+    fun openControl(declined: () -> Unit = {}, opened: () -> Unit = {}) =
+        request(arrayOf(Disclosure.CONTROL_PAGE)) {
+            if (it.isEmpty()) declined() else { opened(); dev.orbit.app.control.ControlState.openSettings(context) }
+        }
 
     internal fun answer(ok: Boolean) {
         val p = pending.firstOrNull() ?: return
@@ -196,8 +220,8 @@ internal fun DisclosureScreen(d: Disclosure, onContinue: () -> Unit, onNotNow: (
                     Fact(R.drawable.ic_key, "What Orbit accesses", d.data)
                     Divider()
                     Fact(R.drawable.tour_shield, "Where it goes",
-                        "Only to your own paired devices (your PCs and phones), directly over Tailscale or your home " +
-                            "network. Orbit has no servers: nothing is sent to the developer or to any third party, and " +
+                        "Only to your own paired devices (your PCs and phones), directly over your home network, or " +
+                            "Tailscale if you use it away from home. Orbit has no servers: nothing is sent to the developer or to any third party, and " +
                             "it isn't used for ads.")
                     Divider()
                     Fact(d.icon, "Why", d.why)

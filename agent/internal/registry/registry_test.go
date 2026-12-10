@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -210,7 +211,7 @@ func TestAccessoryFollowsParentOnline(t *testing.T) {
 
 type fakeAgent struct {
 	srv  *httptest.Server
-	mode atomic.Int32 // 0 ok, 1 unauthorized
+	mode atomic.Int32 // 0 ok, 1 unauthorized, 2 Orbit turned off there (503 off), 3 paused for a while (503)
 }
 
 func newFakeAgent(t *testing.T, key string) *fakeAgent {
@@ -222,6 +223,15 @@ func newFakeAgent(t *testing.T, key string) *fakeAgent {
 		case "/api/status":
 			if f.mode.Load() == 1 || r.Header.Get("Authorization") != "Bearer "+key {
 				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			if m := f.mode.Load(); m == 2 || m == 3 { // PROTOCOL 48.2's 503
+				w.WriteHeader(http.StatusServiceUnavailable)
+				if m == 2 {
+					w.Write([]byte(`{"error":"Orbit is off on Laptop.","paused":true,"off":true}`))
+				} else {
+					w.Write([]byte(`{"error":"Orbit is paused on Laptop until 6:40 PM.","paused":true,"until":"2026-01-01T18:40:00Z"}`))
+				}
 				return
 			}
 			json.NewEncoder(w).Encode(model.Status{ID: "lap1", Name: "Laptop", Kind: "laptop", Actions: []string{"sleep"},
@@ -286,6 +296,95 @@ func TestDiscoveryAndPolling(t *testing.T) {
 	r.pollAgents(ctx)
 	if lap = find(t, r.Snapshot(false), "lap1"); lap.Online || lap.Note != "" {
 		t.Fatalf("after server gone: %+v", lap)
+	}
+}
+
+// A PC where Orbit was turned off answers its 503 with "off" (PROTOCOL 11.1, 48.2): Off, offline, not an error,
+// until it answers again; a timed pause is plain offline as before.
+func TestAgentTurnedOff(t *testing.T) {
+	cfg := config.Memory(config.Config{ID: "self1", Name: "Desk"})
+	const tok = "tok-for-lap"
+	fa := newFakeAgent(t, tok)
+	_, portStr, _ := net.SplitHostPort(fa.srv.Listener.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+	r := New(Options{Config: cfg, AgentPort: port, Port: 47800,
+		Tailscale: func(context.Context) (*tailscale.Status, error) {
+			return &tailscale.Status{Self: tailscale.Node{IPv4: "100.64.0.1"},
+				Peers: []tailscale.Node{peer("lap", "laptop", "windows", "127.0.0.1", true)}}, nil
+		},
+		Accessories: func(context.Context) []model.Accessory { return nil },
+		Probe:       func(context.Context, string) bool { return false },
+	})
+	ctx := context.Background()
+	r.SetAgentAuth(func(context.Context, string) bool { return true },
+		func(_ context.Context, host string) (string, bool) { return tok, host == "127.0.0.1" })
+	r.discover(ctx)
+	r.pollAgents(ctx)
+	if lap := find(t, r.Snapshot(false), "lap1"); !lap.Online || lap.Off {
+		t.Fatalf("on: %+v", lap)
+	}
+	fa.mode.Store(2)
+	r.pollAgents(ctx)
+	lap := find(t, r.Snapshot(false), "lap1")
+	if lap.Online || !lap.Off || lap.Note != "" || len(lap.Actions) != 0 || lap.LastSeen == nil {
+		t.Fatalf("turned off: %+v", lap)
+	}
+	if b, _ := json.Marshal(lap); !strings.Contains(string(b), `"off":true`) || !strings.Contains(string(b), `"online":false`) {
+		t.Fatalf("device list: %s", b) // an older phone ignores "off" and sees it offline
+	}
+	fa.mode.Store(3)
+	r.pollAgents(ctx)
+	if lap = find(t, r.Snapshot(false), "lap1"); lap.Online || lap.Off {
+		t.Fatalf("paused for a while: %+v", lap)
+	}
+	fa.mode.Store(2)
+	r.pollAgents(ctx)
+	fa.mode.Store(0)
+	r.pollAgents(ctx)
+	if lap = find(t, r.Snapshot(false), "lap1"); !lap.Online || lap.Off {
+		t.Fatalf("on again: %+v", lap)
+	}
+	if b, _ := json.Marshal(lap); strings.Contains(string(b), `"off"`) {
+		t.Fatalf("device list of a device that is on: %s", b)
+	}
+}
+
+// A phone's goodbye report (PROTOCOL 11.1): Off at once, offline, no battery, nothing to ring, where it was kept;
+// a report without "off" brings it back, and Off survives a restart without going stale.
+func TestReportTurnedOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "reports.json")
+	cfg := config.Memory(config.Config{ID: "self1"})
+	now := t0
+	opts := Options{Config: cfg, ReportsPath: path, Now: func() time.Time { return now },
+		Tailscale: func(context.Context) (*tailscale.Status, error) {
+			return &tailscale.Status{Peers: []tailscale.Node{peer("px", "pixel", "android", "100.64.0.7", true)}}, nil
+		}}
+	r := New(opts)
+	ts, _ := opts.Tailscale(context.Background())
+	r.mu.Lock()
+	r.ts = ts // Tailscale says the phone is online
+	r.mu.Unlock()
+	loc := &model.Location{Lat: 12.9, Lon: 77.6}
+	r.AddReport(model.Report{ID: "android-1", Name: "Pixel", Battery: &model.Battery{Level: 50}, Location: loc,
+		Network: model.Network{TailscaleIP: "100.64.0.7"}, Accessories: []model.Accessory{{ID: "bt:AA", Name: "Buds", Kind: "headphones", Connected: true}}})
+	if d := find(t, r.Snapshot(false), "android-1"); !d.Online || d.Off {
+		t.Fatalf("on: %+v", d)
+	}
+	now = t0.Add(time.Minute)
+	r.AddReport(model.Report{ID: "android-1", Name: "Pixel", Kind: "phone", Network: model.Network{Type: "unknown", TailscaleIP: "100.64.0.7"}, Off: true})
+	d := find(t, r.Snapshot(false), "android-1")
+	if d.Online || !d.Off || d.Battery != nil || len(d.Actions) != 0 || d.Location == nil || d.Location.Lat != 12.9 {
+		t.Fatalf("off (Tailscale still says online): %+v", d)
+	}
+	r.Close()
+	now = t0.Add(3 * time.Hour) // long after reportFresh: still Off, not "seen 3 h ago"
+	r2 := New(opts)
+	if d = find(t, r2.Snapshot(false), "android-1"); !d.Off || d.Online {
+		t.Fatalf("after a restart: %+v", d)
+	}
+	r2.AddReport(model.Report{ID: "android-1", Name: "Pixel", Battery: &model.Battery{Level: 40}})
+	if d = find(t, r2.Snapshot(false), "android-1"); d.Off || !d.Online || d.Battery.Level != 40 {
+		t.Fatalf("on again: %+v", d)
 	}
 }
 

@@ -3,6 +3,7 @@ package dev.orbit.app.ui
 
 import dev.orbit.app.R
 import dev.orbit.shared.Actions
+import dev.orbit.shared.Features
 import dev.orbit.shared.Device
 import dev.orbit.shared.Quick
 
@@ -26,6 +27,9 @@ object DeviceUi {
 
     /** Older agents send no `caps`: derive them from the v2 action list. */
     fun hasCap(d: Device, cap: String): Boolean {
+        // Features: a feature turned off offers nothing on a device page or a tile.
+        val feature = when (cap) { Caps.SCREEN -> Features.SCREEN; Caps.RING -> Features.FIND; Caps.MEDIA -> Features.MEDIA; else -> null }
+        if (feature != null && !Features.isOn(feature)) return false
         if (d.caps.isNotEmpty()) return cap in d.caps
         return when (cap) {
             Caps.POWER -> d.actions.any { it in POWER_ACTIONS }
@@ -53,7 +57,7 @@ object DeviceUi {
         }
     }
 
-    fun canRun(d: Device, action: String): Boolean = when (action) {
+    fun canRun(d: Device, action: String): Boolean = Features.ofAction(action).let { it == null || Features.isOn(it) } && when (action) {
         Actions.WAKE -> d.canWake && !d.online
         Actions.PLAY_PAUSE -> d.online && (d.media != null || Actions.PLAY_PAUSE in d.actions)
         // V3-API 8: ring only where the host says it can play the tone now (`caps` has ring; v2 hosts: `actions`).

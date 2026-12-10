@@ -7,6 +7,96 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Added
 
+- **Shared mouse and keyboard (Windows, Mac, Linux).** Push the mouse off the side of the screen and it carries on on your
+  Android phone or another of your PCs sitting there; the keyboard and copy and paste follow it. Drag your
+  devices to where they really are in Settings → Features → Shared mouse and keyboard. **Ctrl+Alt+Esc** always
+  brings the mouse back, and it comes back by itself when the other device stops answering or this PC locks.
+  Off until you turn it on; everything is set up on the PC.
+  - On a phone it uses Phone screen's link (Wireless debugging). The Orbit app draws the pointer, so Android
+    lists “Display over other apps” for Orbit again: the PC grants it, the app never asks and uses it for
+    nothing else. The phone wakes when the mouse arrives.
+  - Another PC (Windows, Mac or Linux) takes the mouse only if its screen control permission for this PC
+    allows it (*Ask* asks the first time) and “Let my other PCs use their mouse and keyboard here” is on.
+    Mac and Linux PCs can be used this way but can't share their own mouse yet. The iPhone can't take a mouse.
+  - No keyboard or mouse hook runs while the mouse is on this PC; they run only while it is on another device.
+- **Control your phone without Wireless debugging.** Each Android phone now has one choice, used by Phone screen
+  and by Shared mouse and keyboard: **Orbit app** or **Wireless debugging**. With Orbit app you turn on “Control
+  from your PC” once on the phone (Android's Accessibility settings; the phone gets a notification that opens it
+  the first time the PC tries) and nothing else: the app draws the pointer and does the taps, drags, scrolls and
+  typing, and shows the phone's screen after you tap Start on it (Android 14 and later ask each time). While the
+  PC controls the phone, a notification says which PC, with Stop. Wireless debugging keeps the phone's sound, app
+  windows, the Apps list and dropping files. Phones already set up with Wireless debugging stay on it.
+- **No device limit.** Pair and arrange as many PCs and phones as you own (the old limit of 32 paired devices is
+  gone).
+- **Orbit works on your home network, without Tailscale.** Say yes once when Orbit asks “Is ‘…’ your home
+  network?” and your phone and your other PCs connect over your Wi-Fi: calls, notifications, clipboard, files,
+  screens, notes, everything. A phone or another PC pairs with no Tailscale on either side, by QR or by typing
+  the 16-character code shown under it (Android and PCs; the iPhone scans). At home the home network is tried
+  first, then Tailscale, then Bluetooth, also when Tailscale is on. On the phones the Home network switch is on
+  by default (also after updating, unless you turned it off); the PC serves only on networks you said yes to.
+  - **Tailscale is optional: “Away from home”.** Settings → Connections starts with Home network, Away from
+    home and Bluetooth. Without Tailscale three things say so in place and nothing else changes: a device that
+    isn't at home reads “Not at home”, the left-behind alerts and “When I leave home” rules say “Needs
+    Tailscale”, and so do agent machines. They come back by themselves when Tailscale is connected.
+  - On the iPhone, files, screen sharing and the microphone work over the home network when Tailscale is off.
+- **Setup is two pages.** On the PC and the Mac: “Set up this PC” (the home network question, only the
+  permissions that are missing, only the checks that failed) and “Add your phone” (the QR and the code; the
+  check runs by itself once the phone pairs), ending in **Learn Orbit** or **Open Orbit**. On Android: “Connect
+  to your PC” and “Allow what you'll use”. It was seven slides and five pages. The iPhone no longer asks for
+  Tailscale on its first page and offers Learn Orbit when the first PC pairs. Run setup again opens the same
+  pages.
+- **Meetings has its own page.** One click from Home on the PC and the Mac (the header button, or “Meetings” in
+  Quick search): the meeting on now with Start, Pause and End; every meeting newest first, by day, with what is
+  happening to it (“Reading… 118 of 341”, “No notes yet”) and a search; one meeting with its notes, transcript,
+  pictures and sound, and Write notes or Write again, Read again, Download as PDF, Open in Notes, Delete the
+  sound and Delete the meeting (both ask first and go to the Notes trash). The island's Open on meeting notes
+  opens the meeting there. Settings → Recording keeps one “Open Meetings” row. Meetings are still stored in
+  Orbit Notes.
+  - On Android and the iPhone: a Meetings screen one tap from Home, to read: the same list and search, and a
+    meeting's notes, transcript and pictures (Android also plays the sound). Each phone has its own Meetings
+    switch in Features.
+  - With Meetings off there is no button, no search row, no page and no route, on any device.
+- **Features: turn off what you don't use.** Settings opens on **Features**, on every device: one row per
+  feature, a line on what you get, a switch. A feature that is off does nothing, asks for nothing and is out of
+  the way: its settings, Home tiles, Quick search commands and Learn Orbit steps hide on that device, and
+  search says “Turned off in Features”. Its settings are kept for when you turn it back on. Calls, notifications,
+  the island, voice and the others that already had a switch use that same switch, so nothing changes until you
+  change it. 27 features on a Windows PC, 26 on a Mac, 21 on Linux, 17 on Android, 8 on the iPhone.
+- **Every feature has its own page.** In Settings → Features each row has its switch and an arrow: open the row
+  and everything you can set for that feature is on one page (Calls and texts, Meetings, Island, Battery alerts,
+  AI agents…). The page has one switch, the feature's own; while it is off the page shows only that. The
+  sections those settings came from are gone from Settings on the PC and on the phones (on Android: Calls &
+  notifications, Sync & automation, Calendar, Clipboard & screenshots, AI agent calls); search, Quick search,
+  Learn Orbit and every link open a setting on its new page. “Tell me when a device leaves home” is on the Battery
+  alerts page. On the iPhone, Notifications while closed moved to its feature's page.
+- **Turn Orbit off.** One switch on every device, off until you turn it on, also after a restart. While it is
+  off nothing is sent, nothing received is handled, nothing shows, rings or vibrates, and the microphone is free.
+  Orbit still opens, says “Orbit is off” and offers **Turn Orbit on**; then everything catches up.
+  - Phones: on Home, at the top of Settings and (Android) a Quick Settings tile. Widgets, tiles, shortcuts and
+    the share sheet say “Orbit is off”. The phone tells your PCs once as it goes.
+  - PC and Mac: Settings → Privacy mode & pause → **Until I turn it on** (next to the timed pauses), the tray or
+    menu-bar menu, Quick search, and a banner on Home. During a recorded or followed meeting it asks first.
+  - A phone or PC where Orbit is off shows **Off** on your other devices, not as missing, and nothing waits to
+    ring it (PROTOCOL 11.1).
+  - On the iPhone a notification can still arrive while Orbit is off and closed, if the unregistering didn't
+    reach the relay: iOS gives Orbit no way to stop that one.
+- **Orbit counts what it spends.** Per day, on this PC only: meetings and their minutes (listened, recorded),
+  each speech model's readings with the seconds of sound and of compute (and how often the chosen model was too
+  slow), Claude Code's calls with the time waited, failures and the tokens and price it reports, and dictations.
+  Numbers and known names only, never a word you said; never synced or sent. No page for it: an AI reads it with
+  the Orbit MCP tool `usage`, your own session with `GET /api/usage`, and the log gets one `usage:` line a day. A
+  one-time import from the log gives meetings and Claude's answer times from before.
+- **Learn Orbit.** A short walk through the real thing, each step skippable and put back afterwards; a step that
+  can't run yet says why and opens the setting that fixes it.
+  - On the PC and the Mac (setup, Quick start → **Learn Orbit**, or Settings → About): quick search, ringing your phone,
+    sending text to it, privacy mode, the island, a voice command and pause.
+  - On Android (setup, Quick start or Settings → About) and the iPhone (Settings → About): sending text to your PC,
+    turning its volume down and back, a sample notification on your PC (Android) and where Ring is.
+  - Android and the iPhone tell the PC when they really rang or got the text (PROTOCOL 50), so the PC's Learn Orbit
+    ticks those steps by itself. On the iPhone: a ring while Orbit is open, a clipboard when you tap Copy.
+- **The exact command to connect Claude Code.** Settings → AI agents shows the `claude mcp add` line for this
+  computer, whichever way Orbit was installed.
+- **Settings search finds more.** About 25 dictation and Ask Claude settings it didn't list before.
 - **Plain sentences in Quick search and voice.** Type (Alt+Space) or say “set a timer for 25 minutes”, “lock my
   laptop”, “put the desk to sleep in half an hour” or “ring my phone”: Orbit shows what it understood as the top row
   before you press Enter. It works offline and only for what Quick search and voice commands already do; text it
@@ -126,6 +216,22 @@ What changed in each Orbit release. The same highlights show in the apps under *
   A meeting that isn't recorded keeps nothing, as before.
 - **Read again from the sound.** A recording whose sound is still kept can be read again with the meeting speech
   model as it is set now, for a new transcript and new notes; the old ones are replaced only when it is complete.
+- **Meetings are read side by side.** Read again on a second recording, or a meeting that ends while another is
+  still being read, starts at once with its own progress and its own Stop / Write notes now; before, it waited
+  until the first was stopped. One line on the island says them all (“Reading 2 meetings, 310 of 600, about
+  8 min left”), and the time left shows once the speed is known. Claude writes several meetings' notes at once
+  (three at most, the rest in order); questions and dictation cleanup never wait for them.
+- **Read side by side.** Settings → Voice commands → Recording → *Read side by side*: how many stretches of sound
+  are read at once after meetings (1 to 8, or let Orbit decide). Measured on a 24-thread PC with Whisper large-v3,
+  two at once were slower than one, so Orbit reads one at a time unless you set more, and never beside a meeting
+  or a dictation. On Windows that reading runs at below-normal priority.
+
+- **A Mac and a Linux PC share their own mouse and keyboard too.** A Mac: push the pointer off a side of the
+  screen; **Control+Option+Esc** brings it back, and Command+C, V, X, A and Z arrive as Ctrl shortcuts on Windows,
+  Linux and phones (Command stays Command on another Mac). A Linux PC on X11: push the pointer off a side; on
+  Wayland, **Ctrl+Alt and an arrow key** move it to the device on that side. The page lists what the PC must allow
+  first: on a Mac Accessibility and Input Monitoring, each with Open settings; on Linux one udev command to copy.
+  Until then the mouse stays home. Not yet tried on a real Mac or Linux desktop.
 
 ### Changed
 
@@ -141,6 +247,36 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Fixed
 
+- **A Mac using another PC's mouse and keyboard gets Shift, Ctrl and Alt** from a Windows PC, and the keypad.
+- **A Mac with a Retina display and a second display** no longer shows its screens overlapping in the arrangement
+  and in screenshots.
+- **Meetings uses the whole window on a PC.** The page grows to the window’s width (up to 1680 px) instead of
+  stopping at 1040 px, and a meeting’s notes fill the space beside the list.
+- **Control from your PC turns back on.** Switching a phone to Wireless debugging and back to the Orbit app no
+  longer leaves it stuck on “On the phone, turn on Control from your PC” while it is already on: the switch wakes
+  the phone at once and the next push crosses, a phone that is briefly busy is asked again, and the phone never
+  asks for a permission Android already shows as on.
+- **Reading a meeting again finishes.** A pass's clock now counts only its own reading, never the time it waits
+  for another meeting to be read, or for a meeting or a dictation to end. Read again may read for up to 24 hours
+  (Whisper large-v3 reads about 3.2 times the sound on a fast PC, more than the old bound of 3 times allowed, so
+  long meetings never finished); the notes after a meeting still come within the hour.
+- **Meetings waiting to be read are read one after another** instead of a slice each: what a meeting skipped
+  first, then Read again, each in the order it was started. The others say what they wait for ("Waiting for ‘…’
+  to be read first", "Waiting for the meeting to end") and show a time left only once they read, from their own
+  speed.
+- **Read again keeps what it read.** Stopped, timed out, or interrupted by a restart or shutdown, the next Read
+  again of that recording with the same speech model goes on from there ("Continuing: 118 of 341 already read")
+  and gives the same transcript as a run that never stopped; another model starts over. The kept part is deleted
+  when the pass completes or the recording's sound is deleted.
+- **A Mac shows only what a Mac can do.** Settings and its search no longer show options that only
+  work on Windows (gaming mode's auto-detect, the status dots' pill, shortcut tiles, the island outline). Clipboard
+  history says ⌘ K, and moving notes to Google Drive shows a Mac path.
+- **Claude reads your notes from WSL.** With Claude Code in WSL and Orbit Notes on a drive WSL doesn't mount (such
+  as Google Drive's `G:`), Ask Claude, the chat and meetings used to answer without your notes. Claude now reads
+  them through Orbit's own read-only notes tools (search, read a note, list a folder, a database's rows); nothing
+  that writes is within its reach. Settings says Claude can't read Orbit Notes only when even those can't run
+  (WSL's interop off), and why.
+- A meeting's Claude can also list a notes folder and a database's rows, and reads a long note in parts.
 - **A note's PDF looks like paper.** Download as PDF prints on white paper with real margins in either theme
   (Orbit's window painted the margins black). Text is set at a report's size so text and screenshots share pages,
   the properties are a few quiet lines under the title without repeating the summary or the date, and a meeting's

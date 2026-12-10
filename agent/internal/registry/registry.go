@@ -78,6 +78,7 @@ type agent struct {
 	latency  int
 	lastOK   time.Time
 	seen     time.Time // lan: last discovery answer
+	off      bool      // it answered that Orbit was turned off there (PROTOCOL 11.1, 48.2): offline, not an error
 }
 
 func (a *agent) state() string {
@@ -86,8 +87,17 @@ func (a *agent) state() string {
 		return notPaired
 	case a.online:
 		return "online"
+	case a.off:
+		return "off"
 	}
 	return "offline"
+}
+
+// statusReply is GET /api/status's answer, or the 503 of an agent where Orbit was turned off until turned on
+// (PROTOCOL 48.2: {"error","paused":true,"off":true}); a timed pause's 503 has no "off".
+type statusReply struct {
+	model.Status
+	Off bool `json:"off"`
 }
 
 type storedReport struct {
@@ -817,9 +827,10 @@ func (r *Registry) poll(ctx context.Context, host string) {
 	}
 	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	var st model.Status
+	var reply statusReply
 	start := time.Now()
-	code, err := r.getWith(cctx, client, agentURL(host, a.port, "/api/status"), tok, &st)
+	code, err := r.getWith(cctx, client, agentURL(host, a.port, "/api/status"), tok, &reply)
+	st := reply.Status
 	rtt := time.Since(start)
 	if ctx.Err() != nil {
 		return // shutting down or the caller gave up: keep the previous state
@@ -847,12 +858,14 @@ func (r *Registry) poll(ctx context.Context, host string) {
 			delete(r.agents, host)
 			return
 		}
-		a.status, a.online, a.unpaired, a.lastOK = &st, true, false, now
+		a.status, a.online, a.unpaired, a.lastOK, a.off = &st, true, false, now, false
 		a.latency = max(1, int(rtt.Milliseconds()))
 	case err == nil && (code == http.StatusUnauthorized || code == http.StatusForbidden):
-		a.online, a.unpaired, a.lastOK = true, true, now // it revoked us, or we lost our record
+		a.online, a.unpaired, a.lastOK, a.off = true, true, now, false // it revoked us, or we lost our record
+	case err == nil && code == http.StatusServiceUnavailable && reply.Off:
+		a.online, a.unpaired, a.off, a.lastOK = false, false, true, now // turned off there: it answered, so it was seen
 	default:
-		a.online, a.unpaired = false, false
+		a.online, a.unpaired, a.off = false, false, false // gone, paused for a while, or another error: not known to be off
 	}
 	if s := a.state(); s != was {
 		log.Printf("agent %s (%s): %s", a.name(), host, s)
@@ -877,6 +890,10 @@ func (r *Registry) getWith(ctx context.Context, client *http.Client, url, key st
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		if sr, ok := v.(*statusReply); ok && resp.StatusCode == http.StatusServiceUnavailable {
+			_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(sr) // a paused or turned-off agent says which
+			sr.Status = model.Status{}
+		}
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return resp.StatusCode, nil
 	}
@@ -962,6 +979,9 @@ func (r *Registry) AddReport(rep model.Report) {
 	rep.Media = rep.Media.Clean()
 	if old := r.reports[rep.ID].Report.Media; rep.Media != nil && rep.Media.Art == "" && rep.Media.SameTrack(old) {
 		rep.Media.Art = old.Art // "art" omitted = unchanged (PROTOCOL 22.1)
+	}
+	if old, ok := r.reports[rep.ID]; ok && rep.Off && rep.Location == nil {
+		rep.Location = old.Report.Location // the goodbye says nothing about the phone: keep where it was last seen (Find)
 	}
 	r.reports[rep.ID] = storedReport{Report: rep, Received: now}
 	r.dirty = true

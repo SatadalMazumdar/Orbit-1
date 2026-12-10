@@ -27,7 +27,11 @@ const agentInbox = "inbox"
 // until is zero; otherwise it is the agents' quiet time and until is when that ends. why says it in a few words
 // for the agent. now is this PC's local time (s.opt.Now()): the hours are wall-clock times.
 func (s *Server) agentHush(agentName, extName string, now time.Time) (hushed bool, why string, until time.Time) {
-	p := s.cfg.Get().Agents
+	c := s.cfg.Get()
+	if c.Privacy.Off { // Orbit off until turned on (PROTOCOL 48.2): kept in the inbox, nothing shows anywhere
+		return true, "Orbit is off on " + nonEmpty(c.Name, "the user's PC") + " until the user turns it on", time.Time{}
+	}
+	p := c.Agents
 	for _, n := range []string{agentName, extName} {
 		if p.IsMuted(n) {
 			return true, n + " is muted in Orbit", time.Time{}
@@ -87,13 +91,16 @@ func untilText(until, now time.Time) string {
 }
 
 // okQuiet answers an agent's notify or island call: {"ok":true}, with "quiet" when nothing was shown and
-// "until" when that quiet time has an end.
-func okQuiet(w http.ResponseWriter, hushed bool, until time.Time) {
+// "until" when that quiet time has an end; "off" while Orbit is off until turned on (PROTOCOL 48.2).
+func (s *Server) okQuiet(w http.ResponseWriter, hushed bool, until time.Time) {
 	out := map[string]any{"ok": true}
 	if hushed {
 		out["quiet"] = true
 		if !until.IsZero() {
 			out["until"] = until.UTC()
+		}
+		if s.isOff() {
+			out["off"] = true
 		}
 	}
 	writeJSON(w, http.StatusOK, out)

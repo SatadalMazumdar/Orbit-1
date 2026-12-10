@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -45,10 +46,14 @@ type configEvent struct {
 	LANPrompt bool           `json:"lanPrompt,omitempty"`
 	Island    config.Island  `json:"island"` // docs/SYNC.md 1
 	Sync      config.Sync    `json:"sync"`
+	Off       []string       `json:"offFeatures"`      // the features off on this PC (PROTOCOL 48.5, features.go)
+	Paused    bool           `json:"paused,omitempty"` // Orbit is paused or off (PROTOCOL 48.2)
+	OrbitOff  bool           `json:"orbitOff,omitempty"`
 }
 
 func (s *Server) configEvent(c config.Config) configEvent {
-	return configEvent{Labs: c.Labs, Modules: c.Modules, LANPrompt: s.lanPrompt(), Island: c.Island, Sync: c.Sync}
+	return configEvent{Labs: c.Labs, Modules: c.Modules, LANPrompt: s.lanPrompt(), Island: c.Island, Sync: c.Sync,
+		Off: s.offFeatures(c), Paused: c.Privacy.Paused(s.opt.Now()), OrbitOff: c.Privacy.Off}
 }
 
 func init() {
@@ -105,6 +110,7 @@ func (s *Server) publishDevices() {
 	same := bytes.Equal(fp, f.last)
 	f.last = fp
 	f.mu.Unlock()
+	s.phoneControlPublish() // PROTOCOL 52.2: a phone's report, presence or adb link changed what it shows
 	if same {
 		return
 	}
@@ -141,7 +147,8 @@ func (s *Server) watchDevices(ctx context.Context) {
 // configChanged runs after every config update: settings (labs, modules) go out as a "config" event, and names,
 // overrides, trust and caps may have changed the device list.
 func (s *Server) configChanged(old, new config.Config) {
-	if old.Labs != new.Labs || old.Modules != new.Modules || !islandEqual(old.Island, new.Island) || old.Sync != new.Sync {
+	if old.Labs != new.Labs || old.Modules != new.Modules || !islandEqual(old.Island, new.Island) || old.Sync != new.Sync ||
+		!slices.Equal(s.offFeatures(old), s.offFeatures(new)) || old.Privacy.Off != new.Privacy.Off {
 		s.events.Publish("config", s.configEvent(new))
 	}
 	if old.LANAuto != new.LANAuto {

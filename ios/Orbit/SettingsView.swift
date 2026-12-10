@@ -17,10 +17,17 @@ struct SettingsView: View {
     @State private var showPermissions = false
     @State private var showCustomise = false
     @AppStorage(HomeLayout.key) private var homeLayout = ""
+    /// Learn Orbit (the drill, PracticeView) from About.
+    @State private var showPractice = false
+    /// The feature whose page is open (Settings → Features → its row).
+    @State private var openFeature: String?
 
     var body: some View {
         NavigationStack {
             List {
+                // Turn Orbit off / on and Features: the first rows.
+                OrbitPowerSection()
+                FeaturesSection(open: $openFeature)
                 Section("Paired PCs") {
                     if store.agents.isEmpty { Text("None yet").foregroundStyle(.secondary) }
                     ForEach(store.agents) { a in
@@ -49,16 +56,18 @@ struct SettingsView: View {
                 HomeNetworkSection(home: store.home)
                 Section {
                     Button { showPermissions = true } label: { Label("Permissions and privacy", systemImage: "hand.raised") }
+                } header: {
+                    Text("Privacy")
                 } footer: {
                     Text(Privacy.line)
                 }
-                PushSettingsSection()
+                // Notifications while closed is on its feature's page now (Features → its row: FeaturePageView).
                 Section("This iPhone") {
                     LabeledContent("Name", value: store.phoneName)
                     LabeledContent("Orbit ID", value: store.phoneId)
                     LabeledContent("Version", value: Store.version)
                 }
-                Section {
+                Section("About") {
                     HStack {
                         Text("Orbit for iPhone")
                         Spacer()
@@ -77,6 +86,14 @@ struct SettingsView: View {
                             Label(l, systemImage: "minus.circle").font(.footnote).foregroundStyle(.secondary)
                         }
                     }
+                    // Learn Orbit: a few real things to try, each one put back after (PracticeView).
+                    Button { showPractice = true } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("Learn Orbit", systemImage: "graduationcap")
+                            Text("A few real things to try, each one put back after")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                     // Licence: Orbit's own code only (the iPhone app has no third-party code); a Markdown link in Text.
                     Text("Copyright © Orbit contributors. Orbit is free software under the GNU GPL, version 3 or later, and comes with no warranty. [Licence](https://www.gnu.org/licenses/gpl-3.0.html) · [App Store permission](https://github.com/pyANSH/Orbit/blob/main/LICENSE-APPSTORE.md) · [Source code](https://github.com/pyANSH/Orbit)")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -84,15 +101,17 @@ struct SettingsView: View {
                     Link(destination: URL(string: "https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md")!) {
                         Label("Privacy", systemImage: "hand.raised")
                     }
-                } header: {
-                    Text("About")
                 }
+            }
+            .navigationDestination(item: $openFeature) { id in
+                if let f = FeaturesSection.list.first(where: { $0.id == id }) { FeaturePageView(feature: f) }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showPermissions) { PermissionsView(firstRun: false) }
             .sheet(isPresented: $showCustomise) { HomeCustomise() }
+            .sheet(isPresented: $showPractice) { PracticeView().environmentObject(store) }
         }
     }
 }

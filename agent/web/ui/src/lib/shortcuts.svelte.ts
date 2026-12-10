@@ -7,7 +7,8 @@ import { dict, own } from './core';
 import { FIND_HUB_URL, describePin, gamingText, nameOf, pinSuggestions } from './devices';
 import { DESTRUCTIVE_STEPS, sceneUndoable } from './scenes';
 import { BUILTIN, K, MAX_SHORTCUTS, SHORTCUTS_DEFAULT, codeShortcut, load, normShortcuts, parseShortcut, pref, save, setPref, type DevRef } from './prefs';
-import { actState, byId, clipAll, conn, devices, extra, findPhone, lockAll, media, mods, openUrl, run, runScene, selfId, sendClip } from './store.svelte';
+import { actState, byId, clipAll, conn, devices, extra, findPhone, live, lockAll, media, mods, openUrl, run, runScene, selfId, sendClip } from './store.svelte';
+import { offOf, shortcutFeature } from './features'; // Settings → Features: a feature that is off shows no shortcut
 import { openSheet, toast } from './ui.svelte';
 import { tf, toggleFocus } from './timers.svelte'; // --- timers/focus (PROTOCOL 25) ---
 import { leaveNow, startLeave } from './leave.svelte'; // leave prep
@@ -54,11 +55,13 @@ const sceneSub = (s: Scene, devs: Device[]) => {
   return `${s.steps.length} step${s.steps.length === 1 ? '' : 's'}`;
 };
 
-// shortcutList: pinned ids in order, then scenes not placed yet (a new scene shows up at the end).
+// shortcutList: pinned ids in order, then scenes not placed yet (a new scene shows up at the end). A shortcut of a
+// feature turned off in Settings → Features stays pinned but isn't shown.
 export function shortcutList(scenes: Scene[] | null = extra.scenes): Shortcut[] {
-  const sc = scenes || [], out: Shortcut[] = [], devs = devices(), sid = selfId(), m = mods();
+  const sc = scenes || [], out: Shortcut[] = [], devs = devices(), sid = selfId(), m = mods(), off = offOf(live.config);
   const ids = [...order.ids, ...sc.map((s) => `scene:${s.id}`).filter((k) => !order.ids.includes(k))];
   for (const id of ids) {
+    if (off.has(shortcutFeature(id))) continue;
     if (id.startsWith('scene:')) {
       const s = sc.find((x) => `scene:${x.id}` === id);
       if (s) {
@@ -140,7 +143,7 @@ export function setOrder(ids: string[]) {
   save(K.shortcuts, order.ids);
 }
 // Privacy mode and gaming mode only where the agent has them (an older Orbit answers no /api/privacy, lists no gaming_on).
-export const builtins = () => BUILTIN.filter((id) => (id !== 'privacy' || !!priv.v) && (id !== 'gaming' || !!gamingText(byId(selfId()))))
+export const builtins = () => BUILTIN.filter((id) => (id !== 'privacy' || !!priv.v) && (id !== 'gaming' || !!gamingText(byId(selfId()))) && !offOf(live.config).has(shortcutFeature(id)))
   .map((id) => ({ id, ...BUILT[id] }));
 export const isPinned = (id: string) => order.ids.includes(id);
 export function pin(id: string, label = '', quiet = false): boolean {

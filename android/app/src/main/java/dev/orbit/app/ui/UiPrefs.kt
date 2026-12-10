@@ -14,6 +14,10 @@ class UiPrefs private constructor(private val prefs: SharedPreferences) {
     val theme: StateFlow<String> = _theme.asStateFlow()
     private val _reduceMotion = MutableStateFlow(prefs.getBoolean(REDUCE, false))
     val reduceMotion: StateFlow<Boolean> = _reduceMotion.asStateFlow()
+    init {
+        // Settings' Simple / Advanced view is gone: a choice an earlier build saved goes too.
+        if (prefs.contains(OLD_SETTINGS_VIEW)) prefs.edit { remove(OLD_SETTINGS_VIEW) }
+    }
     private val _homeLayout = MutableStateFlow(HomeLayout.read(prefs.getString(HOME_LAYOUT, null), prefs.getString(HOME_STYLE, null)))
     /** Home's look, its sections and the accent (HomeLayout); the accent colours the whole app (OrbitTheme). */
     val homeLayout: StateFlow<HomeLayout> = _homeLayout.asStateFlow()
@@ -53,6 +57,8 @@ class UiPrefs private constructor(private val prefs: SharedPreferences) {
         private const val HOME_LAYOUT = "home_layout"
         private const val REDUCE = "reduce_motion"
         private const val SEEN_VERSION = "seen_version"
+        /** Settings' old Simple / Advanced choice: removed on start. */
+        private const val OLD_SETTINGS_VIEW = "settings_advanced"
 
         @Volatile private var instance: UiPrefs? = null
         fun get(context: Context): UiPrefs = instance ?: synchronized(this) {

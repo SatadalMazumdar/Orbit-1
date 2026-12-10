@@ -74,6 +74,7 @@ type AgentMsg struct {
 	Read       bool      `json:"read"`
 	Quiet      bool      `json:"quiet,omitempty"`    // it came in quiet time or from a muted agent: inbox only, shown nowhere
 	Until      time.Time `json:"until,omitzero"`     // quiet: when that quiet time ends (none for a muted agent)
+	Off        bool      `json:"off,omitempty"`      // quiet because Orbit is off until turned on (PROTOCOL 48.2)
 	QuietCall  time.Time `json:"quietCall,omitzero"` // a call the quiet time refused
 	Session    string    `json:"session,omitempty"`  // a permission request: the agent session it came from (agenthook.go)
 	Tool       string    `json:"tool,omitempty"`     // … and the tool it asks for
@@ -257,7 +258,7 @@ func (s *Server) linkAgentPost(w http.ResponseWriter, r *http.Request) {
 	}
 	m.Ext = caller.ext
 	hushed, _, until := s.agentHush(m.Agent, caller.name, s.opt.Now())
-	m.Quiet, m.Until = hushed, until.UTC()
+	m.Quiet, m.Until, m.Off = hushed, until.UTC(), hushed && s.isOff()
 	priority := s.agentPriority(in.Priority)
 	if call {
 		s.amsg.mu.Lock()
@@ -667,6 +668,8 @@ func (s *Server) agentCallCheck(m *AgentMsg, priority bool, now time.Time) error
 		return callRefusal{"That question isn't yours."}
 	case m.State != "open":
 		return callRefusal{"That question is " + m.State + "."}
+	case hushed && s.isOff():
+		return callQuiet{why + ", so nothing rings. The question is in the inbox."}
 	case hushed && until.IsZero():
 		return callQuiet{why + " (Settings → Notes → For AI agents), so its calls don't ring. The question is in the inbox."}
 	case hushed && priority && cfg.Agents.QuietPriorityOff:

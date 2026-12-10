@@ -196,6 +196,9 @@ type vaultManifest struct {
 
 // vaultPull runs one pull from d; true = this vault changed.
 func (s *Server) vaultPull(ctx context.Context, v *vault.Vault, d model.Device) bool {
+	if s.isOff() || !s.featureOn("notes") { // Orbit off (PROTOCOL 48.2) or Notes off here (48.5): it catches up later
+		return false
+	}
 	p := s.vaultPeer(v, d)
 	fail := func(msg string) bool {
 		s.vaultPeerSet(p, func(p *vaultPeer) { p.LastErr = msg })
@@ -343,7 +346,7 @@ func (s *Server) vaultApply(ctx context.Context, v *vault.Vault, d model.Device,
 
 // vaultPokePeers tells the peers this vault changed (they pull soon). Fire and forget.
 func (s *Server) vaultPokePeers() {
-	if s.cfg.Get().Vault.SyncOff || s.opt.Demo {
+	if s.cfg.Get().Vault.SyncOff || s.opt.Demo || s.isOff() || !s.featureOn("notes") {
 		return
 	}
 	for _, d := range s.vaultPeers() {

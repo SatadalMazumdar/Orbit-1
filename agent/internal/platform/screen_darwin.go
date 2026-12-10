@@ -17,8 +17,9 @@ import (
 
 // Screen control on macOS (PROTOCOL 15) with public Quartz APIs only:
 //   - displays: CGGetActiveDisplayList (mirrors skipped), CGDisplayBounds (global points) and the display mode's
-//     pixel size. A Monitor's X/Y are its origin in global points (only this file reads them), Width/Height its
-//     pixels, like the physical pixels of the Windows build;
+//     pixel size. A Monitor's X/Y are its origin in the pixel desktop (macPixelOrigins, macshare.go: the
+//     displays' pixels laid out as macOS arranges them in points), Width/Height its pixels, like the physical
+//     pixels of the Windows build;
 //   - capture: CGDisplayCreateImage (deprecated since macOS 14 but present; CGWindowListCreateImage of the display's
 //     bounds when it is missing or fails) drawn — scaled, colour-matched to sRGB — into a BGRA bitmap context the
 //     grabber owns; the pointer is drawn in (Quartz leaves it out). Needs Screen Recording access: the first stream
@@ -177,9 +178,26 @@ func displays() ([]macDisplay, error) {
 	return out, nil
 }
 
-func (d macDisplay) monitor(i int, main bool) Monitor {
-	return Monitor{Index: i, X: int(math.Round(d.bounds.X)), Y: int(math.Round(d.bounds.Y)), Width: d.pixW,
-		Height: d.pixH, Primary: main}
+// layoutOf is the displays as one pixel desktop (macPixelOrigins, macshare.go).
+func layoutOf(ds []macDisplay) macLayout {
+	md := make([]macDisp, len(ds))
+	for i, d := range ds {
+		md[i] = macDisp{B: d.bounds, PixW: d.pixW, PixH: d.pixH}
+	}
+	return newMacLayout(md)
+}
+
+// monitorsOf is the displays as Monitors: X/Y their origin in the pixel desktop (macPixelOrigins: displays that
+// touch in points touch in pixels too, so the rectangles of a Retina display and its neighbours never overlap),
+// Width/Height their pixels, like the physical pixels of the Windows build.
+func monitorsOf(ds []macDisplay) []Monitor {
+	l := layoutOf(ds)
+	main := cg.mainID()
+	out := make([]Monitor, len(ds))
+	for i, d := range ds {
+		out[i] = Monitor{Index: i, X: l.o[i].X, Y: l.o[i].Y, Width: d.pixW, Height: d.pixH, Primary: d.id == main}
+	}
+	return out
 }
 
 // Monitors lists the displays, main display (the one with the menu bar) first, then left to right.
@@ -191,24 +209,26 @@ func Monitors() ([]Monitor, error) {
 	if err != nil {
 		return nil, err
 	}
-	main := cg.mainID()
-	out := make([]Monitor, len(ds))
-	for i, d := range ds {
-		out[i] = d.monitor(i, d.id == main)
-	}
-	return out, nil
+	return monitorsOf(ds), nil
 }
 
-// displayOf finds m's display again (by origin and size, then origin): display ids aren't in Monitor.
+// displayOf finds m's display again (by origin and size, then by index and size, then origin): display ids aren't
+// in Monitor.
 func displayOf(m Monitor, ds []macDisplay) (macDisplay, bool) {
-	for _, d := range ds {
-		if mm := d.monitor(m.Index, m.Primary); mm.X == m.X && mm.Y == m.Y && mm.Width == m.Width && mm.Height == m.Height {
-			return d, true
+	mons := monitorsOf(ds)
+	for i, mm := range mons {
+		if mm.X == m.X && mm.Y == m.Y && mm.Width == m.Width && mm.Height == m.Height {
+			return ds[i], true
 		}
 	}
-	for _, d := range ds {
-		if int(math.Round(d.bounds.X)) == m.X && int(math.Round(d.bounds.Y)) == m.Y {
-			return d, true
+	for i, mm := range mons {
+		if mm.Index == m.Index && mm.Width == m.Width && mm.Height == m.Height {
+			return ds[i], true
+		}
+	}
+	for i, mm := range mons {
+		if mm.X == m.X && mm.Y == m.Y {
+			return ds[i], true
 		}
 	}
 	return macDisplay{}, false
@@ -508,6 +528,10 @@ func postEvents(m Monitor, evs []InputEvent) error {
 			return mediaKey(nx, down)
 		}
 		code, flag, ok := macKey(k)
+		if !ok || k.VK == 0x0D && k.Ext {
+			// left / right modifiers (a Windows PC's shared keyboard sends those), the keypad, …: macshare.go
+			code, flag, ok = macKeyExtra(k.VK, k.Ext)
+		}
 		if !ok {
 			return nil
 		}

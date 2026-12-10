@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 /** PROTOCOL 25.2/25.3 (not exported): timer notification buttons, the phase-end alarm and focus' 4 h auto-end. */
 class TimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (dev.orbit.shared.OrbitOff.off || !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.FOCUS)) return // Turn Orbit off: does nothing
         val app = context.applicationContext
         val pending = goAsync()
         scope.launch {

@@ -425,7 +425,7 @@ func (s *Server) raPostCode(w http.ResponseWriter, r *http.Request) {
 	}
 	host := s.raPCHost()
 	if host == "" {
-		writeErr(w, http.StatusServiceUnavailable, "Tailscale isn't connected on this PC")
+		writeErr(w, http.StatusServiceUnavailable, "Needs Tailscale: agent machines reach this PC through Tailscale. Turn on Away from home in Settings → Connections.")
 		return
 	}
 	if len(s.cfg.Get().RemoteAgents) >= config.MaxRemoteAgents {

@@ -50,7 +50,7 @@ type Config struct {
 	Devices        []Device            `json:"devices"`             // paired devices (PROTOCOL 19.2)
 	Labs           Labs                `json:"labs"`                // experimental features (docs/V3-API.md 5)
 	Modules        Modules             `json:"modules"`             // optional modules (docs/V3-API.md 5)
-	LANAuto        bool                `json:"lanAuto"`             // home network transport on by itself while there is no Tailscale (default true)
+	LANAuto        bool                `json:"lanAuto"`             // home network transport on by itself on the networks confirmed as home, with or without Tailscale (default true; the Home network switch)
 	LeftHomeNotice bool                `json:"leftHomeNotice"`      // notify when one phone leaves home while this PC is on a trusted home network (PROTOCOL 26.5)
 	Island         Island              `json:"island"`              // media island (docs/SYNC.md 1, 2)
 	HomeShortcuts  []HomeShortcut      `json:"homeShortcuts"`       // the dashboard's Home shortcuts, for the island (SYNC 2b)
@@ -58,6 +58,7 @@ type Config struct {
 	Sync           Sync                `json:"sync"`                // cross-device media / Do Not Disturb sync (docs/SYNC.md 1, 3)
 	AdbPath        string              `json:"adbPath,omitempty"`   // the user's adb, when it isn't found by itself (PROTOCOL 24)
 	Adb            map[string]string   `json:"adb,omitempty"`       // phone device id → its Wireless debugging endpoint "host:port" (PROTOCOL 24)
+	PhoneVia       map[string]string   `json:"phoneVia,omitempty"`  // phone device id → how this PC controls it: PhoneViaApp | PhoneViaAdb (PROTOCOL 52.2); written only when the person chooses
 	// --- focus (PROTOCOL 25.3) ---
 	Focus FocusPrefs `json:"focus"` // what still reaches this PC during focus
 	// --- end PROTOCOL 25.3 ---
@@ -92,6 +93,12 @@ type Config struct {
 	// elevated screen helper (PROTOCOL 48.4, Windows). The helper is set up once with the user's consent.
 	ScreenAdmin bool `json:"screenAdmin,omitempty"`
 	// --- end PROTOCOL 48 ---
+	// FeaturesOff: the features turned off on this PC that have no switch of their own (PROTOCOL 48.5,
+	// server/features.go); absent = all on, as before. Never synced.
+	FeaturesOff []string `json:"featuresOff,omitempty"`
+	// ShareMouse: "Shared mouse and keyboard" (PROTOCOL 51): this PC's mouse and keyboard carry on onto the owner's
+	// other PCs and Android phones placed around its screens. Never synced.
+	ShareMouse ShareMouse `json:"shareMouse"`
 	// Onboarded: setup (the dashboard's first-run pages) was finished on this PC. Kept here, not in the browser, so
 	// every Orbit window and browser on this PC knows (boot JSON "onboarded", PUT /api/config).
 	Onboarded bool `json:"onboarded,omitempty"`
@@ -100,19 +107,51 @@ type Config struct {
 // Privacy is privacy mode and the pause (PROTOCOL 48). Privacy mode keeps personal content off this PC's screen and
 // out of its event stream: phone notifications, texts, codes and clipboard previews don't pop up or reach the
 // dashboard while it's on. A pause turns Orbit off for a while: nothing pops up, rings or syncs, and paired devices
-// can't control this PC or reach it.
+// can't control this PC or reach it. Off is the pause with no end ("Turn Orbit off", PROTOCOL 48.2): it lasts over a
+// restart until the user turns Orbit on again, and wins over pausedUntil.
 type Privacy struct {
 	On          bool       `json:"on,omitempty"`          // turned on by hand: stays on until turned off
 	AutoOff     bool       `json:"autoOff,omitempty"`     // don't turn on by itself while this screen is shared (default: it does)
 	PausedUntil *time.Time `json:"pausedUntil,omitempty"` // Orbit is paused until then (nil = not paused)
+	Off         bool       `json:"off,omitempty"`         // Orbit is off until turned on (no end)
 }
+
+// ShareMouse is "Shared mouse and keyboard" (PROTOCOL 51). On is the Features switch (default off); Clipboard: copy
+// and paste follows the mouse (default on); Accept: the owner's other PCs may use their mouse and keyboard here
+// (default on; they still need the screen-control permission). Places: where the devices sit around this PC's
+// screens (server/sharemouse.go checks them).
+type ShareMouse struct {
+	On        bool         `json:"on,omitempty"`
+	Clipboard bool         `json:"clipboard"`
+	Accept    bool         `json:"accept"`
+	Places    []SharePlace `json:"places,omitempty"`
+}
+
+// SharePlace is one placed device: on screen index Screen, side Edge (left | right | top | bottom), At pixels from
+// the start of that edge.
+type SharePlace struct {
+	ID     string `json:"id"`
+	Screen int    `json:"screen"`
+	Edge   string `json:"edge"`
+	At     int    `json:"at"`
+}
+
+// MaxSharePlaces is an abuse bound on the arrangement, not a device limit (PROTOCOL 51.1, 52): any number of PCs
+// and phones may be placed; nothing a person reads mentions it.
+const MaxSharePlaces = 1000
+
+// How this PC controls a phone (PROTOCOL 52.2): through the Orbit app on the phone, or Wireless debugging (adb).
+const (
+	PhoneViaApp = "app"
+	PhoneViaAdb = "adb"
+)
 
 // MaxPause is the longest pause.
 const MaxPause = 24 * time.Hour
 
-// Paused reports whether Orbit is paused at now.
+// Paused reports whether Orbit is paused at now: off until turned on, or paused until a time still ahead.
 func (p Privacy) Paused(now time.Time) bool {
-	return p.PausedUntil != nil && now.Before(*p.PausedUntil)
+	return p.Off || p.PausedUntil != nil && now.Before(*p.PausedUntil)
 }
 
 // AgentCalls: what AI agents may do to reach the user by phone (docs/NOTES.md 6). Calls are on by default and ring
@@ -206,8 +245,8 @@ type Vault struct {
 	SyncOff bool   `json:"syncOff,omitempty"` // don't sync with paired PCs (default: sync)
 }
 
-// MaxAdbPhones caps the remembered Wireless debugging endpoints.
-const MaxAdbPhones = 32
+// MaxAdbPhones bounds the remembered Wireless debugging endpoints (an abuse bound, not a device limit).
+const MaxAdbPhones = MaxSharePlaces
 
 // Island is the media island's settings (docs/SYNC.md 1). The island window reads them; the dashboard and the
 // island's own menu change them (Store.Update, or the helpers SnoozeIsland / SetIslandPos / HideIslandFor).
@@ -373,6 +412,9 @@ type LAN struct {
 	// Full: "Everything on the home network" (PROTOCOL 20.8, optional): the transport runs on trusted networks even
 	// while this PC has Tailscale, and paired devices coming in over it get every "ask" permission as allow.
 	Full bool `json:"full,omitempty"`
+	// NotHome: networks the user answered "Not here" for (the "Is this your home network?" question is asked once per
+	// network, PROTOCOL 20.1). Asking only: a network is served only when it is in Networks.
+	NotHome []string `json:"notHome,omitempty"`
 	// Allowed: the user let Orbit through the Windows firewall for it (the dashboard's "Allow Orbit on your home
 	// network?"). lanAuto never raises that UAC prompt by itself; switching the transport on (Enabled) does.
 	Allowed bool `json:"allowed,omitempty"`
@@ -432,7 +474,7 @@ const DefaultLANPort = 17801
 const MaxLANNetworks = 16
 
 // MaxDevices is the most paired devices an agent keeps (PROTOCOL 19.6).
-const MaxDevices = 32
+const MaxDevices = 1000
 
 // Device is a paired device (PROTOCOL 19.2). TokenHash is the SHA-256 of the token it sends us; OutToken is
 // the token we send it (agents only), DPAPI-encrypted and base64 encoded. Neither ever leaves config.json.
@@ -528,7 +570,7 @@ var quietIsland = runtime.GOOS == "windows"
 func defaults() Config {
 	return Config{Notify: true, Location: true, ClipboardSync: true, Screen: true, Lock: Lock{Mode: LockOff},
 		WalkAwayLock: WalkAway{GraceSec: DefaultGraceSec}, LAN: LAN{Port: DefaultLANPort},
-		Bluetooth: Bluetooth{Enabled: true}, Modules: Modules{Remote: true}, LANAuto: true,
+		Bluetooth: Bluetooth{Enabled: true}, Modules: Modules{Remote: true}, LANAuto: true, ShareMouse: ShareMouse{Clipboard: true, Accept: true},
 		Island: Island{Media: true, ThisPC: true, HideAfter: DefaultHideAfter, Bar: !quietIsland, Reveal: true, PopUp: !quietIsland,
 			Shortcuts: true, Opening: DefaultOpening, Side: DefaultSide, Width: DefaultWidth, BatteryRingAt: RingTaskbar}}
 }
@@ -715,6 +757,9 @@ func Memory(c Config) *Store {
 	if islandUnset(c.Island) {
 		c.Island = defaults().Island
 		c.Island.newLook()
+	}
+	if sm := c.ShareMouse; !sm.On && !sm.Clipboard && !sm.Accept && sm.Places == nil {
+		c.ShareMouse = defaults().ShareMouse
 	}
 	c.fillDefaults(false)
 	return &Store{c: c}
@@ -914,6 +959,15 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 		}
 		set(true, func() { delete(c.Adb, id) })
 	}
+	for id, v := range c.PhoneVia { // PROTOCOL 52.2
+		set(id == "" || len(id) > maxDeviceIDLen || (v != PhoneViaApp && v != PhoneViaAdb), func() { delete(c.PhoneVia, id) })
+	}
+	for id := range c.PhoneVia {
+		if len(c.PhoneVia) <= MaxSharePlaces {
+			break
+		}
+		set(true, func() { delete(c.PhoneVia, id) })
+	}
 	return changed
 }
 
@@ -1013,6 +1067,7 @@ func (c Config) clone() Config {
 	out.Leave.Checklist = slices.Clone(c.Leave.Checklist)
 	out.Island.SnoozedDevices = slices.Clone(c.Island.SnoozedDevices)
 	out.PCShots.Targets = slices.Clone(c.PCShots.Targets)
+	out.ShareMouse.Places = slices.Clone(c.ShareMouse.Places)
 	if c.Island.SnoozeUntil != nil {
 		u := *c.Island.SnoozeUntil
 		out.Island.SnoozeUntil = &u
@@ -1022,7 +1077,9 @@ func (c Config) clone() Config {
 		out.Island.Pos = &p
 	}
 	out.LAN.Networks = slices.Clone(c.LAN.Networks)
+	out.LAN.NotHome = slices.Clone(c.LAN.NotHome)
 	out.Adb = maps.Clone(c.Adb)
+	out.PhoneVia = maps.Clone(c.PhoneVia)
 	out.Devices = make([]Device, len(c.Devices))
 	for i, d := range c.Devices {
 		d.Perms = maps.Clone(d.Perms)

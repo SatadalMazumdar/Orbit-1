@@ -573,6 +573,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         done(ActionOutcome(info != null, err ?: ""))
     }
 
+    /** Typed-code pairing on the home network (HOMEFIRST): finds the PC, then asks like a scanned QR. */
+    fun addByCode(typed: String, done: (ActionOutcome) -> Unit) = viewModelScope.launch {
+        val (info, err) = try {
+            repo.findByCode(typed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null to (e.message ?: "Failed")
+        }
+        if (info != null) offerPair(info, external = false)
+        done(ActionOutcome(info != null, err ?: ""))
+    }
+
     fun addExtraDevice(name: String, host: String, kind: String, done: (ActionOutcome) -> Unit) =
         submit({ repo.addExtraDevice(name, host, kind) }, done)
 
@@ -636,6 +649,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun bonded(): List<Accessory> = BluetoothCollector.bonded(getApplication())
+
+    // ---- Turn Orbit off (service/OrbitPower.kt) ----
+    /** True while Orbit is off on this phone. */
+    val orbitOff: StateFlow<Boolean> = dev.orbit.app.service.OrbitPower.off
+    private val _powerBusy = MutableStateFlow(false)
+    /** Turning Orbit off or on is under way (the off side tells the PCs first, up to 2 s). */
+    val powerBusy: StateFlow<Boolean> = _powerBusy.asStateFlow()
+
+    /** Turns Orbit off or on; runs to its end even when the screen goes away. */
+    fun setOrbitOff(off: Boolean) {
+        if (_powerBusy.value) return
+        _powerBusy.value = true
+        val app = getApplication<Application>()
+        powerScope.launch {
+            try { if (off) dev.orbit.app.service.OrbitPower.turnOff(app) else dev.orbit.app.service.OrbitPower.turnOn(app) } finally { _powerBusy.value = false }
+        }
+    }
 
     fun setRunInBackground(on: Boolean) = viewModelScope.launch {
         store.setRunInBackground(on)
@@ -754,6 +784,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
 
     companion object {
+        /** Outlives the screen: turning Orbit off or on always finishes. */
+        private val powerScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
         fun actionKey(d: Device, action: String) = "${d.id}/$action"
         fun sceneKey(id: String) = "scene/$id"
         const val FOCUS_KEY = "focus"

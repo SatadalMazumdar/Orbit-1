@@ -33,18 +33,26 @@ import (
 // transcript.md is written again and only then are the notes written (voice_notes.go). The stretches still waiting
 // when the meeting ends are read the same way.
 //
-// The pass never hurries anything else: one stretch at a time with the instance already loaded (no second copy, so
-// the reader's own thread count), each reading only when no command, Dictation or meeting reading waits for the
-// processor (heavyGate.enterLast), and none at all while a meeting is on or Dictation is busy: a new meeting reads
-// live first, sharing the same loaded model when it's the same one, and the pass goes on after it. Passes run one at
-// a time, in the order meetings ended. Each has an upper bound (catchFor); then, or on Write notes now, or when it
-// can't go on (the model is gone, a file can't be read), it ends and the notes are written from what was read. After
-// a restart the sweep resumes a recording whose marker still lists places (voice_record.go).
+// The pass never hurries anything else (voice_catch_side.go): it reads with the instance already loaded (no second
+// copy), at below-normal priority, a reading only when no meeting is on, Dictation isn't busy and no command,
+// Dictation or meeting reading runs or waits for the processor (heavyGate.enterBack). Passes start side by side, each
+// from the moment its meeting ends or Read again is pressed, with its own card, progress and Stop: one never stops
+// another. Their readings share catchSlots readers (one unless set: more is slower), handed out in turn
+// (voice_catch_clock.go): a pass after a meeting before a Read again, within a kind the one started first, and a pass
+// keeps the reader until its stretches are all taken, so one meeting is finished before the next is started. A
+// Whisper can read several of one meeting's stretches at once; each line goes into the transcript in the places'
+// order whatever order they were read in. The pass after a meeting ends after catchMost of wall clock at most (the
+// notes wait for it); Read again after catchMostAgain of its own reading time (waiting for its turn, a meeting or a
+// dictation spends none of it). Then, or on Write notes now / Stop, or when it can't go on (the model is gone, a file
+// can't be read), it ends and the notes are written from what was read. After a restart the sweep resumes every
+// recording whose marker still lists places (voice_record.go).
 //
 // Read again from the sound does the same for a whole recording whose audio is still there (also one from before
 // this was built): the WAV files are cut into stretches as live (voice.Cutter, the light model's detector), read with
 // the meeting speech model as set now, and the new transcript replaces transcript.md only when it's complete; then
-// the notes are written again (the old ones go to the vault's trash). Stopped before the end, nothing changes.
+// the notes are written again (the old ones go to the vault's trash). Stopped before the end, nothing changes, but
+// what it read is kept beside the recording (voice_catch_keep.go) and the next Read again with the same model goes
+// on from there.
 //
 // A meeting that isn't recorded keeps nothing: no place, no file, nothing to read after.
 //
@@ -59,36 +67,27 @@ const (
 	catchChunk    = voice.Rate       // the WAV files are cut a second at a time
 )
 
-// The pass's timings (variables for tests).
+// The pass's timings (variables for tests). See voice_catch_clock.go.
 var (
-	// catchBase and catchPer make the upper bound: catchBase plus catchPer for each second of sound to read, at most
-	// catchMost (catchMostAgain for Read again). See catchFor.
-	catchBase      = 5 * time.Minute
-	catchPer       = 3
-	catchMost      = time.Hour
-	catchMostAgain = 6 * time.Hour
-	catchPoll      = 500 * time.Millisecond // how often a waiting pass looks whether the meeting or Dictation is done
+	// catchMost is the most a meeting's notes wait for the pass after it, on the wall clock, whatever it waits for:
+	// a notes card that never comes is worse than notes with a gap.
+	catchMost = time.Hour
+	// catchMostAgain is the most reading time a Read again spends (waiting spends none): 24 hours. Whisper large-v3
+	// on a 24-thread PC reads about 3.7 stretches of about 5 s a minute, 3.2 times the sound; a three-hour meeting
+	// talked through (about 2,100 stretches) takes it about 9.5 hours, a PC two and a half times slower 24. What it
+	// read stays (voice_catch_keep.go), so a pass that runs into it goes on from there the next time.
+	catchMostAgain = 24 * time.Hour
+	catchPoll      = 500 * time.Millisecond // how often a waiting reading looks whether a meeting or Dictation started or ended
 )
-
-// catchFor is how long the notes wait for a pass reading secs of sound: five minutes (loading the model, the commands
-// that go first) and three times the sound. A reader that fell behind live is slower than speech, but not three times
-// slower when it reads alone (it would have dropped most of the meeting, not a few stretches), so a pass that runs
-// into the bound is one that waited for something else: a new meeting, a long dictation. An hour at most, so the
-// notes card comes the same hour even then: a card that never comes is worse than notes with a gap. Read again has
-// no notes waiting on it (the owner asked, and sees the progress): six hours at most.
-func catchFor(secs int, again bool) time.Duration {
-	most := catchMost
-	if again {
-		most = catchMostAgain
-	}
-	return min(catchBase+time.Duration(catchPer*secs)*time.Second, most)
-}
 
 // catchState is the passes' part of voiceState (meetState.catch).
 type catchState struct {
-	mu   sync.Mutex
-	turn sync.Mutex  // one pass reads at a time
-	jobs []*catchJob // waiting, reading, and those done in the last catchKeepDone
+	mu     sync.Mutex
+	jobs   []*catchJob   // waiting, reading, and those done in the last catchKeepDone
+	cards  int           // the passes' island cards so far (catchCard)
+	seq    int           // the passes started so far (catchJob.seq)
+	turned chan struct{} // closed (and replaced) when a reader may be free for another pass (catchClaim)
+	claude claudeTurns   // the notes' Claude Code runs at once (voice_catch_side.go)
 }
 
 // catchJob is one pass.
@@ -104,20 +103,39 @@ type catchJob struct {
 	d      recDone          // for transcript.md and the notes
 	had    bool             // Read again: there was a transcript.md (kept unless the new one is complete)
 	// the model when the meeting lent its own (nil: opened when the pass starts)
-	read  func(context.Context, []float32) (string, error)
+	eng   voice.Transcriber
+	side  bool // eng reads side by side (voice.Engine.SideBySide)
 	close func()
+	card  string // its island card's ID (catchCard)
 
 	ctx    context.Context
-	cancel context.CancelFunc
-	until  time.Time
+	cancel context.CancelCauseFunc // nil: Stop / Write notes now; errCatchTime, errCatchWall: its bound
+	until  time.Time               // the pass after a meeting: when the notes stop waiting for it
+	seq    int                     // its place among the passes started (catchBefore)
+	keep   *catchKeep              // Read again: what it reads is kept (voice_catch_keep.go)
+
+	// the readers and the clock (catchState.mu; voice_catch_clock.go)
+	ready   bool          // its places are known and its readers start (before: the model loads, the speech is found)
+	todo    []int         // the places still to read, in order
+	next    int           // … the next one to take
+	on      int           // its readers running
+	claimed int           // its places taken and not read yet (waiting at the gate, or being read)
+	allow   time.Duration // the reading time it may spend (0: none, its bound is the wall clock)
+	spent   time.Duration // the reading time spent, apart from …
+	busy    int           // … its work going on now: readings, the model loading, finding the speech
+	since   time.Time     // when busy last went from 0
+	timer   *time.Timer   // ends it when allow is spent
+	prep    time.Duration // the reading time spent before its first reading (the speed is told without it)
 
 	// progress (catchState.mu)
+	loading  bool // the speech model is loading for it
 	cutting  bool // Read again: finding the speech in the files
-	waiting  bool // a meeting or Dictation goes first
-	done     int
-	empty    int // read, but no line: no words, or said to Orbit
-	echoes   int // read, but the PC's sound heard by the microphone
-	missing  int // not in the files (before recording started, in a pause, past their end)
+	reading  int  // its stretches being read now
+	kept     int  // places read by an earlier Read again it goes on from (voice_catch_keep.go)
+	done     int  // places read (in any order)
+	empty    int  // read, but no line: no words, or said to Orbit
+	echoes   int  // read, but the PC's sound heard by the microphone
+	missing  int  // not in the files (before recording started, in a pause, past their end)
 	stopped  bool
 	ended    time.Time
 	result   string
@@ -343,14 +361,14 @@ func (v *voiceState) catchAfter(r *meetRun, d recDone, skipped []voice.Place) (i
 	j.t.All = true
 	if r.heavy != nil { // the meeting's own instance, one more user: never loaded again
 		if eng, rel, why := v.speechOpen(r.model); eng != nil {
-			j.read, j.close = v.catchReader(eng), rel
+			j.eng, j.side, j.close = eng, catchSide(eng), rel
 		} else {
 			logf("voice: %s", why)
 		}
 	} else if eng, err := v.acquire(); err == nil {
-		j.read, j.close = v.catchReader(eng), v.release
+		j.eng, j.close = eng, v.release
 	}
-	v.catchStart(j, catchSecs(places))
+	v.catchStart(j)
 	return len(places), true
 }
 
@@ -368,65 +386,65 @@ func (r *meetRun) keepLast(s voice.Stretch, text string, err error) {
 	}
 }
 
-// catchSecs is how many seconds of sound places hold.
-func catchSecs(places []voice.Place) int {
-	n := 0
-	for _, p := range places {
-		n += max(0, p.To-p.From)
-	}
-	return n / voice.Rate
-}
-
-// catchReader reads with eng when nothing else waits for the processor.
-func (v *voiceState) catchReader(eng voice.Transcriber) func(context.Context, []float32) (string, error) {
-	return func(ctx context.Context, s []float32) (string, error) {
-		if err := v.heavy.gate.enterLast(ctx); err != nil {
-			return "", err
-		}
-		defer v.heavy.gate.leave()
-		return eng.Transcribe(s)
-	}
-}
-
 // catchOpen loads model id for a pass that has none (after a restart, Read again): the light model, or the one by
 // id shared with whatever uses it already.
-func (v *voiceState) catchOpen(id string) (func(context.Context, []float32) (string, error), func(), error) {
+func (v *voiceState) catchOpen(id string) (voice.Transcriber, func(), error) {
 	if id == "" || id == config.SpeechLight {
 		eng, err := v.acquire()
 		if err != nil {
 			return nil, nil, errors.New("couldn't load the speech model: " + err.Error())
 		}
-		return v.catchReader(eng), v.release, nil
+		return eng, v.release, nil
 	}
 	eng, rel, why := v.speechOpen(id)
 	if eng == nil {
 		return nil, nil, errors.New(why)
 	}
-	return v.catchReader(eng), rel, nil
+	return eng, rel, nil
 }
 
-// catchStart queues j (secs: the sound it reads, for its bound) and runs it when it's its turn; the notes follow.
-func (v *voiceState) catchStart(j *catchJob, secs int) {
-	j.ctx, j.cancel = context.WithTimeout(context.Background(), catchFor(secs, j.again))
-	j.until, _ = j.ctx.Deadline()
+// catchStart starts j at once, beside any other pass, with its own card: it reads in its turn (catchClaim) and the
+// notes follow. The pass after a meeting ends after catchMost on the wall clock at most; Read again after
+// catchMostAgain of its own reading time (catchJob.work).
+func (v *voiceState) catchStart(j *catchJob) {
+	base, wall := catchCtx(j), context.CancelFunc(func() {})
+	if !j.again {
+		base, wall = context.WithTimeoutCause(base, catchMost, errCatchWall)
+		j.until, _ = base.Deadline()
+	} else {
+		j.allow = catchMostAgain
+	}
+	ctx, cancel := context.WithCancelCause(base)
+	j.ctx, j.cancel = ctx, func(why error) { cancel(why); wall() }
 	c := &v.meet.catch
 	c.mu.Lock()
 	c.jobs = append(slices.DeleteFunc(c.jobs, func(o *catchJob) bool { return o.dir == j.dir }), j)
+	c.seq++
+	j.seq = c.seq
+	j.card = c.card()
 	c.mu.Unlock()
 	v.catchShow()
 	v.meet.notes.Add(1)
 	go func() {
 		defer v.meet.notes.Done()
-		c.turn.Lock()
 		if j.again {
 			logf("voice: reading a meeting again from its sound …")
 		} else {
 			logf("voice: reading %d skipped stretches of the meeting …", len(j.places))
 		}
 		v.catchRun(j)
-		c.turn.Unlock()
 		v.catchEnd(j)
 	}()
+}
+
+// card is the island card's ID for a pass that starts now (c.mu held): catchCardID when no pass running has it, else
+// one of its own.
+func (c *catchState) card() string {
+	if !slices.ContainsFunc(c.jobs, func(j *catchJob) bool { return j.card == catchCardID && j.ended.IsZero() }) {
+		return catchCardID
+	}
+	c.cards++
+	return fmt.Sprintf("%s-%d", catchCardID, c.cards)
 }
 
 // catchBusy reports whether dir has a pass waiting or reading.
@@ -456,7 +474,10 @@ func (v *voiceState) catchStop(dir string) bool {
 	v.meet.catch.mu.Lock()
 	j.stopped = true
 	v.meet.catch.mu.Unlock()
-	j.cancel()
+	j.cancel(nil)
+	v.meet.catch.mu.Lock()
+	v.meet.catch.wakeTurns() // the passes after it go on
+	v.meet.catch.mu.Unlock()
 	return true
 }
 
@@ -464,7 +485,7 @@ func (v *voiceState) catchStop(dir string) bool {
 
 // catchRun reads j's places (for Read again, first finds them in the files).
 func (v *voiceState) catchRun(j *catchJob) {
-	defer j.cancel()
+	defer j.cancel(nil)
 	if j.close != nil {
 		defer j.close()
 	}
@@ -473,7 +494,9 @@ func (v *voiceState) catchRun(j *catchJob) {
 	c := &v.meet.catch
 	c.mu.Lock()
 	j.complete = err == nil && j.ctx.Err() == nil && j.done == len(j.places)
-	read, timedOut := j.done-j.missing, !j.stopped && errors.Is(j.ctx.Err(), context.DeadlineExceeded)
+	why := context.Cause(j.ctx)
+	read, timedOut := j.done-j.missing, !j.stopped && (errors.Is(why, errCatchTime) || errors.Is(why, errCatchWall))
+	spent := j.used()
 	res := fmt.Sprintf("%d skipped parts read, %d had no speech", read, j.empty)
 	if j.again {
 		res = fmt.Sprintf("%d parts read, %d had no speech", read, j.empty)
@@ -488,6 +511,8 @@ func (v *voiceState) catchRun(j *catchJob) {
 	switch {
 	case err != nil:
 		res += "; stopped: " + err.Error()
+	case timedOut && j.again:
+		res += fmt.Sprintf("; %d left after %s of reading", left, catchLen(spent))
 	case timedOut:
 		res += fmt.Sprintf("; %d left after %s", left, catchLen(time.Since(t0)))
 	case j.stopped && left > 0:
@@ -495,12 +520,21 @@ func (v *voiceState) catchRun(j *catchJob) {
 	}
 	j.result = res
 	c.mu.Unlock()
+	catchCount(j, read, left)
 	how := time.Since(t0).Round(time.Second)
+	kept := ""
+	if j.keep != nil {
+		kept = " (kept for the next Read again)"
+	}
 	switch {
 	case err != nil:
 		logf("voice: %d read, %d without speech, %d not in the recording, then stopped: %v", read, j.empty, j.missing, err)
+	case timedOut && j.again:
+		logf("voice: %d read, %d without speech, %d not in the recording; %d left: its reading time ran out after %s%s", read, j.empty, j.missing, left, catchLen(spent), kept)
 	case timedOut:
 		logf("voice: %d read, %d without speech, %d not in the recording; %d left: the notes waited %s", read, j.empty, j.missing, left, how)
+	case j.stopped && j.again: // Stop
+		logf("voice: %d read, %d without speech, %d not in the recording; %d left: stopped%s", read, j.empty, j.missing, left, kept)
 	case j.stopped:
 		logf("voice: %d read, %d without speech, %d not in the recording; %d left: Write notes now", read, j.empty, j.missing, left)
 	default:
@@ -511,53 +545,92 @@ func (v *voiceState) catchRun(j *catchJob) {
 // catchLen is a duration as the log says it: "3m10s".
 func catchLen(d time.Duration) string { return d.Round(time.Second).String() }
 
-// catchRead reads the places in order into j.t; nil when it ran to the end or was stopped (Write notes now, its
-// bound), else why it couldn't go on.
+// catchRead reads the places into j.t, several side by side when the model can (catchReaders), in j's turn
+// (catchClaim), each line put in in the places' order; nil when it ran to the end or was stopped (Write notes now,
+// Stop, its bound), else why it couldn't go on. Read again goes on from what an earlier one kept (catchKeepLoad).
 func (v *voiceState) catchRead(j *catchJob) error {
-	if err := v.catchWait(j); err != nil {
-		return nil
-	}
-	if j.read == nil {
-		read, rel, err := v.catchOpen(j.model)
+	c := &v.meet.catch
+	if j.eng == nil {
+		c.mu.Lock()
+		j.loading = true
+		j.work(1)
+		c.mu.Unlock()
+		v.catchShow()
+		eng, rel, err := v.catchOpen(j.model)
+		c.mu.Lock()
+		j.loading = false
+		j.work(-1)
+		if err == nil { // under c.mu: the other passes' turns look at it (catchState.turn)
+			j.eng, j.side, j.close = eng, catchSide(eng), rel
+		}
+		c.mu.Unlock()
 		if err != nil {
 			return err
 		}
-		j.read, j.close = read, rel
 		defer func() { rel(); j.close = nil }()
 	}
+	n := 0
+	type reading struct {
+		text      string
+		gone, got bool
+	}
+	var got []reading
 	if j.again {
-		if err := v.catchCut(j); err != nil {
-			return err
+		places, read, ok := catchKeepLoad(j.dir, j.model)
+		if !ok {
+			if err := v.catchCut(j); err != nil {
+				return err
+			}
+			if j.ctx.Err() == nil {
+				var err error
+				if j.keep, err = catchKeepStart(j.dir, j.model, j.places); err != nil {
+					logf("voice: couldn't keep what Read again reads: %v", recErr(err))
+				}
+			}
+		} else {
+			var err error
+			if j.keep, err = catchKeepOpen(j.dir); err != nil {
+				logf("voice: couldn't keep what Read again reads: %v", recErr(err))
+			}
+			c.mu.Lock()
+			j.places = places
+			got = make([]reading, len(places))
+			for i, r := range read {
+				got[i] = reading{text: r.Text, gone: r.Gone, got: true}
+			}
+			j.kept, j.done = len(read), len(read)
+			c.mu.Unlock()
+			logf("voice: going on with a Read again: %d of %d read before", len(read), len(places))
+		}
+		if j.keep != nil {
+			defer j.keep.close()
 		}
 	}
-	c := &v.meet.catch
-	for i, p := range j.places {
-		if v.catchWait(j) != nil {
-			return nil
+	readers := v.catchReaders(j) // outside c.mu: it reads the config
+	c.mu.Lock()
+	n = len(j.places)
+	if got == nil {
+		got = make([]reading, n)
+	}
+	j.todo = j.todo[:0]
+	for i := range n {
+		if !got[i].got {
+			j.todo = append(j.todo, i)
 		}
-		samples, err := recPlaceAudio(j.dir, p, j.from, j.gaps)
-		if err != nil {
-			return errors.New("couldn't read the recording: " + recErr(err).Error())
-		}
+	}
+	j.prep = j.used()
+	j.on, j.ready = readers, true // at once: no other pass takes a reader it is about to use
+	c.wakeTurns()
+	kept := 0            // the next place to put in (c.mu)
+	put := func(i int) { // c.mu held
+		p, r := j.places[i], got[i]
 		var added bool
 		echoes := j.t.Echoes
-		gone := samples == nil
-		if !gone {
-			text, err := j.read(j.ctx, samples)
-			if j.ctx.Err() != nil {
-				return nil
-			}
-			if err != nil {
-				return errors.New("couldn't read with the speech model: " + err.Error())
-			}
-			if !(j.resume && catchHas(&j.t, p, text)) {
-				added = j.t.Add(p.Who, p.From, p.To, text)
-			}
+		if !r.gone && !(j.resume && catchHas(&j.t, p, r.text)) {
+			added = j.t.Add(p.Who, p.From, p.To, r.text)
 		}
-		c.mu.Lock()
-		j.done = i + 1
 		switch {
-		case gone:
+		case r.gone:
 			j.missing++
 		case added:
 		case j.t.Echoes > echoes:
@@ -565,10 +638,109 @@ func (v *voiceState) catchRead(j *catchJob) error {
 		default:
 			j.empty++
 		}
-		c.mu.Unlock()
+	}
+	flush := func() { // the lines in the places' order, as far as they are read (c.mu held)
+		for kept < n && got[kept].got {
+			put(kept)
+			kept++
+		}
+	}
+	flush() // what an earlier Read again read
+	c.mu.Unlock()
+	ctx, stop := context.WithCancel(j.ctx)
+	defer stop()
+	var failed error
+	var wg sync.WaitGroup
+	for range readers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() {
+				c.mu.Lock()
+				j.on--
+				c.wakeTurns()
+				c.mu.Unlock()
+			}()
+			for {
+				i, ok := v.catchClaim(ctx, j)
+				if !ok {
+					return
+				}
+				text, gone, err := v.catchOne(ctx, j, j.places[i])
+				if err == nil && j.keep != nil { // kept even when it was stopped meanwhile
+					j.keep.add(i, text, gone)
+				}
+				c.mu.Lock()
+				j.claimed--
+				c.wakeTurns()
+				if ctx.Err() != nil { // stopped meanwhile: as if it hadn't been read
+					c.mu.Unlock()
+					return
+				}
+				if err != nil {
+					failed = cmp.Or(failed, err)
+					c.mu.Unlock()
+					stop()
+					return
+				}
+				got[i] = reading{text: text, gone: gone, got: true}
+				j.done++
+				flush()
+				c.mu.Unlock()
+				v.catchShow()
+			}
+		}()
+	}
+	wg.Wait()
+	c.mu.Lock()
+	for i := kept; i < n; i++ { // stopped with gaps: what was read goes in all the same
+		if got[i].got {
+			put(i)
+		}
+	}
+	c.mu.Unlock()
+	return failed
+}
+
+// catchOne reads place p of j's recording: its text, or gone when it isn't in the files. Its time counts against j's
+// allowance (catchJob.work) only while the model reads it, never while it waits at the gate.
+func (v *voiceState) catchOne(ctx context.Context, j *catchJob, p voice.Place) (text string, gone bool, err error) {
+	defer func() { // a reader that breaks ends this pass, not Orbit nor the other passes
+		if r := recover(); r != nil {
+			err = fmt.Errorf("couldn't read with the speech model: %v", r)
+		}
+	}()
+	samples, err := recPlaceAudio(j.dir, p, j.from, j.gaps)
+	if err != nil {
+		return "", false, errors.New("couldn't read the recording: " + recErr(err).Error())
+	}
+	if samples == nil {
+		return "", true, nil
+	}
+	if v.catchLive() { // its card says what it waits for
 		v.catchShow()
 	}
-	return nil
+	if err := v.heavy.gate.enterBack(ctx, j.eng, !j.side, v.catchLive, v.catchSlots); err != nil {
+		return "", false, err
+	}
+	defer v.heavy.gate.leaveBack(j.eng)
+	c := &v.meet.catch
+	c.mu.Lock()
+	j.reading++
+	j.work(1)
+	c.mu.Unlock()
+	v.catchShow()
+	defer func() {
+		c.mu.Lock()
+		j.reading--
+		j.work(-1)
+		c.mu.Unlock()
+	}()
+	catchLow(func() { text, err = speechCtx(ctx, j.eng).Transcribe(samples) }) // counted (usage.go)
+	if err != nil {
+		return "", false, errors.New("couldn't read with the speech model: " + err.Error())
+	}
+	return text, false, nil
 }
 
 // catchHas: after a restart, the line p would give may be in transcript.md already (written just before the marker
@@ -580,56 +752,11 @@ func catchHas(t *voice.Transcript, p voice.Place, text string) bool {
 	})
 }
 
-// catchWait waits while a meeting is on or Dictation is busy (they go first); an error when j ends meanwhile.
-func (v *voiceState) catchWait(j *catchJob) error {
-	for first := true; ; first = false {
-		if j.ctx.Err() != nil {
-			return j.ctx.Err()
-		}
-		busy := v.meetOn() || v.dictBusy()
-		v.meet.catch.mu.Lock()
-		changed := j.waiting != busy
-		j.waiting = busy
-		v.meet.catch.mu.Unlock()
-		if changed && (busy || !first) {
-			v.catchShow()
-		}
-		if !busy {
-			return nil
-		}
-		select {
-		case <-j.ctx.Done():
-		case <-time.After(catchPoll):
-		}
-	}
-}
-
 // dictBusy: Dictation is listening, or has texts waiting to be read.
 func (v *voiceState) dictBusy() bool {
 	v.dict.mu.Lock()
 	defer v.dict.mu.Unlock()
 	return v.dict.run != nil && !v.dict.run.ended.Load() || len(v.dict.q) > 0
-}
-
-// enterLast is enter for a pass after a meeting: its turn comes only when nothing else waits.
-func (g *heavyGate) enterLast(ctx context.Context) error {
-	g.mu.Lock()
-	for g.busy || g.urgent > 0 || g.waiting > 0 {
-		if g.free == nil {
-			g.free = make(chan struct{})
-		}
-		free := g.free
-		g.mu.Unlock()
-		select {
-		case <-free:
-			g.mu.Lock()
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	g.busy = true
-	g.mu.Unlock()
-	return nil
 }
 
 // ---- the end: transcript.md, the marker, the notes -----------------------------------------------------------
@@ -640,8 +767,9 @@ func (v *voiceState) catchEnd(j *catchJob) {
 	c.mu.Lock()
 	j.ended = time.Now()
 	res, complete := j.result, j.complete
+	c.wakeTurns() // the passes after it go on
 	c.mu.Unlock()
-	v.s.HideCard(catchCardID)
+	v.s.HideCard(j.card)
 	v.catchShow()
 	d := j.d
 	switch {
@@ -654,13 +782,15 @@ func (v *voiceState) catchEnd(j *catchJob) {
 		}
 	case complete || !j.had:
 		d.lines = j.t.Lines()
-	default: // Read again stopped or failed: everything stays as it was
+	default: // Read again stopped or failed: everything stays as it was, and what it read is kept for the next one
 		v.notesShowLine("The transcript is as it was", res)
 		v.catchMarkDone(j)
 		return
 	}
 	if err := v.recWriteTranscript(&d); err != nil {
 		logf("voice: couldn't save the transcript: %v", recErr(err))
+	} else if j.again && complete {
+		catchKeepDrop(j.dir) // in the transcript now
 	}
 	v.catchMarkDone(j)
 	title := "Read what was skipped"
@@ -746,7 +876,7 @@ func (v *voiceState) catchAgain(dir string) error {
 	}
 	j := &catchJob{dir: dir, again: true, model: v.s.cfg.Get().Voice.MeetSpeech(), t: voice.Transcript{All: true}}
 	j.d, j.had = v.catchDone(dir, mk)
-	v.catchStart(j, secs)
+	v.catchStart(j)
 	return nil
 }
 
@@ -779,11 +909,13 @@ func (v *voiceState) catchDone(dir string, mk catchMark) (recDone, bool) {
 func (v *voiceState) catchCut(j *catchJob) error {
 	v.meet.catch.mu.Lock()
 	j.cutting = true
+	j.work(1) // its own work: it counts against its allowance
 	v.meet.catch.mu.Unlock()
 	v.catchShow()
 	defer func() {
 		v.meet.catch.mu.Lock()
 		j.cutting = false
+		j.work(-1)
 		v.meet.catch.mu.Unlock()
 	}()
 	eng, err := v.acquire()
@@ -791,6 +923,12 @@ func (v *voiceState) catchCut(j *catchJob) error {
 		return errors.New("couldn't load the speech model: " + err.Error())
 	}
 	defer v.release()
+	catchLow(func() { err = v.catchCutIn(j, eng) })
+	return err
+}
+
+// catchCutIn is catchCut's work with the light model eng (below normal priority: catchLow).
+func (v *voiceState) catchCutIn(j *catchJob, eng voiceEngine) error {
 	var places []voice.Place
 	for _, src := range []struct{ who, name string }{{voice.Me, recMeFile}, {voice.Them, recThemFile}} {
 		f, err := recOpenWav(j.dir, src.name)
@@ -810,7 +948,7 @@ func (v *voiceState) catchCut(j *catchJob) error {
 		}}
 		n, _ := wavLen(f)
 		for at := 0; at < n && err == nil; at += catchChunk {
-			if v.catchWait(j) != nil {
+			if j.ctx.Err() != nil {
 				break
 			}
 			var s []float32
@@ -889,68 +1027,153 @@ func (v *voiceState) catchResumeOne(dir string, mk catchMark) {
 	d.lines = nil
 	j.d = d
 	slices.SortStableFunc(j.places, func(a, b voice.Place) int { return cmp.Compare(a.From, b.From) })
-	v.catchStart(j, catchSecs(j.places))
+	v.catchStart(j)
 }
 
 // ---- on the island and in Settings -------------------------------------------------------------------------------
 
-// catchWords say how the pass goes: "Reading what was skipped, 12 of 56".
-func (j *catchJob) catchWords() string {
-	what := "Reading what was skipped"
-	if j.again {
-		what = "Reading the meeting again"
-	}
-	switch {
-	case j.waiting:
-		return what + ": after this one"
-	case j.cutting:
-		return what + ": finding the speech"
-	}
-	return fmt.Sprintf("%s, %d of %d", what, j.done, len(j.places))
+// catchLiveNow is what live goes first now: a meeting on, Dictation busy (catchLive).
+type catchLiveNow struct{ meet, dict bool }
+
+func (l catchLiveNow) on() bool { return l.meet || l.dict }
+
+// catchLives is what live goes first now.
+func (v *voiceState) catchLives() catchLiveNow {
+	return catchLiveNow{meet: v.meetOn(), dict: v.dictBusy()}
 }
 
-// catchNow is the pass the island shows: the one reading, else the first waiting (nil: none).
-func (v *voiceState) catchNow() (*catchJob, string) {
+// words say how pass j goes: "Reading what was skipped, 12 of 56", with the time left while it reads once its own
+// speed tells it; or what it waits for: "Reading again: waiting for ‘2026-12-09 10-00 Teams call’ to be read first",
+// "…: waiting for the meeting to end" (c.mu held).
+func (c *catchState) words(j *catchJob, live catchLiveNow) string {
+	what := "Reading what was skipped"
+	if j.again {
+		what = "Reading again"
+	}
+	switch {
+	case j.loading:
+		return what + ": loading the speech model"
+	case j.cutting:
+		return what + ": finding the speech"
+	case !j.waiting(live.on()):
+		return fmt.Sprintf("%s, %d of %d%s", what, j.done, len(j.places), catchLeftWords(j.left()))
+	case live.meet:
+		return what + ": waiting for the meeting to end"
+	case live.dict:
+		return what + ": waiting for the dictation to end"
+	}
+	if a := c.ahead(j); a != nil {
+		return what + ": waiting for ‘" + filepath.Base(a.dir) + "’ to be read first"
+	}
+	return what + ": waiting its turn"
+}
+
+// waiting: none of its stretches is being read now, though some are left: it waits for its turn, or (live) for a
+// meeting or Dictation (c.mu held).
+func (j *catchJob) waiting(live bool) bool {
+	return !j.cutting && !j.loading && j.reading == 0 && (j.claimed == 0 || live) && j.done < len(j.places) && j.ended.IsZero()
+}
+
+// left is about how long j still reads, from its own speed in this run (its reading time, not the time it waited):
+// only while it reads (0: it isn't, or it can't be told yet; c.mu held).
+func (j *catchJob) left() time.Duration {
+	n := j.done - j.kept
+	if j.reading == 0 && j.claimed == 0 || n < catchLeftAfter {
+		return 0
+	}
+	took := j.used() - j.prep
+	if took < catchLeftFor {
+		return 0
+	}
+	return time.Duration(float64(took) / float64(n) * float64(len(j.places)-j.done))
+}
+
+// The time left is told after catchLeftAfter stretches and catchLeftFor of reading.
+const (
+	catchLeftAfter = 3
+	catchLeftFor   = 20 * time.Second
+)
+
+// catchLeftWords is ", about 8 min left" (", under a minute left"; "" when it can't be told).
+func catchLeftWords(d time.Duration) string {
+	switch {
+	case d <= 0:
+		return ""
+	case d < time.Minute:
+		return ", under a minute left"
+	}
+	return fmt.Sprintf(", about %d min left", int((d+30*time.Second)/time.Minute))
+}
+
+// catchNow are the passes waiting or reading, in the order they started, and the words for them all on one line:
+// the one's own, or "Reading 2 meetings, 310 of 600, about 8 min left" (the time only when each one tells its own:
+// they read at once).
+func (v *voiceState) catchNow() ([]*catchJob, []string, string) {
+	live := v.catchLives()
 	c := &v.meet.catch
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	var on []*catchJob
+	var words []string
+	done, total, left, told := 0, 0, time.Duration(0), true
 	for _, j := range c.jobs {
 		if j.ended.IsZero() {
-			return j, j.catchWords()
+			on = append(on, j)
+			words = append(words, c.words(j, live))
+			l := j.left()
+			done, total, left, told = done+j.done, total+len(j.places), max(left, l), told && l > 0
 		}
 	}
-	return nil, ""
+	switch len(on) {
+	case 0:
+		return nil, nil, ""
+	case 1:
+		return on, words, words[0]
+	}
+	if !told {
+		left = 0
+	}
+	return on, words, fmt.Sprintf("Reading %d meetings, %d of %d%s", len(on), done, total, catchLeftWords(left))
 }
 
-// catchStatus is the pass's sign in the status pill (island_status.go; nil: none runs).
+// catchStatus is the passes' sign in the status pill, one for them all (island_status.go; nil: none runs): a click
+// opens the first one's card.
 func (v *voiceState) catchStatus() *platform.IslandStatus {
-	j, words := v.catchNow()
-	if j == nil {
+	on, _, all := v.catchNow()
+	if len(on) == 0 {
 		return nil
 	}
-	return &platform.IslandStatus{ID: catchStatusID, Icon: "list_checks", Accent: "live", Words: words, Card: catchCardID}
+	return &platform.IslandStatus{ID: catchStatusID, Icon: "list_checks", Accent: "live", Words: all, Card: on[0].card}
 }
 
-// catchShow brings the island up to date: the quiet card (Write notes now, or Stop for Read again) and the status pill.
+// catchShow brings the island up to date: each pass's quiet card (its progress, and Write notes now, or Stop for Read
+// again) and the status pill.
 func (v *voiceState) catchShow() {
-	j, words := v.catchNow()
-	if j == nil {
-		v.s.HideCard(catchCardID)
-		v.s.pushIslandStatus()
-		return
+	on, words, _ := v.catchNow()
+	for i, j := range on {
+		text, label := "The notes are written when it’s done.", "Write notes now"
+		if j.again {
+			text, label = "The transcript is replaced when it’s done.", "Stop"
+		}
+		v.meet.catch.mu.Lock()
+		progress := float64(j.done) / float64(max(1, len(j.places)))
+		if j.kept > 0 { // an earlier Read again's part
+			text = fmt.Sprintf("Continuing: %d of %d already read. %s", j.kept, len(j.places), text)
+		}
+		v.meet.catch.mu.Unlock()
+		if len(on) > 1 { // which meeting
+			text = filepath.Base(j.dir) + ". " + text
+		}
+		dir := j.dir
+		v.s.ShowCard(platform.IslandCard{ID: j.card, Kind: "info", Icon: "list_checks", Title: words[i], Text: text,
+			Accent: "live", Quiet: true, Until: j.until, Progress: progress,
+			Buttons: []platform.IslandButton{{ID: "now", Label: label, Primary: true}}},
+			func(b string) {
+				if b == "now" && !v.s.opt.Demo {
+					v.catchStop(dir)
+				}
+			})
 	}
-	text, label := "The notes are written when it’s done.", "Write notes now"
-	if j.again {
-		text, label = "The transcript is replaced when it’s done.", "Stop"
-	}
-	dir := j.dir
-	v.s.ShowCard(platform.IslandCard{ID: catchCardID, Kind: "info", Icon: "list_checks", Title: words, Text: text,
-		Accent: "live", Quiet: true, Until: j.until, Buttons: []platform.IslandButton{{ID: "now", Label: label, Primary: true}}},
-		func(b string) {
-			if b == "now" && !v.s.opt.Demo {
-				v.catchStop(dir)
-			}
-		})
 	v.s.pushIslandStatus()
 }
 
@@ -960,22 +1183,26 @@ type catchView struct {
 	Again   bool   `json:"again"`
 	Done    int    `json:"done"`
 	Total   int    `json:"total"`
-	Waiting bool   `json:"waiting"`          // a meeting or Dictation goes first
-	Words   string `json:"words"`            // "Reading what was skipped, 12 of 56"
+	Kept    int    `json:"kept,omitempty"`   // Read again: of Done, read by an earlier one it goes on from
+	Waiting bool   `json:"waiting"`          // none of its stretches is being read now (something else goes first)
+	Left    int    `json:"left,omitempty"`   // about how many seconds it still reads (0: not reading, or can't be told yet)
+	Words   string `json:"words"`            // "Reading what was skipped, 12 of 56, about 3 min left"
 	Ended   bool   `json:"ended"`            // done: Result says what happened
 	Result  string `json:"result,omitempty"` // "54 skipped parts read, 2 had no speech"
 }
 
 // catchViews are the passes waiting or reading, and those done in the last catchKeepDone.
 func (v *voiceState) catchViews() []catchView {
+	live := v.catchLives()
 	c := &v.meet.catch
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.jobs = slices.DeleteFunc(c.jobs, func(j *catchJob) bool { return !j.ended.IsZero() && time.Since(j.ended) > catchKeepDone })
 	out := []catchView{}
 	for _, j := range c.jobs {
-		out = append(out, catchView{ID: filepath.Base(j.dir), Again: j.again, Done: j.done, Total: len(j.places), Waiting: j.waiting,
-			Words: j.catchWords(), Ended: !j.ended.IsZero(), Result: j.result})
+		out = append(out, catchView{ID: filepath.Base(j.dir), Again: j.again, Done: j.done, Total: len(j.places), Kept: j.kept,
+			Waiting: j.waiting(live.on()), Left: int(j.left().Seconds()), Words: c.words(j, live), Ended: !j.ended.IsZero(),
+			Result: j.result})
 	}
 	return out
 }

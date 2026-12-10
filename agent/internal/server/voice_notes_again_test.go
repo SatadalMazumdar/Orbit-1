@@ -288,10 +288,11 @@ func TestNotesRescue(t *testing.T) {
 	}
 }
 
-// Settings says when Claude Code in WSL can't read Orbit Notes: the vault's drive isn't mounted in that distribution.
+// Settings says when Claude Code in WSL can't read Orbit Notes: the vault's drive isn't mounted in that distribution and
+// Orbit's notes tools can't run there either. With the tools, nothing is said.
 func TestClaudeWSLNotesLine(t *testing.T) {
 	ce := newClaudeEnv(t)
-	useFakeWSL(t)
+	f := useFakeWSL(t)
 	winClaudeDir(t)
 	view := func() wslView {
 		var cl voiceClaudeView
@@ -305,12 +306,33 @@ func TestClaudeWSLNotesLine(t *testing.T) {
 	if _, err := ce.srv.vaultOpen(); err != nil { // the vault folder made (a folder WSL has no path for)
 		t.Fatal(err)
 	}
-	if v := view(); v.Notes != "Claude can't read Orbit Notes from Ubuntu-20.04: the vault's drive isn't mounted there." {
+	// the vault's drive isn't mounted there: Orbit's notes tools serve, and nothing is said (voice_claude_notes.go)
+	oldExe := meetExe
+	meetExe = func() (string, error) { return `C:\Program Files\Orbit\Orbit.exe`, nil }
+	t.Cleanup(func() { meetExe = oldExe })
+	if v := view(); v.Notes != "" {
+		t.Fatalf("with the tools: %q", v.Notes)
+	}
+	// nor can the tools run there: the line says why
+	f.mu.Lock()
+	f.info.Interop = false
+	f.mu.Unlock()
+	ce.v.wslForget()
+	if v := view(); v.Notes != "Claude can't read Orbit Notes from Ubuntu-20.04: the vault's drive isn't mounted there, and "+
+		"Windows programs can't be started there (WSL's interop is off)." {
 		t.Fatalf("line %q", v.Notes)
 	}
 	w := ce.req("GET", "/api/voice", local, testKey, "")
 	if !strings.Contains(w.Body.String(), `"notes":"Claude can't read Orbit Notes from Ubuntu-20.04`) {
 		t.Fatalf("GET: %s", w.Body)
+	}
+	f.mu.Lock()
+	f.info.Interop = true
+	f.mu.Unlock()
+	ce.v.wslForget()
+	meetExe = func() (string, error) { return `D:\Apps\Orbit.exe`, nil } // a drive WSL doesn't mount
+	if v := view(); !strings.HasSuffix(v.Notes, "and Orbit's own folder isn't reachable there.") {
+		t.Fatalf("line %q", v.Notes)
 	}
 	setWhere(ce, "", "", "")
 	if v := view(); v.Notes != "" {

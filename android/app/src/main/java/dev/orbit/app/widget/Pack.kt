@@ -79,7 +79,8 @@ internal abstract class PackWidget(sizes: Set<DpSize>, private val pad: Int = 12
             val prefs = currentState<Preferences>() // read first: every update() then recomposes this scope
             val s by settings.data.collectAsState(initial)
             val c = PackCtx(OrbitRepository.cachedState(context), s, Feedback.from(prefs, now()))
-            Box(GlanceModifier.fillMaxSize().widgetBackground().padding(pad.dp)) { Body(c) }
+            if (dev.orbit.shared.OrbitOff.off) OrbitOffWidget() // Turn Orbit off: says so instead of acting
+            else Box(GlanceModifier.fillMaxSize().widgetBackground().padding(pad.dp)) { Body(c) }
         }
     }
 
@@ -109,6 +110,7 @@ internal val KeyParam = ActionParameters.Key<String>("key")
 
 /** Runs [action] for the widget [glanceId] with busy → ✓ / ✕ feedback under [fbKey]. */
 internal suspend fun runFromWidget(context: Context, glanceId: GlanceId, deviceId: String, action: String, fbKey: String) {
+    if (dev.orbit.shared.OrbitOff.off) return // Turn Orbit off: a tap on an old drawing does nothing
     val settings = OrbitSettings.get(context).snapshot()
     if (!action.startsWith(MEDIA_PREFIX) && AppLock.needsActionAuth(context, settings, action)) {
         runCatching { context.startActivity(AuthActivity.intent(context, deviceId, action)) }

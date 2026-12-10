@@ -110,6 +110,7 @@ class MainActivity : FragmentActivity() {
             i.removeExtra(EXTRA_AGENT)
         }
         if (i.getStringExtra(EXTRA_TAB) == "Settings") vm.openDevice.value = ROUTE_SETTINGS
+        if (i.getStringExtra(EXTRA_TAB) == TAB_CONTROL) vm.openDevice.value = ROUTE_CONTROL
     }
 
     companion object {
@@ -117,6 +118,9 @@ class MainActivity : FragmentActivity() {
         /** v2 "open on this tab"; only "Settings" still means something. */
         const val EXTRA_TAB = "tab"
         internal const val ROUTE_SETTINGS = "\u0000settings"
+        /** "Control from your PC" (CTRL-CONTRACT 6): the Permissions page at its row. */
+        const val TAB_CONTROL = "Control"
+        internal const val ROUTE_CONTROL = "\u0000control"
         /** The agent inbox, on message `pcId/msgId` when one follows ("" = the list). */
         const val EXTRA_AGENT = "agentMsg"
         internal const val ROUTE_AGENT = "\u0000agent:"
@@ -131,6 +135,8 @@ private const val AGENTS = "agents:" // the agent inbox (AgentScreen); + `pcId/m
 private const val NOTE = "note:" // Notes on one note (a report opened from the agent inbox)
 private const val NOTES = "notes:" // Orbit Notes (NotesScreen); + the PC it was opened from, or nothing from Home
 private const val HOME_NOTE = "homenote:" // Notes on one note opened from Home's Notes section
+private const val MEETINGS = "meetings:" // Meetings (MEET); + the meeting open, or nothing for the list
+private const val MEETING_NOTE = "meetnote:" // Notes on a meeting's note, from Meetings; + `meetingId\npath`
 
 @Composable
 private fun OrbitRoot(vm: MainViewModel) {
@@ -149,6 +155,10 @@ private fun OrbitRoot(vm: MainViewModel) {
     val retrying by vm.refreshing.collectAsStateWithLifecycle()
     val openRequest by vm.openDevice.collectAsStateWithLifecycle()
     val calls by vm.calls.collectAsStateWithLifecycle()
+    // Turn Orbit off (service/OrbitPower.kt): Home becomes "Orbit is off"; Settings can still be read and changed.
+    val orbitOff by vm.orbitOff.collectAsStateWithLifecycle()
+    val powerBusy by vm.powerBusy.collectAsStateWithLifecycle()
+    var askOff by remember { mutableStateOf(false) }
     val consentList by vm.consents.collectAsStateWithLifecycle()
     val ringing by vm.ringing.collectAsStateWithLifecycle()
     val contacts by vm.contacts.collectAsStateWithLifecycle()
@@ -168,6 +178,7 @@ private fun OrbitRoot(vm: MainViewModel) {
     var onboardingPerms by rememberSaveable { mutableStateOf(false) }
     // The guide opened by itself after an update: the last version seen before it ("" = never recorded).
     var guideSince by rememberSaveable { mutableStateOf<String?>(null) }
+    var practice by rememberSaveable { mutableStateOf(false) } // Learn Orbit (Practice.kt), from Quick start or setup
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val radial = remember { RadialState() }
     // Home's scroll position and opening motion (HomeMemory): here, outside the screen transition, so Back from a device
@@ -178,6 +189,7 @@ private fun OrbitRoot(vm: MainViewModel) {
         val id = openRequest ?: return@LaunchedEffect
         route = when {
             id == MainActivity.ROUTE_SETTINGS -> SETTINGS
+            id == MainActivity.ROUTE_CONTROL -> { permsFromSettings = false; permsFocus = "control"; PERMISSIONS }
             id.startsWith(MainActivity.ROUTE_AGENT) -> AGENTS + id.removePrefix(MainActivity.ROUTE_AGENT)
             else -> DEVICE + id
         }
@@ -317,6 +329,10 @@ private fun OrbitRoot(vm: MainViewModel) {
     val page = remember(route) { Page(route, pageIds[0]++) }
     LaunchedEffect(route) { radial.close() }
     BackHandler(enabled = route != HOME) { route = if (route == PERMISSIONS && permsFromSettings) SETTINGS else HOME }
+    // Meetings (MEET): with its switch or Notes' off there is no screen; a route into it (kept, or from a link) lands on Home.
+    val featuresOff by dev.orbit.app.data.FeatureSwitches.off.collectAsStateWithLifecycle()
+    val meetingsOpen = dev.orbit.shared.Meetings.canOpen(dev.orbit.shared.Features.MEETINGS !in featuresOff, dev.orbit.shared.Features.NOTES !in featuresOff)
+    LaunchedEffect(route, meetingsOpen) { if (!meetingsOpen && (route.startsWith(MEETINGS) || route.startsWith(MEETING_NOTE))) route = HOME }
 
     // After an update: the guide ("New in X" for every version not seen yet, the tour, Quick start) opens once by itself.
     // Never on a fresh install: onboarding records the running version, so only a later version is new.
@@ -339,7 +355,9 @@ private fun OrbitRoot(vm: MainViewModel) {
     val s = settings
     if (s != null && !s.onboardingDone) {
         Box(Modifier.fillMaxSize().background(c.bg)) {
-            OnboardingScreen(vm, state, s, onScan = scan, onCode = { addMode = AddMode.Address }, onPermissions = { onboardingPerms = true }) { vm.setOnboarding(true) }
+            // Learn Orbit starts right from setup: setup is done, the drill opens over Home (HOMEFIRST).
+            OnboardingScreen(vm, state, s, onScan = scan, onCode = { addMode = AddMode.Code },
+                onLearn = { vm.setOnboarding(true); practice = true }) { vm.setOnboarding(true) }
             ToastHost(toast, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
         }
     } else SharedTransitionLayout(Modifier.fillMaxSize().background(c.bg)) {
@@ -361,6 +379,8 @@ private fun OrbitRoot(vm: MainViewModel) {
                 CompositionLocalProvider(LocalScreenScope provides this) {
                     val device = screen.takeIf { it.startsWith(DEVICE) }?.removePrefix(DEVICE)?.let(state::device)
                     when {
+                        orbitOff && screen != SETTINGS && screen != PERMISSIONS ->
+                            OrbitOffScreen(powerBusy, onTurnOn = { vm.setOrbitOff(false) }, onSettings = { route = SETTINGS })
                         device != null -> DeviceScreen(
                             device, state, s, signals[device.id], busy, labsScreen, toast, undo,
                             DeviceCallbacks(
@@ -393,6 +413,14 @@ private fun OrbitRoot(vm: MainViewModel) {
                         )
                         screen.startsWith(NOTE) -> NotesScreen(null, openNote = screen.removePrefix(NOTE)) { route = AGENTS }
                         screen.startsWith(HOME_NOTE) -> NotesScreen(null, openNote = screen.removePrefix(HOME_NOTE)) { route = HOME }
+                        screen.startsWith(MEETINGS) && meetingsOpen -> MeetingsScreen(
+                            screen.removePrefix(MEETINGS).ifEmpty { null }, onBack = { route = HOME },
+                            onOpenNote = { id, path -> route = MEETING_NOTE + id + "\n" + path },
+                        )
+                        screen.startsWith(MEETING_NOTE) && meetingsOpen -> {
+                            val (id, path) = screen.removePrefix(MEETING_NOTE).split('\n', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+                            NotesScreen(null, openNote = path) { route = MEETINGS + id }
+                        }
                         screen.startsWith(NOTES) -> {
                             val id = screen.removePrefix(NOTES)
                             NotesScreen(id.ifEmpty { null }) { route = if (id.isEmpty()) HOME else DEVICE + id }
@@ -400,6 +428,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                         screen == SETTINGS && s != null -> SettingsScreen(
                             vm, state, s, onShowSsid, onBack = { route = HOME }, onScan = scan, onAdd = { addMode = AddMode.Menu },
                             onRunSetup = { route = HOME; vm.setOnboarding(false) },
+                            onTurnOff = { askOff = true },
                             onPermissions = { permsFromSettings = true; permsFocus = null; route = PERMISSIONS },
                             focus = settingsFocus, onFocused = { settingsFocus = null },
                         )
@@ -430,7 +459,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                                 palette = { paletteOpen = true },
                                 settings = { route = SETTINGS },
                                 scan = scan,
-                                address = { addMode = AddMode.Address },
+                                address = { addMode = AddMode.Code },
                                 connections = { route = SETTINGS; settingsFocus = "connections" },
                                 refresh = vm::retryConnection,
                                 cancelPending = { d -> run(d, Actions.CANCEL) },
@@ -440,6 +469,8 @@ private fun OrbitRoot(vm: MainViewModel) {
                                 agents = { route = AGENTS },
                                 agent = { route = AGENTS + it },
                                 note = { route = HOME_NOTE + it },
+                                meetings = { route = MEETINGS },
+                                turnOff = { askOff = true },
                             ),
                             radial, btBanner, homeMemory,
                         )
@@ -464,8 +495,11 @@ private fun OrbitRoot(vm: MainViewModel) {
         GuideDialog(news, { guideSince = null }, onPermissions = {
             guideSince = null
             if (s?.onboardingDone == true) { permsFromSettings = false; permsFocus = null; route = PERMISSIONS } else onboardingPerms = true
-        })
+        }, onPractice = if (s?.onboardingDone == true) ({ guideSince = null; practice = true }) else null)
     }
+    // Practice (Practice.kt) from Quick start; a step's fix opens its Settings category.
+    if (askOff) TurnOffDialog(onConfirm = { askOff = false; vm.setOrbitOff(true) }, onDismiss = { askOff = false })
+    if (practice) PracticeDialog(onSettings = { id -> practice = false; route = SETTINGS; settingsFocus = id }) { practice = false }
     if (onboardingPerms) PermissionsDialog(vm) { onboardingPerms = false }
     if (scanning) QrScannerDialog(
         accept = { dev.orbit.shared.PhonePairUri.isPhone(it) || dev.orbit.shared.PairUri.parse(it) != null },
@@ -512,7 +546,7 @@ private fun OrbitRoot(vm: MainViewModel) {
         if (old == null) ConfirmDialog(
             "Pair with ${p.name} (${p.address})?", "Pair",
             onConfirm = { addMode = null; vm.confirmPair(pp) }, onDismiss = vm::cancelPair,
-            text = "Only pair if this is your PC and you just opened “Pair a device” on it. ${p.name} will be able to " +
+            text = "Only pair if this is your PC and you just opened “Add a phone” on it. ${p.name} will be able to " +
                 "send this phone messages, files and requests." + if (p.overLan) " Pairing over your home network (key checked)." else "",
             danger = false, secure = true,
         ) else ConfirmDialog(
@@ -521,7 +555,7 @@ private fun OrbitRoot(vm: MainViewModel) {
             text = "This phone is already paired with ${old.name}. Replacing swaps its saved pairing and key for the ones in this code.\n\n" +
                 "Now: " + pairingLine(old.host, old.links.lanIps, old.links.pin) + "\n" +
                 "New: " + pairingLine(p.host.ifEmpty { old.host }, p.lanIps.ifEmpty { old.links.lanIps }, p.pin ?: old.links.pin) + "\n\n" +
-                "Only continue if you just opened “Pair a device” on that PC.",
+                "Only continue if you just opened “Add a phone” on that PC.",
             secure = true,
         )
     }

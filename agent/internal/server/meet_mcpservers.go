@@ -60,7 +60,7 @@ func claudeMCPParse(b []byte, dir string, same func(a, b string) bool) (defs map
 	defs = map[string]json.RawMessage{}
 	add := func(m map[string]json.RawMessage) {
 		for n, d := range m {
-			if config.ClaudeMCPName(n) && claudecode.ValidServer(n) && n != claudecode.MeetingServer && len(d) > 0 && d[0] == '{' {
+			if config.ClaudeMCPName(n) && claudecode.ValidServer(n) && n != claudecode.MeetingServer && n != claudecode.NotesServer && len(d) > 0 && d[0] == '{' {
 				defs[n] = d
 			}
 		}

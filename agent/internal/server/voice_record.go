@@ -653,11 +653,16 @@ func recSweepIn(base, cur string, keep int, now time.Time) {
 				}
 			}
 		}
+		if !recHasSound(dir) { // what an unfinished Read again read is no use without the sound (voice_catch_keep.go)
+			if _, err := os.Stat(filepath.Join(dir, catchKeptFile)); err == nil {
+				catchKeepDrop(dir)
+			}
+		}
 		if keep < 0 || mark.Start.IsZero() || now.Sub(mark.Start) < time.Duration(keep)*24*time.Hour {
 			continue
 		}
 		gone, shown := 0, recShownShots(dir)
-		for _, name := range []string{recMeFile, recThemFile, recShotsDir} {
+		for _, name := range []string{recMeFile, recThemFile, recShotsDir, catchKeptFile} {
 			p := filepath.Join(dir, name)
 			if name == recShotsDir && len(shown) > 0 {
 				gone += recSweepShots(p, shown)

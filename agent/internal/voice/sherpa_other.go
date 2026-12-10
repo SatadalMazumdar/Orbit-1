@@ -19,6 +19,7 @@ func LoadModel(string, Model, string) (*Engine, error)         { return nil, err
 func (e *Engine) Transcribe(samples []float32) (string, error) { return "", errUnsupported }
 func (e *Engine) NewVAD() (*VAD, error)                        { return nil, errUnsupported }
 func (e *Engine) Close()                                       {}
+func (e *Engine) SideBySide() bool                             { return false }
 
 type VAD struct{}
 

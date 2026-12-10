@@ -220,6 +220,10 @@ class ScreenActivity : FragmentActivity() {
         val id = i.getStringExtra(EXTRA_DEVICE) ?: return refuse(null)
         val touchpad = i.getBooleanExtra(EXTRA_TOUCHPAD, false)
         val repo = OrbitRepository.get(this)
+        // Features: Screen sharing (its own switch) and Remote control (the module) turned off open nothing.
+        if (dev.orbit.shared.OrbitOff.off) return refuse(dev.orbit.shared.OrbitOff.MESSAGE)
+        if (!touchpad && !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.SCREEN)) return refuse("Screen sharing is turned off in Features")
+        if (touchpad && ModuleIds.REMOTE !in repo.modules.value) return refuse("Remote control is turned off in Features")
         fun allowed(): Boolean {
             val device = repo.state.value.device(id)
             return if (touchpad) device == null || DeviceUi.hasCap(device, Caps.REMOTE) || repo.labsScreen.value else repo.labsScreen.value
@@ -820,7 +824,7 @@ private fun ScreenRoot(
  */
 private fun overBluetooth(repo: OrbitRepository, deviceId: String) = repo.transport(deviceId) == Transport.BLUETOOTH
 
-private const val NO_BLUETOOTH = "Screen and trackpad need Tailscale or your home network: Orbit doesn't control a PC over Bluetooth"
+private const val NO_BLUETOOTH = "Screen and trackpad need your home network: Orbit doesn't control a PC over Bluetooth"
 
 private suspend fun connect(repo: OrbitRepository, deviceId: String, name: String): Conn {
     val api = repo.agentClient(deviceId, CONNECT_MS) ?: return Conn.Failed("Not paired with this PC")

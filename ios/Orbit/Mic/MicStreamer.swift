@@ -23,9 +23,12 @@ final class MicStreamer: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var stopped = false
     private var lastLevel = Date.distantPast
+    /// The PC's pinned key when the upload goes over the home network (HOMEFIRST); nil over Tailscale.
+    private var pin: String?
 
     /// Starts the audio session, the capture and the upload. Throws when the microphone can't start.
-    func start(_ req: URLRequest) throws {
+    func start(_ req: URLRequest, pin: String? = nil) throws {
+        self.pin = pin
         let s = AVAudioSession.sharedInstance()
         // voiceChat: the system's echo cancelling and level control, as in a call.
         try s.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .defaultToSpeaker])
@@ -49,6 +52,7 @@ final class MicStreamer: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         o?.open()
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 30
+        if pin != nil { cfg.tlsMinimumSupportedProtocolVersion = .TLSv13 }
         let sess = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
         session = sess
         var r = req
@@ -126,6 +130,12 @@ final class MicStreamer: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     }
 
     // MARK: URLSessionTaskDelegate
+
+    /// Over the home network the handshake finishes only with the PC's pinned key, like every other request.
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        PinCheck.answer(challenge, pin: pin, completionHandler: completionHandler)
+    }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, needNewBodyStream completionHandler: @escaping (InputStream?) -> Void) {
         completionHandler(input)

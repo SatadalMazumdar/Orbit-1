@@ -94,6 +94,12 @@ extension AgentClient {
         let _: ActionResponse = try await send("POST", "/api/vault/move", body: VaultMoveRequest(from: from, to: to), retry: false)
     }
 
+    /// The notes of folder `path` with their properties (a database's rows; any folder works), newest first.
+    func vaultQuery(_ path: String, limit: Int = 1000) async throws -> [VaultRow] {
+        let r: VaultQueryResult = try await send("POST", "/api/vault/query", body: VaultQueryRequest(path: path, limit: limit), retry: true)
+        return r.rows ?? []
+    }
+
     /// `length` bytes of a vault file from `from` on.
     func vaultFileRange(_ path: String, from: Int64, length: Int) async throws -> Data {
         try await raw("GET", "/api/vault/file?download=1&path=\(Self.query(path))",
@@ -111,7 +117,7 @@ extension AgentClient {
 
     /// A request whose body or answer isn't JSON (file bytes), with the same checks and errors as `send`.
     func raw(_ method: String, _ path: String, body: Data? = nil, headers: [String: String] = [:], retry: Bool = false) async throws -> Data {
-        guard tailscaleUp() else { throw APIError(message: Self.tailscaleOffText, kind: .tailscaleOff) }
+        try checkRoute() // the home network needs no Tailscale (HOMEFIRST)
         var req = try request(method, path, body: body)
         if body != nil { req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type") }
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }

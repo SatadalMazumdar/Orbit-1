@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.orbit.app.ui
+
+import dev.orbit.shared.Features
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+// Which rows a Settings page draws (SettingsRows.kt): the index decides the page, and a feature turned off hides its rows.
+class SettingsRowsTest {
+    private val cats = SettingsCats.ALL.map { it.id }
+
+    /** Every title the Settings code can hide: the string literals passed to IndexedRow / settingShown. */
+    private val hiddenTitles: Set<String> by lazy {
+        val call = Regex("""(?:IndexedRow|settingShown)\(((?:"[^"]*"\s*,?\s*)+)""")
+        val lit = Regex("\"([^\"]*)\"")
+        File("src/main/java/dev/orbit/app/ui").listFiles { f -> f.name.endsWith(".kt") && f.name != "SettingsRows.kt" }!!
+            .flatMap { f -> call.findAll(f.readText()).flatMap { m -> lit.findAll(m.groupValues[1]).map { it.groupValues[1] } } }
+            .toSet()
+    }
+
+    private fun page(f: String) = SettingsCats.page(f)
+
+    // The table the report gives: the settings each category and feature page shows (every one; a feature that is off
+    // hides its page's). Change it together with the index.
+    @Test fun settingsPerPage() {
+        val counts = cats.associateWith { c -> SettingsCats.ITEMS.count { it.cat == c } }
+        assertEquals(
+            mapOf(
+                SettingsCats.ORBIT_OFF to 1, SettingsCats.FEATURES to 1,
+                SettingsCats.GENERAL to 7, SettingsCats.LOOK to 3, SettingsCats.LOCK to 2, SettingsCats.PERMS to 1,
+                SettingsCats.PAIR to 3, SettingsCats.PAIRED to 4,
+                SettingsCats.CONN to 3, SettingsCats.ABOUT to 6,
+                page(Features.CALLS) to 3, page(Features.NOTIFICATIONS) to 5, page(Features.REMOTE) to 1,
+                page(Features.SCREEN) to 1, page(Features.CLIPBOARD) to 1, page(Features.SCREENSHOTS) to 3,
+                page(Features.FILES) to 0, page(Features.FIND) to 0, page(Features.MEDIA) to 2,
+                page(Features.ALERTS) to 5, page(Features.FOCUS) to 0, page(Features.SYNC) to 2,
+                page(Features.CALENDAR) to 1, page(Features.NOTES) to 0, page(Features.MEETINGS) to 0, page(Features.AGENTS) to 4,
+                page(Features.OTHER_NOTIFICATIONS) to 4, page(Features.PHONE_MIC) to 1,
+            ),
+            counts,
+        )
+        assertEquals(64, SettingsCats.ITEMS.size)
+    }
+
+    // A title the code hides must be indexed (a typo would always show).
+    @Test fun everyHiddenTitleIsIndexed() {
+        assertTrue(hiddenTitles.size >= HIDDEN_MIN)
+        val indexed = SettingsCats.ITEMS.flatMap { listOf(it.label, it.target) }.toSet()
+        hiddenTitles.forEach { assertTrue("“$it” is hidden by title but not in SettingsCats.ITEMS", it in indexed) }
+    }
+
+    // Search finds every setting, on the page it lives on.
+    @Test fun searchFindsEverySetting() {
+        val otp = SettingsCats.search("one-time").single()
+        assertEquals(page(Features.NOTIFICATIONS), otp.first.id)
+        assertEquals("Forward one-time codes", otp.second.single().label)
+        assertEquals("Theme", SettingsCats.search("dark").single().second.single().label)
+        assertEquals(listOf(SettingsCats.CONN), SettingsCats.search("tailscale").map { it.first.id })
+    }
+
+    // Jumps: a result, a palette entry or an old route opens the page its setting is on.
+    @Test fun routesLandOnTheirSetting() {
+        assertEquals(page(Features.CALENDAR), SettingsCats.catOf(SettingsCats.CALENDAR))
+        // Every palette entry that opens Settings at a category still resolves to one, a feature's own titled as its page.
+        val handledElsewhere = setOf("quick", "permissions", "pair", "add")
+        SettingsEntries.filter { it.id !in handledElsewhere }.forEach { e ->
+            val to = SettingsCats.catOf(e.id)
+            assertNotNull(e.id, to)
+            if (SettingsCats.isPage(e.id)) assertEquals(e.id, SettingsCats.cat(e.id)!!.label, e.title)
+        }
+        assertEquals(SettingsCats.CONN, SettingsCats.catOf("connections"))
+        // Practice's fix buttons open where the fix is now.
+        assertEquals(page(Features.NOTIFICATIONS), fixCategory(dev.orbit.shared.Practice.Block.ACCESS))
+        dev.orbit.shared.Practice.Block.entries.mapNotNull { fixCategory(it) }.forEach { assertNotNull(it, SettingsCats.cat(it)) }
+    }
+
+    // FEATPAGES: a setting is drawn on its index item's page (its feature's, or its category's) and nowhere else. A
+    // block (SettingsBlocks.kt) draws its ids, except a row hidden by a title the index puts on another page.
+    @Test fun everySettingIsDrawnOnItsOwnPageOnly() {
+        fun drawnOn(item: dev.orbit.shared.SettingsSearch.Item): Set<String> {
+            val hidingTitle = listOfNotNull(item.label, item.anchor).firstOrNull { it in hiddenTitles }
+            val out = SettingsBlocks.ALL.filter { (cat, blocks) ->
+                blocks.any { item.id in it.ids } && (hidingTitle == null || !SettingsCats.elsewhere(cat, hidingTitle))
+            }.keys.toMutableSet()
+            if (SettingsCats.isSwitch(item)) out += page(item.feature!!) // its page's switch
+            if (item.cat in SettingsCats.TOP || item.cat == SettingsCats.PERMS) out += item.cat // the list; its own screen
+            return out
+        }
+        SettingsCats.ITEMS.forEach { i -> assertEquals("${i.id}: drawn on ${drawnOn(i)}, the index says ${i.cat}", setOf(i.cat), drawnOn(i)) }
+        // Each block names only settings that exist, and each page and category has its blocks.
+        val ids = SettingsCats.ITEMS.map { it.id }.toSet()
+        Block.entries.forEach { b -> b.ids.forEach { assertTrue("${b.name}: $it", it in ids) } }
+        SettingsBlocks.ALL.keys.forEach { assertNotNull(it, SettingsCats.cat(it)) }
+    }
+
+    // A setting that names a feature is on that feature's page; the index alone decides.
+    @Test fun theIndexDecidesThePage() {
+        SettingsCats.ITEMS.forEach { i ->
+            if (i.feature != null) assertEquals(i.id, page(i.feature!!), i.cat)
+            else assertFalse(i.id, SettingsCats.isPage(i.cat))
+        }
+        // The sections all of whose rows moved are gone; the rest stay with what's left.
+        SettingsCats.GONE.forEach { assertEquals(it, null, SettingsCats.cat(it)) }
+        // Follow-up: Location went to Battery and left-behind's page, "Use this phone from your PC" to Connections.
+        assertEquals(listOf("use-from-pc", "home-network", "tailscale"), SettingsCats.ITEMS.filter { it.cat == SettingsCats.CONN }.map { it.id })
+        assertEquals(page(Features.ALERTS), SettingsCats.ITEMS.single { it.id == "location" }.cat)
+    }
+
+    // Features: every setting of a feature hides when it is off, through the same titles (or its whole category goes).
+    @Test fun everyFeatureSettingCanHide() {
+        SettingsCats.ITEMS.filter { it.feature != null }.forEach { item ->
+            val byRow = listOfNotNull(item.label, item.anchor).any { it in hiddenTitles }
+            val byCat = !SettingsCats.catShown(item.cat, setOf(item.feature!!))
+            assertTrue("“${item.label}” (${item.feature}) has no IndexedRow / settingShown and its category stays", byRow || byCat)
+        }
+    }
+
+    // With every feature on, every category and page shows and no row hides.
+    @Test fun nothingOffChangesNothing() {
+        SettingsCats.ALL.forEach { assertTrue(it.id, SettingsCats.catShown(it.id)) }
+        SettingsCats.ITEMS.forEach { assertFalse(it.label, SettingsCats.featureOff(it.cat, it.label, emptySet())) }
+    }
+
+    private companion object {
+        /** The titles the code hides by today (feature rows and shared blocks); fewer means a hiding call was lost. */
+        const val HIDDEN_MIN = 25
+    }
+}

@@ -107,7 +107,7 @@ object DeviceSync {
      * cause and that still plays [SyncMsgs.PLAY_CONFIRM_MS] later is broadcast as `media_sync` while the flag is on.
      */
     fun onLocalMedia(context: Context, prev: PlaySnap?, cur: PlaySnap?) {
-        if (!PlayStarts.isStart(prev, cur)) return
+        if (dev.orbit.shared.OrbitOff.off || !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.MEDIA) || !PlayStarts.isStart(prev, cur)) return
         val now = System.currentTimeMillis()
         lastLocalStart = now
         if (echo.active(MEDIA, now)) return
@@ -138,6 +138,7 @@ object DeviceSync {
     // --- Do Not Disturb, sending side ---
 
     private fun onDndChanged(app: Context) {
+        if (dev.orbit.shared.OrbitOff.off || !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.SYNC)) return // Turn Orbit off, Sync off: nothing is sent (on again: the next report says it)
         val on = PhoneControls.dnd(app) ?: return
         val prev = lastDnd
         lastDnd = on

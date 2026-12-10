@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Shared mouse and keyboard, live (SHARE-CONTRACT 2): GET /api/sharemouse when its page opens, when the window gets
+// focus and on the agent's "sharemouse" event (no body: the page refetches); PUT for each change. A refetch that comes
+// while a device is being dragged waits until it's dropped, so the drawing doesn't jump under the pointer. On a 400
+// (a spot the agent refuses: the page never sends one, but the screens may have changed meanwhile) it reloads and
+// says the agent's sentence. The arithmetic is lib/sharemouse.ts.
+import { api } from './api';
+import { normShare, placesOf, type Share, type ShareDevice } from './sharemouse';
+import { toast } from './ui.svelte';
+
+export const sm = $state({
+  share: null as Share | null,
+  err: '', // the first load failed
+  tick: 0, // bumped by the "sharemouse" event
+  dragging: false, // a device is being dragged: refetches wait
+});
+let waiting = false, seq = 0, saveT = 0, unsaved = false; // unsaved: the arrow keys' places wait to be saved
+
+export function onShareEvent() { sm.tick++; }
+
+export async function loadShare() {
+  if (sm.dragging) { waiting = true; return; }
+  const n = ++seq;
+  try {
+    const r = normShare(await api('/api/sharemouse'));
+    if (n === seq && !sm.dragging) { sm.share = r; sm.err = ''; }
+  } catch (e) {
+    if (n === seq && !sm.share) sm.err = (e as Error).message;
+  }
+}
+
+// dragDone: the drag is over; a refetch that waited runs now.
+export function dragDone() {
+  sm.dragging = false;
+  if (waiting) { waiting = false; loadShare(); }
+}
+
+async function put(body: Record<string, unknown>) {
+  clearTimeout(saveT);
+  if (unsaved && sm.share && !body.places) body = { ...body, places: placesOf(sm.share.devices) };
+  unsaved = false;
+  const n = ++seq;
+  try {
+    const r = normShare(await api('/api/sharemouse', { method: 'PUT', body }));
+    if (n === seq && !sm.dragging) sm.share = r;
+    return true;
+  } catch (e) {
+    toast((e as Error).message, { error: true });
+    if (n === seq) { seq++; await loadShare(); }
+    return false;
+  }
+}
+
+// setDevices: a device placed, moved or taken off: drawn at once, saved now (a drop, Place, Remove, the Side choice)
+// or after the arrow keys rest for a moment (later).
+export function setDevices(devs: ShareDevice[], later = false) {
+  if (!sm.share) return;
+  sm.share = { ...sm.share, devices: devs };
+  clearTimeout(saveT);
+  if (later) { unsaved = true; saveT = window.setTimeout(() => put({ places: placesOf(sm.share!.devices) }), 600); return; }
+  put({ places: placesOf(devs) });
+}
+
+// fixNeed: "Open settings" for one need (SHAREX-CONTRACT 3): the agent opens the system page; the page refetches on
+// focus when the person comes back, so a need that was allowed goes then.
+export async function fixNeed(id: string) {
+  try {
+    const r = normShare(await api('/api/sharemouse/fix', { method: 'POST', body: { id } }));
+    if (!sm.dragging) sm.share = r;
+  } catch (e) {
+    toast((e as Error).message, { error: true });
+    loadShare();
+  }
+}
+
+// setOption: "clipboard" or "accept".
+export function setOption(k: 'clipboard' | 'accept', v: boolean) {
+  if (!sm.share) return;
+  sm.share = { ...sm.share, [k]: v };
+  put({ [k]: v });
+}

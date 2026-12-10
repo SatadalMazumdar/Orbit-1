@@ -152,6 +152,7 @@ type Backlog struct {
 	list    []Stretch
 	n       int // samples waiting
 	Dropped int // stretches dropped in all
+	DropN   int // their samples
 	Keep    bool
 	Skipped []Place // the places of the stretches dropped, oldest first (with Keep)
 }
@@ -172,6 +173,7 @@ func (b *Backlog) Push(s Stretch) {
 			b.Skipped = append(b.Skipped, Place{Who: b.list[0].Who, From: b.list[0].From, To: b.list[0].To})
 		}
 		b.n -= len(b.list[0].Samples)
+		b.DropN += len(b.list[0].Samples)
 		b.list = b.list[1:]
 		b.Dropped++
 	}

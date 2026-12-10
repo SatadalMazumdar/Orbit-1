@@ -6,7 +6,7 @@
 import { api, enc, post, type ApiError } from './api';
 import { sendDrop, sendFileList } from './transfers.svelte'; // PROTOCOL 43
 import { hexId, own, playingList } from './core';
-import { DELAYABLE, UNDOABLE, UNDO_DELAY, actLabel, isSelf, nameOf, telephony } from './devices';
+import { DELAYABLE, UNDOABLE, UNDO_DELAY, actLabel, isSelf, nameOf, pickPhone, ringPhones, telephony } from './devices';
 import { applyEvent, emptyLive, mergeAction, modulesOf, normCalls, normNotifs, pruneActions, ringState, type TrackedAction } from './events';
 import { K, load, pref, save, setPref } from './prefs';
 import { host, session } from './session.svelte';
@@ -15,6 +15,8 @@ import { onLeftBehindEvent } from './leftbehind.svelte'; // PROTOCOL 32
 import { onLeaveEvent } from './leave.svelte'; // leave prep
 import { onPrivacyEvent } from './privacy.svelte'; // Privacy mode and Pause Orbit
 import { onVaultEvent } from './notes.svelte'; // Orbit Notes (docs/NOTES.md 3)
+import { onShareEvent } from './sharemouse.svelte'; // Shared mouse and keyboard (SHARE-CONTRACT 2)
+import { onPhoneControlEvent } from './phonecontrol.svelte'; // how this PC controls each phone (CTRL-CONTRACT 3)
 import { loadExtensions, onExtensionsEvent } from './extensions.svelte'; // docs/EXTENSIONS.md 6
 import { loadAgentLink, onAgentEvent, onAgentLinkEvent, onSessionsEvent } from './agentmsg.svelte'; // agent messages (docs/NOTES.md 6), the agents' connection (PROTOCOL 40), live sessions (PROTOCOL 42)
 import type { Call, Device, Media, Scene } from './types';
@@ -29,7 +31,16 @@ export const extra = $state({
   over: {} as Record<string, { patch: Partial<Device>; until: number; base?: string }>, // optimistic device fields
   endedCall: null as (Call & { endedAt: number }) | null,
   tick: Date.now(), // 1 s clock while something time-based is on screen
+  acks: {} as Record<string, Partial<Record<AckOf, number>>>, // device id → what it confirmed → when it arrived here (ms)
 });
+// A phone confirms it rang, or got the clipboard (the "ack" event, PROTOCOL 10): the practice drill checks with it.
+// Older phones never send one; the drill asks the person then.
+export type AckOf = 'ring' | 'clipboard';
+function onAck(data: unknown) {
+  const a = data as { device?: unknown; of?: unknown } | null;
+  if (typeof a?.device !== 'string' || !a.device || (a.of !== 'ring' && a.of !== 'clipboard')) return;
+  extra.acks[a.device] = { ...extra.acks[a.device], [a.of]: Date.now() };
+}
 
 const BACKOFF = [1, 2, 5, 10];
 const POLL_MS = 10000;
@@ -62,10 +73,13 @@ function override(id: string, patch: Partial<Device>, ms = 8000, base?: string) 
 // ---- stream ----
 function handle(type: string, ev: MessageEvent) {
   if (type === 'vault') return onVaultEvent(type); // Orbit Notes (docs/NOTES.md 3): no body, views refetch
+  if (type === 'sharemouse') return onShareEvent(); // Shared mouse and keyboard: no body, its page refetches
+  if (type === 'phonecontrol') return onPhoneControlEvent(); // how this PC controls each phone: no body, its views refetch
   let data: unknown;
   try { data = JSON.parse(ev.data); } catch { if (type === 'agentmsg') onAgentEvent(null); return; }
   if (type === 'agentmsg') return onAgentEvent(data); // docs/NOTES.md 6: one message, or none after bulk changes
   if (type === 'agentsessions') return onSessionsEvent(data); // PROTOCOL 42: the live agent sessions
+  if (type === 'ack') return onAck(data); // a phone rang, or got the clipboard
   const r = applyEvent(live, type, data);
   onTimeEvent(type, data); // --- timers/focus/calendar (PROTOCOL 25) ---
   onLeftBehindEvent(type, data); // PROTOCOL 32
@@ -90,7 +104,7 @@ function open() {
     stopPolls();
     handle('hello', e as MessageEvent);
   });
-  for (const t of ['devices', 'action', 'call', 'calls', 'notify', 'config', 'timers', 'focus', 'calendar', 'left_behind', 'agentlink', 'extensions', 'vault', 'agentmsg', 'agentsessions', 'privacy']) s.addEventListener(t, (e) => handle(t, e as MessageEvent));
+  for (const t of ['devices', 'action', 'call', 'calls', 'notify', 'config', 'timers', 'focus', 'calendar', 'left_behind', 'agentlink', 'extensions', 'vault', 'agentmsg', 'agentsessions', 'privacy', 'ack', 'sharemouse', 'phonecontrol']) s.addEventListener(t, (e) => handle(t, e as MessageEvent));
   s.onerror = () => {
     if (es !== s) return;
     s.close();
@@ -295,9 +309,10 @@ function postMsg(to: string, type: string, body: unknown) {
   const msg = { id: hexId(16), type, from: selfId(), to, time: new Date(now()).toISOString().replace(/\.\d+Z$/, 'Z'), body };
   return post('/api/msg', msg);
 }
+// sendClip sends this PC's clipboard to d; false when it couldn't (the toast says why).
 export async function sendClip(d: Device) {
-  try { await post('/api/clipboard', { to: d.id }); toast(`Clipboard sent to ${nameOf(d)}`); }
-  catch (e) { toast((e as Error).message, { error: true }); }
+  try { await post('/api/clipboard', { to: d.id }); toast(`Clipboard sent to ${nameOf(d)}`); return true; }
+  catch (e) { toast((e as Error).message, { error: true }); return false; }
 }
 // --- PC screenshots (PROTOCOL 31.2/31.3) ---
 // takeShot grabs another PC's screen into this PC's screenshots folder; the island shows it with Open / Show / Copy.
@@ -367,8 +382,7 @@ export function lockAll() {
   toast(`Locking ${pcs.length} PC${pcs.length > 1 ? 's' : ''}`);
 }
 export function findPhone() {
-  const ph = devices().filter((d) => d.kind === 'phone' && !d.parentId && (d.actions || []).includes('ring'));
-  const p = ph.find((d) => d.id === pref('phone', '')) || ph.find((d) => d.online) || ph[0];
+  const p = pickPhone(ringPhones(devices()), pref('phone', ''));
   if (!p) { toast('Pair a phone first', { error: true }); return; }
   run(p, own(extra.ringing, p.id) ? 'ring_stop' : 'ring', {}, { toast: true });
 }

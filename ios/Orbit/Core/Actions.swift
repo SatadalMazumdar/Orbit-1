@@ -64,6 +64,7 @@ enum Actions {
         } else {
             hide.formUnion(["mute_on", "mute_off"])
         }
-        return sorted(list.filter { !hide.contains($0) })
+        // Features: an action of a feature turned off (Ring, Play/Pause…) isn't offered.
+        return sorted(list.filter { !hide.contains($0) && (Features.of(action: $0).map(Features.isOn) ?? true) })
     }
 }

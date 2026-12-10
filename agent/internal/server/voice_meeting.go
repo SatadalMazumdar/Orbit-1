@@ -157,7 +157,9 @@ func (v *voiceState) meetBeginRec(call string, record bool) error {
 	case !meetSupported():
 		return errMeetWindows
 	case v.s.paused():
-		return errors.New("Orbit is paused")
+		return errors.New(v.s.pausedWord())
+	case !v.s.featureOn("meetings"): // turned off here (PROTOCOL 48.5)
+		return errors.New("Meetings are turned off in Settings → Features")
 	case !c.Voice.Enabled:
 		return errors.New("Turn on voice commands first")
 	case v.voiceHeld(): // the microphone was let go (voice_pause.go)
@@ -257,6 +259,7 @@ func (v *voiceState) meetStop(why string) bool {
 		r.mu.Unlock()
 		left = v.recFinish(r, r.pos(), lines)
 	}
+	meetCount(r, left)
 	if r.heavy != nil {
 		v.meetSpeechClose(r)
 	}
@@ -500,9 +503,10 @@ func (q *meetSound) take(n int) ([]float32, bool) {
 // work reads the stretches in order with the meeting's model into the transcript.
 func (r *meetRun) work(ctx context.Context) {
 	defer r.done.Done()
-	read := r.eng.Transcribe
+	read := speechCounted(r.eng, config.SpeechLight, useMeeting).Transcribe
 	if r.heavy != nil { // the listener's commands go first (voice_heavy.go)
-		read = func(s []float32) (string, error) { return r.v.heavyRead(ctx, r.heavy, s, false) }
+		h := speechCounted(r.heavy, r.model, useMeeting)
+		read = func(s []float32) (string, error) { return r.v.heavyRead(ctx, h, s, false) }
 	}
 	for {
 		select {
@@ -592,6 +596,9 @@ type meetView struct {
 	Lines     int        `json:"lines"`
 	Dropped   int        `json:"dropped"` // stretches dropped because reading fell behind (read after it when recorded)
 	Catch     bool       `json:"catch"`   // what the reader skips in a recorded meeting is read after it (voice_catchup.go)
+	// stretches read side by side after meetings: the setting (0: decide), and what deciding gives on this PC
+	Readers     int `json:"readers"`
+	ReadersAuto int `json:"readersAuto"`
 	// paused from the island (voice_pause.go), and since when
 	Paused   bool       `json:"paused"`
 	PausedAt *time.Time `json:"pausedSince,omitempty"`
@@ -620,7 +627,8 @@ func (v *voiceState) meetView() meetView {
 	c := v.s.cfg.Get().Voice.Meeting
 	mv := meetView{Supported: meetSupported(), Auto: c.AutoOn(), Hotkey: c.HotkeyOn(), HotkeyKey: v.s.launcherKeyName(),
 		Record: c.Record, Ask: c.AskOn(), Consent: c.Consent, ConsentDef: config.DefaultMeetConsent, KeepDays: c.Keep(),
-		Instructions: c.Instructions, Folder: recDataDir(), AutoMode: c.AutoMode(), Shots: c.ShotsMode(), Catch: c.CatchOn()}
+		Instructions: c.Instructions, Folder: recDataDir(), AutoMode: c.AutoMode(), Shots: c.ShotsMode(), Catch: c.CatchOn(),
+		Readers: c.Readers, ReadersAuto: catchSlotsAuto()}
 	if d := v.notesDir(); d != "" {
 		mv.Folder = filepath.Join(d, recMeetings)
 	}

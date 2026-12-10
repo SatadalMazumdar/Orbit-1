@@ -142,7 +142,7 @@ class PhoneLink private constructor(private val app: Context) {
         var last: ApiResult<T> = ApiResult.Err(0, "No address for ${p.name}", true)
         for ((t, host) in ordered) {
             val net = (if (t == Transport.TAILSCALE) tailnet() else lanNet()) ?: run {
-                last = ApiResult.Err(0, if (t == Transport.TAILSCALE) "Tailscale is off on this phone" else "Not on Wi-Fi", true)
+                last = ApiResult.Err(0, if (t == Transport.TAILSCALE) dev.orbit.shared.Away.NOT_HOME else "Not on Wi-Fi", true)
                 null
             } ?: continue
             val r = client(p, t, host, token, timeoutMs, net).block()
@@ -418,7 +418,7 @@ class PhoneLink private constructor(private val app: Context) {
             is ApiResult.Err -> return ActionOutcome(false, when {
                 r.code == 401 -> "${info.name} refused the code (expired or already used) — show a new one"
                 r.unreachable && steps.none { (t, _) -> (if (t == Transport.TAILSCALE) tailnet() else lanNet()) != null } ->
-                    "Turn on Tailscale or join the same Wi-Fi as ${info.name}"
+                    "Join the same Wi-Fi as ${info.name}"
                 else -> "Can't reach ${info.name}: ${r.message}"
             })
         }

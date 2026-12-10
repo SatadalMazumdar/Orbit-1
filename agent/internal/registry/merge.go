@@ -86,8 +86,9 @@ func build(in input) []model.Device {
 	add(d)
 	hosts = append(hosts, host{d.ID, true, in.now, in.self.Accessories, slices.Contains(d.Actions, model.ActRing), true})
 
-	// agents; if one id shows up under two addresses a reachable copy wins, over Tailscale before the home network
-	// (PROTOCOL 20), else the most recently reachable one
+	// agents; if one id shows up under two addresses a reachable copy wins, over the home network before Tailscale
+	// (home first, PROTOCOL 20.9: the home copy is pinned and on a confirmed network), else the most recently
+	// reachable one
 	agents := slices.Clone(in.agents)
 	reach := func(a agent) bool { return a.online && !a.unpaired }
 	sort.SliceStable(agents, func(i, j int) bool {
@@ -95,7 +96,7 @@ func build(in input) []model.Device {
 			return ri
 		}
 		if agents[i].lan != agents[j].lan {
-			return !agents[i].lan
+			return agents[i].lan
 		}
 		return agents[i].lastOK.After(agents[j].lastOK)
 	})
@@ -111,6 +112,9 @@ func build(in input) []model.Device {
 			continue
 		}
 		d.Source, d.Agent, d.Online, d.Host, d.Port = "agent", true, a.online, a.host, a.port
+		if a.off && !a.online && !a.unpaired { // it answered that Orbit is off there (PROTOCOL 11.1)
+			d.Off, d.Battery, d.Actions = true, nil, offActions(d.Actions)
+		}
 		d.LastSeen, d.UpdatedAt = latest(a.lastOK, seen(p)), a.lastOK
 		if a.lastOK.IsZero() {
 			d.UpdatedAt = in.tsAt
@@ -165,6 +169,10 @@ func build(in input) []model.Device {
 			d.Online = in.now.Sub(sr.Received) < reportFresh
 		}
 		d.LastSeen = latest(sr.Received.UTC(), seen(p))
+		if rep.Off { // Orbit turned off on the phone (PROTOCOL 11.1): offline until a report without "off", nothing to ring
+			d.Online, d.Off, d.Battery, d.Actions = false, true, nil, []string{}
+		}
+		d.Control = cleanControl(rep.Control, rep.Off)
 		if d.Online && in.now.Sub(sr.Received) < reportFresh {
 			d.Media = rep.Media // phones report media on change (PROTOCOL 22.1)
 			d.DNDState = cleanDND(rep.DNDState)
@@ -540,4 +548,25 @@ func cleanDND(d model.DNDState) model.DNDState {
 // Funnel is on for any device of the tailnet, can't be removed, and aren't the owner's devices.
 func funnelRelay(p tailscale.Node) bool {
 	return p.HostName == "funnel-ingress-node" || slices.Contains(p.Tags, "tag:ingress")
+}
+
+// offActions: what a PC where Orbit is off can still be asked: only waking it (a magic packet needs no Orbit).
+func offActions(acts []string) []string {
+	if slices.Contains(acts, model.ActWake) {
+		return []string{model.ActWake}
+	}
+	return []string{}
+}
+
+// cleanControl is what a phone's report says about "Control from your PC" (PROTOCOL 52.1): nil for an older app;
+// never on while Orbit is turned off there; keys "full" or else "text".
+func cleanControl(c *model.Control, off bool) *model.Control {
+	if c == nil || c.V < 1 {
+		return nil
+	}
+	out := model.Control{V: 1, On: c.On && !off, Keys: model.ControlKeysText}
+	if c.Keys == model.ControlKeysFull {
+		out.Keys = model.ControlKeysFull
+	}
+	return &out
 }

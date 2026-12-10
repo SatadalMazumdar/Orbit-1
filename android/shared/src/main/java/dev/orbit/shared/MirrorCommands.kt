@@ -12,8 +12,23 @@ object MirrorCommands {
     /** Decoded text longer than this is refused (the agent caps `{"t":"text"}` at 4 KB). */
     const val MAX_TEXT = 4096
 
-    /** Lines longer than this are refused before parsing. */
-    const val MAX_LINE = 64 * 1024
+    /**
+     * Lines longer than this are refused before parsing. Room for `clip set` with [MAX_CLIP] characters each written
+     * as a `\uXXXX` escape (6 × 16384 = 98304).
+     */
+    const val MAX_LINE = 128 * 1024
+
+    /** `clip get` / `clip set` carry at most this many characters (Unicode code points). */
+    const val MAX_CLIP = 16384
+
+    /**
+     * Highest key code `keydown` / `keyup` accept when the caller doesn't say ([parse]'s `maxKeyCode`): the injector
+     * passes `KeyEvent.getMaxKeyCode()` of the phone it runs on; this is only a ceiling for anything else.
+     */
+    const val KEY_CODE_CEILING = 1000
+
+    /** The mouse buttons `pointer` carries: 1 = left, 2 = right, 4 = middle (MotionEvent.BUTTON_PRIMARY …). */
+    const val BUTTONS_MASK = 7
 
     sealed interface Command
     enum class TouchAction { DOWN, MOVE, UP }
@@ -43,6 +58,19 @@ object MirrorCommands {
      * density). No answer; the capture's info packets show what it does.
      */
     data class Capture(val line: String) : Command
+    /** What this injector can do: answered with [CAPS]. */
+    data object Caps : Command
+    /**
+     * Shared mouse: the mouse is at ([x], [y]) (0..1 of the screen as it is turned now) with [buttons] held (bits of
+     * [BUTTONS_MASK]). The injector works out hover, press, drag and release from the previous line.
+     */
+    data class Pointer(val x: Float, val y: Float, val buttons: Int) : Command
+    /** Shared keyboard: Android key [code] went down ([down]) or up. */
+    data class KeyChange(val code: Int, val down: Boolean) : Command
+    /** The phone's clipboard text: answered with [clipReply]. */
+    data object ClipGet : Command
+    /** Put [text] on the phone's clipboard: answered with [CLIP_OK] or `error …`. */
+    data class ClipSet(val text: String) : Command
     /** Empty line: ignored. */
     data object Blank : Command
     data class Bad(val message: String) : Command
@@ -67,7 +95,8 @@ object MirrorCommands {
         "notifications" to KeyEvent.KEYCODE_NOTIFICATION,
     )
 
-    fun parse(line: String): Command {
+    /** One line of stdin; `keydown` / `keyup` take key codes 1 … [maxKeyCode]. */
+    fun parse(line: String, maxKeyCode: Int = KEY_CODE_CEILING): Command {
         if (line.length > MAX_LINE) return Bad("line too long")
         val trimmed = line.trim()
         if (trimmed.isEmpty()) return Blank
@@ -99,11 +128,34 @@ object MirrorCommands {
                 val s = decodeJsonString(rest) ?: return Bad("bad text: expected a JSON string")
                 if (s.length > MAX_TEXT) Bad("text too long") else Text(s)
             }
-            "rotate", "ping", "size", "apps" -> if (args.isNotEmpty()) Bad("usage: $verb") else when (verb) {
+            "rotate", "ping", "size", "apps", "caps" -> if (args.isNotEmpty()) Bad("usage: $verb") else when (verb) {
                 "rotate" -> Rotate
                 "ping" -> Ping
                 "apps" -> Apps
+                "caps" -> Caps
                 else -> Size
+            }
+            "pointer" -> {
+                if (args.size != 3) return Bad("usage: pointer X Y B")
+                val x = unit(args[0]) ?: return Bad("bad coordinate: ${args[0].clip()}")
+                val y = unit(args[1]) ?: return Bad("bad coordinate: ${args[1].clip()}")
+                val b = args[2].toIntOrNull()?.takeIf { it in 0..BUTTONS_MASK } ?: return Bad("bad buttons: ${args[2].clip()} (0–7)")
+                Pointer(x, y, b)
+            }
+            "keydown", "keyup" -> {
+                if (args.size != 1) return Bad("usage: $verb N")
+                val code = args[0].toIntOrNull()?.takeIf { it in 1..maxKeyCode.coerceIn(1, KEY_CODE_CEILING) }
+                    ?: return Bad("bad key code: ${args[0].clip()}")
+                KeyChange(code, verb == "keydown")
+            }
+            "clip" -> when {
+                args.size == 1 && args[0] == "get" -> ClipGet
+                args.isNotEmpty() && args[0] == "set" -> {
+                    val json = rest.substring(3).trimStart()
+                    val s = decodeJsonString(json) ?: return Bad("usage: clip set <JSON string>")
+                    if (s.codePointCount(0, s.length) > MAX_CLIP) Bad("clip too long (at most $MAX_CLIP characters)") else ClipSet(s)
+                }
+                else -> Bad("usage: clip get | clip set <JSON string>")
             }
             "launch", "icon" -> {
                 if (args.size != 1) return Bad("usage: $verb PACKAGE")
@@ -245,6 +297,15 @@ object MirrorCommands {
     const val READY = "ready"
     const val PONG = "pong"
 
+    /** The answer to `caps`: what this injector can do, words separated by spaces. */
+    const val CAPS = "caps pointer keys clip"
+
+    const val CLIP_OK = "clip ok"
+
+    /** `clip <JSON string>`; `clip -` when there's no text or it is longer than [MAX_CLIP] characters. */
+    fun clipReply(text: String?): String =
+        if (text == null || text.codePointCount(0, text.length) > MAX_CLIP) "clip -" else "clip " + encodeJsonString(text)
+
     fun size(width: Int, height: Int, rotation: Int): String = "size $width $height $rotation"
 
     /** Whether the phone's screen shows anything (off and the always-on display = off). */
@@ -270,8 +331,12 @@ object MirrorCommands {
     /** [s] as a JSON string literal on one line (control characters escaped, everything else as it is). */
     fun encodeJsonString(s: String): String {
         val out = StringBuilder(s.length + 2).append('"')
-        for (ch in s) {
+        for ((i, ch) in s.withIndex()) {
             when {
+                // a surrogate without its other half can't be written as UTF-8: escaped, so it isn't lost as '?'
+                ch.isHighSurrogate() && (i + 1 >= s.length || !s[i + 1].isLowSurrogate()) ||
+                    ch.isLowSurrogate() && (i == 0 || !s[i - 1].isHighSurrogate()) ->
+                    out.append("\\u").append(Integer.toHexString(ch.code).padStart(4, '0'))
                 ch == '"' -> out.append("\\\"")
                 ch == '\\' -> out.append("\\\\")
                 ch == '\n' -> out.append("\\n")

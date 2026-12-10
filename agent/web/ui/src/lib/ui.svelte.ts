@@ -12,6 +12,7 @@ export type Sheet = '' | 'settings' | 'shortcuts' | 'player' | 'onboarding' | 's
   | 'camera' // a phone's camera (PROTOCOL 29), arg = device id
   | 'photos' // a phone's photos (PROTOCOL 45), arg = device id
   | 'notes' // Orbit Notes (docs/NOTES.md), arg = a vault path to open
+  | 'meetings' // the Meetings page (PROTOCOL 49.9), arg = a meeting's id or a vault path of one
   | 'appwin' // a phone app's viewer in the Orbit window (no native app window here), arg = screen/appwin.ts appWinArg
   | 'phoneapps' // a phone's apps, each opened in a window of its own (the device page's Phone apps), arg = device id
   | 'claude'; // the Ask Claude chat (PROTOCOL 49.14)
@@ -24,6 +25,7 @@ export const ui = $state({
   paletteInit: '',
   notifs: false,
   wide: false, // ≥ 820 px: two columns
+  drill: false, // the practice drill's card (components/Drill.svelte)
 });
 
 export const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -119,6 +121,11 @@ export function setOnboarded(tell = true) {
   if (tell) api('/api/config', { method: 'PUT', body: { onboarded: true } }).catch(() => {});
 }
 export function hidePill() { guide.pillOff = true; save(KG.pillOff, 1); }
+// openDrill: the practice drill, a card over Home that stays while the person uses Orbit (Quick start → Learn Orbit,
+// Settings → About). A sheet in the way closes first, so the steps happen where people use them.
+export function openDrill() {
+  if (ui.sheet) closeSheet().then(() => { ui.drill = true; }); else ui.drill = true;
+}
 // openPalette: the search-and-run palette, over Home (a sheet in the way closes first)
 export function openPalette(init = '') {
   const show = () => { ui.paletteInit = init; ui.palette = true; };

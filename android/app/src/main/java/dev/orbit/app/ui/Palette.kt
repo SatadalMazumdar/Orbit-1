@@ -55,19 +55,29 @@ import dev.orbit.shared.Suggestion
 
 /** Palette targets: settings sections and settings-like actions ("pair", "add"). */
 val SettingsEntries: List<SettingEntry> = listOf(
+    SettingEntry("features", "Features", listOf("features", "turn on", "turn off", "switches")),
     SettingEntry("quick", "Shortcuts", listOf("pin", "quick", "favourites", "scenes")),
     SettingEntry("permissions", "Permissions", listOf("allow", "grant", "access", "location", "microphone", "camera", "sms", "notification access", "battery")),
     SettingEntry("phone", "General", listOf("this phone", "name", "report", "wifi name", "background", "battery", "widget")),
     SettingEntry("pcs", "Paired devices", listOf("unpair", "computers", "phones", "trust", "hidden")),
-    SettingEntry("modules", "Calls & notifications", listOf("modules", "calls", "sms", "notifications", "remote", "trackpad", "keyboard")),
-    SettingEntry("sync", "Sync & automation", listOf("media", "do not disturb", "dnd", "home wi-fi", "smart triggers")),
-    SettingEntry("clips", "Clipboard & screenshots", listOf("clipboard", "copy", "paste", "screenshots", "mic", "camera")),
-    SettingEntry("alerts", "Battery & left-behind alerts", listOf("low battery", "fully charged", "left behind", "earbuds", "location")),
-    SettingEntry("calendar", "Calendar", listOf("meetings", "events")),
-    SettingEntry("agent-calls", "AI agent calls", listOf("ai", "agents", "full screen", "priority")),
-    SettingEntry("connections", "Connections", listOf("tailscale", "home network", "lan")),
+    // Each feature's page (Settings → Features → its row): what used to be Calls & notifications, Sync & automation,
+    // Clipboard & screenshots, Battery & left-behind alerts, Calendar and AI agent calls.
+    SettingEntry("feature:calls", "Calls and texts", listOf("calls", "sms", "texts", "pause on call")),
+    SettingEntry("feature:notifications", "Phone notifications", listOf("notifications", "one-time codes", "replies", "excluded apps")),
+    SettingEntry("feature:other-notifications", "Other devices’ notifications", listOf("pop up", "in orbit only", "other notifications")),
+    SettingEntry("feature:remote", "Remote control", listOf("remote", "trackpad", "keyboard")),
+    SettingEntry("feature:screen", "Screen sharing", listOf("screen", "screen view", "labs", "experimental")),
+    SettingEntry("feature:clipboard", "Clipboard sync", listOf("clipboard", "copy", "paste")),
+    SettingEntry("feature:screenshots", "Screenshots and photos", listOf("screenshots", "photos", "pictures")),
+    SettingEntry("feature:phone-mic", "Phone mic and camera", listOf("mic", "microphone", "camera", "always allowed")),
+    SettingEntry("feature:media", "Media", listOf("media", "sync media", "music")),
+    SettingEntry("feature:sync", "Sync and automation", listOf("do not disturb", "dnd", "home wi-fi", "smart triggers")),
+    SettingEntry("feature:alerts", "Battery and left-behind", listOf("low battery", "fully charged", "left behind", "earbuds", "location", "gps")),
+    SettingEntry("feature:calendar", "Calendar", listOf("meetings", "events")),
+    SettingEntry("feature:agents", "AI agents", listOf("ai", "agents", "agent calls", "full screen", "priority")),
+    SettingEntry("connections", "Connections", listOf("home network", "away from home", "tailscale", "lan")),
     SettingEntry("lock", "Lock Orbit", listOf("lock", "app lock", "pin", "fingerprint", "security")),
-    SettingEntry("labs", "Screen sharing", listOf("screen", "screen view", "remote control", "wireless debugging", "adb", "labs", "experimental")),
+    SettingEntry("labs", "Use this phone from your PC", listOf("wireless debugging", "adb", "mirror")),
     SettingEntry("appearance", "Appearance", listOf("theme", "dark", "light", "motion", "animations", "home style")),
     SettingEntry("about", "About Orbit", listOf("version", "update", "check for updates", "what's new", "tour", "quick start", "release notes")),
     SettingEntry("pair", "Pair a PC", listOf("scan qr", "pairing code", "add pc")),
@@ -90,10 +100,12 @@ fun PaletteOverlay(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     BackHandler(active) { onClose() } // not while fading out: that Back belongs to the screen below
-    val suggestions = remember(query, state, contacts, settings?.usage) {
+    // Features: a result of a feature that is off (Screen, Ring, a page of its settings) isn't offered.
+    val off = rememberFeaturesOff(settings)
+    val suggestions = remember(query, state, contacts, settings?.usage, off) {
         Commands.suggest(query, Commands.Context(
             state.devices, state.scenes, contacts, SettingsEntries, settings?.usage.orEmpty(), System.currentTimeMillis(), state.selfId,
-        ))
+        )).filter { s -> dev.orbit.shared.Features.ofCommand(s.command)?.let { it !in off } ?: true }
     }
     val run: (Suggestion) -> Unit = { s -> onRun(s); onClose() }
 

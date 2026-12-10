@@ -26,6 +26,7 @@ import (
 	"orbit/internal/platform"
 	"orbit/internal/powersave"
 	"orbit/internal/registry"
+	"orbit/internal/sharemouse"
 	"orbit/internal/tailscale"
 	"orbit/internal/wol"
 	"orbit/web"
@@ -58,6 +59,7 @@ type Options struct {
 	OnScreen     func(viewers int) // screen streams opened/closed (tray tooltip); may be nil
 	OnScenes     func()            // this agent's scenes changed (tray menu); may be nil
 	OnUnread     func(n int)       // unread phone notifications changed (tray "Notifications (n)"); may be nil
+	OnOff        func(off bool)    // Orbit turned off until turned on, or back on (tray "Turn Orbit on"); may be nil
 	Shell        Shell             // Windows shell glue: hotkey, Settings pages (shell.go); nil = unsupported
 
 	// Injectable for tests.
@@ -507,12 +509,15 @@ func (s *Server) Handler() http.Handler {
 			limit = maxShot + 1 // the handler answers 413 itself (screenshots.go)
 		case strings.HasPrefix(r.URL.Path, "/api/phone/photos/"):
 			limit = maxPhotoPage // a page of thumbnails (photos.go); a photo's bytes are bounded there
+		case r.URL.Path == "/api/sharemouse" && r.Method == http.MethodPut, r.URL.Path == "/api/control/reply":
+			limit = maxSharePut // an arrangement of many devices; a phone's clipboard of 16384 characters (PROTOCOL 51, 52)
 		}
 		if n := vaultBodyLimit(r); n > 0 { // docs/NOTES.md 3
 			limit = n
 		}
-		pipe := r.URL.Path == "/api/screen/input" && r.URL.Query().Get("pipe") == "1"           // lines are limited one by one
-		if r.URL.Path != "/api/screen/mic" && !pipe && !phoneLinkStream(r) && !photoUpload(r) { // open-ended audio / video streams (mic.go, phonelink.go)
+		pipe := r.URL.Path == "/api/screen/input" && r.URL.Query().Get("pipe") == "1"                        // lines are limited one by one
+		screenUp := r.URL.Path == "/api/control/screen" && r.Method == http.MethodPost                       // a phone's screen through the Orbit app (control.go)
+		if r.URL.Path != "/api/screen/mic" && !pipe && !phoneLinkStream(r) && !photoUpload(r) && !screenUp { // open-ended audio / video streams (mic.go, phonelink.go)
 			r.Body = http.MaxBytesReader(baseWriter(w), r.Body, limit)
 		}
 		s.mux.ServeHTTP(w, r)
@@ -584,13 +589,15 @@ func (s *Server) Start(addr string) error {
 	s.linkStart()          // endpoint.json for Orbit's MCP server (agentlink.go)
 	if !s.opt.Demo {
 		go s.watch(ctx)
-		go s.watchSync(ctx)    // docs/SYNC.md 3 (sync.go)
-		go s.watchRules(ctx)   // smart triggers, PROTOCOL 26 (rules.go)
-		go s.watchPrivacy(ctx) // privacy mode and the pause, PROTOCOL 48 (privacy.go)
-		s.startVoice(ctx)      // voice commands, PROTOCOL 49 (voice.go)
-		go s.watchGaming(ctx)  // what gaming mode turns off (gaming.go)
-		go s.watchVault(ctx)   // Orbit Notes sync, docs/NOTES.md 4 (vault_sync.go)
-		dropUpdateStore()      // the old self-update store (update.go was removed in 4.7): nothing reads it any more
+		go s.watchSync(ctx)       // docs/SYNC.md 3 (sync.go)
+		go s.watchRules(ctx)      // smart triggers, PROTOCOL 26 (rules.go)
+		go s.watchPrivacy(ctx)    // privacy mode and the pause, PROTOCOL 48 (privacy.go)
+		go s.watchShareMouse(ctx) // shared mouse and keyboard, PROTOCOL 51 (sharemouse.go)
+		s.usageStart(ctx)         // what Orbit spends, counted: PROTOCOL 49.21 (usage.go)
+		s.startVoice(ctx)         // voice commands, PROTOCOL 49 (voice.go)
+		go s.watchGaming(ctx)     // what gaming mode turns off (gaming.go)
+		go s.watchVault(ctx)      // Orbit Notes sync, docs/NOTES.md 4 (vault_sync.go)
+		dropUpdateStore()         // the old self-update store (update.go was removed in 4.7): nothing reads it any more
 		// resumed receives and the offline queue, PROTOCOL 43 (transfers.go)
 		go s.transfersLoop(ctx)
 	} else {
@@ -610,7 +617,9 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	s.StopMics()
 	s.StopPhoneLinks() // phone ↔ PC media streams (phonelink.go)
 	s.stopClipWatch()
-	s.stopPush() // iPhone pushes in flight (iospush.go)
+	s.stopPush()                   // iPhone pushes in flight (iospush.go)
+	s.shareStop(sharemouse.ByQuit) // the mouse comes back before Orbit goes (sharemouse.go)
+	s.shareInEndAll()
 	if s.http == nil {
 		return nil
 	}
@@ -629,6 +638,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 	case <-time.After(shutdownWait):
 	}
+	usageSave() // usage.go
 	return err
 }
 

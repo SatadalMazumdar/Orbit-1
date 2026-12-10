@@ -352,6 +352,9 @@ func (s *Server) deliverFor(m model.Msg, hop bool, ttl time.Duration) {
 	for _, d := range devs {
 		// Only paired phones have inboxes (PROTOCOL 19.3). A phone's contacts broadcast after a call is for the
 		// agents only.
+		if d.Off && ringMsg[m.Type] { // Orbit is off on that phone (PROTOCOL 11.1): nothing waits to ring it later
+			continue
+		}
 		if d.Source == "report" && d.ID != m.From && paired(d, false) &&
 			(m.To == d.ID || (m.To == model.MsgToAll && m.Type != model.MsgContactsSync && m.Type != model.MsgCalendarSync && !ruleMsgForPCs[m.Type] && mayRead(d))) { // ruleMsgForPCs: PROTOCOL 26
 			s.inbox.pushFor(d.ID, m, now, ttl)
@@ -369,6 +372,9 @@ func (s *Server) deliverFor(m model.Msg, hop bool, ttl time.Duration) {
 		s.goBG(func() { s.forwardMsg(d, m, ttl) })
 	}
 }
+
+// ringMsg: the messages that ring a phone, never kept for one where Orbit is off (PROTOCOL 11.1).
+var ringMsg = map[string]bool{model.MsgRing: true, model.MsgRingStop: true, model.MsgAgentCall: true, model.MsgAgentCallEnd: true}
 
 // withTarget sets body.target, keeping every other body field as it was.
 func withTarget(body json.RawMessage, target string) json.RawMessage {
@@ -420,7 +426,18 @@ func (s *Server) senderName(m model.Msg) string {
 
 // telephony messages fill caches and toasts only when they come from a paired phone (PROTOCOL 19.6).
 var phoneOnly = map[string]bool{model.MsgSMS: true, model.MsgSMSSync: true, model.MsgContactsSync: true, model.MsgCall: true,
-	model.MsgCalendarSync: true, model.MsgNotificationActionResult: true} // PROTOCOL 25.1, 40
+	model.MsgCalendarSync: true, model.MsgNotificationActionResult: true, model.MsgAck: true} // PROTOCOL 25.1, 40, 50
+
+// maxAckBody caps an ack's body: {"of":"clipboard","id":<64 chars>} and some room.
+const maxAckBody = 256
+
+// ackEvent is the "ack" event (PROTOCOL 50): device rang, or got the clipboard, at At (unix ms, when it arrived here).
+type ackEvent struct {
+	Device string `json:"device"`
+	Of     string `json:"of"`
+	ID     string `json:"id,omitempty"`
+	At     int64  `json:"at"`
+}
 
 // msgModuleOn: the module a message type belongs to is on (docs/V3-API.md 5). Messages of a module that is off
 // are accepted and dropped, so a phone's outbox doesn't retry them.
@@ -438,7 +455,7 @@ func (s *Server) msgModuleOn(typ string) bool {
 
 func (s *Server) handle(m model.Msg) {
 	from := s.senderName(m)
-	if phoneOnly[m.Type] && !s.pairedPhone(m.From) || !s.msgModuleOn(m.Type) {
+	if phoneOnly[m.Type] && !s.pairedPhone(m.From) || !s.msgModuleOn(m.Type) || !s.msgFeatureOn(m) {
 		return
 	}
 	switch m.Type {
@@ -468,6 +485,15 @@ func (s *Server) handle(m model.Msg) {
 		if m.To == s.cfg.ID() {
 			s.onNotifActionResult(m, from)
 		}
+	case model.MsgAck: // PROTOCOL 50: the phone rang, or got the clipboard, this PC sent it
+		var b model.AckBody
+		// straight from the phone (a PC relaying one in a phone's name is dropped), small, and a known kind
+		if m.To != s.cfg.ID() || m.RelayedBy != "" || len(m.Body) > maxAckBody || json.Unmarshal(m.Body, &b) != nil ||
+			b.Of != model.MsgRing && b.Of != model.MsgClipboard ||
+			b.ID != "" && (!validID(b.ID) || len(b.ID) > 64) {
+			return
+		}
+		s.events.PublishLocal("ack", ackEvent{Device: m.From, Of: b.Of, ID: b.ID, At: s.now().UnixMilli()})
 	case model.MsgNotificationRemoved:
 		var b model.NotificationBody
 		if json.Unmarshal(m.Body, &b) == nil && b.Key != "" {
@@ -879,7 +905,7 @@ func msgPerm(m model.Msg) string {
 	case model.MsgNotification, model.MsgNotificationRemoved, model.MsgNotificationDismiss, model.MsgAlert,
 		model.MsgAgentCall, model.MsgAgentCallEnd, MsgPresenceProbe, model.MsgPCShot, model.MsgMediaLink,
 		model.MsgCalendarSync, model.MsgHomeState, model.MsgAccessoryState, model.MsgLeftBehind,
-		model.MsgLeftBehindAlert, model.MsgRulesHere, model.MsgNotificationActionResult:
+		model.MsgLeftBehindAlert, model.MsgRulesHere, model.MsgNotificationActionResult, model.MsgAck:
 		// Named, so that "notify" is a choice for each of them: a new type that should need more gets its own
 		// case instead of landing in the fallback below unnoticed.
 		return auth.PermNotify
@@ -963,6 +989,10 @@ func (s *Server) postMsg(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !p.Local && !s.permit(w, r, msgPerm(m), m.Type) {
+		return
+	}
+	if m.Type == model.MsgAck && m.To != cfg.ID { // PROTOCOL 50: for this PC only, never relayed or queued; accepted
+		ok(w) // so the phone's outbox doesn't retry it
 		return
 	}
 	m.Time = clampTime(m.Time, now)

@@ -43,7 +43,7 @@ struct AgentHealth: Equatable, Codable {
 
 /// The privacy line on the first page (docs/TRANSPARENCY.md): what the iPhone app sends where.
 enum Privacy {
-    static let line = "Your data stays on your own devices, inside your Tailscale network. Nothing is sent to us or shared with anyone else."
+    static let line = "Your data stays on your own devices: on your home Wi-Fi, or over Tailscale if you add it for away from home. Nothing is sent to us or shared with anyone else."
 
     struct Item: Identifiable, Hashable {
         var title: String
@@ -53,8 +53,8 @@ enum Privacy {
 
     /// "What leaves this device": every exception, plainly.
     static let details: [Item] = [
-        Item(title: "Your PCs and Macs", text: "Orbit talks only to the PCs and Macs you pair it with, over Tailscale's encrypted connection or, when you turn on Home network, over your Wi-Fi, encrypted and only to the key the PC showed at pairing. It has no server of its own, no account, no analytics and no ads."),
-        Item(title: "Tailscale", text: "Tailscale's service keeps your devices connected: it knows their names and addresses, but it can't read what Orbit sends between them."),
+        Item(title: "Your PCs and Macs", text: "Orbit talks only to the PCs and Macs you pair it with: over your Wi-Fi, encrypted and only to the key the PC showed at pairing, or, if you add it for away from home, over Tailscale's encrypted connection. It has no server of its own, no account, no analytics and no ads."),
+        Item(title: "Tailscale (optional)", text: "Only if you add it for away from home: Tailscale's service keeps your devices connected: it knows their names and addresses, but it can't read what Orbit sends between them."),
         Item(title: "Apple", text: "If you turned on sharing with app developers in iOS Settings, or test Orbit in TestFlight, Apple can pass crash reports to the developer. Orbit adds nothing to them."),
         Item(title: "Links you open", text: "A link a PC sends you opens in your browser only when you tap it."),
         Item(title: "Camera", text: "The pairing scanner uses the camera only while it is open, on this iPhone. Nothing is recorded or sent."),

@@ -59,6 +59,10 @@ describe('lines', () => {
     expect(metaLine({ ...lap, network: { type: 'wifi', ssid: 'Home', latencyMs: 18.4 } }, at)).toBe('Home · 18 ms');
     expect(metaLine({ ...lap, network: { type: 'ethernet' }, via: 'lan' }, at)).toBe('Ethernet · via home network');
     expect(metaLine({ ...lap, online: false, lastSeen: new Date(at - 2 * 3600e3).toISOString() }, at)).toBe('Seen 2 h ago');
+    // Orbit turned off there (PROTOCOL 11.1): "Off", not when it was last seen; an older agent sends no "off"
+    expect(metaLine({ ...phone, online: false, off: true, lastSeen: new Date(at - 2 * 3600e3).toISOString() }, at)).toBe('Off');
+    expect(metaLine({ ...lap, online: false, off: true }, at)).toBe('Off');
+    expect(metaLine({ ...lap, online: true, off: true, network: { type: 'ethernet' } }, at)).toBe('Ethernet'); // online wins
     expect(metaLine(buds, at, 'Pixel')).toBe('With Pixel');
     const t = new Date(at - 600e3).toISOString();
     expect(metaLine({ ...buds, connected: false, lastConnected: t }, at, 'this PC')).toBe(`Last connected ${clock(t, at)} · this PC`);
@@ -175,7 +179,7 @@ describe('tags (PHONE-LINK 5)', () => {
 test('pairedTitle keeps the count only once something is paired', () => {
   expect(pairedTitle(0, 32)).toBe('Paired devices');
   expect(pairedTitle(null, 32)).toBe('Paired devices');
-  expect(pairedTitle(2, 32)).toBe('2 of 32 paired');
+  expect(pairedTitle(2, 1000)).toBe('2 paired'); // no limit shown
 });
 
 test('trustHint names this computer for "ask"', () => {

@@ -6,11 +6,11 @@ import UIKit
 /// The first page (and Settings → Permissions and privacy): everything the iPhone app needs, in one place, with
 /// what it is for and its state, and the privacy promise. Nothing is forced: Continue is always there.
 ///
-/// On iPhone, Orbit needs Tailscale and nothing else up front: Tailscale is a VPN to iOS, not the local network, it
-/// shows nothing while closed unless you turn on push, and it reads the clipboard only through the system Paste
-/// button (so no paste prompt). Other permissions are asked only when a feature needs them: the camera when the
-/// pairing scanner opens, Local Network when Home network is turned on (or a home network code is scanned), the
-/// microphone when the iPhone is used as a PC's microphone, and notifications when push is turned on.
+/// On iPhone, Orbit needs nothing up front (HOMEFIRST): it reaches your PCs on your home Wi-Fi, shows nothing while
+/// closed unless you turn on push, and reads the clipboard only through the system Paste button (so no paste
+/// prompt). Permissions are asked only when a feature needs them: the camera when the pairing scanner opens, Local
+/// Network the first time Orbit connects on your Wi-Fi, the microphone when the iPhone is used as a PC's microphone,
+/// and notifications when push is turned on. Tailscale is the optional "Away from home" line.
 struct PermissionsView: View {
     /// The Tailscale app on the App Store (it shows Open when it is installed).
     static let tailscaleURL = URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!
@@ -39,26 +39,31 @@ struct PermissionsView: View {
                     .padding(.vertical, 4)
                 }
                 Section {
-                    PermissionRow(icon: "network", title: "Tailscale",
-                                  why: "Connects this iPhone to your PCs and Macs, encrypted, wherever you are. Install it and sign in with the same account as your PCs.",
-                                  state: store.tailscaleUp ? .on : .off(onText: "Not connected")) {
-                        openURL(Self.tailscaleURL)
-                    } actionTitle: {
-                        store.tailscaleUp ? nil : "Open Tailscale"
-                    }
                     MicPushPermissionRows()
                 } header: {
-                    Text("What Orbit needs")
+                    Text("What Orbit can use")
                 }
                 Section {
                     AskedRow(icon: "camera", title: "Camera",
                              why: "Only to scan the pairing code your PC shows. Asked when you open the scanner.",
                              state: cameraState)
                     AskedRow(icon: "wifi", title: "Local Network",
-                             why: "Only for Home network, to reach your PCs over your Wi-Fi without Tailscale. Asked the first time Orbit connects there.",
+                             why: "To reach your PCs over your home Wi-Fi. Asked the first time Orbit connects there.",
                              state: store.home.enabled ? "Home network on" : "Home network off")
                 } header: {
                     Text("Asked when needed")
+                }
+                Section {
+                    // HOMEFIRST: optional, the only place that says what Tailscale adds.
+                    AskedRow(icon: "globe", title: "Away from home",
+                             why: Away.how,
+                             state: Away.available(tailscaleUp: store.tailscaleUp) ? "On" : "Off")
+                    if !Away.available(tailscaleUp: store.tailscaleUp) {
+                        Button("Get Tailscale") { openURL(Self.tailscaleURL) }
+                            .font(.footnote.weight(.semibold))
+                    }
+                } header: {
+                    Text("Optional")
                 }
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
@@ -90,7 +95,7 @@ struct PermissionsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showDetails) { PrivacyDetailsView() }
             .task(id: phase) {
-                // Coming back from the Tailscale app: show its new state at once, then keep it current.
+                // Coming back from the Tailscale app: show the Away from home line's new state at once, then keep it current.
                 guard phase == .active else { return }
                 while !Task.isCancelled {
                     await store.checkTailscale()

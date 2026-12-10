@@ -19,12 +19,14 @@ export function save(k: string, v: unknown) {
 }
 
 let prefs: Record<string, unknown> | null = null;
+// settingsView was an earlier build's Simple / Advanced choice: nothing reads it, so it's dropped (and gone at the next save).
+const loadPrefs = () => { const p = dict(load(K.prefs, null)); delete p.settingsView; return p; };
 export function pref<T>(k: string, def: T): T {
-  prefs ??= dict(load(K.prefs, null));
+  prefs ??= loadPrefs();
   return (prefs[k] ?? def) as T;
 }
 export function setPref(k: string, v: unknown) {
-  prefs ??= dict(load(K.prefs, null));
+  prefs ??= loadPrefs();
   if (prefs[k] === v) return;
   prefs[k] = v;
   save(K.prefs, prefs);

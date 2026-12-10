@@ -90,9 +90,10 @@ func (s *Server) postPairCode(w http.ResponseWriter, r *http.Request) {
 		ip, dns = "", ""
 	}
 	if ip == "" && (conn == nil || conn.LAN == nil) {
-		msg := "Tailscale isn't connected on this PC (or turn on Home network in Settings → Connections)"
+		// home-network words first (5.1): the dashboard shows the button that marks this network as home
+		msg := "Connect this PC to your home Wi-Fi first, and say yes when Orbit asks if it's your home network. Or use Tailscale to pair from anywhere."
 		if unread {
-			msg = "Orbit can't read Tailscale on this PC. Check that Tailscale is running and signed in, then try again."
+			msg = "Connect this PC to your home Wi-Fi first, and say yes when Orbit asks if it's your home network. (Orbit can't read Tailscale on this PC right now.)"
 		}
 		writeErr(w, http.StatusServiceUnavailable, msg)
 		return

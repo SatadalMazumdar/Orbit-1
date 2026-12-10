@@ -59,6 +59,10 @@ export const unpaired = (d: Partial<Device> | null | undefined) => d?.note === '
 // Phones (report devices) take messages through their inbox even when Tailscale shows them offline.
 export const canSend = (d: Device, selfId: string) => !isSelf(d, selfId) && !isAcc(d) && !unpaired(d) && (d.source === 'report' || (!!d.agent && d.online === true));
 export const telephony = (d: Partial<Device> | null | undefined) => d?.source === 'report' && acts(d).includes('sms');
+// ringPhones: the phones Find my phone can ring. pickPhone: the one to use: the chosen default phone (pref "phone"),
+// else an online one, else the first; null when there is none.
+export const ringPhones = (devs: Device[]) => devs.filter((d) => d.kind === 'phone' && !d.parentId && acts(d).includes('ring'));
+export const pickPhone = (list: Device[], pref: string): Device | null => list.find((d) => d.id === pref) || list.find((d) => d.online) || list[0] || null;
 export const actLabel = (d: Partial<Device> | null | undefined, a: string) => (a.startsWith('custom:')
   ? (Array.isArray(d?.customActions) ? d!.customActions! : []).find((c) => c && `custom:${c.id}` === a)?.label || a.slice(7)
   : own(ACT, a)?.[0] || a);
@@ -133,7 +137,8 @@ export const ago = (iso: unknown, at = Date.now()) => (at - Date.parse(String(is
 export const hostLabel = (host: Partial<Device> | null | undefined, selfId: string, here = 'this PC') =>
   (host ? (isSelf(host, selfId) ? here : nameOf(host)) : '');
 
-// metaLine: one short line under the name. "Home · 18 ms", "Ethernet", "Charging · 64%", "Seen 2 h ago",
+// metaLine: one short line under the name. "Home · 18 ms", "Ethernet", "Charging · 64%", "Seen 2 h ago", "Off"
+// (Orbit was turned off there, PROTOCOL 11.1: offline, not an error),
 // "With Pixel 8", "Last connected 10:42 · this PC". Untrusted strings only reach text nodes; lookups go through own().
 export function metaLine(d: Device, at = Date.now(), hostName = ''): string {
   if (isAcc(d)) {
@@ -145,6 +150,7 @@ export function metaLine(d: Device, at = Date.now(), hostName = ''): string {
     return hostName ? `With ${hostName}` : 'Connected';
   }
   if (!d.online) {
+    if (d.off === true) return 'Off';
     const r = d.lastSeen ? ago(d.lastSeen, at) : '';
     return r ? `Seen ${r}` : unpaired(d) ? 'Not paired' : 'Offline';
   }
@@ -237,8 +243,8 @@ export const TRUST_TEXT: Record<Trust, [string, string]> = {
   custom: ['Custom', 'Set for each permission. Pick a level to replace them all.'],
 };
 // trustHint: TRUST_TEXT's explanation, worded for this computer (host.here).
-// pairedTitle: Settings → Paired devices' heading; the count against the limit only once something is paired.
-export const pairedTitle = (n: number | null, max: number) => (n ? `${n} of ${max} paired` : 'Paired devices');
+// pairedTitle: Settings → Paired devices' heading; the count only once something is paired (there is no limit to show).
+export const pairedTitle = (n: number | null, _max: number) => (n ? `${n} paired` : 'Paired devices'); // no device limit to show (MaxDevices is only an abuse bound)
 export const trustHint = (l: Trust, here = 'this PC') => (l === 'ask' ? `A prompt on ${here} for anything it asks to do.` : TRUST_TEXT[l][1]);
 
 // homeList: Home's tiles in order — this PC, PCs, phones, others online, then offline (most recent first) — each

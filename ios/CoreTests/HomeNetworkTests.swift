@@ -160,6 +160,57 @@ final class HomeNetworkTests: XCTestCase {
         XCTAssertEqual(plain.count + wrong.inner.count + public_.inner.count, 0)
     }
 
+    // MARK: HOMEFIRST
+
+    /// The Home network switch is on for fresh installs and updates that never touched it; an Off is kept.
+    func testHomeNetworkSwitchDefaultsOn() {
+        XCTAssertTrue(Lan.switchOn(stored: nil))
+        XCTAssertTrue(Lan.switchOn(stored: true))
+        XCTAssertFalse(Lan.switchOn(stored: false))
+    }
+
+    /// At home the home network goes first; with Tailscale able to answer too, both are asked at once.
+    func testTransportOrder() {
+        XCTAssertEqual(Lan.order(home: false, tailscale: true, answeredHome: false), .tailscaleFirst)
+        XCTAssertEqual(Lan.order(home: false, tailscale: false, answeredHome: false), .tailscaleFirst) // nothing else to try
+        XCTAssertEqual(Lan.order(home: true, tailscale: false, answeredHome: false), .homeFirst)
+        XCTAssertEqual(Lan.order(home: true, tailscale: true, answeredHome: true), .homeFirst)
+        XCTAssertEqual(Lan.order(home: true, tailscale: true, answeredHome: false), .race)
+    }
+
+    /// The one "has Tailscale" rule, and its words: never "required" or "missing".
+    func testAwayFromHome() {
+        XCTAssertTrue(Away.available(tailscaleUp: true))
+        XCTAssertFalse(Away.available(tailscaleUp: false))
+        XCTAssertEqual(Away.rowText(available: true), "On · through Tailscale")
+        XCTAssertEqual(Away.rowText(available: false), "Off · Add Tailscale to use Orbit anywhere")
+        XCTAssertEqual(Away.notHomeText("Desk"), "Desk is not at home. Works at home. Add Tailscale to reach it from anywhere.")
+        for t in [Away.rowText(available: false), Away.notHomeText("Desk"), AgentClient.tailscaleOffText] {
+            XCTAssertFalse(t.localizedCaseInsensitiveContains("required") || t.localizedCaseInsensitiveContains("isn't connected"), t)
+        }
+    }
+
+    /// Files, the screen stream and the microphone go over the home network with Tailscale down, like every other
+    /// request (the guards that refused them are gone); a Tailscale client still sends nothing without Tailscale.
+    func testFilesScreenAndMicWorkAtHomeWithoutTailscale() async throws {
+        let t = FakePinned(pin: Self.pin, [.success((200, "file bytes"))])
+        let c = homeClient(t)
+        let data = try await c.raw("GET", "/api/files/a.txt")
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "file bytes")
+        XCTAssertEqual(t.inner.sent.first?.url?.absoluteString, "https://192.168.1.20:17801/api/files/a.txt")
+        let stream = try c.streamRequest("/api/screen/x/video", from: "iPhone", accept: "application/x-orbit-video")
+        XCTAssertEqual(stream.url?.host, "192.168.1.20")
+        XCTAssertEqual(stream.value(forHTTPHeaderField: "Authorization"), "Bearer tok")
+        XCTAssertNoThrow(try c.micUploadRequest(stream: "s1"))
+        // An unpinned client is still refused before anything is built.
+        XCTAssertThrowsError(try homeClient(FakeTransport([])).streamRequest("/x", from: "iPhone", accept: "a"))
+        var ts = AgentClient(host: "100.64.0.7", port: 17800, token: "tok", name: "Desk")
+        ts.tailscaleUp = { false }
+        XCTAssertThrowsError(try ts.micUploadRequest(stream: "s1")) { e in
+            XCTAssertEqual((e as? APIError)?.kind, .tailscaleOff)
+        }
+    }
+
     func testHomeNetworkErrorTexts() {
         let key = AgentClient.lanText(URLError(.cancelled), kind: .unreachable, pc: "Desk")
         XCTAssertTrue(key.contains("key"), key)

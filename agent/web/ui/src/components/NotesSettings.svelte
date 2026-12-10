@@ -6,6 +6,7 @@
   import Icon from './Icon.svelte';
   import { fmtWhen, vault, vaultLive, type VaultInfo, type VaultSettings } from '../lib/notes.svelte';
   import { openSheet, toast } from '../lib/ui.svelte';
+  import { host } from '../lib/session.svelte';
 
   let st = $state<VaultSettings | null>(null), info = $state<VaultInfo | null>(null), dir = $state(''), err = $state(''), busy = $state(false);
   async function load() {
@@ -58,7 +59,7 @@
   {#if st?.inDrive}
     <div class="row"><Icon name="check" /><span class="grow">Stored in Google Drive<small>Drive backs up your notes and keeps their history. Claude, ChatGPT and Gemini can read them with a Google Drive connector.</small><small>On your other PCs, choose “Move to Google Drive” too, so they share this folder.</small></span></div>
   {:else if st?.drive}
-    <div class="row"><Icon name="upload" /><span class="grow">Move to Google Drive<small>Copies your notes and files to <span class="mono">{st.drive}\Orbit Vault</span> and uses that folder from now on. Nothing there is overwritten, and this folder stays as a copy.</small><small>Drive backs them up, and Claude, ChatGPT or Gemini can read them with a Google Drive connector.</small></span>
+    <div class="row"><Icon name="upload" /><span class="grow">Move to Google Drive<small>Copies your notes and files to <span class="mono">{st.drive}{host.win ? '\\' : '/'}Orbit Vault</span> and uses that folder from now on. Nothing there is overwritten, and this folder stays as a copy.</small><small>Drive backs them up, and Claude, ChatGPT or Gemini can read them with a Google Drive connector.</small></span>
       <button type="button" class="btn sm primary press" disabled={busy} onclick={toDrive}>{busy ? 'Copying…' : 'Move to Google Drive'}</button></div>
   {:else}
     <div class="row"><Icon name="upload" /><span class="grow">Google Drive<small>Keep your notes in Drive for backups, history and AI apps with a Drive connector.</small><small>Install Google Drive for desktop and sign in, then check again.</small></span>

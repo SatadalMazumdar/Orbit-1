@@ -16,15 +16,22 @@ struct HomeView: View {
     @State private var confirmAction: DeviceAction?
     @State private var path = NavigationPath()
     @AppStorage(HomeLayout.key) private var layoutJSON = ""
+    /// Meetings seen by the Meetings screen (Home doesn't ask a PC for the vault).
+    @AppStorage(Meetings.seenKey) private var meetingsSeen = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The opening motion plays once per app start, not on every return to Home.
     private static var settled = false
+    @State private var askOff = false
+    /// HOMEFIRST: the first PC just paired: Learn Orbit is offered once no pairing sheet is showing any more.
+    @State private var learnOffer = false
+    @State private var showLearn = false
 
     var body: some View {
         let layout = HomePrefs.read(layoutJSON)
         NavigationStack(path: $path) {
-            page(layout)
+            // Turn Orbit off: Home says so, with Turn on; Settings stays one tap away in the bar.
+            Group { if store.orbitOff { OrbitOffView() } else { page(layout) } }
                 .navigationTitle("Home")
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: DeviceRoute.self) { DevicePage(id: $0.id) }
@@ -33,6 +40,13 @@ struct HomeView: View {
                     case .agents: AgentInboxView()
                     case .agent(let item): AgentMessageView(item: item)
                     case .notes: NotesView()
+                    // Meetings (MEET): with its switch or Notes' off there is no screen; a route into it goes back Home.
+                    case .meetings:
+                        if Meetings.canOpen(meetingsOn: Features.isOn("meetings"), notesOn: Features.isOn("notes")) {
+                            MeetingsView()
+                        } else {
+                            Color.clear.onAppear { path = NavigationPath() }
+                        }
                     }
                 }
                 .toolbar { bar }
@@ -44,11 +58,28 @@ struct HomeView: View {
                                      set: { if $0 == nil { store.pendingLink = nil } })) { box in
                     ConfirmPairView(link: box.link)
                 }
+                .onChange(of: store.agents.count) { old, new in
+                    if old == 0 && new > 0 { learnOffer = true }
+                }
+                .alert(store.agents.first.map { "Connected to \($0.name)" } ?? "Connected",
+                       isPresented: Binding(get: { learnOffer && !showPair && store.pendingLink == nil && store.welcomeDone },
+                                            set: { if !$0 { learnOffer = false } })) {
+                    Button("Learn Orbit") { learnOffer = false; showLearn = true }
+                    Button("Later", role: .cancel) { learnOffer = false }
+                } message: {
+                    Text("Try a few real things with your PC, each one put back after.")
+                }
+                .sheet(isPresented: $showLearn) { PracticeView().environmentObject(store) }
                 .fullScreenCover(isPresented: Binding(get: { !store.welcomeDone }, set: { if !$0 { store.welcomeDone = true } })) {
                     PermissionsView(firstRun: true)
                 }
                 .fullScreenCover(isPresented: Binding(get: { store.inbox.ringingFrom != nil }, set: { if !$0 { store.stopRinging() } })) {
                     RingView()
+                }
+                .confirmationDialog(OrbitOffText.ask, isPresented: $askOff, titleVisibility: .visible) {
+                    Button(OrbitOffText.turnOff, role: .destructive) { Task { await store.turnOrbitOff() } }
+                } message: {
+                    Text(OrbitOffText.askLine)
                 }
                 .confirmationDialog(confirmScene.map { "Run \($0.scene.name)?" } ?? "",
                                     isPresented: Binding(get: { confirmScene != nil }, set: { if !$0 { confirmScene = nil } }),
@@ -81,12 +112,18 @@ struct HomeView: View {
                 .accessibilityLabel("Settings")
             Button { showCustomise = true } label: { Image(systemName: "square.grid.2x2") }
                 .accessibilityLabel("Customise Home")
+            // Turn Orbit off: always on Home, one tap and a question away.
+            if !store.orbitOff {
+                Button { askOff = true } label: { Image(systemName: "power") }
+                    .accessibilityLabel("Turn Orbit off")
+            }
         }
         // The greeting is Home's title; the bar says nothing (the back button of a device page still says "Home").
         ToolbarItem(placement: .principal) { Text("").accessibilityHidden(true) }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if !store.agents.isEmpty {
+            if !store.agents.isEmpty && !store.orbitOff {
                 let unread = unreadCount
+                if Features.isOn("agents") {
                 Button { path.append(HomeRoute.agents) } label: {
                     Image(systemName: "sparkles")
                         .overlay(alignment: .topTrailing) {
@@ -96,10 +133,20 @@ struct HomeView: View {
                         }
                 }
                 .accessibilityLabel(unread == 0 ? "Agent messages" : unread == 1 ? "Agent messages, 1 unread" : "Agent messages, \(unread) unread")
-                Button { path.append(HomeRoute.notes) } label: { Image(systemName: "note.text") }
-                    .accessibilityLabel("Notes")
-                Button { showSend = true } label: { Image(systemName: "paperplane") }
-                    .accessibilityLabel("Send to your PCs")
+                }
+                // Features: Orbit Notes and Files and sending turned off take their buttons away.
+                if Features.isOn("notes") {
+                    Button { path.append(HomeRoute.notes) } label: { Image(systemName: "note.text") }
+                        .accessibilityLabel("Notes")
+                }
+                if meetingsOffered {
+                    Button { path.append(HomeRoute.meetings) } label: { Image(systemName: "person.2") }
+                        .accessibilityLabel("Meetings")
+                }
+                if Features.isOn("files") {
+                    Button { showSend = true } label: { Image(systemName: "paperplane") }
+                        .accessibilityLabel("Send to your PCs")
+                }
             }
             Button { showPair = true } label: { Image(systemName: "plus") }
                 .accessibilityLabel("Pair a PC")
@@ -107,6 +154,12 @@ struct HomeView: View {
     }
 
     private var unreadCount: Int { store.agentItems.filter(AgentsPanel.unread).count }
+
+    /// Meetings (MEET): its switch and Notes' on, and a meeting seen before or a paired PC that records them.
+    private var meetingsOffered: Bool {
+        Meetings.offered(meetingsOn: Features.isOn("meetings"), notesOn: Features.isOn("notes"),
+                         hasMeetings: meetingsSeen > 0, pcRecords: Meetings.records(store.devices))
+    }
 
     // MARK: the page
 
@@ -136,10 +189,14 @@ struct HomeView: View {
                     ForEach(Array(rows.enumerated()), id: \.element) { i, row in
                         Group {
                             if row.count == 2 {
-                                HStack(alignment: .top, spacing: 8) {
-                                    ForEach(row, id: \.self) { halfTile($0, cb: cb) }
+                                VStack(spacing: 8) {
+                                    HStack(alignment: .top, spacing: 8) {
+                                        ForEach(row, id: \.self) { halfTile($0, cb: cb) }
+                                    }
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    // Meetings sits with Notes: under the two tiles when Notes is one of them.
+                                    if row.contains(.notes) && meetingsOffered { MeetingsPanel { cb.go(.meetings) } }
                                 }
-                                .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 16)
                             } else {
                                 section(row[0], layout: layout, cb: cb, loading: loading, hero: hero,
@@ -185,8 +242,8 @@ struct HomeView: View {
             case .shortcuts: return !store.scenes.isEmpty
             case .devices: return loading || !noPCs || store.devices.contains { !($0.hidden ?? false) }
             // Hidden when there are none: the bar's icon is there already.
-            case .agents: return !noPCs && !store.agentItems.isEmpty
-            case .notes: return !noPCs
+            case .agents: return !noPCs && !store.agentItems.isEmpty && Features.isOn("agents")
+            case .notes: return !noPCs && Features.isOn("notes")
             }
         }
     }
@@ -229,28 +286,28 @@ struct HomeView: View {
     /// devices sent.
     @ViewBuilder private func urgent(noPCs: Bool) -> some View {
         let problem: String? = !store.tailscaleUp && !store.home.enabled ? nil : store.lastError
-        let tailscaleOff = !noPCs && !store.tailscaleUp && !store.home.enabled
-        if noPCs || tailscaleOff || problem != nil || !store.needsPair.isEmpty || !store.inbox.received.isEmpty {
+        // Only when no way is left (the person turned Home network off, no Tailscale): never about Tailscale (HOMEFIRST).
+        let homeOff = !noPCs && !store.tailscaleUp && !store.home.enabled
+        if noPCs || homeOff || problem != nil || !store.needsPair.isEmpty || !store.inbox.received.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 if noPCs {
                     WelcomeView(showPair: $showPair).frame(maxWidth: .infinity).homePanel()
                 }
-                // The home network (when on) stands in for Tailscale: the error then says what failed.
-                if tailscaleOff {
+                if homeOff {
                     VStack(alignment: .leading, spacing: 8) {
-                        Label("Tailscale isn't connected on this iPhone. Open Tailscale and turn it on.", systemImage: "network.slash")
+                        Label("Home network is off. Turn it on in Settings → Connections to reach your PCs on your Wi-Fi.", systemImage: "wifi.slash")
                             .font(.footnote)
                             .foregroundStyle(.orange)
-                        Link("Open Tailscale", destination: PermissionsView.tailscaleURL)
-                            .font(.footnote.weight(.semibold))
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .homePanel()
                 } else if let problem, !noPCs {
-                    Label(problem, systemImage: "exclamationmark.triangle")
+                    // "Not at home" is where the PC is, not an error (HOMEFIRST): a quiet line, no warning.
+                    let away = problem.contains(Away.notHomeNote)
+                    Label(problem, systemImage: away ? "house" : "exclamationmark.triangle")
                         .font(.footnote)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(away ? Color.secondary : Color.orange)
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .homePanel()
@@ -323,7 +380,10 @@ struct HomeView: View {
             }
         case .notes:
             HomeSection(title: "Notes", action: "Open", onAction: { cb.go(.notes) }) {
-                NotesPanel { cb.go(.notes) }
+                VStack(spacing: 8) {
+                    if meetingsOffered { MeetingsPanel { cb.go(.meetings) } }
+                    NotesPanel { cb.go(.notes) }
+                }
             }
         }
     }
@@ -432,11 +492,11 @@ struct WelcomeView: View {
                 .foregroundStyle(.secondary)
             Text("Control your PCs and Macs")
                 .font(.title2.weight(.semibold))
-            Text("Install Orbit on a Windows PC or Mac and connect this iPhone to the same Tailscale account. Then open **Pair a device** in Orbit on the PC and scan its QR code here or with this iPhone's Camera.")
+            Text("Install Orbit on a Windows PC or Mac. On the PC, open Orbit, then **Add a phone**, and scan its code here or with this iPhone's Camera, on the same Wi-Fi.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             Button { showPair = true } label: {
-                Text("Pair a PC").frame(maxWidth: .infinity)
+                Text("Connect to your PC").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)

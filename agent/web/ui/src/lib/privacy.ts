@@ -4,6 +4,8 @@
 //   Privacy mode: phone notifications, texts, one-time codes and clipboard previews don't pop up on this PC or show
 //   on the island, and aren't sent to the dashboard. "auto" turns it on by itself while this screen is shared.
 //   Pause: Orbit is off for a while (no notifications, calls or sync; paired devices can't reach this PC).
+//   Off: the same pause until the person turns Orbit on again ("Turn Orbit off", PROTOCOL 48.2); it lasts over a
+//   restart and has no end, so pausedUntil is null.
 
 export interface PrivacyView {
   on: boolean; // in effect now
@@ -12,7 +14,8 @@ export interface PrivacyView {
   sharing: boolean; // this screen is shared now
   sharingWith: string; // "" or "Zoom", "Microsoft Teams", "a phone through Orbit"…
   paused: boolean;
-  pausedUntil: string | null; // RFC 3339
+  pausedUntil: string | null; // RFC 3339; null while off
+  off: boolean; // off until turned on (paused is true too)
 }
 
 export const PAUSE_HOURS = [1, 6, 8] as const;
@@ -26,7 +29,7 @@ export function normPrivacy(v: unknown): PrivacyView | null {
   return {
     on: v.on, manual: v.manual === true, auto: v.auto !== false, sharing: v.sharing === true,
     sharingWith: typeof v.sharingWith === 'string' ? v.sharingWith.trim().slice(0, 80) : '',
-    paused: v.paused === true, pausedUntil: v.paused === true ? until : null,
+    paused: v.paused === true || v.off === true, pausedUntil: v.paused === true && v.off !== true ? until : null, off: v.off === true,
   };
 }
 
@@ -39,9 +42,10 @@ export function clock(iso: string | null, now = Date.now()): string {
   return t.toDateString() === new Date(now).toDateString() ? hm : `${t.toLocaleDateString([], { weekday: 'short' })} ${hm}`;
 }
 
-// pausedText: "Paused until 6:40 PM", or "Paused" when the end isn't known.
+// pausedText: "Paused until 6:40 PM", "Paused" when the end isn't known, "Orbit is off" until turned on.
 export function pausedText(v: PrivacyView | null, now = Date.now()): string {
   if (!v?.paused) return '';
+  if (v.off) return 'Orbit is off';
   const c = clock(v.pausedUntil, now);
   return c ? `Paused until ${c}` : 'Paused';
 }

@@ -115,6 +115,8 @@ class QuickActivity : FragmentActivity() {
         }
 
         LaunchedEffect(raw) {
+            // Turn Orbit off: a shortcut, tile or widget pin says so instead of acting.
+            if (dev.orbit.shared.OrbitOff.off) { phase = Phase.Missing("${dev.orbit.shared.OrbitOff.MESSAGE}."); return@LaunchedEffect }
             val a = repo.resolveQuick(raw)
             q = a
             when {

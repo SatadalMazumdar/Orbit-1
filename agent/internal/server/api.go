@@ -255,6 +255,10 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		l.Networks = nets
+		if l.NotHome == nil { // a client that doesn't know "notHome" keeps the answers
+			l.NotHome = s.cfg.Get().LAN.NotHome
+		}
+		l.NotHome = cleanNotHome(l.NotHome, nets)
 		labels := map[string]string{}
 		for n, lb := range l.Labels {
 			if lb = platform.CleanDisplay(lb, 40); lb != "" && slices.Contains(nets, n) {

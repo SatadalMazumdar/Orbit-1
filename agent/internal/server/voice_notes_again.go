@@ -22,12 +22,14 @@ import (
 
 // Writing a meeting's notes later (PROTOCOL 49.9). A recorded meeting that has its transcript and no notes (Claude
 // failed, Ask Claude was off, under a minute of speech, an earlier build) can get them: Write notes on the island's
-// card when they failed, or in Settings → Voice commands → Recording, which lists those meetings. It is the whole
-// run of the meeting's end (voice_notes.go): the meeting read back from its folder (the marker, transcript.md,
-// shots/), the notes placed as a row of the Meetings database beside the folder, renamed "<date> — <title>".
+// card when they failed, or on the Meetings page (voice_meeting_list.go). One that has notes can have them written
+// again from its transcript (Write again on that page): the old notes go to the vault's trash first, as Read again
+// does. It is the whole run of the meeting's end (voice_notes.go): the meeting read back from its folder (the marker,
+// transcript.md, shots/), the notes placed as a row of the Meetings database beside the folder, renamed "<date> —
+// <title>".
 //
 //	GET  /api/voice/meeting/notes (local): the recorded meetings without notes
-//	POST /api/voice/meeting/notes (local) {id}: write one's notes (on the island when done)
+//	POST /api/voice/meeting/notes (local) {id, again?}: write one's notes (again: it has notes, they're written anew)
 
 const (
 	notesListMax  = 20 // meetings listed
@@ -268,12 +270,17 @@ func (s *Server) voiceNotesList(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) voiceNotesWrite(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ID string `json:"id"`
+		ID    string `json:"id"`
+		Again bool   `json:"again"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
 	v := s.voice()
+	if in.Again {
+		v.notesWriteAgain(w, in.ID)
+		return
+	}
 	dir := v.noNotesDir(in.ID)
 	if dir != "" && v.catchStop(dir) { // its skipped parts are being read: stop, the notes follow (voice_catchup.go)
 		writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
@@ -286,6 +293,45 @@ func (s *Server) voiceNotesWrite(w http.ResponseWriter, r *http.Request) {
 	d, err := v.recLoad(dir)
 	if err != nil {
 		writeErr(w, http.StatusConflict, "Can't write its notes: "+err.Error())
+		return
+	}
+	if err := v.notesAgain(d); err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
+// notesWriteAgain writes the notes of the meeting named id again from its transcript: the old ones to the vault's
+// trash first (only once nothing stands in the way, so a refusal leaves them), then the whole run of its end.
+func (v *voiceState) notesWriteAgain(w http.ResponseWriter, id string) {
+	dir := v.recDirOf(id)
+	if dir == "" || recNotesPath(dir) == "" {
+		writeErr(w, http.StatusNotFound, "That meeting isn't there, or it has no notes")
+		return
+	}
+	busy, _ := v.meet.runs.state(dir)
+	switch {
+	case !v.claudeOn():
+		writeErr(w, http.StatusConflict, "Turn on “Ask Claude” for notes")
+		return
+	case busy:
+		writeErr(w, http.StatusConflict, "Its notes are being written")
+		return
+	case dir == v.recCur():
+		writeErr(w, http.StatusConflict, "It is being recorded")
+		return
+	case v.catchBusy(dir):
+		writeErr(w, http.StatusConflict, "It is being read: its notes follow")
+		return
+	}
+	d, err := v.recLoad(dir)
+	if err != nil {
+		writeErr(w, http.StatusConflict, "Can't write its notes: "+err.Error())
+		return
+	}
+	if err := v.notesDrop(dir); err != nil {
+		writeErr(w, http.StatusInternalServerError, "Couldn't put the old notes away: "+recErr(err).Error())
 		return
 	}
 	if err := v.notesAgain(d); err != nil {

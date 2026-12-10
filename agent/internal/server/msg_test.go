@@ -1111,3 +1111,65 @@ func TestPhoneActionPerm(t *testing.T) {
 		t.Fatalf("msgPerm(phone_action) = %q, want %q", got, auth.PermRing)
 	}
 }
+
+// TestAck: a paired phone's ack for this PC (PROTOCOL 50) publishes the "ack" event; one for another device, from an
+// unpaired sender or a PC, or for something else than a ring or a clipboard publishes nothing and is never relayed.
+// Each is accepted, so the phone's outbox doesn't retry it.
+func TestAck(t *testing.T) {
+	e := newEnv(t, nil)
+	e.phone(t, "android-1")
+	e.phone(t, "android-2")
+	pcTok := e.pair(t, "pc-2", "pc", "100.64.7.7")
+	self := e.srv.cfg.ID()
+	sub := e.srv.events.subscribe(&auth.Peer{Local: true})
+	defer e.srv.events.unsubscribe(sub)
+	ack := func(id, to, of, ackID string) string {
+		b, _ := json.Marshal(model.Msg{ID: id, Type: model.MsgAck, To: to, Body: body(model.AckBody{Of: of, ID: ackID})})
+		return string(b)
+	}
+	post := func(w *httptest.ResponseRecorder) {
+		t.Helper()
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"ok":true`) {
+			t.Fatalf("ack: %d %s", w.Code, w.Body)
+		}
+		e.srv.bg.Wait()
+	}
+
+	before := e.srv.now().UnixMilli()
+	post(e.asPhone(t, "android-1", "POST", "/api/msg", ack("a1", self, "ring", "1a2b3c4d5e6f7081")))
+	post(e.asPhone(t, "android-1", "POST", "/api/msg", ack("a2", self, "clipboard", "")))
+	evs := takeEvents(sub, "ack")
+	if len(evs) != 2 {
+		t.Fatalf("events %+v", evs)
+	}
+	got, _ := evs[0].Data.(ackEvent)
+	if got.Device != "android-1" || got.Of != "ring" || got.ID != "1a2b3c4d5e6f7081" || got.At < before || got.At > e.srv.now().UnixMilli() {
+		t.Fatalf("ring ack %+v", evs[0].Data)
+	}
+	if j := string(must(json.Marshal(evs[1].Data))); j != fmt.Sprintf(`{"device":"android-1","of":"clipboard","at":%d}`, evs[1].Data.(ackEvent).At) {
+		t.Fatalf("clipboard ack %s", j)
+	}
+
+	// another PC's, another phone's or everyone's: not handled here, not queued, not forwarded
+	post(e.asPhone(t, "android-1", "POST", "/api/msg", ack("b1", "pc-other", "ring", "")))
+	post(e.asPhone(t, "android-1", "POST", "/api/msg", ack("b2", "android-2", "ring", "")))
+	post(e.asPhone(t, "android-1", "POST", "/api/msg", ack("b3", model.MsgToAll, "ring", "")))
+	// an unpaired sender (relayed), a paired PC, an unknown "of", a junk id
+	e.msg(t, model.Msg{ID: "b4", Type: model.MsgAck, From: "android-9", To: self, Body: body(model.AckBody{Of: "ring"})}, nil)
+	post(e.req("POST", "/api/msg", "100.64.7.7:1", pcTok, ack("b5", self, "ring", "")))
+	post(e.asPhone(t, "android-1", "POST", "/api/msg", ack("b6", self, "share", "")))
+	post(e.asPhone(t, "android-1", "POST", "/api/msg", ack("b7", self, "", "")))
+	post(e.asPhone(t, "android-1", "POST", "/api/msg", ack("b8", self, "ring", "bad id")))
+	// a paired PC relaying one in a paired phone's name: only the phone itself vouches that it rang
+	relayed, _ := json.Marshal(model.Msg{ID: "b9", Type: model.MsgAck, From: "android-1", To: self, Body: body(model.AckBody{Of: "ring"})})
+	post(e.req("POST", "/api/msg", "100.64.7.7:1", pcTok, string(relayed)))
+	// a body bigger than an ack needs
+	big, _ := json.Marshal(model.Msg{ID: "b10", Type: model.MsgAck, To: self, Body: body(map[string]string{"of": "ring", "pad": strings.Repeat("x", maxAckBody)})})
+	post(e.asPhone(t, "android-1", "POST", "/api/msg", string(big)))
+	if evs := takeEvents(sub, "ack"); len(evs) != 0 {
+		t.Fatalf("published %+v", evs)
+	}
+	if got := e.inbox(t, "android-2"); len(got) != 0 {
+		t.Fatalf("relayed to a phone: %+v", got)
+	}
+}

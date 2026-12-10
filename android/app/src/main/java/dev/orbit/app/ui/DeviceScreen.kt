@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.orbit.app.ui
 
+import dev.orbit.shared.Away
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -126,7 +127,8 @@ fun DeviceScreen(
                 )
                 d.note?.takeIf { it.isNotBlank() }?.let {
                     Spacer(Modifier.height(4.dp))
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = c.bad, textAlign = TextAlign.Center)
+                    // "Not at home" is where the PC is, not an error (HOMEFIRST).
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = if (it == Away.NOT_HOME_NOTE) c.muted else c.bad, textAlign = TextAlign.Center)
                 }
             }
             Spacer(Modifier.height(24.dp))
@@ -154,7 +156,7 @@ fun DeviceScreen(
                     Text("Undo for a few seconds after · restart and more in ⋯", style = MaterialTheme.typography.bodySmall, color = c.faint,
                         modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 }
-                if (!d.online && !d.canWake && !d.isAccessory) Text(hint(d, isSelf), style = MaterialTheme.typography.bodySmall, color = c.faint)
+                if (!d.online && !d.canWake && !d.isAccessory && d.note != Away.NOT_HOME_NOTE) Text(hint(d, isSelf), style = MaterialTheme.typography.bodySmall, color = c.faint)
                 Spacer(Modifier.height(96.dp))
             }
         }

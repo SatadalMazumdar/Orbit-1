@@ -280,7 +280,7 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if !validActionID(w, req) || !s.permit(w, r, actionPerm(req.Action), req.Action) {
+	if !validActionID(w, req) || !s.actionFeatureOK(w, req.Action) || !s.permit(w, r, actionPerm(req.Action), req.Action) {
 		return
 	}
 	w, done := s.trackAction(w, s.cfg.ID(), req)
@@ -297,7 +297,7 @@ func (s *Server) deviceAction(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if !validActionID(w, req) || !s.permit(w, r, s.routePerm(r.PathValue("id"), req.Action), req.Action) {
+	if !validActionID(w, req) || !s.actionFeatureOK(w, req.Action) || !s.permit(w, r, s.routePerm(r.PathValue("id"), req.Action), req.Action) {
 		return
 	}
 	w, done := s.trackAction(w, r.PathValue("id"), req)
@@ -334,6 +334,8 @@ func (s *Server) routeAction(w http.ResponseWriter, ctx context.Context, id stri
 		writeErr(w, http.StatusNotFound, "unknown device")
 	case req.Action == model.ActWake && dev.Wake != nil:
 		s.wake(w, dev.Wake.MAC, dev.Wake.Broadcast, dev.Name)
+	case dev.Off: // Orbit was turned off there (PROTOCOL 11.1): nothing is kept to run later
+		writeErr(w, http.StatusConflict, "Orbit is off on "+dev.Name+".")
 	case dev.Source == "self":
 		res, then, aerr := s.runLocal(req)
 		s.respond(w, res, aerr)

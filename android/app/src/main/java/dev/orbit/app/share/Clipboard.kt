@@ -16,14 +16,19 @@ import kotlinx.coroutines.launch
 /** Quick Settings tile "Send clipboard" (PROTOCOL 12). Android only lets a focused activity read the clipboard. */
 class ClipboardTileService : TileService() {
     override fun onStartListening() {
+        val off = dev.orbit.app.service.OrbitPower.isOff(this)
         qsTile?.apply {
-            state = Tile.STATE_INACTIVE
+            state = if (off) Tile.STATE_UNAVAILABLE else Tile.STATE_INACTIVE // Turn Orbit off: the tile can't be used
             label = "Send clipboard"
+            if (android.os.Build.VERSION.SDK_INT >= 29) subtitle = if (off) "Orbit is off" else null
             updateTile()
         }
     }
 
-    override fun onClick() = launchCollapsed(ClipboardActivity.intent(this))
+    override fun onClick() {
+        if (dev.orbit.app.service.OrbitPower.isOff(this)) return
+        launchCollapsed(ClipboardActivity.intent(this))
+    }
 }
 
 /**

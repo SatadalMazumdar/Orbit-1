@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.orbit.app.ui
 
+import dev.orbit.shared.Away
 import dev.orbit.app.data.SettingsData
 import dev.orbit.shared.Actions
 import dev.orbit.shared.AgentItem
@@ -293,7 +294,7 @@ object HomeGlance {
     fun deviceLine(d: Device): String {
         val online = ringModel(d).online
         d.pending?.takeIf { d.online && it.action.isNotBlank() }?.let { return Actions.pendingVerb(it.action) }
-        if (!online) return "Offline"
+        if (!online) return if (d.note == Away.NOT_HOME_NOTE) Away.NOT_HOME else "Offline" // HOMEFIRST
         val level = d.battery?.level?.coerceIn(0, 100)
         return when {
             level != null && charging(d) -> "Charging · $level%"

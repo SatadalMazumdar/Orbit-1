@@ -75,6 +75,7 @@ object PhoneConsent {
 /** Notification buttons of the phone link (not exported): consent answers, left-behind Ring / Snooze. */
 class PhoneLinkReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (dev.orbit.shared.OrbitOff.off) return // Turn Orbit off: an old notification's button does nothing
         val app = context.applicationContext
         when (intent.action) {
             CONSENT -> {

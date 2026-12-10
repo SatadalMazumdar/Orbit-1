@@ -133,9 +133,10 @@ const (
 	vadBuffer     = 30 // seconds
 )
 
-// Engine is the loaded speech model. Safe for concurrent use (one reading at a time).
+// Engine is the loaded speech model. Safe for concurrent use: a Whisper reads clips side by side (SideBySide), the
+// others one at a time.
 type Engine struct {
-	mu      sync.Mutex
+	mu      sync.RWMutex // a reading holds it shared (SideBySide) or alone; Close alone
 	rec     uintptr
 	vad     string // the voice detector's model file ("" = none: a model of the catalogue other than the light one)
 	longest int    // the most it reads at once (0 = any length)
@@ -222,8 +223,7 @@ func (e *Engine) TranscribeLang(samples []float32, lang string) (string, error) 
 	if len(samples) == 0 {
 		return "", nil
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock()()
 	if e.rec == 0 {
 		return "", errors.New("the speech model is closed")
 	}
@@ -243,6 +243,24 @@ func (e *Engine) TranscribeLang(samples []float32, lang string) (string, error) 
 		}
 	}
 	return strings.Join(parts, " "), nil
+}
+
+// SideBySide: readings from several goroutines run at the same time on this one loaded model, a Whisper's (sherpa-onnx
+// decodes a stream of its own per reading, and ONNX Runtime runs one session from several threads; sherpa-onnx's own
+// servers decode on one recogniser from a pool of threads), so readings after meetings may run at once without a
+// second copy in memory (the server runs one at a time unless set: on a 24-thread PC two at once were slower in all,
+// sidebyside_windows_test.go). Measured with Whisper large-v3: the same words as read one at a time. The others read
+// one clip at a time, as before (the light model reads many times a second, a Parakeet on one thread).
+func (e *Engine) SideBySide() bool { return e.whisper }
+
+// lock holds e for a reading: shared when it reads side by side, else alone. It returns the unlock.
+func (e *Engine) lock() func() {
+	if e.SideBySide() {
+		e.mu.RLock()
+		return e.mu.RUnlock
+	}
+	e.mu.Lock()
+	return e.mu.Unlock
 }
 
 // TranscribeWords is Transcribe with where each word starts (the light model; a Whisper gives no words). A clip
@@ -265,7 +283,7 @@ func (e *Engine) TranscribeWords(samples []float32) (string, []WordAt, error) {
 	return t, words, err
 }
 
-// read reads one clip (e.mu held); hindi: in English or Hindi, whichever the clip is (a Whisper that can); words, if
+// read reads one clip (e.lock held); hindi: in English or Hindi, whichever the clip is (a Whisper that can); words, if
 // set, gets the words and where each starts.
 func (e *Engine) read(samples []float32, hindi bool, words *[]WordAt) (string, error) {
 	st := call("SherpaOnnxCreateOfflineStream", e.rec)

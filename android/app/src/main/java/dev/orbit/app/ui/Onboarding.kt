@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.orbit.app.ui
 
-import android.content.Context
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -46,37 +44,42 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import dev.orbit.app.R
 import dev.orbit.app.data.OrbitState
 import dev.orbit.app.data.SettingsData
-import dev.orbit.app.sync.NetworkCollector
 import dev.orbit.shared.ApiResult
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * First run (REDESIGN 4.2, ONBOARDING 4): welcome with every permission on one page (the Permissions page: privacy
- * line, Allow all, a row each; all optional) → Tailscale → pair (scan the QR, or take a PC's offer over Tailscale) →
- * connection test → done, which offers the Permissions page again ([onPermissions]) and the tour (ending in Quick start).
+ * First run in two pages (HOMEFIRST): "Connect to your PC" (scan the code on the PC, or type it; no Tailscale needed:
+ * pairing goes over the home network; once paired the connection test runs by itself and speaks only when it failed,
+ * then the page moves on) → "Allow what you'll use" (the Permissions page: privacy line, Allow all, a row each; all
+ * optional) ending in Learn Orbit ([onLearn]: the drill, Practice.kt) and Open Orbit ([onDone]). Nothing blocks:
+ * "Skip for now" goes on without a PC. "Run setup again" in Settings opens the same two pages.
  */
 @Composable
 fun OnboardingScreen(
-    vm: MainViewModel, state: OrbitState, settings: SettingsData, onScan: () -> Unit, onCode: () -> Unit, onPermissions: () -> Unit,
-    onDone: () -> Unit,
+    vm: MainViewModel, state: OrbitState, settings: SettingsData, onScan: () -> Unit, onCode: () -> Unit,
+    onLearn: () -> Unit, onDone: () -> Unit,
 ) {
     val c = Orbit.colors
     val paired = settings.agents
-    var step by rememberSaveable { mutableIntStateOf(WELCOME) }
-    var tour by rememberSaveable { mutableStateOf(false) }
-    // The first PC paired (or one more): on to the connection test by itself.
-    LaunchedEffect(paired.size) { if (step == PAIR && paired.isNotEmpty()) step = TEST }
-    // Skipping pairing skips the test too, both ways.
-    val back = { step = if (step == DONE && paired.isEmpty()) PAIR else step - 1 }
-    BackHandler(step > WELCOME, back)
+    var step by rememberSaveable { mutableIntStateOf(CONNECT) }
+    // A PC paired on page 1: its test passed (or nothing to test) → on to page 2 by itself, once.
+    var tested by remember { mutableStateOf<Map<String, TestResult>>(emptyMap()) }
+    val allOk = paired.isNotEmpty() && paired.all { tested[it.id]?.ms != null }
+    var moved by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(allOk) {
+        if (allOk && step == CONNECT && !moved) {
+            delay(1_200) // long enough to read "✓ Connected to …"
+            moved = true
+            step = ALLOW
+        }
+    }
+    BackHandler(step > CONNECT) { step = CONNECT }
     val reduced = Orbit.reducedMotion
-    val allowedAny = rememberPermissionSummary().first > 0
 
     Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -94,64 +97,30 @@ fun OnboardingScreen(
             label = "onboarding",
         ) { s ->
             when (s) {
-                WELCOME -> WelcomeStep(vm)
-                TAILSCALE -> TailscaleStep()
-                PAIR -> PairStep(onScan, onCode)
-                TEST -> TestStep(vm, settings)
-                else -> Centered {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        val pcs = paired.mapNotNull { state.device(it.id) }.take(3)
-                        if (pcs.isEmpty()) OrbitRing(RingModel(1f, true, RingTone.Live, true, false), R.drawable.ic_check, 96.dp, signal = RingSignal(RingPulse.Wake, 1))
-                        pcs.forEach { d -> OrbitRing(d, 88.dp, signal = RingSignal(RingPulse.Wake, 1)) }
-                    }
-                    Spacer(Modifier.height(32.dp))
-                    Title(if (paired.isEmpty()) "You can pair later" else "You're set")
-                    Body(
-                        if (paired.isEmpty()) "Home shows how to pair a PC whenever you're ready."
-                        else "Paired with ${paired.joinToString(", ") { it.name }}. Long-press a device for its actions, pull down to search."
-                    )
-                    Spacer(Modifier.height(24.dp))
-                    GhostButton("Review permissions", onPermissions, icon = R.drawable.ic_key)
-                    Spacer(Modifier.height(8.dp))
-                    GhostButton("What Orbit can do", { tour = true }, icon = R.drawable.tour_sparkles)
-                }
+                CONNECT -> ConnectStep(vm, state, settings, onScan, onCode) { tested = it }
+                else -> AllowStep(vm)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when (step) {
-                // Never blocks: whatever was allowed or not, on to Tailscale.
-                WELCOME -> { Spacer(Modifier.weight(1f)); PrimaryButton(if (allowedAny) "Continue" else "Skip for now", { step = TAILSCALE }) }
-                PAIR -> {
-                    TextBtn("Back", back, c.muted)
+                CONNECT -> {
                     Spacer(Modifier.weight(1f))
-                    TextBtn(if (paired.isEmpty()) "Skip for now" else "Next", { step = if (paired.isEmpty()) DONE else TEST }, c.text)
-                }
-                DONE -> {
-                    TextBtn("Pair another PC", { step = PAIR }, c.muted)
-                    Spacer(Modifier.weight(1f))
-                    PrimaryButton("Open Orbit", onDone)
+                    // Never blocks: no PC yet is fine, Home shows how to pair later.
+                    if (paired.isEmpty()) TextBtn("Skip for now", { step = ALLOW }, c.muted)
+                    else PrimaryButton("Next", { moved = true; step = ALLOW })
                 }
                 else -> {
-                    TextBtn("Back", back, c.muted)
-                    Spacer(Modifier.weight(1f))
-                    PrimaryButton("Next", { step += 1 })
+                    GhostButton("Open Orbit", onDone, Modifier.weight(1f))
+                    PrimaryButton("Learn Orbit", onLearn, Modifier.weight(1f), icon = R.drawable.tour_list_checks)
                 }
             }
         }
     }
-    if (tour) TourDialog({ tour = false }, onPermissions = { tour = false; onPermissions() })
 }
 
-private const val WELCOME = 0
-private const val TAILSCALE = 1
-private const val PAIR = 2
-private const val TEST = 3
-private const val DONE = 4
-private const val STEPS = 5
-
-@Composable
-private fun Centered(content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, content = content)
+private const val CONNECT = 0
+private const val ALLOW = 1
+private const val STEPS = 2
 
 /** A slide taller than the screen (lists): scrolls, starts at the top. */
 @Composable
@@ -161,90 +130,18 @@ private fun Scrolling(content: @Composable ColumnScope.() -> Unit) =
         horizontalAlignment = Alignment.CenterHorizontally, content = content,
     )
 
-/**
- * ONBOARDING 4.1: the first page. Who Orbit is, then the whole Permissions page (PermissionsBody): the privacy line,
- * Allow all and one row per permission, so nothing has to be asked tab by tab later.
- */
-@Composable
-private fun WelcomeStep(vm: MainViewModel) {
-    Scrolling {
-        LogoTile(56.dp)
-        Spacer(Modifier.height(16.dp))
-        Title("Welcome to Orbit")
-        Body("Your PCs, phones and earbuds in one place. First, choose what Orbit may use on this phone.")
-        Spacer(Modifier.height(20.dp))
-        PermissionsBody(vm)
-        Spacer(Modifier.height(8.dp))
-    }
-}
-
-/** ONBOARDING 4.3: Tailscale installed, VPN up with a 100.64/10 address, this phone's address; Get / Open Tailscale. */
-@Composable
-private fun TailscaleStep() {
-    val c = Orbit.colors
-    val context = LocalContext.current
-    val resume = rememberResumeTick()
-    var poll by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(2_000); poll++ } } // the VPN may come up while this shows
-    val installed = remember(resume, poll) { isInstalled(context, TAILSCALE_PKG) }
-    val ip = remember(resume, poll) { NetworkCollector.tailscaleIp(context) }
-    Scrolling {
-        Box(Modifier.size(96.dp).clip(CircleShape).background(c.surface), contentAlignment = Alignment.Center) {
-            Glyph(R.drawable.ic_globe, c.text, 40.dp)
-        }
-        Spacer(Modifier.height(24.dp))
-        Title("Tailscale")
-        Body("Orbit reaches your PCs through Tailscale, at home and away. Sign in with the same account on this phone and your PC.")
-        Spacer(Modifier.height(16.dp))
-        Panel(Modifier.fillMaxWidth()) {
-            SettingRow("Tailscale app", if (installed) "Installed" else "Not installed", icon = R.drawable.ic_globe,
-                subtitleColor = if (installed) c.muted else c.warn) { Tag(if (installed) "OK" else "Missing", if (installed) c.live else c.warn) }
-            Divider()
-            SettingRow("VPN connected", if (ip != null) "Connected to your Tailscale network" else "Off · turn it on in the Tailscale app", icon = R.drawable.ic_key,
-                subtitleColor = if (ip != null) c.muted else c.warn) { Tag(if (ip != null) "OK" else "Off", if (ip != null) c.live else c.warn) }
-            Divider()
-            SettingRow("This phone's address", ip ?: "None yet", icon = R.drawable.ic_phone, subtitleColor = if (ip != null) c.text else c.muted)
-        }
-        Spacer(Modifier.height(16.dp))
-        when {
-            !installed -> PrimaryButton("Get Tailscale", { getTailscale(context) }, Modifier.fillMaxWidth())
-            ip == null -> PrimaryButton("Open Tailscale", { openTailscale(context) }, Modifier.fillMaxWidth())
-            else -> GhostButton("Open Tailscale", { openTailscale(context) }, Modifier.fillMaxWidth())
-        }
-        if (ip == null) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "No Tailscale? Orbit also pairs over your home Wi-Fi when the PC's code allows it.",
-                style = MaterialTheme.typography.bodySmall, color = c.muted, textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-
-/** ONBOARDING 4.4: Scan QR, or type the PC's address and code. */
-@Composable
-private fun PairStep(onScan: () -> Unit, onCode: () -> Unit) {
-    val c = Orbit.colors
-    Scrolling {
-        Box(Modifier.size(96.dp).clip(CircleShape).background(c.surface), contentAlignment = Alignment.Center) {
-            Glyph(R.drawable.ic_qr, c.text, 40.dp)
-        }
-        Spacer(Modifier.height(24.dp))
-        Title("Pair your PC")
-        Body("On your PC open Orbit → Pair a device and scan its code. Each PC is paired separately and only trusts this phone after you pair it.")
-        Spacer(Modifier.height(16.dp))
-        PrimaryButton("Scan QR", onScan, Modifier.fillMaxWidth(), icon = R.drawable.ic_qr)
-        Spacer(Modifier.height(8.dp))
-        GhostButton("Enter address and code", onCode, Modifier.fillMaxWidth())
-    }
-}
-
 /** One PC's connection test: [ms] and [via] when it answered, else [error]. */
 private class TestResult(val ms: Int? = null, val via: String? = null, val error: String? = null)
 
-/** ONBOARDING 4.5: every paired PC reached over the transport in use, with the time of an authenticated ping. */
+/**
+ * Page 1, "Connect to your PC": scan (the camera is asked for then) or type the code; after pairing "✓ Connected to
+ * <PC>" while the test runs by itself ([onTested]); a failure says why, with Try again.
+ */
 @Composable
-private fun TestStep(vm: MainViewModel, settings: SettingsData) {
+private fun ConnectStep(
+    vm: MainViewModel, state: OrbitState, settings: SettingsData, onScan: () -> Unit, onCode: () -> Unit,
+    onTested: (Map<String, TestResult>) -> Unit,
+) {
     val c = Orbit.colors
     val paired = settings.agents
     var run by remember { mutableIntStateOf(0) }
@@ -263,56 +160,68 @@ private fun TestStep(vm: MainViewModel, settings: SettingsData) {
                         is ApiResult.Err -> TestResult(error = r.message)
                     }
                     results = results + (id to res)
+                    onTested(results)
                 }
             }
         }
     }
     Scrolling {
         Box(Modifier.size(96.dp).clip(CircleShape).background(c.surface), contentAlignment = Alignment.Center) {
-            Glyph(R.drawable.ic_pc, c.text, 40.dp)
+            val pcs = paired.mapNotNull { state.device(it.id) }.take(1)
+            if (pcs.isEmpty()) Glyph(R.drawable.ic_pc, c.text, 40.dp) else OrbitRing(pcs[0], 88.dp, signal = RingSignal(RingPulse.Wake, 1))
         }
         Spacer(Modifier.height(24.dp))
-        Title("Connection test")
-        Body(if (paired.isEmpty()) "No PC paired yet." else "How this phone reaches your PC" + (if (paired.size > 1) "s" else "") + " right now.")
-        Spacer(Modifier.height(16.dp))
-        if (paired.isNotEmpty()) {
+        Title("Connect to your PC")
+        Body("On your PC: open Orbit, then Add a phone.")
+        Spacer(Modifier.height(20.dp))
+        if (paired.isEmpty()) {
+            PrimaryButton("Scan the code on your PC", onScan, Modifier.fillMaxWidth(), icon = R.drawable.ic_qr)
+            Spacer(Modifier.height(8.dp))
+            GhostButton("Type a code instead", onCode, Modifier.fillMaxWidth())
+        } else {
             Panel(Modifier.fillMaxWidth()) {
                 paired.forEachIndexed { i, a ->
                     if (i > 0) Divider()
                     val r = results[a.id]
                     SettingRow(
-                        a.name,
+                        if (r?.error == null) "✓ Connected to ${a.name}" else a.name,
                         when {
-                            r == null -> "Testing…"
-                            r.ms != null -> "${r.ms} ms" + (r.via?.let { " · $it" } ?: "")
-                            else -> "Couldn't reach · ${r.error}"
+                            r == null -> "Checking the connection…"
+                            r.ms != null -> listOfNotNull(r.via, "${r.ms} ms").joinToString(" · ")
+                            else -> "Can't reach it: ${r.error}"
                         },
                         icon = R.drawable.ic_pc,
-                        subtitleColor = when { r == null -> c.muted; r.ms != null -> c.text; else -> c.warn },
-                    ) {
-                        when {
-                            r?.ms != null -> Tag("OK", c.live)
-                            r != null -> Tag("Failed", c.warn)
-                        }
-                    }
+                        subtitleColor = if (r?.error != null) c.warn else c.muted,
+                    )
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            GhostButton("Test again", { run++ }, Modifier.fillMaxWidth(), enabled = results.size >= paired.size)
+            if (results.values.any { it.error != null }) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Keep the PC on and Orbit open on it, with both on your home Wi-Fi.",
+                    style = MaterialTheme.typography.bodySmall, color = c.muted, textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                GhostButton("Try again", { run++ }, Modifier.fillMaxWidth(), enabled = results.size >= paired.size)
+            }
+            Spacer(Modifier.height(8.dp))
+            TextBtn("Add another PC", onScan, c.muted)
         }
     }
 }
 
-private fun isInstalled(context: Context, pkg: String): Boolean =
-    @Suppress("DEPRECATION")
-    runCatching { context.packageManager.getPackageInfo(pkg, 0); true }.getOrDefault(false)
-
-/** Play Store page of Tailscale, else its web page. */
-private fun getTailscale(context: Context) {
-    fun open(uri: String) = runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, uri.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.isSuccess
-    if (!open("market://details?id=$TAILSCALE_PKG")) open("https://play.google.com/store/apps/details?id=$TAILSCALE_PKG")
+/** Page 2, "Allow what you'll use": the whole Permissions page (privacy line, Allow all, a row each; all optional). */
+@Composable
+private fun AllowStep(vm: MainViewModel) {
+    Scrolling {
+        LogoTile(56.dp)
+        Spacer(Modifier.height(16.dp))
+        Title("Allow what you'll use")
+        Body("Each one is optional, and you can change it later in Settings.")
+        Spacer(Modifier.height(20.dp))
+        PermissionsBody(vm)
+        Spacer(Modifier.height(8.dp))
+    }
 }
 
 @Composable

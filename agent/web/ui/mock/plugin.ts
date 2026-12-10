@@ -7,13 +7,19 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { vaultMock } from './vault.ts'; // docs/NOTES.md 3
 import { agentMock } from './agentmsg.ts'; // docs/NOTES.md 6
 import { extMock } from './extensions.ts'; // docs/EXTENSIONS.md 6
-import { demo, setupMock, type Dev } from './demo.ts';
+import { meetingsMock } from './meetings.ts'; // the Meetings page (PROTOCOL 49.9)
+import { shareMock } from './sharemouse.ts'; // Shared mouse and keyboard (SHARE-CONTRACT 2)
+import { phoneControlMock } from './phonecontrol.ts'; // how this PC controls each phone (CTRL-CONTRACT 3)
+import { MOCK_QR, connections, demo, scene, setupMock, type Dev } from './demo.ts';
 import { readFileSync } from 'node:fs';
+const featuresData = JSON.parse(readFileSync(new URL('../src/lib/shared/features.json', import.meta.url), 'utf8')); // Settings → Features
 
 const islandLook = JSON.parse(readFileSync(new URL('../test/islandlook.fixture.json', import.meta.url), 'utf8'));
 
 export function orbitMock(): Plugin {
   const st = demo();
+  // ORBIT_MOCK_PHONE_OFF=1: the second phone turned Orbit off (PROTOCOL 11.1): offline, Off, nothing to ring
+  if (process.env.ORBIT_MOCK_PHONE_OFF === '1') for (const d of st.devices as any[]) if (d.id === 'android-9b1c4e7f20a35d68') Object.assign(d, { online: false, off: true, battery: undefined, actions: [] });
   const subs = new Set<ServerResponse>();
   const send = (res: ServerResponse, type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
   const publish = (type: string, data: unknown) => { for (const r of subs) send(r, type, data); };
@@ -22,6 +28,7 @@ export function orbitMock(): Plugin {
   const vm = vaultMock(publish); // Orbit Notes (docs/NOTES.md 3)
   const am = agentMock(publish); // agent messages (docs/NOTES.md 6)
   const xm = extMock(publish); // extensions (docs/EXTENSIONS.md 6)
+  const meetm = meetingsMock(vm.store, vm.changed); // the Meetings page (PROTOCOL 49.9): made-up meetings in the mock vault
   const setup = setupMock(st, () => pubDevices());
   const find = (id: string) => st.devices.find((d) => d.id === id);
   // camera viewers (PROTOCOL 29.3) per phone; camRec = one 20.6 record ("OV" · type · flags · u32 length · payload)
@@ -68,6 +75,27 @@ export function orbitMock(): Plugin {
     }, 3000);
   }
 
+  // Settings → Features and Pause (see the routes)
+  const FEATURE_IDS = (featuresData as { features: { id: string }[] }).features.map((f) => f.id);
+  const featOff = new Set((process.env.ORBIT_MOCK_OFF || '').split(',').map((x) => x.trim()).filter((x) => FEATURE_IDS.includes(x)));
+  const featureList = () => ({ features: FEATURE_IDS.map((id) => ({ id, on: !featOff.has(id) })) });
+  const ctrlm = phoneControlMock(publish); // how this PC controls each phone (CTRL-CONTRACT 3)
+  const sharem = shareMock(publish, () => !featOff.has('sharemouse'), ctrlm.phoneShare); // its switch is the feature's (ORBIT_MOCK_OFF=sharemouse: off)
+  const voiceMock: Record<string, any> = {
+    enabled: true, mic: 'mic1', micName: 'Headset microphone', aliases: [], mid: true, model: 'light', downloadBytes: 0, prompts: [], commands: [],
+    models: [{ id: 'light', name: 'Light', kind: 'parakeet', line: 'Quick, for commands.', licence: 'CC-BY-4.0', downloadBytes: 120 << 20, memoryBytes: 300 << 20, installed: true, installing: false, chosen: true, loaded: true }],
+    status: { supported: true, installed: true, installing: false, listening: true },
+    claude: { enabled: true, found: true, version: '2.1.0', dir: '', home: 'C:\\Users\\you', followUp: true, model: '', speak: true, speakVoice: '', speakRate: 0, voices: [] },
+    meeting: { supported: true, auto: true, hotkey: true, hotkeyName: 'Alt+Space', on: false, sound: true, lines: 0, dropped: 0, record: true, ask: true, consent: '', consentDefault: 'I’m recording this meeting for my notes. Is that OK?', keepDays: 30, instructions: '', folder: 'C:\\Users\\you\\Orbit Notes\\Meetings' },
+  };
+  const devflowMock = { watchDownloads: true };
+  const priv = { on: false, auto: true, off: process.env.ORBIT_MOCK_ORBIT_OFF === '1', until: null as string | null };
+  const privView = () => {
+    const paused = priv.off || (!!priv.until && Date.parse(priv.until) > Date.now());
+    return { on: priv.on, manual: priv.on, auto: priv.auto, sharing: false, paused, off: priv.off, ...(paused && !priv.off ? { pausedUntil: priv.until } : {}) };
+  };
+  const privOut = (res: ServerResponse) => { const v = privView(); publish('privacy', v); return json(res, 200, v); };
+
   function json(res: ServerResponse, code: number, v: unknown) {
     res.statusCode = code;
     res.setHeader('Content-Type', 'application/json');
@@ -91,7 +119,7 @@ export function orbitMock(): Plugin {
         if (!p.startsWith('/api/')) return next();
         if (p === '/api/events') {
           res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
-          send(res, 'hello', { agentLink: am.link(), extensions: xm.state(), devices: devices().devices, self: st.selfId, calls: st.call ? [st.call] : [], config: { labs: st.config.labs, modules: st.config.modules, ...(st.config.lanPrompt ? { lanPrompt: true } : {}) }, now: new Date().toISOString() });
+          send(res, 'hello', { agentLink: am.link(), extensions: xm.state(), devices: devices().devices, self: st.selfId, calls: st.call ? [st.call] : [], config: { labs: st.config.labs, modules: st.config.modules, offFeatures: [...featOff], ...(st.config.lanPrompt ? { lanPrompt: true } : {}) }, now: new Date().toISOString() });
           subs.add(res);
           const ka = setInterval(() => res.write(': keep-alive\n\n'), 20000);
           req.on('close', () => { subs.delete(res); clearInterval(ka); });
@@ -102,6 +130,10 @@ export function orbitMock(): Plugin {
         if (await vm(p, m, url, b, req, res)) return; // Orbit Notes
         if (am(p, m, b, res)) return; // agent messages
         if (xm.handle(p, m, b, req, res)) return; // EXTENSIONS 6
+        if (p.startsWith('/api/voice/meeting') && featOff.has('meetings')) return json(res, 403, { error: 'module off' }); // Settings → Features
+        if (meetm(p, m, url, b, res)) return; // the Meetings page (PROTOCOL 49.9)
+        if (sharem(p, m, b, res)) return; // Shared mouse and keyboard (SHARE-CONTRACT 2)
+        if (ctrlm.handle(p, m, b, res)) return; // how this PC controls each phone (CTRL-CONTRACT 3)
         { const r = await setup(p, m, b); if (r) return json(res, r[0], r[1]); } // first-run setup (docs/ONBOARDING.md)
         if (p === '/api/status') return json(res, 200, { id: st.selfId, name: 'Desk PC', version: '3.0.0-dev' });
         if (p === '/api/app/session') return json(res, 200, { ok: true, locked: false });
@@ -110,6 +142,29 @@ export function orbitMock(): Plugin {
         if (p === '/api/island/try') return json(res, 200, { ok: true });
         if (p.startsWith('/api/app/')) return json(res, 200, { ok: true });
         if (p === '/api/devices') return json(res, 200, url.searchParams.get('all') ? { ...devices(), devices: st.devices } : devices());
+        // Settings → Features (PROTOCOL 48.5): ORBIT_MOCK_OFF=calls,island starts with those off
+        if (p === '/api/features' && m === 'GET') return json(res, 200, featureList());
+        if (p === '/api/features' && m === 'PUT') {
+          if (!FEATURE_IDS.includes(b.id)) return json(res, 400, { error: 'unknown feature' });
+          if (b.on) featOff.delete(b.id); else featOff.add(b.id);
+          publish('config', { offFeatures: [...featOff] });
+          return json(res, 200, featureList());
+        }
+        // Privacy mode and Pause (PROTOCOL 48): ORBIT_MOCK_ORBIT_OFF=1 starts with Orbit off
+        if (p === '/api/privacy' && m === 'GET') return json(res, 200, privView());
+        if (p === '/api/privacy' && m === 'PUT') { if (typeof b.on === 'boolean') priv.on = b.on; if (typeof b.auto === 'boolean') priv.auto = b.auto; return privOut(res); }
+        if (p === '/api/pause' && m === 'PUT') {
+          if (b.off) { priv.off = true; priv.until = null; } else { priv.off = false; priv.until = new Date(Date.now() + (Number(b.hours) || 1) * 3600e3).toISOString(); }
+          return privOut(res);
+        }
+        if (p === '/api/pause' && m === 'DELETE') { priv.off = false; priv.until = null; return privOut(res); }
+        // Voice, Ask Claude and meetings (PROTOCOL 49), the downloads watcher (28), meeting wake-up (39): just enough
+        // for the feature pages to show their rows (lib/voice.ts fills the rest)
+        if (p === '/api/voice' && m === 'GET') return json(res, 200, voiceMock);
+        if (p === '/api/voice' && m === 'PUT') { Object.assign(voiceMock, b, b.claude ? { claude: { ...voiceMock.claude, ...b.claude } } : {}, b.meeting ? { meeting: { ...voiceMock.meeting, ...b.meeting } } : {}); return json(res, 200, voiceMock); }
+        if (p === '/api/devflow' && m === 'GET') return json(res, 200, devflowMock);
+        if (p === '/api/devflow' && m === 'PUT') { Object.assign(devflowMock, b); return json(res, 200, devflowMock); }
+        if (p === '/api/meeting-wake' && m === 'GET') return json(res, 200, { off: false, nudge: 10, call: 5, last: 1, awayAfter: 5, priority: true, workCall: true, workWords: ['standup', 'review'] });
         if (p === '/api/config' && m === 'GET') return json(res, 200, st.config);
         if (p === '/api/config' && m === 'PUT') { Object.assign(st.config, b); publish('config', { labs: st.config.labs, modules: st.config.modules }); return json(res, 200, st.config); }
         if (p === '/api/scenes' && m === 'GET') return json(res, 200, { scenes: st.scenes });
@@ -138,7 +193,7 @@ export function orbitMock(): Plugin {
           if (a === 'dial') { st.call = { phoneId: cm[1], phoneName: 'Pixel 8', callId: 'c2', number: b.number, name: '', incoming: false, state: 'active', since: new Date().toISOString() }; publish('call', st.call); return json(res, 200, { ok: true, message: `Calling ${b.number} on Pixel 8` }); }
           return json(res, 409, { error: 'No call on Pixel 8' });
         }
-        if (p === '/api/paired' && m === 'GET') return json(res, 200, { devices: st.paired, max: 32, perms: st.permNames });
+        if (p === '/api/paired' && m === 'GET') return json(res, 200, { devices: st.paired, max: 1000, perms: st.permNames });
         const pm = /^\/api\/paired\/([^/]+)$/.exec(p);
         if (pm && m === 'PATCH') { // one permission at a time (Settings → Permissions) keeps the rest
           const x = st.paired.find((q) => q.id === decodeURIComponent(pm[1]));
@@ -155,13 +210,26 @@ export function orbitMock(): Plugin {
           { id: 'automation', label: 'Automation: System Events', why: 'Shut down, restart or log out this Mac from your other devices', granted: false, unknown: true, optional: true },
           { id: 'bluetooth', label: 'Bluetooth', why: 'Show which of your Bluetooth accessories are connected to this Mac', granted: false, optional: true },
           { id: 'localnet', label: 'Local Network', why: 'Reach your phone over your home Wi-Fi and wake devices there. macOS doesn’t let Orbit check this one', granted: false, unknown: true, optional: true },
+        ] : scene.perm ? [
+          { id: 'mic', label: 'Microphone', why: 'Voice commands and calls through this PC', granted: false },
+          { id: 'notifications', label: 'Notifications', why: 'Calls, alerts and messages from your devices pop up here', granted: true },
         ] : [] });
         if (/^\/api\/os\/perms\/[^/]+\/open$/.test(p)) return json(res, 200, { ok: true });
         if (pm && m === 'DELETE') { st.paired = st.paired.filter((q) => q.id !== decodeURIComponent(pm[1])); return json(res, 200, { ok: true }); }
-        if (p === '/api/pair/code' && m === 'POST') return json(res, 200, { code: 'K7Q2M9XD', display: 'K7Q2-M9XD', expiresAt: new Date(Date.now() + 300000).toISOString(), qr: '' });
+        if (p === '/api/pair/code' && m === 'POST') {
+          if (!scene.ts && scene.home !== 'yes') return json(res, 503, { error: "Connect this PC to your home Wi-Fi first, and say yes when Orbit asks if it's your home network. Or use Tailscale to pair from anywhere." });
+          return json(res, 200, { code: 'K7Q2M9XD', display: 'K7Q2-M9XD', expiresAt: new Date(Date.now() + 300000).toISOString(), qr: MOCK_QR,
+            ...(scene.ts ? { host: '100.64.100.16', dns: 'desk.tail0000aa.ts.net' } : {}), ...(scene.home === 'yes' ? { lanCode: 'K7Q2-M9XD-4HPA-W8RT' } : {}) });
+        }
         if (p === '/api/pair/agents') return json(res, 200, { agents: [] });
         if (p === '/api/connections/lan/allow') { st.config.lanPrompt = false; publish('config', { labs: st.config.labs, modules: st.config.modules }); return json(res, 200, { ok: true }); }
-        if (p === '/api/connections') return json(res, 200, { tailscale: { active: true, ip: '100.64.100.16' }, lan: { active: false } });
+        if (p === '/api/connections') return json(res, 200, connections());
+        if (p === '/api/mock/scene' && m === 'POST') { // screenshots (demo.ts scene); unpair: the Galaxy S24 can be "scanned" again
+          const { unpair, ...rest } = b as Record<string, unknown>;
+          if (unpair) { st.paired = st.paired.filter((x) => x.id !== 'android-77a0c4e19b2d3f58'); st.devices = st.devices.filter((x) => x.id !== 'android-77a0c4e19b2d3f58'); pubDevices(); }
+          Object.assign(scene, rest);
+          return json(res, 200, scene);
+        }
         if (p === '/api/update/state') return json(res, 200, { state: 'idle', enabled: true, checkedAt: new Date(Date.now() - 3600e3).toISOString() });
         if (p === '/api/action' || /^\/api\/devices\/[^/]+\/action$/.test(p)) {
           const id = p === '/api/action' ? st.selfId : decodeURIComponent(p.split('/')[3]);

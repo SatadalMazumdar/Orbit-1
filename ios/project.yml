@@ -23,6 +23,9 @@ targets:
     platform: iOS
     sources:
       - path: Orbit
+      # Settings → Features (Orbit/OrbitPower.swift): the dashboard's file, also bundled by Android. Not copied.
+      - path: ../agent/web/ui/src/lib/shared/features.json
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(ORBIT_BUNDLE_ID)

@@ -990,6 +990,10 @@ func (s *Server) mirrorStream(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		return
 	}
+	if s.viaApp(d.ID) { // this PC controls the phone through the Orbit app, not adb (PROTOCOL 52.5, mirror_app.go)
+		s.appMirrorStream(w, r, d)
+		return
+	}
 	q := r.URL.Query()
 	if q.Has("win") || q.Has("app") { // a phone app in a window of its own (mirror_window.go)
 		s.windowStream(w, r, d)
@@ -1129,7 +1133,9 @@ func (rec *mirrorRec) stop() {
 	rec.cancel()
 	for range rec.pieces {
 	}
-	rec.cmd.Wait()
+	if rec.cmd != nil { // nil: the phone's own upload through the Orbit app (control.go)
+		rec.cmd.Wait()
+	}
 }
 
 type recEnd int

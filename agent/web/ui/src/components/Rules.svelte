@@ -3,6 +3,8 @@
   // Smart triggers (PROTOCOL 26): rules this PC runs by itself — when a phone leaves or comes home, when you sit
   // down here, when a battery crosses a level, when an accessory connects, at a time. Saved with PUT /api/rules on
   // this PC only; each PC has its own. Ready-made templates add one in a tap, then they are editable.
+  import { away, watchAway } from '../lib/away.svelte'; // 5.1: "I leave home" needs Tailscale
+  import { NEEDS_TS, awayTrigger } from '../lib/homefirst';
   import { onMount } from 'svelte';
   import { slide } from 'svelte/transition';
   import Icon from './Icon.svelte';
@@ -27,6 +29,8 @@
   const accs = $derived(devs.filter((d) => isAcc(d)));
   const batt = $derived(devs.filter((d) => !!d.battery));
   const tpls = $derived(templates(devs, selfId(), scenes));
+  const tsOff = $derived(away.on === false);
+  $effect(() => { watchAway(); });
   const full = $derived(!!list && list.length >= MAX_RULES);
 
   async function loadRuns() { try { runs = (await api('/api/rules/log')).runs || []; } catch { /* keep the last list */ } }
@@ -101,7 +105,7 @@
         {#each list as r (r.id)}
           <li class="row">
             <Icon name={trigIcon(r.trigger.type)} />
-            <span class="grow">{r.name}<small>{summary(r, devs, scenes)}</small></span>
+            <span class="grow">{r.name}<small>{summary(r, devs, scenes)}{#if tsOff && awayTrigger(r.trigger.type)}{' · '}{NEEDS_TS}{/if}</small></span>
             <button type="button" class="ib sm press" onclick={() => edit(r)} aria-label={`Edit ${r.name}`}><Icon name="edit" size={15} /></button>
             <button type="button" class="switch" role="switch" aria-checked={r.enabled} aria-label={r.name} disabled={busy} onclick={() => toggle(r)}></button>
           </li>
@@ -112,8 +116,9 @@
     <h3 class="label">Add{#if full}<span class="full"> · {MAX_RULES} is the most; delete one first</span>{/if}</h3>
     <div class="add">
       {#each tpls as t (t.id)}
-        <button type="button" class="tg press" title={t.hint} disabled={!list || full || busy} onclick={() => addTemplate(t.make)}>
-          <Icon name={t.icon} size={16} /><span>{t.label}<small>{t.hint}</small></span><Icon name="plus" size={14} />
+        {@const off = tsOff && t.id === 'leave'}
+        <button type="button" class="tg press" title={off ? NEEDS_TS : t.hint} disabled={!list || full || busy || off} onclick={() => addTemplate(t.make)}>
+          <Icon name={t.icon} size={16} /><span>{t.label}<small>{off ? NEEDS_TS : t.hint}</small></span><Icon name="plus" size={14} />
         </button>
       {/each}
     </div>
@@ -125,7 +130,7 @@
         <div class="row">
           <span class="lbl">When</span>
           <select class="input" value={draft.trigger.type} onchange={(e) => setTrigger(e.currentTarget.value as TriggerType)} aria-label="Trigger">
-            {#each TRIGGERS as [k, l] (k)}<option value={k}>{l}</option>{/each}
+            {#each TRIGGERS as [k, l] (k)}<option value={k} disabled={tsOff && awayTrigger(k) && draft.trigger.type !== k}>{l}{tsOff && awayTrigger(k) ? ` (${NEEDS_TS})` : ''}</option>{/each}
           </select>
           {#if draft.trigger.type === 'leave_home' || draft.trigger.type === 'arrive_home'}
             <select class="input" bind:value={draft.trigger.device} aria-label="Phone">

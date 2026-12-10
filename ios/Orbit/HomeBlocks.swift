@@ -646,6 +646,32 @@ struct NotesPanel: View {
     }
 }
 
+/// Meetings (MEET): one row with Notes that opens the meetings a PC recorded. Only while Home offers it.
+struct MeetingsPanel: View {
+    let open: () -> Void
+    @Environment(\.homeSkin) private var skin
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 14) {
+                Image(systemName: "person.2").foregroundStyle(.secondary).frame(width: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Meetings").font(.subheadline.weight(.semibold))
+                    Text("Your meetings’ notes, from your PCs").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(HomeInk.faint)
+            }
+            .padding(.horizontal, skin.pad)
+            .frame(minHeight: skin.rowMin)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .homePanel()
+        .accessibilityHint("Open Meetings")
+    }
+}
+
 /// A half-width tile (Board: Agents and Notes side by side): symbol, count, title, one line; tap goes there.
 struct HalfTile: View {
     let icon: String

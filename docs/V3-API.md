@@ -29,6 +29,7 @@ change something here, it edits this file in the same change.
 | `calls` | `{calls:[Call]}` | a call appeared or disappeared |
 | `notify` | `FeedItem` (PROTOCOL 13) | new mirrored notification (only to subscribers with the notify permission) |
 | `config` | `{labs:{screen:bool}, modules:{calls:bool, notifications:bool, remote:bool}, lanPrompt?:true, island:{…}, sync:{media, dnd, at?}}` (`island`/`sync`: docs/SYNC.md 1) | settings changed, or `lanPrompt` flipped (section 5) |
+| `ack` | `{device, of:"ring"\|"clipboard", id?, at}` (`at` = unix ms it arrived) | a paired phone confirmed it rang or got the clipboard this PC sent it (PROTOCOL 50); to this PC’s dashboard only |
 
 ## 2. Action lifecycle
 
@@ -65,6 +66,8 @@ In addition the agent publishes:
   session).
 - `dnd: bool`, `dndSettable?: true`, `dndFollowing?: string` — Do Not Disturb (docs/SYNC.md 4). Caps `dnd` = Orbit can switch it there
   (`POST /api/devices/{id}/dnd {"on":bool}`, local session; phones get a `dnd_set` message). Windows PCs: read-only.
+- `off?: true` (5.x) — Orbit was turned off on that device (PROTOCOL 11.1): `online` is false and it is not an error;
+  UIs show "Off" where they show "Seen … ago". Left out otherwise, so an older UI just shows it offline.
 - `primary: string` — the action id the tile shows as its one button (server picks: offline+wake → `wake`,
   media playing → `play_pause`, PC → `lock`, phone/accessory → `ring`; learned usage may override).
   Accessories get `caps:["ring"]` + `primary:"ring"` only when they can ring now (section 8), else `caps:[]` and no
@@ -108,6 +111,13 @@ controls it.
 ```
 
 `island` and `sync`: docs/SYNC.md 1 (media island, cross-device media / Do Not Disturb sync).
+
+- `featuresOff` (v5.x, `[]string`, left out when empty): features turned off in Settings → Features that have no
+  switch of their own (PROTOCOL 48.5). `GET /api/features` lists every feature with `on`; `PUT /api/features
+  {"id","on"}` turns one on or off (local only). The `config` event (and `hello.config`) carries `"offFeatures":[ids]`,
+  every feature off now, whichever switch holds it.
+- `privacy.off` (v5.x, `true` or left out): Orbit turned off until turned on (PROTOCOL 48.2). The `config` event
+  carries `"paused":true` while paused or off and `"orbitOff":true` while off.
 
 - `labs.screen` (default **false**): screen view/control routes answer `404` and `screen` is never in `caps`
   while off. Existing users who used screen sharing are **not** migrated on — it's explicit opt-in.

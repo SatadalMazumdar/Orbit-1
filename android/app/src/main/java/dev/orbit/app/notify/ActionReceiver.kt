@@ -20,6 +20,8 @@ import kotlinx.coroutines.launch
  */
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // Turn Orbit off: a button left on an old notification only stops a sound; nothing else runs or sends.
+        if (dev.orbit.shared.OrbitOff.off && intent.action !in setOf(STOP_RING, AGENT_CALL_SILENCE, STOP_ACCESSORY_RING)) return
         when (intent.action) {
             STOP_RING -> Ringer.stop(context)
             // docs/NOTES.md 6 "calls": Dismiss on an agent's call notification (tells the PC: it ends on every device).

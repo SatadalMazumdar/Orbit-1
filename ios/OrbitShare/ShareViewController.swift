@@ -133,6 +133,9 @@ final class ShareModel: ObservableObject {
     }
 
     func send() {
+        // Turn Orbit off, and Files and sending off in Features: the share target says so and sends nothing.
+        if AppGroup.readSwitches() { error = "\(OrbitOff.message). Turn it on in Orbit to send."; return }
+        if !Features.isOn("files") { error = "Files and sending is turned off in Features."; return }
         guard let snap = snapshot, let pc = snap.agent(target) else { return }
         guard let client = snap.client(pc.id) else {
             error = "Open Orbit once, then share again."

@@ -68,7 +68,7 @@ object ClipSync {
         })
         val cm = app.getSystemService(ClipboardManager::class.java) ?: return
         cm.addPrimaryClipChangedListener {
-            if (ownWriteRecent()) return@addPrimaryClipChangedListener
+            if (ownWriteRecent() || dev.orbit.shared.OrbitOff.off) return@addPrimaryClipChangedListener
             // Android 10+: readable only while Orbit has focus; in the background the read is denied (and logged).
             if (Build.VERSION.SDK_INT >= 29 && !foreground) return@addPrimaryClipChangedListener
             val text = textOf(app, runCatching { cm.primaryClip }.getOrNull()) ?: return@addPrimaryClipChangedListener
@@ -107,6 +107,7 @@ object ClipSync {
      */
     @SuppressLint("InlinedApi") // the extra is just a string key; older Androids never set it
     suspend fun sendManual(context: Context, clip: ClipData?): dev.orbit.app.data.ActionOutcome {
+        if (dev.orbit.shared.OrbitOff.off) return dev.orbit.app.data.ActionOutcome(false, dev.orbit.shared.OrbitOff.MESSAGE)
         // PROTOCOL 41: an image (and no text) goes as an image clip. Never one a password manager marked sensitive.
         val image = ClipImageSync.imageUri(clip)
         if (image != null && clip?.description?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) != true) {

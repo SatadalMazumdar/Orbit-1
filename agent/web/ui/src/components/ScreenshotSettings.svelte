@@ -5,6 +5,7 @@
   // Pictures\Orbit Screenshots). GET|PUT /api/phone/screenshots; hidden when the agent doesn't have it.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import { master, onPage } from '../lib/features.svelte'; // on its feature's page, the page's top switch is this row's
   import { api } from '../lib/api';
   import { absPath, isDefaultFolder, PC_SHOT_MAX_TARGETS, pcShotHint, pcShotPrefsOf, shotPrefsOf, type PcShotPrefs, type ShotPrefs } from '../lib/medialink';
   import { host } from '../lib/session.svelte';
@@ -31,6 +32,9 @@
     if (!targets.length) { toast('Pair a phone or PC first', { error: true }); return; }
     putPc({ on: true, targets }, targets.length === 1 ? `Screenshots go to ${devName(targets[0])}` : `Screenshots go to ${targets.length} devices`);
   }
+  master('pc-shots', () => pcs && { on: pcs.on, disabled: !pcs.devices.length, flip: togglePc, line: pcLine });
+  const flipShots = () => st && put({ on: !st.on }, st.on ? 'Screenshots from phones off' : 'Screenshots from phones on');
+  master('screenshots', () => st && { on: st.on, flip: flipShots, line: shotsLine });
   function toggleTarget(id: string) {
     if (!pcs) return;
     if (pcs.targets.includes(id)) {
@@ -56,11 +60,16 @@
   const shown = $derived(st ? st.folder || st.defaultFolder : '');
 </script>
 
+{#snippet pcLine()}{#if pcs}<small>{pcShotHint(pcs)} go to the devices you pick.</small><small>Phones save them in Pictures/Orbit. PCs follow their own screenshot settings.</small>{/if}{/snippet}
+{#snippet shotsLine()}<small>On the phone, turn on “Send new screenshots to {host.here}” in Orbit.</small>{/snippet}
+
 {#if pcs}
-  <h3 class="label" id="s-pcshots">Screenshots from {host.here}</h3>
+  <h3 class="label" id={onPage('pc-shots') ? undefined : 's-pcshots'} data-anchor={onPage('pc-shots') ? 'pcshots' : undefined}>Screenshots from {host.here}</h3>
   <div class="group">
-    <div class="row"><Icon name="send" /><span class="grow">Send them to my devices<small>{pcShotHint(pcs)} go to the devices you pick.</small><small>Phones save them in Pictures/Orbit. PCs follow their own screenshot settings.</small></span>
-      <button type="button" class="switch" role="switch" aria-checked={pcs.on} aria-label="Send this PC’s screenshots to your devices" disabled={!pcs.devices.length} onclick={togglePc}></button></div>
+    {#if !onPage('pc-shots')}
+      <div class="row"><Icon name="send" /><span class="grow">Send them to my devices{@render pcLine()}</span>
+        <button type="button" class="switch" role="switch" aria-checked={pcs.on} aria-label="Send this PC’s screenshots to your devices" disabled={!pcs.devices.length} onclick={togglePc}></button></div>
+    {/if}
     {#if !pcs.devices.length}
       <div class="row"><Icon name="qr" /><span class="grow"><small>Pair a phone or PC first to send screenshots to it.</small></span></div>
     {:else if pcs.on}
@@ -79,10 +88,12 @@
 {/if}
 
 {#if st}
-  <h3 class="label" id="s-shots">Screenshots from phones</h3>
+  <h3 class="label" id={onPage('screenshots') ? undefined : 's-shots'} data-anchor={onPage('screenshots') ? 'shots' : undefined}>Screenshots from phones</h3>
   <div class="group">
-    <div class="row"><Icon name="image" /><span class="grow">Get screenshots from phones<small>Screenshots you take on a phone show up on {host.here} right away.</small><small>On the phone, turn on “Send new screenshots to {host.here}” in Orbit.</small></span>
-      <button type="button" class="switch" role="switch" aria-checked={st.on} aria-label="Screenshots from phones" onclick={() => st && put({ on: !st.on }, st.on ? 'Screenshots from phones off' : 'Screenshots from phones on')}></button></div>
+    {#if !onPage('screenshots')}
+      <div class="row"><Icon name="image" /><span class="grow">Get screenshots from phones<small>Screenshots you take on a phone show up on {host.here} right away.</small>{@render shotsLine()}</span>
+        <button type="button" class="switch" role="switch" aria-checked={st.on} aria-label="Screenshots from phones" onclick={flipShots}></button></div>
+    {/if}
     {#if st.on}
       <div class="row"><Icon name="clipboard" /><span class="grow">Copy to the clipboard<small>Ready to paste right away.</small></span>
         <button type="button" class="switch" role="switch" aria-checked={st.clipboard} aria-label="Copy screenshots to the clipboard" onclick={() => st && put({ clipboard: !st.clipboard }, st.clipboard ? 'Screenshots aren’t copied' : 'Screenshots are copied')}></button></div>

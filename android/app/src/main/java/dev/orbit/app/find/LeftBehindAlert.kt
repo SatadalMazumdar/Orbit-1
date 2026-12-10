@@ -110,6 +110,7 @@ object LeftBehindAlert {
      */
     fun raise(context: Context, b: LeftBehindAlertBody, local: Boolean) {
         val app = context.applicationContext
+        if (dev.orbit.shared.OrbitOff.off || !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.ALERTS)) return // Turn Orbit off: no alert, sound or vibration
         synchronized(this) {
             if (snoozed(app) && !isTest(b.id) || b.id in gone(app) || b.item.isNullOrBlank()) return
             val cur = open(app).value.orEmpty()

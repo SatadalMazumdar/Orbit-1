@@ -14,7 +14,7 @@ import java.io.File
 /** The Permissions page's rows and "Allow all" order on each Android version Orbit supports (minSdk 26 … 36). */
 class PermCatalogTest {
     private val base = listOf("notifications", "battery", "sms", "phone", "answer", "call_log", "listener", "dnd", "location",
-        "mic", "camera", "photos", "contacts", "calendar")
+        "mic", "camera", "photos", "contacts", "calendar", "control")
 
     private fun ids(sdk: Int, telephony: Boolean = true) = permissionCatalog(sdk, telephony).map { it.id }
 
@@ -91,25 +91,25 @@ class PermCatalogTest {
     @Test fun allowAllOrderPerAndroidVersion() {
         val calls = "sms,phone,answer,call_log"
         assertEquals(
-            listOf("runtime:$calls,location,mic,camera,photos,contacts,calendar", "page:battery", "page:listener", "page:dnd"),
+            listOf("runtime:$calls,location,mic,camera,photos,contacts,calendar", "page:battery", "page:listener", "page:dnd", "page:control"),
             walkAllowing(26).map { it.names() },
         )
         // 10+: background location alone, after foreground location
         assertEquals(
-            listOf("runtime:$calls,location,mic,camera,photos,contacts,calendar", "runtime:bg_location", "page:battery", "page:listener", "page:dnd"),
+            listOf("runtime:$calls,location,mic,camera,photos,contacts,calendar", "runtime:bg_location", "page:battery", "page:listener", "page:dnd", "page:control"),
             walkAllowing(29).map { it.names() },
         )
         assertEquals(
-            listOf("runtime:$calls,location,bluetooth,mic,camera,photos,contacts,calendar", "runtime:bg_location", "page:battery", "page:listener", "page:dnd"),
+            listOf("runtime:$calls,location,bluetooth,mic,camera,photos,contacts,calendar", "runtime:bg_location", "page:battery", "page:listener", "page:dnd", "page:control"),
             walkAllowing(31).map { it.names() },
         )
         assertEquals(
             listOf("runtime:notifications,$calls,location,bluetooth,mic,camera,photos,videos,contacts,calendar", "runtime:bg_location",
-                "page:battery", "page:listener", "page:dnd"),
+                "page:battery", "page:listener", "page:dnd", "page:control"),
             walkAllowing(33).map { it.names() },
         )
         val s34 = listOf("runtime:notifications,$calls,location,bluetooth,mic,camera,photos,videos,contacts,calendar", "runtime:bg_location",
-            "page:battery", "page:listener", "page:full_screen", "page:dnd")
+            "page:battery", "page:listener", "page:full_screen", "page:dnd", "page:control")
         assertEquals(s34, walkAllowing(34).map { it.names() })
         assertEquals(s34, walkAllowing(36).map { it.names() })
     }
@@ -134,7 +134,7 @@ class PermCatalogTest {
     }
 
     @Test fun privacyLineIsTheAgreedWording() {
-        assertTrue(PRIVACY_LINE.startsWith("Your data stays on your own devices, inside your Tailscale network"))
+        assertTrue(PRIVACY_LINE.startsWith("Your data stays on your own devices: on your home Wi-Fi"))
         assertTrue(PRIVACY_LINE.endsWith("Nothing is sent to us or shared with anyone else."))
         assertTrue(PRIVACY_EXCEPTIONS.startsWith("The exceptions:"))
         assertFalse(LEAVES.any { (_, title, _) -> title.isBlank() })

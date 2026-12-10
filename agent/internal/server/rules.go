@@ -637,6 +637,9 @@ func (s *Server) watchRules(ctx context.Context) {
 
 // checkRules is one pass of the polled triggers.
 func (s *Server) checkRules() {
+	if !s.featureOn("automation") { // Smart triggers turned off here (PROTOCOL 48.5)
+		return
+	}
 	rules := s.activeRules()
 	now := s.opt.Now()
 	st := s.rulesSt()

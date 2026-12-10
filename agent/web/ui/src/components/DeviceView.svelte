@@ -4,6 +4,8 @@
   // (caps) shows. Power: lock / sleep / screen off / keep awake; volume; media; send; ring; remote (labs);
   // slide to shut down (Undo follows); sign out / hibernate need a hold; ⋯ = rename, hide, trust, wake MAC, restart.
   // Pin (header button, or right-click / Menu key on an action): put any action, the screen or an app on Home.
+  import { away } from '../lib/away.svelte'; // 5.1: a phone not at home while away is off
+  import { NOT_HOME, NOT_HOME_WHY, notAtHome } from '../lib/homefirst';
   import { fade, slide } from 'svelte/transition';
   import HoldButton from './HoldButton.svelte';
   import Icon from './Icon.svelte';
@@ -40,7 +42,8 @@
   const host = $derived(acc ? byId(d.parentId || '') : undefined);
   const lost = $derived(leftBehind(d, now(), host));
   const spot = $derived(spotMap(d));
-  const meta = $derived([metaLine(d, now(), hostLabel(host, sid, thisHost.here)), batteryLine(d)].filter(Boolean).join(' · '));
+  const nh = $derived(notAtHome(d, away.on)); // its actions are off with why, once, in place
+  const meta = $derived([nh ? NOT_HOME : metaLine(d, now(), hostLabel(host, sid, thisHost.here)), batteryLine(d)].filter(Boolean).join(' · '));
   const ringing = $derived(!!own(extra.ringing, d.id));
   const m = $derived(mods());
   const paired = $derived(pairedState.list?.find((p) => p.id === d.id));
@@ -226,6 +229,7 @@
   <div class="hero">
     <span class="hr"><OrbitRing {ring} icon={kindIcon(d)} size={ui.wide ? 136 : 120} hero state={ringOfAction(d.id)} /></span>
     <p class="meta">{meta}</p>
+    {#if nh}<p class="nh" id="dv-nothome">{NOT_HOME_WHY}. <button type="button" class="lnk" onclick={() => openSheet('settings', 'conn')}>Connections</button></p>{/if}
     {#if pend}
       <p class="pend" transition:fade={{ duration: ms(160) }}><Icon name="timer" size={14} />{pend}
         <button type="button" class="btn sm press" onclick={() => cancelOn(d.id).then((msg) => toast(msg)).catch((e) => toast(e.message, { error: true }))}>Cancel</button></p>
@@ -237,7 +241,7 @@
     {/if}
   </div>
 
-  <div class="deck" bind:this={deckEl}>
+  <div class="deck" class:nhd={nh} inert={nh} bind:this={deckEl}>
     {#if can(d, 'wake', sid)}
       <button type="button" class="btn wide big live press" aria-busy={actState(d.id, 'wake') === 'busy'} data-pin="wake" onclick={() => run(d, 'wake')}>
         {#if actState(d.id, 'wake') === 'busy'}<span class="spin"></span>{:else}<Icon name="wake" />{/if}Wake {nameOf(d)}
@@ -278,7 +282,7 @@
           <button type="button" class="btn press" onclick={() => takeShot(d)} title={`Save a screenshot of ${nameOf(d)}’s screen on ${thisHost.here}`}><Icon name="camera" size={16} />Screenshot</button>
         {/if}
         {#if mirror}
-          <button type="button" class="btn press" data-pin="mirror" onclick={() => openSheet('mirror', d.id)} title="See and control it from here, over Wireless debugging"><Icon name="phone" size={16} />Phone screen</button>
+          <button type="button" class="btn press" data-pin="mirror" onclick={() => openSheet('mirror', d.id)} title="See and control it from here"><Icon name="phone" size={16} />Phone screen</button>
           <button type="button" class="btn press" onclick={() => openSheet('phoneapps', d.id)} title={`Open one of ${nameOf(d)}’s apps in a window of its own on ${thisHost.here}`}><Icon name="grip" size={16} />Phone apps</button>
         {/if}
         {#if photos}
@@ -348,6 +352,10 @@
 </section>
 
 <style>
+  .nh { font-size: var(--fs-meta); color: var(--muted); text-align: center; }
+  .lnk { all: unset; cursor: pointer; color: var(--live); font-weight: 500; }
+  .lnk:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+  .nhd { opacity: .45; }
   .dv { display: grid; gap: 14px; padding-bottom: 24px; view-transition-name: vt-card; }
   .top { display: flex; align-items: center; gap: 6px; padding: 12px 0 0; }
   h2 { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

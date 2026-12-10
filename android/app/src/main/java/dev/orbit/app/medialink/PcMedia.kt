@@ -79,16 +79,21 @@ object PcMedia {
      * front). False when Android refused the start.
      */
     fun start(ctx: Context, pcId: String, pcName: String, kind: String, ticket: String? = null, low: Boolean = false, facing: String? = null): Boolean =
-        startIntent(ctx, kind, pcId, pcName, ticket, low, facing).let { i ->
+        // Features: Phone mic and camera off (and Turn Orbit off) start nothing.
+        if (!allowed(kind)) false else startIntent(ctx, kind, pcId, pcName, ticket, low, facing).let { i ->
             runCatching { ContextCompat.startForegroundService(ctx, i) }.isSuccess
         }
 
     /** "Play on <PC> speakers" after the screen-capture consent ([resultCode] / [data] of that activity result). */
     fun startSpeakers(ctx: Context, pcId: String, pcName: String, ticket: String?, resultCode: Int, data: Intent): Boolean {
+        if (!allowed(MediaLinks.SPEAKERS)) return false
         val i = startIntent(ctx, MediaLinks.SPEAKERS, pcId, pcName, ticket, false, null)
             .putExtra(LinkService.EXTRA_PROJ_CODE, resultCode).putExtra(LinkService.EXTRA_PROJ_DATA, data)
         return runCatching { ContextCompat.startForegroundService(ctx, i) }.isSuccess
     }
+
+    /** Turn Orbit off and Features (Phone mic and camera, Media) gate every start of a link here, before its service starts. */
+    fun allowed(kind: String): Boolean = !dev.orbit.shared.OrbitOff.off && dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.ofMediaLink(kind))
 
     internal fun startIntent(ctx: Context, kind: String, pcId: String, pcName: String, ticket: String?, low: Boolean, facing: String?): Intent =
         Intent(ctx, serviceClass(kind)).setAction(LinkService.ACTION_START)
@@ -125,6 +130,7 @@ object PcMedia {
     /** Msg `media_link` (29.4) from paired PC [pc] (the caller checked `from`). */
     suspend fun onMessage(ctx: Context, m: Msg, pc: AgentEntry) {
         val b = m.bodyAs<MediaLinkBody>()?.takeIf { MediaLinks.valid(it) } ?: return
+        if (b.op == MediaLinks.START && !allowed(b.kind)) return // Features: dropped unread, like a message while off
         val cur = LinkService.live[b.kind]?.takeIf { it.pcId == pc.id }
         when (b.op) {
             MediaLinks.STOP -> {

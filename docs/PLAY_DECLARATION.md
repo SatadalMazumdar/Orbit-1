@@ -9,7 +9,9 @@
 This covers the `play` flavor (`./build.sh android-play`, `:app:bundlePlayRelease`), application id `dev.orbit`.
 The app never installs other APKs or updates itself: it doesn't declare `REQUEST_INSTALL_PACKAGES`, and the Play
 build's `android/app/src/play/AndroidManifest.xml` removes it in case a library ever adds it. It never declares
-`READ_LOGS`, `SYSTEM_ALERT_WINDOW`, `QUERY_ALL_PACKAGES`, `BLUETOOTH_SCAN` or an accessibility service.
+`READ_LOGS`, `QUERY_ALL_PACKAGES` or `BLUETOOTH_SCAN`. It declares one Accessibility service, "Control from your PC"
+(below), which is not an accessibility tool. It declares `SYSTEM_ALERT_WINDOW` only to draw a mouse pointer while the
+user's own PC shares its mouse with the phone over adb (below); the app never asks for it.
 
 ## App description for reviewers
 
@@ -106,6 +108,7 @@ after an accessory disconnects.
 | `medialink.MicLinkService` | `microphone` | `FOREGROUND_SERVICE_MICROPHONE`, `RECORD_AUDIO` | "Use as PC microphone": streams the phone's microphone to one paired PC while the user has started it; a notification with Stop shows the whole time. |
 | `medialink.ListenLinkService` | `mediaPlayback` | `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | "Play on this phone": plays a paired PC's audio on the phone (and its earphones) until the user stops it. |
 | `medialink.SpeakersLinkService` | `mediaProjection` | `FOREGROUND_SERVICE_MEDIA_PROJECTION` | "Play on <PC> speakers": with Android's screen-capture consent, captures the audio this phone plays (AudioPlaybackCapture) and plays it on a paired PC. Only audio; the screen is not shared. |
+| `control.ControlCaptureService` | `mediaProjection` | `FOREGROUND_SERVICE_MEDIA_PROJECTION` | Phone screen without adb: when the user opens this phone's screen in Orbit on their own paired PC and chose "Orbit app" there, Android's screen-capture prompt asks on the phone (every time on Android 14+); after Start, the screen is encoded as H.264 and sent only to that PC until the viewer closes, the user taps Stop in the ongoing "<PC> is controlling this phone" notification, or stops the casting. Nothing is stored. |
 | `medialink.CameraLinkService` | `camera` | `FOREGROUND_SERVICE_CAMERA`, `CAMERA` | Shows the phone's camera in a paired PC's dashboard, only after the user allows that PC's request on the phone; notification with Stop. |
 
 **Video:** one per type: start the feature, show the notification, stop it.
@@ -125,6 +128,30 @@ No separate Play declaration form, but it falls under the User Data policy and n
 
 In-app disclosure: "The notifications that appear on this phone (app name, title and text) and what's playing in
 media apps."
+
+## Accessibility service ("Control from your PC", `control.ControlService`)
+
+Play's Accessibility API policy: an app that isn't an accessibility tool (`isAccessibilityTool="false"`) may use the
+API only for a core feature, must say so in the store listing, must show the prominent disclosure and get consent
+before the user turns it on, and must fill in the Accessibility declaration in the Play Console with a short video.
+
+> Lets the user's own PC, paired with Orbit, use this phone with its mouse and keyboard without adb (Wireless
+> debugging): Orbit draws the PC's mouse pointer, performs taps, drags, scrolls and Back / Home / Recents where the
+> user clicks on the PC (dispatchGesture, performGlobalAction), and types, copies and pastes in the focused text field
+> (Android 13+ through the service's input method, older versions by editing that field). It acts only on input from
+> a control stream the phone itself opened to a PC it is paired with, shows an ongoing "<PC> is controlling this
+> phone" notification with Stop while it does, and does nothing while Orbit is turned off. The only screen content it
+> reads is the focused editable field and its selection, when the user types, pastes or copies there; no event is
+> read, nothing is logged or stored, and nothing goes anywhere but that PC. Turned on by the user in Android's
+> Accessibility settings after the in-app disclosure; Orbit never turns it on itself.
+
+In-app disclosure (`Disclosure.CONTROL`, shown before Android's Accessibility settings open): "Only the text field
+you're typing in, and only when your PC types, pastes or copies there: its text and what's selected. Nothing else on
+the screen is read, and nothing is recorded or logged." with the why: "Orbit uses Android's Accessibility service so a
+PC you paired can use this phone with its mouse and keyboard …".
+
+**Video:** turn the service on through Orbit's disclosure, move the PC's mouse onto the phone, click, scroll, type,
+copy and paste, show the notification and its Stop, turn the service off.
 
 ## Full-screen intent (`USE_FULL_SCREEN_INTENT`)
 
@@ -151,6 +178,7 @@ permission is denied (check `NotificationManager.canUseFullScreenIntent()` handl
 | `ACCESS_NOTIFICATION_POLICY` | Do Not Disturb set from the user's own PC (PC-only since phone-to-phone control was removed) and the focus timer | Normal permission; the user allows it in Android's Do Not Disturb access page |
 | `REQUEST_COMPANION_RUN_IN_BACKGROUND`, `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` | Bluetooth tags picked in the system's Companion Device dialog (left-behind, last seen); Orbit never scans | |
 | `BLUETOOTH_CONNECT` | Battery of connected earbuds, ringing a tag, a "within Bluetooth range" check for a paired PC | No data transport over Bluetooth |
+| `SYSTEM_ALERT_WINDOW` | Shared mouse and keyboard: while the user's own PC's mouse is on the phone, a small mouse pointer is drawn where it is (Android draws none for it); never focusable or touchable, gone when the mouse leaves | Never requested in the app: the user's PC grants it over adb (Wireless debugging, which the user turned on and paired) with `appops set`. Nothing is read through it |
 | `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`, `VIBRATE`, `POST_NOTIFICATIONS` | Restart the background connection; ring with the screen off (≤ 30 s); notifications | Normal |
 
 ## Data safety form (notes for the maintainer)
@@ -174,7 +202,13 @@ permission is denied (check `NotificationManager.canUseFullScreenIntent()` handl
    desktop agent plus a test Tailscale account.
 3. Privacy policy URL: enter <https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md> in the Play Console.
 4. Decide `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` and `USE_FULL_SCREEN_INTENT` against current policy.
-5. Photo and video permissions policy (`READ_MEDIA_IMAGES` / `READ_MEDIA_VIDEO`): Play allows them only for apps whose
+5. Accessibility API policy for "Control from your PC" (`control.ControlService`, kept in the `play` flavour): fill in
+   the Accessibility declaration (core feature: controlling the phone from the user's own PC; not an accessibility
+   tool), record the video above, and add one line to the store listing that the app uses the Accessibility API for
+   that. Play reviews these by hand and has rejected remote-control uses before; if it refuses, the `play` flavour can
+   drop the service from its manifest (`tools:node="remove"`) and keep the adb way only, which the GitHub build still
+   has both of.
+6. Photo and video permissions policy (`READ_MEDIA_IMAGES` / `READ_MEDIA_VIDEO`): Play allows them only for apps whose
    core use needs broad access, and asks for a declaration form. "Share photos with <PC>" (browse the phone's
    gallery from the user's own PC, PROTOCOL 45) is the argument; if Play refuses, the Play build can leave the
    feature (and `READ_MEDIA_VIDEO`) out and keep screenshots only, which the GitHub build still has.

@@ -50,7 +50,18 @@ Especially interesting:
 - escaping a paired device's permissions (allow / ask / deny), or a remote device making a prompt look like a local
   one;
 - remote control outside the intended scope: phone → PC control over anything other than Tailscale or your home
-  network, phone → phone control, or PC → phone control other than through ADB;
+  network, phone → phone control, or PC → phone control other than through ADB or the phone's own control stream
+  (PROTOCOL 52: opened by the paired phone itself over its pinned link and carried out by its *Control from your
+  PC* Accessibility service);
+- phone control through the Orbit app (PROTOCOL 52): `GET /api/control/stream`, `POST /api/control/reply` or
+  `POST /api/control/screen` answering anything but the paired phone itself (not this PC's dashboard, another PC,
+  another phone, or Bluetooth); a screen session id letting another device upload, or working twice or after 60 s;
+  anything the dashboard sends reaching a phone other than through the placed arrangement or an open Phone screen;
+- shared mouse and keyboard (PROTOCOL 51): `POST /api/sharemouse/in` taking input from anything other than a paired
+  PC whose *screen control* permission isn't deny (and, on ask, after the person said yes) on a PC with *Let my other
+  PCs use their mouse here* on; keys or clipboard text leaving over anything but that pinned link, the phone's adb
+  link or the phone's own control stream, or reaching a log (screen frames from a phone included); the hooks staying in after the mouse came back or after Ctrl+Alt+Esc, or keys or buttons
+  left held on a device the mouse left; this PC's mouse crossing while it is locked or on the secure desktop;
 - a local, unprivileged process abusing Orbit (named pipe, D-Bus, toast activation, loopback API, files it opens)
   to do something the user didn't ask for;
 - an extension (docs/EXTENSIONS.md) getting past its permissions or its own island cards: a request granted without

@@ -139,6 +139,7 @@ func (v *voiceState) heavyAcquire(id string) (heavyReader, string) {
 			return nil, modelFailed(id)
 		}
 		logf("voice: the speech model %s loaded in %s", id, time.Since(t0).Round(100*time.Millisecond))
+		usageNow.Load().Loaded(id, time.Since(t0))
 		eng = e
 	}
 	h.mu.Lock()
@@ -181,7 +182,7 @@ func (v *voiceState) heavyFinal() voice.Transcriber {
 	if eng == nil || id != c.Speech() {
 		return nil
 	}
-	return heavyCommand{v: v, eng: eng, wait: heavyWait(id)}
+	return heavyCommand{v: v, eng: eng, wait: heavyWait(id), model: id}
 }
 
 // heavyRead reads samples with eng when it's its turn (urgent: ahead of the others waiting). ctx ends the wait; a
@@ -202,6 +203,8 @@ type heavyCommand struct {
 	eng  heavyReader
 	wait time.Duration
 	lang string // "": English; voice.LangHindiEnglish: a question in Hindi and English (voice_hindi.go)
+
+	model, use string // what its readings are counted as (usage.go; use "": commands)
 }
 
 func (c heavyCommand) Transcribe(samples []float32) (string, error) {
@@ -218,7 +221,7 @@ func (c heavyCommand) Transcribe(samples []float32) (string, error) {
 	}
 	done := make(chan reading, 1)
 	go func() {
-		t, err := c.v.heavyReadIn(ctx, c.eng, samples, true, c.lang)
+		t, err := c.v.heavyReadIn(ctx, c.counted(), samples, true, c.lang)
 		done <- reading{t, err}
 	}()
 	select {
@@ -226,6 +229,7 @@ func (c heavyCommand) Transcribe(samples []float32) (string, error) {
 		return r.text, r.err
 	case <-ctx.Done():
 		logf("voice: the speech model took more than %s: the light one's reading was used", wait.Round(100*time.Millisecond))
+		usageNow.Load().TooSlow(c.model, c.counted().use)
 		return "", errHeavySlow
 	}
 }
@@ -236,8 +240,10 @@ type heavyGate struct {
 	busy   bool
 	urgent int           // urgent readings waiting
 	free   chan struct{} // closed (and replaced) when the gate frees or an urgent one gives up
-	// the other readings waiting: a pass after a meeting goes after them all (enterLast, voice_catchup.go)
+	// the other readings waiting: a pass after a meeting goes after them all (enterBack, voice_catch_side.go)
 	waiting int
+	back    int         // readings after a meeting running (enterBack)
+	per     map[any]int // … of each model
 }
 
 func (g *heavyGate) enter(ctx context.Context, urgent bool) error {

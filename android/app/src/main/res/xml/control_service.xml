@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Control from your PC" (CTRL-CONTRACT; dev.orbit.app.control.ControlService). Gestures for clicks, drags and the
+     wheel; window content only to find the focused text field when typing, pasting or copying; Android 13+ its own
+     input connection for real key presses (flagInputMethodEditor). Not an accessibility tool. No events are read. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/control_service_description"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagInputMethodEditor"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
+    android:isAccessibilityTool="false"
+    android:notificationTimeout="1000" />

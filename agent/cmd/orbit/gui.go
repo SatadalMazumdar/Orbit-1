@@ -111,6 +111,7 @@ func runGUI(f flags) int {
 		tray.SetNotifications(n)
 		platform.SetTaskbarBadge(n)
 	}, func() bool { return showCalls(srv) }, shellOpt)
+	srv.OnOrbitOff(tray.SetOff)            // "Turn Orbit off" / "Turn Orbit on" in the tray (PROTOCOL 48.2)
 	platform.OnToast = srv.ToastAction     // call toast buttons (Answer/Decline) and "open Orbit" clicks
 	platform.OnToastReply = srv.ToastReply // a phone notification's reply typed into its toast (PROTOCOL 47)
 	sendServer.Store(srv)                  // "send" on the named pipe, "Send to" entries (send.go, sendto.go)
@@ -186,6 +187,7 @@ func runGUI(f flags) int {
 		OnLock:          func() { go trayAction(f, model.ActLock) },
 		OnSleep:         func() { go trayAction(f, model.ActSleep) },
 		OnFindPhone:     func() { findPhones(srv) },
+		OnPower:         func() { go srv.TogglePower() }, // PROTOCOL 48.2
 		OnScene:         func(id string) { runTrayScene(srv, reg, id) },
 		OnClipboard:     func() { sendClipboard(srv) },
 		OnSendTo:        func(id string) { sendClipboardTo(srv, id) }, // "Send clipboard to…" (PROTOCOL 27.3)

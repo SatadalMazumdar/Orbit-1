@@ -167,17 +167,18 @@ fun TourDialog(onDismiss: () -> Unit, onPermissions: (() -> Unit)? = null) = Gui
 
 /**
  * The guide over whatever opened it: "New in X" for each of [releases] (newest first; empty = none), then What Orbit
- * can do, then Quick start, whose "Set up permissions" calls [onPermissions] (hidden when null).
+ * can do, then Quick start, whose "Set up permissions" calls [onPermissions] and whose last button, Practice, calls
+ * [onPractice] (each hidden when null).
  */
 @Composable
-fun GuideDialog(releases: List<Release>, onDismiss: () -> Unit, onPermissions: (() -> Unit)? = null) {
+fun GuideDialog(releases: List<Release>, onDismiss: () -> Unit, onPermissions: (() -> Unit)? = null, onPractice: (() -> Unit)? = null) {
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        GuideScreen(releases, onDismiss, onPermissions)
+        GuideScreen(releases, onDismiss, onPermissions, onPractice)
     }
 }
 
 @Composable
-fun GuideScreen(releases: List<Release>, onDone: () -> Unit, onPermissions: (() -> Unit)? = null) {
+fun GuideScreen(releases: List<Release>, onDone: () -> Unit, onPermissions: (() -> Unit)? = null, onPractice: (() -> Unit)? = null) {
     val context = LocalContext.current
     val c = Orbit.colors
     val reduced = Orbit.reducedMotion
@@ -260,7 +261,7 @@ fun GuideScreen(releases: List<Release>, onDone: () -> Unit, onPermissions: (() 
                 // A release slide's `art` is usually a tour scene id ("s3", "audio"): draw that scene's art (its id and
                 // icon pick the motif, as the dashboard's artOf does); otherwise it names a motif, or is blank.
                 val scene = s.art.takeIf { it.isNotBlank() }?.let { a -> data.scenes.firstOrNull { it.id == a } }
-                if (quick) QuickStartPage(onPermissions, active = page == pager.currentPage)
+                if (quick) QuickStartPage(onPermissions, onPractice, active = page == pager.currentPage)
                 else ScenePage(
                     if (scene != null) TourScene(scene.id, scene.icon, s.h, s.p) else TourScene(s.art.ifBlank { s.id }, s.icon, s.h, s.p),
                     data.features, s.items,
@@ -279,9 +280,12 @@ fun GuideScreen(releases: List<Release>, onDone: () -> Unit, onPermissions: (() 
     }
 }
 
-/** Quick start: what's done and what's left, live (re-read on resume), leading into the Permissions screen. */
+/**
+ * Quick start: what's done and what's left, live (re-read on resume), leading into the Permissions screen; Practice
+ * ([onPractice], Practice.kt) at the end.
+ */
 @Composable
-private fun QuickStartPage(onPermissions: (() -> Unit)?, active: Boolean) {
+private fun QuickStartPage(onPermissions: (() -> Unit)?, onPractice: (() -> Unit)?, active: Boolean) {
     val c = Orbit.colors
     val context = LocalContext.current
     val settings by remember { OrbitSettings.get(context).data }.collectAsStateWithLifecycle(null)
@@ -313,7 +317,7 @@ private fun QuickStartPage(onPermissions: (() -> Unit)?, active: Boolean) {
                     Guide.Step.PERMISSIONS -> "Allow permissions" to
                         if (st.done) "Everything is allowed" else "$missing of ${perms.size} still off · allow them all at once"
                     Guide.Step.MODULES -> "Turn on Calls or Notifications" to
-                        if (st.done) "On" else "Settings → Calls & notifications: calls, texts and notifications on your PCs"
+                        if (st.done) "On" else "Settings → Features: calls, texts and notifications on your PCs"
                 }
                 SettingRow(title, sub, icon = if (st.done) R.drawable.ic_check else R.drawable.ic_chevron_right)
             }
@@ -327,6 +331,12 @@ private fun QuickStartPage(onPermissions: (() -> Unit)?, active: Boolean) {
             "Tip: long-press a device for its actions; pull down on Home to search and run anything. Change how Home looks with the layout icon in its bar.",
             style = MaterialTheme.typography.bodySmall, color = c.faint,
         )
+        if (onPractice != null) {
+            Spacer(Modifier.height(16.dp))
+            GhostButton("Learn Orbit", onPractice, Modifier.fillMaxWidth(), icon = R.drawable.tour_list_checks)
+            Spacer(Modifier.height(4.dp))
+            Text("Try a few things for real, each one put back after.", style = MaterialTheme.typography.bodySmall, color = c.faint)
+        }
     }
 }
 

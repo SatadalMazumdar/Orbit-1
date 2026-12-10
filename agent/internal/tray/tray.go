@@ -11,6 +11,7 @@
 //	SetSendTargets(targets []Target) // the "Send clipboard to" submenu's devices (PROTOCOL 27.3)
 //	SetSearchKey(name string) // the quick launcher's active hotkey next to "Quick search…" ("" = none; Windows)
 //	SetRing(ico []byte, line string) // the battery ring as the icon and its tooltip line (nil = Orbit's icon; Windows)
+//	SetOff(off bool) // "Turn Orbit off" becomes "Turn Orbit on" while Orbit is off (PROTOCOL 48.2)
 //	Quit()
 package tray
 
@@ -29,6 +30,7 @@ type Handler struct {
 	OnClipboard     func()          // "Send clipboard to" → "All phones"
 	OnSendTo        func(id string) // "Send clipboard to" → a device (PROTOCOL 27.3)
 	OnScene         func(id string) // a "Scenes" submenu entry
+	OnPower         func()          // "Turn Orbit off" / "Turn Orbit on" (PROTOCOL 48.2); nil = no item
 	Autostart       func() bool
 	SetAutostart    func(bool) error
 	OnQuit          func() // "Quit Orbit": core shuts the server down; Run returns afterwards
@@ -37,6 +39,14 @@ type Handler struct {
 	MenuIcon    []byte           // menu bar glyph (PNG, black + alpha: drawn as a template image)
 	OnOpenURL   func(url string) // a URL opened with Orbit (tel: links), at launch or while running
 	OnOpenShots func()           // "Open Phone Screenshots": the received-screenshots folder (PROTOCOL 31.3)
+}
+
+// powerLabel is the "Turn Orbit off" item's title.
+func powerLabel(off bool) string {
+	if off {
+		return "Turn Orbit on"
+	}
+	return "Turn Orbit off"
 }
 
 // Scene is one entry of the "Scenes" submenu.

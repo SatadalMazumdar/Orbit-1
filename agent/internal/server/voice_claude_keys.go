@@ -124,7 +124,7 @@ func (v *voiceState) askKeyWhyNot() error {
 	v.mu.Unlock()
 	switch {
 	case v.s.paused():
-		return errors.New("Orbit is paused")
+		return errors.New(v.s.pausedWord())
 	case !c.Enabled:
 		return errors.New("Turn on voice commands first")
 	case !c.Claude.Enabled:

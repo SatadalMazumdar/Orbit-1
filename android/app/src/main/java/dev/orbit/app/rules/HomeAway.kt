@@ -52,6 +52,7 @@ object HomeAway {
     fun start(context: Context, scope: CoroutineScope) {
         val app = context.applicationContext
         serviceScope = scope
+        if (!dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.SYNC)) return // Features: Sync and automation off
         scope.launch { evaluate(app) }
     }
 

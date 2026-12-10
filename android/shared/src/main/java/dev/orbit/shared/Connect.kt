@@ -57,12 +57,41 @@ object Steps {
      * ([tailscale]), else the last step's. "PC not found on this network" from the home-network step says nothing
      * to someone who is not at home.
      */
-    fun shown(tailscale: ApiResult.Err?, last: ApiResult.Err): ApiResult.Err = when {
+    fun shown(tailscale: ApiResult.Err?, last: ApiResult.Err, notHome: Boolean = false): ApiResult.Err = when {
+        // HOMEFIRST: no Tailscale and not at home: the PC is "Not at home", whatever the home-network step said.
+        notHome && (tailscale == null || tailscale.message == TAILSCALE_OFF) -> last.copy(message = Away.NOT_HOME)
+        // Only Tailscale was there to try and it is off: never "Tailscale is off" as the PC's state.
+        last.message == TAILSCALE_OFF -> last.copy(message = Away.NOT_HOME)
         tailscale == null || tailscale.message == TAILSCALE_OFF -> last
         tailscale.message == OrbitApi.TIMED_OUT -> tailscale.copy(message = NO_ANSWER)
         else -> tailscale
     }
 
+    /**
+     * The order the transports are tried in (PROTOCOL 20.4, HOMEFIRST): at home ([atHome]: the phone is on one of its
+     * home networks, or on a network that holds the PC's stored address) the home network first, then Tailscale, then
+     * Bluetooth; elsewhere Tailscale first, as before. [tailscale]: the PC has a Tailscale address; [lan]: the Home
+     * network switch is on and the PC's key is known; [bt]: Bluetooth may be tried now. The transport that answered
+     * last ([remembered], 60 s, dropped on any network change) goes first, so nothing waits for a timeout twice.
+     */
+    fun order(tailscale: Boolean, lan: Boolean, bt: Boolean, atHome: Boolean, remembered: Transport?): List<Transport> {
+        val all = buildList {
+            if (lan && atHome) add(Transport.LAN)
+            if (tailscale) add(Transport.TAILSCALE)
+            if (lan && !atHome) add(Transport.LAN)
+            if (bt) add(Transport.BLUETOOTH)
+        }
+        val m = remembered?.takeIf { it in all } ?: return all
+        return listOf(m) + (all - m)
+    }
+
+    /**
+     * The phone is at home for [order]: on Wi-Fi / Ethernet ([onLan]) and that network is one of its home networks
+     * ([homeWifi]) or holds the PC's stored address ([pcInSubnet]).
+     */
+    fun atHome(onLan: Boolean, homeWifi: Boolean, pcInSubnet: Boolean): Boolean = onLan && (homeWifi || pcInSubnet)
+
+    /** Internal: the Tailscale step could not run (Tailscale off on this phone). Never shown as is ([shown]). */
     const val TAILSCALE_OFF = "Tailscale is off on this phone"
     /** Tailscale is on, the PC did not answer in time (off, asleep, or the tunnel is not passing traffic). */
     const val NO_ANSWER = "No answer over Tailscale"
@@ -242,6 +271,18 @@ object LanDiscovery {
 
     /** A validated answer: the agent at [ip] listens on [port]. */
     data class Hit(val ip: String, val port: Int)
+
+    /** Any well-formed `here` answer (typed-code pairing, [LanPairCode]): kept only when its pin gives the typed check. */
+    data class Answer(val id: String, val ip: String, val port: Int, val pin: String)
+
+    /** [packet] from [from] as an [Answer], or null (not private, malformed, bad id / port / pin). */
+    fun parse(packet: ByteArray, from: InetAddress): Answer? {
+        if (packet.size > 1024 || !Lan.isPrivate(from)) return null
+        val r = decodeJsonOrNull<Reply>(packet.decodeToString()) ?: return null
+        if (r.orbit != "here" || r.v != 1 || r.id.isBlank() || r.id.length > 64 || r.port !in 1..65535 || !Pin.isValid(r.pin)) return null
+        val ip = from.hostAddress?.substringBefore('%') ?: return null
+        return Answer(r.id, ip, r.port, r.pin)
+    }
 
     /** [packet] from [from] is a `here` reply of paired agent [agentId] with the stored [pin]; null otherwise. */
     fun accept(packet: ByteArray, from: InetAddress, agentId: String, pin: String): Hit? {

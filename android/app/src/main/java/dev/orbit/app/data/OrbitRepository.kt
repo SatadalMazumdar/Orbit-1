@@ -20,6 +20,8 @@ import dev.orbit.app.tel.CallActions
 import dev.orbit.app.tel.CallSurface
 import dev.orbit.app.tel.RemoteCalls
 import dev.orbit.app.tel.Tel
+import dev.orbit.shared.Away
+import dev.orbit.shared.LanPairCode
 import dev.orbit.shared.PhoneScope
 import dev.orbit.app.widget.Widgets
 import dev.orbit.shared.Accessory
@@ -84,6 +86,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -304,7 +307,7 @@ class OrbitRepository private constructor(private val app: Context) {
     fun startLive() {
         synchronized(lock) {
             liveHolders++
-            if (liveJob?.isActive == true) return
+            if (liveJob?.isActive == true || dev.orbit.shared.OrbitOff.off) return
             liveJob = scope.launch { superviseLive() }
             phoneLink.startLive()
         }
@@ -317,6 +320,42 @@ class OrbitRepository private constructor(private val app: Context) {
             liveJob?.cancel()
             liveJob = null
             phoneLink.stopLive()
+        }
+    }
+
+    /** Turn Orbit off: the streams close; the holders are kept so [resumeLive] reopens them for a visible app. */
+    fun pauseLive() {
+        synchronized(lock) {
+            liveJob?.cancel()
+            liveJob = null
+            phoneLink.stopLive()
+        }
+    }
+
+    /** Turn Orbit on: the streams open again while someone holds them. */
+    fun resumeLive() {
+        synchronized(lock) {
+            if (liveHolders == 0 || liveJob?.isActive == true || dev.orbit.shared.OrbitOff.off) return
+            liveJob = scope.launch { superviseLive() }
+            phoneLink.startLive()
+        }
+    }
+
+    /**
+     * Turn Orbit off (PROTOCOL 11.1): one short report with `off` to every paired PC at once, so they show this phone
+     * as off now; at most [dev.orbit.shared.OrbitOff.GOODBYE_MS] in all, not over Bluetooth, never retried. The only
+     * request that passes the gate while off.
+     */
+    suspend fun sayOff() {
+        val s = settings.snapshot()
+        if (s.agents.isEmpty()) return
+        val kind = if (app.resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone"
+        val bye = dev.orbit.shared.OrbitOff.goodbye(settings.phoneId(), s.phoneName, kind, appVersion)
+        val ms = dev.orbit.shared.OrbitOff.GOODBYE_MS
+        withContext(dev.orbit.shared.OrbitOff.Bypass) {
+            kotlinx.coroutines.withTimeoutOrNull(ms.toLong()) {
+                coroutineScope { s.agents.forEach { a -> launch { runCatching { callAgent(a, s, ms, noBluetooth = true) { report(bye) } } } } }
+            }
         }
     }
 
@@ -478,6 +517,7 @@ class OrbitRepository private constructor(private val app: Context) {
      * re-poll peers (`refresh=1`) and always updates widgets. Never throws.
      */
     suspend fun refresh(manual: Boolean = false): OrbitState {
+        if (dev.orbit.shared.OrbitOff.off) return _state.value // Turn Orbit off: nothing is reported or fetched
         if (BuildConfig.DEBUG) demo?.let { d ->
             val st = d.state()
             _state.value = st
@@ -511,6 +551,25 @@ class OrbitRepository private constructor(private val app: Context) {
             val allLive = paired.isNotEmpty() && _live.value.containsAll(paired)
             delay(if (allLive) maxOf(intervalMs, LIVE_REFRESH_MS) else intervalMs)
         }
+    }
+
+    /**
+     * Something this phone reports changed (Control from your PC turned on or off, CTRL-CONTRACT 2): report again now,
+     * after a refresh already running (it may have built its report before the change).
+     */
+    suspend fun reportSoon(): OrbitState {
+        synchronized(lock) { inflight }?.let { runCatching { it.await() } }
+        return refresh()
+    }
+
+    /**
+     * CTRL-CONTRACT 2: [st], a refresh's result, carried this phone's report to at least one paired PC (reports off:
+     * nothing to carry, nothing to retry).
+     */
+    suspend fun reportReachedPc(st: OrbitState): Boolean {
+        val s = settings.snapshot()
+        if (!s.reportEnabled) return true
+        return dev.orbit.shared.ControlRules.reportReached(s.agents.map { it.id }, st.agentErrors.keys)
     }
 
     /** Waits for a running refresh (started before a settings change), then runs a fresh manual one. */
@@ -568,12 +627,13 @@ class OrbitRepository private constructor(private val app: Context) {
         val accessories = live.map { withMemo(it, s.memos[it.id], now) }
         val kind = if (app.resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone"
         val location = if (s.reportEnabled) Locator.last(app) else null
-        val media = PhoneMedia.current()
+        val media = PhoneMedia.current().takeIf { dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.MEDIA) } // Features: Media off reports nothing playing
         val report = Report(id = phoneId, name = s.phoneName, kind = kind, os = "android", version = appVersion,
             battery = battery, network = net, accessories = accessories, location = location,
             btName = Tel.btName(app), telephony = (s.shareTelephony && Tel.capable(app)).takeIf { it }, time = now, media = media,
             dnd = dev.orbit.app.phonelink.PhoneControls.dnd(app), // SYNC §4: flat dnd + dndSettable
-            dndSettable = dev.orbit.app.phonelink.PhoneControls.dndAccess(app))
+            dndSettable = dev.orbit.app.phonelink.PhoneControls.dndAccess(app),
+            control = dev.orbit.app.control.ControlState.caps(app)) // CTRL-CONTRACT 2
 
         val extrasJob = async { s.extraDevices.map { x -> async { x to TcpProbe.reachable(x.host) } }.awaitAll() }
         val phonesJob = async { runCatching { phoneLink.refresh() } } // PHONE-LINK 1: paired phones, directly
@@ -588,7 +648,8 @@ class OrbitRepository private constructor(private val app: Context) {
         val known = syncs.map { r ->
             Device(id = r.agent.id, name = r.agent.name, kind = "pc", source = "agent", agent = true, online = false,
                 host = r.agent.host.ifBlank { null }, port = r.agent.port,
-                note = r.error?.takeIf { !r.networkError })
+                // HOMEFIRST: unreachable without Tailscale while away: "Not at home", with what would reach it.
+                note = if (r.error == Away.NOT_HOME) Away.NOT_HOME_NOTE else r.error?.takeIf { !r.networkError })
         }
         val extras = extrasJob.await().map { (x, online) ->
             Device(id = x.id, name = x.name, kind = x.kind, source = "manual", online = online, host = x.host,
@@ -808,6 +869,8 @@ class OrbitRepository private constructor(private val app: Context) {
     private suspend fun <T> callAgent(
         a: AgentEntry, s: SettingsData, timeoutMs: Int, noBluetooth: Boolean = false, call: suspend OrbitApi.() -> ApiResult<T>,
     ): ApiResult<T> {
+        // Turn Orbit off: refused before any discovery (OrbitApi checks again before every request).
+        if (!dev.orbit.shared.OrbitOff.allows(kotlin.coroutines.coroutineContext)) return ApiResult.Err(0, dev.orbit.shared.OrbitOff.MESSAGE)
         val token = s.tokenFor(a) ?: return ApiResult.Err(401, "Not paired (pair ${a.name} again)")
         return links.call(a, s, token, timeoutMs, noBluetooth, call)
     }
@@ -1052,6 +1115,7 @@ class OrbitRepository private constructor(private val app: Context) {
      * it is not paired or unreachable.
      */
     suspend fun agentClient(agentId: String, timeoutMs: Int): OrbitApi? {
+        if (dev.orbit.shared.OrbitOff.off) return null
         val s = settings.snapshot()
         val e = s.agent(agentId) ?: return null
         val token = s.tokenFor(e) ?: return null
@@ -1104,6 +1168,21 @@ class OrbitRepository private constructor(private val app: Context) {
     }
 
     // --- pairing & agents ---
+
+    /**
+     * Typed-code pairing on the home network (HOMEFIRST, [LanPairCode]): finds the PC whose key gives the typed 16-character
+     * code's check among the Wi-Fi's discovery answers, for the confirm dialog. Nothing is sent to any PC here: the code
+     * goes out only after the user confirmed, over TLS pinned to that PC's key ([pair]).
+     */
+    suspend fun findByCode(typed: String): Pair<PairInfo?, String?> {
+        val t = LanPairCode.parse(typed) ?: return null to "Type all 16 characters your PC shows"
+        val answers = links.discoverAll() ?: return null to "Connect this phone to your home Wi-Fi first"
+        return when (val f = LanPairCode.pick(answers, t)) {
+            is LanPairCode.Found.One -> LanPairCode.info(f.answer, t) to null
+            LanPairCode.Found.Several -> null to "Two PCs answered this code. Scan the QR code instead"
+            LanPairCode.Found.None -> null to "No PC with this code on this Wi-Fi. Check that the PC is on the same Wi-Fi and its code is still shown"
+        }
+    }
 
     /**
      * Manual pairing, step 1: pings [host] (a Tailscale IP, or a MagicDNS name resolving only into the tailnet) for
@@ -1165,6 +1244,7 @@ class OrbitRepository private constructor(private val app: Context) {
     suspend fun removeAgent(id: String) {
         // PROTOCOL 29: every media link to that PC stops, its "Always allow" and screenshot target are forgotten.
         dev.orbit.app.medialink.PcMedia.stopAllFor(app, id)
+        dev.orbit.app.control.ControlLink.stopFor(app, id) // CTRL-CONTRACT: its control stream and screen capture end
         settings.forgetMediaFor(id)
         settings.removeAgent(id)
         replies.remove(id)

@@ -115,6 +115,44 @@ sudo rm /etc/udev/rules.d/60-orbit-uinput.rules
 sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=uinput
 ```
 
+## 6b. Shared mouse and keyboard from this PC
+
+Settings → Features → *Shared mouse and keyboard* lets this PC's mouse and keyboard go onto your other PCs and
+Android phones. Orbit has to read the keyboard and mouse devices to do it, which normal users can't. The dashboard
+shows this one command with a **Copy** button; run it once in a terminal (it asks for your password):
+
+```sh
+printf '%s\n' 'SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", TAG+="uaccess"' 'SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", TAG+="uaccess"' 'SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-orbit-input.rules >/dev/null && sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=input --action=change
+```
+
+**The trade-off:** while you are signed in at this PC, *any* program you run, not just Orbit, can read what you
+type and how you move the mouse (including a security key that types, like a YubiKey). It does not let programs
+type or click (that's the uinput rule above), and it ends when you sign out or switch to another user. No `input`
+group is involved. To undo it:
+
+```sh
+sudo rm /etc/udev/rules.d/70-orbit-input.rules
+sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=input --action=change
+```
+
+**X11** (Ubuntu's "Ubuntu on Xorg", Xfce, MATE, Cinnamon…): push the pointer against the side of the screen where
+you placed a device, as on Windows. Needs `xrandr` (`sudo apt install x11-xserver-utils`).
+
+**Wayland** (GNOME, KDE Plasma 6, others): no program may see where the pointer is, so press **Ctrl+Alt and an
+arrow key** to send the mouse to the device on that side; it comes back through that device's side facing this PC,
+or with **Ctrl+Alt+Esc**. On GNOME, Ctrl+Alt+←/→ also switch workspaces; to keep them for Orbit only:
+
+```sh
+gsettings set org.gnome.desktop.wm.keybindings switch-to-workspace-left "['<Super>Page_Up', '<Super><Alt>Left']"
+gsettings set org.gnome.desktop.wm.keybindings switch-to-workspace-right "['<Super>Page_Down', '<Super><Alt>Right']"
+gsettings set org.gnome.desktop.wm.keybindings switch-to-workspace-up "['<Super>Page_Up', '<Super><Alt>Up']"
+gsettings set org.gnome.desktop.wm.keybindings switch-to-workspace-down "['<Super>Page_Down', '<Super><Alt>Down']"
+```
+
+While the mouse is on another device the pointer here stays where it was (Wayland lets no program hide or move
+it). A touchpad finger that is down when the mouse leaves keeps working here until it lifts: the touchpad is taken
+at the next touch.
+
 ## 7. AppImage
 
 For distributions without dpkg, `Orbit-<version>-x86_64.AppImage` (or `-aarch64`) is the same agent:

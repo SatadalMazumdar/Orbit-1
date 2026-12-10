@@ -50,7 +50,7 @@ import kotlinx.coroutines.launch
 
 /**
  * PROTOCOL 29.5 confirm, like the telephony one (19.6): "<PC> wants to use your microphone / camera" with Allow / Deny
- * and "Always allow <PC>" (per PC and kind, revocable in Settings → PC media), or for the speakers the system's
+ * and "Always allow <PC>" (per PC and kind, revocable in Settings → Features → Phone mic and camera), or for the speakers the system's
  * screen-capture consent. Allow asks for the runtime permission when it is missing, then starts the link from here
  * (Android starts the mic / camera only from the foreground). Deny, back or an expired request (2 min) tells the PC
  * with `DELETE /api/phone/link/{kind}`. [EXTRA_LOCAL]: started on this phone (the PC card's "Play on <PC> speakers"),

@@ -108,7 +108,7 @@ func title(s string) string {
 // voiceRunTarget runs a target and says what happened.
 func (s *Server) voiceRunTarget(id string) (string, error) {
 	if s.paused() {
-		return "", errors.New("Orbit is paused")
+		return "", errors.New(s.pausedWord())
 	}
 	if text, mine, err := s.xtVoiceRun(id); mine { // an extension's command
 		return text, err

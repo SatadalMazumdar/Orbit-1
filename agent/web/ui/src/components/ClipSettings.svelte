@@ -5,11 +5,14 @@
   // island" for one-time codes your phones forward.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import { master, onPage } from '../lib/features.svelte'; // on its feature's page, the page's top switch is this row's
   import { clearClips, fetchClips, setClipSettings, type Clips } from '../lib/clips';
   import { host } from '../lib/session.svelte';
   import { openSheet, toast } from '../lib/ui.svelte';
 
   let st = $state<Clips | null>(null);
+  const flipHistory = () => st && set({ history: !st.on }, st.on ? 'Clipboard history off · clips deleted' : 'Clipboard history on');
+  master('clip-history', () => ({ on: !!st?.on, disabled: !st, flip: flipHistory, line: historyLine }));
   onMount(() => { fetchClips('').then((r) => (st = r)).catch(() => {}); });
 
   async function set(patch: { history?: boolean; otpIsland?: boolean; images?: boolean }, msg: string) {
@@ -23,11 +26,15 @@
   }
 </script>
 
+{#snippet historyLine()}<small>Keeps your last {st?.max || 50} clips from {host.here} and your devices. Passwords from password managers are never kept.</small><small>Open it with {host.mod} K and type “clip”. In quick search, {host.mod} Shift V switches to it.</small>{/snippet}
+
 <div class="group">
-  <div class="row" id="s-clip-history"><Icon name="clipboard" /><span class="grow">Clipboard history<small>Keeps your last {st?.max || 50} clips from {host.here} and your devices. Passwords from password managers are never kept.</small><small>Open it with Ctrl+Shift+V, or Ctrl+K and type “clip”.</small></span>
-    <button type="button" class="switch" role="switch" aria-checked={!!st?.on} aria-label="Clipboard history" disabled={!st} onclick={() => st && set({ history: !st.on }, st.on ? 'Clipboard history off · clips deleted' : 'Clipboard history on')}></button></div>
+  {#if !onPage('clip-history')}
+    <div class="row" id="s-clip-history"><Icon name="clipboard" /><span class="grow">Clipboard history{@render historyLine()}</span>
+      <button type="button" class="switch" role="switch" aria-checked={!!st?.on} aria-label="Clipboard history" disabled={!st} onclick={flipHistory}></button></div>
+  {/if}
   {#if st?.on}
-    <div class="row"><span class="grow"><small>{st.stored ? 'Saved encrypted for your account on this computer.' : 'Kept in memory only.'}</small></span>
+    <div class="row" data-anchor={onPage('clip-history') ? 'clip-history' : undefined}><span class="grow"><small>{st.stored ? 'Saved encrypted for your account on this computer.' : 'Kept in memory only.'}</small></span>
       <button type="button" class="btn sm press" onclick={() => openSheet('clips')}>Open history</button>
       <button type="button" class="btn sm ghost press" onclick={clear}>Clear history</button></div>
   {/if}

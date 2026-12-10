@@ -79,7 +79,7 @@ object AgentCallCenter {
 
     /** `agent_call` from paired PC [pcId] (the sender is who gets the answer, whatever the body names). */
     fun onCall(context: Context, pcId: String, pcName: String, body: AgentCallBody) {
-        if (body.id.isBlank()) return
+        if (body.id.isBlank() || dev.orbit.shared.OrbitOff.off || !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.AGENTS)) return
         apply(context.applicationContext, AgentCalls.Event.Incoming(body.copy(pc = pcId, pcName = pcName.ifBlank { body.pcName }.take(64),
             agent = body.agent.take(60), title = body.title.take(200), reason = body.reason.take(500), options = body.options.take(6))))
     }

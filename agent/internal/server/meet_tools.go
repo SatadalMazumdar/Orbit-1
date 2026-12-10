@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"orbit/internal/claudecode"
-	"orbit/internal/vault"
 	"orbit/internal/voice"
 )
 
@@ -75,11 +74,8 @@ func meetTools(notes bool) []meetTool {
 				"part": map[string]any{"type": "string", "enum": []string{"notes", "transcript"}, "description": "notes (the default) or transcript."}},
 			"meeting"),
 	}
-	if notes {
-		t = append(t,
-			meetToolDef(meetToolSearch, "Search the user's Orbit Notes (their own knowledge base): paths, titles and snippets of the best matches.",
-				map[string]any{"query": str("Words to look for."), "limit": num("How many at most (default 10).")}, "query"),
-			meetToolDef(meetToolNote, "Read one of the user's Orbit Notes.", map[string]any{"path": str("The note's path, as notes_search gives it.")}, "path"))
+	if notes { // the notes tools (voice_claude_notes.go)
+		t = append(t, notesToolDefs()...)
 	}
 	return t
 }
@@ -104,6 +100,9 @@ func (s *Server) meetToolAuth(h http.HandlerFunc) http.Handler {
 		if sess == nil || !sess.tokenOK(bearer(r)) {
 			s.opt.Sleep(failDelay)
 			writeErr(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		if !s.featureRoute(w, r) { // Meetings turned off (PROTOCOL 48.5)
 			return
 		}
 		h(w, r)
@@ -149,10 +148,8 @@ func (v *voiceState) meetToolRun(name string, raw json.RawMessage) (string, erro
 		Limit   int    `json:"limit"`
 		Meeting string `json:"meeting"`
 		Part    string `json:"part"`
-		Query   string `json:"query"`
-		Path    string `json:"path"`
 	}
-	if len(raw) > 0 && string(raw) != "null" {
+	if len(raw) > 0 && string(raw) != "null" && !notesToolName(name) { // the notes tools read their own
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return "", meetToolErr("arguments: " + err.Error())
 		}
@@ -170,18 +167,9 @@ func (v *voiceState) meetToolRun(name string, raw json.RawMessage) (string, erro
 		return v.toolMeetings(r, a.Limit), nil
 	case meetToolRead:
 		return v.toolMeeting(r, a.Meeting, a.Part)
-	case meetToolSearch, meetToolNote:
-		if v.notesDir() == "" {
-			return "", meetToolErr("The user has no Orbit Notes on this PC.")
-		}
-		vt, err := v.s.vaultOpen()
-		if err != nil {
-			return "", meetToolErr("Orbit Notes can't be opened now.")
-		}
-		if name == meetToolSearch {
-			return toolNotesSearch(vt, a.Query, a.Limit)
-		}
-		return toolNotesRead(vt, a.Path)
+	}
+	if notesToolName(name) {
+		return v.notesToolRun(name, raw)
 	}
 	return "", meetToolErr("No such tool: " + name)
 }
@@ -347,35 +335,6 @@ func (v *voiceState) toolMeeting(r *meetRun, name, part string) (string, error) 
 		return string(b), nil
 	}
 	return "", meetToolErr("No recorded meeting has that name: use meetings_list.")
-}
-
-func toolNotesSearch(vt *vault.Vault, q string, limit int) (string, error) {
-	if strings.TrimSpace(q) == "" {
-		return "", meetToolErr("query is empty")
-	}
-	if limit <= 0 || limit > 50 {
-		limit = 10
-	}
-	hits := vt.Search(q, vault.SearchOpts{Limit: limit, Notes: true})
-	if len(hits) == 0 {
-		return "No notes match.\n", nil
-	}
-	var b strings.Builder
-	for _, h := range hits {
-		b.WriteString(h.Path + " — " + h.Title + "\n")
-		if h.Snippet != "" {
-			b.WriteString("  " + strings.Join(strings.Fields(h.Snippet), " ") + "\n")
-		}
-	}
-	return b.String(), nil
-}
-
-func toolNotesRead(vt *vault.Vault, p string) (string, error) {
-	n, err := vt.Read(p)
-	if err != nil {
-		return "", meetToolErr("No such note: use notes_search.")
-	}
-	return n.Content, nil
 }
 
 // meetClip shortens a tool's answer to meetToolMax characters.
