@@ -20,6 +20,8 @@ class DisclosureTest {
         assertEquals(Disclosure.LOCATION, Disclosure.of(Manifest.permission.ACCESS_COARSE_LOCATION))
         assertEquals(Disclosure.BACKGROUND_LOCATION, Disclosure.of(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
         assertEquals(Disclosure.NOTIFICATION_ACCESS, Disclosure.of(Disclosure.NOTIFICATION_ACCESS_PAGE))
+        // CTRL-CONTRACT: "Control from your PC" (an Accessibility service that isn't an accessibility tool)
+        assertEquals(Disclosure.CONTROL, Disclosure.of(Disclosure.CONTROL_PAGE))
     }
 
     @Test fun otherPermissionsAskDirectly() {
@@ -33,5 +35,8 @@ class DisclosureTest {
         }
         // Play's background-location wording: "collects location data to enable … even when the app is closed or not in use".
         assertTrue("even when the app is closed or not in use" in Disclosure.BACKGROUND_LOCATION.why)
+        // Play's Accessibility API policy: says it uses the Accessibility service, what it does and that it records nothing
+        assertTrue("Accessibility service" in Disclosure.CONTROL.why)
+        assertTrue("nothing is recorded" in Disclosure.CONTROL.data)
     }
 }

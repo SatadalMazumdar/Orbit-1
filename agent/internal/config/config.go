@@ -58,6 +58,7 @@ type Config struct {
 	Sync           Sync                `json:"sync"`                // cross-device media / Do Not Disturb sync (docs/SYNC.md 1, 3)
 	AdbPath        string              `json:"adbPath,omitempty"`   // the user's adb, when it isn't found by itself (PROTOCOL 24)
 	Adb            map[string]string   `json:"adb,omitempty"`       // phone device id → its Wireless debugging endpoint "host:port" (PROTOCOL 24)
+	PhoneVia       map[string]string   `json:"phoneVia,omitempty"`  // phone device id → how this PC controls it: PhoneViaApp | PhoneViaAdb (PROTOCOL 52.2); written only when the person chooses
 	// --- focus (PROTOCOL 25.3) ---
 	Focus FocusPrefs `json:"focus"` // what still reaches this PC during focus
 	// --- end PROTOCOL 25.3 ---
@@ -135,8 +136,15 @@ type SharePlace struct {
 	At     int    `json:"at"`
 }
 
-// MaxSharePlaces caps the arrangement.
-const MaxSharePlaces = 32
+// MaxSharePlaces is an abuse bound on the arrangement, not a device limit (PROTOCOL 51.1, 52): any number of PCs
+// and phones may be placed; nothing a person reads mentions it.
+const MaxSharePlaces = 1000
+
+// How this PC controls a phone (PROTOCOL 52.2): through the Orbit app on the phone, or Wireless debugging (adb).
+const (
+	PhoneViaApp = "app"
+	PhoneViaAdb = "adb"
+)
 
 // MaxPause is the longest pause.
 const MaxPause = 24 * time.Hour
@@ -237,8 +245,8 @@ type Vault struct {
 	SyncOff bool   `json:"syncOff,omitempty"` // don't sync with paired PCs (default: sync)
 }
 
-// MaxAdbPhones caps the remembered Wireless debugging endpoints.
-const MaxAdbPhones = 32
+// MaxAdbPhones bounds the remembered Wireless debugging endpoints (an abuse bound, not a device limit).
+const MaxAdbPhones = MaxSharePlaces
 
 // Island is the media island's settings (docs/SYNC.md 1). The island window reads them; the dashboard and the
 // island's own menu change them (Store.Update, or the helpers SnoozeIsland / SetIslandPos / HideIslandFor).
@@ -466,7 +474,7 @@ const DefaultLANPort = 17801
 const MaxLANNetworks = 16
 
 // MaxDevices is the most paired devices an agent keeps (PROTOCOL 19.6).
-const MaxDevices = 32
+const MaxDevices = 1000
 
 // Device is a paired device (PROTOCOL 19.2). TokenHash is the SHA-256 of the token it sends us; OutToken is
 // the token we send it (agents only), DPAPI-encrypted and base64 encoded. Neither ever leaves config.json.
@@ -951,6 +959,15 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 		}
 		set(true, func() { delete(c.Adb, id) })
 	}
+	for id, v := range c.PhoneVia { // PROTOCOL 52.2
+		set(id == "" || len(id) > maxDeviceIDLen || (v != PhoneViaApp && v != PhoneViaAdb), func() { delete(c.PhoneVia, id) })
+	}
+	for id := range c.PhoneVia {
+		if len(c.PhoneVia) <= MaxSharePlaces {
+			break
+		}
+		set(true, func() { delete(c.PhoneVia, id) })
+	}
 	return changed
 }
 
@@ -1062,6 +1079,7 @@ func (c Config) clone() Config {
 	out.LAN.Networks = slices.Clone(c.LAN.Networks)
 	out.LAN.NotHome = slices.Clone(c.LAN.NotHome)
 	out.Adb = maps.Clone(c.Adb)
+	out.PhoneVia = maps.Clone(c.PhoneVia)
 	out.Devices = make([]Device, len(c.Devices))
 	for i, d := range c.Devices {
 		d.Perms = maps.Clone(d.Perms)

@@ -177,7 +177,7 @@ object SettingsCats {
         item("share-location", PAIRED, "Share location with my phones", "location find left behind"),
         item("hidden", PAIRED, "Hidden devices", "unhide show hidden"),
         item("screen-view", SCREEN, "Screen view & control", "screen share remote desktop labs experimental"),
-        item("use-from-pc", CONN, "Use this phone from your PC", "adb wireless debugging developer mirror screen"),
+        item("use-from-pc", CONN, "Use this phone from your PC", "adb wireless debugging developer mirror screen control accessibility mouse keyboard"),
         item("m-calls", MODULES, "Calls & SMS", "phone call answer sms text reply telephony", anchor = "Calls & SMS"),
         item("share-calls", MODULES, "Share calls & SMS with my devices", "phone call sms text", anchor = "Calls & SMS"),
         item("m-notifs", MODULES, "Notifications", "mirror send notification access", anchor = "Notifications"),

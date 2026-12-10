@@ -8,12 +8,18 @@
   // its side (Shift: bigger steps), Delete takes it off; each device's "Side" choice in the list does what a drag does.
   // Devices not placed are listed with Place (the first free spot) and can be dragged onto the drawing.
   // On a PC that can't share its own mouse (Mac, Linux for now: "can" false) only the "accept" row shows.
+  // A phone's row also carries how this PC controls it (the Orbit app or Wireless debugging, PhoneControl.svelte,
+  // CTRL-CONTRACT 3), and its "setup" line says which of the two needs setting up ("why").
+  // There's no limit on how many devices are placed: only room beside the screens.
   // The arithmetic is lib/sharemouse.ts; the live state lib/sharemouse.svelte.ts.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import PhoneControl from './PhoneControl.svelte';
+  import { DIFF, stateOf } from '../lib/phonecontrol';
+  import { pc, watchPhoneControl } from '../lib/phonecontrol.svelte';
   import { dragDone, loadShare, setDevices, setOption, sm } from '../lib/sharemouse.svelte';
   import {
-    SIDE_WORD, STATE_WORDS, deviceLabel, firstFree, fromPx, landing, nudge, placeAt, screenOf, sides, tileRect, toPx, vertical, view, whereWords, withPlace,
+    SIDE_WORD, capRect, deviceLabel, fitCaps, stateWords, firstFree, fromPx, landing, nudge, placeAt, screenOf, sides, tileRect, toPx, vertical, view, whereWords, withPlace,
     type Edge, type Place, type Point, type Rect, type ShareDevice, type View,
   } from '../lib/sharemouse';
   import { openSheet, reduced } from '../lib/ui.svelte';
@@ -23,7 +29,8 @@
     const again = () => { if (document.visibilityState === 'visible') loadShare(); };
     addEventListener('focus', again);
     document.addEventListener('visibilitychange', again);
-    return () => { removeEventListener('focus', again); document.removeEventListener('visibilitychange', again); };
+    const unwatch = watchPhoneControl();
+    return () => { removeEventListener('focus', again); document.removeEventListener('visibilitychange', again); unwatch(); };
   });
   // the agent's "sharemouse" event
   let seenTick = sm.tick;
@@ -39,12 +46,25 @@
   const many = $derived((share?.screens.length || 0) > 1);
   const placed = $derived(share ? share.devices.filter((d) => d.place && screenOf(share, d.place.screen)) : []);
   const listed = $derived(share ? [...placed, ...share.devices.filter((d) => !placed.includes(d))] : []);
+  // a phone's way of control, when the agent offers the choice
+  const ctlOf = (d: ShareDevice) => (d.kind === 'phone' && pc.known ? pc.list.find((p) => p.id === d.id) : undefined);
+  const anyCtl = $derived(listed.some((d) => !!ctlOf(d)));
+  const besideWord = $derived(many ? 'your screens' : 'your screen');
 
   const px = (r: Rect) => toPx(v!, r);
   const rectOf = (d: ShareDevice, p: Place) => tileRect(screenOf(share!, p.screen)!, p.edge, p.at, d.tile);
   const style = (r: Rect) => `left:${ox + r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px`;
   // a device drawn big enough carries its name; a small one only its icon, with its name beside it on the screen
   const roomy = (r: Rect) => r.w >= 72 && r.h >= 44;
+  // the names of small devices that fit beside them (lib/sharemouse.ts fitCaps): not over each other, a screen's label
+  // ("1 This PC") or another device; the others are in the list and say their name on hover
+  const capsShown = $derived.by(() => {
+    if (!share || !v || v.scale <= 0) return new Set<string>();
+    const tiles = placed.map((d) => ({ d, r: px(rectOf(d, d.place!)) }));
+    const labels = share.screens.map((s) => { const r = px(s); return { x: r.x + 5, y: r.y + 3, w: many ? 70 : 52, h: 18 }; });
+    const caps = tiles.filter((t) => !roomy(t.r)).map((t) => ({ id: t.d.id, r: capRect(t.r, t.d.place!.edge, t.d.name, share.now === t.d.id) }));
+    return fitCaps(caps, [...labels, ...tiles.map((t) => t.r)]);
+  });
   const icon = (d: ShareDevice) => (d.kind === 'phone' ? 'phone' : d.os === 'mac' || d.os === 'darwin' ? 'laptop' : 'pc');
 
   // ---- dragging ----
@@ -175,16 +195,16 @@
         {@const big = roomy(r)}
         {@const here = share.now === d.id}
         <div class="tile" class:quiet={d.state !== 'ready'} class:here class:moving class:anim={!moving && !reduced()} style={style(r)}
-          role="button" tabindex="0" aria-label={deviceLabel(share, d)} aria-describedby="sm-keys" bind:this={tileEls[d.id]}
+          role="button" tabindex="0" title={big ? undefined : d.name} aria-label={deviceLabel(share, d)} aria-describedby="sm-keys" bind:this={tileEls[d.id]}
           onpointerdown={(e) => down(e, d, 'tile')} onkeydown={(e) => key(e, d)}>
           <Icon name={icon(d)} size={big ? 18 : Math.max(10, Math.min(16, Math.floor(Math.min(r.w, r.h) - 6)))} />
           {#if big}
             <span class="tn">{d.name}</span>
-            {#if here}<span class="ts now">The mouse is here</span>{:else if d.state !== 'ready'}<span class="ts">{STATE_WORDS[d.state].short}</span>{/if}
+            {#if here}<span class="ts now">The mouse is here</span>{:else if d.state !== 'ready'}<span class="ts">{stateWords(d).short}</span>{/if}
             <button type="button" class="x press" aria-label={`Remove ${d.name}`} title="Remove" tabindex="-1" onpointerdown={(e) => e.stopPropagation()} onclick={() => remove(d)}><Icon name="close" size={12} /></button>
           {/if}
         </div>
-        {#if !big && !moving}
+        {#if !big && !moving && capsShown.has(d.id)}
           <span class="cap {d.place!.edge}" class:here style={`left:${ox + r.x + (d.place!.edge === 'left' ? r.w + 4 : d.place!.edge === 'right' ? -4 : r.w / 2)}px;top:${r.y + (d.place!.edge === 'top' ? r.h + 4 : d.place!.edge === 'bottom' ? -4 : r.h / 2)}px`} aria-hidden="true">
             {d.name}{#if here}<em>The mouse is here</em>{/if}
           </span>
@@ -207,15 +227,20 @@
   {:else}
     <div class="group devs">
       {#each listed as d (d.id)}
-        {@const st = STATE_WORDS[d.state]}
+        {@const st = stateWords(d)}
+        {@const ctl = ctlOf(d)}
+        {@const ctlSays = !!ctl && !stateOf(ctl).ready}
         <div class="row dev" class:quiet={d.state !== 'ready'}>
           {#if d.place}<Icon name={icon(d)} />
           {:else}<button type="button" class="grip" aria-label={`Drag ${d.name} onto your screen`} title="Drag onto your screen" onpointerdown={(e) => down(e, d, 'list')}><Icon name="grip" size={16} /><Icon name={icon(d)} /></button>{/if}
           <span class="grow">{d.name}
             <small>{whereWords(share, d.place)}{#if share.now === d.id}{' '}· The mouse is on it now{/if}</small>
-            {#if d.state !== 'ready'}<small class="st {d.state}">{st.line}</small>{/if}
-            {#if !d.place && !roomFor[d.id]}<small>No room left beside your screen. Move or remove a device first.</small>{/if}
-            {#if d.state === 'setup'}<button type="button" class="link press" onclick={() => openSheet('settings', 'feature:phone-screen')}>Open Phone screen</button>{/if}
+            {#if d.state !== 'ready' && !ctlSays}<small class="st {d.state}">{st.line}</small>{/if}
+            {#if !d.place && !roomFor[d.id]}<small>No free spot beside {besideWord} for it. Move a device along its side, or take one off, to make room.</small>{/if}
+            {#if d.state === 'setup' && !ctlSays}
+              {#if d.why === 'adb'}<button type="button" class="link press" onclick={() => openSheet('mirror', d.id)}>Set up Wireless debugging</button>
+              {:else if !d.why}<button type="button" class="link press" onclick={() => openSheet('settings', 'feature:phone-screen')}>Open Phone screen</button>{/if}
+            {/if}
           </span>
           {#if d.place}
             <span class="ctl">
@@ -227,11 +252,13 @@
             <button type="button" class="ib press" aria-label={`Remove ${d.name}`} title="Remove" onclick={() => remove(d)}><Icon name="close" size={14} /></button>
             </span>
           {:else}
-            <button type="button" class="btn sm press" disabled={!roomFor[d.id]} title={roomFor[d.id] ? 'Put it beside your screen' : 'No room left beside your screen'} onclick={() => place(d)}>Place</button>
+            <button type="button" class="btn sm press" disabled={!roomFor[d.id]} title={roomFor[d.id] ? `Put it beside ${besideWord}` : `No free spot beside ${besideWord}`} onclick={() => place(d)}>Place</button>
           {/if}
+          {#if ctl}<div class="via"><PhoneControl p={ctl} /></div>{/if}
         </div>
       {/each}
     </div>
+    {#if anyCtl}<p class="hint sub diff">{DIFF}</p>{/if}
   {/if}
 
   <div class="group">
@@ -308,6 +335,8 @@
   .ctl { display: flex; align-items: center; gap: 4px; margin-left: auto; }
   .link { display: inline-block; border: 0; background: none; padding: 2px 0; color: var(--live); font: inherit; font-size: var(--fs-meta); cursor: pointer; text-decoration: underline; }
   .sel { width: auto; max-width: 190px; }
+  .via { flex-basis: 100%; padding: 0 0 2px 32px; min-width: 0; }
+  .diff { padding-top: 8px; }
   .err { color: var(--bad); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>

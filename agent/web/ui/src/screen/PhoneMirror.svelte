@@ -7,6 +7,10 @@
   // one finger (right-click = Back, middle-click = Home, wheel = scroll), keyboard → text and keys (Esc = Back),
   // Ctrl+Alt shortcuts (mirror.ts). Without the Orbit app on the phone it stays view only, and says why.
   // Files dropped on it go to the phone's Download folder; Apps (Ctrl+Alt+A) lists the phone's apps and starts one.
+  // A phone this PC controls through the Orbit app instead (CTRL-CONTRACT 5, lib/phonecontrol.ts): no adb steps; the
+  // same stream starts at once and the phone asks the person to tap Start (Android 14+); its sound stays on the phone.
+  // Not ready that way → a card that says what to do on the phone, with a way to switch to Wireless debugging (and the
+  // adb card offers the Orbit app the same way).
   import { onMount, tick } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import Menu, { type Item } from '../components/Menu.svelte';
@@ -22,6 +26,8 @@
   import { byId, openUrl } from '../lib/store.svelte';
   import { closeSheet, toast } from '../lib/ui.svelte';
   import { canvasBox, type VRec } from './stream';
+  import { APP_NO_SOUND, APP_WAITING } from '../lib/phonecontrol';
+  import { loadPhoneControl, pc, phoneCtl, setVia, watchPhoneControl } from '../lib/phonecontrol.svelte';
   import { MirrorDecoder, StreamRefused, inputSender, openStream, readRecords } from './mirrorplay';
   import {
     BAR_H, MIRROR_SHORTCUTS, MIRROR_SHORTCUT_KEYS, actEvent, adbStatus, buttonAction, mirrorInfo, mirrorKey, mirrorQuery,
@@ -42,10 +48,20 @@
   let pathIn = $state(''), pairPort = $state(''), pairCode = $state(''), connPort = $state('');
   const step = $derived(setupStep(st, paired));
   let mode = $state<'setup' | 'stream'>('setup');
+  // how this PC controls the phone (CTRL-CONTRACT 3); none from an older agent: Wireless debugging
+  const way = $derived(pc.known ? phoneCtl(id) : undefined);
+  const viaApp = $derived(way?.via === 'app');
 
   async function load(auto = true) {
     loading = true; setupErr = '';
     try {
+      await loadPhoneControl();
+      const w = pc.known ? phoneCtl(id) : undefined;
+      if (w?.via === 'app') {
+        // off: trying is what makes the phone show its notification; the agent's sentence then says what to do
+        if (auto && (w.app === 'ready' || w.app === 'off')) start();
+        return;
+      }
       st = adbStatus(await api(`/api/devices/${enc(id)}/adb`, { timeout: 30000 }));
       if (st.error) setupErr = st.error;
       if (auto && st.connected) start();
@@ -95,6 +111,13 @@
       await load(true);
     } catch (x) { setupErr = (x as Error).message; } finally { busy = ''; }
   }
+  // switch: control this phone the other way from now on, then start over with it
+  async function switchTo(v: 'app' | 'adb') {
+    busy = 'via'; setupErr = '';
+    const ok = await setVia(id, v);
+    busy = '';
+    if (ok) { toSetup(); load(true); }
+  }
   async function forget() {
     stopStream();
     busy = 'forget';
@@ -126,6 +149,7 @@
   let sound = $state(false), soundCtl: AbortController | null = null;
   async function toggleSound() {
     if (sound) return stopSound();
+    if (viaApp) return void toast(APP_NO_SOUND);
     if (!live) return void toast('Sound starts once the phone’s screen shows');
     const c = new AbortController(); // the player is made in the click: browsers start audio only after one
     soundCtl = c; sound = true;
@@ -158,14 +182,18 @@
     if (typeof VideoDecoder === 'undefined') { say('This window can’t play video, so the phone’s screen can’t show here.', true); return; }
     const c = new AbortController();
     ctl = c;
-    say('Connecting…');
+    say(viaApp ? APP_WAITING : 'Connecting…');
     await tick();
     try {
       let reader: ReadableStreamDefaultReader<Uint8Array>;
       try { reader = await openStream(`/api/devices/${enc(id)}/mirror/stream?${mirrorQuery(6000, streamMax(Math.max(screen.width, screen.height), dpr()))}`, c.signal); }
       catch (e) {
         if (ctl !== c) return;
-        if (e instanceof StreamRefused && e.status === 409) { ctl = null; setupErr = e.said || 'Not connected'; toSetup(); load(false); return; }
+        if (e instanceof StreamRefused && e.status === 409) { // the agent's sentence, kept past the reload (it clears the last one)
+          ctl = null; const said = e.said || 'Not connected'; toSetup();
+          load(false).then(() => { if (!setupErr) setupErr = said; });
+          return;
+        }
         throw e;
       }
       rx = Date.now();
@@ -415,6 +443,7 @@
   onMount(() => {
     paired = pairedAll()[id] === true;
     claimLaunch(id); // an app another window of Orbit's asked to open here
+    const unwatch = watchPhoneControl();
     load(true);
     top.open();
     const fs = () => { if (!document.fullscreenElement && full && domFull) { domFull = false; toggleFull(); } sizeCanvas(); };
@@ -429,6 +458,7 @@
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       if (!pop) post('/api/app/window', { mode: 'normal' }).catch(() => {}); // a pop-out window closes instead (App)
       top.close();
+      unwatch();
     };
   });
   $effect(() => {
@@ -450,6 +480,31 @@
         <Icon name="phone" size={20} /><h2>{name}’s screen on {host.here}</h2>
         <button type="button" class="ib sm" onclick={() => closeSheet()} aria-label="Close"><Icon name="close" size={16} /></button>
       </header>
+      {#if way && viaApp}
+        <p class="lead">This PC shows and controls {name} through the <b>Orbit app</b> on it.</p>
+        {#if loading}
+          <p class="muted"><span class="spin"></span> Checking…</p>
+        {:else}
+          <div class="app">
+            {#if way.app === 'ready'}
+              {#if !setupErr}<p>{name} is ready.</p>{/if}
+              <div class="acts"><button type="button" class="btn sm primary press" onclick={start}><Icon name={setupErr ? 'refresh' : 'phone'} size={14} />{setupErr ? 'Try again' : 'Show the screen'}</button></div>
+            {:else if way.app === 'off'}
+              <p>On {name}, turn on <b>Control from your PC</b>.</p>
+              <p class="muted small">Trying makes the phone show a notification that opens it. On Android 14 and later, tap Start on the phone when it asks.</p>
+              <div class="acts"><button type="button" class="btn sm primary press" onclick={start}><Icon name="refresh" size={14} />Try again</button></div>
+            {:else if way.app === 'update'}
+              <p>Update Orbit on {name}, then try again.</p>
+              <div class="acts"><button type="button" class="btn sm press" disabled={loading} onclick={() => load(true)}><Icon name="refresh" size={14} />Check again</button></div>
+            {:else}
+              <p>{name} is offline. Open Orbit on the phone, then try again.</p>
+              <div class="acts"><button type="button" class="btn sm press" disabled={loading} onclick={() => load(true)}><Icon name="refresh" size={14} />Check again</button></div>
+            {/if}
+          </div>
+          {#if setupErr}<p class="bad small" role="alert">{setupErr}</p>{/if}
+          <button type="button" class="link" disabled={busy === 'via'} onclick={() => switchTo('adb')}>Use Wireless debugging instead (it brings the phone’s sound)</button>
+        {/if}
+      {:else}
       <p class="lead">Orbit shows and controls an Android phone through Google’s <b>adb</b> and the phone’s <b>Wireless debugging</b> (Android 11 or newer). Orbit installs nothing on this PC for it.</p>
       {#if loading && !st}
         <p class="muted"><span class="spin"></span> Checking…</p>
@@ -518,6 +573,8 @@
         {/if}
         {#if setupErr}<p class="bad small" role="alert">{setupErr}</p>{/if}
         {#if st?.serial}<button type="button" class="link danger" disabled={busy === 'forget'} onclick={forget}>Disconnect and forget {name}</button>{/if}
+        {#if way && !st?.connected}<button type="button" class="link" disabled={busy === 'via'} onclick={() => switchTo('app')}>No pairing: use the Orbit app on the phone instead</button>{/if}
+      {/if}
       {/if}
     </div>
   {:else}
@@ -528,8 +585,9 @@
       <button type="button" class="ib sm" onclick={() => act('recents')} title={tip('Recent apps', 'r')} aria-label="Recent apps"><Icon name="app_window" size={15} /></button>
       <button type="button" class="ib sm" class:on={appsOpen} onclick={() => act('apps')} title={tip('Apps', 'a')} aria-label="The phone’s apps"><Icon name="grip" size={15} /></button>
       <span class="sep"></span>
-      <button type="button" class="ib sm" class:on={sound} onclick={() => act('sound')} aria-pressed={sound}
-        title={tip(sound ? 'Play sound on the phone again' : 'Play the phone’s sound here', 's')} aria-label={sound ? 'Play sound on the phone again' : 'Play the phone’s sound here'}><Icon name={sound ? 'volume_up' : 'sound_off'} size={15} /></button>
+      {#if viaApp}<button type="button" class="ib sm dim" onclick={() => act('sound')} title={APP_NO_SOUND} aria-label={APP_NO_SOUND}><Icon name="sound_off" size={15} /></button>
+      {:else}<button type="button" class="ib sm" class:on={sound} onclick={() => act('sound')} aria-pressed={sound}
+        title={tip(sound ? 'Play sound on the phone again' : 'Play the phone’s sound here', 's')} aria-label={sound ? 'Play sound on the phone again' : 'Play the phone’s sound here'}><Icon name={sound ? 'volume_up' : 'sound_off'} size={15} /></button>{/if}
       {#if top.can}<button type="button" class="ib sm" class:on={top.on} onclick={() => top.toggle()} aria-pressed={top.on}
         title={top.on ? 'Stop keeping on top' : 'Keep on top'} aria-label={top.on ? 'Stop keeping on top' : 'Keep on top'}><Icon name="pin" size={15} /></button>{/if}
       <button type="button" class="ib sm" bind:this={moreBtn} class:on={more || help} onclick={() => (more = !more)} title="More" aria-label="More" aria-haspopup="menu" aria-expanded={more}><Icon name="ellipsis" size={16} /></button>
@@ -626,6 +684,9 @@
   .bad { color: var(--bad); }
   .link { align-self: flex-start; padding: 0; font-size: 12px; color: var(--muted); text-decoration: underline; background: none; }
   .link.danger { color: var(--danger); }
+  .app { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+  .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+  .dim { opacity: .55; }
   .bar {
     position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: center; gap: 1px; padding: 0 6px; z-index: 2;
     background: var(--glass); backdrop-filter: blur(16px); border-bottom: 1px solid var(--line); transition: translate var(--dur-smooth) var(--ease-smooth);

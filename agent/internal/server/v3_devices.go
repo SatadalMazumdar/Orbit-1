@@ -110,6 +110,7 @@ func (s *Server) publishDevices() {
 	same := bytes.Equal(fp, f.last)
 	f.last = fp
 	f.mu.Unlock()
+	s.phoneControlPublish() // PROTOCOL 52.2: a phone's report, presence or adb link changed what it shows
 	if same {
 		return
 	}

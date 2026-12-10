@@ -105,6 +105,7 @@ object OrbitPower {
         SyncWorker.cancel(app)
         OrbitRepository.get(app).pauseLive()
         dev.orbit.app.medialink.LinkService.live.values.toList().forEach { runCatching { it.stopLink(tellPc = false) } }
+        runCatching { dev.orbit.app.control.ControlLink.stopAll(app) } // CTRL-CONTRACT 6: the PC's mouse and screen end here
         runCatching { dev.orbit.app.find.Ringer.stop(app) }
         runCatching { dev.orbit.app.find.AccessoryRinger.stopTone(app) }
         runCatching { dev.orbit.app.find.LeftBehindAlert.silence(app) }

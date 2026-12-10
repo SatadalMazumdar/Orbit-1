@@ -17,7 +17,10 @@ export type ShareState = 'ready' | 'offline' | 'setup' | 'update' | 'ask' | 'ref
 export interface Screen { index: number; x: number; y: number; w: number; h: number; primary: boolean }
 export interface Size { w: number; h: number }
 export interface Place { screen: number; edge: Edge; at: number }
-export interface ShareDevice { id: string; name: string; kind: 'pc' | 'phone'; os: string; tile: Size; state: ShareState; place?: Place }
+// via: a phone's way of control (CTRL-CONTRACT 3: the Orbit app or Wireless debugging); why: for a phone in "setup", the
+// way that needs it. Both missing from an older agent.
+export type Via = 'app' | 'adb';
+export interface ShareDevice { id: string; name: string; kind: 'pc' | 'phone'; os: string; tile: Size; state: ShareState; place?: Place; via?: Via; why?: Via }
 export interface Share {
   can: boolean; on: boolean; clipboard: boolean; accept: boolean; back: string;
   screens: Screen[]; devices: ShareDevice[]; now: string;
@@ -35,6 +38,7 @@ export const BACK_KEY = 'Ctrl+Alt+Esc'; // fixed in this version (contract 1); G
 
 const num = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const isEdge = (v: unknown): v is Edge => v === 'left' || v === 'right' || v === 'top' || v === 'bottom';
+const isVia = (v: unknown): v is Via => v === 'app' || v === 'adb';
 
 // normShare: GET /api/sharemouse as this page uses it, whatever came (an older agent, a half answer).
 export function normShare(v: unknown): Share {
@@ -50,6 +54,7 @@ export function normShare(v: unknown): Share {
       id: d.id, name: typeof d.name === 'string' && d.name ? d.name : 'Device', kind: d.kind === 'phone' ? 'phone' : 'pc', os: typeof d.os === 'string' ? d.os : '',
       tile: { w: Math.max(1, num(d.tile?.w, 1)), h: Math.max(1, num(d.tile?.h, 1)) },
       state: STATES.includes(d.state) ? d.state : 'offline', ...(place ? { place } : {}),
+      ...(d.kind === 'phone' && isVia(d.via) ? { via: d.via } : {}), ...(d.kind === 'phone' && d.state === 'setup' && isVia(d.why) ? { why: d.why } : {}),
     };
   });
   return {
@@ -264,6 +269,32 @@ export function view(sh: Share, width: number, maxH: number, room?: Size): View 
 export const toPx = (v: View, r: Rect): Rect => ({ x: (r.x - v.x) * v.scale, y: (r.y - v.y) * v.scale, w: r.w * v.scale, h: r.h * v.scale });
 export const fromPx = (v: View, p: Point): Point => ({ x: p.x / v.scale + v.x, y: p.y / v.scale + v.y });
 
+// ---- names beside small devices ----
+
+// capRect: where the name of a device drawn too small to hold it goes (the drawing's pixels): just inside the screen,
+// beside the device, about as wide as its text (11px, a little over 6px a letter), two lines with "The mouse is here".
+export function capRect(r: Rect, e: Edge, text: string, here = false): Rect {
+  const w = Math.max(text.length, here ? 17 : 0) * 6.4 + 2, h = here ? 28 : 14;
+  switch (e) {
+    case 'left': return { x: r.x + r.w + 4, y: r.y + r.h / 2 - h / 2, w, h };
+    case 'right': return { x: r.x - 4 - w, y: r.y + r.h / 2 - h / 2, w, h };
+    case 'top': return { x: r.x + r.w / 2 - w / 2, y: r.y + r.h + 4, w, h };
+    case 'bottom': return { x: r.x + r.w / 2 - w / 2, y: r.y - 4 - h, w, h };
+  }
+}
+const meets = (a: Rect, b: Rect, pad = 2) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
+
+// fitCaps: the names that fit without running into another, a screen's own label or a device (first come first): with
+// many devices close together the rest are left out (the list below says each, and a device says its name on hover).
+export function fitCaps(caps: { id: string; r: Rect }[], blockers: Rect[]): Set<string> {
+  const taken = [...blockers], out = new Set<string>();
+  for (const c of caps) {
+    if (taken.some((b) => meets(c.r, b))) continue;
+    taken.push(c.r); out.add(c.id);
+  }
+  return out;
+}
+
 // ---- words ----
 
 export const SIDE_WORD: Record<Edge, string> = { left: 'Left', right: 'Right', top: 'Above', bottom: 'Below' };
@@ -282,14 +313,27 @@ export function whereWords(sh: Pick<Share, 'screens'>, p?: Place): string {
 export const STATE_WORDS: Record<ShareState, { short: string; line: string }> = {
   ready: { short: 'Ready', line: 'Ready' },
   offline: { short: 'Offline', line: 'Offline. It works again once it’s back.' },
-  setup: { short: 'Needs Phone screen', line: 'Set up Phone screen for this phone' },
+  setup: { short: 'Needs setting up', line: 'Set up Phone screen for this phone' }, // an older agent: no "why" (stateWords)
   update: { short: 'Needs an update', line: 'Update Orbit on this device' },
   ask: { short: 'Will ask first', line: 'That PC will ask the first time the mouse arrives' },
   refused: { short: 'Not allowed', line: 'That PC doesn’t allow it. On that PC, turn on “Let my other PCs use their mouse and keyboard here” in Shared mouse and keyboard.' },
 };
 
+// SETUP_WORDS: a phone in "setup", by the way that needs it (CTRL-CONTRACT 3 "why").
+export const SETUP_WORDS: Record<Via, { short: string; line: string }> = {
+  app: { short: 'Needs a switch on the phone', line: 'On the phone, turn on Control from your PC' },
+  adb: { short: 'Needs Wireless debugging', line: 'Set up Wireless debugging for this phone' },
+};
+
+// stateWords: a device's state in words, a phone's setup by its "why".
+export function stateWords(d: Pick<ShareDevice, 'state' | 'why' | 'kind'>): { short: string; line: string } {
+  if (d.state === 'setup' && d.why) return SETUP_WORDS[d.why];
+  if (d.state === 'update' && d.kind === 'phone') return { short: STATE_WORDS.update.short, line: 'Update Orbit on this phone' };
+  return STATE_WORDS[d.state];
+}
+
 // deviceLabel: what a screen reader says for a device on the drawing.
 export function deviceLabel(sh: Share, d: ShareDevice): string {
-  const st = STATE_WORDS[d.state];
+  const st = stateWords(d);
   return `${d.name}, ${d.kind === 'phone' ? 'phone' : 'PC'}. ${whereWords(sh, d.place)}. ${st.line}.${sh.now === d.id ? ' The mouse is on it now.' : ''}`.replace(/\.\./g, '.');
 }

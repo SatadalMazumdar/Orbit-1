@@ -532,6 +532,8 @@ private fun BlockView(
         }
         Block.ADB -> {
             SectionLabel("Use this phone from your PC")
+            Panel { ControlPanel() } // CTRL-CONTRACT: the Orbit app's own way, no adb
+            Spacer(Modifier.height(8.dp))
             Panel { AdbHelpPanel(state) }
         }
         Block.ABOUT -> {

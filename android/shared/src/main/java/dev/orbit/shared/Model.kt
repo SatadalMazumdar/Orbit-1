@@ -159,6 +159,11 @@ data class Report(
      * show it as off at once; omitted otherwise. An older PC ignores the field.
      */
     val off: Boolean? = null,
+    /**
+     * CTRL-CONTRACT 2: whether a PC can control this phone through the Orbit app (its Accessibility service "Control from
+     * your PC"). A report without it comes from an older app.
+     */
+    val control: ControlCaps? = null,
 )
 
 @Serializable

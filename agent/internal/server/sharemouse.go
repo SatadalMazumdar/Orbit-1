@@ -262,7 +262,16 @@ func (s *Server) deviceState(d shareDevice) string {
 	l, known := st.links[d.dev.ID], st.states[d.dev.ID]
 	st.mu.Unlock()
 	if d.phone {
-		if c := s.adbClient(); c.Path == "" || s.cfg.Get().Adb[d.dev.ID] == "" {
+		if s.viaApp(d.dev.ID) { // PROTOCOL 52: the Orbit app on the phone does it
+			switch appStatus(d.dev) {
+			case "offline":
+				return "offline"
+			case "update":
+				return "update"
+			case "off":
+				return "setup"
+			}
+		} else if c := s.adbClient(); c.Path == "" || s.cfg.Get().Adb[d.dev.ID] == "" {
 			return "setup"
 		}
 	}
@@ -309,6 +318,8 @@ type shareDeviceJSON struct {
 	OS    string          `json:"os"`
 	Tile  shareSizeJSON   `json:"tile"`
 	State string          `json:"state"`
+	Via   string          `json:"via,omitempty"` // phones: "app" | "adb" (PROTOCOL 52.2)
+	Why   string          `json:"why,omitempty"` // a phone in "setup": "app" | "adb", the way that needs setting up
 	Place *sharePlaceJSON `json:"place,omitempty"`
 }
 
@@ -360,6 +371,12 @@ func (s *Server) smView() smView {
 		}
 		t := tiles[d.dev.ID]
 		j := shareDeviceJSON{ID: d.dev.ID, Name: d.dev.Name, Kind: kind, OS: os, Tile: shareSizeJSON{t.W, t.H}, State: s.deviceState(d)}
+		if d.phone {
+			j.Via, _ = phoneVia(cfg, d.dev.ID)
+			if j.State == "setup" {
+				j.Why = j.Via
+			}
+		}
 		if p, ok := places[d.dev.ID]; ok {
 			j.Place = &sharePlaceJSON{p.Screen, string(p.Edge), p.At}
 		}
@@ -370,6 +387,9 @@ func (s *Server) smView() smView {
 	}
 	return v
 }
+
+// maxSharePut: the largest PUT /api/sharemouse body (config.MaxSharePlaces places of about 100 bytes each).
+const maxSharePut = 256 << 10
 
 func toPlaces(ps []config.SharePlace) []sharemouse.Place {
 	out := make([]sharemouse.Place, 0, len(ps))
@@ -395,7 +415,7 @@ func (s *Server) putShareMouse(w http.ResponseWriter, r *http.Request) {
 		Accept    *bool               `json:"accept"`
 		Places    *[]sharemouse.Place `json:"places"`
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, maxSharePut)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		shareRefuse(w, sharemouse.CodeBad, "That arrangement couldn't be read.")
 		return
@@ -406,8 +426,8 @@ func (s *Server) putShareMouse(w http.ResponseWriter, r *http.Request) {
 			shareRefuse(w, sharemouse.CodeBad, "This PC can't share its mouse and keyboard yet.")
 			return
 		}
-		if len(*in.Places) > config.MaxSharePlaces {
-			shareRefuse(w, sharemouse.CodeBad, "That's more devices than Orbit can arrange.")
+		if len(*in.Places) > config.MaxSharePlaces { // an abuse bound, not a device limit
+			shareRefuse(w, sharemouse.CodeBad, "That arrangement couldn't be read.")
 			return
 		}
 		st := s.smState()
@@ -560,7 +580,10 @@ func (s *Server) shareReconcile(ctx context.Context, kicked bool) {
 		sink.setTile(l.Tile)
 		state := s.deviceState(d)
 		if d.phone {
-			if ph, ok := sink.(*phoneLink); ok {
+			switch ph := sink.(type) {
+			case *phoneLink:
+				warm[l.ID] = ph.warm
+			case *appLink:
 				warm[l.ID] = ph.warm
 			}
 		}
@@ -610,15 +633,22 @@ func (s *Server) shareReconcile(ctx context.Context, kicked bool) {
 // phone's opens on the first visit and stays open).
 func (s *Server) shareLink(ctx context.Context, d shareDevice) shareSink {
 	st := s.smState()
+	app := d.phone && s.viaApp(d.dev.ID)
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if l := st.links[d.dev.ID]; l != nil {
-		return l
+		if _, isApp := l.(*appLink); !d.phone || isApp == app {
+			return l
+		}
+		go l.close() // the way to control the phone changed (PROTOCOL 52.2): its other link goes
 	}
 	var l shareSink
-	if d.phone {
+	switch {
+	case app:
+		l = newAppLink(s, d.dev)
+	case d.phone:
 		l = newPhoneLink(s, d.dev)
-	} else {
+	default:
 		l = newPCLink(ctx, s, d.dev)
 	}
 	st.links[d.dev.ID] = l

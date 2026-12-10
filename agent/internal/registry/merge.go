@@ -172,6 +172,7 @@ func build(in input) []model.Device {
 		if rep.Off { // Orbit turned off on the phone (PROTOCOL 11.1): offline until a report without "off", nothing to ring
 			d.Online, d.Off, d.Battery, d.Actions = false, true, nil, []string{}
 		}
+		d.Control = cleanControl(rep.Control, rep.Off)
 		if d.Online && in.now.Sub(sr.Received) < reportFresh {
 			d.Media = rep.Media // phones report media on change (PROTOCOL 22.1)
 			d.DNDState = cleanDND(rep.DNDState)
@@ -555,4 +556,17 @@ func offActions(acts []string) []string {
 		return []string{model.ActWake}
 	}
 	return []string{}
+}
+
+// cleanControl is what a phone's report says about "Control from your PC" (PROTOCOL 52.1): nil for an older app;
+// never on while Orbit is turned off there; keys "full" or else "text".
+func cleanControl(c *model.Control, off bool) *model.Control {
+	if c == nil || c.V < 1 {
+		return nil
+	}
+	out := model.Control{V: 1, On: c.On && !off, Keys: model.ControlKeysText}
+	if c.Keys == model.ControlKeysFull {
+		out.Keys = model.ControlKeysFull
+	}
+	return &out
 }

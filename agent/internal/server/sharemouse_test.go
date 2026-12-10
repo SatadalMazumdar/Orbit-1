@@ -118,9 +118,13 @@ func TestShareMouseAPI(t *testing.T) {
 	for _, d := range v.Devices {
 		ids = append(ids, d.ID+":"+d.Kind+":"+d.State+":"+strconv.Itoa(d.Tile.W)+"x"+strconv.Itoa(d.Tile.H))
 	}
-	// Never this PC, an iPhone, an accessory or a device that isn't paired. No adb here: the phone needs setting up.
-	if !slices.Equal(ids, []string{"ph1:phone:setup:432x960", "peer1:pc:ready:1920x1080"}) {
+	// Never this PC, an iPhone, an accessory or a device that isn't paired. No adb here, so the phone is controlled
+	// through the Orbit app (PROTOCOL 52.2), and its report says nothing about control: its app needs an update.
+	if !slices.Equal(ids, []string{"ph1:phone:update:432x960", "peer1:pc:ready:1920x1080"}) {
 		t.Fatalf("devices %v", ids)
+	}
+	if v.Devices[0].Via != "app" || v.Devices[0].Why != "" || v.Devices[1].Via != "" {
+		t.Fatalf("via %+v", v.Devices)
 	}
 	put := func(body string) (int, map[string]any) {
 		w := e.req("PUT", "/api/sharemouse", local, "s", body)

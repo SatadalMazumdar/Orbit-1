@@ -509,12 +509,15 @@ func (s *Server) Handler() http.Handler {
 			limit = maxShot + 1 // the handler answers 413 itself (screenshots.go)
 		case strings.HasPrefix(r.URL.Path, "/api/phone/photos/"):
 			limit = maxPhotoPage // a page of thumbnails (photos.go); a photo's bytes are bounded there
+		case r.URL.Path == "/api/sharemouse" && r.Method == http.MethodPut, r.URL.Path == "/api/control/reply":
+			limit = maxSharePut // an arrangement of many devices; a phone's clipboard of 16384 characters (PROTOCOL 51, 52)
 		}
 		if n := vaultBodyLimit(r); n > 0 { // docs/NOTES.md 3
 			limit = n
 		}
-		pipe := r.URL.Path == "/api/screen/input" && r.URL.Query().Get("pipe") == "1"           // lines are limited one by one
-		if r.URL.Path != "/api/screen/mic" && !pipe && !phoneLinkStream(r) && !photoUpload(r) { // open-ended audio / video streams (mic.go, phonelink.go)
+		pipe := r.URL.Path == "/api/screen/input" && r.URL.Query().Get("pipe") == "1"                        // lines are limited one by one
+		screenUp := r.URL.Path == "/api/control/screen" && r.Method == http.MethodPost                       // a phone's screen through the Orbit app (control.go)
+		if r.URL.Path != "/api/screen/mic" && !pipe && !phoneLinkStream(r) && !photoUpload(r) && !screenUp { // open-ended audio / video streams (mic.go, phonelink.go)
 			r.Body = http.MaxBytesReader(baseWriter(w), r.Body, limit)
 		}
 		s.mux.ServeHTTP(w, r)

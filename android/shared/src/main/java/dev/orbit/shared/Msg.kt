@@ -281,6 +281,8 @@ object Msgs {
     const val PHONE_SHOT = "phone_shot"
     /** PROTOCOL 45, paired PC → phone: [PhotosReqBody] (a page of photos, one photo, or a delete); expires after 2 min. */
     const val PHOTOS_REQ = "photos_req"
+    /** CTRL-CONTRACT 4, paired PC → phone: [ControlBody], open the control stream (and capture the screen) for that PC. */
+    const val CONTROL = "control"
     // --- calendar/timers/focus (PROTOCOL 25) ---
     /** Phone → its PCs, to "*": [CalendarSyncBody] (never accepted from phones). */
     const val CALENDAR_SYNC = "calendar_sync"

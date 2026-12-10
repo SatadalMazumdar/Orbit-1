@@ -302,7 +302,9 @@ func TestWindowLimitsAndRefusals(t *testing.T) {
 	e := newEnv(t, nil)
 	e.phone(t, "android-1")
 	f := useFakeADB(t)
-	if w := e.req("GET", "/api/devices/android-1/mirror/stream"+winQuery, local, testKey, ""); w.Code != 409 || !strings.Contains(w.Body.String(), "not connected") {
+	// No Wireless debugging endpoint here yet: the phone goes through the Orbit app (PROTOCOL 52.2), whose windows
+	// need Wireless debugging.
+	if w := e.req("GET", "/api/devices/android-1/mirror/stream"+winQuery, local, testKey, ""); w.Code != 409 || !strings.Contains(w.Body.String(), "need Wireless debugging") {
 		t.Errorf("not connected: %d %s", w.Code, w.Body)
 	}
 	connectFake(t, e)

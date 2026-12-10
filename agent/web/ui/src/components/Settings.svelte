@@ -27,6 +27,7 @@
   import NotesSettings from './NotesSettings.svelte'; // Orbit Notes (docs/NOTES.md)
   import AgentSettings from './AgentSettings.svelte'; // AI agents (docs/NOTES.md 6)
   import PhoneAppSettings from './PhoneAppSettings.svelte'; // where phone apps open (PROTOCOL 24)
+  import PhoneControlSettings from './PhoneControlSettings.svelte'; // how this PC controls each phone (CTRL-CONTRACT)
   import ShareMouse from './ShareMouse.svelte'; // Shared mouse and keyboard (SHARE-CONTRACT)
   import { PAUSE_HOURS, hoursLabel, pausedText, privacyLine } from '../lib/privacy';
   import { loadPrivacy, pause, priv, resume, setPrivacy, setPrivacyAuto, turnOff, turnOn } from '../lib/privacy.svelte'; // Privacy mode, Pause Orbit
@@ -570,6 +571,7 @@
   {:else if k === 'pair'}{@render pair()}
   {:else if k === 'paired'}{@render paired()}
   {:else if k === 'screenSharing'}{@render screenSharing()}
+  {:else if k === 'PhoneControlSettings'}<PhoneControlSettings />
   {:else if k === 'PhoneAppSettings'}<PhoneAppSettings />
   {:else if k === 'ShareMouse'}<ShareMouse />
   {:else if k === 'modules'}{@render modules()}

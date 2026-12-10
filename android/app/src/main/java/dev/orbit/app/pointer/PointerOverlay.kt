@@ -32,8 +32,13 @@ import kotlin.math.ceil
  * Orbit never asks the person) that never takes a touch or focus and sits one pixel right of and below the point, so
  * the pixel under the tip belongs to the app below: a click there is never blocked or marked obscured. Moves are
  * coalesced to one window update per main-thread turn.
+ *
+ * The Orbit app's own way (CTRL-CONTRACT, no adb) passes its Accessibility [service]: the same arrow, rules and
+ * placement in an accessibility overlay of that service, which needs no "display over other apps".
  */
-internal class PointerOverlay(private val app: Context) {
+internal class PointerOverlay(private val app: Context, private val service: Context? = null) {
+    private val type = if (service != null) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+
     private val main = Handler(Looper.getMainLooper())
 
     /** Where the PC wants the tip (0..1), or null for hidden. Written from the socket thread, read on the main one. */
@@ -80,7 +85,7 @@ internal class PointerOverlay(private val app: Context) {
 
     /** Main thread: the window at the tip ([x], [y] 0..1 of the screen as it is turned now). Null, or why not. */
     private fun place(x: Float, y: Float): String? {
-        if (!Settings.canDrawOverlays(app)) {
+        if (service == null && !Settings.canDrawOverlays(app)) {
             remove()
             return "Orbit isn't allowed to display over other apps (appops SYSTEM_ALERT_WINDOW is not allowed)"
         }
@@ -93,7 +98,7 @@ internal class PointerOverlay(private val app: Context) {
             val v = view
             val p = params
             if (v == null || p == null) {
-                val nv = PointerView(windowContext ?: app)
+                val nv = PointerView(windowContext ?: service ?: app)
                 val np = layoutParams(nv).apply { this.x = wx; this.y = wy }
                 wm.addView(nv, np)
                 view = nv
@@ -128,6 +133,8 @@ internal class PointerOverlay(private val app: Context) {
         val d = app.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
             ?: throw IllegalStateException("no default display")
         display = d
+        // an accessibility overlay goes through its service's own WindowManager (it carries the service's window token)
+        if (service != null) return service.getSystemService(WindowManager::class.java) ?: throw IllegalStateException("no window manager")
         val ctx = if (Build.VERSION.SDK_INT >= 30) {
             runCatching { app.createDisplayContext(d).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null) }.getOrNull()
         } else null
@@ -137,7 +144,7 @@ internal class PointerOverlay(private val app: Context) {
 
     private fun layoutParams(v: PointerView) = WindowManager.LayoutParams(
         v.widthPx, v.heightPx,
-        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        type,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
         PixelFormat.TRANSLUCENT,
@@ -154,7 +161,7 @@ internal class PointerOverlay(private val app: Context) {
         }
         // Android 12+: a finger tapping the phone right on the drawn arrow still reaches the app below when the
         // window is at most this opaque (touches through another app's opaque overlay are blocked)
-        if (Build.VERSION.SDK_INT >= 31) {
+        if (Build.VERSION.SDK_INT >= 31 && service == null) {
             alpha = runCatching { app.getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch }.getOrDefault(0.8f).coerceIn(0.5f, 1f)
         }
         noMoveAnimation(this)

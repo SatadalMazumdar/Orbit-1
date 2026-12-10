@@ -176,6 +176,9 @@ object MessageHandler {
             }
             // PROTOCOL 29.4: phone ↔ PC media, only from a paired PC and addressed to this phone.
             Msgs.MEDIA_LINK -> if (paired != null && m.to == selfId) dev.orbit.app.medialink.PcMedia.onMessage(ctx, m, paired)
+            // CTRL-CONTRACT 4: a paired PC wants to control (or see) this phone through the app: only a PC paired with this
+            // phone, addressed to it; the phone then opens the stream to that PC itself.
+            Msgs.CONTROL -> if (paired != null && m.to == selfId) dev.orbit.app.control.ControlLink.onMessage(ctx, m, paired)
             // PROTOCOL 45: a paired PC's dashboard browses this phone's photos (PhonePhotos checks the setting and origin).
             Msgs.PHOTOS_REQ -> if (paired != null && m.to == selfId) dev.orbit.app.medialink.PhonePhotos.onMessage(ctx, m, paired)
             // PROTOCOL 31.1: a paired PC's screenshot announcement (its bytes follow as a `share` file).

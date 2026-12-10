@@ -214,9 +214,40 @@ type Report struct {
 	Telephony   bool        `json:"telephony,omitempty"` // it can send SMS and place calls
 	Media       *Media      `json:"media,omitempty"`     // its active MediaSession (PROTOCOL 22.1)
 	DNDState                // Do Not Disturb; dndSettable = the phone has DND access (docs/SYNC.md 4)
-	Via         string      `json:"via,omitempty"` // set by the agent: transport the report came over ("lan" | "bt"; "" = Tailscale)
-	Off         bool        `json:"off,omitempty"` // Orbit was turned off on the phone: its last report until it's on (PROTOCOL 11.1)
+	Via         string      `json:"via,omitempty"`     // set by the agent: transport the report came over ("lan" | "bt"; "" = Tailscale)
+	Off         bool        `json:"off,omitempty"`     // Orbit was turned off on the phone: its last report until it's on (PROTOCOL 11.1)
+	Control     *Control    `json:"control,omitempty"` // what the Orbit app can do to control the phone (PROTOCOL 52.1); nil = an older app
 	Time        time.Time   `json:"time"`
+}
+
+// Control is what a phone's Orbit app says it can do for "Control from your PC" (PROTOCOL 52.1).
+type Control struct {
+	V    int    `json:"v"`              // 1
+	On   bool   `json:"on"`             // the Accessibility service is on and connected, and Orbit is on there
+	Keys string `json:"keys,omitempty"` // ControlKeysFull | ControlKeysText
+}
+
+// Control key modes (PROTOCOL 52.1).
+const (
+	ControlKeysFull = "full" // Android 13+: real key presses into the focused field
+	ControlKeysText = "text" // older: text is put into the focused field
+)
+
+// MsgControl wakes a phone's control stream or asks for its screen (PROTOCOL 52.3); body ControlBody, this PC → one
+// phone's inbox here only (never forwarded).
+const MsgControl = "control"
+
+// ControlBody is the body of MsgControl: Open (the shared mouse or Phone screen wants the stream) or Screen.
+type ControlBody struct {
+	Open   bool           `json:"open,omitempty"`
+	Screen *ControlScreen `json:"screen,omitempty"`
+}
+
+// ControlScreen asks the phone to capture its screen into POST /api/control/screen?session=Session.
+type ControlScreen struct {
+	Session string `json:"session"`
+	Max     int    `json:"max"`  // the longest side, px
+	Kbps    int    `json:"kbps"` // about this bitrate
 }
 
 type Device struct {
@@ -249,8 +280,9 @@ type Device struct {
 	Gaming        bool           `json:"gaming,omitempty"` // PROTOCOL 18.1
 	GamingUntil   *time.Time     `json:"gamingUntil,omitempty"`
 	Volume        *Volume        `json:"volume,omitempty"`
-	Media         *Media         `json:"media,omitempty"` // agents: from Status; phones: from their report (PROTOCOL 22.1)
-	Via           string         `json:"via,omitempty"`   // phones: transport of their last report, "lan" | "bt" (PROTOCOL 20.3)
+	Media         *Media         `json:"media,omitempty"`   // agents: from Status; phones: from their report (PROTOCOL 22.1)
+	Via           string         `json:"via,omitempty"`     // phones: transport of their last report, "lan" | "bt" (PROTOCOL 20.3)
+	Control       *Control       `json:"control,omitempty"` // phones: what their Orbit app can do for control (PROTOCOL 52.1)
 	DNDState                     // Do Not Disturb (docs/SYNC.md 4)
 	Caps          []string       `json:"caps"`              // what UIs offer for it (docs/V3-API.md 3, Cap*)
 	Trust         string         `json:"trust,omitempty"`   // paired devices, local session only: full | control | ask | custom

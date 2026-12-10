@@ -243,8 +243,8 @@ export const TRUST_TEXT: Record<Trust, [string, string]> = {
   custom: ['Custom', 'Set for each permission. Pick a level to replace them all.'],
 };
 // trustHint: TRUST_TEXT's explanation, worded for this computer (host.here).
-// pairedTitle: Settings → Paired devices' heading; the count against the limit only once something is paired.
-export const pairedTitle = (n: number | null, max: number) => (n ? `${n} of ${max} paired` : 'Paired devices');
+// pairedTitle: Settings → Paired devices' heading; the count only once something is paired (there is no limit to show).
+export const pairedTitle = (n: number | null, _max: number) => (n ? `${n} paired` : 'Paired devices'); // no device limit to show (MaxDevices is only an abuse bound)
 export const trustHint = (l: Trust, here = 'this PC') => (l === 'ask' ? `A prompt on ${here} for anything it asks to do.` : TRUST_TEXT[l][1]);
 
 // homeList: Home's tiles in order — this PC, PCs, phones, others online, then offline (most recent first) — each

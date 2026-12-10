@@ -118,6 +118,7 @@ private const val G_LOCATION = "Location"
 private const val G_BLUETOOTH = "Bluetooth"
 private const val G_MEDIA = "Microphone, camera & photos"
 private const val G_PEOPLE = "Contacts & calendar"
+private const val G_PC = "Your PCs"
 
 @SuppressLint("InlinedApi") private const val NOTIF = Manifest.permission.POST_NOTIFICATIONS
 @SuppressLint("InlinedApi") private const val BT = Manifest.permission.BLUETOOTH_CONNECT
@@ -180,6 +181,10 @@ internal fun permissionCatalog(sdk: Int, telephony: Boolean): List<PermSpec> = b
         R.drawable.ic_phone, listOf(Tel.CONTACTS)))
     add(PermSpec("calendar", G_PEOPLE, "Calendar", "Your next meetings on your PCs. Without it, they can't show.",
         R.drawable.ic_bell, listOf(Manifest.permission.READ_CALENDAR)))
+
+    // CTRL-CONTRACT: the Accessibility service; its disclosure first (Disclosure.CONTROL)
+    add(PermSpec("control", G_PC, "Control from your PC",
+        "Your PC's mouse, keyboard and Phone screen work on this phone. Without it, only through Wireless debugging.", R.drawable.ic_pc))
 }
 
 /** Rows Android 13+ restricts for sideloaded apps ("Allow restricted settings"). */
@@ -199,6 +204,7 @@ private fun isGranted(context: Context, id: String, perms: List<String>): Boolea
     "bluetooth" -> BluetoothCollector.hasPermission(context)
     "photos" -> ScreenshotWatcher.hasPermission(context)
     "calendar" -> PhoneCalendar.hasPermission(context)
+    "control" -> dev.orbit.app.control.ControlState.isOn(context)
     else -> perms.all { granted(context, it) }
 }
 
@@ -220,6 +226,7 @@ private fun openSpecial(context: Context, id: String) {
         "listener" -> openListenerSettings(context)
         "full_screen" -> LeftBehindHealth.open(context, LeftBehindHealth.Fix.FULL_SCREEN)
         "dnd" -> if (!open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))) openAppInfo(context)
+        "control" -> if (!dev.orbit.app.control.ControlState.openSettings(context)) openAppInfo(context)
         else -> openAppInfo(context)
     }
 }
@@ -282,8 +289,11 @@ internal class PermAsker(
 
     /** The system page of special access [id], noted as asked; notification access after its disclosure ([declined] on "Not now"). */
     fun openPage(id: String, declined: () -> Unit = {}) {
-        if (id == "listener") gate.openNotificationAccess(declined) { prefs.setFlag("perm_asked:$id") }
-        else { prefs.setFlag("perm_asked:$id"); openSpecial(context, id) }
+        when (id) {
+            "listener" -> gate.openNotificationAccess(declined) { prefs.setFlag("perm_asked:$id") }
+            "control" -> gate.openControl(declined) { prefs.setFlag("perm_asked:$id") }
+            else -> { prefs.setFlag("perm_asked:$id"); openSpecial(context, id) }
+        }
     }
 }
 
@@ -454,6 +464,8 @@ internal fun PermissionsBody(vm: MainViewModel, focus: String? = null, onBack: (
             if (Build.VERSION.SDK_INT >= 33 && entries.any { it.id in RESTRICTED && it.asked && !it.granted }) {
                 Hint("SMS, call log or notification access refused without asking? Sideloaded apps need App info → ⋮ → Allow restricted settings first.")
             }
+            // CTRL-CONTRACT: the same restriction greys out "Control from your PC"; how to allow it, with App info.
+            if (entries.any { it.id == "control" && it.asked && !it.granted }) ControlRestrictedHelp()
             entries.groupBy { it.spec.group }.forEach { (group, rows) ->
                 SectionLabel(group)
                 Panel {
@@ -564,6 +576,10 @@ internal val LEAVES: List<Triple<Int, String, String>> = listOf(
     Triple(R.drawable.ic_sparkles, "AI agents on your PC",
         "Answers and messages you send to an AI agent on your PC (Claude Code, Codex …) go to that agent, which may " +
             "send them to its provider (for Claude, Anthropic). Without an agent, nothing goes anywhere."),
+    Triple(R.drawable.ic_pc, "Control from your PC",
+        "Only if you turn it on, and only while a PC you paired controls this phone (a notification names it, with " +
+            "Stop): text you copy there goes to that PC, and this screen only after Android's own prompt. Nothing else " +
+            "on the screen is read, and nothing is recorded."),
     Triple(R.drawable.ic_alert, "Crash reports",
         "Orbit has none of its own. If you let Android share usage & diagnostics, Android reports any app's crashes " +
             "to Google, and for the Google Play version Google shows the developer the crash (where in the code, " +

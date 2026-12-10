@@ -463,7 +463,7 @@ describe('feature pages: what moved (Windows)', () => {
     const counts = Object.fromEntries(pages.map((pg) => [pg, per(pg)]));
     expect(counts).toEqual({
       features: 28, general: 3, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
-      'feature:calls': 1, 'feature:notifications': 7, 'feature:remote': 1, 'feature:screen': 2, 'feature:phone-screen': 1, 'feature:sharemouse': 4,
+      'feature:calls': 1, 'feature:notifications': 7, 'feature:remote': 1, 'feature:screen': 2, 'feature:phone-screen': 2, 'feature:sharemouse': 4,
       'feature:clipboard': 1, 'feature:clip-history': 1, 'feature:screenshots': 1, 'feature:pc-shots': 1, 'feature:files': 0, 'feature:find': 0,
       'feature:island': 17, 'feature:alerts': 1, 'feature:focus': 2, 'feature:sync': 2, 'feature:automation': 1, 'feature:leave': 3,
       'feature:calendar': 2, 'feature:notes': 3, 'feature:voice': 10, 'feature:dictation': 8, 'feature:meetings': 18, 'feature:claude': 21,

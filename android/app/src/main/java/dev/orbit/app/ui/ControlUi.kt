@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.orbit.app.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.orbit.app.R
+import dev.orbit.app.control.ControlState
+
+// "Control from your PC" (CTRL-CONTRACT): the row in Settings → Connections → Use this phone from your PC, and the help
+// for Android 13+'s "restricted setting". The Permissions page has the same row ("control"); both open Android's
+// Accessibility settings only after the prominent disclosure (Disclosure.CONTROL).
+
+/** Status, the one button (after the disclosure), where to look in Android's settings, and the restricted-setting help. */
+@Composable
+fun ControlPanel() {
+    val c = Orbit.colors
+    val context = LocalContext.current
+    val tick = rememberResumeTick()
+    val connected by ControlState.connected.collectAsStateWithLifecycle()
+    val on = remember(tick, connected) { ControlState.isOn(context) }
+    val gate = rememberDisclosureGate()
+    Column {
+        SettingRow(
+            "Control from your PC",
+            if (on) "On · your PC's mouse, keyboard and Phone screen work here" else "Off · turn it on to use this phone from your PC without Wireless debugging",
+            icon = R.drawable.ic_pc,
+            subtitleColor = if (on) c.live else c.muted,
+        ) {
+            if (on) TextBtn("Settings", { ControlState.openSettings(context) }) else TextBtn("Turn on", { gate.openControl() })
+        }
+        if (!on) {
+            Hint(
+                "In Android's Accessibility settings, find Control from your PC (on some phones it's under Downloaded apps or " +
+                    "Installed apps) and turn it on. You do this once.",
+            )
+            ControlRestrictedHelp()
+        }
+        Hint(
+            "On your PC, open this phone in Orbit and choose how it controls it: Orbit app (this) or Wireless debugging " +
+                "(below; it also brings this phone's sound to Phone screen).",
+        )
+    }
+}
+
+/**
+ * Android 13+ greys out an Accessibility service of an app installed outside an app store until it is allowed in App
+ * info. The words name what to look for, not one phone's menu path (Realme / ColorOS words it a little differently).
+ */
+@Composable
+fun ControlRestrictedHelp() {
+    val context = LocalContext.current
+    val tick = rememberResumeTick()
+    val restricted = remember(tick) { ControlState.mayBeRestricted(context) }
+    if (!restricted) return
+    Column {
+        Hint(
+            "Greyed out, or Android says it's a restricted setting? Android 13 and newer hold this back for apps installed " +
+                "outside an app store. Open App info, tap the ⋮ menu (top right; on some phones under More) and choose Allow " +
+                "restricted settings, confirm, then come back and turn it on. On some phones that menu appears only after " +
+                "you've tried to turn it on once.",
+        )
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+            GhostButton("Open App info", { openAppInfo(context) }, Modifier.weight(1f), icon = R.drawable.ic_settings)
+        }
+    }
+}

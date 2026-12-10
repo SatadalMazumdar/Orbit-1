@@ -110,6 +110,7 @@ class MainActivity : FragmentActivity() {
             i.removeExtra(EXTRA_AGENT)
         }
         if (i.getStringExtra(EXTRA_TAB) == "Settings") vm.openDevice.value = ROUTE_SETTINGS
+        if (i.getStringExtra(EXTRA_TAB) == TAB_CONTROL) vm.openDevice.value = ROUTE_CONTROL
     }
 
     companion object {
@@ -117,6 +118,9 @@ class MainActivity : FragmentActivity() {
         /** v2 "open on this tab"; only "Settings" still means something. */
         const val EXTRA_TAB = "tab"
         internal const val ROUTE_SETTINGS = "\u0000settings"
+        /** "Control from your PC" (CTRL-CONTRACT 6): the Permissions page at its row. */
+        const val TAB_CONTROL = "Control"
+        internal const val ROUTE_CONTROL = "\u0000control"
         /** The agent inbox, on message `pcId/msgId` when one follows ("" = the list). */
         const val EXTRA_AGENT = "agentMsg"
         internal const val ROUTE_AGENT = "\u0000agent:"
@@ -185,6 +189,7 @@ private fun OrbitRoot(vm: MainViewModel) {
         val id = openRequest ?: return@LaunchedEffect
         route = when {
             id == MainActivity.ROUTE_SETTINGS -> SETTINGS
+            id == MainActivity.ROUTE_CONTROL -> { permsFromSettings = false; permsFocus = "control"; PERMISSIONS }
             id.startsWith(MainActivity.ROUTE_AGENT) -> AGENTS + id.removePrefix(MainActivity.ROUTE_AGENT)
             else -> DEVICE + id
         }

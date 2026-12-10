@@ -40,6 +40,8 @@ export function demo() {
     { id: 'acc:bt:E4C1F84A7C9E', name: 'Galaxy Watch6', kind: 'watch', source: 'accessory', parentId: 'android-3f2a9c71d0e4b5a6', online: true, connected: true, battery: { level: 55, charging: true }, actions: [], caps: [] },
     { id: 'acc:bt:5C6D7E8F9A0B', name: 'realme Buds Air', kind: 'earbuds', source: 'accessory', parentId: 'android-3f2a9c71d0e4b5a6', online: false, connected: false,
       lastConnected: ago(138 * min), location: { lat: 12.9352, lon: 77.6245, accuracyM: 18, time: ago(138 * min), source: 'disconnect' } },
+    { id: 'android-5d8e2b4a6c1f7093', name: 'Galaxy A55', kind: 'phone', os: 'android', source: 'report', online: true, host: '100.64.100.11', battery: { level: 63 },
+      network: { type: 'wifi', ssid: 'Home' }, actions: ['ring', 'ring_stop'], updatedAt: ago(90000) },
     { id: 'android-9b1c4e7f20a35d68', name: 'Pixel', kind: 'phone', os: 'android', source: 'report', online: false, lastSeen: ago(180 * min), battery: { level: 40 },
       network: { type: 'cellular' }, actions: ['ring', 'ring_stop'] },
     { id: 'm:0a1b2c3d', name: 'Old PC', kind: 'pc', source: 'manual', online: false, host: '192.168.1.50', wake: { mac: '1C:00:00:00:22:9F', broadcast: '192.168.1.255' }, actions: ['wake'], lastSeen: ago(26 * 60 * min) },

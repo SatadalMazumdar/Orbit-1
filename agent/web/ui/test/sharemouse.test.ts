@@ -3,8 +3,8 @@
 // the first free spot, the keyboard's steps and the drawing's scale.
 import { describe, expect, test } from 'vitest';
 import {
-  clampAt, deviceLabel, firstFree, fromPx, inner, judge, landing, normShare, nudge, placeAt, placesOf, sides, spots, tileRect, toPx, view,
-  whereWords, withPlace, type Share,
+  capRect, clampAt, deviceLabel, fitCaps, firstFree, fromPx, inner, judge, landing, normShare, nudge, placeAt, placesOf, sides, spots, tileRect, toPx, view,
+  stateWords, whereWords, withPlace, type Share,
 } from '../src/lib/sharemouse';
 
 const PHONE = { w: 432, h: 960 }, MAC = { w: 1920, h: 1080 };
@@ -229,5 +229,59 @@ describe('Settings search finds the page', () => {
     // a Mac can't share its own mouse yet: no "bring it back" or copy and paste rows to find there
     const mac = settingsItems({ mac: true, Here: 'This Mac', login: 'Open at Login', hello: 'Touch ID' });
     expect(mac.filter((i) => i.feat === 'sharemouse').map((i) => i.anchor)).toEqual(['share-arrange', 'share-accept']);
+  });
+});
+
+// CTRL-CONTRACT 3: a phone says how this PC controls it ("via") and, in "setup", which way needs it ("why").
+describe('phones: the way of control', () => {
+  const ph = (extra: Record<string, unknown>) => normShare({ screens: [{ index: 0, x: 0, y: 0, w: 2560, h: 1440 }],
+    devices: [{ id: 'p', name: 'Pixel', kind: 'phone', tile: PHONE, state: 'setup', ...extra }] }).devices[0];
+  test('via and why are read for phones only, why only in setup', () => {
+    expect(ph({ via: 'app', why: 'app' })).toMatchObject({ via: 'app', why: 'app' });
+    expect(ph({ via: 'adb', why: 'nope' })).toMatchObject({ via: 'adb' });
+    expect(ph({ via: 'adb', why: 'nope' }).why).toBeUndefined();
+    expect(ph({ state: 'ready', via: 'app', why: 'app' }).why).toBeUndefined();
+    expect(normShare({ devices: [{ id: 'm', kind: 'pc', via: 'app', state: 'setup', why: 'app' }] }).devices[0]).not.toHaveProperty('via');
+  });
+  test('the setup line says which way needs setting up', () => {
+    expect(stateWords(ph({ via: 'app', why: 'app' })).line).toBe('On the phone, turn on Control from your PC');
+    expect(stateWords(ph({ via: 'adb', why: 'adb' })).line).toBe('Set up Wireless debugging for this phone');
+    expect(stateWords(ph({})).line).toBe('Set up Phone screen for this phone'); // an older agent
+    expect(stateWords({ kind: 'phone', state: 'update' }).line).toBe('Update Orbit on this phone');
+    const s = normShare({ screens: [{ index: 0, x: 0, y: 0, w: 2560, h: 1440 }], devices: [{ id: 'p', name: 'Pixel', kind: 'phone', tile: PHONE, state: 'setup', via: 'app', why: 'app' }] });
+    expect(deviceLabel(s, s.devices[0])).toBe('Pixel, phone. Not placed. On the phone, turn on Control from your PC.');
+  });
+  test('no limit on how many: twelve devices round two screens, and forty phones round a wide wall', () => {
+    const t = two(), devs: any[] = [], put = (id: string, kind: 'pc' | 'phone', tile: { w: number; h: number }, screen: number, edge: string, at: number) =>
+      devs.push({ id, name: id, kind, tile, state: 'ready', place: { screen, edge, at } });
+    const LAPTOP = { w: 1536, h: 960 };
+    put('mac', 'pc', MAC, 0, 'left', 180); put('laptop', 'pc', LAPTOP, 0, 'top', 0); put('p1', 'phone', PHONE, 0, 'top', 1600); put('p2', 'phone', PHONE, 0, 'top', 2080);
+    put('office', 'pc', MAC, 0, 'bottom', 0); put('p3', 'phone', PHONE, 0, 'bottom', 2048);
+    for (let i = 0; i < 4; i++) put(`q${i}`, 'phone', PHONE, 1, 'top', i * 480);
+    put('work', 'pc', LAPTOP, 1, 'right', 60); put('p4', 'phone', PHONE, 1, 'bottom', 240); put('p5', 'phone', PHONE, 1, 'bottom', 960);
+    const s = normShare({ can: true, on: true, screens: t.screens, devices: devs });
+    expect(s.devices.length).toBe(13);
+    const j = judge(s, placesOf(s.devices));
+    expect('places' in j && j.places.length).toBe(13);
+    // a wide wall of screens: forty phones along their tops
+    const wall = Array.from({ length: 10 }, (_, i) => ({ index: i, x: i * 1920, y: 0, w: 1920, h: 1080, primary: i === 0 }));
+    const many = normShare({ can: true, on: true, screens: wall, devices: Array.from({ length: 40 }, (_, i) => ({ id: `x${i}`, kind: 'phone', tile: PHONE, state: 'ready' })) });
+    let sh = many;
+    for (const d of many.devices) { const p = firstFree(sh, d.id); expect(p, d.id).not.toBeNull(); sh = { ...sh, devices: withPlace(sh.devices, d.id, p) }; }
+    const all = judge(sh, placesOf(sh.devices));
+    expect('places' in all && all.places.length).toBe(40);
+  });
+});
+
+describe('names beside small devices', () => {
+  test('a name goes inside the screen beside its device', () => {
+    expect(capRect({ x: 0, y: 0, w: 20, h: 40 }, 'left', 'Pixel')).toMatchObject({ x: 24, y: 13 });
+    expect(capRect({ x: 100, y: 0, w: 20, h: 40 }, 'right', 'Pixel').x).toBeLessThan(96);
+    expect(capRect({ x: 0, y: 0, w: 20, h: 40 }, 'top', 'Pixel').y).toBe(44);
+  });
+  test('names that would run into each other or a label are left out, first come first', () => {
+    const a = { id: 'a', r: { x: 0, y: 0, w: 50, h: 14 } }, b = { id: 'b', r: { x: 30, y: 0, w: 50, h: 14 } }, c = { id: 'c', r: { x: 0, y: 40, w: 50, h: 14 } };
+    expect([...fitCaps([a, b, c], [])]).toEqual(['a', 'c']);
+    expect([...fitCaps([a, b, c], [{ x: 0, y: 38, w: 10, h: 10 }])]).toEqual(['a']);
   });
 });

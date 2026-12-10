@@ -9,6 +9,7 @@ import { agentMock } from './agentmsg.ts'; // docs/NOTES.md 6
 import { extMock } from './extensions.ts'; // docs/EXTENSIONS.md 6
 import { meetingsMock } from './meetings.ts'; // the Meetings page (PROTOCOL 49.9)
 import { shareMock } from './sharemouse.ts'; // Shared mouse and keyboard (SHARE-CONTRACT 2)
+import { phoneControlMock } from './phonecontrol.ts'; // how this PC controls each phone (CTRL-CONTRACT 3)
 import { MOCK_QR, connections, demo, scene, setupMock, type Dev } from './demo.ts';
 import { readFileSync } from 'node:fs';
 const featuresData = JSON.parse(readFileSync(new URL('../src/lib/shared/features.json', import.meta.url), 'utf8')); // Settings → Features
@@ -78,7 +79,8 @@ export function orbitMock(): Plugin {
   const FEATURE_IDS = (featuresData as { features: { id: string }[] }).features.map((f) => f.id);
   const featOff = new Set((process.env.ORBIT_MOCK_OFF || '').split(',').map((x) => x.trim()).filter((x) => FEATURE_IDS.includes(x)));
   const featureList = () => ({ features: FEATURE_IDS.map((id) => ({ id, on: !featOff.has(id) })) });
-  const sharem = shareMock(publish, () => !featOff.has('sharemouse')); // its switch is the feature's (ORBIT_MOCK_OFF=sharemouse: off)
+  const ctrlm = phoneControlMock(publish); // how this PC controls each phone (CTRL-CONTRACT 3)
+  const sharem = shareMock(publish, () => !featOff.has('sharemouse'), ctrlm.phoneShare); // its switch is the feature's (ORBIT_MOCK_OFF=sharemouse: off)
   const voiceMock: Record<string, any> = {
     enabled: true, mic: 'mic1', micName: 'Headset microphone', aliases: [], mid: true, model: 'light', downloadBytes: 0, prompts: [], commands: [],
     models: [{ id: 'light', name: 'Light', kind: 'parakeet', line: 'Quick, for commands.', licence: 'CC-BY-4.0', downloadBytes: 120 << 20, memoryBytes: 300 << 20, installed: true, installing: false, chosen: true, loaded: true }],
@@ -131,6 +133,7 @@ export function orbitMock(): Plugin {
         if (p.startsWith('/api/voice/meeting') && featOff.has('meetings')) return json(res, 403, { error: 'module off' }); // Settings → Features
         if (meetm(p, m, url, b, res)) return; // the Meetings page (PROTOCOL 49.9)
         if (sharem(p, m, b, res)) return; // Shared mouse and keyboard (SHARE-CONTRACT 2)
+        if (ctrlm.handle(p, m, b, res)) return; // how this PC controls each phone (CTRL-CONTRACT 3)
         { const r = await setup(p, m, b); if (r) return json(res, r[0], r[1]); } // first-run setup (docs/ONBOARDING.md)
         if (p === '/api/status') return json(res, 200, { id: st.selfId, name: 'Desk PC', version: '3.0.0-dev' });
         if (p === '/api/app/session') return json(res, 200, { ok: true, locked: false });
@@ -190,7 +193,7 @@ export function orbitMock(): Plugin {
           if (a === 'dial') { st.call = { phoneId: cm[1], phoneName: 'Pixel 8', callId: 'c2', number: b.number, name: '', incoming: false, state: 'active', since: new Date().toISOString() }; publish('call', st.call); return json(res, 200, { ok: true, message: `Calling ${b.number} on Pixel 8` }); }
           return json(res, 409, { error: 'No call on Pixel 8' });
         }
-        if (p === '/api/paired' && m === 'GET') return json(res, 200, { devices: st.paired, max: 32, perms: st.permNames });
+        if (p === '/api/paired' && m === 'GET') return json(res, 200, { devices: st.paired, max: 1000, perms: st.permNames });
         const pm = /^\/api\/paired\/([^/]+)$/.exec(p);
         if (pm && m === 'PATCH') { // one permission at a time (Settings → Permissions) keeps the rest
           const x = st.paired.find((q) => q.id === decodeURIComponent(pm[1]));

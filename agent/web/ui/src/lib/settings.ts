@@ -89,6 +89,8 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'paired', label: 'Hidden devices', anchor: 'hidden', words: 'hidden unhide show' },
     { cat: 'screen', label: 'Screen view and control', anchor: 'screen-view', words: 'screen share remote desktop labs', feat: 'screen' },
     { cat: 'screen', label: 'Admin mode', anchor: 'screen-admin', words: 'administrator admin uac elevated prompts', feat: 'screen' },
+    // how this PC controls each phone (components/PhoneControlSettings.svelte, CTRL-CONTRACT): the Orbit app or Wireless debugging
+    { cat: 'screen', label: 'Control your phones', anchor: 'phone-control', words: 'control phone phones android adb wireless debugging without adb orbit app accessibility control from your pc pair pairing usb mouse keyboard sound way how', feat: 'phone-screen' },
     { cat: 'screen', label: 'Phone apps open', anchor: 'phone-apps', words: 'phone screen android app apps window own separate mirror shortcut quick search', feat: 'phone-screen' },
     // Shared mouse and keyboard (components/ShareMouse.svelte, SHARE-CONTRACT): where the devices are around this PC's screens
     { cat: 'screen', label: 'Bring the mouse back', anchor: 'share-back', words: 'shared mouse cursor pointer keyboard back return ctrl alt esc escape stuck shortcut', feat: 'sharemouse' },
@@ -324,6 +326,7 @@ export const PARTS: SettingsPart[] = [
   { cat: 'pair', key: 'pair', feats: [''] },
   { cat: 'paired', key: 'paired', feats: [''] },
   { cat: 'screen', key: 'screenSharing', feats: ['screen'] },
+  { cat: 'screen', key: 'PhoneControlSettings', feats: ['phone-screen'] },
   { cat: 'screen', key: 'PhoneAppSettings', feats: ['phone-screen'] },
   { cat: 'screen', key: 'ShareMouse', feats: ['sharemouse'] },
   { cat: 'modules', key: 'modules', feats: ['calls', 'notifications', 'remote'] },

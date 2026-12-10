@@ -21,4 +21,7 @@
     <string name="wm_accessories_description">Bluetooth earbuds, mice and keyboards: battery and last seen</string>
     <string name="wm_find_description">Radar and one-tap ring for your devices</string>
     <string name="wm_volume_description">Your PC\'s volume gauge with − mute +</string>
+    <!-- CTRL-CONTRACT: Orbit's Accessibility service as Android's Accessibility settings show it -->
+    <string name="control_service_label">Control from your PC</string>
+    <string name="control_service_description">Lets a PC you paired with Orbit use this phone with its mouse and keyboard, and show this screen in Phone screen, without Wireless debugging. Orbit draws the PC\'s pointer here, taps, drags and scrolls where you click, and types into the text field you\'re in. It reads nothing on the screen except the text field you type, paste or copy in, records nothing and sends it only to that PC. It does nothing unless a paired PC is controlling this phone, and a notification shows which one, with Stop.</string>
 </resources>

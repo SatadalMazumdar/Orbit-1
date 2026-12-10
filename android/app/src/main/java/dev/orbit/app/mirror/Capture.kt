@@ -16,6 +16,7 @@ import android.view.Surface
 import dev.orbit.shared.MirrorCommands
 import java.io.FileDescriptor
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.lang.reflect.InvocationTargetException
 
 /**
@@ -53,9 +54,11 @@ object Capture {
         System.exit(code)
     }
 
-    /** stdout: whole packets, one writer at a time; counts how long writes blocked (the link is full). */
-    private class Sink(private val framed: Boolean) {
-        private val out = FileOutputStream(FileDescriptor.out)
+    /**
+     * stdout (or, for the Orbit app's own capture, the upload's body): whole packets, one writer at a time; counts how
+     * long writes blocked (the link is full).
+     */
+    private class Sink(private val framed: Boolean, private val out: OutputStream = FileOutputStream(FileDescriptor.out)) {
         private var blockedNs = 0L
         @Volatile private var writingSince = 0L // System.nanoTime() of the write in progress, 0 = none
 
@@ -131,6 +134,26 @@ object Capture {
             sink.magic()
             listen(steer, CapturePlan.CONTROL)
         }
+        loop(o, sink, steer, ::displaySize, { w, h, s -> Mirror.open(w, h, s).let { m -> { m.close() } } }, { false })
+    }
+
+    /**
+     * Phone screen through the Orbit app (CTRL-CONTRACT 5): the same encoder, sizes, fallbacks and framed stream as the
+     * adb capture, written to [out] (the chunked upload), from a display the caller mirrors into each encoder's surface
+     * ([attach]: MediaProjection's virtual display; it returns what detaches it). [size] is the screen as it is turned
+     * now; a turn starts a new encoder at the new shape (a new config and an info packet follow). Runs until [stop]
+     * says so or a write fails (the PC went: IOException).
+     */
+    internal fun framed(out: OutputStream, kbps: Int, maxSide: Int, size: () -> Pair<Int, Int>,
+                        attach: (Int, Int, Surface) -> () -> Unit, stop: () -> Boolean) {
+        val o = CapturePlan.Options(kbps = kbps.coerceIn(100, 100_000), framed = true, maxSide = maxSide.coerceIn(320, 4096))
+        val sink = Sink(true, out)
+        sink.magic()
+        loop(o, sink, Steer(o.kbps), size, attach, stop)
+    }
+
+    private fun loop(o: CapturePlan.Options, sink: Sink, steer: Steer, displaySize: () -> Pair<Int, Int>,
+                     attach: (Int, Int, Surface) -> () -> Unit, stop: () -> Boolean) {
         val follow = o.framed && o.maxSide > 0
         var failedSizes = 0 // the biggest sizes, which an encoder refused or failed at before its first picture
         var step = 0 // the size in use (index into the sizes): stepped down and up by CapturePlan.Fit
@@ -144,19 +167,20 @@ object Capture {
             }
             if (failedSizes >= all.size) error("no encoder on this phone takes the screen at any size")
             val at = maxOf(failedSizes, step).coerceAtMost(all.size - 1)
-            val enc = open(all.drop(at), steer.applied, o.fps)
+            val enc = open(all.drop(at), steer.applied, o.fps, attach)
             val idx = all.indexOf(enc.w to enc.h)
             if (at == failedSizes) failedSizes = idx // the sizes above the one that started refused it
             step = idx
             steer.codec = enc.codec
-            val rotation = if (follow) Thread({ watchRotation(dw, dh, enc.codec) }, "orbit-rotation").apply { isDaemon = true; start() } else null
+            val rotation = if (follow) Thread({ watchRotation(dw, dh, enc.codec, displaySize) }, "orbit-rotation").apply { isDaemon = true; start() } else null
             val end = try {
-                pump(enc, sink, steer, o, fit, idx > failedSizes, idx < all.size - 1)
+                pump(enc, sink, steer, o, fit, idx > failedSizes, idx < all.size - 1, stop = stop)
             } finally {
                 rotation?.interrupt()
                 steer.codec = null
                 enc.close()
             }
+            if (stop()) return
             when (end) {
                 End.ROTATED -> continue // the screen turned: a new encoder at the new shape (a new config follows)
                 End.FAILED_EARLY -> { // the encoder broke before any picture: smaller
@@ -261,7 +285,7 @@ object Capture {
 
     /** Moves the encoder's output to the PC until the stream ends; info packets each second (framed). */
     private fun pump(enc: Encoder, sink: Sink, steer: Steer, o: CapturePlan.Options, fit: CapturePlan.Fit, smaller: Boolean, canShrink: Boolean,
-                     extra: String = ""): End {
+                     extra: String = "", stop: () -> Boolean = { false }): End {
         val info = MediaCodec.BufferInfo()
         var buf = ByteArray(256 * 1024)
         var pictures = 0L
@@ -270,6 +294,7 @@ object Capture {
         val backlog = if (o.framed && !o.fixed) CapturePlan.Backlog() else null
         var dropped = 0L
         while (true) {
+            if (stop()) return End.STOPPED
             val i = try {
                 enc.codec.dequeueOutputBuffer(info, 100_000)
             } catch (e: IllegalStateException) {
@@ -340,7 +365,7 @@ object Capture {
     }
 
     /** Ends the encoder's input when the display's size turns (rotation): the pump sees end of stream. */
-    private fun watchRotation(w: Int, h: Int, codec: MediaCodec) {
+    private fun watchRotation(w: Int, h: Int, codec: MediaCodec, displaySize: () -> Pair<Int, Int>) {
         while (true) {
             try { Thread.sleep(ROTATION_POLL_MS) } catch (_: InterruptedException) { return }
             val s = try { displaySize() } catch (_: Throwable) { continue }

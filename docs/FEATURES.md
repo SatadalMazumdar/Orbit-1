@@ -298,7 +298,14 @@ banner shows while shared. Never over Bluetooth.
 - Control a PC from the phone over Tailscale or the home network: trackpad and touch modes, keyboard with sticky
   modifiers, paste, video off (touchpad only). Home or "Open Orbit" keeps it in a small window with an End button;
   out of sight (another app, phone locked) it ends by itself after 20 seconds [Phone → PC]
-- A phone's screen on a PC over your own adb (Wireless debugging), from the local dashboard only [PC]. With the Orbit
+- A phone's screen on a PC, from the local dashboard only [PC], one of two ways, chosen per phone (Settings → Phone
+  screen → Control your phones, and each phone's row in Shared mouse and keyboard): through the **Orbit app** (turn on
+  "Control from your PC" on the phone once; when the PC first tries, the phone shows a notification that opens it; on
+  Android 14 and later the phone asks each time its screen is shown, tap Start on the phone; the phone's sound stays
+  on the phone), or through **Wireless debugging** (your own adb on the PC, pairing once; brings the phone's sound and
+  asks nothing). A phone this PC already reaches over Wireless debugging keeps that way; any other starts on the Orbit
+  app. The choice covers the phone's screen and the shared mouse both; its row says each way's state ("Ready", "Off on
+  the phone", "Not set up", "Needs an update", "Offline") and what to do. Over Wireless debugging, with the Orbit
   app on the phone it records with Orbit's own capture: the quality follows what the Wi-Fi or Tailscale link carries so
   the picture stays close to real time (on a slow link it drops late pictures, or shrinks the picture, rather than
   falling seconds behind), it turns with the phone without restarting, and it says so when the phone stops sending or
@@ -336,14 +343,18 @@ paste follows. **Ctrl+Alt+Esc** always brings the mouse back to this PC; the pag
 - Without a mouse: a tile takes focus, the arrow keys move it along its side (Shift: bigger steps), Delete takes it
   off; each device's **Side** choice (Left, Right, Above, Below, and the screen when there are several) does what a
   drag does. Screen readers hear the device, its side and its state.
-- Each device's state in words, on the drawing and in the list: ready; offline; "Set up Phone screen for this phone"
-  (the phone's Wireless debugging link to this PC, with a way to the Phone screen page); "Update Orbit on this
-  device"; "That PC will ask the first time the mouse arrives"; "That PC doesn't allow it" (with the switch to turn on
+- Each device's state in words, on the drawing and in the list: ready; offline; for a phone that needs setting up,
+  by its way: "On the phone, turn on Control from your PC" (the Orbit app) or "Set up Wireless debugging for this
+  phone" (with its pairing steps); "Update Orbit on this device"; "That PC will ask the first time the mouse arrives"; "That PC doesn't allow it" (with the switch to turn on
   there). A device that isn't ready stays placed and is drawn quieter. The device the mouse is on says so.
 - Copy and paste across devices (on by default), and "Let my other PCs use their mouse and keyboard here" (on by
   default): the PC the mouse comes to asks its person the first time.
-- A phone needs no setting and no tap: it rides on Phone screen's link (Wireless debugging, adb), and the Orbit app
-  draws the mouse pointer on it.
+- A phone is controlled the way chosen for it (its row has the choice: Orbit app or Wireless debugging, the same
+  choice as Phone screen's). Through the Orbit app the phone draws the mouse pointer itself and needs only "Control
+  from your PC" turned on; through Wireless debugging it rides on Phone screen's adb link.
+- No limit on how many: place as many of your PCs and phones as fit beside your screens, and use them one after
+  another. When many sit close together the drawing leaves out names that would run into each other (the list below
+  it names every device, and a device says its name on hover).
 - Sharing this PC's own mouse and keyboard works from Windows for now; a Mac or Linux PC can be used from a Windows
   PC (its page shows only that switch). No iPhone.
 

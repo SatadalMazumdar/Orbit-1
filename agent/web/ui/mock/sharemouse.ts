@@ -8,10 +8,16 @@
 //   mac     this PC can't share its own mouse (Mac, Linux for now)
 //   states  one device in each state that isn't ready
 //   now     the mouse is on the phone
+//   ways    phones on both ways of control (CTRL-CONTRACT 3): Pixel 8 on the Orbit app, Galaxy A55 on the Orbit app
+//           but off on the phone, Pixel on Wireless debugging not set up; a Mac
+//   many    twelve PCs and phones placed around two screens (there is no limit on how many)
+// A phone's "via", and in every scene but "states" its state ("setup" with its "why"), come from the phone control
+// mock (mock/phonecontrol.ts), so changing its way on the page changes its row.
 // POST {"now": "<id>"|""} moves the mouse there; "quiet": true sends no event (an open page then sends a place the
 // changed screens refuse: the page's 400). Never built.
 import type { ServerResponse } from 'node:http';
 import { judge, type Share } from '../src/lib/sharemouse.ts';
+import { A55, MANY_PHONES, PIXEL } from './phonecontrol.ts';
 
 const PHONE = { w: 432, h: 960 }, MAC = { w: 1920, h: 1080 }, LAPTOP = { w: 1536, h: 960 };
 const S0 = { index: 0, x: 0, y: 0, w: 2560, h: 1440, primary: true };
@@ -33,6 +39,27 @@ function sceneOf(name: string): Share {
       { ...mac, state: 'ask', place: { screen: 0, edge: 'top', at: 320 } },
       { id: '5e6f7a8b9c0d1e2f', name: 'Laptop', kind: 'pc', os: 'windows', tile: LAPTOP, state: 'update', place: { screen: 0, edge: 'bottom', at: 512 } },
       { id: 'm-old-pc', name: 'Old PC', kind: 'pc', os: 'windows', tile: MAC, state: 'refused' }] };
+    case 'ways': return { ...base, screens: [S0], devices: [
+      { ...pixel, state: 'ready', place: { screen: 0, edge: 'right', at: 240 } },
+      { id: A55, name: 'Galaxy A55', kind: 'phone', os: 'android', tile: PHONE, state: 'ready', place: { screen: 0, edge: 'left', at: 240 } },
+      { id: PIXEL, name: 'Pixel', kind: 'phone', os: 'android', tile: PHONE, state: 'ready', place: { screen: 0, edge: 'bottom', at: 1064 } },
+      { ...mac, state: 'ready', place: { screen: 0, edge: 'top', at: 320 } }] };
+    case 'many': {
+      const ph = (id: string, name: string, screen: number, edge: 'left' | 'right' | 'top' | 'bottom', at: number) =>
+        ({ id, name, kind: 'phone' as const, os: 'android', tile: PHONE, state: 'ready' as const, place: { screen, edge, at } });
+      const [p7, s23, op, moto, nth, tab] = MANY_PHONES;
+      return { ...base, screens: [S0, S1], devices: [
+        { ...mac, state: 'ready', place: { screen: 0, edge: 'left', at: 180 } },
+        { id: '5e6f7a8b9c0d1e2f', name: 'Laptop', kind: 'pc', os: 'windows', tile: LAPTOP, state: 'ready', place: { screen: 0, edge: 'top', at: 0 } },
+        { ...pixel, state: 'ready', place: { screen: 0, edge: 'top', at: 1600 } },
+        ph(A55, 'Galaxy A55', 0, 'top', 2080),
+        { id: 'office-pc-0a0b', name: 'Office PC', kind: 'pc', os: 'windows', tile: MAC, state: 'ask', place: { screen: 0, edge: 'bottom', at: 0 } },
+        ph(p7.id, p7.name, 0, 'bottom', 2048),
+        ph(PIXEL, 'Pixel', 1, 'top', 0), ph(s23.id, s23.name, 1, 'top', 480), ph(op.id, op.name, 1, 'top', 960), ph(moto.id, moto.name, 1, 'top', 1440),
+        { id: 'work-laptop-1c2d', name: 'Work laptop', kind: 'pc', os: 'windows', tile: LAPTOP, state: 'ready', place: { screen: 1, edge: 'right', at: 60 } },
+        ph(nth.id, nth.name, 1, 'bottom', 240),
+        ph(tab.id, tab.name, 1, 'bottom', 960)] };
+    }
     case 'now': return { ...base, now: pixel.id, screens: [S0], devices: [
       { ...pixel, state: 'ready', place: { screen: 0, edge: 'right', at: 240 } },
       { ...mac, state: 'ready', place: { screen: 0, edge: 'left', at: 180 } }] };
@@ -49,13 +76,23 @@ const SAY: Record<string, string> = {
   bad: 'Orbit couldn’t read that.',
 };
 
-export function shareMock(publish: (type: string, data: unknown) => void, on: () => boolean) {
-  let st = sceneOf(process.env.ORBIT_MOCK_SHARE || 'one');
-  const out = () => ({ ...st, on: on() });
+type PhoneShare = (id: string) => { via?: 'app' | 'adb'; state?: string; why?: 'app' | 'adb' };
+export function shareMock(publish: (type: string, data: unknown) => void, on: () => boolean, phone: PhoneShare = () => ({})) {
+  let scene = process.env.ORBIT_MOCK_SHARE || 'one';
+  let st = sceneOf(scene);
+  // a phone's way (CTRL-CONTRACT 3) and, but in "states", its state by that way
+  const withWays = (devs: Share['devices']) => devs.map((d) => {
+    if (d.kind !== 'phone') return d;
+    const w = phone(d.id);
+    if (!w.via) return d;
+    if (scene === 'states') return { ...d, via: w.via, ...(d.state === 'setup' ? { why: w.via } : {}) };
+    return { ...d, via: w.via, state: (w.state || d.state) as typeof d.state, ...(w.why ? { why: w.why } : {}) };
+  });
+  const out = () => ({ ...st, devices: withWays(st.devices), on: on() });
   const json = (res: ServerResponse, code: number, v: unknown) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(v)); };
   return (p: string, m: string, b: any, res: ServerResponse): boolean => {
     if (p === '/api/mock/sharemouse' && m === 'POST') {
-      if (typeof b.scene === 'string') st = sceneOf(b.scene);
+      if (typeof b.scene === 'string') { scene = b.scene; st = sceneOf(b.scene); }
       if (typeof b.now === 'string') st.now = b.now;
       if (!b.quiet) publish('sharemouse', {}); // quiet: no event, so an open page keeps what it had (to see a 400)
       json(res, 200, out());

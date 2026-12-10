@@ -16,6 +16,7 @@ import { onLeaveEvent } from './leave.svelte'; // leave prep
 import { onPrivacyEvent } from './privacy.svelte'; // Privacy mode and Pause Orbit
 import { onVaultEvent } from './notes.svelte'; // Orbit Notes (docs/NOTES.md 3)
 import { onShareEvent } from './sharemouse.svelte'; // Shared mouse and keyboard (SHARE-CONTRACT 2)
+import { onPhoneControlEvent } from './phonecontrol.svelte'; // how this PC controls each phone (CTRL-CONTRACT 3)
 import { loadExtensions, onExtensionsEvent } from './extensions.svelte'; // docs/EXTENSIONS.md 6
 import { loadAgentLink, onAgentEvent, onAgentLinkEvent, onSessionsEvent } from './agentmsg.svelte'; // agent messages (docs/NOTES.md 6), the agents' connection (PROTOCOL 40), live sessions (PROTOCOL 42)
 import type { Call, Device, Media, Scene } from './types';
@@ -73,6 +74,7 @@ function override(id: string, patch: Partial<Device>, ms = 8000, base?: string) 
 function handle(type: string, ev: MessageEvent) {
   if (type === 'vault') return onVaultEvent(type); // Orbit Notes (docs/NOTES.md 3): no body, views refetch
   if (type === 'sharemouse') return onShareEvent(); // Shared mouse and keyboard: no body, its page refetches
+  if (type === 'phonecontrol') return onPhoneControlEvent(); // how this PC controls each phone: no body, its views refetch
   let data: unknown;
   try { data = JSON.parse(ev.data); } catch { if (type === 'agentmsg') onAgentEvent(null); return; }
   if (type === 'agentmsg') return onAgentEvent(data); // docs/NOTES.md 6: one message, or none after bulk changes
@@ -102,7 +104,7 @@ function open() {
     stopPolls();
     handle('hello', e as MessageEvent);
   });
-  for (const t of ['devices', 'action', 'call', 'calls', 'notify', 'config', 'timers', 'focus', 'calendar', 'left_behind', 'agentlink', 'extensions', 'vault', 'agentmsg', 'agentsessions', 'privacy', 'ack', 'sharemouse']) s.addEventListener(t, (e) => handle(t, e as MessageEvent));
+  for (const t of ['devices', 'action', 'call', 'calls', 'notify', 'config', 'timers', 'focus', 'calendar', 'left_behind', 'agentlink', 'extensions', 'vault', 'agentmsg', 'agentsessions', 'privacy', 'ack', 'sharemouse', 'phonecontrol']) s.addEventListener(t, (e) => handle(t, e as MessageEvent));
   s.onerror = () => {
     if (es !== s) return;
     s.close();

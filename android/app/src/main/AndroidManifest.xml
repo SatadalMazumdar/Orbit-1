@@ -412,6 +412,37 @@
             android:exported="false"
             android:foregroundServiceType="camera" />
 
+        <!-- CTRL-CONTRACT ("Control from your PC"): a paired PC's mouse, keyboard and Phone screen through Orbit itself,
+             without adb. An Accessibility service, because it is the only way an app can act on other apps: it draws the
+             PC's pointer, taps, drags, scrolls and types, and does Back / Home / Recents. It is not an accessibility tool
+             (isAccessibilityTool false), does nothing unless a stream Orbit opened to a paired PC is live, reads nothing
+             but the focused text field when asked to type, paste or copy, and logs nothing. Turned on by the person in
+             Android's Accessibility settings; only the system can bind it. -->
+        <service
+            android:name=".control.ControlService"
+            android:exported="true"
+            android:label="@string/control_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/control_service" />
+        </service>
+        <!-- Phone screen through the app (CTRL-CONTRACT 5): Android's own screen-capture prompt, then the capture as a
+             mediaProjection foreground service with "<PC> is controlling this phone" and Stop. Not exported. -->
+        <activity
+            android:name=".control.ControlCaptureActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Orbit.Translucent" />
+        <service
+            android:name=".control.ControlCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+        <receiver android:name=".control.ControlStopReceiver" android:exported="false" />
+
         <service
             android:name=".notify.OrbitNotificationListener"
             android:exported="true"

@@ -553,6 +553,15 @@ class OrbitRepository private constructor(private val app: Context) {
         }
     }
 
+    /**
+     * Something this phone reports changed (Control from your PC turned on or off, CTRL-CONTRACT 2): report again now,
+     * after a refresh already running (it may have built its report before the change).
+     */
+    suspend fun reportSoon(): OrbitState {
+        synchronized(lock) { inflight }?.let { runCatching { it.await() } }
+        return refresh()
+    }
+
     /** Waits for a running refresh (started before a settings change), then runs a fresh manual one. */
     private suspend fun refreshAfterChange(): OrbitState {
         synchronized(lock) { inflight }?.let { runCatching { it.await() } }
@@ -613,7 +622,8 @@ class OrbitRepository private constructor(private val app: Context) {
             battery = battery, network = net, accessories = accessories, location = location,
             btName = Tel.btName(app), telephony = (s.shareTelephony && Tel.capable(app)).takeIf { it }, time = now, media = media,
             dnd = dev.orbit.app.phonelink.PhoneControls.dnd(app), // SYNC §4: flat dnd + dndSettable
-            dndSettable = dev.orbit.app.phonelink.PhoneControls.dndAccess(app))
+            dndSettable = dev.orbit.app.phonelink.PhoneControls.dndAccess(app),
+            control = dev.orbit.app.control.ControlState.caps()) // CTRL-CONTRACT 2
 
         val extrasJob = async { s.extraDevices.map { x -> async { x to TcpProbe.reachable(x.host) } }.awaitAll() }
         val phonesJob = async { runCatching { phoneLink.refresh() } } // PHONE-LINK 1: paired phones, directly
@@ -1224,6 +1234,7 @@ class OrbitRepository private constructor(private val app: Context) {
     suspend fun removeAgent(id: String) {
         // PROTOCOL 29: every media link to that PC stops, its "Always allow" and screenshot target are forgotten.
         dev.orbit.app.medialink.PcMedia.stopAllFor(app, id)
+        dev.orbit.app.control.ControlLink.stopFor(app, id) // CTRL-CONTRACT: its control stream and screen capture end
         settings.forgetMediaFor(id)
         settings.removeAgent(id)
         replies.remove(id)

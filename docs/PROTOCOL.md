@@ -839,7 +839,7 @@ Pairing (the other device: open, WhoIs must pass, 5/min per IP, loopback refused
   `{"token","agentId","agentName"}`. `token`/`port` only from PCs (the token this agent then uses towards them).
   Codes are case-insensitive, `-`/spaces ignored, O→0, I/L→1. 401 wrong/expired/used code (5 wrong tries lock the
   source address out of it, 20 in total burn it),
-  409 = 32 devices already; re-pairing the same node replaces its old record. `id` is `[A-Za-z0-9_-]{1,64}`
+  409 = 1000 devices already (an abuse bound; no person reaches it); re-pairing the same node replaces its old record. `id` is `[A-Za-z0-9_-]{1,64}`
   (not `__proto__`/`constructor`/`prototype`, not this agent's id; 400 otherwise); 409 when a paired device of the
   other kind (phone vs PC) already has it, when its record is pinned to another Tailscale node, or when a known
   agent of the other kind uses it.
@@ -1573,6 +1573,7 @@ Plain sentences ("set a timer for 25 minutes", "put the desk to sleep in half an
 
 See and control an Android phone from a PC's dashboard. Needs the phone's *Wireless debugging* (Developer options,
 Android 11+) and Google's `adb` from Android platform-tools on the PC — Orbit never ships or downloads adb.
+A phone whose way is *Orbit app* (52.2) needs neither: its screen and input go through the Orbit app (52.5).
 
 **adb.** The agent looks for `adb.exe` (Windows) / `adb` in config `"adbPath"`, then `PATH`, then
 `%LOCALAPPDATA%\Android\Sdk\platform-tools`, `~/Library/Android/sdk/platform-tools` (Mac) and
@@ -5851,7 +5852,7 @@ Linux take another PC's. Agent: `internal/sharemouse` (pure decisions), `interna
 | `on` | false | the Features switch (`/api/features`, id `sharemouse`, no paths) |
 | `clipboard` | true | copy and paste follows the mouse |
 | `accept` | true | this PC takes the owner's other PCs' mouse and keyboard |
-| `places` | none | `[{id, screen, edge, at}]`, at most 32: where each device sits |
+| `places` | none | `[{id, screen, edge, at}]`: where each device sits (no device limit; an abuse bound of 1000) |
 
 - A device is drawn as a **tile** in this PC's pixels: another PC at its desktop size (bounding box of its
   monitors, as its `hello` / `size` says; 1920×1080 until it does), a phone at 0.4 × its screen pixels (1080×2400
@@ -5868,7 +5869,11 @@ Both behind `localOnly` (the dashboard session on this PC); a paired device gets
 
 `GET` →
 `{can, on, clipboard, accept, back: "Ctrl+Alt+Esc", screens: [{index, x, y, w, h, primary}], devices: [{id, name,
-kind: "pc" | "phone", os, tile: {w, h}, state, place?: {screen, edge, at}}], now}`.
+kind: "pc" | "phone", os, tile: {w, h}, state, via?, why?, place?: {screen, edge, at}}], now}`.
+
+- `via` (phones): `app` | `adb`, how this PC controls the phone (52.2). `why` (a phone in `setup`): `app` = it goes
+  through the Orbit app and *Control from your PC* is off there; `adb` = it goes over Wireless debugging and that
+  isn't set up here. `update` also covers a phone on `app` whose report has no `control` (an older app).
 
 - `can`: this PC can share its own mouse (Windows; `--demo` everywhere). False: `screens` and `devices` are `[]`.
 - `os`: as the registry has it, lower case (`windows`, `darwin`, `linux`, `android`).
@@ -5885,7 +5890,7 @@ Answer: 200 with the `GET` body, or 400 `{"error": "<sentence>", "code": …}`:
 | `inner` | any part of the tile's run lies where another screen touches that edge: the other screen's opposite side lies exactly on the edge's line and the two ranges share more than 0 px (a shared corner alone isn't touching) |
 | `overlap` | two tiles share more than 0 px of the same edge of the same screen |
 | `unknown` | an id that isn't in `devices` |
-| `bad` | malformed body, a screen index that doesn't exist, an edge that isn't one of the four, more than 32 places |
+| `bad` | malformed body, a screen index that doesn't exist, an edge that isn't one of the four, more than 1000 places (an abuse bound, never shown as a number) |
 
 `at` is clamped into `0 … edge − run` without an error. `accept: false` ends every incoming session at once.
 
@@ -5938,7 +5943,9 @@ in 700 ms, set the hooks to pass everything and take them out.
 
 ### 51.4 An Android phone as the device
 
-Over the adb link Phone screen already uses (PROTOCOL 24), with a session of its own (no Phone screen window):
+A phone goes one of two ways, chosen per phone (section 52.2): **through the Orbit app** (no adb: section 52) or
+**over Wireless debugging**, described here. Over the adb link Phone screen already uses (PROTOCOL 24), with a
+session of its own (no Phone screen window):
 
 1. `adb shell am broadcast --include-stopped-packages -n <package>/dev.orbit.app.pointer.PointerWake` (only ever
    through `adb shell`: the receiver is guarded by `DUMP`); failure: `update`.
@@ -6003,3 +6010,126 @@ suppression and recorded in clipboard history like any received clip. A receivin
 `clip` only when its own clipboard permission for the sharing PC allows it, and never gives a sensitive clip. Text
 only, at most 16384 characters to a phone. Keys and clipboard travel only over the links above, and are never
 logged.
+
+## 52. Controlling an Android phone through the Orbit app, no adb (after v5.0)
+
+Phone screen (24) and the shared mouse (51.4) reach a phone over adb. This is the other way: the Orbit app itself
+draws the pointer and carries out taps, scrolls and typing through an Android **Accessibility service**, shown to
+the person as **Control from your PC** (the only way an app can act on other apps without adb). The phone opens one
+stream to the PC over its usual pinned link; no new listener, port or transport. The iPhone gets nothing (iOS
+allows no such control). Agent: `internal/server/control.go`, `phonecontrol.go`, `sharemouse_app.go`,
+`mirror_app.go`.
+
+### 52.1 What the phone says it can do
+
+`model.Report` (`POST /api/report`) gains `"control": {"v": 1, "on": true, "keys": "full"}`:
+
+- `v`: 1. A report without `control` comes from an older app.
+- `on`: Control from your PC is on and connected there, and Orbit is not turned off on the phone (a report with
+  `off` is never `on`, whatever it says).
+- `keys`: `full` (Android 13+: real key presses into the focused field) or `text` (older: text is put into the
+  focused field; Enter, Backspace and arrows best-effort). Anything else is read as `text`.
+- The phone sends a fresh report within 2 s whenever `on` changes. The agent keeps it with the device
+  (`model.Device.control`).
+
+### 52.2 The choice per phone: `GET` / `PUT /api/phonecontrol` (this PC's dashboard only)
+
+Per phone, one choice stored on the PC, used by Phone screen and the shared mouse alike: `app` ("Orbit app") or
+`adb` ("Wireless debugging"). `config.json` → `phoneVia: {<device id>: "app" | "adb"}`, written only when the person
+chooses. With nothing stored: `adb` when this PC already has a Wireless debugging endpoint for the phone (`adb`
+in `config.json`), else `app`, so a Phone screen that already works stays as it is.
+
+`GET` → `{"phones": [{id, name, via, default, app, adb}]}`, the owner's paired Android phones only:
+
+| field | values |
+|---|---|
+| `via` | the choice in force; `default` true when nothing is stored |
+| `app` | `ready` · `off` (the report says `on: false`: turn on Control from your PC on the phone) · `update` (no `control` in its report) · `offline` |
+| `adb` | `ready` · `setup` (no Wireless debugging endpoint, or no adb, on this PC) · `offline` |
+
+`PUT {"id", "via"}` → 200 with the `GET` body, or 400 `{"error": "<sentence>"}` (unknown phone, an iPhone, a `via`
+that isn't one of the two). A change ends the phone's Phone screen, the shared mouse on it, its shared-mouse link
+and its control stream; the next ones use the new way. Event `phonecontrol` (no payload, local session only) when
+anything in the `GET` body changes; the dashboard refetches.
+
+### 52.3 Waking the phone: message `control`
+
+The agent queues the inbox message type `control` (`model.MsgControl`) for that phone **in its own inbox on this
+PC only** (never forwarded to another agent; the phone's long poll of `GET /api/inbox` gets it at once; it waits at
+most 60 s): body `{"open": true}` (the shared mouse or Phone screen wants the stream; queued at most every 3 s) or
+`{"screen": {"session", "max", "kbps"}}` (Phone screen wants the screen, 52.5). On `open`, a phone with Control from
+your PC on opens the stream (or keeps the one it has); with it off, it shows one notification at most every 10
+minutes ("Your PC wants to control this phone") and reports `control.on: false`.
+
+### 52.4 The stream: `GET /api/control/stream`, `POST /api/control/reply`
+
+Both, and `POST /api/control/screen`, take exactly the gate of the phone's `GET /api/inbox`: `dev("")` (a paired
+device with its token, the Tailscale identity or home-network pin; refused while Orbit is paused here), then only a
+phone itself: this PC's dashboard and other PCs get 403, and so does any request over Bluetooth. One stream per
+phone; a newer one replaces the older (which ends; the shared mouse carries on on the new one). Answer: NDJSON
+(`application/x-ndjson`), one object per line, each written and flushed as it comes (a write blocked 1.5 s ends the
+stream). Unknown `t`: ignored by the phone.
+
+| line | meaning |
+|---|---|
+| `{"t":"hello","v":1}` | first line |
+| `{"t":"p","x","y","b"}` | the mouse at x, y (0..1 of the screen as turned now), buttons `b` (1 left, 2 right, 4 middle). Left newly held: a finger down at the pointer, held while moving: a drag, released: it lifts (tap or long press by Android's timing). Right newly held: Back; middle: Home |
+| `{"t":"h"}` | the mouse left: hide the pointer, lift any finger still down |
+| `{"t":"w","dx","dy"}` | wheel notches (+dy = wheel up = content moves down, +dx = right) where the last `p` or `touch` was (the shared mouse always sends a `p` on arrival, before any `w`). From Phone screen's viewer it also carries `x`, `y` (0..1) of the viewer's pointer; the phone of this version ignores them |
+| `{"t":"k","c","up"}` | Android key code `c` down / up (Windows keys mapped with the table of 51.4; keys without one are dropped). The phone tracks Shift, Ctrl, Alt, Meta; Esc = Back, Alt+Tab = Recents, Ctrl+C / X / V copy, cut and paste in the focused field |
+| `{"t":"text","s"}` | type this text in the focused field (at most 4096 characters) |
+| `{"t":"touch","a","x","y"}` | `a` = `down` / `move` / `up`: one finger, from Phone screen's viewer. No pointer drawn |
+| `{"t":"key","k"}` | `back`, `home`, `recents`, `notifications`, `power`, `volume_up`, `volume_down` |
+| `{"t":"clip","s"}` | put this text on the phone's clipboard (at most 16384 characters) |
+| `{"t":"clipget"}` | answer with the phone's clipboard text; Android 10+ lets an app in the background read nothing, so it is the last text copied through Ctrl+C / Ctrl+X here, or `none` |
+| `{"t":"ping","n"}` | answer `pong` with the same `n` |
+| `{"t":"screenstop"}` | stop the screen capture (52.5) |
+
+Pings go every 500 ms while the mouse is on the phone or a Phone screen viewer is open (one at once when the mouse
+arrives), and every 2 s otherwise: the phone drops a stream that sends no line for 5 s (lifting any finger), and
+does not reconnect by itself. A stream with neither use for 5 minutes is closed by the PC; the next crossing or
+viewer queues `control {open}` again. Moves are merged: at most one `p` line every
+8 ms while only moves wait; a change of buttons keeps its place in order (no click is lost), keys and everything else
+never wait. A phone that takes none of 4096 waiting lines loses the stream.
+
+Replies, one small JSON object per `POST /api/control/reply` (409 when the phone has no stream open):
+`{"t":"pong","n"}`; `{"t":"clip","s"}` or `{"t":"clip","none":true}`; `{"t":"error","why"}` (a sentence, logged, shown
+to a Phone screen viewer); `{"t":"busy","why"}` (the phone can't be controlled now: Orbit or Control from your PC turned off,
+the phone locked with a secure lock, or Stop pressed; all alike: the mouse comes back, the phone shows `setup` for
+5 s, then its next report says the rest).
+
+**The shared mouse through the app** (the phone's `via` is `app`): the pointer nearing the phone's stretch queues
+`control {open}`; until the stream is there the crossing simply doesn't happen (the device stays `ready`, no error).
+On arrival: `clip` (with *Copy and paste follows the mouse*, as 51.6), `ping`, `p`; while there `p`, `w`, `k`;
+leaving: `k … up` for every key still held, `p … b:0` if a button was held, `h`, then `clipget`. No `pong` for 1.5 s
+brings the mouse back (`timeout`); the stream ending brings it back (`link`); `busy` brings it back (`device`).
+Phones and PCs can be placed in any number and mix: every link is keyed by its device.
+
+### 52.5 Phone screen through the app
+
+`GET /api/devices/{id}/mirror/stream` for a phone whose `via` is `app`: 409 with a sentence when the phone is
+offline, its app needs an update or Control from your PC is off. Otherwise the agent makes a screen session (a
+random 128-bit id, single use, bound to that phone, gone 60 s after it was made if unused, ended with the viewer),
+queues `control {open}` and `control {screen: {session, max, kbps}}` (`max` at most 1600, as Orbit's adb capture),
+and tells the viewer "Tap Start on the phone to share its screen." The phone asks Android to capture its screen and
+uploads Orbit's framed capture (`ORBV1\n`, the packets of 24 / `adb/framed.go`) as one long chunked
+**`POST /api/control/screen?session=<id>`** (the gate above; an unknown, used, expired or another phone's session:
+404). The body goes into the same record pipeline as the adb capture, so the viewer gets the same records
+(encoder "Orbit capture", mode `framed`). The capture ends when the upload ends (either side), on `screenstop`
+(sent when the viewer leaves), or when the person stops it on the phone. The phone's `error` before the upload
+ends the viewer with "The phone didn't allow it: tap Start on the phone."; no upload in 60 s ends it with a
+sentence too. Viewer input (`POST …/mirror/input`) goes down the stream: `down` / `move` / `up` as `touch`,
+`scroll` as `w` with `x`, `y`, the named keys as `key`, `enter` `del` `tab` `esc` arrows `menu` as `k` down and up,
+`text` as `text`; `rotate` and the capture's own settings have no line and are dropped. The viewer's `input` follows
+whether the phone's stream is open. No phone sound on this path (`…/mirror/audio`: 409 "No phone sound through the
+Orbit app. Choose Wireless debugging for this phone to hear it here."); app windows, the app list, launching apps
+and dropping files on the phone need Wireless debugging (409 with a sentence).
+
+### 52.6 What the phone shows and refuses
+
+While a PC's mouse is on the phone or its screen is shared through the app, an ongoing notification "<PC name> is
+controlling this phone" with **Stop** (closes the stream and the capture; `open` and `screen` from that PC are
+refused for a minute). The phone acts only on lines from a stream it opened itself to a PC it is paired with, over
+the pinned link. The service reads nothing from the screen except, when asked to type, paste or copy, the focused
+editable field and its selection; it logs no key, text or clipboard. While Orbit is turned off on the phone it does
+nothing and answers `busy`. Neither side logs or stores lines, keys, text, clipboards or frames.

@@ -19,6 +19,15 @@ What changed in each Orbit release. The same highlights show in the apps under *
     allows it (*Ask* asks the first time) and “Let my other PCs use their mouse and keyboard here” is on.
     Mac and Linux PCs can be used this way but can't share their own mouse yet. The iPhone can't take a mouse.
   - No keyboard or mouse hook runs while the mouse is on this PC; they run only while it is on another device.
+- **Control your phone without Wireless debugging.** Each Android phone now has one choice, used by Phone screen
+  and by Shared mouse and keyboard: **Orbit app** or **Wireless debugging**. With Orbit app you turn on “Control
+  from your PC” once on the phone (Android's Accessibility settings; the phone gets a notification that opens it
+  the first time the PC tries) and nothing else: the app draws the pointer and does the taps, drags, scrolls and
+  typing, and shows the phone's screen after you tap Start on it (Android 14 and later ask each time). While the
+  PC controls the phone, a notification says which PC, with Stop. Wireless debugging keeps the phone's sound, app
+  windows, the Apps list and dropping files. Phones already set up with Wireless debugging stay on it.
+- **No device limit.** Pair and arrange as many PCs and phones as you own (the old limit of 32 paired devices is
+  gone).
 - **Orbit works on your home network, without Tailscale.** Say yes once when Orbit asks “Is ‘…’ your home
   network?” and your phone and your other PCs connect over your Wi-Fi: calls, notifications, clipboard, files,
   screens, notes, everything. A phone or another PC pairs with no Tailscale on either side, by QR or by typing
