@@ -80,7 +80,8 @@ type Proc struct {
 	quit  chan struct{} // closed by Close: nobody reads lines any more
 	done  chan struct{} // closed once the process is gone
 	stder *tailWriter
-	wsl   bool // in WSL: Close lets it end by itself first
+	wsl   bool          // in WSL: Close lets it end by itself first
+	run   time.Duration // how long an answer may run (Options.RunMax; 0 = RunMax)
 
 	writeMu sync.Mutex // one line at a time on standard input
 
@@ -113,7 +114,7 @@ func Start(o Options) (*Proc, error) {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
 	p := &Proc{cmd: cmd, lines: make(chan Line, 256), quit: make(chan struct{}), done: make(chan struct{}), stder: &tailWriter{},
-		wsl: o.WSL != nil}
+		wsl: o.WSL != nil, run: o.RunMax}
 	p.spend.resumed = o.Resume != ""
 	if p.stdin, err = cmd.StdinPipe(); err != nil {
 		return nil, err
@@ -188,7 +189,7 @@ func (p *Proc) SessionID() string {
 }
 
 // Ask asks a question and gives on what comes back (Text, Tool, Message lines) until the answer is complete. It
-// ends the process when ctx ends, when no answer starts within FirstWait or when it runs past RunMax: the
+// ends the process when ctx ends, when no answer starts within FirstWait or when it runs past RunMax (or Options.RunMax): the
 // conversation is over then, and the next question needs a new Proc.
 func (p *Proc) Ask(ctx context.Context, question string, on func(Line)) (ResultInfo, error) {
 	return p.ask(ctx, question, on, false)
@@ -234,7 +235,11 @@ drain: // what came between two answers (status lines)
 	}
 	first := time.NewTimer(FirstWait)
 	defer first.Stop()
-	total := time.NewTimer(RunMax)
+	limit := RunMax
+	if p.run > 0 {
+		limit = p.run
+	}
+	total := time.NewTimer(limit)
 	defer total.Stop()
 	for {
 		select {

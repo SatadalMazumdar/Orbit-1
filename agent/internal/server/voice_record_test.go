@@ -208,7 +208,7 @@ func TestRecordMeeting(t *testing.T) {
 	o := re.opts[len(re.opts)-1]
 	q := re.convs[len(re.convs)-1].questions()
 	if filepath.Base(o.Prompt) != "notes-prompt.txt" || !o.NoWeb || !slices.Contains(o.AddDirs, re.srv.vaultDir()) || len(q) != 1 ||
-		!strings.HasPrefix(q[0], meetMine+"\nI'm the release manager of Orbit.\n\n"+notesAsk) ||
+		!strings.HasPrefix(q[0], meetMine+"\nI'm the release manager of Orbit.\n\n"+notesAskHead) ||
 		!strings.Contains(q[0], "[00:01] Them: Can you take the release on Friday?") {
 		t.Fatalf("Claude: %+v asked %q", o, q)
 	}
