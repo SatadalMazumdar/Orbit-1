@@ -231,7 +231,7 @@
 
 <svelte:window onkeydown={bigKey} />
 
-<Sheet title="Meetings" wide onback={narrowOne ? back : undefined}>
+<Sheet title="Meetings" full onback={narrowOne ? back : undefined}>
   {#snippet tools()}
     <button type="button" class="ib press" onclick={() => openSheet('settings', 'voice-meeting')} aria-label="Meetings settings" title="Meetings settings"><Icon name="settings" /></button>
   {/snippet}
@@ -387,7 +387,7 @@
 <style>
   .mp { display: block; }
   .mp:not(.split) .side { max-width: 640px; margin: 0 auto; }
-  .mp.split { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 28px; align-items: start; }
+  .mp.split { display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); gap: 32px; align-items: start; }
   .split .side { position: sticky; top: 0; max-height: calc(100vh - 70px); overflow: auto; padding-right: 4px; scrollbar-width: thin; }
   .side { display: grid; gap: 10px; align-content: start; padding-top: 4px; }
 
@@ -451,7 +451,7 @@
   .mdl { color: var(--muted); font-weight: 400; margin-left: 2px; }
   .tabs { justify-self: start; }
   .pane { min-width: 0; padding: 4px 0 24px; }
-  .doc { max-width: 70ch; }
+  .doc { max-width: 110ch; } /* the pane is wide on a PC (Sheet full): notes use it, still a readable line */
   .doc > :global(h1:first-child) { display: none; } /* the title is the page's own */
   .doc.tr { font-size: 15px; }
   .sk { height: 220px; border-radius: 14px; background: linear-gradient(90deg, var(--surface), var(--raised), var(--surface)); background-size: 200% 100%; animation: sh 1.4s ease-in-out infinite; }

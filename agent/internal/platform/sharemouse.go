@@ -15,6 +15,10 @@ package platform
 //	ShareHealth() (locked, admin bool, lastInput time.Time)
 //	ShareModifiers() (ctrl, alt bool)                     // held now (read before the hooks go in)
 //	ShareCapsLock() bool                                  // Caps Lock is on here
+//	ShareHow() string                                     // ShareHowEdge, or ShareHowKeys (no edge crossing here)
+//	ShareNeeds() []ShareNeed                              // what the person must allow first (empty = ready)
+//	ShareFix(id string) error                             // opens the system page for one ShareNeed
+//	ShareJumps(onSide func(side string)) (stop func(), err error) // ShareHowKeys only: the jump keys
 
 // ShareRaw reads the real mouse's raw movement (counts, before Windows' pointer speed) without a hook: a message-only
 // window gets WM_INPUT only while armed. The edge watcher arms it while the pointer is near a stretch that leads to
@@ -31,3 +35,17 @@ const (
 	BlockedGame   = "game"
 	BlockedAdmin  = "admin"
 )
+
+// How the mouse leaves this PC (SHAREX-CONTRACT 2).
+const (
+	ShareHowEdge = "edge" // pushed against a screen side
+	ShareHowKeys = "keys" // a key press (Ctrl+Alt+arrow), where the system doesn't let Orbit see the pointer at an edge
+)
+
+// ShareNeed is one thing the person must allow before this PC can share its mouse (SHAREX-CONTRACT 2).
+type ShareNeed struct {
+	ID      string `json:"id"`                // stable, e.g. "mac-accessibility"
+	Text    string `json:"text"`              // one or two sentences a person understands
+	Action  string `json:"action,omitempty"`  // "open": ShareFix(ID) opens the system page; "copy": Command is to be run
+	Command string `json:"command,omitempty"` // for "copy": the exact command line
+}

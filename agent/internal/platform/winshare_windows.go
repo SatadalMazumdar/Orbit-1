@@ -646,3 +646,15 @@ func CursorNow(prev uintptr) Cursor {
 	}
 	return c
 }
+
+// ShareHow: Windows crosses at the screen edges (SHAREX-CONTRACT 2).
+func ShareHow() string { return ShareHowEdge }
+
+// ShareNeeds: Windows needs nothing set up to share its mouse.
+func ShareNeeds() []ShareNeed { return nil }
+
+// ShareFix: nothing to fix on Windows.
+func ShareFix(string) error { return ErrUnsupported }
+
+// ShareJumps: Windows uses the edges, not keys.
+func ShareJumps(func(side string)) (stop func(), err error) { return nil, ErrUnsupported }

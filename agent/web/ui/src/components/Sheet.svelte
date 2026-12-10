@@ -6,7 +6,7 @@
   import Icon from './Icon.svelte';
   import { closeSheet } from '../lib/ui.svelte';
 
-  let { title, children, tools, onback, wide = false }: { title: string; children: Snippet; tools?: Snippet; onback?: () => void; wide?: boolean } = $props(); // wide: up to 1040 px (Settings' sidebar)
+  let { title, children, tools, onback, wide = false, full = false }: { title: string; children: Snippet; tools?: Snippet; onback?: () => void; wide?: boolean; full?: boolean } = $props(); // wide: up to 1040 px (Settings' sidebar); full: the window's width, up to 1680 px (a list beside a reading pane: Meetings)
   let el: HTMLElement;
   onMount(() => {
     const from = document.activeElement as HTMLElement | null;
@@ -15,7 +15,7 @@
   });
 </script>
 
-<div class="sheet" class:wide role="dialog" aria-modal="true" aria-label={title} tabindex="-1" bind:this={el}>
+<div class="sheet" class:wide class:full role="dialog" aria-modal="true" aria-label={title} tabindex="-1" bind:this={el}>
   <header>
     <button type="button" class="ib back press" onclick={() => (onback ? onback() : closeSheet())} aria-label="Back" title="Back · Esc"><Icon name="chevron_left" size={20} /></button>
     <h2>{title}</h2>
@@ -34,4 +34,5 @@
   .body { flex: 1; overflow: auto; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   .body > :global(*) { max-width: 720px; margin: 0 auto; padding: 0 var(--pad) 32px; }
   .wide header, .wide .body > :global(*) { max-width: 1040px; }
+  .full header, .full .body > :global(*) { max-width: 1680px; }
 </style>

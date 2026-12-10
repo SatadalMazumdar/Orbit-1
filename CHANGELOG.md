@@ -240,6 +240,8 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Fixed
 
+- **Meetings uses the whole window on a PC.** The page grows to the window’s width (up to 1680 px) instead of
+  stopping at 1040 px, and a meeting’s notes fill the space beside the list.
 - **Control from your PC turns back on.** Switching a phone to Wireless debugging and back to the Orbit app no
   longer leaves it stuck on “On the phone, turn on Control from your PC” while it is already on: the switch wakes
   the phone at once and the next push crosses, a phone that is briefly busy is asked again, and the phone never
