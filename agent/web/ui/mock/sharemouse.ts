@@ -5,7 +5,14 @@
 //   one     one screen, a phone placed on its right, a Mac not placed (the default)
 //   two     two screens of different heights, both devices placed
 //   none    nothing to place: no other PC, no Android phone
-//   mac     this PC can't share its own mouse (Mac, Linux for now)
+//   cant    this PC can't share its own mouse at all (a system other than Windows, macOS, Linux)
+//   mac-needs   a Mac with Accessibility and Input Monitoring not allowed yet (start with ORBIT_MOCK_OS=darwin)
+//   mac         a Mac with everything allowed (ORBIT_MOCK_OS=darwin)
+//   linux-x11   Linux on X11 that needs the udev rule (a command to copy) (ORBIT_MOCK_OS=linux)
+//   linux-wayland  Linux on Wayland without input capture: Ctrl+Alt and an arrow key ("how": "keys") (ORBIT_MOCK_OS=linux)
+//   win     Windows as before (the same as "one")
+// POST /api/sharemouse/fix {"id"} (SHAREX-CONTRACT 3) takes an "open" need away, as if it was allowed in the settings
+// the agent opened; a "copy" one or an id that isn't there is a 400.
 //   states  one device in each state that isn't ready
 //   now     the mouse is on the phone
 //   ways    phones on both ways of control (CTRL-CONTRACT 3): Pixel 8 on the Orbit app, Galaxy A55 on the Orbit app
@@ -16,15 +23,23 @@
 // POST {"now": "<id>"|""} moves the mouse there; "quiet": true sends no event (an open page then sends a place the
 // changed screens refuse: the page's 400). Never built.
 import type { ServerResponse } from 'node:http';
-import { judge, type Share } from '../src/lib/sharemouse.ts';
+import { judge, type Share, type ShareNeed } from '../src/lib/sharemouse.ts';
 import { A55, MANY_PHONES, PIXEL } from './phonecontrol.ts';
 
 const PHONE = { w: 432, h: 960 }, MAC = { w: 1920, h: 1080 }, LAPTOP = { w: 1536, h: 960 };
 const S0 = { index: 0, x: 0, y: 0, w: 2560, h: 1440, primary: true };
 const S1 = { index: 1, x: 2560, y: 180, w: 1920, h: 1080, primary: false };
 
+// what the Mac and Linux agents say (agent/internal/platform/sharemouse_darwin.go / _linux.go); words of the mock
+const NEED_AX: ShareNeed = { id: 'mac-accessibility', action: 'open', text: 'Allow Orbit to control this Mac: System Settings → Privacy & Security → Accessibility, turn on Orbit.' };
+const NEED_IM: ShareNeed = { id: 'mac-input-monitoring', action: 'open', text: 'Allow Orbit to read the keyboard and mouse: System Settings → Privacy & Security → Input Monitoring, turn on Orbit.' };
+const NEED_INPUT: ShareNeed = { id: 'linux-input', action: 'copy',
+  text: "Orbit needs to read and hold this PC's keyboard and mouse while they're used on another device. Run this command once in a terminal (it asks for your password). It lets the programs you run read the keyboard and mouse while you're signed in at this PC.",
+  command: "printf '%s\\n' 'SUBSYSTEM==\"input\", KERNEL==\"event*\", ENV{ID_INPUT_KEYBOARD}==\"1\", TAG+=\"uaccess\"' 'SUBSYSTEM==\"input\", KERNEL==\"event*\", ENV{ID_INPUT_MOUSE}==\"1\", TAG+=\"uaccess\"' 'SUBSYSTEM==\"input\", KERNEL==\"event*\", ENV{ID_INPUT_TOUCHPAD}==\"1\", TAG+=\"uaccess\"' | sudo tee /etc/udev/rules.d/70-orbit-input.rules >/dev/null && sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=input --action=change" };
+
 function sceneOf(name: string): Share {
-  const base = { can: true, on: true, clipboard: true, accept: true, back: 'Ctrl+Alt+Esc', now: '' };
+  const base = { can: true, on: true, clipboard: true, accept: true, back: 'Ctrl+Alt+Esc', how: 'edge' as const, needs: [] as ShareNeed[], now: '' };
+  const onMac = { ...base, back: 'Control+Option+Esc' };
   const pixel = { id: 'android-3f2a9c71d0e4b5a6', name: 'Pixel 8', kind: 'phone' as const, os: 'android', tile: PHONE };
   const mac = { id: 'mac-studio-7c41', name: 'Studio Mac', kind: 'pc' as const, os: 'mac', tile: MAC };
   switch (name) {
@@ -32,7 +47,19 @@ function sceneOf(name: string): Share {
       { ...pixel, state: 'ready', place: { screen: 1, edge: 'right', at: 60 } },
       { ...mac, state: 'ready', place: { screen: 0, edge: 'top', at: 320 } }] };
     case 'none': return { ...base, screens: [S0], devices: [] };
-    case 'mac': return { ...base, can: false, screens: [], devices: [] };
+    case 'cant': return { ...base, can: false, screens: [], devices: [] };
+    case 'mac-needs': return { ...onMac, needs: [NEED_AX, NEED_IM], screens: [{ ...S0, w: 3024, h: 1964 }], devices: [
+      { ...pixel, state: 'ready', place: { screen: 0, edge: 'right', at: 400 } },
+      { id: 'desk-pc-1a2b', name: 'Desk PC', kind: 'pc', os: 'windows', tile: { w: 2560, h: 1440 }, state: 'ready' }] };
+    case 'mac': return { ...onMac, screens: [{ ...S0, w: 3024, h: 1964 }], devices: [
+      { ...pixel, state: 'ready', place: { screen: 0, edge: 'right', at: 400 } },
+      { id: 'desk-pc-1a2b', name: 'Desk PC', kind: 'pc', os: 'windows', tile: { w: 2560, h: 1440 }, state: 'ready', place: { screen: 0, edge: 'left', at: 0 } }] };
+    case 'linux-x11': return { ...base, needs: [NEED_INPUT], screens: [S0, S1], devices: [
+      { ...pixel, state: 'ready', place: { screen: 1, edge: 'right', at: 60 } },
+      { ...mac, state: 'ready' }] };
+    case 'linux-wayland': return { ...base, how: 'keys', screens: [S0], devices: [
+      { ...pixel, state: 'ready', place: { screen: 0, edge: 'right', at: 240 } },
+      { ...mac, state: 'ready', place: { screen: 0, edge: 'left', at: 180 } }] };
     case 'states': return { ...base, screens: [S0], devices: [
       { ...pixel, state: 'setup', place: { screen: 0, edge: 'right', at: 240 } },
       { id: 'android-9b1c4e7f20a35d68', name: 'Pixel', kind: 'phone', os: 'android', tile: PHONE, state: 'offline', place: { screen: 0, edge: 'left', at: 240 } },
@@ -95,6 +122,15 @@ export function shareMock(publish: (type: string, data: unknown) => void, on: ()
       if (typeof b.scene === 'string') { scene = b.scene; st = sceneOf(b.scene); }
       if (typeof b.now === 'string') st.now = b.now;
       if (!b.quiet) publish('sharemouse', {}); // quiet: no event, so an open page keeps what it had (to see a 400)
+      json(res, 200, out());
+      return true;
+    }
+    if (p === '/api/sharemouse/fix' && m === 'POST') {
+      const n = st.needs.find((x) => x.id === b.id);
+      if (!st.can || !n) { json(res, 400, { error: 'That’s already allowed, or isn’t something this PC needs.' }); return true; }
+      if (n.action !== 'open') { json(res, 400, { error: 'That one is a command to run in a terminal: copy it from the page.' }); return true; }
+      st = { ...st, needs: st.needs.filter((x) => x !== n) }; // as if it was allowed in the settings page the agent opened
+      publish('sharemouse', {});
       json(res, 200, out());
       return true;
     }

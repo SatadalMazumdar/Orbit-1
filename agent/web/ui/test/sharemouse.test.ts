@@ -3,7 +3,7 @@
 // the first free spot, the keyboard's steps and the drawing's scale.
 import { describe, expect, test } from 'vitest';
 import {
-  capRect, clampAt, deviceLabel, fitCaps, firstFree, fromPx, inner, judge, landing, normShare, nudge, placeAt, placesOf, sides, spots, tileRect, toPx, view,
+  backKeys, capRect, clampAt, jumpKeys, deviceLabel, fitCaps, firstFree, fromPx, inner, judge, landing, normShare, nudge, placeAt, placesOf, sides, spots, tileRect, toPx, view,
   stateWords, whereWords, withPlace, type Share,
 } from '../src/lib/sharemouse';
 
@@ -31,6 +31,24 @@ describe('what the agent sends', () => {
     const s = normShare({ devices: [{ id: 'x', tile: { w: 'a' }, state: 'weird', place: { screen: 4, edge: 'left', at: 3 } }, { name: 'no id' }] });
     expect(s).toMatchObject({ can: false, on: false, clipboard: true, accept: true, back: 'Ctrl+Alt+Esc', screens: [], now: '' });
     expect(s.devices).toEqual([{ id: 'x', name: 'Device', kind: 'pc', os: '', tile: { w: 1, h: 1 }, state: 'offline' }]); // place on no screen: not placed
+  });
+  test('how and needs (SHAREX-CONTRACT 3): an older agent is "edge" with nothing to allow', () => {
+    expect(normShare({ can: true })).toMatchObject({ how: 'edge', needs: [] });
+    const s = normShare({ can: true, how: 'keys', back: 'Control+Option+Esc', needs: [
+      { id: 'mac-accessibility', text: 'Allow Orbit in Accessibility.', action: 'open', command: 'ignored' },
+      { id: 'linux-input', text: 'Run this once.', action: 'copy', command: 'sudo true' },
+      { id: 'no-command', text: 'Run this.', action: 'copy' }, { id: 'no-text', action: 'open' }, { id: 'odd', text: 'x', action: 'call' }, null,
+    ] });
+    expect(s.how).toBe('keys');
+    expect(s.needs).toEqual([
+      { id: 'mac-accessibility', text: 'Allow Orbit in Accessibility.', action: 'open' },
+      { id: 'linux-input', text: 'Run this once.', action: 'copy', command: 'sudo true' },
+    ]);
+    expect(normShare({ can: false, needs: [{ id: 'a', text: 'b', action: 'open' }] }).needs).toEqual([]); // nothing to allow where it can't share
+    expect(backKeys('Control+Option+Esc')).toEqual(['Control', 'Option', 'Esc']);
+    expect(jumpKeys('Control+Option+Esc')).toEqual(['Control', 'Option']);
+    expect(jumpKeys('Ctrl+Alt+Esc')).toEqual(['Ctrl', 'Alt']);
+    expect(jumpKeys('')).toEqual(['Ctrl', 'Alt']);
   });
   test('one screen is the primary when none says so', () => {
     expect(normShare({ screens: [{ x: 0, y: 0, w: 10, h: 10 }] }).screens[0].primary).toBe(true);
@@ -209,6 +227,7 @@ describe('words', () => {
   test('where a device is', () => {
     expect(whereWords(one(), { screen: 0, edge: 'right', at: 0 })).toBe('Right of this PC’s screen');
     expect(whereWords(two(), { screen: 1, edge: 'top', at: 0 })).toBe('Above screen 2');
+    expect(whereWords(one(), { screen: 0, edge: 'left', at: 0 }, 'this Mac')).toBe('Left of this Mac’s screen');
     expect(whereWords(one())).toBe('Not placed');
   });
   test('a screen reader hears the device, its side and its state', () => {
@@ -226,9 +245,10 @@ describe('Settings search finds the page', () => {
     for (const q of ['mouse', 'keyboard', 'cursor', 'copy paste', 'arrange', 'ctrl alt esc'])
       expect(searchPages(q, items, here).map((h) => h.page), q).toContain('feature:sharemouse');
     expect(pageParts('feature:sharemouse', items, here)).toEqual(['ShareMouse']);
-    // a Mac can't share its own mouse yet: no "bring it back" or copy and paste rows to find there
+    // a Mac shares its own mouse too (SHAREX-CONTRACT 3): the same rows, and what it must allow first
     const mac = settingsItems({ mac: true, Here: 'This Mac', login: 'Open at Login', hello: 'Touch ID' });
-    expect(mac.filter((i) => i.feat === 'sharemouse').map((i) => i.anchor)).toEqual(['share-arrange', 'share-accept']);
+    expect(mac.filter((i) => i.feat === 'sharemouse').map((i) => i.anchor)).toEqual(['share-needs', 'share-how', 'share-back', 'share-arrange', 'share-clip', 'share-accept']);
+    for (const q of ['control option esc', 'input monitoring']) expect(searchPages(q, mac, hereOf({ mac: true, Here: 'This Mac', login: 'Open at Login', hello: 'Touch ID' })).map((h) => h.page), q).toContain('feature:sharemouse');
   });
 });
 

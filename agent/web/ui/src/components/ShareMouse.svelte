@@ -7,7 +7,12 @@
   // dragging, and dropping saves. Without a mouse: a device on the drawing takes focus and the arrow keys move it along
   // its side (Shift: bigger steps), Delete takes it off; each device's "Side" choice in the list does what a drag does.
   // Devices not placed are listed with Place (the first free spot) and can be dragged onto the drawing.
-  // On a PC that can't share its own mouse (Mac, Linux for now: "can" false) only the "accept" row shows.
+  // Every system that can share ("can": Windows, macOS, Linux) shows the arrangement (SHAREX-CONTRACT 3). What the
+  // person must allow first ("needs": a Mac's Accessibility and Input Monitoring, Linux's input devices…) is at the
+  // top, each with Open settings (the agent opens the system page) or its command with Copy; the page refetches on
+  // focus, so coming back from the settings clears it. Until then the mouse stays here. "how": "keys" (Linux on
+  // Wayland) says Ctrl+Alt and an arrow key instead of pushing the mouse off the side. On a system that can't share
+  // at all ("can" false) only the "accept" row shows.
   // A phone's row also carries how this PC controls it (the Orbit app or Wireless debugging, PhoneControl.svelte,
   // CTRL-CONTRACT 3), and its "setup" line says which of the two needs setting up ("why").
   // There's no limit on how many devices are placed: only room beside the screens.
@@ -17,9 +22,11 @@
   import PhoneControl from './PhoneControl.svelte';
   import { DIFF, stateOf } from '../lib/phonecontrol';
   import { pc, watchPhoneControl } from '../lib/phonecontrol.svelte';
-  import { dragDone, loadShare, setDevices, setOption, sm } from '../lib/sharemouse.svelte';
+  import { dragDone, fixNeed, loadShare, setDevices, setOption, sm } from '../lib/sharemouse.svelte';
+  import { host } from '../lib/session.svelte';
+  import { toast } from '../lib/ui.svelte';
   import {
-    SIDE_WORD, capRect, deviceLabel, fitCaps, stateWords, firstFree, fromPx, landing, nudge, placeAt, screenOf, sides, tileRect, toPx, vertical, view, whereWords, withPlace,
+    SIDE_WORD, backKeys, jumpKeys, capRect, deviceLabel, fitCaps, stateWords, firstFree, fromPx, landing, nudge, placeAt, screenOf, sides, tileRect, toPx, vertical, view, whereWords, withPlace,
     type Edge, type Place, type Point, type Rect, type ShareDevice, type View,
   } from '../lib/sharemouse';
   import { openSheet, reduced } from '../lib/ui.svelte';
@@ -57,7 +64,7 @@
   // a device drawn big enough carries its name; a small one only its icon, with its name beside it on the screen
   const roomy = (r: Rect) => r.w >= 72 && r.h >= 44;
   // the names of small devices that fit beside them (lib/sharemouse.ts fitCaps): not over each other, a screen's label
-  // ("1 This PC") or another device; the others are in the list and say their name on hover
+  // ("1 This PC", "This Mac") or another device; the others are in the list and say their name on hover
   const capsShown = $derived.by(() => {
     if (!share || !v || v.scale <= 0) return new Set<string>();
     const tiles = placed.map((d) => ({ d, r: px(rectOf(d, d.place!)) }));
@@ -156,6 +163,13 @@
   const sideText = (screen: number, e: Edge) => (many ? `Screen ${screen + 1}, ${SIDE_WORD[e].toLowerCase()}` : SIDE_WORD[e]);
   const roomFor = $derived(share ? Object.fromEntries(share.devices.map((d) => [d.id, !!firstFree(share, d.id)])) : {} as Record<string, boolean>);
   // a device dragged from the list follows the pointer (one on the drawing is drawn there itself)
+  // ---- what to allow first ----
+  let opening = $state('');
+  async function openFix(id: string) {
+    opening = id;
+    try { await fixNeed(id); } finally { opening = ''; }
+  }
+  const copy = (v: string) => navigator.clipboard.writeText(v).then(() => toast('Copied. Paste it in a terminal.'), () => toast('Couldn’t copy. Select the command and copy it by hand.', { error: true }));
   const ghost = $derived(drag && drag.from === 'list' && drag.moved && share ? share.devices.find((x) => x.id === drag!.id) : undefined);
 </script>
 
@@ -165,13 +179,34 @@
   {#if sm.err}<p class="err" role="alert">{sm.err}</p>{:else}<p class="hint">Loading…</p>{/if}
 {:else if !share.can}
   <div class="group">
-    <div class="row" id="s-share-arrange"><Icon name="mouse" /><span class="grow">Sharing this PC’s mouse and keyboard works from Windows for now.
+    <div class="row" id="s-share-arrange"><Icon name="mouse" /><span class="grow">{host.Here} can’t share its own mouse and keyboard.
       <small>Your other PCs can still use their mouse and keyboard here.</small></span></div>
   </div>
   {@render accept()}
 {:else}
+  {#if share.needs.length}
+    <h3 class="label" id="s-share-needs">First, allow Orbit</h3>
+    <p class="hint sub">Until then the mouse stays on {host.here}. This page updates when you come back.</p>
+    <div class="group needs">
+      {#each share.needs as n (n.id)}
+        <div class="row need"><Icon name={n.action === 'copy' ? 'terminal' : 'shield'} /><span class="grow">{n.text}
+          {#if n.action === 'copy' && n.command}
+            <span class="cmd"><code class="mono">{n.command}</code><button type="button" class="btn sm press" aria-label="Copy the command" onclick={() => copy(n.command!)}><Icon name="copy" size={14} />Copy</button></span>
+          {/if}</span>
+          {#if n.action === 'open'}<button type="button" class="btn sm press" disabled={opening === n.id} onclick={() => openFix(n.id)}><Icon name="external" size={14} />Open settings</button>{/if}
+        </div>
+      {/each}
+    </div>
+  {/if}
+
   <div class="group">
-    <div class="row" id="s-share-back"><Icon name="keyboard" /><span class="grow">To bring the mouse back to this PC, press {#each share.back.split('+') as k, i (i)}{#if i}+{/if}<kbd>{k}</kbd>{/each}
+    <div class="row" id="s-share-how"><Icon name="mouse" /><span class="grow">
+      {#if share.how === 'keys'}Press {#each jumpKeys(share.back) as k, i (i)}{#if i}+{/if}<kbd>{k}</kbd>{/each} and an arrow key to move the mouse to the device on that side
+        <small>This desktop doesn’t let Orbit see the mouse reach the side of the screen, so the keys take it over.</small>
+      {:else}Push the mouse against the side where a device is, and it carries on there
+        <small>Not in a corner or with a button held. The keyboard goes with it.</small>
+      {/if}</span></div>
+    <div class="row" id="s-share-back"><Icon name="keyboard" /><span class="grow">To bring the mouse back to {host.here}, press {#each backKeys(share.back) as k, i (i)}{#if i}+{/if}<kbd>{k}</kbd>{/each}
       <small>It works at any time, wherever the mouse is.</small></span></div>
   </div>
 
@@ -182,7 +217,7 @@
       {#each share.screens as s (s.index)}
         {@const r = px(s)}
         <div class="scr" class:primary={s.primary} class:anim={!reduced()} style={style(r)} aria-hidden="true">
-          <span class="sn">{#if many}<b>{s.index + 1}</b>{/if}<span>This PC</span></span>
+          <span class="sn">{#if many}<b>{s.index + 1}</b>{/if}<span>{host.Here}</span></span>
         </div>
       {/each}
       {#if drag?.land}
@@ -195,7 +230,7 @@
         {@const big = roomy(r)}
         {@const here = share.now === d.id}
         <div class="tile" class:quiet={d.state !== 'ready'} class:here class:moving class:anim={!moving && !reduced()} style={style(r)}
-          role="button" tabindex="0" title={big ? undefined : d.name} aria-label={deviceLabel(share, d)} aria-describedby="sm-keys" bind:this={tileEls[d.id]}
+          role="button" tabindex="0" title={big ? undefined : d.name} aria-label={deviceLabel(share, d, host.here)} aria-describedby="sm-keys" bind:this={tileEls[d.id]}
           onpointerdown={(e) => down(e, d, 'tile')} onkeydown={(e) => key(e, d)}>
           <Icon name={icon(d)} size={big ? 18 : Math.max(10, Math.min(16, Math.floor(Math.min(r.w, r.h) - 6)))} />
           {#if big}
@@ -234,7 +269,7 @@
           {#if d.place}<Icon name={icon(d)} />
           {:else}<button type="button" class="grip" aria-label={`Drag ${d.name} onto your screen`} title="Drag onto your screen" onpointerdown={(e) => down(e, d, 'list')}><Icon name="grip" size={16} /><Icon name={icon(d)} /></button>{/if}
           <span class="grow">{d.name}
-            <small>{whereWords(share, d.place)}{#if share.now === d.id}{' '}· The mouse is on it now{/if}</small>
+            <small>{whereWords(share, d.place, host.here)}{#if share.now === d.id}{' '}· The mouse is on it now{/if}</small>
             {#if d.state !== 'ready' && !ctlSays}<small class="st {d.state}">{st.line}</small>{/if}
             {#if !d.place && !roomFor[d.id]}<small>No free spot beside {besideWord} for it. Move a device along its side, or take one off, to make room.</small>{/if}
             {#if d.state === 'setup' && !ctlSays}
@@ -272,7 +307,7 @@
 {#snippet accept()}
   <div class="group">
     <div class="row" id="s-share-accept"><Icon name="pc" /><span class="grow">Let my other PCs use their mouse and keyboard here
-      <small>{share?.accept ? 'When their mouse comes over to this PC, it works here.' : 'Their mouse stops at the side of their screen.'}</small></span>
+      <small>{share?.accept ? `When their mouse comes over to ${host.here}, it works here.` : 'Their mouse stops at the side of their screen.'}</small></span>
       <button type="button" class="switch" role="switch" aria-checked={share?.accept} aria-label="Let my other PCs use their mouse and keyboard here" onclick={() => share && setOption('accept', !share.accept)}></button></div>
   </div>
 {/snippet}
@@ -338,5 +373,12 @@
   .via { flex-basis: 100%; padding: 0 0 2px 32px; min-width: 0; }
   .diff { padding-top: 8px; }
   .err { color: var(--bad); }
+  .need { align-items: flex-start; flex-wrap: wrap; row-gap: 8px; }
+  .need > :global(.icon) { color: var(--warn); margin-top: 1px; }
+  .need > .grow { flex: 1 1 260px; min-width: 0; } /* narrow: the button goes under the words */
+  .need > .btn { flex: none; margin-left: auto; }
+  .cmd { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 6px; }
+  .cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.45; padding: 6px 8px; border-radius: 8px; background: var(--fill, rgba(127, 127, 127, .12)); color: var(--text); user-select: all; }
+  .cmd .btn { flex: none; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>

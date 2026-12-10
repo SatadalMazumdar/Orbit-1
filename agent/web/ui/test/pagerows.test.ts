@@ -77,6 +77,13 @@ describe('search', () => {
     expect(marks('dark')).toEqual(['theme']);
     expect(marks('dictation')).toEqual(expect.arrayContaining(['voice-dictate', 'voice-dictate-hold', 'voice-dictate-toggle', 'voice-dictate-clean']));
   });
+  // Shared mouse and keyboard: what to allow first, found by this system's words (SHAREX-CONTRACT 3)
+  test('finds what a Mac or Linux must allow for the shared mouse', () => {
+    const on = (q: string, items: SettingsItem[]) => searchSettings(q, items).flatMap((h) => h.items.map((i) => i.anchor || i.cat));
+    for (const q of ['permission', 'accessibility', 'input monitoring']) expect(on(q, mac), q).toContain('share-needs');
+    for (const q of ['permission', 'udev']) expect(on(q, linux), q).toContain('share-needs');
+    expect(on('accessibility', win)).not.toContain('share-needs');
+  });
 });
 
 // Every place that opens Settings at a section or row, read from the sources, so a new caller is checked too.
@@ -463,7 +470,7 @@ describe('feature pages: what moved (Windows)', () => {
     const counts = Object.fromEntries(pages.map((pg) => [pg, per(pg)]));
     expect(counts).toEqual({
       features: 28, general: 3, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
-      'feature:calls': 1, 'feature:notifications': 7, 'feature:remote': 1, 'feature:screen': 2, 'feature:phone-screen': 2, 'feature:sharemouse': 4,
+      'feature:calls': 1, 'feature:notifications': 7, 'feature:remote': 1, 'feature:screen': 2, 'feature:phone-screen': 2, 'feature:sharemouse': 6,
       'feature:clipboard': 1, 'feature:clip-history': 1, 'feature:screenshots': 1, 'feature:pc-shots': 1, 'feature:files': 0, 'feature:find': 0,
       'feature:island': 17, 'feature:alerts': 1, 'feature:focus': 2, 'feature:sync': 2, 'feature:automation': 1, 'feature:leave': 3,
       'feature:calendar': 2, 'feature:notes': 3, 'feature:voice': 10, 'feature:dictation': 8, 'feature:meetings': 18, 'feature:claude': 21,

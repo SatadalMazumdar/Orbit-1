@@ -52,8 +52,7 @@ export const DEFAULT_CAT = 'general';
 // Settings a Mac doesn't have (each section hides these rows on a Mac too), so search skips them there.
 export const WIN_ONLY = new Set(['n-gaming-auto', 'i-status', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
   'voice-claude-wsldir', 'voice-record-shots', 'voice-dictate', 'voice-dictate-hold', 'voice-dictate-toggle', 'voice-dictate-speech',
-  'voice-dictate-language', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-words', 'feature-dictation',
-  'share-back', 'share-clip']); // sharing this PC's mouse and keyboard works from Windows for now (SHARE-CONTRACT 2 "can")
+  'voice-dictate-language', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-words', 'feature-dictation']);
 
 export function settingsItems(h: SettingsHost): SettingsItem[] {
   const all = allItems(h);
@@ -93,7 +92,11 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'screen', label: 'Control your phones', anchor: 'phone-control', words: 'control phone phones android adb wireless debugging without adb orbit app accessibility control from your pc pair pairing usb mouse keyboard sound way how', feat: 'phone-screen' },
     { cat: 'screen', label: 'Phone apps open', anchor: 'phone-apps', words: 'phone screen android app apps window own separate mirror shortcut quick search', feat: 'phone-screen' },
     // Shared mouse and keyboard (components/ShareMouse.svelte, SHARE-CONTRACT): where the devices are around this PC's screens
-    { cat: 'screen', label: 'Bring the mouse back', anchor: 'share-back', words: 'shared mouse cursor pointer keyboard back return ctrl alt esc escape stuck shortcut', feat: 'sharemouse' },
+    // what to allow first (SHAREX-CONTRACT 3 "needs"): its words are this system's
+    { cat: 'screen', label: 'Allow Orbit to share the mouse', anchor: 'share-needs', feat: 'sharemouse',
+      words: `shared mouse keyboard permission permissions allow ${h.mac ? 'accessibility input monitoring privacy security system settings' : h.os === 'linux' ? 'input devices udev rule terminal command wayland x11 desktop' : ''}` },
+    { cat: 'screen', label: 'How the mouse goes to a device', anchor: 'share-how', words: 'shared mouse cursor pointer move side edge arrow keys ctrl alt jump wayland', feat: 'sharemouse' },
+    { cat: 'screen', label: 'Bring the mouse back', anchor: 'share-back', words: `shared mouse cursor pointer keyboard back return ctrl alt esc escape stuck shortcut${h.mac ? ' control option' : ''}`, feat: 'sharemouse' },
     { cat: 'screen', label: 'Where your devices are', anchor: 'share-arrange', words: 'shared mouse cursor pointer keyboard arrange arrangement place position side drag screen monitor display phone pc move layout desk', feat: 'sharemouse' },
     { cat: 'screen', label: 'Copy and paste across devices', anchor: 'share-clip', words: 'shared mouse cursor keyboard copy paste clipboard', feat: 'sharemouse' },
     { cat: 'screen', label: 'Let my other PCs use their mouse and keyboard here', anchor: 'share-accept', words: 'shared mouse cursor pointer keyboard allow accept other pc pcs control use', feat: 'sharemouse' },

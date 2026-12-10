@@ -37,6 +37,10 @@ type fakeShareHost struct {
 	filter   *sharemouse.HookFilter
 	caps     bool
 	stopped  int
+	how      string
+	needs    []platform.ShareNeed
+	fixed    []string
+	fixErr   error
 }
 
 func (h *fakeShareHost) Supported() bool { return true }
@@ -66,6 +70,26 @@ func (h *fakeShareHost) SetPointer(p sharemouse.Point) {
 func (h *fakeShareHost) Health() sharemouse.Health { return sharemouse.Health{} }
 func (h *fakeShareHost) Modifiers() (bool, bool)   { return false, false }
 func (h *fakeShareHost) CapsLock() bool            { h.mu.Lock(); defer h.mu.Unlock(); return h.caps }
+func (h *fakeShareHost) How() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.how == "" {
+		return platform.ShareHowEdge
+	}
+	return h.how
+}
+func (h *fakeShareHost) Needs() []platform.ShareNeed {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.needs)
+}
+func (h *fakeShareHost) Fix(id string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.fixed = append(h.fixed, id)
+	return h.fixErr
+}
+func (h *fakeShareHost) setNeeds(n ...platform.ShareNeed) { h.mu.Lock(); h.needs = n; h.mu.Unlock() }
 
 // inNow is the incoming session now.
 func inNow(s *Server) *shareInSession {
@@ -631,6 +655,76 @@ func TestShareMouseCrossAndBack(t *testing.T) {
 	a.cfg.Update(func(c *config.Config) error { c.ShareMouse.On = false; return nil })
 	a.srv.shareKick()
 	waitUntil(t, func() bool { st.mu.Lock(); defer st.mu.Unlock(); return len(st.links) == 0 && !st.running })
+}
+
+// Keys mode (SHAREX-CONTRACT 3): where the system has no edge to cross, Ctrl+Alt+arrow sends the mouse to the
+// device on that side; the watcher starts the jump keys and lets them go when it stops.
+func TestShareMouseJumpKeys(t *testing.T) {
+	fsB := &fakeScreen{}
+	h := &fakeShareHost{pos: sharemouse.Point{X: 1000, Y: 700}}
+	var bURL atomic.Pointer[string]
+	bURL.Store(new(string))
+	useShareHost(t, h, func() []model.Device {
+		host, port, _ := net.SplitHostPort(strings.TrimPrefix(*bURL.Load(), "http://"))
+		p, _ := strconv.Atoi(port)
+		return []model.Device{{ID: "lap1", Name: "Laptop", Kind: "laptop", OS: "linux", Source: "agent", Agent: true, Online: true, Host: host, Port: p}}
+	})
+	var jump atomic.Pointer[func(string)]
+	var starts, stops atomic.Int32
+	old := shareJumpKeys
+	shareJumpKeys = func(_ shareHost, onSide func(string)) (func(), error) {
+		starts.Add(1)
+		jump.Store(&onSide)
+		return func() { stops.Add(1) }, nil
+	}
+	t.Cleanup(func() { shareJumpKeys = old })
+	b := newShareFeat(t, fsB)
+	u := inServer(t, b, "lap1").URL
+	bURL.Store(&u)
+	a := newShareFeat(t, &fakeScreen{})
+	a.srv.opt.Client = http.DefaultClient
+	a.cfg.Update(func(c *config.Config) error {
+		c.ShareMouse.On, c.ShareMouse.Clipboard = true, false
+		c.ShareMouse.Places = []config.SharePlace{{ID: "lap1", Screen: 0, Edge: "left", At: 300}}
+		return nil
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go a.srv.watchShareMouse(ctx)
+	st := a.srv.smState()
+	waitUntil(t, func() bool { a.srv.shareKick(); return jump.Load() != nil })
+	waitUntil(t, func() bool { l, _ := st.links["lap1"].(*pcLink); return l != nil && l.state() == "ready" })
+	// A side with nothing there: stays home. Blocked (another PC's mouse is here, …): stays home.
+	(*jump.Load())("right")
+	if ph, _ := st.m.Where(); ph != sharemouse.Home || h.captures != 0 {
+		t.Fatalf("right: %v, captures %d", ph, h.captures)
+	}
+	h.mu.Lock()
+	h.blocked = "locked"
+	h.mu.Unlock()
+	(*jump.Load())("left")
+	if ph, _ := st.m.Where(); ph != sharemouse.Home {
+		t.Fatalf("went while locked: %v", ph)
+	}
+	h.mu.Lock()
+	h.blocked = ""
+	h.mu.Unlock()
+	(*jump.Load())("left")
+	waitUntil(t, func() bool { ph, id := st.m.Where(); return ph == sharemouse.Away && id == "lap1" })
+	// It came in at the middle of B's right side (the one facing this PC), and goes back through it.
+	now := time.Now()
+	h.filter.Mouse(sharemouse.Event{Kind: sharemouse.EvMove, DX: 40}, false, now)
+	waitUntil(t, func() bool { ph, _ := st.m.Where(); return ph == sharemouse.Home })
+	h.mu.Lock()
+	back := h.released[len(h.released)-1]
+	h.mu.Unlock()
+	if back.X < 1 || back.X > 60 || back.Y < 300 || back.Y > 400 {
+		t.Fatalf("pointer back at %v", back)
+	}
+	// Turning the feature off stops the watcher, and with it the jump keys.
+	a.cfg.Update(func(c *config.Config) error { c.ShareMouse.On = false; return nil })
+	a.srv.shareKick()
+	waitUntil(t, func() bool { return stops.Load() == starts.Load() && starts.Load() >= 1 })
 }
 
 // The receiving PC neither takes nor gives a clipboard when its clipboard permission for the sharing PC isn't allow.

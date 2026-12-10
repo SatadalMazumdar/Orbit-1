@@ -25,6 +25,7 @@ import (
 // and copy and paste follows it too. All of it is set up here; the other side needs no setting.
 //
 //	GET /api/sharemouse, PUT /api/sharemouse   the dashboard (local only): the arrangement and the switches
+//	POST /api/sharemouse/fix                   the dashboard (local only): a system permission page (sharemouse_needs.go)
 //	POST /api/sharemouse/in                    another PC's mouse arriving here (sharemouse_pc.go)
 //
 // The decisions (geometry, the state machine, the hook filter) are in internal/sharemouse; the Windows hooks in
@@ -67,6 +68,9 @@ type shareHost interface {
 	Health() sharemouse.Health
 	Modifiers() (ctrl, alt bool)
 	CapsLock() bool
+	How() string                 // platform.ShareHowEdge | platform.ShareHowKeys
+	Needs() []platform.ShareNeed // what the person must allow first (sharemouse_needs.go)
+	Fix(id string) error         // opens the system page for one need
 }
 
 type platformShareHost struct{ s *Server }
@@ -97,6 +101,11 @@ func (h platformShareHost) Health() sharemouse.Health {
 }
 func (h platformShareHost) Modifiers() (bool, bool) { return platform.ShareModifiers() }
 func (h platformShareHost) CapsLock() bool          { return platform.ShareCapsLock() }
+func (h platformShareHost) How() string             { return platform.ShareHow() }
+func (h platformShareHost) Needs() []platform.ShareNeed {
+	return platform.ShareNeeds()
+}
+func (h platformShareHost) Fix(id string) error { return platform.ShareFix(id) }
 
 // newShareHost makes the host; tests replace it.
 var newShareHost = func(s *Server) shareHost { return platformShareHost{s} }
@@ -132,6 +141,7 @@ type shareState struct {
 	running bool                       // the watcher goroutine runs
 	stopW   context.CancelFunc
 	tiles   map[string]sharemouse.Size
+	needs   shareNeedsState // what the person must allow first (sharemouse_needs.go)
 }
 
 func (s *Server) smState() *shareState {
@@ -324,14 +334,16 @@ type shareDeviceJSON struct {
 }
 
 type smView struct {
-	Can       bool              `json:"can"`
-	On        bool              `json:"on"`
-	Clipboard bool              `json:"clipboard"`
-	Accept    bool              `json:"accept"`
-	Back      string            `json:"back"`
-	Screens   []shareScreenJSON `json:"screens"`
-	Devices   []shareDeviceJSON `json:"devices"`
-	Now       string            `json:"now"`
+	Can       bool                 `json:"can"`
+	On        bool                 `json:"on"`
+	Clipboard bool                 `json:"clipboard"`
+	Accept    bool                 `json:"accept"`
+	Back      string               `json:"back"`
+	How       string               `json:"how"`   // "edge" | "keys" (SHAREX-CONTRACT 3)
+	Needs     []platform.ShareNeed `json:"needs"` // what the person must allow first; always an array
+	Screens   []shareScreenJSON    `json:"screens"`
+	Devices   []shareDeviceJSON    `json:"devices"`
+	Now       string               `json:"now"`
 }
 
 func (s *Server) shareCan() bool { return s.opt.Demo || s.smState().host.Supported() }
@@ -342,10 +354,11 @@ var demoPlaces = []config.SharePlace{{ID: demoPixel, Screen: 0, Edge: "left", At
 func (s *Server) smView() smView {
 	cfg := s.cfg.Get()
 	v := smView{Can: s.shareCan(), On: cfg.ShareMouse.On, Clipboard: cfg.ShareMouse.Clipboard, Accept: cfg.ShareMouse.Accept,
-		Back: ShareBack, Screens: []shareScreenJSON{}, Devices: []shareDeviceJSON{}}
+		Back: s.shareBackKey(), How: platform.ShareHowEdge, Needs: []platform.ShareNeed{}, Screens: []shareScreenJSON{}, Devices: []shareDeviceJSON{}}
 	if !v.Can {
 		return v
 	}
+	v.How, v.Needs = s.shareHow(), s.shareNeedsKnown()
 	screens := s.shareScreens()
 	for _, sc := range screens {
 		v.Screens = append(v.Screens, shareScreenJSON{sc.Index, sc.X, sc.Y, sc.W, sc.H, sc.Primary})
@@ -400,6 +413,9 @@ func toPlaces(ps []config.SharePlace) []sharemouse.Place {
 }
 
 func (s *Server) getShareMouse(w http.ResponseWriter, r *http.Request) {
+	if s.shareCan() {
+		s.shareNeedsRead() // the page opened or got focus: back from System Settings, a need may be gone
+	}
 	writeJSON(w, http.StatusOK, s.smView())
 }
 
@@ -500,6 +516,7 @@ func (s *Server) watchShareMouse(ctx context.Context) {
 	go s.shareGuard(ctx)
 	kicked := true
 	for {
+		s.shareNeedsPoll()
 		s.shareReconcile(ctx, kicked)
 		select {
 		case <-ctx.Done():
@@ -590,7 +607,11 @@ func (s *Server) shareReconcile(ctx context.Context, kicked bool) {
 		if state != "ready" && state != "ask" {
 			continue
 		}
-		t := sharemouse.Target{Link: l, Sink: sink, State: state}
+		os := strings.ToLower(d.dev.OS)
+		if d.phone && os == "" {
+			os = "android"
+		}
+		t := sharemouse.Target{Link: l, Sink: osSink{Sink: sink, os: os}, State: state}
 		if pc, ok := sink.(*pcLink); ok && state == "ask" {
 			t.Knock = pc.knock
 		}
@@ -669,16 +690,41 @@ func (s *Server) shareBlockedNow(os bool) string {
 		return sharemouse.ByIncoming
 	case s.paused():
 		return sharemouse.ByPaused
+	case s.shareNeedsBlock() != "": // something must still be allowed (sharemouse_needs.go): the one guard
+		return shareByNeeds
 	case os:
 		return st.host.Blocked()
 	}
 	return ""
 }
 
+// shareJumpKeys watches Ctrl+Alt+arrow when this system's way is keys (platform.ShareHowKeys); nil stop = not
+// needed (edge systems, a test host). Tests replace it.
+var shareJumpKeys = func(h shareHost, onSide func(side string)) (stop func(), err error) {
+	if _, real := h.(platformShareHost); !real || platform.ShareHow() != platform.ShareHowKeys {
+		return nil, nil
+	}
+	return platform.ShareJumps(onSide)
+}
+
 // shareWatcher runs while there are devices to go to: the edge watcher while the mouse is home, the hand-over of
 // captured events and the watchdog while it is away.
 func (s *Server) shareWatcher(ctx context.Context) {
 	st := s.smState()
+	// Keys mode (SHAREX-CONTRACT 3): where the system doesn't let Orbit see the pointer reach an edge (Linux under
+	// Wayland), Ctrl+Alt+arrow sends the mouse to the device on that side.
+	if stop, err := shareJumpKeys(st.host, func(side string) {
+		if ctx.Err() != nil {
+			return
+		}
+		st.m.SetBlocked(s.shareBlockedNow(true))
+		p, _, ok := st.host.Pointer()
+		st.m.Jump(sharemouse.Edge(side), p, ok)
+	}); err != nil {
+		logf("sharemouse: the Ctrl+Alt+arrow keys can't be watched: %v", err)
+	} else if stop != nil {
+		defer stop()
+	}
 	raw := st.host.Raw()
 	if raw != nil {
 		defer raw.Arm(false)
@@ -878,4 +924,21 @@ func clampShareText(t string) string {
 		return string(r[:maxShareClip])
 	}
 	return t
+}
+
+// osSink tells this PC's capture which kind of device the mouse just went onto (platform.ShareTargetOS), so a
+// Mac sends Command as Command to another Mac and as Ctrl everywhere else. A comparable value: the machine finds
+// the current target again by comparing sinks.
+type osSink struct {
+	sharemouse.Sink
+	os string
+}
+
+func (o osSink) Enter(pos sharemouse.FPoint) bool {
+	platform.ShareTargetOS(o.os)
+	if !o.Sink.Enter(pos) {
+		platform.ShareTargetOS("")
+		return false
+	}
+	return true
 }

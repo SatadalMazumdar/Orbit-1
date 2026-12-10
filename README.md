@@ -23,8 +23,8 @@ tracking ([PRIVACY.md](PRIVACY.md)).
 - **It's on the other device.** Clipboard text and images, links, files and folders go both ways (up to 8 GB; a
   transfer resumes, and waits for a device that's offline). Your phone's photos and screen on the PC, once you allow
   it.
-- **Your phone or laptop is on the desk beside you (Windows).** Move the mouse off the side of the screen and it
-  carries on there, with the keyboard and copy and paste. Drag your devices to where they are, on the PC.
+- **Your phone or laptop is on the desk beside you (Windows, Mac, Linux).** Move the mouse off the side of the screen
+  and it carries on there, with the keyboard and copy and paste. Drag your devices to where they are, on the PC.
 - **Your PC is across the house.** Wake, lock, sleep or shut it down, control its music, or see and use its screen
   from your phone or another PC.
 - **You need quiet.** One switch quiets every device. Privacy mode keeps texts and codes off a screen you share, and

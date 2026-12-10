@@ -332,7 +332,18 @@ banner shows while shared. Never over Bluetooth.
 
 Settings → Features → Shared mouse and keyboard, off until turned on [PC]. Move this PC's mouse off the side of its
 screen and it carries on on the phone or PC beside it; what you type goes to the device the mouse is on, and copy and
-paste follows. **Ctrl+Alt+Esc** always brings the mouse back to this PC; the page says so at the top.
+paste follows. **Ctrl+Alt+Esc** (Control+Option+Esc on a Mac) always brings the mouse back to this PC; the page says
+so at the top. Windows, macOS and Linux each share their own mouse and keyboard and take another PC's.
+
+- What to allow first, at the top of the page while anything is missing ("First, allow Orbit"; until then the mouse
+  stays on this PC): on a Mac, Accessibility and Input Monitoring, each with **Open settings** (Orbit opens that page
+  of System Settings); on Linux, what that desktop needs, for example a command to run once in a terminal (shown with
+  **Copy**) or a missing X11 tool or desktop permission. The page checks again when you come back to it, and every few
+  seconds while it's open or the feature is on. Settings search finds it by "permission", and on a Mac by
+  "accessibility" and "input monitoring", on Linux by "udev".
+- How the mouse goes over: pushed against the side where a device is (Windows, macOS, Linux on X11 and on Wayland
+  desktops that allow input capture); on a Wayland desktop that doesn't, **Ctrl+Alt and an arrow key** move it to the
+  device on that side, and the page says so instead.
 
 - Set up on the PC only: the page draws this PC's screens to scale (numbered when there are two or more) and each of
   your other PCs and Android phones as a tile of its size on the side it's on. Drag a tile (mouse or touch) along a
@@ -355,8 +366,8 @@ paste follows. **Ctrl+Alt+Esc** always brings the mouse back to this PC; the pag
 - No limit on how many: place as many of your PCs and phones as fit beside your screens, and use them one after
   another. When many sit close together the drawing leaves out names that would run into each other (the list below
   it names every device, and a device says its name on hover).
-- Sharing this PC's own mouse and keyboard works from Windows for now; a Mac or Linux PC can be used from a Windows
-  PC (its page shows only that switch). No iPhone.
+- A system that can't share its own mouse at all shows only "Let my other PCs use their mouse and keyboard here".
+  No iPhone.
 
 ## Island (Windows and macOS)
 
@@ -652,4 +663,4 @@ SMS and calls through the dashboard, smart triggers, timers) work the same on ev
 | Home network connection | Partial | Trusted networks are matched by interface, not Wi-Fi name |
 | `tel:` links | Works | `orbit-dial.desktop` (`.deb` only) |
 | Jump List, taskbar badge, "Send to" | No | Windows only |
-| Shared mouse and keyboard | Partial | This PC can be used from a Windows PC's mouse and keyboard; sharing its own goes from Windows only for now |
+| Shared mouse and keyboard | Works | Shares its own and takes another PC's; first the input devices must be allowed (the page shows the command). Wayland without input capture: Ctrl+Alt+arrow instead of the screen side |

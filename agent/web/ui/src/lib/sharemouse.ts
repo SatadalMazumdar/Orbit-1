@@ -21,8 +21,13 @@ export interface Place { screen: number; edge: Edge; at: number }
 // way that needs it. Both missing from an older agent.
 export type Via = 'app' | 'adb';
 export interface ShareDevice { id: string; name: string; kind: 'pc' | 'phone'; os: string; tile: Size; state: ShareState; place?: Place; via?: Via; why?: Via }
+// how the mouse leaves this PC (SHAREX-CONTRACT 3): pushed off a side ("edge"), or Ctrl+Alt and an arrow key ("keys",
+// where the system doesn't let Orbit see the pointer reach a side). A need: something the person must allow first;
+// "open" = the agent opens the system page (POST /api/sharemouse/fix), "copy" = a command line to run.
+export type How = 'edge' | 'keys';
+export interface ShareNeed { id: string; text: string; action: 'open' | 'copy'; command?: string }
 export interface Share {
-  can: boolean; on: boolean; clipboard: boolean; accept: boolean; back: string;
+  can: boolean; on: boolean; clipboard: boolean; accept: boolean; back: string; how: How; needs: ShareNeed[];
   screens: Screen[]; devices: ShareDevice[]; now: string;
 }
 export interface PlaceOf extends Place { id: string }
@@ -57,11 +62,22 @@ export function normShare(v: unknown): Share {
       ...(d.kind === 'phone' && isVia(d.via) ? { via: d.via } : {}), ...(d.kind === 'phone' && d.state === 'setup' && isVia(d.why) ? { why: d.why } : {}),
     };
   });
+  // a need without words or a way to act on it is left out (an "open" one the page can't open, a "copy" with no command)
+  const needs: ShareNeed[] = (Array.isArray(o.needs) ? o.needs : []).filter((n: any) => n && typeof n.id === 'string' && n.id && typeof n.text === 'string' && n.text)
+    .flatMap((n: any): ShareNeed[] => n.action === 'copy' ? (typeof n.command === 'string' && n.command ? [{ id: n.id, text: n.text, action: 'copy', command: n.command }] : [])
+      : n.action === 'open' ? [{ id: n.id, text: n.text, action: 'open' }] : []);
+  const can = o.can === true;
   return {
-    can: o.can === true, on: o.on === true, clipboard: o.clipboard !== false, accept: o.accept !== false,
-    back: typeof o.back === 'string' && o.back ? o.back : BACK_KEY, screens, devices, now: typeof o.now === 'string' ? o.now : '',
+    can, on: o.on === true, clipboard: o.clipboard !== false, accept: o.accept !== false,
+    back: typeof o.back === 'string' && o.back ? o.back : BACK_KEY, how: o.how === 'keys' ? 'keys' : 'edge', needs: can ? needs : [],
+    screens, devices, now: typeof o.now === 'string' ? o.now : '',
   };
 }
+
+// backKeys: the back key as keys to draw ("Ctrl+Alt+Esc" → Ctrl, Alt, Esc); jumpKeys: the modifiers of it that, with an
+// arrow key, move the mouse to a device in "keys" mode (the same Ctrl and Alt: "Control", "Option" on a Mac).
+export const backKeys = (back: string) => back.split('+').filter(Boolean);
+export const jumpKeys = (back: string) => { const k = backKeys(back); return k.length > 1 ? k.slice(0, -1) : ['Ctrl', 'Alt']; };
 
 // placesOf: the "places" list PUT /api/sharemouse takes: every placed device (one left out is no longer placed).
 export const placesOf = (devs: ShareDevice[]): PlaceOf[] => devs.filter((d) => d.place).map((d) => ({ id: d.id, ...d.place! }));
@@ -299,14 +315,15 @@ export function fitCaps(caps: { id: string; r: Rect }[], blockers: Rect[]): Set<
 
 export const SIDE_WORD: Record<Edge, string> = { left: 'Left', right: 'Right', top: 'Above', bottom: 'Below' };
 
-// screenName: "this PC's screen", or "screen 2" when there are several (they're numbered on the drawing).
-export const screenName = (sh: Pick<Share, 'screens'>, i: number) => (sh.screens.length > 1 ? `screen ${i + 1}` : 'this PC’s screen');
+// screenName: "this PC's screen" ("this Mac's" on a Mac: here is host.here), or "screen 2" when there are several
+// (they're numbered on the drawing).
+export const screenName = (sh: Pick<Share, 'screens'>, i: number, here = 'this PC') => (sh.screens.length > 1 ? `screen ${i + 1}` : `${here}’s screen`);
 
 // whereWords: "Right of this PC's screen", "Above screen 2", "Not placed".
-export function whereWords(sh: Pick<Share, 'screens'>, p?: Place): string {
+export function whereWords(sh: Pick<Share, 'screens'>, p?: Place, here = 'this PC'): string {
   if (!p) return 'Not placed';
   const rel = p.edge === 'left' ? 'Left of' : p.edge === 'right' ? 'Right of' : p.edge === 'top' ? 'Above' : 'Below';
-  return `${rel} ${screenName(sh, p.screen)}`;
+  return `${rel} ${screenName(sh, p.screen, here)}`;
 }
 
 // STATE_WORDS: each state in words: a short one for the drawing, a line for the list (what to do about it).
@@ -333,7 +350,7 @@ export function stateWords(d: Pick<ShareDevice, 'state' | 'why' | 'kind'>): { sh
 }
 
 // deviceLabel: what a screen reader says for a device on the drawing.
-export function deviceLabel(sh: Share, d: ShareDevice): string {
+export function deviceLabel(sh: Share, d: ShareDevice, here = 'this PC'): string {
   const st = stateWords(d);
-  return `${d.name}, ${d.kind === 'phone' ? 'phone' : 'PC'}. ${whereWords(sh, d.place)}. ${st.line}.${sh.now === d.id ? ' The mouse is on it now.' : ''}`.replace(/\.\./g, '.');
+  return `${d.name}, ${d.kind === 'phone' ? 'phone' : 'PC'}. ${whereWords(sh, d.place, here)}. ${st.line}.${sh.now === d.id ? ' The mouse is on it now.' : ''}`.replace(/\.\./g, '.');
 }

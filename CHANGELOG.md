@@ -7,7 +7,7 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Added
 
-- **Shared mouse and keyboard (Windows).** Push the mouse off the side of the screen and it carries on on your
+- **Shared mouse and keyboard (Windows, Mac, Linux).** Push the mouse off the side of the screen and it carries on on your
   Android phone or another of your PCs sitting there; the keyboard and copy and paste follow it. Drag your
   devices to where they really are in Settings → Features → Shared mouse and keyboard. **Ctrl+Alt+Esc** always
   brings the mouse back, and it comes back by itself when the other device stops answering or this PC locks.
@@ -226,6 +226,13 @@ What changed in each Orbit release. The same highlights show in the apps under *
   two at once were slower than one, so Orbit reads one at a time unless you set more, and never beside a meeting
   or a dictation. On Windows that reading runs at below-normal priority.
 
+- **A Mac and a Linux PC share their own mouse and keyboard too.** A Mac: push the pointer off a side of the
+  screen; **Control+Option+Esc** brings it back, and Command+C, V, X, A and Z arrive as Ctrl shortcuts on Windows,
+  Linux and phones (Command stays Command on another Mac). A Linux PC on X11: push the pointer off a side; on
+  Wayland, **Ctrl+Alt and an arrow key** move it to the device on that side. The page lists what the PC must allow
+  first: on a Mac Accessibility and Input Monitoring, each with Open settings; on Linux one udev command to copy.
+  Until then the mouse stays home. Not yet tried on a real Mac or Linux desktop.
+
 ### Changed
 
 - Orbit MCP and extensions share `/api/x/v1` again; Orbit MCP works as before. Extensions saved by 4.2–4.7 load
@@ -240,6 +247,9 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Fixed
 
+- **A Mac using another PC's mouse and keyboard gets Shift, Ctrl and Alt** from a Windows PC, and the keypad.
+- **A Mac with a Retina display and a second display** no longer shows its screens overlapping in the arrangement
+  and in screenshots.
 - **Meetings uses the whole window on a PC.** The page grows to the window’s width (up to 1680 px) instead of
   stopping at 1040 px, and a meeting’s notes fill the space beside the list.
 - **Control from your PC turns back on.** Switching a phone to Wireless debugging and back to the Orbit app no

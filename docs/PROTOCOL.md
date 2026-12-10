@@ -5839,8 +5839,9 @@ phone says it really rang or got the text. Agent: `internal/server/msg.go`.
 This PC's mouse goes off a side of one of its screens and carries on on one of the owner's Android phones or
 other PCs; the keyboard follows the mouse, and so does copy and paste. Everything is set up on the sharing PC
 (Settings → Features → *Shared mouse and keyboard*, feature id `sharemouse`, and its arrangement view). The mouse
-always comes back with **Ctrl+Alt+Esc**. In this version only Windows shares its own mouse; Windows, macOS and
-Linux take another PC's. Agent: `internal/sharemouse` (pure decisions), `internal/server/sharemouse*.go`,
+always comes back with **Ctrl+Alt+Esc** (on a Mac's keyboard, Control+Option+Esc). Windows, macOS and Linux each
+share their own mouse (macOS and Linux once the person has allowed what `needs` lists, 51.2) and take another PC's.
+Agent: `internal/sharemouse` (pure decisions), `internal/server/sharemouse*.go`,
 `internal/platform/sharemouse_windows.go`, `internal/adb/pointer.go`.
 
 ### 51.1 Settings and the arrangement
@@ -5868,14 +5869,39 @@ Linux take another PC's. Agent: `internal/sharemouse` (pure decisions), `interna
 Both behind `localOnly` (the dashboard session on this PC); a paired device gets 403.
 
 `GET` →
-`{can, on, clipboard, accept, back: "Ctrl+Alt+Esc", screens: [{index, x, y, w, h, primary}], devices: [{id, name,
-kind: "pc" | "phone", os, tile: {w, h}, state, via?, why?, place?: {screen, edge, at}}], now}`.
+`{can, on, clipboard, accept, back: "Ctrl+Alt+Esc", how: "edge" | "keys", needs: [{id, text, action, command?}],
+screens: [{index, x, y, w, h, primary}], devices: [{id, name, kind: "pc" | "phone", os, tile: {w, h}, state, via?,
+why?, place?: {screen, edge, at}}], now}`.
+
+- `back`: the key that brings the mouse back, as this PC's keyboard writes it: `Ctrl+Alt+Esc`, on macOS
+  `Control+Option+Esc` (the same keys: Control and Option are what the hook filter takes as Ctrl and Alt).
+- `how`: `edge` = the mouse leaves when pushed against the stretch of a side (51.3); `keys` = this system doesn't
+  let Orbit see the pointer reach a side (Linux on Wayland without the input capture portal), so the mouse goes to
+  the device placed on that side of the screen the pointer is on (or of the primary screen) with **Ctrl+Alt and an
+  arrow key**; it comes back as everywhere. `edge` when `can` is false and in `--demo`.
+- `needs`: what the person must allow before this PC can share its mouse (`platform.ShareNeeds()`), always an array,
+  `[]` = ready, and `[]` when `can` is false. `id`: `mac-accessibility`, `mac-input-monitoring`, `linux-input` (read
+  and grab the keyboard and mouse devices), `linux-x11` (an X11 tool or library missing), `linux-wayland-portal` (the
+  desktop must allow input capture), others of the same shape. `text`: one or two sentences for a person. `action`:
+  `open` (`POST /api/sharemouse/fix` opens the system page) or `copy` (`command` is the exact command line the person
+  runs). **While `needs` isn't empty the mouse doesn't leave this PC** (the edge watcher's "blocked"; no capture).
+  The agent reads the needs from the system on every `GET`, and otherwise every 5 s while the feature is on or the
+  dashboard's event stream is open; the guard uses the last answer. A change sends the `sharemouse` event.
+  `--demo` shows what the system it runs on would need (macOS: both permissions; Linux: `linux-input`; Windows:
+  none), with `back` as on Windows like the rest of the demo.
+
+`POST /api/sharemouse/fix` `{"id"}` (this PC's dashboard only, like `PUT`): opens the system settings page for one of
+the current `needs` whose `action` is `open` (`platform.ShareFix`). 200 with the `GET` body; 400 `{"error"}` for an
+id that isn't in `needs` now, a `copy` need, a malformed body, `can` false, or a page that couldn't be opened. The
+dashboard refetches on focus, so coming back from the settings clears a need that was allowed. (`--demo`: the need
+goes away.)
 
 - `via` (phones): `app` | `adb`, how this PC controls the phone (52.2). `why` (a phone in `setup`): `app` = it goes
   through the Orbit app and *Control from your PC* is off there; `adb` = it goes over Wireless debugging and that
   isn't set up here. `update` also covers a phone on `app` whose report has no `control` (an older app).
 
-- `can`: this PC can share its own mouse (Windows; `--demo` everywhere). False: `screens` and `devices` are `[]`.
+- `can`: this PC can share its own mouse (`platform.ShareMouseSupported()`: Windows, macOS, Linux; `--demo`
+  everywhere), even while `needs` isn't empty. False: `screens` and `devices` are `[]`.
 - `os`: as the registry has it, lower case (`windows`, `darwin`, `linux`, `android`).
 - `state`: `ready` | `offline` | `setup` (a phone without adb / Wireless debugging set up here, or whose Orbit app
   is turned off) | `update` (the Orbit there is too old: no `/api/sharemouse/in`, no `caps pointer keys`, no
@@ -5894,8 +5920,8 @@ Answer: 200 with the `GET` body, or 400 `{"error": "<sentence>", "code": …}`:
 
 `at` is clamped into `0 … edge − run` without an error. `accept: false` ends every incoming session at once.
 
-Event `sharemouse` (no payload) on the dashboard's event stream when `now`, a `state`, the screens or the device
-list changes; the dashboard refetches `GET`.
+Event `sharemouse` (no payload) on the dashboard's event stream when `now`, a `state`, the screens, the device
+list or `needs` changes; the dashboard refetches `GET`.
 
 ### 51.3 How the mouse leaves and comes back (sharing PC, Windows)
 
@@ -5940,6 +5966,60 @@ inside the stretch, or where the device's side was left):
 
 A guard goroutine apart from all that: events untaken for 1 s, or Ctrl+Alt+Esc pressed and the mouse not back
 in 700 ms, set the hooks to pass everything and take them out.
+
+### 51.3a A Mac sharing its own mouse and keyboard
+
+`internal/platform/sharemouse_darwin.go` (the macOS calls, through purego) and `macshare.go` (the pure parts, tested
+on every system). Same machine, same filter, same ways back as 51.3; what differs:
+
+**Permissions.** `ShareNeeds` lists `mac-accessibility` (`AXIsProcessTrusted`) and `mac-input-monitoring`
+(`CGPreflightListenEventAccess`; before macOS 10.15 there is no such permission) while either is off; checking
+never prompts. `ShareFix` asks macOS once per run (`AXIsProcessTrustedWithOptions` with the prompt,
+`CGRequestListenEventAccess`), which puts this build of Orbit in the list, and opens *System Settings → Privacy &
+Security →* Accessibility (`…?Privacy_Accessibility`) or Input Monitoring (`…?Privacy_ListenEvent`). While a need
+is open `ShareBlocked` answers `permission` and the mouse doesn't leave.
+
+**Coordinates.** On a Mac, `Monitors()` gives each display's pixels, laid out as one pixel desktop: the main display
+at 0,0, every other one against the display it touches in macOS's arrangement (points), offset along that edge by
+its point offset in that display's pixels, so displays that touch in points touch in pixels too; when a grid of
+mixed scales would overlap that way, every origin is the point origin × the largest scale. `SharePointer`,
+`SetPointer` and the park point are in that space; Quartz's global points are converted at the border.
+
+**At home there is no tap.** The edge watcher reads the location of a fresh `CGEvent`, `CGEventSourceButtonState`
+and, near a stretch, `ShareBlocked`: `locked` while `CGSessionCopyCurrentDictionary` says the screen is locked or
+another user's session is in front, or the screen saver or login window is the front app; `admin` while Secure
+Event Input is on (`IsSecureEventInputEnabled`: a password field has the keyboard and macOS keeps keys from every
+event tap). Nothing tells a full-screen game on a Mac. There is no raw input (`NewShareRaw` is unsupported: macOS
+has nothing hook-free like `WM_INPUT`), so the 150 ms push alone decides.
+
+**Away**: one `CGEventTapCreate` (session tap, head insert, an active filter, every event type) on its own locked
+OS thread with its own `CFRunLoop` (run in 100 ms slices so it ends promptly without cross-thread calls). The
+callback only calls the `HookFilter` and returns NULL to swallow. Movement is the events' delta fields (points after
+macOS's pointer speed and acceleration) × the pixels per point of the display the mouse left from, fractions
+carried. The pointer is parked (`CGWarpMouseCursorPosition`), disconnected from the mouse
+(`CGAssociateMouseAndMouseCursorPosition(false)`) and hidden (`CGDisplayHideCursor`); should it move anyway it is put
+back on the park point (at most every 30 ms). Buttons 1–3 and the wheel go over (a trackpad's fractional lines
+from the fixed-point deltas; Quartz's horizontal axis is negated into Windows' sign); back / forward buttons and
+trackpad gestures are swallowed and not sent; media keys from Apple keyboards (system-defined events) stay on the
+Mac. Orbit's own posted events (`kCGEventSourceUnixProcessID` = Orbit) count as injected. If macOS disables the tap
+(`kCGEventTapDisabledByTimeout` / `ByUserInput`) it is turned on again once; a second time within 10 s everything
+passes and the mouse comes back (as `chord`), as it does when the tap's port goes away.
+
+**Keys.** macOS key codes go as Windows virtual keys + scan codes by key position (`macShareKeys`): Command = the
+Windows key, Option = Alt, Control = Ctrl, left and right apart (the flags-changed event's device bits; keyboards
+without them toggle), Help = Insert, Caps Lock a press per toggle. Not sent: Fn / Globe, keypad Clear, the JIS
+keys. Control+Option+Esc is Ctrl+Alt+Esc. When the mouse is on anything but a Mac (`ShareTargetOS`; unknown counts
+as not a Mac), Command followed by a letter, digit, punctuation or Return goes as Ctrl (Command+C / V / X / A / Z:
+copy, paste, cut, select all, undo; `macCtrlShortcuts`), decided at that key and kept until Command is let go;
+Command with anything else, or alone, stays the Windows key.
+
+**Coming back** restores the pointer first, on every path (`stop`, a capture that fails, the server's
+`SetPointer`): shown, reconnected, warped to the point the machine chose. `ShareHealth`: `locked` as above, `admin`
+= Secure Event Input, last input = `CGEventSourceSecondsSinceLastEventType` (so the `hooks` reason fires when macOS
+sees input the tap doesn't).
+
+**A Mac receiving** (51.5) now also takes the left / right modifier keys a Windows PC sends (VK_LSHIFT …
+VK_RWIN), the keypad, keypad Enter, the ISO key and Menu (`macKeyExtra`).
 
 ### 51.4 An Android phone as the device
 
@@ -6010,6 +6090,48 @@ suppression and recorded in clipboard history like any received clip. A receivin
 `clip` only when its own clipboard permission for the sharing PC allows it, and never gives a sensitive clip. Text
 only, at most 16384 characters to a phone. Keys and clipboard travel only over the links above, and are never
 logged.
+
+### 51.7 How the mouse leaves and comes back (sharing PC, Linux)
+
+The same state machine, filter and timings as 51.3 (`internal/sharemouse`); only the system part differs
+(`platform/sharemouse_linux.go`, `linshare*.go`). `GET /api/sharemouse` says `how` and `needs` (SHAREX-CONTRACT).
+
+**Which way** (`how`), decided from the session (`XDG_SESSION_TYPE`, else `WAYLAND_DISPLAY`, else `DISPLAY`):
+
+| session | `how` | at home | why |
+|---|---|---|---|
+| X11 | `edge` | Orbit's own X11 connection (pure Go, `MIT-MAGIC-COOKIE-1` from `XAUTHORITY` or `~/.Xauthority`): `QueryPointer` on the root window every 10 / 50 ms as on Windows (one round trip, no process); near a stretch the mice's and touchpads' relative motion is read from evdev (not taken) as the raw input | X11 lets any client read the pointer |
+| Wayland (GNOME, KDE, others) | `keys` | the keyboards' evdev devices are read (not taken) for **Ctrl+Alt+←/→/↑/↓** only (no Shift, no Super); the mouse goes to the device placed on that side of the primary screen (`Machine.Jump`), entering at the middle of its facing side | no Wayland program may see the global pointer; the InputCapture portal + libei is not used in this version |
+
+**Needs** (`needs`, all `action: "copy"`; while one is listed the mouse doesn't leave: `ShareBlocked` = `needs`):
+
+- `linux-input`: no `/dev/input/event*` is readable. The command writes `/etc/udev/rules.d/70-orbit-input.rules`
+  (`TAG+="uaccess"` for `ID_INPUT_KEYBOARD`, `ID_INPUT_MOUSE`, `ID_INPUT_TOUCHPAD` event devices: the user signed
+  in at the seat gets read access while signed in, as with Orbit's uinput rule) and reloads and triggers udev.
+- `linux-x11` (X11 only): `xrandr` and `xdpyinfo` both missing (`sudo apt install x11-xserver-utils`), or the last
+  connection to the display failed (`xhost +SI:localuser:$(id -un)`).
+- `linux-wayland-portal`: reserved, not reported by this version. `POST /api/sharemouse/fix` answers 400 for every
+  Linux need (there is no settings page; the dashboard shows the command with **Copy**).
+
+**Away** (both ways): every keyboard, mouse and touchpad (`/dev/input/event*`, sorted by their capabilities; not
+touchscreens, tablets, the power button or Orbit's own `Orbit remote …` uinput devices) is taken with `EVIOCGRAB`
+**as soon as nothing on it is held** (`EVIOCGKEY` empty, checked again right after the grab), so the desktop never
+misses a key or button going up; until then that device's input still goes to the desktop and isn't sent. Its
+events go through the `HookFilter` and `Queue` as Windows' hooks do: `REL_X`/`REL_Y` per `SYN_REPORT` as the
+motion (raw counts, no acceleration), `REL_WHEEL_HI_RES` (else `REL_WHEEL`) and the horizontal ones as notches,
+`BTN_LEFT`/`RIGHT`/`MIDDLE`; a touchpad's one-finger motion (12 px per mm), two-finger scroll (natural, 5 mm a
+notch), taps (one finger left, two right, three middle) and clickpad clicks (two fingers right); keys as evdev
+codes translated to Windows virtual keys + set-1 scan codes (`linshare.go` `lxKeyTable`), autorepeat as repeated
+downs. On X11 the pointer is warped to the park point and hidden (XFIXES `HideCursor`; X shows it again by itself
+if Orbit's connection ends); on Wayland it stays where it was, visible. The desktop's idle timer is held off
+(`org.gnome.SessionManager.Inhibit` idle, else `org.freedesktop.ScreenSaver.Inhibit`) so the session doesn't lock
+for the input it no longer sees. A keyboard or mouse plugged in meanwhile is taken within a second.
+
+**Coming back**: every reason of 51.3 except `admin`. Letting go is `EVIOCGRAB 0` and `close` on each device from
+whatever goroutine stops the capture (never the readers); the kernel also lets go by itself when Orbit's files
+close or Orbit ends. `locked` = logind's `LockedHint` for this session or `org.freedesktop.ScreenSaver.GetActive`
+(read on its own goroutine at most once a second). `hooks` = the capture lost every pointing device it held
+(unplugged). On X11 the pointer is warped back to the stretch; on Wayland nothing can move it.
 
 ## 52. Controlling an Android phone through the Orbit app, no adb (after v5.0)
 

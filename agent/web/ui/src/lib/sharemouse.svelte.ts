@@ -61,6 +61,18 @@ export function setDevices(devs: ShareDevice[], later = false) {
   put({ places: placesOf(devs) });
 }
 
+// fixNeed: "Open settings" for one need (SHAREX-CONTRACT 3): the agent opens the system page; the page refetches on
+// focus when the person comes back, so a need that was allowed goes then.
+export async function fixNeed(id: string) {
+  try {
+    const r = normShare(await api('/api/sharemouse/fix', { method: 'POST', body: { id } }));
+    if (!sm.dragging) sm.share = r;
+  } catch (e) {
+    toast((e as Error).message, { error: true });
+    loadShare();
+  }
+}
+
 // setOption: "clipboard" or "accept".
 export function setOption(k: 'clipboard' | 'accept', v: boolean) {
   if (!sm.share) return;
