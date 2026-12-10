@@ -205,6 +205,7 @@ type extras struct {
 	remote remoteInput
 	mirror mirrorState // phone mirrors over adb (mirror.go)
 	cards  islandCards // island cards (island_cards.go)
+	share  shareState  // shared mouse and keyboard (sharemouse.go)
 }
 
 var extrasOf sync.Map // *Server → *extras

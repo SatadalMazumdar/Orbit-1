@@ -1825,6 +1825,60 @@ the display is released, closing its apps; the agent also runs the `pkill` above
   (`InputEvent.setDisplayId`), `size W H ROT` is that display's, `launch` adds `--display <n>`, `capture …` goes to
   `@orbit.capture.<n>` and adds `capture size W H DPI` (passed on, no answer); `rotate` is an error. When the display
   is gone it exits with `error the app window closed`. Any other argument: `error usage: Injector [display=N]`, exit 2.
+- **Shared mouse and keyboard (phone side).** New lines (nothing above changes; an older injector answers
+  `error unknown command: caps`, so the PC knows it must be updated):
+  - `caps` → `caps pointer keys clip` (words separated by spaces; more may come later).
+  - `pointer X Y B` (X, Y as `move`, slightly outside 0..1 clamped; B = buttons held, 0–7: 1 left, 2 right, 4 middle)
+    → nothing, or `error mouse <event> was not injected[: why]` (one line per `pointer` at most). Mouse events
+    (`SOURCE_MOUSE`, `TOOL_TYPE_MOUSE`, button state = B, meta state = the modifier keys held through `keydown`), worked
+    out from the previous `pointer` as Android's own mouse driver sends them: no button and no hover yet →
+    `HOVER_ENTER`; no button → `HOVER_MOVE` (only when it moved); first button(s) → `HOVER_EXIT`, `DOWN` (button state
+    B), then one `BUTTON_PRESS` per button (lowest first, action button = that button, button state growing); held →
+    `MOVE` when it moved or the buttons changed, released buttons' `BUTTON_RELEASE` before it, newly pressed buttons'
+    `BUTTON_PRESS` after it; last button let go → `BUTTON_RELEASE` per button, `UP`, `HOVER_ENTER`. Pressed events
+    share the `DOWN`'s down time and have pressure 1. The action button is set with the hidden
+    `MotionEvent.setActionButton` (Android 6+; without it the press still goes and the `DOWN`'s button state still
+    opens context menus). `scroll` keeps its form and now carries the buttons and modifiers held.
+  - `keydown N` / `keyup N` (N = an Android key code, 1 … `KeyEvent.getMaxKeyCode()` of that phone) → nothing, or
+    `error key N was not injected`. Real `KeyEvent`s (`SOURCE_KEYBOARD`, the virtual keyboard's device id, so the
+    platform's own key character map types them): `keydown` of a key already held is a repeat (same down time,
+    repeat count + 1); `keyup` of a key the phone never saw going down is dropped. Meta state: Shift, Ctrl, Alt, Meta
+    (left and right bits), Fn and Sym from the modifier keys held (a modifier's own down carries its bit, its up no
+    longer does), Caps Lock toggled by its key, Num Lock always on. `key NAME` keeps sending a down and an up at once.
+  - `clip get` → `clip <JSON string>`, or `clip -` (no clip, not text, or longer than 16384 characters); `clip set
+    <JSON string>` (at most 16384 characters, counted as Unicode code points) → `clip ok`, or `error cannot set the
+    phone's clipboard: …`. Through the platform's `IClipboard` as the shell user, every shape of
+    `getPrimaryClip` / `setPrimaryClip` tried by its parameter types (package `com.android.shell`, attribution tag
+    null, the current user, device 0) until one answers. A set clip is plain text labelled "Orbit", marked on
+    Android 13+ as coming from another device (`ClipDescription` extra `android.content.extra.IS_REMOTE_DEVICE`).
+    Lines may now be up to 128 KB long (a clip with every character escaped).
+  - When stdin closes, or the process exits normally, every button and key still held is let go (`BUTTON_RELEASE` …
+    `UP`, `HOVER_EXIT`, a `keyup` per key, last pressed first). A process killed outright can't do this.
+- **The pointer picture (shared mouse).** Android draws no mouse pointer for injected mouse events, so the Orbit app
+  draws one. Whenever its process lives (started with the app's process, and by the broadcast below) it listens on
+  the abstract local socket `@dev.orbit.pointer`, takes a connection only from uid 0 or 2000 (peer credentials; others
+  are closed) and only one at a time (a new one closes the old and hides the pointer). The PC reaches it with
+  `adb forward tcp:0 localabstract:dev.orbit.pointer`. On connect the app writes `orbit-pointer 1\n`; then lines from
+  the PC: `m X Y` (show the pointer with its tip at X, Y, 0..1 of the screen as it is turned now, the injector's space)
+  and `h` (hide); anything else is ignored, a line over 256 bytes ends the connection. After the first `m` the app
+  writes one line, `ok` or `error <why>` (not allowed to display over other apps, no window, Orbit turned off on the
+  phone, nothing drawn within 3 s). The end of the connection hides the pointer; so does the end of the app's process.
+  - Waking it: `adb shell am broadcast --include-stopped-packages -n dev.orbit/dev.orbit.app.pointer.PointerWake`
+    (exported, protected by `android.permission.DUMP`, which adb's shell user holds and apps can't). Granting it:
+    `adb shell appops set dev.orbit SYSTEM_ALERT_WINDOW allow` (the manifest declares `SYSTEM_ALERT_WINDOW` for this
+    pointer only; the app never asks the person for it).
+  - The picture: a 13 × 20 dp arrow, white with a dark border and a soft shadow, in a window of type application
+    overlay that is not focusable and not touchable, ignores insets and cutouts (x, y are of the whole screen), has no
+    window animation, and sits one pixel right of and below the point given: the pixel under the tip belongs to the app
+    below, so a click there is neither blocked (Android 12+ blocks touches through another app's window) nor marked
+    obscured (`filterTouchesWhenObscured`). On Android 12+ its opacity is the platform's maximum for touches to pass
+    (0.8), so a finger tapping the drawn arrow itself still reaches the app. Moves are coalesced to one window update
+    per main-thread turn. An application overlay sits below the status bar, the notification shade and the keyboard,
+    and Android hides it over screens that hide overlays (permission dialogs, some Settings pages).
+  - While the pointer shows, Android counts Orbit's process as perceptible (it has an overlay window). Hidden, it
+    lives only as long as something else keeps it: Orbit's background service ("Run in background", on by default).
+    Without it the process may be frozen or ended a few seconds after the pointer hides; the next connection then gets
+    no `orbit-pointer 1` until the PC sends `PointerWake` again.
 
 ## 25. Calendar on the island, timers & focus timers, focus (v3.8)
 
@@ -5778,3 +5832,174 @@ phone says it really rang or got the text. Agent: `internal/server/msg.go`.
   event streams never see it).
 - **Older phones never send `ack`.** No ack within a few seconds is not a failure: the dashboard falls back to
   asking the user ("Did your phone ring?", "Did the text arrive?").
+
+## 51. Shared mouse and keyboard (after v5.0, off by default)
+
+This PC's mouse goes off a side of one of its screens and carries on on one of the owner's Android phones or
+other PCs; the keyboard follows the mouse, and so does copy and paste. Everything is set up on the sharing PC
+(Settings → Features → *Shared mouse and keyboard*, feature id `sharemouse`, and its arrangement view). The mouse
+always comes back with **Ctrl+Alt+Esc**. In this version only Windows shares its own mouse; Windows, macOS and
+Linux take another PC's. Agent: `internal/sharemouse` (pure decisions), `internal/server/sharemouse*.go`,
+`internal/platform/sharemouse_windows.go`, `internal/adb/pointer.go`.
+
+### 51.1 Settings and the arrangement
+
+`config.json` → `shareMouse`:
+
+| key | default | meaning |
+|---|---|---|
+| `on` | false | the Features switch (`/api/features`, id `sharemouse`, no paths) |
+| `clipboard` | true | copy and paste follows the mouse |
+| `accept` | true | this PC takes the owner's other PCs' mouse and keyboard |
+| `places` | none | `[{id, screen, edge, at}]`, at most 32: where each device sits |
+
+- A device is drawn as a **tile** in this PC's pixels: another PC at its desktop size (bounding box of its
+  monitors, as its `hello` / `size` says; 1920×1080 until it does), a phone at 0.4 × its screen pixels (1080×2400
+  until it says, so 432×960). On `left` / `right` the tile's `h` runs along the edge; on `top` / `bottom` its `w`.
+- `at` = pixels from the start of the edge (top for left / right, left for top / bottom) to the tile. The **stretch**
+  that leads to the device is `at … at + run`, cut to the edge.
+- A place whose screen is gone (a monitor unplugged) is used on the primary screen, same edge and `at` (clamped),
+  without rewriting `config.json`; it goes back when the screen does.
+- A device that isn't paired any more, an iPhone, an accessory or this PC is never a target.
+
+### 51.2 `GET` / `PUT /api/sharemouse` (this PC's dashboard only)
+
+Both behind `localOnly` (the dashboard session on this PC); a paired device gets 403.
+
+`GET` →
+`{can, on, clipboard, accept, back: "Ctrl+Alt+Esc", screens: [{index, x, y, w, h, primary}], devices: [{id, name,
+kind: "pc" | "phone", os, tile: {w, h}, state, place?: {screen, edge, at}}], now}`.
+
+- `can`: this PC can share its own mouse (Windows; `--demo` everywhere). False: `screens` and `devices` are `[]`.
+- `os`: as the registry has it, lower case (`windows`, `darwin`, `linux`, `android`).
+- `state`: `ready` | `offline` | `setup` (a phone without adb / Wireless debugging set up here, or whose Orbit app
+  is turned off) | `update` (the Orbit there is too old: no `/api/sharemouse/in`, no `caps pointer keys`, no
+  `PointerWake`) | `ask` (that PC asks its person first) | `refused` (that PC said no or has `accept` off).
+- `now`: the id of the device the mouse is on, `""` while it is here.
+
+`PUT` body: any of `{clipboard, accept, places}`. `places` replaces the whole arrangement (`[]` unplaces all).
+Answer: 200 with the `GET` body, or 400 `{"error": "<sentence>", "code": …}`:
+
+| code | when |
+|---|---|
+| `inner` | any part of the tile's run lies where another screen touches that edge: the other screen's opposite side lies exactly on the edge's line and the two ranges share more than 0 px (a shared corner alone isn't touching) |
+| `overlap` | two tiles share more than 0 px of the same edge of the same screen |
+| `unknown` | an id that isn't in `devices` |
+| `bad` | malformed body, a screen index that doesn't exist, an edge that isn't one of the four, more than 32 places |
+
+`at` is clamped into `0 … edge − run` without an error. `accept: false` ends every incoming session at once.
+
+Event `sharemouse` (no payload) on the dashboard's event stream when `now`, a `state`, the screens or the device
+list changes; the dashboard refetches `GET`.
+
+### 51.3 How the mouse leaves and comes back (sharing PC, Windows)
+
+**At home there is no hook.** An edge watcher reads `GetCursorPos` and `GetAsyncKeyState` every 10 ms while the
+pointer is within 64 px of a stretch, every 50 ms elsewhere, and only while at least one device is placed and the
+feature is on. Near a stretch it also arms raw input (`RIDEV_INPUTSINK` on a message-only window) to tell a push
+from a pointer resting on the edge.
+
+The mouse crosses when the pointer is on a stretch and **pushed outward for 150 ms** (at least 8 raw counts
+outward; a pause over 100 ms starts the 150 ms again; without raw input the 150 ms alone decides), and never:
+with a button held, within 24 px of a screen corner, while a full-screen game or anything that confines the
+pointer (`ClipCursor`) runs, while the PC is locked or on the secure desktop, while an elevated window is in front,
+while another PC's mouse is here, within 300 ms of coming back, or after coming back until the pointer has left
+the edge. A device in state `ask` is knocked (at most every 3 s) instead.
+
+**Away**: low-level hooks `WH_MOUSE_LL` and `WH_KEYBOARD_LL` are installed on their own locked OS thread with its
+own message loop, and swallow this PC's input. The pointer is parked on the primary screen
+(`min(256, W/4, H/4)` in from its bottom-right corner); each hook event's `pt` minus the park point is the motion,
+so Windows' own pointer speed and acceleration apply. The position over there is kept in tile pixels and sent as
+an absolute position (51.5, 51.4). Injected keys pass the hook; injected mouse events are swallowed; a key that
+comes up whose down the hook never saw passes (held before crossing). The hook procedures only queue (a ring of
+1024, consecutive moves merged) and return; everything else runs on Go's side.
+
+**Coming back** (each releases, on the device, every key and button it still holds; the pointer returns 1 px
+inside the stretch, or where the device's side was left):
+
+| why | what |
+|---|---|
+| `edge` | the pointer goes out of the device's side that faces this PC (overshoot up to 64 px) |
+| `chord` | Ctrl+Alt+Esc (Esc swallowed, never sent) |
+| `timeout` | the device didn't answer for 1.5 s |
+| `link` | the link broke |
+| `device` | the device said `no` / `cant` (locked, a game, refused) |
+| `locked` | this PC locked or went to the secure desktop |
+| `admin` | an elevated window came to the front here |
+| `sleep` | the watchdog's tick came 3 s late (the PC slept) |
+| `hooks` | Windows saw input 500 ms newer than the hooks did (Windows took them out) |
+| `overflow` | the event ring overflowed |
+| `off` / `unplaced` / `paused` / `quit` | feature off, the device unplaced or gone, Orbit paused, Orbit quits |
+
+(Another PC's mouse can't arrive here meanwhile: it gets `no {why: busy}`.)
+
+A guard goroutine apart from all that: events untaken for 1 s, or Ctrl+Alt+Esc pressed and the mouse not back
+in 700 ms, set the hooks to pass everything and take them out.
+
+### 51.4 An Android phone as the device
+
+Over the adb link Phone screen already uses (PROTOCOL 24), with a session of its own (no Phone screen window):
+
+1. `adb shell am broadcast --include-stopped-packages -n <package>/dev.orbit.app.pointer.PointerWake` (only ever
+   through `adb shell`: the receiver is guarded by `DUMP`); failure: `update`.
+2. `adb shell appops set <package> SYSTEM_ALERT_WINDOW allow` (a failure is only logged).
+3. Start an injector of its own (`app_process … dev.orbit.app.mirror.Injector`), `caps`: needs `pointer` and
+   `keys`, else `update`.
+4. `adb forward tcp:0 localabstract:dev.orbit.pointer`, connect, read `orbit-pointer 1`, `m 0.5 0.5`: `ok` goes
+   on, `error …` is `setup` (Orbit turned off on the phone); then `h`.
+
+Session opened ahead of a visit when the pointer nears the phone's stretch (the first visit may need a second
+push). Every arrival sends the wake broadcast again; when the pointer socket is dead (Android froze the app) the
+agent re-forwards and reconnects once before giving up. On arrival: key 224 (`KEYCODE_WAKEUP`) down and up;
+Caps Lock matched to this PC's (key 115 once when they differ; the phone's state can't be read, so the agent
+counts the 115s it sent: it starts off, and a Caps Lock changed on the phone itself is not seen); `clip set`.
+While there: `pointer X Y B` and `m X Y` for every move (0..1), `scroll`, `keydown` / `keyup` with Windows keys
+mapped to Android key codes (keys without one are dropped). Leaving: key ups, `pointer … 0`, `h`, `clip get`. A
+heartbeat every 300 ms; no answer in 1.5 s is `timeout`. Turning the feature off, unplacing the phone or the link
+dropping closes the injector, the socket and the forward.
+
+### 51.5 Another PC as the device: `POST /api/sharemouse/in`
+
+One long full-duplex request from the sharing PC to the other PC, through the same PC-to-PC client and pinned
+transport as its other calls (home network TLS with the pinned key first, Tailscale otherwise); no new listener,
+port or transport. Body and answer are NDJSON (`application/x-ndjson`), one JSON object per line, written as it
+comes.
+
+Gate: exactly `soft(PermScreenControl)` of the caller on the receiving PC (deny: 403; allow or ask: through),
+then in the handler: only a paired PC (not this PC's own dashboard, not a phone: 403), and `accept` on (else 403
+`{"error", "code": "refused"}`). Neither the receiving PC's Screen switch nor its own `sharemouse` switch closes
+it.
+
+Sharing PC → receiving PC:
+
+| `t` | fields | meaning |
+|---|---|---|
+| `knock` | | ask the person here (the usual `ask` prompt for *screen control*); answered by `consent` |
+| `enter` | | the mouse arrives; answered by `in` or `no {why: ask | refused | busy}` |
+| `pos` | `x, y, b` | pointer at x, y in this desktop's pixels (from its top-left), buttons `b` (1 left, 2 right, 4 middle) |
+| `wheel` | `dx, dy` | wheel notches (fractions add up) |
+| `key` | `vk, sc, ext, up` | a Windows virtual key (1–254) with its scan code; `up` on release |
+| `leave` | | the mouse goes back; everything held is released |
+| `clip` | `text` | the sharing PC's clipboard, on arrival |
+| `clipget` | `n` | the receiving PC's clipboard, on leaving; answered by `clip {n, text?}` |
+| `ping` | `n` | every 250 ms while the mouse is there, 10 s otherwise; answered by `pong {n}` |
+
+Receiving PC → sharing PC: `hello {v: 1, w, h, consent: "ok" | "ask"}` first, `size {w, h}` when its desktop
+changes, `in`, `no {why}`, `cant {why: locked | game | error}` (input can't be injected now), `consent {ok}`,
+`pong {n}`, `clip {n, text?}`. Unknown types are ignored both ways.
+
+The receiving PC injects with the screen's input path (`SendInputEvents`, kind `vk` for keys), takes one PC's
+mouse at a time (`busy`), doesn't send its own mouse away while another PC's is here, releases every key and
+button the sharing PC holds when it sends `leave`, goes quiet for 3 s, the request ends, `accept` is turned off,
+Orbit is paused or the permission becomes deny. A sharing PC whose request gets 404 / 405 shows `update`; 401 /
+403 `refused`. PCs not placed are probed at most once a minute for their size and state.
+
+### 51.6 Copy and paste
+
+With `clipboard` on: on arrival this PC's clipboard text goes over (`clip` / `clip set`), unless the system marks
+it sensitive or clipboard sync already carried it (its hash is the last one sent or received); on leaving the
+device's clipboard comes back (`clipget` / `clip get`) when it differs, and is applied with clipboard sync's echo
+suppression and recorded in clipboard history like any received clip. A receiving PC answers `clipget` and takes
+`clip` only when its own clipboard permission for the sharing PC allows it, and never gives a sensitive clip. Text
+only, at most 16384 characters to a phone. Keys and clipboard travel only over the links above, and are never
+logged.

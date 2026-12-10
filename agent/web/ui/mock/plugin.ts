@@ -8,6 +8,7 @@ import { vaultMock } from './vault.ts'; // docs/NOTES.md 3
 import { agentMock } from './agentmsg.ts'; // docs/NOTES.md 6
 import { extMock } from './extensions.ts'; // docs/EXTENSIONS.md 6
 import { meetingsMock } from './meetings.ts'; // the Meetings page (PROTOCOL 49.9)
+import { shareMock } from './sharemouse.ts'; // Shared mouse and keyboard (SHARE-CONTRACT 2)
 import { MOCK_QR, connections, demo, scene, setupMock, type Dev } from './demo.ts';
 import { readFileSync } from 'node:fs';
 const featuresData = JSON.parse(readFileSync(new URL('../src/lib/shared/features.json', import.meta.url), 'utf8')); // Settings → Features
@@ -77,6 +78,7 @@ export function orbitMock(): Plugin {
   const FEATURE_IDS = (featuresData as { features: { id: string }[] }).features.map((f) => f.id);
   const featOff = new Set((process.env.ORBIT_MOCK_OFF || '').split(',').map((x) => x.trim()).filter((x) => FEATURE_IDS.includes(x)));
   const featureList = () => ({ features: FEATURE_IDS.map((id) => ({ id, on: !featOff.has(id) })) });
+  const sharem = shareMock(publish, () => !featOff.has('sharemouse')); // its switch is the feature's (ORBIT_MOCK_OFF=sharemouse: off)
   const voiceMock: Record<string, any> = {
     enabled: true, mic: 'mic1', micName: 'Headset microphone', aliases: [], mid: true, model: 'light', downloadBytes: 0, prompts: [], commands: [],
     models: [{ id: 'light', name: 'Light', kind: 'parakeet', line: 'Quick, for commands.', licence: 'CC-BY-4.0', downloadBytes: 120 << 20, memoryBytes: 300 << 20, installed: true, installing: false, chosen: true, loaded: true }],
@@ -128,6 +130,7 @@ export function orbitMock(): Plugin {
         if (xm.handle(p, m, b, req, res)) return; // EXTENSIONS 6
         if (p.startsWith('/api/voice/meeting') && featOff.has('meetings')) return json(res, 403, { error: 'module off' }); // Settings → Features
         if (meetm(p, m, url, b, res)) return; // the Meetings page (PROTOCOL 49.9)
+        if (sharem(p, m, b, res)) return; // Shared mouse and keyboard (SHARE-CONTRACT 2)
         { const r = await setup(p, m, b); if (r) return json(res, r[0], r[1]); } // first-run setup (docs/ONBOARDING.md)
         if (p === '/api/status') return json(res, 200, { id: st.selfId, name: 'Desk PC', version: '3.0.0-dev' });
         if (p === '/api/app/session') return json(res, 200, { ok: true, locked: false });

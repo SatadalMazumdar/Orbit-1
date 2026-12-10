@@ -26,6 +26,7 @@ import (
 	"orbit/internal/platform"
 	"orbit/internal/powersave"
 	"orbit/internal/registry"
+	"orbit/internal/sharemouse"
 	"orbit/internal/tailscale"
 	"orbit/internal/wol"
 	"orbit/web"
@@ -585,14 +586,15 @@ func (s *Server) Start(addr string) error {
 	s.linkStart()          // endpoint.json for Orbit's MCP server (agentlink.go)
 	if !s.opt.Demo {
 		go s.watch(ctx)
-		go s.watchSync(ctx)    // docs/SYNC.md 3 (sync.go)
-		go s.watchRules(ctx)   // smart triggers, PROTOCOL 26 (rules.go)
-		go s.watchPrivacy(ctx) // privacy mode and the pause, PROTOCOL 48 (privacy.go)
-		s.usageStart(ctx)      // what Orbit spends, counted: PROTOCOL 49.21 (usage.go)
-		s.startVoice(ctx)      // voice commands, PROTOCOL 49 (voice.go)
-		go s.watchGaming(ctx)  // what gaming mode turns off (gaming.go)
-		go s.watchVault(ctx)   // Orbit Notes sync, docs/NOTES.md 4 (vault_sync.go)
-		dropUpdateStore()      // the old self-update store (update.go was removed in 4.7): nothing reads it any more
+		go s.watchSync(ctx)       // docs/SYNC.md 3 (sync.go)
+		go s.watchRules(ctx)      // smart triggers, PROTOCOL 26 (rules.go)
+		go s.watchPrivacy(ctx)    // privacy mode and the pause, PROTOCOL 48 (privacy.go)
+		go s.watchShareMouse(ctx) // shared mouse and keyboard, PROTOCOL 51 (sharemouse.go)
+		s.usageStart(ctx)         // what Orbit spends, counted: PROTOCOL 49.21 (usage.go)
+		s.startVoice(ctx)         // voice commands, PROTOCOL 49 (voice.go)
+		go s.watchGaming(ctx)     // what gaming mode turns off (gaming.go)
+		go s.watchVault(ctx)      // Orbit Notes sync, docs/NOTES.md 4 (vault_sync.go)
+		dropUpdateStore()         // the old self-update store (update.go was removed in 4.7): nothing reads it any more
 		// resumed receives and the offline queue, PROTOCOL 43 (transfers.go)
 		go s.transfersLoop(ctx)
 	} else {
@@ -612,7 +614,9 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	s.StopMics()
 	s.StopPhoneLinks() // phone ↔ PC media streams (phonelink.go)
 	s.stopClipWatch()
-	s.stopPush() // iPhone pushes in flight (iospush.go)
+	s.stopPush()                   // iPhone pushes in flight (iospush.go)
+	s.shareStop(sharemouse.ByQuit) // the mouse comes back before Orbit goes (sharemouse.go)
+	s.shareInEndAll()
 	if s.http == nil {
 		return nil
 	}

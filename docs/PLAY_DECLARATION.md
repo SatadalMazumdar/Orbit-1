@@ -9,7 +9,8 @@
 This covers the `play` flavor (`./build.sh android-play`, `:app:bundlePlayRelease`), application id `dev.orbit`.
 The app never installs other APKs or updates itself: it doesn't declare `REQUEST_INSTALL_PACKAGES`, and the Play
 build's `android/app/src/play/AndroidManifest.xml` removes it in case a library ever adds it. It never declares
-`READ_LOGS`, `SYSTEM_ALERT_WINDOW`, `QUERY_ALL_PACKAGES`, `BLUETOOTH_SCAN` or an accessibility service.
+`READ_LOGS`, `QUERY_ALL_PACKAGES`, `BLUETOOTH_SCAN` or an accessibility service. It declares `SYSTEM_ALERT_WINDOW` only
+to draw a mouse pointer while the user's own PC shares its mouse with the phone (below); the app never asks for it.
 
 ## App description for reviewers
 
@@ -151,6 +152,7 @@ permission is denied (check `NotificationManager.canUseFullScreenIntent()` handl
 | `ACCESS_NOTIFICATION_POLICY` | Do Not Disturb set from the user's own PC (PC-only since phone-to-phone control was removed) and the focus timer | Normal permission; the user allows it in Android's Do Not Disturb access page |
 | `REQUEST_COMPANION_RUN_IN_BACKGROUND`, `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` | Bluetooth tags picked in the system's Companion Device dialog (left-behind, last seen); Orbit never scans | |
 | `BLUETOOTH_CONNECT` | Battery of connected earbuds, ringing a tag, a "within Bluetooth range" check for a paired PC | No data transport over Bluetooth |
+| `SYSTEM_ALERT_WINDOW` | Shared mouse and keyboard: while the user's own PC's mouse is on the phone, a small mouse pointer is drawn where it is (Android draws none for it); never focusable or touchable, gone when the mouse leaves | Never requested in the app: the user's PC grants it over adb (Wireless debugging, which the user turned on and paired) with `appops set`. Nothing is read through it |
 | `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`, `VIBRATE`, `POST_NOTIFICATIONS` | Restart the background connection; ring with the screen off (≤ 30 s); notifications | Normal |
 
 ## Data safety form (notes for the maintainer)

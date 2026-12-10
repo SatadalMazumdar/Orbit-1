@@ -95,6 +95,9 @@ type Config struct {
 	// FeaturesOff: the features turned off on this PC that have no switch of their own (PROTOCOL 48.5,
 	// server/features.go); absent = all on, as before. Never synced.
 	FeaturesOff []string `json:"featuresOff,omitempty"`
+	// ShareMouse: "Shared mouse and keyboard" (PROTOCOL 51): this PC's mouse and keyboard carry on onto the owner's
+	// other PCs and Android phones placed around its screens. Never synced.
+	ShareMouse ShareMouse `json:"shareMouse"`
 	// Onboarded: setup (the dashboard's first-run pages) was finished on this PC. Kept here, not in the browser, so
 	// every Orbit window and browser on this PC knows (boot JSON "onboarded", PUT /api/config).
 	Onboarded bool `json:"onboarded,omitempty"`
@@ -111,6 +114,29 @@ type Privacy struct {
 	PausedUntil *time.Time `json:"pausedUntil,omitempty"` // Orbit is paused until then (nil = not paused)
 	Off         bool       `json:"off,omitempty"`         // Orbit is off until turned on (no end)
 }
+
+// ShareMouse is "Shared mouse and keyboard" (PROTOCOL 51). On is the Features switch (default off); Clipboard: copy
+// and paste follows the mouse (default on); Accept: the owner's other PCs may use their mouse and keyboard here
+// (default on; they still need the screen-control permission). Places: where the devices sit around this PC's
+// screens (server/sharemouse.go checks them).
+type ShareMouse struct {
+	On        bool         `json:"on,omitempty"`
+	Clipboard bool         `json:"clipboard"`
+	Accept    bool         `json:"accept"`
+	Places    []SharePlace `json:"places,omitempty"`
+}
+
+// SharePlace is one placed device: on screen index Screen, side Edge (left | right | top | bottom), At pixels from
+// the start of that edge.
+type SharePlace struct {
+	ID     string `json:"id"`
+	Screen int    `json:"screen"`
+	Edge   string `json:"edge"`
+	At     int    `json:"at"`
+}
+
+// MaxSharePlaces caps the arrangement.
+const MaxSharePlaces = 32
 
 // MaxPause is the longest pause.
 const MaxPause = 24 * time.Hour
@@ -536,7 +562,7 @@ var quietIsland = runtime.GOOS == "windows"
 func defaults() Config {
 	return Config{Notify: true, Location: true, ClipboardSync: true, Screen: true, Lock: Lock{Mode: LockOff},
 		WalkAwayLock: WalkAway{GraceSec: DefaultGraceSec}, LAN: LAN{Port: DefaultLANPort},
-		Bluetooth: Bluetooth{Enabled: true}, Modules: Modules{Remote: true}, LANAuto: true,
+		Bluetooth: Bluetooth{Enabled: true}, Modules: Modules{Remote: true}, LANAuto: true, ShareMouse: ShareMouse{Clipboard: true, Accept: true},
 		Island: Island{Media: true, ThisPC: true, HideAfter: DefaultHideAfter, Bar: !quietIsland, Reveal: true, PopUp: !quietIsland,
 			Shortcuts: true, Opening: DefaultOpening, Side: DefaultSide, Width: DefaultWidth, BatteryRingAt: RingTaskbar}}
 }
@@ -723,6 +749,9 @@ func Memory(c Config) *Store {
 	if islandUnset(c.Island) {
 		c.Island = defaults().Island
 		c.Island.newLook()
+	}
+	if sm := c.ShareMouse; !sm.On && !sm.Clipboard && !sm.Accept && sm.Places == nil {
+		c.ShareMouse = defaults().ShareMouse
 	}
 	c.fillDefaults(false)
 	return &Store{c: c}
@@ -1021,6 +1050,7 @@ func (c Config) clone() Config {
 	out.Leave.Checklist = slices.Clone(c.Leave.Checklist)
 	out.Island.SnoozedDevices = slices.Clone(c.Island.SnoozedDevices)
 	out.PCShots.Targets = slices.Clone(c.PCShots.Targets)
+	out.ShareMouse.Places = slices.Clone(c.ShareMouse.Places)
 	if c.Island.SnoozeUntil != nil {
 		u := *c.Island.SnoozeUntil
 		out.Island.SnoozeUntil = &u

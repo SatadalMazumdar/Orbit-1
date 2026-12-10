@@ -171,4 +171,68 @@ class MirrorCommandsTest {
             assertEquals(s, MirrorCommands.decodeJsonString(MirrorCommands.encodeJsonString(s)))
         }
     }
+
+    @Test fun caps() {
+        assertEquals(MirrorCommands.Caps, parse("caps"))
+        assertIs<Bad>(parse("caps all"))
+        assertEquals("caps pointer keys clip", MirrorCommands.CAPS)
+        assertEquals(listOf("pointer", "keys", "clip"), MirrorCommands.CAPS.split(" ").drop(1))
+    }
+
+    @Test fun pointer() {
+        assertEquals(MirrorCommands.Pointer(0.25f, 0.5f, 0), parse("pointer 0.25 0.5 0"))
+        assertEquals(MirrorCommands.Pointer(1f, 0f, 7), parse("pointer 1.2 -0.1 7")) // past the edge: clamped
+        assertEquals(MirrorCommands.Pointer(0.5f, 0.5f, 2), parse("pointer\t0.5  0.5 2\r"))
+        for (bad in listOf("pointer", "pointer 0.5 0.5", "pointer 0.5 0.5 8", "pointer 0.5 0.5 -1", "pointer 0.5 0.5 1.0",
+            "pointer 0.5 0.5 x", "pointer NaN 0.5 0", "pointer 0.5 3 0", "pointer 0.5 0.5 1 2")) {
+            assertIs<Bad>(parse(bad), bad)
+        }
+    }
+
+    @Test fun keyChanges() {
+        assertEquals(MirrorCommands.KeyChange(29, true), parse("keydown 29"))
+        assertEquals(MirrorCommands.KeyChange(113, false), parse("keyup 113"))
+        assertEquals(MirrorCommands.KeyChange(288, true), parse("keydown 288", maxKeyCode = 288))
+        assertIs<Bad>(parse("keydown 289", maxKeyCode = 288)) // past this phone's last key code
+        assertIs<Bad>(parse("keydown 0"))
+        assertIs<Bad>(parse("keydown -3"))
+        assertIs<Bad>(parse("keydown 1001")) // beyond any Android's
+        assertIs<Bad>(parse("keydown a"))
+        assertIs<Bad>(parse("keydown"))
+        assertIs<Bad>(parse("keyup 29 30"))
+        assertIs<Bad>(parse("keyup 29", maxKeyCode = 0)) // a nonsense ceiling counts as 1
+        assertEquals(MirrorCommands.KeyChange(1, false), parse("keyup 1", maxKeyCode = 0))
+    }
+
+    @Test fun clip() {
+        assertEquals(MirrorCommands.ClipGet, parse("clip get"))
+        assertEquals(MirrorCommands.ClipSet("hello world"), parse("clip set \"hello world\""))
+        assertEquals(MirrorCommands.ClipSet(""), parse("clip set \"\""))
+        assertEquals(MirrorCommands.ClipSet("a\nb  é😀"), parse("clip  set   \"a\\nb  \\u00e9😀\""))
+        assertEquals(MirrorCommands.ClipSet("  edges  "), parse("clip set \"  edges  \""))
+        for (bad in listOf("clip", "clip get now", "clip set", "clip set hello", "clip set \"open", "clip put \"x\"", "clip setx \"x\"")) {
+            assertIs<Bad>(parse(bad), bad)
+        }
+        val max = "😀".repeat(MirrorCommands.MAX_CLIP) // 16384 characters, 32768 UTF-16 units
+        assertEquals(MirrorCommands.ClipSet(max), parse("clip set " + MirrorCommands.encodeJsonString(max)))
+        assertIs<Bad>(parse("clip set " + MirrorCommands.encodeJsonString("a".repeat(MirrorCommands.MAX_CLIP + 1))))
+        // the longest a PC can write: every character escaped
+        val escaped = "clip set \"" + "\\u003c".repeat(MirrorCommands.MAX_CLIP) + "\""
+        assertTrue(escaped.length <= MirrorCommands.MAX_LINE)
+        assertEquals(MirrorCommands.ClipSet("<".repeat(MirrorCommands.MAX_CLIP)), parse(escaped))
+    }
+
+    @Test fun clipOutput() {
+        assertEquals("clip ok", MirrorCommands.CLIP_OK)
+        assertEquals("clip -", MirrorCommands.clipReply(null))
+        assertEquals("clip \"\"", MirrorCommands.clipReply(""))
+        assertEquals("clip \"a\\nb \\\"q\\\"\"", MirrorCommands.clipReply("a\nb \"q\""))
+        assertEquals("clip -", MirrorCommands.clipReply("a".repeat(MirrorCommands.MAX_CLIP + 1)))
+        assertTrue(MirrorCommands.clipReply("a".repeat(MirrorCommands.MAX_CLIP)).startsWith("clip \"a"))
+        // a lone surrogate is escaped, not lost; the round trip keeps it
+        assertEquals("clip \"x\\ud83dy\"", MirrorCommands.clipReply("x\uD83Dy"))
+        for (s in listOf("x\uD83Dy", "\uDE00", "ok😀", "tab\there")) {
+            assertEquals(MirrorCommands.ClipSet(s), parse("clip set " + MirrorCommands.encodeJsonString(s)))
+        }
+    }
 }

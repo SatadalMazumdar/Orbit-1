@@ -60,6 +60,9 @@ var features = []feature{
 	{id: "quick-search", shell: true},
 	{id: "extensions", paths: []string{"/api/extensions"}},
 	{id: "downloads", get: func(c config.Config) bool { return c.WatchDownloads }, set: func(c *config.Config, on bool) { c.WatchDownloads = on }},
+	// PROTOCOL 51. No paths: POST /api/sharemouse/in (another PC's mouse coming here) is gated by its own Accept switch
+	// and the screen-control permission, never by this PC's own sharing switch.
+	{id: "sharemouse", get: func(c config.Config) bool { return c.ShareMouse.On }, set: func(c *config.Config, on bool) { c.ShareMouse.On = on }},
 }
 
 var errNoShell = errors.New("not supported on this machine")
@@ -267,6 +270,8 @@ func (s *Server) setFeature(f *feature, on bool) error {
 		s.syncClipWatch()
 	case "pc-shots":
 		s.syncPCShots()
+	case "sharemouse":
+		s.shareKick()
 	}
 	return nil
 }

@@ -34,7 +34,7 @@ export const FEATURE_ICON: Record<string, string> = {
   'clip-history': 'list', screenshots: 'image', 'pc-shots': 'camera', files: 'folder', find: 'radar', island: 'app_window',
   alerts: 'battery', focus: 'timer', sync: 'swap', automation: 'list_checks', leave: 'map_pin', calendar: 'calendar', notes: 'note',
   voice: 'mic', dictation: 'type', meetings: 'users', claude: 'message', agents: 'sparkles', 'quick-search': 'search',
-  extensions: 'puzzle', downloads: 'download',
+  extensions: 'puzzle', downloads: 'download', sharemouse: 'mouse',
 };
 
 // What a feature hides on this dashboard besides its Settings rows (those name their feature in the settings index):
@@ -56,6 +56,7 @@ export const FEATURE_UI: Record<string, FeatureUI> = {
   remote: { master: 'm-remote' },
   screen: { master: 'screen-view' },
   'phone-screen': {},
+  sharemouse: {}, // its page is ShareMouse.svelte; off until turned on (the agent's default)
   clipboard: {},
   'clip-history': { master: 'clip-history' },
   screenshots: { master: 'shots' },

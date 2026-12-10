@@ -19,7 +19,7 @@
   import { KG, save } from '../../lib/prefs';
   import { host, session } from '../../lib/session.svelte';
   import { devices, loadDevices, openUrl } from '../../lib/store.svelte';
-  import { closeSheet, openDrill, reduced, setOnboarded } from '../../lib/ui.svelte';
+  import { closeSheet, openDrill, reduced, setOnboarded, ui } from '../../lib/ui.svelte';
   import {
     PAGES, PAGE_TITLE, awayRows, getSetup, homeLine, homeQuestion, mergeChecks, newPhone, pageOnePoll, pageOneRows, runFix, runTest,
     testFailures, testRow, type Check, type SetupInfo, type TestResult,
@@ -27,7 +27,8 @@
 
   let { info = null }: { info?: SetupInfo | null } = $props();
 
-  let i = $state(0), dir = $state(1);
+  // openSheet('onboarding', 'phone') starts on "Add your phone" (Shared mouse and keyboard's "Add a phone")
+  let i = $state(ui.sheetArg === 'phone' ? 1 : 0), dir = $state(1);
   let checks = $state<Check[] | null>(null), loadErr = $state(''), awayOnHere = $state<boolean | null>(null);
   let fixing = $state<Record<string, boolean>>({}), fixErr = $state<Record<string, string>>({});
   let results = $state<TestResult[] | null>(null), testing = $state(false), testErr = $state('');

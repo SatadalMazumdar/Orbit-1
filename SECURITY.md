@@ -51,6 +51,11 @@ Especially interesting:
   one;
 - remote control outside the intended scope: phone → PC control over anything other than Tailscale or your home
   network, phone → phone control, or PC → phone control other than through ADB;
+- shared mouse and keyboard (PROTOCOL 51): `POST /api/sharemouse/in` taking input from anything other than a paired
+  PC whose *screen control* permission isn't deny (and, on ask, after the person said yes) on a PC with *Let my other
+  PCs use their mouse here* on; keys or clipboard text leaving over anything but that pinned link or the phone's adb
+  link, or reaching a log; the hooks staying in after the mouse came back or after Ctrl+Alt+Esc, or keys or buttons
+  left held on a device the mouse left; this PC's mouse crossing while it is locked or on the secure desktop;
 - a local, unprivileged process abusing Orbit (named pipe, D-Bus, toast activation, loopback API, files it opens)
   to do something the user didn't ask for;
 - an extension (docs/EXTENSIONS.md) getting past its permissions or its own island cards: a request granted without

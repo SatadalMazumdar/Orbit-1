@@ -7,6 +7,18 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Added
 
+- **Shared mouse and keyboard (Windows).** Push the mouse off the side of the screen and it carries on on your
+  Android phone or another of your PCs sitting there; the keyboard and copy and paste follow it. Drag your
+  devices to where they really are in Settings → Features → Shared mouse and keyboard. **Ctrl+Alt+Esc** always
+  brings the mouse back, and it comes back by itself when the other device stops answering or this PC locks.
+  Off until you turn it on; everything is set up on the PC.
+  - On a phone it uses Phone screen's link (Wireless debugging). The Orbit app draws the pointer, so Android
+    lists “Display over other apps” for Orbit again: the PC grants it, the app never asks and uses it for
+    nothing else. The phone wakes when the mouse arrives.
+  - Another PC (Windows, Mac or Linux) takes the mouse only if its screen control permission for this PC
+    allows it (*Ask* asks the first time) and “Let my other PCs use their mouse and keyboard here” is on.
+    Mac and Linux PCs can be used this way but can't share their own mouse yet. The iPhone can't take a mouse.
+  - No keyboard or mouse hook runs while the mouse is on this PC; they run only while it is on another device.
 - **Orbit works on your home network, without Tailscale.** Say yes once when Orbit asks “Is ‘…’ your home
   network?” and your phone and your other PCs connect over your Wi-Fi: calls, notifications, clipboard, files,
   screens, notes, everything. A phone or another PC pairs with no Tailscale on either side, by QR or by typing

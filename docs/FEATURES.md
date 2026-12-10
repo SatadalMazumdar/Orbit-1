@@ -321,6 +321,32 @@ banner shows while shared. Never over Bluetooth.
   phone's, not one app's, and plays in one window at a time; up to 4 app windows per phone at once.
 - There is no phone-to-phone control, and the phone's own screen is never shared with another phone.
 
+## Shared mouse and keyboard
+
+Settings → Features → Shared mouse and keyboard, off until turned on [PC]. Move this PC's mouse off the side of its
+screen and it carries on on the phone or PC beside it; what you type goes to the device the mouse is on, and copy and
+paste follows. **Ctrl+Alt+Esc** always brings the mouse back to this PC; the page says so at the top.
+
+- Set up on the PC only: the page draws this PC's screens to scale (numbered when there are two or more) and each of
+  your other PCs and Android phones as a tile of its size on the side it's on. Drag a tile (mouse or touch) along a
+  side or to another side or screen; it always lands on a free spot (never where another screen touches that side,
+  never on another device), shows where while dragged, and is saved when dropped. Devices not placed are listed with
+  **Place** (the first free spot: right of the main screen, then left, above, below, then the other screens) and can
+  be dragged onto the drawing; a placed one has **Remove**.
+- Without a mouse: a tile takes focus, the arrow keys move it along its side (Shift: bigger steps), Delete takes it
+  off; each device's **Side** choice (Left, Right, Above, Below, and the screen when there are several) does what a
+  drag does. Screen readers hear the device, its side and its state.
+- Each device's state in words, on the drawing and in the list: ready; offline; "Set up Phone screen for this phone"
+  (the phone's Wireless debugging link to this PC, with a way to the Phone screen page); "Update Orbit on this
+  device"; "That PC will ask the first time the mouse arrives"; "That PC doesn't allow it" (with the switch to turn on
+  there). A device that isn't ready stays placed and is drawn quieter. The device the mouse is on says so.
+- Copy and paste across devices (on by default), and "Let my other PCs use their mouse and keyboard here" (on by
+  default): the PC the mouse comes to asks its person the first time.
+- A phone needs no setting and no tap: it rides on Phone screen's link (Wireless debugging, adb), and the Orbit app
+  draws the mouse pointer on it.
+- Sharing this PC's own mouse and keyboard works from Windows for now; a Mac or Linux PC can be used from a Windows
+  PC (its page shows only that switch). No iPhone.
+
 ## Island (Windows and macOS)
 
 A small always-on-top strip (Windows) or the notch area (macOS) that opens for:
@@ -615,3 +641,4 @@ SMS and calls through the dashboard, smart triggers, timers) work the same on ev
 | Home network connection | Partial | Trusted networks are matched by interface, not Wi-Fi name |
 | `tel:` links | Works | `orbit-dial.desktop` (`.deb` only) |
 | Jump List, taskbar badge, "Send to" | No | Windows only |
+| Shared mouse and keyboard | Partial | This PC can be used from a Windows PC's mouse and keyboard; sharing its own goes from Windows only for now |

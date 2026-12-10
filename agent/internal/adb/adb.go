@@ -4,7 +4,9 @@
 // or downloads adb: it is found on this PC (config "adbPath", PATH, the standard SDK folders) and run only with the
 // fixed argument lists below — version, pair, connect, disconnect, devices -l, exec-out screenrecord, shell pm path,
 // the injector's app_process, pkill of a stuck screenrecord, an app window's capture and its pkill, push of one file
-// into the phone's Download folder and the same-device check (a random hex value written to and read back from /data/local/tmp) — never a shell string here
+// into the phone's Download folder, the same-device check (a random hex value written to and read back from /data/local/tmp)
+// and, for "Shared mouse and keyboard" (PROTOCOL 51, pointer.go), the app's pointer wake broadcast, its overlay
+// appop and a forward to its pointer socket and that forward's removal — never a shell string here
 // and never an arbitrary command there.
 //
 // Orbit runs its own adb server on ServerPort, not adb's shared 5037: any other adb on this PC (Android Studio, an

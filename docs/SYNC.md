@@ -4,7 +4,7 @@ Decisions 2026-11-04 (user): media playing on **any** device shows on top of the
 snoozed (from the island and from Settings), is movable to any position on any monitor and remembers where.
 Two optional sync flags: **media sync** (start playing anywhere → everything else pauses) and **Do Not Disturb
 sync** (turn DND on/off on any device → all devices follow). Phones show other devices' media as a media-style
-notification (no overlay window: SYSTEM_ALERT_WINDOW stays removed for Play Protect / transparency).
+notification (no overlay window for this: SYSTEM_ALERT_WINDOW is used only for the shared mouse's pointer, PROTOCOL 24).
 
 ## 1. Config (PC: `GET/PUT /api/config`, published in the `config` event)
 

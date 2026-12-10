@@ -41,6 +41,8 @@ class OrbitApp : Application() {
         dev.orbit.app.timers.PhoneFocus.check(this) // a focus session past 4 h ends (restores what it changed)
         // PROTOCOL 29.5: "Send new screenshots to <PC>" (observer only while on and allowed)
         dev.orbit.app.medialink.ScreenshotWatcher.start(this)
+        // PROTOCOL 24, shared mouse: the pointer picture's socket, for a PC that shares its mouse through adb
+        dev.orbit.app.pointer.PointerListener.start(this)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             // Security v2: the shared network key is gone; agents paired with it must be paired again.
             runCatching { OrbitSettings.get(this@OrbitApp).migrateV2() }
