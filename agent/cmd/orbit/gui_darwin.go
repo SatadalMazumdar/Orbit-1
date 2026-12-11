@@ -26,8 +26,10 @@ Nothing else is changed. To remove Orbit, choose Uninstall in its settings or dr
 // somewhere else, e.g. Downloads. done = this process should exit (the installed copy was started).
 func installFlowMac(f flags) (done bool, code int) {
 	app := platform.RunningApp()
-	if app == "" || samePath(app, platform.InstalledApp()) {
-		return false, 0 // a bare binary (development), or already the installed copy
+	if app == "" || platform.Sandboxed() || samePath(app, platform.InstalledApp()) {
+		// a bare binary (development), the App Store build (macOS installs it; it never copies itself or hands
+		// over to a Developer ID copy in /Applications), or already the installed copy
+		return false, 0
 	}
 	opt := installOptions(f)
 	if !platform.IsInstalled() {
