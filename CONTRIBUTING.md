@@ -18,7 +18,7 @@ so the iPhone app can stay in Apple's App Store and TestFlight.
 | `agent/web/ui/` | The dashboard (Svelte + TypeScript, built with Vite into `agent/web/static/`, which is committed and embedded in the binary) |
 | `android/` | The Android app (Kotlin, Jetpack Compose): `app/` and the `shared/` library |
 | `ios/` | The experimental iPhone app (SwiftUI, XcodeGen) |
-| `packaging/` | Linux `.deb` / AppImage and the Microsoft Store MSIX |
+| `packaging/` | Linux `.deb` / AppImage, the Microsoft Store MSIX and the sandboxed Mac App Store / TestFlight build |
 | `docs/` | Protocol, design and user docs. [PROTOCOL.md](docs/PROTOCOL.md) is the wire protocol every client follows |
 
 ## Building

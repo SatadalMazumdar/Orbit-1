@@ -71,6 +71,14 @@ func RunningApp() string {
 	return exe[:i+len(".app")]
 }
 
+// Sandboxed reports whether this copy runs in the App Sandbox: the Mac App Store / TestFlight build
+// (packaging/mac/store), which macOS installs and updates itself. A sandboxed process gets its container as its
+// home folder (~/Library/Containers/<bundle id>/Data). APP_SANDBOX_CONTAINER_ID is checked too, but macOS sets
+// it after the process has started, where Go's copy of the environment doesn't see it.
+func Sandboxed() bool {
+	return os.Getenv("APP_SANDBOX_CONTAINER_ID") != "" || strings.Contains(home(), "/Library/Containers/")
+}
+
 // Install copies the running Orbit.app into InstallDir (the old copy is kept as Orbit.previous.app in the data
 // folder for a rollback) and sets Open at Login. The firewall and tel: options need nothing on macOS: the app
 // firewall asks by itself when it is on, and Orbit.app declares tel: in its Info.plist.

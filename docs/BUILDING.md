@@ -71,6 +71,34 @@ Apple account.
    Without `ORBIT_NOTARY_PROFILE` the app is signed but not notarized. `ORBIT_MAC_IDENTITY` picks a certificate when
    you have more than one. Details: `agent/mac/sign.sh --help`.
 
+### Mac: App Store / TestFlight, the sandboxed build (on a Mac)
+
+The Mac App Store and TestFlight only take sandboxed apps, so this is a separate variant of `Orbit.app`
+(`packaging/mac/store/`): built with `-tags store`, run in the App Sandbox, with your own bundle id. Xcode signs,
+packages and uploads it with the account it is signed in to (*Xcode → Settings → Accounts*); it makes the App Store
+certificates and the provisioning profile itself.
+
+```sh
+export ORBIT_MAC_STORE_BUNDLE_ID=com.yourname.orbit                # a bundle id registered to your team
+packaging/mac/store/build.sh app                                   # dist/Orbit-mac-store/Orbit.app, ad hoc: try it on this Mac
+ORBIT_MAC_TEAM_ID=TEAMID1234 packaging/mac/store/build.sh pkg      # dist/Orbit-mac-store.pkg, nothing is uploaded
+ORBIT_MAC_TEAM_ID=TEAMID1234 packaging/mac/store/build.sh upload   # App Store Connect → TestFlight (macOS)
+```
+
+The build number comes from the version (5.0.1 → 50001; `ORBIT_MAC_STORE_BUILD` overrides it): App Store Connect
+takes each one once. All options: `packaging/mac/store/build.sh --help`.
+
+It does less than the Developer ID build, and little of it is tried yet. Known: the sandbox keeps it from starting
+the `tailscale` program, so it finds devices on the home network only, and the control socket's path is too long
+inside the container, so a second launch can't reach the running copy. Not tried: voice commands (the downloaded
+speech runtime needs library validation off, which this build leaves on), *Open at Login* (a LaunchAgent, which the
+sandbox doesn't allow), screen control and media control. Don't run it next to the Developer ID build: both serve
+port 17800.
+
+The App Store permission in [LICENSE-APPSTORE.md](../LICENSE-APPSTORE.md) covers the iPhone app only. Use this
+build yourself and inside your organisation (TestFlight's internal testers); giving it to outside testers or
+publishing it needs the copyright holders' permission, and its own name and logo ([TRADEMARK.md](../TRADEMARK.md)).
+
 ### iPhone: your team (on a Mac)
 
 ```sh
