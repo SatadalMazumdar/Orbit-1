@@ -38,6 +38,9 @@ import (
 //   - That copy serves \\.\pipe\orbit-screen-admin-<session>: owned by SYSTEM, open only to SYSTEM and the signed-in
 //     user, and it only talks to that user's Orbit.exe from the path recorded at setup. The normal Orbit checks the
 //     pipe is owned by SYSTEM (or Administrators) before it sends anything.
+//   - Every connection must then prove the admin password (screenhelper/password.go) before the helper captures or
+//     injects anything: the Orbit.exe path is a file the user's own programs can replace, so it is only a second
+//     check. The password is asked by the same elevated setup step (screenadmin_password_windows.go).
 
 const (
 	screenAdminTask = `Orbit screen helper`
@@ -107,8 +110,8 @@ func forgetScreenAdmin() {
 	screenAdminCache.Unlock()
 }
 
-// InstallScreenAdmin sets the helper up through Windows' UAC prompt on this PC and waits for it (the prompt has
-// no time limit of its own: callers cap their wait).
+// InstallScreenAdmin sets the helper up through Windows' UAC prompt on this PC, then the elevated step asks for the
+// admin password, and waits for it (the prompt has no time limit of its own: callers cap their wait).
 func InstallScreenAdmin() error {
 	defer forgetScreenAdmin()
 	exe, err := os.Executable()
@@ -122,7 +125,8 @@ func InstallScreenAdmin() error {
 	if err != nil {
 		return err
 	}
-	err = runElevated(exe, fmt.Sprintf(`screen-admin install --user %s --client "%s"`, sid, exe), time.Minute)
+	// The setup asks for the admin password in its own elevated window: time to type it twice.
+	err = runElevated(exe, fmt.Sprintf(`screen-admin install --user %s --client "%s"`, sid, exe), passwordWait)
 	if errors.Is(err, errUACDeclined) {
 		return ErrScreenAdminDeclined
 	}
@@ -380,7 +384,8 @@ func deleteAtReboot(path string) {
 	}
 }
 
-// ScreenAdminRemoveTask (elevated) ends and deletes the task and removes the protected copy.
+// ScreenAdminRemoveTask (elevated) ends and deletes the task and removes the protected copy, with the admin
+// password's folder and marker in it.
 func ScreenAdminRemoveTask() error {
 	if !elevated() {
 		return errors.New("needs to run elevated")
@@ -642,6 +647,8 @@ func (l *adminListener) checkClient(h windows.Handle) error {
 	}
 	return nil
 }
+
+func (l *adminListener) User() string { return l.user.String() }
 
 func (l *adminListener) Close() error {
 	l.mu.Lock()

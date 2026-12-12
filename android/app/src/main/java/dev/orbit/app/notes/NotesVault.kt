@@ -438,6 +438,20 @@ class NotesVault private constructor(private val app: Context) {
 
     fun requestSync(preferred: String? = null) { scope.launch { sync(preferred) } }
 
+    private var pcChange: Job? = null
+
+    /**
+     * A paired PC said its vault changed (its live events, while Orbit is visible): sync from it, once a burst of
+     * changes settles. Only once Notes is in use on this phone.
+     */
+    fun onPcChanged(pcId: String) {
+        if (!used || !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.NOTES)) return
+        synchronized(this) {
+            pcChange?.cancel()
+            pcChange = scope.launch { delay(PC_CHANGE_SETTLE_MS); sync(pcId) }
+        }
+    }
+
     /** The 15-minute background refresh: only once Notes is in use on this phone. */
     suspend fun background() {
         if (!used || !dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.NOTES)) return // Features: Orbit Notes off syncs nothing
@@ -838,6 +852,8 @@ class NotesVault private constructor(private val app: Context) {
     companion object {
         private const val TIMEOUT = 8000
         private const val QUICK_TIMEOUT = 4000
+        /** A PC's "vault changed" waits this long for more before the copy syncs. */
+        private const val PC_CHANGE_SETTLE_MS = 600L
         private const val PARALLEL = 4
         private const val RECENT = 40
         /** A note's start that [heads] reads: its properties fit (a meeting's summary is at most 1000 characters). */

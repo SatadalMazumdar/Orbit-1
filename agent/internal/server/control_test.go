@@ -989,3 +989,19 @@ func TestAppMirrorRefused(t *testing.T) {
 		t.Fatalf("off: %d %s", w.Code, w.Body)
 	}
 }
+
+// Unpairing a phone ends its open control stream at once, like its events and screen streams (perimeter-auth 2).
+func TestControlStreamEndsOnUnpair(t *testing.T) {
+	e := newEnv(t, nil)
+	ip, tok := e.phoneAuth(t, "ph1")
+	p := openPhone(t, phoneSrv(t, e, ip), tok, true)
+	e.cfg.Update(func(c *config.Config) error {
+		c.Devices = slices.DeleteFunc(c.Devices, func(d config.Device) bool { return d.ID == "ph1" })
+		return nil
+	})
+	select {
+	case <-p.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the stream of an unpaired phone stayed open")
+	}
+}

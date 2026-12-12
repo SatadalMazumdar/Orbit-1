@@ -27,31 +27,87 @@ const agentInbox = "inbox"
 // until is zero; otherwise it is the agents' quiet time and until is when that ends. why says it in a few words
 // for the agent. now is this PC's local time (s.opt.Now()): the hours are wall-clock times.
 func (s *Server) agentHush(agentName, extName string, now time.Time) (hushed bool, why string, until time.Time) {
+	hushed, why, _, until = s.agentHushWhy(agentName, extName, now)
+	return hushed, why, until
+}
+
+// Why agentHushWhy keeps an agent quiet: the reason an agent is told (okQuiet "reason").
+const (
+	hushOff    = "off"    // Orbit is off until the user turns it on
+	hushMuted  = "muted"  // the agent (or its machine) is muted
+	hushGaming = "gaming" // gaming mode, switched on until a time
+	hushGame   = "game"   // a full-screen game is running (gaming mode's auto switch)
+	hushPaused = "paused" // the user paused agents until a time
+	hushQuiet  = "quiet"  // quiet hours
+)
+
+// agentHushWhy is agentHush with the reason as one of the hush* words ("" when not hushed). An agent machine on
+// which a muted agent name was seen is muted as a whole: the name is the agent's own words, the machine is what
+// Orbit knows, so a muted agent there can't get through under a new name. This PC's own connection is shared by
+// every agent on it and isn't muted that way (a hook session keeps its first name instead, agenthook.go).
+func (s *Server) agentHushWhy(agentName, extName string, now time.Time) (hushed bool, why, reason string, until time.Time) {
 	c := s.cfg.Get()
 	if c.Privacy.Off { // Orbit off until turned on (PROTOCOL 48.2): kept in the inbox, nothing shows anywhere
-		return true, "Orbit is off on " + nonEmpty(c.Name, "the user's PC") + " until the user turns it on", time.Time{}
+		return true, "Orbit is off on " + nonEmpty(c.Name, "the user's PC") + " until the user turns it on", hushOff, time.Time{}
 	}
 	p := c.Agents
 	for _, n := range []string{agentName, extName} {
 		if p.IsMuted(n) {
-			return true, n + " is muted in Orbit", time.Time{}
+			return true, n + " is muted in Orbit", hushMuted, time.Time{}
 		}
 	}
+	if n := s.agentSeen(agentName, extName, p); n != "" {
+		return true, n + " on " + extName + " is muted in Orbit", hushMuted, time.Time{}
+	}
 	if p.Gaming.On(now) {
-		return true, "Gaming mode until " + untilText(*p.Gaming.Until, now), *p.Gaming.Until
+		return true, "Gaming mode until " + untilText(*p.Gaming.Until, now), hushGaming, *p.Gaming.Until
 	}
 	if p.Gaming.Auto && s.opt.GameRunning != nil && s.opt.GameRunning() {
-		return true, "The user is playing a game (gaming mode)", now.Add(gameRecheck) // looked at again then
+		return true, "The user is playing a game (gaming mode)", hushGame, now.Add(gameRecheck) // looked at again then
 	}
 	if !p.Quiet.Active(now) {
-		return false, "", time.Time{}
+		return false, "", "", time.Time{}
 	}
 	until = p.Quiet.Ends(now)
-	what := "Quiet hours"
+	what, reason := "Quiet hours", hushQuiet
 	if p.Quiet.Paused(now) && until.Equal(*p.Quiet.Until) {
-		what = "Agents are paused"
+		what, reason = "Agents are paused", hushPaused
 	}
-	return true, what + " until " + untilText(until, now), until
+	return true, what + " until " + untilText(until, now), reason, until
+}
+
+// agentSeenMax bounds the names remembered for one agent machine.
+const agentSeenMax = 20
+
+// agentSeen remembers that agentName came through the agent machine called extName, and returns a muted agent
+// name seen on that machine ("" for none, and always for this PC's own connection or an unknown caller).
+func (s *Server) agentSeen(agentName, extName string, p config.AgentPrefs) string {
+	if extName == "" || extName == linkName || agentName == "" {
+		return ""
+	}
+	if !slices.ContainsFunc(s.cfg.Get().RemoteAgents, func(a config.RemoteAgent) bool { return a.Name == extName }) {
+		return ""
+	}
+	l := &s.amsg.live
+	l.seenMu.Lock()
+	defer l.seenMu.Unlock()
+	if l.seen == nil {
+		l.seen = map[string][]string{}
+	}
+	names := l.seen[extName]
+	if !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, agentName) }) {
+		names = append(names, agentName)
+		if len(names) > agentSeenMax {
+			names = names[len(names)-agentSeenMax:]
+		}
+		l.seen[extName] = names
+	}
+	for _, n := range names {
+		if p.IsMuted(n) {
+			return n
+		}
+	}
+	return ""
 }
 
 // gameRecheck: how often a quiet time from a running game is looked at again.
@@ -91,8 +147,9 @@ func untilText(until, now time.Time) string {
 }
 
 // okQuiet answers an agent's notify or island call: {"ok":true}, with "quiet" when nothing was shown and
-// "until" when that quiet time has an end; "off" while Orbit is off until turned on (PROTOCOL 48.2); "dnd" when
-// Do Not Disturb kept it from popping up on this PC (it is in Orbit's Notifications).
+// "until" when that quiet time has an end, and "reason" for it: "quiet", "paused", "gaming" or "game"
+// (agentHushWhy); "off" while Orbit is off until turned on (PROTOCOL 48.2); "dnd" when Do Not Disturb kept it from
+// popping up on this PC (it is in Orbit's Notifications).
 func (s *Server) okQuiet(w http.ResponseWriter, hushed bool, until time.Time, dnd ...bool) {
 	out := map[string]any{"ok": true}
 	if len(dnd) > 0 && dnd[0] && !hushed {
@@ -102,12 +159,25 @@ func (s *Server) okQuiet(w http.ResponseWriter, hushed bool, until time.Time, dn
 		out["quiet"] = true
 		if !until.IsZero() {
 			out["until"] = until.UTC()
+			if reason := s.quietReason(); reason != "" {
+				out["reason"] = reason
+			}
 		}
 		if s.isOff() {
 			out["off"] = true
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// quietReason is why agents are kept quiet right now, for an answer with "until": "quiet", "paused", "gaming" or
+// "game" ("" when they aren't, or for a reason without an end).
+func (s *Server) quietReason() string {
+	switch _, _, reason, _ := s.agentHushWhy("", "", s.opt.Now()); reason {
+	case hushQuiet, hushPaused, hushGaming, hushGame:
+		return reason
+	}
+	return ""
 }
 
 // agentKeptQuiet remembers a message hushed by the quiet time and arms the one timer for its end.

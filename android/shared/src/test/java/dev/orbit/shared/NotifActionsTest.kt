@@ -93,10 +93,12 @@ class NotifActionsTest {
 
     @Test
     fun decidesLikeSmsSend() {
-        assertEquals(Decision.ALLOW, NotifActions.decide(pairedPc = true, localOrigin = true, relayed = false))
-        assertEquals(Decision.ASK, NotifActions.decide(pairedPc = true, localOrigin = false, relayed = false))
-        assertEquals(Decision.DENY, NotifActions.decide(pairedPc = true, localOrigin = true, relayed = true))
-        assertEquals(Decision.DENY, NotifActions.decide(pairedPc = false, localOrigin = true, relayed = false))
+        assertEquals(Decision.ALLOW, NotifActions.decide(pairedPc = true, granted = true, relayed = false, from = "desk", deliveredBy = "desk"))
+        assertEquals(Decision.ASK, NotifActions.decide(pairedPc = true, granted = false, relayed = false, from = "desk", deliveredBy = "desk"))
+        // in the granted PC's name, out of another PC's inbox: asks
+        assertEquals(Decision.ASK, NotifActions.decide(pairedPc = true, granted = true, relayed = false, from = "desk", deliveredBy = "laptop"))
+        assertEquals(Decision.DENY, NotifActions.decide(pairedPc = true, granted = true, relayed = true, from = "desk", deliveredBy = "desk"))
+        assertEquals(Decision.DENY, NotifActions.decide(pairedPc = false, granted = true, relayed = false, from = "desk", deliveredBy = "desk"))
     }
 
     @Test

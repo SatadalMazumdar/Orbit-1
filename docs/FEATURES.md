@@ -453,7 +453,9 @@ Details: [NOTES.md](NOTES.md).
   Without speech on that PC, the phone's on-device recognizer does it (Android 12+) [Android]
 - `orbit hook`: Claude Code hooks without MCP. A short status when Claude finishes or needs you (island at the PC,
   phone when away), and tool permission prompts as Allow / Deny / Terminal on the island or a question on your phone;
-  no answer in time = Claude asks in its terminal (Orbit never allows by itself). `orbit hook install claude
+  no answer in time = Claude asks in its terminal (Orbit never allows by itself). Answering a tool prompt from
+  another device needs its "Approve what AI agents ask to run" permission (phones allow, PCs ask first by default).
+  `orbit hook install claude
   [--write]` adds the hooks to `~/.claude/settings.json` (backup first, other hooks kept); `orbit hook install codex
   --notify` prints Codex's older `notify` line [PC]
 - More agents through their own hooks: `orbit hook install codex|gemini|cursor|copilot|opencode [--write]` (and

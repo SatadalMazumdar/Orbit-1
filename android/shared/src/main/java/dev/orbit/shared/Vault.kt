@@ -210,7 +210,7 @@ sealed interface MdBlock {
 object Markdown {
     /** The body of a note without its front matter (properties are shown on their own). */
     fun body(content: String): String {
-        val c = content.removePrefix("﻿")
+        val c = content.removePrefix("\uFEFF")
         if (!c.startsWith("---\n") && !c.startsWith("---\r\n")) return content
         val lines = c.lines()
         for (i in 1 until lines.size) {
@@ -415,7 +415,20 @@ object Markdown {
                     while (close >= 0 && open < s.length && s[open] == ' ') open++
                     val angle = close >= 0 && open < s.length && s[open] == '<'
                     val gt = if (angle) s.indexOf('>', open + 1) else -1
-                    val end = if (close < 0) -1 else s.indexOf(')', if (gt > 0) gt + 1 else close + 2)
+                    // the ")" that closes the link: parentheses inside it pair up (`(javascript:alert(3))`, `Foo_(bar)`)
+                    val end = when {
+                        close < 0 -> -1
+                        gt > 0 -> s.indexOf(')', gt + 1)
+                        else -> {
+                            var depth = 0
+                            var k = close + 2
+                            while (k < s.length && s[k] != '\n' && !(s[k] == ')' && depth == 0)) {
+                                if (s[k] == '(') depth++ else if (s[k] == ')') depth--
+                                k++
+                            }
+                            if (k < s.length && s[k] == ')') k else -1
+                        }
+                    }
                     if (close >= 0 && end > close && '\n' !in s.substring(i, end)) {
                         val text = s.substring(textStart, close)
                         val href = if (gt > 0) s.substring(open + 1, gt).trim()

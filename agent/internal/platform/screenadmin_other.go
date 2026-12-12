@@ -29,3 +29,15 @@ func ScreenAdminListen(client string) (ScreenAdminListener, error) {
 	return nil, ErrScreenAdminUnsupported
 }
 func ScreenAdminLog() func() { return func() {} }
+
+func ScreenAdminHasPassword() bool  { return false }
+func SetScreenAdminPassword() error { return ErrScreenAdminUnsupported }
+func ScreenAdminPasswordDir() (string, error) {
+	return "", ErrScreenAdminUnsupported
+}
+func ScreenAdminPrepPasswordDir() (string, error) { return "", ErrScreenAdminUnsupported }
+func ScreenAdminSecureFiles(dir string) error     { return ErrScreenAdminUnsupported }
+func ScreenAdminMarkPassword() error              { return ErrScreenAdminUnsupported }
+func ScreenAdminAskPassword(check func(string) string) (string, error) {
+	return "", ErrScreenAdminUnsupported
+}

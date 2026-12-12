@@ -59,7 +59,21 @@ func init() {
 		s.mux.Handle("GET /api/control/stream", s.dev("", s.controlStream))
 		s.mux.Handle("POST /api/control/reply", s.dev("", s.controlReply))
 		s.mux.Handle("POST /api/control/screen", s.dev("", s.controlScreen))
+		s.cfg.Watch(s.controlConfig)
 	})
+}
+
+// controlConfig ends the control stream of a phone that was unpaired or re-paired (its old token is void), like the
+// events, screen and phone-link streams.
+func (s *Server) controlConfig(old, new config.Config) {
+	for _, od := range old.Devices {
+		if nd, ok := new.Device(od.ID); !ok || nd.TokenHash != od.TokenHash {
+			if c := s.ctrl().conn(od.ID); c != nil {
+				s.ctrl().endPhone(od.ID)
+				logf("control: %s's stream ended (unpaired)", od.Name)
+			}
+		}
+	}
 }
 
 // ---- the hub: one stream per phone ---------------------------------------------------------------------------

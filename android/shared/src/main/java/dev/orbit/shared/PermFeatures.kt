@@ -144,8 +144,11 @@ object PermFeatures {
 
     // ---- the Permissions page ----
 
-    /** One permission on the page, with its state and button (PermPlan). */
-    data class Row(val id: String, val state: PermPlan.State, val action: PermPlan.Action)
+    /**
+     * One permission on the page, with its state and button (PermPlan). [usedBy]: the shown features that use it,
+     * when more than one does (it is listed once, under the first of them).
+     */
+    data class Row(val id: String, val state: PermPlan.State, val action: PermPlan.Action, val usedBy: List<String> = emptyList())
 
     /** A feature that is on (or Basics) and what it needs. */
     data class Group(val owner: Owner, val rows: List<Row>)
@@ -163,7 +166,8 @@ object PermFeatures {
      * The Permissions page: Basics, then a group for each feature that is on ([on]: owner ids) and uses something this
      * phone has ([items]: the rows of this Android version with their states), then the features that are off. A row
      * opened from elsewhere ([focus]) is shown with its button even when its feature is off: the user was sent there
-     * to allow it.
+     * to allow it. A row several shown features use is listed once, under the first, naming them all; a feature left
+     * with nothing of its own isn't a group.
      */
     fun page(items: List<PermPlan.Item>, on: Set<String>, focus: String? = null): Page {
         val byId = items.associateBy { it.id }
@@ -172,14 +176,18 @@ object PermFeatures {
         val forFocus = focus?.takeIf { it in byId && ownersOf(it).none { o -> o.id in shown } }?.let { ownersOf(it).firstOrNull()?.id }
         val groups = mutableListOf<Group>()
         val off = mutableListOf<Off>()
+        val listed = HashSet<String>()
+        val showing = OWNERS.filter { it.id in shown || it.id == forFocus }
         for (o in OWNERS) {
             val here = o.rows.filter { it in byId }
             if (here.isEmpty()) continue
-            if (o.id in shown || o.id == forFocus) {
-                groups += Group(o, here.map { id ->
+            if (o in showing) {
+                val rows = here.filter { listed.add(it) }.map { id ->
                     val item = byId.getValue(id)
-                    Row(id, PermPlan.state(item), PermPlan.action(item, items))
-                })
+                    val users = showing.filter { id in it.rows }.map { it.name }
+                    Row(id, PermPlan.state(item), PermPlan.action(item, items), if (users.size > 1) users else emptyList())
+                }
+                if (rows.isNotEmpty()) groups += Group(o, rows)
             } else off += Off(o, here)
         }
         return Page(groups, off)

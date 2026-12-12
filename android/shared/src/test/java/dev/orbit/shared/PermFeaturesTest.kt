@@ -110,6 +110,15 @@ class PermFeaturesTest {
         assertEquals(listOf("notifications", "battery"), page.groups[0].rows.map { it.id })
     }
 
+    /** End to end test 5.1.1: Location was listed twice (Wi-Fi name, Share location) with the same text. */
+    @Test fun aRowSeveralFeaturesUseIsListedOnce() {
+        val page = PermFeatures.page(items(), on = setOf(PermFeatures.WIFI_NAME, PermFeatures.SHARE_LOCATION))
+        assertEquals(1, page.groups.flatMap { it.rows }.count { it.id == "location" })
+        assertEquals(listOf(BASICS, PermFeatures.WIFI_NAME), page.groups.map { it.owner.id })
+        assertEquals(listOf("Wi-Fi name", "Share location with my phones"), page.groups[1].rows.single().usedBy)
+        assertTrue(page.groups[0].rows.all { it.usedBy.isEmpty() })
+    }
+
     @Test fun aRowOpenedFromElsewhereIsShownWithItsButton() {
         // "Control from your PC" opened from its notification while its feature is off: shown, with its button
         val page = PermFeatures.page(items(), on = emptySet(), focus = "control")

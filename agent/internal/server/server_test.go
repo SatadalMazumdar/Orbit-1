@@ -1051,3 +1051,24 @@ func find(devs []model.Device, id string) (model.Device, bool) {
 	}
 	return model.Device{}, false
 }
+
+// DNS rebinding over Tailscale: a page that points its own domain at this PC's Tailscale address sends that domain
+// as Host, and GET /api/ping refuses it; an IP address or this PC's MagicDNS name (whole or short) is answered.
+func TestPingTailnetHost(t *testing.T) {
+	e := newEnv(t, func(_ *Options, ro *registry.Options) {
+		ro.Tailscale = func(context.Context) (*tailscale.Status, error) { return setupStatus("Running"), nil }
+	})
+	e.srv.reg.DiscoverNow(context.Background())
+	for host, want := range map[string]int{
+		"100.64.0.1:47800": 200, "[fd7a:115c:a1e0::1]:47800": 200, "desk.example.ts.net:47800": 200, "DESK.example.ts.net.": 200,
+		"desk:47800": 200, "attacker.example:47800": 403, "desk.attacker.example": 403, "": 403,
+	} {
+		r := httptest.NewRequest("GET", "/api/ping", nil)
+		r.Host, r.RemoteAddr = host, tsPeer
+		w := httptest.NewRecorder()
+		e.srv.Handler().ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("Host %q: %d %s, want %d", host, w.Code, w.Body, want)
+		}
+	}
+}

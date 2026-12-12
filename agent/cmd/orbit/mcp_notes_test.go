@@ -89,10 +89,10 @@ func TestMCPNotes(t *testing.T) {
 		callLine(4, "notes_write", `{"path":"Log","content":"- one","mode":"append"}`),
 		callLine(5, "notes_write", `{"path":"pic.png","content":"x"}`),
 	)
-	if text, isErr := toolText(t, got["1"]); isErr || !strings.Contains(text, "Inbox/Idea.md") || !strings.Contains(text, "rocket idea") {
+	if text, isErr := toolText(t, got["1"]); isErr || !strings.HasPrefix(text, notesUntrusted+"\n") || !strings.Contains(text, "Inbox/Idea.md") || !strings.Contains(text, "rocket idea") {
 		t.Errorf("search: %q", text)
 	}
-	if text, isErr := toolText(t, got["2"]); isErr || !strings.Contains(text, "----- content -----\nrocket idea") || !strings.Contains(text, "Other (no such note yet)") ||
+	if text, isErr := toolText(t, got["2"]); isErr || !strings.HasPrefix(text, notesUntrusted+"\n") || !strings.Contains(text, "----- content -----\nrocket idea") || !strings.Contains(text, "Other (no such note yet)") ||
 		!strings.Contains(text, "linked from: Home.md") {
 		t.Errorf("read: %q", text)
 	}
@@ -124,7 +124,7 @@ func TestMCPFiles(t *testing.T) {
 	b, _ = json.Marshal(map[string]any{"path": "Files/report.pdf", "local_path": out})
 	b2, _ := json.Marshal(map[string]any{"path": "Files/report.pdf", "local_path": "relative/x"})
 	got = session(t, o, initLine, callLine(2, "files_get", string(b)), callLine(3, "files_get", string(b2)))
-	if text, isErr := toolText(t, got["2"]); isErr {
+	if text, isErr := toolText(t, got["2"]); isErr || !strings.HasSuffix(text, "\n"+untrustedFile) {
 		t.Fatalf("get: %q", text)
 	}
 	if c, _ := os.ReadFile(filepath.Join(out, "report.pdf")); string(c) != "%PDF-1" {
@@ -153,6 +153,79 @@ func TestMCPFilesGetDestinations(t *testing.T) {
 	}
 	if !hiddenPath("/home/u/.gnupg/key") || hiddenPath("/home/u/Docs/a.txt") {
 		t.Error("hiddenPath")
+	}
+}
+
+// files_get never writes a file that runs later: nothing in a PowerShell folder, no auto-run names, only documents
+// in Documents, and a name that runs on a double-click gets ".download" (ai-agents 5, files-vault 2).
+func TestMCPFilesGetTarget(t *testing.T) {
+	home, _ := os.UserHomeDir()
+	wd, _ := os.Getwd()
+	docs, dl := filepath.Join(home, "Documents"), filepath.Join(home, "Downloads")
+	for _, p := range []string{
+		filepath.Join(docs, "WindowsPowerShell", "Microsoft.PowerShell_profile.ps1"),
+		filepath.Join(docs, "PowerShell", "Microsoft.PowerShell_profile.ps1"),
+		filepath.Join(docs, "WindowsPowerShell", "notes.txt"),
+		filepath.Join(docs, "Microsoft.VSCode_profile.ps1"),
+		filepath.Join(docs, "run.bat"),
+		filepath.Join(docs, "tool.exe"),
+		filepath.Join(docs, "archive.zip"),
+		filepath.Join(wd, "conftest.py"),
+		filepath.Join(wd, "sub", "sitecustomize.py"),
+		filepath.Join(wd, "Directory.Build.props"),
+		filepath.Join(dl, "desktop.ini"),
+		filepath.Join(wd, ".envrc"),
+		filepath.Join(home, ".bashrc"),
+		// Windows strips a trailing dot or space on create; "~" can be an 8.3 short name (WINDOW~1 = WindowsPowerShell)
+		filepath.Join(wd, "conftest.py."),
+		filepath.Join(wd, "conftest.py "),
+		filepath.Join(wd, "sub.", "a.txt"),
+		filepath.Join(docs, "WINDOW~1", "profile.txt"),
+		filepath.Join(dl, "a~b.zip"),
+	} {
+		if got, err := getTarget(p); err == nil {
+			t.Errorf("allowed %s as %s", p, got)
+		}
+	}
+	for p, want := range map[string]string{
+		filepath.Join(docs, "report.pdf"):  filepath.Join(docs, "report.pdf"),
+		filepath.Join(dl, "a.zip"):         filepath.Join(dl, "a.zip"),
+		filepath.Join(dl, "setup.exe"):     filepath.Join(dl, "setup.exe.download"),
+		filepath.Join(dl, "p.PS1"):         filepath.Join(dl, "p.PS1.download"),
+		filepath.Join(dl, "m.psm1"):        filepath.Join(dl, "m.psm1.download"),
+		filepath.Join(dl, "x.lnk"):         filepath.Join(dl, "x.lnk.download"),
+		filepath.Join(wd, "tool.py"):       filepath.Join(wd, "tool.py.download"),
+		filepath.Join(wd, "Makefile"):      filepath.Join(wd, "Makefile"),
+		filepath.Join(os.TempDir(), "a.c"): filepath.Join(os.TempDir(), "a.c"),
+	} {
+		if got, err := getTarget(p); err != nil || got != want {
+			t.Errorf("%s: got %q %v, want %q", p, got, err, want)
+		}
+	}
+}
+
+// files_put refuses the kernel's folders on Linux: a process's files there hold the agent's tokens (ai-agents 6).
+func TestMCPFilesPutRefusesProc(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	f, o := newFakeOrbit(t)
+	f.tokens["orbx_ok"] = true
+	saveToken(t, o, "orbx_ok")
+	for i, p := range []string{"/proc/self/" + "environ", "/proc/1/cmdline", "/sys/kernel/hostname", "/dev/null"} {
+		b, _ := json.Marshal(map[string]any{"local_path": p})
+		id := strconv.Itoa(i + 1)
+		if text, isErr := toolText(t, session(t, o, initLine, callLine(i+1, "files_put", string(b)))[id]); !isErr {
+			t.Errorf("%s: shared: %q", p, text)
+		}
+		b, _ = json.Marshal(map[string]any{"local_path": filepath.Dir(p)})
+		id = strconv.Itoa(i + 11)
+		if text, isErr := toolText(t, session(t, o, initLine, callLine(i+11, "notes_import", string(b)))[id]); !isErr {
+			t.Errorf("%s: imported: %q", filepath.Dir(p), text)
+		}
+	}
+	if len(f.vault) != 0 {
+		t.Fatalf("something reached the vault: %v", f.vault)
 	}
 }
 

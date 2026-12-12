@@ -246,7 +246,13 @@ object AgentCallCenter {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(if (alert.quiet) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_MAX)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            // Private: Android's "sensitive content on the lock screen" setting decides; hidden, it names only the agent.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(Notifier.builder(app, if (alert.channel == CallChannel.Priority) priorityChannel(app) else CH_CALL)
+                .setContentTitle(AgentCalls.lockScreenText(call))
+                .setContentText(AgentCalls.label(call))
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .build())
             .setOngoing(true)
             .setAutoCancel(false)
             .setWhen(a.since.toEpochMilli())
@@ -255,8 +261,9 @@ object AgentCallCenter {
             .addAction(R.drawable.ic_send, "Answer", screen)
         // Mute while it makes a sound: the ringing stops on this phone, the question stays open (like a volume key).
         if (ringing && !alert.quiet) b.addAction(R.drawable.ic_bell_off, "Mute", Notifier.broadcast(app, ActionReceiver.AGENT_CALL_SILENCE))
-        b.addAction(R.drawable.ic_close, "Dismiss", Notifier.broadcast(app, ActionReceiver.AGENT_CALL_DISMISS,
-            mapOf(ActionReceiver.EXTRA_FROM to call.pc, ActionReceiver.EXTRA_ID to call.id)))
+        // Dismiss only once unlocked (Android 12+ asks; older ones open the call screen instead, ActionReceiver).
+        b.addAction(NotificationCompat.Action.Builder(R.drawable.ic_close, "Dismiss", Notifier.broadcast(app, ActionReceiver.AGENT_CALL_DISMISS,
+            mapOf(ActionReceiver.EXTRA_FROM to call.pc, ActionReceiver.EXTRA_ID to call.id))).setAuthenticationRequired(true).build())
         if (ringing) {
             // The ring ends at RING_SECONDS by Android's own hand: this timeout holds even while Orbit's process is frozen
             // or gone (the insistent sound and vibration end with the notification). The delete intent tells Orbit, which
@@ -288,6 +295,11 @@ object AgentCallCenter {
             .setContentText(call.title)
             .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(call.title, call.reason).filter { it.isNotBlank() }.joinToString("\n")))
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(Notifier.builder(app, if (call.breaksThrough) priorityChannel(app) else Notifier.CH_ALERTS)
+                .setContentTitle("${AgentCalls.missedTitle(call)} from ${call.agent.ifBlank { "an agent" }}")
+                .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+                .build())
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setSilent(true)
             .setOnlyAlertOnce(true)
@@ -313,7 +325,7 @@ object AgentCallCenter {
                         .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
                     enableVibration(true)
                     vibrationPattern = TAPS
-                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    // No lock-screen override: the notification is private, and Android's own setting decides.
                 },
             )
             if (nm.getNotificationChannel(CH_CALL_OLD) != null) nm.deleteNotificationChannel(CH_CALL_OLD)
@@ -321,7 +333,6 @@ object AgentCallCenter {
                 description = "Emergencies only. Rings at alarm volume, also on Silent and in Do Not Disturb."
                 setSound(null, null) // Orbit plays the alarm itself
                 enableVibration(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 if (bypass) setBypassDnd(true)
             }
             if (dndAccess(app)) {

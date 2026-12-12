@@ -72,6 +72,7 @@ type AgentMsg struct {
 	Read       bool      `json:"read"`
 	Quiet      bool      `json:"quiet,omitempty"`    // it came in quiet time or from a muted agent: inbox only, shown nowhere
 	Until      time.Time `json:"until,omitzero"`     // quiet: when that quiet time ends (none for a muted agent)
+	Reason     string    `json:"reason,omitempty"`   // quiet: why (quiet, paused, gaming, game), so the agent hears the true reason
 	Off        bool      `json:"off,omitempty"`      // quiet because Orbit is off until turned on (PROTOCOL 48.2)
 	QuietCall  time.Time `json:"quietCall,omitzero"` // a call the quiet time refused
 	Session    string    `json:"session,omitempty"`  // a permission request: the agent session it came from (agenthook.go)
@@ -273,6 +274,9 @@ func (s *Server) linkAgentPost(w http.ResponseWriter, r *http.Request) {
 	m.Ext, m.News = caller.ext, in.News
 	hushed, _, until := s.agentHush(m.Agent, caller.name, s.opt.Now())
 	m.Quiet, m.Until, m.Off = hushed, until.UTC(), hushed && s.isOff()
+	if hushed && !until.IsZero() {
+		m.Reason = s.quietReason()
+	}
 	priority := s.agentPriority(in.Priority) && !in.News // news is never a priority call
 	if m.Kind == "report" && (in.Save == nil || *in.Save) {
 		m.Note = s.agentSaveReport(m)
@@ -589,6 +593,18 @@ func (s *Server) agentAnswer(w http.ResponseWriter, r *http.Request) {
 		Answer string `json:"answer"`
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	// An agent's request to run a tool (agenthook.go) is answered only by a device that may approve it: "approve",
+	// asked on this PC when it is ask-first (PROTOCOL 19.5). A plain question needs no more than notify.
+	s.amsg.mu.Lock()
+	s.agentLocked()
+	var tool, title string
+	if m := s.agentFind(r.PathValue("id")); m != nil {
+		tool, title = m.Tool, m.Title
+	}
+	s.amsg.mu.Unlock()
+	if p := peerOf(r); tool != "" && !p.Local && !s.permit(w, r, auth.PermApprove, cleanText(title, agentTitleMax)) {
 		return
 	}
 	m, err := s.agentSetAnswer(r.PathValue("id"), in.Answer, peerName(r))

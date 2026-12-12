@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/netip"
 	"runtime"
@@ -29,6 +30,10 @@ func (s *Server) ping(w http.ResponseWriter, r *http.Request) {
 		forbid(w)
 		return
 	}
+	if ip, ok := remoteIP(r); ok && !ip.IsLoopback() && viaOf(r) == "" && !s.tailnetHost(r.Host) { // the same over Tailscale
+		forbid(w)
+		return
+	}
 	// A ping with a token over the home network / Bluetooth authenticates (a phone's warm link, PROTOCOL 20.2), so
 	// the connection isn't closed as unauthenticated; without one it's answered but stays unauthenticated, and
 	// tells only that Orbit runs here: anyone on the home network can ask, so not this PC's name, OS or version
@@ -49,6 +54,24 @@ func (s *Server) ping(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, model.Ping{App: model.App, Proto: model.ProtoVersion, ID: cfg.ID, Name: cfg.Name,
 		Kind: cfg.Kind, OS: osName, Version: s.opt.Version})
+}
+
+// tailnetHost reports whether a request's Host names this PC the way Orbit's own devices do over Tailscale: an IP
+// address, or this PC's MagicDNS name (whole or its first label). A page that rebinds its own domain to this PC's
+// Tailscale address sends that domain, and is refused.
+func (s *Server) tailnetHost(host string) bool {
+	h, _, err := net.SplitHostPort(host)
+	if err != nil {
+		h = host
+	}
+	h = strings.ToLower(strings.TrimSuffix(strings.Trim(h, "[]"), "."))
+	if _, err := netip.ParseAddr(h); err == nil {
+		return true
+	}
+	_, dns := s.reg.TailscaleSelf()
+	dns = strings.ToLower(strings.TrimSuffix(dns, "."))
+	short, _, _ := strings.Cut(dns, ".")
+	return h != "" && (h == dns || h == short)
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {

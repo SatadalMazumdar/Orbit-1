@@ -407,7 +407,7 @@ func (v *voiceState) claudeOptionsAt(dir string) (claudecode.Options, error) {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return o, errors.New("This conversation’s folder isn’t there any more")
 	}
-	o.Dir, o.AddDirs = dir, nil
+	o.Dir, o.AddDirs, o.NoFetch = dir, nil, claudeHoldsHome(dir)
 	v.notesGive(&o)
 	return o, nil
 }

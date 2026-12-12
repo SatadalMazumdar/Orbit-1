@@ -366,9 +366,15 @@ func (s *Server) linkConnect(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "missing X-Orbit-Extension: 1")
 		return
 	}
-	if same, err := s.sameUser(r); !same {
+	// Failing closed: when the platform can't tell whose program asks (a Mac whose process scan ran out of time),
+	// the request is refused, not shown: the card would offer another user's program the agent tools.
+	if same, err := s.peerIsUser(r); !same {
 		logf("agents: connect refused: the caller isn't this OS user (%v)", err)
-		writeErr(w, http.StatusForbidden, "only programs of the user running Orbit can connect")
+		msg := "only programs of the user running Orbit can connect"
+		if errors.Is(err, platform.ErrUnsupported) {
+			msg += "; Orbit couldn't check this one, try again"
+		}
+		writeErr(w, http.StatusForbidden, msg)
 		return
 	}
 	now := s.now()

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.orbit.app.agent
 
+import android.app.KeyguardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -92,7 +93,9 @@ import java.time.Instant
  * An agent's call, full screen like a phone call (docs/NOTES.md 6, "calls"): over the lock screen, screen on. Who
  * calls and from which PC, why, the question with its details (Markdown shown as plain styled text: nothing of it is
  * ever run), the answers (tapped, typed or spoken: [SpeakAnswer]), the time left, Dismiss. It closes by itself when the
- * call ends anywhere, rings out unanswered (a quiet "missed call" stays) or expires.
+ * call ends anywhere, rings out unanswered (a quiet "missed call" stays) or expires. On a securely locked phone it shows
+ * who calls and the one-line question only ([AgentCalls.onLockScreen]), and an answer or Dismiss goes out only after
+ * the phone is unlocked.
  */
 class AgentCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -138,6 +141,22 @@ class AgentCallActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    private fun lockedSecurely(): Boolean {
+        val km = getSystemService(KeyguardManager::class.java) ?: return false
+        return AgentCalls.needsUnlock(km.isKeyguardLocked, km.isDeviceSecure)
+    }
+
+    /** Runs [then] at once on a phone that isn't securely locked, else after Android's unlock succeeds; [cancelled] if not. */
+    private fun afterUnlock(cancelled: () -> Unit, then: () -> Unit) {
+        val km = getSystemService(KeyguardManager::class.java)
+        if (km == null || !AgentCalls.needsUnlock(km.isKeyguardLocked, km.isDeviceSecure)) return then()
+        km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() = then()
+            override fun onDismissCancelled() = cancelled()
+            override fun onDismissError() = cancelled()
+        })
+    }
+
     @Composable
     private fun CallScreen(a: AgentCalls.Active) {
         val c = Orbit.colors
@@ -148,28 +167,37 @@ class AgentCallActivity : ComponentActivity() {
         var problem by remember(call.id) { mutableStateOf<String?>(null) }
         var text by rememberSaveable(call.id) { mutableStateOf("") }
         var pick by remember(call.id) { mutableStateOf<String?>(null) } // the answer Speak heard: highlighted until sent
-        val blocks by produceState<List<MdBlock>>(emptyList(), call.body) { value = withContext(Dispatchers.Default) { Markdown.parse(call.body) } }
+        // Securely locked: who calls and the question only; the reason and the details show once it is unlocked.
+        val locked = remember(now) { lockedSecurely() }
+        val shown = if (locked) AgentCalls.onLockScreen(call) else call
+        val hidden = locked && (call.reason.isNotBlank() || call.body.isNotBlank())
+        val blocks by produceState<List<MdBlock>>(emptyList(), shown.body) { value = withContext(Dispatchers.Default) { Markdown.parse(shown.body) } }
         val tint = if (call.priority) c.danger else c.live
+        val notUnlocked = "Unlock the phone to answer"
 
         fun send(answer: String) {
             if (sending != null || answer.isBlank()) return
             sending = answer
             problem = null
-            scope.launch {
-                val why = AgentCallCenter.answer(this@AgentCallActivity, answer)
-                sending = null
-                problem = why
-                if (why == null) android.widget.Toast.makeText(this@AgentCallActivity, "Answer sent to ${call.pcName}", android.widget.Toast.LENGTH_SHORT).show()
+            afterUnlock({ sending = null; problem = notUnlocked }) {
+                scope.launch {
+                    val why = AgentCallCenter.answer(this@AgentCallActivity, answer)
+                    sending = null
+                    problem = why
+                    if (why == null) android.widget.Toast.makeText(this@AgentCallActivity, "Answer sent to ${call.pcName}", android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
         }
         fun dismiss() {
             if (sending != null) return
             sending = ""
             problem = null
-            scope.launch {
-                val why = AgentCallCenter.dismiss(this@AgentCallActivity)
-                sending = null
-                problem = why
+            afterUnlock({ sending = null; problem = "Unlock the phone to dismiss" }) {
+                scope.launch {
+                    val why = AgentCallCenter.dismiss(this@AgentCallActivity)
+                    sending = null
+                    problem = why
+                }
             }
         }
 
@@ -190,17 +218,20 @@ class AgentCallActivity : ComponentActivity() {
                         Spacer(Modifier.height(24.dp))
                     }
                 }
-                if (call.reason.isNotBlank()) item("reason") {
+                if (shown.reason.isNotBlank()) item("reason") {
                     Row(Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(CardShape).background(c.surface).padding(14.dp), verticalAlignment = Alignment.Top) {
                         Glyph(R.drawable.ic_alert, if (call.priority) c.danger else c.warn, 18.dp, Modifier.padding(top = 2.dp))
                         Spacer(Modifier.width(12.dp))
-                        Text(call.reason, style = MaterialTheme.typography.bodyMedium, color = c.text)
+                        Text(shown.reason, style = MaterialTheme.typography.bodyMedium, color = c.text)
                     }
                 }
                 item("title") {
                     // Orbit keeps titles short (the rest leads the body); an older PC may still send a long one: smaller then.
                     Text(call.title, style = if (call.title.length > 70) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                         color = c.text, modifier = Modifier.padding(bottom = 12.dp).semantics { heading() })
+                }
+                if (hidden) item("locked") {
+                    Text("Unlock the phone to see the details.", style = MaterialTheme.typography.bodyMedium, color = c.muted)
                 }
                 markdownItems(blocks, emptyList()) { t ->
                     if (t is MdTarget.Url) runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(t.href))) }

@@ -296,11 +296,15 @@ func (s *Server) runScene(w http.ResponseWriter, r *http.Request) {
 	}
 	if p := peerOf(r); !p.Local {
 		// "scenes" starts a scene; it doesn't give a device more than it may do step by step. Every step also
-		// needs the permission its action needs on POST /api/action (PROTOCOL 19.5), asked with the scene's name.
+		// needs the permission the same action on that device needs on POST /api/devices/{id}/action (PROTOCOL
+		// 19.5): relay for another PC, wake for a magic packet; asked with the scene's name.
 		// Each permission is asked once per run: five lock steps are one question, not five.
 		asked := map[string]bool{}
 		for _, st := range sc.Steps {
-			perm := actionPerm(st.Action)
+			perm := s.routePerm(st.DeviceID, st.Action)
+			if p.Kind == voicePeer().Kind { // voice commands (PROTOCOL 49) run this PC's shortcuts as before
+				perm = actionPerm(st.Action)
+			}
 			if asked[perm] {
 				continue
 			}

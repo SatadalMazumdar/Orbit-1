@@ -69,6 +69,22 @@ object ControlRules {
     const val SERVICE_OFF = "Control from your PC is off on the phone"
     const val NOT_RUNNING = "Control from your PC is on, but Android hasn't started it. On the phone, turn it off and on again in Accessibility."
 
+    /** What a PC hears while the phone is securely locked: nothing it sends acts on the screen then. */
+    const val LOCKED = "The phone is locked. Unlock it to use your mouse there."
+
+    /**
+     * A line the phone refuses while it is securely locked (a PIN, pattern or password on the lock screen): everything
+     * that touches, types, presses or moves on the screen. Only the volume keys and locking the screen still work; the
+     * pointer hiding, pings, the clipboard and stopping a screen capture don't act on the screen.
+     */
+    fun refusedWhenLocked(l: ControlLines.Line): Boolean = when (l) {
+        is ControlLines.Pointer, is ControlLines.Wheel, is ControlLines.Key, is ControlLines.Text, is ControlLines.Touch -> true
+        is ControlLines.NamedKey -> l.name !in LOCKED_KEYS
+        else -> false
+    }
+
+    private val LOCKED_KEYS = setOf("power", "volume_up", "volume_down")
+
     /** A stream with nothing from the PC for this long is dead (the PC pings every 2 s while idle). */
     const val DEAD_MS = Control.DEAD_MS.toLong()
 

@@ -210,6 +210,13 @@ data class SettingsData(
     val shotTargets: List<String> = emptyList(),
     /** "Share photos with" (PROTOCOL 45): the paired PCs whose dashboard may browse this phone's photos; empty = off (default). */
     val photoPcs: Set<String> = emptySet(),
+    /**
+     * PROTOCOL 19.6, [dev.orbit.shared.PcGrants]: the paired PCs that may send texts, make calls and reply to
+     * notifications without the phone asking ("Always allow from <PC>"); empty = every PC asks (the default).
+     */
+    val telGrantPcs: Set<String> = emptySet(),
+    /** The paired PCs that may read texts, contacts and call log; null = no list yet (paired before 5.1.1: every PC). */
+    val telReadPcs: Set<String>? = null,
     // --- end phone ↔ PC media ---
     // --- PC screenshots (PROTOCOL 31) ---
     /** "Receive screenshots" (31.1/31.4): on by default; off → this phone refuses `pc_shot` / `phone_shot` (409). */
@@ -231,6 +238,12 @@ data class SettingsData(
 
     fun agent(id: String?): AgentEntry? = id?.let { i -> agents.firstOrNull { it.id == i } }
     fun isPaired(id: String?): Boolean = agent(id) != null
+
+    /** [pcId] may send texts, make calls and reply to notifications without the phone asking. */
+    fun telGranted(pcId: String?): Boolean = pcId != null && pcId in telGrantPcs
+    /** [pcId] may read texts, contacts and call log ([dev.orbit.shared.PcGrants.canRead]). */
+    fun telReadable(pcId: String?): Boolean =
+        pcId != null && dev.orbit.shared.PcGrants.canRead(shareTelephony, isPaired(pcId), telReadPcs, pcId)
 
     /** Decrypted token for [agent] (null if it can't be opened → the agent answers 401 → pair again). */
     fun tokenFor(agent: AgentEntry): String? = SecretBox.open(agent.token)
@@ -452,6 +465,25 @@ class OrbitSettings private constructor(private val app: Context) {
     /** PROTOCOL 31.4: one target of "Send new screenshots to" on or off. */
     suspend fun setShotTarget(key: String, on: Boolean) = edit { p -> putShotTargets(p, dev.orbit.shared.ShotTargets.toggle(shotTargetsOf(p), key, on)) }
     suspend fun clearShotTargets() = edit { p -> putShotTargets(p, emptyList()) }
+    /** PROTOCOL 19.6: "Let <PC> send texts, make calls and reply to notifications without asking" on or off. */
+    suspend fun setTelGrant(pcId: String, on: Boolean) = edit { p ->
+        val cur = p[TEL_GRANT_PCS].orEmpty()
+        p[TEL_GRANT_PCS] = if (on) cur + pcId else cur - pcId
+    }
+    /** "Let <PC> read texts, contacts and call log" on or off; the first change stores the list (5.1.0: every PC). */
+    suspend fun setTelRead(pcId: String, on: Boolean) = edit { p ->
+        p[TEL_READ_PCS] = dev.orbit.shared.PcGrants.toggle(p[TEL_READ_PCS], agentIds(p), pcId, on)
+    }
+    /** A PC was just paired ([pairedBefore]: the PCs paired until then); [shareReads] is the choice made while pairing. */
+    suspend fun pairedPc(pcId: String, pairedBefore: Collection<String>, shareReads: Boolean) = edit { p ->
+        p[TEL_READ_PCS] = dev.orbit.shared.PcGrants.readPcsAfterPairing(p[TEL_READ_PCS], pairedBefore, pcId, shareReads)
+    }
+    /** Unpair: the PC's grants go (paired again, it asks again and reads nothing until allowed). */
+    suspend fun forgetTelFor(pcId: String) = edit { p ->
+        p[TEL_GRANT_PCS] = p[TEL_GRANT_PCS].orEmpty() - pcId
+        p[TEL_READ_PCS] = (p[TEL_READ_PCS] ?: agentIds(p).toSet()) - pcId
+    }
+    private fun agentIds(p: Preferences): List<String> = decodeJsonOrNull<List<AgentEntry>>(p[AGENTS]).orEmpty().map { it.id }
     /** PROTOCOL 45: one PC of "Share photos with" on or off; [clearPhotoPcs] turns sharing off. */
     suspend fun setPhotoPc(pcId: String, on: Boolean) = edit { p -> p[PHOTO_PCS] = dev.orbit.shared.Photos.toggle(p[PHOTO_PCS].orEmpty(), pcId, on) }
     suspend fun clearPhotoPcs() = edit { it[PHOTO_PCS] = emptySet() }
@@ -631,6 +663,8 @@ class OrbitSettings private constructor(private val app: Context) {
         },
         receivePcShots = p[RECEIVE_PC_SHOTS] ?: true, // PROTOCOL 31.1
         photoPcs = p[PHOTO_PCS].orEmpty().filterTo(HashSet()) { id -> agents.any { it.id == id } }, // PROTOCOL 45
+        telGrantPcs = p[TEL_GRANT_PCS].orEmpty().filterTo(HashSet()) { id -> agents.any { it.id == id } }, // PROTOCOL 19.6
+        telReadPcs = p[TEL_READ_PCS]?.filterTo(HashSet()) { id -> agents.any { it.id == id } },
         lastShotPc = p[LAST_SHOT_PC]?.takeIf { id -> agents.any { it.id == id } },
         )
     }
@@ -714,6 +748,9 @@ class OrbitSettings private constructor(private val app: Context) {
         private val SCREENSHOTS_TO = stringPreferencesKey("screenshots_to")
         private val SHOT_TARGETS = stringPreferencesKey("shot_targets")
         private val PHOTO_PCS = stringSetPreferencesKey("photo_pcs") // PROTOCOL 45
+        // PROTOCOL 19.6 per-PC grants (5.1.1)
+        private val TEL_GRANT_PCS = stringSetPreferencesKey("tel_grant_pcs")
+        private val TEL_READ_PCS = stringSetPreferencesKey("tel_read_pcs")
         // PROTOCOL 31 PC screenshots
         private val RECEIVE_PC_SHOTS = booleanPreferencesKey("receive_pc_shots")
         private val LAST_SHOT_PC = stringPreferencesKey("last_shot_pc")

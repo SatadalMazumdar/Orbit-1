@@ -25,9 +25,10 @@ export const PERM_TEXT: Record<string, PermText> = {
   relay: { label: 'Relay to your other devices', hint: 'Use {here} to reach the devices it is paired with.', icon: 'swap', for: 'pc' },
   screen_view: { label: 'View the screen', hint: 'See the screen of {here}.', icon: 'monitor' },
   screen_control: { label: 'Control the screen', hint: 'Move the pointer and type on {here}.', icon: 'pointer' },
-  commands: { label: 'Run saved commands', hint: 'Run commands you saved on {here} and see their output.', icon: 'terminal', for: 'pc' },
+  commands: { label: 'Run saved commands', hint: 'Start commands you saved on {here}, and see their output.', icon: 'terminal' },
   mic: { label: 'Its microphone, here', hint: 'Use its microphone as the mic of {here}.', icon: 'mic', for: 'phone' },
   listen: { label: 'Listen to this computer', hint: 'Play what {here} plays on it.', icon: 'headphones', for: 'phone' },
+  approve: { label: 'Approve what AI agents ask to run', hint: 'Answer yes or no when an AI agent on {here} asks to run something.', icon: 'sparkles' },
 };
 
 const humanize = (n: string) => n.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());

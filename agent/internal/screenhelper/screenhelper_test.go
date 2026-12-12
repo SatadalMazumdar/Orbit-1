@@ -3,6 +3,7 @@
 package screenhelper
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -44,15 +45,18 @@ func (g *fakeGrab) Grab() (*image.RGBA, error) { return g.b.img, nil }
 func (g *fakeGrab) Close()                     {}
 func (g *fakeGrab) HideCursor(h bool)          { g.b.hidden = h }
 
+// dial connects to a helper serving b and proves the test vector's password.
 func dial(t *testing.T, b Backend) *Client {
 	t.Helper()
 	c, h := net.Pipe()
-	go func() { Serve(h, b); h.Close() }()
+	gate := testGate(t)
+	go func() { Serve(h, b, gate); h.Close() }()
 	cl, err := NewClient(c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cl.Close() })
+	login(t, cl)
 	return cl
 }
 
@@ -127,11 +131,12 @@ func TestInputAndMonitors(t *testing.T) {
 
 func TestGone(t *testing.T) {
 	c, h := net.Pipe()
-	go func() { Serve(h, &fakeBackend{}); h.Close() }()
+	go func() { Serve(h, &fakeBackend{}, testGate(t)); h.Close() }()
 	cl, err := NewClient(c)
 	if err != nil {
 		t.Fatal(err)
 	}
+	login(t, cl)
 	h.Close()
 	if err := cl.Input(platform.Monitor{}, nil); !errors.Is(err, ErrGone) || !cl.Broken() {
 		t.Fatalf("after the helper went: %v", err)
@@ -141,7 +146,7 @@ func TestGone(t *testing.T) {
 func TestVersionMismatch(t *testing.T) {
 	c, h := net.Pipe()
 	done := make(chan error, 1)
-	go func() { done <- Serve(h, &fakeBackend{}); h.Close() }()
+	go func() { done <- Serve(h, &fakeBackend{}, testGate(t)); h.Close() }()
 	go writeJSON(c, opHello, hello{V: Version + 1})
 	if st, _, err := readMsg(c, maxAnswer, nil); err != nil || st != stErr {
 		t.Fatalf("answer %d %v", st, err)
@@ -159,10 +164,20 @@ func TestHeldStatusAcrossVersions(t *testing.T) {
 	// a new helper: stHeld on the wire, with the error's text
 	c, h := net.Pipe()
 	b := &fakeBackend{err: fmt.Errorf("SendInput: %w", platform.ErrPointerHeld)}
-	go func(h net.Conn) { Serve(h, b); h.Close() }(h) // its own h: the variable is reused for the second pipe below
+	go func(h net.Conn) { Serve(h, b, testGate(t)); h.Close() }(h) // its own h: the variable is reused for the second pipe below
 	go writeJSON(c, opHello, hello{V: Version})
 	if st, _, err := readMsg(c, maxAnswer, nil); err != nil || st != stOK {
 		t.Fatalf("hello %d %v", st, err)
+	}
+	go writeJSON(c, opChallenge, struct{}{})
+	st, p, err := readMsg(c, maxAnswer, nil)
+	var ch Challenge
+	if err != nil || st != stOK || json.Unmarshal(p, &ch) != nil {
+		t.Fatalf("challenge %d %v", st, err)
+	}
+	go writeJSON(c, opAuth, authReq{Proof: Proof(vecKey(t), ch.Nonce)})
+	if st, _, err := readMsg(c, maxAnswer, nil); err != nil || st != stOK {
+		t.Fatalf("auth %d %v", st, err)
 	}
 	go writeJSON(c, opInput, inputReq{Events: []platform.InputEvent{{Kind: "click"}}})
 	if st, p, err := readMsg(c, maxAnswer, nil); err != nil || st != stHeld || string(p) != b.err.Error() {

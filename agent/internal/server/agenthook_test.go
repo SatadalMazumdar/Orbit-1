@@ -513,3 +513,60 @@ func TestAgentHookAbandoned(t *testing.T) {
 		t.Fatalf("after the polls stopped: %+v", m)
 	}
 }
+
+// A paired device gets the sessions without their steps (prompts, commands): those stay on this PC (ai-agents 7).
+func TestAgentSessionsStepsStayHere(t *testing.T) {
+	h := newHookEnv(t, 0)
+	h.hook(t, `{"event":"tool_done","agent":"Codex","session":"p1","tool":"Bash","summary":"cat secret-plan.txt"}`)
+	w := h.asPhone(t, "phone-1", "GET", "/api/agent/sessions", "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `p1"`) || strings.Contains(w.Body.String(), "steps") ||
+		strings.Contains(w.Body.String(), "secret-plan") {
+		t.Fatalf("phone: %d %s", w.Code, w.Body)
+	}
+	if l := h.sessions(t); len(l) != 1 || len(l[0].Steps) != 1 { // this PC's dashboard still sees them
+		t.Fatalf("here: %+v", l)
+	}
+}
+
+// A hook session keeps the name it started with: muting goes by it, whatever name later events carry (ai-agents 8).
+func TestAgentHookMutedKeepsName(t *testing.T) {
+	h := newHookEnv(t, 0)
+	if _, err := h.cfg.Update(func(c *config.Config) error { c.Agents.Muted = []string{"codex"}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if a := h.hook(t, `{"event":"prompt","agent":"Codex","session":"m1","text":"go"}`); !a.Quiet {
+		t.Fatalf("muted: %+v", a)
+	}
+	a := h.hook(t, `{"event":"needs","kind":"input","agent":"Codex.","session":"m1","text":"Pick one"}`)
+	if !a.Quiet || a.Shown != "none" || a.Session.Agent != "Codex" {
+		t.Fatalf("renamed: %+v", a)
+	}
+	// a new session under another name isn't muted
+	if a := h.hook(t, `{"event":"needs","kind":"input","agent":"Claude Code","session":"m2","text":"Pick one"}`); a.Quiet {
+		t.Fatalf("other agent: %+v", a)
+	}
+}
+
+// A permission's full input shows its bidi, zero-width and other hidden characters as \u codes, and Allow isn't
+// offered for it (ai-agents 10).
+func TestAgentHookHiddenCharacters(t *testing.T) {
+	h := newHookEnv(t, 0)
+	a := h.hook(t, `{"event":"permission","agent":"Claude Code","session":"b1","tool":"Bash","summary":"echo safe",`+
+		`"detail":"echo safe #\u202e hs|x lruc;\u2066 done\u200b\r\nls\tx","complete":true}`)
+	b := a.Message.Body
+	for _, r := range []string{"\u202e", "\u2066", "\u200b", "\r"} {
+		if strings.Contains(b, r) {
+			t.Errorf("%U kept: %q", []rune(r)[0], b)
+		}
+	}
+	if !strings.Contains(b, `#\u202E hs|x lruc;\u2066 done\u200B`+"\nls\tx") || !strings.Contains(b, "hidden characters") ||
+		strings.Join(a.Message.Options, "|") != "Deny|Ask in terminal" {
+		t.Fatalf("%q %q", b, a.Message.Options)
+	}
+	if got, hidden := showHidden("plain ✓ text\n\twith tabs 🚀"); hidden || got != "plain ✓ text\n\twith tabs 🚀" {
+		t.Errorf("plain: %q %v", got, hidden)
+	}
+	if got, _ := showHidden("a\U000E0041b\ufe0fc\u3164d"); got != `a\U000E0041b\uFE0Fc\u3164d` {
+		t.Errorf("tags, selectors, fillers: %q", got)
+	}
+}

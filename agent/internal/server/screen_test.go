@@ -367,3 +367,30 @@ func TestScreenSessionLifecycle(t *testing.T) {
 		t.Fatalf("info: %d %s", w.Code, w.Body)
 	}
 }
+
+// Settings → Features → Remote control off: a phone's mouse and keyboard input answers 403 "module off" (and its
+// input pipe), while the video stream's acks still pass, so the phone keeps seeing the screen.
+func TestRemoteFeatureOffRefusesPhoneInput(t *testing.T) {
+	stubBanner(t)
+	fs := &fakeScreen{}
+	f := newFeat(t, func(o *Options) { o.Screen = fs })
+	tok, end, done := controlSession(t, f)
+	defer func() { end(); <-done }()
+	f.cfg.Update(func(c *config.Config) error { c.Modules.Remote = false; return nil })
+	input := func(peer *auth.Peer, q, body string) *httptest.ResponseRecorder {
+		return as(peer, f.srv.screenInput, "POST", "/api/screen/input?session="+tok+q, body, nil)
+	}
+	if w := input(phonePeer, "", `{"events":[{"t":"click"}]}`); w.Code != 403 || errorOf(t, w) != "module off" {
+		t.Fatalf("click with remote off: %d %s", w.Code, w.Body)
+	}
+	if w := input(phonePeer, "&pipe=1", ""); w.Code != 403 {
+		t.Fatalf("input pipe with remote off: %d %s", w.Code, w.Body)
+	}
+	if w := input(phonePeer, "", `{"events":[{"t":"ack","ms":5}]}`); w.Code != 200 {
+		t.Fatalf("stream ack with remote off: %d %s", w.Code, w.Body)
+	}
+	f.cfg.Update(func(c *config.Config) error { c.Modules.Remote = true; return nil })
+	if w := input(phonePeer, "", `{"events":[{"t":"click"}]}`); w.Code != 200 {
+		t.Fatalf("click with remote on: %d %s", w.Code, w.Body)
+	}
+}

@@ -69,7 +69,7 @@ export function demo() {
     { id: '3', name: 'Rahul Verma', starred: true, numbers: [{ number: '+91 99000 54321', label: 'mobile' }] },
     { id: '4', name: 'Priya Sharma', numbers: [{ number: '+91 98860 11223', label: 'mobile' }, { number: '+91 80 4718 2200', label: 'work' }] },
   ];
-  const permNames = ['power', 'media', 'ring', 'wake', 'notify', 'clipboard', 'files', 'telephony', 'location', 'scenes', 'relay', 'screen_view', 'screen_control', 'commands', 'mic', 'listen'];
+  const permNames = ['power', 'media', 'ring', 'wake', 'notify', 'clipboard', 'files', 'telephony', 'location', 'scenes', 'relay', 'screen_view', 'screen_control', 'commands', 'mic', 'listen', 'approve'];
   const all = (v: string) => Object.fromEntries(permNames.map((p) => [p, ['screen_view', 'screen_control', 'commands', 'mic', 'listen'].includes(p) ? 'ask' : v]));
   const paired = [
     { id: 'android-3f2a9c71d0e4b5a6', name: 'Pixel 8', kind: 'phone', os: 'android', agent: false, perms: { ...all('allow'), relay: 'deny' }, pairedAt: ago(47 * 864e5), lastSeen: ago(40000) },

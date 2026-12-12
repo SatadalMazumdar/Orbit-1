@@ -127,6 +127,9 @@ class AgentMsgTest {
         assertEquals("Write an answer first", AgentMsgs.answerProblem(m.copy(allowText = true), "  ", now))
         assertEquals("This question is closed", AgentMsgs.answerProblem(m.copy(state = "answered"), "Yes", now))
         assertTrue("allow Notifications" in AgentMsgs.errorText(403, "forbidden", "Desk"))
+        // 5.1.1: a refusal the PC words itself (approving a tool request) is shown as the PC says it
+        assertEquals("Pixel isn't allowed approving what AI agents ask to run on this PC. To change it, on Desk: Orbit → Settings → Paired devices → this phone.",
+            AgentMsgs.errorText(403, "Pixel isn't allowed approving what AI agents ask to run on this PC", "Desk"))
         assertEquals("Desk isn't in reach", AgentMsgs.errorText(0, "timeout", "Desk"))
         assertEquals("This question is answered", AgentMsgs.errorText(409, "this question is answered", "Desk"))
         assertEquals("That message is gone", AgentMsgs.errorText(404, "no such message", "Desk"))

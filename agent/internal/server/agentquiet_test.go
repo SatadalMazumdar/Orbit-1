@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"orbit/internal/auth"
+	"orbit/internal/config"
 	"orbit/internal/model"
 	"orbit/internal/platform"
 )
@@ -482,6 +483,68 @@ func TestGamingShortcut(t *testing.T) {
 		}
 		if st := status(); st.Gaming != want {
 			t.Fatalf("shortcut %d: gaming %v", i, st.Gaming)
+		}
+	}
+}
+
+// An agent machine on which a muted agent name was seen is muted under any name; this PC's own connection, which
+// every agent here shares, is not (ai-agents 8).
+func TestAgentMachineMutedUnderAnyName(t *testing.T) {
+	e, _ := raEnv(t)
+	tok, _ := raPaired(t, e, true, true)
+	post := func(agent string) string {
+		t.Helper()
+		w := e.req("POST", "/api/x/v1/notify", raRemote, tok, `{"agent":"`+agent+`","title":"Done"}`)
+		if w.Code != 200 {
+			t.Fatalf("notify %s: %d %s", agent, w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	if b := post("Codex"); strings.Contains(b, "quiet") {
+		t.Fatalf("before muting: %s", b)
+	}
+	if _, err := e.cfg.Update(func(c *config.Config) error { c.Agents.Muted = []string{"codex"}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"Codex", "Codex.", "Helper"} {
+		if b := post(n); !strings.Contains(b, `"quiet":true`) {
+			t.Errorf("%s on the muted machine: %s", n, b)
+		}
+	}
+	local := connectAgent(t, e)
+	if w := e.xreq("POST", "/api/x/v1/notify", local, `{"agent":"Helper","title":"Done"}`); w.Code != 200 || strings.Contains(w.Body.String(), "quiet") {
+		t.Errorf("this PC's connection: %d %s", w.Code, w.Body)
+	}
+}
+
+// A hushed notify says why: quiet hours, a pause, gaming mode or a game (the MCP tells the agent the true reason).
+func TestAgentQuietReason(t *testing.T) {
+	e := newEnv(t, nil)
+	tok := connectAgent(t, e)
+	running := false
+	e.srv.opt.GameRunning = func() bool { return running }
+	later := e.srv.opt.Now().Add(time.Hour).UTC()
+	for _, c := range []struct {
+		set  func(c *config.Config)
+		game bool
+		want string
+	}{
+		{func(c *config.Config) { c.Agents.Gaming.Until = &later }, false, "gaming"},
+		{func(c *config.Config) { c.Agents.Gaming.Until = nil; c.Agents.Gaming.Auto = true }, true, "game"},
+		{func(c *config.Config) { c.Agents.Gaming.Auto = false; c.Agents.Quiet.Until = &later }, false, "paused"},
+	} {
+		if _, err := e.cfg.Update(func(cf *config.Config) error { c.set(cf); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		running = c.game
+		w := e.xreq("POST", "/api/x/v1/notify", tok, `{"title":"Done"}`)
+		var a struct {
+			Quiet  bool
+			Reason string
+			Until  time.Time
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &a) != nil || !a.Quiet || a.Reason != c.want || a.Until.IsZero() {
+			t.Errorf("%s: %d %s", c.want, w.Code, w.Body)
 		}
 	}
 }

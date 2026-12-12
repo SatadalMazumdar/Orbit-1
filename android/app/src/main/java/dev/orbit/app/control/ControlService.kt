@@ -6,8 +6,11 @@ import android.accessibilityservice.GestureDescription
 import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipDescription
+import android.content.BroadcastReceiver
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Path
 import android.graphics.Point
 import android.hardware.display.DisplayManager
@@ -27,12 +30,14 @@ import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import dev.orbit.app.pointer.PointerOverlay
 import dev.orbit.app.share.ClipSync
 import dev.orbit.shared.ButtonChange
 import dev.orbit.shared.ControlGestures
 import dev.orbit.shared.ControlKeys
 import dev.orbit.shared.ControlLines
+import dev.orbit.shared.ControlRules
 import dev.orbit.shared.FieldText
 import dev.orbit.shared.MirrorCommands
 import dev.orbit.shared.OrbitOff
@@ -71,9 +76,18 @@ class ControlService : AccessibilityService() {
     /** The last text copied through Ctrl+C / Ctrl+X ([clipText] when the clipboard itself can't be read). */
     @Volatile private var lastCopied: String? = null
 
+    /** The screen turned off (it locks soon after): the finger lifts, keys go up, the pointer hides. */
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) { h.post { onHide() } }
+    }
+    private var screenOffRegistered = false
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         overlay = PointerOverlay(applicationContext, this)
+        if (!screenOffRegistered) screenOffRegistered = runCatching {
+            ContextCompat.registerReceiver(this, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_EXPORTED) // protected system broadcast
+        }.isSuccess
         val old = synchronized(Companion) { instance.also { instance = this } }
         ControlLog.w("service connected${if (old != null && old !== this) " (replacing an older instance)" else ""}")
         ControlState.connected(this)
@@ -90,6 +104,8 @@ class ControlService : AccessibilityService() {
 
     override fun onDestroy() {
         gone()
+        if (screenOffRegistered) runCatching { unregisterReceiver(screenOff) }
+        screenOffRegistered = false
         thread.quitSafely()
         super.onDestroy()
     }
@@ -111,25 +127,40 @@ class ControlService : AccessibilityService() {
 
     fun pointer(x: Float, y: Float, b: Int, reply: (String) -> Unit) = h.post { onPointer(x, y, b, reply) }
     fun hide() = h.post { onHide() }
-    fun wheel(dx: Float, dy: Float) = h.post { onWheel(dx, dy) }
-    fun touch(a: MirrorCommands.TouchAction, x: Float, y: Float) = h.post { onTouch(a, x, y) }
+    fun wheel(dx: Float, dy: Float, reply: (String) -> Unit) = h.post { onWheel(dx, dy, reply) }
+    fun touch(a: MirrorCommands.TouchAction, x: Float, y: Float, reply: (String) -> Unit) = h.post { onTouch(a, x, y, reply) }
     fun key(code: Int, up: Boolean, reply: (String) -> Unit) = h.post { onKey(code, up, reply) }
     fun text(s: String, reply: (String) -> Unit) = h.post { onText(s, reply) }
-    fun namedKey(name: String, reply: (String) -> Unit) = h.post { namedKeyNow(name)?.let { reply(ControlLines.error(it)) } }
+    fun namedKey(name: String, reply: (String) -> Unit) = h.post {
+        if (ControlRules.refusedWhenLocked(ControlLines.NamedKey(name)) && refusedLocked(reply)) return@post
+        namedKeyNow(name)?.let { reply(ControlLines.error(it)) }
+    }
+    /** A line [ControlLink] refused because the phone is securely locked: let go of everything, tell the PC once. */
+    fun refuseLocked(reply: (String) -> Unit) = h.post { refusedLocked(reply) }
     /** Everything let go: the finger lifts, keys go up, the pointer hides (the stream ended, Stop, Orbit off). */
     fun releaseAll() = h.post { onHide() }
 
     // ---- the mouse ----
 
+    /**
+     * Every line that acts on the screen asks this first: while the phone is securely locked nothing does, whatever
+     * came before. The first such line lets go of the finger and keys and hides the pointer; the PC hears it once
+     * until the phone is unlocked.
+     */
+    private fun refusedLocked(reply: (String) -> Unit): Boolean {
+        if (!lockedSecurely()) { lockRefused = false; return false }
+        if (!lockRefused) {
+            onHide()
+            lockRefused = true
+            reply(ControlLines.busy(ControlRules.LOCKED))
+        }
+        return true
+    }
+
     private fun onPointer(x: Float, y: Float, b: Int, reply: (String) -> Unit) {
         if (OrbitOff.off) return
-        if (!pointerShown) { // the mouse arrives on the phone
-            if (lockedSecurely()) {
-                if (!lockRefused) { lockRefused = true; reply(ControlLines.busy("The phone is locked. Unlock it to use your mouse there.")) }
-                return
-            }
-            pointerShown = true
-        }
+        if (refusedLocked(reply)) return
+        pointerShown = true // the mouse is on the phone
         val g = geometry()
         val p = ControlGestures.Pt(MirrorCommands.scale(x, g.w), MirrorCommands.scale(y, g.h))
         at = p
@@ -157,16 +188,16 @@ class ControlService : AccessibilityService() {
         swallowed.clear()
     }
 
-    private fun onWheel(dx: Float, dy: Float) {
-        if (OrbitOff.off) return
+    private fun onWheel(dx: Float, dy: Float, reply: (String) -> Unit) {
+        if (OrbitOff.off || refusedLocked(reply)) return
         val g = geometry()
         // the viewer's wheel has no pointer of its own: where its finger was last, else the middle of the screen
         val p = if (at.x < 0) ControlGestures.Pt(g.w / 2f, g.h / 2f) else at
         dispatch(gestures.wheel(p, dx, dy, SystemClock.uptimeMillis()))
     }
 
-    private fun onTouch(a: MirrorCommands.TouchAction, x: Float, y: Float) {
-        if (OrbitOff.off) return
+    private fun onTouch(a: MirrorCommands.TouchAction, x: Float, y: Float, reply: (String) -> Unit) {
+        if (OrbitOff.off || refusedLocked(reply)) return
         val g = geometry()
         val p = ControlGestures.Pt(MirrorCommands.scale(x, g.w), MirrorCommands.scale(y, g.h))
         at = p
@@ -225,7 +256,7 @@ class ControlService : AccessibilityService() {
         return g
     }
 
-    private fun lockedSecurely(): Boolean {
+    fun lockedSecurely(): Boolean {
         val km = getSystemService(KeyguardManager::class.java) ?: return false
         return km.isKeyguardLocked && km.isDeviceSecure
     }
@@ -235,7 +266,7 @@ class ControlService : AccessibilityService() {
     private val full: Boolean get() = Build.VERSION.SDK_INT >= 33
 
     private fun onKey(code: Int, up: Boolean, reply: (String) -> Unit) {
-        if (OrbitOff.off) return
+        if (OrbitOff.off || refusedLocked(reply)) return
         val now = SystemClock.uptimeMillis()
         if (up) {
             val step = keys.up(code) ?: return
@@ -269,6 +300,7 @@ class ControlService : AccessibilityService() {
 
     /** A real key event into the focused field (Android 13+), with the meta state the PC's held keys make. */
     private fun sendKey(step: SharedInput.KeyStep) {
+        if (Build.VERSION.SDK_INT < 33) return
         val ic = connection() ?: return
         val e = KeyEvent(step.downTime, SystemClock.uptimeMillis(), if (step.down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP,
             step.code, step.repeat, step.meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD)
@@ -313,9 +345,11 @@ class ControlService : AccessibilityService() {
     }
 
     private fun onText(s: String, reply: (String) -> Unit) {
-        if (OrbitOff.off || s.isEmpty()) return
-        val ic = connection()
-        if (ic != null) { runCatching { ic.commitText(s, 1, null) }; return }
+        if (OrbitOff.off || s.isEmpty() || refusedLocked(reply)) return
+        if (Build.VERSION.SDK_INT >= 33) {
+            val ic = connection()
+            if (ic != null) { runCatching { ic.commitText(s, 1, null) }; return }
+        }
         val node = focusedField() ?: return noField(reply)
         insert(node, s, reply)
     }

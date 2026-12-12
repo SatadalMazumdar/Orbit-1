@@ -32,7 +32,8 @@ const (
 	vaultSyncEvery  = 20 * time.Second
 	vaultPokeWait   = 1500 * time.Millisecond
 	vaultFileWait   = 30 * time.Minute
-	vaultMassDelete = 20 // a pull that would trash more than this and over half the vault is refused
+	vaultMassDelete = 20               // pulls from one PC that would delete more than this and over half the vault...
+	vaultMassWindow = 10 * time.Minute // ...within this time are refused
 )
 
 type vaultPeer struct {
@@ -44,6 +45,13 @@ type vaultPeer struct {
 	Shared   bool      `json:"shared,omitempty"` // the same vault folder (Google Drive keeps it in sync)
 	etag     string
 	vaultID  string
+	churn    []vaultChurn // files this peer's pulls deleted here lately (vaultMassWindow)
+}
+
+// vaultChurn: at, a pull from a peer deleted n files here.
+type vaultChurn struct {
+	at time.Time
+	n  int
 }
 
 // vaultKick asks for a pull from one peer ("" = all) soon.
@@ -254,16 +262,37 @@ func (s *Server) vaultPull(ctx context.Context, v *vault.Vault, d model.Device) 
 	}
 	local, _ := v.Manifest()
 	ops, nb := vault.Plan(local, m.Files, base)
-	dels := 0
+	ops = slices.DeleteFunc(ops, func(op vault.Op) bool { // never a desktop.ini or autorun.inf from a peer
+		if op.Kind != vault.OpDelete && v.PeerRefused(op.Path) {
+			if b, ok := base[op.Path]; ok {
+				nb[op.Path] = b
+			}
+			return true
+		}
+		return false
+	})
+	// deletes of files here, counted with this peer's recent pulls: one PC can't wipe the vault in one go or a few at
+	// a time. Rewrites aren't counted (ordinary edits): the version they replace goes to .trash. A refused pull
+	// records nothing, so it stays refused until the user deletes those files here too or brings them back there
+	// (as in 5.1.0), or the deletes it counted from earlier pulls are older than vaultMassWindow.
+	gone := 0
 	for _, op := range ops {
 		if op.Kind == vault.OpDelete {
-			dels++
+			gone++
 		}
 	}
-	if dels > vaultMassDelete && dels*2 > len(local) {
-		return fail(fmt.Sprintf("%s would delete %d of %d files here; not syncing. Check its Notes folder", d.Name, dels, len(local)))
+	now := s.opt.Now()
+	recent := 0
+	s.vaultPeerSet(p, func(p *vaultPeer) {
+		p.churn = slices.DeleteFunc(p.churn, func(c vaultChurn) bool { return now.Sub(c.at) > vaultMassWindow })
+		for _, c := range p.churn {
+			recent += c.n
+		}
+	})
+	if gone > 0 && recent+gone > vaultMassDelete && (recent+gone)*2 > len(local) {
+		return fail(fmt.Sprintf("%s would delete %d of %d files here; not syncing. Check its Notes folder. If you deleted them on purpose, delete them here too", d.Name, recent+gone, len(local)))
 	}
-	pending, applied := 0, 0
+	pending, applied, churned := 0, 0, 0
 	for _, op := range ops {
 		if ctx.Err() != nil {
 			pending++
@@ -279,10 +308,16 @@ func (s *Server) vaultPull(ctx context.Context, v *vault.Vault, d model.Device) 
 		}
 		applied++
 		if op.Kind == vault.OpDelete {
+			churned++
+		}
+		if op.Kind == vault.OpDelete {
 			delete(nb, op.Path)
 		} else {
 			nb[op.Path] = op.Base
 		}
+	}
+	if churned > 0 {
+		s.vaultPeerSet(p, func(p *vaultPeer) { p.churn = append(p.churn, vaultChurn{now, churned}) })
 	}
 	if err := os.MkdirAll(filepath.Dir(basePath), 0o755); err == nil {
 		b, _ := json.Marshal(nb)

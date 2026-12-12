@@ -48,7 +48,44 @@ var (
 	ErrTooBig   = errors.New("too big")
 	ErrIsDir    = errors.New("is a folder")
 	ErrNotNote  = errors.New("not a note (.md)")
+	ErrRefused  = errors.New("that name isn't taken from other devices")
+	// ErrTrashFull: a write or delete from another device, an agent or sync would need a copy in .trash, and Orbit's
+	// part of it is at trashMax. Nothing is evicted for it: the user's own trash isn't the peer's to push out.
+	ErrTrashFull = errors.New("the notes trash is full")
 )
+
+// Origin is who a write comes from (docs/NOTES.md 2).
+type Origin int
+
+const (
+	// ByUser: the user on this PC (the dashboard) or Orbit itself. A replaced file is simply replaced, so an editor
+	// that saves as you type doesn't fill the trash.
+	ByUser Origin = iota
+	// ByPeer: another device, an AI agent or a sync peer. A file it replaces with other bytes is moved to .trash
+	// first (as Delete does), so one device can't wipe what the others wrote.
+	ByPeer
+)
+
+// PeerRules is what Orbit does with a ByPeer write (SetPeerRules): Refuse names it may not write anywhere in the
+// vault (desktop.ini…), Mark runs on each file it wrote (vault path p, disk path fp), to give a name that runs code
+// the mark of the web. Names are never changed: sync matches files by name.
+type PeerRules struct {
+	Refuse func(p string) bool
+	Mark   func(p, fp string)
+}
+
+const (
+	trashKeep         = 30 * 24 * time.Hour // .trash keeps what Orbit put there this long
+	trashPruneEvery   = 10 * time.Minute
+	trashMeasureEvery = time.Minute // Orbit's part of .trash is measured again after this long
+	// trashSinceFile, in .trash, holds when this Orbit (5.1.1 or later) first pruned it (RFC 3339): the 30 days count
+	// from then at the earliest, so what a user had in the trash before (kept for ever until 5.1.0) isn't lost at once.
+	trashSinceFile = ".orbit-kept-since"
+)
+
+// trashMax is the most Orbit's part of .trash holds (a variable for tests). At it, a write from a peer that needs a
+// copy there is refused (ErrTrashFull); the user's own deletes go on, and the oldest dated folders make room.
+var trashMax int64 = 2 << 30
 
 // Entry is one file or folder of the vault.
 type Entry struct {
@@ -123,6 +160,37 @@ type Vault struct {
 	nidx    *nameIndex
 	onWrite func(path string)
 	now     func() time.Time
+	pruned  time.Time // last PruneTrash started by trashLocked
+	peer    PeerRules
+	// trashBytes is Orbit's part of .trash (its dated folders), measured at trashAt (zero: not yet) plus what was moved
+	// there since.
+	trashBytes int64
+	trashAt    time.Time
+}
+
+// SetPeerRules sets what is done with writes from other devices, agents and sync peers (ByPeer).
+func (v *Vault) SetPeerRules(r PeerRules) { v.mu.Lock(); v.peer = r; v.mu.Unlock() }
+
+// PeerRefused: a ByPeer write may not create p.
+func (v *Vault) PeerRefused(p string) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.refusedLocked(ByPeer, p)
+}
+
+// refusedLocked: o may not write p; v.mu is held.
+func (v *Vault) refusedLocked(o Origin, p string) bool {
+	return o == ByPeer && v.peer.Refuse != nil && v.peer.Refuse(p)
+}
+
+// markLocked runs the Mark rule on p, a file o just wrote; v.mu is held.
+func (v *Vault) markLocked(o Origin, p string) {
+	if o != ByPeer || v.peer.Mark == nil {
+		return
+	}
+	if fp, err := v.abs(p); err == nil {
+		v.peer.Mark(p, fp)
+	}
 }
 
 // Open opens (creating it if needed) the vault at root.
@@ -622,6 +690,11 @@ const IfNew = "new"
 // Write creates or replaces a note. ifHash "" overwrites whatever is there; IfNew fails with ErrExists when the
 // path is taken; any other value must be the hash the caller read (ErrConflict otherwise).
 func (v *Vault) Write(p, content, ifHash string) (Note, error) {
+	return v.WriteBy(p, content, ifHash, ByUser)
+}
+
+// WriteBy is Write for a write from o: ByPeer keeps the replaced version in .trash.
+func (v *Vault) WriteBy(p, content, ifHash string, o Origin) (Note, error) {
 	p, err := CleanPath(p)
 	if err != nil || p == "" {
 		return Note{}, ErrBadPath
@@ -636,6 +709,10 @@ func (v *Vault) Write(p, content, ifHash string) (Note, error) {
 		return Note{}, fmt.Errorf("%w: not UTF-8 text", ErrBadPath)
 	}
 	v.mu.Lock()
+	if v.refusedLocked(o, p) {
+		v.mu.Unlock()
+		return Note{}, ErrRefused
+	}
 	v.refresh()
 	if it := v.lookup(p); it != nil {
 		if it.dir {
@@ -655,7 +732,14 @@ func (v *Vault) Write(p, content, ifHash string) (Note, error) {
 		v.mu.Unlock()
 		return Note{}, ErrConflict // it was deleted meanwhile
 	}
-	err = v.writeLocked(p, bytes.NewReader([]byte(content)), time.Time{})
+	undo, err := v.keepLocked(o, v.lookup(p), hashBytes([]byte(content)))
+	if err == nil {
+		if err = v.writeLocked(p, bytes.NewReader([]byte(content)), time.Time{}); err != nil {
+			undo()
+		} else {
+			v.markLocked(o, p)
+		}
+	}
 	v.mu.Unlock()
 	if err != nil {
 		return Note{}, err
@@ -805,13 +889,16 @@ func (v *Vault) wrote(p string) {
 }
 
 // Delete moves a note, file or folder to the vault's .trash (kept, never synced).
-func (v *Vault) Delete(p string) error {
+func (v *Vault) Delete(p string) error { return v.DeleteBy(p, ByUser) }
+
+// DeleteBy is Delete by o: ByPeer is refused when the trash is full (ErrTrashFull).
+func (v *Vault) DeleteBy(p string, o Origin) error {
 	p, err := CleanPath(p)
 	if err != nil || p == "" {
 		return ErrBadPath
 	}
 	v.mu.Lock()
-	err = v.deleteLocked(p, "")
+	err = v.deleteLocked(p, "", o)
 	v.mu.Unlock()
 	if err == nil {
 		v.wrote(p)
@@ -819,8 +906,8 @@ func (v *Vault) Delete(p string) error {
 	return err
 }
 
-// deleteLocked trashes p; ifHash non-empty: only while p still has that content.
-func (v *Vault) deleteLocked(p, ifHash string) error {
+// deleteLocked trashes p for o; ifHash non-empty: only while p still has that content.
+func (v *Vault) deleteLocked(p, ifHash string, o Origin) error {
 	v.refresh()
 	it := v.lookup(p)
 	if it == nil {
@@ -833,14 +920,7 @@ func (v *Vault) deleteLocked(p, ifHash string) error {
 	if err != nil {
 		return err
 	}
-	dst := filepath.Join(v.root, TrashDir, v.now().Format("2006-01-02 150405"), filepath.FromSlash(it.path))
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	if _, err := os.Lstat(dst); err == nil {
-		dst += "." + randomHex(3)
-	}
-	if err := os.Rename(fp, dst); err != nil {
+	if _, err := v.trashLocked(fp, it.path, o); err != nil {
 		return err
 	}
 	pre := it.path + "/"
@@ -853,9 +933,170 @@ func (v *Vault) deleteLocked(p, ifHash string) error {
 	return nil
 }
 
+// trashLocked moves fp (vault path p) to .trash/<date time>/p for o and returns where it went; v.mu is held. A peer
+// (ByPeer) is refused when that would take Orbit's part of .trash over trashMax; the user's own delete goes on, and
+// the oldest dated folders are removed until it is back under. Now and then it starts PruneTrash.
+func (v *Vault) trashLocked(fp, p string, o Origin) (string, error) {
+	size := diskSize(fp)
+	if o == ByPeer && v.trashUseLocked()+size > trashMax {
+		return "", ErrTrashFull
+	}
+	stamp := v.now().Format(trashStamp)
+	dst := filepath.Join(v.root, TrashDir, stamp, filepath.FromSlash(p))
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(dst); err == nil {
+		dst += "." + randomHex(3)
+	}
+	if err := os.Rename(fp, dst); err != nil {
+		return "", err
+	}
+	if !v.trashAt.IsZero() {
+		v.trashBytes += size
+	}
+	if o == ByUser && v.trashUseLocked() > trashMax {
+		v.evictOldestLocked(stamp)
+	}
+	if now := v.now(); now.Sub(v.pruned) >= trashPruneEvery {
+		v.pruned = now
+		go v.PruneTrash()
+	}
+	return dst, nil
+}
+
+const trashStamp = "2006-01-02 150405"
+
+// trashUseLocked is Orbit's part of .trash in bytes, measured again when older than trashMeasureEvery; v.mu is held.
+func (v *Vault) trashUseLocked() int64 {
+	now := v.now()
+	if v.trashAt.IsZero() || now.Sub(v.trashAt) >= trashMeasureEvery || now.Before(v.trashAt) {
+		var n int64
+		for _, d := range v.trashDirs(now.Location()) {
+			n += diskSize(d.path)
+		}
+		v.trashBytes, v.trashAt = n, now
+	}
+	return v.trashBytes
+}
+
+// evictOldestLocked removes Orbit's oldest dated folders in .trash, never keep (the one just written), until its
+// part is back under trashMax; v.mu is held. Only for the user's own deletes on this PC.
+func (v *Vault) evictOldestLocked(keep string) {
+	for _, d := range v.trashDirs(v.now().Location()) {
+		if v.trashBytes <= trashMax {
+			return
+		}
+		if filepath.Base(d.path) == keep {
+			continue
+		}
+		size := diskSize(d.path)
+		if os.RemoveAll(d.path) == nil {
+			v.trashBytes -= size
+		}
+	}
+}
+
+// trashDir is one of Orbit's dated folders in .trash.
+type trashDir struct {
+	path string
+	at   time.Time
+}
+
+// trashDirs are Orbit's dated folders in .trash, oldest first (other apps' entries aren't among them).
+func (v *Vault) trashDirs(loc *time.Location) []trashDir {
+	root := filepath.Join(v.root, TrashDir)
+	ents, err := os.ReadDir(root)
+	if err != nil {
+		return nil
+	}
+	var out []trashDir
+	for _, e := range ents {
+		if at, err := time.ParseInLocation(trashStamp, e.Name(), loc); err == nil && e.IsDir() {
+			out = append(out, trashDir{filepath.Join(root, e.Name()), at})
+		}
+	}
+	slices.SortFunc(out, func(a, b trashDir) int { return a.at.Compare(b.at) })
+	return out
+}
+
+// diskSize is the size of the file fp, or of every file in the folder fp (links not followed).
+func diskSize(fp string) int64 {
+	var n int64
+	filepath.WalkDir(fp, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if info, err := d.Info(); err == nil {
+				n += info.Size()
+			}
+		}
+		return nil
+	})
+	return n
+}
+
+// keepLocked: before a write from o replaces it with bytes hashing to newHash, a ByPeer write moves the current
+// version of it to .trash (it nil or a folder: nothing to keep); v.mu is held. undo puts it back if the write then
+// fails.
+func (v *Vault) keepLocked(o Origin, it *item, newHash string) (undo func(), err error) {
+	if o != ByPeer || it == nil || it.dir || v.hashOf(it) == newHash {
+		return func() {}, nil
+	}
+	fp, err := v.abs(it.path)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Lstat(fp); errors.Is(err, fs.ErrNotExist) {
+		return func() {}, nil // gone from the disk meanwhile
+	}
+	dst, err := v.trashLocked(fp, it.path, o)
+	if err != nil {
+		return nil, err
+	}
+	return func() { _ = os.Rename(dst, fp) }, nil
+}
+
+// PruneTrash removes from .trash Orbit's dated folders older than trashKeep, counted from the time in trashSinceFile
+// at the earliest (written the first time it runs: what an older Orbit kept for ever gets 30 days from the update).
+// Entries that aren't Orbit's dated folders (another app's) are left alone. It lists without v.mu, so a long trash
+// doesn't hold up saves, and removes each folder under v.mu, so a delete moving something into .trash at that moment
+// can't lose its new folder. The size limit is kept as things are moved there (trashLocked).
+func (v *Vault) PruneTrash() {
+	now := v.now()
+	since := v.trashSince(now)
+	for _, d := range v.trashDirs(now.Location()) {
+		at := d.at
+		if at.Before(since) {
+			at = since
+		}
+		if now.Sub(at) > trashKeep {
+			v.mu.Lock()
+			os.RemoveAll(d.path)
+			v.trashAt = time.Time{} // measured again when next needed
+			v.mu.Unlock()
+		}
+	}
+}
+
+// trashSince is the time in .trash's trashSinceFile; written as now when there is none (no .trash: now).
+func (v *Vault) trashSince(now time.Time) time.Time {
+	root := filepath.Join(v.root, TrashDir)
+	if b, err := os.ReadFile(filepath.Join(root, trashSinceFile)); err == nil {
+		if t, err := time.Parse(time.RFC3339, strings.TrimSpace(string(b))); err == nil {
+			return t
+		}
+	}
+	if st, err := os.Stat(root); err == nil && st.IsDir() {
+		_ = os.WriteFile(filepath.Join(root, trashSinceFile), []byte(now.UTC().Format(time.RFC3339)+"\n"), 0o644)
+	}
+	return now
+}
+
 // Move renames a note, file or folder. Links to a moved note keep working where they name it by file name;
 // links written as a path are rewritten.
-func (v *Vault) Move(from, to string) error {
+func (v *Vault) Move(from, to string) error { return v.MoveBy(from, to, ByUser) }
+
+// MoveBy is Move by o: ByPeer may not move to a refused name, and a file it moves gets the Mark rule.
+func (v *Vault) MoveBy(from, to string, o Origin) error {
 	from, err := CleanPath(from)
 	if err != nil || from == "" {
 		return ErrBadPath
@@ -865,6 +1106,10 @@ func (v *Vault) Move(from, to string) error {
 		return ErrBadPath
 	}
 	v.mu.Lock()
+	if v.refusedLocked(o, to) {
+		v.mu.Unlock()
+		return ErrRefused
+	}
 	v.refresh()
 	it := v.lookup(from)
 	if it == nil {
@@ -948,6 +1193,9 @@ func (v *Vault) Move(from, to string) error {
 	for _, c := range changes {
 		_ = v.writeLocked(c.path, strings.NewReader(c.content), time.Time{})
 	}
+	if !it.dir {
+		v.markLocked(o, to)
+	}
 	v.mu.Unlock()
 	v.wrote(to)
 	return nil
@@ -1018,6 +1266,11 @@ func (v *Vault) OpenFile(p string) (*os.File, Entry, error) {
 // PutFile stores r at p (any file type, notes included), replacing what is there unless ifNew. The bytes are
 // received into a temp file first, so a slow upload never holds the vault.
 func (v *Vault) PutFile(p string, r io.Reader, ifNew bool) (Entry, error) {
+	return v.PutFileBy(p, r, ifNew, ByUser)
+}
+
+// PutFileBy is PutFile for a write from o: ByPeer keeps the replaced version in .trash.
+func (v *Vault) PutFileBy(p string, r io.Reader, ifNew bool, o Origin) (Entry, error) {
 	p, err := CleanPath(p)
 	if err != nil || p == "" {
 		return Entry{}, ErrBadPath
@@ -1028,6 +1281,10 @@ func (v *Vault) PutFile(p string, r io.Reader, ifNew bool) (Entry, error) {
 	}
 	defer os.Remove(tmp) // gone already once placed
 	v.mu.Lock()
+	if v.refusedLocked(o, p) {
+		v.mu.Unlock()
+		return Entry{}, ErrRefused
+	}
 	v.refresh()
 	if it := v.lookup(p); it != nil {
 		if it.dir {
@@ -1040,7 +1297,14 @@ func (v *Vault) PutFile(p string, r io.Reader, ifNew bool) (Entry, error) {
 		}
 		p = it.path
 	}
-	err = v.placeLocked(p, tmp, 0, hash)
+	undo, err := v.keepLocked(o, v.lookup(p), hash)
+	if err == nil {
+		if err = v.placeLocked(p, tmp, 0, hash); err != nil {
+			undo()
+		} else {
+			v.markLocked(o, p)
+		}
+	}
 	var e Entry
 	if it := v.items[p]; err == nil && it != nil {
 		e = v.entry(it)

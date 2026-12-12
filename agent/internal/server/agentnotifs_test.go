@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"orbit/internal/config"
 	"orbit/internal/model"
@@ -32,7 +33,8 @@ func TestScrubText(t *testing.T) {
 		{"Priya: are we still on for lunch?", "Priya: are we still on for lunch?"},
 		{"राहुल: कल 5 बजे मिलते हैं", "राहुल: कल 5 बजे मिलते हैं"},
 		{"1, 2, 3, 4 and go", "1, 2, 3, 4 and go"},
-		{"iPhone15 and COVID-19", "iPhone15 and COVID-19"},
+		{"iPhone 15 and COVID-19", "iPhone 15 and COVID-19"},
+		{"iPhone15 and COVID-19", "[number] and COVID-19"}, // 5 to 10 letters and digits in one word: maybe a code
 		// phone numbers
 		{"Call me on +91 98765 43210", "Call me on [number]"},
 		{"Ravi (98450 12345) is 2 km away", "Ravi [number] is 2 km away"},
@@ -280,5 +282,97 @@ func TestAgentNotificationsSetting(t *testing.T) {
 	b, _ := json.Marshal(config.AgentPrefs{ReadNotifications: true})
 	if !strings.Contains(string(b), `"readNotifications":true`) {
 		t.Fatalf("config: %s", b)
+	}
+}
+
+// The 5.1.0 audit's inputs (ai-agents finding 3): codes in other scripts, letter-and-digit codes, codes split across
+// title and text or by unusual separators, links without a scheme, otpauth: links, unusual e-mail addresses and
+// spelled-out numbers. None of the secrets may reach an agent.
+func TestCleanNotifAudit(t *testing.T) {
+	for _, c := range []struct{ title, text, wantTitle, wantText string }{
+		{"Bank", "رمز التحقق: ٤٨٢٩١٧", "Bank", otpHidden},
+		{"SBI", "आपका OTP ४८२९१७ है", "SBI", otpHidden},
+		{"Alert", "आपका सत्यापन कोड 48 29 17 है", "Alert", otpHidden},
+		{"Steam", "Your Steam Guard code is F4JK9", "Steam", otpHidden},
+		{"X", "Your X confirmation code is 6vt4bxa2", "X", otpHidden},
+		{"Code: 482", "917", "Code: [number]", otpHidden},
+		{"Your code is 482913", "Don't share it", "Your code is [number]", otpHidden},
+		{"Alert", "Your code is 482 · 917", "Alert", otpHidden},
+		{"Alert", "Your code is 482. 917", "Alert", otpHidden},
+		{"Alert", "PIN 12-34", "Alert", otpHidden},
+		{"Gmail", "Reset: example.com?token=AbCdEfGhIjKlMn", "Gmail", "Reset: example.com/…"},
+		{"Gmail", "Mail jöhn@exämple.de or bob@localhost", "Gmail", "Mail [email] or [email]"},
+		{"Card", "Card ending 4111-11 used, ref 11-11-11", "Card", "Card ending [number] used, ref [number]"},
+		{"Pay", "Paid $999 to Bob, 1 2 3 4 5", "Pay", "Paid $999 to Bob, [number]"},
+		{"Auth", "otpauth://totp/X?secret=JBSWYDPEHPKPXPQZ", "Auth", "[link]"},
+		{"Auth", "Scan otpauth:totp/X?secret=JBSWYDPEHPKPXPQZ now", "Auth", "Scan [link] now"},
+		{"Alert", "Code １２３４５６", "Alert", otpHidden},
+		{"Alert", "Code 12_34_56", "Alert", otpHidden},
+		{"Alert", "ＯＴＰ: ４８２９", "Alert", otpHidden},
+		{"Bank", "تم خصم ٤٥٠٠٠ من حسابك", "Bank", "تم خصم [number] من حسابك"},
+		// the 5.1.1 review's inputs: a keyword anywhere hides the whole text, whatever the code looks like or where it is
+		{"Steam", "Your Steam Guard code is RKQVP", "Steam", otpHidden},
+		{"Shop", "Your verification request was received. Please use this when asked: F4JK9", "Shop", otpHidden},
+		{"X", "Use 6vt4bxa2 to log in", "X", otpHidden},
+		{"Bank", "Ваш код: K4Z9QX", "Bank", otpHidden},
+		{"LINE", "認証コード K4Z9QX", "LINE", otpHidden},
+		{"WeChat", "您的验证码是 K4Z9QX", "WeChat", otpHidden},
+		{"Kakao", "인증번호 K4Z9QX", "Kakao", otpHidden},
+		{"App", "Sign in with K4Z9QX", "App", otpHidden},
+		{"Steam Guard code: RKQVP", "Use it now", "Steam Guard code: [number]", otpHidden},
+		{"GitHub", "Code review requested on PR 12", "GitHub", otpHidden}, // "code": hidden too, to be safe
+		{"Calendar", "Your code session is on the 10th at 5pm", "Calendar", otpHidden},
+		// a word of 5 to 10 letters and digits mixed is hidden even with no keyword
+		{"X", "Use 6vt4bxa2 to continue", "X", "Use [number] to continue"},
+		{"Priya", "My plate is K4Z9QX", "Priya", "My plate is [number]"},
+		// still readable: no keyword and nothing like a code
+		{"Priya", "Lunch at 1?", "Priya", "Lunch at 1?"},
+		{"Priya", "See you at 14h30, 10th floor", "Priya", "See you at 14h30, 10th floor"},
+		{"News", "Release 2026-12-12 and 12-12-2026, see 12/12/26", "News", "Release 2026-12-12 and 12-12-2026, see 12/12/26"},
+	} {
+		got := cleanNotif(model.FeedItem{App: "Messages", Title: c.title, Text: c.text})
+		if got.Title != c.wantTitle || got.Text != c.wantText {
+			t.Errorf("%q | %q\n got %q | %q\nwant %q | %q", c.title, c.text, got.Title, got.Text, c.wantTitle, c.wantText)
+		}
+	}
+}
+
+// Digits of every script fold to ASCII: each range of Unicode's decimal digits is whole tens, zero first.
+func TestFoldText(t *testing.T) {
+	if got := foldText("٤٨٢ ४८२ ４８２ ০১২ 𝟜𝟠𝟚 ＡＢ abc"); got != "482 482 482 012 482 AB abc" {
+		t.Errorf("foldText: %q", got)
+	}
+	n := 0
+	for _, g := range unicode.Nd.R16 {
+		if g.Stride != 1 || (g.Hi-g.Lo+1)%10 != 0 {
+			t.Errorf("range %U-%U stride %d", g.Lo, g.Hi, g.Stride)
+		}
+		n++
+	}
+	for _, g := range unicode.Nd.R32 {
+		if g.Stride != 1 || (g.Hi-g.Lo+1)%10 != 0 {
+			t.Errorf("range %U-%U stride %d", g.Lo, g.Hi, g.Stride)
+		}
+		n++
+	}
+	if n < 10 {
+		t.Errorf("only %d ranges", n)
+	}
+}
+
+// Authenticators, password managers and banking apps are left out whole.
+func TestAgentNotifsSecretApps(t *testing.T) {
+	at := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	feed := []model.FeedItem{
+		{Pkg: "com.google.android.apps.authenticator2", App: "Authenticator", Text: "Sign in?", Time: at},
+		{Pkg: "com.x8bit.bitwarden", App: "Bitwarden", Text: "Login request", Time: at},
+		{Pkg: "com.csam.icici.bank.imobile", App: "iMobile", Text: "Balance updated", Time: at},
+		{Pkg: "com.phonepe.app", App: "PhonePe", Text: "Paid Bob", Time: at},
+		{Pkg: "com.example.wallet", App: "My Bank", Text: "Hi", Time: at},
+		{Pkg: "com.whatsapp", App: "WhatsApp", Title: "Priya", Text: "Lunch?", Time: at},
+	}
+	got := agentNotifs(feed, time.Time{}, "", 50)
+	if len(got) != 1 || got[0].App != "WhatsApp" {
+		t.Fatalf("got %+v", got)
 	}
 }

@@ -281,6 +281,24 @@ class OrbitApiTest {
         assertTrue(Screen.streamPath(1, Screen.QUALITIES.first(), "s 1").endsWith("&session=s%201"))
     }
 
+    // PROTOCOL 48.4: 401 with a challenge comes back as Ok with it; the proof goes as base64; 403's tries left are told.
+    @Test fun screenAdminPassword() = runBlocking {
+        handler = { 401 to """{"error":"Admin password needed","challenge":{"salt":"AAECAwQFBgcICQoLDA0ODw==","iter":1000,"nonce":"AAE="}}""" }
+        val ch = api().screenAdmin("s1", on = true).getOrNull()
+        assertEquals(AdminChallenge("AAECAwQFBgcICQoLDA0ODw==", 1000, "AAE="), ch?.challenge)
+        assertEquals(false, ch?.admin)
+        assertEquals(ScreenAdminRequest(true), OrbitJson.decodeFromString<ScreenAdminRequest>(requests.last().body))
+        handler = { 403 to """{"error":"Wrong admin password","triesLeft":4}""" }
+        assertEquals(ApiResult.Err(403, "Wrong admin password. 4 tries left"), api().screenAdmin("s1", on = true, proof = byteArrayOf(1, 2)))
+        assertEquals("AQI=", OrbitJson.decodeFromString<ScreenAdminRequest>(requests.last().body).proof)
+        handler = { 429 to """{"error":"Too many wrong tries. Try again in 5 minutes"}""" }
+        assertEquals(ApiResult.Err(429, "Too many wrong tries. Try again in 5 minutes"), api().screenAdmin("s1", on = true))
+        handler = { 401 to """{"error":"unauthorized"}""" } // not paired: still an error
+        assertEquals(401, (api().screenAdmin("s1", on = true) as ApiResult.Err).code)
+        handler = { 200 to """{"admin":true}""" }
+        assertEquals(true, api().screenAdmin("s1", on = true, proof = byteArrayOf(1)).getOrNull()?.admin)
+    }
+
     @Test fun uploadStreamsBodyWithName() = runBlocking {
         handler = { 200 to """{"fileId":"00112233aabbccdd","name":"a b.txt","size":5}""" }
         var progress = 0L

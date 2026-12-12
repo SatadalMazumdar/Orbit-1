@@ -1173,3 +1173,71 @@ func TestAck(t *testing.T) {
 		t.Fatalf("relayed to a phone: %+v", got)
 	}
 }
+
+// GET /api/notifications: a phone sees only what it mirrored itself; a paired PC and this PC's dashboard see every
+// phone's notifications.
+func TestNotificationsOnlyOwnForPhones(t *testing.T) {
+	e := newEnv(t, nil)
+	e.phoneAuth(t, "android-1")
+	e.phoneAuth(t, "android-2")
+	for i, from := range []string{"android-1", "android-2"} {
+		e.msg(t, model.Msg{ID: fmt.Sprintf("n%d", i), Type: "notification", From: from, To: "self1",
+			Body: body(model.NotificationBody{Key: "k" + from, App: "Chat", Title: "From " + from, Text: "code 123456"})}, nil)
+	}
+	froms := func(w *httptest.ResponseRecorder) []string {
+		t.Helper()
+		var feed struct{ Items []model.FeedItem }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &feed) != nil || feed.Items == nil {
+			t.Fatalf("feed: %d %s", w.Code, w.Body)
+		}
+		var out []string
+		for _, it := range feed.Items {
+			out = append(out, it.From)
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got := froms(e.asPhone(t, "android-2", "GET", "/api/notifications", "")); !slices.Equal(got, []string{"android-2"}) {
+		t.Fatalf("phone 2 sees %v", got)
+	}
+	both := []string{"android-1", "android-2"}
+	if got := froms(e.req("GET", "/api/notifications", tsPeer, testKey, "")); !slices.Equal(got, both) {
+		t.Fatalf("paired PC sees %v", got)
+	}
+	if got := froms(e.req("GET", "/api/notifications", local, testKey, "")); !slices.Equal(got, both) {
+		t.Fatalf("dashboard sees %v", got)
+	}
+	e.phoneAuth(t, "android-3")
+	if w := e.asPhone(t, "android-3", "GET", "/api/notifications", ""); !strings.Contains(w.Body.String(), `"items":[]`) {
+		t.Fatalf("a phone that mirrored nothing: %s", w.Body)
+	}
+}
+
+// The "notify" event follows GET /api/notifications: with two phones listening, only the phone a notification came
+// from gets it; a paired PC and this PC's dashboard get every phone's; nobody without "notify" allowed gets any.
+func TestNotifyEventOnlyOwnForPhones(t *testing.T) {
+	e := newEnv(t, nil)
+	e.phoneAuth(t, "android-1")
+	e.phoneAuth(t, "android-2")
+	allow := map[string]auth.Decision{auth.PermNotify: auth.Allow}
+	phone1 := listen(t, e, &auth.Peer{DeviceID: "android-1", Kind: "phone", Perms: allow})
+	phone2 := listen(t, e, &auth.Peer{DeviceID: "android-2", Kind: "phone", Perms: allow})
+	pc := listen(t, e, &auth.Peer{DeviceID: "pc-2", Kind: "pc", Perms: allow})
+	pcAsk := listen(t, e, &auth.Peer{DeviceID: "pc-3", Kind: "pc", Perms: map[string]auth.Decision{auth.PermNotify: auth.Ask}})
+	dash := listen(t, e, &auth.Peer{Local: true})
+	e.msg(t, model.Msg{ID: "n1", Type: "notification", From: "android-1", To: "self1",
+		Body: body(model.NotificationBody{Key: "k1", App: "Chat", Title: "Bank", Text: "code 123456"})}, nil)
+	e.srv.bg.Wait()
+	for name, sub := range map[string]*eventSub{"phone 1": phone1, "paired PC": pc, "dashboard": dash} {
+		if ev := waitEvent(t, sub, "notify"); ev.Data.(model.FeedItem).From != "android-1" {
+			t.Fatalf("%s: %+v", name, ev)
+		}
+	}
+	for name, sub := range map[string]*eventSub{"phone 2": phone2, "PC without notify": pcAsk} {
+		for len(sub.ch) > 0 {
+			if ev := <-sub.ch; ev.Type == "notify" {
+				t.Fatalf("%s got another phone's notification: %+v", name, ev)
+			}
+		}
+	}
+}

@@ -104,6 +104,15 @@ final class NotesFilesTests: XCTestCase {
         XCTAssertEqual(Markdown.inline("a * b"), [MdSpan(text: "a * b")])
     }
 
+    /// A link to another scheme shows as its plain text, with no stray ")" (end to end test, 5.1.1).
+    func testAnUnsafeLinkIsItsTextOnly() {
+        let s = Markdown.inline("[link](javascript:alert(3)) after")
+        XCTAssertEqual(s.map(\.text).joined(), "link after")
+        XCTAssertTrue(s.allSatisfy { $0.link == nil })
+        let wiki = Markdown.inline("[Foo](https://en.wikipedia.org/wiki/Foo_(bar)).")
+        XCTAssertEqual(wiki.first?.link, .url("https://en.wikipedia.org/wiki/Foo_(bar)"))
+    }
+
     func testLinkTargetsAreOnlyWebMailOrNotes() {
         XCTAssertNil(Markdown.target("javascript:alert(1)"))
         XCTAssertNil(Markdown.target("data:text/html,x"))

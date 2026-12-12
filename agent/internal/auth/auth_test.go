@@ -148,3 +148,25 @@ func TestTrustLevels(t *testing.T) {
 		t.Errorf("ask with screen allowed: %s", got)
 	}
 }
+
+// approve (answering an AI agent's tool request) is allowed for phones and asks on PCs; a 5.1.0 table without it
+// gets the default for its kind, and a table where everything asks keeps asking.
+func TestApprovePerm(t *testing.T) {
+	if DefaultPerms("phone")[PermApprove] != Allow || DefaultPerms("tablet")[PermApprove] != Allow ||
+		DefaultPerms("pc")[PermApprove] != Ask || DefaultPerms("laptop")[PermApprove] != Ask {
+		t.Fatal("approve defaults")
+	}
+	old := map[string]Decision{PermPower: Allow, PermNotify: Allow, PermCommands: Ask}
+	if FillPerms(old, "phone")[PermApprove] != Allow || FillPerms(old, "pc")[PermApprove] != Ask {
+		t.Fatal("approve filled in on load")
+	}
+	asks := map[string]Decision{PermPower: Ask, PermNotify: Ask}
+	if f := FillPerms(asks, "phone"); f[PermApprove] != Ask || f[PermMedia] != Ask {
+		t.Fatalf("ask level: %v", f)
+	}
+	full := TrustPerms(TrustFull, "pc")
+	full[PermApprove] = Allow // "Always allow" on the prompt
+	if got := TrustOf(full, "pc"); got != TrustFull {
+		t.Errorf("full pc + approve always allowed: %s", got)
+	}
+}

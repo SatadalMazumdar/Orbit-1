@@ -147,7 +147,7 @@ object MessageHandler {
             Msgs.NOTIFICATION_DISMISS -> m.bodyAs<NotificationKeyBody>()?.let { OrbitNotificationListener.dismiss(it.key) }
             // PROTOCOL 47: a paired PC replies to / presses a button of one of this phone's notifications (NotifReplies gates it).
             Msgs.NOTIFICATION_ACTION -> if (!direct && m.to == selfId) m.bodyAs<dev.orbit.shared.NotificationActionBody>()?.let {
-                dev.orbit.app.notify.NotifReplies.onRequest(ctx, m, it, paired != null, from)
+                dev.orbit.app.notify.NotifReplies.onRequest(ctx, m, it, paired != null, from, via?.id)
             }
             // Only a PC rings this phone (or its accessories): never another phone, directly or relayed (PhoneScope).
             // PROTOCOL 50: once the sound really plays, the paired PC that rang hears so (AckSender).
@@ -251,22 +251,28 @@ object MessageHandler {
                 }
             }
             // PROTOCOL 14/19: SMS and calls of this phone, calls of the other phone.
-            Msgs.SMS_REQUEST -> if (s.shareTelephony && paired != null) {
-                Messenger.send(ctx, Messenger.create(ctx, Msgs.SMS_SYNC, m.from, Sms.sync(ctx, redact = !s.forwardOtp)))
+            // PROTOCOL 19.6: only a PC allowed to read texts, contacts and call log on this phone (per PC). Asked in its
+            // name out of another PC's inbox: the answer goes only straight to it, never back through that other PC.
+            Msgs.SMS_REQUEST -> if (paired != null && s.telReadable(paired.id)) {
+                val answer = Messenger.create(ctx, Msgs.SMS_SYNC, m.from, Sms.sync(ctx, redact = !s.forwardOtp))
+                if (dev.orbit.shared.PcGrants.answerStraightOnly(m.from, via?.id, m.isRelayed)) Messenger.sendStraight(ctx, answer)
+                else Messenger.send(ctx, answer)
             }
             Msgs.SMS_SEND -> {
                 val b = m.bodyAs<SmsSendBody>() ?: return
                 if (!s.shareTelephony) Tel.alert(ctx, m.from, "SMS not sent", "Calls & SMS sharing is off on this phone")
-                else TelConsent.smsSend(ctx, m, b, from)
+                else TelConsent.smsSend(ctx, m, b, from, via?.id)
             }
             Msgs.CALL_ACTION -> {
                 val b = m.bodyAs<CallActionBody>() ?: return
-                if (s.shareTelephony) TelConsent.callAction(ctx, m, b, from)
+                if (s.shareTelephony) TelConsent.callAction(ctx, m, b, from, via?.id)
                 else Tel.alert(ctx, m.from, "Call: ${b.action} failed", "Calls & SMS sharing is off on this phone")
             }
             Msgs.CALL -> m.bodyAs<CallBody>()?.let { RemoteCalls.show(ctx, m, it) }
             // PROTOCOL 17/19: contacts + recent calls only for a paired PC that asked.
-            Msgs.CONTACTS_REQUEST -> if (s.shareTelephony && paired != null) PhoneContacts.reply(ctx, m.from)
+            Msgs.CONTACTS_REQUEST -> if (paired != null && s.telReadable(paired.id)) {
+                PhoneContacts.reply(ctx, m.from, straightOnly = dev.orbit.shared.PcGrants.answerStraightOnly(m.from, via?.id, m.isRelayed))
+            }
             // `phone_action` / `phone_action_result` (another phone's control relayed by a PC): dropped, PhoneScope.
             Msgs.ALERT -> {
                 val b = m.bodyAs<AlertBody>() ?: return

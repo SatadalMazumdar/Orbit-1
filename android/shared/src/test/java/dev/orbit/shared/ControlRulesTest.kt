@@ -89,4 +89,16 @@ class ControlRulesTest {
         assertFalse(ControlRules.reportReached(listOf("pc1", "pc2"), failed = listOf("pc1", "pc2")))
         assertTrue(ControlRules.reportReached(emptyList(), failed = emptyList()))
     }
+
+    /** Audit 5.1.0 mobile 1: a securely locked phone refuses every line that acts on the screen, not only the first pointer. */
+    @Test fun aLockedPhoneRefusesInput() {
+        val touch = MirrorCommands.TouchAction.DOWN
+        listOf(ControlLines.Pointer(0.5f, 0.5f, 1), ControlLines.Wheel(0f, 1f), ControlLines.Key(29, false),
+            ControlLines.Text("1234"), ControlLines.Touch(touch, 0.5f, 0.5f), ControlLines.NamedKey("notifications"),
+            ControlLines.NamedKey("back"), ControlLines.NamedKey("home"), ControlLines.NamedKey("recents"))
+            .forEach { assertTrue(ControlRules.refusedWhenLocked(it), "$it") }
+        listOf(ControlLines.Hide, ControlLines.Ping(1), ControlLines.ClipGet, ControlLines.ScreenStop,
+            ControlLines.NamedKey("power"), ControlLines.NamedKey("volume_up"), ControlLines.NamedKey("volume_down"))
+            .forEach { assertFalse(ControlRules.refusedWhenLocked(it), "$it") }
+    }
 }

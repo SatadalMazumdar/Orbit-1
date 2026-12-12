@@ -76,14 +76,20 @@ object PhoneContacts {
         else -> null // voicemail, blocked
     }
 
-    /** `contacts_sync` reply to [to] (the agent that sent `contacts_request`). */
-    suspend fun reply(context: Context, to: String) {
-        runCatching { Messenger.send(context, Messenger.create(context, Msgs.CONTACTS_SYNC, to, sync(context))) }
+    /**
+     * `contacts_sync` reply to [to] (the agent that sent `contacts_request`); [straightOnly]: only straight to it, never
+     * through another PC (PROTOCOL 19.6, [dev.orbit.shared.PcGrants.answerStraightOnly]).
+     */
+    suspend fun reply(context: Context, to: String, straightOnly: Boolean = false) {
+        runCatching {
+            val m = Messenger.create(context, Msgs.CONTACTS_SYNC, to, sync(context))
+            if (straightOnly) Messenger.sendStraight(context, m) else Messenger.send(context, m)
+        }
     }
 
     /**
-     * A call just ended: push fresh recents to `*`, at most once per [Contacts.PUSH_INTERVAL_MS]; calls ending
-     * inside the window share one trailing push.
+     * A call just ended: push fresh recents to `*` (once a read list is stored: to the PCs on it, PROTOCOL 19.6), at
+     * most once per [Contacts.PUSH_INTERVAL_MS]; calls ending inside the window share one trailing push.
      */
     @Synchronized
     fun afterCall(context: Context, scope: CoroutineScope) {
@@ -93,7 +99,10 @@ object PhoneContacts {
             val s = OrbitSettings.get(context).snapshot()
             if (!s.shareTelephony || s.agents.isEmpty()) return@launch
             lastPush = System.currentTimeMillis()
-            reply(context, Msgs.ALL)
+            val targets = dev.orbit.shared.PcGrants.pushTargets(s.telReadPcs)
+            if (targets.isEmpty()) return@launch
+            val body = sync(context)
+            for (to in targets) runCatching { Messenger.send(context, Messenger.create(context, Msgs.CONTACTS_SYNC, to, body)) }
         }
     }
 }

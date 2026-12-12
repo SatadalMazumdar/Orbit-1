@@ -101,8 +101,12 @@ func (s *Server) listenDirect(phone, addr, name string) (output string, ok bool)
 		}
 		undo = u
 	}
-	s.plink().begin(phone, model.LinkListen, false, s.opt.Now(), undo)
+	s.plink().begin(phone, model.LinkListen, false, s.opt.Now(), func() {
+		undo()
+		s.updateBanner() // the link is gone from the hub before its stop runs
+	})
 	logf("phone link: the phone's earbuds are an output here — playing on %s directly", o.Name)
+	s.listenStarted(phone)
 	return o.Name, true
 }
 

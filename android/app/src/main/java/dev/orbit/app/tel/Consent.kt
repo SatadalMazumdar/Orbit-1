@@ -52,46 +52,61 @@ import kotlinx.coroutines.launch
 
 /**
  * Telephony consent (PROTOCOL 19.6). `sms_send` and `call_action` dial/answer run without asking only when the Msg
- * comes from a paired PC **and** its origin is "local" (typed at that PC's own dashboard) **and** no other PC relayed it
- * (`relayedBy`). Everything else asks on
- * the phone with a full-screen confirm "<PC> wants to …". Numbers must be digits with an optional leading `+`.
+ * comes from a paired PC **that the user let do this without asking** on this phone ([dev.orbit.shared.PcGrants],
+ * "Always allow from <PC>") **and** no other PC relayed it (`relayedBy`) **and** it came out of that PC's own inbox
+ * (another PC can write any `from` into its own). The Msg's `origin` doesn't count: the PC sets it itself. Everything else asks on the phone with a full-screen confirm "<PC> wants to …". Numbers must be
+ * digits with an optional leading `+`.
  */
 object TelConsent {
     /** A request waiting for the user expires after this. */
     private const val TTL_MS = 2 * 60_000L
 
-    private fun trusted(m: Msg, paired: Boolean) = paired && m.isLocalOrigin && !m.isRelayed // relayed: never the PC in `from`
+    /**
+     * The confirm may offer "Always allow from <PC>": a paired PC asking itself, out of its own inbox ([deliveredBy]);
+     * a relayed request, or one another PC delivered, always asks.
+     */
+    internal suspend fun grantable(ctx: Context, m: Msg, deliveredBy: String?): Boolean =
+        dev.orbit.shared.PcGrants.canGrant(OrbitSettings.get(ctx).snapshot().isPaired(m.from), m.isRelayed, m.from, deliveredBy)
 
-    suspend fun smsSend(ctx: Context, m: Msg, b: SmsSendBody, who: String) {
+    // relayed, or delivered by another PC: never the PC in `from`
+    private suspend fun trusted(ctx: Context, m: Msg, deliveredBy: String?): Boolean {
+        val s = OrbitSettings.get(ctx).snapshot()
+        return dev.orbit.shared.PcGrants.withoutAsking(s.isPaired(m.from), s.telGranted(m.from), m.isRelayed, m.from, deliveredBy)
+    }
+
+    /** [deliveredBy]: the PC whose inbox [m] came from. */
+    suspend fun smsSend(ctx: Context, m: Msg, b: SmsSendBody, who: String, deliveredBy: String?) {
         val number = PhoneNumbers.sanitize(b.address)
             ?: return Tel.alert(ctx, m.from, "SMS not sent", "Only digits and a leading + are allowed in the number")
         if (b.body.isEmpty() || b.body.length > 5000) return Tel.alert(ctx, m.from, "SMS not sent", "Empty or too long message")
         val req = b.copy(address = number)
-        if (trusted(m, OrbitSettings.get(ctx).snapshot().isPaired(m.from))) {
+        if (trusted(ctx, m, deliveredBy)) {
             Sms.send(ctx, m.from, req)?.let { Tel.alert(ctx, m.from, "SMS not sent", it) }
             return
         }
         ask(ctx, Intent(ctx, ConsentActivity::class.java)
             .putExtra(EXTRA_KIND, KIND_SMS).putExtra(EXTRA_FROM, m.from).putExtra(EXTRA_WHO, who)
-            .putExtra(EXTRA_NUMBER, number).putExtra(EXTRA_BODY, req.body).putExtra(EXTRA_REQUEST, req.requestId),
+            .putExtra(EXTRA_NUMBER, number).putExtra(EXTRA_BODY, req.body).putExtra(EXTRA_REQUEST, req.requestId)
+            .putExtra(EXTRA_GRANTABLE, grantable(ctx, m, deliveredBy)),
             m.id, "$who wants to send an SMS to $number")
     }
 
-    suspend fun callAction(ctx: Context, m: Msg, b: CallActionBody, who: String) {
+    suspend fun callAction(ctx: Context, m: Msg, b: CallActionBody, who: String, deliveredBy: String?) {
         val needsConsent = b.action == Msgs.CALL_DIAL || b.action == Msgs.CALL_ANSWER
         val req = if (b.action == Msgs.CALL_DIAL) {
             val n = PhoneNumbers.sanitize(b.number)
                 ?: return Tel.alert(ctx, m.from, "Call not placed", "Only digits and a leading + are allowed in the number")
             b.copy(number = n)
         } else b
-        if (!needsConsent || trusted(m, OrbitSettings.get(ctx).snapshot().isPaired(m.from))) {
+        if (!needsConsent || trusted(ctx, m, deliveredBy)) {
             CallActions.run(ctx, m.from, req)
             return
         }
         val text = if (req.action == Msgs.CALL_DIAL) "$who wants to call ${req.number}" else "$who wants to answer the incoming call"
         ask(ctx, Intent(ctx, ConsentActivity::class.java)
             .putExtra(EXTRA_KIND, KIND_CALL).putExtra(EXTRA_FROM, m.from).putExtra(EXTRA_WHO, who)
-            .putExtra(EXTRA_ACTION, req.action).putExtra(EXTRA_NUMBER, req.number).putExtra(EXTRA_CALL, req.callId),
+            .putExtra(EXTRA_ACTION, req.action).putExtra(EXTRA_NUMBER, req.number).putExtra(EXTRA_CALL, req.callId)
+            .putExtra(EXTRA_GRANTABLE, grantable(ctx, m, deliveredBy)),
             m.id, text)
     }
 
@@ -133,6 +148,8 @@ object TelConsent {
     internal const val EXTRA_TAG = "tag"
     internal const val EXTRA_TEXT = "text"
     internal const val EXTRA_AT = "at"
+    /** The request came from a paired PC itself: the confirm offers "Always allow from <PC>" ([OrbitSettings.setTelGrant]). */
+    internal const val EXTRA_GRANTABLE = "grantable"
     internal const val KIND_SMS = "sms"
     internal const val KIND_CALL = "call"
     /** PROTOCOL 47: a notification's reply or button ([dev.orbit.app.notify.NotifReplies]). */
@@ -157,6 +174,7 @@ class ConsentActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val text = i.getStringExtra(TelConsent.EXTRA_TEXT).orEmpty()
         val preview = i.getStringExtra(TelConsent.EXTRA_BODY)
+        val pcName = i.getStringExtra(TelConsent.EXTRA_WHO).orEmpty().takeIf { i.getBooleanExtra(TelConsent.EXTRA_GRANTABLE, false) && it.isNotBlank() }
         setContent {
             OrbitTheme {
                 val c = Orbit.colors
@@ -178,12 +196,20 @@ class ConsentActivity : ComponentActivity() {
                         GhostButton("Deny", { decide(false) }, Modifier.weight(1f))
                         PrimaryButton("Allow", { decide(true) }, Modifier.weight(1f))
                     }
+                    // PROTOCOL 19.6: from now on this PC texts, calls and replies without asking (Settings → Paired devices).
+                    pcName?.let { name ->
+                        Spacer(Modifier.height(12.dp))
+                        GhostButton("Always allow from $name", { decide(true, always = true) }, Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(8.dp))
+                        Text("$name will then send texts, make calls and reply to notifications from this phone without asking.",
+                            style = MaterialTheme.typography.bodySmall, color = c.faint, textAlign = TextAlign.Center)
+                    }
                 }
             }
         }
     }
 
-    private fun decide(allow: Boolean) {
+    private fun decide(allow: Boolean, always: Boolean = false) {
         val i = intent
         val app = applicationContext
         val from = i.getStringExtra(TelConsent.EXTRA_FROM).orEmpty()
@@ -196,18 +222,19 @@ class ConsentActivity : ComponentActivity() {
                 TelConsent.KIND_NOTIF -> Msgs.NOTIFICATION_ACTION
                 else -> Msgs.CALL_ACTION
             }
+            // "Always allow" is a lasting choice: only once unlocked.
             val unlockNeeded = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true &&
-                Msgs.unlockToAllow(type, i.getStringExtra(TelConsent.EXTRA_ACTION))
+                (always || Msgs.unlockToAllow(type, i.getStringExtra(TelConsent.EXTRA_ACTION)))
             if (unlockNeeded && Build.VERSION.SDK_INT >= 26) {
                 // Texting or dialing on someone's behalf from a locked phone: unlock first.
                 getSystemService(KeyguardManager::class.java)?.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
-                    override fun onDismissSucceeded() { run(app, kind, from, number, i); finish() }
+                    override fun onDismissSucceeded() { run(app, kind, from, number, i, always); finish() }
                     override fun onDismissCancelled() = finish()
                     override fun onDismissError() = finish()
                 })
                 return
             }
-            run(app, kind, from, number, i)
+            run(app, kind, from, number, i, always)
         } else if (from.isNotEmpty() && i.getStringExtra(TelConsent.EXTRA_KIND) == TelConsent.KIND_NOTIF) {
             TelConsent.scope.launch { NotifReplies.answer(app, from, notifRequest(i), if (expired) "The request expired" else NotifActions.ERR_DECLINED) }
         } else if (from.isNotEmpty()) {
@@ -216,8 +243,9 @@ class ConsentActivity : ComponentActivity() {
         finish()
     }
 
-    private fun run(app: Context, kind: String?, from: String, number: String?, i: Intent) {
+    private fun run(app: Context, kind: String?, from: String, number: String?, i: Intent, always: Boolean) {
         TelConsent.scope.launch {
+            if (always && i.getBooleanExtra(TelConsent.EXTRA_GRANTABLE, false)) OrbitSettings.get(app).setTelGrant(from, true)
             when (kind) {
                 TelConsent.KIND_SMS -> {
                     val body = i.getStringExtra(TelConsent.EXTRA_BODY).orEmpty()

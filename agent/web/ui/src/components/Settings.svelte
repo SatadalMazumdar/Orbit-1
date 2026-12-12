@@ -293,11 +293,12 @@
   onMount(() => { loadPrivacy(true).then(() => (privTried = true)); });
 
   // ---- admin mode for screen sharing (GET|PUT /api/screen/admin; Windows). The first "on" waits for this PC's
-  // one-time administrator prompt, so the PUT may take up to a minute. ----
-  type Admin = { supported: boolean; installed: boolean; on: boolean; error: string };
+  // one-time administrator prompt, so the PUT may take up to a minute. The admin password (POST
+  // /api/screen/admin/password) is typed in a window Windows opens as administrator, never on this page. ----
+  type Admin = { supported: boolean; installed: boolean; on: boolean; password: boolean; error: string };
   let admin = $state<Admin | null>(null), adminBusy = $state(false), adminErr = $state('');
   const adminOf = (r: any): Admin | null => (r && typeof r === 'object' && typeof r.supported === 'boolean'
-    ? { supported: r.supported, installed: !!r.installed, on: !!r.on, error: typeof r.error === 'string' ? r.error : '' } : null);
+    ? { supported: r.supported, installed: !!r.installed, on: !!r.on, password: r.password !== false, error: typeof r.error === 'string' ? r.error : '' } : null);
   onMount(() => { api('/api/screen/admin', { timeout: 8000 }).then((r) => { admin = adminOf(r); }).catch(() => { /* an older Orbit */ }); });
   async function setAdmin(on: boolean) {
     if (!admin || adminBusy) return;
@@ -307,6 +308,29 @@
       const a = adminOf(await api('/api/screen/admin', { method: 'PUT', body: { on }, timeout: 90000 }));
       if (a) admin = a;
       if (!a?.error) toast(a?.on ? 'Admin mode on' : 'Admin mode off');
+    } catch (e) { adminErr = (e as Error).message; }
+    finally { adminBusy = false; }
+  }
+  async function setAdminPassword() {
+    if (!admin || adminBusy) return;
+    adminBusy = true;
+    adminErr = '';
+    try {
+      const a = adminOf(await api('/api/screen/admin/password', { method: 'POST', timeout: 90000 }));
+      if (a) admin = a;
+      if (!a?.error) toast('Admin password saved');
+    } catch (e) { adminErr = (e as Error).message; }
+    finally { adminBusy = false; }
+  }
+  // DELETE /api/screen/admin: Windows asks for permission, then the helper and its task are removed.
+  async function removeAdmin() {
+    if (!admin || adminBusy) return;
+    adminBusy = true;
+    adminErr = '';
+    try {
+      const a = adminOf(await api('/api/screen/admin', { method: 'DELETE', timeout: 90000 }));
+      if (a) admin = a;
+      if (!a?.error) toast('Admin mode removed');
     } catch (e) { adminErr = (e as Error).message; }
     finally { adminBusy = false; }
   }
@@ -857,10 +881,14 @@
       {@const aerr = adminErr || admin.error}
       <div class="row" id="s-screen-admin"><Icon name="shield" /><span class="grow">Admin mode
         <small>Phones and PCs that view this screen can see and use admin prompts and apps that run as administrator.</small>
-        {#if adminBusy && !admin.installed}<small>Approve the Windows prompt on {host.here} to continue.</small>
-        {:else if !admin.installed}<small>Windows asks for permission once.</small>{/if}
+        {#if adminBusy}<small>Approve the Windows prompt on {host.here}, then type the password in the window that opens.</small>
+        {:else if !admin.installed}<small>Windows asks for permission once, then you choose a password.</small>
+        {:else if !admin.password}<small class="err">No password yet. Admin mode set up by an older Orbit is still open to programs on this PC until you set a password or remove admin mode.</small>
+        {:else}<small>Phones ask for the admin password each time they turn it on.</small>{/if}
         {#if aerr}<small class="err" role="alert">{aerr}</small>{/if}</span>
         {#if adminBusy}<span class="spin" aria-label="Working"></span>{/if}
+        {#if admin.installed}<button type="button" class="btn sm press" disabled={adminBusy} onclick={setAdminPassword}>{admin.password ? 'Change password' : 'Set a password'}</button>
+          <button type="button" class="btn sm press" disabled={adminBusy} onclick={removeAdmin}>Remove</button>{/if}
         {@render sw(admin.on, 'Admin mode', (v) => setAdmin(v), adminBusy)}</div>
     {/if}
   </div>

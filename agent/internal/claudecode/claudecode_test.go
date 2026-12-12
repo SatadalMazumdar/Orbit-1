@@ -88,7 +88,7 @@ func TestArgs(t *testing.T) {
 	}
 	line := strings.Join(a, " ")
 	for _, want := range []string{"-p", "--input-format stream-json", "--output-format stream-json", "--permission-mode dontAsk",
-		"--permission-prompts none", "--tools " + Tools, "--allowedTools " + Tools, "--strict-mcp-config", "--append-system-prompt-file " + absPrompt} {
+		"--permission-prompts none", "--tools " + Tools, "--allowedTools Read(//c/Users/A/**),WebSearch,WebFetch ", "--strict-mcp-config", "--append-system-prompt-file " + absPrompt} {
 		if !strings.Contains(line, want) {
 			t.Errorf("no %q in %s", want, line)
 		}
@@ -100,7 +100,7 @@ func TestArgs(t *testing.T) {
 	}
 	// a conversation with other people's words in it (a meeting) reads files only: no web to send them out through
 	o.NoWeb = true
-	if a, _ := Args(o); !strings.Contains(strings.Join(a, " "), "--tools "+ReadTools+" --allowedTools "+ReadTools+" ") ||
+	if a, _ := Args(o); !strings.Contains(strings.Join(a, " "), "--tools "+ReadTools+" --allowedTools Read(//c/Users/A/**) ") ||
 		strings.Contains(strings.Join(a, " "), "Web") {
 		t.Errorf("NoWeb: %q", a)
 	}
@@ -174,7 +174,7 @@ func TestArgsMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	line := strings.Join(a, " ")
-	for _, want := range []string{"--tools " + ReadTools + " ", "--allowedTools " + ReadTools + ",mcp__orbit-meeting,mcp__github ",
+	for _, want := range []string{"--tools " + ReadTools + " ", "--allowedTools Read(//c/Users/A/**),mcp__orbit-meeting,mcp__github ",
 		"--strict-mcp-config", "--mcp-config " + cfg, "--model opus", "--permission-mode dontAsk"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("no %q in %s", want, line)

@@ -199,7 +199,8 @@ func (s *Server) mainUnlockedLocked(now time.Time) bool {
 }
 
 // sameUser checks that the loopback peer process runs as this OS user. When the platform can't tell
-// (platform.ErrUnsupported) it accepts: its callers also hold a launch token or a connect secret.
+// (platform.ErrUnsupported) it accepts: its caller also holds a launch token. (An agent's connect request uses
+// peerIsUser: nothing else stands behind it.)
 func (s *Server) sameUser(r *http.Request) (bool, error) {
 	ok, err := s.peerIsUser(r)
 	if err == platform.ErrUnsupported {

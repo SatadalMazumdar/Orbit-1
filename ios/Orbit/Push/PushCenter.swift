@@ -232,17 +232,19 @@ final class PushCenter: NSObject, ObservableObject, UNUserNotificationCenterDele
     }
 
     /// An answer button or Reply: the answer goes to the PC that asked (iOS keeps Orbit running until it is sent).
-    /// A tapped link opens in the browser.
+    /// A tapped link opens in the browser. Only what the sealed box says counts (PushBox.opened): a notification
+    /// whose box doesn't open (a relay's own, or one the extension didn't fill in) opens Orbit and nothing else.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let info = response.notification.request.content.userInfo
-        let answer = PushNotification.answer(response)
-        let id = info["id"] as? String, pc = info["pc"] as? String, kind = info["k"] as? String
-        let link = (info["url"] as? String).flatMap(URL.init(string:))
-        if let answer, let id, let pc {
-            if let c = await client(pc) { _ = try? await c.answer(id, answer) }
+        let content = response.notification.request.content
+        guard let m = PushBox.opened(userInfo: content.userInfo) else { return }
+        if let answer = PushNotification.answer(response) {
+            // the buttons must be this question's own (its category is made from its options)
+            guard let p = PushContent.of(m), !p.category.isEmpty, content.categoryIdentifier == p.category else { return }
+            if let c = await client(m.pc) { _ = try? await c.answer(m.id, answer) }
             return
         }
-        if response.actionIdentifier == UNNotificationDefaultActionIdentifier, kind == "link", let link,
+        let link = m.k == "link" ? m.b.flatMap(URL.init(string:)) : nil
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier, let link,
            ["http", "https"].contains(link.scheme?.lowercased() ?? "") {
             _ = await UIApplication.shared.open(link)
         }

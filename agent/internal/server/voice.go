@@ -90,12 +90,12 @@ var voiceLoad = func() (voiceEngine, error) {
 	return sherpaEngine{e}, nil
 }
 
-// voicePeer is voice commands as a caller: power (lock, screen off, sleep; custom commands), media, ring and this
+// voicePeer is voice commands as a caller: power (lock, screen off, sleep), saved commands, media, ring and this
 // PC's shortcuts; nothing else. Shut down, restart, sign out and hibernate are never targets (voice_open.go).
 func voicePeer() *auth.Peer {
 	return &auth.Peer{DeviceID: "voice", Name: "Voice commands", Kind: "voice",
 		Perms: map[string]auth.Decision{auth.PermPower: auth.Allow, auth.PermMedia: auth.Allow, auth.PermRing: auth.Allow,
-			auth.PermScenes: auth.Allow}}
+			auth.PermScenes: auth.Allow, auth.PermCommands: auth.Allow}}
 }
 
 func init() {

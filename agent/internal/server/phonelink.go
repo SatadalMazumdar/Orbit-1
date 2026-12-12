@@ -790,6 +790,7 @@ func (s *Server) phoneListenStream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	rc.Flush()
 	logf("phone link: %s listening", p.Name)
+	s.listenStarted(p.DeviceID)
 	why := ""
 	tick := time.NewTicker(listenPacket)
 	defer tick.Stop()
@@ -830,6 +831,7 @@ loop:
 		sent += due
 	}
 	h.end(p.DeviceID, model.LinkListen, link, why)
+	s.updateBanner() // the banner drops this phone
 	logf("phone link: %s stopped listening", p.Name)
 }
 

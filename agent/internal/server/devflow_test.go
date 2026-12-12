@@ -482,3 +482,51 @@ func TestCommandStop(t *testing.T) {
 		t.Errorf("after stop: %q", rest)
 	}
 }
+
+// A command's output stream ends when its viewer is unpaired or loses "commands" (as if it went away: a command set
+// to stop on close stops), not when the command exits (perimeter-auth 2).
+func TestCommandStreamCutOnUnpair(t *testing.T) {
+	needShell(t)
+	for _, change := range []struct {
+		name string
+		do   func(c *config.Config)
+	}{
+		{"commands denied", func(c *config.Config) {
+			for i := range c.Devices {
+				if c.Devices[i].ID == "peer1" {
+					c.Devices[i].Perms[auth.PermCommands] = auth.Deny
+				}
+			}
+		}},
+		{"unpaired", func(c *config.Config) {
+			c.Devices = slices.DeleteFunc(c.Devices, func(d config.Device) bool { return d.ID == "peer1" })
+		}},
+	} {
+		e := newEnv(t, nil)
+		withCommands(t, e, config.Command{ID: "tail", Run: "sh", Args: []string{"-c", "echo started; sleep 30"}, Output: true, KillOnClose: true})
+		r := httptest.NewRequest("POST", "http://127.0.0.1:47800/api/commands/tail/run?stream=1", nil)
+		r.RemoteAddr = tsPeer
+		r.Header.Set("Authorization", "Bearer "+testKey)
+		pr, pw := io.Pipe()
+		w := &pipeRecorder{ResponseRecorder: httptest.NewRecorder(), pw: pw}
+		done := make(chan struct{})
+		go func() { e.srv.Handler().ServeHTTP(w, r); pw.Close(); close(done) }()
+		br := bufio.NewReader(pr)
+		if l, _ := br.ReadString('\n'); l != "started\n" {
+			t.Fatalf("%s: first line %q", change.name, l)
+		}
+		go io.Copy(io.Discard, br)
+		e.cfg.Update(func(c *config.Config) error { change.do(c); return nil })
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the stream stayed open", change.name)
+		}
+		for start := time.Now(); e.srv.cmdJobs().count() > 0 && time.Since(start) < 10*time.Second; {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if n := e.srv.cmdJobs().count(); n != 0 {
+			t.Fatalf("%s: %d jobs still running", change.name, n)
+		}
+	}
+}

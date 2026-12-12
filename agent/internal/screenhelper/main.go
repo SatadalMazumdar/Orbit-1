@@ -21,8 +21,9 @@ const idleExit = 2 * time.Minute
 
 // Main runs `Orbit.exe screen-admin <command>` (PROTOCOL 48.4):
 //
-//	install --user SID --client PATH   (elevated, from the UAC prompt) copy Orbit to Program Files, register the task
-//	uninstall                          (elevated) remove the task and the copy
+//	install --user SID --client PATH   (elevated, from the UAC prompt) copy Orbit to Program Files, register the task,
+//	                                   then ask for the admin password in this elevated console and store it
+//	uninstall                          (elevated) remove the task, the copy and the admin password
 //	serve --client PATH                (the task, as SYSTEM in session 0) start `session` on the user's desktop
 //	session --client PATH              (SYSTEM on the user's desktop) answer the normal Orbit's pipe until idle
 func Main(args []string) int {
@@ -41,7 +42,12 @@ func Main(args []string) int {
 	var err error
 	switch args[0] {
 	case "install":
-		err = platform.ScreenAdminInstallTask(*user, *client)
+		if err = platform.ScreenAdminInstallTask(*user, *client); err == nil {
+			if err = askPassword(*user); errors.Is(err, platform.ErrScreenAdminNoPassword) {
+				log.Printf("screen-admin install: no new admin password")
+				err = nil // set up; the normal Orbit sees whether a password is set
+			}
+		}
 	case "uninstall":
 		err = platform.ScreenAdminRemoveTask()
 	case "serve":
@@ -62,6 +68,38 @@ func Main(args []string) int {
 	return 0
 }
 
+// askPassword (elevated, after the task was set up) asks for a new admin password in an elevated console window
+// (programs running as the user can't read or type into it) and stores its key where only SYSTEM and administrators
+// can read it. Closing the prompt keeps the password there was (if any): ErrScreenAdminNoPassword.
+func askPassword(user string) error {
+	if user == "" {
+		return errors.New("--user is required")
+	}
+	pw, err := platform.ScreenAdminAskPassword(CheckPassword)
+	if err != nil {
+		return err
+	}
+	rec, err := NewPasswordRecord(pw, user)
+	if err != nil {
+		return err
+	}
+	dir, err := platform.ScreenAdminPrepPasswordDir()
+	if err != nil {
+		return fmt.Errorf("the admin password's folder: %w", err)
+	}
+	if err := (DirStore{Dir: dir}).WriteRecord(rec); err != nil {
+		return fmt.Errorf("storing the admin password: %w", err)
+	}
+	if err := platform.ScreenAdminSecureFiles(dir); err != nil {
+		return err
+	}
+	if err := platform.ScreenAdminMarkPassword(); err != nil {
+		return err
+	}
+	log.Printf("screen helper: admin password set for %s", user)
+	return nil
+}
+
 // runSession answers connections until none came for idleExit.
 func runSession(client string) error {
 	l, err := platform.ScreenAdminListen(client)
@@ -69,6 +107,11 @@ func runSession(client string) error {
 		return err
 	}
 	defer l.Close()
+	dir, err := platform.ScreenAdminPasswordDir()
+	if err != nil {
+		return err
+	}
+	gate := &Gate{Store: DirStore{Dir: dir}, User: l.User()}
 	log.Printf("screen helper: ready (process %d)", os.Getpid())
 	var mu sync.Mutex
 	active := 0
@@ -95,7 +138,7 @@ func runSession(client string) error {
 		idle.Stop()
 		mu.Unlock()
 		go func(c io.ReadWriteCloser) {
-			if err := Serve(c, DesktopBackend{}); err != nil {
+			if err := Serve(c, DesktopBackend{}, gate); err != nil {
 				log.Printf("screen helper: connection: %v", err)
 			}
 			c.Close()

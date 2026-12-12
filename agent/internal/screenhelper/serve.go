@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"time"
 
 	"orbit/internal/platform"
 )
@@ -36,11 +37,29 @@ type hello struct {
 	PID int `json:"pid,omitempty"`
 }
 
-// Serve answers one client connection until it closes. The connection is served on one locked OS thread: GDI
-// objects and the thread's desktop (switched to the input desktop by the backend) belong to it. The thread is
-// thrown away afterwards (never unlocked), so a switched desktop doesn't leak into other goroutines.
-func Serve(rw io.ReadWriter, b Backend) error {
+type authReq struct {
+	Proof []byte `json:"proof"`
+}
+
+type lockedAns struct {
+	Wait int `json:"wait"` // seconds
+}
+
+type wrongAns struct {
+	TriesLeft int `json:"triesLeft"`
+}
+
+// Serve answers one client connection until it closes. After hello, only challenge and auth are answered until the
+// admin password was proven on this connection (gate); anything else is refused and the connection closed. The
+// connection is served on one locked OS thread: GDI objects and the thread's desktop (switched to the input desktop
+// by the backend) belong to it. The thread is thrown away afterwards (never unlocked), so a switched desktop doesn't
+// leak into other goroutines.
+func Serve(rw io.ReadWriter, b Backend, gate *Gate) error {
+	if gate == nil || gate.Store == nil {
+		return errors.New("screen helper: no admin password gate")
+	}
 	runtime.LockOSThread()
+	var ca connAuth
 	var g platform.Grabber
 	defer func() {
 		if g != nil {
@@ -62,8 +81,34 @@ func Serve(rw io.ReadWriter, b Backend) error {
 		if !greeted && op != opHello {
 			return fmt.Errorf("%w: no hello", ErrProtocol)
 		}
+		if greeted && !ca.authorised && op != opChallenge && op != opAuth {
+			writeMsg(rw, stDenied, []byte(ErrNotAuthorised.Error()))
+			return fmt.Errorf("%w: op %d before the admin password", ErrProtocol, op)
+		}
 		var werr error
 		switch op {
+		case opChallenge:
+			if ca.authorised {
+				return fmt.Errorf("%w: challenge after auth", ErrProtocol)
+			}
+			ch, err := gate.challenge(&ca)
+			werr = writeAuthErr(rw, err)
+			if err == nil {
+				werr = writeJSON(rw, stOK, ch)
+			}
+		case opAuth:
+			if ca.authorised {
+				return fmt.Errorf("%w: auth twice", ErrProtocol)
+			}
+			var a authReq
+			if err := json.Unmarshal(p, &a); err != nil {
+				return fmt.Errorf("%w: %v", ErrProtocol, err)
+			}
+			err := gate.auth(&ca, a.Proof)
+			werr = writeAuthErr(rw, err)
+			if err == nil {
+				werr = writeMsg(rw, stOK, nil)
+			}
 		case opHello:
 			var h hello
 			if json.Unmarshal(p, &h) != nil || h.V != Version {
@@ -138,6 +183,23 @@ func Serve(rw io.ReadWriter, b Backend) error {
 			return werr
 		}
 	}
+}
+
+// writeAuthErr answers a failed challenge or auth (nothing for nil).
+func writeAuthErr(w io.Writer, err error) error {
+	var le *LockedError
+	var we *WrongPasswordError
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrNoPassword):
+		return writeMsg(w, stNoPassword, []byte(err.Error()))
+	case errors.As(err, &le):
+		return writeJSON(w, stLocked, lockedAns{Wait: int((le.Wait + time.Second - 1) / time.Second)})
+	case errors.As(err, &we):
+		return writeJSON(w, stWrong, wrongAns{TriesLeft: we.TriesLeft})
+	}
+	return writeMsg(w, stErr, []byte(err.Error()))
 }
 
 // grab takes a frame without converting it when the grabber can.

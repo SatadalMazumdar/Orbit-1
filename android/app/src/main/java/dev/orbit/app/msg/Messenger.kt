@@ -88,6 +88,13 @@ object Messenger {
         return sendViaPc(context, m)
     }
 
+    /**
+     * Straight to the PC [Msg.to] names and nowhere else (no other PC passes it on): the answer to a request another PC
+     * delivered in that PC's name (PROTOCOL 19.6, [dev.orbit.shared.PcGrants.answerStraightOnly]).
+     */
+    suspend fun sendStraight(context: Context, m: Msg): ApiResult<Unit> =
+        OrbitRepository.get(context).callAgentById(m.to, TIMEOUT) { msg(m) }
+
     /** Through the PCs only (the phone link's relay fallback). */
     suspend fun sendViaPc(context: Context, m: Msg): ApiResult<Unit> = viaHome(context, prefer = m.to) { msg(m) }.second
 

@@ -40,6 +40,7 @@ func init() {
 		s.mux.Handle("POST /api/devices/{id}/commands/{name}/run", s.localOnly(s.runDeviceCommand))
 		s.mux.Handle("POST /api/commands/jobs/{job}/stop", s.dev("", s.stopCommand)) // only the device that started it
 		s.mux.Handle("POST /api/devices/{id}/commands/jobs/{job}/stop", s.localOnly(s.stopDeviceCommand))
+		s.cfg.Watch(s.commandsConfig)
 	})
 }
 
@@ -50,6 +51,33 @@ type cmdJob struct {
 	viewerID          string // the device that started it ("" = this PC's dashboard)
 	cmd               *exec.Cmd
 	stopped           atomic.Bool
+	cut               chan struct{} // closed when its viewer may no longer see it (commandsConfig)
+	cutOnce           sync.Once
+}
+
+// commandsConfig ends the output of the commands a device runs when it is unpaired or re-paired, or loses "commands"
+// (allow → ask or deny): its stream closes as if it had gone away (a command set to stop then stops).
+func (s *Server) commandsConfig(old, new config.Config) {
+	gone := map[string]bool{}
+	for _, od := range old.Devices {
+		nd, ok := new.Device(od.ID)
+		p := auth.PermCommands
+		if !ok || nd.TokenHash != od.TokenHash || od.Perms[p] != nd.Perms[p] && nd.Perms[p] != auth.Allow {
+			gone[od.ID] = true
+		}
+	}
+	if len(gone) == 0 {
+		return
+	}
+	jobs := s.cmdJobs()
+	jobs.mu.Lock()
+	defer jobs.mu.Unlock()
+	for _, j := range jobs.list {
+		if j.viewerID != "" && gone[j.viewerID] {
+			j.cutOnce.Do(func() { close(j.cut) })
+			logf("command %s: output to %s ended (device unpaired or its permission changed)", j.id, j.viewer)
+		}
+	}
 }
 
 type cmdJobs struct {
@@ -130,7 +158,8 @@ func (s *Server) streamCommand(w http.ResponseWriter, r *http.Request, cmd confi
 		return
 	}
 	jobs.seq++
-	job := &cmdJob{id: fmt.Sprintf("cmd%d", jobs.seq), label: label, viewer: viewer, viewerID: viewerID, cmd: exec.Command(cmd.Run, cmd.Args...)}
+	job := &cmdJob{id: fmt.Sprintf("cmd%d", jobs.seq), label: label, viewer: viewer, viewerID: viewerID, cmd: exec.Command(cmd.Run, cmd.Args...),
+		cut: make(chan struct{})}
 	jobs.list[job.id] = job
 	jobs.mu.Unlock()
 
@@ -181,6 +210,11 @@ func (s *Server) streamCommand(w http.ResponseWriter, r *http.Request, cmd confi
 		out.end(code, job.stopped.Load())
 	case <-r.Context().Done():
 		out.detach() // the viewer went away: its output goes nowhere from now on
+		if cmd.KillOnClose {
+			job.stop()
+		}
+	case <-job.cut: // the viewer was unpaired or lost "commands": as if it went away
+		out.detach()
 		if cmd.KillOnClose {
 			job.stop()
 		}
