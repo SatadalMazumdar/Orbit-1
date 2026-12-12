@@ -247,6 +247,11 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Fixed
 
+- **Long meetings get their notes.** A meeting with many screenshots used to stop with “Claude took too long”.
+  Orbit now puts the screenshots on sheets of up to 10, each labelled with its time and file name, leaves out
+  ones almost the same as the one before (their files and links stay), and Claude opens a single screenshot full
+  size only when it needs the detail. Claude gets more time for longer meetings (3 minutes, plus a minute per 10
+  minutes recorded, up to 12), and if it still runs out, the notes are written from the transcript alone and say so.
 - **A Mac using another PC's mouse and keyboard gets Shift, Ctrl and Alt** from a Windows PC, and the keypad.
 - **A Mac with a Retina display and a second display** no longer shows its screens overlapping in the arrangement
   and in screenshots.

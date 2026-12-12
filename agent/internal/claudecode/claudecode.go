@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // ErrUnsupported: asking Claude needs Windows or a Mac.
@@ -79,6 +80,8 @@ type Options struct {
 	// user's customisations (CLAUDE.md, hooks, plugins, skills) stay out (--safe-mode) and nothing is kept on disk.
 	// No MCP servers, folders to read or resume.
 	Quick bool
+	// RunMax is how long one answer may run before it's stopped (0 = RunMax, 3 min): a long meeting's notes get more.
+	RunMax time.Duration
 }
 
 var modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$`)

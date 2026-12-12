@@ -159,8 +159,9 @@ func TestNotesNoCopy(t *testing.T) {
 	if c, _ := re.card(notesCardID); c.Title != "Meeting notes saved" {
 		t.Fatalf("card %+v", c)
 	}
-	if _, err := os.Stat(filepath.Join(claudeDir(), notesCopyDir)); !os.IsNotExist(err) {
-		t.Fatalf("a copy was made: %v", err)
+	// the contact sheets' own folder (none here: the screenshots aren't pictures) is gone too
+	if list, _ := os.ReadDir(filepath.Join(claudeDir(), notesCopyDir)); len(list) != 0 {
+		t.Fatalf("a copy was left: %d", len(list))
 	}
 }
 
