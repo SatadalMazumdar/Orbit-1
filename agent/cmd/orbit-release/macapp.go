@@ -205,7 +205,7 @@ func infoPlist(version, url string) []byte {
 		url = "https://github.com/pyANSH/Orbit"
 	}
 	return fmt.Appendf(nil, infoPlistTmpl, esc(version), esc(version),
-		esc("Copyright (c) Orbit contributors. Open source, see "+url))
+		esc("Copyright (c) Ayan Shrivastava (@pyANSH) and the Orbit contributors. Open source, see "+url))
 }
 
 func esc(s string) string {

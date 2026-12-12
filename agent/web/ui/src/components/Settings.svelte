@@ -1252,7 +1252,7 @@
 {#snippet about()}
   <div class="group">
     <div class="row" id="s-version"><Icon name="orbit" /><span class="grow">Orbit {session.boot?.version || ''}</span></div>
-    <div class="row guide" id="s-licences"><Icon name="file" /><span class="grow">Open-source licences<small>Copyright © Orbit contributors. Orbit is free software under the GNU GPL, version 3 or later, and comes with no warranty. It uses open-source components under their own licences.</small></span>
+    <div class="row guide" id="s-licences"><Icon name="file" /><span class="grow">Open-source licences<small>Copyright © Ayan Shrivastava (@pyANSH) and the Orbit contributors. Orbit is free software under the GNU GPL, version 3 or later, and comes with no warranty. It uses open-source components under their own licences.</small></span>
       <span class="gl">
         <button type="button" class="btn sm press" aria-pressed={licShown === 'notices'} onclick={() => showLicence('notices')}>Third-party notices</button>
         <button type="button" class="btn sm press" aria-pressed={licShown === 'licence'} onclick={() => showLicence('licence')}>GPL licence</button>

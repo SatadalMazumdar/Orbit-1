@@ -16,6 +16,10 @@
 </p>
 
 <p align="center">
+  By <a href="https://github.com/pyANSH">@pyANSH</a> and the <a href="AUTHORS.md">Orbit contributors</a>
+</p>
+
+<p align="center">
   <a href="#install">Install</a> ·
   <a href="docs/FEATURES.md">All features</a> ·
   <a href="#ai-agents-mcp">AI agents</a> ·
@@ -439,7 +443,15 @@ components and their licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
 [docs/DEPENDENCY_LICENSES.md](docs/DEPENDENCY_LICENSES.md).
 
 What this means for you and for forks: you may use, change and share Orbit. If you share a changed version, you share
-its source too, under the same license. Nobody can make Orbit, or a fork of it, closed. The iPhone app may also be
+its source too, under the same license. Nobody can make Orbit, or a fork of it, closed.
+
+**Credit stays.** Under additional terms in section 7 of the GPL ([NOTICE.md](NOTICE.md)), every copy and fork keeps
+this line, in its README and in its About screen, and the contributor list in [AUTHORS.md](AUTHORS.md):
+
+> Based on Orbit by Ayan Shrivastava ([@pyANSH](https://github.com/pyANSH)) and the Orbit contributors.
+> Original source: <https://github.com/pyANSH/Orbit>
+
+A changed version must say that it is changed and must not present itself as the original Orbit. The iPhone app may also be
 published through Apple's App Store and TestFlight, under an extra permission in
 [LICENSE-APPSTORE.md](LICENSE-APPSTORE.md).
 

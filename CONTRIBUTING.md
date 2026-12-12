@@ -6,7 +6,9 @@ private advisory, never a public issue: see [SECURITY.md](SECURITY.md).
 Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 By contributing you agree that your contribution is licensed under the project's license, the GNU General Public
-License v3.0 or later ([LICENSE](LICENSE)). No CLA and no `Signed-off-by` line are required.
+License v3.0 or later ([LICENSE](LICENSE)), with the additional terms in [NOTICE.md](NOTICE.md) (credit to Orbit's
+authors stays in every copy and fork). Add your GitHub username to [AUTHORS.md](AUTHORS.md) in your first pull
+request. No CLA and no `Signed-off-by` line are required.
 Contributions to `ios/` are also accepted under the additional permission in [LICENSE-APPSTORE.md](LICENSE-APPSTORE.md),
 so the iPhone app can stay in Apple's App Store and TestFlight.
 
