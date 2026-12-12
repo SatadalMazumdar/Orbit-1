@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
-  // Settings → Notes (docs/NOTES.md): where the vault lives, Google Drive, and sync with paired PCs (status per PC,
-  // Sync now). How AI agents use it is in Settings → AI agents (AgentSettings.svelte).
+  // Settings → Notes (docs/NOTES.md): where the vault lives, Google Drive, sync with paired PCs (status per PC,
+  // Sync now), and how long checklists are kept (docs/NOTES.md 8). How AI agents use it is in Settings → AI agents (AgentSettings.svelte).
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import { KEEP_CHOICES, KEEP_DEFAULT } from '../lib/checklist';
   import { fmtWhen, vault, vaultLive, type VaultInfo, type VaultSettings } from '../lib/notes.svelte';
   import { openSheet, toast } from '../lib/ui.svelte';
   import { host } from '../lib/session.svelte';
@@ -17,7 +18,7 @@
   let seen = vaultLive.tick;
   $effect(() => { const t = vaultLive.tick; if (t !== seen) { seen = t; vault.info().then((i) => (info = i)).catch(() => {}); } });
 
-  async function put(patch: { dir?: string; sync?: boolean }, msg: string) {
+  async function put(patch: { dir?: string; sync?: boolean; checklistDays?: number }, msg: string) {
     busy = true;
     try { st = await vault.putSettings(patch); dir = st.dir || st.defaultDir; toast(msg); info = await vault.info().catch(() => info); }
     catch (e) { toast((e as Error).message, { error: true }); }
@@ -54,6 +55,15 @@
   </div>
 </div>
 
+<h3 class="label">Checklists</h3>
+<div class="group">
+  <div class="row" id="s-n-checklists"><Icon name="list_checks" /><span class="grow">Keep checklists for<small>Checklists from AI agents are short term. They go to the trash after this long, so you can still bring one back.</small><small>You can keep one longer from the checklist itself.</small></span>
+    <select class="input sel" aria-label="Keep checklists for" value={String(st?.checklistDays ?? KEEP_DEFAULT)} disabled={!st || busy}
+      onchange={(e) => { const d = Number((e.currentTarget as HTMLSelectElement).value); put({ checklistDays: d }, d ? `New checklists are kept ${KEEP_CHOICES.find((c) => c.days === d)?.label}` : 'New checklists are kept until you delete them'); }}>
+      {#each KEEP_CHOICES as c (c.days)}<option value={String(c.days)}>{c.label}</option>{/each}
+    </select></div>
+</div>
+
 <h3 class="label">Google Drive</h3>
 <div class="group" id="s-n-drive">
   {#if st?.inDrive}
@@ -88,4 +98,5 @@
   .dir .input { flex: 1 1 240px; min-height: 34px; padding: 6px 10px; font-size: 12.5px; }
   .bad { color: var(--bad); }
   .switch:disabled { opacity: .5; cursor: default; }
+  .sel { width: auto; min-height: 32px; padding: 4px 8px; font-size: 13px; }
 </style>

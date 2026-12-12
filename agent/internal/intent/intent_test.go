@@ -41,16 +41,10 @@ func show(c *Command) string {
 		return "-"
 	}
 	switch c.Kind {
-	case KindTimer:
-		return "timer|" + strconv.Itoa(c.Minutes) + "|" + c.Label
-	case KindTimerStop:
-		return "timer_stop|" + c.Label
 	case KindAction:
 		return fmt.Sprintf("action|%s|%s|%d", c.Action, c.Device, c.DelaySec)
 	case KindMedia:
 		return "media|" + c.Action + "|" + c.Device
-	case KindLeave:
-		return "leave|" + strconv.Itoa(c.Minutes)
 	case KindCall:
 		return "call|" + c.Contact
 	case KindScene:
@@ -61,119 +55,29 @@ func show(c *Command) string {
 
 // corpus is sentence → what it means, in the home context.
 var corpus = []struct{ in, want string }{
-	// timers
-	{"set a timer for 25 minutes", "timer|25|"},
-	{"Set a timer for 25 minutes.", "timer|25|"},
-	{"set timer 25 min", "timer|25|"},
-	{"timer 25 tea", "timer|25|tea"},
-	{"timer 25", "timer|25|"},
-	{"timer 1.5h", "timer|90|"},
-	{"timer 2h", "timer|120|"},
-	{"timer 90 seconds", "timer|2|"},
-	{"timer for an hour and a half called tea", "timer|90|tea"},
-	{"timer for an hour and a half called Tea", "timer|90|Tea"},
-	{"set a timer for twenty five minutes", "timer|25|"},
-	{"set a timer for twenty-five minutes", "timer|25|"},
-	{"set a timer for a minute", "timer|1|"},
-	{"set a timer for an hour", "timer|60|"},
-	{"set a timer for half an hour", "timer|30|"},
-	{"set a timer for a quarter of an hour", "timer|15|"},
-	{"set a timer for quarter of an hour", "timer|15|"},
-	{"set a timer for three quarters of an hour", "timer|45|"},
-	{"set a timer for 1 hour and 30 minutes", "timer|90|"},
-	{"set a timer for 1 hour 15 minutes", "timer|75|"},
-	{"set a timer for two and a half hours", "timer|150|"},
-	{"set a timer for 2 and a half minutes", "timer|3|"},
-	{"set a timer for a couple of minutes", "timer|2|"},
-	{"set a timer for 1h30", "timer|90|"},
-	{"set a timer for 1h30m", "timer|90|"},
-	{"set a timer for 90 minutes", "timer|90|"},
-	{"set a timer for 600 minutes", "timer|600|"},
-	{"set a timer for 10 hours", "timer|600|"},
-	{"set a timer for five", "timer|5|"},
-	{"set me a timer for 5 minutes", "timer|5|"},
-	{"start a 25 minute timer", "timer|25|"},
-	{"25 minute timer", "timer|25|"},
-	{"a 5 minute tea timer", "timer|5|tea"},
-	{"tea timer for 5 minutes", "timer|5|tea"},
-	{"set a 10 minute timer for the pasta", "timer|10|pasta"},
-	{"set a timer for 10 minutes for the pasta", "timer|10|pasta"},
-	{"set a timer for 10 minutes called pasta", "timer|10|pasta"},
-	{"set a timer for 10 minutes named laundry", "timer|10|laundry"},
-	{"set a timer for 10 minutes labelled laundry", "timer|10|laundry"},
-	{"timer for 3 minutes eggs", "timer|3|eggs"},
-	{"countdown 5 minutes", "timer|5|"},
-	{"start a countdown for 10 minutes", "timer|10|"},
-	{"Hey Orbit, set a timer for 25 minutes please", "timer|25|"},
-	{"Orbit, could you please set a timer for 25 minutes for me", "timer|25|"},
-	{"can you set a timer for 25 minutes", "timer|25|"},
-	{"can you set a timer for 25 minutes thanks", "timer|25|"},
-	{"i need a timer for 15 minutes", "timer|15|"},
-	{"give me a timer for 15 minutes", "timer|15|"},
-	{"timer 25m", "timer|25|"},
-	{"timer 25mins", "timer|25|"},
-	{"set a timer for 25 mins", "timer|25|"},
-	{"set a timer for 2 hrs", "timer|120|"},
-	{"remind me in 10 minutes", "timer|10|"},
-	{"remind me in 10", "timer|10|"},
-	{"remind me in ten minutes to check the oven", "timer|10|check the oven"},
-	{"remind me to check the oven in 10 minutes", "timer|10|check the oven"},
-	{"remind me to call mom in an hour", "timer|60|call mom"},
-	{"remind me after half an hour", "timer|30|"},
-	{"wake me up in 20 minutes", "timer|20|Wake up"},
-	{"wake me in 20 minutes", "timer|20|Wake up"},
-	{"set an alarm for 10 minutes", "timer|10|"},
-	{"alarm in 45 minutes", "timer|45|"},
-	{"start a focus timer", "focus_timer"},
-	{"focus timer", "focus_timer"},
-	{"start a pomodoro", "focus_timer"},
-	{"pomodoro", "focus_timer"},
-	{"stop the timer", "timer_stop|"},
-	{"cancel the timer", "timer_stop|"},
-	{"cancel the tea timer", "timer_stop|tea"},
-	{"stop the focus timer", "timer_stop|focus"},
-	{"stop all timers", "timer_stop|"},
-	{"turn off the alarm", "timer_stop|"},
-	// focus
-	{"focus", "focus_on"},
-	{"start focus", "focus_on"},
-	{"focus mode", "focus_on"},
-	{"focus on", "focus_on"},
-	{"turn on focus mode", "focus_on"},
-	{"turn on do not disturb", "focus_on"},
-	{"do not disturb", "focus_on"},
-	{"start a focus session", "focus_on"},
-	{"I need to focus", "focus_on"},
-	{"let me focus", "focus_on"},
-	{"stop focus", "focus_off"},
-	{"end focus", "focus_off"},
-	{"focus off", "focus_off"},
-	{"turn off focus", "focus_off"},
-	{"turn focus off", "focus_off"},
-	{"turn off do not disturb", "focus_off"},
-	{"exit focus mode", "focus_off"},
-	{"end the focus session", "focus_off"},
-	// leaving
-	{"I'm leaving in 20 minutes", "leave|20"},
-	{"I’m leaving in 20 minutes", "leave|20"},
-	{"im leaving in 20", "leave|20"},
-	{"i am leaving", "leave|0"},
-	{"I'm leaving now", "leave|0"},
-	{"leaving", "leave|0"},
-	{"leaving in 30", "leave|30"},
-	{"leave in 1h", "leave|60"},
-	{"heading out in an hour", "leave|60"},
-	{"heading out 15", "leave|15"},
-	{"I'm heading out", "leave|0"},
-	{"i am off", "leave|0"},
-	{"i am leaving the house in half an hour", "leave|30"},
-	{"we are leaving in 2 hours", "leave|120"},
-	{"i will be leaving in 10 minutes", "leave|10"},
-	{"i am about to leave", "leave|0"},
-	{"cancel leaving", "leave_cancel"},
-	{"I'm not leaving", "leave_cancel"},
-	{"i am not leaving after all", "leave_cancel"},
-	{"stop the leave checklist", "leave_cancel"},
+	// Do Not Disturb ("focus" means it too since 5.1)
+	{"focus", "dnd_on"},
+	{"start focus", "dnd_on"},
+	{"focus mode", "dnd_on"},
+	{"focus on", "dnd_on"},
+	{"turn on focus mode", "dnd_on"},
+	{"turn on do not disturb", "dnd_on"},
+	{"do not disturb", "dnd_on"},
+	{"dnd on", "dnd_on"},
+	{"start a focus session", "dnd_on"},
+	{"I need to focus", "dnd_on"},
+	{"let me focus", "dnd_on"},
+	{"pause notifications", "dnd_on"},
+	{"mute my notifications", "dnd_on"},
+	{"stop focus", "dnd_off"},
+	{"end focus", "dnd_off"},
+	{"focus off", "dnd_off"},
+	{"turn off focus", "dnd_off"},
+	{"turn focus off", "dnd_off"},
+	{"turn off do not disturb", "dnd_off"},
+	{"exit focus mode", "dnd_off"},
+	{"end the focus session", "dnd_off"},
+	{"resume notifications", "dnd_off"},
 	// calls
 	{"call mom", "call|mom"},
 	{"Call Mom", "call|Mom"},
@@ -375,6 +279,11 @@ var negatives = []string{
 	"leaving tomorrow", "i am leaving for 2 days", "leaving in 25 hours",
 	"start", "stop the car", "pause orbit", "play despacito", "play the beatles on spotify", "skip lunch",
 	"focus for 50 minutes", "start a focus timer for 50 minutes", "pomodoro timer for 45 minutes",
+	// timers and leaving were removed in 5.1: their sentences are no command any more
+	"set a timer for 25 minutes", "timer 25 tea", "remind me in 10 minutes", "wake me up in 20 minutes",
+	"set an alarm for 10 minutes", "start a focus timer", "start a pomodoro", "pomodoro", "stop the timer",
+	"cancel the tea timer", "turn off the alarm", "I'm leaving in 20 minutes", "i am leaving", "leaving in 30",
+	"heading out in an hour", "cancel leaving", "I'm not leaving",
 	"the satellite is in orbit now", "I lock my door every night", "my laptop is slow",
 	"sleep is important", "shutdown is scheduled", "restart the router",
 	"put the kids to sleep", "keep the dog awake", "lock the front door", "send my clipboard",
@@ -430,20 +339,16 @@ func TestSeveralDevices(t *testing.T) {
 // What a command says for people.
 func TestText(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
-		{"set a timer for 25 minutes", "Timer 25 min"},
-		{"timer for an hour and a half called tea", "Timer 1 h 30 min · tea"},
 		{"put the desk to sleep in half an hour", "Sleep Desk in 30 min"},
 		{"shut down in 1h", "Shut down Desk in 1 h"},
 		{"lock my laptop", "Lock Sam’s Laptop"},
 		{"ring my phone", "Ring Pixel 8"},
 		{"next song on my phone", "Next track on Pixel 8"},
 		{"next song", "Next track"},
-		{"I'm leaving in 20 minutes", "I’m leaving in 20 min"},
-		{"leaving", "I’m leaving now"},
 		{"call mom", "Call mom"},
 		{"run movie night", "Run Movie night"},
-		{"start a focus timer", "Start a focus timer"},
-		{"cancel the tea timer", "Stop the tea timer"},
+		{"turn on do not disturb", "Do Not Disturb for an hour"},
+		{"focus off", "End Do Not Disturb"},
 		{"lock in 90 seconds", "Lock Desk in 2 min"},
 		{"lock in 45 seconds", "Lock Desk in 45 s"},
 	} {
@@ -454,11 +359,11 @@ func TestText(t *testing.T) {
 	}
 }
 
-// No device list: what needs a device is nothing; timers and the rest still work.
+// No device list: what needs a device is nothing; Do Not Disturb and the rest still work.
 func TestNoDevices(t *testing.T) {
 	for in, want := range map[string]string{
 		"lock": "-", "pause": "-", "ring my phone": "-", "stop ringing": "action|ring_stop||0",
-		"timer 5": "timer|5|", "leaving in 5": "leave|5", "focus": "focus_on",
+		"timer 5": "-", "leaving in 5": "-", "focus": "dnd_on",
 	} {
 		if got := show(Parse(in, Ctx{})); got != want {
 			t.Errorf("%q: got %s, want %s", in, got, want)

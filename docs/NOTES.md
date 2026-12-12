@@ -83,7 +83,8 @@ segments, control or bidi characters, `<>:"|?*`, a trailing space or dot, or a W
 | Method | Path | Body | Answer |
 |---|---|---|---|
 | GET | `/api/vault` | | `{root, id, notes, files, folders, bytes, sync: {on, peers: [{id, name, lastSync, lastError, pending}]}}` |
-| GET | `/api/vault/tree` | | `{entries: [{path, kind: note\|file\|folder, size, mtime, title, tags}]}` sorted by path |
+| GET | `/api/vault/tree` | | `{entries: [{path, kind: note\|file\|folder, size, mtime, title, tags, checklist?}]}` sorted by path. `checklist` (a checklist note, section 8): `{made, by, keep, expires, done, steps}`. Expired checklists are removed first (at most once a minute) |
+| GET | `/api/vault/checklists` | | `{checklists: [Entry]}`: the live checklists (section 8), newest first, each with its `checklist` |
 | GET | `/api/vault/note?path=` | | Note: `{path, title, content, props, propOrder, tags, links: [{target, path}], backlinks: [{path, title}], hash, size, mtime}` |
 | PUT | `/api/vault/note?path=` | `{content, ifHash?}` | Note. `ifHash`: `""` overwrite, `"new"` must not exist, else the hash read (409 if changed) |
 | POST | `/api/vault/append?path=` | `{text}` | Note (created if missing) |
@@ -102,10 +103,14 @@ segments, control or bidi characters, `<>:"|?*`, a trailing space or dot, or a W
 | POST | `/api/vault/dbs` | `{path, name, description?, fields}` | DB (creates or updates the schema) |
 | POST | `/api/vault/query` | `{path, where?, sort?, limit?, text?}` | `{db?: DB, rows: [{path, title, props, mtime, hash}]}` |
 | POST | `/api/vault/rows` | `{db, title, props?, body?}` | Note (the new row) |
-| GET | `/api/vault/settings` | | `{dir, defaultDir, sync}` (dashboard only) |
-| PUT | `/api/vault/settings` | `{dir?, sync?}` | same (dashboard only) |
+| GET | `/api/vault/settings` | | `{dir, defaultDir, sync, checklistDays}` (dashboard only) |
+| PUT | `/api/vault/settings` | `{dir?, sync?, checklistDays?}` | same (dashboard only). `checklistDays`: 1, 3, 7, 30, or 0 = until deleted (section 8) |
 | POST | `/api/vault/sync` | | `{ok}` sync with every peer now (dashboard only) |
 | POST | `/api/app/pdf` | `{title}` or `{show: true}` | Download as PDF in Orbit's window on Windows (dashboard only; docs/PROTOCOL.md "A note as a PDF"): `{ok, native, name}` |
+
+AI agents only (`/api/x/v1/vault/…`):
+
+| POST | `/api/x/v1/vault/checklist` | `{title, items: [text \| {text, note?}], intro?, keepDays?, agent?}` | `{path, title, steps, keep, made}` (+ `quiet`, `until`, `off` when the notification was held back). Makes a checklist (section 8) and notifies the user |
 
 PC ↔ PC sync only (a paired PC's token, files permission):
 
@@ -176,6 +181,7 @@ from a temporary copy; nothing reaches the Files app unless the person shares it
   folders, in `~/.ssh`, or in the per-user application folders: AppData on Windows, `~/Library` on a Mac, the OS
   config and cache folders. The temporary folder is allowed.)
 - `notes_import` (local folder or .zip → vault folder): bulk import (an Obsidian vault, a Notion export, a folder of files)
+- `checklist` (title, items, intro, keep_days): a checklist the user follows and ticks (section 8)
 
 The first call of any tool asks Orbit to connect (an "Orbit MCP" approval in Orbit, once; Revoke in Settings
 → AI agents). Agents with file access can also read and write the vault folder directly; Orbit picks changes up by itself.
@@ -198,33 +204,57 @@ Beyond `notify`, agents (through Orbit's MCP server, docs/PROTOCOL.md 40) can:
 - **Titles stay short**: a title over 90 characters becomes its first sentence (or its words up to the limit with
   "…") and the full text leads the body, so nothing overflows the island card or the phone's call screen. The MCP
   tools tell agents to keep the question / title to one short line and put the context in `details`. The agent waits for the answer (any device); questions expire
-  (default 10 min, at most 24 h).
+  (default 10 min; 30 min through Orbit's MCP tools; at most 24 h).
 - **report** — a completion report (Markdown, ≤ 64 KB): a toast, an inbox entry, and a note in
   `Agents/Reports/<date time> <title>.md` (front matter: agent, device, status, created, tag `agent-report`), so it
   reaches every PC and phone through Notes.
 - **calls**: an agent either messages (a **question**) or calls with it. A call can start with the question
   (`POST /api/x/v1/agent/messages` with `call: true, reason?`) or ring about an earlier one that went unanswered
   (`POST /api/x/v1/agent/messages/{id}/call` `{priority?, reason?}`). `priority` defaults to true in both (4.8): every
-  call is a priority call unless the agent sends `priority: false` or the user switched "Calls break through" off.
-  Orbit refuses otherwise (409, with the reason and when the next ring is possible). Rules:
-  - a call: any time, right away; once per question; at most 2 calls in 10 min and 4 an hour (all agents together).
-  - **alarm mode** (bypass, opt-in): every call is an alarm and an unanswered question may ring again every 2 min
-    while the user is away (no input for 2 min); these re-rings don't count against the limits. Each ring keeps the
-    question open 30 more minutes.
-  Settings → AI agents: "Agents can call me", "Calls break through" (on by default) and "Alarm mode
-  (bypass)" (off by default).
-  - **normal call** (`priority: false`, or "Calls break through" off): respects Silent / DND / Focus. Phones show a full-screen incoming call and ring with the ringtone unless
-    the phone is silent or in DND (then a quiet notification); this PC shows an urgent "Calling your phones" island
-    card and a toast (none during Focus or DND here; the dashboard only with "Open alerts and calls over
+  call is a priority call unless the agent sends `priority: false` or the user switched "Ring through Silent" off.
+  Rules (`agent/internal/server/agentcalls.go`; times on the server's clock, `s.opt.Now`):
+  - **How often agents may call** (Settings → AI agents, config `agentCalls.pace`), all agents together: local
+    agents and agent machines (PROTOCOL 46) share one budget, counted over rolling windows:
+    **Rarely** (`"rarely"`): 1 call in 15 min, 2 an hour, 6 a day; **Normal** (`""`, the default): 2 in 10 min,
+    4 an hour, 15 a day; **Often** (`"often"`): 3 in 10 min, 8 an hour, 30 a day. A day is the last 24 h.
+  - **A second ring**: an unanswered question may ring once more, 10 min or more after its first ring, while the user
+    is away (not at the computer, the same check alarm mode uses). It counts against the budget. So a question rings
+    at most twice.
+  - **alarm mode** (bypass, opt-in): an unanswered question may ring again every 2 min while the user is away, 5
+    rings at most; these re-rings don't count against the budget. A priority call rings as an alarm; with "Ring
+    through Silent" off, alarm mode only repeats the call, as a normal call. Each ring keeps the question open 30 more
+    minutes.
+  - **News** (`news: true` with `call: true`; MCP `reach_me` with only a `message` while the user is away): a
+    message that isn't a question rings as a **normal** call, never a priority one (Silent and Do Not Disturb keep it
+    quiet), at most once every 30 min; it rings once and doesn't use the question budget.
+  - **A call that may not ring is still delivered**: when a limit, the news pace or a quiet time stops a call, the
+    message is stored and shown as it would be without the call (a question is an open question; news is an alert),
+    and the answer says so: `notCalled` (the reason, e.g. "Call limit reached: Orbit allows 4 calls an hour from all
+    agents together."), `nextCall` ("Next call possible at 14:32 (in 7 min).", the user's local time) and
+    `nextCallAt` (RFC 3339). Ringing again about an earlier question (`/call`) answers 409 `{error, nextCallAt?}`;
+    the question stays open. "This caller may not" keeps its own answer: calls switched off or a muted agent say so in
+    `notCalled` and the message is delivered (a muted agent's stays hushed); an agent machine without "Can ring my
+    phone" (PROTOCOL 46) is refused first, 403, as before.
+  - A message refused by the per-agent message limit (10 a minute) never uses up a call.
+  - Call times are kept in `agent-calls.json` next to `agent-messages.json` (`{calls: [time], news: time}`), so a
+    restart doesn't reset the budget; a missing file is an empty budget.
+  Settings → AI agents: "Agents can call me", "How often agents may call" (with one line giving the chosen pace's
+  numbers), "Ring through Silent" (on by default) and "Alarm mode (bypass)" (off by default).
+  - **normal call** (`priority: false`, or "Ring through Silent" off): respects Silent / DND / Focus. Phones show a full-screen incoming call and ring with the ringtone unless
+    the phone is silent or in DND (then a quiet notification), for 30 s at most: then the call is missed and quiet
+    for good on that phone, with a quiet "Missed call" notification that opens the question (docs/PROTOCOL.md 40); this PC shows an urgent "Calling your phones" island
+    card and a toast (none during Do Not Disturb here; the dashboard only with "Open alerts and calls over
     everything").
-  - **priority call** (the default): phones ring at alarm volume through Silent and DND, full screen on the lock
-    screen; this PC shows its card even in Focus.
+  - **priority call** (the default for a question): phones ring at alarm volume through Silent and DND, full screen
+    on the lock screen; this PC shows its card even during Do Not Disturb. One that rings in a quiet time is not
+    hushed: it isn't marked `quiet` and isn't counted in "N messages from agents while quiet".
   - Phones get `agent_call` `{id, pc, pcName, agent, title, body, reason, options, allowText, priority, alarm, ring,
-    expires}` (a higher `ring` of the same id rings again) and
+    expires, speech, news}` (a higher `ring` of the same id rings again; `speech`: this PC writes down a spoken answer,
+    `POST /api/agent/messages/{id}/speech`, docs/PROTOCOL.md 40) and
     `agent_call_end` `{id, state}` when it's answered, dismissed or expired (any device). The answer goes to the PC that
     owns the message (`POST /api/agent/messages/{id}/answer`).
 
-The **Agent inbox** lists every message (newest first, 300 kept) to reopen, answer or dismiss. On top, **Running
+The **Agent inbox** lists every message (newest first, 300 kept; an open question is never dropped) to reopen, answer or dismiss. On top, **Running
 now** lists the agent sessions Orbit hears from through hooks or MCP. Agents can also reach Orbit with no MCP setup
 through their own hooks (`Orbit hook`: Claude Code, Codex): a short status when a session finishes or needs you, and
 tool permission requests as questions with Allow once / Deny / Allow for this session / Ask in terminal
@@ -266,6 +296,9 @@ agents may show things:
   open a window by themselves.
 - The agents' plain notifications and island cards (`/api/x/v1/notify`, `/api/x/v1/island/{card}`) are hushed the
   same way: the notification is only kept in Orbit's list, the card is not shown.
+- **Do Not Disturb on this PC** (docs/PROTOCOL.md 25.3): an agent's alert, report or notification gets no toast and
+  no island card here (a question still shows); the answer says `"dnd": true` and the MCP tools tell the agent it
+  was kept quietly ("Kept in Orbit's Notifications: Do Not Disturb is on."), not that it was shown.
 - The answer says so: a hushed post answers 200 as usual with `"quiet": true` and, for a quiet time, `"until"` (RFC
   3339: when it ends; none for a muted agent). The stored AgentMsg keeps both.
 - Calls: in a quiet time a normal call is refused, also in alarm mode (409: "Quiet hours until 07:00. The question
@@ -284,16 +317,17 @@ agents may show things:
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| POST | `/api/x/v1/agent/messages` | `{kind: alert\|question\|report, title, body?, level?, options?, allowText?, timeout? (s), devices?: here\|all, save?, agent?, call? (questions), reason?}` | AgentMsg (409 + reason when the call isn't allowed) |
-| POST | `/api/x/v1/agent/messages/{id}/call` | `{priority?, reason?}` | AgentMsg (409 + reason when a call isn't allowed yet) |
+| POST | `/api/x/v1/agent/messages` | `{kind: alert\|question\|report, title, body?, level?, options?, allowText?, timeout? (s), devices?: here\|all, save?, agent?, call?, news? (with call), reason?}` | AgentMsg + `{notCalled, nextCall, nextCallAt, dnd}` (`notCalled`: why the call didn't ring; the message is delivered anyway). 403 for an agent machine that may not ring; 400 `news` without `call` |
+| POST | `/api/x/v1/agent/messages/{id}/call` | `{priority?, reason?}` | AgentMsg (409 `{error, nextCallAt?}` when a ring isn't allowed yet; the question stays open) |
 | GET | `/api/x/v1/agent/messages/{id}?wait=<s ≤ 25>` | | AgentMsg; while a question is open, waits for it to change. Only for messages Orbit's MCP server posted: this route and `/call` answer 404 for any other message |
-| GET | `/api/agent/messages` | | `{messages: [AgentMsg newest first], unread}` (dashboard, devices with `notify`) |
+| GET | `/api/agent/messages` | | `{messages: [AgentMsg newest first], unread}` (dashboard, devices with `notify`); an open question has `speech: true` when this PC writes down spoken answers |
 | POST | `/api/agent/messages/{id}/answer` | `{answer}` | AgentMsg (409 if not open or not one of the options) |
+| POST | `/api/agent/messages/{id}/speech` | raw PCM16 LE mono 16 kHz, ≤ 60 s (`audio/L16;rate=16000;channels=1`) | `{text, option?}` (`option`: the answer the words name), never the answer itself (404 closed, 413, 415, 422 nothing heard, 503 `speech off`; docs/PROTOCOL.md 40) |
 | POST | `/api/agent/messages/{id}/dismiss` | | AgentMsg |
 | POST | `/api/agent/messages/read` | `{ids?}` (none = all) | `{ok}` |
 | DELETE | `/api/agent/messages/{id}` | | `{ok}` |
 
-AgentMsg: `{id, kind, agent, title, body, level, options, allowText, urgent, call: ""|call|priority, callReason, calledAt, rangAt, rings, alarm, state: open|answered|dismissed|expired|done,
+AgentMsg: `{id, kind, agent, title, body, level, options, allowText, urgent, call: ""|call|priority, callReason, calledAt, rangAt, rings, alarm, news, state: open|answered|dismissed|expired|done,
 answer, answeredBy, answeredAt, expires, note, device, created, read, quiet, until, quietCall, session, tool}`
 (`session`, `tool`: permission requests from `Orbit hook`, PROTOCOL 42). Live: event `agentmsg` (data: the AgentMsg,
 or none after bulk changes). Dashboard intent `agent:<id>` (toast / island "Open") = show that message full page
@@ -302,20 +336,24 @@ or none after bulk changes). Dashboard intent `agent:<id>` (toast / island "Open
 MCP tools: `alert` (title, message, level, devices), `ask` (question, details, options, allow_text,
 timeout_minutes; waits, returns the answer, or an id for `get_answer` if the client's tool timeout comes first),
 `get_answer` (id, wait), `report` (title, summary, status), `call_me` (question_id or question/details/options,
-reason, priority (default true): calls with a new question or rings about an unanswered one, then waits like `ask`).
+reason, priority (default true): calls with a new question or rings about an unanswered one, then waits like `ask`;
+a call that didn't ring answers "Not called: … Sent as a notification instead. Next call possible at …" with the
+id to wait on). The tool texts give agents the ladder: `notify` for news, `ask` when blocked and it can wait,
+`call_me` when it can't, priority only when waiting costs something real.
 When Forge is installed and "Questions from AI agents" is auto, `ask` is not listed and questions go through Forge's
 `ask` (docs/PROTOCOL.md 40).
 
-Settings: `GET/PUT /api/agent/settings` (dashboard) `{calls: bool, priority: bool, bypass: bool, questions:
+Settings: `GET/PUT /api/agent/settings` (dashboard) `{calls: bool, priority: bool, bypass: bool, pace: "rarely"|"normal"|"often", questions:
 "auto"|"orbit", quiet: {hours: bool, from: "22:00", to: "07:00", until?: RFC 3339}, muted: [name…], fullPage: bool,
-quietPriority: bool, gaming: {auto?: bool, on?: bool, hours?: number}}` (PUT `gaming.on: true` = on for `hours`,
+quietPriority: bool, readNotifications: bool, gaming: {auto?: bool, on?: bool, hours?: number}}` (PUT `gaming.on: true` = on for `hours`,
 default 3, at most 12; `on: false` = off now). PUT:
 absent members stay as they are; `quiet` replaces the hours and the pause together (no `until` = not paused); 400
 for a time that isn't `HH:MM`, equal times with the hours on, a pause more than 7 days ahead, more than 32 muted
-names or one over 64 characters. GET and the PUT answer add, read-only: `quietNow` (bool), `quietUntil` (RFC 3339,
+names or one over 64 characters, or another `pace`. GET and the PUT answer add, read-only: `quietNow` (bool), `quietUntil` (RFC 3339,
 while quiet), `gaming` `{auto, on, until?}`, `gamingNow` (by hand or a game running) and `known` (the agents that
 wrote, newest first, at most 20: the names Settings offers to mute). Stored as config `agents` `{quiet, muted,
-gaming: {auto, until}, fullPage, quietPriorityOff, questions}` ("" = auto).
+gaming: {auto, until}, fullPage, quietPriorityOff, questions, readNotifications}` ("" = auto; `readNotifications`:
+AI agents may read phone notifications, off by default, docs/PROTOCOL.md 40).
 
 ## 7. Google Drive
 
@@ -330,3 +368,65 @@ don't use Drive still sync with them through Orbit.
 `GET /api/vault/settings` adds `drive` (the "My Drive" folder found, "" = none) and `inDrive`.
 
 On Windows, a vault in Documents can be blocked by "Controlled folder access"; Orbit then uses `<home>/Orbit Vault`.
+
+## 8. Checklists
+
+A checklist is a short list of steps an AI agent gives the user to follow, which they tick off in a full-page view
+on the PC (Notes) and on Android. It is an ordinary note, so sync, Obsidian and the note tools keep working with it:
+
+```
+---
+type: checklist
+made: 2026-12-12T13:40:00Z
+by: Claude Code
+keep: 7
+---
+Do these in order. The backup must finish first.
+
+- [ ] Back up the old laptop
+  Settings → Backup → Back up now.
+- [ ] Copy the Documents folder
+```
+
+- **Where:** `Checklists/<title>.md` (the title cleaned as note names are; a taken name gets " 2", " 3"…). Any note
+  whose front matter says `type: checklist` is one, wherever it lies.
+- **Front matter** (in this order): `type: checklist`; `made`, when it was made (RFC 3339, UTC); `by`, who made it
+  (the agent's name, or `You`); `keep`, the days it is kept after `made`, a whole number (`0` = until deleted).
+  Missing, or anything but a whole number of 0 or more, keeps it until deleted too: nothing is removed by
+  guesswork (new checklists always get a `keep`). `made` is RFC 3339; a bare date or a time without a zone counts
+  as UTC; missing or unreadable never expires.
+- **Body** (read the same by the PC's Go and TypeScript and by Android; the cases all three must agree on are in
+  `agent/web/ui/src/lib/shared/checklist-cases.json`, run by each side's tests): an optional intro, then the steps in
+  order. A step is a task line with no indent: `-`, `*` or `+`, a space, then `[ ]`, `[x]` or `[X]`. Lines inside a
+  fenced code block (```` ``` ```` or `~~~`) are never steps. A step's note is the lines after it indented two spaces
+  (or a tab) or more, an indented task line too (shown as written), up to a line that is neither indented nor blank;
+  blank lines don't end it. The note loses its common indent and the blank lines at its start and end. Anything else
+  is plain text, shown in its place between the steps. The intro is the text before the first step, without a
+  leading `# heading` (the title shows already). A byte order mark and Windows line ends read the same.
+- **Edits** change only what they mean to change, everything else byte for byte: ticking a step changes only the
+  character between its brackets, saved with the hash that was read (409 when the note changed meanwhile, as for any
+  note); **Add a step** adds one line `- [ ] text` after the last step and its note, with that step's bullet and
+  line ends (with no steps: after the text, a blank line before it).
+- **Short term:** once `made + keep` days have passed the checklist is expired: it is never shown, and it is moved to
+  the vault's `.trash` (so it can be brought back) by a sweep when Orbit starts, about hourly after that, and when the
+  notes list is loaded. Any device may remove an expired checklist; the result is the same. A new checklist's `keep`
+  is the setting **Keep checklists for** (Settings → Notes: 1 day, 3 days, 7 days, 30 days, Until I delete them;
+  default 7 days; config `vault.checklistDays`, absent = 7, 0 = until deleted), unless the agent asks for 1 to 30 days.
+- **The view** (PC: `notes/ChecklistView.svelte`, Android the same): the title; who made it, progress ("3 of 7 done")
+  and when it goes ("Removed in 5 days", "Removed tomorrow", "Removed today", "Kept until you delete it"); a progress
+  bar; the intro; the steps in order (done ones stay in place, struck through and dimmed; the whole row, at least
+  48 px high, ticks or unticks; a step's note in smaller text under it); **Add a step** at the end (see Edits). When every step is done: "All done" with **Remove now** and **Keep** (keep:
+  0). The menu: **Keep 7 more days** (keep + 7), **Keep until I delete it** (keep: 0), **Edit as note**, **Remove**
+  (to the trash). Keeping longer edits `keep` in place (`PATCH /api/vault/props`), so it syncs. The iPhone shows it
+  as a normal note (its tasks tick there too).
+- **Where it is reached:** Notes shows a **Checklists** section at the top of the list (and on Home) while one or
+  more live checklists exist, newest first, each with "3 of 7". Quick search finds "Checklists" and each live
+  checklist by its title.
+- **Made by an agent:** the MCP tool `checklist` (section 5; `POST /api/x/v1/vault/checklist`, section 3) with the
+  same gates as the other Notes tools: AI agents on, Orbit Notes on, and an agent on another machine only with its
+  *Orbit Notes* switch. 1 to 50 steps (a step up to 300 characters, its note up to 1000), the intro up to 2000,
+  counted against the agent's notifications (10 a minute). Orbit then tells the user, like an agent's `notify`: an
+  entry in the notification list, a toast on this PC "Checklist from Claude Code: <title>" ("4 steps") that opens
+  it, and an alert to every paired phone and PC (`alert` message, docs/PROTOCOL.md, with `note`: the checklist's
+  path in the sending PC's vault, `deviceId`: that PC) that opens it. In the agents' quiet time, or for a muted
+  agent, only the list entry (the answer says `quiet`); during Do Not Disturb no toast here.

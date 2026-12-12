@@ -64,10 +64,6 @@ Especially interesting:
   left held on a device the mouse left; this PC's mouse crossing while it is locked or on the secure desktop;
 - a local, unprivileged process abusing Orbit (named pipe, D-Bus, toast activation, loopback API, files it opens)
   to do something the user didn't ask for;
-- an extension (docs/EXTENSIONS.md) getting past its permissions or its own island cards: a request granted without
-  the user's Allow, a call from off the PC or from a web page, a token working after Remove or a new token, a card or
-  command outliving Disable or Remove, Orbit opening anything for it other than its manifest's `open` link
-  (`http://127.0.0.1`, `http://localhost` or `https://` only), or one of its cards reaching another device;
 - Orbit changing the system in a way that isn't listed in [docs/TRANSPARENCY.md](docs/TRANSPARENCY.md) or isn't
   undone by uninstall.
 

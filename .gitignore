@@ -13,7 +13,6 @@ agent/orbit.exe
 demo/clips/
 demo/build/
 demo/*.mp4
-demo/trailer/*.wav
 
 # Signing material never belongs in the repo (CONTRIBUTING.md: "Signing your own builds").
 # Release update key (Ed25519), Authenticode, Android keystores, Apple certificates and profiles.
@@ -37,3 +36,32 @@ update-ed25519*
 .claude/
 .vitest/
 graphify-out/
+
+# Machine-local build settings, service files and editor folders
+local.properties
+google-services.json
+GoogleService-Info.plist
+.npmrc
+.idea/
+.vscode/
+.cursor/
+.gradle/
+.kotlin/
+coverage/
+
+# Built apps, databases, speech models and transcripts (release assets or user data, never source)
+*.apk
+*.aab
+*.ipa
+*.dmg
+*.pkg
+*.msi
+*.msix
+*.msixbundle
+*.db
+*.sqlite
+*.sqlite3
+*.onnx
+*.gguf
+*.ndjson
+*.jsonl

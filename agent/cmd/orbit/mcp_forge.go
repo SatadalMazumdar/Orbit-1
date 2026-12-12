@@ -121,16 +121,20 @@ func forgeQuestion(tool string, args json.RawMessage) bool {
 // forgeDescriptions are the tool descriptions while Forge asks the questions.
 var forgeDescriptions = map[string]string{
 	"reach_me": "Tell the user something the right way, through Orbit: if they're at this computer, an island card and a " +
-		"notification here (and on their devices); if they're away from the PC, their phone rings (a priority call) with " +
-		"the message. Use it to tell them a substantial task finished or failed. Questions, decisions and approvals go " +
-		"through Forge's `ask` tool, not here (Forge is installed). In the user's quiet hours, during a pause, in gaming " +
-		"mode or when they muted you, Orbit only keeps the message and the answer says so: don't try another tool to get through.",
-	"call_me": "Call the user: their phones show a full-screen incoming call with your question and ring as a priority call " +
-		"(through Silent / Do Not Disturb / Focus), and this computer shows an urgent island card; they answer it there. " +
-		"Forge is installed, so ask questions with Forge's `ask`: use call_me only when Forge's ask says you may escalate, " +
-		"or for an emergency (production down, data loss or a security incident in progress, money at risk). Orbit limits " +
-		"calls (one per question; a few an hour) and refuses calls that break its rules, saying why; don't retry earlier, " +
-		"wait with get_answer. Waits for the answer.",
+		"notification here (and on their devices); if they're away from the PC, their phone rings with the message as news: " +
+		"a normal call that Silent keeps quiet, at most one every 30 minutes (more news arrives as a notification, and the " +
+		"answer says so: that's not an error). Use it to tell them a substantial task finished or failed. Questions, " +
+		"decisions and approvals go through Forge's `ask` tool, not here (Forge is installed). In the user's quiet hours, " +
+		"during a pause, in gaming mode or when they muted you, Orbit only keeps the message and the answer says so: don't " +
+		"try another tool to get through.",
+	"call_me": "Call the user: their phones show a full-screen incoming call with your question, and this computer shows " +
+		"an urgent island card; they answer it there. Forge is installed, so ask questions with Forge's `ask`: use call_me " +
+		"only when Forge's ask says you may escalate, or for an emergency (production down, data loss or a security " +
+		"incident in progress, money at risk). It rings as a priority call (through Silent / Do Not Disturb / Focus) " +
+		"unless you set priority false. Orbit limits calls for all agents together (a few an hour and a day, as the user " +
+		"chose; a question rings at most twice). When a call doesn't ring, the question still reaches the user as a " +
+		"notification and the answer says when the next call is possible: don't retry earlier, wait with get_answer. " +
+		"Waits for the answer.",
 	"get_answer": "Check (and wait up to 4 minutes) for the answer to a question asked earlier with call_me.",
 }
 

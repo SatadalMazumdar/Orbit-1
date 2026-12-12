@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
-  // Settings → Clipboard (docs/PROTOCOL.md 27): "Clipboard history" (default on; off forgets every clip),
-  // "Clear history", "Images" (PROTOCOL 41: copied images in clipboard sync and history) and "Show codes on the
-  // island" for one-time codes your phones forward.
+  // Settings → Clipboard (docs/PROTOCOL.md 27): "Images" (PROTOCOL 41: copied images in clipboard sync and history)
+  // and "Show codes on the island" for one-time codes your phones forward, then "Clipboard history" (default on; off
+  // forgets every clip) and "Clear history" in a box of their own: on Clipboard's page the images go with the
+  // clipboard sync switch above them (Settings.svelte partSwitch) and the history is a part with its own switch.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { master, onPage } from '../lib/features.svelte'; // on its feature's page, the page's top switch is this row's
@@ -29,6 +30,12 @@
 {#snippet historyLine()}<small>Keeps your last {st?.max || 50} clips from {host.here} and your devices. Passwords from password managers are never kept.</small><small>Open it with {host.mod} K and type “clip”. In quick search, {host.mod} Shift V switches to it.</small>{/snippet}
 
 <div class="group">
+  <div class="row" id="s-clip-images"><Icon name="image" /><span class="grow">Copied images<small>Images you copy go to your devices and stay in the history. Off: text only.</small><small>Up to 8 MB each. Bigger images are scaled down.</small></span>
+    <button type="button" class="switch" role="switch" aria-checked={!!st?.images} aria-label="Copied images" disabled={!st} onclick={() => st && set({ images: !st.images }, st.images ? 'Copied images off · text only' : 'Copied images on')}></button></div>
+  <div class="row" id="s-clip-codes"><Icon name="key" /><span class="grow">Show codes on the island<small>One-time codes from your phone’s texts and notifications show on the island, ready to copy. The clipboard clears 60 seconds later.</small><small>On the phone, turn on “Forward one-time codes” first.</small></span>
+    <button type="button" class="switch" role="switch" aria-checked={!!st?.otpIsland} aria-label="Show codes on the island" disabled={!st} onclick={() => st && set({ otpIsland: !st.otpIsland }, st.otpIsland ? 'Codes stay off the island' : 'Codes show on the island')}></button></div>
+</div>
+<div class="group">
   {#if !onPage('clip-history')}
     <div class="row" id="s-clip-history"><Icon name="clipboard" /><span class="grow">Clipboard history{@render historyLine()}</span>
       <button type="button" class="switch" role="switch" aria-checked={!!st?.on} aria-label="Clipboard history" disabled={!st} onclick={flipHistory}></button></div>
@@ -38,8 +45,4 @@
       <button type="button" class="btn sm press" onclick={() => openSheet('clips')}>Open history</button>
       <button type="button" class="btn sm ghost press" onclick={clear}>Clear history</button></div>
   {/if}
-  <div class="row" id="s-clip-images"><Icon name="image" /><span class="grow">Copied images<small>Images you copy go to your devices and stay in the history. Off: text only.</small><small>Up to 8 MB each. Bigger images are scaled down.</small></span>
-    <button type="button" class="switch" role="switch" aria-checked={!!st?.images} aria-label="Copied images" disabled={!st} onclick={() => st && set({ images: !st.images }, st.images ? 'Copied images off · text only' : 'Copied images on')}></button></div>
-  <div class="row" id="s-clip-codes"><Icon name="key" /><span class="grow">Show codes on the island<small>One-time codes from your phone’s texts and notifications show on the island, ready to copy. The clipboard clears 60 seconds later.</small><small>On the phone, turn on “Forward one-time codes” first.</small></span>
-    <button type="button" class="switch" role="switch" aria-checked={!!st?.otpIsland} aria-label="Show codes on the island" disabled={!st} onclick={() => st && set({ otpIsland: !st.otpIsland }, st.otpIsland ? 'Codes stay off the island' : 'Codes show on the island')}></button></div>
 </div>

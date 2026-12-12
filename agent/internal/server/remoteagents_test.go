@@ -171,7 +171,7 @@ func TestRemoteAgentTokenPinnedAndRevocable(t *testing.T) {
 	if w := e.req("GET", "/api/x/v1/me", "100.64.9.9:41000", tok, ""); w.Code != 401 {
 		t.Fatalf("token from another node: %d", w.Code)
 	}
-	// on this PC (loopback) it is no extension token
+	// on this PC (loopback) it is no Orbit MCP token
 	if w := e.xreq("GET", "/api/x/v1/me", tok, ""); w.Code != 401 {
 		t.Fatalf("token on loopback: %d", w.Code)
 	}

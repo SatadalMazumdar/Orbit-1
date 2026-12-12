@@ -10,14 +10,14 @@
 import { agents } from './agentmsg.svelte'; // docs/NOTES.md 6
 import { api, enc, post, type ApiError } from './api';
 import { clipPalItems, clipQuery, fetchClips, type Clip } from './clips';
+import { progressText } from './checklist'; // docs/NOTES.md 8
+import { vault, type Entry } from './notes.svelte';
 import { parseCommand } from './core';
 import { contactQuery, delayHint, palItems, type Contact, type PalCtx, type PalItem } from './palette';
 import { callQuery, normIntent, saidHint, saidItems, withSaid, type IntentAnswer } from './intent'; // plain sentences (PROTOCOL 49.11)
 import { host } from './session.svelte';
 import { callAct, defaultPhone, devices, extra, live, loadDevices, media, mods, openLatestShot, run, runScene, selfId, sendClip, takeShot } from './store.svelte';
-import { rollForward, timerTitle } from './timers'; // --- timers/focus (PROTOCOL 25) ---
-import { startTimer, stopTimer, tf, toggleFocus } from './timers.svelte';
-import { cancelLeave, lv, startLeave } from './leave.svelte'; // leave prep
+import { dndPaused, toggleDND } from './dnd.svelte'; // Do Not Disturb for an hour
 import { loadPrivacy, pause, priv, resume, togglePrivacy, turnOff, turnOn } from './privacy.svelte';
 import { offOf, palFeature } from './features'; // Settings → Features (PROTOCOL 48.5) // Privacy mode and Pause Orbit
 import { PAUSE_HOURS, hoursLabel, pausedText } from './privacy';
@@ -26,8 +26,6 @@ import { canMirror, gamingText, pkgLabel } from './devices';
 import { openPhoneAppWin, phoneAppLabel, phoneAppsOpen, phoneRecents } from '../screen/phoneapps.svelte'; // a phone's apps (PROTOCOL 24)
 import { toggleMeet } from './meetkeys'; // the meeting shortcuts' actions (PROTOCOL 49.10)
 import { claudePalRows, loadClaudePal } from './claudepal.svelte'; // the Ask Claude shortcuts' actions (PROTOCOL 49.16)
-import { paletteCommands } from './extensions'; // docs/EXTENSIONS.md 8
-import { runCommand, xs } from './extensions.svelte';
 import type { Device } from './types';
 import { toast, type Sheet } from './ui.svelte';
 
@@ -46,6 +44,7 @@ export class PaletteState {
   clipRes = $state<{ q: string; items: Clip[] } | null>(null);
   said = $state.raw<IntentAnswer | null>(null); // what the agent understood of a query (GET /api/intent)
   saidOff = false; // an agent without GET /api/intent: don't ask again
+  checklists = $state.raw<Entry[]>([]); // the live checklists (docs/NOTES.md 8), each a row by its title
   h: PaletteHost;
 
   constructor(h: PaletteHost, init = '') {
@@ -53,6 +52,7 @@ export class PaletteState {
     this.q = init;
     loadPrivacy(); // the Privacy mode and Pause commands (also in the quick launcher's own window)
     loadClaudePal(); // the Ask Claude rows' language and place
+    if (!offOf(live.config).has('notes')) vault.checklists().then((c) => (this.checklists = c)).catch(() => {}); // an older agent: none
     $effect(() => { void this.items.length; if (this.sel >= this.items.length) this.sel = Math.max(0, this.items.length - 1); });
     $effect(() => {
       // contacts come from the phone's cached list on the agent (debounced); "can you call mom" asks for "mom"
@@ -102,6 +102,8 @@ export class PaletteState {
       // the Meetings page (PROTOCOL 49.9), where meetings exist
       ...(host.os !== 'linux' ? [{ feat: 'meetings', label: 'Meetings', icon: 'users', words: 'meetings meeting notes transcript recordings calls minutes summary', run: () => open('meetings') }] : []),
       { feat: 'notes', label: 'Notes', icon: 'note', words: 'notes vault notebook obsidian markdown files share database databases inbox journal', run: () => open('notes') }, // docs/NOTES.md
+      { feat: 'notes', label: 'Checklists', icon: 'list_checks', words: 'checklists checklist steps to do todo tick ai agent notes', run: () => open('notes') }, // docs/NOTES.md 8: Home lists them
+      ...this.checklists.map((c) => ({ feat: 'notes', label: c.title || c.path, icon: 'list_checks', words: `checklist ${c.title || ''} ${c.checklist ? progressText(c.checklist) : ''}`, run: () => open('notes', c.path) })),
       // the Ask Claude chat (PROTOCOL 49.14), where voice and Ask Claude exist
       ...(host.os !== 'linux' ? [{ feat: 'claude', label: 'Ask Claude chat', icon: 'message', words: 'claude chat conversation reply continue session ask resume terminal', run: () => open('claude') }] : []),
       ...claudePalRows().map((r) => ({ ...r, feat: 'claude' })), // the Ask Claude shortcuts' actions (PROTOCOL 49.16): the island shows what happened
@@ -134,7 +136,6 @@ export class PaletteState {
         { feat: 'meetings', label: 'Start or stop recording the meeting', icon: 'film', words: 'meeting record recording start stop save notetaker', run: () => toggleMeet(true).catch(() => {}) },
       ] : []),
       { feat: 'automation', label: 'Smart triggers', icon: 'sparkles', words: 'triggers rules automation automate when leave home battery bedtime', run: () => open('rules') }, // PROTOCOL 26
-      { feat: 'extensions', label: 'Extensions', icon: 'puzzle', words: 'extensions extension plugins add-ons apps connect token', run: () => open('settings', 'extensions') },
       { label: 'Refresh devices', icon: 'refresh', words: 'refresh reload rescan', run: () => loadDevices(true) },
       { label: 'Features', icon: 'toggle', words: 'features turn on off enable disable switch', run: () => open('settings', 'features') }, // PROTOCOL 48.5
     ].filter((r: { feat?: string }) => !r.feat || !off.has(r.feat)); // Settings → Features: nothing of a feature that is off
@@ -166,15 +167,8 @@ export class PaletteState {
     settings: this.settings,
     openDevice: (d) => this.h.device(d.id), runScene: (s) => runScene(s),
     dial: (p, n) => callAct(p.id, 'dial', { number: n }),
-    // --- timers/focus (PROTOCOL 25) ---
-    time: tf.ok ? {
-      focus: tf.focus.on, start: startTimer, focusToggle: toggleFocus, stop: stopTimer,
-      active: tf.timers.map((t) => rollForward(t, Date.now())).filter((t) => t.state !== 'done').map((t) => ({ id: t.id, title: timerTitle(t) })),
-    } : null,
-    leave: lv.ok ? { on: !!lv.plan, start: (m) => startLeave(m), cancel: cancelLeave } : null, // leave prep (lib/leave.svelte.ts)
+    dnd: { on: dndPaused(), toggle: toggleDND },
     phoneApps: this.phoneApps,
-    // extensions' commands run right here (the agent sends them on): the launcher waits for the answer
-    ext: { commands: paletteCommands(xs.list), run: (x) => runCommand(x.ext, x.id) }, // EXTENSIONS 8
   });
   base: PalItem[] = $derived(palItems(this.q, this.ctx, mods().screen && mods().remote, mods().screen).filter((i) => !offOf(live.config).has(palFeature(i.id))));
   // plain sentences (PROTOCOL 49.11): the agent's answer while it's for the query in the field

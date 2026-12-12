@@ -78,30 +78,22 @@ class OrbitNotificationListener : NotificationListenerService() {
         if (!s.sendNotifications || skip(sbn, n, s) || sensitive(sbn, n)) return forgetActions(sbn.key)
 
         val extras = n.extras
-        var title = (extras.getCharSequence(Notification.EXTRA_TITLE_BIG) ?: extras.getCharSequence(Notification.EXTRA_TITLE))
+        val title = (extras.getCharSequence(Notification.EXTRA_TITLE_BIG) ?: extras.getCharSequence(Notification.EXTRA_TITLE))
             ?.toString().orEmpty().trim()
-        var text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))
+        val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))
             ?.toString().orEmpty().trim()
-        if (sbn.packageName in DELIVERY_PACKAGES) { // PROTOCOL 38: order trackers often draw their own layout
-            val (dt, dx) = deliveryText(n, title, text)
-            title = dt; text = dx
-        }
         if (title.isEmpty() && text.isEmpty()) return forgetActions(sbn.key)
-        // PROTOCOL 38: a delivery app's ongoing tracking notification goes out live, with its bar if it has one.
-        val live = sbn.isOngoing
-        val pMax = if (live && !extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)) extras.getInt(Notification.EXTRA_PROGRESS_MAX) else 0
-        val prog = if (pMax > 0) extras.getInt(Notification.EXTRA_PROGRESS).coerceIn(0, pMax) else 0
         // Title and text decided together: a code in the text under a "Verification code" title is still a code.
         val (t, x) = if (s.forwardOtp) title.take(500) to text.take(4000) else Otp.redact(title.take(500), text.take(4000))
         // PROTOCOL 47: the buttons a paired PC may press, kept here (fresh handles on every post) for notification_action
         val acts = offerActions(sbn, n, s, codeHidden = t != title.take(500) || x != text.take(4000) ||
             !s.forwardOtp && NotifActions.labelsLeakCode(title, text, n.actions.orEmpty().map { it.title?.toString().orEmpty() }))
-        val sig = (title + "\u0000" + text + "\u0000" + prog + "/" + pMax + "\u0000" + acts.joinToString { it.title }).hashCode()
+        val sig = (title + "\u0000" + text + "\u0000" + acts.joinToString { it.title }).hashCode()
         synchronized(sent) {
             if (sent[sbn.key] == sig) return
             sent[sbn.key] = sig
         }
-        val body = NotificationBody(sbn.key, sbn.packageName, appLabel(sbn.packageName), t, x, n.category, live, prog, pMax, acts)
+        val body = NotificationBody(sbn.key, sbn.packageName, appLabel(sbn.packageName), t, x, n.category, actions = acts)
         noteSent(sbn.key, sbn.packageName)
         scope.launch {
             val ctx = applicationContext
@@ -155,46 +147,6 @@ class OrbitNotificationListener : NotificationListenerService() {
     }
 
     /**
-     * PROTOCOL 38: the words of a delivery app's order notification. Trackers (Blinkit, Zomato, Swiggy…) often draw a
-     * custom layout with little or nothing in the standard fields, so the fallbacks are the other standard fields
-     * (lines, sub text, a Live Update's short critical text, the ticker) and then the text views of its own layout.
-     */
-    private fun deliveryText(n: Notification, title0: String, text0: String): Pair<String, String> {
-        val e = n.extras
-        fun cs(k: String) = e.getCharSequence(k)?.toString()?.trim().orEmpty()
-        var title = title0
-        val parts = LinkedHashSet<String>()
-        if (text0.isNotEmpty()) parts += text0
-        e.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.forEach { it?.toString()?.trim()?.takeIf(String::isNotEmpty)?.let(parts::add) }
-        listOf(Notification.EXTRA_SUB_TEXT, Notification.EXTRA_INFO_TEXT, Notification.EXTRA_SUMMARY_TEXT, "android.shortCriticalText")
-            .map(::cs).filter { it.isNotEmpty() }.forEach { parts += it }
-        n.tickerText?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { parts += it }
-        if (title.isEmpty() || parts.isEmpty()) {
-            val views = remoteTexts(n)
-            if (title.isEmpty()) views.firstOrNull()?.let { title = it }
-            views.filter { it != title }.forEach { parts += it }
-        }
-        return title.take(500) to parts.filter { it != title }.joinToString("\n").take(4000)
-    }
-
-    /** The text views of a notification's own layout (big, else normal, else heads-up), in order; empty on any failure. */
-    @Suppress("DEPRECATION")
-    private fun remoteTexts(n: Notification): List<String> {
-        val rv = n.bigContentView ?: n.contentView ?: n.headsUpContentView ?: return emptyList()
-        return runCatching {
-            val root = rv.apply(applicationContext, android.widget.FrameLayout(applicationContext))
-            val out = ArrayList<String>()
-            fun walk(v: android.view.View) {
-                if (v.visibility != android.view.View.VISIBLE) return
-                if (v is android.widget.TextView) v.text?.toString()?.trim()?.takeIf { it.isNotEmpty() && it !in out }?.let(out::add)
-                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
-            }
-            walk(root)
-            out.take(12)
-        }.getOrDefault(emptyList())
-    }
-
-    /**
      * Flagged sensitive by the app (VISIBILITY_SECRET: hidden even on a locked screen) or by the user's channel
      * setting (lock-screen visibility secret): never forwarded.
      */
@@ -207,13 +159,10 @@ class OrbitNotificationListener : NotificationListenerService() {
         }.getOrDefault(false)
     }
 
-    /**
-     * Own package (except practice's one sample, [Practice.NOTIF_TAG], which goes out like any app's), ongoing (except
-     * a delivery app's order tracking), group summaries, system UI, Tailscale, user-excluded apps.
-     */
+    /** Own package, ongoing ones, group summaries, system UI, Tailscale, user-excluded apps. */
     private fun skip(sbn: StatusBarNotification, n: Notification, s: SettingsData): Boolean =
-        sbn.packageName == packageName && sbn.tag != dev.orbit.shared.Practice.NOTIF_TAG ||
-            sbn.isOngoing && sbn.packageName !in DELIVERY_PACKAGES ||
+        sbn.packageName == packageName ||
+            sbn.isOngoing ||
             n.flags and Notification.FLAG_GROUP_SUMMARY != 0 ||
             sbn.packageName in SKIP_PACKAGES || sbn.packageName in s.excludedApps
 
@@ -225,14 +174,6 @@ class OrbitNotificationListener : NotificationListenerService() {
 
     companion object {
         private val SKIP_PACKAGES = setOf("com.android.systemui", "com.tailscale.ipn", "android")
-        /** Food, grocery and parcel apps whose ongoing order tracking PCs show live (PROTOCOL 38; agent delivery_island.go). */
-        val DELIVERY_PACKAGES = setOf(
-            "com.application.zomato", "in.swiggy.android", "com.grofers.customerapp", "com.zeptoconsumerapp",
-            "com.bigbasket.mobileapp", "com.dunzo.user", "com.done.faasos", "com.flipkart.android",
-            "in.amazon.mShop.android.shopping", "com.myntra.android", "com.jio.jiomart", "com.ubercab.eats",
-            "com.dd.doordash", "com.grubhub.android", "com.deliveroo.orderapp", "com.instacart.client",
-            "com.global.foodpanda.android",
-        )
 
         @Volatile private var instance: OrbitNotificationListener? = null
 

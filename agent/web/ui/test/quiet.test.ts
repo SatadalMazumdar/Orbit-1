@@ -2,7 +2,7 @@
 // Quiet hours, pause and muted agents: the pure parts (lib/quiet.ts).
 import { describe, expect, test } from 'vitest';
 import { MAX_PAUSE_MS, hoursError, isMuted, morningLabel, muteList, normQuiet, pauseHour, pauseMorning, paused, quietPut, toggleMute, untilLabel, validTime } from '../src/lib/quiet';
-import { normSettings } from '../src/lib/agentmsg.svelte';
+import { normSettings, paceLine } from '../src/lib/agentmsg.svelte';
 import { searchSettings, settingsItems } from '../src/lib/settings';
 
 // local times: the helpers work on this computer's clock, whatever its time zone
@@ -80,10 +80,18 @@ describe('muted agents', () => {
 describe('agent settings', () => {
   test('an older Orbit: no quiet time, nobody muted, no full page, no gaming mode', () => {
     expect(normSettings({ calls: true, priority: true, bypass: false })).toEqual({
-      calls: true, priority: true, bypass: false, questions: 'auto',
-      quiet: { hours: false, from: '22:00', to: '07:00' }, muted: [], fullPage: false, quietPriority: true,
+      calls: true, priority: true, bypass: false, questions: 'auto', pace: 'normal',
+      quiet: { hours: false, from: '22:00', to: '07:00' }, muted: [], fullPage: false, quietPriority: true, readNotifications: false,
       gaming: { auto: false, on: false, until: undefined }, quietNow: false, quietUntil: undefined, gamingNow: false, known: [],
     });
+  });
+  test('how often agents may call: rarely, normal or often, and its numbers in a line', () => {
+    expect(normSettings({ pace: 'rarely' }).pace).toBe('rarely');
+    expect(normSettings({ pace: 'often' }).pace).toBe('often');
+    expect(normSettings({ pace: 'sometimes' }).pace).toBe('normal');
+    expect(paceLine('rarely')).toBe('At most 1 call in 15 minutes, 2 an hour and 6 a day, from all agents together.');
+    expect(paceLine('normal')).toBe('At most 2 calls in 10 minutes, 4 an hour and 15 a day, from all agents together.');
+    expect(paceLine('often')).toBe('At most 3 calls in 10 minutes, 8 an hour and 30 a day, from all agents together.');
   });
   test('gaming mode', () => {
     expect(normSettings({ gaming: { auto: true, on: true, until: '2026-11-14T12:00:00Z' }, gamingNow: true, quietPriority: false })).toMatchObject({
@@ -106,7 +114,7 @@ describe('settings search', () => {
     expect(anchors('snooze')).toEqual(expect.arrayContaining(['popups-pause', 'n-pause']));
     expect(anchors('pause agents')).toEqual(['n-pause']);
     expect(anchors('mute')).toEqual(expect.arrayContaining(['n-muted']));
-    expect(anchors('full page')).toEqual(['n-fullpage']);
+    expect(anchors('full page')).toEqual([]); // left out (lib/settings.ts TRIMMED): alerts stay on the island
     expect(anchors('gaming')).toEqual(expect.arrayContaining(['n-gaming', 'n-gaming-auto']));
   });
 });

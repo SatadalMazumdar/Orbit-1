@@ -13,8 +13,8 @@ import (
 	"orbit/internal/voice"
 )
 
-// Plain sentences (PROTOCOL 49.11): Quick search and voice commands read "set a timer for 25 minutes", "put the desk
-// to sleep in half an hour" or "lock my laptop" as one of the things Orbit already does (package intent), against
+// Plain sentences (PROTOCOL 49.11): Quick search and voice commands read "put the desk to sleep in half an hour",
+// "lock my laptop" or "turn on do not disturb" as one of the things Orbit already does (package intent), against
 // this PC's paired devices and shortcuts. Quick search shows what it understood as its top row and runs it the way
 // its own rows run; text it doesn't understand can go to Ask Claude, when that is on.
 //
@@ -105,18 +105,18 @@ var (
 		intents.MediaVolumeDown: model.ActVolumeDown, intents.MediaMute: model.ActMuteOn, intents.MediaUnmute: model.ActMuteOff}
 	// this PC's actions that are a voice command of their own (so its switch in Settings counts)
 	intentActVoice  = map[string]string{model.ActLock: voice.Lock, model.ActScreenOff: voice.ScreenOff, model.ActSleep: voice.Sleep}
-	intentKindVoice = map[string]string{intents.KindFocusOn: voice.FocusOn, intents.KindFocusOff: voice.FocusOff,
+	intentKindVoice = map[string]string{intents.KindDNDOn: voice.DNDOn, intents.KindDNDOff: voice.DNDOff,
 		intents.KindMeetingOn: voice.MeetingOn, intents.KindMeetingOff: voice.MeetingOff, intents.KindMeetingAnswer: voice.MeetingAnswer}
 )
 
-// voiceSentence runs what was said as a sentence (PROTOCOL 49.11) when it is one voice may run: a timer, an action
-// later ("lock the desk in 10 minutes"), or what the voice commands do anyway, said another way. sure: the voice
-// commands matched it surely themselves, so only what they can't do (timers, delays) is taken here. ok false: it
+// voiceSentence runs what was said as a sentence (PROTOCOL 49.11) when it is one voice may run: an action later
+// ("lock the desk in 10 minutes"), or what the voice commands do anyway, said another way. sure: the voice
+// commands matched it surely themselves, so only what they can't do (delays) is taken here. ok false: it
 // isn't such a sentence (the caller goes on as before). Never shut down, restart, sign out or hibernate by voice.
 func (s *Server) voiceSentence(rest string, sure bool) (target, msg string, ok bool, err error) {
 	x := s.intentCtx()
 	cmd := intents.Parse(rest, x)
-	if cmd == nil || sure && cmd.Kind != intents.KindTimer && cmd.Kind != intents.KindFocusTimer && cmd.DelaySec == 0 {
+	if cmd == nil || sure && cmd.DelaySec == 0 {
 		return "", "", false, nil
 	}
 	c := s.cfg.Get()
@@ -126,19 +126,6 @@ func (s *Server) voiceSentence(rest string, sure bool) (target, msg string, ok b
 		return "intent|" + in, msg, true, err
 	}
 	switch cmd.Kind {
-	case intents.KindTimer, intents.KindFocusTimer:
-		if s.paused() {
-			return "timer", "", true, errors.New(s.pausedWord())
-		}
-		if !s.featureOn("focus") { // Focus and timers turned off here (PROTOCOL 48.5)
-			return "timer", "", true, errors.New("Focus and timers are turned off in Settings → Features")
-		}
-		if cmd.Kind == intents.KindFocusTimer {
-			s.startTimer("", pomoMinutes, true, false)
-			return "timer", "Focus timer started", true, nil
-		}
-		s.startTimer(cmd.Label, cmd.Minutes, false, false)
-		return "timer", cmd.Text, true, nil
 	case intents.KindMedia:
 		if self {
 			return run(intentMediaVoice[cmd.Action])
@@ -172,7 +159,7 @@ func (s *Server) voiceSentence(rest string, sure bool) (target, msg string, ok b
 	if in, ok := intentKindVoice[cmd.Kind]; ok {
 		return run(in)
 	}
-	return "", "", false, nil // leaving, calls, shortcuts, recordings, stopping a timer: Quick search only
+	return "", "", false, nil // calls, shortcuts, recordings: Quick search only
 }
 
 // voiceSentenceAct runs a device action (delaySec later) for a sentence, as voice commands run them.

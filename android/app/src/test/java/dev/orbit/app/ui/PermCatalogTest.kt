@@ -2,8 +2,7 @@
 package dev.orbit.app.ui
 
 import android.Manifest
-import dev.orbit.shared.PermPlan
-import dev.orbit.shared.PermPlan.Step
+import dev.orbit.shared.PermFeatures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -11,12 +10,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** The Permissions page's rows and "Allow all" order on each Android version Orbit supports (minSdk 26 … 36). */
+/** The Permissions page's rows on each Android version Orbit supports (minSdk 26 … 36), and who owns each permission. */
 class PermCatalogTest {
     private val base = listOf("notifications", "battery", "sms", "phone", "answer", "call_log", "listener", "dnd", "location",
         "mic", "camera", "photos", "contacts", "calendar", "control")
 
     private fun ids(sdk: Int, telephony: Boolean = true) = permissionCatalog(sdk, telephony).map { it.id }
+
+    private val manifest = File("src/main/AndroidManifest.xml").readText()
+
+    /** Every `<uses-permission android:name="…">` of the main manifest. */
+    private val declared = Regex("""<uses-permission\s+android:name="([^"]+)"""").findAll(manifest).map { it.groupValues[1] }.toList()
+
+    /**
+     * Declared permissions Android grants at install, without a prompt or a settings page: nothing to ask, so no
+     * feature owns them. Add a permission here only if it really is one of these.
+     */
+    private val noAsk = setOf("INTERNET", "ACCESS_NETWORK_STATE", "ACCESS_WIFI_STATE", "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_SPECIAL_USE", "FOREGROUND_SERVICE_MICROPHONE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "FOREGROUND_SERVICE_MEDIA_PROJECTION", "FOREGROUND_SERVICE_CAMERA", "RECEIVE_BOOT_COMPLETED", "VIBRATE", "WAKE_LOCK",
+        "REQUEST_COMPANION_RUN_IN_BACKGROUND", "REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE").map { "android.permission.$it" }
+
+    /** Never asked on the phone: the user's PC grants it over adb for its shared mouse's pointer (the manifest says so). */
+    private val fromPc = setOf("android.permission.SYSTEM_ALERT_WINDOW")
 
     @Test fun rowsPerAndroidVersion() {
         assertEquals(base, ids(26))
@@ -47,13 +63,31 @@ class PermCatalogTest {
         assertEquals(listOf(Manifest.permission.READ_EXTERNAL_STORAGE), perms(32, "photos"))
         assertEquals(listOf(Manifest.permission.READ_MEDIA_IMAGES), perms(33, "photos"))
         assertTrue(permissionCatalog(26, true).first { it.id == "battery" }.dialog)
+        assertEquals("location", permissionCatalog(29, true).first { it.id == "bg_location" }.after)
     }
 
     @Test fun everyRuntimePermissionIsDeclared() {
-        val manifest = File("src/main/AndroidManifest.xml").readText()
         (26..36).flatMap { permissionCatalog(it, true) }.flatMap { it.perms }.distinct().forEach {
-            assertTrue("$it not in the manifest", "\"$it\"" in manifest)
+            assertTrue("$it not in the manifest", it in declared)
         }
+        PermFeatures.MANIFEST.values.flatten().forEach { assertTrue("$it not in the manifest", it in declared) }
+    }
+
+    /** A permission can't be added to the manifest without a feature (or Basics) that asks for it. */
+    @Test fun everyDeclaredPermissionHasAnOwner() {
+        assertTrue(declared.size > 20)
+        declared.filter { it !in noAsk && it !in fromPc }.forEach { perm ->
+            val rows = PermFeatures.MANIFEST.filterValues { perm in it }.keys
+            assertTrue("$perm: no Permissions row (PermFeatures.MANIFEST)", rows.isNotEmpty())
+            rows.forEach { row -> assertTrue("$perm ($row): no feature asks for it", PermFeatures.ownersOf(row).isNotEmpty()) }
+        }
+        // the two lists above name only what is declared
+        (noAsk + fromPc).forEach { assertTrue("$it isn't declared any more", it in declared) }
+    }
+
+    @Test fun everyRowHasWordsAndEveryWordsRowIsAPermission() {
+        assertEquals(PermFeatures.MANIFEST.keys, permissionCatalog(36, true).map { it.id }.toSet())
+        permissionCatalog(36, true).forEach { assertTrue(it.id, it.title.isNotBlank() && it.why.isNotBlank()) }
     }
 
     @Test fun sensitiveRowsShowTheirDisclosure() {
@@ -63,74 +97,15 @@ class PermCatalogTest {
         }
     }
 
-    @Test fun nothingIsRequired() {
-        // Pairing and the device list need none of these: no row is marked as needed, the first group only recommends.
-        assertEquals(listOf("notifications", "battery"), permissionCatalog(36, true).filter { it.group == G_RECOMMENDED }.map { it.id })
+    @Test fun firstRunAsksOnlyTheBasics() {
+        // Nothing else on first run: pairing and the device list need none of it.
+        assertEquals(listOf("notifications", "battery"), PermFeatures.firstRun(36))
+        assertEquals(listOf("battery"), PermFeatures.firstRun(32))
+        PermFeatures.firstRun(36).forEach { id -> assertTrue(id, id in ids(36)) }
     }
 
-    /** Allow all on a fresh install where the user allows everything: the steps, in order. */
-    private fun walkAllowing(sdk: Int): List<Step> {
-        var items = permissionCatalog(sdk, true).map { s ->
-            // Android 8–12 starts with notifications on
-            PermEntry(s, granted = s.id == "notifications" && sdk < 33).plan
-        }
-        val steps = mutableListOf<Step>()
-        val tried = mutableSetOf<String>()
-        while (true) {
-            val s = PermPlan.next(items, tried) ?: break
-            steps += s
-            val ids = when (s) { is Step.Runtime -> s.ids; is Step.Special -> listOf(s.id) }
-            tried += ids
-            items = items.map { if (it.id in ids) it.copy(granted = true) else it }
-        }
-        return steps
-    }
-
-    private fun Step.names() = when (this) { is Step.Runtime -> "runtime:" + ids.joinToString(","); is Step.Special -> "page:$id" }
-
-    @Test fun allowAllOrderPerAndroidVersion() {
-        val calls = "sms,phone,answer,call_log"
-        assertEquals(
-            listOf("runtime:$calls,location,mic,camera,photos,contacts,calendar", "page:battery", "page:listener", "page:dnd", "page:control"),
-            walkAllowing(26).map { it.names() },
-        )
-        // 10+: background location alone, after foreground location
-        assertEquals(
-            listOf("runtime:$calls,location,mic,camera,photos,contacts,calendar", "runtime:bg_location", "page:battery", "page:listener", "page:dnd", "page:control"),
-            walkAllowing(29).map { it.names() },
-        )
-        assertEquals(
-            listOf("runtime:$calls,location,bluetooth,mic,camera,photos,contacts,calendar", "runtime:bg_location", "page:battery", "page:listener", "page:dnd", "page:control"),
-            walkAllowing(31).map { it.names() },
-        )
-        assertEquals(
-            listOf("runtime:notifications,$calls,location,bluetooth,mic,camera,photos,videos,contacts,calendar", "runtime:bg_location",
-                "page:battery", "page:listener", "page:dnd", "page:control"),
-            walkAllowing(33).map { it.names() },
-        )
-        val s34 = listOf("runtime:notifications,$calls,location,bluetooth,mic,camera,photos,videos,contacts,calendar", "runtime:bg_location",
-            "page:battery", "page:listener", "page:full_screen", "page:dnd", "page:control")
-        assertEquals(s34, walkAllowing(34).map { it.names() })
-        assertEquals(s34, walkAllowing(36).map { it.names() })
-    }
-
-    @Test fun allowAllNeverAsksTwiceAfterADenial() {
-        for (sdk in listOf(26, 29, 31, 33, 34, 36)) {
-            val items = permissionCatalog(sdk, true).map { PermEntry(it, granted = false).plan }
-            val tried = mutableSetOf<String>()
-            val asked = mutableListOf<String>()
-            while (true) {
-                // every answer "Don't allow" / back from the page without turning it on
-                val s = PermPlan.next(items, tried) ?: break
-                val ids = when (s) { is Step.Runtime -> s.ids; is Step.Special -> listOf(s.id) }
-                asked += ids
-                tried += ids
-            }
-            assertEquals("Android $sdk", asked.distinct(), asked)
-            // background location is never asked while location is refused
-            assertFalse("Android $sdk", "bg_location" in asked)
-            assertEquals("Android $sdk", items.map { it.id }.filter { it != "bg_location" }.toSet(), asked.toSet())
-        }
+    @Test fun everyFeatureLinksToASettingsPage() {
+        PermFeatures.OWNERS.forEach { o -> assertEquals(o.id, o.page, SettingsCats.catOf(o.page)) }
     }
 
     @Test fun privacyLineIsTheAgreedWording() {

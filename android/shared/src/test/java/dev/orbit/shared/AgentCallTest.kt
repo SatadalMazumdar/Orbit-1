@@ -19,9 +19,10 @@ class AgentCallTest {
     @Test fun decodesThePcsMessages() {
         val c = decodeJsonOrNull<AgentCallBody>(
             """{"id":"a1","pc":"pc-desk","pcName":"Desk","agent":"Claude","title":"Deploy?","body":"- [ ] check","reason":"Waiting 5 min",
-               "options":["Yes","No"],"allowText":true,"priority":true,"expires":"2026-11-14T15:40:00+05:30","later":1}""",
+               "options":["Yes","No"],"allowText":true,"priority":true,"expires":"2026-11-14T15:40:00+05:30","speech":true,"later":1}""",
         )!!
-        assertTrue(c.priority && c.allowText)
+        assertTrue(c.priority && c.allowText && c.speech && c.question().speech)
+        assertFalse(decodeJsonOrNull<AgentCallBody>("""{"id":"old"}""")!!.speech) // an older PC: no spoken answers
         assertEquals(Instant.parse("2026-11-14T10:10:00Z"), c.expiresAt)
         assertEquals(AgentCallEndBody("a1", "answered"), decodeJsonOrNull<AgentCallEndBody>("""{"id":"a1","state":"answered"}"""))
         // As a question for the inbox: open, with its options; no options means free text.
@@ -57,19 +58,46 @@ class AgentCallTest {
         assertEquals(CallSurface.Quiet, AgentCalls.surface(AgentCalls.alert(false, RingerMode.Silent, false), fullScreenAllowed = true))
     }
 
-    @Test fun callRingsThenIsMissedThenExpires() {
+    @Test fun callRingsThirtySecondsThenIsMissedForGood() {
+        assertEquals(30L, AgentCalls.RING_SECONDS)
         var a = step(null, incoming)!!
         assertTrue(a.ringing && !a.missed && !a.over)
-        a = step(a, AgentCalls.Event.Tick, now.plusSeconds(59))!!
+        a = step(a, AgentCalls.Event.Tick, now.plusSeconds(29))!!
         assertTrue(a.ringing)
-        a = step(a, AgentCalls.Event.Tick, now.plusSeconds(60))!!
-        assertTrue(!a.ringing && a.missed && !a.over) // rang out: quiet, still answerable
+        a = step(a, AgentCalls.Event.Tick, now.plusSeconds(30))!!
+        // rang out: over on this phone (nothing rings, the screen closes); the missed note opens the still open question
+        assertTrue(!a.ringing && a.missed && a.over)
+        assertEquals(AgentCalls.MISSED, a.end)
         assertTrue(AgentCalls.leavesMissed(a))
+        // nothing brings it back: time, its expiry, the same call delivered again, the end the PC sends later
         assertSame(a, step(a, AgentCalls.Event.Tick, now.plusSeconds(120)))
-        a = step(a, AgentCalls.Event.Tick, now.plusSeconds(600))!!
+        assertSame(a, step(a, AgentCalls.Event.Tick, now.plusSeconds(700)))
+        assertSame(a, step(a, incoming, now.plusSeconds(200)))
+        assertSame(a, step(a, AgentCalls.Event.Ended("q1", "expired"), now.plusSeconds(600)))
+        assertSame(a, step(a, AgentCalls.Event.Silence))
+    }
+
+    @Test fun androidTakingTheRingAwayIsMissed() {
+        // The ringing notification's own timeout (Android keeps it even with Orbit's process frozen) or a swipe.
+        val a = step(null, incoming)!!
+        assertSame(a, step(a, AgentCalls.Event.RangOut("pc-desk", "other"), now.plusSeconds(3))) // not this call
+        assertSame(a, step(a, AgentCalls.Event.RangOut("pc-other", "q1"), now.plusSeconds(3)))
+        val out = step(a, AgentCalls.Event.RangOut("pc-desk", "q1"), now.plusSeconds(3))!! // the phone's clock stood still
+        assertTrue(out.over && out.missed && AgentCalls.leavesMissed(out))
+        // picked up (silenced) first: the call stays for its answer
+        val picked = step(a, AgentCalls.Event.Silence)!!
+        assertSame(picked, step(picked, AgentCalls.Event.RangOut("pc-desk", "q1"), now.plusSeconds(31)))
+        // what is left of the ring is the notification's timeout
+        assertEquals(30_000L, AgentCalls.ringLeftMs(a, now))
+        assertEquals(12_000L, AgentCalls.ringLeftMs(a, now.plusSeconds(18)))
+        assertEquals(1_000L, AgentCalls.ringLeftMs(a, now.plusSeconds(40)))
+    }
+
+    @Test fun aCallThatExpiresWhileRinging() {
+        val short = step(null, AgentCalls.Event.Incoming(call(expires = "2026-11-14T10:00:20Z")))!!
+        val a = step(short, AgentCalls.Event.Tick, now.plusSeconds(20))!!
         assertEquals(AgentCalls.EXPIRED, a.end)
         assertTrue(a.over && AgentCalls.leavesMissed(a))
-        assertSame(a, step(a, AgentCalls.Event.Tick, now.plusSeconds(700)))
     }
 
     @Test fun callEndsWhenAnyDeviceAnswers() {
@@ -79,9 +107,9 @@ class AgentCallTest {
         assertTrue(answered.over && !answered.ringing)
         assertEquals("answered", answered.end)
         assertFalse(AgentCalls.leavesMissed(answered))
-        // Answered after it rang out: no "missed" note stays.
-        val late = step(step(a, AgentCalls.Event.Tick, now.plusSeconds(61)), AgentCalls.Event.Ended("q1", "dismissed"), now.plusSeconds(90))!!
-        assertTrue(late.missed && !AgentCalls.leavesMissed(late))
+        // Picked up, then answered on the PC: the call ends, no "missed" note.
+        val picked = step(step(a, AgentCalls.Event.Silence), AgentCalls.Event.Ended("q1", "dismissed"), now.plusSeconds(90))!!
+        assertTrue(picked.over && !picked.missed && !AgentCalls.leavesMissed(picked))
         assertEquals("dismissed", step(a, AgentCalls.Event.Ended("q1", ""))!!.end)
         assertNull(step(null, AgentCalls.Event.Ended("q1", "answered")))
         assertSame(answered, step(answered, AgentCalls.Event.Ended("q1", "expired"))) // over stays over
@@ -97,12 +125,14 @@ class AgentCallTest {
 
     @Test fun whichCallShows() {
         val a = step(null, incoming)!!
-        // Delivered twice (two transports): one call, it doesn't start ringing again.
-        assertSame(a, step(a, incoming, now.plusSeconds(30)))
+        // Delivered twice (two transports): one call, it doesn't start ringing again, not even after it ended here.
+        assertSame(a, step(a, incoming, now.plusSeconds(20)))
+        val answered = step(a, AgentCalls.Event.Ended("q1", "answered"))!!
+        assertSame(answered, step(answered, incoming, now.plusSeconds(25)))
         // Already expired when it arrives (the phone was offline): it never rings.
         assertNull(step(null, AgentCalls.Event.Incoming(call(expires = "2026-11-14T09:59:59Z"))))
         assertNull(step(null, AgentCalls.Event.Incoming(call(expires = "2026-11-14T10:00:00Z"))))
-        // No expiry given: it rings (and is missed after a minute).
+        // No expiry given: it rings (and is missed after 30 s).
         assertTrue(step(null, AgentCalls.Event.Incoming(call(expires = null)))!!.ringing)
         // Another call takes over, a priority one too; but an ordinary one never pushes a priority call aside.
         assertEquals("q2", step(a, AgentCalls.Event.Incoming(call("q2")), now.plusSeconds(10))!!.call.id)
@@ -121,10 +151,12 @@ class AgentCallTest {
     @Test fun theSameQuestionRingsAgain() {
         val a = step(null, incoming)!!
         val missed = step(a, AgentCalls.Event.Tick, now.plusSeconds(AgentCalls.RING_SECONDS))!!
-        assertTrue(missed.missed && !missed.ringing)
+        assertTrue(missed.missed && !missed.ringing && missed.over)
         // ring 2 (alarm mode on the PC): rings again, through Silent / DND
         val again = step(missed, AgentCalls.Event.Incoming(call().copy(ring = 2, alarm = true)), now.plusSeconds(120))!!
-        assertTrue(again.ringing && !again.missed && again.call.breaksThrough && again.since == now.plusSeconds(120))
+        assertTrue(again.ringing && !again.missed && !again.over && again.call.breaksThrough && again.since == now.plusSeconds(120))
+        // … and each ring lasts 30 s too
+        assertTrue(step(again, AgentCalls.Event.Tick, now.plusSeconds(150))!!.let { it.over && it.missed })
         assertEquals("Alarm call", AgentCalls.label(again.call))
         // the same ring delivered twice doesn't
         assertSame(again, step(again, AgentCalls.Event.Incoming(call().copy(ring = 2, alarm = true)), now.plusSeconds(125)))

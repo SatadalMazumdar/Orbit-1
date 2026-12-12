@@ -29,7 +29,8 @@ object FeatureSwitches {
         if (loaded) return
         synchronized(this) {
             if (loaded) return
-            val stored = prefs(context).getStringSet(OFF, null).orEmpty().filterTo(mutableSetOf()) { it in Features.NEW_ON_ANDROID }
+            // An id Orbit no longer has ("focus") is dropped here (Features.storedOff).
+            val stored = Features.storedOff(prefs(context).getStringSet(OFF, null))
             _off.value = stored
             Features.off = stored
             loaded = true

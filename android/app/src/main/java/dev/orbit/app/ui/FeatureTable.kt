@@ -49,8 +49,6 @@ object FeatureTable {
             "media controls from PCs; this phone's now-playing in its report", own(Features.MEDIA), new = true),
         Row(Features.ALERTS, "new: alerts", "Battery and left-behind rows",
             "left-behind alerts from other phones", own(Features.ALERTS), new = true),
-        Row(Features.FOCUS, "new: focus", "Focus and timers on Home",
-            "timers and focus sessions from PCs", own(Features.FOCUS), new = true),
         Row(Features.SYNC, "new: sync", "Do Not Disturb and Home Wi-Fi rows",
             "Do Not Disturb and synced settings from PCs", own(Features.SYNC), new = true),
         Row(Features.CALENDAR, "Calendar (calendarSync)", "Calendar row",

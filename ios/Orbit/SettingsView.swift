@@ -17,8 +17,6 @@ struct SettingsView: View {
     @State private var showPermissions = false
     @State private var showCustomise = false
     @AppStorage(HomeLayout.key) private var homeLayout = ""
-    /// Learn Orbit (the drill, PracticeView) from About.
-    @State private var showPractice = false
     /// The feature whose page is open (Settings → Features → its row).
     @State private var openFeature: String?
 
@@ -86,14 +84,6 @@ struct SettingsView: View {
                             Label(l, systemImage: "minus.circle").font(.footnote).foregroundStyle(.secondary)
                         }
                     }
-                    // Learn Orbit: a few real things to try, each one put back after (PracticeView).
-                    Button { showPractice = true } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Label("Learn Orbit", systemImage: "graduationcap")
-                            Text("A few real things to try, each one put back after")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
                     // Licence: Orbit's own code only (the iPhone app has no third-party code); a Markdown link in Text.
                     Text("Copyright © Orbit contributors. Orbit is free software under the GNU GPL, version 3 or later, and comes with no warranty. [Licence](https://www.gnu.org/licenses/gpl-3.0.html) · [App Store permission](https://github.com/pyANSH/Orbit/blob/main/LICENSE-APPSTORE.md) · [Source code](https://github.com/pyANSH/Orbit)")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -111,7 +101,6 @@ struct SettingsView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showPermissions) { PermissionsView(firstRun: false) }
             .sheet(isPresented: $showCustomise) { HomeCustomise() }
-            .sheet(isPresented: $showPractice) { PracticeView().environmentObject(store) }
         }
     }
 }

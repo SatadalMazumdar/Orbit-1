@@ -31,18 +31,15 @@ import (
 // In the user's quiet hours, during a pause and for a muted agent a message goes to the inbox only (agentquiet.go).
 
 const (
-	agentMaxKept      = 300
-	agentMaxBody      = 64 << 10 // reports
-	agentMaxText      = 4 << 10  // alerts and questions
-	agentMaxOptions   = 6
-	agentDefaultWait  = 10 * time.Minute
-	agentMaxWait      = 24 * time.Hour
-	agentPollMax      = 25 * time.Second // a long poll answers within the server's 30 s write timeout
-	agentAwayAfter    = 2 * time.Minute  // the user counts as away from this PC after this long without input
-	agentCallBurst    = 10 * time.Minute // at most agentCallBurstMax calls in this window (alarm mode off)
-	agentCallBurstMax = 2
-	agentCallHourMax  = 4               // and at most this many an hour
-	agentRecallEvery  = 2 * time.Minute // alarm mode: an unanswered call may ring again this often
+	agentMaxKept     = 300
+	agentMaxBody     = 64 << 10 // reports
+	agentMaxText     = 4 << 10  // alerts and questions
+	agentMaxOptions  = 6
+	agentDefaultWait = 10 * time.Minute
+	agentMaxWait     = 24 * time.Hour
+	agentPollMax     = 25 * time.Second // a long poll answers within the server's 30 s write timeout
+	agentAwayAfter   = 2 * time.Minute  // the user counts as away from this PC after this long without input
+	agentRecallEvery = 2 * time.Minute  // alarm mode: an unanswered call may ring again this often (agentcalls.go)
 )
 
 // AgentMsg is one message from an agent.
@@ -61,7 +58,8 @@ type AgentMsg struct {
 	CalledAt   time.Time `json:"calledAt,omitzero"`    // the first call
 	RangAt     time.Time `json:"rangAt,omitzero"`      // the latest ring
 	Rings      int       `json:"rings,omitempty"`      // how many times it rang (a phone rings again for a higher count)
-	Alarm      bool      `json:"alarm,omitempty"`      // bypass on: the call is an alarm (through Silent / DND / Focus)
+	Alarm      bool      `json:"alarm,omitempty"`      // bypass on and a priority call: an alarm (through Silent / DND / Focus)
+	News       bool      `json:"news,omitempty"`       // a call with news, nothing to answer but OK: a normal call (agentcalls.go)
 	Ext        string    `json:"ext,omitempty"`        // "orbit-mcp": posted by Orbit's MCP server (only then may an agent read or escalate it)
 	State      string    `json:"state"`                // open | answered | dismissed | expired (questions); done (others)
 	Answer     string    `json:"answer,omitempty"`
@@ -86,7 +84,10 @@ type agentMsgs struct {
 	loaded bool
 	list   []*AgentMsg // oldest first
 	wake   map[string]chan struct{}
-	calls  map[string][]time.Time // agent calls (agentCallCheck)
+	// the calls' budget (agentcalls.go): the rings that count, the last day, all agents together; the last news call
+	calls      []time.Time
+	news       time.Time
+	callsDirty bool // … changed since they were saved
 	// this quiet time (agentquiet.go): the messages it hushed, and the one timer for its end
 	hushed    []string
 	quietStop func() bool
@@ -109,6 +110,7 @@ func (s *Server) agentLocked() *agentMsgs {
 			_ = json.Unmarshal(b, &a.list)
 		}
 		a.wake = map[string]chan struct{}{}
+		s.agentCallsLoadLocked()
 	}
 	now := s.now()
 	for _, m := range a.list {
@@ -126,6 +128,7 @@ func (s *Server) agentSaveLocked() {
 	if err := config.WriteAtomic(s.agentPath(), b); err != nil {
 		logf("agents: can't save messages: %v", err)
 	}
+	s.agentCallsSaveLocked()
 }
 
 // agentStopRing ends a call on the phones once its question is answered, dismissed or expired.
@@ -182,7 +185,10 @@ func init() {
 }
 
 // linkAgentPost: POST /api/x/v1/agent/messages {kind, title, body?, level?, options?, allowText?, timeout?,
-// devices?, save?, call?, priority?, reason?} → the message.
+// devices?, save?, call?, priority?, reason?, news?} → the message (agentPostView). A call that may not ring (calls
+// off, the budget, the news lane: agentcalls.go) still delivers the message as it would go without the call, a
+// question as a question and news as an alert, and the answer says why (notCalled) and when the next call may
+// (nextCall); in quiet time or for a muted agent it waits in the inbox (quiet).
 func (s *Server) linkAgentPost(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Kind      string   `json:"kind"`
@@ -199,6 +205,7 @@ func (s *Server) linkAgentPost(w http.ResponseWriter, r *http.Request) {
 		Call      bool     `json:"call"`     // questions: ring the phones right away
 		Priority  *bool    `json:"priority"` // with call: through Silent / Do Not Disturb (default true)
 		Reason    string   `json:"reason"`   // why it calls
+		News      bool     `json:"news"`     // with call: news, nothing to answer but OK (reach_me while the user is away)
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2*agentMaxBody)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -253,49 +260,72 @@ func (s *Server) linkAgentPost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "only a question can be a call")
 		return
 	}
+	if in.News && !call {
+		writeErr(w, http.StatusBadRequest, "news is sent as a call")
+		return
+	}
 	if call && caller.noRing(w) {
 		return
 	}
-	m.Ext = caller.ext
-	hushed, _, until := s.agentHush(m.Agent, caller.name, s.opt.Now())
-	m.Quiet, m.Until, m.Off = hushed, until.UTC(), hushed && s.isOff()
-	priority := s.agentPriority(in.Priority)
-	if call {
-		s.amsg.mu.Lock()
-		s.agentLocked()
-		err := s.agentCallCheck(m, priority, m.Created)
-		s.amsg.mu.Unlock()
-		if _, quiet := errors.AsType[callQuiet](err); quiet {
-			call = false // the question waits in the inbox and nothing rings; the answer says so ("quiet")
-		} else if err != nil {
-			writeErr(w, http.StatusConflict, err.Error())
-			return
-		}
-	}
-	if !s.linkRate(w, r, "notify", linkRateNotify) {
+	if !s.linkRate(w, r, "notify", linkRateNotify) { // before a call takes its place in the budget
 		return
 	}
+	m.Ext, m.News = caller.ext, in.News
+	hushed, _, until := s.agentHush(m.Agent, caller.name, s.opt.Now())
+	m.Quiet, m.Until, m.Off = hushed, until.UTC(), hushed && s.isOff()
+	priority := s.agentPriority(in.Priority) && !in.News // news is never a priority call
 	if m.Kind == "report" && (in.Save == nil || *in.Save) {
 		m.Note = s.agentSaveReport(m)
 	}
+	view := agentPostView{}
 	s.amsg.mu.Lock()
 	a := s.agentLocked()
-	a.list = append(a.list, m)
-	if len(a.list) > agentMaxKept {
-		a.list = slices.Clone(a.list[len(a.list)-agentMaxKept:])
-	}
 	if call {
-		s.agentMarkCallLocked(m, priority, in.Reason, m.Created)
+		err := s.agentCallCheck(m, priority, m.Created)
+		if err == nil {
+			s.agentMarkCallLocked(m, priority, in.Reason, m.Created)
+		} else {
+			call = false // delivered without the call: the answer says why
+			if _, quiet := errors.AsType[callQuiet](err); !quiet {
+				view.NotCalled = err.Error()
+				if ref, ok := errors.AsType[callRefusal](err); ok {
+					view.NotCalled, view.NextCall, view.NextCallAt = ref.why, ref.when, ref.next
+				}
+			}
+			if m.News { // news that doesn't ring is an alert, like a notification
+				m.Kind, m.Options, m.AllowText, m.State, m.Expires, m.QuietCall, m.News = "alert", nil, false, "done", time.Time{}, time.Time{}, false
+			}
+		}
 	}
+	a.list = agentTrim(append(a.list, m))
 	s.agentSaveLocked()
 	out := *m
 	s.amsg.mu.Unlock()
-	s.agentAnnounce(&out, in.Devices == "all")
+	if call && hushed { // a priority call through the quiet time: the ring alone, nothing else shows
+		s.agentRing(out)
+	} else {
+		view.DND = s.agentAnnounce(&out, in.Devices == "all")
+		if call {
+			s.agentRing(out)
+		}
+	}
 	if call {
 		logf("agents: %s called directly (%s, %s)", out.Agent, out.ID, out.Call)
-		s.agentRing(out)
+	} else if view.NotCalled != "" {
+		logf("agents: %s's call didn't ring (%s): %s", out.Agent, out.ID, view.NotCalled)
 	}
-	writeJSON(w, http.StatusOK, out)
+	view.AgentMsg = out
+	writeJSON(w, http.StatusOK, view)
+}
+
+// agentPostView is the answer to a post: the message, and what happened to a call that didn't ring or to what
+// Do Not Disturb kept quiet here.
+type agentPostView struct {
+	AgentMsg
+	NotCalled  string    `json:"notCalled,omitempty"` // the call didn't ring: why (the message went out without it)
+	NextCall   string    `json:"nextCall,omitempty"`  // … and when one may, in words: "Next call possible at 14:32 (in 7 min)."
+	NextCallAt time.Time `json:"nextCallAt,omitzero"` // … the same as a time
+	DND        bool      `json:"dnd,omitempty"`       // Do Not Disturb is on here: nothing popped up on this PC
 }
 
 // agentSaveReport writes a report into the vault (Agents/Reports/<date> <title>.md); "" when it can't.
@@ -328,18 +358,20 @@ func cmpOrStr(a, b string) string {
 // agentAnnounce shows a new message: the dashboard (full page for alerts; questions stay on an urgent island card and
 // toast so they don't jump over the user's work), a toast, an island card
 // with the first answers, and with all, an alert on every paired device. A hushed message (m.Quiet) only reaches
-// the inbox: the event updates the list and its unread badge, and nothing else is shown anywhere.
-func (s *Server) agentAnnounce(m *AgentMsg, all bool) {
+// the inbox: the event updates the list and its unread badge, and nothing else is shown anywhere. During Do Not
+// Disturb an alert or a report pops up nowhere here (a question still does): true = that kept it quiet here.
+func (s *Server) agentAnnounce(m *AgentMsg, all bool) (dnd bool) {
 	s.events.PublishPerm("agentmsg", auth.PermNotify, m)
 	if m.Quiet {
 		if !m.Until.IsZero() { // quiet time (a muted agent never counts): one card when it ends
 			s.agentKeptQuiet(m.ID, m.Until)
 		}
-		return
+		return false
 	}
 	verb := map[string]string{"alert": "", "question": "asks: ", "report": "report: "}[m.Kind]
 	text := cleanText(strings.Join(strings.Fields(m.Body), " "), 200)
-	if on, _ := s.focusOn(); !on || m.Kind == "question" {
+	dnd = s.dndOn() && m.Kind != "question" // a question still pops up during Do Not Disturb
+	if !dnd {
 		title := verb + m.Title
 		if m.Kind == "question" {
 			title = "Urgent · " + title
@@ -351,7 +383,7 @@ func (s *Server) agentAnnounce(m *AgentMsg, all bool) {
 	if m.Kind == "question" && m.Call == "" && s.userIdle() >= agentAwayAfter {
 		s.agentPush("question", *m)
 	}
-	if m.Kind != "report" {
+	if m.Kind != "report" && !dnd {
 		s.agentCard(m)
 		if m.Kind == "alert" && s.cfg.Get().Agents.FullPage { // off (default): the card (with Open) and the toast are enough
 			s.agentOpen(m.ID)
@@ -361,6 +393,7 @@ func (s *Server) agentAnnounce(m *AgentMsg, all bool) {
 		s.send(s.newMsg(model.MsgAlert, model.MsgToAll, model.AlertBody{Title: agentAlertTitle(m.Agent, verb+m.Title), Text: text,
 			DeviceID: s.cfg.ID()}))
 	}
+	return dnd
 }
 
 // agentCard shows m on the island: an alert for 30 s; a question (or a call) as an urgent sticky card until it
@@ -520,14 +553,23 @@ func (s *Server) linkAgentGet(w http.ResponseWriter, r *http.Request) {
 
 // ---- inbox (dashboard and paired devices) --------------------------------------------------------------------
 
+// agentMsgView is a message as the inbox lists it: speech tells a phone it may send a spoken answer to an open
+// question for this PC to write down (agent_speech.go). Never stored.
+type agentMsgView struct {
+	AgentMsg
+	Speech bool `json:"speech,omitempty"`
+}
+
 func (s *Server) agentList(w http.ResponseWriter, r *http.Request) {
+	speech := s.agentSpeechReady()
 	s.amsg.mu.Lock()
 	a := s.agentLocked()
-	out := make([]AgentMsg, 0, len(a.list))
+	out := make([]agentMsgView, 0, len(a.list))
 	unread := 0
 	for i := len(a.list) - 1; i >= 0; i-- {
-		out = append(out, *a.list[i])
-		if !a.list[i].Read {
+		m := a.list[i]
+		out = append(out, agentMsgView{AgentMsg: *m, Speech: speech && m.Kind == "question" && m.State == "open"})
+		if !m.Read {
 			unread++
 		}
 	}
@@ -629,25 +671,18 @@ func (s *Server) agentDelete(w http.ResponseWriter, r *http.Request) {
 
 // ---- calls: an unanswered question escalated (docs/NOTES.md 6) ------------------------------------------------
 
-type callRefusal struct{ msg string }
-
-func (c callRefusal) Error() string { return c.msg }
-
-// callQuiet refuses a call because the agent is hushed (quiet time, or muted): the question stays in the inbox.
-type callQuiet struct{ msg string }
-
-func (c callQuiet) Error() string { return c.msg }
-
 // agentPriority is whether a call rings as a priority call (through Silent / Do Not Disturb / Focus): yes unless
 // the agent asked for a normal one (priority false) or the user switched priority calls off.
 func (s *Server) agentPriority(asked *bool) bool {
 	return (asked == nil || *asked) && !s.cfg.Get().AgentCalls.PriorityOff
 }
 
-// agentCallCheck decides whether m may ring (again) now; s.amsg.mu is held. The rules (docs/NOTES.md 6):
-//   - a call rings right away, with the question (a direct call) or later about it; a priority call by default.
-//     Once per question; at most 2 calls in 10 minutes and 4 an hour, all agents together;
-//   - alarm mode (bypass) on: an unanswered call may ring again every 2 minutes while the user is away;
+// agentCallCheck decides whether m may ring (again) now; s.amsg.mu is held. The rules (docs/NOTES.md 6, agentcalls.go):
+//   - a question rings right away (a direct call) or later about it; a priority call by default. Its first ring, and
+//     its second (10 minutes or more after the first, the user away), count against the budget of the pace the user
+//     chose, all agents together; alarm mode (bypass) on: it may ring again every 2 minutes while the user is away,
+//     5 rings at most;
+//   - news (nothing to answer) rings as a normal call, at most once every 30 minutes, outside the budget;
 //   - a muted agent never rings; in quiet hours, during a pause and in gaming mode a normal call doesn't ring, and
 //     a priority call does unless the user said it mustn't (QuietPriorityOff).
 func (s *Server) agentCallCheck(m *AgentMsg, priority bool, now time.Time) error {
@@ -657,21 +692,20 @@ func (s *Server) agentCallCheck(m *AgentMsg, priority bool, now time.Time) error
 	if s.opt.UserIdle != nil {
 		idle = s.opt.UserIdle()
 	}
-	again := m.Call != ""
 	hushed, why, until := s.agentHush(m.Agent, s.agentExtName(m.Ext), s.opt.Now())
 	switch {
 	case c.Off:
-		return callRefusal{"The user switched off calls from AI agents (Settings → Notes → For AI agents). Wait for the answer with get_answer."}
+		return callRefusal{why: "The user switched off calls from AI agents (Settings → AI agents)."}
 	case m.Kind != "question":
-		return callRefusal{"Only a question can become a call: ask first."}
+		return callRefusal{why: "Only a question can become a call: ask first."}
 	case !agentExt(m.Ext):
-		return callRefusal{"That question isn't yours."}
+		return callRefusal{why: "That question isn't yours."}
 	case m.State != "open":
-		return callRefusal{"That question is " + m.State + "."}
+		return callRefusal{why: "That question is " + m.State + "."}
 	case hushed && s.isOff():
 		return callQuiet{why + ", so nothing rings. The question is in the inbox."}
 	case hushed && until.IsZero():
-		return callQuiet{why + " (Settings → Notes → For AI agents), so its calls don't ring. The question is in the inbox."}
+		return callQuiet{why + " (Settings → AI agents), so its calls don't ring. The question is in the inbox."}
 	case hushed && priority && cfg.Agents.QuietPriorityOff:
 		return callQuiet{why + ", and the user takes no calls then, not even priority ones. The question is in the inbox; they will see it then."}
 	case hushed && !priority:
@@ -679,52 +713,36 @@ func (s *Server) agentCallCheck(m *AgentMsg, priority bool, now time.Time) error
 			m.QuietCall = now
 		}
 		return callQuiet{why + ". The question is in the inbox; they will see it then."}
-	case again && !c.Bypass:
-		return callRefusal{"You already called about this question; wait for the answer with get_answer."}
-	case again && now.Sub(m.RangAt) < agentRecallEvery:
-		return callRefusal{fmt.Sprintf("Too soon: the call can ring again every 2 minutes (%s from now).", (agentRecallEvery - now.Sub(m.RangAt)).Round(time.Second))}
-	case again && idle >= 0 && idle < agentAwayAfter:
-		return callRefusal{"The user is at the computer right now and the question is on their screen. Wait with get_answer instead of calling again."}
-	case again:
-		return nil // alarm mode: the spacing above is the limit
+	case m.Call != "":
+		return s.agentRingAgainLocked(m, c, idle, now)
+	case m.News:
+		return s.agentNewsLocked(now)
 	}
-	a := &s.amsg
-	if a.calls == nil {
-		a.calls = map[string][]time.Time{}
-	}
-	recent := slices.DeleteFunc(a.calls[m.Ext], func(t time.Time) bool { return now.Sub(t) >= time.Hour })
-	burst := 0
-	for _, t := range recent {
-		if now.Sub(t) < agentCallBurst {
-			burst++
-		}
-	}
-	a.calls[m.Ext] = recent
-	switch {
-	case burst >= agentCallBurstMax:
-		return callRefusal{fmt.Sprintf("Call limit reached (%d per %s). Wait with get_answer.", agentCallBurstMax, agentCallBurst)}
-	case len(recent) >= agentCallHourMax:
-		return callRefusal{fmt.Sprintf("Call limit reached (%d an hour). Wait with get_answer.", agentCallHourMax)}
-	}
-	a.calls[m.Ext] = append(recent, now)
-	return nil
+	return s.agentBudgetLocked(agentPaceOf(c.Pace), now)
 }
 
-// agentMarkCallLocked records one ring of m; s.amsg.mu is held.
+// agentMarkCallLocked records one ring of m; s.amsg.mu is held. A ring that gets through the quiet time is not
+// hushed any more: it isn't counted among the messages the quiet time kept.
 func (s *Server) agentMarkCallLocked(m *AgentMsg, priority bool, reason string, now time.Time) {
+	c := s.cfg.Get().AgentCalls
+	s.agentNoteRingLocked(m, m.Call != "", now)
 	if m.CalledAt.IsZero() {
 		m.CalledAt = now
 	}
 	if r := cleanText(reason, 200); r != "" {
 		m.CallReason = r
 	}
-	m.Alarm = s.cfg.Get().AgentCalls.Bypass
 	m.RangAt, m.Urgent, m.Read = now, true, false
 	m.Rings++
-	if priority || m.Call == "priority" {
+	if (priority || m.Call == "priority") && !c.PriorityOff && !m.News {
 		m.Call, m.Level = "priority", "error"
 	} else {
 		m.Call, m.Level = "call", "warn"
+	}
+	m.Alarm = c.Bypass && m.Call == "priority" // alarm mode repeats any call, but only a priority one rings through Silent
+	if m.Quiet {
+		m.Quiet, m.Until, m.Off = false, time.Time{}, false
+		s.amsg.hushed = slices.DeleteFunc(s.amsg.hushed, func(id string) bool { return id == m.ID })
 	}
 	if until := now.Add(30 * time.Minute); m.Expires.Before(until) { // a call stays answerable for a while
 		m.Expires = until
@@ -732,7 +750,7 @@ func (s *Server) agentMarkCallLocked(m *AgentMsg, priority bool, reason string, 
 }
 
 // linkAgentCall: POST /api/x/v1/agent/messages/{id}/call {priority?, reason?} → the question, now a call (or ringing
-// again). priority defaults to true.
+// again). priority defaults to true. Refused: 409 {error, nextCallAt?}; the question stays as it is.
 func (s *Server) linkAgentCall(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Priority *bool  `json:"priority"`
@@ -755,12 +773,22 @@ func (s *Server) linkAgentCall(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "no such message")
 		return
 	}
-	if err := s.agentCallCheck(m, priority, now); err != nil {
+	if err := s.agentCallCheck(m, priority && !m.News, now); err != nil {
 		if _, quiet := errors.AsType[callQuiet](err); quiet {
 			s.agentSaveLocked() // the refused call is remembered (QuietCall)
 		}
+		open := m.Kind == "question" && m.State == "open"
 		s.amsg.mu.Unlock()
-		writeErr(w, http.StatusConflict, err.Error())
+		out := map[string]any{"error": err.Error()}
+		if ref, ok := errors.AsType[callRefusal](err); ok {
+			if open {
+				out["error"] = err.Error() + " The question stays open: wait for the answer with get_answer."
+			}
+			if !ref.next.IsZero() {
+				out["nextCallAt"] = ref.next
+			}
+		}
+		writeJSON(w, http.StatusConflict, out)
 		return
 	}
 	s.agentMarkCallLocked(m, priority, in.Reason, now)
@@ -772,12 +800,12 @@ func (s *Server) linkAgentCall(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// agentRing shows a call: an urgent island card and a toast on this PC (full page only with Agents.FullPage; a normal call stays quiet during Focus / Do Not Disturb here) and a
+// agentRing shows a call: an urgent island card and a toast on this PC (full page only with Agents.FullPage; a normal call stays quiet during Do Not Disturb here) and a
 // full-screen incoming call on every paired phone (which keeps its own Silent / DND unless it's a priority call).
 func (s *Server) agentRing(m AgentMsg) {
 	s.events.PublishPerm("agentmsg", auth.PermNotify, m)
 	quiet := false
-	if on, _ := s.focusOn(); on || s.dndQuiet() {
+	if s.dndOn() {
 		quiet = m.Call != "priority" && !m.Alarm
 	}
 	if !quiet {
@@ -794,7 +822,7 @@ func (s *Server) agentRing(m AgentMsg) {
 	cfg := s.cfg.Get()
 	body := map[string]any{"id": m.ID, "pc": cfg.ID, "pcName": cfg.Name, "agent": m.Agent, "title": m.Title, "body": m.Body,
 		"reason": m.CallReason, "options": m.Options, "allowText": m.AllowText, "priority": m.Call == "priority", "alarm": m.Alarm,
-		"ring": max(m.Rings, 1), "expires": m.Expires}
+		"ring": max(m.Rings, 1), "expires": m.Expires, "speech": s.agentSpeechReady(), "news": m.News}
 	for _, d := range s.phones() {
 		s.sendFor(s.newMsg(model.MsgAgentCall, d.ID, body), 30*time.Minute)
 	}
@@ -812,11 +840,13 @@ func (s *Server) agentPutSettings(w http.ResponseWriter, r *http.Request) {
 		Calls         *bool         `json:"calls"`
 		Priority      *bool         `json:"priority"`
 		Bypass        *bool         `json:"bypass"`
+		Pace          *string       `json:"pace"` // rarely | normal | often
 		Questions     *string       `json:"questions"`
 		Quiet         *config.Quiet `json:"quiet"`
 		Muted         *[]string     `json:"muted"`
 		FullPage      *bool         `json:"fullPage"`
 		QuietPriority *bool         `json:"quietPriority"`
+		ReadNotifs    *bool         `json:"readNotifications"`
 		Gaming        *struct {
 			Auto  *bool   `json:"auto"`
 			On    *bool   `json:"on"`    // false = off now; true = on for Hours (default 3)
@@ -846,6 +876,10 @@ func (s *Server) agentPutSettings(w http.ResponseWriter, r *http.Request) {
 		u := now.Add(d).UTC()
 		gamingUntil = &u
 	}
+	if p := in.Pace; p != nil && *p != config.PaceRarely && *p != "normal" && *p != config.PaceOften {
+		writeErr(w, http.StatusBadRequest, `pace must be "rarely", "normal" or "often"`)
+		return
+	}
 	if q := in.Questions; q != nil && *q != "auto" && *q != config.QuestionsOrbit {
 		writeErr(w, http.StatusBadRequest, `questions must be "auto" or "orbit"`)
 		return
@@ -868,6 +902,12 @@ func (s *Server) agentPutSettings(w http.ResponseWriter, r *http.Request) {
 		if in.Bypass != nil {
 			c.AgentCalls.Bypass = *in.Bypass
 		}
+		if in.Pace != nil {
+			c.AgentCalls.Pace = ""
+			if *in.Pace != "normal" {
+				c.AgentCalls.Pace = *in.Pace
+			}
+		}
 		if in.Questions != nil {
 			c.Agents.Questions = ""
 			if *in.Questions == config.QuestionsOrbit {
@@ -885,6 +925,9 @@ func (s *Server) agentPutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.QuietPriority != nil {
 			c.Agents.QuietPriorityOff = !*in.QuietPriority
+		}
+		if in.ReadNotifs != nil {
+			c.Agents.ReadNotifications = *in.ReadNotifs
 		}
 		if g := in.Gaming; g != nil {
 			if g.Auto != nil {

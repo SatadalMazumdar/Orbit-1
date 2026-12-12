@@ -63,30 +63,7 @@
 {#snippet pcLine()}{#if pcs}<small>{pcShotHint(pcs)} go to the devices you pick.</small><small>Phones save them in Pictures/Orbit. PCs follow their own screenshot settings.</small>{/if}{/snippet}
 {#snippet shotsLine()}<small>On the phone, turn on “Send new screenshots to {host.here}” in Orbit.</small>{/snippet}
 
-{#if pcs}
-  <h3 class="label" id={onPage('pc-shots') ? undefined : 's-pcshots'} data-anchor={onPage('pc-shots') ? 'pcshots' : undefined}>Screenshots from {host.here}</h3>
-  <div class="group">
-    {#if !onPage('pc-shots')}
-      <div class="row"><Icon name="send" /><span class="grow">Send them to my devices{@render pcLine()}</span>
-        <button type="button" class="switch" role="switch" aria-checked={pcs.on} aria-label="Send this PC’s screenshots to your devices" disabled={!pcs.devices.length} onclick={togglePc}></button></div>
-    {/if}
-    {#if !pcs.devices.length}
-      <div class="row"><Icon name="qr" /><span class="grow"><small>Pair a phone or PC first to send screenshots to it.</small></span></div>
-    {:else if pcs.on}
-      {#each pcs.devices as d (d.id)}
-        {@const on = pcs.targets.includes(d.id)}
-        <div class="row"><Icon name={d.kind === 'pc' ? 'monitor' : 'phone'} /><span class="grow">{d.name}<small>{d.kind === 'pc' ? 'PC' : 'Phone'}</small></span>
-          <button type="button" class="switch" role="switch" aria-checked={on} aria-label={`Send screenshots to ${d.name}`} onclick={() => toggleTarget(d.id)}></button></div>
-        {#if on && d.status}
-          <div class="row warn"><Icon name="bell" /><span class="grow">{d.status}<small>{d.kind === 'pc' ? `On ${d.name}, turn on “Screenshots from phones” in Orbit’s settings.` : 'On the phone, turn on “Receive PC screenshots” in Orbit.'}</small></span></div>
-        {:else if on && d.error}
-          <div class="row warn"><Icon name="bell" /><span class="grow">{d.error}</span></div>
-        {/if}
-      {/each}
-    {/if}
-  </div>
-{/if}
-
+<!-- screenshots from phones first: on the page of Files and photos it is the part that comes on with the feature -->
 {#if st}
   <h3 class="label" id={onPage('screenshots') ? undefined : 's-shots'} data-anchor={onPage('screenshots') ? 'shots' : undefined}>Screenshots from phones</h3>
   <div class="group">
@@ -114,6 +91,30 @@
           </div>
         {/if}
       {/if}
+    {/if}
+  </div>
+{/if}
+
+{#if pcs}
+  <h3 class="label" id={onPage('pc-shots') ? undefined : 's-pcshots'} data-anchor={onPage('pc-shots') ? 'pcshots' : undefined}>Screenshots from {host.here}</h3>
+  <div class="group">
+    {#if !onPage('pc-shots')}
+      <div class="row"><Icon name="send" /><span class="grow">Send them to my devices{@render pcLine()}</span>
+        <button type="button" class="switch" role="switch" aria-checked={pcs.on} aria-label="Send this PC’s screenshots to your devices" disabled={!pcs.devices.length} onclick={togglePc}></button></div>
+    {/if}
+    {#if !pcs.devices.length}
+      <div class="row"><Icon name="qr" /><span class="grow"><small>Pair a phone or PC first to send screenshots to it.</small></span></div>
+    {:else if pcs.on}
+      {#each pcs.devices as d (d.id)}
+        {@const on = pcs.targets.includes(d.id)}
+        <div class="row"><Icon name={d.kind === 'pc' ? 'monitor' : 'phone'} /><span class="grow">{d.name}<small>{d.kind === 'pc' ? 'PC' : 'Phone'}</small></span>
+          <button type="button" class="switch" role="switch" aria-checked={on} aria-label={`Send screenshots to ${d.name}`} onclick={() => toggleTarget(d.id)}></button></div>
+        {#if on && d.status}
+          <div class="row warn"><Icon name="bell" /><span class="grow">{d.status}<small>{d.kind === 'pc' ? `On ${d.name}, turn on “Screenshots from phones” in Orbit’s settings.` : 'On the phone, turn on “Receive PC screenshots” in Orbit.'}</small></span></div>
+        {:else if on && d.error}
+          <div class="row warn"><Icon name="bell" /><span class="grow">{d.error}</span></div>
+        {/if}
+      {/each}
     {/if}
   </div>
 {/if}

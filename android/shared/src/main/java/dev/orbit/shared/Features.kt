@@ -9,6 +9,9 @@ import kotlinx.serialization.Serializable
 // nothing and shows nothing; its settings are kept. A feature with a master switch already (calls, notifications,
 // remote, clipboard, calendar, other devices' notifications) is that switch; the others get one here, per device and
 // never synced. The app's table (app ui/FeatureTable.kt) says what each one reads, writes and hides.
+// What people see is fewer, bigger features ("shownFeatures", each made of one or more of those switches, its parts)
+// in seven groups ("featureGroups"), the same file and the same rules as the dashboard (lib/featuregroups.ts): a shown
+// feature is on while any of its parts here is on; its switch turns on its main parts and turns off all of them.
 
 /** The words a device shows for one feature; null = the common ones. */
 @Serializable
@@ -27,6 +30,44 @@ private data class FeatureFile(val features: List<FeatureEntry> = emptyList())
 /** One feature as a phone shows it. */
 data class Feature(val id: String, val name: String, val line: String)
 
+/**
+ * A raw "shownFeatures" entry: what people see (Settings → Features), made of one or more [parts] (the ids of
+ * "features", which stay the switches every device keeps). [main] = the parts its switch turns on from off. [name] and
+ * [line] may be left out only by a shown feature of one part: it then uses that part's words. Per-device words as the
+ * "features" entries have them (the PCs' are read by the dashboard, not here).
+ */
+@Serializable
+data class ShownFeatureEntry(
+    val id: String, val parts: List<String>, val main: List<String>, val name: String? = null, val line: String? = null,
+    val android: FeatureText? = null, val ios: FeatureText? = null,
+)
+
+/**
+ * A raw "featureGroups" entry: a heading on the Features page and the shown features under it, in order. A phone's
+ * own words ([android], [ios]) are optional; without them the phone shows only the group's name (its line is the
+ * dashboard's, written for a PC).
+ */
+@Serializable
+data class FeatureGroupEntry(
+    val id: String, val name: String, val line: String, val features: List<String>,
+    val android: FeatureText? = null, val ios: FeatureText? = null,
+)
+
+@Serializable
+private data class ShownFile(val shownFeatures: List<ShownFeatureEntry>, val featureGroups: List<FeatureGroupEntry>)
+
+/**
+ * A shown feature as a phone shows it: [parts] = its parts this phone has (the file's order), [main] = what its switch
+ * turns on here (its main parts this phone has; when it has none of them, all its parts here).
+ */
+data class ShownFeature(val id: String, val name: String, val line: String, val parts: List<String>, val main: List<String>) {
+    /** More than one part here: its page has a switch per part. */
+    val several: Boolean get() = parts.size > 1
+}
+
+/** A group as a phone shows it: [line] only when the file gives this phone words of its own (else null). */
+data class FeatureGroup(val id: String, val name: String, val line: String?, val features: List<ShownFeature>)
+
 object Features {
     const val ANDROID = "android"
     const val IOS = "ios"
@@ -43,7 +84,6 @@ object Features {
     const val FIND = "find"
     const val MEDIA = "media"
     const val ALERTS = "alerts"
-    const val FOCUS = "focus"
     const val SYNC = "sync"
     const val CALENDAR = "calendar"
     const val NOTES = "notes"
@@ -55,7 +95,13 @@ object Features {
     const val PUSH = "push"
 
     /** Android's features that had no switch before: they get one of their own (on unless turned off). */
-    val NEW_ON_ANDROID = setOf(SCREEN, SCREENSHOTS, FILES, FIND, MEDIA, ALERTS, FOCUS, SYNC, NOTES, MEETINGS, AGENTS, PHONE_MIC)
+    val NEW_ON_ANDROID = setOf(SCREEN, SCREENSHOTS, FILES, FIND, MEDIA, ALERTS, SYNC, NOTES, MEETINGS, AGENTS, PHONE_MIC)
+
+    /**
+     * The new switches turned off, from what this phone stored: only ids that are still a new switch. An id Orbit no
+     * longer has ("focus" from Focus and timers, removed) is dropped, so it can't hide anything or crash a page.
+     */
+    fun storedOff(stored: Collection<String>?): Set<String> = stored.orEmpty().filterTo(mutableSetOf()) { it in NEW_ON_ANDROID }
 
     /** What search says about a setting of a feature that is off, with a way to Features. */
     const val TURNED_OFF = "Turned off in Features"
@@ -80,6 +126,62 @@ object Features {
             val own = if (platform == IOS) e.ios else e.android
             Feature(e.id, own?.name ?: e.name, own?.line ?: e.line)
         }
+
+    private fun shownFile(json: String?): ShownFile? =
+        if (json.isNullOrBlank()) null else runCatching { OrbitJson.decodeFromString<ShownFile>(json) }.getOrNull()
+
+    /**
+     * The shown features [platform] has (any of its parts there), in the file's order and the platform's words, as the
+     * dashboard reads them (lib/featuregroups.ts shownHere): its own words, else the common ones, else those of its
+     * first part. Empty on a missing or bad file (then [groups] falls back to one feature per part).
+     */
+    fun shown(json: String?, platform: String = ANDROID): List<ShownFeature> {
+        val file = shownFile(json) ?: return emptyList()
+        val here = parse(json, platform).associateBy { it.id }
+        return file.shownFeatures.distinctBy { it.id }.mapNotNull { s ->
+            val parts = s.parts.distinct().filter { it in here }
+            if (parts.isEmpty()) return@mapNotNull null
+            val own = if (platform == IOS) s.ios else s.android
+            val first = here[s.parts.first()] ?: here.getValue(parts.first())
+            val main = s.main.filter { it in parts }
+            ShownFeature(s.id, own?.name ?: s.name ?: first.name, own?.line ?: s.line ?: first.line, parts, main.ifEmpty { parts })
+        }
+    }
+
+    /**
+     * The groups of [platform], each with its shown features there in the group's order; a group left with none isn't
+     * here, nor is a shown feature no group lists. A file without groups (an older one, or a bad one) gives one group
+     * without a name, each feature on its own, so the page still lists every switch.
+     */
+    fun groups(json: String?, platform: String = ANDROID): List<FeatureGroup> {
+        val shown = shown(json, platform).associateBy { it.id }
+        val file = shownFile(json)
+        if (file == null || shown.isEmpty()) {
+            val all = parse(json, platform).map { ShownFeature(it.id, it.name, it.line, listOf(it.id), listOf(it.id)) }
+            return if (all.isEmpty()) emptyList() else listOf(FeatureGroup("", "", null, all))
+        }
+        val seen = HashSet<String>()
+        return file.featureGroups.distinctBy { it.id }.mapNotNull { g ->
+            val fs = g.features.mapNotNull { id -> shown[id]?.takeIf { seen.add(id) } }
+            if (fs.isEmpty()) return@mapNotNull null
+            val own = if (platform == IOS) g.ios else g.android
+            FeatureGroup(g.id, own?.name ?: g.name, own?.line, fs)
+        }
+    }
+
+    /** A shown feature is on while any of its parts here is on ([off]: the parts that are off). */
+    fun isOn(f: ShownFeature, off: Set<String>): Boolean = f.parts.any { it !in off }
+
+    /**
+     * The part switches a shown feature's switch makes: on, its main parts that are off; off, every part that is on
+     * (the dashboard's shownChanges). In order, so a part that asks for something asks once.
+     */
+    fun changes(f: ShownFeature, off: Set<String>, on: Boolean): List<String> =
+        if (on) f.main.filter { it in off } else f.parts.filter { it !in off }
+
+    /** The shown feature part [id] belongs to (or that is [id] itself), or null. */
+    fun shownOf(id: String, shown: List<ShownFeature>): ShownFeature? =
+        shown.firstOrNull { it.id == id } ?: shown.firstOrNull { id in it.parts }
 
     /** Why [s] breaks the words rules, or empty: no straight quotes, no names Orbit never uses. */
     fun wordProblems(s: String): List<String> = buildList {
@@ -106,7 +208,6 @@ object Features {
         Msgs.MEDIA_CONTROL, SyncMsgs.MEDIA_SYNC -> MEDIA
         Msgs.PHOTOS_REQ, Msgs.PC_SHOT, Msgs.PHONE_SHOT -> SCREENSHOTS
         SyncMsgs.SYNC_SETTINGS, SyncMsgs.DND_SYNC, SyncMsgs.DND_SET -> SYNC
-        Msgs.TIMER, Msgs.FOCUS -> FOCUS
         LeftBehindAlerts.TYPE, Msgs.LEFT_BEHIND_ALERTS -> ALERTS
         Msgs.CLIPBOARD -> CLIPBOARD
         Msgs.SHARE -> FILES

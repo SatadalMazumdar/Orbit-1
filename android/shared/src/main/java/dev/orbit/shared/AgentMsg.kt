@@ -32,6 +32,8 @@ data class AgentMsg(
     val device: String = "",
     val created: String = "",
     val read: Boolean = false,
+    /** An open question: its PC writes down a spoken answer ([AgentSpeech]). */
+    val speech: Boolean = false,
 ) {
     val isQuestion: Boolean get() = kind == QUESTION
     val createdAt: Instant? get() = Times.parse(created)

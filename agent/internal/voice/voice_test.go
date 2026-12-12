@@ -1110,7 +1110,7 @@ func TestRank(t *testing.T) {
 	for said, want := range map[string]string{
 		"next trck": Next, "previous track": Previous, "volume up": VolumeUp, "volume down": VolumeDown, "mute": Mute,
 		"unmute": Unmute, "lock the PC": Lock, "turn the screen off": ScreenOff, "ring my phone": FindPhone,
-		"stop ringing": StopRing, "start focus": FocusOn, "pause": Pause, "play music": Play,
+		"stop ringing": StopRing, "start focus": DNDOn, "pause": Pause, "play music": Play,
 	} {
 		run, _ := Decide(Rank(said, builtins()))
 		if run == nil || run.ID != "intent|"+want {

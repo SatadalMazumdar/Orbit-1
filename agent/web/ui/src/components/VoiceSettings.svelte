@@ -377,7 +377,7 @@
       </select></span></div>
 
     <div class="row" id="s-voice-model"><Icon name="sparkles" /><span class="grow">Speech model
-      <small>Light always listens for “Orbit” and shows your words as you speak; the one in use reads commands and questions, and meetings and dictations unless they have their own below. Each one is loaded while voice is on.</small></span></div>
+      <small>Light always listens for “Orbit” and shows your words as you speak; the one in use reads what you say to Orbit: commands, questions, dictation and meetings. Each one is loaded while voice is on.</small></span></div>
     {#each v.models as m (m.id)}
       {@const st = modelState(m)}
       <div class="row"><span class="grow">{m.name}
@@ -562,12 +562,13 @@
             oninput={(e) => (rateDraft = Number((e.currentTarget as HTMLInputElement).value))} onchange={saveRate} /></span>
           <button type="button" class="btn sm press" disabled={busy || testing} onclick={testVoice}>Test</button></div>
         {#if engine === 'natural'}
-          <div class="row"><span class="grow"><small>Natural voice downloaded. It’s loaded when you say “ask Claude” and uses about {NATURAL_RAM} of memory until the conversation ends.</small></span>
+          <div class="row" data-anchor="voice-claude-engine"><span class="grow"><small>Natural voice downloaded. It’s loaded when you say “ask Claude” and uses about {NATURAL_RAM} of memory until the conversation ends.</small></span>
             <button type="button" class="btn sm ghost press" disabled={busy} onclick={removeNatural}>Delete</button></div>
         {/if}
       {/if}
     {/if}
-    <div class="row"><Icon name="shield" /><span class="grow"><small>Only what you say after “ask Claude” (or in a follow-up), and during a meeting what Orbit hears of it, goes to Claude, through Claude Code {placeAt(v.claude, host.here)}. Orbit keeps the questions and answers of the running conversation in memory only, for the chat and “Recently heard” above, until the conversation ends or Orbit restarts. Of earlier conversations it keeps only the id, the first question as a title, the time and the folder. Its log has one line per question.</small></span></div>
+    <!-- data-anchor: these follow the reading speed row, which may be left out (lib/settings.ts TRIMMED); they aren't part of it -->
+    <div class="row" data-anchor="voice-claude"><Icon name="shield" /><span class="grow"><small>Only what you say after “ask Claude” (or in a follow-up), and during a meeting what Orbit hears of it, goes to Claude, through Claude Code {placeAt(v.claude, host.here)}. Orbit keeps the questions and answers of the running conversation in memory only, for the chat and “Recently heard” above, until the conversation ends or Orbit restarts. Of earlier conversations it keeps only the id, the first question as a title, the time and the folder. Its log has one line per question.</small></span></div>
   </div>
 
   <FallbackSettings />

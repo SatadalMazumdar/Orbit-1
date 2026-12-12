@@ -54,16 +54,13 @@ type Config struct {
 	LeftHomeNotice bool                `json:"leftHomeNotice"`      // notify when one phone leaves home while this PC is on a trusted home network (PROTOCOL 26.5)
 	Island         Island              `json:"island"`              // media island (docs/SYNC.md 1, 2)
 	HomeShortcuts  []HomeShortcut      `json:"homeShortcuts"`       // the dashboard's Home shortcuts, for the island (SYNC 2b)
-	Leave          LeavePrefs          `json:"leave"`               // leave prep: checklist before leaving (server/leave.go)
 	Sync           Sync                `json:"sync"`                // cross-device media / Do Not Disturb sync (docs/SYNC.md 1, 3)
 	AdbPath        string              `json:"adbPath,omitempty"`   // the user's adb, when it isn't found by itself (PROTOCOL 24)
 	Adb            map[string]string   `json:"adb,omitempty"`       // phone device id → its Wireless debugging endpoint "host:port" (PROTOCOL 24)
 	PhoneVia       map[string]string   `json:"phoneVia,omitempty"`  // phone device id → how this PC controls it: PhoneViaApp | PhoneViaAdb (PROTOCOL 52.2); written only when the person chooses
-	// --- focus (PROTOCOL 25.3) ---
-	Focus FocusPrefs `json:"focus"` // what still reaches this PC during focus
-	// --- end PROTOCOL 25.3 ---
-	Popups Popups `json:"popups"` // which phone notifications also pop up as system notifications (PROTOCOL 33)
-	Theme  Theme  `json:"theme"`  // dashboard and island look (PROTOCOL 34)
+	DND            DNDExceptions       `json:"dnd,omitzero"`        // what still reaches this PC while Do Not Disturb is on (PROTOCOL 25.3)
+	Popups         Popups              `json:"popups"`              // which phone notifications also pop up as system notifications (PROTOCOL 33)
+	Theme          Theme               `json:"theme"`               // dashboard and island look (PROTOCOL 34)
 	// --- clipboard history, codes on the island (PROTOCOL 27); false = on ---
 	ClipHistoryOff bool `json:"clipHistoryOff,omitempty"` // "Clipboard history" off
 	OtpIslandOff   bool `json:"otpIslandOff,omitempty"`   // "Show codes on the island" off
@@ -78,8 +75,6 @@ type Config struct {
 	Screenshots Screenshots `json:"screenshots"`         // screenshots from phones (PROTOCOL 29, screenshots.go)
 	PCShots     PCShots     `json:"pcShots"`             // this PC's screenshots to phones and PCs (PROTOCOL 31, pcshots.go)
 	AgentLink   *AgentLink  `json:"agentLink,omitempty"` // Orbit's own MCP server, allowed to use this Orbit (docs/PROTOCOL.md 40); never sent anywhere
-	// Extensions are the programs on this PC allowed to use the island (docs/EXTENSIONS.md); never sent anywhere.
-	Extensions Extensions `json:"extensions,omitempty"`
 	// RemoteAgents are the machines whose AI agents reach the user through this PC (PROTOCOL 46); never sent anywhere.
 	RemoteAgents []RemoteAgent `json:"remoteAgents,omitempty"`
 	Vault        Vault         `json:"vault"`                 // Orbit Notes (docs/NOTES.md)
@@ -154,15 +149,24 @@ func (p Privacy) Paused(now time.Time) bool {
 	return p.Off || p.PausedUntil != nil && now.Before(*p.PausedUntil)
 }
 
-// AgentCalls: what AI agents may do to reach the user by phone (docs/NOTES.md 6). Calls are on by default and ring
-// as priority calls (through Silent / DND / Focus); the bypass ("alarm") mode is opt-in.
+// AgentCalls: what AI agents may do to reach the user by phone (docs/NOTES.md 6). Calls are on by default; a question
+// rings as a priority call (through Silent / DND / Focus), news as a normal one; the bypass ("alarm") mode is opt-in.
 type AgentCalls struct {
 	Off         bool `json:"off,omitempty"`         // no calls at all
 	PriorityOff bool `json:"priorityOff,omitempty"` // calls ring as normal calls, never through Silent / DND / Focus
-	// Bypass ("alarm mode"): every agent call is an alarm (rings through Silent / DND / Focus) and an agent may call
-	// again every couple of minutes while the user doesn't respond.
+	// Bypass ("alarm mode"): an unanswered question may ring again every 2 minutes while the user is away, 5 rings at
+	// most; a priority call then rings as an alarm. With PriorityOff it only repeats the call, as a normal call.
 	Bypass bool `json:"bypass,omitempty"`
+	// Pace is how often agents may call, all of them together: PaceRarely, "" (normal, the default) or PaceOften.
+	// Anything else counts as normal.
+	Pace string `json:"pace,omitempty"`
 }
+
+// The paces of AgentCalls.Pace (the numbers are the server's, internal/server/agentcalls.go agentPaceOf).
+const (
+	PaceRarely = "rarely"
+	PaceOften  = "often"
+)
 
 // AgentPrefs: when AI agents may show things, and which never do (docs/NOTES.md 6). While quiet or muted an agent's
 // messages are only kept in the Agent inbox.
@@ -178,6 +182,9 @@ type AgentPrefs struct {
 	// Questions: who asks the user the questions of AI agents. "" (auto): Forge when it is installed on this
 	// computer, else Orbit; QuestionsOrbit: always Orbit (`Orbit mcp` reads it, docs/PROTOCOL.md 40).
 	Questions string `json:"questions,omitempty"`
+	// ReadNotifications: Orbit's MCP on this PC may read the phone notifications Orbit mirrored, cleaned of numbers,
+	// codes, e-mail addresses and links (GET /api/x/v1/notifications, docs/PROTOCOL.md 40). Off by default.
+	ReadNotifications bool `json:"readNotifications,omitempty"`
 }
 
 // QuestionsOrbit is AgentPrefs.Questions "always Orbit".
@@ -192,7 +199,7 @@ type AgentLink struct {
 
 // migrateAgentLink keeps the connection of `Orbit mcp` from a config written while it was an extension (4.2–4.7:
 // "extensions" [{id: "orbit-mcp", kind: "service", token: <SHA-256>, enabled}]), so agents don't have to be
-// allowed again. The other extensions load as extensions again (fixExtensions drops this one and "process" ones).
+// allowed again. The other entries (extensions, removed in 5.1) are ignored and go with the next save.
 func migrateAgentLink(raw map[string]json.RawMessage, c *Config) {
 	v, ok := raw["extensions"]
 	if !ok || c.AgentLink != nil {
@@ -243,6 +250,20 @@ func (a AgentPrefs) IsMuted(name string) bool {
 type Vault struct {
 	Dir     string `json:"dir,omitempty"`     // the vault folder; "" = Documents/Orbit Vault
 	SyncOff bool   `json:"syncOff,omitempty"` // don't sync with paired PCs (default: sync)
+	// ChecklistDays: how long a new checklist is kept ("Keep checklists for", docs/NOTES.md 8): days, 0 = until
+	// deleted; nil = the default, 7
+	ChecklistDays *int `json:"checklistDays,omitempty"`
+}
+
+// ChecklistDayChoices are the values "Keep checklists for" offers (0 = until I delete them).
+var ChecklistDayChoices = []int{1, 3, 7, 30, 0}
+
+// KeepChecklists is how many days a new checklist is kept (0 = until deleted).
+func (v Vault) KeepChecklists() int {
+	if v.ChecklistDays == nil || !slices.Contains(ChecklistDayChoices, *v.ChecklistDays) {
+		return 7
+	}
+	return *v.ChecklistDays
 }
 
 // MaxAdbPhones bounds the remembered Wireless debugging endpoints (an abuse bound, not a device limit).
@@ -270,9 +291,7 @@ type Island struct {
 	Meetings    *bool `json:"meetings,omitempty"`    // a card before meetings from the phones' calendars; nil = on
 	MeetingLead int   `json:"meetingLead,omitempty"` // minutes before (1–15); 0 = 5
 	// --- end PROTOCOL 25.1 ---
-	Deliveries    *bool  `json:"deliveries,omitempty"`    // a live card while an order from the phone is on its way (PROTOCOL 38); nil = on
-	DeliveryStyle string `json:"deliveryStyle,omitempty"` // how it looks: "bar" | "steps" | "wide"; "" = wide
-	TimerPill     *bool  `json:"timerPill,omitempty"`     // a small pill with the time left stays while a timer runs or focus is on (docs/SYNC.md 2d); nil = on
+	TimerPill *bool `json:"timerPill,omitempty"` // the small pill of the tucked-away island (docs/SYNC.md 2d); nil = on
 	// --- the island's look (docs/SYNC.md 2a, 2e, 2f; the layout and the ring: Windows) ---
 	Layout         string `json:"layout,omitempty"`         // before 5.0: minimal | compact | classic (Layouts); follows the look
 	Design         string `json:"design,omitempty"`         // 5.0's first builds: one of twenty looks (Designs); follows the look
@@ -562,8 +581,8 @@ type Lock struct {
 func (c Config) Locked() bool { return c.Lock.Mode == LockPIN || c.Lock.Mode == LockHello }
 
 // quietIsland: the Windows island keeps nothing on screen by default (4.9): no tucked-away bar, no pop-up on a new
-// song — the battery ring is in the taskbar, and the island comes out for questions, calls, timers, meetings and
-// deliveries. The Mac keeps its defaults (it has no bar). A variable for tests.
+// song — the battery ring is in the taskbar, and the island comes out for questions, calls and meetings.
+// The Mac keeps its defaults (it has no bar). A variable for tests.
 var quietIsland = runtime.GOOS == "windows"
 
 // defaults are the values of keys missing from config.json; unmarshalling over them keeps them.
@@ -717,6 +736,7 @@ func Load(path string) (s *Store, created bool, err error) {
 			legacy = migrateBluetooth(raw, &s.c.Bluetooth) || legacy
 			legacy = migrateModules(raw, &s.c) || legacy
 			legacy = migrateRingTaskbar(raw, &s.c) || legacy
+			legacy = migrateFocus(raw, &s.c) || legacy
 		}
 	}
 	if s.c.fillDefaults(created) || created || legacy {
@@ -740,6 +760,7 @@ func Read(path string) (Config, error) {
 		migrateModules(raw, &c)
 		migrateAgentLink(raw, &c)
 		migrateRingTaskbar(raw, &c)
+		migrateFocus(raw, &c)
 	}
 	c.PCShots.fix()
 	if c.Port == 0 || c.Port == model.LegacyPort {
@@ -946,8 +967,8 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 	set(c.Voice.fix(), func() {})   // PROTOCOL 49
 	set(c.PCShots.fix(), func() {}) // PROTOCOL 31.4: phone → targets
 	set(c.AgentLink != nil && c.AgentLink.Token == "", func() { c.AgentLink = nil })
-	set(c.fixExtensions(), func() {})   // docs/EXTENSIONS.md
 	set(c.fixRemoteAgents(), func() {}) // PROTOCOL 46
+	set(c.dropRetired(), func() {})     // features removed in 5.1
 	set(c.Agents.Questions != "" && c.Agents.Questions != QuestionsOrbit, func() { c.Agents.Questions = "" })
 	set(c.AdbPath != "" && !adb.ValidConfigPath(c.AdbPath, runtime.GOOS), func() { c.AdbPath = "" })
 	for id, ep := range c.Adb {
@@ -1063,8 +1084,6 @@ func (c Config) clone() Config {
 	}
 	out.TrustTags = slices.Clone(c.TrustTags)
 	out.HomeShortcuts = slices.Clone(c.HomeShortcuts)
-	out.Leave.Keywords = slices.Clone(c.Leave.Keywords)
-	out.Leave.Checklist = slices.Clone(c.Leave.Checklist)
 	out.Island.SnoozedDevices = slices.Clone(c.Island.SnoozedDevices)
 	out.PCShots.Targets = slices.Clone(c.PCShots.Targets)
 	out.ShareMouse.Places = slices.Clone(c.ShareMouse.Places)
@@ -1091,7 +1110,7 @@ func (c Config) clone() Config {
 	}
 	out.Rules = CloneRules(c.Rules) // PROTOCOL 26
 	// PROTOCOL 25
-	out.Focus, out.Island.Meetings = c.Focus.clone(), cloneBool(c.Island.Meetings)
+	out.DND, out.Island.Meetings = c.DND.clone(), cloneBool(c.Island.Meetings)
 	out.Popups.Apps = slices.Clone(c.Popups.Apps) // PROTOCOL 33
 	out.Popups.Quiet = c.Popups.Quiet.clone()
 	out.Agents.Quiet, out.Agents.Muted = c.Agents.Quiet.clone(), slices.Clone(c.Agents.Muted)
@@ -1100,8 +1119,6 @@ func (c Config) clone() Config {
 		out.AgentLink = &l
 	}
 	out.RemoteAgents = slices.Clone(c.RemoteAgents) // PROTOCOL 46
-	out.Extensions = CloneExtensions(c.Extensions)  // docs/EXTENSIONS.md
-	out.Island.Deliveries = cloneBool(c.Island.Deliveries)
 	out.Island.TimerPill = cloneBool(c.Island.TimerPill)
 	out.Island.BatteryRing, out.Island.FloatShortcuts = cloneBool(c.Island.BatteryRing), cloneBool(c.Island.FloatShortcuts)
 	out.Island.FloatStatus = cloneBool(c.Island.FloatStatus)
@@ -1136,87 +1153,4 @@ func RandomHex(n int) string {
 		panic(err)
 	}
 	return hex.EncodeToString(b)
-}
-
-// LeavePrefs is leave prep (server/leave.go): which calendar events mean leaving, how early to start, the battery
-// level that asks to charge a device, and the user's own checklist. Zero values mean the defaults.
-type LeavePrefs struct {
-	Off       bool     `json:"off,omitempty"`       // don't plan from the calendar
-	Keywords  []string `json:"keywords,omitempty"`  // nil = LeaveKeywords
-	Lead      int      `json:"lead,omitempty"`      // minutes before a calendar event (5–180); 0 = 30
-	Battery   int      `json:"battery,omitempty"`   // ask to charge below this % (10–100); 0 = 50
-	Checklist []string `json:"checklist,omitempty"` // nil = LeaveChecklist; [""] = none
-}
-
-var (
-	LeaveKeywords  = []string{"leave", "leaving", "trip", "travel", "flight", "airport", "train", "depart", "departure", "drive", "commute", "head out", "out of office"}
-	LeaveChecklist = []string{"Keys, wallet, phone", "Charger and earbuds", "Lock your PCs"}
-)
-
-func (p LeavePrefs) LeadMin() int {
-	if p.Lead <= 0 {
-		return 30
-	}
-	return min(max(p.Lead, 5), 180)
-}
-
-func (p LeavePrefs) BatteryBelow() int {
-	if p.Battery <= 0 {
-		return 50
-	}
-	return min(max(p.Battery, 10), 100)
-}
-
-func (p LeavePrefs) Words() []string {
-	if p.Keywords == nil {
-		return LeaveKeywords
-	}
-	return p.Keywords
-}
-
-// List is the checklist without empty items.
-func (p LeavePrefs) List() []string {
-	if p.Checklist == nil {
-		return LeaveChecklist
-	}
-	return slices.DeleteFunc(slices.Clone(p.Checklist), func(t string) bool { return strings.TrimSpace(t) == "" })
-}
-
-// Effective is p with the defaults filled in (what the dashboard shows).
-func (p LeavePrefs) Effective() LeavePrefs {
-	return LeavePrefs{Off: p.Off, Keywords: slices.Clone(p.Words()), Lead: p.LeadMin(), Battery: p.BatteryBelow(), Checklist: p.List()}
-}
-
-// Clean bounds what the dashboard sent: ≤ 30 keywords and ≤ 20 items, short single-line texts.
-func (p LeavePrefs) Clean() LeavePrefs {
-	clean := func(in []string, n, max int) []string {
-		out := []string{}
-		for _, t := range in {
-			t = strings.Join(strings.FieldsFunc(t, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
-			if r := []rune(t); len(r) > max {
-				t = string(r[:max])
-			}
-			if t != "" && len(out) < n && !slices.Contains(out, t) {
-				out = append(out, t)
-			}
-		}
-		return out
-	}
-	out := LeavePrefs{Off: p.Off, Lead: p.Lead, Battery: p.Battery}
-	if p.Lead != 0 {
-		out.Lead = LeavePrefs{Lead: p.Lead}.LeadMin()
-	}
-	if p.Battery != 0 {
-		out.Battery = LeavePrefs{Battery: p.Battery}.BatteryBelow()
-	}
-	if p.Keywords != nil {
-		out.Keywords = clean(p.Keywords, 30, 40)
-	}
-	if p.Checklist != nil {
-		out.Checklist = clean(p.Checklist, 20, 80)
-		if len(out.Checklist) == 0 {
-			out.Checklist = []string{""} // the user removed every item: none, not the defaults
-		}
-	}
-	return out
 }

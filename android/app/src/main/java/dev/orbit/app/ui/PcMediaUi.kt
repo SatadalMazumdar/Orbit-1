@@ -80,6 +80,9 @@ fun PcMediaCard(d: Device) {
     val settings by remember { OrbitSettings.get(context).data }.collectAsStateWithLifecycle(null)
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) PcMedia.start(context, d.id, d.name, MediaLinks.MIC)
+        // Refused (or Android stopped asking): said, not a switch that silently does nothing.
+        else android.widget.Toast.makeText(context, "The PC microphone needs the microphone. Allow it in Settings → Permissions.",
+            android.widget.Toast.LENGTH_LONG).show()
     }
     val toggle: (String) -> Unit = { kind ->
         if (running[kind]?.pcId == d.id) PcMedia.stop(kind)

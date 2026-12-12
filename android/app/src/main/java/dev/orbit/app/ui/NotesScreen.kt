@@ -96,6 +96,7 @@ import dev.orbit.app.notes.NotesFiles
 import dev.orbit.app.notes.NotesPicker
 import dev.orbit.app.notes.NotesVault
 import dev.orbit.shared.ApiResult
+import dev.orbit.shared.Checklists
 import dev.orbit.shared.Format
 import dev.orbit.shared.Markdown
 import dev.orbit.shared.MdBlock
@@ -164,6 +165,11 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
     var opened by remember { mutableStateOf<VaultEntry?>(null) } // a video, PDF or text full screen, or the sheet for anything else
     var refreshing by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(Instant.now()) }
+    var keeping by remember { mutableStateOf<String?>(null) } // "Keep longer" for this checklist
+    val checklists by vault.checklists.collectAsStateWithLifecycle()
+    // Checklists (docs/NOTES.md, Checklists): an expired one is never shown, even before a PC took its removal.
+    val liveLists = remember(checklists, now) { checklists.live.filter { !it.list.expired(now) } }
+    val gone = remember(checklists, now) { checklists.gone + checklists.live.filter { it.list.expired(now) }.map { it.note.path } }
     val page = stack.last()
     val c = Orbit.colors
     val reduced = Orbit.reducedMotion
@@ -178,7 +184,7 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
         else snack = Snack("That note isn't on this phone yet. It arrives when one of your PCs is in reach.")
     }
     // Opening Notes (and coming back to the app) brings the copy up to date and sends what was waiting.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vault.requestSync(preferredPc) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vault.requestSync(preferredPc); scope.launch { vault.checkChecklists() } }
     LaunchedEffect(Unit) { vault.notices.collect { snack = Snack(it) } }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = Instant.now() } }
     LaunchedEffect(snack) { if (snack != null) { delay(if (snack?.action != null) 8000 else 5000); snack = null } }
@@ -229,17 +235,35 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
         }
     }
     fun delete(e: VaultEntry) {
+        val removing = checklists.live.any { it.note.path == e.path } // a checklist is "removed"
         scope.launch {
-            snack = Snack("Deleting…")
+            snack = Snack(if (removing) "Removing…" else "Deleting…")
             val why = vault.delete(e)
             if (why != null) { snack = Snack(why); return@launch }
             while (stack.size > 1 && stack.last().let { p -> (p is NotesPage.Note && (p.path == e.path || p.path.startsWith(e.path + "/"))) || (p is NotesPage.Folder && (p.path == e.path || p.path.startsWith(e.path + "/"))) }) {
                 lists.remove(stack.removeAt(stack.lastIndex))
             }
-            snack = Snack("Deleted ${e.label}. It is in the vault's trash on your PCs.")
+            snack = Snack("${if (removing) "Removed" else "Deleted"} ${e.label}. It is in the vault's trash on your PCs.")
             if (stack.size == 1 && stack.last().let { it is NotesPage.Note && it.path == e.path }) onBack()
         }
     }
+    /** An edit of a note while it is read (a checklist's tick): an ordinary save, queued for the PCs (same conflict rules). */
+    fun change(path: String, edit: (String) -> String?) {
+        scope.launch {
+            val cur = vault.text(path) ?: return@launch
+            val next = edit(cur) ?: return@launch
+            if (next != cur) { vault.save(path, next, cur); vault.requestSync() }
+        }
+    }
+    fun checklistActions(path: String) = ChecklistActions(
+        step = { s, done -> change(path) { Checklists.setStep(it, s.line, done, s.text) } },
+        keep = { change(path) { Checklists.setKeep(it, 0) } },
+        add = { t -> change(path) { Checklists.addStep(it, t) } },
+        removeNow = { state.notes[path]?.entry()?.let(::delete) },
+        remove = { deleting = state.notes[path]?.entry() },
+        keepLonger = { keeping = path },
+        editAsNote = { push(NotesPage.Edit(path)) },
+    )
 
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -288,7 +312,19 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
                     when (page) {
                         NotesPage.Home -> IconBtn(R.drawable.ic_plus, "New note or import", { adding = "" }, tint = c.text)
                         is NotesPage.Folder -> IconBtn(R.drawable.ic_plus, "Add to this folder", { adding = page.path }, tint = c.text)
-                        is NotesPage.Note -> if (page.path in state.notes) {
+                        is NotesPage.Note -> if (page.path in state.notes && liveLists.any { it.note.path == page.path }) {
+                            val list = liveLists.first { it.note.path == page.path }.list
+                            IconBtn(R.drawable.ic_edit, "Edit as note", { push(NotesPage.Edit(page.path)) }, tint = c.text)
+                            Box {
+                                var menu by remember { mutableStateOf(false) }
+                                IconBtn(R.drawable.ic_more, "More: keep longer, rename or remove", { menu = true }, tint = c.text)
+                                OrbitMenu(menu, { menu = false }) {
+                                    if (list.expires != null) MenuItem("Keep longer", R.drawable.ic_pin) { menu = false; keeping = page.path }
+                                    MenuItem("Rename", R.drawable.ic_edit) { menu = false; renaming = state.notes[page.path]?.entry() }
+                                    MenuItem("Remove", R.drawable.ic_trash, danger = true) { menu = false; deleting = state.notes[page.path]?.entry() }
+                                }
+                            }
+                        } else if (page.path in state.notes) {
                             IconBtn(R.drawable.ic_copy, "Copy the note's text", {
                                 scope.launch {
                                     vault.text(page.path)?.let { t ->
@@ -323,14 +359,14 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
                 when (shown) {
                     NotesPage.Home -> Refreshable(refreshing, ::refresh) {
                         HomePage(
-                            vault, state, list, query, { query = it }, onOpen = ::open, onRetry = ::refresh,
+                            vault, state, list, query, { query = it }, liveLists, gone, now, onOpen = ::open, onRetry = ::refresh,
                             onRetryEdits = { scope.launch { vault.retryFailed() } }, onNew = { naming = "" }, onImport = { adding = "" },
                             onDbs = { push(NotesPage.Dbs) }, onCaptured = { snack = Snack(it) }, onMore = { acting = it },
                         )
                     }
-                    is NotesPage.Folder -> Refreshable(refreshing, ::refresh) { FolderPage(state, shown.path, list, onOpen = ::open, onAdd = { adding = shown.path }, onMore = { acting = it }) }
+                    is NotesPage.Folder -> Refreshable(refreshing, ::refresh) { FolderPage(state, shown.path, list, gone, onOpen = ::open, onAdd = { adding = shown.path }, onMore = { acting = it }) }
                     is NotesPage.Note -> NotePage(
-                        vault, state, shown, list, onOpen = ::open, onBack = ::pop, onPicture = { p, alt -> viewing = p to alt },
+                        vault, state, shown, list, now, checklistActions(shown.path), onOpen = ::open, onBack = ::pop, onPicture = { p, alt -> viewing = p to alt },
                         onLink = { t ->
                             when (t) {
                                 is MdTarget.Url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(t.href))) }
@@ -417,8 +453,32 @@ fun NotesScreen(preferredPc: String?, openNote: String? = null, onBack: () -> Un
             onDismiss = { renaming = null },
         )
     }
+    keeping?.let { path ->
+        val item = checklists.live.firstOrNull { it.note.path == path }
+        if (item == null) { keeping = null; return@let }
+        OrbitSheet({ keeping = null }, toast = null) {
+            Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 24.dp)) {
+                Text("Keep longer", style = MaterialTheme.typography.headlineSmall, color = c.text, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp).semantics { heading() })
+                val longer = item.list.keep?.let { item.list.copy(keep = it + Checklists.MORE_DAYS) }
+                if (longer != null) SheetRow(R.drawable.ic_pin, "${Checklists.MORE_DAYS} more days", Checklists.goes(longer, now)) {
+                    keeping = null
+                    change(path) { Checklists.keepLonger(it) }
+                    snack = Snack("Kept for ${Checklists.MORE_DAYS} more days")
+                }
+                SheetRow(R.drawable.ic_pin, "Until I delete it", "It stays until you remove it") {
+                    keeping = null
+                    change(path) { Checklists.setKeep(it, 0) }
+                    snack = Snack("Kept until you delete it")
+                }
+            }
+        }
+    }
     deleting?.let { e ->
-        ConfirmDialog(
+        if (checklists.live.any { it.note.path == e.path }) ConfirmDialog(
+            "Remove “${e.label}”?", "Remove",
+            text = "It goes to the trash of your vault on your PCs, where it can be brought back.",
+            onConfirm = { deleting = null; delete(e) }, onDismiss = { deleting = null },
+        ) else ConfirmDialog(
             "Delete “${e.label}”?", "Delete",
             text = (if (e.isFolder) "The folder and everything in it go" else "It goes") + " to the trash of your vault on your PCs (.trash), where it can be brought back. It disappears from this phone.",
             onConfirm = { deleting = null; delete(e) }, onDismiss = { deleting = null },
@@ -564,6 +624,7 @@ private val ListPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, 
 @Composable
 private fun HomePage(
     vault: NotesVault, state: NotesVault.State, list: LazyListState, query: String, onQuery: (String) -> Unit,
+    checklists: List<NotesVault.ChecklistNote>, gone: Set<String>, now: Instant,
     onOpen: (String, List<String>) -> Unit, onRetry: () -> Unit, onRetryEdits: () -> Unit, onNew: () -> Unit, onImport: () -> Unit,
     onDbs: () -> Unit, onCaptured: (String) -> Unit, onMore: (VaultEntry) -> Unit,
 ) {
@@ -576,9 +637,9 @@ private fun HomePage(
     LaunchedEffect(query, state.revision) {
         if (query.isBlank()) { hits = null; return@LaunchedEffect }
         delay(120) // typing: search once the fingers pause
-        hits = vault.search(query.trim())
+        hits = vault.search(query.trim()).filter { it.path !in gone }
     }
-    val recent = remember(state.notes) { state.notes.values.sortedByDescending { it.mtime }.take(8) }
+    val recent = remember(state.notes, gone) { state.notes.values.filter { it.path !in gone }.sortedByDescending { it.mtime }.take(8) }
     val root = remember(state.entries) { Vault.children(state.entries, "") }
     val counts = remember(state.entries) { state.entries.groupingBy { it.parent }.eachCount() }
     val status = state.status
@@ -665,6 +726,16 @@ private fun HomePage(
             }
             return@LazyColumn
         }
+        // Checklists (docs/NOTES.md, Checklists): only while there is one, newest first, each with its progress.
+        if (checklists.isNotEmpty()) {
+            item("lists-label") { SectionLabel("Checklists") }
+            items(checklists, key = { "c:" + it.note.path }, contentType = { "row" }) { cl ->
+                NotesRow(
+                    R.drawable.tour_list_checks, cl.note.label, Checklists.shortProgress(cl.list) + " · " + Checklists.goes(cl.list, now),
+                    waiting = state.pending(cl.note.path) != null, onClickLabel = "Open", onLongClick = { onMore(cl.note.entry()) },
+                ) { onOpen(cl.note.path, emptyList()) }
+            }
+        }
         if (recent.isNotEmpty()) {
             item("recent-label") { SectionLabel("Recent") }
             items(recent, key = { "r:" + it.path }, contentType = { "row" }) { n ->
@@ -705,9 +776,10 @@ private fun EntryRow(e: VaultEntry, state: NotesVault.State, counts: Map<String,
 
 @Composable
 private fun FolderPage(
-    state: NotesVault.State, path: String, list: LazyListState, onOpen: (String, List<String>) -> Unit, onAdd: () -> Unit, onMore: (VaultEntry) -> Unit,
+    state: NotesVault.State, path: String, list: LazyListState, gone: Set<String>, onOpen: (String, List<String>) -> Unit, onAdd: () -> Unit,
+    onMore: (VaultEntry) -> Unit,
 ) {
-    val entries = remember(state.entries, path) { Vault.children(state.entries, path) }
+    val entries = remember(state.entries, path, gone) { Vault.children(state.entries, path).filter { it.path !in gone } }
     val counts = remember(state.entries) { state.entries.groupingBy { it.parent }.eachCount() }
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = ListPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (entries.isEmpty() && state.loaded) item("empty") {
@@ -723,8 +795,8 @@ private fun FolderPage(
 
 @Composable
 private fun NotePage(
-    vault: NotesVault, state: NotesVault.State, page: NotesPage.Note, list: LazyListState, onOpen: (String, List<String>) -> Unit,
-    onBack: () -> Unit, onPicture: (String, String) -> Unit, onLink: (MdTarget) -> Unit,
+    vault: NotesVault, state: NotesVault.State, page: NotesPage.Note, list: LazyListState, now: Instant, checklist: ChecklistActions,
+    onOpen: (String, List<String>) -> Unit, onBack: () -> Unit, onPicture: (String, String) -> Unit, onLink: (MdTarget) -> Unit,
 ) {
     val c = Orbit.colors
     val path = page.path
@@ -740,15 +812,30 @@ private fun NotePage(
         backlinks = vault.backlinks(path)
     }
     LaunchedEffect(path) { vault.freshen(path) }
-    val blocks by produceState<List<MdBlock>?>(null, text) { value = text?.let { withContext(Dispatchers.Default) { Markdown.parse(it) } } }
+    // A checklist note opens as its full page (docs/NOTES.md, Checklists).
+    val asList = remember(text) { text?.let { Checklists.parse(it) } }
+    val blocks by produceState<List<MdBlock>?>(null, text, asList) { value = if (asList != null) null else text?.let { withContext(Dispatchers.Default) { Markdown.parse(it) } } }
     val props = remember(text) { text?.let { VaultLocal.props(it) }.orEmpty().filter { it.first != "title" && it.first != "tags" && it.first != "tag" && it.second.isNotBlank() } }
 
     if (note == null || (loaded && text == null)) {
         if (state.loaded) NotesEmpty(R.drawable.ic_notes, "This note isn't here any more", "It was deleted or moved on one of your PCs.", "Back", onAction = onBack)
         return
     }
-    val shown = blocks ?: return
     val waiting = state.pending(path)
+    if (asList != null) {
+        if (asList.expired(now)) NotesEmpty(R.drawable.tour_list_checks, "This checklist has ended", "Checklists are kept for a few days, then go to the vault's trash on your PCs.", "Back", onAction = onBack)
+        else ChecklistPage(
+            note.label, asList, now,
+            when {
+                waiting?.error != null -> "couldn't be sent"
+                waiting != null -> "waiting to reach your PCs"
+                else -> null
+            },
+            list, checklist, picture = { p -> NotePicture(p, path, state, onPicture) }, onLink = { link(it) },
+        )
+        return
+    }
+    val shown = blocks ?: return
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 96.dp)) {
         item("title") {
             Text(note.label, style = MaterialTheme.typography.headlineMedium, color = c.text, modifier = Modifier.semantics { heading() })

@@ -37,7 +37,7 @@ class SettingsRowsTest {
                 page(Features.CALLS) to 3, page(Features.NOTIFICATIONS) to 5, page(Features.REMOTE) to 1,
                 page(Features.SCREEN) to 1, page(Features.CLIPBOARD) to 1, page(Features.SCREENSHOTS) to 3,
                 page(Features.FILES) to 0, page(Features.FIND) to 0, page(Features.MEDIA) to 2,
-                page(Features.ALERTS) to 5, page(Features.FOCUS) to 0, page(Features.SYNC) to 2,
+                page(Features.ALERTS) to 5, page(Features.SYNC) to 2,
                 page(Features.CALENDAR) to 1, page(Features.NOTES) to 0, page(Features.MEETINGS) to 0, page(Features.AGENTS) to 4,
                 page(Features.OTHER_NOTIFICATIONS) to 4, page(Features.PHONE_MIC) to 1,
             ),
@@ -73,9 +73,6 @@ class SettingsRowsTest {
             if (SettingsCats.isPage(e.id)) assertEquals(e.id, SettingsCats.cat(e.id)!!.label, e.title)
         }
         assertEquals(SettingsCats.CONN, SettingsCats.catOf("connections"))
-        // Practice's fix buttons open where the fix is now.
-        assertEquals(page(Features.NOTIFICATIONS), fixCategory(dev.orbit.shared.Practice.Block.ACCESS))
-        dev.orbit.shared.Practice.Block.entries.mapNotNull { fixCategory(it) }.forEach { assertNotNull(it, SettingsCats.cat(it)) }
     }
 
     // FEATPAGES: a setting is drawn on its index item's page (its feature's, or its category's) and nowhere else. A

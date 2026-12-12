@@ -1,5 +1,91 @@
 [
   {
+    "v": "5.1",
+    "title": "Pick what Orbit does, calmer calls, checklists",
+    "items": [
+      {
+        "icon": "settings",
+        "text": "Settings → Features: fewer, merged features in groups; the sidebar follows"
+      },
+      {
+        "icon": "sparkles",
+        "text": "Setup asks what you want Orbit for and turns on only that"
+      },
+      {
+        "icon": "call",
+        "text": "An agent’s call rings softly for 30 seconds, then waits as a missed call"
+      },
+      {
+        "icon": "mic",
+        "text": "Speak your answer to an agent’s call or question (Android)"
+      },
+      {
+        "icon": "gauge",
+        "text": "You choose how often agents may call: Rarely, Normal or Often"
+      },
+      {
+        "icon": "list_checks",
+        "text": "Checklists: an agent gives you steps to tick off, on the PC and Android"
+      },
+      {
+        "icon": "bell",
+        "text": "Agents can read your phone notifications, cleaned, if you allow it"
+      },
+      {
+        "icon": "moon",
+        "text": "Do Not Disturb in one place, with the calls and apps that still get through"
+      },
+      {
+        "icon": "shield",
+        "text": "Android asks for a permission only when you turn on what needs it"
+      },
+      {
+        "icon": "terminal",
+        "text": "See what Claude used on this PC in Settings → AI agents"
+      },
+      {
+        "icon": "pointer",
+        "text": "Shared mouse and keyboard: carry this PC’s mouse onto a phone or another PC"
+      },
+      {
+        "icon": "wifi",
+        "text": "Works on your home network without Tailscale; setup is two pages"
+      },
+      {
+        "icon": "trash",
+        "text": "Gone: timers and focus sessions, the leaving checklist, order tracking"
+      }
+    ],
+    "slides": [
+      {
+        "icon": "settings",
+        "h": "Pick what Orbit does",
+        "p": "Settings → Features shows what’s on, in groups. Turn off the rest; nothing is lost."
+      },
+      {
+        "icon": "call",
+        "h": "Calls that know when to stop",
+        "p": "An agent’s call rings softly for 30 seconds, then waits as a missed call.",
+        "art": "s0"
+      },
+      {
+        "icon": "mic",
+        "h": "Say your answer",
+        "p": "Tap Speak on a call or a question. Your PC writes it down; you check it and send."
+      },
+      {
+        "icon": "list_checks",
+        "h": "Steps you can tick off",
+        "p": "Ask an agent for a checklist. It opens as a full page on your PC and on Android."
+      },
+      {
+        "icon": "moon",
+        "h": "One Do Not Disturb",
+        "p": "Quiet hours, a pause, and the calls and apps that still get through."
+      }
+    ]
+  },
+  {
     "v": "5.0",
     "title": "Talk to your PC, get help in meetings, make the island yours",
     "items": [
@@ -32,8 +118,8 @@
         "text": "iPhone: pairing works, plus media, scenes, sending text and agent questions"
       },
       {
-       "icon": "wifi",
-       "text": "No Tailscale at home? Phones and PCs work over your trusted home networks"
+        "icon": "wifi",
+        "text": "No Tailscale at home? Phones and PCs work over your trusted home networks"
       },
       {
         "icon": "list_checks",

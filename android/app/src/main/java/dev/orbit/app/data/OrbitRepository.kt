@@ -471,28 +471,16 @@ class OrbitRepository private constructor(private val app: Context) {
     }
 
     /**
-     * Runtime permissions [module] needs on this Android version (ask for them when the user turns it on; the
-     * caller filters what is granted already). Notifications also need notification access, a settings screen,
-     * not a runtime permission: see [notificationAccessGranted].
+     * Runtime permissions turning [module] on asks for on this Android version, in one step (PermFeatures: Calls asks
+     * for calls and texts only; contact names and Bluetooth are asked by what uses them). The caller filters what is
+     * granted already. Notifications also need notification access, a settings screen, not a runtime permission: see
+     * [notificationAccessGranted].
      */
-    fun permissionsFor(module: String): List<String> = buildList {
-        when (module) {
-            Modules.CALLS -> {
-                add(android.Manifest.permission.READ_PHONE_STATE)
-                add(android.Manifest.permission.CALL_PHONE)
-                add(android.Manifest.permission.ANSWER_PHONE_CALLS)
-                add(android.Manifest.permission.READ_CALL_LOG) // the caller's number while ringing
-                add(android.Manifest.permission.READ_CONTACTS) // caller names; "call mom" from a PC
-                add(android.Manifest.permission.RECEIVE_SMS)
-                add(android.Manifest.permission.READ_SMS)
-                add(android.Manifest.permission.SEND_SMS)
-                // The phone's Bluetooth name (btName): PCs use it to tell when this phone is connected to them.
-                if (android.os.Build.VERSION.SDK_INT >= 31) add(android.Manifest.permission.BLUETOOTH_CONNECT)
-                if (android.os.Build.VERSION.SDK_INT >= 33) add(android.Manifest.permission.POST_NOTIFICATIONS)
-            }
-            Modules.NOTIFICATIONS -> if (android.os.Build.VERSION.SDK_INT >= 33) add(android.Manifest.permission.POST_NOTIFICATIONS)
-            else -> Unit
-        }
+    fun permissionsFor(module: String): List<String> = when (module) {
+        Modules.CALLS -> dev.orbit.shared.PermFeatures.enablePermissions(dev.orbit.shared.PermFeatures.CALLS, android.os.Build.VERSION.SDK_INT)
+        Modules.NOTIFICATIONS ->
+            dev.orbit.shared.PermFeatures.enablePermissions(dev.orbit.shared.PermFeatures.NOTIFICATION_MIRROR, android.os.Build.VERSION.SDK_INT)
+        else -> emptyList()
     }
 
     /** [permissionsFor] minus what is granted already. */
@@ -713,33 +701,10 @@ class OrbitRepository private constructor(private val app: Context) {
             last = callAgentById(id, SCENE_TIMEOUT) { runScene(sceneId) }
             if (last is ApiResult.Ok || (last is ApiResult.Err && !last.isNetwork && !last.isAuth)) break
         }
-        scope.launch { refresh() } // pending timers / power state
+        scope.launch { refresh() } // pending power actions
         return when (val r = last) {
             is ApiResult.Ok -> ActionOutcome(r.value.ok, Scenes.summary(name, r.value) { id -> st.device(id)?.name ?: id })
             is ApiResult.Err -> ActionOutcome(false, "$name: ${r.message}")
-        }
-    }
-
-    /**
-     * PROTOCOL 25.3 from the phone: asks a PC (online ones first, settings order) to start or end focus; the PC sends
-     * `focus` to every device, this phone included (it applies it from its inbox like any other).
-     */
-    suspend fun setFocus(on: Boolean): ActionOutcome {
-        val online = _state.value.devices.filter { it.agent && it.online }.mapTo(HashSet()) { it.id }
-        val order = settings.snapshot().agents.map { it.id }.sortedBy { if (it in online) 0 else 1 }
-        if (order.isEmpty()) return ActionOutcome(false, "No PC paired")
-        var last: ApiResult<dev.orbit.shared.FocusResponse> = ApiResult.Err(0, "No PC reachable")
-        for (id in order) {
-            last = callAgentById(id, SCENE_TIMEOUT) { focus(on) }
-            if (last is ApiResult.Ok || (last is ApiResult.Err && !last.isNetwork && !last.isAuth)) break
-        }
-        scope.launch { refresh() } // fetches the `focus` message from the inbox
-        return when (val r = last) {
-            is ApiResult.Ok -> {
-                dev.orbit.app.timers.PhoneFocus.shown(r.value.focus.on)
-                ActionOutcome(true, if (r.value.focus.on) "Focus on everywhere" else "Focus off")
-            }
-            is ApiResult.Err -> ActionOutcome(false, if (r.code == 404) "Update Orbit on your PC to start focus from here" else "Focus: ${r.message}")
         }
     }
 

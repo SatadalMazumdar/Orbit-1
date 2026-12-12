@@ -37,7 +37,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import dev.orbit.app.R
 import dev.orbit.app.notes.NotesVault
 import dev.orbit.shared.Format
+import dev.orbit.shared.Markdown
 import dev.orbit.shared.MdBlock
 import dev.orbit.shared.MdSpan
 import dev.orbit.shared.MdTarget
@@ -258,16 +261,17 @@ internal fun NotesInput(
  * A note's blocks as list items (only what is on screen is laid out, so long notes scroll smoothly). Links call
  * [onLink]; [terms] of the search that led here are marked. Everything is plain styled text: no HTML is ever rendered.
  * [onTask]: a to-do's box was tapped — its number among the note's task items (Markdown.toggleTask); null = boxes
- * only show. [picture]: shows a picture of the vault in place (NotePicture); null = it stays a link.
+ * only show. [picture]: shows a picture of the vault in place (NotePicture); null = it stays a link. [key]: the items'
+ * key prefix, unique per call when one list shows several runs of blocks (a checklist's text between its steps).
  */
 internal fun LazyListScope.markdownItems(
     blocks: List<MdBlock>, terms: List<String>, onTask: ((Int) -> Unit)? = null,
-    picture: (@Composable (MdTarget.Picture) -> Unit)? = null, onLink: (MdTarget) -> Unit,
+    picture: (@Composable (MdTarget.Picture) -> Unit)? = null, key: String = "b", onLink: (MdTarget) -> Unit,
 ) {
     val tasks = IntArray(blocks.size)
     var n = 0
     blocks.forEachIndexed { i, b -> tasks[i] = if (b is MdBlock.Item && b.checked != null) n++ else -1 }
-    itemsIndexed(blocks, key = { i, _ -> "b$i" }, contentType = { _, b -> b::class }) { i, b ->
+    itemsIndexed(blocks, key = { i, _ -> "$key$i" }, contentType = { _, b -> b::class }) { i, b ->
         val prev = blocks.getOrNull(i - 1)
         // Items of one list sit close together; everything else gets air.
         val gap = when {
@@ -343,6 +347,15 @@ private fun MarkdownBlock(b: MdBlock, terms: List<String>, onToggle: (() -> Unit
         MdBlock.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(c.line))
         is MdBlock.Image -> Text(text(listOf(MdSpan("🖼 " + b.picture.alt.ifBlank { b.picture.target.substringAfterLast('/') }, link = b.picture))), style = body)
     }
+}
+
+/** One line of Markdown (a checklist's step) as styled text; its links call [onLink]. */
+@Composable
+internal fun inlineMarkdown(text: String, onLink: (MdTarget) -> Unit): AnnotatedString {
+    val c = Orbit.colors
+    val mark = markColor()
+    val link by rememberUpdatedState(onLink)
+    return remember(text, c) { annotated(Markdown.inline(text), c.live, c.raised, mark, emptyList()) { link(it) } }
 }
 
 private fun annotated(spans: List<MdSpan>, linkColor: Color, codeBg: Color, mark: Color, terms: List<String>, onLink: (MdTarget) -> Unit): AnnotatedString = buildAnnotatedString {

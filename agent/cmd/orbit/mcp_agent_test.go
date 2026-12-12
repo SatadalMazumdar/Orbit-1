@@ -39,6 +39,18 @@ func (f *fakeOrbit) serveAgent(w http.ResponseWriter, r *http.Request, write fun
 		if in["kind"] == "report" {
 			out["note"], out["state"] = "Agents/Reports/x.md", "done"
 		}
+		if in["call"] == true && f.notCalled != nil { // Orbit's limits: delivered without the call
+			delete(out, "call")
+			if in["news"] == true {
+				out["kind"], out["state"] = "alert", "done"
+			}
+			for k, v := range f.notCalled {
+				out[k] = v
+			}
+		}
+		if in["kind"] == "alert" && f.dnd {
+			out["dnd"] = true
+		}
 		write(200, f.withQuiet(out))
 		return
 	}
@@ -74,7 +86,7 @@ func TestMCPAgentTools(t *testing.T) {
 	if text, isErr := toolText(t, got["4"]); isErr || !strings.Contains(text, "Priority call") || !strings.Contains(text, "Ship it") {
 		t.Errorf("call_me: %q", text)
 	}
-	if text, isErr := toolText(t, got["5"]); isErr || !strings.Contains(text, "Not called: Too early") {
+	if text, isErr := toolText(t, got["5"]); isErr || text != "Not called. Too early: give the user time to answer." {
 		t.Errorf("refused call: %q", text)
 	}
 	if text, isErr := toolText(t, got["6"]); isErr || !strings.Contains(text, "Priority call") || !strings.Contains(text, "Ship it") {
@@ -256,5 +268,75 @@ func TestMCPQuietHours(t *testing.T) {
 	defer f.mu.Unlock()
 	if len(f.notifies) != 0 || len(f.agentMsgs) != 1 {
 		t.Errorf("reach_me went around the quiet time: notifies %v, messages %v", f.notifies, f.agentMsgs)
+	}
+}
+
+// A call Orbit doesn't ring still went out: call_me and reach_me say so plainly, with the next time, and never as an
+// error. News (reach_me's message while the user is away) is a normal call in its own lane and nothing to wait for.
+func TestMCPCallNotRung(t *testing.T) {
+	f, o := newFakeOrbit(t)
+	f.tokens["orbx_ok"] = true
+	saveToken(t, o, "orbx_ok")
+	no := false
+	f.atPC = &no
+	got := session(t, o, initLine, callLine(1, "reach_me", `{"message":"Build finished"}`))
+	if text, isErr := toolText(t, got["1"]); isErr || !strings.Contains(text, "called their phone. News: a normal call") || !strings.Contains(text, "Nothing to wait for") {
+		t.Errorf("news: %q", text)
+	}
+	f.mu.Lock()
+	if len(f.agentMsgs) != 1 || f.agentMsgs[0]["news"] != true || f.agentMsgs[0]["priority"] != false || f.agentMsgs[0]["call"] != true {
+		t.Errorf("news posted: %v", f.agentMsgs)
+	}
+	f.agentMsgs = nil
+	f.notCalled = map[string]any{"notCalled": "Call limit reached: Orbit allows 2 calls in 10 minutes from all agents together.",
+		"nextCall": "Next call possible at 14:32 (in 7 min).", "nextCallAt": "2026-12-12T14:32:00Z"}
+	f.mu.Unlock()
+	got = session(t, o, initLine,
+		callLine(1, "call_me", `{"question":"Deploy now?","reason":"Release window closes"}`),
+		callLine(2, "reach_me", `{"question":"Deploy?"}`),
+	)
+	want := "Not called: call limit reached: Orbit allows 2 calls in 10 minutes from all agents together. Sent as a notification instead. " +
+		"Next call possible at 14:32 (in 7 min). Wait for the answer with get_answer (id \"m1\")."
+	if text, isErr := toolText(t, got["1"]); isErr || text != want {
+		t.Errorf("call_me refused:\n%q\nwant\n%q", text, want)
+	}
+	if text, isErr := toolText(t, got["2"]); isErr || !strings.Contains(text, "away from the PC") || !strings.Contains(text, want) {
+		t.Errorf("reach_me refused: %q", text)
+	}
+	f.mu.Lock()
+	f.notCalled = map[string]any{"notCalled": "News rings at most once every 30 minutes.", "nextCall": "Next news call possible at 14:32 (in 18 min)."}
+	f.mu.Unlock()
+	got = session(t, o, initLine, callLine(1, "reach_me", `{"message":"Build finished"}`))
+	if text, isErr := toolText(t, got["1"]); isErr || !strings.HasSuffix(text, "Not called: news rings at most once every 30 minutes. Sent as a notification instead. Next news call possible at 14:32 (in 18 min).") ||
+		strings.Contains(text, "get_answer") {
+		t.Errorf("news refused: %q", text)
+	}
+}
+
+// Do Not Disturb on the user's PC: notify and alert say the message was kept quietly, not that it was shown.
+func TestMCPDoNotDisturb(t *testing.T) {
+	f, o := newFakeOrbit(t)
+	f.tokens["orbx_ok"] = true
+	f.dnd = true
+	saveToken(t, o, "orbx_ok")
+	yes := true
+	f.atPC = &yes
+	got := session(t, o, initLine,
+		callLine(1, "notify", `{"message":"Build finished"}`),
+		callLine(2, "notify", `{"message":"Build finished","devices":"here"}`),
+		callLine(3, "alert", `{"title":"Prod is down"}`),
+		callLine(4, "reach_me", `{"message":"Build finished"}`),
+	)
+	for id, want := range map[string]string{
+		"1": "Do Not Disturb is on: kept quietly in Orbit's Notifications on this computer, and sent to the user's other devices.",
+		"2": "Kept in Orbit's Notifications: Do Not Disturb is on.",
+		"3": "Do Not Disturb is on: kept quietly in Orbit's agent inbox on this computer, and sent to the user's other devices (id m1).",
+	} {
+		if text, isErr := toolText(t, got[id]); isErr || text != want {
+			t.Errorf("tool %s: %q", id, text)
+		}
+	}
+	if text, isErr := toolText(t, got["4"]); isErr || !strings.Contains(text, "Do Not Disturb is on: kept quietly") || strings.Contains(text, "notified") {
+		t.Errorf("reach_me: %q", text)
 	}
 }

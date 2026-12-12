@@ -138,7 +138,7 @@ private fun PhoneRow(vm: MainViewModel, state: OrbitState, p: PairedPhone, error
             }
             Hint(when (p.trust) {
                 PhoneTrust.FULL -> "Sync, sending you links, text and files, and seeing your location if you share it."
-                PhoneTrust.CONTROL -> "Sync only (media, Do Not Disturb, timers) — not location or sending."
+                PhoneTrust.CONTROL -> "Sync only (media, Do Not Disturb) — not location or sending."
                 else -> "Each request shows Allow / Deny here; no answer in 30 s means no."
             })
             // HOMEFIRST: it needs Tailscale to know where the other phone is once apart; without it the row shows off and
@@ -169,14 +169,17 @@ private fun LocationPanel(vm: MainViewModel, shareLocation: Boolean) {
     val loc = remember(tick) { Locator.hasPermission(context) }
     val locLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tick++ }
     val disclose = rememberDisclosureGate()
+    val askLocation: () -> Unit = {
+        disclose.request(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) {
+            if (it.isNotEmpty()) locLauncher.launch(it)
+        }
+    }
+    // Turning it on asks for location then (its disclosure first); refused or taken away later, the row below says so.
+    val set: (Boolean) -> Unit = { on -> vm.setShareLocation(on); if (on && !loc) askLocation() }
     Panel {
         SettingRow("Share location with my phones", "Coarse position for left-behind alerts and Find (full trust only)",
-            { vm.setShareLocation(!shareLocation) }, icon = R.drawable.ic_map_pin) { OrbitSwitch(shareLocation, vm::setShareLocation) }
-        if (shareLocation && !loc) CheckRow("Location", "Needed to share where this phone is", false) {
-            disclose.request(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) {
-                if (it.isNotEmpty()) locLauncher.launch(it)
-            }
-        }
+            { set(!shareLocation) }, icon = R.drawable.ic_map_pin) { OrbitSwitch(shareLocation, set) }
+        if (shareLocation && !loc) CheckRow("Location", "Needed to share where this phone is", false, askLocation)
         Hint("Your phones sync and send to each other; they can't control one another. Ring, media and Do Not Disturb for a phone come from your PCs.")
     }
 }

@@ -46,6 +46,12 @@ func (f *fakeOrbit) serveVault(w http.ResponseWriter, r *http.Request, tok strin
 		}
 		write(200, map[string]any{"path": p, "title": "T", "content": string(c), "tags": []string{"x"}, "mtime": 0,
 			"links": []map[string]string{{"target": "Other", "path": ""}}, "backlinks": []map[string]string{{"path": "Home.md"}}})
+	case "/checklist": // the request is kept as the note "_checklist" for the test to read
+		b, _ := io.ReadAll(r.Body)
+		f.vault["_checklist"] = b
+		var in struct{ Title string }
+		json.Unmarshal(b, &in)
+		write(200, map[string]any{"path": "Checklists/" + in.Title + ".md", "title": in.Title, "steps": 2, "keep": 7})
 	case "/append":
 		var in struct{ Text string }
 		json.NewDecoder(r.Body).Decode(&in)

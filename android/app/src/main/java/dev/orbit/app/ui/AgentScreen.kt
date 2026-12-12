@@ -66,11 +66,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import dev.orbit.app.R
+import dev.orbit.app.agent.AgentCallCenter
 import dev.orbit.app.agent.AgentInbox
+import dev.orbit.app.agent.SpeakAnswer
 import dev.orbit.shared.AgentFilter
 import dev.orbit.shared.AgentItem
 import dev.orbit.shared.AgentMsg
 import dev.orbit.shared.AgentMsgs
+import dev.orbit.shared.AgentSpeech
 import dev.orbit.shared.Format
 import dev.orbit.shared.Markdown
 import dev.orbit.shared.MdBlock
@@ -234,7 +237,7 @@ private fun MessageRow(item: AgentItem, now: Instant, onClick: () -> Unit) {
 /**
  * One message, full screen: who asks and from which PC, the title, the details (Markdown, shown as plain styled text:
  * nothing of it is ever run) and, for an open question, the answers: its buttons, a text box when it takes free
- * text, the time left, Dismiss. Answers go to the PC that owns the message.
+ * text, Speak ([SpeakAnswer]), the time left, Dismiss. Answers go to the PC that owns the message.
  */
 @Composable
 private fun MessagePage(inbox: AgentInbox, item: AgentItem, now: Instant, onDone: () -> Unit, onNote: (String) -> Unit) {
@@ -247,6 +250,7 @@ private fun MessagePage(inbox: AgentInbox, item: AgentItem, now: Instant, onDone
     var sending by remember(item.key) { mutableStateOf<String?>(null) } // the answer on its way ("" = dismissing)
     var problem by remember(item.key) { mutableStateOf<String?>(null) }
     var text by rememberSaveable(item.key) { mutableStateOf("") }
+    var pick by remember(item.key) { mutableStateOf<String?>(null) } // the answer Speak heard: highlighted until sent
     LaunchedEffect(item.key) { inbox.markRead(listOf(item)) }
     val blocks by produceState<List<MdBlock>>(emptyList(), m.body) { value = withContext(Dispatchers.Default) { Markdown.parse(m.body) } }
 
@@ -310,13 +314,27 @@ private fun MessagePage(inbox: AgentInbox, item: AgentItem, now: Instant, onDone
                             color = if (left < 0.15f) c.bad else c.warn, trackColor = c.line, strokeCap = StrokeCap.Round, gapSize = 0.dp, drawStopIndicator = {},
                         )
                     }
-                    m.options.forEachIndexed { i, o ->
-                        if (i == 0) PrimaryButton(o, { send(o) }, Modifier.fillMaxWidth(), enabled = sending == null, busy = sending == o)
+                    val primary = pick ?: m.options.firstOrNull()
+                    m.options.forEach { o ->
+                        if (o == primary) PrimaryButton(o, { send(o) }, Modifier.fillMaxWidth(), enabled = sending == null, busy = sending == o)
                         else GhostButton(o, { send(o) }, Modifier.fillMaxWidth(), enabled = sending == null)
                     }
                     if (m.allowText || m.options.isEmpty()) NotesInput(
                         text, { text = it }, if (m.options.isEmpty()) "Your answer" else "Or write your own answer", R.drawable.ic_edit, single = false, action = ImeAction.Default,
                         trailing = { IconBtn(R.drawable.ic_send, "Send the answer", { send(text) }, tint = c.text, enabled = text.isNotBlank() && sending == null) },
+                    )
+                    // Speak: what was said goes in the field, or picks an answer; the user sends it. Speaking also picks up
+                    // this question's call if it is still ringing.
+                    SpeakAnswer(
+                        item.pcId, item.pcName, m.id, m.speech, m.options, m.allowText || m.options.isEmpty(), enabled = sending == null,
+                        onPickUp = {
+                            AgentCallCenter.active.value?.takeIf { it.call.pc == item.pcId && it.call.id == m.id && it.ringing }
+                                ?.let { AgentCallCenter.silence(context) }
+                        },
+                        onHeard = { o ->
+                            pick = (o as? AgentSpeech.Outcome.Pick)?.option
+                            if (o is AgentSpeech.Outcome.Text) text = o.text
+                        },
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                         TextBtn(if (sending == "") "Dismissing…" else "Dismiss without answering", ::dismiss, c.muted, enabled = sending == null)

@@ -18,11 +18,12 @@ export interface TestResult {
 }
 
 // ---- pages (5.1: two pages replace the seven slides) ----
-// "Set up this PC" (the home network question, missing permissions, what failed, "Away from home" folded), then
-// "Add your phone" (the QR, the check that runs by itself, Learn Orbit / Open Orbit).
+// "What do you want to use Orbit for?" (the feature groups to pick, lib/featuregroups.ts, then this PC: the home
+// network question, the missing permissions and what failed that the picked features need, "Away from home" folded),
+// then "Add your phone" (the QR, the check that runs by itself, Open Orbit).
 export const PAGES = ['pc', 'phone'] as const;
 export type Page = (typeof PAGES)[number];
-export const PAGE_TITLE: Record<Page, string> = { pc: 'Set up this PC', phone: 'Add your phone' };
+export const PAGE_TITLE: Record<Page, string> = { pc: 'What do you want to use Orbit for?', phone: 'Add your phone' };
 
 const STATES: CheckState[] = ['ok', 'warn', 'bad', 'unknown'];
 const GROUPS: CheckGroup[] = ['tailscale', 'network', 'permissions', 'phone'];
@@ -87,11 +88,12 @@ export function homeLine(checks: Check[] | null): Check | null {
 }
 
 // pageOneRows: what page 1 lists besides the question and the permissions: only what failed and has a fix (the
-// firewall, start with the computer, the home network's "Allow" / "Try again"), never Tailscale, never a tick.
-export function pageOneRows(checks: Check[] | null): Check[] {
+// firewall, start with the computer, the home network's "Allow" / "Try again"), never Tailscale, never a tick; need:
+// whether the features picked need the row (lib/featuregroups.ts rowNeeded; all of them without it).
+export function pageOneRows(checks: Check[] | null, need: (id: string) => boolean = () => true): Check[] {
   if (!checks) return [];
   return sorted(checks.filter((c) => (c.group === 'network' || c.group === 'permissions') && !c.id.startsWith('os.') &&
-    c.id !== 'listen.tailscale' && c.state !== 'ok' && !!c.fix && !c.no && !c.optional));
+    c.id !== 'listen.tailscale' && c.state !== 'ok' && !!c.fix && !c.no && !c.optional && need(c.id)));
 }
 
 // awayRows: the Tailscale rows "Away from home (optional)" opens, in order; the ones with something to do first.
@@ -100,7 +102,7 @@ export function awayRows(checks: Check[] | null): Check[] {
 }
 
 // pageOnePoll: page 1 re-checks every 3 s while something on it still waits (or nothing is loaded yet).
-export const pageOnePoll = (checks: Check[] | null) => !checks || !!homeQuestion(checks) || pageOneRows(checks).length > 0;
+export const pageOnePoll = (checks: Check[] | null, need?: (id: string) => boolean) => !checks || !!homeQuestion(checks) || pageOneRows(checks, need).length > 0;
 
 // allSet: every required row ok, the phone aside (the agent's "ready"; computed when an older agent leaves it out).
 export const allSet = (checks: Check[] | null) => !!checks && !checks.some((c) => c.id !== 'phone.paired' && needsWork(c));

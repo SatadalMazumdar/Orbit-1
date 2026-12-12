@@ -7,7 +7,17 @@ flag); Settings → About → **Run setup again** opens the same two pages. Ever
 
 ## 1. The two pages (dashboard, `setup/Setup.svelte`)
 
-1. **Set up this PC** — one screen, no scrolling at 1280×800:
+1. **What do you want to use Orbit for?** — the features in seven groups (`lib/featuregroups.ts`: Everyday, Your
+   phone on your PC, Screens and control, Desk tools, Notes, Voice and meetings, For developers), each a card to
+   pick, with three quick picks above them: **Just the basics** (Everyday, the first run's pick), **Everything**
+   and **I'm a developer** (Everyday, For developers, Quick search and Clipboard history). A card with only some
+   of its features picked says which ("2 of 7"). **Continue** and **Later** apply the pick with the Features
+   page's switch (`PUT /api/features`): on the first run the picked features go on and the rest off; run again
+   from About, the cards start from what is on now and only what the person changes moves. A feature that sets
+   up first (Voice commands, Dictation, Ask Claude, Screenshots to devices) isn't switched on here; page 2 names
+   it and points to Settings → Features. When a switch fails the page says which and keeps the pick (**Skip for
+   now** goes on without it). Closing the window applies nothing and setup opens again next time.
+   Below the cards, **This PC**:
    - **"Is ‘<Wi-Fi name>’ your home network?"** **Yes** / **Not here** (a cable: "Is this network your home
      network?"). The `lan` row's `fix` and `no` (PROTOCOL 20.9). Answered: a quiet tick "Home network · <name>".
    - Only the OS permissions still missing, each with its button (`FirstPerms` with `missingOnly`).
@@ -15,12 +25,15 @@ flag); Settings → About → **Run setup again** opens the same two pages. Ever
      with **Fix**. Nothing else is listed; with nothing to do the card reads "This PC is ready".
    - One closed line, **Away from home (optional)**: opens the short Tailscale explanation (install it on this
      device and the others, same account) and its buttons in place. With Tailscale connected: "Away from home: on".
-   - The privacy line, then **Later** and **Continue**.
+   - The privacy line, then **Later** and **Continue**, which stay in view at the bottom; while something under
+     This PC still waits, the bar says "This PC: N to check" and scrolls to it.
+   - Rows are filtered by the picked features (`ROW_FEATURES`); today every row also serves Orbit itself, so all
+     of them show.
 2. **Add your phone** — the QR ("Scan it with Orbit on your phone", where to get Orbit) and, on a confirmed home
    network, the 16-character code grouped in fours ("Or type this code in Orbit on your Android phone, or on another
    PC"; the iPhone scans only). When a phone pairs the QR turns into "✓ <phone> is connected", the connection check
    (`POST /api/setup/test`) runs by itself and says something only about a device that failed, with its fix. Then
-   **Learn Orbit** (the drill, primary) and **Open Orbit**. **Back**, **Later**.
+   **Open Orbit** (primary). **Back**, **Later**.
 
 Page 1 checks again every 3 s while it waits on something and when the window comes back (from System Settings).
 Without a way in yet (no confirmed home network, no Tailscale), the pairing code answers "Connect this PC to your
@@ -77,38 +90,66 @@ two pages.
    authenticated pings over whatever transport answers); it speaks only when that fails (“Can't reach it: …”, a hint,
    **Try again**) and otherwise moves on to page 2 by itself after about a second. **Skip for now** goes on without a
    PC; **Add another PC** scans again.
-2. **Allow what you'll use** — the **Permissions page** (the same page as Settings → Permissions, `ui/Permissions.kt`):
-   - on top, the privacy line, the same words on Android, iPhone and Mac: “Your data stays on your own devices: on
-     your home Wi-Fi, over Tailscale if you add it for away from home, or over Bluetooth between them. Nothing is sent
-     to us or shared with anyone else.” and one sentence naming the exceptions (the phone's location comes from
-     Android's location service, Google's on phones with Google services; Android's crash reports if the user allowed
-     them; what the user sends to an AI agent on their PC), with **What leaves this device** (the short list of
+2. **Allow the basics** — only what Orbit needs for its basics: staying connected to the PC and showing its alerts,
+   and questions and calls from AI agents (`ui/Onboarding.kt`, `BasicsRows` in `ui/Permissions.kt`; the list is
+   `PermFeatures.firstRun` in `:shared`):
+   - **Notifications** (Android 13+ only; before that they are on unless turned off in Android's settings), one line
+     saying what for;
+   - **Stay connected in the background** (the battery-optimisation exemption, Android's own dialog), marked
+     **Recommended**, one line saying what for;
+   - each with its own **Allow** and a tick once allowed; both can be skipped. There is no **Allow all**;
+   - under them one quiet line, “Orbit asks for anything else only when you turn on a feature that needs it.”, then
+     the privacy line, the same words on Android, iPhone and Mac: “Your data stays on your own devices: on your home
+     Wi-Fi, over Tailscale if you add it for away from home, or over Bluetooth between them. Nothing is sent to us or
+     shared with anyone else.” and one sentence naming the exceptions (the phone's location comes from Android's
+     location service, Google's on phones with Google services; Android's crash reports if the user allowed them; what
+     the user sends to an AI agent on their PC), with **What leaves this device** (the short list of
      docs/TRANSPARENCY.md *Android app*);
-   - **Allow all**: every runtime permission in one request (Android shows its dialogs one after another; location,
-     SMS and calls show Orbit's prominent disclosure first), background location on its own once location is
-     allowed, then each special access (unrestricted battery, notification access, full-screen alerts on 14+, Do Not
-     Disturb access) one at a time as “Next: …” with **Open Settings** / **Skip** / **Stop**; coming back moves on.
-     Nothing is asked twice in one run, and a permission Android stopped prompting for is left to its row;
-   - one row per permission and special access this Android version has (8–12: notifications are a settings page;
-     10+: location all the time; 12+: nearby devices; 13+: notifications prompt, videos; 14+: full-screen alerts;
-     Calls & SMS rows only with phone service): what Orbit uses it for and what stops working without it, its state
-     and one button (**Allow** / **Open Settings**);
-   - every row is optional. At the bottom: **Learn Orbit** (primary: setup is marked done and the drill opens over
-     Home — it no longer waits for setup to be finished) and **Open Orbit**.
-   Allowing SMS or Phone here turns on Calls & SMS, allowing notification access turns on Notifications (with a toast
-   saying where to turn them off); a module turned off later stays off.
+   - at the bottom, always enabled whatever was allowed: **Open Orbit** (setup is marked done).
+
+   The camera for the QR scan on page 1 is asked when **Scan** is tapped. Nothing else is asked during first run.
+
+**Ask when it's turned on.** Every other permission is asked when the user turns on the feature that needs it, and
+nowhere earlier (`PermFeatures.OWNERS` is the one table of which feature needs which permission; a unit test fails
+when AndroidManifest.xml declares a permission no feature owns). Sensitive ones show Orbit's prominent disclosure
+first (Disclosure.kt). Where a feature can be on while its permission is missing (refused, turned on from another
+device, or taken away later in Android's settings), its page says so in one line with **Allow**:
+
+| Feature (where it's turned on) | Asks for, when turned on | Asked later, or on its page |
+|---|---|---|
+| Calls and texts (Features) | Phone, Answer calls, Call log, SMS in one step, after the calls and SMS disclosures; Notifications if missing | **Show names instead of numbers**, a switch on its page, asks for Contacts (without it calls and texts show numbers) |
+| Phone notifications (Features) | Notifications if missing, then the notification-access page after its disclosure | — |
+| Sync media (Media) | The notification-access page after its disclosure | — |
+| Sync Do Not Disturb (Sync and automation) | Android's Do Not Disturb access page | — |
+| Calendar (Features) | Calendar | — |
+| Send new screenshots / Share photos with (Screenshots and photos) | Photos (and videos on 13+) when the first PC is picked | — |
+| Left-behind alerts (Battery and left-behind) | Nearby devices and location (location's disclosure first) | Location all the time, its own later step; full-screen alerts (14+) |
+| Earbuds, watch and tags (Pair a device → Add a device) | Nearby devices; a Bluetooth tag also goes through Android's companion-device chooser | Home shows a Nearby devices notice only when one is set up and the permission was taken away |
+| Wi-Fi name (General) | Location, after its disclosure | — |
+| Share location with my phones (Paired devices) | Location, after its disclosure | — |
+| AI agents (on by default) | — | The microphone at the first **Speak**; full-screen calls (14+) and Do Not Disturb access for priority calls on its page |
+| Phone mic and camera (on by default) | — | The microphone when **Use as PC microphone** starts; the camera when a PC asks and the user says yes |
+| Control from your PC (Connections → Use this phone from your PC) | Android's Accessibility page, after its disclosure | — |
+
+Turning a feature off keeps every permission it was given, and nothing already given is asked again: a phone that had
+Calls and texts on keeps its contacts and Nearby devices permissions, so names keep showing.
+
+**Settings → Permissions** lists them by what you get: **Basics** (notifications, staying connected), then a group
+for each feature that is on and uses a permission (each row: what it's for, **Allowed** / **Not allowed** / **Not
+asked yet**, and **Allow** or **Open Settings**), then a collapsed **Features that are off** naming what each would ask
+for, with no buttons: each links to where that feature is turned on. A row opened from elsewhere (Control from your
+PC's notification, Home's Nearby devices notice) shows with its button even when its feature is off.
 
 Before → after (a new person with one PC, not counting permission prompts): 5 pages and 6 taps (Continue, Next on
-the Tailscale page, Scan QR, Pair, Next on the test, Open Orbit) → 2 pages and 3 taps (Scan, Pair, then Learn Orbit or
-Open Orbit; page 1 moves on by itself).
+the Tailscale page, Scan QR, Pair, Next on the test, Open Orbit) → 2 pages and 3 taps (Scan, Pair, then Open Orbit;
+page 1 moves on by itself).
 
 ### iPhone
 
 Still two screens, same order as before (the permissions page first, then Home's welcome card with **Connect to your
 PC**). The permissions page no longer lists Tailscale as something Orbit needs: “What Orbit can use” (push and the
 microphone rows), “Asked when needed” (Camera; Local Network, now “to reach your PCs over your home Wi-Fi”) and
-“Optional”: **Away from home** (On / Off, how to add Tailscale, **Get Tailscale**). When the first PC is paired, Home
-offers **Learn Orbit** once (“Connected to <PC>”: Learn Orbit / Later), which opens the drill.
+“Optional”: **Away from home** (On / Off, how to add Tailscale, **Get Tailscale**).
 
 After first run nothing asks for a permission by itself. A feature opened without its permission shows one
 dismissible notice whose button opens the Permissions page at that row (Home: “Allow Nearby devices to show earbud

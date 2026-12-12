@@ -12,9 +12,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"orbit/internal/auth"
@@ -35,8 +37,9 @@ type vaultState struct {
 	peers   map[string]*vaultPeer // by device id (vault_sync.go)
 	kick    chan string           // device id to pull from soon ("" = everyone)
 	evMu    sync.Mutex
-	evT     *time.Timer // debounces "vault" events and pokes
-	evLocal bool        // a pending event includes a change made here (peers get poked)
+	evT     *time.Timer  // debounces "vault" events and pokes
+	evLocal bool         // a pending event includes a change made here (peers get poked)
+	swept   atomic.Int64 // the last sweep of expired checklists, unix ns (checklists.go)
 }
 
 func defaultVaultDir() string { return filepath.Join(platform.DocumentsDir(), "Orbit Vault") }
@@ -145,6 +148,7 @@ func (s *Server) vaultRoutes() {
 	routes := []vaultRoute{
 		{"GET", "", s.vaultInfo},
 		{"GET", "/tree", s.vaultTree},
+		{"GET", "/checklists", s.vaultChecklists}, // checklists.go
 		{"GET", "/note", s.vaultReadNote},
 		{"PUT", "/note", s.vaultWriteNote},
 		{"POST", "/append", s.vaultAppend},
@@ -285,6 +289,7 @@ func (s *Server) vaultInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) vaultTree(w http.ResponseWriter, r *http.Request) {
+	s.sweepChecklists(false) // expired checklists never show (checklists.go)
 	if v := s.vaultOr(w); v != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"entries": v.List()})
 	}
@@ -655,7 +660,7 @@ func (s *Server) vaultSettings() map[string]any {
 		drive = drives[0]
 	}
 	return map[string]any{"dir": s.vaultDir(), "defaultDir": defaultVaultDir(), "custom": c.Dir != "", "sync": !c.SyncOff,
-		"drive": drive, "inDrive": inGoogleDrive(s.vaultDir(), drives)}
+		"drive": drive, "inDrive": inGoogleDrive(s.vaultDir(), drives), "checklistDays": c.KeepChecklists()}
 }
 
 func (s *Server) vaultGetSettings(w http.ResponseWriter, r *http.Request) {
@@ -664,10 +669,15 @@ func (s *Server) vaultGetSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) vaultPutSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Dir  *string `json:"dir"`
-		Sync *bool   `json:"sync"`
+		Dir           *string `json:"dir"`
+		Sync          *bool   `json:"sync"`
+		ChecklistDays *int    `json:"checklistDays"` // "Keep checklists for": 1, 3, 7, 30, or 0 = until deleted
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if in.ChecklistDays != nil && !slices.Contains(config.ChecklistDayChoices, *in.ChecklistDays) {
+		writeErr(w, http.StatusBadRequest, "checklistDays is 1, 3, 7, 30 or 0 (until deleted)")
 		return
 	}
 	if in.Dir != nil {
@@ -698,6 +708,10 @@ func (s *Server) vaultPutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Sync != nil {
 			c.Vault.SyncOff = !*in.Sync
+		}
+		if in.ChecklistDays != nil {
+			d := *in.ChecklistDays
+			c.Vault.ChecklistDays = &d
 		}
 		return nil
 	})

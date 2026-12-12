@@ -86,7 +86,7 @@ Config (`island`, PUT partial like the rest; defaults in brackets):
 | `floatShortcuts` [true] | Home's shortcuts float in their own pill beside the open island, in every player (2f: *Beside it*); off = in the island (*In the island*). Windows only for now |
 | `floatStatus` [true] | what is on (voice listening or paused, a meeting heard, recorded or paused with its time, Claude thinking) shows on the island's right: closed, four dots at the bar's right end; open, icons in a pill, the mirror of `floatShortcuts`, with voice commands' mic (PROTOCOL 49.19); a click opens that icon's controls. Off = in the island as before. Dashboard → Settings → Island → *Status on the right*. Windows only for now |
 | `answerStay` ["read"] | how long Claude's answers stay on the island (PROTOCOL 49.19): `read` (6 s + 0.35 s a word, 10 s to 2 min, held while pointed at) or `closed` (until closed). Any other value is refused; a missing or unknown stored value is `read`. Dashboard → Settings → Island → *Answers stay* |
-| `timerPill` [true] | the timer pill (2d): a small pill with the time left stays on the island while a timer runs or is paused, or focus is on. Dashboard → Settings → Island → *Timer pill* |
+| `timerPill` [true] | the timer pill (2d). Timers and focus were removed in 5.1: the value is kept and still reaches `IslandPrefs.Mini`, but no pill uses it and the dashboard has no row for it |
 | `side` ["center"] | where on the top edge the Mac Island sits: `center` (the notch, or the invisible pill at the top centre), `left` or `right` (always the invisible pill, flush with the top at 22 % / 78 % of the display's width, 8 points clear of a notch; whatever opens grows out of it and stays on the display). The menu bar stays usable (the hover area takes no clicks). Set from the island's own settings (Position) or the dashboard (Position on the top edge). Any other value is refused; a missing or unknown stored value is `center`. Windows ignores it (its island uses `pos`) |
 
 States of the media island (`platform/mediaisland.go`, `mediaMachine`, tested on every OS):
@@ -217,14 +217,16 @@ second click within 3 s; any other click, or the mouse leaving the island, disar
 menu runs it at once (the menu is the confirmation). `island.shortcuts` (the *Shortcuts* chip in the island's
 settings, or right-click → *Hide shortcuts* / *Show shortcuts*) hides the row; without shortcuts there is no row.
 The Mac island has the same row with SF Symbols.
-Built-in ids: `find`, `lockall`, `clip`, `focus`, `leave`, `leave:<minutes>`, `privacy`, and `gaming` (gaming mode on
-this PC for 3 hours, or off when it was switched on by hand; PROTOCOL 18.1).
+Built-in ids: `find`, `lockall`, `clip`, `focus` (Do Not Disturb for an hour, or end that pause; PROTOCOL 25.3), `privacy`,
+and `gaming` (gaming mode on
+this PC for 3 hours, or off when it was switched on by hand; PROTOCOL 18.1). `leave` and `leave:<minutes>` (the
+Leaving checklist, removed in 5.1) are dropped from a stored list.
 
 ## 2c. Cards on the island
 
 Features put short cards on this PC's island (`platform.IslandCard`, server `ShowCard(card, onButton)` /
 `HideCard(id)`): a one-time code (`otp`, `Secret`: the code shows only with the mouse on the card), a meeting about
-to start (`meeting`), a timer (`timer`, `Ends`: counts down), an alert (`alert`: low battery, left behind), a
+to start (`meeting`, `Ends`: counts down), an alert (`alert`: low battery, left behind), a
 finished job (`job`), or anything else (`info`). A new card opens the island like a new song (whatever `popUp` says, since 4.9) and
 folds back after `hideAfter` (`Sticky`: after 20 s) and waits there; `Until` removes it by itself. Up to 3 buttons; × dismisses (the
 feature hears `""`). The first card shows above the media card; more wait behind it ("+2"). Urgent kinds (otp,
@@ -234,8 +236,8 @@ tints its bar; it comes after the others and shows when the island is opened (ab
 a click doesn't take it away.
 
 As built (3.8, Windows + Mac; logic in `platform/mediaisland.go`, tested on every OS): a card is "new" when the first
-card's ID, kind or title changes (a focus timer going to its break, a timer that is done re-open the island; its
-countdown, text or buttons changing don't). It peeks for `hideAfter` (6 s with "keep showing"); a `Sticky` one for 20 s
+card's ID, kind or title changes (a meeting turning into "now" re-opens the island; its countdown, text or buttons
+changing don't). It peeks for `hideAfter` (6 s with "keep showing"); a `Sticky` one for 20 s
 (`islandStickyPeek`; `hideAfter` when that is longer). After its peek every card waits tucked away (Windows tints
 the bar, the Mac shows its wings) until × on the island, a swipe, or the card going; hovering a card ends its peek
 like a song's, a Sticky one too. No peek over a full-screen app: a card that came then has its peek when that app is
@@ -249,18 +251,15 @@ bar takes the card's accent (Windows). On the Mac a waiting card shows as wings 
 colour and a short word ("Code", "Event", "Timer"). Clicks go to `host.Card(cardID, buttonID)` on their own goroutine; the agent updates
 the cards. The render test draws card frames 23–30 (`mediaisland_render_windows_test.go`).
 
-## 2d. The timer pill
+## 2d. The timer pill (steady pills since 5.1)
 
-While a timer runs or is paused, a focus timer runs, or focus is on (PROTOCOL 25), the tucked-away island stays a small
-pill instead of the bar (Windows: 112 × 30 px at the island's spot) or the notch (the Mac: wings beside it, the icon
-left and the time right), on top of everything, until the timer or focus ends. It shows a round icon in the accent
-colour and the time left ("12:34", "1:02:03"), ticking every second on the island itself: the running timer that
-ends first; else a paused one (⏸ and its time left); else "Focus". A focus timer's focus phase and focus are green
-(`live`). The mouse on it opens the island as usual (the timer's card with Pause / +5 min / Stop); × on that card
-doesn't hide the pill. It goes before the compact pill and a waiting card, except on the Mac, where a waiting
-sign-in code, meeting or alert shows its wings first. None over a full-screen app. Agent: `server/timer_pill.go`
-(`platform.SetIslandMini`); phase `phaseMini` in `platform/mediaisland.go`; `island.timerPill` (nil = on) turns it off.
-The render test draws it in frames 36–40.
+Timers and focus were removed in 5.1, so no timer pill shows any more. The slot stays for steady pills (voice
+commands' controls, a meeting, a dictation: PROTOCOL 49): the tucked-away island stays a small pill instead of the
+bar (Windows: 112 × 30 px at the island's spot) or the notch (the Mac: wings beside it), on top of everything, while
+one is on. It goes before the compact pill and a waiting card, except on the Mac, where a waiting sign-in code,
+meeting or alert shows its wings first. None over a full-screen app. Agent: `server/timer_pill.go`
+(`platform.SetIslandMini`); phase `phaseMini` in `platform/mediaisland.go`. `island.timerPill` is kept but steady
+pills show whatever it says. The render test draws it in frames 36–40.
 
 ## 2e. Layouts and the battery ring (4.8, Windows)
 
@@ -389,12 +388,12 @@ progress is a line (Compact's ring is a line under the text) and the Card shows 
 has no Layout row (the dashboard sets it).
 
 **"Show the island"** is `island.media`. Off, the media island doesn't show in any look. Calls still show in their
-own call island (Windows) or the notch (Mac); meeting reminders and Leave come as notifications, agent questions as
-their urgent notification, timers' ends as a notification; codes (OTP) don't show.
+own call island (Windows) or the notch (Mac); meeting reminders come as notifications, agent questions as
+their urgent notification; codes (OTP) don't show.
 
 **Dashboard.** Settings → Island: a live preview of the look (at rest and open) with *Try it* (`POST
 /api/island/try`, this PC only: a sample card, "Your island", for 8 s; 409 while the island is off or snoozed;
-`DELETE` takes it down early, as the practice drill does when it moves on), then
+`DELETE` takes it down early), then
 three groups, each choice a row of small previews with its name (a radio group: arrows, Home and End move and
 pick): *At rest* (Shape, Show the time, Show the date, the battery ring on Windows, How it opens), *Open* (Player,
 Shortcuts, Shortcut style, Width) and *Colour* (Accent: Same as Orbit, the theme's swatches or your own colour;
@@ -427,7 +426,7 @@ Rules (both sides must implement them identically):
   of the sender — and of the PC that relayed it (`relayedBy`, PROTOCOL 19.3): they quiet this PC's toasts. Without
   it the rest of the message applies and DND sync stays off.
 - Security toasts (blocked failed attempts, a new pairing, screen sharing started) always show, whatever DND sync,
-  following another device's DND or a focus session would quiet.
+  following another device's DND or Do Not Disturb (PROTOCOL 25.3) would quiet.
 - Dedupe: the same message may arrive via PC relay and phone link — dedupe by message id (existing `seen` set).
 
 As built (agent, `server/sync.go`):

@@ -110,7 +110,7 @@ func (n *notifActs) take(id string) chan model.NotificationActionResultBody {
 }
 
 // feedActions keeps a phone's buttons within bounds: at most maxNotifActions, each index once, a clean label, a
-// known hint. An extension's notification (docs/EXTENSIONS.md) has no phone to press anything on.
+// known hint. An AI agent's notification ("x:" sender, agentlink.go) has no phone to press anything on.
 func feedActions(from string, in []model.NotifAction) []model.NotifAction {
 	if strings.HasPrefix(from, "x:") || len(in) == 0 {
 		return nil

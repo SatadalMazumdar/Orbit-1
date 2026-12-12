@@ -198,7 +198,6 @@ func minTime(a, b time.Time) time.Time {
 func (s *Server) calendarChanged() {
 	s.calRemind()
 	s.meetWake() // PROTOCOL 39
-	s.leaveCal() // leave prep (leave.go)
 	s.events.PublishLocal("calendar", s.calendarView())
 }
 

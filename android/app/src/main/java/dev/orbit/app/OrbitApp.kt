@@ -37,9 +37,9 @@ class OrbitApp : Application() {
         dev.orbit.app.sync.DeviceSync.start(this)
         dev.orbit.app.media.OtherMedia.start(this)
         dev.orbit.app.find.LeftBehindAlert.init(this) // PROTOCOL 32
-        // --- calendar/timers/focus (PROTOCOL 25) ---
+        // PROTOCOL 25.1
         dev.orbit.app.calendar.PhoneCalendar.start(this)
-        dev.orbit.app.timers.PhoneFocus.check(this) // a focus session past 4 h ends (restores what it changed)
+        dev.orbit.app.sync.RetiredFocus.cleanUp(this) // Focus and timers are gone: a session left on is put back once
         // PROTOCOL 29.5: "Send new screenshots to <PC>" (observer only while on and allowed)
         dev.orbit.app.medialink.ScreenshotWatcher.start(this)
         // PROTOCOL 24, shared mouse: the pointer picture's socket, for a PC that shares its mouse through adb

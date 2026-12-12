@@ -575,7 +575,6 @@ func (s *Server) onRuleMsg(m model.Msg) {
 		}
 		if !b.Home {
 			s.leftHomeNotice(m.From, name, b.Since)
-			s.leaveLeftHome() // leave prep (leave.go)
 		}
 		ev := ruleEvent{typ: config.TrigLeaveHome, device: m.From, name: name, desc: name + " left home", src: m.From}
 		if b.Home {

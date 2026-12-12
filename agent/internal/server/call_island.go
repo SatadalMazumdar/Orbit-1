@@ -66,7 +66,7 @@ func (s *Server) islandCalls() []platform.IslandCall {
 		return out
 	}
 	for _, c := range s.v3Calls() {
-		if c.State == stateRinging && !c.Incoming || s.focusHidesCall(c.PhoneID) { // held off during focus (PROTOCOL 25.3)
+		if c.State == stateRinging && !c.Incoming || s.dndHidesCall(c.PhoneID) { // held off during Do Not Disturb (PROTOCOL 25.3)
 			continue
 		}
 		ic := platform.IslandCall{PhoneID: c.PhoneID, Phone: c.PhoneName, Caller: cmp.Or(c.Name, c.Number), Number: c.Number,

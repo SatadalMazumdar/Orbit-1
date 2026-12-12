@@ -3,7 +3,7 @@
 package main
 
 // Agent message tools of `Orbit mcp` (docs/NOTES.md 6): an alert, a question the user answers from any
-// device, a completion report, and "call me" (the phones ring, as a priority call). They use
+// device, a completion report, and "call me" (the phones ring, a priority call unless asked otherwise). They use
 // /api/x/v1/agent/messages. When Forge is installed, questions go through Forge's `ask` instead (mcp_forge.go).
 
 import (
@@ -33,12 +33,14 @@ var levelSchema = map[string]any{"type": "string", "enum": []string{"info", "suc
 
 var mcpAgentTools = []map[string]any{
 	{"name": "alert", "description": "Show the user an important message: an island card and notification on this computer (the full page opens " +
-		"over everything only if the user turned that on), plus a notification on all their devices. For things they must see now; prefer notify for routine news.",
+		"over everything only if the user turned that on), plus a notification on all their devices. For things they must see now; prefer notify for routine news. " +
+		"During Do Not Disturb on this computer it is kept quietly in the agent inbox here, and the answer says so.",
 		"inputSchema": schema(map[string]any{"title": str("Headline: a few words, under 60 characters, one line (it is shown in bold). Put everything else in message."), "message": str("Details, Markdown: what happened and what the user should do."), "level": levelSchema,
 			"devices": map[string]any{"type": "string", "enum": []string{"all", "here"}, "default": "all"}}, "title")},
 	{"name": "ask", "description": "Ask the user a question and wait for the answer. It shows as an urgent island card and notification on this computer (no window) and as a " +
 		"notification on their devices; they can answer from any of them. Give options for quick answers; free text is " +
-		"allowed when there are none (or with allow_text). Use when you're blocked on a decision only the user can make.",
+		"allowed when there are none (or with allow_text). Use when you're blocked on a decision only the user can make; for news, " +
+		"notify. If it can't wait and nobody answers, ring them with call_me (question_id).",
 		"inputSchema": schema(map[string]any{"question": str("The question itself, one short line under 80 characters (it is the bold title on the card and the call screen), e.g. \"Deploy billing to production now?\". Never put context here."), "details": str("Everything else, Markdown: the context, what each answer will do, what you recommend. Shown under the question."),
 			"options":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 6, "description": "Answer buttons."},
 			"allow_text":      map[string]any{"type": "boolean", "description": "Also allow a typed answer (always on without options)."},
@@ -50,14 +52,7 @@ var mcpAgentTools = []map[string]any{
 		"inputSchema": schema(map[string]any{"title": str("A few words, under 60 characters, e.g. \"Refactor of the billing module\"."),
 			"summary": str("The report, Markdown: done, results (tests, numbers), open issues, next steps."),
 			"status":  map[string]any{"type": "string", "enum": []string{"success", "partial", "failed"}, "default": "success"}}, "title", "summary")},
-	{"name": "call_me", "description": "Call the user: their phones show a full-screen incoming call with your question and " +
-		"ring as a priority call (through Silent / Do Not Disturb / Focus), and this computer shows an urgent island card; " +
-		"they answer it like ask. Either call right away with a new question (question, options…) when it really can't wait " +
-		"for a message, or ring about a question you asked earlier (question_id) that went unanswered. Prefer ask for " +
-		"anything that can wait. Orbit limits calls (one per question; a few an hour; if the user enabled alarm mode the " +
-		"same question may ring again every 2 minutes while unanswered) and refuses calls that break its rules, saying " +
-		"when the next one is possible; don't retry earlier, wait with get_answer. In quiet hours, a pause or gaming mode " +
-		"a call rings only if the user lets priority calls through. Waits for the answer like ask.",
+	{"name": "call_me", "description": callMeText,
 		"inputSchema": schema(map[string]any{
 			"question_id": str("Ring about this earlier question (from ask, call_me or get_answer). Leave out to call with a new question."),
 			"question":    str("A new question to call with (when there's no question_id): one short line under 80 characters, shown in bold on the call screen."),
@@ -65,13 +60,43 @@ var mcpAgentTools = []map[string]any{
 			"options":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 6, "description": "Answer buttons for a new question."},
 			"reason":      str("Why it can't wait, one line under 100 characters (shown on the call screen)."),
 			"priority": map[string]any{"type": "boolean", "default": true,
-				"description": "Ring through Silent / DND / Focus (the default). false: a normal call that Silent keeps quiet."}}, "reason")},
+				"description": "Ring through Silent / DND / Focus (the default): only when waiting costs something real (production down, data loss, money). false: a normal call that Silent keeps quiet."}}, "reason")},
 }
+
+// callMeText is call_me's description; the ladder agents follow: notify for news, ask when blocked, call when blocked
+// and it can't wait, priority only when waiting costs something real.
+const callMeText = "Call the user: their phones show a full-screen incoming call with your question, and this computer " +
+	"shows an urgent island card; they answer it like ask. Only when you're blocked and it can't wait: notify for news, " +
+	"ask when it can wait. Call with a new question (question, options…), or ring about one you asked earlier " +
+	"(question_id) that went unanswered. It rings as a priority call (through Silent / Do Not Disturb / Focus): keep " +
+	"that for when waiting costs something real, else set priority false. Orbit limits calls for all agents together " +
+	"(a few an hour and a day, as the user chose; a question rings at most twice, the second time 10 minutes after the " +
+	"first; more often only in the user's alarm mode). When a call doesn't ring, the question still reaches the user as " +
+	"a notification and the answer says when the next call is possible: that's not an error, don't retry earlier or try " +
+	"another tool, wait with get_answer. In quiet hours, a pause or gaming mode only a priority call rings, if the user " +
+	"lets it. Waits for the answer like ask."
 
 type agentMsg struct {
 	ID, Kind, Title, State, Answer, AnsweredBy, Note, Call string
 	Expires                                                time.Time
-	quietAnswer                                            // on the answer to a post: Orbit kept it quiet (inbox only)
+	quietAnswer                                            // on the answer to a post: Orbit kept it quiet (inbox only), or Do Not Disturb did on that PC (DND)
+	// on the answer to a post: the call didn't ring: why, and when the next one may ("Next call possible at 14:32
+	// (in 7 min).")
+	NotCalled, NextCall string
+}
+
+// notCalled is the answer when a call didn't ring but the message went out: "Not called: <why> Sent as a
+// notification instead. <next>"; what to do next follows it.
+func (m agentMsg) notCalled() string {
+	return strings.TrimSpace("Not called: " + lowerFirst(m.NotCalled) + " Sent as a notification instead. " + m.NextCall)
+}
+
+// lowerFirst puts a sentence after a colon: "Call limit…" → "call limit…".
+func lowerFirst(s string) string {
+	if s == "" || s[0] < 'A' || s[0] > 'Z' {
+		return s
+	}
+	return strings.ToLower(s[:1]) + s[1:]
 }
 
 // inInbox is where a quiet agent message waits (quietAnswer.line).
@@ -142,6 +167,12 @@ func (s *mcpServer) agentAlert(ctx context.Context, raw json.RawMessage) (string
 	}
 	if m.Quiet {
 		return fmt.Sprintf("%s (id %s)", m.line(inInbox), m.ID), nil
+	}
+	if m.DND {
+		if devices == "all" {
+			return fmt.Sprintf("Do Not Disturb is on: kept quietly in Orbit's agent inbox on this computer, and sent to the user's other devices (id %s).", m.ID), nil
+		}
+		return fmt.Sprintf("Kept in Orbit's agent inbox: Do Not Disturb is on (id %s).", m.ID), nil
 	}
 	return fmt.Sprintf("Shown on this computer (island card and notification)%s (id %s).", map[bool]string{true: " and sent to all devices"}[devices == "all"], m.ID), nil
 }
@@ -225,20 +256,30 @@ func (s *mcpServer) agentCallMe(ctx context.Context, raw json.RawMessage) (strin
 	return text, err
 }
 
-// callMe is the call_me tool; called false: Orbit refused the call (its rules, the quiet hours, a muted agent) and
-// the text says why.
+// callArgs are call_me's arguments.
+type callArgs struct {
+	QuestionID string   `json:"question_id"`
+	Question   string   `json:"question"`
+	Details    string   `json:"details"`
+	Options    []string `json:"options"`
+	Reason     string   `json:"reason"`
+	Priority   *bool    `json:"priority"`
+}
+
+// callMe is the call_me tool; called false: the phones didn't ring (Orbit's limits, the quiet hours, a muted agent)
+// and the text says why.
 func (s *mcpServer) callMe(ctx context.Context, raw json.RawMessage) (text string, called bool, err error) {
-	var a struct {
-		QuestionID string   `json:"question_id"`
-		Question   string   `json:"question"`
-		Details    string   `json:"details"`
-		Options    []string `json:"options"`
-		Reason     string   `json:"reason"`
-		Priority   *bool    `json:"priority"`
-	}
+	var a callArgs
 	if err := args(raw, &a); err != nil {
 		return "", false, err
 	}
+	return s.call(ctx, a, false)
+}
+
+// call rings the phones with a new question or about an earlier one. news: reach_me's message while the user is
+// away, a question with the one answer OK that Orbit rings as a normal call in its own lane (agentcalls.go); when it
+// doesn't ring Orbit sends it as an alert, so there is nothing to wait for.
+func (s *mcpServer) call(ctx context.Context, a callArgs, news bool) (text string, called bool, err error) {
 	id := strings.TrimSpace(a.QuestionID)
 	var st int
 	var b []byte
@@ -248,9 +289,12 @@ func (s *mcpServer) callMe(ctx context.Context, raw json.RawMessage) (text strin
 	case id == "" && strings.TrimSpace(a.Question) == "":
 		return "", false, errors.New("Give question (a new question to call with) or question_id (an earlier unanswered question).")
 	case id == "":
-		st, b, err = s.orbit.call(ctx, "call_me", http.MethodPost, "/api/x/v1/agent/messages", map[string]any{"kind": "question",
-			"agent": s.title(""), "title": a.Question, "body": a.Details, "options": a.Options, "devices": "all", "timeout": 30 * 60,
-			"call": true, "priority": priority, "reason": a.Reason})
+		body := map[string]any{"kind": "question", "agent": s.title(""), "title": a.Question, "body": a.Details, "options": a.Options,
+			"devices": "all", "timeout": 30 * 60, "call": true, "priority": priority && !news, "reason": a.Reason}
+		if news {
+			body["news"] = true
+		}
+		st, b, err = s.orbit.call(ctx, "call_me", http.MethodPost, "/api/x/v1/agent/messages", body)
 		if err == nil && st == http.StatusOK {
 			if err = json.Unmarshal(b, &posted); err == nil {
 				id = posted.ID
@@ -266,16 +310,25 @@ func (s *mcpServer) callMe(ctx context.Context, raw json.RawMessage) (text strin
 	switch {
 	case err != nil:
 		return "", false, err
-	case st == http.StatusConflict:
-		return "Not called: " + apiError(b), false, nil
+	case st == http.StatusConflict: // Orbit's rules: the question stays as it was, the answer says when to try again
+		return "Not called. " + apiError(b), false, nil
 	case st == http.StatusNotFound:
 		return "", false, errors.New("No such question (or this Orbit is too old for calls).")
 	case st == http.StatusBadRequest && strings.Contains(apiError(b), "agents can't call directly"):
 		return "", false, errors.New("This Orbit is too old to call with a new question: ask first, then call_me with its question_id.")
 	case st != http.StatusOK:
 		return "", false, refusal(st, b)
+	case posted.Quiet && news: // kept in the inbox as an alert: nothing to wait for
+		return "Not called. " + posted.line(inInbox), false, nil
 	case posted.Quiet: // the question is stored, nothing rang
 		return fmt.Sprintf("Not called. %s Call get_answer with id %q to wait for the answer, or go on without it.", posted.line(inInbox), id), false, nil
+	case posted.NotCalled != "" && news:
+		return posted.notCalled(), false, nil
+	case posted.NotCalled != "": // it went out as a question
+		return fmt.Sprintf("%s Wait for the answer with get_answer (id %q).", posted.notCalled(), id), false, nil
+	}
+	if news { // nothing to answer: no need to wait for OK
+		return fmt.Sprintf("News: a normal call, Silent and Do Not Disturb keep it quiet (id %s). Nothing to wait for.", id), true, nil
 	}
 	kind := "Calling the user's phones (a normal call: Silent and Do Not Disturb keep it quiet)"
 	if posted.Call == "priority" {

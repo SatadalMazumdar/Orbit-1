@@ -2,10 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Every permission below says why Orbit holds it. All are optional and asked on the Permissions page (first
-         run's first page, Settings → Permissions; ui/Permissions.kt) or when the user turns on the feature that needs
-         it (modules: OrbitRepository.permissionsFor). One exception, never asked on the phone: SYSTEM_ALERT_WINDOW,
-         which a PC grants through adb for its shared mouse's pointer (below). -->
+    <!-- Every permission below says why Orbit holds it. All are optional. First run asks only for notifications and
+         the battery exemption; every other one is asked when the user turns on the feature that needs it, and
+         Settings → Permissions lists them by feature (:shared PermFeatures, the one table of who asks for what;
+         PermCatalogTest fails when a permission here has no feature). One exception, never asked on the phone:
+         SYSTEM_ALERT_WINDOW, which a PC grants through adb for its shared mouse's pointer (below). -->
 
     <!-- Talk to the user's own PCs (Tailscale or the home network). -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -80,7 +81,8 @@
     <!-- PROTOCOL 29 phone ↔ PC media, each asked only when first needed: the mic for "Use as PC microphone" (and,
          with the system's screen-capture consent, "Play on <PC> speakers", which records what this phone plays); the
          camera when a paired PC's dashboard asks and the user allows it. Each running link is a foreground service of
-         its own type with a notification and Stop. -->
+         its own type with a notification and Stop. The mic also records a spoken answer to an agent's question, only
+         while Orbit is on screen and the user tapped Speak (docs/PROTOCOL.md 40). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
@@ -124,6 +126,11 @@
         <package android:name="com.android.vending" />
         <!-- "Open Tailscale" on Home / Settings → Connections -->
         <package android:name="com.tailscale.ipn" />
+        <!-- Speak on an agent's question when its PC can't write it down: Android's speech service must be visible to
+             Orbit (Android 11+). Orbit uses only its on-device recognizer (createOnDeviceSpeechRecognizer). -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <!-- "Find" on a Find Hub tag opens Google's Find Hub (docs/PHONE-LINK.md 5) -->
         <package android:name="com.google.android.apps.adm" />
         <!-- PROTOCOL 22.3: the system media output switcher (else Bluetooth settings) -->
@@ -482,8 +489,6 @@
         </service>
 
         <receiver android:name=".notify.ActionReceiver" android:exported="false" />
-        <!-- PROTOCOL 25.2/25.3: timer notification buttons, phase-end alarm, focus auto-end -->
-        <receiver android:name=".timers.TimerReceiver" android:exported="false" />
 
         <!-- Phone link: Allow / Deny of an "ask" request from a paired phone, left-behind Ring / Snooze buttons -->
         <receiver android:name=".phonelink.PhoneLinkReceiver" android:exported="false" />

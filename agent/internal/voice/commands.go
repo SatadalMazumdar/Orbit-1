@@ -25,9 +25,9 @@ const (
 	ScreenOff  = "screen_off"
 	FindPhone  = "find_phone"
 	StopRing   = "stop_ring"
-	FocusOn    = "focus_on"
-	FocusOff   = "focus_off"
-	Sleep      = "sleep" // only with "Allow sleep by voice"
+	DNDOn      = "focus_on"  // Do Not Disturb (the id is focus's, which it replaced in 5.1: stored settings name it)
+	DNDOff     = "focus_off" //
+	Sleep      = "sleep"     // only with "Allow sleep by voice"
 	// meetings (PROTOCOL 49.8)
 	MeetingOn     = "meeting_on"
 	MeetingOff    = "meeting_off"
@@ -55,8 +55,8 @@ var Commands = []Command{
 	{ScreenOff, "Turn the screen off", []string{"screen off", "turn off the screen", "turn off screen"}},
 	{FindPhone, "Ring my phone", []string{"find my phone", "ring my phone", "where is my phone", "find phone", "ring phone"}},
 	{StopRing, "Stop ringing", []string{"stop ringing", "stop ring"}},
-	{FocusOn, "Start focus", []string{"focus", "start focus", "focus on", "focus mode"}},
-	{FocusOff, "End focus", []string{"stop focus", "end focus", "focus off"}},
+	{DNDOn, "Turn on Do Not Disturb for an hour", []string{"do not disturb", "do not disturb on", "focus", "start focus", "focus on", "focus mode", "pause notifications"}},
+	{DNDOff, "Turn off Do Not Disturb", []string{"do not disturb off", "stop focus", "end focus", "focus off", "resume notifications"}},
 	{Sleep, "Put this PC to sleep", []string{"go to sleep", "sleep"}},
 	{MeetingOn, "Start listening to a meeting", []string{"start meeting", "start the meeting", "meeting mode on"}},
 	{MeetingOff, "Stop listening to the meeting", []string{"stop meeting", "end meeting", "meeting mode off", "stop the meeting", "end the meeting"}},

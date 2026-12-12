@@ -580,8 +580,9 @@ type NotificationBody struct {
 	Title    string `json:"title,omitempty"`
 	Text     string `json:"text,omitempty"`
 	Category string `json:"category,omitempty"`
-	// An ongoing status notification (a food or grocery order on its way, PROTOCOL 38): Live, and the app's own
-	// progress (Progress of ProgressMax) when it shows a bar. Older phones send neither.
+	// An ongoing status notification (phones before 5.1 sent a food or grocery order on its way, for the order card
+	// that is gone): Live, and the app's own progress (Progress of ProgressMax). A PC keeps it in Notifications and
+	// never pops it up, since it changes all the time.
 	Live        bool `json:"live,omitempty"`
 	Progress    int  `json:"progress,omitempty"`
 	ProgressMax int  `json:"progressMax,omitempty"`
@@ -673,6 +674,9 @@ type AlertBody struct {
 	// prep), which always pops up; older PCs send only that.
 	Kind string `json:"kind,omitempty"`
 	App  string `json:"app,omitempty"`
+	// Note: a vault note the alert opens when tapped (a checklist an AI agent made, docs/NOTES.md 8), read from
+	// DeviceID's vault (GET /api/vault/note?path=). Older phones ignore it and show a plain alert.
+	Note string `json:"note,omitempty"`
 }
 
 // AlertApp is AlertBody.Kind for an app-like notification (PROTOCOL 33).
@@ -775,7 +779,7 @@ type CallBody struct {
 	Name     string    `json:"name,omitempty"`
 	Incoming bool      `json:"incoming"`
 	Time     time.Time `json:"time"`
-	Starred  bool      `json:"starred,omitempty"` // a starred contact (PROTOCOL 25.3: let through during focus)
+	Starred  bool      `json:"starred,omitempty"` // a starred contact (PROTOCOL 25.3: rings through Do Not Disturb)
 }
 
 // Call actions.

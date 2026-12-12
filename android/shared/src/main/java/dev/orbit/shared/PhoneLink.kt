@@ -34,7 +34,7 @@ object PhoneLan {
  * link or relayed through a PC — so there is no ring, media, volume, sound mode, Do Not Disturb, flashlight or locate
  * from one phone to another. What stays between phones is sync and sending: status (battery, network), left-behind
  * presence, shared location (opt-in), clipboard, links / text / files, screenshots, and the sync messages (media,
- * Do Not Disturb, settings, timers, focus) each receiver opts into with its own Sync switches.
+ * Do Not Disturb, settings) each receiver opts into with its own Sync switches.
  */
 object PhoneScope {
     const val NO_CONTROL = "Orbit doesn't let one phone control another"
@@ -186,8 +186,7 @@ object PhoneTrust {
         Msgs.CLIPBOARD, Msgs.SHARE, Msgs.PHONE_SHOT -> PhonePerm.SHARE
         // SYNC §3: media_sync → media; dnd_sync / sync_settings → the "control" level, mapped to media as on the PCs.
         SyncMsgs.MEDIA_SYNC, SyncMsgs.DND_SYNC, SyncMsgs.SYNC_SETTINGS -> PhonePerm.MEDIA
-        // PROTOCOL 25.2/25.3: timers and focus → the "control" level (media); calendar_sync is PC-only (null).
-        Msgs.TIMER, Msgs.FOCUS -> PhonePerm.MEDIA
+        // calendar_sync is PC-only; timers and focus are gone (Msgs.RETIRED): null, refused.
         else -> null
     }
 

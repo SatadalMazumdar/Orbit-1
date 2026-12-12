@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.orbit.app.ui
 
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,6 +25,8 @@ import dev.orbit.app.R
 import dev.orbit.app.data.SettingsData
 import dev.orbit.app.rules.AccessoryEvents
 import dev.orbit.app.rules.HomeAway
+import dev.orbit.app.sync.granted
+import dev.orbit.shared.PermFeatures
 import dev.orbit.shared.Rules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -30,12 +35,22 @@ import kotlinx.coroutines.withContext
 
 // Smart triggers (PROTOCOL 26): the "Left-behind alerts" master switch and the "Home Wi-Fi" list.
 
-/** Master switch above the per-accessory left-behind toggles; the PCs' smart triggers can switch it too. */
+/**
+ * Master switch above the per-accessory left-behind toggles; the PCs' smart triggers can switch it too. Turned on here,
+ * it asks for what it's missing of Nearby devices and location (PermFeatures: location's disclosure first); background
+ * location stays its own later step, the Location rows below.
+ */
 @Composable
 fun LeftBehindMasterRow(settings: SettingsData) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val set: (Boolean) -> Unit = { on -> scope.launch { AccessoryEvents.apply(context.applicationContext, on) } }
+    val disclose = rememberDisclosureGate()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
+    val set: (Boolean) -> Unit = { on ->
+        scope.launch { AccessoryEvents.apply(context.applicationContext, on) }
+        val missing = PermFeatures.enablePermissions(PermFeatures.LEFT_BEHIND, Build.VERSION.SDK_INT).filterNot { granted(context, it) }
+        if (on && missing.isNotEmpty()) disclose.request(missing.toTypedArray()) { if (it.isNotEmpty()) launcher.launch(it) }
+    }
     SettingRow("Left-behind alerts", "Your PCs' smart triggers can switch this", { set(!settings.leftBehindAll) }, icon = R.drawable.ic_radar) {
         OrbitSwitch(settings.leftBehindAll, set)
     }

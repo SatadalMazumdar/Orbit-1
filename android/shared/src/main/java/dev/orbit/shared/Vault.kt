@@ -221,9 +221,9 @@ object Markdown {
     }
 
     private val heading = Regex("""^(#{1,6})\s+(.*?)\s*#*\s*$""")
-    private val item = Regex("""^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$""")
-    private val task = Regex("""^\[([ xX])]\s+(.*)$""")
-    private val rule = Regex("""^\s{0,3}([-*_])(\s*\1){2,}\s*$""")
+    internal val item = Regex("""^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$""")
+    internal val task = Regex("""^\[([ xX])]\s+(.*)$""")
+    internal val rule = Regex("""^\s{0,3}([-*_])(\s*\1){2,}\s*$""")
     private val tableSep = Regex("""^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$""")
 
     fun parse(content: String): List<MdBlock> {

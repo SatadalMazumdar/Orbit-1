@@ -158,10 +158,10 @@ func (s *Server) onCall(m model.Msg) {
 	}
 	logf("call: %s: %s", name, b.State) // never the number or contact (PROTOCOL 19.6)
 	defer s.callsChanged()
-	if toast && !s.focusHoldsCall(m.From, b) { // during focus only the allowed calls pop up here (PROTOCOL 25.3)
+	if toast && !s.dndHoldsCall(m.From, b) { // during Do Not Disturb only the excepted calls pop up here (PROTOCOL 25.3)
 		s.callToast(e.info)
 	} else if !toast {
-		s.focusHoldsCall(m.From, b) // a held call stays held until it ends
+		s.dndHoldsCall(m.From, b) // a held call stays held until it ends
 	}
 }
 
@@ -375,7 +375,7 @@ func (s *Server) ToastAction(args string) {
 		s.openLink(id)
 		return
 	}
-	if s.feedToast(rest) || s.linkToast(rest) || s.agentToast(rest) { // linkToast: "orbit:x:…", an agent's notification (agentlink.go)
+	if s.feedToast(rest) || s.linkToast(rest) || s.agentToast(rest) || s.checklistToast(rest) { // linkToast: "orbit:x:…", an agent's notification (agentlink.go); checklistToast: checklists.go
 		return
 	}
 	rest, ok := strings.CutPrefix(rest, "call:")

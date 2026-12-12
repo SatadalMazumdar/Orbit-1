@@ -44,12 +44,8 @@ object Notifier {
     private const val CH_PAIR = "pair_offers" // removed in 5.0 (PCs no longer offer pairing over Tailscale)
     /** "Playing on Desk PC" with controls (docs/SYNC.md: phones show other devices' media; low, no sound). */
     const val CH_OTHER_MEDIA = "other_media"
-    // --- calendar/timers/focus (PROTOCOL 25) ---
-    /** Running / paused timers with a countdown (PROTOCOL 25.2; low, no sound). */
-    const val CH_TIMERS = "timers"
-    /** "Time's up" / "Break time" / "Back to focus" (with sound; counts as an alarm so focus' DND lets it through). */
-    const val CH_TIMER_ALERTS = "timer_alerts"
-    // --- end calendar/timers/focus ---
+    /** Timers and their alerts (PROTOCOL 25.2): removed with Focus and timers. */
+    private val CH_RETIRED = listOf("timers", "timer_alerts")
     /** PROTOCOL 32: full-screen left-behind alerts (silent channel: [dev.orbit.app.find.LeftBehindAlert] beeps itself). */
     const val CH_LEFT_BEHIND = "left_behind"
     /** "Orbit is using your mic for Desk PC" and the other running PC media links (PROTOCOL 29.5; low, no sound). */
@@ -102,17 +98,8 @@ object Notifier {
         nm.deleteNotificationChannel(CH_UPDATES)
         // Orbit before 5.0 had a "Pairing requests" channel for a PC's pair offer: gone.
         nm.deleteNotificationChannel(CH_PAIR)
-        // --- calendar/timers/focus (PROTOCOL 25) ---
-        nm.createNotificationChannels(listOf(
-            ch(CH_TIMERS, "Timers", NotificationManager.IMPORTANCE_LOW, "Running timers and focus timers from your devices", silent = true)
-                .apply { setShowBadge(false) },
-            ch(CH_TIMER_ALERTS, "Timer alerts", NotificationManager.IMPORTANCE_HIGH, "Time's up, break time and back to focus").apply {
-                setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION),
-                    android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM)
-                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            },
-        ))
-        // --- end calendar/timers/focus ---
+        // Older Orbit had "Timers" and "Timer alerts" (Focus and timers): gone, with anything still showing there.
+        CH_RETIRED.forEach { nm.deleteNotificationChannel(it) }
         nm.createNotificationChannel(
             ch(CH_LEFT_BEHIND, "Left-behind alerts", NotificationManager.IMPORTANCE_HIGH,
                 "Full screen with a beep when something is left behind, on every device", silent = true)
@@ -155,6 +142,11 @@ object Notifier {
         return PendingIntent.getActivity(context, deviceId?.hashCode() ?: 0, i,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
+
+    /** Opens the app on the vault note [path] (a checklist opens as one): [MainActivity.openNoteIntent]. */
+    fun openNote(context: Context, path: String): PendingIntent =
+        PendingIntent.getActivity(context, "note:$path".hashCode(), MainActivity.openNoteIntent(context, path),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     /**
      * ACTION_VIEW of [uri]. Links and maps ([mime] null) get no URI grant flags; received files ([mime] set) grant

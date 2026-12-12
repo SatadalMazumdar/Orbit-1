@@ -67,12 +67,6 @@
       "p": "Your phone becomes its microphone, and the PC’s sound can play in your earbuds. Windows."
     },
     {
-      "id": "focus",
-      "icon": "moon",
-      "h": "Need some quiet?",
-      "p": "One switch quiets every device, except the people you allow. Timers follow you too."
-    },
-    {
       "id": "s5",
       "icon": "sparkles",
       "h": "Done for the day?",
@@ -106,8 +100,8 @@
       "label": "Keep awake"
     },
     {
-      "icon": "timer",
-      "label": "Timers & focus timer"
+      "icon": "moon",
+      "label": "Do Not Disturb"
     },
     {
       "icon": "clipboard",

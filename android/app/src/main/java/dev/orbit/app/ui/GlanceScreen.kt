@@ -174,6 +174,7 @@ fun GlanceScreen(data: HomeData, cb: HomeCallbacks, radial: RadialState, banner:
     val g = rememberGlanceState(data)
     val vault = remember { NotesVault.get(context) }
     val notes by vault.state.collectAsStateWithLifecycle()
+    val checklists by vault.checklists.collectAsStateWithLifecycle()
     // Notes already on this phone only: Home never fetches them.
     LaunchedEffect(Unit) { if (vault.used) runCatching { vault.load() } }
     val list = memory.list
@@ -207,7 +208,7 @@ fun GlanceScreen(data: HomeData, cb: HomeCallbacks, radial: RadialState, banner:
         else if (!dev.orbit.shared.Meetings.offered(on, notesOn, dev.orbit.shared.Meetings.any(notes.entries), dev.orbit.shared.Meetings.records(data.state.devices))) null
         else MeetingsHome(dev.orbit.shared.Meetings.list(notes.entries, emptyMap(), System.currentTimeMillis()).firstOrNull()?.title)
     }
-    val home = HomeParts(g, data, cb, tiles, notes, layout, meetings)
+    val home = HomeParts(g, data, cb, tiles, notes, layout, meetings, checklists.gone)
     val shown = home.shown()
     val rows = HomeLayout.rows(shown, skin.board)
     val scrollTo: (String) -> Unit = { key -> scope.launch { list.scrollToKey(key, reduced) } }
@@ -269,6 +270,8 @@ private class MeetingsHome(val last: String?)
 private class HomeParts(
     val g: GlanceState, val data: HomeData, val cb: HomeCallbacks, val tiles: TileCallbacks, val notes: NotesVault.State, val layout: HomeLayout,
     val meetings: MeetingsHome? = null,
+    /** Expired checklists (docs/NOTES.md, Checklists): never shown. */
+    val gone: Set<String> = emptySet(),
 ) {
     val state = data.state
     /** The cards and rings: every device but this phone, accessories last. */
@@ -340,7 +343,7 @@ private class HomeParts(
             HomeBlock.Notes -> HomeSection("Notes", action = "Open", onAction = cb.notes) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     meetings?.let { MeetingsPanel(it.last, cb.meetings) }
-                    NotesPanel(recentNotes(notes), cb.note, cb.notes)
+                    NotesPanel(recentNotes(notes, gone = gone), cb.note, cb.notes)
                 }
             }
         }
@@ -359,7 +362,7 @@ private class HomeParts(
                         R.drawable.ic_sparkles, "Agents", agentsLine(g.inbox, g.unread), g.unread.takeIf { it > 0 }?.toString(),
                         if (g.unread > 0) c.live else c.muted, cb.agents, m,
                     ) else {
-                        val recent = recentNotes(notes, 1).firstOrNull()
+                        val recent = recentNotes(notes, 1, gone).firstOrNull()
                         HalfTile(R.drawable.ic_notes, "Notes", recent?.let { "Last: ${it.label}" } ?: "Your notes, on every device", null, c.muted, cb.notes, m)
                     }
                 }

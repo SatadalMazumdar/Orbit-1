@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"orbit/internal/config"
-	"orbit/internal/model"
 	"orbit/internal/platform"
 )
 
@@ -34,8 +33,6 @@ type islandPut struct {
 	InShare        *bool           `json:"inShare"`        // both islands show in screen shares and recordings
 	Meetings       *bool           `json:"meetings"`       // PROTOCOL 25.1
 	MeetingLead    *int            `json:"meetingLead"`    // PROTOCOL 25.1: 1–15 minutes
-	Deliveries     *bool           `json:"deliveries"`     // PROTOCOL 38
-	DeliveryStyle  *string         `json:"deliveryStyle"`  // PROTOCOL 38: bar | steps | wide
 	TimerPill      *bool           `json:"timerPill"`      // the timer pill (docs/SYNC.md 2d)
 	Layout         *string         `json:"layout"`         // the Windows island's look before 5.0 (config.Layouts)
 	Design         *string         `json:"design"`         // one of 5.0's first twenty looks (config.Designs, docs/SYNC.md 2f)
@@ -142,9 +139,6 @@ func (p *islandPut) check() string {
 	if p.MeetingLead != nil && (*p.MeetingLead < 1 || *p.MeetingLead > config.MaxMeetingLead) {
 		return "island.meetingLead must be 1..15 minutes"
 	}
-	if p.DeliveryStyle != nil && !config.ValidDeliveryStyle(*p.DeliveryStyle) {
-		return "island.deliveryStyle must be bar, steps or wide"
-	}
 	return ""
 }
 
@@ -240,13 +234,6 @@ func (p *islandPut) apply(c *config.Island) {
 	if p.MeetingLead != nil {
 		c.MeetingLead = *p.MeetingLead
 	}
-	if p.Deliveries != nil {
-		on := *p.Deliveries
-		c.Deliveries = &on
-	}
-	if p.DeliveryStyle != nil {
-		c.DeliveryStyle = *p.DeliveryStyle
-	}
 	switch {
 	case p.clearSnooze:
 		c.SnoozeUntil = nil
@@ -262,36 +249,36 @@ func (p *islandPut) apply(c *config.Island) {
 	}
 }
 
-// focusPut is "focus" in PUT /api/config (PROTOCOL 25.3): "Allowed during focus". Absent members stay as they are.
-type focusPut struct {
+// dndPut is "dnd" in PUT /api/config (PROTOCOL 25.3): Do Not Disturb's exceptions. Absent members stay as they are.
+type dndPut struct {
 	AllowApps     *[]string `json:"allowApps"`
 	Calls         *string   `json:"calls"`
 	RepeatCallers *bool     `json:"repeatCallers"`
 }
 
 // check validates; it returns the 400 message ("" = fine).
-func (p *focusPut) check() string {
+func (p *dndPut) check() string {
 	if p == nil {
 		return ""
 	}
-	if p.Calls != nil && !slices.Contains([]string{model.FocusCallsAll, model.FocusCallsStarred, model.FocusCallsNone}, *p.Calls) {
-		return `focus.calls must be "all", "starred" or "none"`
+	if p.Calls != nil && !slices.Contains([]string{config.CallsAll, config.CallsStarred, config.CallsNone}, *p.Calls) {
+		return `dnd.calls must be "all", "starred" or "none"`
 	}
 	if p.AllowApps != nil {
 		apps := *p.AllowApps
-		if len(apps) > config.MaxFocusApps {
-			return "focus.allowApps: at most 64 apps"
+		if len(apps) > config.MaxDNDApps {
+			return "dnd.allowApps: at most 64 apps"
 		}
 		for i, a := range apps {
-			if apps[i] = strings.TrimSpace(a); !config.ValidFocusApp(apps[i]) {
-				return "focus.allowApps: invalid app package"
+			if apps[i] = strings.TrimSpace(a); !config.ValidDNDApp(apps[i]) {
+				return "dnd.allowApps: invalid app package"
 			}
 		}
 	}
 	return ""
 }
 
-func (p *focusPut) apply(c *config.FocusPrefs) {
+func (p *dndPut) apply(c *config.DNDExceptions) {
 	if p == nil {
 		return
 	}

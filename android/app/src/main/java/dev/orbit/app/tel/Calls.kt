@@ -107,7 +107,7 @@ class CallWatcher(private val context: Context, private val scope: CoroutineScop
         val name = Tel.contactName(context, s.number)
         LiveEvents.ownCall.value = if (s.state == Msgs.CALL_IDLE) null
         else LiveEvents.OwnCall(s.state, name ?: s.number, s.incoming)
-        // PROTOCOL 25.3: `starred` lets a starred caller through on PCs in focus (omitted when not starred).
+        // `starred` lets a starred caller through a PC's Do Not Disturb (omitted when not starred).
         val body = CallBody(s.callId, s.state, s.number, name, s.incoming, Times.now(), Tel.isStarred(context, s.number).takeIf { it })
         val repo = OrbitRepository.get(context)
         repo.reportOwnCall(body)

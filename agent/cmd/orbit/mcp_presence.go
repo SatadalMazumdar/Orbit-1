@@ -32,11 +32,13 @@ var mcpPresenceTools = []map[string]any{
 		"says there's no benchmark and the user is at the PC.",
 		"inputSchema": schema(map[string]any{})},
 	{"name": "reach_me", "description": "Reach the user the right way, through Orbit: if they're at this computer, a question shows " +
-		"as an urgent island card and notification here (and on their devices), no window; a message goes to the island plus a notification; if they're away from the " +
-		"PC, their phone rings (call_me) with the question or message. Use it instead of only writing in the terminal whenever you " +
+		"as an urgent island card and notification here (and on their devices), no window; a message goes to the island plus a notification. If they're away from the " +
+		"PC, their phone rings: a question as a call (like call_me), a message alone as news, a normal call that Silent keeps quiet, " +
+		"at most one every 30 minutes (more news arrives as a notification). Use it instead of only writing in the terminal whenever you " +
 		"need the user's input, a decision or approval, or to tell them a substantial task finished or failed. With a question it " +
-		"waits for the answer like ask. In the user's quiet hours, during a pause, in gaming mode or when they muted you, Orbit only keeps " +
-		"the message and the answer says so: don't try another tool to get through.",
+		"waits for the answer like ask. Orbit limits calls; when nothing rings it still delivers the message or question as a " +
+		"notification and the answer says when a call is possible again: that's not an error, wait with get_answer. In the user's " +
+		"quiet hours, during a pause, in gaming mode or when they muted you, Orbit only keeps the message and the answer says so: don't try another tool to get through.",
 		"inputSchema": schema(map[string]any{
 			"message":  str("What happened or what you need, one or two short sentences. Required without question. When the user is away it becomes the call's title, so lead with the point."),
 			"question": str("A question that needs an answer (optional): one short line under 80 characters, shown in bold. With it, reach_me waits for the answer."),
@@ -144,10 +146,14 @@ func (s *mcpServer) reachMe(ctx context.Context, raw json.RawMessage) (string, e
 		if quiet {
 			return res, nil
 		}
+		if strings.HasPrefix(res, dndHere) {
+			return fmt.Sprintf("User is at the PC (%s): shown on the island. %s", why, res), nil
+		}
 		return fmt.Sprintf("User is at the PC (%s): shown on the island and notified. %s", why, res), nil
 	}
 	q, opts := a.Question, a.Options
-	if q == "" { // news while away: the call carries it, one tap to acknowledge
+	news := q == ""
+	if news { // news while away: a normal call carries it, one tap to acknowledge (Orbit's news lane)
 		q, opts = clip(a.Message, 300), []string{"OK"}
 	}
 	reason := a.Reason
@@ -158,8 +164,7 @@ func (s *mcpServer) reachMe(ctx context.Context, raw json.RawMessage) (string, e
 	if a.Question != "" {
 		details = joinNonEmpty(a.Message, a.Details)
 	}
-	body, _ := json.Marshal(map[string]any{"question": q, "details": details, "options": opts, "reason": reason})
-	ans, called, err := s.callMe(ctx, body)
+	ans, called, err := s.call(ctx, callArgs{Question: q, Details: details, Options: opts, Reason: reason}, news)
 	if err != nil {
 		return "", err
 	}

@@ -5,6 +5,7 @@
 // feature is on that feature's page: "feature pages" below).
 
 import { FEATURE_UI, featureIds, featuresHere } from './features';
+import { partWords, partsOf, shownHere, shownOf } from './featuregroups';
 
 export interface SettingsHost { mac: boolean; Here: string; login: string; hello: string; osName?: string; os?: string }
 
@@ -15,56 +16,70 @@ export interface SettingsCat { id: string; label: string; icon: string; group: s
 // while the feature is off the row is hidden and search says it's turned off in Features.
 export interface SettingsItem { cat: string; label: string; anchor?: string; words?: string; feat?: string }
 
-// The sidebar's groups in order, by what people come to do; '' and 'end' have no heading (About sits apart at the end).
+// The sidebar's groups in order: Features, the devices, this computer ("pc": its label is the host's "This PC" /
+// "This Mac"), then "More" for a section that still has rows of its own on some computer (the sections whose rows
+// all moved to feature pages aren't listed, sectionGone), and About apart at the end. '' and 'end' have no heading.
 export const GROUPS: { id: string; label: string }[] = [
-  { id: '', label: '' }, { id: 'privacy', label: 'Privacy & security' }, { id: 'devices', label: 'Devices' },
-  { id: 'alerts', label: 'Notifications & calls' }, { id: 'features', label: 'Tools' }, { id: 'advanced', label: 'More' }, { id: 'end', label: '' },
+  { id: '', label: '' }, { id: 'devices', label: 'Devices' }, { id: 'pc', label: 'This PC' }, { id: 'more', label: 'More' }, { id: 'end', label: '' },
 ];
 
-// Ids are deep links too ("settings:modules"), so an old id keeps its meaning when the label changes.
+// Ids are deep links too ("settings:modules"), so an old id keeps its meaning when the label or group changes.
 export const CATS: SettingsCat[] = [
-  { id: 'features', label: 'Features', icon: 'toggle', group: '', words: 'features turn on off enable disable switch use what orbit can do' }, // lib/features.ts
-  { id: 'general', label: 'General', icon: 'settings', group: '', words: 'this pc this mac computer' },
-  { id: 'look', label: 'Appearance', icon: 'sun', group: '', words: 'look theme colour color' },
-  { id: 'privacy', label: 'Privacy mode & pause', icon: 'hide', group: 'privacy', words: 'private screen share sharing presenting meeting pause break' },
-  { id: 'lock', label: 'Lock Orbit', icon: 'lock', group: 'privacy', words: 'security app lock' },
-  { id: 'perms', label: 'Permissions', icon: 'shield', group: 'privacy', words: 'privacy access allow' },
+  { id: 'features', label: 'Features', icon: 'toggle', group: '', words: 'features turn on off enable disable switch use what orbit can do add' }, // lib/features.ts
+  { id: 'general', label: 'General', icon: 'settings', group: 'pc', words: 'this pc this mac computer' },
+  { id: 'look', label: 'Appearance', icon: 'sun', group: 'pc', words: 'look theme colour color' },
+  { id: 'privacy', label: 'Privacy mode & pause', icon: 'hide', group: 'pc', words: 'private screen share sharing presenting meeting pause break' },
+  { id: 'lock', label: 'Lock Orbit', icon: 'lock', group: 'pc', words: 'security app lock' },
+  { id: 'perms', label: 'Permissions', icon: 'shield', group: 'pc', words: 'privacy access allow' },
   { id: 'pair', label: 'Add a phone or PC', icon: 'qr', group: 'devices', words: 'add a phone pair device new pc computer code qr' },
   { id: 'paired', label: 'Paired devices', icon: 'link', group: 'devices', words: 'trust unpair' },
-  { id: 'screen', label: 'Screen sharing', icon: 'monitor', group: 'devices', words: 'screen view control remote desktop phone' },
-  { id: 'modules', label: 'Calls & notifications', icon: 'bell', group: 'alerts', words: 'modules features phone' },
-  { id: 'focus', label: 'Focus', icon: 'moon', group: 'alerts', words: 'do not disturb dnd quiet' },
-  { id: 'island', label: 'Island', icon: 'app_window', group: 'features', words: 'media island notch' },
-  { id: 'sync', label: 'Sync & automation', icon: 'swap', group: 'features', words: 'rules triggers' },
-  { id: 'leave', label: 'Leaving', icon: 'map_pin', group: 'features', words: 'leave leaving trip travel checklist battery charge going out calendar' },
-  { id: 'clips', label: 'Clipboard & screenshots', icon: 'clipboard', group: 'features', words: 'copy paste' },
-  { id: 'notes', label: 'Notes', icon: 'note', group: 'features', words: 'vault obsidian markdown files databases' },
-  { id: 'ai', label: 'AI agents', icon: 'sparkles', group: 'features', words: 'mcp claude codex ai' },
-  { id: 'conn', label: 'Connections', icon: 'wifi', group: 'advanced', words: 'network' },
-  { id: 'integrations', label: 'Integrations', icon: 'puzzle', group: 'advanced', words: 'developer voice speech microphone' },
-  { id: 'extensions', label: 'Extensions', icon: 'puzzle', group: 'advanced', words: 'apps plugins add-ons scripts connect token island developer' }, // docs/EXTENSIONS.md
-  { id: 'labs', label: 'Labs', icon: 'sparkles', group: 'advanced', words: 'experimental' },
+  { id: 'screen', label: 'Screen sharing', icon: 'monitor', group: 'more', words: 'screen view control remote desktop phone' },
+  { id: 'modules', label: 'Calls & notifications', icon: 'bell', group: 'more', words: 'modules features phone' },
+  { id: 'island', label: 'Island', icon: 'app_window', group: 'more', words: 'media island notch' },
+  { id: 'sync', label: 'Sync & automation', icon: 'swap', group: 'more', words: 'rules triggers' },
+  { id: 'clips', label: 'Clipboard & screenshots', icon: 'clipboard', group: 'more', words: 'copy paste' },
+  { id: 'notes', label: 'Notes', icon: 'note', group: 'more', words: 'vault obsidian markdown files databases' },
+  { id: 'ai', label: 'AI agents', icon: 'sparkles', group: 'more', words: 'mcp claude codex ai' },
+  { id: 'conn', label: 'Connections', icon: 'wifi', group: 'devices', words: 'network' },
+  { id: 'integrations', label: 'Integrations', icon: 'puzzle', group: 'more', words: 'developer voice speech microphone' },
+  { id: 'labs', label: 'Labs', icon: 'sparkles', group: 'more', words: 'experimental' },
   { id: 'about', label: 'About', icon: 'help', group: 'end', words: 'version' },
 ];
 
-export const DEFAULT_CAT = 'general';
+// Settings opens on Features unless a deep link names another page.
+export const DEFAULT_CAT = 'features';
+
+// groupLabel: a sidebar group's heading on this computer ("This Mac" on a Mac).
+export const groupLabel = (id: string, h: { Here: string }) => (id === 'pc' ? h.Here : GROUPS.find((g) => g.id === id)?.label || '');
 
 // Settings a Mac doesn't have (each section hides these rows on a Mac too), so search skips them there.
 export const WIN_ONLY = new Set(['n-gaming-auto', 'i-status', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
   'voice-claude-wsldir', 'voice-record-shots', 'voice-dictate', 'voice-dictate-hold', 'voice-dictate-toggle', 'voice-dictate-speech',
-  'voice-dictate-language', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-words', 'feature-dictation']);
+  'voice-dictate-language', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-words']);
 
 export function settingsItems(h: SettingsHost): SettingsItem[] {
   const all = allItems(h);
   return h.mac ? all.filter((i) => !i.anchor || !WIN_ONLY.has(i.anchor)) : all;
 }
 
+// partSwitches: on the page of a feature with several parts here, the switch row of each part whose switch isn't one
+// of its settings' rows already (FEATURE_UI.master): Settings.svelte draws it ("s-part-<id>") above the part's rows.
+// Its index item names the part (feat), so search finds a part by its own name ("shared mouse", "phone screen").
+export function partSwitches(os: string): { id: string; name: string; line: string }[] {
+  return shownHere(os).filter((f) => f.parts.length > 1).flatMap((f) => f.parts.filter((p) => !FEATURE_UI[p]?.master).map((p) => ({ id: p, ...partWords(p, os) })));
+}
+
 function allItems(h: SettingsHost): SettingsItem[] {
   const os = h.osName || (h.mac ? 'macOS' : 'Windows');
+  const sys = h.os || (h.mac ? 'darwin' : 'windows');
+  const names = new Map(featuresHere(sys).map((f) => [f.id, f.name]));
   return [
     { cat: 'features', label: 'Turn features on or off', words: 'features enable disable switch' },
-    // each feature's row on the page (FeaturesSettings.svelte, id "s-feature-<id>"): never hidden, it's how a feature comes back
-    ...featuresHere(h.os || (h.mac ? 'darwin' : 'windows')).map((f) => ({ cat: 'features', label: f.name, anchor: `feature-${f.id}`, words: 'turn on off feature' })),
+    // each shown feature's row on the page (FeaturesSettings.svelte, id "s-feature-<id>"): never hidden, it's how a
+    // feature comes back. Its parts' names are its words: "clipboard history" and "dictation" find Clipboard and Voice.
+    ...shownHere(sys).map((f) => ({ cat: 'features', label: f.name, anchor: `feature-${f.id}`,
+      words: `turn on off feature ${f.parts.map((p) => names.get(p) || '').join(' ')}` })),
+    ...partSwitches(sys).map((p) => ({ cat: 'features', label: p.name, anchor: `part-${p.id}`, words: `turn on off ${names.get(p.id) || ''}`, feat: p.id })),
     { cat: 'general', label: 'Name', anchor: 'name', words: 'rename' },
     { cat: 'general', label: 'Type', anchor: 'type', words: 'pc laptop kind' },
     { cat: 'general', label: h.login, anchor: 'login', words: 'autostart startup boot login' },
@@ -106,10 +121,12 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'modules', label: 'Notifications from other devices', anchor: 'popups-inorbit', words: 'in orbit only popup toast banner island hide keep inside phone', feat: 'notifications' },
     { cat: 'modules', label: `Pop up in ${os}`, anchor: 'popups', words: 'popup toast banner important', feat: 'notifications' },
     { cat: 'modules', label: 'Apps allowed to pop up', anchor: 'popups-apps', words: 'allow allowlist approved always popup toast', feat: 'notifications' },
-    { cat: 'modules', label: 'Quiet hours for phone notifications', anchor: 'popups-quiet', words: 'do not disturb dnd night sleep schedule silence popup toast', feat: 'notifications' },
-    { cat: 'modules', label: 'Pause phone notifications', anchor: 'popups-pause', words: 'snooze quiet mute silence hour tomorrow popup toast', feat: 'notifications' },
-    { cat: 'focus', label: 'Calls during focus', anchor: 'f-calls', words: 'starred contacts repeat callers', feat: 'focus' },
-    { cat: 'focus', label: 'Apps allowed during focus', anchor: 'f-apps', words: 'allow quiet', feat: 'focus' },
+    { cat: 'modules', label: 'Do Not Disturb', anchor: 'dnd', words: 'dnd quiet focus silence mute', feat: 'notifications' },
+    { cat: 'modules', label: 'Quiet hours', anchor: 'popups-quiet', words: 'do not disturb dnd night sleep schedule silence popup toast', feat: 'notifications' },
+    { cat: 'modules', label: 'Pause notifications', anchor: 'popups-pause', words: 'do not disturb dnd focus snooze quiet mute silence hour tomorrow popup toast', feat: 'notifications' },
+    { cat: 'modules', label: 'When your phone is on Do Not Disturb', anchor: 'dnd-phone', words: 'dnd sync follow quiet', feat: 'notifications' },
+    { cat: 'modules', label: 'Calls that get through Do Not Disturb', anchor: 'dnd-calls', words: 'dnd focus starred contacts repeat callers exceptions', feat: 'notifications' },
+    { cat: 'modules', label: 'Apps that get through Do Not Disturb', anchor: 'dnd-apps', words: 'dnd focus allow exceptions quiet', feat: 'notifications' },
     { cat: 'island', label: 'Show the island', anchor: 'i-media', words: 'media island now playing music song off', feat: 'island' },
     { cat: 'island', label: 'Hide after', anchor: 'i-hide', words: 'tuck timeout', feat: 'island' },
     { cat: 'island', label: 'Snooze', anchor: 'i-snooze', words: 'pause hide', feat: 'island' },
@@ -124,16 +141,11 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'island', label: 'Island colour', anchor: 'i-colour', words: 'accent color background see-through glass outline ring glow corners round soft square', feat: 'island' },
     { cat: 'island', label: 'Position', anchor: 'i-place', words: 'placement edge top notch centre center drag reset', feat: 'island' },
     { cat: 'island', label: 'Call island', anchor: 'i-calls', words: 'calls fold', feat: 'island' },
-    { cat: 'island', label: 'Order tracking', anchor: 'i-orders', words: 'delivery food grocery parcel zomato swiggy blinkit zepto amazon', feat: 'island' },
-    { cat: 'island', label: 'Timer pill', anchor: 'i-timer', words: 'pomodoro countdown', feat: 'island' },
     { cat: 'island', label: 'Meeting reminders', anchor: 'i-meet', words: 'calendar meeting join', feat: 'calendar' },
     { cat: 'island', label: 'Wake me before meetings', anchor: 'i-wake', words: 'calendar meeting call ready idle work', feat: 'calendar' },
     { cat: 'sync', label: 'Sync media across devices', anchor: 'y-media', words: 'pause play music', feat: 'sync' },
     { cat: 'sync', label: 'Sync Do Not Disturb', anchor: 'y-dnd', words: 'dnd quiet', feat: 'sync' },
-    { cat: 'sync', label: 'Smart triggers', anchor: 'triggers', words: 'rules automation automate bedtime leave home battery', feat: 'automation' },
-    { cat: 'leave', label: 'Try leaving now', anchor: 'leave-try', words: 'test start', feat: 'leave' },
-    { cat: 'leave', label: 'Leaving checklist', anchor: 'leave-list', words: 'charge battery items list', feat: 'leave' },
-    { cat: 'leave', label: 'Plan from calendar events', anchor: 'leave-cal', words: 'calendar words early', feat: 'leave' },
+    { cat: 'sync', label: 'Your triggers', anchor: 'triggers', words: 'smart triggers rules automation automate bedtime leave home battery', feat: 'automation' },
     { cat: 'clips', label: 'Clipboard history', anchor: 'clip-history', words: 'clips copy paste', feat: 'clip-history' },
     { cat: 'clips', label: 'Copied images', anchor: 'clip-images', words: 'image picture screenshot', feat: 'clipboard' },
     { cat: 'clips', label: 'Show codes on the island', anchor: 'clip-codes', words: 'otp one-time code sms 2fa', feat: 'notifications' },
@@ -142,12 +154,15 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'notes', label: 'Vault folder', anchor: 'n-dir', words: 'notes folder location obsidian documents', feat: 'notes' },
     { cat: 'notes', label: 'Google Drive', anchor: 'n-drive', words: 'notes drive backup cloud', feat: 'notes' },
     { cat: 'notes', label: 'Sync notes with my PCs', anchor: 'n-sync', words: 'notes vault sync files share', feat: 'notes' },
+    { cat: 'notes', label: 'Keep checklists for', anchor: 'n-checklists', words: 'checklist checklists steps keep days remove delete expire short term ai agent', feat: 'notes' },
     { cat: 'ai', label: 'Connect an agent', anchor: 'n-ai', words: 'mcp claude codex agents notes databases setup', feat: 'agents' },
     { cat: 'ai', label: 'Orbit MCP connection', anchor: 'n-link', words: 'mcp agents allow revoke token connect claude codex', feat: 'agents' },
     { cat: 'ai', label: 'Agents on other machines', anchor: 'n-remote', words: 'remote server vm cloud laptop raspberry pi ssh tailscale agent-pair mcp claude codex agents', feat: 'agents' },
+    { cat: 'ai', label: 'Let AI agents read phone notifications', anchor: 'n-read-notifs', words: 'phone notifications read whatsapp messages missed codes numbers privacy mcp claude codex agents', feat: 'agents' },
     { cat: 'ai', label: 'At my PC or away', anchor: 'n-presence', words: 'presence desk benchmark wifi bluetooth idle here', feat: 'agents' },
     { cat: 'ai', label: 'Questions from AI agents', anchor: 'n-questions', words: 'ask questions agents mcp claude codex forge', feat: 'agents' },
     { cat: 'ai', label: 'Agents can call me', anchor: 'n-calls', words: 'call ring phone agents', feat: 'agents' },
+    { cat: 'ai', label: 'How often agents may call', anchor: 'n-pace', words: 'pace often rarely normal limit budget calls per hour day ring phone agents', feat: 'agents' },
     { cat: 'ai', label: 'Ring through Silent', anchor: 'n-priority', words: 'priority break through silent do not disturb dnd', feat: 'agents' },
     { cat: 'ai', label: 'Alarm mode', anchor: 'n-bypass', words: 'alarm bypass repeat', feat: 'agents' },
     { cat: 'ai', label: 'Open alerts and calls over everything', anchor: 'n-fullpage', words: 'full page alert call window interrupt agents mcp', feat: 'agents' },
@@ -157,13 +172,13 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'ai', label: 'Gaming mode', anchor: 'n-gaming', words: 'game gaming play steam full screen silent quiet agents calls mcp meetings voice memory ram', feat: 'agents' },
     { cat: 'ai', label: 'Gaming mode during full-screen games', anchor: 'n-gaming-auto', words: 'game gaming automatic full screen agents', feat: 'agents' },
     { cat: 'ai', label: 'Muted agents', anchor: 'n-muted', words: 'mute silence block quiet agents mcp claude codex', feat: 'agents' },
+    { cat: 'ai', label: 'Usage', anchor: 'n-usage', words: 'usage spend spent cost price money dollars tokens claude calls wait counted', feat: 'agents' },
     { cat: 'conn', label: 'Home network', anchor: 'c-lan', words: 'lan wifi local trusted home networks rename label remove forget several' },
     { cat: 'conn', label: 'Away from home', anchor: 'c-ts', words: 'tailscale vpn tailnet anywhere remote outside' },
     { cat: 'conn', label: 'Bluetooth', anchor: 'c-bt', words: 'bluetooth rfcomm nearby offline' },
     { cat: 'conn', label: 'Full access on the home network', anchor: 'c-full', words: 'lan wifi trusted permissions everything' },
     { cat: 'conn', label: 'Is this your home network?', anchor: 'c-trust', words: 'lan wifi trusted home trust this network' },
     { cat: 'conn', label: 'Tell me when a device leaves home', anchor: 'c-left', words: 'left behind wifi away notice', feat: 'alerts' },
-    { cat: 'extensions', label: 'Add an extension manually', anchor: 'extensions', words: 'apps plugins add-ons manifest token paste connect', feat: 'extensions' },
     { cat: 'integrations', label: 'Voice commands', anchor: 'voice', words: 'voice speech orbit say talk microphone mic wake word hey assistant offline', feat: 'voice' },
     { cat: 'integrations', label: 'Microphone for voice commands', anchor: 'voice-mic', words: 'mic microphone headset earbuds voice', feat: 'voice' },
     { cat: 'integrations', label: 'Teach Orbit your voice', anchor: 'voice-train', words: 'train learn voice pronunciation accent', feat: 'voice' },
@@ -259,22 +274,45 @@ export function catOf(anchor: string, items: SettingsItem[] = []): string {
 }
 
 // ---- feature pages (Settings → Features → a feature) ----
-// Every setting whose index item names a feature (feat) lives on that feature's own page, and nowhere else; the rest
-// stay in their sections. A section left with nothing isn't listed, and its id still opens where its rows went.
-// Pages are ids too: a section's id, or "feature:<id>" for a feature's page. A feature this computer doesn't have
-// (featuresHere: Linux has no island, voice…) has no page here, so its rows stay where they were.
+// Every setting whose index item names a feature (feat, one of the agent's switches: a part) lives on the page of the
+// feature shown for it (lib/featuregroups.ts shownOf: Clipboard history's rows are on Clipboard's page), and nowhere
+// else; the rest stay in their sections. A section left with nothing isn't listed, and its id still opens where its
+// rows went. Pages are ids too: a section's id, or "feature:<id>" for a shown feature's page; an old part's page id
+// opens its feature's page at that part. A part this computer doesn't have (featuresHere: Linux has no island,
+// voice…) has no page here, so its rows stay where they were.
 
 export const FEATURE_PAGE = 'feature:';
 export const featurePage = (id: string) => `${FEATURE_PAGE}${id}`;
-// pageFeature: the feature a page id is the page of ('' for a section).
+// pageFeature: the (shown) feature a page id is the page of ('' for a section).
 export const pageFeature = (page: string) => (page.startsWith(FEATURE_PAGE) ? page.slice(FEATURE_PAGE.length) : '');
-// hereOf: the features this computer has (lib/features.ts), for the host the index was made for.
+// hereOf: the parts this computer has (lib/features.ts), for the host the index was made for.
 export const hereOf = (h: SettingsHost) => featureIds(h.os || (h.mac ? 'darwin' : 'windows'));
+// pagePartsHere: the parts of a feature's page this computer has, in the shown feature's order.
+export const pagePartsHere = (feat: string, here: Set<string>) => partsOf(shownOf(feat)).filter((p) => here.has(p));
+// shownIn: a shown feature (or a part) has a page here.
+export const shownIn = (feat: string, here: Set<string>) => pagePartsHere(feat, here).length > 0;
+// partAnchor: where a part is on its feature's page: its switch row there (its master row, or "part-<id>"), or the
+// page's top when it is the page's only part here.
+export function partAnchor(part: string, here: Set<string>): string {
+  return pagePartsHere(part, here).length > 1 ? FEATURE_UI[part]?.master || `part-${part}` : '';
+}
+// switchAnchors: on a page of several parts, each part's own switch row ("part-<id>", Settings.svelte partSwitch). A
+// part with a master row shows that row while it's on, and this one only while it's off: the master row's switch is
+// a setting of the part (on its own page it's the top switch only while the feature is on), so while the part is off
+// it hides with the part's other rows.
+export const switchAnchors = (feat: string, here: Set<string>) => {
+  const ps = pagePartsHere(feat, here);
+  return ps.length > 1 ? ps.map((p) => `part-${p}`) : [];
+};
 
 // homeOf: the page a setting is on.
-export const homeOf = (i: SettingsItem, here: Set<string>) => (i.feat && here.has(i.feat) ? featurePage(i.feat) : i.cat);
-// featureAnchors: the anchors on a feature's page. movedAnchors: the anchors that left their section for a page.
-export const featureAnchors = (items: SettingsItem[], feat: string) => new Set(items.filter((i) => i.anchor && i.feat === feat).map((i) => i.anchor!));
+export const homeOf = (i: SettingsItem, here: Set<string>) => (i.feat && here.has(i.feat) ? featurePage(shownOf(i.feat)) : i.cat);
+// featureAnchors: the anchors on a feature's page (its parts' rows). movedAnchors: the anchors that left their
+// section for a page.
+export const featureAnchors = (items: SettingsItem[], feat: string) => {
+  const ps = partsOf(shownOf(feat));
+  return new Set(items.filter((i) => i.anchor && i.feat && ps.includes(i.feat)).map((i) => i.anchor!));
+};
 export const movedAnchors = (items: SettingsItem[], here: Set<string>) =>
   new Set(items.filter((i) => i.anchor && i.feat && here.has(i.feat)).map((i) => i.anchor!));
 // sectionGone: every setting of the section moved to a feature page, so it isn't listed (Features never goes).
@@ -282,36 +320,76 @@ export function sectionGone(cat: string, items: SettingsItem[], here: Set<string
   const its = items.filter((i) => i.cat === cat);
   return cat !== 'features' && its.length > 0 && its.every((i) => homeOf(i, here) !== cat);
 }
-// heirs: the feature pages a section's settings went to, in index order.
+// heirs: the feature pages a section's settings went to (shown features' ids), in index order.
 export const heirs = (cat: string, items: SettingsItem[], here: Set<string>) =>
-  [...new Set(items.filter((i) => i.cat === cat && i.feat && here.has(i.feat)).map((i) => i.feat!))];
+  [...new Set(items.filter((i) => i.cat === cat && i.feat && here.has(i.feat)).map((i) => shownOf(i.feat!)))];
 // sectionPage: where an old section id opens. A section that keeps rows opens itself. One that's gone opens the
-// feature page that took its rows: the feature of the same name ("island", "focus", "extensions"…) when there is
-// one, else the only one; when its rows went to several features, the Features list.
+// feature page that took its rows: the feature the section is named after ("island", "sync" → Media…)
+// when it is one of them, else the only one; when its rows went to several features, the Features list.
 export function sectionPage(cat: string, items: SettingsItem[], here: Set<string>): string {
   if (!sectionGone(cat, items, here)) return cat;
-  const hs = heirs(cat, items, here);
-  return hs.includes(cat) ? featurePage(cat) : hs.length === 1 ? featurePage(hs[0]) : 'features';
+  const hs = heirs(cat, items, here), own = shownOf(cat);
+  return hs.includes(own) ? featurePage(own) : hs.length === 1 ? featurePage(hs[0]) : 'features';
 }
 
 // Aliases that live on a feature's page: "dev" is the Developer heading above the downloads watcher. On its page that
 // row is the page's own switch (FEATURE_UI.master), so the alias lands there.
 export const ANCHOR_FEAT: Record<string, string> = { dev: 'downloads' };
 
+// RENAMED: links to Focus (removed in 5.1) open its exceptions, now Do Not Disturb's on the Notifications page.
+const RENAMED: Record<string, string> = { focus: 'dnd', 'f-calls': 'dnd-calls', 'f-apps': 'dnd-apps' };
+
 // placeOf: where a deep link (ui.sheetArg, "settings:<x>") opens: { page, anchor } (anchor '' = the page's top).
-// It may name a page, an old section, a row's anchor or an alias; page '' when it names nothing.
+// It may name a page (a shown feature's, or an old part's: "feature:clip-history"), an old section, a row's anchor,
+// a Features row of an old part ("feature-dictation") or an alias; page '' when it names nothing.
 export function placeOf(to: string, items: SettingsItem[], here: Set<string>): { page: string; anchor: string } {
   const none = { page: '', anchor: '' };
   if (!to) return none;
-  const f = pageFeature(to);
-  if (f) return { page: here.has(f) ? to : 'features', anchor: here.has(f) ? '' : `feature-${f}` };
+  to = RENAMED[to] || to;
+  const part = pageFeature(to) || (to.startsWith('feature-') && !items.some((i) => i.anchor === to) ? to.slice(8) : '');
+  if (part) {
+    if (!shownIn(part, here)) return { page: 'features', anchor: `feature-${shownOf(part)}` };
+    const own = shownOf(part);
+    return { page: featurePage(own), anchor: part === own ? '' : partAnchor(part, here) };
+  }
   if (CATS.some((c) => c.id === to)) return { page: sectionPage(to, items, here), anchor: '' };
   const it = items.find((i) => i.anchor === to);
   if (it) return { page: homeOf(it, here), anchor: to };
-  if (ANCHOR_FEAT[to] && here.has(ANCHOR_FEAT[to])) return { page: featurePage(ANCHOR_FEAT[to]), anchor: FEATURE_UI[ANCHOR_FEAT[to]]?.master || to };
+  if (ANCHOR_FEAT[to] && here.has(ANCHOR_FEAT[to])) {
+    const f = ANCHOR_FEAT[to];
+    return { page: featurePage(shownOf(f)), anchor: (pagePartsHere(f, here).length > 1 ? partAnchor(f, here) : FEATURE_UI[f]?.master) || to };
+  }
   if (ANCHOR_CAT[to]) return { page: sectionPage(ANCHOR_CAT[to], items, here), anchor: to };
   return none;
 }
+// offPlace: where a row of a part that is off opens: its feature's page, at the part's switch (switchAnchors; a page
+// of one part: the page's top, which is that switch).
+export const offPlace = (feat: string, here: Set<string>) =>
+  (shownIn(feat, here) ? { page: featurePage(shownOf(feat)), anchor: pagePartsHere(feat, here).length > 1 ? `part-${feat}` : '' } : { page: 'features', anchor: `feature-${shownOf(feat)}` });
+
+// ---- rows left out (a first pass of fewer settings) ----
+// TRIMMED: rows that only tune how something looks or behaves, where Orbit's default is good. They are left out of
+// every page and out of search (Settings.svelte hides them like the rows of a feature that is off: lib/pagerows.ts),
+// and what they were set to is still what Orbit does: nothing is reset. Their markup stays until the owner confirms
+// (test/settings.test.ts: each is in the index, none is a feature's switch). Turning things on or off, privacy,
+// consent, safety, languages, accounts, folders, where something runs, actions and shortcuts always stay.
+export const TRIMMED = new Set([
+  // Island: how it looks and how long it stays; the island itself, its position, shares, snooze and cards stay
+  'i-hide', 'i-rest', 'i-player', 'i-status', 'i-answers', 'i-width', 'i-batt', 'i-colour',
+  // AI agents: where an alert opens (the island and a notification is the default)
+  'n-fullpage',
+  // Voice commands: the heading over "Let Claude take what Orbit doesn't know" (the switch stays) and its Claude model
+  'voice-fallback', 'voice-fallback-model',
+  // Claude models for one use each: the fast one for the cleanup, Opus in meetings
+  'voice-dictate-clean-model', 'voice-meeting-model',
+  // Ask Claude: reading speed
+  'voice-claude-rate',
+  // Meetings: the consent message's wording (asking before recording stays)
+  'voice-record-consent',
+  // speech models for dictation and meetings: both only pick among the models already downloaded, and "Same as for
+  // commands" is the default. The commands' one (voice-model) stays: it downloads models and is the only way to Hindi.
+  'voice-dictate-speech', 'voice-meeting-speech',
+]);
 
 // What each section renders, in order: Settings.svelte's snippets (lower case) and components (capitalised), with
 // the features of the rows each one holds ('' = rows of no feature). A section page renders the parts holding rows
@@ -333,12 +411,10 @@ export const PARTS: SettingsPart[] = [
   { cat: 'screen', key: 'PhoneAppSettings', feats: ['phone-screen'] },
   { cat: 'screen', key: 'ShareMouse', feats: ['sharemouse'] },
   { cat: 'modules', key: 'modules', feats: ['calls', 'notifications', 'remote'] },
-  { cat: 'focus', key: 'focus', feats: ['focus'] },
   { cat: 'island', key: 'island', feats: ['island'] },
   { cat: 'island', key: 'meetings', feats: ['calendar'] },
   { cat: 'sync', key: 'syncing', feats: ['sync'] },
   { cat: 'sync', key: 'triggers', feats: ['automation'] },
-  { cat: 'leave', key: 'LeaveSettings', feats: ['leave'] },
   { cat: 'clips', key: 'clipboard', feats: ['clip-history', 'clipboard', 'notifications'] },
   { cat: 'clips', key: 'ScreenshotSettings', feats: ['pc-shots', 'screenshots'] },
   { cat: 'notes', key: 'NotesSettings', feats: ['notes'] },
@@ -347,20 +423,42 @@ export const PARTS: SettingsPart[] = [
   { cat: 'conn', key: 'leftHome', feats: ['alerts'] },
   { cat: 'integrations', key: 'VoiceSettings', feats: ['voice', 'claude', 'dictation', 'meetings'] },
   { cat: 'integrations', key: 'DevFlowSettings', feats: ['downloads'] },
-  { cat: 'extensions', key: 'ExtensionsSettings', feats: ['extensions'] },
   { cat: 'labs', key: 'labs', feats: ['agents'] },
   { cat: 'about', key: 'about', feats: [''] },
 ];
 
-// pageParts: the parts a page renders, in order. A section: its parts with rows that stay. A feature's page: the parts
-// with its rows, the section that holds most of them first (Island before the one row from Privacy), then by section.
-export function pageParts(page: string, items: SettingsItem[], here: Set<string>): string[] {
+// pagePlan: what a page renders, in order: PARTS keys, and on the page of a feature with several parts here each
+// part's switch row ("sw:<part>", switchAnchors; one with a master row draws it only while it's off) before its rows. A section: its keys with rows that stay. A
+// feature's page of one part: the keys with its rows, the section that holds most of them first (Island before the
+// one row from Privacy), then by section. Several parts: part by part in the shown feature's order, each part's keys
+// so ordered, a key once (where its first part is).
+export function pagePlan(page: string, items: SettingsItem[], here: Set<string>): string[] {
   const f = pageFeature(page);
   if (!f) return PARTS.filter((p) => p.cat === page && p.feats.some((x) => !x || !here.has(x))).map((p) => p.key);
-  const n = (cat: string) => items.filter((i) => i.cat === cat && i.feat === f).length;
   const order = (cat: string) => CATS.findIndex((c) => c.id === cat);
-  return PARTS.map((p, i) => ({ p, i })).filter(({ p }) => p.feats.includes(f))
-    .sort((a, b) => n(b.p.cat) - n(a.p.cat) || order(a.p.cat) - order(b.p.cat) || a.i - b.i).map(({ p }) => p.key);
+  const keysOf = (part: string) => {
+    const n = (cat: string) => items.filter((i) => i.cat === cat && i.feat === part).length;
+    return PARTS.map((p, i) => ({ p, i })).filter(({ p }) => p.feats.includes(part))
+      .sort((a, b) => n(b.p.cat) - n(a.p.cat) || order(a.p.cat) - order(b.p.cat) || a.i - b.i).map(({ p }) => p.key);
+  };
+  const ps = pagePartsHere(f, here);
+  if (ps.length <= 1) return ps.length ? keysOf(ps[0]) : [];
+  const out: string[] = [];
+  for (const p of ps) {
+    out.push(`sw:${p}`);
+    for (const k of keysOf(p)) if (!out.includes(k)) out.push(k);
+  }
+  return out;
+}
+// pageParts: the PARTS keys a page renders, in order (pagePlan without the part switches).
+export const pageParts = (page: string, items: SettingsItem[], here: Set<string>) => pagePlan(page, items, here).filter((k) => !k.startsWith('sw:'));
+// keyShown: on a feature's page, whether a key renders: one holding only parts that are off isn't, since its rows
+// would all hide (a page of several parts draws their switches apart, sw:; a page of one part draws none while off).
+export function keyShown(key: string, page: string, here: Set<string>, off: Set<string>): boolean {
+  const f = pageFeature(page), part = PARTS.find((p) => p.key === key);
+  if (!f || !part) return true;
+  const ps = pagePartsHere(f, here);
+  return part.feats.filter((x) => ps.includes(x)).some((x) => !off.has(x));
 }
 
 // searchPages: search (searchSettings) by the page each result is on now. A section whose name matched with no
@@ -384,12 +482,13 @@ const hits = (q: string[], hay: string) => { const w = words(hay); return q.ever
 
 export interface SettingsHit { cat: SettingsCat; items: SettingsItem[] }
 
+// Rows left out (TRIMMED) aren't found.
 export function searchSettings(query: string, items: SettingsItem[]): SettingsHit[] {
   const q = words(query);
   if (!q.length) return [];
   const out: SettingsHit[] = [];
   for (const cat of CATS) {
-    const found = items.filter((i) => i.cat === cat.id && hits(q, `${i.label} ${i.words || ''} ${cat.label}`));
+    const found = items.filter((i) => i.cat === cat.id && !(i.anchor && TRIMMED.has(i.anchor)) && hits(q, `${i.label} ${i.words || ''} ${cat.label}`));
     if (found.length || hits(q, `${cat.label} ${cat.words}`)) out.push({ cat, items: found });
   }
   return out;

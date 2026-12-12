@@ -3,8 +3,7 @@
 # One entry point for every Orbit build. `./build.sh help` lists the targets.
 #
 # `./build.sh release` (also the default with no target) builds everything into dist/: Orbit.exe (+ arm64),
-# Orbit-mac.zip + Orbit.dmg, Orbit-phone.apk, SHA256SUMS, LICENSE and THIRD_PARTY_NOTICES.md; with the Orbit Teams module, also the extension
-# (Orbit-Teams.exe, Orbit-Teams-arm64.exe, orbit-teams-mac, each with its .sig). Optional Authenticode signing of the
+# Orbit-mac.zip + Orbit.dmg, Orbit-phone.apk, SHA256SUMS, LICENSE and THIRD_PARTY_NOTICES.md. Optional Authenticode signing of the
 # exes: see agent/build.sh (ORBIT_SIGN_CERT/ORBIT_SIGN_PASS). Orbit doesn't update itself: users install each new
 # version from the release page (or the Microsoft Store / Google Play). The iPhone app (ios/) builds on a Mac or in
 # GitHub Actions (.github/workflows/apple.yml), never in `release`.
@@ -122,9 +121,6 @@ build_linux() {
 }
 
 build_android() {
-  # Orbit Teams engine for the phone (gomobile → android/teams-core/teams-core.aar). Before teams/mobile exists the
-  # phone app builds without it (Teams then runs its demo engine).
-  if [ -d teams/mobile ]; then GO="$GO" ./android/teams-core/build.sh; else echo "teams/mobile missing: phone app without the Teams engine"; fi
   (cd android && ./gradlew -q -PorbitVersion="$VERSION" :app:assembleGithubRelease)
   local out=android/app/build/outputs/apk/github/release
   rm -f dist/Orbit-phone-unsigned.apk
@@ -144,7 +140,6 @@ build_android() {
 # Google Play bundle: the play flavor. Play re-signs it with the app
 # signing key; the upload key comes from ORBIT_PLAY_* (or the GitHub key). Unsigned without a key.
 build_android_play() {
-  if [ -d teams/mobile ]; then GO="$GO" ./android/teams-core/build.sh; else echo "teams/mobile missing: phone app without the Teams engine"; fi
   (cd android && ./gradlew -q -PorbitVersion="$VERSION" :app:bundlePlayRelease)
   cp android/app/build/outputs/bundle/playRelease/app-play-release.aab dist/Orbit-phone-play.aab
   ls -lh dist/Orbit-phone-play.aab
@@ -165,11 +160,8 @@ esac
 # files added to SHA256SUMS)
 ./agent/build.sh
 build_android
-rm -f dist/Orbit-watch.apk # the Wear OS app was dropped (docs/REDESIGN.md 9)
 copy_notices
 # Published hashes of everything in the release (docs/TRANSPARENCY.md: how to verify a download).
-(cd dist && sha256sum Orbit.exe Orbit-arm64.exe Orbit-mac.zip Orbit.dmg Orbit-phone.apk \
-  $(ls Orbit-Teams.exe Orbit-Teams-arm64.exe orbit-teams-mac Orbit-Teams.exe.sig Orbit-Teams-arm64.exe.sig orbit-teams-mac.sig \
-     Orbit-Teams-Funnel.exe Orbit-Teams-Funnel-arm64.exe Orbit-Teams-Funnel.exe.sig Orbit-Teams-Funnel-arm64.exe.sig 2>/dev/null) >SHA256SUMS)
+(cd dist && sha256sum Orbit.exe Orbit-arm64.exe Orbit-mac.zip Orbit.dmg Orbit-phone.apk >SHA256SUMS)
 ls -lh dist
 cat dist/SHA256SUMS

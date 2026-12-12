@@ -16,7 +16,7 @@ import (
 // Privacy mode and pausing Orbit (PROTOCOL 48).
 //
 // Privacy mode keeps personal content off this PC's screen and out of the event stream: phone notifications don't
-// pop up, one-time codes and order cards stay off the island, and mirrored notifications aren't sent to the
+// pop up, one-time codes stay off the island, and mirrored notifications aren't sent to the
 // dashboard or other subscribers (they still land in the feed, so nothing is lost). It's on while the user turns it
 // on by hand, and by itself while this screen is shared — in a meeting app or browser (platform.ScreenShareApp) or
 // with a paired device through Orbit — unless privacy.autoOff.

@@ -10,8 +10,7 @@ import { BUILTIN, K, MAX_SHORTCUTS, SHORTCUTS_DEFAULT, codeShortcut, load, normS
 import { actState, byId, clipAll, conn, devices, extra, findPhone, live, lockAll, media, mods, openUrl, run, runScene, selfId, sendClip } from './store.svelte';
 import { offOf, shortcutFeature } from './features'; // Settings → Features: a feature that is off shows no shortcut
 import { openSheet, toast } from './ui.svelte';
-import { tf, toggleFocus } from './timers.svelte'; // --- timers/focus (PROTOCOL 25) ---
-import { leaveNow, startLeave } from './leave.svelte'; // leave prep
+import { dndPaused, toggleDND } from './dnd.svelte'; // Do Not Disturb (the focus shortcut's id)
 import { priv, togglePrivacy } from './privacy.svelte'; // Privacy mode
 import { codeProgress, runCode } from './devflow.svelte'; // --- wake to coding (PROTOCOL 28.4) ---
 import type { Device, Scene } from './types';
@@ -25,9 +24,7 @@ const BUILT: Record<string, { label: string; icon: string; run: () => unknown }>
   find: { label: 'Find phone', icon: 'bell', run: findPhone },
   lockall: { label: 'Lock all', icon: 'lock', run: lockAll },
   clip: { label: 'Send clipboard', icon: 'clipboard', run: clipAll },
-  focus: { label: 'Focus', icon: 'moon', run: toggleFocus }, // --- timers/focus (PROTOCOL 25) ---
-  leave: { label: 'Leaving now', icon: 'map_pin', run: leaveNow }, // leave prep
-  'leave:30': { label: 'Leaving in 30', icon: 'map_pin', run: () => startLeave(30) },
+  focus: { label: 'Do Not Disturb', icon: 'moon', run: toggleDND }, // the id is Focus's, which it replaced in 5.1
   privacy: { label: 'Privacy mode', icon: 'hide', run: togglePrivacy },
   gaming: { label: 'Gaming mode', icon: 'gamepad', run: () => toggleGaming() }, // PROTOCOL 18.1
 };
@@ -43,8 +40,7 @@ export interface Shortcut {
 
 const builtSub = (id: string, devs: Device[]) => {
   if (id === 'find') { const p = devs.find((d) => d.kind === 'phone' && !d.parentId && d.id === pref('phone', '')) || devs.find((d) => d.kind === 'phone' && !d.parentId); return p ? nameOf(p) : 'Pair a phone first'; }
-  if (id === 'focus') return tf.focus.on ? 'On · tap to end' : '25 min focus timer'; // --- timers/focus (PROTOCOL 25) ---
-  if (id === 'leave' || id === 'leave:30') return 'Checklist before you go';
+  if (id === 'focus') return dndPaused() ? 'On · tap to end' : 'For an hour';
   if (id === 'privacy') return priv.v?.on ? 'On · tap to turn off' : 'Off';
   if (id === 'gaming') return gamingText(byId(selfId())) || 'Off';
   return id === 'lockall' ? 'Every PC' : 'To every device';

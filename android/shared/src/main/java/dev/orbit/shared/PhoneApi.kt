@@ -214,7 +214,7 @@ class PhoneApi(
         val m = decodeJsonOrNull<Msg>(req.bodyText) ?: return HttpResponse.error(400, "Bad JSON")
         if (m.id.length !in 1..64 || m.type.length !in 1..40) return HttpResponse.error(400, "Message needs id and type")
         val perm = PhoneTrust.msgPerm(m.type) ?: return HttpResponse.error(403, "${m.type.take(40)} is not accepted from phones")
-        // Sync (SYNC §3, timers and focus) follows the receiver's own sync switches; sends follow the trust level.
+        // Sync (SYNC §3) follows the receiver's own sync switches; sends follow the trust level.
         val decision = if (m.type in SyncMsgs.TYPES) PhoneTrust.decideSync(peer.trust) else PhoneTrust.decide(peer.trust, perm, true)
         if (decision == Decision.DENY) return HttpResponse.error(403, "${backend.selfName} doesn't allow this for ${peer.name}")
         backend.refusal(peer, m)?.let { return HttpResponse.error(it.status, it.message ?: "Refused") }

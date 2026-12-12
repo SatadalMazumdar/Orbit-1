@@ -24,7 +24,7 @@ import dev.orbit.shared.SettingsSearch
 import kotlinx.coroutines.delay
 
 // Settings categories and the search index (SettingsScreen), mirroring the desktop's lib/settings.ts (same groups, in
-// the same order) with the phone's own settings: no Island, Focus, Notes or Integrations; battery and left-behind
+// the same order) with the phone's own settings: no Island, Notes or Integrations; battery and left-behind
 // alerts, Calendar and AI agent calls are phone-only.
 // Feature pages: every feature of Settings → Features has a page of its own (SettingsCats.page), and a setting whose
 // index item names a feature lives on that page and nowhere else (the index decides: ITEMS). The sections whose rows
@@ -71,6 +71,11 @@ object SettingsCats {
     fun featureOf(cat: String?): String? = cat?.takeIf { it.startsWith(PAGE) }?.removePrefix(PAGE)
     fun isPage(cat: String?): Boolean = featureOf(cat) != null
     private const val PAGE = "feature:"
+    /** A shown feature's page when it has several parts here (Features.groups): its switch, then each part's. */
+    fun shownPage(shown: String) = SHOWN + shown
+    /** The shown feature of page [cat], or null. */
+    fun shownOf(cat: String?): String? = cat?.takeIf { it.startsWith(SHOWN) }?.removePrefix(SHOWN)
+    private const val SHOWN = "shown:"
     /** The feature pages' group: never a heading, never in the list (the Features page lists them). */
     const val PAGES = "pages"
 
@@ -78,21 +83,22 @@ object SettingsCats {
     val GROUPS = listOf("", PAGES, "Privacy & security", "Devices", "Advanced", "end")
 
     /**
-     * The feature pages, in features.json's order, named as Features names them on Android (FeatureTableTest checks
-     * both). [SettingsCat.words] lets search find a page by what it is about.
+     * The feature pages, in features.json's order (one per switch, its part), named as Features names them on Android:
+     * the shown feature's name when the part is all of it here, else the part's own (FeatureTableTest checks both). A
+     * part of a shown feature with several parts here opens on that feature's page ([shownPage]), its switch and rows
+     * under the others'. [SettingsCat.words] lets search find a page by what it is about.
      */
     val FEATURE_PAGES = listOf(
         SettingsCat(page(Features.CALLS), "Calls and texts", R.drawable.ic_phone, PAGES, "calls sms phone answer"),
         SettingsCat(page(Features.NOTIFICATIONS), "Phone notifications", R.drawable.ic_bell, PAGES, "notifications mirror send"),
-        SettingsCat(page(Features.REMOTE), "Remote control", R.drawable.ic_mouse, PAGES, "trackpad keyboard mouse"),
-        SettingsCat(page(Features.SCREEN), "Screen sharing", R.drawable.ic_pc, PAGES, "screen view control remote desktop labs experimental"),
-        SettingsCat(page(Features.CLIPBOARD), "Clipboard sync", R.drawable.ic_clipboard, PAGES, "copy paste"),
+        SettingsCat(page(Features.REMOTE), "Mouse and keyboard", R.drawable.ic_mouse, PAGES, "remote control trackpad keyboard mouse"),
+        SettingsCat(page(Features.SCREEN), "Screens", R.drawable.ic_pc, PAGES, "screen sharing view control remote desktop labs experimental"),
+        SettingsCat(page(Features.CLIPBOARD), "Clipboard", R.drawable.ic_clipboard, PAGES, "clipboard sync copy paste"),
         SettingsCat(page(Features.SCREENSHOTS), "Screenshots and photos", R.drawable.ic_camera, PAGES, "screenshots photos pictures gallery"),
         SettingsCat(page(Features.FILES), "Files and sending", R.drawable.ic_file, PAGES, "files send share links text"),
         SettingsCat(page(Features.FIND), "Find my devices", R.drawable.ic_ring, PAGES, "find ring lost"),
         SettingsCat(page(Features.MEDIA), "Media", R.drawable.ic_play, PAGES, "media music play pause"),
         SettingsCat(page(Features.ALERTS), "Battery and left-behind", R.drawable.ic_battery, PAGES, "battery alerts accessories earbuds watch forget"),
-        SettingsCat(page(Features.FOCUS), "Focus and timers", R.drawable.tour_timer, PAGES, "focus timers"),
         SettingsCat(page(Features.SYNC), "Sync and automation", R.drawable.ic_refresh, PAGES, "dnd smart triggers rules home"),
         SettingsCat(page(Features.CALENDAR), "Calendar", R.drawable.ic_table, PAGES, "meetings events"),
         SettingsCat(page(Features.NOTES), "Orbit Notes", R.drawable.ic_notes, PAGES, "notes"),
@@ -155,7 +161,7 @@ object SettingsCats {
     private val ENTRIES = listOf(
         // Never a feature's: found whatever is off (FeatureTableTest).
         item("orbit-off", ORBIT_OFF, "Turn Orbit off", "turn on power pause stop everything flight airplane quiet"),
-        item("features", FEATURES, "Features", "turn on off switch calls notifications remote screen clipboard screenshots files find media alerts focus sync calendar notes agents"),
+        item("features", FEATURES, "Features", "turn on off switch calls notifications remote screen clipboard screenshots files find media alerts sync calendar notes agents"),
         item("name", GENERAL, "Name", "rename phone"),
         item("report", GENERAL, "Share battery and network", "report state"),
         item("wifi-name", GENERAL, "Show Wi-Fi name", "ssid wifi location"),
@@ -213,7 +219,7 @@ object SettingsCats {
         item("home-network", CONN, "Home network", "lan wifi local"),
         item("tailscale", CONN, "Away from home", "tailscale vpn tailnet anywhere remote"),
         item("version", ABOUT, "Updates", "update version new release play store"),
-        item("guide", ABOUT, "Tour and what's new", "tour quick start guide help practice learn orbit get to know"),
+        item("guide", ABOUT, "Tour and what's new", "tour quick start guide help learn orbit get to know"),
         item("releases", ABOUT, "All release notes", "changelog"),
         item("licences", ABOUT, "Open-source licences", "license licence gpl source code notices third party"),
         item("privacy-page", ABOUT, "Privacy", "privacy policy data what leaves tracking analytics"),

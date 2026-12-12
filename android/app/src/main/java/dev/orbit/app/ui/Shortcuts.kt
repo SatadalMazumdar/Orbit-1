@@ -34,7 +34,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -52,7 +50,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.orbit.app.R
 import dev.orbit.app.data.OrbitState
-import dev.orbit.app.timers.PhoneFocus
 import dev.orbit.shared.Quick
 import dev.orbit.shared.QuickAction
 import dev.orbit.shared.QuickInfo
@@ -67,13 +64,12 @@ class ShortcutCallbacks(
     val remove: (QuickAction) -> Unit,
     val move: (QuickAction, Int) -> Unit,
     val add: () -> Unit,
-    val toggleFocus: (Boolean) -> Unit,
 )
 
 /** How Home draws the shortcuts: [Chip] a scrolling row of pills, [Tile] a grid of tiles, [Row] a list. */
 internal enum class ShortcutForm { Chip, Tile, Row }
 
-/** Pins first, then scenes that aren't pinned (Focus leads, "+" ends). */
+/** Pins first, then scenes that aren't pinned ("+" ends). */
 private fun shortcutItems(pins: List<QuickAction>, state: OrbitState): List<ShortcutItem> {
     val pinnedScenes = pins.filterIsInstance<QuickAction.RunScene>().map { it.sceneId }.toSet()
     return pins.map { q -> ShortcutItem("pin:" + q.id, q, null, Quick.describe(q, state.devices, state.scenes)) } +
@@ -87,7 +83,6 @@ fun ShortcutsRow(pins: List<QuickAction>, state: OrbitState, busy: Set<String>, 
     LazyRow(
         Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.FOCUS)) item(key = "focus") { FocusCell(ShortcutForm.Chip, busy, feedback, cb, Modifier) }
         items(items, key = { it.key }) { item -> ItemCell(ShortcutForm.Chip, item, busy, feedback, cb, Modifier) }
         item(key = "add") {
             val interaction = remember { MutableInteractionSource() }
@@ -114,13 +109,11 @@ internal fun ShortcutsBlock(
     val skin = LocalHomeSkin.current
     when (form) {
         ShortcutForm.Row -> Column(Modifier.panel()) {
-            val focus = dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.FOCUS) // Features: Focus and timers off leaves no Focus cell
-            if (focus) FocusCell(form, busy, feedback, cb, Modifier.fillMaxWidth())
             items.forEachIndexed { i, item ->
-                if (focus || i > 0) Box(Modifier.fillMaxWidth().padding(start = 50.dp).height(1.dp).background(c.line))
+                if (i > 0) Box(Modifier.fillMaxWidth().padding(start = 50.dp).height(1.dp).background(c.line))
                 ItemCell(form, item, busy, feedback, cb, Modifier.fillMaxWidth())
             }
-            Box(Modifier.fillMaxWidth().padding(start = 50.dp).height(1.dp).background(c.line))
+            if (items.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(start = 50.dp).height(1.dp).background(c.line))
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = cb.add).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -131,8 +124,8 @@ internal fun ShortcutsBlock(
             }
         }
         else -> {
-            // Focus, the shortcuts, then "+" as the last tile.
-            val cells: List<ShortcutItem?> = (if (dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.FOCUS)) listOf(null) else emptyList()) + items + listOf(ADD)
+            // The shortcuts, then "+" as the last tile.
+            val cells: List<ShortcutItem> = items + listOf(ADD)
             // One height for every tile (two lines of name at this font size), or square on a board.
             val tall = (52 + 34 * LocalDensity.current.fontScale).dp
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -142,7 +135,6 @@ internal fun ShortcutsBlock(
                             val m = Modifier.weight(1f).then(if (skin.board) Modifier.aspectRatio(1f).heightIn(min = tall) else Modifier.height(tall))
                                 .tile()
                             when {
-                                item == null -> FocusCell(form, busy, feedback, cb, m)
                                 item === ADD -> {
                                     val interaction = remember { MutableInteractionSource() }
                                     Column(
@@ -166,16 +158,6 @@ internal fun ShortcutsBlock(
 
 /** The "+" tile's place in the grid. */
 private val ADD = ShortcutItem("add", null, null, null)
-
-@Composable
-private fun FocusCell(form: ShortcutForm, busy: Set<String>, feedback: Map<String, Feedback>, cb: ShortcutCallbacks, modifier: Modifier) {
-    // PROTOCOL 25.3: focus on every device (DND, media paused), from any PC
-    val focusOn by PhoneFocus.on(LocalContext.current).collectAsState()
-    val on = focusOn == true
-    Chip(form, if (on) "End focus" else "Focus", if (on) "On for every device" else "Silence every device", R.drawable.ic_sleep,
-        MainViewModel.FOCUS_KEY in busy, feedback[MainViewModel.FOCUS_KEY], hold = false, danger = false, dimmed = false,
-        onClick = { cb.toggleFocus(!on) }, onLongClick = null, a11y = emptyList(), modifier = modifier)
-}
 
 @Composable
 private fun ItemCell(form: ShortcutForm, item: ShortcutItem, busy: Set<String>, feedback: Map<String, Feedback>, cb: ShortcutCallbacks, modifier: Modifier) {

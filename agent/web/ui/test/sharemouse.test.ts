@@ -243,12 +243,12 @@ describe('Settings search finds the page', () => {
     const host = { mac: false, Here: 'This PC', login: 'Start with Windows', hello: 'Windows Hello' };
     const items = settingsItems(host), here = hereOf(host);
     for (const q of ['mouse', 'keyboard', 'cursor', 'copy paste', 'arrange', 'ctrl alt esc'])
-      expect(searchPages(q, items, here).map((h) => h.page), q).toContain('feature:sharemouse');
-    expect(pageParts('feature:sharemouse', items, here)).toEqual(['ShareMouse']);
+      expect(searchPages(q, items, here).map((h) => h.page), q).toContain('feature:remote'); // Mouse and keyboard
+    expect(pageParts('feature:sharemouse', items, here)).toEqual(['modules', 'ShareMouse']); // the old page id: Mouse and keyboard's
     // a Mac shares its own mouse too (SHAREX-CONTRACT 3): the same rows, and what it must allow first
     const mac = settingsItems({ mac: true, Here: 'This Mac', login: 'Open at Login', hello: 'Touch ID' });
-    expect(mac.filter((i) => i.feat === 'sharemouse').map((i) => i.anchor)).toEqual(['share-needs', 'share-how', 'share-back', 'share-arrange', 'share-clip', 'share-accept']);
-    for (const q of ['control option esc', 'input monitoring']) expect(searchPages(q, mac, hereOf({ mac: true, Here: 'This Mac', login: 'Open at Login', hello: 'Touch ID' })).map((h) => h.page), q).toContain('feature:sharemouse');
+    expect(mac.filter((i) => i.feat === 'sharemouse').map((i) => i.anchor)).toEqual(['part-sharemouse', 'share-needs', 'share-how', 'share-back', 'share-arrange', 'share-clip', 'share-accept']); // its own switch first
+    for (const q of ['control option esc', 'input monitoring']) expect(searchPages(q, mac, hereOf({ mac: true, Here: 'This Mac', login: 'Open at Login', hello: 'Touch ID' })).map((h) => h.page), q).toContain('feature:remote');
   });
 });
 

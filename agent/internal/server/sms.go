@@ -168,8 +168,8 @@ func (s *Server) onSMS(m model.Msg) {
 		return
 	}
 	logf("sms: received on %s", s.phoneName(m.From, m.FromName)) // never numbers or text (PROTOCOL 19.6)
-	if s.cfg.Get().Notify && s.focusLetsApp(focusSMS, "") &&     // during focus only when allowed (PROTOCOL 25.3)
-		s.popsUp(focusSMS, catMessage, capText(b.Body, otpMax)) { // a text is important; "none" keeps it in Orbit, and so do the quiet hours unless it carries a code (PROTOCOL 33)
+	if s.cfg.Get().Notify &&                                     // a text is important; "none" keeps it in Orbit, and so does Do Not Disturb unless it carries a code or texts are an exception (PROTOCOL 25.3, 33)
+		s.popsUp(smsApp, catMessage, capText(b.Body, otpMax)) {
 		s.notify(platform.Note{Device: s.phoneName(m.From, m.FromName), Title: cmp.Or(b.Name, b.Address), Text: b.Body,
 			Args: platform.ToastPrefix + "show"})
 	}

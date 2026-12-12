@@ -4,14 +4,11 @@ package model
 
 import "time"
 
-// Calendar on the island, timers & Pomodoro, focus (docs/PROTOCOL.md 25).
+// Calendar on the island (docs/PROTOCOL.md 25). Timers and focus (25.2, 25.3) were removed in 5.1: their "timer"
+// and "focus" messages are accepted and dropped (server: retiredMsgs).
 
-// Message types (PROTOCOL 25).
-const (
-	MsgCalendarSync = "calendar_sync" // body CalendarSyncBody, phone → PCs (to "*", never into phones' inboxes)
-	MsgTimer        = "timer"         // body Timer (or {id, state: "stopped", at}), to "*"
-	MsgFocus        = "focus"         // body FocusBody, to "*"
-)
+// MsgCalendarSync carries a CalendarSyncBody, phone → PCs (to "*", never into phones' inboxes).
+const MsgCalendarSync = "calendar_sync"
 
 // CalendarEvent is one upcoming event instance from a phone's calendar.
 type CalendarEvent struct {
@@ -28,45 +25,4 @@ type CalendarEvent struct {
 type CalendarSyncBody struct {
 	Events []CalendarEvent `json:"events"`
 	At     time.Time       `json:"at"`
-}
-
-// Timer states.
-const (
-	TimerRunning = "running"
-	TimerPaused  = "paused"
-	TimerDone    = "done"
-	TimerStopped = "stopped" // only in a timer message: remove it
-)
-
-// Timer is a timer or a Pomodoro, the same on every device (PROTOCOL 25.2).
-type Timer struct {
-	ID       string    `json:"id"`
-	Label    string    `json:"label,omitempty"`
-	Minutes  int       `json:"minutes"`
-	Pomodoro bool      `json:"pomodoro,omitempty"`
-	State    string    `json:"state"`
-	Phase    int       `json:"phase"`
-	Ends     time.Time `json:"ends,omitzero"`
-	Left     int64     `json:"left,omitempty"` // ms left in the phase while paused
-	By       string    `json:"by,omitempty"`
-	At       time.Time `json:"at"`
-	Focus    bool      `json:"focus,omitempty"`
-}
-
-// Focus call policies (PROTOCOL 25.3).
-const (
-	FocusCallsAll     = "all"
-	FocusCallsStarred = "starred"
-	FocusCallsNone    = "none"
-)
-
-// FocusBody turns focus on or off on every device; the "allowed during focus" policy travels with it.
-type FocusBody struct {
-	On            bool      `json:"on"`
-	Device        string    `json:"device,omitempty"`
-	Timer         string    `json:"timer,omitempty"`
-	At            time.Time `json:"at"`
-	Calls         string    `json:"calls,omitempty"`
-	RepeatCallers *bool     `json:"repeatCallers,omitempty"`
-	AllowApps     []string  `json:"allowApps,omitempty"`
 }

@@ -52,10 +52,11 @@ data class NotificationBody(
     val title: String = "",
     val text: String = "",
     val category: String? = null,
-    /** PROTOCOL 38: an ongoing order-tracking notification (a delivery app's), with its bar when it shows one. */
+    /**
+     * An older phone's order tracking (PROTOCOL 38, removed): an ongoing notification sent on every update. This
+     * phone never sends one; one received is dropped (MessageHandler).
+     */
     val live: Boolean = false,
-    val progress: Int = 0,
-    val progressMax: Int = 0,
     /** PROTOCOL 47: the buttons a paired PC may press ([NotifActions]); empty when the phone keeps them to itself. */
     val actions: List<NotifActionInfo> = emptyList(),
 )
@@ -116,11 +117,16 @@ data class ShareBody(
 )
 
 /**
- * `alert` (left-behind, low battery…). [kind] [Msgs.ALERT_APP]: a notification like an app's (a PC extension's, a
+ * `alert` (left-behind, low battery…). [kind] [Msgs.ALERT_APP]: a notification like an app's (an AI agent's, a
  * job's), named [app], which "In Orbit only" keeps in Orbit (PROTOCOL 33); null = one of Orbit's own notices.
+ * [note]: a vault note the alert is about (an agent's new checklist, docs/NOTES.md Checklists): a tap opens it; older
+ * PCs never send it.
  */
 @Serializable
-data class AlertBody(val title: String, val text: String = "", val deviceId: String? = null, val kind: String? = null, val app: String? = null)
+data class AlertBody(
+    val title: String, val text: String = "", val deviceId: String? = null, val kind: String? = null, val app: String? = null,
+    val note: String? = null,
+)
 
 // --- v1.2 SMS & calls (PROTOCOL 14) ---
 
@@ -158,8 +164,7 @@ data class CallBody(
     val name: String? = null,
     val incoming: Boolean = false,
     val time: String = Times.now(),
-    // --- calendar/timers/focus (PROTOCOL 25.3) ---
-    /** True when the caller is a starred contact (focus lets starred callers through); omitted otherwise. */
+    /** True when the caller is a starred contact (a PC's Do Not Disturb can let them through); omitted otherwise. */
     val starred: Boolean? = null,
 )
 
@@ -283,14 +288,15 @@ object Msgs {
     const val PHOTOS_REQ = "photos_req"
     /** CTRL-CONTRACT 4, paired PC → phone: [ControlBody], open the control stream (and capture the screen) for that PC. */
     const val CONTROL = "control"
-    // --- calendar/timers/focus (PROTOCOL 25) ---
+    // --- calendar (PROTOCOL 25) ---
     /** Phone → its PCs, to "*": [CalendarSyncBody] (never accepted from phones). */
     const val CALENDAR_SYNC = "calendar_sync"
-    /** To "*": a [Timer], or a [TimerStop]. */
-    const val TIMER = "timer"
-    /** To "*": [FocusBody]. */
-    const val FOCUS = "focus"
-    // --- end calendar/timers/focus ---
+    // --- end calendar ---
+    /**
+     * Types Orbit no longer has: an older device's timers and focus sessions (PROTOCOL 25.2 / 25.3, Focus and timers,
+     * removed). Dropped unread, without a word: no notification, no change to Do Not Disturb.
+     */
+    val RETIRED = setOf("timer", "focus")
     // ---- Smart triggers (PROTOCOL 26) ----
     /** Phone → "*": [HomeStateBody]. */
     const val HOME_STATE = "home_state"

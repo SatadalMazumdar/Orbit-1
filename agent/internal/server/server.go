@@ -511,6 +511,8 @@ func (s *Server) Handler() http.Handler {
 			limit = maxPhotoPage // a page of thumbnails (photos.go); a photo's bytes are bounded there
 		case r.URL.Path == "/api/sharemouse" && r.Method == http.MethodPut, r.URL.Path == "/api/control/reply":
 			limit = maxSharePut // an arrangement of many devices; a phone's clipboard of 16384 characters (PROTOCOL 51, 52)
+		case agentSpeechPath(r):
+			limit = agentSpeechMax + 1 // a spoken answer, 60 s of sound; the handler answers 413 itself (agent_speech.go)
 		}
 		if n := vaultBodyLimit(r); n > 0 { // docs/NOTES.md 3
 			limit = n
@@ -597,7 +599,7 @@ func (s *Server) Start(addr string) error {
 		s.startVoice(ctx)         // voice commands, PROTOCOL 49 (voice.go)
 		go s.watchGaming(ctx)     // what gaming mode turns off (gaming.go)
 		go s.watchVault(ctx)      // Orbit Notes sync, docs/NOTES.md 4 (vault_sync.go)
-		dropUpdateStore()         // the old self-update store (update.go was removed in 4.7): nothing reads it any more
+		go s.watchChecklists(ctx) // expired checklists to the trash, docs/NOTES.md 8 (checklists.go)
 		// resumed receives and the offline queue, PROTOCOL 43 (transfers.go)
 		go s.transfersLoop(ctx)
 	} else {
@@ -612,7 +614,6 @@ func (s *Server) Start(addr string) error {
 // (bounded by ctx and shutdownWait); work a late handler tries to start after that is dropped (goBG).
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.linkStop() // endpoint.json goes (agentlink.go)
-	s.xtStop()   // the extensions' event streams end (extensions.go)
 	s.StopCalls()
 	s.StopMics()
 	s.StopPhoneLinks() // phone ↔ PC media streams (phonelink.go)

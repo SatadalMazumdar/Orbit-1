@@ -5,10 +5,10 @@ package dev.orbit.shared
  * "Notifications from other devices" (PROTOCOL 33), per phone: Pop up (the default, as before) or In Orbit only.
  * In Orbit only, what another device sent stays in Orbit's own Notifications list instead of becoming an Android
  * notification, except what must reach the user anyway: texts, calls, one-time codes, Orbit's own notices (an
- * agent's question, leave prep, left-behind, Find) and the allowed apps. The PC agent decides the same way.
+ * agent's question, left-behind, Find) and the allowed apps. The PC agent decides the same way.
  *
  * Allowed apps are one set of keys per phone: a mirrored notification's Android package, else its app name (an
- * extension's or "Orbit" for a PC's job news).
+ * AI agent's, or "Orbit" for a PC's job news).
  */
 object OtherDevicePopups {
     /** The phones' text message apps: their notifications are texts, which always pop up (the agent's smsApps). */

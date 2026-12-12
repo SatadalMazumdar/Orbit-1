@@ -91,9 +91,13 @@ func untilText(until, now time.Time) string {
 }
 
 // okQuiet answers an agent's notify or island call: {"ok":true}, with "quiet" when nothing was shown and
-// "until" when that quiet time has an end; "off" while Orbit is off until turned on (PROTOCOL 48.2).
-func (s *Server) okQuiet(w http.ResponseWriter, hushed bool, until time.Time) {
+// "until" when that quiet time has an end; "off" while Orbit is off until turned on (PROTOCOL 48.2); "dnd" when
+// Do Not Disturb kept it from popping up on this PC (it is in Orbit's Notifications).
+func (s *Server) okQuiet(w http.ResponseWriter, hushed bool, until time.Time, dnd ...bool) {
 	out := map[string]any{"ok": true}
+	if len(dnd) > 0 && dnd[0] && !hushed {
+		out["dnd"] = true
+	}
 	if hushed {
 		out["quiet"] = true
 		if !until.IsZero() {
@@ -168,7 +172,7 @@ func (s *Server) agentQuietEnd() {
 		names = append(names[:3], "…")
 	}
 	text := strings.Join(names, ", ")
-	if on, _ := s.focusOn(); !on {
+	if !s.dndOn() {
 		s.notify(platform.Note{Title: title, Text: text, Args: platform.ToastPrefix + "agent:" + agentInbox})
 	}
 	s.ShowCard(platform.IslandCard{ID: "agent:quiet", Kind: "info", Icon: "sparkles", Title: title, Text: text,
@@ -208,10 +212,10 @@ func (s *Server) agentSettings(c config.Config) map[string]any {
 	if p.Gaming.On(now) {
 		gaming["until"] = p.Gaming.Until.UTC()
 	}
-	out := map[string]any{"calls": !c.AgentCalls.Off, "priority": !c.AgentCalls.PriorityOff, "bypass": c.AgentCalls.Bypass,
+	out := map[string]any{"calls": !c.AgentCalls.Off, "priority": !c.AgentCalls.PriorityOff, "bypass": c.AgentCalls.Bypass, "pace": paceName(c.AgentCalls.Pace),
 		"questions": questionsMode(c), "quiet": q, "muted": append([]string{}, p.Muted...),
 		"fullPage": p.FullPage, "quietPriority": !p.QuietPriorityOff, "gaming": gaming, "gamingNow": s.gamingNow(p, now),
-		"quietNow": q.Active(now), "known": s.agentKnown()}
+		"quietNow": q.Active(now), "known": s.agentKnown(), "readNotifications": p.ReadNotifications}
 	if q.Active(now) {
 		out["quietUntil"] = q.Ends(now).UTC()
 	}
