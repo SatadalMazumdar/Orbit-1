@@ -7,6 +7,7 @@ Contributors to the original Orbit, by GitHub username:
 - [@pyANSH](https://github.com/pyANSH): creator and maintainer
 - [@SatadalMazumdar](https://github.com/SatadalMazumdar)
 - [@leo1104](https://github.com/leo1104)
+- [@yash-278](https://github.com/yash-278)
 
 Contributors add themselves here in their first pull request ([CONTRIBUTING.md](CONTRIBUTING.md)). This list is
 part of the attribution that every copy and fork of Orbit keeps ([NOTICE.md](NOTICE.md)).
