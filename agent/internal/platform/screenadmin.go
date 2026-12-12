@@ -5,7 +5,12 @@ package platform
 import (
 	"errors"
 	"io"
+	"time"
 )
+
+// ScreenAdminPromptLimit is how long the elevated password prompt waits for typing before it gives up, so a window
+// nobody answers doesn't stay for ever. Shorter than the wait of the Orbit that started it.
+const ScreenAdminPromptLimit = 9 * time.Minute
 
 // Admin mode for screen sharing (PROTOCOL 48.4): Orbit's elevated screen helper. On Windows a scheduled task
 // (registered once, after the user's UAC consent) runs a protected copy of Orbit as SYSTEM on the user's desktop;

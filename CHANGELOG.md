@@ -3,6 +3,21 @@
 What changed in each Orbit release. The same highlights show in the apps under **What's new**
 (`agent/web/ui/src/lib/shared/releases.json`); [docs/FEATURES.md](docs/FEATURES.md) lists everything Orbit does.
 
+## 5.1.2
+
+Fixes two things 5.1.1 broke on Windows.
+
+### Fixed
+
+- **The admin password window did not appear.** After Windows' permission prompt, the window that asks for the
+  admin password stayed invisible and took the keyboard, so nothing seemed to happen and no password could be
+  set. It now shows. A window nobody answers closes by itself after 9 minutes, and **Remove** waits until it is
+  closed. If you tried this under 5.1.1, an invisible window is still waiting: sign out of Windows or restart
+  to end it.
+- **"Ask Claude" and meeting notes did not start when Claude Code runs in WSL.** Orbit refused the folder
+  ("not a folder Claude Code may read"). A whole drive as the folder is still refused, also as WSL names it
+  (`/mnt/c`).
+
 ## 5.1.1
 
 A security release. Orbit 5.1.0 was audited area by area and tested end to end; nothing let a device that is not

@@ -38,7 +38,7 @@ func TestArgsDeny(t *testing.T) {
 		}
 		rules = append(rules, r)
 	}
-	slash := func(p string) string { return "/" + filepath.ToSlash(p) }
+	slash := ruleAbs // as Claude Code writes a full path on this system ("//c/Users/…" on Windows)
 	for _, want := range []string{"Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.gnupg/**)", "Read(~/.config/gh/**)", "Read(~/.kube/**)",
 		"Read(~/.docker/**)", "Read(~/AppData/Local/Google/Chrome/User Data/**)", "Read(~/Library/Application Support/Firefox/**)",
 		"Read(//**/.env)", "Read(//**/.env.*)",
@@ -159,9 +159,23 @@ func TestArgsDenyMore(t *testing.T) {
 		"Read(~/.config/filezilla/**)", "Read(~/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/**)",
 		"Read(~/.local/share/powershell/PSReadLine/**)", "Read(~/.cargo/credentials.toml)", "Read(~/.local/share/keyrings/**)",
 		"Read(~/.config/op/**)", "Read(~/.terraform.d/**)", "Read(~/.claude*.json*)", "Read(~/.claude*/.credentials.json)",
-		"Read(~/.claude*/settings*.json)", "Read(/" + filepath.ToSlash(cfg) + "/**)"} {
+		"Read(~/.claude*/settings*.json)", "Read(" + ruleAbs(cfg) + "/**)"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("no %q", want)
+		}
+	}
+}
+
+// A Linux path stays a full path whatever system Orbit runs on (Claude Code in WSL, started from Windows), and a
+// whole drive is refused in WSL's name for it too.
+func TestAllowRulesWSLPath(t *testing.T) {
+	got, err := allowRules(Options{Dir: "/mnt/c/Users/A/AppData/Local/Orbit/claude/work"}, ReadTools)
+	if err != nil || got != "Read(//mnt/c/Users/A/AppData/Local/Orbit/claude/work/**)" {
+		t.Errorf("allowRules = %q, %v", got, err)
+	}
+	for _, dir := range []string{"/mnt/c", "/mnt/d/", "/", "C:\\", "work"} {
+		if got, err := allowRules(Options{Dir: dir}, ReadTools); err == nil {
+			t.Errorf("allowRules(%q) = %q, want it refused", dir, got)
 		}
 	}
 }

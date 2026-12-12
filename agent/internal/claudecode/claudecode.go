@@ -231,8 +231,8 @@ func allowRules(o Options, tools string) (string, error) {
 	return strings.Join(r, ","), nil
 }
 
-// wholeDrive is a rule for a Windows drive's root ("//c").
-var wholeDrive = regexp.MustCompile(`^//[a-z]/?$`)
+// wholeDrive is a rule for a Windows drive's root ("//c"), or for one as WSL mounts it ("//mnt/c").
+var wholeDrive = regexp.MustCompile(`^//(mnt/)?[a-z]/?$`)
 
 // HomeSecrets are where secrets live in a home folder (slash-separated, relative to it): keys and tokens of
 // command-line tools, Claude Code's own settings (its MCP servers' keys), browser profiles (saved passwords,
@@ -338,7 +338,11 @@ func pathWithin(p, dir string) bool {
 }
 
 // absPath: p is a full path on this computer, or a Windows one ("C:\…", for tests on another OS).
-func absPath(p string) bool { return filepath.IsAbs(p) || drivePath.MatchString(p) }
+// absPath: a full path on this computer or, for Claude Code in WSL, a Linux one ("/mnt/c/…", which Windows' own
+// rule for a full path refuses).
+func absPath(p string) bool {
+	return strings.HasPrefix(p, "/") || filepath.IsAbs(p) || drivePath.MatchString(p)
+}
 
 var drivePath = regexp.MustCompile(`^([A-Za-z]):[\\/](.*)$`)
 
