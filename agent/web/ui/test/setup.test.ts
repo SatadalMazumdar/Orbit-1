@@ -2,7 +2,7 @@
 // First-run setup (docs/ONBOARDING.md): the two pages' pure helpers.
 import { describe, expect, test } from 'vitest';
 import {
-  PAGES, allSet, awayRows, desktopSetup, homeLine, homeQuestion, mergeChecks, newPhone, normChecks, normResults, pageOnePoll,
+  PAGES, PAGE_TITLE, allSet, awayRows, desktopSetup, homeLine, homeQuestion, mergeChecks, newPhone, normChecks, normResults, pageOnePoll,
   pageOneRows, testFailures, testRow, type Check,
 } from '../src/lib/setup';
 
@@ -21,8 +21,14 @@ const ALL: Check[] = [
 ];
 
 describe('setup', () => {
-  test('two pages: this PC, then the phone', () => {
+  test('two pages: what to use Orbit for (with this PC), then the phone', () => {
     expect(PAGES).toEqual(['pc', 'phone']);
+    expect(PAGE_TITLE).toEqual({ pc: 'What do you want to use Orbit for?', phone: 'Add your phone' });
+  });
+  test('page 1 lists only the rows the picked features need', () => {
+    expect(pageOneRows(ALL, (id) => id !== 'firewall').map((r) => r.id)).toEqual(['autostart']);
+    expect(pageOneRows(ALL).map((r) => r.id)).toEqual(['firewall', 'autostart']);
+    expect(pageOnePoll(ALL.filter((r) => r.id !== 'lan'), () => false)).toBe(false);
   });
   test('only Windows and macOS have OS permissions to ask for', () => {
     expect(desktopSetup('windows')).toBe(true);

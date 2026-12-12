@@ -58,6 +58,8 @@ type Entry struct {
 	Mtime int64    `json:"mtime,omitempty"` // unix ms
 	Title string   `json:"title,omitempty"` // notes
 	Tags  []string `json:"tags,omitempty"`  // notes
+	// Checklist: the note is a checklist (type: checklist, checklist.go): who made it, when, how long it is kept, progress
+	Checklist *ChecklistInfo `json:"checklist,omitempty"`
 }
 
 // Note is a note as read: its whole content plus what Orbit understood of it.
@@ -104,6 +106,7 @@ type doc struct {
 	links []string
 	terms map[string]float64 // weighted term frequencies (search.go)
 	n     float64            // weighted length
+	check *ChecklistInfo     // a checklist (checklist.go); nil = not one
 }
 
 // Vault is one vault folder. Safe for concurrent use.
@@ -378,6 +381,7 @@ func parseDoc(p, content string) *doc {
 	d.title = noteTitle(&d.fm, body, path.Base(p))
 	d.tags = noteTags(&d.fm, body)
 	d.links = noteLinks(body)
+	d.check = docChecklist(d)
 	d.index(p)
 	return d
 }
@@ -403,7 +407,7 @@ func (v *Vault) entry(it *item) Entry {
 	case it.dir:
 		e = Entry{Path: it.path, Kind: "folder"}
 	case it.doc != nil:
-		e.Kind, e.Title, e.Tags = "note", it.doc.title, it.doc.tags
+		e.Kind, e.Title, e.Tags, e.Checklist = "note", it.doc.title, it.doc.tags, it.doc.check
 	}
 	return e
 }

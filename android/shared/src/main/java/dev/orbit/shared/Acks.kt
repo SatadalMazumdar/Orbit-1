@@ -17,7 +17,7 @@ data class AckBody(val of: String, val id: String? = null)
 
 object Acks {
     const val TYPE = "ack"
-    /** A late ack is worthless: the PC's practice asked the person by then. */
+    /** A late ack is worthless: the PC has moved on by then. */
     const val TTL_MS = 30_000L
     const val MAX_BODY = 256
     const val MAX_ID = 64

@@ -13,7 +13,8 @@ import org.junit.Test
 // no other, the new switches are exactly Features.NEW_ON_ANDROID, every tagged index id exists, the words fit.
 class FeatureTableTest {
     private val file = File("../../agent/web/ui/src/lib/shared/features.json")
-    private fun android() = Features.parse(file.also { assertTrue("features.json not found at ${it.absolutePath}", it.exists()) }.readText())
+    private fun json() = file.also { assertTrue("features.json not found at ${it.absolutePath}", it.exists()) }.readText()
+    private fun android() = Features.parse(json())
 
     @Test fun everyFeatureHasARowAndEveryRowAFeature() {
         val ids = android().map { it.id }.toSet()
@@ -66,12 +67,16 @@ class FeatureTableTest {
         assertFalse(SettingsCats.featureOff(SettingsCats.page(Features.NOTIFICATIONS), "Notifications", setOf(Features.OTHER_NOTIFICATIONS)))
     }
 
-    // FEATPAGES: every Android feature has a page, named as Features names it, in its order; its switch, when it was a
-    // setting before, is one of its page's settings.
+    // FEATPAGES: every Android feature has a page, named as Features names it (its shown feature's name when it is all
+    // of it here), in its order; its switch, when it was a setting before, is one of its page's settings.
     @Test fun everyFeatureHasItsPage() {
         val android = android()
+        val shown = Features.shown(json())
         assertEquals(android.map { SettingsCats.page(it.id) }, SettingsCats.FEATURE_PAGES.map { it.id })
-        assertEquals(android.map { it.name }, SettingsCats.FEATURE_PAGES.map { it.label })
+        assertEquals(
+            android.map { p -> Features.shownOf(p.id, shown)?.takeIf { !it.several }?.name ?: p.name },
+            SettingsCats.FEATURE_PAGES.map { it.label },
+        )
         SettingsCats.FEATURE_PAGES.forEach { assertEquals(it.id, SettingsCats.PAGES, it.group) }
         FeatureTable.ROWS.filter { it.master != null }.forEach { r ->
             val m = SettingsCats.ITEMS.single { it.id == r.master }
@@ -91,5 +96,37 @@ class FeatureTableTest {
             assertTrue("“$q” doesn't find $id", hit != null && hit.feature == null && SettingsCats.itemOn(hit, everything))
         }
         SettingsCats.TOP.forEach { assertTrue(it, SettingsCats.catShown(it, everything)) }
+    }
+
+    // Settings → Features: the groups, one switch per shown feature, and where each row leads.
+    @Test fun featuresListsShownFeaturesByGroup() {
+        val groups = Features.groups(json())
+        val shown = groups.flatMap { it.features }
+        // Every part's page exists, so every row and every part row has somewhere to go.
+        shown.flatMap { it.parts }.forEach { assertTrue(it, SettingsCats.cat(SettingsCats.page(it)) != null) }
+        val files = shown.single { it.id == "files" }
+        assertEquals(SettingsCats.shownPage("files"), pageOf(files))
+        assertEquals("files", SettingsCats.shownOf(pageOf(files)))
+        val calls = shown.single { it.id == "calls" }
+        assertEquals(SettingsCats.page(Features.CALLS), pageOf(calls))
+        assertEquals(null, SettingsCats.shownOf(SettingsCats.page(Features.CALLS)))
+    }
+
+    @Test fun aShownSwitchSwitchesItsPartsThroughTheirOwnSetters() {
+        val notif = dev.orbit.shared.ShownFeature("notifications", "Notifications", "Line.",
+            listOf(Features.NOTIFICATIONS, Features.OTHER_NOTIFICATIONS), listOf(Features.NOTIFICATIONS, Features.OTHER_NOTIFICATIONS))
+        val calls = mutableListOf<Pair<String, Boolean>>()
+        val set = { id: String, on: Boolean -> calls += id to on; Unit }
+        // On from off: both main parts, in order; Notifications leads into its setup, so its page opens.
+        assertTrue(switchShown(notif, setOf(Features.NOTIFICATIONS, Features.OTHER_NOTIFICATIONS), true, set))
+        assertEquals(listOf(Features.NOTIFICATIONS to true, Features.OTHER_NOTIFICATIONS to true), calls)
+        // Off: every part that is on, and nothing to open.
+        calls.clear()
+        assertFalse(switchShown(notif, setOf(Features.OTHER_NOTIFICATIONS), false, set))
+        assertEquals(listOf(Features.NOTIFICATIONS to false), calls)
+        // A part whose own name repeats its feature's says what it does.
+        val find = dev.orbit.shared.ShownFeature("find", "Find my devices", "Line.", listOf(Features.FIND, Features.ALERTS), listOf(Features.FIND))
+        assertEquals("Ring a lost device", FeatureText.partName(dev.orbit.shared.Feature(Features.FIND, "Find my devices", "x"), find))
+        assertEquals("Battery and left-behind", FeatureText.partName(dev.orbit.shared.Feature(Features.ALERTS, "Battery and left-behind", "x"), find))
     }
 }

@@ -288,12 +288,162 @@ func TestFeaturePaths(t *testing.T) {
 		"/api/devices/p1/mirror/stream": "phone-screen", "/api/devices/p1/adb/pair": "phone-screen", "/api/devices/p1/action": "",
 		"/api/files": "files", "/api/filesx": "", "/api/x/v1/vault/notes": "notes", "/api/vault": "notes",
 		"/api/x/v1/agent/messages": "agents", "/api/x/v1/notify": "", "/api/agentlink": "agents", "/api/agent/messages": "agents",
-		"/api/voice/meeting/toggle": "meetings", "/api/voice": "", "/api/timers/t1": "focus", "/api/calendar": "calendar",
-		"/api/devices/p1/dnd": "sync", "/api/rules/log": "automation", "/api/leave/prefs": "leave", "/api/extensions/add": "extensions",
+		"/api/voice/meeting/toggle": "meetings", "/api/voice": "", "/api/timers/t1": "", "/api/calendar": "calendar",
+		"/api/devices/p1/dnd": "sync", "/api/rules/log": "automation", "/api/leave/prefs": "", "/api/extensions/add": "", "/api/focus": "",
 		"/api/left-behind": "alerts", "/api/usage": "",
 	} {
 		if got := pathFeature(path); got != want {
 			t.Errorf("%s: %q, want %q", path, got, want)
+		}
+	}
+}
+
+// The shown features and their groups (features.json "shownFeatures" and "featureGroups"): how the dashboard and the
+// phones present the switches above, several to a feature. They change nothing here (every id keeps its switch and its
+// gating), but every device reads them, so the file must hold together: every id is a part of exactly one shown
+// feature, every shown feature is in exactly one group, a feature's main parts are its parts, and the words follow the
+// same rules as the switches'.
+type shownFeature struct {
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Line  string   `json:"line"`
+	Parts []string `json:"parts"`
+	Main  []string `json:"main"`
+}
+
+type featureGroup struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Line     string   `json:"line"`
+	Features []string `json:"features"`
+}
+
+func TestShownFeatures(t *testing.T) {
+	b, err := os.ReadFile("../../web/ui/src/lib/shared/features.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Shown  []json.RawMessage `json:"shownFeatures"`
+		Groups []featureGroup    `json:"featureGroups"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := readSharedFeatures(t)
+	if len(doc.Shown) < 10 || len(doc.Groups) < 5 {
+		t.Fatalf("only %d shown features and %d groups read", len(doc.Shown), len(doc.Groups))
+	}
+	owner := map[string]string{}
+	shown := map[string]bool{}
+	devices := []string{"win", "mac", "linux", "android", "ios"}
+	words := func(where, field, s string, max int) {
+		switch {
+		case utf8.RuneCountInString(s) > max:
+			t.Errorf("%s: %s %q is longer than %d", where, field, s, max)
+		case strings.ContainsAny(s, `"'`):
+			t.Errorf("%s: %s %q has straight quotes", where, field, s)
+		case !regexp.MustCompile(`^[A-Z“]`).MatchString(s):
+			t.Errorf("%s: %s %q doesn't start with a capital", where, field, s)
+		case field == "line" && !strings.HasSuffix(s, "."):
+			t.Errorf("%s: line %q doesn't end with a full stop", where, s)
+		case regexp.MustCompile(`(?i)\b(merged|part|pack|module)\b`).MatchString(s):
+			t.Errorf("%s: %s %q uses a word the UI never shows", where, field, s)
+		}
+	}
+	for _, raw := range doc.Shown {
+		var s shownFeature
+		var m map[string]json.RawMessage
+		if json.Unmarshal(raw, &s) != nil || json.Unmarshal(raw, &m) != nil {
+			t.Fatalf("shown feature %s", raw)
+		}
+		if shown[s.ID] {
+			t.Errorf("shown feature %s listed twice", s.ID)
+		}
+		shown[s.ID] = true
+		if !slices.Contains(s.Parts, s.ID) {
+			t.Errorf("%s: its id isn't one of its parts %v (old links name a part)", s.ID, s.Parts)
+		}
+		for _, p := range s.Parts {
+			if o, ok := owner[p]; ok {
+				t.Errorf("%s is a part of %s and %s", p, o, s.ID)
+			}
+			owner[p] = s.ID
+		}
+		for _, p := range s.Main {
+			if !slices.Contains(s.Parts, p) {
+				t.Errorf("%s: main %s isn't one of its parts", s.ID, p)
+			}
+		}
+		if len(s.Parts) > 1 && (s.Name == "" || s.Line == "") {
+			t.Errorf("%s: a feature of several parts needs its own name and line", s.ID)
+		}
+		if s.Name != "" {
+			words(s.ID, "name", s.Name, 28)
+		}
+		if s.Line != "" {
+			words(s.ID, "line", s.Line, 90)
+		}
+		for k, v := range m {
+			switch k {
+			case "id", "name", "line", "parts", "main":
+				continue
+			}
+			if !slices.Contains(devices, k) {
+				t.Errorf("%s: unknown field %q", s.ID, k)
+				continue
+			}
+			var per map[string]string
+			if json.Unmarshal(v, &per) != nil {
+				t.Errorf("%s: %s isn't an object of words", s.ID, k)
+			}
+			for pk, pv := range per {
+				switch pk {
+				case "name":
+					words(s.ID+"."+k, "name", pv, 28)
+				case "line":
+					words(s.ID+"."+k, "line", pv, 90)
+				default:
+					t.Errorf("%s.%s: unknown field %q", s.ID, k, pk)
+				}
+			}
+		}
+	}
+	for _, f := range list {
+		if owner[f.ID] == "" {
+			t.Errorf("%s isn't a part of any shown feature", f.ID)
+		}
+	}
+	for p := range owner {
+		if !slices.ContainsFunc(list, func(f sharedFeature) bool { return f.ID == p }) {
+			t.Errorf("part %s (of %s) isn't in features", p, owner[p])
+		}
+	}
+	// a part this PC has is one of features.go's switches, so a shown feature's switch only ever sends known ids
+	for _, f := range features {
+		if owner[f.id] == "" {
+			t.Errorf("%s has a switch here but no shown feature", f.id)
+		}
+	}
+	grouped := map[string]string{}
+	for _, g := range doc.Groups {
+		if g.ID == "" || g.Name == "" || g.Line == "" || len(g.Features) == 0 {
+			t.Errorf("group %+v", g)
+		}
+		words("group "+g.ID, "line", g.Line, 120)
+		for _, id := range g.Features {
+			if o, ok := grouped[id]; ok {
+				t.Errorf("%s is in groups %s and %s", id, o, g.ID)
+			}
+			grouped[id] = g.ID
+			if !shown[id] {
+				t.Errorf("group %s names %s, which isn't a shown feature", g.ID, id)
+			}
+		}
+	}
+	for id := range shown {
+		if grouped[id] == "" {
+			t.Errorf("shown feature %s is in no group", id)
 		}
 	}
 }

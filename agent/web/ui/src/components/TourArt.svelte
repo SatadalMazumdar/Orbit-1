@@ -2,7 +2,7 @@
 <script lang="ts">
   // The Tour's animated illustrations: one SVG per scene (keyed by its id in shared/tour.json), drawn with the design
   // tokens (light and dark), animated with CSS transforms / opacity on one loop of --T (the scene length, so a paused
-  // scene keeps looping smoothly). Classes and keyframes are prefixed with the scene id (.s3-win, .focus-sw).
+  // scene keeps looping smoothly). Classes and keyframes are prefixed with the scene id (.s3-win, .s14-pill).
   // still = reduced motion: no animation, every element rests on its base style — the scene's key frame.
   // The last scene ("wall", any index past the drawn ones) is the feature wall: HTML chips (TOUR_FEATURES), readable text.
   import Icon from './Icon.svelte';
@@ -18,16 +18,11 @@
     const f = r / 7;
     return `M${cx - 3.2 * f} ${cy + 0.2 * f} l${2.2 * f} ${2.2 * f} l${4.2 * f} ${-4.6 * f}`;
   };
-  const MOON = 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z';
 </script>
 
 <!-- a lucide glyph placed in scene coordinates (colour: the wrapper's `color`) -->
 {#snippet ico(name: string, x: number, y: number, s: number)}
   <g transform={`translate(${x} ${y})`}><Icon {name} size={s} /></g>
-{/snippet}
-<!-- a filled moon, s units wide, top-left at x, y -->
-{#snippet moon(x: number, y: number, s: number)}
-  <svg {x} {y} width={s} height={s} viewBox="0 0 24 24"><path class="moonp" d={MOON} /></svg>
 {/snippet}
 <!-- a check badge -->
 {#snippet check(cx: number, cy: number, r: number)}
@@ -398,36 +393,6 @@
       <g transform="translate(276 54)">{@render pmscreen('ph')}</g>
       <path class="cur phone_mirror-cur" d="M0 0 L0 15 L4 11 L7 18 L10 17 L7 10 L12 10 Z" />
     </svg>
-  {:else if id === 'focus'}
-    <!-- Focus, everywhere at once: one switch flips, the phone, laptop and desk go quiet one after another; a call from
-         someone you allow still gets through -->
-    <svg viewBox="0 0 360 220">
-      <rect class="glass" x="112" y="18" width="136" height="34" rx="17" />
-      {@render moon(124, 26, 18)}
-      <text class="focus-t" x="150" y="40">Focus</text>
-      <rect class="qoff" x="206" y="26" width="32" height="18" rx="9" />
-      <rect class="qon focus-on" x="206" y="26" width="32" height="18" rx="9" />
-      <circle class="focus-knob" cx="229" cy="35" r="6.5" />
-      <circle class="tap focus-tap" cx="222" cy="35" r="9" />
-
-      {#each [['phone', 'Pixel'], ['laptop', 'Laptop'], ['pc', 'Desk']] as [ic, nm], k (k)}
-        {@const x = 40 + k * 100}
-        <rect class="rowbg" {x} y="72" width="80" height="94" rx="16" />
-        <g class="gl">{@render ico(ic, x + 26, 90, 28)}</g>
-        <text class="rown" x={x + 40} y="146" text-anchor="middle">{nm}</text>
-        <rect class="focus-hush d{k}" {x} y="72" width="80" height="94" rx="16" />
-        <circle class="no focus-badge b{k}" cx={x + 66} cy="86" r="5.5" />
-        <g class="focus-mn m{k}">{@render moon(x + 58, 79, 14)}</g>
-      {/each}
-      <g class="focus-rips"><circle class="rip" cx="80" cy="104" r="18" /><circle class="rip r2" cx="80" cy="104" r="18" /></g>
-      <g class="focus-allow">
-        <rect class="glass" x="102" y="180" width="156" height="24" rx="12" />
-        <circle class="okbg" cx="116" cy="192" r="7" />
-        <g class="gon">{@render ico('call', 111, 187, 10)}</g>
-        <text class="chip2" x="129" y="195">Mom can still call you</text>
-      </g>
-      <path class="cur focus-cur" d="M0 0 L0 15 L4 11 L7 18 L10 17 L7 10 L12 10 Z" />
-    </svg>
   {:else if id === 'meetings'}
     <!-- Never late for a meeting: the phone's calendar event flies onto the island five minutes early; Join opens the
          call -->
@@ -792,12 +757,9 @@
   .gl { color: var(--muted); }
   .gl2 { color: var(--live); }
   .gon { color: var(--accent-text); }
-  .moonp { fill: var(--live); }
   .btnc { fill: var(--raised); stroke: var(--line); stroke-width: 1.2; }
   .chip2 { fill: var(--text); font-size: 8.5px; font-weight: 600; }
   .ncard { fill: var(--surface); stroke: var(--line); stroke-width: 1; }
-  .qoff { fill: var(--raised); stroke: var(--line); stroke-width: 1; }
-  .qon { fill: var(--live); }
   .mini { fill: color-mix(in srgb, var(--live) 8%, var(--raised)); stroke: var(--line); stroke-width: .8; }
 
   /* ---- 10: left something behind? ---- */
@@ -923,43 +885,6 @@
     22% { transform: translate(117px, 66px); } 24% { transform: translate(117px, 66px) scale(.85); } 27% { transform: translate(117px, 66px); }
     44% { transform: translate(117px, 133px); } 46% { transform: translate(117px, 133px) scale(.85); } 49% { transform: translate(117px, 133px); opacity: 1; }
     86% { transform: translate(117px, 133px); opacity: 1; } 94%, 100% { transform: translate(150px, 150px); opacity: 0; }
-  }
-
-  /* ---- focus: focus, everywhere at once ---- */
-  .focus-t { fill: var(--text); font-size: 13px; font-weight: 650; }
-  .focus-on { animation: focus-on var(--T) var(--io) infinite both; }
-  @keyframes focus-on { 0%, 14% { opacity: 0; } 19%, 94% { opacity: 1; } 100% { opacity: 0; } }
-  .focus-knob { fill: var(--surface); stroke: var(--line); stroke-width: 1; animation: focus-knob var(--T) var(--io) infinite both; }
-  @keyframes focus-knob { 0%, 14% { transform: translateX(-14px); } 19%, 94% { transform: none; } 100% { transform: translateX(-14px); } }
-  .focus-tap { animation: focus-tap var(--T) var(--out) infinite both; }
-  @keyframes focus-tap { 0%, 12% { opacity: 0; transform: scale(1); } 14% { opacity: .9; } 26%, 100% { opacity: 0; transform: scale(2.2); } }
-  .focus-cur { opacity: 0; animation: focus-cur var(--T) var(--io) infinite both; }
-  @keyframes focus-cur {
-    0% { transform: translate(262px, 90px); opacity: 0; } 4% { opacity: 1; } 12% { transform: translate(222px, 36px); }
-    14% { transform: translate(222px, 36px) scale(.85); } 17% { transform: translate(222px, 36px); opacity: 1; }
-    28%, 100% { transform: translate(270px, 70px); opacity: 0; }
-  }
-  .focus-hush { fill: var(--bg); opacity: .55; animation-duration: var(--T); animation-iteration-count: infinite; animation-fill-mode: both; }
-  .focus-hush.d0 { animation-name: focus-d0; } .focus-hush.d1 { animation-name: focus-d1; } .focus-hush.d2 { animation-name: focus-d2; }
-  @keyframes focus-d0 { 0%, 20% { opacity: 0; } 26%, 94% { opacity: .55; } 100% { opacity: 0; } }
-  @keyframes focus-d1 { 0%, 28% { opacity: 0; } 34%, 94% { opacity: .55; } 100% { opacity: 0; } }
-  @keyframes focus-d2 { 0%, 36% { opacity: 0; } 42%, 94% { opacity: .55; } 100% { opacity: 0; } }
-  .focus-badge { opacity: 0; animation-duration: var(--T); animation-iteration-count: infinite; animation-fill-mode: both; }
-  .focus-badge.b0 { animation-name: focus-b0; } .focus-badge.b1 { animation-name: focus-b1; } .focus-badge.b2 { animation-name: focus-b2; }
-  @keyframes focus-b0 { 0%, 2% { opacity: 0; transform: scale(.3); animation-timing-function: cubic-bezier(.34, 1.56, .64, 1); } 6%, 20% { opacity: 1; transform: none; } 24%, 100% { opacity: 0; transform: scale(.3); } }
-  @keyframes focus-b1 { 0%, 4% { opacity: 0; transform: scale(.3); animation-timing-function: cubic-bezier(.34, 1.56, .64, 1); } 8%, 28% { opacity: 1; transform: none; } 32%, 100% { opacity: 0; transform: scale(.3); } }
-  @keyframes focus-b2 { 0%, 6% { opacity: 0; transform: scale(.3); animation-timing-function: cubic-bezier(.34, 1.56, .64, 1); } 10%, 36% { opacity: 1; transform: none; } 40%, 100% { opacity: 0; transform: scale(.3); } }
-  .focus-mn { animation-duration: var(--T); animation-iteration-count: infinite; animation-fill-mode: both; }
-  .focus-mn.m0 { animation-name: focus-m0; } .focus-mn.m1 { animation-name: focus-m1; } .focus-mn.m2 { animation-name: focus-m2; }
-  @keyframes focus-m0 { 0%, 21% { opacity: 0; transform: scale(.3); animation-timing-function: cubic-bezier(.34, 1.56, .64, 1); } 27%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-  @keyframes focus-m1 { 0%, 29% { opacity: 0; transform: scale(.3); animation-timing-function: cubic-bezier(.34, 1.56, .64, 1); } 35%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-  @keyframes focus-m2 { 0%, 37% { opacity: 0; transform: scale(.3); animation-timing-function: cubic-bezier(.34, 1.56, .64, 1); } 43%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-  .focus-rips { opacity: 0; animation: focus-rips var(--T) infinite both; }
-  @keyframes focus-rips { 0%, 60% { opacity: 0; } 64%, 86% { opacity: 1; } 92%, 100% { opacity: 0; } }
-  .focus-allow { animation: focus-allow var(--T) infinite both; }
-  @keyframes focus-allow {
-    0%, 58% { opacity: 0; transform: translateY(6px) scale(.9); animation-timing-function: cubic-bezier(.34, 1.56, .64, 1); }
-    66%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; }
   }
 
   /* ---- meetings: never late for a meeting ---- */

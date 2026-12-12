@@ -22,13 +22,15 @@ sent to the developer or any third party. On the PC the user sees the phone's ba
 calls, and can reply to texts, answer or decline calls, send files and links, and ring the phone. From the phone the
 user can lock, sleep, wake and control their PCs.
 
-Every permission is optional (pairing and the device list need none). They are asked on the Permissions page (first
-run's first page and Settings → Permissions: one row each with what it is for, **Allow** per row or **Allow all**, a
-**Skip for now** that is always there) or when the user turns on the feature that needs it. A sensitive one (SMS,
-call log, phone, contacts, location, background location, notification access) is asked for only after an in-app
-prominent disclosure ("Before you allow": what Orbit accesses, where it goes, why, and how to turn it off), followed
-by Android's own prompt; "Not now" there skips it. Allowing SMS or Phone on the Permissions page turns on Calls & SMS
-(notification access: Notifications), which the user can turn off in Settings.
+Every permission is optional (pairing and the device list need none). First run asks only for the basics:
+notifications (Android 13+) and the battery-optimisation exemption, each with its own **Allow**, both skippable; the
+camera for the pairing QR code is asked when the user taps Scan. Every other permission is asked only when the user
+turns on the feature that needs it (turning on Calls & SMS asks for phone, answer, call log and SMS together; contact
+names are a separate switch on that page that asks for contacts), and Settings → Permissions lists them by feature,
+with no buttons for features that are off. A sensitive one (SMS, call log, phone, contacts, location, background
+location, notification access, Control from your PC) is asked for only after an in-app prominent disclosure ("Before
+you allow": what Orbit accesses, where it goes, why, and how to turn it off), followed by Android's own prompt or
+settings page; "Not now" there skips it.
 
 Test instructions for review: the features need a paired PC. Provide a review build of the desktop agent and a test
 Tailscale account, or a demo video (see "Open items").
@@ -168,16 +170,16 @@ permission is denied (check `NotificationManager.canUseFullScreenIntent()` handl
 
 | Permission | Use | Note |
 |---|---|---|
-| `READ_CONTACTS` | Caller names on the PC, and "call mom" from the PC's search | Part of Calls & SMS; same disclosure |
+| `READ_CONTACTS` | Caller names on the PC, and "call mom" from the PC's search | Part of Calls & SMS, asked only when its "Show names instead of numbers" switch is turned on (without it calls and texts show numbers); same disclosure |
 | `READ_PHONE_STATE`, `CALL_PHONE`, `ANSWER_PHONE_CALLS` | Show, answer, decline, hang up and place calls from the user's PCs; a call placed from anywhere but that PC's own screen asks on the phone first | Same disclosure |
 | `READ_CALENDAR` | Opt-in "Show my calendar on my PCs": the next 24 h of events | Asked when that switch is turned on or on the Permissions page; declare in Data safety |
 | `READ_MEDIA_IMAGES` | Opt-in "Send new screenshots to <PC>" and "Share photos with <PC>" (both off by default) | Data safety: photos (screenshots; with "Share photos with", the photos the user browses from their own paired PC) |
 | `READ_MEDIA_VIDEO` (Android 13+) | Opt-in "Share photos with <PC>" (off by default): the user's own paired PC shows the phone's videos next to its photos, plays or saves one when the user asks there. Core to the feature (a gallery of the phone on the user's PC); the photo picker can't serve it, since the user browses from the PC, not the phone | Data safety: videos (sent only to the user's own paired PCs over their Tailscale network, never to a server) |
-| `RECORD_AUDIO`, `CAMERA` | Microphone and camera links above | Data safety: audio, camera, not stored |
+| `RECORD_AUDIO`, `CAMERA` | Microphone and camera links above. The microphone also records a spoken answer to an AI agent's question: only while Orbit is on screen and after the user taps Speak (asked for at that first tap, after Orbit says what it is for), at most 60 s, kept in memory and sent only to the user's own PC that asked, which writes it down and sends back the text; when that PC can't, Android's on-device recognizer (`SpeechRecognizer.createOnDeviceSpeechRecognizer`, never a cloud recognizer) writes it down on the phone. The user checks the text before anything is sent | Data safety: audio, camera, not stored |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Settings → "Unrestricted battery", so find-my-phone and sends arrive while the phone sleeps | Restricted by Play policy: confirm the use case is acceptable or open the system battery settings page instead of the direct request |
-| `ACCESS_NOTIFICATION_POLICY` | Do Not Disturb set from the user's own PC (PC-only since phone-to-phone control was removed) and the focus timer | Normal permission; the user allows it in Android's Do Not Disturb access page |
+| `ACCESS_NOTIFICATION_POLICY` | Do Not Disturb set from the user's own PC (PC-only since phone-to-phone control was removed) | Normal permission; the user allows it in Android's Do Not Disturb access page |
 | `REQUEST_COMPANION_RUN_IN_BACKGROUND`, `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` | Bluetooth tags picked in the system's Companion Device dialog (left-behind, last seen); Orbit never scans | |
-| `BLUETOOTH_CONNECT` | Battery of connected earbuds, ringing a tag, a "within Bluetooth range" check for a paired PC | No data transport over Bluetooth |
+| `BLUETOOTH_CONNECT` | Battery of connected earbuds, ringing a tag, a "within Bluetooth range" check for a paired PC | Asked when the user adds a Bluetooth device or tag, or turns on left-behind alerts; not part of Calls & SMS. No data transport over Bluetooth |
 | `SYSTEM_ALERT_WINDOW` | Shared mouse and keyboard: while the user's own PC's mouse is on the phone, a small mouse pointer is drawn where it is (Android draws none for it); never focusable or touchable, gone when the mouse leaves | Never requested in the app: the user's PC grants it over adb (Wireless debugging, which the user turned on and paired) with `appops set`. Nothing is read through it |
 | `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`, `VIBRATE`, `POST_NOTIFICATIONS` | Restart the background connection; ring with the screen off (≤ 30 s); notifications | Normal |
 

@@ -16,7 +16,7 @@ import (
 
 // Quiet hours, pause and mute for AI agents (agentquiet.go, docs/NOTES.md 6).
 
-// quietEnv is a server with a clock the test moves, one paired phone, the MCP extension connected, and everything
+// quietEnv is a server with a clock the test moves, one paired phone, Orbit MCP connected, and everything
 // an agent message can show counted: toasts, island cards, the dashboard coming up, alerts and calls on the phone.
 type quietEnv struct {
 	*env
@@ -119,7 +119,7 @@ func TestAgentQuietHours(t *testing.T) {
 	if n := len(takeEvents(q.sub, "agentmsg")); n != 3 || q.unread() != 3 {
 		t.Fatalf("the inbox must still get them: %d events, %d unread", n, q.unread())
 	}
-	// plain notifications and island cards of the extension: nothing shown, and the answer says so
+	// plain notifications and island cards of Orbit MCP: nothing shown, and the answer says so
 	for _, r := range [][2]string{{"POST", "/api/x/v1/notify"}, {"PUT", "/api/x/v1/island/build"}} {
 		w := q.xreq(r[0], r[1], q.tok, `{"title":"Build finished","devices":"all"}`)
 		if b := w.Body.String(); w.Code != 200 || !strings.Contains(b, `"ok":true`) || !strings.Contains(b, `"quiet":true`) || !strings.Contains(b, until) {

@@ -189,10 +189,10 @@ data class SettingsData(
     /** Last home / away decision (+ pending-away deadline, not-yet-sent flag). */
     val homePresence: dev.orbit.shared.HomePresence = dev.orbit.shared.HomePresence(),
     // ---- end Smart triggers ----
-    // --- calendar/timers/focus (PROTOCOL 25) ---
+    // --- calendar (PROTOCOL 25.1) ---
     /** "Show my calendar on my PCs" (25.1): off by default; needs READ_CALENDAR. */
     val calendarSync: Boolean = false,
-    // --- end calendar/timers/focus ---
+    // --- end calendar ---
     // --- phone ↔ PC media (PROTOCOL 29) ---
     /** "Always allow <PC>" for a PC-started mic / camera link: [dev.orbit.shared.MediaLinks.allowKey] entries. */
     val mediaAllow: Set<String> = emptySet(),
@@ -427,9 +427,9 @@ class OrbitSettings private constructor(private val app: Context) {
     suspend fun setShowOtherMedia(on: Boolean) = edit { it[OTHER_MEDIA] = on }
     /** 0 = resume now. */
     suspend fun setOtherMediaSnooze(untilMs: Long) = edit { if (untilMs <= 0) it.remove(OTHER_MEDIA_SNOOZE) else it[OTHER_MEDIA_SNOOZE] = untilMs }
-    // --- calendar/timers/focus (PROTOCOL 25) ---
+    // --- calendar (PROTOCOL 25.1) ---
     suspend fun setCalendarSync(on: Boolean) = edit { it[CALENDAR_SYNC] = on }
-    // --- end calendar/timers/focus ---
+    // --- end calendar ---
     // --- phone ↔ PC media (PROTOCOL 29) ---
     suspend fun setMediaAllow(key: String, on: Boolean) = edit { p ->
         val cur = p[MEDIA_ALLOW].orEmpty()

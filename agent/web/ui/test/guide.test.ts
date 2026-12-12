@@ -145,7 +145,8 @@ describe('tour', () => {
   test('scenes: all of shared/tour.json, unique ids, a 2–5 word headline and one short line each, the palette key filled in', () => {
     const s = tourScenes('Ctrl');
     expect(TOUR_SCENES).toBe(tour.scenes.length);
-    expect(TOUR_SCENES).toBe(15);
+    expect(TOUR_SCENES).toBe(14); // 5.1 took out the Focus scene
+    expect(TOUR_IDS).not.toContain('focus');
     expect(s.length).toBe(TOUR_SCENES);
     expect(s.map((x) => x.id)).toEqual(TOUR_IDS);
     expect(new Set(TOUR_IDS).size).toBe(TOUR_SCENES);

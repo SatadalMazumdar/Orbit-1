@@ -338,7 +338,7 @@ func (s *Server) deliverFor(m model.Msg, hop bool, ttl time.Duration) {
 	}
 	// What one phone broadcasts (its SMS, calls and notifications) reaches another phone only when that phone holds
 	// the message's permission here: they are not for a phone the user denied "telephony" or "notify" (PROTOCOL
-	// 19.5). A PC's own broadcasts (alerts, timers, focus, sync) go to every paired phone as before.
+	// 19.5). A PC's own broadcasts (alerts, sync) go to every paired phone as before.
 	perm := msgPerm(m)
 	sender, known := cfg.Device(m.From)
 	fromPhone := known && !sender.Agent()
@@ -465,17 +465,14 @@ func (s *Server) handle(m model.Msg) {
 			return
 		}
 		it := s.addFeed(m, b)
-		private := s.privacyOn() // PROTOCOL 48: kept in the feed, not streamed, no code or order card
+		private := s.privacyOn() // PROTOCOL 48: kept in the feed, not streamed, no code card
 		if !private {
 			s.events.PublishPerm("notify", auth.PermNotify, it) // docs/V3-API.md 1
 		}
-		// an order on its way on the island (PROTOCOL 38); its live updates show only there, never as a toast.
-		// "In Orbit only" (PROTOCOL 33) keeps it off the island unless the app is allowed.
-		tracked := !private && !s.keptInOrbit(b.Pkg) && s.deliveryCard(m.From, from, b, it.App)
-		if !(tracked && b.Live) && s.cfg.Get().Notify &&
+		s.dndSeenApp(b.Pkg, it.App)         // for Do Not Disturb's exceptions (dnd.go)
+		if !b.Live && s.cfg.Get().Notify && // an ongoing status update only refreshes Notifications
 			!s.notifsElsewhere() && // another PC took notifications (PROTOCOL 26.4)
-			s.focusLetsApp(b.Pkg, it.App) && // during focus only the allowed apps (PROTOCOL 25.3)
-			s.popsUp(b.Pkg, b.Category, it.Title+"\n"+it.Text) { // the rest stays in Notifications (PROTOCOL 33)
+			s.popsUp(b.Pkg, b.Category, it.Title+"\n"+it.Text) { // Do Not Disturb and the rest stay in Notifications (PROTOCOL 25.3, 33)
 			s.notify(feedNote(from, it))
 		}
 		if !private {
@@ -498,7 +495,6 @@ func (s *Server) handle(m model.Msg) {
 		var b model.NotificationBody
 		if json.Unmarshal(m.Body, &b) == nil && b.Key != "" {
 			s.removeFeed(func(it model.FeedItem) bool { return it.From == m.From && it.Key == b.Key })
-			s.deliveryGone(m.From, b.Key)
 		}
 	case model.MsgRing, model.MsgRingStop:
 		var b model.RingBody
@@ -543,7 +539,7 @@ func (s *Server) handle(m model.Msg) {
 		}
 	case model.MsgHomeState, model.MsgAccessoryState, model.MsgRulesHere: // smart triggers (rules.go)
 		s.onRuleMsg(m)
-	case model.MsgCalendarSync, model.MsgTimer, model.MsgFocus: // PROTOCOL 25 (p25.go)
+	case model.MsgCalendarSync: // PROTOCOL 25 (p25.go)
 		s.onP25Msg(m)
 	case model.MsgLeftBehindAlert: // PROTOCOL 32 (leftbehind.go)
 		s.onLeftBehindMsg(m)
@@ -870,6 +866,10 @@ func validID(id string) bool {
 	return id != "" && len(id) <= 128 && !strings.ContainsAny(id, " \t\r\n")
 }
 
+// retiredMsgs are the messages of features removed in 5.1 (timers and focus, PROTOCOL 25.2, 25.3) that older phones
+// and PCs still send: postMsg drops them.
+var retiredMsgs = map[string]bool{"timer": true, "focus": true}
+
 // msgPerm is the permission a message type needs from the peer that posts it (PROTOCOL 19.5).
 func msgPerm(m model.Msg) string {
 	switch m.Type {
@@ -881,8 +881,6 @@ func msgPerm(m model.Msg) string {
 		return auth.PermMedia
 	case model.MsgMediaSync, model.MsgDNDSync, model.MsgSyncSettings, model.MsgDNDSet:
 		return auth.PermMedia // docs/SYNC.md 3: "control" trust devices take part
-	case model.MsgTimer, model.MsgFocus:
-		return auth.PermMedia // PROTOCOL 25: the "control" level, like SYNC 3
 	case model.MsgClipboard:
 		return auth.PermClipboard
 	case model.MsgPhoneShot: // a screenshot's announcement; its bytes follow as a share file
@@ -939,6 +937,10 @@ func (s *Server) postMsg(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validID(m.ID) || len(m.ID) > 64 || !validID(m.Type) || len(m.Type) > 64 || !validID(m.To) {
 		writeErr(w, http.StatusBadRequest, "message needs id, type and to")
+		return
+	}
+	if retiredMsgs[m.Type] { // accepted, so an older device's outbox doesn't retry it; never kept, relayed or logged
+		ok(w)
 		return
 	}
 	p, now, hop := peerOf(r), s.now(), false

@@ -445,7 +445,7 @@ func (s *Server) hookStatus(ctx context.Context, ss AgentSession, verb, text, ac
 			Accent: accent, Until: time.Now().Add(hookStatusTTL)}, nil)
 		return "island"
 	}
-	if on, _ := s.focusOn(); !on {
+	if !s.dndOn() {
 		s.notify(platform.Note{Device: ss.Agent, Title: title, Text: line, Args: platform.ToastPrefix + "agent:" + agentInbox})
 	}
 	s.send(s.newMsg(model.MsgAlert, model.MsgToAll, model.AlertBody{Title: agentAlertTitle(ss.Agent, title), Text: line,
@@ -542,10 +542,7 @@ func (s *Server) hookAsk(ctx context.Context, key string, ss AgentSession, in ho
 	m.Title, m.Body = splitTitle(m.Title, m.Body)
 	s.amsg.mu.Lock()
 	a := s.agentLocked()
-	a.list = append(a.list, m)
-	if len(a.list) > agentMaxKept {
-		a.list = slices.Clone(a.list[len(a.list)-agentMaxKept:])
-	}
+	a.list = agentTrim(append(a.list, m))
 	s.agentSaveLocked()
 	out := *m
 	s.amsg.mu.Unlock()

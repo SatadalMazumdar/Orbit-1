@@ -163,7 +163,6 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 func publicConfig(c config.Config) config.Config {
 	c.Lock.PinHash = ""
 	c.AgentLink = nil    // the AI agents' token hash; the dashboard reads GET /api/agentlink (docs/PROTOCOL.md 40)
-	c.Extensions = nil   // their token hashes; the dashboard reads GET /api/extensions (docs/EXTENSIONS.md 6)
 	c.RemoteAgents = nil // token hashes; the dashboard reads GET /api/agents/remote (PROTOCOL 46)
 	for i := range c.Devices {
 		c.Devices[i].TokenHash, c.Devices[i].OutToken = "", ""
@@ -211,7 +210,7 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 			DND   *bool `json:"dnd"`
 		} `json:"sync"`
 		AdbPath *string    `json:"adbPath"` // PROTOCOL 24: "" = look for adb by itself
-		Focus   *focusPut  `json:"focus"`   // PROTOCOL 25.3 (sync_config.go)
+		DND     *dndPut    `json:"dnd"`     // PROTOCOL 25.3: Do Not Disturb's exceptions (sync_config.go)
 		Popups  *popupsPut `json:"popups"`  // PROTOCOL 33 (popups.go)
 		Theme   *themePut  `json:"theme"`   // PROTOCOL 34 (theme.go)
 		// setup finished (the dashboard's first-run pages): remembered by this PC for every window and browser
@@ -228,7 +227,7 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		*in.AdbPath = p
 	}
-	if msg := in.Focus.check(); msg != "" { // PROTOCOL 25.3
+	if msg := in.DND.check(); msg != "" { // PROTOCOL 25.3
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
@@ -388,7 +387,7 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		setBool(&c.LeftHomeNotice, in.LeftHomeNotice)
 		setBool(&c.Onboarded, in.Onboarded)
 		in.Island.apply(&c.Island)
-		in.Focus.apply(&c.Focus)                // PROTOCOL 25.3
+		in.DND.apply(&c.DND)                    // PROTOCOL 25.3
 		in.Popups.apply(&c.Popups, s.opt.Now()) // PROTOCOL 33
 		in.Theme.apply(&c.Theme)                // PROTOCOL 34
 		if in.AdbPath != nil {

@@ -3,8 +3,8 @@
   // Settings in categories (lib/settings.ts): a sidebar with search beside one category on a wide window; on a narrow
   // one the category list, and a category opens over it (Back or Esc returns). "/" searches every setting. Deep links
   // (ui.sheetArg) open a category, or a row inside one, and highlight it.
-  // Worded for the host (host.ts): "This Mac", Touch ID, Open at Login. Categories go by what people come to do
-  // (lib/settings.ts GROUPS); AI agents (AgentSettings) and Notes (NotesSettings) are their own categories.
+  // Worded for the host (host.ts): "This Mac", Touch ID, Open at Login. The sidebar is Features, Devices, This PC
+  // and About (lib/settings.ts GROUPS), plus More for a section that still has rows of its own; it opens on Features.
   // Feature pages (Settings → Features → a feature, FeaturePage.svelte): every row whose index item names a feature
   // shows on that feature's page and nowhere else. A page renders the parts (snippets and components below) that hold
   // its rows (lib/settings.ts PARTS, pageParts), and hides the rest of them by the index (lib/pagerows.ts), so each row is the same row it
@@ -15,15 +15,13 @@
   import Icon from './Icon.svelte';
   import IslandLook from './IslandLook.svelte';
   import PairCode from './PairCode.svelte';
-  import QuietRows from './QuietRows.svelte'; // quiet hours and pause for pop-ups (PROTOCOL 33)
+  import QuietRows from './QuietRows.svelte'; // Do Not Disturb's quiet hours and pause (PROTOCOL 33)
   import Sheet from './Sheet.svelte';
   import DevFlowSettings from './DevFlowSettings.svelte'; // --- developer flow (PROTOCOL 28) ---
-  import ExtensionsSettings from './ExtensionsSettings.svelte'; // docs/EXTENSIONS.md 8
   import VoiceSettings from './VoiceSettings.svelte'; // voice commands (PROTOCOL 49)
   import ClipSettings from './ClipSettings.svelte'; // PROTOCOL 27
   import ScreenshotSettings from './ScreenshotSettings.svelte'; // PROTOCOL 29
   import PermsSettings from './PermsSettings.svelte'; // every permission of every paired device, OS permissions
-  import LeaveSettings from './LeaveSettings.svelte'; // leave prep
   import NotesSettings from './NotesSettings.svelte'; // Orbit Notes (docs/NOTES.md)
   import AgentSettings from './AgentSettings.svelte'; // AI agents (docs/NOTES.md 6)
   import PhoneAppSettings from './PhoneAppSettings.svelte'; // where phone apps open (PROTOCOL 24)
@@ -42,20 +40,22 @@
   import { host, session } from '../lib/session.svelte';
   import { allowLan, applyConfig, byId, devices, live, loadDevices, mods, now, openUrl, selfId } from '../lib/store.svelte';
   import { RING_CHOICES, RING_SAID, SIDES, SIDE_TITLES, dndNote, islandOf, mediaNote, snoozeText, ringChoice, ringPatch, snoozeUntil, syncDevices, syncOf, type SnoozeKind } from '../lib/sync';
-  import { openDrill, openGuide, openSheet, reduced, toast, ui } from '../lib/ui.svelte';
+  import { openGuide, openSheet, reduced, toast, ui } from '../lib/ui.svelte';
   import { ASK_WHY, AWAY_HOW, NEEDS_TS, awayOn, homeAsk, homeName, useLine } from '../lib/homefirst'; // 5.1 home first
   import { answerHome } from '../lib/away.svelte';
   import type { Config, Device, Paired } from '../lib/types';
   import { PALETTES, applyTheme, paletteColor, sysAccent, themeOf, type ThemeMode } from '../lib/theme.svelte'; // PROTOCOL 34
-  import { ANCHOR_FEAT, CATS, DEFAULT_CAT, GROUPS, catOff, featureAnchors, featurePage, hereOf, homeOf, itemOff, labelled, movedAnchors, offAnchors, lanPCCode, pageFeature, pageParts, placeOf, reflowText, searchPages, sectionGone, settingsItems, trustedWith, withoutNetwork, type SettingsItem } from '../lib/settings';
+  import { ANCHOR_FEAT, CATS, DEFAULT_CAT, GROUPS, TRIMMED, catOff, groupLabel, featureAnchors, featurePage, hereOf, homeOf, itemOff, keyShown, labelled, movedAnchors, offAnchors, offPlace, lanPCCode, pageFeature, pagePlan, placeOf, reflowText, searchPages, sectionGone, settingsItems, switchAnchors, trustedWith, withoutNetwork, type SettingsItem } from '../lib/settings';
   import { MAX_POPUP_APPS, popupsOf, type Popups } from '../lib/popups'; // PROTOCOL 33
   import LauncherOpens from './LauncherOpens.svelte'; // the shortcut opens voice (PROTOCOL 49.20)
-  import { MAX_ALLOW_APPS, filterApps, focusPrefsOf, meetingOf, normFocusApps, type FocusApp, type FocusPrefs } from '../lib/timers'; // --- meeting reminders + focus (PROTOCOL 25) ---
+  import { meetingOf } from '../lib/calendar'; // meeting reminders (PROTOCOL 25.1)
+  import { DND_CALLS, MAX_DND_APPS, dndPrefsOf, filterApps, normApps, type DNDPrefs, type PhoneApp } from '../lib/dnd'; // Do Not Disturb
   import { markRows } from '../lib/pagerows'; // which rows of the open page show
   import FeaturesSettings from './FeaturesSettings.svelte'; // Settings → Features (PROTOCOL 48.5)
   import FeaturePage from './FeaturePage.svelte'; // a feature's own page, with all of its settings
-  import { feats, flipFeature, master, masters, onPage, offNow } from '../lib/features.svelte';
-  import { FEATURE_ICON, FEATURE_UI, featuresHere, offOf } from '../lib/features';
+  import { feats, flipFeature, master, masters, onPage, offNow, setFeature, switchShown } from '../lib/features.svelte';
+  import { FEATURE_ICON, FEATURE_UI, offOf } from '../lib/features';
+  import { FEATURE_GROUPS, groupOf, isOn, partWords, setsUp, shownHere, sidebar } from '../lib/featuregroups'; // feature pages, their groups, the sidebar
 
   let cfg = $state<Config | null>(null), cfgErr = $state('');
   let conn = $state<any>(null), hidden = $state<Device[] | null>(null), shell = $state<any>(null);
@@ -177,24 +177,18 @@
   const meet = $derived(meetingOf(cfg || live.config));
   const setMeet = (patch: { meetings?: boolean; meetingLead?: number }, msg: string) => setIsland({ meetings: meet.meetings, meetingLead: meet.lead, ...patch }, msg);
   // --- end meeting reminders ---
-  // --- order tracking (PROTOCOL 38) ---
-  const orders = $derived.by(() => {
-    const i = ((cfg || live.config)?.island ?? {}) as { deliveries?: boolean; deliveryStyle?: string };
-    return { on: i.deliveries !== false, style: i.deliveryStyle || 'wide' };
-  });
-  // --- end order tracking ---
-  // --- focus: allowed during focus (PROTOCOL 25.3) ---
-  const fp = $derived(focusPrefsOf(cfg || live.config));
-  let fApps = $state<FocusApp[] | null>(null), fQ = $state('');
-  const fList = $derived(filterApps(fApps || [], fQ, fp.allowApps));
-  const setFocusPrefs = (patch: Partial<FocusPrefs>, msg = '') => put({ focus: { ...fp, ...patch } }, msg);
-  function toggleApp(a: FocusApp) {
-    const on = fp.allowApps.includes(a.pkg);
-    if (!on && fp.allowApps.length >= MAX_ALLOW_APPS) { toast(`You can allow up to ${MAX_ALLOW_APPS} apps`, { error: true }); return; }
-    setFocusPrefs({ allowApps: on ? fp.allowApps.filter((p) => p !== a.pkg) : [...fp.allowApps, a.pkg] }, `${a.app} ${on ? 'silenced' : 'allowed'} during focus`);
+  // --- Do Not Disturb: what still gets through (PROTOCOL 33) ---
+  const dp = $derived(dndPrefsOf(cfg || live.config));
+  let fApps = $state<PhoneApp[] | null>(null), fQ = $state(''); // the phones' apps, for both app lists
+  const fList = $derived(filterApps(fApps || [], fQ, dp.allowApps));
+  const setDND = (patch: Partial<DNDPrefs>, msg = '') => put({ dnd: { ...dp, ...patch } }, msg);
+  function toggleApp(a: PhoneApp) {
+    const on = dp.allowApps.includes(a.pkg);
+    if (!on && dp.allowApps.length >= MAX_DND_APPS) { toast(`You can add up to ${MAX_DND_APPS} apps`, { error: true }); return; }
+    setDND({ allowApps: on ? dp.allowApps.filter((p) => p !== a.pkg) : [...dp.allowApps, a.pkg] }, `${a.app} ${on ? 'waits during Do Not Disturb' : 'gets through Do Not Disturb'}`);
   }
-  onMount(() => { api('/api/focus/apps', { timeout: 8000 }).then((r) => { fApps = normFocusApps(r.apps); }).catch(() => { fApps = []; }); });
-  // --- end focus ---
+  onMount(() => { api('/api/dnd/apps', { timeout: 8000 }).then((r) => { fApps = normApps(r.apps); }).catch(() => { fApps = []; }); });
+  // --- end Do Not Disturb ---
   // --- wake me before meetings (PROTOCOL 39) ---
   type Wake = { off: boolean; nudge: number; call: number; last: number; awayAfter: number; priority: boolean; workCall: boolean; workWords: string[] };
   let wake = $state<Wake | null>(null), wakeWords = $state('');
@@ -225,7 +219,7 @@
   let pQ = $state('');
   const pList = $derived(filterApps(fApps || [], pQ, pop.apps));
   const setPopups = (patch: Partial<Popups>, msg = '') => put({ popups: { ...pop, ...patch } }, msg);
-  function togglePopApp(a: FocusApp) {
+  function togglePopApp(a: PhoneApp) {
     const on = pop.apps.includes(a.pkg);
     if (!on && pop.apps.length >= MAX_POPUP_APPS) { toast(`You can add up to ${MAX_POPUP_APPS} apps`, { error: true }); return; }
     setPopups({ apps: on ? pop.apps.filter((p) => p !== a.pkg) : [...pop.apps, a.pkg] }, `${a.app} ${on ? 'stays in Orbit' : pop.inOrbitOnly ? 'can pop up' : 'always pops up'}`);
@@ -320,26 +314,33 @@
   // ---- categories, search, deep links ----
   const WIDE = '(min-width: 680px)';
   let wide = $state(typeof matchMedia === 'function' && matchMedia(WIDE).matches);
-  let cat = $state(''), q = $state(''); // cat: the page open, a section's id or "feature:<id>" (lib/settings.ts)
+  // cat: the page open, a section's id or "feature:<id>" (lib/settings.ts); Features unless a deep link names one (also
+  // on a narrow window, where Back shows the list)
+  let cat = $state(untrack(() => ui.sheetArg) ? '' : DEFAULT_CAT), q = $state('');
   let root = $state<HTMLElement>(), pane = $state<HTMLElement>(), qEl = $state<HTMLInputElement>();
   const items = $derived(settingsItems(host));
   const here = $derived(hereOf(host)); // the features this computer has: each has a page
   const shown = $derived(cat || (wide ? DEFAULT_CAT : '')); // narrow + '' = the category list
-  const fid = $derived(pageFeature(shown)); // a feature's page is open
-  const feature = $derived(fid ? featuresHere(host.os).find((f) => f.id === fid) : undefined);
-  const cur = $derived(fid ? (feature ? { id: shown, label: feature.name, icon: FEATURE_ICON[fid] || 'other' } : undefined) : CATS.find((c) => c.id === shown));
-  const navAt = $derived(fid ? 'features' : shown); // the sidebar marks Features while one of its pages is open
-  // the feature whose page is open: its master row's component hands its switch to the page's top switch
-  $effect.pre(() => { feats.page = fid && feature ? fid : ''; });
-  const parts = $derived(pageParts(shown, items, here));
+  const fid = $derived(pageFeature(shown)); // a (shown) feature's page is open
+  const shownList = $derived(shownHere(host.os));
+  const feature = $derived(fid ? shownList.find((f) => f.id === fid) : undefined);
+  const cur = $derived(fid ? (feature ? { id: shown, label: feature.name, icon: feature.icon } : undefined) : CATS.find((c) => c.id === shown));
+  // the feature whose page is open, and its parts here: a page of one part hands its master row's switch to the top
+  $effect.pre(() => { feats.page = fid && feature ? fid : ''; feats.parts = fid && feature ? feature.parts : []; });
+  const single = $derived(!!feature && feature.parts.length === 1); // a page of one part: the top switch is that part's
+  const plan = $derived(pagePlan(shown, items, here));
   const found = $derived(searchPages(q, items, here));
   const scroller = () => root?.closest<HTMLElement>('.body');
   // a page's name and icon in the sidebar and search: a section's, or its feature's
-  const pageName = (page: string) => { const f = pageFeature(page); const x = f ? featuresHere(host.os).find((y) => y.id === f) : undefined; return f ? x?.name || f : CATS.find((c) => c.id === page)?.label || page; };
-  const pageIcon = (page: string) => { const f = pageFeature(page); return f ? FEATURE_ICON[f] || 'other' : CATS.find((c) => c.id === page)?.icon || 'settings'; };
+  const pageName = (page: string) => { const f = pageFeature(page); const x = f ? shownList.find((y) => y.id === f) : undefined; return f ? x?.name || f : CATS.find((c) => c.id === page)?.label || page; };
+  const pageIcon = (page: string) => { const f = pageFeature(page); return f ? shownList.find((y) => y.id === f)?.icon || FEATURE_ICON[f] || 'other' : CATS.find((c) => c.id === page)?.icon || 'settings'; };
 
   // features turned off (Settings → Features): their rows hide, a section of nothing else isn't listed
   const off = $derived(offNow());
+  // the sidebar's features: those that are on, under their groups (lib/featuregroups.ts sidebar)
+  const side = $derived(sidebar(host.os, off));
+  // the sidebar marks the page open: a feature's own entry when it lists it, else Features
+  const navAt = $derived(fid && !side.some((g) => g.features.some((f) => f.id === fid)) ? 'features' : shown);
   // a section whose rows all moved to feature pages isn't listed
   const listed = (id: string) => id === cat || !sectionGone(id, items, here) && !catOff(id, items, off);
   // applyNow marks the open page's rows: a feature's that is off hides, a section hides the rows that moved to feature
@@ -349,8 +350,10 @@
     if (!pb) return;
     const f = pageFeature(shown);
     const hide = offAnchors(items, offNow());
-    const keep = f ? new Set([...featureAnchors(items, f), ...Object.keys(ANCHOR_FEAT).filter((a) => ANCHOR_FEAT[a] === f)]) : null;
+    const keep = f ? new Set([...featureAnchors(items, f), ...switchAnchors(f, here), ...Object.keys(ANCHOR_FEAT).filter((a) => feature?.parts.includes(ANCHOR_FEAT[a]))]) : null;
     for (const a of movedAnchors(items, here)) if (!keep?.has(a)) hide.add(a); // other features' rows (and headings)
+    if (f) for (const a of switchAnchors(f, here)) hide.delete(a); // a part's switch shows while it's off
+    for (const a of TRIMMED) hide.add(a); // rows left out (lib/settings.ts TRIMMED)
     markRows(pb, hide, keep, f ? feature?.name : '');
   }
   $effect(() => { if (pane) applyNow(); }); // again when the page or what's off changes
@@ -362,11 +365,10 @@
     return () => mo.disconnect();
   });
 
-  // offPage: a row of a feature that is off opens that feature's page, which shows its switch
-  const offPage = (feat: string) => (here.has(feat) ? featurePage(feat) : 'features');
+  // a row of a part that is off opens its feature's page at the part's switch (lib/settings.ts offPlace)
   function go(id: string, anchor = '') {
     const it = anchor ? items.find((i) => i.anchor === anchor) : undefined;
-    if (it && itemOff(it, off)) { id = offPage(it.feat!); anchor = id === 'features' ? `feature-${it.feat}` : ''; }
+    if (it && itemOff(it, off)) ({ page: id, anchor } = offPlace(it.feat!, here));
     const from = cat;
     cat = id;
     tick().then(async () => {
@@ -381,7 +383,7 @@
       }
       if (el) {
         reveal(el);
-        if (pageFeature(from) && anchor === `feature-${pageFeature(from)}`) el.querySelector<HTMLElement>('.go')?.focus({ preventScroll: true }); // back from its page
+        if (pageFeature(from) && anchor === `feature-${pageFeature(from)}`) el.querySelector<HTMLElement>('.go, .add')?.focus({ preventScroll: true }); // back from its page (a feature that's off: its card)
         return;
       }
       scroller()?.scrollTo({ top: 0 });
@@ -398,7 +400,7 @@
   // open: a search result, on the page it's on now; a feature's row on the Features page opens the feature's page
   function open(it: SettingsItem) {
     const f = it.cat === 'features' && it.anchor?.startsWith('feature-') ? it.anchor.slice(8) : '';
-    if (f && here.has(f)) go(featurePage(f));
+    if (f && shownList.some((x) => x.id === f)) go(featurePage(f));
     else go(homeOf(it, here), it.anchor || '');
   }
   // back from a feature's page: the Features page, at that feature's row
@@ -435,7 +437,18 @@
     if (id === 'lock') return !cfg ? '' : lockMode === 'pin' ? 'PIN' : lockMode === 'hello' ? host.helloShort : 'Off';
     if (id === 'look') return th.mode === 'system' ? 'System' : th.mode === 'dark' ? 'Dark' : 'Light';
     if (id === 'about') return session.boot?.version || '';
+    if (id === 'features') return `${shownList.filter((f) => isOn(f, off)).length} on`;
     return '';
+  }
+  // navKey: the arrow keys move through the sidebar's entries (Tab does too), Home and End to the first and last
+  function navKey(e: KeyboardEvent) {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const all = [...(root?.querySelectorAll<HTMLElement>('.nav .ni') || [])];
+    const i = all.indexOf(e.currentTarget as HTMLElement);
+    if (i < 0 || !all.length) return;
+    e.preventDefault();
+    const j = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : Math.min(all.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)));
+    all[j].focus();
   }
   // Capture phase: runs before App's Esc (close the sheet), which skips a handled key.
   function onKey(e: KeyboardEvent) {
@@ -468,7 +481,7 @@
       const p = placeOf(to, items, here);
       if (!p.page) return;
       const it = p.anchor ? items.find((i) => i.anchor === p.anchor) : undefined;
-      if (it && itemOff(it, off)) { cat = offPage(it.feat!); setTimeout(() => go(cat, cat === 'features' ? `feature-${it.feat}` : ''), 120); return; }
+      if (it && itemOff(it, off)) { const o = offPlace(it.feat!, here); cat = o.page; setTimeout(() => go(o.page, o.anchor), 120); return; }
       cat = p.page;
       if (p.anchor || pageFeature(p.page)) setTimeout(() => go(p.page, p.anchor), 120); // after the sheet slides in
     });
@@ -520,9 +533,17 @@
             {@const cs = CATS.filter((c) => c.group === g.id && listed(c.id))}
             {#if cs.length}
             <div class="ng" class:end={g.id === 'end'}>
-              {#if g.label}<h3 class="label">{g.label}</h3>{/if}
+              {#if g.label}<h3 class="label">{groupLabel(g.id, host)}</h3>{/if}
               <div class="nl">{#each cs as c (c.id)}{@render navItem(c.id, c.label, c.icon)}{/each}</div>
             </div>
+            {/if}
+            {#if g.id === ''}<!-- under Features: the features that are on, by group, each opening its page (off ones aren't listed) -->
+              {#each side as sg (sg.id)}
+                <div class="ng fg" role="group" aria-labelledby="sg-{sg.id}">
+                  <h3 class="label gl" id="sg-{sg.id}">{sg.name}</h3>
+                  <div class="nl">{#each sg.features as f (f.id)}{@render navItem(featurePage(f.id), f.name, f.icon, true)}{/each}</div>
+                </div>
+              {/each}
             {/if}
           {/each}
         {/if}
@@ -532,9 +553,15 @@
     {#if cur}
       <section class="pane" tabindex="-1" aria-label={cur.label} bind:this={pane}>
         {#if fid && feature}
-          <FeaturePage name={feature.name} line={feature.line} icon={cur.icon} on={!off.has(fid)} busy={feats.busy === fid} setup={!!FEATURE_UI[fid]?.setup} {wide}
-            anchor={FEATURE_UI[fid]?.master} sw={masters[fid]}
-            onback={backToFeatures} onflip={(v) => flipFeature(fid, feature.name, v, jump)}>{@render body()}</FeaturePage>
+          {@const one = feature.parts[0]}
+          {#if single}<!-- one part here: the top switch is that part's (its master row's, when it has one) -->
+            <FeaturePage name={feature.name} line={feature.line} icon={cur.icon} group={FEATURE_GROUPS.find((g) => g.id === groupOf(fid))?.name} on={!off.has(one)} busy={feats.busy === one} setup={!!FEATURE_UI[one]?.setup} {wide}
+              anchor={FEATURE_UI[one]?.master} sw={masters[one]}
+              onback={backToFeatures} onflip={(v) => flipFeature(one, feature.name, v, jump)}>{@render body()}</FeaturePage>
+          {:else}<!-- several: the whole feature's switch on top, each part's own above its rows -->
+            <FeaturePage name={feature.name} line={feature.line} icon={cur.icon} group={FEATURE_GROUPS.find((g) => g.id === groupOf(fid))?.name} on={isOn(feature, off)} busy={feature.parts.includes(feats.busy)} setup={setsUp(feature)} several {wide}
+              onback={backToFeatures} onflip={(v) => switchShown(feature, v, jump)}>{@render body()}</FeaturePage>
+          {/if}
         {:else}
           {#if wide}<h2 class="pt">{cur.label}</h2>{/if}
           {@render body()}
@@ -551,8 +578,9 @@
     <div class="pb" in:fade={{ duration: ms(140) }}>
       {#if shown === 'features'}<FeaturesSettings open={jump} />
       {:else}
-        {#each parts as k (k)}{@render part(k)}{/each}
-        {#if fid && !parts.length}<p class="hint lead">Nothing to set. It works while it’s on.</p>{/if}
+        <!-- a part's own switch: a part with a master row has it only while it's off (lib/settings.ts switchAnchors) -->
+        {#each plan as k (k)}{#if k.startsWith('sw:')}{#if !FEATURE_UI[k.slice(3)]?.master || off.has(k.slice(3))}{@render partSwitch(k.slice(3))}{/if}{:else if keyShown(k, shown, here, off)}{@render part(k)}{/if}{/each}
+        {#if fid && !plan.length}<p class="hint lead">Nothing to set. It works while it’s on.</p>{/if}
       {/if}
     </div>
   {/key}
@@ -575,12 +603,10 @@
   {:else if k === 'PhoneAppSettings'}<PhoneAppSettings />
   {:else if k === 'ShareMouse'}<ShareMouse />
   {:else if k === 'modules'}{@render modules()}
-  {:else if k === 'focus'}{@render focus()}
   {:else if k === 'island'}{@render island()}
   {:else if k === 'meetings'}{@render meetings()}
   {:else if k === 'syncing'}{@render syncing()}
   {:else if k === 'triggers'}{@render triggers()}
-  {:else if k === 'LeaveSettings'}<LeaveSettings />
   {:else if k === 'clipboard'}{@render clipboard()}
   {:else if k === 'ScreenshotSettings'}<ScreenshotSettings /><!-- screenshots from phones (PROTOCOL 29) -->
   {:else if k === 'NotesSettings'}<NotesSettings />
@@ -589,15 +615,26 @@
   {:else if k === 'leftHome'}{@render leftHome()}
   {:else if k === 'VoiceSettings'}<VoiceSettings /><!-- voice commands (PROTOCOL 49) -->
   {:else if k === 'DevFlowSettings'}<DevFlowSettings /><!-- developer flow (PROTOCOL 28): Downloads watch -->
-  {:else if k === 'ExtensionsSettings'}<ExtensionsSettings /><!-- docs/EXTENSIONS.md 8 -->
   {:else if k === 'labs'}{@render labs()}
   {:else if k === 'about'}{@render about()}
   {/if}
 {/snippet}
 
-{#snippet navItem(id: string, label: string, icon: string)}
+<!-- a part's own switch on the page of a feature with several parts (lib/settings.ts partSwitches): its name and line,
+  above its rows; it shows while the part is off (its rows hide), and turning it on that needs a setup opens it -->
+{#snippet partSwitch(p: string)}
+  {@const w = partWords(p, host.os)}
+  {@const pon = !off.has(p)}
+  <div class="group">
+    <div class="row" id="s-part-{p}"><Icon name={FEATURE_ICON[p] || 'other'} /><span class="grow">{w.name}<small>{w.line}</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={pon} aria-label={w.name} disabled={feats.busy === p}
+        onclick={() => (pon ? setFeature(p, false, w.name) : flipFeature(p, w.name, true, jump))}></button></div>
+  </div>
+{/snippet}
+
+{#snippet navItem(id: string, label: string, icon: string, feat = false)}
   {@const v = wide ? '' : navVal(id)}
-  <button type="button" class="ni press" data-cat={id} aria-current={navAt === id ? 'page' : undefined} onclick={() => go(id)}>
+  <button type="button" class="ni press" class:f={feat} data-cat={id} aria-current={navAt === id ? 'page' : undefined} onclick={() => go(id)} onkeydown={navKey}>
     <Icon name={icon} size={wide ? 16 : 18} /><span class="grow">{label}</span>
     {#if !wide}{#if v}<small>{v}</small>{/if}<Icon name="chevron_right" size={16} />{/if}
   </button>
@@ -883,62 +920,60 @@
         </div>
       {/if}
     </div>
-    <h3 class="label" transition:slide={{ duration: ms(200) }}>Quiet time</h3>
+    <!-- Do Not Disturb (the agent's dnd.go), one block: when it's on (quiet hours, a pause, a phone's own Do Not
+      Disturb with Sync Do Not Disturb), then what still gets through (the exceptions) -->
+    <h3 class="label" id="s-dnd" transition:slide={{ duration: ms(200) }}>Do Not Disturb</h3>
+    <p class="hint" transition:slide={{ duration: ms(200) }}>Phone notifications wait quietly in Orbit’s Notifications. Codes and what you pick below still get through.</p>
     <div class="group" transition:slide={{ duration: ms(200) }}>
-      <QuietRows quiet={pop.quiet} save={(quiet, msg) => setPopups({ quiet }, msg)} what="Phone notifications" hoursId="s-popups-quiet" pauseId="s-popups-pause"
-        hoursText="Every day in these hours, phone notifications don’t pop up here. Codes and calls still do."
-        pauseText="Phone notifications don’t pop up here for a while. Codes and calls still do." />
+      <QuietRows quiet={pop.quiet} save={(quiet, msg) => setPopups({ quiet }, msg)} what="Do Not Disturb" hoursId="s-popups-quiet" pauseId="s-popups-pause"
+        hoursText="Do Not Disturb turns on every day in these hours."
+        pauseText="Turn on Do Not Disturb for a while." />
+      <div class="row" id="s-dnd-phone"><Icon name="moon" /><span class="grow">When your phone is on Do Not Disturb
+        <small>{sy.dnd ? 'Orbit is quiet too. Sync Do Not Disturb is on.' : 'Orbit doesn’t follow your phone. Turn on Sync Do Not Disturb for that.'}</small></span>
+        <button type="button" class="btn sm press" onclick={() => jump('y-dnd')}>{sy.dnd ? 'Change' : 'Turn on'}</button></div>
+    </div>
+    <h3 class="label" transition:slide={{ duration: ms(200) }}>What still gets through</h3>
+    <div class="group" transition:slide={{ duration: ms(200) }}>
+      <div class="row" id="s-dnd-calls"><Icon name="call" /><span class="grow">Calls from</span>
+        <div class="seg" role="radiogroup" aria-label="Calls that get through Do Not Disturb">
+          {#each DND_CALLS as [k, l] (k)}
+            <button type="button" role="radio" aria-checked={dp.calls === k} onclick={() => setDND({ calls: k }, `Calls from ${l.toLowerCase()} get through`)}>{l}</button>
+          {/each}
+        </div>
+      </div>
+      {#if dp.calls !== 'all'}
+        <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Repeat callers<small>A second call from the same number within 3 minutes gets through.</small></span>{@render sw(dp.repeatCallers, 'Repeat callers', (v) => setDND({ repeatCallers: v }, v ? 'Repeat callers get through' : 'Repeat callers wait'))}</div>
+      {/if}
+      <div class="row fa" id="s-dnd-apps"><span class="grow">Apps<small>{dp.allowApps.length ? `${dp.allowApps.length} app${dp.allowApps.length === 1 ? '' : 's'} get through` : 'No apps added'}</small></span>
+        <input class="input fq" type="search" placeholder="Search apps" aria-label="Search apps that get through Do Not Disturb" bind:value={fQ} autocomplete="off" spellcheck="false" />
+        {#if fApps === null}
+          <small class="fe">Loading apps…</small>
+        {:else if !fList.length}
+          <small class="fe">{fQ.trim() ? `No apps match “${fQ.trim()}”.` : 'No apps yet. Apps show up here after a phone sends one of their notifications.'}</small>
+        {:else}
+          <ul class="fl" aria-label="Apps that get through Do Not Disturb">
+            {#each fList as a (a.pkg)}
+              {@const on = dp.allowApps.includes(a.pkg)}
+              <li><button type="button" role="checkbox" aria-checked={on} class="fi press" onclick={() => toggleApp(a)}>
+                <span class="grow">{a.app}{#if a.app !== a.pkg}<small>{a.pkg}</small>{/if}</span><Icon name={on ? 'check' : 'plus'} size={14} />
+              </button></li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
     </div>
   {/if}
 {/snippet}
 
-{#snippet focus()}
-  <!-- --- focus: allowed during focus (PROTOCOL 25.3) --- -->
-  <p class="hint lead">During focus, calls and the apps you pick still reach {host.here}. Everything else waits silently in Notifications.</p>
-  <div class="group">
-    <div class="row" id="s-f-calls"><Icon name="call" /><span class="grow">Calls</span>
-      <div class="seg" role="radiogroup" aria-label="Calls during focus">
-        {#each [['all', 'All calls'], ['starred', 'Starred contacts only'], ['none', 'No calls']] as const as [k, l] (k)}
-          <button type="button" role="radio" aria-checked={fp.calls === k} onclick={() => setFocusPrefs({ calls: k }, `During focus: ${l.toLowerCase()}`)}>{l}</button>
-        {/each}
-      </div>
-    </div>
-    {#if fp.calls !== 'all'}
-      <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Repeat callers<small>A second call from the same number within 3 minutes gets through.</small></span>{@render sw(fp.repeatCallers, 'Repeat callers', (v) => setFocusPrefs({ repeatCallers: v }, v ? 'Repeat callers get through' : 'Repeat callers stay quiet'))}</div>
-    {/if}
-  </div>
-  <h3 class="label" id="s-f-apps">Apps allowed during focus</h3>
-  <div class="group">
-    <div class="row fa"><span class="grow"><small>{fp.allowApps.length ? `${fp.allowApps.length} allowed` : 'No apps allowed yet'}</small></span>
-      <input class="input fq" type="search" placeholder="Search apps" aria-label="Search apps" bind:value={fQ} autocomplete="off" spellcheck="false" />
-      {#if fApps === null}
-        <small class="fe">Loading apps…</small>
-      {:else if !fList.length}
-        <small class="fe">{fQ.trim() ? `No apps match “${fQ.trim()}”.` : 'No apps yet. Apps show up here after a phone sends one of their notifications.'}</small>
-      {:else}
-        <ul class="fl" aria-label="Apps allowed during focus">
-          {#each fList as a (a.pkg)}
-            {@const on = fp.allowApps.includes(a.pkg)}
-            <li><button type="button" role="checkbox" aria-checked={on} class="fi press" onclick={() => toggleApp(a)}>
-              <span class="grow">{a.app}{#if a.app !== a.pkg}<small>{a.pkg}</small>{/if}</span><Icon name={on ? 'check' : 'plus'} size={14} />
-            </button></li>
-          {/each}
-        </ul>
-      {/if}
-    </div>
-  </div>
-  <!-- --- end focus --- -->
-{/snippet}
-
 <!-- the island: the media island first, then how it looks, where it sits, its cards, meetings -->
-{#snippet islandLine()}{#if isl.media}{#if !host.mac}<small>Drag it to the top or bottom of any screen.</small>{/if}{:else}<small>Off: calls still show in their own island; meetings, timers and questions come as notifications.</small>{/if}{/snippet}
+{#snippet islandLine()}{#if isl.media}{#if !host.mac}<small>Drag it to the top or bottom of any screen.</small>{/if}{:else}<small>Off: calls still show in their own island; meetings and questions come as notifications.</small>{/if}{/snippet}
 
 {#snippet island()}
   <div class="group">
     {#if !onPage('island')}<div class="row" id="s-i-media"><Icon name="music" /><span class="grow">Show the island<small>What’s playing on any of your devices, cards and questions, on top of {host.here}.</small>{@render islandLine()}</span>{@render sw(isl.media, 'Show the island', (v) => setIsland({ media: v }))}</div>{/if}
     {#if isl.media}
       <div class="row" data-anchor={onPage('island') ? 'i-media' : undefined} transition:slide={{ duration: ms(200) }}><span class="grow">Include {host.here}<small>Also show media playing here.</small></span>{@render sw(isl.thisPc, `Include ${host.here}`, (v) => setIsland({ thisPc: v }))}</div>
-      <div class="row" data-anchor={onPage('island') ? 'i-media' : undefined} transition:slide={{ duration: ms(200) }}><span class="grow">Pop up on new songs<small>Off: new songs don’t open it. Questions, calls, meetings and timers still do.</small></span>{@render sw(isl.popUp, 'Pop up on new songs', (v) => setIsland({ popUp: v }, v ? 'Pops up on new songs' : 'Opens only when you go to it'))}</div>
+      <div class="row" data-anchor={onPage('island') ? 'i-media' : undefined} transition:slide={{ duration: ms(200) }}><span class="grow">Pop up on new songs<small>Off: new songs don’t open it. Questions, calls and meetings still do.</small></span>{@render sw(isl.popUp, 'Pop up on new songs', (v) => setIsland({ popUp: v }, v ? 'Pops up on new songs' : 'Opens only when you go to it'))}</div>
       <div class="row" id="s-i-hide" transition:slide={{ duration: ms(200) }}><span class="grow">Hide after</span>
         <div class="seg" role="radiogroup" aria-label="Hide the island after">
           {#each [[5, '5 s'], [10, '10 s'], [15, '15 s'], [30, '30 s'], [0, 'Never']] as const as [k, l] (k)}
@@ -968,7 +1003,7 @@
 
   {#snippet ringRow()}<!-- the battery ring: on the Windows island, or Orbit's tray icon becomes it (SYNC 2e) -->
     <div class="row" id="s-i-batt"><Icon name="battery" /><span class="grow">Battery ring<small>{ringNote}</small>{#if ring === 'taskbar' && isl.media && isl.bar}<small>
-          The island has nothing to show at rest now. <button type="button" class="link" onclick={() => setIsland({ rest: 'hidden', bar: false }, 'Island hidden at rest · it shows only for songs, questions, calls and timers')}>Hide it at rest</button></small>{/if}</span>
+          The island has nothing to show at rest now. <button type="button" class="link" onclick={() => setIsland({ rest: 'hidden', bar: false }, 'Island hidden at rest · it shows only for songs, questions, calls and meetings')}>Hide it at rest</button></small>{/if}</span>
       <div class="seg" role="radiogroup" aria-label="Battery ring">
         {#each RING_CHOICES as [k, l] (k)}
           <button type="button" role="radio" aria-checked={ring === k} onclick={() => setIsland(ringPatch(k), RING_SAID[k])}>{l}</button>
@@ -1012,18 +1047,6 @@
         {/each}
       </div>
     </div>
-    <!-- --- order tracking (PROTOCOL 38) --- -->
-    <div class="row" id="s-i-orders"><Icon name="package" /><span class="grow">Order tracking<small>Food, grocery and parcel orders from your phone show as a live card until they arrive.</small><small>Zomato, Swiggy, Blinkit, Zepto, Amazon and more.</small></span>{@render sw(orders.on, 'Order tracking', (v) => setIsland({ deliveries: v }, v ? 'Order tracking on' : 'Order tracking off'))}</div>
-    {#if orders.on}
-      <div class="row" transition:slide={{ duration: ms(200) }}><span class="grow">Order card<small>{orders.style === 'wide' ? 'A wider island that names every step and the arrival time.' : orders.style === 'steps' ? 'One segment per step.' : 'A thin progress bar.'}</small></span>
-        <div class="seg" role="radiogroup" aria-label="Order card">
-          {#each [['bar', 'Bar'], ['steps', 'Steps'], ['wide', 'Wide']] as const as [k, l] (k)}
-            <button type="button" role="radio" aria-checked={orders.style === k} onclick={() => setIsland({ deliveryStyle: k }, `Order card: ${l}`)}>{l}</button>
-          {/each}
-        </div>
-      </div>
-    {/if}
-    <div class="row" id="s-i-timer"><Icon name="timer" /><span class="grow">Timer pill<small>While a timer, focus timer or focus runs, a small pill shows the time left.</small><small>Point at it for the timer’s buttons.</small></span>{@render sw(isl.timerPill, 'Timer pill', (v) => setIsland({ timerPill: v }, v ? 'Timer pill on' : 'Timer pill off'))}</div>
   </div>
 {/snippet}
 
@@ -1092,10 +1115,9 @@
   </div>
 {/snippet}
 
-<!-- smart triggers (PROTOCOL 26; Features → Smart triggers) -->
+<!-- smart triggers (PROTOCOL 26; Features → Automations, under the Smart triggers switch, so no heading of its own) -->
 {#snippet triggers()}
-  <h3 class="label">Automation</h3>
-  <div class="group"><div class="row" id="s-triggers"><Icon name="sparkles" /><span class="grow">Smart triggers<small>Run actions on their own: when you leave home, sit down here, a battery runs low or it’s bedtime.</small></span><button type="button" class="btn sm press" onclick={() => openSheet('rules')}>Open triggers</button></div></div>
+  <div class="group"><div class="row" id="s-triggers"><Icon name="sparkles" /><span class="grow">Your triggers<small>Run actions on their own: when you leave home, sit down here, a battery runs low or it’s bedtime.</small></span><button type="button" class="btn sm press" onclick={() => openSheet('rules')}>Open triggers</button></div></div>
 {/snippet}
 
 {#snippet connections()}
@@ -1217,11 +1239,10 @@
   </div>
   <h3 class="label">Help</h3>
   <div class="group">
-    <div class="row guide" id="s-guide"><span class="grow">Get to know Orbit<small>A short tour, a checklist, Learn Orbit and what’s new.</small></span>
+    <div class="row guide" id="s-guide"><span class="grow">Get to know Orbit<small>A short tour, a checklist and what’s new.</small></span>
       <span class="gl">
         <button type="button" class="btn sm press" onclick={() => openGuide('tour')}><Icon name="play" size={14} />Take the tour</button>
         <button type="button" class="btn sm press" onclick={() => openGuide('start')}><Icon name="list_checks" size={14} />Quick start</button>
-        <button type="button" class="btn sm press" onclick={() => openDrill()}><Icon name="play" size={14} />Learn Orbit</button>
         <button type="button" class="btn sm press" onclick={() => openGuide('new')}><Icon name="sparkles" size={14} />What’s new</button>
       </span></div>
     <!-- docs/ONBOARDING.md: the same two setup pages again -->
@@ -1272,6 +1293,14 @@
   .wide .ni[aria-current='page'] :global(.icon) { color: var(--live); }
   .wide .ni.sub { padding-left: 36px; min-height: 30px; font-size: 12.5px; }
   .wide .ng.end { padding-top: 6px; border-top: 1px solid var(--line); }
+  /* the features that are on, under Features: compact, one line each, their group names quiet */
+  .ng.fg { gap: 2px; }
+  .ng.fg + .ng.fg { margin-top: -6px; }
+  .st:not(.wide) .ng.fg + .ng.fg { margin-top: 0; }
+  .gl { font-size: 11px; font-weight: 500; color: var(--muted); letter-spacing: .02em; text-transform: none; opacity: .85; }
+  .ni.f .grow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wide .ni.f { min-height: 30px; padding: 5px 10px; }
+  .ni:focus-visible { outline: 2px solid var(--live); outline-offset: -2px; }
   .none { padding: 4px; }
 
   /* one category */
@@ -1309,7 +1338,7 @@
   .lic { margin: 0; max-height: 360px; overflow: auto; padding: 12px 14px; border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
   .gl { display: flex; flex-wrap: wrap; gap: 6px; }
   .pill.on { background: color-mix(in srgb, var(--live) 18%, transparent); color: var(--live); }
-  /* --- focus: allowed during focus (PROTOCOL 25.3) --- */
+  /* app pickers: Do Not Disturb and pop-ups */
   .fa { flex-wrap: wrap; }
   .fq { flex: 1 1 100%; }
   .fe { flex-basis: 100%; color: var(--muted); font-size: var(--fs-meta); }
@@ -1319,7 +1348,6 @@
   .fi .grow { flex: 1; min-width: 0; display: grid; color: var(--text); font-size: 13px; }
   .fi small { color: var(--faint); font-size: 11px; }
   .fi[aria-checked='true'] :global(.icon) { color: var(--live); }
-  /* --- end focus --- */
   /* appearance (PROTOCOL 34) */
   .pal { flex-wrap: wrap; }
   .sw-row { display: flex; flex-wrap: wrap; gap: 8px; }

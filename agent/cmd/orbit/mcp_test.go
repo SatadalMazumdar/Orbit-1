@@ -41,6 +41,8 @@ type fakeOrbit struct {
 	callBody  map[string]any    // the last /call request
 	atPC      *bool             // GET /api/x/v1/presence answers this (nil: 404, an older Orbit)
 	quiet     map[string]any    // added to what notify, island and a posted agent message answer (quiet hours, muted)
+	notCalled map[string]any    // added to a posted call's answer: it didn't ring (agentcalls.go)
+	dnd       bool              // Do Not Disturb on the PC: notify and alerts answer "dnd"
 }
 
 // withQuiet is out plus the quiet members, when the fake Orbit is quiet; f.mu is held.
@@ -127,7 +129,11 @@ func (f *fakeOrbit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var in map[string]any
 		json.NewDecoder(r.Body).Decode(&in)
 		f.notifies = append(f.notifies, in)
-		write(200, f.withQuiet(map[string]any{"ok": true}))
+		out := map[string]any{"ok": true}
+		if f.dnd {
+			out["dnd"] = true
+		}
+		write(200, f.withQuiet(out))
 	case strings.HasPrefix(r.URL.Path, "/api/x/v1/agent/messages"):
 		f.serveAgent(w, r, write)
 	case r.Method == "GET" && r.URL.Path == "/api/x/v1/presence" && f.atPC != nil:
@@ -230,7 +236,7 @@ func TestMCPInitializeAndList(t *testing.T) {
 		}
 	}
 	if strings.Join(names, ",") != "notify,island,alert,ask,get_answer,report,call_me,notes_search,notes_read,notes_write,notes_list,notes_move,notes_delete,"+
-		"notes_update_props,db_list,db_create,db_query,db_add_row,db_update_row,files_put,notes_import,files_get,presence,calibrate_presence,reach_me,usage" {
+		"notes_update_props,db_list,db_create,db_query,db_add_row,db_update_row,files_put,notes_import,files_get,checklist,notifications,presence,calibrate_presence,reach_me,usage" {
 		t.Errorf("tools %v", names)
 	}
 	if e := got["3"]["error"].(map[string]any); e["code"] != float64(-32601) {

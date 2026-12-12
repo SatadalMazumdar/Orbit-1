@@ -10,14 +10,11 @@ import { DELAYABLE, UNDOABLE, UNDO_DELAY, actLabel, isSelf, nameOf, pickPhone, r
 import { applyEvent, emptyLive, mergeAction, modulesOf, normCalls, normNotifs, pruneActions, ringState, type TrackedAction } from './events';
 import { K, load, pref, save, setPref } from './prefs';
 import { host, session } from './session.svelte';
-import { onTimeEvent } from './timers.svelte'; // --- timers/focus/calendar (PROTOCOL 25) ---
 import { onLeftBehindEvent } from './leftbehind.svelte'; // PROTOCOL 32
-import { onLeaveEvent } from './leave.svelte'; // leave prep
 import { onPrivacyEvent } from './privacy.svelte'; // Privacy mode and Pause Orbit
 import { onVaultEvent } from './notes.svelte'; // Orbit Notes (docs/NOTES.md 3)
 import { onShareEvent } from './sharemouse.svelte'; // Shared mouse and keyboard (SHARE-CONTRACT 2)
 import { onPhoneControlEvent } from './phonecontrol.svelte'; // how this PC controls each phone (CTRL-CONTRACT 3)
-import { loadExtensions, onExtensionsEvent } from './extensions.svelte'; // docs/EXTENSIONS.md 6
 import { loadAgentLink, onAgentEvent, onAgentLinkEvent, onSessionsEvent } from './agentmsg.svelte'; // agent messages (docs/NOTES.md 6), the agents' connection (PROTOCOL 40), live sessions (PROTOCOL 42)
 import type { Call, Device, Media, Scene } from './types';
 import { toast } from './ui.svelte';
@@ -31,16 +28,7 @@ export const extra = $state({
   over: {} as Record<string, { patch: Partial<Device>; until: number; base?: string }>, // optimistic device fields
   endedCall: null as (Call & { endedAt: number }) | null,
   tick: Date.now(), // 1 s clock while something time-based is on screen
-  acks: {} as Record<string, Partial<Record<AckOf, number>>>, // device id → what it confirmed → when it arrived here (ms)
 });
-// A phone confirms it rang, or got the clipboard (the "ack" event, PROTOCOL 10): the practice drill checks with it.
-// Older phones never send one; the drill asks the person then.
-export type AckOf = 'ring' | 'clipboard';
-function onAck(data: unknown) {
-  const a = data as { device?: unknown; of?: unknown } | null;
-  if (typeof a?.device !== 'string' || !a.device || (a.of !== 'ring' && a.of !== 'clipboard')) return;
-  extra.acks[a.device] = { ...extra.acks[a.device], [a.of]: Date.now() };
-}
 
 const BACKOFF = [1, 2, 5, 10];
 const POLL_MS = 10000;
@@ -79,13 +67,9 @@ function handle(type: string, ev: MessageEvent) {
   try { data = JSON.parse(ev.data); } catch { if (type === 'agentmsg') onAgentEvent(null); return; }
   if (type === 'agentmsg') return onAgentEvent(data); // docs/NOTES.md 6: one message, or none after bulk changes
   if (type === 'agentsessions') return onSessionsEvent(data); // PROTOCOL 42: the live agent sessions
-  if (type === 'ack') return onAck(data); // a phone rang, or got the clipboard
   const r = applyEvent(live, type, data);
-  onTimeEvent(type, data); // --- timers/focus/calendar (PROTOCOL 25) ---
   onLeftBehindEvent(type, data); // PROTOCOL 32
-  onLeaveEvent(type, data); // leave prep
   onAgentLinkEvent(type, data); // Orbit's MCP server allowed / asking (PROTOCOL 40)
-  onExtensionsEvent(type, data); // EXTENSIONS 6
   onPrivacyEvent(type, data); // Privacy mode and Pause Orbit
   if (type === 'hello' || type === 'devices') { conn.loaded = true; settleOverrides(); }
   if (r?.kind === 'action') onAction(r.action);
@@ -104,7 +88,7 @@ function open() {
     stopPolls();
     handle('hello', e as MessageEvent);
   });
-  for (const t of ['devices', 'action', 'call', 'calls', 'notify', 'config', 'timers', 'focus', 'calendar', 'left_behind', 'agentlink', 'extensions', 'vault', 'agentmsg', 'agentsessions', 'privacy', 'ack', 'sharemouse', 'phonecontrol']) s.addEventListener(t, (e) => handle(t, e as MessageEvent));
+  for (const t of ['devices', 'action', 'call', 'calls', 'notify', 'config', 'left_behind', 'agentlink', 'vault', 'agentmsg', 'agentsessions', 'privacy', 'sharemouse', 'phonecontrol']) s.addEventListener(t, (e) => handle(t, e as MessageEvent));
   s.onerror = () => {
     if (es !== s) return;
     s.close();
@@ -184,7 +168,6 @@ export function startLive() {
   loadConfig().then(() => { loadNotifs(); });
   loadScenes();
   loadAgentLink(); // PROTOCOL 40 (the stream's hello carries it too)
-  loadExtensions(); // EXTENSIONS 6 (the stream's hello carries them too)
   open();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && session.view === 'app') { attempt = 0; open(); if (conn.mode !== 'stream') startPolls(); }

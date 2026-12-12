@@ -48,7 +48,6 @@ object Tel {
         }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
-    // --- calendar/timers/focus (PROTOCOL 25.3) ---
     /** [number] belongs to a starred contact (PhoneLookup STARRED); false without READ_CONTACTS or a match. */
     fun isStarred(context: Context, number: String?): Boolean {
         if (number.isNullOrBlank() || !granted(context, CONTACTS)) return false
@@ -61,7 +60,6 @@ object Tel {
             }
         }.getOrNull() == true
     }
-    // --- end calendar/timers/focus ---
 
     /** `alert` back to whoever asked for an SMS / call action. */
     suspend fun alert(context: Context, to: String, title: String, text: String) {

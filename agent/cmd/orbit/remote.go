@@ -5,7 +5,7 @@ package main
 // Agents on other machines (docs/PROTOCOL.md 46). On a server, cloud VM, second laptop or Raspberry Pi of the same
 // tailnet, without an Orbit app (this binary runs headless for mcp, hook and agent-pair):
 //
-//	orbit agent-pair <pc> <code>      the code from Orbit on the PC (Settings → Notes → Agents on other machines)
+//	orbit agent-pair <pc> <code>      the code from Orbit on the PC (Settings → AI agents → Agents on other machines)
 //	orbit mcp --remote <pc>           the MCP server, talking to that PC over Tailscale
 //	orbit hook --remote <pc>          Claude Code / Codex hooks, the same
 //
@@ -153,7 +153,7 @@ func (o *mcpOrbit) useRemote(host string) error {
 	key := remoteKey(host)
 	pc, ok := loadRemote(o.dir).PCs[key]
 	if !ok || pc.Token == "" {
-		return fmt.Errorf("this machine isn't paired with %s: in Orbit on that PC open Settings → Notes → Agents on other machines → Add, then run the command it shows here (orbit agent-pair %s <code>)", host, host)
+		return fmt.Errorf("this machine isn't paired with %s: in Orbit on that PC open Settings → AI agents → Agents on other machines → Add, then run the command it shows here (orbit agent-pair %s <code>)", host, host)
 	}
 	u, err := url.Parse(pc.URL)
 	ip, perr := netip.ParseAddr(u.Hostname())
@@ -174,7 +174,7 @@ func (o *mcpOrbit) remoteToken() string {
 }
 
 func (o *mcpOrbit) errRemoteUnpaired() error {
-	return fmt.Errorf("Orbit on %s doesn't accept this machine (removed, or never paired). Pair it again: in Orbit on %s, Settings → Notes → Agents on other machines → Add, then run the command it shows on this machine.", o.remote.pc, o.remote.pc)
+	return fmt.Errorf("Orbit on %s doesn't accept this machine (removed, or never paired). Pair it again: in Orbit on %s, Settings → AI agents → Agents on other machines → Add, then run the command it shows on this machine.", o.remote.pc, o.remote.pc)
 }
 
 func (o *mcpOrbit) errRemoteDown() error {
@@ -260,7 +260,7 @@ func agentPair(args []string, dir string, out, errOut io.Writer) int {
 			fmt.Fprintln(errOut, "agent-pair:", err)
 			return 1
 		}
-		fmt.Fprintf(out, "Forgot %s. Remove this machine in Orbit on that PC too (Settings → Notes → Agents on other machines).\n", fs.Arg(0))
+		fmt.Fprintf(out, "Forgot %s. Remove this machine in Orbit on that PC too (Settings → AI agents → Agents on other machines).\n", fs.Arg(0))
 		return 0
 	case fs.NArg() != 2:
 		fs.Usage()

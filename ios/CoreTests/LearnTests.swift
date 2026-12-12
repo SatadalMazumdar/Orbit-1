@@ -7,8 +7,8 @@ import XCTest
 @testable import Orbit
 #endif
 
-/// The ring and clipboard `ack` (Core/Ack.swift, PROTOCOL 50) and practice (Core/Practice.swift). Fakes only: nothing
-/// rings, nothing is posted to a real PC.
+/// The ring and clipboard `ack` (Core/Ack.swift, PROTOCOL 50). Fakes only: nothing rings, nothing is posted to a
+/// real PC.
 final class LearnTests: XCTestCase {
     // MARK: ack (PROTOCOL 50)
 
@@ -104,63 +104,10 @@ final class LearnTests: XCTestCase {
         XCTAssertNil(s.takeRing()) // once
         var c = InboxState()
         c.apply([Msg(id: "2222222222222222", type: "clipboard", from: "pc1", fromName: "Desk", to: "ios-1", time: IDs.iso(now),
-                     body: MsgBody(text: "Hello from Orbit practice"))], now: now)
+                     body: MsgBody(text: "Hello from Orbit"))], now: now)
         XCTAssertEqual(c.received.first?.source?.id, "2222222222222222")
         XCTAssertEqual(c.received.first?.arrived, now)
         c.stopRinging()
         XCTAssertNil(c.takeRing())
-    }
-
-    // MARK: practice
-
-    func testPracticeStepsAndBlocks() {
-        XCTAssertEqual(Practice.Step.allCases, [.text, .volume, .find]) // no notification step: an iPhone can't send them
-        let none = Practice.Ctx()
-        XCTAssertEqual(Practice.blockOf(.text, none), .pair)
-        XCTAssertEqual(Practice.blockOf(.find, none), .pair)
-        let off = Practice.Ctx(pc: "Desk", pcOnline: false, pcVolume: true)
-        XCTAssertEqual(Practice.blockOf(.text, off), .offline)
-        XCTAssertNil(Practice.blockOf(.find, off))
-        let noVol = Practice.Ctx(pc: "Desk", pcOnline: true, pcVolume: false)
-        XCTAssertNil(Practice.blockOf(.text, noVol))
-        XCTAssertEqual(Practice.blockOf(.volume, noVol), .noVolume)
-    }
-
-    func testPracticeStateMachine() {
-        var s = Practice.State(Practice.Step.allCases)
-        XCTAssertEqual(s.progress, "1 of 3")
-        XCTAssertEqual(Practice.next(s, .go, blocked: true), s)
-        s = Practice.next(s, .go)
-        XCTAssertEqual(s.cur, .doing)
-        s = Practice.next(s, .acted)
-        XCTAssertEqual(s.cur, .asking)
-        s = Practice.next(s, .yes)
-        s = Practice.next(s, .next)
-        XCTAssertEqual(s.step, .volume)
-        s = Practice.next(s, .skip)
-        XCTAssertEqual(s.step, .find)
-        s = Practice.next(s, .go)
-        XCTAssertEqual(s.cur, .done) // nothing to ask
-        s = Practice.next(s, .next)
-        XCTAssertTrue(s.over)
-        XCTAssertEqual(Practice.summaryLine(s), "2 of 3 done. Try the rest any time: Settings → About → Practice.")
-        var t = Practice.next(Practice.State(Practice.Step.allCases), .stop)
-        XCTAssertTrue(t.over)
-        XCTAssertEqual(t.results[.text], .skipped)
-        t = Practice.next(t, .go)
-        XCTAssertTrue(t.over)
-        XCTAssertEqual(Practice.summaryLine(Practice.State([])), "Nothing to practise on this iPhone yet.")
-    }
-
-    func testPracticeWordsArePlain() {
-        let c = Practice.Ctx(pc: "Desk", pcOnline: true, pcVolume: true)
-        for step in Practice.Step.allCases {
-            let w = Practice.words(step, c)
-            for s in [w.title, w.how, w.go, w.wait, w.ask, w.done, w.no] {
-                XCTAssertNil(s.range(of: #"dynamic island|pomodoro|\bthe app\b"#, options: [.regularExpression, .caseInsensitive]), s)
-                XCTAssertFalse(s.contains("\"") || s.contains("'"), s)
-            }
-        }
-        XCTAssertTrue(Practice.words(.text, c).how.contains("“Hello from your phone”"))
     }
 }

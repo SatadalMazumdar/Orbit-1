@@ -429,9 +429,9 @@ internal fun MeetingsPanel(last: String?, open: () -> Unit) {
     }
 }
 
-/** The notes changed last that this phone already holds (nothing is fetched for Home). */
-internal fun recentNotes(state: NotesVault.State, n: Int = 3): List<VaultLocalNote> =
-    if (!state.loaded) emptyList() else state.notes.values.sortedByDescending { it.mtime }.take(n)
+/** The notes changed last that this phone already holds (nothing is fetched for Home); [gone]: expired checklists, never shown. */
+internal fun recentNotes(state: NotesVault.State, n: Int = 3, gone: Set<String> = emptySet()): List<VaultLocalNote> =
+    if (!state.loaded) emptyList() else state.notes.values.filter { it.path !in gone }.sortedByDescending { it.mtime }.take(n)
 
 // ---- Half tiles (board looks: Agents and Notes side by side) ----
 

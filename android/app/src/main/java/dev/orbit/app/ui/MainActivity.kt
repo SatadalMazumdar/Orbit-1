@@ -109,6 +109,11 @@ class MainActivity : FragmentActivity() {
             vm.openDevice.value = ROUTE_AGENT + key
             i.removeExtra(EXTRA_AGENT)
         }
+        // A note to open by its vault path (an agent's checklist): Notes on that note; Back goes Home.
+        i.getStringExtra(EXTRA_NOTE)?.takeIf { it.isNotBlank() }?.let { path ->
+            vm.openDevice.value = ROUTE_NOTE + path
+            i.removeExtra(EXTRA_NOTE)
+        }
         if (i.getStringExtra(EXTRA_TAB) == "Settings") vm.openDevice.value = ROUTE_SETTINGS
         if (i.getStringExtra(EXTRA_TAB) == TAB_CONTROL) vm.openDevice.value = ROUTE_CONTROL
     }
@@ -124,6 +129,14 @@ class MainActivity : FragmentActivity() {
         /** The agent inbox, on message `pcId/msgId` when one follows ("" = the list). */
         const val EXTRA_AGENT = "agentMsg"
         internal const val ROUTE_AGENT = "\u0000agent:"
+        /** Open this note of the vault (its path, e.g. `Checklists/Pack for the trip.md`): [openNoteIntent]. */
+        const val EXTRA_NOTE = "notePath"
+        internal const val ROUTE_NOTE = "\u0000note:"
+
+        /** Opens Orbit on the note at vault [path] (fetched first when the phone doesn't hold it yet). */
+        fun openNoteIntent(context: android.content.Context, path: String): Intent =
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(EXTRA_NOTE, path)
     }
 }
 
@@ -178,7 +191,6 @@ private fun OrbitRoot(vm: MainViewModel) {
     var onboardingPerms by rememberSaveable { mutableStateOf(false) }
     // The guide opened by itself after an update: the last version seen before it ("" = never recorded).
     var guideSince by rememberSaveable { mutableStateOf<String?>(null) }
-    var practice by rememberSaveable { mutableStateOf(false) } // Learn Orbit (Practice.kt), from Quick start or setup
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val radial = remember { RadialState() }
     // Home's scroll position and opening motion (HomeMemory): here, outside the screen transition, so Back from a device
@@ -191,6 +203,7 @@ private fun OrbitRoot(vm: MainViewModel) {
             id == MainActivity.ROUTE_SETTINGS -> SETTINGS
             id == MainActivity.ROUTE_CONTROL -> { permsFromSettings = false; permsFocus = "control"; PERMISSIONS }
             id.startsWith(MainActivity.ROUTE_AGENT) -> AGENTS + id.removePrefix(MainActivity.ROUTE_AGENT)
+            id.startsWith(MainActivity.ROUTE_NOTE) -> HOME_NOTE + id.removePrefix(MainActivity.ROUTE_NOTE)
             else -> DEVICE + id
         }
         paletteOpen = false; addMode = null
@@ -204,9 +217,11 @@ private fun OrbitRoot(vm: MainViewModel) {
         vm.haptic.collect { if (it == HapticKind.Confirm) haptics.confirm() else haptics.reject() }
     }
 
-    // Permissions are asked on first run's first page (and Settings → Permissions), never on their own when Home opens.
-    // Nearby devices (Android 12+) missing: one dismissible notice on Home that opens the Permissions page at its row.
-    // Adding a Bluetooth device still asks in place (requestBt): that screen can't do anything without it.
+    // Permissions are asked when the feature that needs them is turned on, never on their own when Home opens.
+    // Nearby devices (Android 12+) missing while a Bluetooth feature is set up (earbuds or a watch picked to show, a
+    // Bluetooth tag, a remembered accessory), so it was allowed once and later taken away: one dismissible notice on
+    // Home that opens the Permissions page at its row. Nobody who never set one up is asked. Adding a Bluetooth device
+    // asks in place (requestBt): that screen can't do anything without it.
     val prefs = remember { UiPrefs.get(context) }
     var btGranted by remember { mutableStateOf(BluetoothCollector.hasPermission(context)) }
     var btNoticeDismissed by remember { mutableStateOf(prefs.flag("bt_notice_dismissed")) }
@@ -221,7 +236,7 @@ private fun OrbitRoot(vm: MainViewModel) {
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { btGranted = BluetoothCollector.hasPermission(context) }
     val btBanner: (@Composable () -> Unit)? = when {
-        Build.VERSION.SDK_INT >= 31 && !btGranted && !btNoticeDismissed -> {
+        Build.VERSION.SDK_INT >= 31 && !btGranted && !btNoticeDismissed && settings?.let { bluetoothInUse(context, it) } == true -> {
             {
                 NoticeCard("Allow Nearby devices to show earbud and watch battery.", "Permissions",
                     { permsFromSettings = false; permsFocus = "bluetooth"; route = PERMISSIONS },
@@ -355,9 +370,7 @@ private fun OrbitRoot(vm: MainViewModel) {
     val s = settings
     if (s != null && !s.onboardingDone) {
         Box(Modifier.fillMaxSize().background(c.bg)) {
-            // Learn Orbit starts right from setup: setup is done, the drill opens over Home (HOMEFIRST).
-            OnboardingScreen(vm, state, s, onScan = scan, onCode = { addMode = AddMode.Code },
-                onLearn = { vm.setOnboarding(true); practice = true }) { vm.setOnboarding(true) }
+            OnboardingScreen(vm, state, s, onScan = scan, onCode = { addMode = AddMode.Code }) { vm.setOnboarding(true) }
             ToastHost(toast, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
         }
     } else SharedTransitionLayout(Modifier.fillMaxSize().background(c.bg)) {
@@ -432,7 +445,9 @@ private fun OrbitRoot(vm: MainViewModel) {
                             onPermissions = { permsFromSettings = true; permsFocus = null; route = PERMISSIONS },
                             focus = settingsFocus, onFocused = { settingsFocus = null },
                         )
-                        screen == PERMISSIONS -> PermissionsScreen(vm, permsFocus) { route = if (permsFromSettings) SETTINGS else HOME }
+                        screen == PERMISSIONS -> PermissionsScreen(vm, permsFocus, onOpenSetting = { id -> route = SETTINGS; settingsFocus = id }) {
+                            route = if (permsFromSettings) SETTINGS else HOME
+                        }
                         else -> GlanceScreen(
                             HomeData(state, s, signals, busy, feedback, pins, calls, ringing, consentList.filter { !TelConsent.expired(it.at) }, toast, undo, retrying),
                             HomeCallbacks(
@@ -445,7 +460,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                                 ),
                                 shortcuts = ShortcutCallbacks(
                                     runQuick = { q -> runQuick(q, 0, false) }, runScene = onScene,
-                                    remove = { vm.toggleQuick(it) }, move = vm::moveQuick, add = { pickShortcut = true }, toggleFocus = vm::toggleFocus,
+                                    remove = { vm.toggleQuick(it) }, move = vm::moveQuick, add = { pickShortcut = true },
                                 ),
                                 island = IslandCallbacks(
                                     act = vm::callAction,
@@ -495,11 +510,9 @@ private fun OrbitRoot(vm: MainViewModel) {
         GuideDialog(news, { guideSince = null }, onPermissions = {
             guideSince = null
             if (s?.onboardingDone == true) { permsFromSettings = false; permsFocus = null; route = PERMISSIONS } else onboardingPerms = true
-        }, onPractice = if (s?.onboardingDone == true) ({ guideSince = null; practice = true }) else null)
+        })
     }
-    // Practice (Practice.kt) from Quick start; a step's fix opens its Settings category.
     if (askOff) TurnOffDialog(onConfirm = { askOff = false; vm.setOrbitOff(true) }, onDismiss = { askOff = false })
-    if (practice) PracticeDialog(onSettings = { id -> practice = false; route = SETTINGS; settingsFocus = id }) { practice = false }
     if (onboardingPerms) PermissionsDialog(vm) { onboardingPerms = false }
     if (scanning) QrScannerDialog(
         accept = { dev.orbit.shared.PhonePairUri.isPhone(it) || dev.orbit.shared.PairUri.parse(it) != null },

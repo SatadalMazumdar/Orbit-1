@@ -595,18 +595,22 @@ func (s *Server) voiceRun(intent string) (string, error) {
 		if np := s.nowPlaying(); np != nil && np.State == model.MediaPlaying {
 			return "Already playing", nil
 		}
-	case voice.FocusOn:
-		if on, _ := s.focusOn(); on {
-			return "Focus is already on", nil
+	case voice.DNDOn: // PROTOCOL 25.3: a pause of an hour (dnd.go)
+		if err := s.pauseDND(true); err != nil {
+			return "", err
 		}
-		s.startFocus(pomoMinutes, true)
-		return "Focus on", nil
-	case voice.FocusOff:
-		if on, _ := s.focusOn(); !on {
-			return "Focus is off", nil
+		return "Do Not Disturb for an hour", nil
+	case voice.DNDOff:
+		if !s.dndPaused() {
+			if s.dndOn() {
+				return "Do Not Disturb stays on for your quiet hours or another device", nil
+			}
+			return "Do Not Disturb is off", nil
 		}
-		s.endFocus()
-		return "Focus off", nil
+		if err := s.pauseDND(false); err != nil {
+			return "", err
+		}
+		return "Do Not Disturb off", nil
 	case voice.FindPhone, voice.StopRing:
 		return s.voiceRing(intent == voice.FindPhone)
 	case voice.MeetingOn: // PROTOCOL 49.8

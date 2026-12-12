@@ -8,33 +8,24 @@ import (
 	"sync/atomic"
 	"time"
 
-	"orbit/internal/auth"
 	"orbit/internal/model"
 )
 
-// Calendar on the island, timers & Pomodoro, focus (docs/PROTOCOL.md 25): timers.go, calendar.go, focus.go.
-// Everything is in memory (the two settings live in config: island.meetings*, focus).
+// Calendar on the island (docs/PROTOCOL.md 25): calendar.go; and what Do Not Disturb remembers (dnd.go). Everything
+// is in memory (the settings live in config: island.meetings*, dnd).
 
-// p25State is the three features' state on one Server.
+// p25State is the calendar's and Do Not Disturb's state on one Server.
 type p25State struct {
 	mu sync.Mutex
-	// timers (timers.go)
-	timers   map[string]*model.Timer
-	gone     map[string]time.Time // stopped timers: id → the stop's at (an older update doesn't bring them back)
-	hidden   map[string]string    // timer id → the card it had when × hid it (it comes back when that changes)
-	tick     func() bool          // stops the next phase-end timer
-	noticeAt map[string]string    // timer id → the last phase end noticed ("phase/state")
 	// calendar (calendar.go)
 	cal      map[string]calBox    // phone id → its events
 	reminded map[string]string    // event key → the card shown ("soon" / "now")
 	snoozed  map[string]time.Time // event key → back then
 	calStop  func() bool
-	// focus (focus.go)
-	focus   focusState
-	rings   []ringSeen        // incoming calls of the last few minutes (repeat callers)
-	quiet   map[string]string // phone id → the call id kept off this PC during focus
-	apps    map[string]string // package → app name, from mirrored notifications
-	endStop func() bool
+	// Do Not Disturb (dnd.go)
+	rings []ringSeen        // incoming calls of the last few minutes (repeat callers)
+	held  map[string]string // phone id → the call id kept off this PC during Do Not Disturb
+	apps  map[string]string // package → app name, from mirrored notifications (the exceptions' list of apps)
 }
 
 var p25Of sync.Map // *Server → *p25State
@@ -49,38 +40,23 @@ var islandRunning atomic.Bool
 
 func init() {
 	extraRoutes = append(extraRoutes, func(s *Server) {
-		s.mux.Handle("GET /api/timers", s.localOnly(s.getTimers))
-		s.mux.Handle("POST /api/timers", s.localOnly(s.postTimer))
-		s.mux.Handle("POST /api/timers/{id}", s.localOnly(s.postTimerAction))
-		s.mux.Handle("DELETE /api/timers/{id}", s.localOnly(s.deleteTimer))
 		s.mux.Handle("GET /api/calendar", s.localOnly(s.getCalendar))
-		// a paired phone starts / ends focus everywhere through any PC (permission media, like the focus message)
-		s.mux.Handle("GET /api/focus", s.dev(auth.PermMedia, s.getFocus))
-		s.mux.Handle("POST /api/focus", s.dev(auth.PermMedia, s.postFocus))
-		s.mux.Handle("GET /api/focus/apps", s.localOnly(s.getFocusApps))
+		s.mux.Handle("GET /api/dnd/apps", s.localOnly(s.getDNDApps))
 	})
 	snapshotParts = append(snapshotParts, func(s *Server, r *http.Request, snap map[string]any) {
 		if p := peerOf(r); p == nil || !p.Local {
 			return // the dashboard on this PC only
 		}
-		snap["timers"] = s.timerList()
-		snap["focus"] = s.focusView()
 		snap["calendar"] = s.calendarView()
 	})
 }
 
-// onP25Msg handles calendar_sync, timer and focus messages (msg.go); false = not one of them.
+// onP25Msg handles calendar_sync messages (msg.go); false = not one.
 func (s *Server) onP25Msg(m model.Msg) bool {
-	switch m.Type {
-	case model.MsgCalendarSync:
-		s.onCalendarSync(m)
-	case model.MsgTimer:
-		s.onTimerMsg(m)
-	case model.MsgFocus:
-		s.onFocusMsg(m)
-	default:
+	if m.Type != model.MsgCalendarSync {
 		return false
 	}
+	s.onCalendarSync(m)
 	return true
 }
 

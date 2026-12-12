@@ -29,7 +29,7 @@ type Kid = { t: 'unit'; el: RowEl; owner: string } | { t: 'group'; el: RowEl; ki
 // markRows marks a page's content. off = the anchors that hide: those of features turned off, and on a section those
 // that moved to a feature's page. keep = on a feature's page, its anchors: everything else the page's parts render
 // hides the same way. There a unit of no anchor (an intro line, a note) goes with the first anchor after it (else the
-// last before it): it's about what follows. title = the page's name: a heading that only repeats it ("Meetings" on
+// last before it): it's about what follows, so it also hides with it (a part of a feature that is off). title = the page's name: a heading that only repeats it ("Meetings" on
 // Meetings) hides; what it heads still belongs to it.
 export function markRows(root: RowEl, off: Set<string> = new Set(), keep: Set<string> | null = null, title = ''): void {
   const titled = (e: RowEl) => !!title && (e.textContent || '').trim().toLowerCase() === title.trim().toLowerCase();
@@ -57,7 +57,7 @@ export function markRows(root: RowEl, off: Set<string> = new Set(), keep: Set<st
   const marking = off.size > 0 || !!keep;
   // mark hides or shows each kid and returns whether anything among them shows
   const mark = (kids: Kid[]): boolean => {
-    const vis = kids.map((k) => (k.t === 'group' ? mark(k.kids) : k.t === 'unit' ? (k.owner ? on(k.owner) : !away(home.get(k)!)) : false));
+    const vis = kids.map((k) => (k.t === 'group' ? mark(k.kids) : k.t === 'unit' ? (k.owner ? on(k.owner) : !keep || on(home.get(k)!)) : false));
     // a heading shows with what follows it, unless it's the heading of a row hidden here (another feature's section)
     for (let i = kids.length - 1; i >= 0; i--) if (kids[i].t === 'head') vis[i] = kids[i + 1]?.t !== 'head' && !!vis[i + 1] && !off.has(anchorOf(kids[i].el)) && !titled(kids[i].el);
     let first = true;

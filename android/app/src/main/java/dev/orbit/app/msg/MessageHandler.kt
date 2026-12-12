@@ -136,7 +136,7 @@ object MessageHandler {
             Msgs.NOTIFICATION -> {
                 if (!s.showOtherNotifications) return
                 val b = m.bodyAs<NotificationBody>() ?: return
-                if (b.live) return // an order's live tracking (PROTOCOL 38) is for PCs' islands, not a notification per update
+                if (b.live) return // an older phone's order tracking (PROTOCOL 38, removed): not a notification per update
                 // PROTOCOL 33: "In Orbit only" keeps it in the Notifications list unless it's a text, a call, a code or allowed
                 mirror(ctx, m, b, from, post = OtherDevicePopups.notificationPopsUp(s.otherNotificationsInOrbit, s.popupApps, b))
             }
@@ -195,14 +195,8 @@ object MessageHandler {
             SyncMsgs.DND_SET -> if (fromPc(ctx, m, paired, direct) && (m.to == selfId)) {
                 m.bodyAs<DndSetBody>()?.let { DeviceSync.onDndSet(ctx, it.on, from) }
             }
-            // --- calendar/timers/focus (PROTOCOL 25) --- like SYNC §3: a paired PC, a paired phone, or relayed by a PC.
-            Msgs.TIMER, Msgs.FOCUS -> {
-                val trusted = paired != null || via != null ||
-                    dev.orbit.app.phonelink.PhoneStore.get(ctx).value.phone(m.from) != null
-                if (trusted && m.type == Msgs.TIMER) dev.orbit.app.timers.PhoneTimers.onMessage(ctx, m)
-                if (trusted && m.type == Msgs.FOCUS) dev.orbit.app.timers.PhoneFocus.onMessage(ctx, m)
-            }
-            // --- end calendar/timers/focus ---
+            // An older device's timers and focus sessions (Focus and timers, removed): dropped quietly.
+            in Msgs.RETIRED -> Unit
             // PROTOCOL 32: left-behind alerts on every device — from a paired PC, a paired phone, or relayed by a PC.
             dev.orbit.shared.LeftBehindAlerts.TYPE -> {
                 val trusted = paired != null || via != null ||
@@ -277,9 +271,10 @@ object MessageHandler {
             Msgs.ALERT -> {
                 val b = m.bodyAs<AlertBody>() ?: return
                 val text = b.text.take(2000)
+                val note = b.note?.trim()?.takeIf { it.isNotEmpty() }
                 val appKey = OtherDevicePopups.key(null, b.app).takeIf { b.kind == Msgs.ALERT_APP && it.isNotEmpty() }
                 val item = Inbox.Item(m.id, Inbox.ALERT, from, b.title.take(200), text, fromId = m.from, app = appKey, appKey = appKey)
-                // PROTOCOL 33: an app-like alert (an extension's, a job's) stays in the list in "In Orbit only"
+                // PROTOCOL 33: an app-like alert (an AI agent's, a job's) stays in the list in "In Orbit only"
                 if (!OtherDevicePopups.alertPopsUp(s.otherNotificationsInOrbit, s.popupApps, b)) {
                     Inbox.add(ctx, item)
                     return
@@ -289,12 +284,13 @@ object MessageHandler {
                     .setContentText(text)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                     .setAutoCancel(true)
-                    .setContentIntent(Notifier.openApp(ctx, b.deviceId))
+                    // An alert about a note (an agent's new checklist) opens that note.
+                    .setContentIntent(note?.let { Notifier.openNote(ctx, it) } ?: Notifier.openApp(ctx, b.deviceId))
                     .build()
                 Notifier.post(ctx, "alert:${m.id}", Notifier.ID_ITEM, n)
                 Inbox.add(ctx, item)
                 // docs/NOTES.md 6: an agent's message announced by its PC gets "Answer" / "Open" (the agent inbox).
-                if (paired != null) dev.orbit.app.agent.AgentInbox.get(ctx).onAlert(paired.id, from, b.title, text, "alert:${m.id}")
+                if (paired != null && note == null) dev.orbit.app.agent.AgentInbox.get(ctx).onAlert(paired.id, from, b.title, text, "alert:${m.id}")
             }
         }
     }

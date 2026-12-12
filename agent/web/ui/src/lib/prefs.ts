@@ -43,11 +43,12 @@ export function setPref(k: string, v: unknown) {
 //   send:<device>          send this PC's clipboard to that device (PROTOCOL 27.3; the island runs it on the agent)
 // <device> and <action> are URI-component encoded (ids like acc:bt:… and custom:… hold colons); <app> is the
 // base64url of the app's UTF-8 name, <pkg> of the Android package name. Every id has one canonical spelling, so the same pin can't appear twice.
-// 'focus' toggles a focus session on every device (PROTOCOL 25.3; the island runs it by the same id).
-// 'leave' / 'leave:30': leaving now / in 30 min with the leave checklist (agent leave.go; the island runs the same ids).
+// 'focus' turns Do Not Disturb on for an hour or ends that pause (lib/dnd.svelte.ts; the island runs it by the same id).
+// The id is Focus's, which Do Not Disturb replaced in 5.1. 'leave' and 'leave:30' (the Leaving checklist, gone in 5.1)
+// are unknown now, so stored lists drop them.
 // 'privacy' turns Privacy mode on or off on this PC (lib/privacy.svelte.ts; the island runs it by the same id).
 // 'gaming' turns gaming mode on (3 hours) or off on this PC (PROTOCOL 18.1; the island runs it by the same id).
-export const BUILTIN = ['find', 'lockall', 'clip', 'focus', 'leave', 'leave:30', 'privacy', 'gaming'] as const;
+export const BUILTIN = ['find', 'lockall', 'clip', 'focus', 'privacy', 'gaming'] as const;
 export const SHORTCUTS_DEFAULT = ['find', 'lockall'];
 export const MAX_SHORTCUTS = 12;
 // One-tap device actions a shortcut can hold. keep_awake and ring toggle with the device's state.

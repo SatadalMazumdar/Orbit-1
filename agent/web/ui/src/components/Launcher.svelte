@@ -35,7 +35,6 @@
   import { PaletteState } from '../lib/palette.svelte';
   import { dead, host, session, showLock, start } from '../lib/session.svelte';
   import { conn, loadDevices } from '../lib/store.svelte';
-  import { loadTimeState } from '../lib/timers.svelte';
   import { hideToast, toastState, type Toast } from '../lib/ui.svelte';
   import { LauncherVoice } from '../lib/launchervoice.svelte'; // the shortcut or the microphone button listening (PROTOCOL 49.20)
 
@@ -321,7 +320,6 @@
   }
   // what changes the natural height (the root's box may not change while the window clamps it)
   $effect(() => { void session.view; void session.lockView; void pal.items.length; void lockRows.length; void note; measure(); });
-  $effect(() => { if (session.view === 'app') loadTimeState(); }); // timers / focus commands (PROTOCOL 25), Home isn't here
   $effect(() => { if (session.view !== 'boot') input?.focus(); });
 
   onMount(() => {

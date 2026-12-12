@@ -3,9 +3,38 @@
 What changed in each Orbit release. The same highlights show in the apps under **What's new**
 (`agent/web/ui/src/lib/shared/releases.json`); [docs/FEATURES.md](docs/FEATURES.md) lists everything Orbit does.
 
-## Unreleased
+## 5.1.0
+
+Orbit gets simpler. You pick what it does, in a shorter list of features; an AI agent's call rings for 30
+seconds with a softer tone and you can speak your answer; agents can give you a checklist to follow. This
+release also carries everything built since 5.0.0: shared mouse and keyboard, Orbit on your home network
+without Tailscale, and setup in two pages. Timers and focus sessions, the leaving checklist and order tracking
+are gone; Do Not Disturb keeps their exceptions. The iPhone app's changes in this release were not built or run
+before it shipped.
 
 ### Added
+
+- **Checklists from AI agents.** An agent can give you a list of steps to follow, with the new `checklist` tool.
+  You get a notification on the PC and your phones that opens it as a full page: tap a step to tick it, see how
+  many are done, add a step. Notes shows your checklists at the top, and quick search finds them by title. They
+  are short term: each one goes to the trash after 7 days, or what you choose in Settings → Notes → **Keep
+  checklists for** (1, 3, 7 or 30 days, or until you delete them). **Keep longer** on a checklist adds 7 days.
+  It is an ordinary note in `Checklists/`, so it syncs and opens in Obsidian too. Android has the same page; the
+  iPhone shows it as a normal note, where the steps tick as tasks.
+- **Pick what Orbit does.** Settings → Features is now two lists: **Turned on**, and **Add a feature**, a gallery
+  of what's off, in seven groups (Everyday, Your phone on your PC, Screens and control, Desk tools, Notes, Voice
+  and meetings, For developers). Each card says in a line what the feature does and what turning it on involves
+  (a permission on your phone, a download). A whole group turns on or off from its heading, with Undo. The
+  sidebar is down to Features, Devices, This PC and About; every setting is still on its feature's page and `/`
+  still finds it.
+- **Setup asks what you want Orbit for.** The first page of setup shows the same groups as cards, with three quick
+  picks: Just the basics, Everything, I'm a developer. A new install turns on only what you pick. Running setup
+  again from About starts from what's on and changes only what you change.
+- **Speak your answer to an AI agent (Android).** On an agent's call or an open question, tap **Speak**, say your
+  answer, and the PC that asked writes it down with the speech model it already has (Settings → Voice); nothing
+  goes to the internet and nothing is kept. The text lands in the answer field, or the answer you named is
+  highlighted, and you send it yourself. Without speech on that PC the phone's own on-device recognizer is used
+  (Android 12 and later). Orbit asks for the microphone at the first tap on Speak, not before.
 
 - **Shared mouse and keyboard (Windows, Mac, Linux).** Push the mouse off the side of the screen and it carries on on your
   Android phone or another of your PCs sitting there; the keyboard and copy and paste follow it. Drag your
@@ -41,10 +70,9 @@ What changed in each Orbit release. The same highlights show in the apps under *
   - On the iPhone, files, screen sharing and the microphone work over the home network when Tailscale is off.
 - **Setup is two pages.** On the PC and the Mac: “Set up this PC” (the home network question, only the
   permissions that are missing, only the checks that failed) and “Add your phone” (the QR and the code; the
-  check runs by itself once the phone pairs), ending in **Learn Orbit** or **Open Orbit**. On Android: “Connect
+  check runs by itself once the phone pairs), ending in **Open Orbit**. On Android: “Connect
   to your PC” and “Allow what you'll use”. It was seven slides and five pages. The iPhone no longer asks for
-  Tailscale on its first page and offers Learn Orbit when the first PC pairs. Run setup again opens the same
-  pages.
+  Tailscale on its first page. Run setup again opens the same pages.
 - **Meetings has its own page.** One click from Home on the PC and the Mac (the header button, or “Meetings” in
   Quick search): the meeting on now with Start, Pause and End; every meeting newest first, by day, with what is
   happening to it (“Reading… 118 of 341”, “No notes yet”) and a search; one meeting with its notes, transcript,
@@ -58,7 +86,7 @@ What changed in each Orbit release. The same highlights show in the apps under *
   - With Meetings off there is no button, no search row, no page and no route, on any device.
 - **Features: turn off what you don't use.** Settings opens on **Features**, on every device: one row per
   feature, a line on what you get, a switch. A feature that is off does nothing, asks for nothing and is out of
-  the way: its settings, Home tiles, Quick search commands and Learn Orbit steps hide on that device, and
+  the way: its settings, Home tiles and Quick search commands hide on that device, and
   search says “Turned off in Features”. Its settings are kept for when you turn it back on. Calls, notifications,
   the island, voice and the others that already had a switch use that same switch, so nothing changes until you
   change it. 27 features on a Windows PC, 26 on a Mac, 21 on Linux, 17 on Android, 8 on the iPhone.
@@ -66,8 +94,8 @@ What changed in each Orbit release. The same highlights show in the apps under *
   and everything you can set for that feature is on one page (Calls and texts, Meetings, Island, Battery alerts,
   AI agents…). The page has one switch, the feature's own; while it is off the page shows only that. The
   sections those settings came from are gone from Settings on the PC and on the phones (on Android: Calls &
-  notifications, Sync & automation, Calendar, Clipboard & screenshots, AI agent calls); search, Quick search,
-  Learn Orbit and every link open a setting on its new page. “Tell me when a device leaves home” is on the Battery
+  notifications, Sync & automation, Calendar, Clipboard & screenshots, AI agent calls); search, Quick search
+  and every link open a setting on its new page. “Tell me when a device leaves home” is on the Battery
   alerts page. On the iPhone, Notifications while closed moved to its feature's page.
 - **Turn Orbit off.** One switch on every device, off until you turn it on, also after a restart. While it is
   off nothing is sent, nothing received is handled, nothing shows, rings or vibrates, and the microphone is free.
@@ -83,21 +111,20 @@ What changed in each Orbit release. The same highlights show in the apps under *
 - **Orbit counts what it spends.** Per day, on this PC only: meetings and their minutes (listened, recorded),
   each speech model's readings with the seconds of sound and of compute (and how often the chosen model was too
   slow), Claude Code's calls with the time waited, failures and the tokens and price it reports, and dictations.
-  Numbers and known names only, never a word you said; never synced or sent. No page for it: an AI reads it with
-  the Orbit MCP tool `usage`, your own session with `GET /api/usage`, and the log gets one `usage:` line a day. A
-  one-time import from the log gives meetings and Claude's answer times from before.
-- **Learn Orbit.** A short walk through the real thing, each step skippable and put back afterwards; a step that
-  can't run yet says why and opens the setting that fixes it.
-  - On the PC and the Mac (setup, Quick start → **Learn Orbit**, or Settings → About): quick search, ringing your phone,
-    sending text to it, privacy mode, the island, a voice command and pause.
-  - On Android (setup, Quick start or Settings → About) and the iPhone (Settings → About): sending text to your PC,
-    turning its volume down and back, a sample notification on your PC (Android) and where Ring is.
-  - Android and the iPhone tell the PC when they really rang or got the text (PROTOCOL 50), so the PC's Learn Orbit
-    ticks those steps by itself. On the iPhone: a ring while Orbit is open, a clipboard when you tap Copy.
+  Numbers and known names only, never a word you said; never synced or sent. Settings → AI agents → **Usage**
+  shows Claude's calls, tokens, price and average wait for today, the last 7 days and the last 30 days. An AI
+  reads all of it with the Orbit MCP tool `usage`, your own session with `GET /api/usage`, and the log gets one
+  `usage:` line a day. A one-time import from the log gives meetings and Claude's answer times from before.
+- **AI agents can tell you what you missed on your phone.** Ask Claude Code or another agent “did Priya message
+  me?” and it reads your recent phone notifications through Orbit's new MCP tool `notifications`. Off until you
+  turn on Settings → AI agents → **Let AI agents read phone notifications**. Orbit cleans them on this PC first:
+  the app, the sender or chat name, the text and the time stay; one-time codes, phone numbers and other numbers
+  of 4 or more digits (cards, accounts, orders, tracking), e-mail addresses and links past their site are
+  removed. Nothing while privacy mode is on, and never for an agent on another machine.
 - **The exact command to connect Claude Code.** Settings → AI agents shows the `claude mcp add` line for this
   computer, whichever way Orbit was installed.
 - **Settings search finds more.** About 25 dictation and Ask Claude settings it didn't list before.
-- **Plain sentences in Quick search and voice.** Type (Alt+Space) or say “set a timer for 25 minutes”, “lock my
+- **Plain sentences in Quick search and voice.** Type (Alt+Space) or say “lock my
   laptop”, “put the desk to sleep in half an hour” or “ring my phone”: Orbit shows what it understood as the top row
   before you press Enter. It works offline and only for what Quick search and voice commands already do; text it
   doesn't understand can go to Ask Claude when that is on. Voice never shuts down, restarts or signs out.
@@ -161,11 +188,6 @@ What changed in each Orbit release. The same highlights show in the apps under *
   It's offline, uses the speech model and languages of voice commands, and works with voice commands off. Filler
   sounds are dropped, nothing said runs as a command, and where it can't type the island shows the text with
   **Copy**. Nothing leaves the PC. Not yet tried with real keys and a real microphone.
-- **Extensions are back, kept slim.** Any program on your PC can ask to connect; once you allow it in
-  Settings → Extensions it can show island cards (now with a progress bar, up to 3 buttons, at most 3 cards),
-  send notifications, add commands to the launcher and the palette (voice finds them too), and hear what you click.
-  Orbit runs no extension programs, and extensions only reach Orbit from this PC. Build one in five minutes with
-  curl, Python or Node: docs/EXTENSIONS.md.
 - **Status on the island's right (Windows).** Closed, four small dots at the bar's right end show what Orbit is
   doing: they bounce with your voice while it hears you, run as a wave while it writes what you said or Claude
   thinks, settle into a check when a dictation is typed, and a recorded meeting shows a breathing red dot with its
@@ -235,8 +257,25 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Changed
 
-- Orbit MCP and extensions share `/api/x/v1` again; Orbit MCP works as before. Extensions saved by 4.2–4.7 load
-  again (process extensions, panels and the notes permissions don't come back).
+- **Choose how often agents may call**: Rarely, Normal or Often, in Settings → AI agents, for all agents together
+  (Normal: 2 in 10 minutes, 4 an hour, 15 a day). A question can ring a second time 10 minutes later if you're away;
+  alarm mode still repeats every 2 minutes, now 5 times at most.
+- **News rings as a normal call.** When an agent only has news for you while you're away, your phone rings the
+  normal way (Silent and Do Not Disturb keep it quiet), at most once every 30 minutes.
+- **A call that may not ring arrives as a notification** instead of being lost, and the agent is told when it may
+  call next, in your local time.
+- **An agent's call rings for 30 seconds, then is quiet for good (Android).** A call could keep sounding until its
+  question ran out half an hour later when Android had put the app to sleep mid-ring. Now Android itself ends the
+  ring, the call screen closes, and one silent "Missed call" notification stays that opens the question. Touching
+  the call screen, typing or Speak picks the call up: the ringing stops and the screen stays.
+- **A softer call tone (Android).** An agent's call plays Orbit's own tone, two soft notes every three seconds with
+  two light taps, instead of the phone's ringtone. A priority call still sounds on Silent, but starts quietly and
+  no longer pushes the alarm volume to 80 %.
+- **The phone asks for less (Android).** First run asks only for notifications and staying connected in the
+  background; "Allow all" is gone. Every other permission is asked when you turn on the feature that needs it.
+  Calls and texts no longer asks for contacts or Bluetooth: contact names are their own switch. Settings →
+  Permissions lists permissions by feature. Nothing changes for permissions you already gave.
+
 - The phone no longer saves a file from Notes to Downloads when you tap it: only **Save to phone** does.
 - Claude's answers stay on the island as long as they take to read (6 s and 0.35 s a word, 10 s to 2 min), wait
   while you point at them, and stay until closed after a click on the text. Settings → Island → Answers stay: *As
@@ -247,6 +286,15 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Fixed
 
+- **Agent calls**: a call Orbit wouldn't ring no longer throws the question away; a message turned down for sending
+  too fast no longer uses up a call; alarm mode no longer rings through Silent when "Ring through Silent" is off; a
+  priority call in quiet hours isn't counted as a quiet message afterwards; the call limits are no longer reset by a
+  restart, and agents on other machines share them; the inbox never drops a question still waiting for an answer.
+- **Agents are told the truth about Do Not Disturb**: a notification kept quiet says so instead of "sent".
+- **A spoken answer is read by the best speech model already loaded**, in your language, and the answer it names is
+  found more easily ("the second one", the first words of an answer, Hindi words).
+- **Checklists read the same on the PC and the phone**: tasks in a code block aren't steps, a checklist without
+  `keep` is kept until you delete it, and a new step goes right after the last one.
 - **A Mac using another PC's mouse and keyboard gets Shift, Ctrl and Alt** from a Windows PC, and the keypad.
 - **A Mac with a Retina display and a second display** no longer shows its screens overlapping in the arrangement
   and in screenshots.
@@ -292,6 +340,16 @@ What changed in each Orbit release. The same highlights show in the apps under *
 - The recording consent message shows for 3 seconds and goes; **Copy** stays on the recording's island controls.
   *Ask before recording* waits up to a minute.
 - Docs: agent settings are under Settings → AI agents, screen view under Settings → Screen sharing.
+
+### Removed
+
+- **Focus sessions and timers.** No more timers, focus timers or the Focus switch. Do Not Disturb now has the
+  exceptions: Settings → Notifications → Do Not Disturb says when it's on (quiet hours, a pause, your phone's Do Not
+  Disturb) and what still gets through (calls: everyone, starred contacts or no one; repeat callers; the apps you pick).
+  Calls keep showing as before unless you change that, and your Focus choices move there. The Focus shortcut and "Orbit, focus" now turn on Do Not Disturb for an hour.
+- **Leaving checklist.** "I'm leaving" and its checklist are gone. Low battery and left-behind alerts stay, and so
+  do smart triggers for leaving home.
+- **Order tracking.** Food and parcel orders no longer show on the island. One-time codes still do.
 
 ## 5.0.0
 

@@ -76,6 +76,7 @@ import dev.orbit.app.ui.markdownItems
 import dev.orbit.app.ui.readingStyle
 import dev.orbit.shared.AgentCallBody
 import dev.orbit.shared.AgentCalls
+import dev.orbit.shared.AgentSpeech
 import dev.orbit.shared.AgentMsgs
 import dev.orbit.shared.Markdown
 import dev.orbit.shared.MdBlock
@@ -90,7 +91,8 @@ import java.time.Instant
 /**
  * An agent's call, full screen like a phone call (docs/NOTES.md 6, "calls"): over the lock screen, screen on. Who
  * calls and from which PC, why, the question with its details (Markdown shown as plain styled text: nothing of it is
- * ever run), the answers, the time left, Dismiss. It closes by itself when the call ends anywhere or expires.
+ * ever run), the answers (tapped, typed or spoken: [SpeakAnswer]), the time left, Dismiss. It closes by itself when the
+ * call ends anywhere, rings out unanswered (a quiet "missed call" stays) or expires.
  */
 class AgentCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,12 +107,26 @@ class AgentCallActivity : ComponentActivity() {
             OrbitTheme {
                 val active by AgentCallCenter.active.collectAsState()
                 LaunchedEffect(active == null) { if (active == null) finish() }
+                // The screen is held on only while it rings: a call picked up and then left alone lets the phone sleep.
+                LaunchedEffect(active?.ringing == true) {
+                    if (active?.ringing == true) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
                 // The last call keeps showing while the screen closes.
                 val shown = remember { arrayOfNulls<AgentCalls.Active>(1) }
                 active?.let { shown[0] = it }
                 shown[0]?.let { CallScreen(it) }
             }
         }
+    }
+
+    /**
+     * Touching the call screen picks the call up, as on a phone call: the ringing stops and the call stays, so the
+     * screen doesn't close at the end of the ring while the user is reading the question.
+     */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        if (AgentCallCenter.active.value?.ringing == true) AgentCallCenter.silence(this)
     }
 
     /** A volume key silences the ringing, as on a phone call; the call stays. */
@@ -131,6 +147,7 @@ class AgentCallActivity : ComponentActivity() {
         var sending by remember(call.id) { mutableStateOf<String?>(null) } // the answer on its way; "" = dismissing
         var problem by remember(call.id) { mutableStateOf<String?>(null) }
         var text by rememberSaveable(call.id) { mutableStateOf("") }
+        var pick by remember(call.id) { mutableStateOf<String?>(null) } // the answer Speak heard: highlighted until sent
         val blocks by produceState<List<MdBlock>>(emptyList(), call.body) { value = withContext(Dispatchers.Default) { Markdown.parse(call.body) } }
         val tint = if (call.priority) c.danger else c.live
 
@@ -196,13 +213,26 @@ class AgentCallActivity : ComponentActivity() {
             ) {
                 Countdown(call, a.since, now)
                 problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.bad, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }
-                call.options.forEachIndexed { i, o ->
-                    if (i == 0) PrimaryButton(o, { send(o) }, Modifier.fillMaxWidth(), enabled = sending == null, busy = sending == o)
+                val primary = pick ?: call.options.firstOrNull()
+                call.options.forEach { o ->
+                    if (o == primary) PrimaryButton(o, { send(o) }, Modifier.fillMaxWidth(), enabled = sending == null, busy = sending == o)
                     else GhostButton(o, { send(o) }, Modifier.fillMaxWidth(), enabled = sending == null)
                 }
                 if (call.allowText || call.options.isEmpty()) NotesInput(
-                    text, { text = it }, if (call.options.isEmpty()) "Your answer" else "Or write your own answer", R.drawable.ic_edit, single = false, action = ImeAction.Default,
+                    // Starting to type picks the call up: it stops ringing, so it isn't "missed" under the user's fingers.
+                    text, { text = it; if (a.ringing) AgentCallCenter.silence(this@AgentCallActivity) },
+                    if (call.options.isEmpty()) "Your answer" else "Or write your own answer", R.drawable.ic_edit, single = false, action = ImeAction.Default,
                     trailing = { IconBtn(R.drawable.ic_send, "Send the answer", { send(text) }, tint = c.text, enabled = text.isNotBlank() && sending == null) },
+                )
+                // Speak: picks the call up (the ringing stops) and puts what was said in the field, or picks an answer.
+                SpeakAnswer(
+                    call.pc, call.pcName.ifBlank { "your PC" }, call.id, call.speech && !call.id.startsWith("test:"), call.options,
+                    call.allowText || call.options.isEmpty(), enabled = sending == null,
+                    onPickUp = { AgentCallCenter.silence(this@AgentCallActivity) },
+                    onHeard = { o ->
+                        pick = (o as? AgentSpeech.Outcome.Pick)?.option
+                        if (o is AgentSpeech.Outcome.Text) text = o.text
+                    },
                 )
                 if (a.ringing) GhostButton("Mute", { AgentCallCenter.silence(this@AgentCallActivity) }, Modifier.fillMaxWidth(), icon = R.drawable.ic_bell_off)
                 GhostButton(if (sending == "") "Dismissing…" else "Dismiss", ::dismiss, Modifier.fillMaxWidth(), icon = R.drawable.ic_close, enabled = sending == null, danger = true)

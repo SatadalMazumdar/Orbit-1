@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -38,7 +37,7 @@ func parseShortcutID(id string) (kind, dev, arg string, ok bool) {
 		return "", "", "", false
 	}
 	switch id {
-	case "find", "lockall", "clip", "focus", "leave", "privacy", "gaming": // focus: PROTOCOL 25.3; leave: leaving now (leave.go); privacy: PROTOCOL 48; gaming: 18.1
+	case "find", "lockall", "clip", "focus", "privacy", "gaming": // focus: pause Do Not Disturb (PROTOCOL 25.3); privacy: 48; gaming: 18.1
 		return id, "", "", true
 	}
 	kind, rest, found := strings.Cut(id, ":")
@@ -50,9 +49,6 @@ func parseShortcutID(id string) (kind, dev, arg string, ok bool) {
 		return u, err == nil && u != "" && encodeURIComponent(u) == v
 	}
 	switch kind {
-	case "leave": // leave:<minutes>, "I'm leaving in 30" (leave.go)
-		n, err := strconv.Atoi(rest)
-		return kind, "", rest, err == nil && n > 0 && n <= leaveMaxIn && strconv.Itoa(n) == rest
 	case "scene":
 		return kind, "", rest, len(rest) <= 64 && !strings.ContainsFunc(rest, unicode.IsControl)
 	case "screen", "mirror", "send": // a PC's screen; a phone's screen over adb (PROTOCOL 24); send the clipboard (27.3)
@@ -133,6 +129,9 @@ func (s *Server) putHomeShortcuts(w http.ResponseWriter, r *http.Request) {
 func islandShortcuts(list []config.HomeShortcut, on func(string) bool) []platform.IslandShortcut {
 	out := make([]platform.IslandShortcut, 0, len(list))
 	for _, h := range list {
+		if !validShortcutID(h.ID) { // a removed feature's ("leave"), from an older config
+			continue
+		}
 		if f := shortcutFeature(h.ID); f != "" && !on(f) {
 			continue
 		}
@@ -151,10 +150,6 @@ func shortcutFeature(id string) string {
 		}
 	case "find":
 		return "find"
-	case "focus":
-		return "focus"
-	case "leave":
-		return "leave"
 	case "gaming":
 		return "agents"
 	case "screen":
@@ -203,14 +198,8 @@ func (s *Server) RunHomeShortcut(id string) error {
 			return errors.New("Not every PC locked")
 		}
 		return nil
-	case "leave": // leaving now: a plan that is on moves to now, else a new one
-		if !s.LeaveNow() {
-			s.StartLeave(0, "")
-		}
-		return nil
-	case "focus": // PROTOCOL 25.3: a 25 min Pomodoro with focus on everywhere, or the end of it
-		s.ToggleFocus()
-		return nil
+	case "focus": // PROTOCOL 25.3: pause Do Not Disturb for an hour, or end the pause (focus sessions until 5.1)
+		return s.ToggleDND()
 	case "privacy": // PROTOCOL 48: privacy mode on or off by hand
 		return s.TogglePrivacy()
 	case "gaming": // PROTOCOL 18.1: off when switched on by hand, else on for gamingHours
@@ -224,10 +213,6 @@ func (s *Server) RunHomeShortcut(id string) error {
 	}
 	kind, dev, arg, _ := parseShortcutID(id)
 	switch kind {
-	case "leave":
-		n, _ := strconv.Atoi(arg)
-		s.StartLeave(n, "")
-		return nil
 	case "scene":
 		sc, ok := s.ownScene(arg)
 		if !ok {

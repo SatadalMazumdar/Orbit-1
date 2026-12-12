@@ -25,7 +25,7 @@ import (
 // data folder; never synced or sent. Each counting point is one line where the thing happens (voice_*.go,
 // meet_session.go); this file holds the rest. Read by an AI through Orbit's MCP (GET /api/x/v1/usage: the token
 // Orbit's MCP connection already has, the one presence needs, and only on this PC) and by the owner's session
-// (GET /api/usage, local). No page, menu or setting shows it; the log gets one line a day.
+// (GET /api/usage, local: Settings → AI agents → Usage shows Claude's part of it); the log gets one line a day.
 //
 //	GET /api/usage?days=30&by=total        (local)      the counts and derived figures (usage.Report)
 //	GET /api/x/v1/usage?days=30&by=total   (Orbit's MCP connection, on this PC) the same

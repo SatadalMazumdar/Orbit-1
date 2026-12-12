@@ -82,7 +82,9 @@ import java.time.Instant
  * category, scrolls to the row and tints it. [focus] (palette, deep links) opens a category once. A page draws every
  * setting it has; only a feature turned off hides some (SettingsRows.kt).
  * Features: each feature has a page (its switch, its line, then its settings: SettingsBlocks.kt), opened from its row
- * in Features, from search and from every old route into the sections its settings left.
+ * in Features, from search and from every old route into the sections its settings left. A shown feature of several
+ * parts (FeaturesPage.kt) has one page for all of them: its switch, then each part's switch and, while that part is on,
+ * its settings; a route into one of those parts lands there.
  */
 @Composable
 fun SettingsScreen(
@@ -106,10 +108,18 @@ fun SettingsScreen(
     // prompt) outlives going from the list to the page.
     val setFeature = rememberFeatureSetter(vm)
     val features = remember { loadFeatures(context) }
+    val groups = remember { loadFeatureGroups(context) }
+    val shownList = remember(groups) { groups.flatMap { it.features } }
+    // A part of a shown feature of several parts lives on that feature's page.
+    val pageFor: (String) -> String = { id ->
+        SettingsCats.featureOf(id)?.let { dev.orbit.shared.Features.shownOf(it, shownList) }?.takeIf { it.several }
+            ?.let { SettingsCats.shownPage(it.id) } ?: id
+    }
     // Where Back from a feature's page goes: Features when it was opened there, else where it came from.
     var back by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val open: (String, String?) -> Unit = { id, row ->
+    val open: (String, String?) -> Unit = { id0, row ->
+        val id = pageFor(id0)
         focusManager.clearFocus()
         if (id == SettingsCats.PERMS) onPermissions()
         else if (id == SettingsCats.FEATURES) { target = null; back = null; cat = id }
@@ -117,7 +127,7 @@ fun SettingsScreen(
         else if (id == SettingsCats.ORBIT_OFF) { if (vm.orbitOff.value) vm.setOrbitOff(false) else onTurnOff() }
         else {
             target = row?.let { SettingTarget(it, (target?.seq ?: 0) + 1) }
-            back = if (cat == SettingsCats.FEATURES && SettingsCats.isPage(id)) SettingsCats.FEATURES else null
+            back = if (cat == SettingsCats.FEATURES && (SettingsCats.isPage(id) || SettingsCats.shownOf(id) != null)) SettingsCats.FEATURES else null
             cat = id
         }
     }
@@ -152,12 +162,46 @@ fun SettingsScreen(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp),
                     ) {
-                        FeaturesList(vm, settings, setFeature) { id -> open(SettingsCats.page(id), null) }
+                        FeaturesList(groups, off, setFeature) { id -> open(id, null) }
                         Spacer(Modifier.navigationBarsPadding())
                     }
                 }
+            } else if (SettingsCats.shownOf(shown) != null) {
+                // A shown feature of several parts: its switch, then each part's switch and (while on) its settings.
+                val sf = shownList.firstOrNull { it.id == SettingsCats.shownOf(shown) }
+                CompositionLocalProvider(LocalSettingTarget provides target) {
+                Column(Modifier.fillMaxSize()) {
+                    ScreenHeader(sf?.name.orEmpty(), onBack = close)
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp),
+                    ) {
+                        if (sf != null) {
+                            val on = dev.orbit.shared.Features.isOn(sf, off)
+                            val first = SettingsCats.cat(SettingsCats.page(sf.parts.first()))
+                            Panel {
+                                SettingRow(sf.name, if (on) sf.line else FeatureText.SOME_PARTS, { switchShown(sf, off, !on, setFeature) },
+                                    icon = first?.icon) { NamedSwitch(on, sf.name) { switchShown(sf, off, it, setFeature) } }
+                            }
+                            sf.parts.forEach { part ->
+                                val pk = SettingsCats.cat(SettingsCats.page(part)) ?: return@forEach
+                                val pf = features.firstOrNull { it.id == part }
+                                val partOn = part !in off
+                                Spacer(Modifier.height(16.dp))
+                                FeatureTop(part, pk, pf?.line, partOn, title = pf?.let { FeatureText.partName(it, sf) } ?: pk.label) { setFeature(part, it) }
+                                if (partOn) CompositionLocalProvider(LocalRowFilter provides RowFilter(pk.id, off)) {
+                                    CategoryPage(pk.id, vm, state, settings, onShowSsid, onScan, onAdd, onRunSetup, onPermissions) {
+                                        if (it == GO_AWAY) open(SettingsCats.CONN, "Away from home") else dialog = it
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.navigationBarsPadding())
+                    }
+                }
+                }
             } else if (k == null) {
-                CategoryList(vm, settings, list, query, { query = it }, open, onBack, onTurnOff, off)
+                CategoryList(vm, settings, list, query, { query = it }, open, onBack, onTurnOff, off, shownList)
             } else {
                 // A feature's page: while the feature is off, only its switch and one line.
                 val feature = SettingsCats.featureOf(k.id)
@@ -172,8 +216,10 @@ fun SettingsScreen(
                             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp),
                     ) {
                         if (feature != null) {
-                            val f = features.firstOrNull { it.id == feature }
-                            FeatureTop(feature, k, f?.line, featureOn) { setFeature(feature, it) }
+                            // The part is all of its shown feature here: the shown feature's words (Features).
+                            val line = dev.orbit.shared.Features.shownOf(feature, shownList)?.takeIf { !it.several }?.line
+                                ?: features.firstOrNull { it.id == feature }?.line
+                            FeatureTop(feature, k, line, featureOn) { setFeature(feature, it) }
                         }
                         if (featureOn) {
                             CategoryPage(k.id, vm, state, settings, onShowSsid, onScan, onAdd, onRunSetup, onPermissions) {
@@ -200,9 +246,8 @@ fun SettingsScreen(
         "pairphone" -> PairPhoneDialog(vm, onScan = { dialog = null; onScan() }) { dialog = null }
         "guide" -> {
             val news = remember { Releases.upTo(loadReleases(context), appVersion(context)).take(1) }
-            GuideDialog(news, { dialog = null }, onPermissions = { dialog = null; onPermissions() }, onPractice = { dialog = "practice" })
+            GuideDialog(news, { dialog = null }, onPermissions = { dialog = null; onPermissions() })
         }
-        "practice" -> PracticeDialog(onSettings = { id -> dialog = null; query = ""; open(id, null) }) { dialog = null }
         "name" -> TextDialog(
             "Phone name", "Name", settings.phoneName, "Save",
             onConfirm = { vm.setPhoneName(it); dialog = null }, onDismiss = { dialog = null },
@@ -222,6 +267,7 @@ fun SettingsScreen(
 private fun CategoryList(
     vm: MainViewModel, settings: SettingsData, list: LazyListState, query: String, onQuery: (String) -> Unit,
     open: (String, String?) -> Unit, onBack: () -> Unit, onTurnOff: () -> Unit, off: Set<String> = emptySet(),
+    shown: List<dev.orbit.shared.ShownFeature> = emptyList(),
 ) {
     val c = Orbit.colors
     val context = LocalContext.current
@@ -257,7 +303,7 @@ private fun CategoryList(
                     Column {
                         Spacer(Modifier.height(16.dp))
                         Panel {
-                            val count = remember(off) { loadFeatures(context).count { it.id !in off } to loadFeatures(context).size }
+                            val count = remember(off, shown) { shown.count { dev.orbit.shared.Features.isOn(it, off) } to shown.size }
                             CatRow("Features", R.drawable.ic_sparkles, "${count.first} of ${count.second} on" to c.muted) {
                                 open(SettingsCats.FEATURES, null)
                             }
@@ -361,7 +407,7 @@ private fun rememberCatValues(vm: MainViewModel, settings: SettingsData): Map<St
     val prefs = remember { UiPrefs.get(context) }
     val theme by prefs.theme.collectAsStateWithLifecycle()
     val phones by vm.phoneStore.data.collectAsStateWithLifecycle()
-    val (allowed, total) = rememberPermissionSummary()
+    val (allowed, total) = rememberPermissionSummary(vm)
     val muted = c.muted
     val paired = settings.agents.size + phones.phones.size
     return mapOf(
@@ -402,7 +448,14 @@ private fun BlockView(
                 SettingRow("Share battery and network", "Your other devices see this phone's battery and network",
                     { vm.setReportEnabled(!settings.reportEnabled) }) { OrbitSwitch(settings.reportEnabled, vm::setReportEnabled) }
                 Divider()
-                SettingRow("Show Wi-Fi name", "Shows which Wi-Fi this phone is on. Needs location access", { onShowSsid(!settings.showSsid) }) {
+                // On while location was taken away later: said, with the way back (onShowSsid asks again).
+                val resume = rememberResumeTick()
+                val located = remember(resume, settings.showSsid) { dev.orbit.app.find.Locator.hasPermission(context) }
+                val noLocation = settings.showSsid && !located
+                SettingRow("Show Wi-Fi name",
+                    if (noLocation) "Location isn't allowed · the name can't show" else "Shows which Wi-Fi this phone is on. Needs location access",
+                    { onShowSsid(!settings.showSsid) }, subtitleColor = if (noLocation) c.warn else c.muted) {
+                    if (noLocation) TextBtn("Allow", { onShowSsid(true) })
                     OrbitSwitch(settings.showSsid, onShowSsid)
                 }
             }
@@ -542,17 +595,13 @@ private fun BlockView(
                 Divider()
                 SettingRow("Tour and what's new", "This version's news, a short tour and Quick start", { dialog("guide") }, icon = R.drawable.tour_sparkles)
                 Divider()
-                // Practice.kt: a few real things to try, each one put back after. An action, not a setting: not indexed.
-                SettingRow("Learn Orbit", "A few real things to try, each one put back after", { dialog("practice") },
-                    icon = R.drawable.tour_list_checks)
-                Divider()
                 SettingRow("All release notes", "Every version's changes", { dialog("whatsnew") }, icon = R.drawable.ic_orbit)
                 Divider()
                 SettingRow("Open-source licences", "Orbit's licence, its source code and third-party notices", { dialog("licences") }, icon = R.drawable.ic_file)
                 Divider()
                 SettingRow("Privacy", "What Orbit keeps, where, and what leaves your devices", { openPrivacy(context) }, icon = R.drawable.tour_shield)
                 Divider()
-                SettingRow("Run setup again", "Connect to your PC and allow what you'll use, again", onRunSetup, icon = R.drawable.ic_restart)
+                SettingRow("Run setup again", "Connect to your PC and allow the basics, again", onRunSetup, icon = R.drawable.ic_restart)
             }
         }
     }
@@ -592,9 +641,10 @@ private fun WidgetDevices(vm: MainViewModel, state: OrbitState, settings: Settin
 }
 
 /**
- * Turns module [id] on or off the one way there is: on shows its prominent disclosure (Disclosure.kt) and asks for what
- * it's missing, then notification access when it needs it; off just turns it off. ModuleRow and the Features page
- * (FeaturesPage.kt) both use it, so a feature turned on leads into the flow it always had.
+ * Turns module [id] on or off the one way there is: on shows its prominent disclosure (Disclosure.kt) and asks, in one
+ * step, for what it's missing of what it needs (OrbitRepository.permissionsFor: Calls asks for calls and texts only;
+ * contact names have their own switch on its page), then notification access when it needs it; off just turns it off
+ * and keeps every permission. ModuleRow and the Features page (FeaturesPage.kt) both use it.
  */
 @Composable
 fun rememberModuleSetter(vm: MainViewModel, id: String, title: String): (Boolean) -> Unit {

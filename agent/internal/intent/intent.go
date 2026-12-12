@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Package intent reads a plain sentence as one of the things Orbit can already do: "set a timer for 25 minutes",
-// "put the desk to sleep in half an hour", "lock my laptop", "next song", "I'm leaving in 20 minutes", "call mom".
+// Package intent reads a plain sentence as one of the things Orbit can already do: "put the desk to sleep in half an
+// hour", "lock my laptop", "next song", "turn on do not disturb", "call mom".
 // Quick search (GET /api/intent) and voice commands (for what their fixed phrases don't match) share it. It runs on
 // this PC only, instantly: no model, no network.
 //
@@ -19,15 +19,10 @@ import (
 
 // Kinds of command.
 const (
-	KindTimer         = "timer"          // Minutes, Label
-	KindFocusTimer    = "focus_timer"    // a 25 min focus timer with breaks, 4 rounds
-	KindTimerStop     = "timer_stop"     // Label: which one ("" = the one that's running)
-	KindFocusOn       = "focus_on"       // focus: a 25 min focus timer, Do Not Disturb on every device
-	KindFocusOff      = "focus_off"      //
+	KindDNDOn         = "dnd_on"         // Do Not Disturb on this PC: phone notifications paused for an hour
+	KindDNDOff        = "dnd_off"        // the pause ends
 	KindAction        = "action"         // Action on Device ("" = every phone, for ring / ring_stop), DelaySec later
 	KindMedia         = "media"          // Action (MediaPause…) on Device
-	KindLeave         = "leave"          // Minutes (0 = now)
-	KindLeaveCancel   = "leave_cancel"   //
 	KindCall          = "call"           // Contact: a name or a number, as typed
 	KindMeetingOn     = "meeting_on"     // start listening to a meeting
 	KindMeetingOff    = "meeting_off"    // stop listening to it (a recording is saved)
@@ -51,12 +46,8 @@ const (
 
 // Limits, as the rest of Orbit has them.
 const (
-	MaxDelay   = 3600 // a delayed action: at most an hour (PROTOCOL 4.1)
-	TimerMax   = 600  // minutes (PROTOCOL 25)
-	LeaveMax   = 1440 // minutes ahead a leave plan may start
-	maxText    = 200  // runes: longer text is no command
-	labelMax   = 48   // a timer's name, as the dashboard keeps it
-	pomoMinute = 25
+	MaxDelay = 3600 // a delayed action: at most an hour (PROTOCOL 4.1)
+	maxText  = 200  // runes: longer text is no command
 )
 
 // Command is what a sentence asks for.
@@ -65,11 +56,9 @@ type Command struct {
 	Action   string `json:"action,omitempty"`   // KindAction: a device action (lock, sleep, …); KindMedia: Media*
 	Device   string `json:"device,omitempty"`   // KindAction, KindMedia: the device's id
 	DelaySec int    `json:"delaySec,omitempty"` // KindAction: run it this many seconds from now (1..MaxDelay)
-	Minutes  int    `json:"minutes,omitempty"`  // KindTimer 1..TimerMax, KindLeave 0..LeaveMax
-	Label    string `json:"label,omitempty"`    // KindTimer, KindTimerStop: the timer's name
 	Contact  string `json:"contact,omitempty"`  // KindCall
 	Scene    string `json:"scene,omitempty"`    // KindScene
-	Text     string `json:"text"`               // for people: "Timer 25 min · tea", "Sleep Desk in 30 min"
+	Text     string `json:"text"`               // for people: "Sleep Desk in 30 min"
 }
 
 // Parse reads text as a command; nil when it isn't one (or not clearly).
@@ -85,7 +74,7 @@ func Parse(text string, c Ctx) *Command {
 		return cmd
 	}
 	s := strings.Join(polite(durations(numbers(w0))), " ")
-	for _, f := range []func(string, string, Ctx) *Command{timer, leave, focus, meeting, scene, device} {
+	for _, f := range []func(string, string, Ctx) *Command{dnd, meeting, scene, device} {
 		if cmd := f(s, text, c); cmd != nil {
 			return cmd
 		}
@@ -135,204 +124,40 @@ func call(text string, w []string) *Command {
 	return nil
 }
 
-// ---- timers and focus ------------------------------------------------------------------------------------
-
-var (
-	reFocusTimer = []*regexp.Regexp{
-		re(`^(?:start |begin |run |set |do |set up )?(?:a |an |the |my |1 )?(?:focus|pomodoro|tomato) (?:timer|round|countdown)$`),
-		re(`^(?:start |begin |do )?(?:a |an |1 )?pomodoro$`),
-	}
-	reTimerStop = re(`^(?:stop|cancel|end|clear|delete|dismiss|kill|turn off|remove) (?:the |my |all |all the |all my )?(?:(.+?) )?(?:timer|timers|countdown|alarm)$`)
-	reRemind    = re(`^remind me(?: to (.+?))? (?:in|after) (?:#d(\d+)|(\d+))(?: to (.+))?$`)
-	reWakeMe    = re(`^wake me(?: up)? (?:in|after) #d(\d+)$`)
-	reAlarm     = re(`^(?:set |start )?(?:an |the |a |1 )?alarm (?:for|in) #d(\d+)(?: (.+))?$`)
-	reTimerLead = re(`^(?:set up|start up|put on|give me|can i have|i would like|i want|i need|set|start|make|create|begin|run|get|add)(?: me)? `)
-	reTimerArt  = re(`^(?:a|an|the|my|1) `)
-	reTimer     = []*regexp.Regexp{
-		re(`^(?:(.+?) )?(?:timer|countdown)(?: (?:for|of|in|at|lasting|that lasts))? #d(\d+)(?: (.+))?$`),
-		re(`^(?:for )?#d(\d+)(?: long)? (?:(.+?) )?(?:timer|countdown)(?: (.+))?$`),
-		re(`^(?:(.+?) )?(?:timer|countdown)(?: (?:for|of))? (\d+(?:\.\d+)?)(?: (.+))?$`),
-	}
-	// a name never starts with what's done to a timer ("stop the timer in 5 minutes" is no new timer)
-	timerVerbs  = []string{"stop", "cancel", "end", "clear", "delete", "dismiss", "kill", "turn", "remove", "pause", "resume", "reset"}
-	reLabelLead = re(`^(?:called|named|labelled|labeled|titled|label it|label|with the label|for|to|about|that says) `)
-)
-
-func timer(s, text string, c Ctx) *Command {
-	for _, r := range reFocusTimer {
-		if r.MatchString(s) {
-			return &Command{Kind: KindFocusTimer, Text: "Start a focus timer"}
-		}
-	}
-	if m := reTimerStop.FindStringSubmatch(s); m != nil {
-		l := label(m[1], text)
-		if strings.Contains(m[1], "#d") || l == "" && m[1] != "" {
-			return nil
-		}
-		t := "Stop the timer"
-		if l != "" {
-			t = "Stop the " + l + " timer"
-		}
-		return &Command{Kind: KindTimerStop, Label: l, Text: t}
-	}
-	if m := reRemind.FindStringSubmatch(s); m != nil {
-		sec := atoi(m[2])
-		if m[3] != "" {
-			sec = atoi(m[3]) * 60
-		}
-		if m[1] != "" && m[4] != "" {
-			return nil
-		}
-		return timerCmd(sec, label(m[1]+m[4], text))
-	}
-	if m := reWakeMe.FindStringSubmatch(s); m != nil {
-		return timerCmd(atoi(m[1]), "Wake up")
-	}
-	if m := reAlarm.FindStringSubmatch(s); m != nil {
-		return timerCmd(atoi(m[1]), label(m[2], text))
-	}
-	if !strings.Contains(s, "timer") && !strings.Contains(s, "countdown") {
-		return nil
-	}
-	t := reTimerArt.ReplaceAllString(reTimerLead.ReplaceAllString(s, ""), "")
-	for i, r := range reTimer {
-		m := r.FindStringSubmatch(t)
-		if m == nil {
-			continue
-		}
-		var pre, post string
-		sec := 0
-		switch i {
-		case 0:
-			pre, sec, post = m[1], atoi(m[2]), m[3]
-		case 1:
-			sec, pre, post = atoi(m[1]), m[2], m[3]
-		case 2:
-			f, _ := strconv.ParseFloat(m[2], 64)
-			pre, sec, post = m[1], int(f*60+0.5), m[3]
-		}
-		if strings.Contains(pre+" "+post, "#d") || slices.Contains([]string{"focus", "pomodoro", "tomato"}, pre) ||
-			slices.Contains(timerVerbs, strings.SplitN(pre, " ", 2)[0]) {
-			return nil
-		}
-		l := ""
-		switch {
-		case post != "" && (pre == "" || reLabelLead.MatchString(post)):
-			l = label(post, text)
-		case pre != "":
-			if post != "" {
-				return nil
-			}
-			l = label(pre, text)
-		}
-		if l == "" && pre+post != "" {
-			return nil
-		}
-		return timerCmd(sec, l)
-	}
-	return nil
-}
-
-// label is a timer's name from its words ("called tea", "for the pasta" → "tea", "pasta"), as typed.
-func label(w, text string) string {
-	w = strings.TrimSpace(reLabelLead.ReplaceAllString(w, ""))
-	w = strings.TrimSpace(reTimerArt.ReplaceAllString(w, ""))
-	if w == "" || strings.Contains(w, "#d") {
-		return ""
-	}
-	l := orig(text, w)
-	if r := []rune(l); len(r) > labelMax {
-		l = strings.TrimSpace(string(r[:labelMax]))
-	}
-	return l
-}
-
-func timerCmd(sec int, l string) *Command {
-	if sec < 60 {
-		return nil
-	}
-	m := (sec + 30) / 60
-	if m < 1 || m > TimerMax {
-		return nil
-	}
-	t := "Timer " + HumanDelay(m*60)
-	if l != "" {
-		t += " · " + l
-	}
-	return &Command{Kind: KindTimer, Minutes: m, Label: l, Text: t}
-}
-
 func atoi(s string) int {
 	n, _ := strconv.Atoi(s)
 	return n
 }
 
+// ---- Do Not Disturb ----------------------------------------------------------------------------------------
+
+// Until 5.1 "focus" started a focus session; it now means Do Not Disturb too.
 var (
-	reFocusOn = []*regexp.Regexp{
+	reDNDOn = []*regexp.Regexp{
 		re(`^(?:start|begin|turn on|switch on|enable|enter|go into|activate|start up)? ?(?:the |a |my )?(?:focus|do not disturb|dnd)(?: mode| session| time)?(?: on)?$`),
 		re(`^turn (?:the )?(?:focus|do not disturb|dnd)(?: mode)? on$`),
 		re(`^(?:i need to|i have to|let me|time to|help me) focus$`),
+		re(`^(?:pause|mute|silence) (?:the |my |all )?notifications$`),
 	}
-	reFocusOff = []*regexp.Regexp{
+	reDNDOff = []*regexp.Regexp{
 		re(`^(?:stop|end|turn off|switch off|disable|exit|leave|cancel|quit|finish) (?:the |my )?(?:focus|do not disturb|dnd)(?: mode| session| time)?$`),
 		re(`^(?:turn )?(?:the )?(?:focus|do not disturb|dnd)(?: mode)? off$`),
+		re(`^(?:resume|unpause|unmute) (?:the |my |all )?notifications$`),
 	}
 )
 
-func focus(s, _ string, _ Ctx) *Command {
-	for _, r := range reFocusOn {
+func dnd(s, _ string, _ Ctx) *Command {
+	for _, r := range reDNDOn {
 		if r.MatchString(s) {
-			return &Command{Kind: KindFocusOn, Text: "Start focus"}
+			return &Command{Kind: KindDNDOn, Text: "Do Not Disturb for an hour"}
 		}
 	}
-	for _, r := range reFocusOff {
+	for _, r := range reDNDOff {
 		if r.MatchString(s) {
-			return &Command{Kind: KindFocusOff, Text: "End focus"}
+			return &Command{Kind: KindDNDOff, Text: "End Do Not Disturb"}
 		}
 	}
 	return nil
-}
-
-// ---- leaving ----------------------------------------------------------------------------------------------
-
-var (
-	reLeave = re(`^(?:i am |we are |i will be |i am about to |i am going to )?(?:leaving|heading out|head out|going out|off|leave)` +
-		`(?: (?:home|the house|the office|work|for work|now))?(?: (?:in|after) (?:#d(\d+)|(\d+))| #d(\d+)| (\d+))?$`)
-	reLeaveCancel = []*regexp.Regexp{
-		re(`^(?:cancel|stop|forget|drop|end) (?:the |my )?(?:leaving|leave|leave prep|leave checklist|leaving checklist|trip)$`),
-		re(`^(?:i am |we are )?not leaving(?: anymore| after all)?$`),
-	}
-)
-
-func leave(s, _ string, _ Ctx) *Command {
-	for _, r := range reLeaveCancel {
-		if r.MatchString(s) {
-			return &Command{Kind: KindLeaveCancel, Text: "Cancel leaving"}
-		}
-	}
-	m := reLeave.FindStringSubmatch(s)
-	if m == nil {
-		return nil
-	}
-	min := 0
-	switch {
-	case m[1] != "":
-		min = (atoi(m[1]) + 30) / 60
-	case m[2] != "":
-		min = atoi(m[2])
-	case m[3] != "":
-		min = (atoi(m[3]) + 30) / 60
-	case m[4] != "":
-		min = atoi(m[4])
-	}
-	if min > LeaveMax {
-		return nil
-	}
-	t := "I’m leaving now"
-	if min > 0 {
-		t = "I’m leaving in " + HumanDelay(min*60)
-	}
-	return &Command{Kind: KindLeave, Minutes: min, Text: t}
 }
 
 // ---- meetings ----------------------------------------------------------------------------------------------

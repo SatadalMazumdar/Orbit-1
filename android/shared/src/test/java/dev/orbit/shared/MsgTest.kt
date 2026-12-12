@@ -81,6 +81,20 @@ class MsgTest {
         assertFalse(Alerts.fullyCharged(Battery(99), Battery(100)))         // not plugged
     }
 
+    // An alert may name a vault note (an agent's new checklist); older PCs never send it.
+    @Test fun alertNoteIsOptional() {
+        fun alert(body: String) = OrbitJson.decodeFromString<Msg>(
+            """{"id":"1a2b3c4d5e6f7081","type":"alert","from":"a1","to":"*","time":"2026-12-12T13:40:00Z","body":$body}""",
+        ).bodyAs<AlertBody>()
+        val old = alert("""{"title":"Battery low","text":"10%"}""")!!
+        assertNull(old.note)
+        assertEquals("Battery low", old.title)
+        val list = alert("""{"title":"Checklist from Claude Code: Pack","text":"3 steps","deviceId":"a1","kind":"app","app":"Claude Code","note":"Checklists/Pack.md"}""")!!
+        assertEquals("Checklists/Pack.md", list.note)
+        assertEquals("a1", list.deviceId)
+        assertFalse("note" in encodeJson(AlertBody(title = "x")))
+    }
+
     @Test fun locationFieldsAreOptional() {
         val r = OrbitJson.decodeFromString<Report>("""{"id":"android-1","name":"P","location":{"lat":1.5,"lon":2.5,"source":"gps"},
             "accessories":[{"id":"bt:AA","lastConnected":"2026-11-01T10:00:00Z","location":{"lat":1,"lon":2,"source":"disconnect"}}]}""")

@@ -29,16 +29,17 @@ var importantCategories = map[string]bool{catCall: true, "missed_call": true, ca
 var smsApps = map[string]bool{"com.google.android.apps.messaging": true, "com.samsung.android.messaging": true,
 	"com.android.mms": true, "com.android.messaging": true}
 
-// popsUp: a phone notification of pkg with this category and text also pops up as a system notification. In the
-// quiet hours and during a pause (popups.quiet) only a call and a one-time code do. In "In Orbit only"
-// (popups.inOrbitOnly) only a text, a call, a one-time code and the allowed apps do, whatever the mode.
+// popsUp: a phone notification of pkg with this category and text also pops up as a system notification. During
+// Do Not Disturb (dnd.go: the quiet hours, a pause, synced Do Not Disturb) only a call, a one-time code and the
+// exceptions' apps do. In "In Orbit only" (popups.inOrbitOnly) only a text, a call, a one-time code and the allowed
+// apps do, whatever the mode.
 func (s *Server) popsUp(pkg, category, text string) bool {
 	p := s.cfg.Get().Popups
-	if p.Quiet.Active(s.opt.Now()) && category != catCall && otpCode(text) == "" {
+	if !s.dndLets(pkg, category, text) {
 		return false
 	}
 	if p.InOrbitOnly {
-		return pkg == focusSMS || smsApps[pkg] || category == catCall || otpCode(text) != "" || slices.Contains(p.Apps, pkg)
+		return pkg == smsApp || smsApps[pkg] || category == catCall || otpCode(text) != "" || slices.Contains(p.Apps, pkg)
 	}
 	switch p.Policy() {
 	case config.PopupsAll:
@@ -47,13 +48,6 @@ func (s *Server) popsUp(pkg, category, text string) bool {
 		return false
 	}
 	return importantCategories[category] || slices.Contains(p.Apps, pkg) || otpCode(text) != ""
-}
-
-// keptInOrbit: "In Orbit only" keeps pkg's notifications off the island too (an order's card, PROTOCOL 38); an
-// allowed app still gets it. The one-time-code card (27.2) is not affected: a code still pops up.
-func (s *Server) keptInOrbit(pkg string) bool {
-	p := s.cfg.Get().Popups
-	return p.InOrbitOnly && !slices.Contains(p.Apps, pkg)
 }
 
 // popupsPut is "popups" in PUT /api/config (PROTOCOL 33). Absent members stay as they are; "quiet" replaces the
@@ -84,7 +78,7 @@ func (p *popupsPut) check(now time.Time) string {
 			return "popups.apps: at most 64 apps"
 		}
 		for i, a := range apps {
-			if apps[i] = strings.TrimSpace(a); !config.ValidFocusApp(apps[i]) {
+			if apps[i] = strings.TrimSpace(a); !config.ValidDNDApp(apps[i]) {
 				return "popups.apps: invalid app package"
 			}
 		}

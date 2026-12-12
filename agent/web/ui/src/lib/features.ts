@@ -8,7 +8,6 @@
 // (lib/pagerows.ts), and the same field puts them on the feature's own page (Settings → Features → the feature,
 // lib/settings.ts homeOf). Pure, so tests can run it; the live state is in features.svelte.ts.
 import data from './shared/features.json';
-import type { StepId } from './drill';
 
 export type Platform = 'win' | 'mac' | 'linux' | 'android' | 'ios';
 export interface FeatureWords { name?: string; line?: string }
@@ -32,14 +31,13 @@ export const featureIds = (os: string) => new Set(featuresHere(os).map((f) => f.
 export const FEATURE_ICON: Record<string, string> = {
   calls: 'call', notifications: 'bell', remote: 'pointer', screen: 'monitor', 'phone-screen': 'phone', clipboard: 'clipboard',
   'clip-history': 'list', screenshots: 'image', 'pc-shots': 'camera', files: 'folder', find: 'radar', island: 'app_window',
-  alerts: 'battery', focus: 'timer', sync: 'swap', automation: 'list_checks', leave: 'map_pin', calendar: 'calendar', notes: 'note',
+  alerts: 'battery', sync: 'swap', automation: 'list_checks', calendar: 'calendar', notes: 'note',
   voice: 'mic', dictation: 'type', meetings: 'users', claude: 'message', agents: 'sparkles', 'quick-search': 'search',
-  extensions: 'puzzle', downloads: 'download', sharemouse: 'mouse',
+  downloads: 'download', sharemouse: 'mouse',
 };
 
 // What a feature hides on this dashboard besides its Settings rows (those name their feature in the settings index):
-//   home: Home's cards (TimeBar, LeaveCard, Transfers, the call cards);
-//   drill: the practice steps (lib/drill.ts);
+//   home: Home's cards (Transfers, the call cards, left behind);
 //   setup: the Settings row that sets it up: turning it on opens that row instead of only flipping the switch, since
 //          the feature asks for something first (a download, a microphone, Claude Code, a device to send to);
 //   master: the anchor of the Settings row whose switch is the feature's own switch (the setting the agent's feature
@@ -48,7 +46,7 @@ export const FEATURE_ICON: Record<string, string> = {
 //           row's other lines show under it.
 // Quick search commands go by palFeature, Home shortcuts by shortcutFeature (the agent's island uses the same, server/
 // home_shortcuts.go).
-export interface FeatureUI { home?: string[]; drill?: StepId[]; setup?: string; master?: string }
+export interface FeatureUI { home?: string[]; setup?: string; master?: string }
 
 export const FEATURE_UI: Record<string, FeatureUI> = {
   calls: { home: ['calls'], master: 'm-calls' },
@@ -62,22 +60,19 @@ export const FEATURE_UI: Record<string, FeatureUI> = {
   screenshots: { master: 'shots' },
   'pc-shots': { setup: 'pcshots', master: 'pcshots' },
   files: { home: ['transfers'] },
-  find: { drill: ['ring'] },
-  island: { drill: ['island'], master: 'i-media' },
+  find: {},
+  island: { master: 'i-media' },
   alerts: { home: ['leftbehind'] },
-  focus: { home: ['timebar'] },
   sync: {},
   automation: {},
-  leave: { home: ['leave'] },
   calendar: {},
   notes: {},
-  voice: { drill: ['voice'], setup: 'voice', master: 'voice' },
+  voice: { setup: 'voice', master: 'voice' },
   dictation: { setup: 'voice-dictate', master: 'voice-dictate' },
   meetings: {},
   claude: { setup: 'voice-claude', master: 'voice-claude' },
   agents: {},
   'quick-search': { master: 'quick' },
-  extensions: {},
   downloads: { master: 'dev-downloads' },
 };
 
@@ -86,8 +81,6 @@ export function shortcutFeature(id: string): string {
   const [kind, , arg] = id.split(':');
   switch (kind) {
     case 'find': return 'find';
-    case 'focus': return 'focus';
-    case 'leave': return 'leave';
     case 'gaming': return 'agents';
     case 'screen': return 'screen';
     case 'mirror': case 'phoneapp': return 'phone-screen';
@@ -97,16 +90,13 @@ export function shortcutFeature(id: string): string {
 }
 
 // palFeature: the feature a Quick search row belongs to ('' none), by its id (lib/palette.ts palItems): device
-// actions, timers, leaving, phone apps, extensions' commands, calls and the latest screenshot. The settings rows the
+// actions, phone apps, calls and the latest screenshot. The settings rows the
 // palette offers name their feature themselves (palette.svelte.ts).
 export function palFeature(id: string): string {
   const [k, , act] = id.split('|');
   switch (k) {
     case 'a': return act === 'ring' || act === 'ring_stop' ? 'find' : act === 'mirror' ? 'phone-screen' : act === 'screen' ? 'screen' : '';
-    case 't': return 'focus';
-    case 'l': return 'leave';
     case 'p': return 'phone-screen';
-    case 'e': return 'extensions';
     case 'n': case 'c': return 'calls';
   }
   return id === 'x|latest-shot' ? 'screenshots' : '';

@@ -71,6 +71,16 @@ _Avoid_: Peripheral, gadget
 The list of things a device can do, which decides which actions others offer for it.
 _Avoid_: Features, capabilities flags
 
+## Notifications
+
+**Do Not Disturb**:
+On a PC, the one quiet state: on during quiet hours, a pause, or while a phone's own Do Not Disturb is on with Do Not Disturb sync. Phone notifications wait in Orbit's Notifications instead of popping up.
+_Avoid_: Focus, focus mode, focus session (removed in 5.1), quiet time
+
+**Exceptions**:
+What still gets through Do Not Disturb: one-time codes, the calls picked (everyone, starred contacts or no one), repeat callers, and the apps picked.
+_Avoid_: Allowed during focus, allowlist
+
 ## AI agents
 
 **Orbit MCP**:
@@ -82,5 +92,17 @@ A separate developer app of the same user. When it is installed, agents ask thei
 _Avoid_: Forge extension
 
 **Priority call**:
-An agent's call that rings the phones through Silent and Do Not Disturb. Every agent call is one unless the user switches "Calls break through" off.
+An agent's call with a question that rings the phones through Silent and Do Not Disturb. Every question call is one unless the agent asks for a normal call or the user switches "Ring through Silent" off. News calls never are.
 _Avoid_: Emergency call, alarm (alarm mode is the separate re-ring setting)
+
+**News call**:
+An agent's call about news, not a question (`reach_me` with only a message while the user is away). Always a normal call, at most one every 30 minutes, nothing to answer.
+_Avoid_: Update call, ping
+
+**Call pace**:
+How often agents may call, all of them together: Rarely, Normal or Often (Settings → AI agents, "How often agents may call"). Each counts calls in 10 or 15 minutes, an hour and a day.
+_Avoid_: Rate limit, call budget (in the UI)
+
+**Checklist**:
+A short-lived note of steps, usually made by an AI agent with the `checklist` tool, that the user follows and ticks in a full-page view. It lives in `Checklists/` with `type: checklist` in its front matter and goes to the trash after the days set in "Keep checklists for".
+_Avoid_: To-do list, task list, tasks (Tasks is the database)

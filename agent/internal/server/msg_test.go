@@ -407,7 +407,7 @@ func TestMsgFromStamping(t *testing.T) {
 // does a type this agent doesn't know yet.
 func TestMsgPerm(t *testing.T) {
 	for typ, want := range map[string]string{
-		model.MsgRing: auth.PermRing, model.MsgMediaControl: auth.PermMedia, model.MsgTimer: auth.PermMedia,
+		model.MsgRing: auth.PermRing, model.MsgMediaControl: auth.PermMedia,
 		model.MsgClipboard: auth.PermClipboard, model.MsgPhoneShot: auth.PermFiles,
 		model.MsgSMS: auth.PermTelephony, model.MsgCall: auth.PermTelephony, model.MsgContactsSync: auth.PermTelephony,
 		model.MsgNotification: auth.PermNotify, model.MsgAlert: auth.PermNotify, model.MsgAgentCall: auth.PermNotify,

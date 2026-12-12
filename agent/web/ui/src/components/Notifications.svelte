@@ -8,9 +8,6 @@
   import { flip } from 'svelte/animate';
   import { fade, fly, slide } from 'svelte/transition';
   import Icon from './Icon.svelte';
-  import ExtIcon from './ExtIcon.svelte';
-  import { extFor } from '../lib/extensions';
-  import { xs } from '../lib/extensions.svelte';
   import { api, enc, post } from '../lib/api';
   import { groupNotifs, hueOf, initialOf, notifButtons, notifRow, otpCode } from '../lib/core';
   import { ago, clock, nameOf, telephony } from '../lib/devices';
@@ -139,11 +136,8 @@
       {#each sections as s (s.day)}
         <h3 class="label">{s.day}</h3>
         {#each s.groups as g (g.k)}
-          {@const xe = extFor(g.from, xs.list)}<!-- from an extension (docs/EXTENSIONS.md 8) -->
           <div class="grp" animate:flip={{ duration: ms(260) }}>
-            {#if xe}
-              <div class="gh"><ExtIcon icon={xe.icon} size={20} /><b>{xe.name}</b><small>· Extension</small></div>
-            {:else if g.from.startsWith('x:')}<!-- from an AI agent through Orbit's MCP server (docs/PROTOCOL.md 40) -->
+            {#if g.from.startsWith('x:')}<!-- from an AI agent through Orbit's MCP server (docs/PROTOCOL.md 40) -->
               <div class="gh"><Icon name="sparkles" size={20} /><b>{g.fromName || g.app}</b><small>· AI agent</small></div>
             {:else}
               {@const pkg = g.items[0]?.pkg || ''}

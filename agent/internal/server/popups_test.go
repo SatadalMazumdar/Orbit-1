@@ -53,8 +53,8 @@ func TestPopupsImportantOnly(t *testing.T) {
 	}
 }
 
-// popups.quiet: in the quiet hours and during a pause a phone notification or SMS stays in Notifications; a
-// one-time code (toast and island card) and a call still show.
+// popups.quiet (Do Not Disturb, dnd.go): in the quiet hours and during a pause a phone notification or SMS stays in
+// Notifications; a one-time code (toast and island card) and a call still show.
 func TestPopupsQuiet(t *testing.T) {
 	now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	cards := liveCards(t)
@@ -148,24 +148,13 @@ func TestPopupsInOrbitOnly(t *testing.T) {
 	sms := func(text string) int {
 		return popped(model.MsgSMS, model.SMSBody{Address: "+15550100", ThreadID: "t1", Body: text, Inbound: true, Time: now.Add(time.Duration(n) * time.Second)})
 	}
-	const order = deliveryCardPrefix + "android-1:com.grofers.customerapp"
-	orderCards := func() int {
-		k := 0
-		for _, c := range cards() {
-			if c.ID == order {
-				k++
-			}
-		}
-		return k
-	}
 	// default: Pop up (the mode decides)
 	if w := e.req("GET", "/api/config", local, "session", ""); strings.Contains(w.Body.String(), "inOrbitOnly") {
 		t.Fatalf("on by default: %s", w.Body)
 	}
-	if note("com.whatsapp", "msg", "hi") != 1 || note("com.grofers.customerapp", "", "Your order · 9 mins") != 0 || orderCards() != 1 {
+	if note("com.whatsapp", "msg", "hi") != 1 || note("com.shop", "", "Sale today") != 0 {
 		t.Fatalf("default: cards %+v", cards())
 	}
-	e.srv.HideCard(order)
 	if w := e.req("PUT", "/api/config", local, "session", `{"popups":{"inOrbitOnly":true,"mode":"all"}}`); w.Code != 200 ||
 		!strings.Contains(w.Body.String(), `"inOrbitOnly":true`) {
 		t.Fatalf("put %d %s", w.Code, w.Body)
@@ -173,9 +162,8 @@ func TestPopupsInOrbitOnly(t *testing.T) {
 	if w := e.req("GET", "/api/config", local, "session", ""); !strings.Contains(w.Body.String(), `"inOrbitOnly":true`) {
 		t.Fatalf("round trip %s", w.Body)
 	}
-	// hushed whatever the mode: no toast, no order card
-	if note("com.whatsapp", "msg", "hi") != 0 || note("com.shop", "promo", "sale") != 0 || note("com.clock", "alarm", "7:00") != 0 ||
-		note("com.grofers.customerapp", "", "Your order · 8 mins") != 0 {
+	// hushed whatever the mode: no toast, no card
+	if note("com.whatsapp", "msg", "hi") != 0 || note("com.shop", "promo", "sale") != 0 || note("com.clock", "alarm", "7:00") != 0 {
 		t.Fatal("In Orbit only popped up")
 	}
 	if len(cards()) != 0 {
@@ -186,17 +174,13 @@ func TestPopupsInOrbitOnly(t *testing.T) {
 		note("com.bank", "", "Your code is 482913") != 1 {
 		t.Fatal("a text, a call or a code stayed quiet")
 	}
-	// an allowed app pops up, and gets its order card
-	if w := e.req("PUT", "/api/config", local, "session", `{"popups":{"apps":["com.whatsapp","com.grofers.customerapp"]}}`); w.Code != 200 ||
+	// an allowed app pops up
+	if w := e.req("PUT", "/api/config", local, "session", `{"popups":{"apps":["com.whatsapp"]}}`); w.Code != 200 ||
 		!strings.Contains(w.Body.String(), `"inOrbitOnly":true`) {
 		t.Fatalf("apps put %d %s", w.Code, w.Body)
 	}
 	if note("com.whatsapp", "msg", "hi") != 1 || note("com.shop", "promo", "sale") != 0 {
 		t.Fatal("the allowlist")
-	}
-	note("com.grofers.customerapp", "", "Your order · 7 mins")
-	if orderCards() != 1 {
-		t.Fatalf("an allowed app's order card: %+v", cards())
 	}
 	// back to Pop up: the mode applies again
 	e.req("PUT", "/api/config", local, "session", `{"popups":{"inOrbitOnly":false}}`)

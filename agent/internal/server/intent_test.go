@@ -41,8 +41,10 @@ func TestIntentAPI(t *testing.T) {
 		cmd.Text != "Sleep Desk in 30 min" || string(out["claude"]) != "false" || string(out["meeting"]) != "false" {
 		t.Fatalf("sleep: %+v %s", cmd, out)
 	}
-	if _, cmd := get("Set a timer for an hour and a half called Tea"); cmd == nil || cmd.Kind != intents.KindTimer ||
-		cmd.Minutes != 90 || cmd.Label != "Tea" {
+	if _, cmd := get("Turn off Do Not Disturb"); cmd == nil || cmd.Kind != intents.KindDNDOff {
+		t.Fatalf("do not disturb: %+v", cmd)
+	}
+	if _, cmd := get("Set a timer for an hour and a half called Tea"); cmd != nil { // timers were removed in 5.1
 		t.Fatalf("timer: %+v", cmd)
 	}
 	if out, cmd := get("what's the weather like"); cmd != nil || string(out["intent"]) != "null" {
@@ -63,7 +65,8 @@ func TestIntentAPI(t *testing.T) {
 	}
 }
 
-// Voice runs sentences its own phrases don't match: timers, actions later; never shut down, and its rules stay.
+// Voice runs sentences its own phrases don't match: actions later, Do Not Disturb said another way; never shut
+// down, and its rules stay.
 func TestVoiceSentence(t *testing.T) {
 	oldOS := goos
 	goos = "windows"
@@ -76,17 +79,14 @@ func TestVoiceSentence(t *testing.T) {
 		v.command("Orbit "+rest, voice.Spoken{Rest: rest, Rank: voice.Rank(rest, s.voiceTargets())})
 		return v.status().Recent[0]
 	}
-	if h := say("set a timer for twenty five minutes called tea"); !h.OK || h.Result != "Timer 25 min · tea" {
+	if h := say("please turn on do not disturb"); !h.OK || h.Result != "Do Not Disturb for an hour" || !s.dndPaused() {
+		t.Fatalf("do not disturb on: %+v", h)
+	}
+	if h := say("turn do not disturb off"); !h.OK || h.Result != "Do Not Disturb off" || s.dndPaused() {
+		t.Fatalf("do not disturb off: %+v", h)
+	}
+	if h := say("set a timer for twenty five minutes called tea"); h.OK { // timers were removed in 5.1
 		t.Fatalf("timer: %+v", h)
-	}
-	if ts := s.timerList(); len(ts) != 1 || ts[0].Minutes != 25 || ts[0].Label != "tea" || ts[0].Pomodoro {
-		t.Fatalf("timers %+v", ts)
-	}
-	if h := say("start a focus timer"); !h.OK {
-		t.Fatalf("focus timer: %+v", h)
-	}
-	if ts := s.timerList(); len(ts) != 2 {
-		t.Fatalf("timers %+v", ts)
 	}
 	if h := say("lock the desk in 10 minutes"); !h.OK || h.Intent != "act|self1|lock" {
 		t.Fatalf("lock later: %+v", h)
@@ -113,13 +113,5 @@ func TestVoiceSentence(t *testing.T) {
 	// what voice doesn't do: as before
 	if h := say("I'm leaving in 20 minutes"); h.OK {
 		t.Fatalf("leaving: %+v", h)
-	}
-	until := time.Now().Add(time.Hour)
-	e.cfg.Update(func(c *config.Config) error { c.Privacy.PausedUntil = &until; return nil })
-	if h := say("set a timer for 5 minutes"); h.OK || !strings.Contains(h.Result, "paused") {
-		t.Fatalf("timer while paused: %+v", h)
-	}
-	if ts := s.timerList(); len(ts) != 2 {
-		t.Fatalf("a timer started while paused: %+v", ts)
 	}
 }

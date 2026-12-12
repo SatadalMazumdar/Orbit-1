@@ -9,7 +9,7 @@
   import { fade, fly, scale } from 'svelte/transition';
   import Icon from './Icon.svelte';
   import { ApiError } from '../lib/api';
-  import { agents, answerMsg, byMsgId, callLine, countdown, dismissMsg, hurry, kindIcon, leaveAll, leavePage, levelOf, loadAgentMsgs, markRead, optionKey, pageOrder, stateOf, waiting, when } from '../lib/agentmsg.svelte';
+  import { RING_SECONDS, agents, answerMsg, byMsgId, callLine, countdown, dismissMsg, hurry, kindIcon, leaveAll, leavePage, levelOf, loadAgentMsgs, markRead, optionKey, pageOrder, stateOf, waiting, when } from '../lib/agentmsg.svelte';
   import { renderMarkdown } from '../lib/markdown';
   import { openSheet, reduced, toast, ui } from '../lib/ui.svelte';
 
@@ -144,7 +144,7 @@
           </header>
 
           {#if ring}
-            <p class="ring" class:prio={ring.priority} role="status"><span class="pulse" aria-hidden="true"><i></i><i></i><Icon name="call" size={14} /></span><span><b>{ring.title}{ring.priority ? ' — breaks through Do Not Disturb' : '.'}</b> {ring.priority ? 'Your phones ring at full volume until you answer or dismiss this.' : ring.text}</span></p>
+            <p class="ring" class:prio={ring.priority} role="status"><span class="pulse" aria-hidden="true"><i></i><i></i><Icon name="call" size={14} /></span><span><b>{ring.title}{ring.priority ? ' — breaks through Do Not Disturb' : '.'}</b> {ring.priority ? `Your phones ring at full volume for ${RING_SECONDS} seconds.` : ring.text}</span></p>
           {/if}
 
           <h1 id="ap-t">{m.title}</h1>

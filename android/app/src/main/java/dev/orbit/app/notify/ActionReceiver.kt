@@ -21,19 +21,25 @@ import kotlinx.coroutines.launch
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // Turn Orbit off: a button left on an old notification only stops a sound; nothing else runs or sends.
-        if (dev.orbit.shared.OrbitOff.off && intent.action !in setOf(STOP_RING, AGENT_CALL_SILENCE, STOP_ACCESSORY_RING)) return
+        if (dev.orbit.shared.OrbitOff.off && intent.action !in setOf(STOP_RING, AGENT_CALL_SILENCE, AGENT_CALL_RANG_OUT, STOP_ACCESSORY_RING)) return
         when (intent.action) {
             STOP_RING -> Ringer.stop(context)
             // docs/NOTES.md 6 "calls": Dismiss on an agent's call notification (tells the PC: it ends on every device).
             AGENT_CALL_DISMISS -> {
                 val app = context.applicationContext
                 val pending = goAsync()
+                val pc = intent.getStringExtra(EXTRA_FROM)
+                val id = intent.getStringExtra(EXTRA_ID)
                 scope.launch {
-                    try { dev.orbit.app.agent.AgentCallCenter.dismiss(app) } finally { pending.finish() }
+                    try { dev.orbit.app.agent.AgentCallCenter.dismiss(app, pc, id) } finally { pending.finish() }
                 }
             }
             // Mute on an agent's ringing call: this phone stops ringing, the call stays open.
             AGENT_CALL_SILENCE -> dev.orbit.app.agent.AgentCallCenter.silence(context)
+            // The ringing notification went: its 30 s timeout (kept by Android even while Orbit's process is frozen) or
+            // a swipe. The call rang out; a quiet "missed call" takes its place.
+            AGENT_CALL_RANG_OUT -> dev.orbit.app.agent.AgentCallCenter.rangOut(context, intent.getStringExtra(EXTRA_FROM).orEmpty(),
+                intent.getStringExtra(EXTRA_ID).orEmpty(), intent.getStringExtra(EXTRA_CALL))
             STOP_ACCESSORY_RING -> AccessoryRinger.stopTone(context)
             // PROTOCOL 32: answered here, cleared on every device
             LB_DISMISS -> intent.getStringExtra(EXTRA_ID)?.let { dev.orbit.app.find.LeftBehindAlert.dismiss(context, it) }
@@ -120,6 +126,7 @@ class ActionReceiver : BroadcastReceiver() {
         const val STOP_RING = "dev.orbit.STOP_RING"
         const val AGENT_CALL_DISMISS = "dev.orbit.AGENT_CALL_DISMISS"
         const val AGENT_CALL_SILENCE = "dev.orbit.AGENT_CALL_SILENCE"
+        const val AGENT_CALL_RANG_OUT = "dev.orbit.AGENT_CALL_RANG_OUT"
         const val STOP_ACCESSORY_RING = "dev.orbit.STOP_ACCESSORY_RING"
         const val WITH_ME = "dev.orbit.WITH_ME"
         const val LB_DISMISS = "dev.orbit.LB_DISMISS"

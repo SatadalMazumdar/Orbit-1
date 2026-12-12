@@ -602,25 +602,6 @@ final class Store: ObservableObject {
         }
     }
 
-    // MARK: practice (PracticeView)
-
-    /// The PC practice uses: the first paired one that answered lately, else the first paired one; and its device.
-    func practicePC() -> (agent: PairedAgent, device: Device?)? {
-        let pcs = agents.filter { !health.needsPair.contains($0.id) }
-        let pick = pcs.first { a in devices.first { $0.id == a.id }?.isOnline == true } ?? pcs.first
-        return pick.map { a in (a, devices.first { $0.id == a.id }) }
-    }
-
-    /// Runs `action` on paired PC `a` without a toast; true when the PC ran it.
-    func practiceAction(_ action: String, on a: PairedAgent) async -> Bool {
-        do {
-            let r = try await client(a).action(action)
-            return r.ok ?? true
-        } catch {
-            return false
-        }
-    }
-
     private func show(_ error: Error, from a: PairedAgent) {
         if let e = error as? APIError, e.kind == .http(401) {
             health.record(a.id, e, now: Date())

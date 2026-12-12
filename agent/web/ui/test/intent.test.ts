@@ -17,19 +17,23 @@ function ctx(over: Partial<PalCtx> = {}): PalCtx {
   return {
     devices: [desk, lap, phone], selfId: SELF, scenes: [{ id: 's1', name: 'Movie night', steps: [] }], ringing: {},
     phone: null, contacts: null, settings: [], act: vi.fn(), openDevice: vi.fn(), runScene: vi.fn(), dial: vi.fn(),
-    time: { focus: false, active: [{ id: 't1', title: 'Tea' }], start: vi.fn(), focusToggle: vi.fn(), stop: vi.fn() },
-    leave: { on: false, start: vi.fn(), cancel: vi.fn() }, ...over,
+    dnd: { on: false, toggle: vi.fn() }, ...over,
   };
 }
 const said = (): SaidCtx => ({ meet: vi.fn(), answer: vi.fn(), ask: vi.fn() });
 const ans = (q: string, intent: unknown, o: Record<string, unknown> = {}) => normIntent(q, { intent, claude: false, meeting: false, ...o });
 
 describe('plain sentences', () => {
-  test('a timer runs as the palette’s timer row', () => {
-    const c = ctx(), [r] = saidItems(ans('set a timer for 25 minutes called tea', { kind: 'timer', minutes: 25, label: 'tea', text: 'Timer 25 min · tea' }), c, said());
-    expect(r).toMatchObject({ k: 'Action', id: 't|start|25|tea', label: 'Timer 25 min · tea', icon: 'timer' });
+  test('Do Not Disturb runs as the palette’s row; a kind the dashboard doesn’t know shows nothing', () => {
+    const c = ctx(), [r] = saidItems(ans('do not disturb', { kind: 'dnd_on', text: 'Do Not Disturb for an hour' }), c, said());
+    expect(r).toMatchObject({ k: 'Action', id: 'x|dnd', label: 'Do Not Disturb for an hour', icon: 'moon' });
     r.run();
-    expect(c.time!.start).toHaveBeenCalledWith(25, 'tea', false);
+    expect(c.dnd!.toggle).toHaveBeenCalled();
+    expect(saidItems(ans('dnd off', { kind: 'dnd_off', text: 'End Do Not Disturb' }), c, said())).toEqual([]); // not on
+    expect(saidItems(ans('dnd off', { kind: 'dnd_off', text: 'End Do Not Disturb' }), ctx({ dnd: { on: true, toggle: vi.fn() } }), said())[0]).toMatchObject({ id: 'x|dnd' });
+    expect(saidItems(ans('dnd', { kind: 'dnd_on', text: 'Do Not Disturb for an hour' }), ctx({ dnd: { on: true, toggle: vi.fn() } }), said())).toEqual([]); // on already
+    // an older agent's timer and focus answers (5.1 removed them)
+    for (const kind of ['timer', 'focus_on', 'leave']) expect(saidItems(ans('x', { kind, minutes: 25, text: 'T' }), c, said()), kind).toEqual([]);
   });
   test('a delayed action has the terse row’s id, passes delaySec and shows the hint', () => {
     const c = ctx(), a = ans('put the desk to sleep in half an hour', { kind: 'action', action: 'sleep', device: SELF, delaySec: 1800, text: 'Sleep Desk PC in 30 min' });
@@ -75,19 +79,11 @@ describe('plain sentences', () => {
     r.run();
     expect(c.act).toHaveBeenCalledWith(desk, 'next', {});
   });
-  test('focus, leaving, shortcuts, stopping a timer', () => {
+  test('shortcuts', () => {
     const c = ctx();
-    expect(saidItems(ans('focus', { kind: 'focus_on', text: 'Start focus' }), c, said())[0]).toMatchObject({ id: 't|focus' });
-    expect(saidItems(ans('focus', { kind: 'focus_on', text: 'Start focus' }), ctx({ time: { ...c.time!, focus: true } }), said())).toEqual([]);
-    const [l] = saidItems(ans('i am leaving in 20 minutes', { kind: 'leave', minutes: 20, text: 'I’m leaving in 20 min' }), c, said());
-    l.run();
-    expect(c.leave!.start).toHaveBeenCalledWith(20);
-    expect(saidItems(ans('cancel leaving', { kind: 'leave_cancel', text: 'Cancel leaving' }), c, said())).toEqual([]);
     const [s] = saidItems(ans('run movie night', { kind: 'scene', scene: 's1', text: 'Run Movie night' }), c, said());
     s.run();
     expect(c.runScene).toHaveBeenCalled();
-    const [t] = saidItems(ans('stop the tea timer', { kind: 'timer_stop', label: 'tea', text: 'Stop the tea timer' }), c, said());
-    expect(t).toMatchObject({ id: 't|stop|t1', label: 'Stop Tea' });
   });
   test('meetings: only what changes something, and not on Linux', () => {
     const x = said(), q = (kind: string, meeting: boolean) => saidItems(ans('m', { kind, text: 'T' }, { meeting }), ctx(), x);
@@ -125,7 +121,7 @@ describe('plain sentences', () => {
   });
   test('a malformed answer is no intent', () => {
     expect(normIntent('x', null)).toEqual({ q: 'x', intent: null, claude: false, meeting: false });
-    expect(normIntent('x', { intent: { kind: 'timer' } }).intent).toBeNull();
-    expect(normIntent(' x ', { intent: { kind: 'timer', text: 'T', minutes: '5' }, claude: 'yes' })).toMatchObject({ q: 'x', claude: false, intent: { minutes: 0 } });
+    expect(normIntent('x', { intent: { kind: 'action' } }).intent).toBeNull();
+    expect(normIntent(' x ', { intent: { kind: 'action', text: 'T', delaySec: '5' }, claude: 'yes' })).toMatchObject({ q: 'x', claude: false, intent: { delaySec: 0 } });
   });
 });

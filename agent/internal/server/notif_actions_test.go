@@ -166,7 +166,7 @@ func TestNotificationActions(t *testing.T) {
 	}
 }
 
-// Buttons stay within bounds and never appear for an extension's notification; feedNote offers a reply box only
+// Buttons stay within bounds and never appear for an AI agent's notification; feedNote offers a reply box only
 // for an item with a text-taking button.
 func TestFeedActionsBounds(t *testing.T) {
 	var many []model.NotifAction
@@ -176,8 +176,8 @@ func TestFeedActionsBounds(t *testing.T) {
 	if got := feedActions("android-1", many); len(got) != maxNotifActions {
 		t.Fatalf("cap: %d", len(got))
 	}
-	if got := feedActions("x:ext", many); got != nil {
-		t.Fatalf("extension: %+v", got)
+	if got := feedActions("x:orbit-mcp", many); got != nil {
+		t.Fatalf("AI agent: %+v", got)
 	}
 	if got := feedActions("android-1", []model.NotifAction{{Index: 0, Title: strings.Repeat("é", 100)}}); len([]rune(got[0].Title)) > maxActionTitle {
 		t.Fatalf("long title %q", got[0].Title)

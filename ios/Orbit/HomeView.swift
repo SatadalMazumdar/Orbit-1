@@ -23,9 +23,6 @@ struct HomeView: View {
     /// The opening motion plays once per app start, not on every return to Home.
     private static var settled = false
     @State private var askOff = false
-    /// HOMEFIRST: the first PC just paired: Learn Orbit is offered once no pairing sheet is showing any more.
-    @State private var learnOffer = false
-    @State private var showLearn = false
 
     var body: some View {
         let layout = HomePrefs.read(layoutJSON)
@@ -58,18 +55,6 @@ struct HomeView: View {
                                      set: { if $0 == nil { store.pendingLink = nil } })) { box in
                     ConfirmPairView(link: box.link)
                 }
-                .onChange(of: store.agents.count) { old, new in
-                    if old == 0 && new > 0 { learnOffer = true }
-                }
-                .alert(store.agents.first.map { "Connected to \($0.name)" } ?? "Connected",
-                       isPresented: Binding(get: { learnOffer && !showPair && store.pendingLink == nil && store.welcomeDone },
-                                            set: { if !$0 { learnOffer = false } })) {
-                    Button("Learn Orbit") { learnOffer = false; showLearn = true }
-                    Button("Later", role: .cancel) { learnOffer = false }
-                } message: {
-                    Text("Try a few real things with your PC, each one put back after.")
-                }
-                .sheet(isPresented: $showLearn) { PracticeView().environmentObject(store) }
                 .fullScreenCover(isPresented: Binding(get: { !store.welcomeDone }, set: { if !$0 { store.welcomeDone = true } })) {
                     PermissionsView(firstRun: true)
                 }

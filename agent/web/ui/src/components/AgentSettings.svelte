@@ -7,8 +7,10 @@
   import Icon from './Icon.svelte';
   import QuietRows from './QuietRows.svelte';
   import RemoteAgents from './RemoteAgents.svelte'; // agents on other machines, PROTOCOL 46
-  import { agentLink, agentSettings, answerAgentLink, calibratePresence, loadAgentLink, presence, putAgentSettings, revokeAgentLink, type AgentSettings, type AgentSettingsPatch, type DeskPrint, type Presence, type Questions } from '../lib/agentmsg.svelte';
+  import { PACES, agentLink, agentSettings, answerAgentLink, calibratePresence, loadAgentLink, paceLine, presence, putAgentSettings, revokeAgentLink, type AgentSettings, type AgentSettingsPatch, type DeskPrint, type Pace, type Presence, type Questions } from '../lib/agentmsg.svelte';
   import { isMuted, muteList, toggleMute } from '../lib/quiet';
+  import { featureOn } from '../lib/features.svelte';
+  import { loadUsage, nothingCounted, usageCells, type UsagePeriod } from '../lib/usage';
   import { host } from '../lib/session.svelte';
   import { toast } from '../lib/ui.svelte';
 
@@ -54,6 +56,11 @@
     finally { calBusy = false; }
   }
   const hm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  // phone notifications for agents (docs/PROTOCOL.md 40): only while Phone notifications is on
+  const notifsOn = $derived(featureOn('notifications'));
+  // what Claude cost Orbit here (PROTOCOL 49.21): today, 7 and 30 days; null while loading or on an older Orbit
+  let usage = $state<UsagePeriod[] | null>(null), usageFailed = $state(false);
+  onMount(() => { loadUsage().then((u) => (usage = u)).catch(() => (usageFailed = true)); });
 </script>
 
 <h3 class="label first">Connect</h3>
@@ -74,6 +81,17 @@
   <RemoteAgents />
 </div>
 
+{#if ag}
+  <h3 class="label">What agents can read</h3>
+  <div class="group">
+    <div class="row" id="s-n-read-notifs" class:off={!notifsOn}><Icon name="bell" /><span class="grow">Let AI agents read phone notifications
+      <small>An agent on this PC can see your recent phone notifications: the app, who sent it, the text and the time. Ask it “Did Priya message me?”</small>
+      <small>Orbit removes codes, phone numbers and other long numbers, email addresses and links first. Names stay.</small>
+      {#if !notifsOn}<small>Turn on Phone notifications first.</small>{/if}</span>
+      <button type="button" class="switch" role="switch" aria-checked={notifsOn && ag.readNotifications} aria-label="Let AI agents read phone notifications" disabled={agBusy || !notifsOn} onclick={() => ag && setAgent({ readNotifications: !ag.readNotifications }, ag.readNotifications ? 'Agents can’t read phone notifications' : 'Agents can read phone notifications')}></button></div>
+  </div>
+{/if}
+
 <h3 class="label">How agents reach you</h3>
 <div class="group">
   <div class="row" id="s-n-presence"><Icon name="phone" /><span class="grow">At my PC or away
@@ -86,11 +104,15 @@
       <select class="input sel" aria-label="Questions from AI agents" value={ag.questions} disabled={agBusy} onchange={(e) => { const q = (e.currentTarget as HTMLSelectElement).value as Questions; setAgent({ questions: q }, q === 'orbit' ? 'Orbit asks every question' : 'Questions go through Forge when installed'); }}>
         {#each QUESTIONS as q (q.id)}<option value={q.id}>{q.label}</option>{/each}
       </select></div>
-    <div class="row" id="s-n-calls"><Icon name="call" /><span class="grow">Agents can call me<small>An agent can call your phones with a question, like an incoming call.</small><small>One call per question, a few per hour at most.</small></span>
+    <div class="row" id="s-n-calls"><Icon name="call" /><span class="grow">Agents can call me<small>An agent can call your phones with a question, like an incoming call.</small><small>A question rings at most twice. News rings as a normal call.</small></span>
       <button type="button" class="switch" role="switch" aria-checked={ag.calls} aria-label="Agents can call me" disabled={agBusy} onclick={() => ag && setAgent({ calls: !ag.calls }, ag.calls ? 'Agents can’t call you' : 'Agents can call you')}></button></div>
-    <div class="row" id="s-n-priority" class:off={!ag.calls}><Icon name="alert" /><span class="grow">Ring through Silent<small>Agent calls ring at full volume through Silent, Do Not Disturb and Focus. Agents call only when it can’t wait.</small>{#if !ag.calls}<small>Turn on “Agents can call me” first.</small>{/if}</span>
+    <div class="row" id="s-n-pace" class:off={!ag.calls}><Icon name="clock" /><span class="grow">How often agents may call<small>{paceLine(ag.pace)}</small>{#if !ag.calls}<small>Turn on “Agents can call me” first.</small>{/if}</span>
+      <select class="input sel" aria-label="How often agents may call" value={ag.pace} disabled={agBusy || !ag.calls} onchange={(e) => { const p = (e.currentTarget as HTMLSelectElement).value as Pace; setAgent({ pace: p }, `Agents may call ${PACES.find((x) => x.id === p)?.label.toLowerCase()}`); }}>
+        {#each PACES as p (p.id)}<option value={p.id}>{p.label}</option>{/each}
+      </select></div>
+    <div class="row" id="s-n-priority" class:off={!ag.calls}><Icon name="alert" /><span class="grow">Ring through Silent<small>Agent calls ring through Silent, Do Not Disturb and Focus. Agents call only when it can’t wait.</small>{#if !ag.calls}<small>Turn on “Agents can call me” first.</small>{/if}</span>
       <button type="button" class="switch" role="switch" aria-checked={ag.calls && ag.priority} aria-label="Ring through Silent" disabled={agBusy || !ag.calls} onclick={() => ag && setAgent({ priority: !ag.priority }, ag.priority ? 'Agent calls respect Silent' : 'Agent calls ring through Silent')}></button></div>
-    <div class="row" id="s-n-bypass" class:off={!ag.calls}><Icon name="bell" /><span class="grow">Alarm mode<small>Every agent call rings as an alarm. The agent can call again every 2 minutes until you answer.</small>{#if !ag.calls}<small>Turn on “Agents can call me” first.</small>{/if}</span>
+    <div class="row" id="s-n-bypass" class:off={!ag.calls}><Icon name="bell" /><span class="grow">Alarm mode<small>The agent can call again every 2 minutes until you answer, 5 times at most. With “Ring through Silent” on, it rings as an alarm.</small>{#if !ag.calls}<small>Turn on “Agents can call me” first.</small>{/if}</span>
       <button type="button" class="switch" role="switch" aria-checked={ag.calls && ag.bypass} aria-label="Alarm mode" disabled={agBusy || !ag.calls} onclick={() => ag && setAgent({ bypass: !ag.bypass }, ag.bypass ? 'Alarm mode off' : 'Alarm mode on')}></button></div>
     <div class="row" id="s-n-fullpage"><Icon name="app_window" /><span class="grow">Open alerts and calls over everything<small>An agent’s alert or call opens Orbit on top of your work.</small><small>Off (recommended): it shows on the island and as a notification. Questions always stay on the island.</small></span>
       <button type="button" class="switch" role="switch" aria-checked={ag.fullPage} aria-label="Open alerts and calls over everything" disabled={agBusy} onclick={() => ag && setAgent({ fullPage: !ag.fullPage }, ag.fullPage ? 'Alerts and calls stay on the island' : 'Alerts and calls open over everything')}></button></div>
@@ -137,6 +159,28 @@
   </div>
 {/if}
 
+<h3 class="label">Usage</h3>
+<div class="group">
+  <div class="row col" id="s-n-usage"><Icon name="gauge" /><span class="grow">Claude on this PC
+    <small>What Orbit asked Claude Code for you: questions, chat, meeting notes and cleanups. The price is Claude Code’s estimate, not a bill.</small></span>
+    {#if usage && !nothingCounted(usage)}
+      <div class="use" role="table" aria-label="Claude usage">
+        <div class="use-row head" role="row"><span role="columnheader"></span>{#each usageCells(usage[0].use) as c (c.label)}<span role="columnheader">{c.label}</span>{/each}</div>
+        {#each usage as p (p.days)}
+          <div class="use-row" role="row"><span class="when" role="rowheader">{p.label}</span>{#each usageCells(p.use) as c (c.label)}<span class="num" role="cell">{c.value}</span>{/each}</div>
+        {/each}
+      </div>
+    {:else if usage}
+      <small class="none">Nothing counted yet. Ask Claude something with Orbit and it shows up here.</small>
+    {:else if usageFailed}
+      <small class="none">Usage can’t be read right now.</small>
+    {:else}
+      <small class="none">Loading…</small>
+    {/if}
+    <small class="none">These numbers stay on this PC. They’re never synced or sent.</small>
+  </div>
+</div>
+
 <style>
   .label { padding: 14px 4px 2px; scroll-margin-top: 8px; }
   .label.first { padding-top: 2px; }
@@ -149,4 +193,10 @@
   .ml .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .none { flex: 1 1 100%; padding-left: 32px; color: var(--muted); }
   .cmd { overflow-wrap: anywhere; user-select: all; font-size: 12px; }
+  .use { flex: 1 1 100%; display: grid; gap: 2px; padding-left: 32px; font-size: 13px; }
+  .use-row { display: grid; grid-template-columns: minmax(90px, 1.2fr) repeat(4, minmax(64px, 1fr)); gap: 8px; padding: 4px 0; align-items: baseline; }
+  .use-row.head { color: var(--muted); font-size: 12px; }
+  .use-row .num { font-variant-numeric: tabular-nums; }
+  .use-row .when { color: var(--muted); }
+  @media (max-width: 520px) { .use { padding-left: 0; } .use-row { grid-template-columns: 1fr repeat(4, auto); gap: 6px; font-size: 12px; } }
 </style>

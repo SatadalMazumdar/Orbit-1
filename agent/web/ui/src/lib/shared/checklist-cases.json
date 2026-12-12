@@ -1,0 +1,140 @@
+{
+  "about": "Example checklist notes and what every reader (Go, TypeScript, Kotlin) must make of them. intro: the text before the first step, trimmed, without a leading '# heading' line. note: a step's note lines with their common indent removed, joined by \\n, without blank lines at its start or end. expired: at the time 'now'. checklist false: the note is not a checklist and nothing else is expected.",
+  "cases": [
+    {
+      "name": "what the checklist tool writes",
+      "text": "---\ntype: checklist\nmade: 2026-12-12T13:40:00Z\nby: Claude Code\nkeep: 7\n---\nBefore Friday.\n\n- [ ] Back up the database\n- [x] Run the migration\n  Takes 5 minutes.\n",
+      "now": "2026-12-15T00:00:00Z",
+      "expect": {
+        "checklist": true, "by": "Claude Code", "intro": "Before Friday.", "expired": false,
+        "steps": [
+          { "text": "Back up the database", "done": false, "note": "" },
+          { "text": "Run the migration", "done": true, "note": "Takes 5 minutes." }
+        ]
+      }
+    },
+    {
+      "name": "expires exactly when made + keep days is reached",
+      "text": "---\ntype: checklist\nmade: 2026-12-12T13:40:00Z\nby: Claude Code\nkeep: 7\n---\n- [ ] One\n",
+      "now": "2026-12-19T13:40:00Z",
+      "expect": { "checklist": true, "by": "Claude Code", "intro": "", "expired": true, "steps": [{ "text": "One", "done": false, "note": "" }] }
+    },
+    {
+      "name": "one second before it expires",
+      "text": "---\ntype: checklist\nmade: 2026-12-12T13:40:00Z\nby: Claude Code\nkeep: 7\n---\n- [ ] One\n",
+      "now": "2026-12-19T13:39:59Z",
+      "expect": { "checklist": true, "by": "Claude Code", "intro": "", "expired": false, "steps": [{ "text": "One", "done": false, "note": "" }] }
+    },
+    {
+      "name": "Windows line ends",
+      "text": "---\r\ntype: checklist\r\nmade: 2026-12-12T13:40:00Z\r\nby: You\r\nkeep: 3\r\n---\r\nRead first.\r\n\r\n- [x] One\r\n  A note.\r\n- [ ] Two\r\n",
+      "now": "2026-12-13T00:00:00Z",
+      "expect": {
+        "checklist": true, "by": "You", "intro": "Read first.", "expired": false,
+        "steps": [{ "text": "One", "done": true, "note": "A note." }, { "text": "Two", "done": false, "note": "" }]
+      }
+    },
+    {
+      "name": "a byte order mark before the front matter",
+      "text": "\ufeff---\ntype: checklist\nmade: 2026-12-12T13:40:00Z\nby: You\nkeep: 7\n---\n- [ ] One\n- [x] Two\n",
+      "now": "2026-12-13T00:00:00Z",
+      "expect": {
+        "checklist": true, "by": "You", "intro": "", "expired": false,
+        "steps": [
+          { "text": "One", "done": false, "note": "" },
+          { "text": "Two", "done": true, "note": "" }
+        ]
+      }
+    },
+    {
+      "name": "an indented task is note text, not a step",
+      "text": "---\ntype: checklist\nmade: 2026-12-12T13:40:00Z\nby: You\nkeep: 7\n---\n- [ ] Pack\n  - [ ] socks\n  - [x] charger\n- [ ] Lock the door\n",
+      "now": "2026-12-13T00:00:00Z",
+      "expect": {
+        "checklist": true, "by": "You", "intro": "", "expired": false,
+        "steps": [{ "text": "Pack", "done": false, "note": "- [ ] socks\n- [x] charger" }, { "text": "Lock the door", "done": false, "note": "" }]
+      }
+    },
+    {
+      "name": "a task inside a code fence is not a step",
+      "text": "---\ntype: checklist\nmade: 2026-12-12T13:40:00Z\nby: You\nkeep: 7\n---\n- [ ] Run this\n\n```\n- [ ] not a step\n```\n\n- [x] Done\n",
+      "now": "2026-12-13T00:00:00Z",
+      "expect": {
+        "checklist": true, "by": "You", "intro": "", "expired": false,
+        "steps": [{ "text": "Run this", "done": false, "note": "" }, { "text": "Done", "done": true, "note": "" }]
+      }
+    },
+    {
+      "name": "a note keeps its blank line; plain text between steps ends it",
+      "text": "---\ntype: checklist\nmade: 2026-12-12T13:40:00Z\nby: You\nkeep: 7\n---\n- [ ] A\n  line one\n\n  line two\nplain text\n- [ ] B\n",
+      "now": "2026-12-13T00:00:00Z",
+      "expect": {
+        "checklist": true, "by": "You", "intro": "", "expired": false,
+        "steps": [{ "text": "A", "done": false, "note": "line one\n\nline two" }, { "text": "B", "done": false, "note": "" }]
+      }
+    },
+    {
+      "name": "blank lines at the start and end of a note are dropped",
+      "text": "---\ntype: checklist\nmade: 2026-12-12T13:40:00Z\nby: You\nkeep: 7\n---\n- [ ] One\n\n  first line\n\n  second line\n\n- [ ] Two\n",
+      "now": "2026-12-13T00:00:00Z",
+      "expect": {
+        "checklist": true, "by": "You", "intro": "", "expired": false,
+        "steps": [
+          { "text": "One", "done": false, "note": "first line\n\nsecond line" },
+          { "text": "Two", "done": false, "note": "" }
+        ]
+      }
+    },
+    {
+      "name": "a heading at the top of the intro is not shown; other bullets and a capital X count",
+      "text": "---\ntype: checklist\nmade: 2026-12-12T13:40:00Z\nby: You\nkeep: 7\n---\n# Trip\nBring these.\n\n* [X] Passport\n+ [ ] Tickets\n",
+      "now": "2026-12-13T00:00:00Z",
+      "expect": {
+        "checklist": true, "by": "You", "intro": "Bring these.", "expired": false,
+        "steps": [{ "text": "Passport", "done": true, "note": "" }, { "text": "Tickets", "done": false, "note": "" }]
+      }
+    },
+    {
+      "name": "no keep: kept until deleted, however old",
+      "text": "---\ntype: checklist\nmade: 2020-01-01T00:00:00Z\nby: You\n---\n- [ ] One\n",
+      "now": "2026-12-13T00:00:00Z",
+      "expect": { "checklist": true, "by": "You", "intro": "", "expired": false, "steps": [{ "text": "One", "done": false, "note": "" }] }
+    },
+    {
+      "name": "keep that is not a number: kept until deleted",
+      "text": "---\ntype: checklist\nmade: 2020-01-01T00:00:00Z\nby: You\nkeep: abc\n---\n- [ ] One\n",
+      "now": "2026-12-13T00:00:00Z",
+      "expect": { "checklist": true, "by": "You", "intro": "", "expired": false, "steps": [{ "text": "One", "done": false, "note": "" }] }
+    },
+    {
+      "name": "keep 0: kept until deleted",
+      "text": "---\ntype: checklist\nmade: 2020-01-01T00:00:00Z\nby: You\nkeep: 0\n---\n- [x] One\n",
+      "now": "2026-12-13T00:00:00Z",
+      "expect": { "checklist": true, "by": "You", "intro": "", "expired": false, "steps": [{ "text": "One", "done": true, "note": "" }] }
+    },
+    {
+      "name": "no made: never expires",
+      "text": "---\ntype: checklist\nby: You\nkeep: 1\n---\n- [ ] One\n",
+      "now": "2026-12-13T00:00:00Z",
+      "expect": { "checklist": true, "by": "You", "intro": "", "expired": false, "steps": [{ "text": "One", "done": false, "note": "" }] }
+    },
+    {
+      "name": "a bare date counts as midnight UTC: expired a day later",
+      "text": "---\ntype: checklist\nmade: 2026-12-10\nby: You\nkeep: 1\n---\n- [ ] One\n",
+      "now": "2026-12-11T00:00:00Z",
+      "expect": { "checklist": true, "by": "You", "intro": "", "expired": true, "steps": [{ "text": "One", "done": false, "note": "" }] }
+    },
+    {
+      "name": "a bare date: not yet expired the second before",
+      "text": "---\ntype: checklist\nmade: 2026-12-10\nby: You\nkeep: 1\n---\n- [ ] One\n",
+      "now": "2026-12-10T23:59:59Z",
+      "expect": { "checklist": true, "by": "You", "intro": "", "expired": false, "steps": [{ "text": "One", "done": false, "note": "" }] }
+    },
+    {
+      "name": "an ordinary note with tasks is not a checklist",
+      "text": "---\ntype: note\n---\n- [ ] One\n",
+      "now": "2026-12-13T00:00:00Z",
+      "expect": { "checklist": false }
+    }
+  ]
+}

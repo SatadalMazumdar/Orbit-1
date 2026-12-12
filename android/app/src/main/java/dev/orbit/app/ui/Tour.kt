@@ -2,6 +2,7 @@
 package dev.orbit.app.ui
 
 import android.content.Context
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -80,6 +81,7 @@ import dev.orbit.app.R
 import dev.orbit.app.data.OrbitSettings
 import dev.orbit.shared.Guide
 import dev.orbit.shared.Modules
+import dev.orbit.shared.PermFeatures
 import dev.orbit.shared.NoteItem
 import dev.orbit.shared.Release
 import dev.orbit.shared.Tour
@@ -167,18 +169,17 @@ fun TourDialog(onDismiss: () -> Unit, onPermissions: (() -> Unit)? = null) = Gui
 
 /**
  * The guide over whatever opened it: "New in X" for each of [releases] (newest first; empty = none), then What Orbit
- * can do, then Quick start, whose "Set up permissions" calls [onPermissions] and whose last button, Practice, calls
- * [onPractice] (each hidden when null).
+ * can do, then Quick start, whose "Set up permissions" calls [onPermissions] (hidden when null).
  */
 @Composable
-fun GuideDialog(releases: List<Release>, onDismiss: () -> Unit, onPermissions: (() -> Unit)? = null, onPractice: (() -> Unit)? = null) {
+fun GuideDialog(releases: List<Release>, onDismiss: () -> Unit, onPermissions: (() -> Unit)? = null) {
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        GuideScreen(releases, onDismiss, onPermissions, onPractice)
+        GuideScreen(releases, onDismiss, onPermissions)
     }
 }
 
 @Composable
-fun GuideScreen(releases: List<Release>, onDone: () -> Unit, onPermissions: (() -> Unit)? = null, onPractice: (() -> Unit)? = null) {
+fun GuideScreen(releases: List<Release>, onDone: () -> Unit, onPermissions: (() -> Unit)? = null) {
     val context = LocalContext.current
     val c = Orbit.colors
     val reduced = Orbit.reducedMotion
@@ -261,7 +262,7 @@ fun GuideScreen(releases: List<Release>, onDone: () -> Unit, onPermissions: (() 
                 // A release slide's `art` is usually a tour scene id ("s3", "audio"): draw that scene's art (its id and
                 // icon pick the motif, as the dashboard's artOf does); otherwise it names a motif, or is blank.
                 val scene = s.art.takeIf { it.isNotBlank() }?.let { a -> data.scenes.firstOrNull { it.id == a } }
-                if (quick) QuickStartPage(onPermissions, onPractice, active = page == pager.currentPage)
+                if (quick) QuickStartPage(onPermissions, active = page == pager.currentPage)
                 else ScenePage(
                     if (scene != null) TourScene(scene.id, scene.icon, s.h, s.p) else TourScene(s.art.ifBlank { s.id }, s.icon, s.h, s.p),
                     data.features, s.items,
@@ -281,16 +282,16 @@ fun GuideScreen(releases: List<Release>, onDone: () -> Unit, onPermissions: (() 
 }
 
 /**
- * Quick start: what's done and what's left, live (re-read on resume), leading into the Permissions screen; Practice
- * ([onPractice], Practice.kt) at the end.
+ * Quick start: what's done and what's left, live (re-read on resume), leading into the Permissions screen.
  */
 @Composable
-private fun QuickStartPage(onPermissions: (() -> Unit)?, onPractice: (() -> Unit)?, active: Boolean) {
+private fun QuickStartPage(onPermissions: (() -> Unit)?, active: Boolean) {
     val c = Orbit.colors
     val context = LocalContext.current
     val settings by remember { OrbitSettings.get(context).data }.collectAsStateWithLifecycle(null)
     val tick = rememberResumeTick()
-    val perms = remember(tick) { permissionEntries(context) }
+    // Only the basics count: everything else is asked when its feature is turned on.
+    val perms = remember(tick) { PermFeatures.firstRun(Build.VERSION.SDK_INT).let { ids -> permissionEntries(context).filter { it.id in ids } } }
     val missing = perms.count { !it.granted }
     val s = settings
     val steps = Guide.quickSteps(
@@ -314,10 +315,11 @@ private fun QuickStartPage(onPermissions: (() -> Unit)?, onPractice: (() -> Unit
                 val (title, sub) = when (st.step) {
                     Guide.Step.PAIR -> "Pair a PC" to
                         if (st.done) "Paired with ${s?.agents?.joinToString(", ") { it.name }}" else "On your PC: Orbit → Pair a device, then scan its code"
-                    Guide.Step.PERMISSIONS -> "Allow permissions" to
-                        if (st.done) "Everything is allowed" else "$missing of ${perms.size} still off · allow them all at once"
+                    Guide.Step.PERMISSIONS -> "Allow the basics" to
+                        if (st.done) "Notifications and staying connected are allowed"
+                        else "$missing of ${perms.size} still off · the rest is asked when you turn a feature on"
                     Guide.Step.MODULES -> "Turn on Calls or Notifications" to
-                        if (st.done) "On" else "Settings → Features: calls, texts and notifications on your PCs"
+                        if (st.done) "On" else "Settings → Features → Your phone on your PC"
                 }
                 SettingRow(title, sub, icon = if (st.done) R.drawable.ic_check else R.drawable.ic_chevron_right)
             }
@@ -331,12 +333,6 @@ private fun QuickStartPage(onPermissions: (() -> Unit)?, onPractice: (() -> Unit
             "Tip: long-press a device for its actions; pull down on Home to search and run anything. Change how Home looks with the layout icon in its bar.",
             style = MaterialTheme.typography.bodySmall, color = c.faint,
         )
-        if (onPractice != null) {
-            Spacer(Modifier.height(16.dp))
-            GhostButton("Learn Orbit", onPractice, Modifier.fillMaxWidth(), icon = R.drawable.tour_list_checks)
-            Spacer(Modifier.height(4.dp))
-            Text("Try a few things for real, each one put back after.", style = MaterialTheme.typography.bodySmall, color = c.faint)
-        }
     }
 }
 

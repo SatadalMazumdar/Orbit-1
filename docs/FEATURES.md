@@ -64,7 +64,7 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   off). When Orbit isn't sure it asks "Did you mean…?" once (answer "yes" or "no", or click) and remembers. *Teach
   Orbit your voice* learns how it hears you say "Orbit". Each command can be turned off. Open the island for
   **Pause** (the microphone is let go until you resume or Orbit restarts; the pill says "Voice paused") and **Turn off**.
-  Plain sentences work too, timers and delays included: "Orbit, set a timer for 25 minutes", "Orbit, lock the desk in
+  Plain sentences work too, delays included: "Orbit, lock the desk in
   10 minutes" (sleep on this PC only with *Allow sleep by voice*; never shut down, restart or sign out by voice).
   **Ask Claude** (off by default, needs Claude Code): "Orbit, ask Claude what's the weather in Paris tomorrow?" sends
   the question to Claude Code on the PC (read-only: it can read files in one folder and search the web) and the
@@ -193,9 +193,10 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   Claude model (the quick ones default to the fastest, meetings keep the one you had). Meetings can be read by another
   speech model than commands, loaded only while a meeting is listened to, and so can Dictation (*Same as for commands*
   unless you pick another; Hindi follows it); one model used by both is loaded once.
-- **What Orbit spends, counted (no page; for an AI and the log).** Per day, numbers only: meetings and their minutes,
-  each speech model's sound and compute, Claude's calls, time and tokens, dictations. Read with Orbit's MCP tool
-  `usage`, `GET /api/usage` (local), or the log's daily `usage:` line; it stays on this PC (PROTOCOL 49.21).
+- **What Orbit spends, counted.** Per day, numbers only: meetings and their minutes, each speech model's sound and
+  compute, Claude's calls, time and tokens, dictations. Settings → AI agents → *Usage* shows Claude's calls, tokens,
+  price and average wait for today, the last 7 and the last 30 days; the rest is read with Orbit's MCP tool `usage`,
+  `GET /api/usage` (local), or the log's daily `usage:` line. It stays on this PC (PROTOCOL 49.21).
 
 - Play / pause, next, previous, volume, mute on any PC; now playing with art, progress and seek [All]
 - A PC's media is read from the system (Windows media controls; MPRIS on Linux; Music and Spotify on macOS) [PC]
@@ -226,27 +227,26 @@ Each link runs only while you use it, with a notification and Stop on the phone.
 - Last-seen place of an accessory when it disconnected; phones share their last position with your PCs [Phone/PC]
 - Left-behind alerts: you moved away within a short time of an accessory disconnecting; shown on every device, and
   "It's with me" on one clears them everywhere [All]
-- Leaving: "I'm leaving in 30" (or a calendar event) shows what is still to do, such as devices that need charging [PC]
 
 ## Notifications
 
 - Phone notifications on your PCs: a notification centre (grouped by app and device, unread, filters) and toasts
   for important ones (calls, messages, alarms, codes, apps you pick) [PC]
-- Quiet hours and Pause for those toasts: nothing pops up, codes and calls still do, everything stays in the
-  notification centre [PC]
+- Do Not Disturb, one block in Settings → Notifications. When it is on: quiet hours, a pause (1 hour, until 8:00),
+  or your phone's own Do Not Disturb with Do Not Disturb sync. What still gets through: one-time codes, calls
+  (everyone unless you pick starred contacts or no one), repeat callers, and the apps you pick (texts too). Everything else stays
+  in the notification centre. The `focus` shortcut and "Orbit, do not disturb" turn it on for an hour [PC]
 - Notifications from other devices: Pop up or In Orbit only. In Orbit only, another device's notifications (a
   phone's apps, AI agents' notifications and PC jobs) stay in Orbit's list (the PC's notification centre, the phone's Settings →
   Modules → Notifications in Orbit) and off the island; texts, calls, one-time codes, Orbit's own alerts (agents,
-  leave prep, left-behind, Find) and the apps you allow still pop up. Allow an app from the list or Settings [PC/Phone]
+  left-behind, Find) and the apps you allow still pop up. Allow an app from the list or Settings [PC/Phone]
 - Copy text or a one-time code; dismiss on the PC dismisses it on the phone [PC]
 - Reply to a message notification (WhatsApp, Telegram, Signal, Messages…) and press its buttons (Mark as read,
   Archive…) from the notification centre, or reply right in the Windows toast; the phone does it. Never for banking
   or security apps or a notification with a hidden code; the phone's *Replies from PCs* switches it off [PC/Phone]
 - Excluded apps, ongoing and system notifications are never sent; one-time codes are hidden unless you allow them
   [Phone]
-- Do Not Disturb sync between your devices (where the OS allows it) and a shared Focus switch that pauses media and
-  lets only allowed apps and calls through [All]
-- Timers and focus timers shared across your devices [All]
+- Do Not Disturb sync between your devices (where the OS allows it) [All]
 
 ## Clipboard, links, files and screenshots
 
@@ -375,10 +375,10 @@ A small always-on-top strip (Windows) or the notch area (macOS) that opens for:
 
 - now playing on any device, with controls and "Play on …" hand-off;
 - calls: ringing, on the phone, ended (Answer on phone, Decline, Hang up);
-- timers and focus timers, one-time codes, meetings ("wake me before meetings"), leaving, agent questions and cards.
+- one-time codes, meetings ("wake me before meetings"), agent questions and cards.
 
 Cards never get stuck: sticky ones tuck away after 20 seconds, and cards that came during a full-screen app wait for
-it to close. While a timer, focus timer or focus runs, a small timer pill shows the time left (Settings → Island).
+it to close.
 Claude's answers stay as long as they take to read (10 s to 2 min, held while the mouse is on them; a click on the
 text keeps one until it's closed); Settings → Island → *Answers stay*: As long as they take to read / Until I close
 them. On Windows what is on (voice commands paused, a meeting heard or recorded with its time, Claude thinking, a
@@ -391,15 +391,14 @@ default).
 The battery ring has an arc per device (phones, this PC, earbuds; amber when low, red when very low, green while
 charging). On Windows it lives in the taskbar by default: Orbit's tray icon (and the dashboard's taskbar button while
 it is open) is the ring, and the tooltip names the levels. By default the Windows island keeps nothing on screen —
-no tucked-away bar, no pop-up on new songs — and comes out for agents' questions, calls, timers, meetings and
-deliveries. Settings → Island: Battery ring (In the taskbar / On the island / Off), *Show the bar while tucked away*,
+no tucked-away bar, no pop-up on new songs — and comes out for agents' questions, calls and meetings. Settings → Island: Battery ring (In the taskbar / On the island / Off), *Show the bar while tucked away*,
 *Pop up on new songs*.
 
 Twenty designs, each on Windows and the Mac (Settings → Island → Design, with a preview of each and *Try it*):
 Minimal (the Windows default), Compact, Classic, Notch (the Mac default), Tab, Ink, Paper, Frost, Outline, Halo,
 Slate, Ember, Mint, Split, Underline, Capsule, Block, Double, Mono and Neon. Every idle bar is small; *Show the
 time* puts the clock in it (Windows, off by default), and *Show the island* turns the island off altogether
-(calls still show; meetings, timers and questions come as notifications). On a Mac with a notch the island stays
+(calls still show; meetings and questions come as notifications). On a Mac with a notch the island stays
 in the notch's black and only widens it as far as its content needs; on other displays it is a small pill in the
 design's colour (docs/SYNC.md 2f).
 
@@ -417,22 +416,41 @@ each one's notes, transcript and pictures (see Android app).
 Files open inside Orbit on the PC and on the phone: sound and video play (1×, 1.5×, 2×; a meeting's recordings play
 right at their links while the notes stay readable), PDFs show their pages, text shows as text; nothing lands in
 Downloads unless you choose Save to phone.
+**Checklists**: an AI agent can give you a short list of steps to follow (`checklist` tool). It is a note in
+`Checklists/`, opens from its notification on the PC and the phones, and shows as a full page where a tap ticks a
+step, with progress and "Add a step". Notes lists the live ones at the top. They are short term: removed (to the
+trash) after the days set in Settings → Notes → *Keep checklists for* (1, 3, 7 or 30 days, or until you delete them;
+7 by default); "Keep longer" on one checklist adds 7 days. Android shows the same page; the iPhone shows it as a
+normal note. The Notes settings page has one more row for it (4 in all).
 Details: [NOTES.md](NOTES.md).
 
 ## AI agents
 
 - `orbit mcp`: an MCP server for Claude Code, Codex and other local agents. Tools: `notify`, `island`, `alert`,
-  `ask`, `get_answer`, `report`, `call_me`, `presence`, `calibrate_presence`, `reach_me`, `usage`, and the Notes tools
-  (`notes_*`, `db_*`, `files_put`, `files_get`). The first use asks you to Allow "Orbit MCP" once; Settings → AI agents →
+  `ask`, `get_answer`, `report`, `call_me`, `presence`, `calibrate_presence`, `reach_me`, `usage`, `notifications`, and the Notes tools
+  (`notes_*`, `db_*`, `files_put`, `files_get`, `checklist`). The first use asks you to Allow "Orbit MCP" once; Settings → AI agents →
   *Orbit MCP connection* shows it connected, with Revoke ([PROTOCOL.md](PROTOCOL.md) 40) [PC]
-- Extensions: any program on this PC can ask to connect; once you allow it, it shows island cards (with a progress
-  bar and up to 3 buttons), sends notifications, adds launcher and palette commands and hears your clicks. Settings →
-  Extensions lists them, with their permissions, Add manually and Remove; Orbit runs no extension programs
-  ([EXTENSIONS.md](EXTENSIONS.md)) [PC]
+- An agent can read your recent phone notifications (`notifications`: "what did I miss?", "did Priya message me?").
+  Off until you turn on Settings → AI agents → *Let AI agents read phone notifications*. Orbit cleans them on the PC
+  first: app, sender or chat name, text and time stay; one-time codes, phone numbers and other numbers of 4 or more
+  digits, e-mail addresses and links past their host are removed. Nothing in privacy mode or for an agent on another
+  machine ([PROTOCOL.md](PROTOCOL.md) 40) [PC]
 - Orbit and Forge are separate apps. With Forge installed, agents ask their questions through Forge's `ask` and
   Orbit's `ask` is not offered; "Questions from AI agents: Always Orbit" keeps them in Orbit [PC]
-- Agent calls (`call_me`) are priority calls: they ring through Silent and Do Not Disturb, at most a few an hour;
-  "Calls break through" off makes them normal calls [All]
+- Agent calls (`call_me`) are priority calls: they ring through Silent and Do Not Disturb; "Ring through Silent"
+  off makes them normal calls [All]
+- How often agents may call: Rarely, Normal or Often (Settings → AI agents), all agents together, with a day cap; a
+  question rings at most twice (five times in alarm mode). A call that may not ring arrives as a notification and the
+  agent is told when it may call next [PC]
+- News from an agent while you're away (`reach_me` with only a message) rings as a normal call, at most once every
+  30 minutes; Silent and Do Not Disturb keep it quiet [All]
+- An agent call has Orbit's own call tone: two soft notes every three seconds with two light taps, starting quietly,
+  instead of the phone's ringtone at alarm volume [Android]
+- An agent call rings a phone for 30 seconds; unanswered, it goes silent for good and leaves a quiet "Missed call"
+  notification that opens the question, still answerable until it expires [Android]
+- Speak your answer: on an agent's call or an open question, tap Speak, say it, and the PC that asked writes it down
+  with its own speech model (no internet, nothing kept); the text, or the answer it names, waits for you to send it.
+  Without speech on that PC, the phone's on-device recognizer does it (Android 12+) [Android]
 - `orbit hook`: Claude Code hooks without MCP. A short status when Claude finishes or needs you (island at the PC,
   phone when away), and tool permission prompts as Allow / Deny / Terminal on the island or a question on your phone;
   no answer in time = Claude asks in its terminal (Orbit never allows by itself). `orbit hook install claude
@@ -469,18 +487,18 @@ Details: [NOTES.md](NOTES.md).
 - Quick row of pinned big buttons (keys 1–9); command palette (Ctrl+K or just type) that understands synonyms,
   typos and delays ("shutdown pc in 30") [PC/Phone]
 - Quick search from anywhere: Alt+Space (Windows) or ⌥Space (macOS) [PC]
-- Plain sentences in quick search and the PC's command palette: "set a timer for 25 minutes", "timer for an hour and a
-  half called tea", "put the desk to sleep in half an hour", "lock my laptop", "I'm leaving in 20 minutes", "call mom".
+- Plain sentences in quick search and the PC's command palette: "do not disturb", "put the desk to sleep in half
+  an hour", "lock my laptop", "call mom".
   What it understood is the top row; Enter runs it. Offline, on the PC. With Ask Claude on, text it doesn't understand
   can go to Claude (*Ask Claude: …*; the answer shows on the island) [PC]
 - Setup in two pages on the PC: "Set up this PC" (Is this your home network?, only the missing permissions, only
   what failed, "Away from home (optional)" folded), then "Add your phone" (the QR, at home also a 16-character code
   to type on an Android phone or another PC; once paired "✓ <phone> is connected" and a check that speaks only on
-  failure), ending in **Learn Orbit** or **Open Orbit**; Settings → About → Run setup again opens the same two
+  failure), ending in **Open Orbit**; Settings → About → Run setup again opens the same two
   (docs/ONBOARDING.md); What's new; keyboard shortcuts [PC/Phone]
 - Settings → Features, the first page of Settings (found by searching “features”): one switch for each thing
   Orbit can do on this PC, the same list and ids as on the phones (`agent/web/ui/src/lib/shared/features.json`). Off hides the feature everywhere on this
-  PC (its Settings rows and sections, Home cards, Quick search commands, Home shortcuts, practice steps) and the agent
+  PC (its Settings rows and sections, Home cards, Quick search commands, Home shortcuts) and the agent
   stops it and refuses its requests from other devices; its settings are kept. A feature with a switch of its own
   (calls, notifications, screen sharing, the island, voice…) uses that switch, so nothing changes for an existing
   install. Search still finds the settings of a feature that is off and says "Turned off in Features". Turning on
@@ -493,10 +511,10 @@ Details: [NOTES.md](NOTES.md).
   setting, where search lands, with that row's lines under it; a heading that would only repeat the page's
   name isn't shown. A setting is on a feature's page when its item in the
   settings index names that feature (`feat`), and nowhere else. The sections left with nothing (Screen sharing, Calls
-  & notifications, Focus, Island, Sync & automation, Leaving, Clipboard & screenshots, Notes, AI agents,
-  Integrations, Extensions, Labs) are gone from the sidebar; General, Appearance, Privacy mode & pause, Lock Orbit,
+  & notifications, Island, Sync & automation, Clipboard & screenshots, Notes, AI agents,
+  Integrations, Labs) are gone from the sidebar; General, Appearance, Privacy mode & pause, Lock Orbit,
   Permissions, Add a phone or PC, Paired devices, Connections and About stay. Search, links from the island,
-  notifications, Quick search, practice and the tour open each setting on its feature's page; an old section's id
+  notifications, Quick search and the tour open each setting on its feature's page; an old section's id
   opens the feature page that took its rows, or the Features list when they went to several. On Linux the features it
   doesn't have (island, voice, dictation, meetings, Ask Claude, Quick search) have no page, and their rows stay where
   they were [PC]
@@ -505,8 +523,7 @@ Details: [NOTES.md](NOTES.md).
   inbox. It stays off after a restart. The dashboard and Quick search keep working, with "Orbit is off" and a Turn
   Orbit on button on Home. During a recorded or followed meeting it asks first (PROTOCOL 48.2) [PC]
 - Settings shows every setting of a section or feature page, always: no Simple / Advanced views and no "How to".
-  Each setting's own line under its name is the help; Learn Orbit (Quick start → Learn Orbit, the end of setup, or Settings → About) walks
-  through the real thing [PC]
+  Each setting's own line under its name is the help; the tour and Quick start (Settings → About) show the rest [PC]
 - Android: every permission on first run's first page (and Settings → Permissions) with Allow all, each optional, under the privacy line (what leaves the phone: docs/TRANSPARENCY.md); no tab asks by itself later [Phone]
 - Theme System / Dark / Light and an accent colour; reduced motion [All]
 - App lock: PIN, Windows Hello or Touch ID on PCs; fingerprint / face / PIN on the phone [PC/Phone]
@@ -515,7 +532,7 @@ Details: [NOTES.md](NOTES.md).
 
 - Setup in two pages: **Connect to your PC** (scan the code, or type the 16-character code on the same Wi-Fi; no
   Tailscale; the connection test runs by itself and speaks only on failure) and **Allow what you'll use** (the
-  permission list with Allow all) ending in **Learn Orbit** / **Open Orbit** [Phone]
+  basics first; every other permission when its feature is turned on) ending in **Open Orbit** [Phone]
 - Home first on the phones: the Home network switch is on by default (also after an update that never touched it);
   at home the PC is asked over the home network first, then Tailscale, then Bluetooth; Settings → Connections shows
   Home network, the home Wi-Fi list and **Away from home** (“Off · Add Tailscale to use Orbit anywhere” / “On ·
@@ -525,12 +542,8 @@ Details: [NOTES.md](NOTES.md).
   and files, screen and microphone work over the home network without Tailscale [Phone]
 
 - Home, Messages, Calls, Settings; swipe a card left to lock or sleep, right to ring
-- Learn Orbit on the phones (the drill, formerly Practice: Android's setup page 2 and Quick start, Settings → About →
-  Learn Orbit on both; the iPhone also offers it once the first PC is paired): send text to a PC,
-  turn its volume down one step and back, a sample notification on your PC (Android only), and where Ring is. Each
-  step is real, can be skipped, says why it can't run and opens the fix, and is put back afterwards [Phone]
 - The phones confirm a ring and a clipboard (PROTOCOL 50 `ack`): once the sound really plays or the text is really on
-  the clipboard, straight to the PC that sent it, so the dashboard's practice moves on by itself. On the iPhone a ring
+  the clipboard, straight to the PC that sent it. On the iPhone a ring
   is confirmed while Orbit is open, a clipboard when you tap Copy [Phone]
 - Home: one page of sections: the greeting and status (tap: the devices it talks about), At a glance (online, the
   lowest battery, what needs you, unread agent messages), Needs you, the main PC with big Lock / Sleep / Screen /
@@ -620,7 +633,7 @@ Details: [NOTES.md](NOTES.md).
 What the Ubuntu agent does, from `agent/internal/platform/*_linux.go`, `agent/internal/audio/audio_linux.go` and
 `linuxSkip` in `agent/internal/server/actions.go`. **Works** · **Partial** (works with a limit) · **No** (not
 supported on Linux). Features that live in the dashboard or on the phone (pairing, scenes, Notes, MCP,
-SMS and calls through the dashboard, smart triggers, timers) work the same on every PC and aren't repeated here.
+SMS and calls through the dashboard, smart triggers) work the same on every PC and aren't repeated here.
 
 | Feature | Linux | How / why |
 |---|---|---|
@@ -653,7 +666,7 @@ SMS and calls through the dashboard, smart triggers, timers) work the same on ev
 | Screen-shared banner | Partial | A persistent notification with Stop |
 | Tray icon | Partial | StatusNotifierItem (KDE, Ubuntu GNOME with the AppIndicator extension); plain GNOME has none |
 | Dashboard window | Partial | A Chromium-family browser's app window, else the default browser; no compact flyout |
-| Island, timer and media island | No | Windows and macOS only |
+| Island and media island | No | Windows and macOS only |
 | Quick search hotkey, global hotkey | No | Windows and macOS only |
 | System accent colour | No | Not read on Linux |
 | App lock | Partial | PIN only (no biometric unlock) |

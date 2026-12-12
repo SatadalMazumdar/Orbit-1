@@ -56,10 +56,13 @@ export const waiting = (m: AgentMsg, now: number) => m.kind === 'question' && st
 // callOf: the call that is on right now ('' once the question is answered, dismissed or expired).
 export const callOf = (m: AgentMsg, now: number): AgentCall => (m.call && waiting(m, now) ? m.call : '');
 // callLine: what the page says while the phones ring.
+// RING_SECONDS: how long a phone rings for an agent's call (the phone's own limit).
+export const RING_SECONDS = 30;
+
 export function callLine(m: AgentMsg, now: number): { title: string; text: string; priority: boolean } | null {
   const c = callOf(m, now);
-  if (c === 'priority') return { title: 'Priority call', text: 'It breaks through Do Not Disturb: your phones ring at full volume until you answer or dismiss this.', priority: true };
-  if (c === 'call') return { title: 'Calling your phones', text: 'They ring until you answer or dismiss this.', priority: false };
+  if (c === 'priority') return { title: 'Priority call', text: `It breaks through Do Not Disturb: your phones ring for ${RING_SECONDS} seconds, starting softly.`, priority: true };
+  if (c === 'call') return { title: 'Calling your phones', text: `They ring for ${RING_SECONDS} seconds.`, priority: false };
   if (m.urgent && (m.kind === 'question' ? waiting(m, now) : !m.read)) return { title: 'Your phones are ringing', text: `They stop when you ${m.kind === 'question' ? 'answer or dismiss this' : 'dismiss this'}.`, priority: false };
   return null;
 }
@@ -285,23 +288,39 @@ export async function forgetSession(id: string) {
 
 // ---- settings (Settings → AI agents) ----
 export type Questions = 'auto' | 'orbit'; // who asks the agents' questions: Forge when installed (auto), or always Orbit
+// How often agents may call, all of them together (docs/NOTES.md 6; the numbers are the agent's, agentcalls.go)
+export type Pace = 'rarely' | 'normal' | 'often';
+export const PACES: { id: Pace; label: string; burst: number; burstMins: number; hour: number; day: number }[] = [
+  { id: 'rarely', label: 'Rarely', burst: 1, burstMins: 15, hour: 2, day: 6 },
+  { id: 'normal', label: 'Normal', burst: 2, burstMins: 10, hour: 4, day: 15 },
+  { id: 'often', label: 'Often', burst: 3, burstMins: 10, hour: 8, day: 30 },
+];
+// paceLine: the chosen pace's numbers in a line, as the row says them
+export function paceLine(p: Pace): string {
+  const x = PACES.find((q) => q.id === p) || PACES[1];
+  return `At most ${x.burst} ${x.burst === 1 ? 'call' : 'calls'} in ${x.burstMins} minutes, ${x.hour} an hour and ${x.day} a day, from all agents together.`;
+}
 export interface AgentSettings {
   calls: boolean; priority: boolean; bypass: boolean; // calls ring as priority calls unless priority is off; bypass = alarm mode
+  pace: Pace;
   questions: Questions;
   quiet: Quiet; muted: string[]; fullPage: boolean; // when agents stay quiet, who always does, alerts and calls over everything
   quietPriority: boolean; // priority calls still ring in quiet hours, a pause and gaming mode
+  readNotifications: boolean; // Orbit's MCP may read phone notifications, cleaned (docs/PROTOCOL.md 40); off by default
   gaming: Gaming; // gaming mode: agents stay quiet, only priority calls ring
   quietNow: boolean; quietUntil?: string; gamingNow: boolean; // read-only: what is on right now
   known: string[]; // read-only: the agents that wrote, newest first
 }
 export type Gaming = { auto: boolean; on: boolean; until?: string };
 export type GamingPatch = { auto?: boolean; on?: boolean; hours?: number };
-export type AgentSettingsPatch = Partial<Pick<AgentSettings, 'calls' | 'priority' | 'bypass' | 'questions' | 'quiet' | 'muted' | 'fullPage' | 'quietPriority'>> & { gaming?: GamingPatch };
+export type AgentSettingsPatch = Partial<Pick<AgentSettings, 'calls' | 'priority' | 'bypass' | 'pace' | 'questions' | 'quiet' | 'muted' | 'fullPage' | 'quietPriority' | 'readNotifications'>> & { gaming?: GamingPatch };
 const names = (v: unknown) => (Array.isArray(v) ? v.filter((n): n is string => typeof n === 'string' && !!n.trim()) : []);
 // normSettings: an older Orbit sends only the call members: no quiet time, nobody muted, no gaming mode.
 export const normSettings = (r: any): AgentSettings => ({
   calls: r?.calls === true, priority: r?.priority === true, bypass: r?.bypass === true, questions: r?.questions === 'orbit' ? 'orbit' : 'auto',
+  pace: r?.pace === 'rarely' || r?.pace === 'often' ? r.pace : 'normal',
   quiet: normQuiet(r?.quiet), muted: names(r?.muted), fullPage: r?.fullPage === true, quietPriority: r?.quietPriority !== false,
+  readNotifications: r?.readNotifications === true,
   gaming: { auto: r?.gaming?.auto === true, on: r?.gaming?.on === true, until: time(r?.gaming?.until) || undefined },
   quietNow: r?.quietNow === true, quietUntil: time(r?.quietUntil) || undefined, gamingNow: r?.gamingNow === true, known: names(r?.known),
 });

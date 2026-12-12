@@ -34,7 +34,8 @@ type feature struct {
 
 var features = []feature{
 	{id: "calls", get: func(c config.Config) bool { return c.Modules.Calls }, set: func(c *config.Config, on bool) { c.Modules.Calls = on }},
-	{id: "notifications", get: func(c config.Config) bool { return c.Modules.Notifications }, set: func(c *config.Config, on bool) { c.Modules.Notifications = on }},
+	{id: "notifications", get: func(c config.Config) bool { return c.Modules.Notifications }, set: func(c *config.Config, on bool) { c.Modules.Notifications = on },
+		paths: []string{"/api/x/v1/notifications"}}, // the dashboard's /api/notifications has its own gate (requireModule)
 	{id: "remote", get: func(c config.Config) bool { return c.Modules.Remote }, set: func(c *config.Config, on bool) { c.Modules.Remote = on }},
 	{id: "screen", get: func(c config.Config) bool { return c.Labs.Screen }, set: func(c *config.Config, on bool) { c.Labs.Screen = on }},
 	{id: "phone-screen", paths: []string{"/api/devices/*/mirror", "/api/devices/*/adb"}},
@@ -46,10 +47,8 @@ var features = []feature{
 	{id: "find", msgs: []string{model.MsgRing, model.MsgRingStop}},
 	{id: "island", get: func(c config.Config) bool { return c.Island.Media }, set: func(c *config.Config, on bool) { c.Island.Media = on }},
 	{id: "alerts", paths: []string{"/api/left-behind"}, msgs: []string{model.MsgLeftBehindAlert}},
-	{id: "focus", paths: []string{"/api/timers", "/api/focus"}, msgs: []string{model.MsgTimer, model.MsgFocus}},
 	{id: "sync", paths: []string{"/api/devices/*/dnd"}, msgs: []string{model.MsgMediaSync, model.MsgDNDSync, model.MsgDNDSet}},
 	{id: "automation", paths: []string{"/api/rules"}, msgs: []string{model.MsgHomeState, model.MsgAccessoryState, model.MsgRulesHere}},
-	{id: "leave", paths: []string{"/api/leave"}},
 	{id: "calendar", paths: []string{"/api/calendar", "/api/meeting-wake"}, msgs: []string{model.MsgCalendarSync}},
 	{id: "notes", paths: []string{"/api/vault", "/api/x/v1/vault"}},
 	{id: "voice", get: func(c config.Config) bool { return c.Voice.Enabled }, set: func(c *config.Config, on bool) { c.Voice.Enabled = on }},
@@ -58,7 +57,6 @@ var features = []feature{
 	{id: "claude", get: func(c config.Config) bool { return c.Voice.Claude.Enabled }, set: func(c *config.Config, on bool) { c.Voice.Claude.Enabled = on }},
 	{id: "agents", paths: []string{"/api/x/v1/agent/", "/api/x/v1/connect", "/api/x/v1/presence", "/api/x/v1/usage", "/api/agent/", "/api/agentlink", "/api/agents/remote", "/api/presence"}},
 	{id: "quick-search", shell: true},
-	{id: "extensions", paths: []string{"/api/extensions"}},
 	{id: "downloads", get: func(c config.Config) bool { return c.WatchDownloads }, set: func(c *config.Config, on bool) { c.WatchDownloads = on }},
 	// PROTOCOL 51. No paths: POST /api/sharemouse/in (another PC's mouse coming here) is gated by its own Accept switch
 	// and the screen-control permission, never by this PC's own sharing switch.

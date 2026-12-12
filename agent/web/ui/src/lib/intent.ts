@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Plain sentences in the palette and Quick search (PROTOCOL 49.11): the agent reads "set a timer for 25 minutes",
+// Plain sentences in the palette and Quick search (PROTOCOL 49.11): the agent reads "do not disturb",
 // "put the desk to sleep in half an hour" or "lock my laptop" (GET /api/intent, agent package intent) and the palette
 // shows what it understood as its top row, run the way its own rows run (lib/palette.ts: the same ids, so a row the
 // terse search also found shows once). Text it doesn't understand can go to Ask Claude when that is on. Pure:
@@ -11,7 +11,7 @@ import { devActions, type PalCtx, type PalItem } from './palette';
 import type { Device } from './types';
 
 export interface Intent {
-  kind: string; text: string; action?: string; device?: string; delaySec?: number; minutes?: number; label?: string;
+  kind: string; text: string; action?: string; device?: string; delaySec?: number;
   contact?: string; scene?: string;
 }
 
@@ -27,7 +27,7 @@ export function normIntent(q: string, v: unknown): IntentAnswer {
   const i = (o.intent && typeof o.intent === 'object' ? o.intent : null) as Record<string, unknown> | null;
   const intent: Intent | null = i && str(i.kind) && str(i.text) ? {
     kind: str(i.kind), text: str(i.text), action: str(i.action), device: str(i.device), delaySec: num(i.delaySec),
-    minutes: num(i.minutes), label: str(i.label, 48), contact: str(i.contact), scene: str(i.scene),
+    contact: str(i.contact), scene: str(i.scene),
   } : null;
   return { q: q.trim(), intent, claude: o.claude === true, meeting: o.meeting === true };
 }
@@ -69,25 +69,12 @@ export function saidItems(a: IntentAnswer | null, c: PalCtx, x: SaidCtx): PalIte
   const row = (r: Omit<PalItem, 'k' | 'label' | 'text'> & { label?: string }): PalItem => ({ k: 'Action', label: it.text, text: a.q, ...r });
   const dev = (id = it.device) => c.devices.find((d) => d.id === id) || null;
   const sub = (d: Device) => [isSelf(d, c.selfId) ? c.here || 'This PC' : KIND_LABEL[d.kind || ''] || 'Device', metaLine(d)].join(' · ');
-  const t = c.time, L = c.leave;
   switch (it.kind) {
-    case 'timer':
-      if (!t || !it.minutes) return [];
-      return [row({ id: `t|start|${it.minutes}|${it.label || ''}`, icon: 'timer', sub: 'Timer', run: () => t.start(it.minutes!, it.label || '', false) })];
-    case 'focus_timer':
-      return t ? [row({ id: 't|pomodoro', icon: 'timer', sub: '25 min focus, then a 5 min break · 4 rounds', run: () => t.start(25, '', true) })] : [];
-    case 'focus_on': case 'focus_off':
-      if (!t || t.focus === (it.kind === 'focus_on')) return [];
-      return [row({ id: 't|focus', icon: 'moon', sub: t.focus ? 'Ends the focus session on every device' : '25 min focus timer · Do Not Disturb on your devices', run: t.focusToggle })];
-    case 'timer_stop': {
-      if (!t) return [];
-      const want = (it.label || '').toLowerCase(), m = t.active.filter((x) => !want || x.title.toLowerCase().includes(want));
-      return m.length === 1 ? [row({ id: `t|stop|${m[0].id}`, label: `Stop ${m[0].title}`, icon: 'stop', sub: 'Timer', run: () => t.stop(m[0].id) })] : [];
+    case 'dnd_on': case 'dnd_off': { // "do not disturb", "pause notifications", "focus" (the agent's Focus words)
+      const d = c.dnd;
+      if (!d || d.on === (it.kind === 'dnd_on')) return [];
+      return [row({ id: 'x|dnd', icon: 'moon', sub: d.on ? 'Phone notifications pop up again' : 'Phone notifications wait in Orbit', run: d.toggle })];
     }
-    case 'leave':
-      return L ? [row({ id: `l|${it.minutes || 0}`, icon: 'map_pin', sub: 'Checklist before you go: low batteries, your own items', run: () => L.start(it.minutes || 0) })] : [];
-    case 'leave_cancel':
-      return L?.on ? [row({ id: 'l|cancel', icon: 'close', sub: 'Drops the leave checklist', run: L.cancel })] : [];
     case 'scene': {
       const sc = c.scenes.find((s) => s.id === it.scene);
       return sc ? [row({ id: `s|${sc.id}`, label: sc.name || it.text, icon: 'play', sub: `${sc.steps?.length || 0} step${sc.steps?.length === 1 ? '' : 's'}`, run: () => c.runScene(sc) })] : [];

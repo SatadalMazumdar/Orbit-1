@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Orbit Notes (docs/NOTES.md): the vault API, the live "vault" event and the pure helpers the Notes sheet uses.
 import { ApiError, api, enc, hooks, post } from './api';
+import type { ChecklistInfo } from './checklist';
 import { fileKind } from './fileview';
 
 export type Kind = 'note' | 'file' | 'folder';
-export interface Entry { path: string; kind: Kind; size?: number; mtime?: number; title?: string; tags?: string[] }
+export interface Entry { path: string; kind: Kind; size?: number; mtime?: number; title?: string; tags?: string[]; checklist?: ChecklistInfo } // checklist: lib/checklist.ts
 export interface Link { target: string; path?: string }
 export interface Ref { path: string; title: string }
 export interface Note {
@@ -24,7 +25,7 @@ export interface Filter { field: string; op: string; value?: unknown }
 export interface SortBy { field: string; desc?: boolean }
 export interface Peer { id: string; name: string; lastSync?: string | number; lastError?: string; pending?: number; shared?: boolean }
 export interface VaultInfo { root: string; id: string; notes: number; files: number; folders: number; bytes: number; sync: { on: boolean; peers: Peer[] } }
-export interface VaultSettings { dir: string; defaultDir: string; sync: boolean; drive?: string; inDrive?: boolean }
+export interface VaultSettings { dir: string; defaultDir: string; sync: boolean; drive?: string; inDrive?: boolean; checklistDays?: number }
 export interface Relocated { dir: string; copied: number; same: number; conflicts: number; failed: number }
 
 // Live updates: the event stream's "vault" event bumps tick; views refetch what they show.
@@ -35,6 +36,7 @@ const q = (p: string) => `?path=${enc(p)}`;
 export const vault = {
   info: () => api<VaultInfo>('/api/vault'),
   tree: async () => (await api<{ entries: Entry[] }>('/api/vault/tree')).entries || [],
+  checklists: async () => (await api<{ checklists: Entry[] }>('/api/vault/checklists')).checklists || [], // live, newest first
   note: (p: string) => api<Note>(`/api/vault/note${q(p)}`),
   save: (p: string, content: string, ifHash = '') => api<Note>(`/api/vault/note${q(p)}`, { method: 'PUT', body: { content, ifHash } }),
   append: (p: string, text: string) => post<Note>(`/api/vault/append${q(p)}`, { text }),
@@ -51,7 +53,7 @@ export const vault = {
     post<{ db?: DB; rows: Row[] }>('/api/vault/query', { path, ...o }),
   addRow: (db: string, title: string, props: Record<string, unknown> = {}, body = '') => post<Note>('/api/vault/rows', { db, title, props, body }),
   settings: () => api<VaultSettings>('/api/vault/settings'),
-  putSettings: (s: { dir?: string; sync?: boolean }) => api<VaultSettings>('/api/vault/settings', { method: 'PUT', body: s }),
+  putSettings: (s: { dir?: string; sync?: boolean; checklistDays?: number }) => api<VaultSettings>('/api/vault/settings', { method: 'PUT', body: s }),
   syncNow: () => post('/api/vault/sync'),
   relocate: (b: { dir?: string; drive?: boolean }) => post<Relocated>('/api/vault/relocate', b, { timeout: 600000 }),
 };

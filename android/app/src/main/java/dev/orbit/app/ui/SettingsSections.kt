@@ -52,6 +52,7 @@ import dev.orbit.app.lock.AppLock
 import dev.orbit.app.notify.Notifier
 import dev.orbit.app.notify.OrbitNotificationListener
 import dev.orbit.app.service.OrbitService
+import dev.orbit.app.sync.BluetoothCollector
 import dev.orbit.app.sync.NetworkCollector
 import dev.orbit.app.sync.granted
 import dev.orbit.app.tel.Tel
@@ -300,6 +301,7 @@ fun LocationPanel() {
 @Composable
 fun AlertsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsData) {
     val c = Orbit.colors
+    val context = LocalContext.current
     // This phone's accessories, plus remembered ones that are not in the list right now.
     val own = state.devices.filter { state.selfId.isNotEmpty() && it.parentId == state.selfId }
         .map { Triple(it.id.removePrefix("acc:"), it.name, it.kind) }
@@ -325,7 +327,15 @@ fun AlertsPanel(vm: MainViewModel, state: OrbitState, settings: SettingsData) {
         LeftBehindMasterRow(settings)
         // ---- end Smart triggers ----
         if (settings.leftBehindAll) LeftBehindAlertRows(vm, settings)
-        if (accessories.isEmpty()) SettingRow("No earbuds or watch yet", "Connect them once to this phone")
+        // Without Nearby devices (Android 12+) this phone can't see its earbuds or watch: said, with the way to allow it.
+        val tick = rememberResumeTick()
+        var asked by remember { mutableIntStateOf(0) }
+        val nearby = remember(tick, asked) { BluetoothCollector.hasPermission(context) }
+        val askRow = rememberRowAsker { asked++; vm.refresh() }
+        if (!nearby) {
+            SettingRow("Allow Nearby devices", "Needed to see your earbuds and watch, and when they disconnect",
+                subtitleColor = c.warn, icon = R.drawable.ic_bluetooth) { TextBtn("Allow", { askRow(dev.orbit.shared.PermFeatures.BLUETOOTH) }) }
+        } else if (accessories.isEmpty()) SettingRow("No earbuds or watch yet", "Connect them once to this phone")
         accessories.forEach { (id, name, kind) ->
             val on = settings.leftBehindOn(id, kind)
             SettingRow(name, Kinds.label(kind), { vm.setLeftBehind(id, !on) }, icon = Kinds.icon(kind)) {
@@ -376,7 +386,11 @@ fun ExcludedAppsDialog(vm: MainViewModel, settings: SettingsData, onDismiss: () 
     )
 }
 
-/** PROTOCOL 14: "Calls & SMS" — the share toggle and the permissions it needs. */
+/**
+ * PROTOCOL 14: "Calls & SMS" — the share toggle, the permissions calls and texts need (asked together when the feature
+ * is turned on; a row each with Allow while one is missing), and "Show names instead of numbers", a switch of its own:
+ * contacts are asked only when it is turned on, and without them calls and texts show numbers.
+ */
 @Composable
 fun TelephonyPanel(vm: MainViewModel, settings: SettingsData) {
     val c = Orbit.colors
@@ -405,7 +419,6 @@ fun TelephonyPanel(vm: MainViewModel, settings: SettingsData) {
                 Triple("Phone", Tel.PHONE_PERMISSIONS, "Call state and placing calls"),
                 Triple("Answer calls", arrayOf(Tel.ANSWER), "Answer, decline and hang up"),
                 Triple("Call log", arrayOf(Tel.CALL_LOG), "The caller's number"),
-                Triple("Contacts", arrayOf(Tel.CONTACTS), "Names instead of numbers"),
             )
             var missing = false
             rows.forEachIndexed { i, (title, perms, what) ->
@@ -416,6 +429,8 @@ fun TelephonyPanel(vm: MainViewModel, settings: SettingsData) {
                     if (!ok) TextBtn("Allow", { disclose.request(perms) { if (it.isNotEmpty()) launcher.launch(it) } })
                 }
             }
+            Divider()
+            ContactNamesRow(tick + resume) { tick++ }
             if (missing && Build.VERSION.SDK_INT >= 33) {
                 Row(Modifier.padding(start = 14.dp, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -428,6 +443,31 @@ fun TelephonyPanel(vm: MainViewModel, settings: SettingsData) {
         }
         Hint("Calls are always answered on this phone. Orbit carries the texts and call controls, only between your own devices.")
     }
+}
+
+/**
+ * "Show names instead of numbers": on is Orbit having the contacts permission (nothing else to store). Turning it on
+ * shows the calls disclosure, then Android's prompt (or Android's settings once it stopped asking); turning it off opens
+ * Android's settings for Orbit, where only the user can take a permission back. [tick] re-reads it; [changed] after a
+ * request.
+ */
+@Composable
+private fun ContactNamesRow(tick: Int, changed: () -> Unit) {
+    val context = LocalContext.current
+    val on = remember(tick) { granted(context, Tel.CONTACTS) }
+    val ask = rememberRowAsker(changed)
+    val set: (Boolean) -> Unit = { want ->
+        when {
+            want && !on -> ask(dev.orbit.shared.PermFeatures.CONTACTS)
+            !want && on -> {
+                // Orbit can't take a permission back itself: Android's page for it, and why (Orbit's toast hides behind it).
+                android.widget.Toast.makeText(context, "Turn off Contacts here to show numbers only", android.widget.Toast.LENGTH_LONG).show()
+                openAppInfo(context)
+            }
+        }
+    }
+    SettingRow("Show names instead of numbers", if (on) "Uses your contacts for callers and texts" else "Off · calls and texts show numbers",
+        { set(!on) }) { OrbitSwitch(on, set) }
 }
 
 /** "Clipboard sync": copy here, paste on your PCs and back while Orbit is open (or from the tile / notification). */
@@ -529,8 +569,11 @@ fun SyncSection(vm: MainViewModel, settings: SettingsData, label: Boolean = true
         val media = settingShown("Sync media")
         Panel {
             if (media) {
+            // Turned on here: notification access is asked then (its disclosure first). On from another device, or
+            // taken away later: the row below says so.
+            val setMedia: (Boolean) -> Unit = { on -> vm.setSyncMedia(on); if (on && !listener) disclose.openNotificationAccess() }
             SettingRow("Sync media", "Start playing on any device and the others pause",
-                { vm.setSyncMedia(!settings.syncMedia) }, icon = R.drawable.ic_play) { OrbitSwitch(settings.syncMedia, vm::setSyncMedia) }
+                { setMedia(!settings.syncMedia) }, icon = R.drawable.ic_play) { OrbitSwitch(settings.syncMedia, setMedia) }
             if (settings.syncMedia && !listener) {
                 SettingRow("Allow notification access", "Needed to see and pause what this phone plays", subtitleColor = c.warn, icon = R.drawable.ic_key) {
                     TextBtn("Allow", { disclose.openNotificationAccess() })
@@ -539,14 +582,17 @@ fun SyncSection(vm: MainViewModel, settings: SettingsData, label: Boolean = true
             }
             IndexedRow("Sync Do Not Disturb") {
             if (media) Divider()
+            val openDnd: () -> Unit = {
+                runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    .onFailure { openAppInfo(context) }
+            }
+            // Turned on here: Android's Do Not Disturb access page opens then. On from another device: the row below.
+            val setDnd: (Boolean) -> Unit = { on -> vm.setSyncDnd(on); if (on && !dndAccess) openDnd() }
             SettingRow("Sync Do Not Disturb", "Turn Do Not Disturb on or off anywhere and the others follow",
-                { vm.setSyncDnd(!settings.syncDnd) }, icon = R.drawable.ic_bell_off) { OrbitSwitch(settings.syncDnd, vm::setSyncDnd) }
+                { setDnd(!settings.syncDnd) }, icon = R.drawable.ic_bell_off) { OrbitSwitch(settings.syncDnd, setDnd) }
             if (settings.syncDnd && !dndAccess) {
                 SettingRow("Allow Do Not Disturb access", "Without it this phone can't follow your other devices", subtitleColor = c.warn, icon = R.drawable.ic_key) {
-                    TextBtn("Allow", {
-                        runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                            .onFailure { openAppInfo(context) }
-                    })
+                    TextBtn("Allow", openDnd)
                 }
             }
             }

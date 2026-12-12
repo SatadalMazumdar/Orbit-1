@@ -6,7 +6,6 @@ import type { Plugin } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { vaultMock } from './vault.ts'; // docs/NOTES.md 3
 import { agentMock } from './agentmsg.ts'; // docs/NOTES.md 6
-import { extMock } from './extensions.ts'; // docs/EXTENSIONS.md 6
 import { meetingsMock } from './meetings.ts'; // the Meetings page (PROTOCOL 49.9)
 import { shareMock } from './sharemouse.ts'; // Shared mouse and keyboard (SHARE-CONTRACT 2)
 import { phoneControlMock } from './phonecontrol.ts'; // how this PC controls each phone (CTRL-CONTRACT 3)
@@ -27,7 +26,6 @@ export function orbitMock(): Plugin {
   const pubDevices = () => publish('devices', devices());
   const vm = vaultMock(publish); // Orbit Notes (docs/NOTES.md 3)
   const am = agentMock(publish); // agent messages (docs/NOTES.md 6)
-  const xm = extMock(publish); // extensions (docs/EXTENSIONS.md 6)
   const meetm = meetingsMock(vm.store, vm.changed); // the Meetings page (PROTOCOL 49.9): made-up meetings in the mock vault
   const setup = setupMock(st, () => pubDevices());
   const find = (id: string) => st.devices.find((d) => d.id === id);
@@ -101,6 +99,17 @@ export function orbitMock(): Plugin {
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(v));
   }
+  // GET /api/usage?days=N&by=total (PROTOCOL 49.21): Claude's part of the report, more the longer the range;
+  // ORBIT_MOCK_USAGE=none answers nothing counted (the empty state)
+  const usageReport = (days: number) => {
+    const none = process.env.ORBIT_MOCK_USAGE === 'none';
+    const f = none ? 0 : days === 1 ? 1 : days <= 7 ? 6.2 : 23.5;
+    const to = new Date().toISOString().slice(0, 10), from = new Date(Date.now() - (days - 1) * 86400000).toISOString().slice(0, 10);
+    return { from, to, by: 'total', note: 'Counted by Orbit on this PC, numbers only.', periods: [], derived: { meetingHours: 0, recordedHours: 0, speech: {}, dictation: { count: 0, spokenSec: 0, chars: 0 },
+      claude: { calls: Math.round(14 * f), waitHours: 0, avgWaitSec: none ? 0 : 6.8 + f / 10, cancelled: 0, failures: {}, reported: Math.round(13 * f),
+        tokensIn: Math.round(18_400 * f), tokensOut: Math.round(9_650 * f), cacheReadTokens: Math.round(410_000 * f), cacheWriteTokens: Math.round(52_000 * f),
+        costUSD: Math.round(0.4721 * f * 10000) / 10000, byUse: {}, byModel: {} } } };
+  };
   const body = (req: IncomingMessage) => new Promise<any>((ok) => { let s = ''; req.on('data', (c) => (s += c)); req.on('end', () => { try { ok(JSON.parse(s || '{}')); } catch { ok({}); } }); });
 
   return {
@@ -119,7 +128,7 @@ export function orbitMock(): Plugin {
         if (!p.startsWith('/api/')) return next();
         if (p === '/api/events') {
           res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
-          send(res, 'hello', { agentLink: am.link(), extensions: xm.state(), devices: devices().devices, self: st.selfId, calls: st.call ? [st.call] : [], config: { labs: st.config.labs, modules: st.config.modules, offFeatures: [...featOff], ...(st.config.lanPrompt ? { lanPrompt: true } : {}) }, now: new Date().toISOString() });
+          send(res, 'hello', { agentLink: am.link(), devices: devices().devices, self: st.selfId, calls: st.call ? [st.call] : [], config: { labs: st.config.labs, modules: st.config.modules, offFeatures: [...featOff], ...(st.config.lanPrompt ? { lanPrompt: true } : {}) }, now: new Date().toISOString() });
           subs.add(res);
           const ka = setInterval(() => res.write(': keep-alive\n\n'), 20000);
           req.on('close', () => { subs.delete(res); clearInterval(ka); });
@@ -129,12 +138,12 @@ export function orbitMock(): Plugin {
         const b = m === 'GET' || m === 'DELETE' ? {} : await body(req);
         if (await vm(p, m, url, b, req, res)) return; // Orbit Notes
         if (am(p, m, b, res)) return; // agent messages
-        if (xm.handle(p, m, b, req, res)) return; // EXTENSIONS 6
         if (p.startsWith('/api/voice/meeting') && featOff.has('meetings')) return json(res, 403, { error: 'module off' }); // Settings → Features
         if (meetm(p, m, url, b, res)) return; // the Meetings page (PROTOCOL 49.9)
         if (sharem(p, m, b, res)) return; // Shared mouse and keyboard (SHARE-CONTRACT 2)
         if (ctrlm.handle(p, m, b, res)) return; // how this PC controls each phone (CTRL-CONTRACT 3)
         { const r = await setup(p, m, b); if (r) return json(res, r[0], r[1]); } // first-run setup (docs/ONBOARDING.md)
+        if (p === '/api/usage') return json(res, 200, usageReport(Number(url.searchParams.get('days')) || 30)); // PROTOCOL 49.21
         if (p === '/api/status') return json(res, 200, { id: st.selfId, name: 'Desk PC', version: '3.0.0-dev' });
         if (p === '/api/app/session') return json(res, 200, { ok: true, locked: false });
         if (p === '/api/app/intent') return json(res, 200, { open: url.searchParams.get('open') || process.env.ORBIT_MOCK_OPEN || '' });
@@ -193,7 +202,8 @@ export function orbitMock(): Plugin {
           if (a === 'dial') { st.call = { phoneId: cm[1], phoneName: 'Pixel 8', callId: 'c2', number: b.number, name: '', incoming: false, state: 'active', since: new Date().toISOString() }; publish('call', st.call); return json(res, 200, { ok: true, message: `Calling ${b.number} on Pixel 8` }); }
           return json(res, 409, { error: 'No call on Pixel 8' });
         }
-        if (p === '/api/paired' && m === 'GET') return json(res, 200, { devices: st.paired, max: 1000, perms: st.permNames });
+        // ORBIT_MOCK_FIRST=1: a first run (nothing paired yet, so setup opens; the phone setup pairs shows up)
+        if (p === '/api/paired' && m === 'GET') return json(res, 200, { devices: process.env.ORBIT_MOCK_FIRST ? st.paired.filter((x) => x.id === 'android-77a0c4e19b2d3f58') : st.paired, max: 1000, perms: st.permNames });
         const pm = /^\/api\/paired\/([^/]+)$/.exec(p);
         if (pm && m === 'PATCH') { // one permission at a time (Settings → Permissions) keeps the rest
           const x = st.paired.find((q) => q.id === decodeURIComponent(pm[1]));

@@ -55,14 +55,15 @@ import kotlinx.coroutines.launch
 /**
  * First run in two pages (HOMEFIRST): "Connect to your PC" (scan the code on the PC, or type it; no Tailscale needed:
  * pairing goes over the home network; once paired the connection test runs by itself and speaks only when it failed,
- * then the page moves on) → "Allow what you'll use" (the Permissions page: privacy line, Allow all, a row each; all
- * optional) ending in Learn Orbit ([onLearn]: the drill, Practice.kt) and Open Orbit ([onDone]). Nothing blocks:
- * "Skip for now" goes on without a PC. "Run setup again" in Settings opens the same two pages.
+ * then the page moves on) → "Allow the basics" (only what Orbit needs for its basics: notifications and staying
+ * connected, each with its own Allow, both skippable; everything else is asked when its feature is turned on) ending in
+ * Open Orbit ([onDone]), always enabled. Nothing blocks: "Skip for
+ * now" goes on without a PC. "Run setup again" in Settings opens the same two pages.
  */
 @Composable
 fun OnboardingScreen(
     vm: MainViewModel, state: OrbitState, settings: SettingsData, onScan: () -> Unit, onCode: () -> Unit,
-    onLearn: () -> Unit, onDone: () -> Unit,
+    onDone: () -> Unit,
 ) {
     val c = Orbit.colors
     val paired = settings.agents
@@ -110,8 +111,7 @@ fun OnboardingScreen(
                     else PrimaryButton("Next", { moved = true; step = ALLOW })
                 }
                 else -> {
-                    GhostButton("Open Orbit", onDone, Modifier.weight(1f))
-                    PrimaryButton("Learn Orbit", onLearn, Modifier.weight(1f), icon = R.drawable.tour_list_checks)
+                    PrimaryButton("Open Orbit", onDone, Modifier.weight(1f))
                 }
             }
         }
@@ -210,18 +210,31 @@ private fun ConnectStep(
     }
 }
 
-/** Page 2, "Allow what you'll use": the whole Permissions page (privacy line, Allow all, a row each; all optional). */
+/**
+ * Page 2, "Allow the basics": notifications (Android 13+) and staying connected in the background, with one quiet line
+ * that the rest is asked when a feature needs it, and the privacy line. Nothing here is required.
+ */
 @Composable
 private fun AllowStep(vm: MainViewModel) {
+    var leaves by rememberSaveable { mutableStateOf(false) }
     Scrolling {
         LogoTile(56.dp)
         Spacer(Modifier.height(16.dp))
-        Title("Allow what you'll use")
-        Body("Each one is optional, and you can change it later in Settings.")
+        Title("Allow the basics")
+        Body("So Orbit can stay connected to your PC and show its alerts, and questions and calls from AI agents.")
         Spacer(Modifier.height(20.dp))
-        PermissionsBody(vm)
+        BasicsRows(vm)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Orbit asks for anything else only when you turn on a feature that needs it.",
+            style = MaterialTheme.typography.bodySmall, color = Orbit.colors.muted, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        )
+        Spacer(Modifier.height(16.dp))
+        PrivacyCard { leaves = true }
         Spacer(Modifier.height(8.dp))
     }
+    if (leaves) LeavesScreen { leaves = false }
 }
 
 @Composable

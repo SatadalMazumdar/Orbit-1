@@ -148,7 +148,7 @@ func (s *Server) raAuth(w http.ResponseWriter, r *http.Request) (config.RemoteAg
 		writeErr(w, http.StatusForbidden, "not available to agents on other machines")
 		return config.RemoteAgent{}, false
 	case raVault(r.Pattern) && !a.Notes:
-		writeErr(w, http.StatusForbidden, "notes not granted: switch on Notes for "+a.Name+" in Orbit (Settings → Notes → Agents on other machines)")
+		writeErr(w, http.StatusForbidden, "notes not granted: switch on Notes for "+a.Name+" in Orbit (Settings → AI agents → Agents on other machines)")
 		return config.RemoteAgent{}, false
 	}
 	s.raTouch(a, ip)
@@ -203,7 +203,7 @@ func (c agentCaller) noRing(w http.ResponseWriter) bool {
 	if c.ring {
 		return false
 	}
-	writeErr(w, http.StatusForbidden, "permission \"call\" not granted: "+c.name+" may not ring the phones (Settings → Notes → Agents on other machines)")
+	writeErr(w, http.StatusForbidden, "permission \"call\" not granted: "+c.name+" may not ring the phones (Settings → AI agents → Agents on other machines)")
 	return true
 }
 
@@ -312,7 +312,7 @@ func (s *Server) raPair(w http.ResponseWriter, r *http.Request) {
 	}
 	logf("agents: %s paired as an agent machine (%s, %s)", a.Name, a.ID, ip)
 	s.notify(platform.Note{Title: "Agent machine paired", Text: a.Name + " can reach you through Orbit now. " +
-		"Remove it in Settings → Notes → Agents on other machines."})
+		"Remove it in Settings → AI agents → Agents on other machines."})
 	writeJSON(w, http.StatusOK, map[string]any{"token": tok, "id": a.ID, "name": a.Name, "pc": s.cfg.Get().Name,
 		"ring": a.Ring, "notes": a.Notes})
 }

@@ -6,7 +6,8 @@
   // opens the right settings page (POST /api/os/perms/{id}/open). Nothing here blocks: the slide's Start always goes
   // on. Without permissions to ask (Linux, demo) only the privacy line shows. Checks again every 3 s while one is
   // off, and when the window comes back from System Settings. missingOnly (setup page 1, 5.1): only the permissions
-  // still missing, no heading when none, no privacy line (the page has its own); `missing` counts them.
+  // still missing that the picked features need (need, lib/featuregroups.ts rowNeeded), no heading when none, no
+  // privacy line (the page has its own); `missing` counts them.
   import { onMount } from 'svelte';
   import CheckRow from './CheckRow.svelte';
   import VoiceSetup from '../VoiceSetup.svelte';
@@ -16,10 +17,10 @@
   import { openUrl } from '../../lib/store.svelte';
 
   const DETAILS = 'https://github.com/pyANSH/Orbit/blob/main/docs/TRANSPARENCY.md';
-  let { missingOnly = false, missing = $bindable(0) }: { missingOnly?: boolean; missing?: number } = $props();
+  let { missingOnly = false, missing = $bindable(0), need = () => true }: { missingOnly?: boolean; missing?: number; need?: (id: string) => boolean } = $props();
   let perms = $state<OSPerm[] | null>(null);
-  const shown = $derived(missingOnly ? (perms || []).filter((p) => !p.granted) : perms || []);
-  $effect(() => { missing = (perms || []).filter((p) => !p.granted && !p.optional).length; });
+  const shown = $derived(missingOnly ? (perms || []).filter((p) => !p.granted && need(p.id)) : perms || []);
+  $effect(() => { missing = (perms || []).filter((p) => !p.granted && !p.optional && (!missingOnly || need(p.id))).length; });
   let busy = $state<Record<string, boolean>>({}), err = $state<Record<string, string>>({});
   const load = () => api('/api/os/perms').then((r) => (perms = normOSPerms(r.perms))).catch(() => (perms ??= []));
   async function ask(p: OSPerm) {

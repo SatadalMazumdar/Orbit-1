@@ -60,7 +60,7 @@ export interface Island {
   side: Side; // where on the top edge the Mac Island sits (SYNC 2a)
   width: IslandWidth; // how wide the open island is
   inShare: boolean; // both islands show in screen shares and recordings (off: hidden)
-  timerPill: boolean; // a small pill with the time left stays while a timer runs or focus is on (SYNC 2d)
+  timerPill: boolean; // the old timer pill switch (SYNC 2d), kept in the config: no row since timers went in 5.1
   layout: IslandLayout; // the look an Orbit before designs draws (SYNC 2a), kept in step with the choices below
   design: string; // the look an Orbit before 5.0's choices draws (SYNC 2f), kept in step with them
   rest: string; // the look's choices (SYNC 2f, GET /api/island/look): the shape at rest (island.bar off: Hidden)
@@ -109,13 +109,3 @@ export interface Paired {
 
 export interface SmsMessage { body: string; time: string; inbound: boolean }
 export interface SmsThread { threadId?: string; address: string; name?: string; messages: SmsMessage[] }
-
-// --- timers/focus/calendar (PROTOCOL 25) ---
-export interface Timer {
-  id: string; label: string; minutes: number; pomodoro: boolean; state: 'running' | 'paused' | 'done'; phase: number;
-  ends?: string; left: number; by: string; at: string; focus: boolean;
-}
-export interface FocusState { on: boolean; device?: string; since?: string; timer?: string }
-export interface CalendarEvent { id: string; title: string; start: string; end: string; location?: string; url?: string; busy?: boolean }
-// island.meetings / island.meetingLead live in Config.island (read with timers.ts meetingOf)
-// --- end timers/focus/calendar ---

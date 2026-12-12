@@ -125,7 +125,7 @@ class CalendarTest {
     @Test
     fun calendarIsNotAcceptedFromPhones() {
         assertNull(PhoneTrust.msgPerm(Msgs.CALENDAR_SYNC))
-        assertEquals(PhonePerm.MEDIA, PhoneTrust.msgPerm(Msgs.TIMER))
-        assertEquals(PhonePerm.MEDIA, PhoneTrust.msgPerm(Msgs.FOCUS))
+        // Timers and focus are gone: an older phone's are refused, like any type a phone can't send.
+        Msgs.RETIRED.forEach { assertNull(PhoneTrust.msgPerm(it)) }
     }
 }

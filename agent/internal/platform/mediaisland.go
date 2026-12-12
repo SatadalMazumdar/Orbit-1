@@ -571,7 +571,7 @@ func currentIslandCards(now time.Time) []IslandCard {
 // IslandMini is the timer pill: while a timer runs (or is paused) or focus is on, the tucked-away island stays a
 // small pill with an icon and the time left, on top of everything, until the timer or focus ends (island.timerPill).
 type IslandMini struct {
-	Icon   string    // a dashboard icon name: "timer", "focus", "pause"
+	Icon   string    // a dashboard icon name: "mic", "record", "pause"
 	Title  string    // what it counts down ("Tea", "Focus 2/4"): the window's title
 	Ends   time.Time // counts down to this (zero = no countdown: Text shows)
 	Text   string    // without a countdown, or once Ends passed: "12:00" (paused), "Focus"
@@ -730,8 +730,6 @@ func cardIcon(c IslandCard) string {
 		return "bell"
 	case "job":
 		return "check"
-	case "delivery":
-		return "package"
 	}
 	return "info"
 }
@@ -1288,8 +1286,8 @@ var islandHover atomic.Bool
 // IslandPointerOn reports whether the mouse is on the island now (a card that should go waits while it's read).
 func IslandPointerOn() bool { return islandHover.Load() }
 
-// cardSig is what counts as a new card: another card first, or the first one changing its kind or title (a
-// Pomodoro going from focus to a break, a timer that is done) — not its countdown or buttons.
+// cardSig is what counts as a new card: another card first, or the first one changing its kind or title (a meeting
+// turning into "now") — not its countdown or buttons.
 func cardSig(cards []IslandCard) string {
 	if len(cards) == 0 {
 		return ""

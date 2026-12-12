@@ -230,10 +230,7 @@ func (s *Server) wakeAdd(e model.CalendarEvent, now time.Time) *AgentMsg {
 		Expires: e.Start.Add(10 * time.Minute)}
 	s.amsg.mu.Lock()
 	a := s.agentLocked()
-	a.list = append(a.list, m)
-	if len(a.list) > agentMaxKept {
-		a.list = slices.Clone(a.list[len(a.list)-agentMaxKept:])
-	}
+	a.list = agentTrim(append(a.list, m))
 	s.agentSaveLocked()
 	s.amsg.mu.Unlock()
 	return m

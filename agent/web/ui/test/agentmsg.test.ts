@@ -147,6 +147,8 @@ describe('agent messages: calls', () => {
     expect(callLine(q('a', { call: 'call', urgent: true }), now)).toMatchObject({ title: 'Calling your phones', priority: false });
     expect(callLine(q('a', { call: 'priority', urgent: true }), now)).toMatchObject({ title: 'Priority call', priority: true });
     expect(callLine(q('a', { call: 'priority', urgent: true }), now)!.text).toContain('Do Not Disturb');
+    expect(callLine(q('a', { call: 'priority', urgent: true }), now)!.text).toContain('for 30 seconds'); // the phones ring 30 s, not until answered
+    expect(callLine(q('a', { call: 'call', urgent: true }), now)!.text).toBe('They ring for 30 seconds.');
     expect(callLine(q('a', { urgent: true }), now)!.title).toBe('Your phones are ringing');
     expect(callLine(msg({ id: 'x', urgent: true }), now)!.text).toBe('They stop when you dismiss this.');
     expect(callLine(msg({ id: 'x', urgent: true, read: true }), now)).toBeNull();
@@ -232,5 +234,10 @@ describe('the AI agent connection (docs/PROTOCOL.md 40)', () => {
     expect(normSettings({ questions: 'orbit' }).questions).toBe('orbit');
     expect(normSettings({ questions: 'forge' }).questions).toBe('auto');
     expect(normSettings({}).questions).toBe('auto');
+  });
+  it('reading phone notifications: off unless turned on', () => {
+    expect(normSettings({ readNotifications: true }).readNotifications).toBe(true);
+    expect(normSettings({ readNotifications: 'yes' }).readNotifications).toBe(false);
+    expect(normSettings({}).readNotifications).toBe(false);
   });
 });

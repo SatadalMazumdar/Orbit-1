@@ -2,7 +2,7 @@
 // Settings categories, deep links and search (lib/settings.ts).
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { CATS, GROUPS, catOf, labelled, lanPCCode, reflowText, searchSettings, settingsItems, trustedWith, withoutNetwork } from '../src/lib/settings';
+import { CATS, DEFAULT_CAT, GROUPS, catOf, groupLabel, hereOf, labelled, lanPCCode, placeOf, reflowText, searchSettings, sectionGone, settingsItems, trustedWith, withoutNetwork } from '../src/lib/settings';
 
 const win = settingsItems({ mac: false, Here: 'This PC', login: 'Start with Windows', hello: 'Windows Hello' });
 const mac = settingsItems({ mac: true, Here: 'This Mac', login: 'Open at Login', hello: 'Touch ID' });
@@ -17,13 +17,55 @@ describe('categories', () => {
   });
 });
 
+// The sidebar: Features, Devices, This PC (This Mac), More for a section that still has rows of its own, About.
+describe('the sidebar', () => {
+  const H = { mac: false, Here: 'This PC', login: 'Start with Windows', hello: 'Windows Hello', os: 'windows' };
+  const M = { mac: true, Here: 'This Mac', login: 'Open at Login', hello: 'Touch ID', os: 'darwin' };
+  const L = { mac: false, Here: 'This PC', login: 'Start at login', hello: '', os: 'linux' };
+  // what each group lists on a computer, in order (a section whose rows all moved to feature pages isn't listed)
+  const sidebar = (h: typeof H) => {
+    const items = settingsItems(h), here = hereOf(h);
+    return GROUPS.map((g) => [groupLabel(g.id, h), CATS.filter((c) => c.group === g.id && !sectionGone(c.id, items, here)).map((c) => c.label)])
+      .filter(([, cs]) => cs.length);
+  };
+  test('Windows: four groups and About, no More', () => {
+    expect(sidebar(H)).toEqual([
+      ['', ['Features']],
+      ['Devices', ['Add a phone or PC', 'Paired devices', 'Connections']],
+      ['This PC', ['General', 'Appearance', 'Privacy mode & pause', 'Lock Orbit', 'Permissions']],
+      ['', ['About']],
+    ]);
+  });
+  test('a Mac says This Mac', () => {
+    expect(sidebar(M)[2]).toEqual(['This Mac', ['General', 'Appearance', 'Privacy mode & pause', 'Lock Orbit', 'Permissions']]);
+    expect(sidebar(M).map(([g]) => g)).not.toContain('More');
+  });
+  test('Linux: the island’s section still has rows there, so More holds it', () => {
+    const more = sidebar(L).find(([g]) => g === 'More');
+    expect(more?.[1]).toContain('Island');
+  });
+  test('Settings opens on Features', () => {
+    expect(DEFAULT_CAT).toBe('features');
+  });
+  test('old deep links still open the right page', () => {
+    const items = settingsItems(H), here = hereOf(H);
+    expect(placeOf('modules', items, here)).toEqual({ page: 'features', anchor: '' });
+    expect(placeOf('island', items, here)).toEqual({ page: 'feature:island', anchor: '' });
+    expect(placeOf('i-hide', items, here)).toEqual({ page: 'feature:island', anchor: 'i-hide' });
+    expect(placeOf('features', items, here)).toEqual({ page: 'features', anchor: '' });
+    expect(placeOf('feature-notes', items, here)).toEqual({ page: 'features', anchor: 'feature-notes' });
+    expect(placeOf('perms', items, here)).toEqual({ page: 'perms', anchor: '' });
+    expect(placeOf('c-lan', items, here)).toEqual({ page: 'conn', anchor: 'c-lan' });
+  });
+});
+
 describe('deep links', () => {
   test('the links other screens use still open the right category', () => {
     // QuickSteps, Home, the palette, the island menu ("settings:island"), the launcher ("settings:pair")
     for (const [to, cat] of [['pair', 'pair'], ['paired', 'paired'], ['perms', 'perms'], ['modules', 'modules'], ['lock', 'lock'],
       ['labs', 'labs'], ['island', 'island'], ['dev', 'integrations'],
-      ['pc', 'general'], ['quick', 'general'], ['look', 'look'], ['sync', 'sync'], ['focus', 'focus'], ['clips', 'clips'],
-      ['shots', 'clips'], ['pcshots', 'clips'], ['conn', 'conn'], ['about', 'about'], ['notes', 'notes'], ['leave', 'leave'],
+      ['pc', 'general'], ['quick', 'general'], ['look', 'look'], ['sync', 'sync'], ['dnd', 'modules'], ['clips', 'clips'],
+      ['shots', 'clips'], ['pcshots', 'clips'], ['conn', 'conn'], ['about', 'about'], ['notes', 'notes'], ['dnd-apps', 'modules'],
       ['popups', 'modules'], ['popups-inorbit', 'modules'], ['popups-quiet', 'modules'], ['i-media', 'island'], ['i-meet', 'island'],
       ['labs-iospush', 'labs'], ['m-calls', 'modules']]) expect(catOf(to, win), to).toBe(cat);
   });

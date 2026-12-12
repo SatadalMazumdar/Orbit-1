@@ -317,14 +317,12 @@ func TestPackageLANPort(t *testing.T) {
 }
 
 // A config from 4.2–4.7 with "extensions" loads: the entry of Orbit's MCP server becomes AgentLink (agents stay
-// allowed), the other service extensions load as extensions again (a "process" one, which Orbit started, and the
-// permissions that are gone are dropped).
+// allowed); extensions are gone (5.1), so the other entries are ignored, whatever they hold.
 func TestExtensionsLoad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	hash := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	os.WriteFile(path, []byte(`{"id":"0123456789abcdef","name":"Desk","port":17800,"extensions":[
 		{"id":"dev.forge","kind":"service","enabled":true,"manifest":{"id":"dev.forge","name":"Forge","permissions":["notify","panel","island","notes"]},"permissions":["notify","panel"],"token":"`+hash[:63]+`f"},
-		{"id":"dev.proc","kind":"process","enabled":true,"manifest":{"id":"dev.proc","name":"Proc","permissions":[],"run":{"command":"x"}},"permissions":[],"token":"`+hash+`"},
 		{"id":"orbit-mcp","kind":"service","enabled":true,"manifest":{"id":"orbit-mcp","name":"AI agents (MCP)"},"permissions":["notify"],"token":"`+hash+`","addedAt":"2026-10-01T10:00:00Z"}]}`), 0o600)
 	s, _, err := Load(path)
 	if err != nil {
@@ -334,30 +332,68 @@ func TestExtensionsLoad(t *testing.T) {
 	if l == nil || l.Token != hash || l.AddedAt.IsZero() {
 		t.Fatalf("agent link: %+v", l)
 	}
-	xs := s.Get().Extensions
-	if len(xs) != 1 || xs[0].ID != "dev.forge" || !slices.Equal(xs[0].Permissions, []string{"notify"}) ||
-		!slices.Equal(xs[0].Manifest.Permissions, []string{"notify", "island"}) {
-		t.Fatalf("extensions: %+v", xs)
-	}
-	b, _ := os.ReadFile(path)
-	if !regexp.MustCompile(`dev\.forge`).Match(b) || regexp.MustCompile(`orbit-mcp|dev\.proc|"panel"|"run"`).Match(b) {
-		t.Fatalf("saved: %s", b)
-	}
-	if s2, _, _ := Load(path); s2.Get().AgentLink == nil || s2.Get().AgentLink.Token != hash || len(s2.Get().Extensions) != 1 {
-		t.Fatal("agent link or extension lost on the next load")
+	if s2, _, _ := Load(path); s2.Get().AgentLink == nil || s2.Get().AgentLink.Token != hash {
+		t.Fatal("agent link lost on the next load")
 	}
 	// a disabled or unusable entry doesn't carry over
 	os.WriteFile(path, []byte(`{"id":"0123456789abcdef","name":"Desk","extensions":[{"id":"orbit-mcp","kind":"service","enabled":false,"token":"`+hash+`"}]}`), 0o600)
-	if s, _, _ := Load(path); s.Get().AgentLink != nil || len(s.Get().Extensions) != 0 {
-		t.Fatal("a disabled Orbit MCP entry became the agent link or an extension")
+	if s, _, _ := Load(path); s.Get().AgentLink != nil {
+		t.Fatal("a disabled Orbit MCP entry became the agent link")
 	}
-	os.WriteFile(path, []byte(`{"id":"0123456789abcdef","name":"Desk","extensions":"garbage"}`), 0o600)
-	if s, _, err := Load(path); err != nil || len(s.Get().Extensions) != 0 {
-		t.Fatalf("extensions of the wrong type: %v", err)
+	for _, x := range []string{`"garbage"`, `[{"id":7}]`} {
+		os.WriteFile(path, []byte(`{"id":"0123456789abcdef","name":"Desk","extensions":`+x+`}`), 0o600)
+		if s, _, err := Load(path); err != nil || s.Get().AgentLink != nil {
+			t.Fatalf("extensions %s: %v", x, err)
+		}
 	}
-	os.WriteFile(path, []byte(`{"id":"0123456789abcdef","name":"Desk","extensions":[{"id":7},{"id":"dev.ok","kind":"service","enabled":true,"manifest":{"id":"dev.ok","name":"OK","permissions":["island"]},"permissions":["island"],"token":"`+hash+`"}]}`), 0o600)
-	if s, _, err := Load(path); err != nil || len(s.Get().Extensions) != 1 {
-		t.Fatalf("an unreadable entry: %v", err)
+}
+
+// A config from before 5.1 still names Extensions, Focus and timers, Leaving and order tracking: it loads without
+// an error; featuresOff and Home's shortcuts lose the removed ids, focus's "Allowed during focus" becomes Do Not
+// Disturb's exceptions, and the rest is ignored and goes with the save.
+func TestRetiredFeaturesLoad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(path, []byte(`{"id":"0123456789abcdef","name":"Desk",
+		"featuresOff":["focus","calendar","leave","extensions"],
+		"homeShortcuts":[{"id":"leave","label":"Leaving"},{"id":"focus","label":"Focus"},{"id":"leave:30","label":"In 30"},{"id":"find","label":"Find"}],
+		"focus":{"allowApps":["com.Slack","bad pkg","sms"],"calls":"none","repeatCallers":false},
+		"leave":{"off":true,"keywords":["flight"],"lead":45,"checklist":["Keys"]},
+		"island":{"deliveries":false,"deliveryStyle":"steps","timerPill":false}}`), 0o600)
+	s, _, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := s.Get()
+	if !slices.Equal(c.FeaturesOff, []string{"calendar"}) {
+		t.Fatalf("featuresOff %v", c.FeaturesOff)
+	}
+	if len(c.HomeShortcuts) != 2 || c.HomeShortcuts[0].ID != "focus" || c.HomeShortcuts[1].ID != "find" {
+		t.Fatalf("home shortcuts %+v", c.HomeShortcuts)
+	}
+	if !slices.Equal(c.DND.AllowApps, []string{"com.Slack", "sms"}) || c.DND.CallPolicy() != CallsNone || c.DND.Repeat() {
+		t.Fatalf("dnd %+v", c.DND)
+	}
+	if c.Island.TimerPillOn() {
+		t.Fatal("island.timerPill lost")
+	}
+	b, _ := os.ReadFile(path)
+	var saved map[string]json.RawMessage
+	if json.Unmarshal(b, &saved) != nil || saved["focus"] != nil || saved["leave"] != nil || saved["dnd"] == nil ||
+		regexp.MustCompile(`"deliver`).Match(saved["island"]) {
+		t.Fatalf("saved: %s", b)
+	}
+	// the next load keeps it, and Do Not Disturb's own exceptions win over an old "focus" key
+	os.WriteFile(path, []byte(`{"id":"0123456789abcdef","name":"Desk","dnd":{"calls":"all"},"focus":{"calls":"none"}}`), 0o600)
+	if s, _, err := Load(path); err != nil || s.Get().DND.CallPolicy() != CallsAll {
+		t.Fatalf("dnd and focus: %v %+v", err, s.Get().DND)
+	}
+	// a focus block of the wrong shape is ignored
+	os.WriteFile(path, []byte(`{"id":"0123456789abcdef","name":"Desk","focus":"on"}`), 0o600)
+	if _, _, err := Load(path); err != nil {
+		t.Fatalf("a focus string: %v", err)
+	}
+	if c, err := Read(path); err != nil || c.DND.CallPolicy() != CallsAll {
+		t.Fatalf("read: %v %+v", err, c.DND)
 	}
 }
 
@@ -620,5 +656,21 @@ func TestVoiceClaudeModelAndMCP(t *testing.T) {
 	d.MCP[0] = "changed"
 	if v.Claude.MCP[0] != "github" {
 		t.Fatal("clone shares the list")
+	}
+}
+
+func TestKeepChecklists(t *testing.T) {
+	n := func(d int) *int { return &d }
+	for _, c := range []struct {
+		days *int
+		want int
+	}{{nil, 7}, {n(0), 0}, {n(1), 1}, {n(30), 30}, {n(5), 7}, {n(-1), 7}} {
+		if got := (Vault{ChecklistDays: c.days}).KeepChecklists(); got != c.want {
+			t.Errorf("%v: %d, want %d", c.days, got, c.want)
+		}
+	}
+	var c Config
+	if err := json.Unmarshal([]byte(`{"vault":{"checklistDays":0}}`), &c); err != nil || c.Vault.KeepChecklists() != 0 {
+		t.Errorf("until deleted from JSON: %v %d", err, c.Vault.KeepChecklists())
 	}
 }

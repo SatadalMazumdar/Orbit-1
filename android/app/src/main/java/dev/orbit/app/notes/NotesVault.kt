@@ -4,6 +4,8 @@ package dev.orbit.app.notes
 import android.content.Context
 import dev.orbit.app.data.OrbitRepository
 import dev.orbit.shared.ApiResult
+import dev.orbit.shared.Checklist
+import dev.orbit.shared.Checklists
 import dev.orbit.shared.OrbitApi
 import dev.orbit.shared.OrbitJson
 import dev.orbit.shared.Vault
@@ -28,12 +30,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -45,10 +51,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
 import java.io.InputStream
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -135,6 +143,7 @@ class NotesVault private constructor(private val app: Context) {
     // ---- loading and saving ----
 
     suspend fun load() {
+        watchChecklists()
         if (_state.value.loaded) return
         withContext(Dispatchers.IO) {
             lock.withLock {
@@ -237,6 +246,72 @@ class NotesVault private constructor(private val app: Context) {
         val all = allTexts()
         val s = _state.value
         return withContext(Dispatchers.Default) { s.links.backlinks(path, all).mapNotNull { s.notes[it] } }
+    }
+
+    // ---- checklists (docs/NOTES.md, Checklists; shared/Checklist.kt) ----
+
+    /** A checklist note of the copy, read. */
+    data class ChecklistNote(val note: VaultLocalNote, val list: Checklist)
+
+    /** The copy's checklists: [live] newest first; [gone] = the paths of expired ones (never shown; being removed). */
+    data class ChecklistState(val live: List<ChecklistNote> = emptyList(), val gone: Set<String> = emptySet())
+
+    private val _checklists = MutableStateFlow(ChecklistState())
+    /** Kept in step with the copy by itself (any change of its notes looks again). */
+    val checklists: StateFlow<ChecklistState> = _checklists
+
+    /** Per note: what it was when last looked at (the note, its file's size and time) and its checklist, if one. */
+    private val kinds = HashMap<String, Pair<Triple<VaultLocalNote, Long, Long>, Checklist?>>()
+    /** Expired checklists a removal was tried for, and when (a PC must be in reach: tried again later). */
+    private val removing = ConcurrentHashMap<String, Long>()
+
+    private val watching = AtomicBoolean(false)
+
+    /** Started by the first [load]: every change of the copy's notes looks at its checklists again. */
+    private fun watchChecklists() {
+        if (!watching.compareAndSet(false, true)) return
+        scope.launch {
+            _state.map { if (it.loaded) it.notes else null }.distinctUntilChanged().collectLatest { notes ->
+                if (notes == null) return@collectLatest
+                delay(150) // a sync stores notes one by one: look once it settles
+                checkChecklists()
+            }
+        }
+    }
+
+    /**
+     * Finds the checklists of the copy (only a note's start is read, and only notes that changed since the last look)
+     * and removes the expired ones through [delete] — to the vault's trash on a PC — so they go with no PC needed
+     * here to decide. Until a PC takes the removal, an expired checklist is still never shown ([ChecklistState.gone]).
+     */
+    suspend fun checkChecklists(now: Instant = Instant.now()) {
+        load()
+        val found = withContext(Dispatchers.IO) {
+            lock.withLock {
+                val notes = _state.value.notes
+                kinds.keys.retainAll(notes.keys)
+                notes.values.mapNotNull { n ->
+                    val f = noteFile(n.path)
+                    val seen = Triple(n, f.length(), f.lastModified())
+                    val list = kinds[n.path]?.takeIf { it.first == seen }?.second ?: run {
+                        val head = readHead(f, CHECKLIST_HEAD)
+                        val l = if (head != null && Checklists.isChecklist(head)) read(f)?.let(Checklists::parse) else null
+                        kinds[n.path] = seen to l
+                        l
+                    }
+                    list?.let { ChecklistNote(n, it) }
+                }
+            }
+        }
+        val (gone, live) = found.partition { it.list.expired(now) }
+        _checklists.value = ChecklistState(live.sortedByDescending { it.list.made?.toEpochMilli() ?: it.note.mtime }, gone.mapTo(HashSet()) { it.note.path })
+        val at = System.currentTimeMillis()
+        for (g in gone) {
+            val tried = removing[g.note.path]
+            if (tried != null && at - tried < REMOVE_RETRY_MS) continue
+            removing[g.note.path] = at
+            scope.launch { if (delete(g.note.entry()) == null) removing.remove(g.note.path) }
+        }
     }
 
     // ---- editing (always on the copy; a PC gets it when one is in reach) ----
@@ -767,6 +842,10 @@ class NotesVault private constructor(private val app: Context) {
         private const val RECENT = 40
         /** A note's start that [heads] reads: its properties fit (a meeting's summary is at most 1000 characters). */
         const val HEAD_MAX = 16 * 1024
+        /** An expired checklist whose removal failed (no PC in reach) is tried again after this long. */
+        private const val REMOVE_RETRY_MS = 10 * 60_000L
+        /** What is read of a note to tell whether it is a checklist: its front matter is short. */
+        private const val CHECKLIST_HEAD = 4 * 1024
 
         @Volatile private var instance: NotesVault? = null
 

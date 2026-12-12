@@ -10,6 +10,7 @@
   import { fade, fly } from 'svelte/transition';
   import Icon from '../components/Icon.svelte';
   import Ask from './Ask.svelte';
+  import ChecklistView from './ChecklistView.svelte';
   import DbEdit from './DbEdit.svelte';
   import DbView from './DbView.svelte';
   import FileView from './FileView.svelte';
@@ -19,12 +20,13 @@
   import NoteView from './NoteView.svelte';
   import Tree from './Tree.svelte';
   import { ApiError } from '../lib/api';
+  import { goesWhen, liveChecklists, progressText } from '../lib/checklist';
   import { buildTree, fileIcon, fmtSize, fmtWhen, highlight, joinPath, noteFile, parentOf, stem, syncStatus, vault, vaultLive, type DB, type Entry, type Hit, type VaultInfo } from '../lib/notes.svelte';
   import { fromDrop, fromFileList, hasFiles, importArchive, importBusy, importFiles, importer, isZip, topFolder, type ImportItem } from '../lib/vaultImport.svelte';
   import { host } from '../lib/session.svelte';
   import { closeSheet, reduced, toast, ui } from '../lib/ui.svelte';
 
-  type View = { kind: 'home' | 'note' | 'file' | 'folder' | 'db'; path: string; edit?: boolean };
+  type View = { kind: 'home' | 'note' | 'file' | 'folder' | 'db'; path: string; edit?: boolean; raw?: boolean }; // raw: a checklist as a plain note
   type ImportKind = 'files' | 'folder' | 'zip';
   const ms = (n: number) => (reduced() ? 0 : n);
   const mod = host.mac ? '⌘' : 'Ctrl';
@@ -40,6 +42,7 @@
   let asking = $state<{ title: string; text?: string; value: string; ok?: string; danger?: boolean; field?: boolean; done: (v: string | null) => void } | null>(null);
   const tree = $derived(buildTree(entries));
   const byPath = $derived(new Map(entries.map((e) => [e.path.toLowerCase(), e])));
+  const checklists = $derived(liveChecklists(entries, now)); // docs/NOTES.md 8: newest first, never an expired one
   const wide = $derived(ui.wide);
   const sync = $derived(syncStatus(info, now));
   // where "+" puts things: the folder being looked at
@@ -59,6 +62,10 @@
   let reloadT = 0;
   let seen = vaultLive.tick;
   $effect(() => { const t = vaultLive.tick; if (t !== seen) { seen = t; untrack(() => { clearTimeout(reloadT); reloadT = window.setTimeout(() => { loadAll(); if (q.trim()) runSearch(); }, importBusy() ? 1500 : 250); }); } });
+
+  // a note asked for while the sheet is open (a checklist's notification, the palette)
+  let argSeen = ui.sheetArg;
+  $effect(() => { const a = ui.sheetArg; if (a !== argSeen) { argSeen = a; untrack(() => { if (a) loadAll().then(() => go(a)); else show({ kind: 'home', path: '' }); }); } });
 
   onMount(() => {
     loadAll().then(() => { if (ui.sheetArg) go(ui.sheetArg); });
@@ -266,6 +273,14 @@
             <button type="button" class="nav press" class:on={view.kind === 'folder' && view.path === 'Inbox'} data-drop="Inbox" class:drop={dropAt === 'Inbox'} onclick={() => show({ kind: 'folder', path: 'Inbox' })}><Icon name="inbox" size={15} /><span class="grow">Inbox</span></button>
             <button type="button" class="nav press" class:on={view.kind === 'folder' && view.path === 'Files'} data-drop="Files" class:drop={dropAt === 'Files'} onclick={() => show({ kind: 'folder', path: 'Files' })}><Icon name="folder" size={15} /><span class="grow">Shared files</span></button>
 
+            {#if checklists.length}
+              <div class="sec"><h3 class="label">Checklists</h3></div>
+              {#each checklists as c (c.path)}
+                <button type="button" class="nav press" class:on={view.kind === 'note' && view.path === c.path} onclick={() => go(c.path)} title={goesWhen(c.checklist, now)}>
+                  <Icon name="list_checks" size={15} /><span class="grow">{c.title || stem(c.path.split('/').pop() || '')}</span><small>{c.checklist.done} of {c.checklist.steps}</small></button>
+              {/each}
+            {/if}
+
             <div class="sec"><h3 class="label">Databases</h3><button type="button" class="ib sm press" onclick={() => (newDb = true)} aria-label="New database" title="New database"><Icon name="plus" size={14} /></button></div>
             {#if !loaded}<span class="nsk row"></span>
             {:else}
@@ -297,7 +312,13 @@
       <div class="inner {view.kind}">
         {#if err}<p class="err banner" role="alert"><Icon name="alert" size={15} />{err}<button type="button" class="btn sm press" onclick={loadAll}>Try again</button></p>{/if}
         {#if view.kind === 'note'}
-          {#key view.path}<NoteView path={view.path} edit={!!view.edit} onopen={(p, ed) => go(p, ed)} ontag={tag} ongone={gone} {ask} />{/key}
+          {#key `${view.path}|${!!view.raw}`}
+            {#if byPath.get(view.path.toLowerCase())?.checklist && !view.raw}
+              <ChecklistView path={view.path} onopen={(p, ed) => go(p, ed)} onraw={() => show({ kind: 'note', path: view.path, edit: true, raw: true })} ongone={gone} {ask} />
+            {:else}
+              <NoteView path={view.path} edit={!!view.edit} onopen={(p, ed) => go(p, ed)} ontag={tag} ongone={gone} {ask} />
+            {/if}
+          {/key}
         {:else if view.kind === 'file'}
           {@const e = byPath.get(view.path.toLowerCase())}
           {#if e}<FileView entry={e} onopen={(p) => go(p)} ongone={gone} {ask} />
@@ -327,6 +348,19 @@
                 <button type="button" class="btn sm press" onclick={() => pick('zip', '')}><Icon name="archive" size={14} />Import .zip (Notion / Obsidian export)…</button>
               </div>
             </div>
+
+            {#if checklists.length}
+              <h3 class="label">Checklists</h3>
+              <ul class="rec">
+                {#each checklists.slice(0, 6) as c (c.path)}
+                  <li><button type="button" class="rc cli press" onclick={() => go(c.path)}>
+                    <span class="rt"><Icon name="list_checks" size={15} />{c.title || stem(c.path.split('/').pop() || '')}</span>
+                    <span class="pb" aria-hidden="true"><i style:width="{c.checklist.steps ? Math.round((c.checklist.done / c.checklist.steps) * 100) : 0}%"></i></span>
+                    <small>{progressText(c.checklist)} · {goesWhen(c.checklist, now)}</small>
+                  </button></li>
+                {/each}
+              </ul>
+            {/if}
 
             <h3 class="label">Recent</h3>
             {#if !loaded}
@@ -456,6 +490,10 @@
   .rc { display: grid; gap: 3px; width: 100%; padding: 11px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); text-align: left; color: var(--text); }
   .rc:hover { background: var(--raised); }
   .rt { font-weight: 550; }
+  .cli .rt { display: flex; align-items: center; gap: 8px; }
+  .cli .rt :global(svg) { color: var(--live); flex: none; }
+  .pb { display: block; height: 4px; margin: 4px 0 2px; border-radius: 999px; background: var(--raised); overflow: hidden; }
+  .pb i { display: block; height: 100%; border-radius: inherit; background: var(--live); }
   .stat { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin-top: 4px; }
   .root { flex: 1 1 100%; overflow-wrap: anywhere; font-size: 11.5px; color: var(--faint); }
   .dropbar { position: absolute; z-index: 55; left: 50%; bottom: 24px; translate: -50% 0; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-size: 13.5px; box-shadow: 0 16px 40px -14px #000c; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

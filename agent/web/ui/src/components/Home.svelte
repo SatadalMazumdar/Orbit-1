@@ -9,9 +9,7 @@
   import Header from './Header.svelte';
   import Icon from './Icon.svelte';
   import Shortcuts from './Shortcuts.svelte';
-  import LeaveCard from './LeaveCard.svelte'; // leave prep
   import Transfers from './Transfers.svelte'; // PROTOCOL 43
-  import TimeBar from './TimeBar.svelte'; // --- timers/focus (PROTOCOL 25) ---
   import { homeList, isAcc, kindIcon, metaLine, nameOf } from '../lib/devices';
   import { masonry } from '../lib/layout';
   import { host } from '../lib/session.svelte';
@@ -63,8 +61,6 @@
 {/if}
 
 <!-- each card goes with its feature (Settings → Features, lib/features.ts FEATURE_UI) -->
-{#if featureOn('focus')}<TimeBar />{/if}<!-- timers/focus (PROTOCOL 25) -->
-{#if featureOn('leave')}<LeaveCard />{/if}<!-- leave prep -->
 {#if featureOn('files')}<Transfers />{/if}<!-- file transfers, PROTOCOL 43 -->
 <Shortcuts />
 

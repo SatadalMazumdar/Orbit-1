@@ -4,13 +4,10 @@
 // running an item does; covered by test/palette.test.ts.
 import { humanDelay, matchScore, own, parseCommand, tokens } from './core';
 import { ALIAS, DELAYABLE, HOLD, KIND_LABEL, actIcon, actLabel, can, isAcc, isPC, isSelf, kindIcon, metaLine, nameOf, unpaired } from './devices';
-import { parseTimerCmd } from './timers';
-import { leaveCmd } from './leave';
 import type { Device, Scene } from './types';
-import type { ExtPalCmd } from './extensions';
 
 export interface PalItem {
-  k: 'Action' | 'Device' | 'Shortcut' | 'Settings' | 'Call' | 'Contact' | 'Clip' | 'Claude' | 'Extension'; // Clip: clipboard history (lib/clips.ts); Claude: Ask Claude (lib/intent.ts); Extension: docs/EXTENSIONS.md
+  k: 'Action' | 'Device' | 'Shortcut' | 'Settings' | 'Call' | 'Contact' | 'Clip' | 'Claude'; // Clip: clipboard history (lib/clips.ts); Claude: Ask Claude (lib/intent.ts)
   id: string; label: string; sub?: string; icon: string; text: string; hold?: boolean; boost?: number; score?: number;
   run: () => unknown; // a promise when it does something async (the launcher waits for it, Launcher.svelte)
 }
@@ -31,32 +28,13 @@ export interface PalCtx {
   openDevice: (d: Device) => unknown;
   runScene: (s: Scene) => unknown;
   dial: (phone: Device, number: string) => unknown;
-  time?: TimeCtx | null; // the agent has timers and focus (PROTOCOL 25), else absent
+  dnd?: { on: boolean; toggle: () => unknown } | null; // Do Not Disturb for an hour, or end that (lib/dnd.svelte.ts)
   latestShot?: (() => unknown) | null; // opens the newest screenshot received here (PROTOCOL 31.3)
-  leave?: LeaveCtx | null; // leave prep (agent leave.go), else absent
   phoneApps?: PhoneAppRow[]; // the recently opened apps of phones whose screen this PC shows (screen/phoneapps.svelte.ts)
-  ext?: { commands: ExtPalCmd[]; run: (c: ExtPalCmd) => unknown } | null; // extensions' commands (docs/EXTENSIONS.md 8)
 }
 
 // A phone's recently opened app (pref mirApps): "YouTube on Pixel", opened as Settings → Phone apps open says.
 export interface PhoneAppRow { dev: Device; pkg: string; label: string; sub: string; run: () => unknown }
-
-// Leave prep: "I'm leaving now", "leaving in 30", "cancel leaving".
-export interface LeaveCtx {
-  on: boolean; // a plan is on
-  start: (minutes: number) => unknown;
-  cancel: () => unknown;
-}
-
-// --- timers/focus (PROTOCOL 25) ---
-export interface TimeCtx {
-  focus: boolean; // a focus session is on
-  active: { id: string; title: string }[]; // running or paused timers
-  start: (minutes: number, label: string, pomodoro: boolean) => unknown;
-  focusToggle: () => unknown;
-  stop: (id: string) => unknown;
-}
-// --- end timers/focus ---
 
 // What the palette offers per device, in the device's usual order.
 const ORDER_PC = ['wake', 'lock', 'sleep', 'screen_off', 'shutdown', 'restart', 'logoff', 'hibernate', 'play_pause', 'next', 'previous',
@@ -108,25 +86,9 @@ export function palItems(q: string, c: PalCtx, remote = false, shots = remote): 
   for (const sc of c.scenes) {
     add({ k: 'Shortcut', id: `s|${sc.id}`, label: sc.name || 'Shortcut', sub: `${sc.steps?.length || 0} step${sc.steps?.length === 1 ? '' : 's'}`, icon: 'play', text: `shortcut scene run ${sc.name || ''}`, boost: 2, run: () => c.runScene(sc) });
   }
-  // --- timers/focus (PROTOCOL 25): "timer 25 tea", "pomodoro", "focus", "stop timer" ---
-  if (c.time) {
-    const t = c.time, tm = parseTimerCmd(text);
-    if (tm) add({ k: 'Action', id: `t|start|${tm.minutes}|${tm.label}`, label: `Start a ${tm.minutes} min timer${tm.label ? ` · ${tm.label}` : ''}`, icon: 'timer', text: `timer countdown ${text}`, boost: 9, run: () => t.start(tm.minutes, tm.label, false) });
-    add({ k: 'Action', id: 't|pomodoro', label: 'Start a focus timer', sub: '25 min focus, then a 5 min break · 4 rounds', icon: 'timer', text: 'focus timer pomodoro tomato', run: () => t.start(25, '', true) });
-    add({ k: 'Action', id: 't|focus', label: t.focus ? 'End focus' : 'Focus', sub: t.focus ? 'Ends the focus session on every device' : '25 min focus timer · Do Not Disturb on your devices', icon: 'moon', text: 'focus mode do not disturb dnd concentrate', run: t.focusToggle });
-    for (const a of t.active) add({ k: 'Action', id: `t|stop|${a.id}`, label: `Stop ${a.title}`, sub: 'Timer', icon: 'stop', text: `stop end cancel timer ${a.title}`, run: () => t.stop(a.id) });
-  }
-  // --- end timers/focus ---
-  if (c.leave) {
-    const L = c.leave, lc = leaveCmd(text, delaySec), words = 'leave leaving going out head out heading trip depart travel';
-    const label = (m: number) => (m ? `I’m leaving in ${humanDelay(m * 60)}` : 'I’m leaving now');
-    const sub = 'Checklist before you go: low batteries, your own items';
-    if (lc) add({ k: 'Action', id: `l|${lc.minutes}`, label: label(lc.minutes), sub, icon: 'map_pin', text: `${words} ${text}`, boost: 9, run: () => L.start(lc.minutes) });
-    else if (delaySec == null) {
-      add({ k: 'Action', id: 'l|0', label: label(0), sub, icon: 'map_pin', text: `${words} now`, run: () => L.start(0) });
-      add({ k: 'Action', id: 'l|30', label: label(30), sub, icon: 'map_pin', text: `${words} in 30 soon`, run: () => L.start(30) });
-    }
-    if (L.on) add({ k: 'Action', id: 'l|cancel', label: 'Cancel leaving', sub: 'Drops the leave checklist', icon: 'close', text: `cancel stop ${words}`, run: L.cancel });
+  if (c.dnd) {
+    const d = c.dnd;
+    add({ k: 'Action', id: 'x|dnd', label: d.on ? 'End Do Not Disturb' : 'Do Not Disturb for an hour', sub: d.on ? 'Phone notifications pop up again' : 'Phone notifications wait in Orbit', icon: 'moon', text: 'do not disturb dnd focus quiet mute silence pause resume notifications', run: d.toggle });
   }
   if (c.phone) {
     const m = /^(?:call|dial|ring up)\s+(\+?\d[\d\s\-().]{2,})$/i.exec(text);
@@ -143,11 +105,6 @@ export function palItems(q: string, c: PalCtx, remote = false, shots = remote): 
   }
   if (toks.length) for (const p of c.phoneApps || []) { // only for a typed name: the rows stay out of the empty list
     add({ k: 'Action', id: `p|${p.dev.id}|${p.pkg}`, label: `${p.label} on ${nameOf(p.dev)}`, sub: p.sub, icon: 'app_window', text: `${p.label} app open phone ${nameOf(p.dev)}`, run: p.run });
-  }
-  // extensions' commands: the title, with the extension's name under it; found by title, name, hint and keywords
-  for (const x of c.ext?.commands || []) {
-    add({ k: 'Extension', id: `e|${x.ext}|${x.id}`, label: x.title, sub: x.hint ? `${x.extName} · ${x.hint}` : x.extName, icon: x.icon || 'puzzle',
-      text: `${x.extName} ${x.title} ${x.hint} ${x.keywords.join(' ')}`, run: () => c.ext!.run(x) });
   }
   if (c.latestShot) add({ k: 'Action', id: 'x|latest-shot', label: 'Open the latest screenshot', sub: 'From a phone, or grabbed from a PC', icon: 'image', text: 'latest last newest screenshot screen shot phone picture image open', run: c.latestShot });
   for (const s of c.settings) add({ k: 'Settings', id: `x|${s.label}`, label: s.label, icon: s.icon, text: `${s.label} ${s.words}`, run: s.run });

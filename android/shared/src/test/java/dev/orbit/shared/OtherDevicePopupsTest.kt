@@ -29,9 +29,9 @@ class OtherDevicePopupsTest {
     }
 
     @Test fun orbitsOwnAlertsAlwaysPopUp() {
-        // an agent's question, leave prep, an older PC's alert: no kind
+        // an agent's question, an older PC's alert: no kind
         assertTrue(OtherDevicePopups.alertPopsUp(true, emptySet(), AlertBody("Claude: asks: Deploy?")))
-        assertTrue(OtherDevicePopups.alertPopsUp(true, emptySet(), AlertBody("Leave now", kind = "other")))
+        assertTrue(OtherDevicePopups.alertPopsUp(true, emptySet(), AlertBody("Battery low", kind = "other")))
     }
 
     @Test fun allowedAppsPopUp() {

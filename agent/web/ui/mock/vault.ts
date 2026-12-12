@@ -3,6 +3,7 @@
 // and a shared file. Front matter handling is just enough for the demo (scalars and inline lists). Never built.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { crc32, deflateSync, inflateRawSync } from 'node:zlib';
+import { liveChecklists, parseChecklist } from '../src/lib/checklist.ts';
 
 type Item = { content?: string; bytes?: Buffer; mtime: number };
 const now = Date.now();
@@ -68,6 +69,12 @@ function seed(): Map<string, Item> {
   m.set(`${mt}/audio-me.wav`, { bytes: wav(6, 330), mtime: now - 35 * 60000 });
   m.set(`${mt}/audio-them.wav`, { bytes: wav(6, 247), mtime: now - 35 * 60000 });
   m.set(`${mt}/shots/0001.jpg`, { bytes: PNG, mtime: now - 35 * 60000 });
+  // checklists from AI agents (docs/NOTES.md 8): one half done, one all done
+  const iso = (ago: number) => new Date(now - ago * 60000).toISOString().replace(/\.\d+Z$/, 'Z');
+  put('Checklists/Set up the new laptop.md', `---\ntype: checklist\nmade: ${iso(120)}\nby: Claude Code\nkeep: 7\n---\nDo these in order. The backup must finish before you sign out of the old one.\n\n` +
+    `- [x] Back up the old laptop\n  Settings → Backup → Back up now. About 20 minutes.\n- [x] Sign in to the new laptop with your account\n- [x] Install Orbit and pair it with your phone\n` +
+    `- [ ] Copy the Documents folder\n  Use the USB drive, not the cloud: it is faster.\n- [ ] Install the printer driver\n- [ ] Turn on disk encryption\n- [ ] Sign out of the old laptop\n`, 110);
+  put('Checklists/Ship 5.1.md', `---\ntype: checklist\nmade: ${iso(26 * 60)}\nby: Codex\nkeep: 3\n---\n- [x] Merge the release branch\n- [x] Build the installers\n- [x] Upload them\n  Windows, macOS and Linux.\n- [x] Post the release notes\n`, 60);
   return m;
 }
 
@@ -126,7 +133,7 @@ const linksOf = (c: string) => [...new Set([...fm(c).body.matchAll(/!?\[\[([^\]|
 
 export function vaultMock(publish: (type: string, data?: unknown) => void) {
   const v = seed();
-  let sync = true, dir = '';
+  let sync = true, dir = '', checklistDays = 7;
   const hash = (p: string) => `${p.length}-${v.get(p)?.mtime}`;
   const changed = () => publish('vault', {});
   const find = (p: string) => [...v.keys()].find((k) => k.toLowerCase() === p.toLowerCase());
@@ -140,7 +147,8 @@ export function vaultMock(publish: (type: string, data?: unknown) => void) {
     return { path: p, title: titleOf(p, c), content: c, props: f.props, propOrder: f.order, tags: tagsOf(c), links: [...new Map([...linksOf(c).map((t) => ({ target: t, path: resolve(t) || undefined })), ...rel].map((l) => [l.target, l])).values()],
       backlinks, hash: hash(p), size: c.length, mtime: it.mtime };
   };
-  const entry = (p: string) => { const it = v.get(p)!; return it.content !== undefined && p.endsWith('.md') ? { path: p, kind: 'note', size: it.content.length, mtime: it.mtime, title: titleOf(p, it.content), tags: tagsOf(it.content) } : { path: p, kind: 'file', size: it.bytes?.length ?? it.content?.length ?? 0, mtime: it.mtime }; };
+  const checklist = (c: string) => parseChecklist(c, fm(c).props)?.info;
+  const entry = (p: string) => { const it = v.get(p)!; return it.content !== undefined && p.endsWith('.md') ? { path: p, kind: 'note', size: it.content.length, mtime: it.mtime, title: titleOf(p, it.content), tags: tagsOf(it.content), checklist: checklist(it.content) } : { path: p, kind: 'file', size: it.bytes?.length ?? it.content?.length ?? 0, mtime: it.mtime }; };
   const hit = (p: string, q = '') => { const e = entry(p) as any; const body = v.get(p)!.content && e.kind === 'note' ? fm(v.get(p)!.content!).body.replace(/```[\s\S]*?```/g, ' ').replace(/^#\s.*$/m, ' ').replace(/!?\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2').replace(/[#>*_`~=|]+|^\s*[-:]+\s*$/gm, ' ').replace(/\s+/g, ' ').trim() : ''; const i = q ? body.toLowerCase().indexOf(q.toLowerCase()) : 0; return { path: p, kind: e.kind, title: e.title || base(p), score: 1, snippet: body.slice(Math.max(0, i - 40), Math.max(0, i - 40) + 160), tags: e.tags, mtime: e.mtime }; };
   const dbs = () => [...v.keys()].filter((k) => base(k) === '_database.json').map((k) => {
     const s = JSON.parse(v.get(k)!.content!), d = parent(k);
@@ -166,6 +174,7 @@ export function vaultMock(publish: (type: string, data?: unknown) => void) {
       return json(res, 200, { root: dir || 'C:\\Users\\you\\Documents\\Orbit Vault', id: 'mockvault', notes, files: v.size - notes, folders: folders().size, bytes: 12345,
         sync: { on: sync, peers: sync ? [{ id: 'pc2', name: 'Laptop', lastSync: new Date(Date.now() - 40000).toISOString() }, { id: 'pc3', name: 'Studio Mac', lastSync: new Date(Date.now() - 200000).toISOString() }] : [] } }), true;
     }
+    if (r === '/checklists') return json(res, 200, { checklists: liveChecklists([...v.keys()].filter((k) => k.endsWith('.md')).map(entry) as { checklist?: ReturnType<typeof checklist> }[]) }), true;
     if (r === '/tree') return json(res, 200, { entries: [...[...folders()].map((f) => ({ path: f, kind: 'folder' })), ...[...v.keys()].map(entry)] }), true;
     if (r === '/note' && m === 'GET') { const k = find(path); return k ? json(res, 200, note(k)) : json(res, 404, { error: 'not found' }), true; }
     if (r === '/note' && m === 'PUT') {
@@ -247,8 +256,8 @@ export function vaultMock(publish: (type: string, data?: unknown) => void) {
       return json(res, 200, { db: dbs().find((d) => d.path === b.path), rows: rs.sort((a, x) => x.mtime - a.mtime) }), true;
     }
     if (r === '/rows') { let p2 = `${b.db}/${String(b.title).replace(/[\\/:*?"<>|]/g, ' ')}.md`; for (let i = 2; find(p2); i++) p2 = `${b.db}/${b.title} ${i}.md`; write(p2, render(b.props || {}, [], b.body || '')); return json(res, 200, note(p2)), true; }
-    if (r === '/settings' && m === 'GET') return json(res, 200, { dir, defaultDir: 'C:\\Users\\you\\Documents\\Orbit Vault', sync }), true;
-    if (r === '/settings' && m === 'PUT') { if (typeof b.dir === 'string') dir = b.dir; if (typeof b.sync === 'boolean') sync = b.sync; return json(res, 200, { dir, defaultDir: 'C:\\Users\\you\\Documents\\Orbit Vault', sync }), true; }
+    if (r === '/settings' && m === 'GET') return json(res, 200, { dir, defaultDir: 'C:\\Users\\you\\Documents\\Orbit Vault', sync, checklistDays }), true;
+    if (r === '/settings' && m === 'PUT') { if (typeof b.dir === 'string') dir = b.dir; if (typeof b.sync === 'boolean') sync = b.sync; if (typeof b.checklistDays === 'number') checklistDays = b.checklistDays; return json(res, 200, { dir, defaultDir: 'C:\\Users\\you\\Documents\\Orbit Vault', sync, checklistDays }), true; }
     if (r === '/sync') return json(res, 200, { ok: true }), true;
     return json(res, 404, { error: 'not found' }), true;
   }, { store: v, changed });

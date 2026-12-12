@@ -17,7 +17,6 @@
   import Onboarding from './components/Onboarding.svelte';
   import Palette from './components/Palette.svelte';
   import ClipHistory from './components/ClipHistory.svelte'; // PROTOCOL 27
-  import Drill from './components/Drill.svelte'; // the practice drill (lib/drill.ts)
   import Player from './components/Player.svelte';
   import Settings from './components/Settings.svelte';
   import ShortcutsEditor from './components/ShortcutsEditor.svelte';
@@ -289,7 +288,6 @@
   {#if ui.notifs && mods().notifications}<Notifications />{/if}
   {#if agents.inbox}<AgentInbox />{/if}
   {#if ui.palette}<Palette />{/if}
-  {#if ui.drill}<Drill />{/if}<!-- the practice drill: a card over Home, the palette and sheets -->
   {#if agents.queue.length && !session.popout}<AgentPage />{/if}<!-- full-page agent messages, over everything -->
 {/if}
 {#if !lnch}

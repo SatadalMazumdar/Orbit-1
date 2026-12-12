@@ -390,13 +390,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _haptic.tryEmit(if (r.ok) HapticKind.Confirm else HapticKind.Reject)
     }
 
-    /** The Focus chip: starts (or ends) a focus session on every device through a PC (PROTOCOL 25.3). */
-    fun toggleFocus(on: Boolean) = launchBusy(FOCUS_KEY) {
-        val r = repo.setFocus(on)
-        feedback(FOCUS_KEY, r.ok, r.message, alsoToast = true)
-        _haptic.tryEmit(if (r.ok) HapticKind.Confirm else HapticKind.Reject)
-    }
-
     /** "Send clipboard" with Orbit focused (Android only lets the focused app read it). */
     fun sendClipboard(clip: ClipData?, alsoToast: Boolean = true) = launchBusy(quickKey(QuickAction.SendClipboard)) {
         val r = ClipSync.sendManual(getApplication(), clip)
@@ -789,7 +782,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         fun actionKey(d: Device, action: String) = "${d.id}/$action"
         fun sceneKey(id: String) = "scene/$id"
-        const val FOCUS_KEY = "focus"
         fun quickKey(q: QuickAction) = "quick/${q.id}"
         fun mediaKey(d: Device) = "${d.id}/media"
         private const val MAX_UNDOS = 4

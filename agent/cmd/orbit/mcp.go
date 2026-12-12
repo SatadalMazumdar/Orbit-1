@@ -37,7 +37,7 @@ import (
 )
 
 const (
-	mcpName   = "Orbit MCP" // what Orbit calls this connection (Settings → Notes → For AI agents)
+	mcpName   = "Orbit MCP" // what Orbit calls this connection (Settings → AI agents)
 	mcpCard   = "mcp"
 	mcpLatest = "2025-06-18"
 )
@@ -45,13 +45,16 @@ const (
 // mcpInstructions is the server's "instructions"; forge: questions go through Forge (mcp_forge.go).
 func mcpInstructions(forge bool) string {
 	ask := "ask a question when you're blocked on the user's decision (they answer from any device), "
-	call := "call_me rings their phones (a priority call, through Silent and Do Not Disturb) with a question (new, or one " +
-		"they didn't answer) — only when it's important and can't wait for a message; Orbit enforces the rules."
+	call := "call_me rings their phones with a question (new, or one they didn't answer) — only when you're blocked and " +
+		"it can't wait for a message; it is a priority call (through Silent and Do Not Disturb) unless you set priority " +
+		"false, so keep that for when waiting costs something real. Orbit enforces the limits: when a call doesn't ring, " +
+		"the question still reaches the user; wait for the answer with get_answer."
 	if forge {
 		ask = "Questions, decisions and approvals go through Forge's `ask` tool (Forge is installed on this computer), " +
 			"not Orbit. "
-		call = "call_me rings their phones (a priority call, through Silent and Do Not Disturb): use it only when Forge's " +
-			"ask says you may escalate, or for an emergency; Orbit enforces the rules."
+		call = "call_me rings their phones (a priority call, through Silent and Do Not Disturb, unless you set priority " +
+			"false): use it only when Forge's ask says you may escalate, or for an emergency. Orbit enforces the limits: " +
+			"when a call doesn't ring, wait for the answer with get_answer."
 	}
 	return "Orbit shows notifications on the user's phones and computers. Call notify with one short " +
 		"sentence when a long-running task finishes or fails, or when you need the user and they may have stepped away. " +
@@ -59,7 +62,8 @@ func mcpInstructions(forge bool) string {
 		"screen for a few seconds. Orbit Notes is the user's own knowledge base (Markdown notes, files and databases, " +
 		"synced across their PCs, Obsidian compatible): use notes_search / notes_read to look things up, notes_write " +
 		"to save what the user asks you to remember (quick captures go in Inbox/), db_* for structured lists (tasks, " +
-		"reading list…), files_put / files_get to share files with all their devices. " + ask +
+		"reading list…), files_put / files_get to share files with all their devices, checklist for steps they follow and tick off " +
+		"themselves. " + ask +
 		"report when you finish a substantial task, alert for something they must see now. " + call
 }
 
@@ -463,6 +467,7 @@ type quietAnswer struct {
 	Quiet bool      `json:"quiet"`
 	Until time.Time `json:"until"`
 	Off   bool      `json:"off"` // Orbit is off on that PC until the user turns it on (PROTOCOL 48.2)
+	DND   bool      `json:"dnd"` // not quiet, but Do Not Disturb kept it from popping up on that PC (notify)
 }
 
 // why is the reason in a few words: "Quiet hours until 07:00", or the agent is muted.
@@ -506,11 +511,18 @@ func (o *mcpOrbit) notify(ctx context.Context, agent, title, msg, devices string
 		return "", false, refusal(st, b)
 	case json.Unmarshal(b, &q) == nil && q.Quiet:
 		return q.line("kept in Orbit's notifications"), true, nil
+	case q.DND && devices == "all":
+		return dndHere + ": kept quietly in Orbit's Notifications on this computer, and sent to the user's other devices.", false, nil
+	case q.DND:
+		return "Kept in Orbit's Notifications: Do Not Disturb is on.", false, nil
 	case devices == "all":
 		return "Sent to all your devices.", false, nil
 	}
 	return "Shown on this computer.", false, nil
 }
+
+// dndHere starts an answer when Do Not Disturb kept a notification from popping up on the user's PC.
+const dndHere = "Do Not Disturb is on"
 
 // island shows a card; agent and quiet as in notify (a quiet card is not kept anywhere).
 func (o *mcpOrbit) island(ctx context.Context, agent, title, msg string, secs int) (text string, quiet bool, err error) {
@@ -583,7 +595,7 @@ func (o *mcpOrbit) ensureToken(ctx context.Context, tool string) (string, error)
 	select {
 	case <-f.done:
 	case <-t.C:
-		err = fmt.Errorf("Orbit asked to connect — the user has to allow 'Orbit MCP' in Orbit (island card, or Settings → Notes → For AI agents), then call %s again.", tool)
+		err = fmt.Errorf("Orbit asked to connect — the user has to allow 'Orbit MCP' in Orbit (island card, or Settings → AI agents), then call %s again.", tool)
 	case <-ctx.Done():
 		err = ctx.Err()
 	}

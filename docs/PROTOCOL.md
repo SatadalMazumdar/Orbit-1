@@ -309,7 +309,7 @@ Envelope `Msg`:
 | `ring_stop` | `{target?}` | anyone | stop ringing |
 | `clipboard` | `{text, sensitive?}` (≤ 1 MB) | anyone | set the system clipboard; quiet toast/notification "Clipboard from fromName". `sensitive: true` = a one-time code or other secret (agents set it for a lone 4–8 digit code or a code from the notification feed): the receiver marks the clip private, keeps it out of clipboard history and sync, shows no preview (agents also clear it after 60 s) |
 | `share` | `{kind:"url"\|"text"\|"file", url?, text?, name?, size?, fileId?, via?}` | anyone | url: agent opens default browser + toast; phone: notification, tap opens. text: like clipboard. file: download `GET /api/files/{fileId}` from agent `via` (agent id; look its host up in the device list), save to `Downloads\Orbit\` (Windows: `%USERPROFILE%\Downloads\Orbit`; Android: MediaStore Downloads/Orbit), toast/notification that opens it |
-| `alert` | `{title, text, deviceId?, kind?, app?}` (`kind` "app": In Orbit only applies, 33) | phone/agent | toast / notification (used for left-behind, low battery, AI agents' notifications sent to all devices — 40) |
+| `alert` | `{title, text, deviceId?, kind?, app?, note?}` (`kind` "app": In Orbit only applies, 33; `note`: a vault note it opens, below) | phone/agent | toast / notification (used for left-behind, low battery, AI agents' notifications sent to all devices — 40) |
 | `sync_settings` | `{media, dnd, at}` | any device whose user changed a sync switch (`to:"*"`) | store the switches if `at` is newer (docs/SYNC.md 3) |
 | `media_sync` | `{device, app?, title?, at}` | a device where the user started playing, `sync.media` on (`to:"*"`) | pause own media if playing and started before `at` |
 | `dnd_sync` | `{on, device, at}` | a device where the user switched DND, `sync.dnd` on (`to:"*"`) | follow (switch DND, or — Windows — keep Orbit's toasts quiet) |
@@ -773,7 +773,7 @@ Every route checks its permission; local session bypasses.
   before any step runs.
 - A message one phone sends to `"*"` reaches another phone's inbox only if that phone holds the message's
   permission here (`telephony` for `sms`/`call`, `notify` for notifications and alerts…). A PC's own broadcasts
-  (agent alerts, timers, focus, sync) and a message addressed to the phone are not filtered.
+  (agent alerts, sync) and a message addressed to the phone are not filtered.
 
 ### 19.6 Feature hardening
 - **Screen**: `POST /api/screen/session {"monitor","control"}` → consent per perm → `{"session"}`; stream and input
@@ -1476,9 +1476,9 @@ Microsoft Store or Google Play. Agents no longer serve or fetch `/api/update`, a
 ### 23.4 Quick launcher
 
 A Spotlight / PowerToys Run style search box over whatever app is in front: the dashboard's command palette (Ctrl+K:
-`lock laptop`, `shutdown desk in 30`, `call mom`, `timer 25 tea`, shortcuts, clips …) in a window of its own.
+`lock laptop`, `shutdown desk in 30`, `call mom`, `do not disturb`, shortcuts, clips …) in a window of its own.
 Windows and macOS only (Linux has none; the Android app has nothing like it).
-Plain sentences ("set a timer for 25 minutes", "put the desk to sleep in half an hour") work too: 49.11.
+Plain sentences ("put the desk to sleep in half an hour", "pause notifications") work too: 49.11.
 
 - **Hotkey presets** (`platform.LauncherKeys`, in fallback order; the first is the default):
   Windows `alt+space` Alt+Space, `ctrl+alt+space` Ctrl+Alt+Space, `win+shift+k` Win+Shift+K, `ctrl+shift+space`
@@ -1881,10 +1881,10 @@ the display is released, closing its apps; the agent also runs the `pkill` above
     Without it the process may be frozen or ended a few seconds after the pointer hides; the next connection then gets
     no `orbit-pointer 1` until the PC sends `PointerWake` again.
 
-## 25. Calendar on the island, timers & focus timers, focus (v3.8)
+## 25. Calendar on the island, Do Not Disturb (v3.8; timers and focus removed in 5.1)
 
-Three small features that meet on the PC's island (docs/SYNC.md 2c: cards). Everything here is in memory only —
-nothing below is written to disk, except the two island settings in 25.1.
+The phones' calendars on the PC's island (docs/SYNC.md 2c: cards), and what still reaches a PC during Do Not
+Disturb. The calendar is in memory only, except the two island settings in 25.1.
 
 ### 25.1 Calendar (phone → PCs), meeting cards
 
@@ -1912,7 +1912,7 @@ and once when it is turned on. Turning it off sends one empty list (PCs forget t
 - Permission: a paired phone only (like `contacts_sync`), trust `notify`. Never put into other phones' inboxes.
 - PC: keeps each phone's latest list in memory (replaced by each message, dropped on unpair and 26 h after it
   arrived), merges the phones' lists (same title + start = one event), ignores events that ended.
-- Ordering (also for `timer` and `focus`): an `at` ahead of the receiver's clock is taken as now + 2 s; an old `at`
+- Ordering: an `at` ahead of the receiver's clock is taken as now + 2 s; an old `at`
   stays old (not raised to now − 5 min like other messages), so a late message never beats a newer change.
 
 **Meeting card (PC).** `island.meetings` (bool, default true) and `island.meetingLead` (minutes 1–15, default 5) in
@@ -1931,88 +1931,61 @@ notch instead, which open when the pointer rests on them. Go: `IslandPrefs.Meeti
 `GET /api/calendar` (local) → `{"events":[…merged, upcoming…],"next":{…}|null}`; the `calendar` event carries the
 same body when it changes; `hello.calendar` too.
 
-### 25.2 Timers and focus timers
+### 25.2 Timers and focus timers — removed in 5.1
 
-A timer is the same object on every device:
+Removed with focus sessions (25.3). A PC no longer has `/api/timers`, the `timers` event, `hello.timers` or timer
+cards. It still accepts a `timer` message from an older phone or PC (`200 {"ok":true}`) and drops it: nothing is
+stored, relayed or logged. The island's timer pill switch (`island.timerPill`) stays in the config and in
+`IslandPrefs.Mini`; no pill uses it now.
+
+### 25.3 Do Not Disturb and what still gets through (5.1; was Focus)
+
+Since 5.1 a PC has one quiet state, **Do Not Disturb** (Go: `server/dnd.go`). It is on while any of these is true:
+
+- the quiet hours of phone notifications run (`popups.quiet.hours`, `from`, `to`, PROTOCOL 33);
+- phone notifications are paused (`popups.quiet.until` in the future);
+- Do Not Disturb sync is on (`sync.dnd`, docs/SYNC.md 4) and this PC follows another device's Do Not Disturb, or its
+  own Do Not Disturb is on.
+
+While it is on, nothing pops up on this PC (toasts, the call island, AI agents' notifications) except:
+
+- a one-time code (PROTOCOL 27) and a phone's call notification;
+- what the exceptions let through (below).
+
+Everything else still lands in Orbit's Notifications, silently. AI agents keep their own quiet hours
+(`agents.quiet`, docs/NOTES.md 6) as before; a priority agent call still rings and an agent's question still shows.
+
+**Exceptions.** Config `dnd` in `GET/PUT /api/config` (PUT partial: absent members stay):
 
 ```json
-{"id":"a1b2c3d4e5f60718","label":"Tea","minutes":4,"pomodoro":false,"state":"running","phase":0,
- "ends":"2026-11-05T10:04:00Z","left":0,"by":"<device id>","at":"2026-11-05T10:00:00Z","focus":false}
+{"dnd":{"allowApps":["com.Slack","sms"],"calls":"starred","repeatCallers":true}}
 ```
 
-- `minutes` 1–600: the timer's length, or a focus timer's rounds (default 25). A focus timer is 8 phases: even
-  `phase` (0, 2, 4, 6) = focus (round `phase/2 + 1` of 4), 1, 3, 5 = a 5 min break, 7 = a 15 min long break; a
-  plain timer has phase 0 only.
-- `state`: `running` (`ends` = when the current phase ends), `paused` (`left` = ms left in the current phase,
-  `ends` omitted), `done` (`ends` = when the last phase ended). `label` ≤ 48 (empty = "Timer" / "Focus timer").
-- Rolling forward is the same everywhere, without messages: while `running` and now ≥ `ends`: the next phase
-  starts at the old `ends` (`ends` += its length), or after the last one `state` = `done`. Each device notices phase
-  ends itself (card + sound on PCs, a notification on phones).
-- `focus: true` = the timer of a focus session (25.3).
+- `allowApps`: ≤ 64 Android package names (`[A-Za-z0-9._]`, ≤ 128 each); `"sms"` = the phones' text messages. Their
+  notifications pop up as usual.
+- `calls`: `"all"` (default) | `"starred"` | `"none"`. An incoming call shows (call island, toast) when `calls` is
+  `all`, or `starred` and the caller is a starred contact (the phone's `call` message carries `"starred": true`, or
+  the number matches a starred contact from `contacts_sync`).
+- `repeatCallers` (default true): the same number ringing again within 3 min gets through too.
+- A held call stays off this PC until it ends.
+- 400 for an unknown `calls`, more than 64 apps or a bad package name.
 
-`timer`, to `*`, body = the timer (or `{"id","state":"stopped","at"}` = remove it). Newest `at` wins per `id`
-(an equal or older `at` is ignored). Permission `media` (the "control" level, like SYNC 3). PCs relay and queue it
-for phones like other messages. A device keeps at most 10 timers (oldest done ones go first) and forgets a `done`
-one 10 min after it ended.
+A config from before 5.1 with `focus` (`allowApps`, `calls`, `repeatCallers`: "Allowed during focus") and no `dnd`
+moves to `dnd` when the PC loads it; the `focus` key is then gone from the file.
 
-**PC API** (local dashboard session):
-- `GET /api/timers` → `{"timers":[…]}` (rolled forward to now, oldest first).
-- `POST /api/timers {"label"?,"minutes","pomodoro"?}` → `{"timer":…}`; 400 for minutes outside 1–600 (pomodoro:
-  0 = 25).
-- `POST /api/timers/{id} {"action":"pause"|"resume"|"add","minutes"?}` → `{"timer":…}` — `add` (default 5 min,
-  1–60) lengthens the current phase; on a done timer it starts again with that many minutes. 404 unknown.
-- `DELETE /api/timers/{id}` → `{"ok":true}`: stops it everywhere.
-- Event `timers` `{"timers":[…]}` on every change; `hello.timers`.
+`GET /api/dnd/apps` (local) → `{"apps":[{"pkg","app"}]}`: `sms` ("Text messages") and the apps whose mirrored
+notifications reached this PC, for picking the exceptions (Settings → Notifications → Do Not Disturb).
 
-**Island (PC).** A running or paused timer is a `timer` card `timer:<id>`: title = the label ("Focus 2/4 · Write
-report", "Break 2/4", "Long break" for a focus timer), `Ends` = the phase end (mm:ss countdown), text "Paused · 12:30
-left" when paused, buttons **Pause**/**Resume**, **+5 min**, **Stop**. When a phase ends, the card changes (and
-opens again) and the PC posts a notification with the system sound ("Time's up", "Break time", "Back to focus");
-when the timer is done, an `alert` card "Time's up" with **+5 min** and **Done** that stays for 2 min (Sticky: open
-for 20 s, then waiting in the bar).
+**Turning it on and off.** The quiet hours and the pause are Settings rows (PROTOCOL 33). The Home and island
+shortcut id `focus` (kept from Focus, so stored shortcut lists keep working) pauses phone notifications for an hour,
+or ends a pause that runs; the quiet hours stay as they are. Voice: `focus_on` ("do not disturb", "focus", "pause
+notifications") pauses for an hour, `focus_off` ("do not disturb off", "focus off", "resume notifications") ends
+the pause. Sentences (PROTOCOL 49.11): intent kinds `dnd_on` and `dnd_off` (`focus_on`, `focus_off`, `focus_timer`,
+`timer`, `timer_stop` and `leave` are gone).
 
-**Phone.** A running or paused timer is an ongoing notification with a countdown chronometer (`setWhen(ends)`,
-`setUsesChronometer`, `setChronometerCountDown`) and Pause / Resume, +5 min, Stop actions (they send `timer` with
-the change); a phase end posts a notification with sound.
-
-### 25.3 Focus
-
-One switch for every device: `POST /api/focus {"on":true,"minutes"?:25,"pomodoro"?:true}` (local session, or a paired
-device with permission `media` — the phone's Home "Focus" chip) starts a focus
-session — a timer with `focus: true` (a focus timer by default, else a plain timer of `minutes`) — and `{"on":false}`
-ends it. `GET /api/focus` → `{"focus":{"on":bool,"device":"<who started it>","since":RFC3339,"timer":"<id>"}}`;
-event `focus` with the same body; `hello.focus`. The Home shortcut and island shortcut id `focus` toggles it (starts
-a 25 min focus timer).
-
-`focus`, to `*`, body `{"on":bool,"device":"<id>","timer":"<id>","at":RFC3339,"calls":"starred",
-"repeatCallers":true,"allowApps":["com.Slack"]}` (the last three: the starting PC's "Allowed during focus", below);
-newest `at` wins; permission `media`. Every device (the starting PC included) applies it to itself and remembers what it changed, so ending it
-puts back exactly that and nothing else:
-
-| device | focus on | focus off |
-|---|---|---|
-| PC | pauses its own media if it plays; Do Not Disturb on where Orbit can switch it (`dndSettable`; Windows: docs/SYNC.md 4; not macOS) | plays the media it paused; DND off if it switched it on |
-| phone | Do Not Disturb on (priority only; with DND access, counted as applied-from-sync so `dnd_sync` doesn't echo it); ringer to vibrate (a silent phone stays silent); pauses its media if it plays | ringer and DND back to what they were; plays the media it paused |
-
-Focus ends when its timer is stopped or done (the device that started it sends `focus` off), from any device's
-switch, or by itself 4 h after it started if no "off" ever arrives.
-
-**Allowed during focus.** Config `focus` in `GET/PUT /api/config` (PUT partial): `allowApps` (≤ 64 Android package
-names, `[A-Za-z0-9._]`, ≤ 128 each; `"sms"` = the phones' text messages), `calls` `"all"` | `"starred"` (default) |
-`"none"`, `repeatCallers` (default true). While focus is on, a PC uses the policy from the `focus` message (its own
-for what the message leaves out):
-- mirrored notifications toast only for the allowed packages (and SMS toasts only with `"sms"`); everything else
-  still lands in the notification list, silently. One-time-code cards (PROTOCOL 27) still show.
-- an incoming call pops up (call island / toast) only when `calls` is `all`, or `starred` and
-  the caller is a starred contact (the phone's `call` message carries `"starred": true`, or the number matches a
-  starred contact from `contacts_sync`), or — with `repeatCallers` — the same number rang within the last 3 min. A
-  held call stays off this PC until it ends.
-- phones: Do Not Disturb with a matching policy (`PRIORITY_CATEGORY_CALLS` + starred / any senders, none for
-  `"none"`; `PRIORITY_CATEGORY_REPEAT_CALLERS`; alarms, so timers sound), the previous policy put back after. Android
-  DND has no per-app allowlist: `allowApps` only filters what the PCs show; the phone itself stays quiet.
-
-`GET /api/focus/apps` (local) → `{"apps":[{"pkg","app"}]}`: the apps whose mirrored notifications reached this PC
-(plus `sms`), for Settings → Focus.
+**Removed in 5.1.** Focus sessions: `POST/GET /api/focus`, `/api/focus/apps`, the `focus` event and `hello.focus`.
+A PC still accepts a `focus` message from an older phone or PC (`200 {"ok":true}`) and drops it, like `timer`; it no
+longer switches its own Do Not Disturb or pauses media for one.
 
 ## 26. Smart triggers (rules) (v3.9)
 
@@ -2590,33 +2563,34 @@ this PC's and phone notifications are managed in Orbit.
   `reminder` or `event`, when its text carries a one-time code, or when its package is in `apps`. Received SMS count
   as `msg`.
 - `none` keeps every phone notification and SMS in Orbit only; `all` pops up everything (the pre-4.1.4 behaviour).
-- Applied after the existing gates: `notify` on, notifications not taken by another PC (26.4), focus (25.3).
+- Applied after the existing gates: `notify` on, notifications not taken by another PC (26.4), Do Not Disturb (25.3).
   Orbit's own notices (calls popup, links, files, security, left-behind) are not affected.
 - Dashboard: Settings → Modules → Notifications → "Pop up in Windows" Important / All / None, plus "Always pop up"
-  apps (the app list of `GET /api/focus/apps`).
+  apps (the app list of `GET /api/dnd/apps`).
 - Quiet hours and pause (v4.7): `popups.quiet` `{"hours":bool, "from":"22:00", "to":"07:00", "until":RFC 3339}`, per
   PC, not synced. `hours` on: every day from `from` to `to` on this PC's clock (`to` earlier than `from` = past
   midnight; empty times = 22:00 and 07:00). `until`: paused until then (at most 7 days ahead; a past time = not
   paused). PUT replaces `quiet` as a whole (no `until` = resume); 400 for a time that isn't `HH:MM`, equal times
-  with `hours` on, or a longer pause. While either applies, a phone notification or SMS doesn't pop up here
-  (checked first, in the same place as `mode`); it still lands in Orbit's Notifications. Two exceptions still pop
-  up as `mode` allows: a notification or SMS with a one-time code (and its island card, 27.2) and one of category
-  `call`. The call popup and island are not affected. Dashboard: "Quiet hours" and "Pause" ("1 hour", "Until
-  tomorrow 8:00", Resume) under "Pop up in Windows".
+  with `hours` on, or a longer pause. Since 5.1 either one turns on Do Not Disturb (25.3): a phone notification or
+  SMS doesn't pop up here (checked first, in the same place as `mode`); it still lands in Orbit's Notifications.
+  Still popping up as `mode` allows: a notification or SMS with a one-time code (and its island card, 27.2), one of
+  category `call`, and the apps in `dnd.allowApps`. Incoming calls follow `dnd.calls` and `dnd.repeatCallers` (until
+  5.1 quiet hours left the call popup and island alone). Dashboard: Settings → Notifications → Do Not Disturb,
+  "Quiet hours" and "Pause" ("1 hour", "Until tomorrow 8:00", Resume).
 - In Orbit only (v4.7.1): "Notifications from other devices" Pop up / In Orbit only, per device, not synced.
   - PC: `popups.inOrbitOnly` bool (PUT `/api/config`, absent = unchanged; default false = Pop up, `mode` decides).
     On: `mode` no longer applies. A phone notification or SMS pops up only when it is an SMS (`sms`, or a
     notification of a text app: `com.google.android.apps.messaging`, `com.samsung.android.messaging`,
     `com.android.mms`, `com.android.messaging`), of category `call`, carries a one-time code, or its package is in
     `apps`, which is the allowlist here (the same list as "Always pop up", at most 64 packages). The rest stays in
-    Orbit's Notifications only, with no toast and no order card on the island (38); an allowed app keeps its card.
+    Orbit's Notifications only, with no toast.
     Quiet hours are checked first, as above. The code card (27.2), the call popup and island, agent questions and
     calls, left-behind and Orbit's own notices are not affected. Dashboard: "Notifications from other devices" Pop
     up / In Orbit only above "Pop up in Windows" (hidden while In Orbit only), "Allowed to pop up" apps, and "Allow
     pop-ups" on an app's group in the Notifications drawer (adds its package to `apps`).
   - `alert` gains optional `kind` and `app`: `kind` `"app"` = a notification like an app's, named `app` (an
     AI agent's notification sent to all devices: the agent's name; a PC's job or download news to the phones:
-    `"Orbit"`). No `kind` = one of Orbit's own notices (an agent's message, leave prep), which always pops up; older
+    `"Orbit"`). No `kind` = one of Orbit's own notices (an agent's message), which always pops up; older
     PCs send only that. A PC doesn't hush alerts from other PCs.
   - Phone (Settings → Modules → From other devices): In Orbit only, a mirrored notification from another device and
     an `alert` of `kind` `"app"` are listed in Orbit (Settings → Modules → Notifications in Orbit: newest first,
@@ -2713,43 +2687,23 @@ PC's address and code. Mixed versions: a 5.0 PC never offers, so an older phone'
 older PC offering to a 5.0 phone finds nothing listening on that port (connection refused, or no answer within its
 4 s timeout) and shows its existing 502 `{"error":"Orbit isn't open on that phone"}`; nothing is paired.
 
-## 36. Extensions (v4.2, removed in 4.8, back slim after 4.8)
+## 36. Extensions (v4.2) — removed in 5.1
 
-Any program on this PC can connect as an extension: after the person allows it, it shows island cards (with an
-optional progress bar), sends notifications, adds launcher and palette commands, and hears the clicks. The whole
-reference is [docs/EXTENSIONS.md](EXTENSIONS.md): the manifest, the permissions `notify`, `broadcast`, `island`,
-`commands` and `devices`, the connect flow, `/api/x/v1/me`, `/notify`, `/island/{card}`, `/commands`, `/devices`,
-`/events`, and the dashboard API `/api/extensions`. Extensions share `/api/x/v1` with Orbit's MCP server (40): a
-connect body with an `id` other than `orbit-mcp` is an extension's, and a token is routed by which store holds it.
-Still gone since 4.8: process extensions (a manifest with `run` → 400), the Home panel, and the `notes` and
-`notes_write` permissions. A config.json written by 4.2–4.7 still loads: an enabled `orbit-mcp` entry becomes
-`agentLink` (agents stay allowed), `service` entries load as extensions again, and `process` entries are dropped.
+Other programs can no longer connect to Orbit as extensions. `/api/x/v1` is Orbit's MCP server's (40) and nothing
+else's: `/api/x/v1/panel`, `/commands`, `/events`, `/devices` and the dashboard API `/api/extensions` are gone
+(404), and every connect request (`POST /api/x/v1/connect`, still with `X-Orbit-Extension: 1`) is the MCP
+server's, whatever its body says. A config.json with `extensions` still loads: an enabled `orbit-mcp` entry becomes
+`agentLink` (agents stay allowed) and every other entry is ignored and dropped. A notification sent through
+`/api/x/v1/notify` keeps its `x:<id>` sender; the dashboard labels it "AI agent".
 
-## 38. Orders on the island (v4.3)
+## 38. Orders on the island (v4.3) — removed in 5.1
 
-Food, grocery and parcel orders placed on a paired phone show on each PC's island as a live card, the way delivery
-apps show "Where is your order?" on the phone.
-
-- **Phone** (`OrbitNotificationListener`): ongoing notifications are still never forwarded, except from the order
-  apps in `DELIVERY_PACKAGES` (Zomato, Swiggy, Blinkit, Zepto, bigbasket, Dunzo, EatSure, Flipkart, Amazon, Myntra,
-  JioMart, Uber Eats, DoorDash, Grubhub, Deliveroo, Instacart, foodpanda). `notification` gains `live` (the
-  notification is ongoing) and `progress` / `progressMax` (its determinate bar; 0 = none). A change of the bar is a
-  change (resent). A phone never mirrors a `live` notification from another phone.
-- **PC** (`agent/internal/server/delivery_island.go`): a notification from one of those apps (same list) whose title
-  or text names a stage — placed, preparing, on the way, arriving, delivered, cancelled (fixed phrases, so offers
-  like "delivered in 10 minutes" match nothing) — or that is `live`, updates one `delivery` card per phone and app:
-  "<App> · <stage>", the app's latest line, the progress (the app's own bar, else the stage), and a countdown plus
-  "ETA h:mm" when the text says "in N min" ("arriving" more than 5 min out counts as on the way). A new stage
-  opens the island; never backwards on the same notification. `live` updates never toast. Delivered: green, gone
-  after 5 min. Cancelled, or the `live` notification removed before delivery: the card goes. × hides it until a
-  later stage. Cards nobody updates go after 3 h.
-- **Setting** `island.deliveries` (default on) and `island.deliveryStyle`: `bar` (a thin bar under the text),
-  `steps` (one segment per step) or `wide` (default: a wider island, the steps named under a dotted track, the ETA
-  under the countdown); `PUT /api/config` validates the style.
-- (v4.4.7) Phone: for those apps, when the standard fields are empty or thin, the text also comes from the
-  notification's lines, sub / info / summary text, a Live Update's short critical text, the ticker, and the text
-  views of its own layout. PC: more Blinkit / Zomato phrases; a time with "your order / food / items …" and no
-  stage word counts as on the way (arriving within 5 min); each order notification is logged by app and stage only.
+The PC no longer turns food, grocery and parcel order notifications into a `delivery` island card, and
+`island.deliveries` / `island.deliveryStyle` are gone (an older config's values are ignored and dropped on save).
+Phones no longer forward ongoing notifications, order apps included, and no longer send `live`, `progress` and
+`progressMax`. A PC still accepts the three fields from an older phone: such a notification lands in Orbit's
+Notifications and never pops up. A phone still drops a `live` notification from an older phone. One-time codes
+(27) are unchanged.
 
 ## 39. Wake me before meetings (v4.4.6)
 
@@ -2773,7 +2727,7 @@ an event with a link, marked busy, or a work meeting; never all-day events. `age
 ## 40. AI agents: Orbit's MCP server (v4.8)
 
 `Orbit mcp` (agent/cmd/orbit/mcp*.go) is an MCP server on stdin/stdout that AI agents on this computer start
-(Claude Code, Codex…). It shares `/api/x/v1` with extensions (36), each with its own tokens and checks.
+(Claude Code, Codex…). `/api/x/v1` is its API (extensions, 36, were removed in 5.1).
 
 - **Finding Orbit**: `<ConfigDir>/endpoint.json` `{"url":"http://127.0.0.1:<port>","version":"…","pid":n}`, written at
   every start (not in demo mode) to `%APPDATA%\Orbit` (Windows), `~/Library/Application Support/Orbit` (macOS),
@@ -2801,11 +2755,48 @@ an event with a link, marked busy, or a work meeting; never all-day events. `age
   `{title, body?, id?, devices?: here|all, agent?}` (10 a minute); `PUT/DELETE /island/{card}` `{title, text?, icon?,
   accent?, ttl?, agent?}` (30 a minute, at most 3 cards, card id `x:orbit-mcp:<card>`); the agent messages (docs/NOTES.md
   6); `GET /presence` (12 a minute) and `POST /presence/calibrate` (3 a minute) (docs/PRESENCE.md); `/vault/…`
-  (docs/NOTES.md 3). Over a limit → 429 with `Retry-After`.
+  (docs/NOTES.md 3), among them `POST /vault/checklist` (counted with `/notify`, below); `GET /usage` (49.21); `GET
+  /notifications` (20 a minute, below). Over a limit → 429 with `Retry-After`.
+- **Reading phone notifications** (5.1): `GET /api/x/v1/notifications?limit=20&since=<RFC 3339>&app=<text>` →
+  `{notifications: [{app, title, text, time, device}], private: false}`, newest first, from the feed of mirrored phone
+  notifications (in memory, at most 100, lost when Orbit restarts); the agents' own (`from: "x:…"`) are left out.
+  `limit` 1–50 (20); `since`: only newer than that time; `app`: a part of the app's name or package, case ignored
+  (at most 100 characters); 400 otherwise. Gates, in order: the token and AI agents on (`403 module off`); Phone
+  notifications on (`403 module off`, the path belongs to the `notifications` feature, 48.5); an agent machine (46)
+  gets `403 {"error":"phone notifications are read on this PC only"}`; the user's switch Settings → AI agents → "Let
+  AI agents read phone notifications" (config `agents.readNotifications`, off by default; `PUT /api/agent/settings
+  {readNotifications}`, and `GET` shows it) off → `403 {"error":"…", "setting":"agents.readNotifications"}`; privacy
+  mode (`privacyOn`) → `200 {notifications: [], private: true}`. Each read logs one line with the count (no content).
+  **Cleaned on the PC** (`server/agentnotifs.go`, `cleanNotif`, `scrubText`): a notification whose title and text
+  hold a one-time code (`otpCode`, 19.6) keeps its app and title, its text becomes `[one-time code hidden]`. In the
+  app, title and text: an e-mail address becomes `[email]`; a link keeps its scheme and host (`https://bank.example/…`,
+  no path, query, user or port; also `www.…` and a bare domain with a path); a number of 4 or more digits becomes
+  `[number]` (digits grouped by spaces, dashes, brackets, a lone dot, comma or slash, with a leading `+`; a word mixing
+  letters and digits counts as one), so phone numbers, card, account, order and tracking numbers, codes and amounts of
+  1,000 or more go. What stays: numbers of up to 3 digits, groups of 1–2 digits under 6 digits in all (`10:30`,
+  `10.30`, `14h30`, `3-2`, `10-20`, `v2.14.0`), dates in digits (`12/12/2026`, `2026-12-12`, `12.12.26`) and a year
+  after a month's name (`12 Dec 2026`, English, German, French, Spanish, Italian). Titles are cut at 120 characters
+  and texts at 500 (`…`); `device` is the phone's name. Never returned: ids, keys, the package, actions, reply hints,
+  the sender's device id. `Orbit mcp`'s tool `notifications` (`limit`, `since`, `app`) returns that JSON; the switch
+  being off, Phone notifications off, an agent machine and privacy mode come back as a plain sentence (not a tool
+  error); the one for the switch says where the user turns it on.
 - **Notifications** go into the feed as `{from: "x:orbit-mcp", fromName: <agent>, app: <agent>}` and as the
   dashboard's `notify` event; the toast's click (`orbit:x:…`) opens the notification centre. With `devices: "all"`
   every paired PC and phone also gets `alert` `{title: "<agent>: <title>", kind: "app", app: <agent>}` (33). Quiet
   hours, a pause, gaming mode and muting apply (docs/NOTES.md 6).
+- **Checklists** (5.1, docs/NOTES.md 8): the tool `checklist` `{title, items: [string | {text, note?}] (1–50),
+  intro?, keep_days?: 1–30}` → `POST /api/x/v1/vault/checklist {title, items, intro?, keepDays?, agent}` → `{path,
+  title, steps, keep, made}` (+ `quiet`, `until`, `off`). The note is `Checklists/<title>.md` with front matter `type:
+  checklist`, `made` (RFC 3339 UTC), `by`, `keep` (days, 0 = until deleted; default the setting "Keep checklists for",
+  config `vault.checklistDays`, absent = 7). Reading a checklist note (steps, notes, code fences, a missing `keep` =
+  until deleted) follows docs/NOTES.md 8; the shared cases are `agent/web/ui/src/lib/shared/checklist-cases.json`. Gates: the `notes` feature (the path is under `/vault`), and for an agent
+  machine (46) its Notes switch. Orbit tells the user like `notify` with `devices: "all"`: a feed entry, a toast here
+  "Checklist from <agent>: <title>" whose click (`orbit:checklist:<url-escaped path>`) opens Notes on it (window
+  intent `note:<path>`), and to every paired PC and phone `alert` `{title: "Checklist from <agent>: <title>", text:
+  "<n> steps", deviceId: <this PC>, kind: "app", app: <agent>, note: <path>}`. A phone that knows `note` opens that
+  note from `deviceId`'s vault (`GET /api/vault/note?path=`, shown as a checklist when its front matter says so) when
+  the notification is tapped; one that doesn't shows a plain alert. The tool answers with the path, how the user
+  opens it and when it goes, and that `notes_read` shows the ticks (`- [x]`) and `notes_write` changes it.
 - **Questions and Forge**: `GET /api/x/v1/agent/config` (guard only, no token) → `{questions: "auto"|"orbit"}`, the
   user's "Questions from AI agents" (config `agents.questions`, "" = auto; `PUT /api/agent/settings {questions}`).
   `Orbit mcp` checks whether Forge is installed (Windows `%LOCALAPPDATA%\Programs\Forge` or `%APPDATA%\Forge`;
@@ -2815,6 +2806,55 @@ an event with a link, marked busy, or a work meeting; never all-day events. `age
   `ask`, and `ask`, or `reach_me` with a `question`, answers a tool error: "Forge is installed: ask the user with
   Forge's `ask` tool. Use Orbit's call_me only when Forge's ask says you may escalate, or for an emergency."
   Everything else works as without Forge.
+- **A call on a phone** (`agent_call`, docs/NOTES.md 6): an Android phone rings for 30 s at most, with the full-screen
+  call, Orbit's own soft call tone (two quiet notes every 3 s, `res/raw/agent_call.ogg`; a priority call plays it on
+  the alarm stream so Silent doesn't mute it, starting quietly and coming up over the first loops, at the user's alarm
+  volume and never below 40 % of it) and two light taps of vibration with each loop. Unanswered by then, every sound and
+  vibration of that call stops for good on that phone, the call screen closes, and one quiet notification stays
+  ("Missed call from <agent> on <PC>" and the question: no sound, no vibration, not heads-up) that opens the question,
+  which can still be answered until it expires. The ringing notification carries Android's own 30 s timeout, so the
+  ring ends even when the app's process is frozen or gone. Answering, dismissing, Mute, touching the call screen,
+  starting to type or tapping Speak (picking up) stop the ringing at once, and a call picked up stays on screen (it
+  isn't missed; the screen is held on only while it rings); `agent_call_end` ends the call. A higher `ring` of the same question
+  (a second ring 10 min later, or alarm mode every 2 min at most) rings again, 30 s again; the same ring delivered
+  twice never rings again. The question's own lifetime (≥ 30 min after a ring) doesn't change. The PC's island card
+  and toast make no repeating sound. `agent_call` with `news: true` is news, not a question (MCP `reach_me` with only
+  a `message` while the user is away): always a normal call (`priority: false`), nothing to answer.
+- **How often agents may call** (docs/NOTES.md 6 has the rules): one budget for every agent, here and on agent
+  machines (46), set by "How often agents may call" (`PUT /api/agent/settings {pace: "rarely"|"normal"|"often"}`,
+  config `agentCalls.pace`): Rarely 1 in 15 min, 2 an hour, 6 a day; Normal 2 in 10 min, 4 an hour, 15 a day;
+  Often 3 in 10 min, 8 an hour, 30 a day. A question rings at most twice (the second 10 min or more after the
+  first, while the user is away), 5 times in alarm mode (every 2 min; not counted). News rings at most once every
+  30 min and has its own pace. A call that may not ring is delivered without it: `POST /api/x/v1/agent/messages`
+  answers 200 with `notCalled`, `nextCall` (local time: "Next call possible at 14:32 (in 7 min).") and
+  `nextCallAt` (RFC 3339), and news then arrives as an alert; `POST …/{id}/call` answers 409 `{error, nextCallAt?}`.
+  The MCP tools answer in one plain sentence that doesn't read as an error to retry: "Not called: call limit
+  reached: Orbit allows 4 calls an hour from all agents together. Sent as a notification instead. Next call
+  possible at 14:32 (in 7 min). Wait for the answer with get_answer (id "…")." Call times are kept in
+  `agent-calls.json` and survive a restart. During Do Not Disturb on this PC an alert or notification answers
+  `dnd: true` and the tools say "Kept in Orbit's Notifications: Do Not Disturb is on."
+- **Speaking an answer** (after 5.0): `GET /api/agent/messages` lists an open question with `speech: true`, and
+  `agent_call` carries `speech` (bool), when this PC can write down speech: voice runs on its OS (Windows, macOS) and
+  its runtime, light model and voice detector are installed (Settings → Voice), whether or not voice commands or
+  Dictation are on. A phone then sends what the user said:
+  `POST /api/agent/messages/{id}/speech` (perm `notify`, like `/answer`), body raw PCM 16-bit little-endian, mono,
+  16 kHz (`Content-Type: audio/L16;rate=16000;channels=1`; no `channels` = 1), at most 60 s (1,920,000 bytes).
+  → `200 {text, option?}`. It is read by the best speech model already in memory, never a worse one than voice
+  commands or Dictation would use: Dictation's model (`dictation.speech`) if loaded, else the voice-commands model
+  (`voice.model`) if loaded, in Dictation's language, else the voice language (Hindi only for the models that read
+  Hindi); otherwise the light model alone (English). A reading never waits for a big model to load; a piece the big
+  model is too slow for, or hears nothing in, falls back to the light model. A model in memory is never loaded twice,
+  and nothing starts listening. `option`: the answer the words name, when the question has answers, matched
+  forgivingly (case, punctuation and filler words don't count; "the first one", "option two", "last", yes/no words,
+  Hindi place and yes/no words, or the first words of exactly one answer). One log line per spoken answer, never the
+  words: "agents: a spoken answer: whisper-turbo, hi-en, 3.2 s of sound, read in 1.4 s, named an answer". It never answers the
+  question: the phone puts the text in the answer field (or highlights `option`, or the option it names) and the user sends it with
+  `/answer`. Errors `{error}`: 404 no such message, or the question is closed (`this question is answered`); 413 more
+  than 60 s; 415 another format; 422 `nothing heard`; 503 `speech off` (no usable speech model on this PC, e.g. Linux).
+  The upload may take 60 s and the writing down 90 s. The sound and the text are never kept or logged. When the PC
+  says `speech: false` or answers 503, Android uses its on-device recognizer (Android 12+,
+  `SpeechRecognizer.createOnDeviceSpeechRecognizer`), never a cloud one; with neither, there is no Speak button.
+  The microphone permission is asked for only at the first tap on Speak. The iPhone app doesn't use it yet.
 
 ## 41. Images in clipboard sync (v4.9)
 
@@ -2923,7 +2963,7 @@ permission questions that are still open (the agent went on, or asks again: one 
 
 **Status** (`needs`, `stop`): Orbit decides where, using presence (docs/PRESENCE.md; one answer serves the events
 of 30 s while the PC is idle): at this PC an island card for 10 s (`agent-session:<id>`, title `<agent> · <folder>`);
-away, a toast here (not during Focus) and an `alert` to every paired device
+away, a toast here (not during Do Not Disturb, 25.3) and an `alert` to every paired device
 (`<agent>: <agent> · <folder>`, kind `app`). In quiet hours, a pause, gaming mode or for a muted agent
 (docs/NOTES.md 6) nothing is shown; the list still updates.
 
@@ -3583,7 +3623,7 @@ off) loses its buttons at once. A change of the buttons' labels sends the notifi
 
 The agent keeps the buttons on the feed item (`GET /api/notifications` items and the `notify` event gain
 `actions`), capped the same way (6, labels cleaned to 40 characters, unknown hints dropped, each index once, 0..31).
-An extension's notification (`x:` sender) never has any.
+A notification Orbit's MCP server sent (`x:` sender) never has any.
 
 ### 47.2 Messages
 
@@ -3657,7 +3697,7 @@ Keeps personal content off this PC's screen and out of its event stream. While i
 - phone notifications don't pop up as system notifications (`notify` drops everything but security notes);
 - a mirrored notification still lands in the feed but isn't published as the `notify` event (V3-API 1), so the
   dashboard and other subscribers don't get it until they reload the feed;
-- one-time-code cards (27.2) and order cards (38) stay off the island.
+- one-time-code cards (27.2) stay off the island.
 
 It's on when the user turns it on (`config.privacy.on`), and by itself while this screen is shared (unless
 `config.privacy.autoOff`): a paired device holds a streaming screen session here (15), or another app shares the
@@ -3788,23 +3828,25 @@ inverted; off forgets the history as before), `screenshots` (`screenshots.off`, 
 (`pcShots.on`), `island` (`island.media`), `voice` (`voice.enabled`), `dictation` (`voice.dictation.on`), `claude`
 (`voice.claude.enabled`), `downloads` (`watchDownloads`), `quick-search` (the quick launcher's switch in shell.json).
 The others are on unless listed in `config.featuresOff` (`[]string`, left out when empty): `phone-screen`, `files`,
-`find`, `alerts`, `focus`, `sync`, `automation`, `leave`, `calendar`, `notes`, `meetings`, `agents`, `extensions`.
-An older config has no `featuresOff`, so every feature keeps what its own switch says.
+`find`, `alerts`, `sync`, `automation`, `calendar`, `notes`, `meetings`, `agents`.
+An older config has no `featuresOff`, so every feature keeps what its own switch says. `focus`, `leave` and
+`extensions` (features removed in 5.1) are dropped from `featuresOff` when the PC loads the config, and from the Home
+shortcuts the shortcut ids `leave` and `leave:<minutes>`; `focus` stays (it is Do Not Disturb's shortcut now, 25.3).
 
 While a feature is off (`server/features.go`):
 
 - its routes answer `403 {"error":"module off"}` after authentication, for paired devices and the dashboard alike
-  (`*` is one path segment): `phone-screen` `/api/devices/*/mirror`, `/api/devices/*/adb`; `files` `/api/files`,
-  `/api/uploads`, `/api/transfers`; `alerts` `/api/left-behind`; `focus` `/api/timers`, `/api/focus`; `sync`
-  `/api/devices/*/dnd`; `automation` `/api/rules`; `leave` `/api/leave`; `calendar` `/api/calendar`,
+  (`*` is one path segment): `notifications` `/api/x/v1/notifications`; `phone-screen` `/api/devices/*/mirror`, `/api/devices/*/adb`; `files` `/api/files`,
+  `/api/uploads`, `/api/transfers`; `alerts` `/api/left-behind`; `sync`
+  `/api/devices/*/dnd`; `automation` `/api/rules`; `calendar` `/api/calendar`,
   `/api/meeting-wake`; `notes` `/api/vault`, `/api/x/v1/vault`; `meetings` `/api/voice/meeting`; `agents`
   `/api/agent/`, `/api/agentlink`, `/api/agents/remote`, `/api/presence`, `/api/x/v1/agent/`, `/api/x/v1/connect`,
-  `/api/x/v1/presence`, `/api/x/v1/usage`; `extensions` `/api/extensions` and the extension API;
+  `/api/x/v1/presence`, `/api/x/v1/usage`;
 - its messages (10) are accepted and dropped: `files` `share` of kind `file`; `find` `ring`, `ring_stop`; `alerts`
-  `left_behind`; `focus` `timer`, `focus`; `sync` `media_sync`, `dnd_sync`, `dnd_set`; `automation` `home_state`,
+  `left_behind`; `sync` `media_sync`, `dnd_sync`, `dnd_set`; `automation` `home_state`,
   `accessory_state`, `rules_here`; `calendar` `calendar_sync`. The `ring` and `ring_stop` actions answer `403`;
 - what it runs here stops: the low-battery and left-behind checks, media and Do Not Disturb sync, smart triggers,
-  leaving reminders, calendar reminders, the vault's sync with peers, meeting follow and recording;
+  calendar reminders, the vault's sync with peers, meeting follow and recording;
 - its Home shortcuts don't show on the island, and running one says "That’s turned off in Settings → Features".
 
 API (local dashboard only):
@@ -3815,8 +3857,8 @@ API (local dashboard only):
 - The `config` event (V3-API 5) carries `"offFeatures":[ids]`, the features off now, so every dashboard follows.
 
 The dashboard hides what an off feature has: its Settings rows (the settings index names each row's feature,
-`SettingsItem.feat`), a Settings section with nothing else, its Home cards, Quick search commands, Home shortcuts
-and practice steps. Search still finds its settings and says "Turned off in Features"; the result opens its switch.
+`SettingsItem.feat`), a Settings section with nothing else, its Home cards, Quick search commands and Home
+shortcuts. Search still finds its settings and says "Turned off in Features"; the result opens its switch.
 Turning on a feature that needs setting up first (`pc-shots`, `voice`, `dictation`, `claude`) opens its setup row.
 
 ## 49. Voice commands (v5.0, Windows and macOS)
@@ -3990,8 +4032,8 @@ The loop (`voice.Session`), counted in samples so the same audio always gives th
 Other speech is never kept, logged or shown: only what was said to Orbit reaches the log and `status.recent`.
 
 Built-in commands (`voice.Commands`): pause, play/resume (nothing when already playing), next, previous, volume
-up/down, mute, unmute, lock, screen off, find/ring my phone (every online phone that can ring), stop ringing, focus
-on/off, and go to sleep (only with `allowSleep`). `off` lists intents turned off. Each runs through
+up/down, mute, unmute, lock, screen off, find/ring my phone (every online phone that can ring), stop ringing, Do Not
+Disturb on/off (ids `focus_on` / `focus_off`, 25.3), and go to sleep (only with `allowSleep`). `off` lists intents turned off. Each runs through
 `POST /api/devices/{id}/action`'s handler as the caller `voice` (power, media, ring and scenes allowed; nothing else,
 no relay), off the listening loop; nothing runs while Orbit is paused (48).
 
@@ -4896,14 +4938,14 @@ phone has neither: the meeting endpoints are local only.
 ### 49.11 Plain sentences (Quick search and voice)
 
 The command palette, the quick launcher (23.4) and voice commands read a plain sentence as one of the things they
-already do: "set a timer for 25 minutes", "timer for an hour and a half called tea", "remind me in 10 minutes to check
-the oven", "start a focus timer", "lock my laptop", "put the desk to sleep in half an hour", "shut down in 1h", "turn
-the screen off", "ring my phone", "pause the music", "turn it up", "I'm leaving in 20 minutes", "call mom", "start
-listening to this meeting", "stop recording", "run movie night". It is one parser on the agent (package `intent`),
+already do: "do not disturb", "pause notifications", "lock my laptop", "put the desk to sleep in half an hour",
+"shut down in 1h", "turn the screen off", "ring my phone", "pause the music", "turn it up", "call mom", "start
+listening to this meeting", "stop recording", "run movie night". Timers, focus timers and leaving (removed in 5.1)
+are no command any more: "set a timer for 25 minutes" gives nothing. It is one parser on the agent (package `intent`),
 instant and offline: no model, no network.
 
 - **Words**: numbers in words ("twenty five"), "a minute", "half an hour", "a quarter of an hour", "an hour and a
-  half", "90 seconds", "1h30"; a bare number after "in" / "timer" is minutes. Polite words around a request
+  half", "90 seconds", "1h30"; a bare number after "in" is minutes. Polite words around a request
   ("hey Orbit", "could you please", "for me", "thanks") change nothing.
 - **Devices**: by name, whole or as a run of its words ("the living room", "Sam's laptop", "pixel"), or by what it is
   ("my laptop", "the PC", "this computer", "my phone"): this PC when it is that, else the one device of that kind.
@@ -4912,14 +4954,12 @@ instant and offline: no model, no network.
 - **Never a guess**: every word must be understood. Text that isn't a command, an unknown device, a delay with an
   action that takes none, or a delay over an hour gives nothing. Shut down, restart, sign out, hibernate and sleep
   come only from their own verbs ("turn off the laptop" is shut down; "turn off" alone is nothing).
-- **Limits** as elsewhere: a delayed action (shutdown, restart, sign out, hibernate, sleep, lock) 1 s – 1 h (4.1),
-  a timer 1–600 min (25), leaving at most 24 h ahead.
+- **Limits** as elsewhere: a delayed action (shutdown, restart, sign out, hibernate, sleep, lock) 1 s – 1 h (4.1).
 
 `GET /api/intent?q=<text>` (local) → `{intent, claude, meeting}`. `intent` is `null` or `{kind, text, …}`; `text` is the
-row's label ("Timer 25 min · tea", "Sleep Desk in 30 min"). Kinds: `timer` {minutes, label}, `focus_timer`,
-`timer_stop` {label}, `focus_on`, `focus_off`, `action` {action, device ("" with `ring` / `ring_stop`: every phone),
-delaySec}, `media` {action: pause | play | next | previous | volume_up | volume_down | mute | unmute, device},
-`leave` {minutes; 0 = now}, `leave_cancel`, `call` {contact: a name or a number, as typed}, `meeting_on`,
+row's label ("Do Not Disturb for an hour", "Sleep Desk in 30 min"). Kinds: `dnd_on`, `dnd_off` (25.3), `action`
+{action, device ("" with `ring` / `ring_stop`: every phone), delaySec}, `media` {action: pause | play | next |
+previous | volume_up | volume_down | mute | unmute, device}, `call` {contact: a name or a number, as typed}, `meeting_on`,
 `meeting_off`, `meeting_answer`, `record_on`, `record_off`, `scene` {scene}. `claude`: Ask Claude is on here;
 `meeting`: a meeting is being listened to. Text over 200 characters is no command. Nothing is logged or kept.
 
@@ -4927,7 +4967,7 @@ delaySec}, `media` {action: pause | play | next | previous | volume_up | volume_
 query is dropped. What was understood is the top row, run through the palette's own paths (the same row ids; a second
 Enter for what can't be undone; "Runs in …" in the footer). A row the terse search already found keeps its place, so
 terse searches rank as before.
-A row shows only when it would do something: no focus row while focus is on, "start listening" only with no meeting
+A row shows only when it would do something: no `dnd_on` row while a pause runs (no `dnd_off` row without one), "start listening" only with no meeting
 on, meeting rows not on Linux, calls with the calls module on ("call mom" is the contact search). Text that isn't
 understood, with Ask Claude on (Settings → Integrations → Ask Claude), gets one row at the end, *Ask Claude: <text>*,
 when nothing else matched or the text has three words or more: `POST /api/intent/ask` (local) `{text}` (at most 2000
@@ -4935,10 +4975,10 @@ characters) asks it as "Orbit, ask Claude …" does (49.7: the text goes to Clau
 island) → `{ok}`; 409 while Orbit is paused or Ask Claude is off. Off, it stays "Nothing matches".
 
 **Voice** reads what follows "Orbit" the same way when its own phrases (49.6) don't match it surely, and always for a
-timer or a delay: "Orbit, set a timer for 25 minutes", "Orbit, lock the desk in 10 minutes". Voice's rules hold:
+delay: "Orbit, lock the desk in 10 minutes". Voice's rules hold:
 never shut down, restart, sign out or hibernate ("That can’t be done by voice"), sleep on this PC only with
-`allowSleep`, a command turned off stays off, nothing while Orbit is paused. Leaving, calls, shortcuts, recordings,
-stopping a timer, screenshots and the clipboard stay Quick search only.
+`allowSleep`, a command turned off stays off, nothing while Orbit is paused. Calls, shortcuts, recordings,
+screenshots and the clipboard stay Quick search only.
 
 ### 49.12 Pausing from the island
 
@@ -5666,7 +5706,7 @@ c30: Lock Desk
 ```
 
 `<commands>` are the built-in commands (49.2) that aren't off, then the launcher's 24 best matches for the sentence
-(its own index, 49.11: devices' commands, shortcuts, timers), each with an id `c1`…`cN` made up for this call. Claude
+(its own index, 49.11: devices' commands, shortcuts), each with an id `c1`…`cN` made up for this call. Claude
 answers with exactly one line:
 
 | Reply | |
@@ -5745,7 +5785,8 @@ PC: meetings, the speech models' readings and the compute they take, Claude Code
 `server/usage.go`). **Numbers and known names only**: never a word, a name, a title, a path or a window's name. A
 speech model is one of the catalogue's ids (49.1), a use one of the lists below, a Claude model a name Claude Code
 reports (`claude-…`, a cloud provider's `….claude-…`, or an alias); anything else is counted as `other`. Nothing to
-turn on and nothing shows it: no page, menu, setting or island card.
+turn on. The dashboard's Settings → AI agents → **Usage** shows Claude's part (calls, tokens, price, average wait) for
+today, 7 and 30 days, from `GET /api/usage?days=1|7|30&by=total`; no menu, setting or island card shows it.
 
 | What | Counted |
 |---|---|
@@ -5810,8 +5851,8 @@ the same by use; Claude's `calls`, `waitHours`, `avgWaitSec`, `cancelled`, `fail
 
 ## 50. Phones confirm a ring and a clipboard (v5.0)
 
-The dashboard's practice drill rings a phone (`ring`, 10) and sends it the clipboard (`clipboard`, 10). With `ack` a
-phone says it really rang or got the text. Agent: `internal/server/msg.go`.
+With `ack` a phone says it really rang (`ring`, 10) or got the clipboard (`clipboard`, 10). The agent publishes it as
+the event `ack`; nothing in the dashboard listens for it any more. Agent: `internal/server/msg.go`.
 
 | type | body | direction | receiver does |
 |---|---|---|---|

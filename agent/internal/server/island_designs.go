@@ -11,7 +11,7 @@ import (
 
 // The island's look (docs/SYNC.md 2f): the dashboard draws its choices' previews from the same data the islands
 // draw with (GET /api/island/look), and "Try it" puts a sample card on this PC's real island (POST
-// /api/island/try; DELETE takes it down early, e.g. when the practice drill moves on). All for the dashboard on
+// /api/island/try; DELETE takes it down early). All for the dashboard on
 // this PC only.
 
 func init() {

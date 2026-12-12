@@ -114,7 +114,8 @@ func TestAgentCallEscalation(t *testing.T) {
 		t.Fatalf("call right away: %d %s", code, b)
 	}
 	now = now.Add(3 * time.Minute)
-	if code, b := call(q.ID, `{}`); code != 409 || !strings.Contains(b, "already called") { // alarm mode off: once
+	if code, b := call(q.ID, `{}`); code != 409 || !strings.Contains(b, "Too soon") || !strings.Contains(b, "Next ring possible at 10:10 (in 7 min).") ||
+		!strings.Contains(b, "wait for the answer with get_answer") { // alarm mode off: once more, 10 minutes after the first ring
 		t.Fatalf("called again: %d %s", code, b)
 	}
 	// priority false asks for a normal call; the user's "priority calls" switch off makes every call normal
@@ -124,7 +125,8 @@ func TestAgentCallEscalation(t *testing.T) {
 	}
 	// two calls in 10 minutes at most
 	q3 := post()
-	if code, b := call(q3.ID, `{}`); code != 409 || !strings.Contains(b, "Call limit") {
+	if code, b := call(q3.ID, `{}`); code != 409 || !strings.Contains(b, "Call limit reached: Orbit allows 2 calls in 10 minutes") ||
+		!strings.Contains(b, "Next call possible at 10:10 (in 7 min).") || !strings.Contains(b, `"nextCallAt":"2026-11-14T10:10:00Z"`) {
 		t.Fatalf("third call in 10 min: %d %s", code, b)
 	}
 	now = now.Add(10 * time.Minute)
@@ -140,7 +142,7 @@ func TestAgentCallEscalation(t *testing.T) {
 	}
 	now = now.Add(11 * time.Minute)
 	q5 := post()
-	if code, b := call(q5.ID, `{}`); code != 409 || !strings.Contains(b, "an hour") {
+	if code, b := call(q5.ID, `{}`); code != 409 || !strings.Contains(b, "4 calls an hour") || !strings.Contains(b, "Next call possible at 11:00 (in 36 min).") {
 		t.Fatalf("fifth call in an hour: %d %s", code, b)
 	}
 	// a message posted another way (an older Orbit's extension, or before owners were recorded) isn't the agents'
@@ -198,12 +200,16 @@ func TestAgentCallDirectAndBypass(t *testing.T) {
 	if code, _, b := call(`{}`); code != 409 || !strings.Contains(b, "Too soon") {
 		t.Fatalf("again at once: %d %s", code, b)
 	}
-	for i := 2; i <= 7; i++ {
-		now = now.Add(2 * time.Minute)
+	ring := func(i int) {
+		t.Helper()
 		code, m, b := call(`{}`)
 		if code != 200 || m.Rings != i || !m.Alarm || m.Call != "priority" {
 			t.Fatalf("ring %d: %d %s", i, code, b)
 		}
+	}
+	for i := 2; i <= 4; i++ {
+		now = now.Add(2 * time.Minute)
+		ring(i)
 	}
 	now = now.Add(2 * time.Minute)
 	idle = 30 * time.Second
@@ -211,6 +217,11 @@ func TestAgentCallDirectAndBypass(t *testing.T) {
 		t.Fatalf("user active: %d %s", code, b)
 	}
 	idle = time.Hour
+	ring(5)
+	now = now.Add(2 * time.Minute)
+	if code, _, b := call(`{}`); code != 409 || !strings.Contains(b, "rang 5 times, the most Orbit allows") {
+		t.Fatalf("a sixth ring: %d %s", code, b)
+	}
 	// answered: no more calls
 	e.req("POST", "/api/agent/messages/"+q.ID+"/answer", local, testKey, `{"answer":"Yes"}`)
 	now = now.Add(5 * time.Minute)
