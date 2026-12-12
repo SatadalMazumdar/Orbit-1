@@ -85,7 +85,7 @@ struct SettingsView: View {
                         }
                     }
                     // Licence: Orbit's own code only (the iPhone app has no third-party code); a Markdown link in Text.
-                    Text("Copyright © Orbit contributors. Orbit is free software under the GNU GPL, version 3 or later, and comes with no warranty. [Licence](https://www.gnu.org/licenses/gpl-3.0.html) · [App Store permission](https://github.com/pyANSH/Orbit/blob/main/LICENSE-APPSTORE.md) · [Source code](https://github.com/pyANSH/Orbit)")
+                    Text("Copyright © Ayan Shrivastava (@pyANSH) and the Orbit contributors. Orbit is free software under the GNU GPL, version 3 or later, and comes with no warranty. [Licence](https://www.gnu.org/licenses/gpl-3.0.html) · [App Store permission](https://github.com/pyANSH/Orbit/blob/main/LICENSE-APPSTORE.md) · [Source code](https://github.com/pyANSH/Orbit)")
                         .font(.footnote).foregroundStyle(.secondary)
                     // Privacy: the privacy page (PRIVACY.md in the repository), in the browser.
                     Link(destination: URL(string: "https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md")!) {
