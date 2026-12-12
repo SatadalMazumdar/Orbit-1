@@ -114,7 +114,7 @@ func (v *voiceState) notesAgain(d recDone) error {
 		return errors.New("It has notes already, or its folder is gone")
 	}
 	v.s.ShowCard(platform.IslandCard{ID: notesCardID, Kind: "info", Icon: "mic", Title: "Writing the meeting’s notes…",
-		Text: d.title(), Until: time.Now().Add(notesWait + time.Minute)}, nil)
+		Text: d.title(), Until: time.Now().Add(2*(notesLimitAbout(d)+notesSlack) + time.Minute)}, nil) // with the pictures, then without
 	logf("voice: writing a meeting's notes again")
 	v.meet.notes.Add(1)
 	go func() { defer v.meet.notes.Done(); v.notesRun(d) }()

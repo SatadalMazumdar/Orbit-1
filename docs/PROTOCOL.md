@@ -4770,18 +4770,20 @@ rules and model as 49.7, on this computer or in WSL (49.13): read-only tools wit
 vault as `--add-dir`, and the
 meeting's folder too when it's outside both, so the screenshots can be read (from a copy when it can't be: below); the appended prompt
 `<data dir>\claude\notes-prompt.txt` says to reply with the notes in Markdown only and create no files, documents or
-artifacts, written only when it changes, so several runs can start at once; 5 min at most). The notes of several
+artifacts, written only when it changes, so several runs can start at once; a run limit that grows with the meeting:
+below). The notes of several
 meetings are written at once, at most three Claude Code runs (`notesAtOnce`, `voice_catch_side.go`): the rest wait
 their turn in the order they came; a question to Claude and a dictation's cleanup never wait for them. On stdin only: the owner's instructions (49.8), a fixed instruction (the transcript was
 written by a speech model, "Me" is the owner; use only what was said or shown, never invent names, numbers, dates or
-decisions; look at the screenshots with the Read tool before writing (all of them up to 20, else the ones from when
-something was shown); line 1 `# ` and a short title; line 2 `With: ` and the people or companies in the meeting
+decisions; when there are screenshots, look at every contact sheet with the Read tool before writing and read a
+single screenshot full size only for its detail, such as small text on a slide); line 1 `# ` and a short title; line 2 `With: ` and the people or companies in the meeting
 other than the owner, separated by commas, only names that were said or shown, `With: unknown` when none; a summary
 paragraph of two or three sentences; `## Discussion`, topic by topic in the order they came up, each a `### `
 heading with a few sentences or points; then `## Decisions`, `## Action items` (who, what, when if said) and `##
 Open questions`, "None." where empty: `notesAsk`), the meeting's title, the transcript with times and, when there
-are screenshots, a line per screenshot `[mm:ss] 0007.jpg <full path>` (the path as Claude Code sees it: in WSL, as
-WSL mounts it) and the instruction to put one, where it shows what the notes talk about at that point (a slide, a
+are screenshots, a line per contact sheet `Sheet 2 of 13, 04:30 to 09:10: <full path>`, a line per screenshot
+`[mm:ss] 0007.jpg <full path>` (the paths as Claude Code sees them: in WSL, as WSL mounts them; with more than 40
+screenshots only the ones on the sheets) and the instruction to put one, by its own file name (never a sheet's), where it shows what the notes talk about at that point (a slide, a
 shared document, a diagram, a screen being shown), in `## Discussion` right after the sentence or point it explains,
 on a line of its own as `![what it shows](0007.jpg)` with a few words on what is in it: each with its own topic,
 never two in a row, never in the summary, only the ones that add something, never the same one twice, never one that
@@ -4789,12 +4791,38 @@ only shows faces (`notesShotsAsk`). Run against the real Claude Code (Haiku; `Te
 puts each slide under its own topic with a caption read from the slide; without "## Discussion" and "never two in
 a row" it put all of them in one block after the summary.
 
+**Contact sheets** (`voice_notes_sheets.go`, v5.1). Reading 123 screenshots with one Read each took Claude past its
+3 minutes every time, so before asking, Orbit puts the screenshots on sheets: JPEGs (quality 85) of at most 10, 4
+across and up to 3 down (1640 × 812 px when full), each screenshot fitted in a 400 × 225 box with its time and file
+name written under it in a built-in bitmap font, `[12:34] 0007.jpg` (`[1:02:03]` past an hour, as in the transcript).
+Pure Go, no other program. A screenshot almost the same as the last one put on a sheet is left off it: both made
+192 × 108 and grey, at most 16 of those dots differ by more than 24 (of 255); a moved pointer or JPEG noise stays
+under that, a new line of text, another title or another slide doesn't. Its file and the notes' link to it stay. A
+screenshot that can't be read as a JPEG isn't on a sheet and is listed all the same. The sheets are made in
+`sheets\` of the copy (below), or, when Claude reads the meeting's own folder, in a folder of their own in
+`<data dir>\claude\meeting-copy\<16 random hex digits>\` given to Claude as one more `--add-dir`: never in the
+meeting's folder, which syncs. They're deleted when the notes are written or have failed, and Orbit's start deletes
+any a stop left, as with copies. When that folder can't be given to Claude Code, or a sheet can't be written, there
+are no sheets and the screenshots are listed one by one, as before 5.1.
+
+**Run limit.** 3 min, and a minute more for every 10 minutes recorded or every 2 sheets, whichever is more, at most
+12 min (`notesLimit`): passed to Claude Code as `claudecode.Options.RunMax` (every other caller keeps 3 min), with
+20 s more as the net around it. Log `voice: the meeting's notes: 13 sheets from 123 screenshots (41 alike left out),
+up to 9 min` (`no screenshots, up to 3 min` without). Write notes' card ("Writing the meeting's notes…") stays twice
+that and a minute more. When the run with the pictures takes too long, Orbit asks once more, in a new conversation
+with the same limit, with the transcript alone ("Screenshots were taken during it, but they aren't given to you this
+time: write the notes from the transcript alone, with no pictures."); those notes say under `## Recording` "The
+screenshots weren't looked at for these notes: Claude took too long with them.", and the log says `voice: the
+meeting's notes: Claude took too long with the screenshots; once more from the transcript only, up to N min`, then
+`… are from the transcript only: the screenshots weren't looked at`. Any other failure (Claude's own error, a usage
+limit) isn't tried again: the card offers Write notes.
+
 **From a copy.** When the meeting's folder can't be given to Claude Code where it runs (`claudecode.Args` refuses
 it: in WSL, a drive the distribution doesn't mount, such as Google Drive's `G:`; on Windows, a character
 `claude.cmd` can't take), Orbit copies `transcript.md` and the screenshots (never the audio) to
 `<data dir>\claude\meeting-copy\<16 random hex digits>\` (beside the prompt file, which is checked to be reachable),
 gives Claude that folder (`--add-dir`) and those paths, and nothing else changes: the question, the read-only tools,
-the model, the MCP rule, the 5 minutes. Orbit writes the notes into the meeting's own folder as above (the
+the model, the MCP rule, the run limit; the contact sheets are made in the copy. Orbit writes the notes into the meeting's own folder as above (the
 screenshots' paths in the copy, as Orbit and as Claude Code see them, count as the meeting's own), and deletes the
 copy when the notes are written or have failed; copies a stop left behind are deleted when Orbit starts (log `voice:
 deleted N copies of meetings left from notes that didn't finish`). The log says `voice: the meeting's folder isn't
@@ -5537,7 +5565,7 @@ to what it showed (the recording, the music, the time) with its usual motion. Th
 | "Meeting detected" (a call starts one) | Cancel, its time | 20 s; asking first 15 s |
 | "Record this meeting?" | an answer, the meeting ending, its time | 1 min |
 | A meeting listened to / recorded / paused | true while it lasts: the closed bar's dot and time or the pill's icon, not a card | — |
-| Notes being written | no card (the meeting's row in Settings says so) | — |
+| Notes being written | no card (the meeting's row in Settings says so); after Write notes, "Writing the meeting's notes…" until they're saved or failed | 3–12 min a try, by the meeting's length (49.9); the card twice that and 1 min |
 | Notes saved / couldn't be written | Open, its time | 1 min |
 
 The ways an answer used to stay for good, each fixed and tested (`agent/internal/server/island_stuck_test.go`): a

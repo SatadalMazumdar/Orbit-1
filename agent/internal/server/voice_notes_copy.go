@@ -16,7 +16,9 @@ import (
 // the transcript and the screenshots in Orbit's data folder instead (<data dir>\claude\meeting-copy\<random>\, the
 // folder of the prompt file, which is checked to be reachable), with the same question, tools and model. Orbit
 // still writes the notes into the meeting's own folder, and the copy is deleted when they're done or failed; copies a
-// stop halfway left are deleted when Orbit starts. The audio is never copied.
+// stop halfway left are deleted when Orbit starts. The audio is never copied. The contact sheets of the screenshots
+// (voice_notes_sheets.go) are made in the copy, or, when Claude reads the meeting's own folder, in a folder of their
+// own here, under the same clean-up: never in the meeting's folder, which syncs.
 
 const notesCopyDir = "meeting-copy"
 
@@ -29,6 +31,32 @@ var notesCopies = struct {
 // notesCopy copies d's transcript and screenshots to a new folder in Orbit's data folder, and returns it and what
 // deletes it.
 func notesCopy(d recDone) (string, func(), error) {
+	dir, drop, err := notesTemp()
+	if err != nil {
+		return "", nil, err
+	}
+	files := []string{recTranscript}
+	for _, s := range d.shots {
+		files = append(files, s.name)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, recShotsDir), 0o700); err != nil {
+		drop()
+		return "", nil, err
+	}
+	for _, f := range files {
+		err := copyFile(filepath.Join(d.dir, filepath.FromSlash(f)), filepath.Join(dir, filepath.FromSlash(f)))
+		if err != nil && !(f == recTranscript && os.IsNotExist(err)) { // the transcript goes on stdin anyway
+			drop()
+			return "", nil, err
+		}
+	}
+	return dir, drop, nil
+}
+
+// notesTemp makes a new folder in Orbit's data folder for a meeting's notes (<data dir>\claude\meeting-copy\<random>\:
+// a copy, or the contact sheets of a meeting Claude reads in its own folder), and returns it and what deletes it.
+// Until then notesCopyClean leaves it.
+func notesTemp() (string, func(), error) {
 	var id [8]byte
 	if _, err := rand.Read(id[:]); err != nil {
 		return "", nil, err
@@ -45,20 +73,9 @@ func notesCopy(d recDone) (string, func(), error) {
 		delete(notesCopies.on, dir)
 		notesCopies.Unlock()
 	}
-	files := []string{recTranscript}
-	for _, s := range d.shots {
-		files = append(files, s.name)
-	}
-	if err := os.MkdirAll(filepath.Join(dir, recShotsDir), 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		drop()
 		return "", nil, err
-	}
-	for _, f := range files {
-		err := copyFile(filepath.Join(d.dir, filepath.FromSlash(f)), filepath.Join(dir, filepath.FromSlash(f)))
-		if err != nil && !(f == recTranscript && os.IsNotExist(err)) { // the transcript goes on stdin anyway
-			drop()
-			return "", nil, err
-		}
 	}
 	return dir, drop, nil
 }

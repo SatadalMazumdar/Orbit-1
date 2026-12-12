@@ -21,7 +21,7 @@ import (
 // Notes after a recorded meeting (PROTOCOL 49.9). When a recorded meeting ends with at least notesMinSpeech of
 // speech and asking Claude is on, Claude Code (the same rules as for questions: Windows, read-only tools, the text on
 // stdin, nothing that skips asking) gets the owner's own instructions, a fixed instruction, the whole transcript with
-// times and the list of screenshots it may look at, and answers with the notes in Markdown. Orbit writes them
+// times and the screenshots it may look at (on contact sheets, voice_notes_sheets.go), and answers with the notes in Markdown. Orbit writes them
 // (Claude writes nothing) beside the meeting's folder, renamed "<date> — <title>", as a row of the Meetings database
 // (voice_rows.go), with only the meeting's own screenshots shown in them and links to the transcript, the audio and
 // the screenshots, and the island says so with a button that opens them. When the meeting's folder can't be given to
@@ -35,9 +35,6 @@ const (
 	notesMinSpeech = time.Minute
 )
 
-// notesWait is how long Claude may take for the notes (a variable for tests).
-var notesWait = 5 * time.Minute
-
 // recOpenPath opens a file with its app (notes saved outside the vault; a variable for tests).
 var recOpenPath = platform.OpenPath
 
@@ -47,13 +44,13 @@ const notesPrompt = `You write the notes of a meeting from its transcript, for t
 	`Reply with the notes in plain Markdown and nothing else: no preamble, no closing remarks. ` +
 	`Don't create files, documents or artifacts: your reply is saved as the note.` + "\n"
 
-// notesAsk is the instruction that goes before the transcript.
-const notesAsk = `Write the notes of a meeting I was in, from its transcript below. The transcript was written down by a ` +
+// notesAskHead, a sentence about the screenshots (when there are some) and notesAskTail are the instruction that goes
+// before the transcript (notesAsk).
+const notesAskHead = `Write the notes of a meeting I was in, from its transcript below. The transcript was written down by a ` +
 	`speech model on my PC as people spoke, so it may contain mishearings: "Me" is me, "Them" is everyone else, and ` +
-	`each line starts with its time since the recording began. Screenshots of the meeting window taken during it are ` +
-	`listed after the transcript with their times, file names and full paths: before you write, look at them with ` +
-	`your Read tool (all of them when there are up to 20, else the ones from when something was being shown), so ` +
-	`the notes can say what was on the screen. Use only what was said or shown: never invent names, numbers, dates or ` +
+	`each line starts with its time since the recording began. `
+
+const notesAskTail = `Use only what was said or shown: never invent names, numbers, dates or ` +
 	`decisions, and where a word is unclear, say so. Line 1 is "# " and a short title for the meeting. Line 2 is ` +
 	`"With: " and the people or companies in the meeting other than me, separated by commas, only names that were ` +
 	`said or shown ("With: unknown" when there are none). Then a short summary paragraph of two or three sentences. ` +
@@ -61,14 +58,45 @@ const notesAsk = `Write the notes of a meeting I was in, from its transcript bel
 	`and a few sentences or points. Then the sections "## Decisions", "## Action items" (who, what, and when if it ` +
 	`was said) and "## Open questions"; write "None." in a section with nothing in it.`
 
+// notesAskSheets: the screenshots are on contact sheets (voice_notes_sheets.go), and listed one by one after them.
+const notesAskSheets = `Screenshots of the meeting window taken during it come after the transcript, on contact ` +
+	`sheets: each sheet is one picture of up to 10 screenshots, each labelled with its time and file name. Before you ` +
+	`write, look at every sheet with your Read tool, so the notes can say what was on the screen. Read a single ` +
+	`screenshot full size, from its full path in the list after the sheets, only when you need its detail, for ` +
+	`example small text on a slide. `
+
+// notesAskList: no sheets could be made, the screenshots are listed one by one.
+const notesAskList = `Screenshots of the meeting window taken during it are listed after the transcript with their ` +
+	`times, file names and full paths: before you write, look at them with your Read tool (all of them when there ` +
+	`are up to 20, else the ones from when something was being shown), so the notes can say what was on the screen. `
+
+// notesAskNone: Claude took too long with the screenshots, these notes are from the transcript alone.
+const notesAskNone = `Screenshots were taken during it, but they aren't given to you this time: write the notes from ` +
+	`the transcript alone, with no pictures. `
+
+// notesAsk is the instruction that goes before the transcript, for a meeting with screenshots given as sheets, as a
+// list, not given (unseen), or without any.
+func notesAsk(shots, sheets, unseen bool) string {
+	switch {
+	case !shots:
+		return notesAskHead + notesAskTail
+	case unseen:
+		return notesAskHead + notesAskNone + notesAskTail
+	case sheets:
+		return notesAskHead + notesAskSheets + notesAskTail
+	}
+	return notesAskHead + notesAskList + notesAskTail
+}
+
 // notesShotsAsk follows the list of screenshots: each picture goes beside the words it explains, so the notes read
-// with the slide in view, never several in one block (Claude, left to it, puts them all after the summary).
+// with the slide in view, never several in one block (Claude, left to it, puts them all after the summary). It is the
+// screenshot's own file name, never a sheet's: the notes link the meeting's own files.
 const notesShotsAsk = `Where a screenshot shows what the notes are talking about at that point (a slide, a shared ` +
 	`document, a diagram, a screen being shown), put it in "## Discussion" right after the sentence or point it ` +
-	`explains, on a line of its own as ![what it shows](0007.jpg): its file name, and a few words, from what you saw ` +
-	`in it, that say what is on it. Each picture goes with its own topic, so a reader sees it next to the words ` +
-	`about it: never two pictures in a row, never in the summary, never the same one twice, never one that only ` +
-	`shows faces. Only the ones that add something.`
+	`explains, on a line of its own as ![what it shows](0007.jpg): the screenshot's own file name (as on its label, ` +
+	`never a sheet's name), and a few words, from what you saw in it, that say what is on it. Each picture goes with ` +
+	`its own topic, so a reader sees it next to the words about it: never two pictures in a row, never in the ` +
+	`summary, never the same one twice, never one that only shows faces. Only the ones that add something.`
 
 // recNotes writes the notes of a finished recording, or says on the island why there are none.
 func (v *voiceState) recNotes(d recDone) {
@@ -93,13 +121,13 @@ func (v *voiceState) notesRun(d recDone) {
 	}
 	t0 := time.Now()
 	v.meet.catch.claude.take() // at most notesAtOnce at once, in order (voice_catch_side.go)
-	text, at, err := v.notesWrite(d)
+	out, err := v.notesWrite(d)
 	v.meet.catch.claude.give()
 	var n notesParts
 	var f recFile
 	if err == nil {
-		d.shotsAt = at
-		n = notesSplit(text)
+		d.shotsAt, d.shotsUnseen = out.at, out.unseen
+		n = notesSplit(out.text)
 		f, err = v.recPlaceNotes(&d, n)
 	}
 	if err != nil {
@@ -114,19 +142,28 @@ func (v *voiceState) notesRun(d recDone) {
 	v.notesCard(f, "Meeting notes saved", nonEmpty(n.title, d.title()))
 }
 
-// notesWrite asks Claude Code for the notes, in a conversation of their own, and says where the screenshots it was
-// given are (the meeting's folder, or its copy, as Orbit and as Claude Code see it).
-func (v *voiceState) notesWrite(d recDone) (string, []string, error) {
+// notesOut are Claude's notes, where the screenshots it was given are (the meeting's folder, or its copy, as Orbit
+// and as Claude Code see it), and whether they were written from the transcript alone.
+type notesOut struct {
+	text   string
+	at     []string
+	unseen bool
+}
+
+// notesWrite asks Claude Code for the notes, in a conversation of their own: the screenshots on contact sheets, within
+// a limit that grows with the meeting (voice_notes_sheets.go). When that takes too long, it asks once more with the
+// transcript alone, within the same limit.
+func (v *voiceState) notesWrite(d recDone) (notesOut, error) {
 	o, err := v.claudeOptionsFor(v.s.cfg.Get().Voice.MeetModel()) // meetings' own model (PROTOCOL 49.20)
 	if err != nil {
-		return "", nil, err
+		return notesOut{}, err
 	}
 	o.Prompt = filepath.Join(claudeDir(), "notes-prompt.txt")
-	o.NoWeb = true // the transcript holds other people's words: no web, so they can't have Claude send files out
+	o.NoWeb = true                                             // the transcript holds other people's words: no web, so they can't have Claude send files out
 	if err := promptWrite(o.Prompt, notesPrompt); err != nil { // other notes may be written at the same time
-		return "", nil, err
+		return notesOut{}, err
 	}
-	at := d.dir // where Claude reads the screenshots
+	at, copied := d.dir, false // where Claude reads the screenshots
 	if !inDirs(d.dir, append([]string{o.Dir}, o.AddDirs...)) {
 		with := o
 		with.AddDirs = append(slices.Clone(o.AddDirs), d.dir) // the screenshots
@@ -136,15 +173,15 @@ func (v *voiceState) notesWrite(d recDone) (string, []string, error) {
 			cp, drop, cerr := notesCopy(d)
 			if cerr != nil {
 				logf("voice: couldn't copy the meeting for its notes: %v", recErr(cerr))
-				return "", nil, errors.New("couldn't start Claude Code: " + err.Error())
+				return notesOut{}, errors.New("couldn't start Claude Code: " + err.Error())
 			}
 			defer drop()
 			with.AddDirs[len(with.AddDirs)-1] = cp
 			if _, cerr := claudecode.Args(with); cerr != nil {
-				return "", nil, errors.New("couldn't start Claude Code: " + err.Error())
+				return notesOut{}, errors.New("couldn't start Claude Code: " + err.Error())
 			}
 			logf("voice: the meeting's folder isn't reachable from where Claude Code runs: its notes are written from a copy in Orbit's data folder")
-			at = cp
+			at, copied = cp, true
 		}
 		o = with
 	}
@@ -152,15 +189,87 @@ func (v *voiceState) notesWrite(d recDone) (string, []string, error) {
 	if p, err := o.Path(at); err == nil && p != at {
 		seen = append(seen, p)
 	}
+	var sh notesSheets
+	if len(d.shots) > 0 {
+		sh = v.notesSheetsFor(&d, &o, at, copied)
+		defer sh.done()
+	}
+	limit := notesLimit(d.length(), len(sh.list))
+	o.RunMax = limit
+	if len(d.shots) > 0 {
+		logf("voice: the meeting's notes: %d sheets from %d screenshots (%d alike left out), up to %d min",
+			len(sh.list), len(d.shots), sh.alike, int(limit/time.Minute))
+	} else {
+		logf("voice: the meeting's notes: no screenshots, up to %d min", int(limit/time.Minute))
+	}
+	text, err := notesAskClaude(o, v.notesQuestion(d, o, at, sh, false), limit)
+	if err != nil && len(d.shots) > 0 && notesSlow(err) {
+		logf("voice: the meeting's notes: Claude took too long with the screenshots; once more from the transcript only, up to %d min",
+			int(limit/time.Minute))
+		if text, err = notesAskClaude(o, v.notesQuestion(d, o, at, sh, true), limit); err == nil {
+			logf("voice: the meeting's notes are from the transcript only: the screenshots weren't looked at")
+			return notesOut{text, seen, true}, nil
+		}
+	}
+	if err != nil {
+		return notesOut{}, err
+	}
+	return notesOut{text, seen, false}, nil
+}
+
+// notesSheetsFor makes d's contact sheets where Claude Code started with o can read them: in the copy at (copied),
+// else in a folder of their own in Orbit's data folder, added to o. None when that can't be: the screenshots are
+// listed one by one then. Its drop deletes them.
+func (v *voiceState) notesSheetsFor(d *recDone, o *claudecode.Options, at string, copied bool) notesSheets {
+	dir := filepath.Join(at, notesSheetsDir)
+	var drop func()
+	if !copied {
+		tmp, del, err := notesTemp()
+		if err != nil {
+			logf("voice: the meeting's notes: no contact sheets: %v", recErr(err))
+			return notesSheets{}
+		}
+		if !inDirs(tmp, append([]string{o.Dir}, o.AddDirs...)) {
+			with := *o
+			with.AddDirs = append(slices.Clone(o.AddDirs), tmp)
+			if _, err := claudecode.Args(with); err != nil {
+				del()
+				logf("voice: the meeting's notes: no contact sheets: Orbit's data folder isn't reachable from where Claude Code runs")
+				return notesSheets{}
+			}
+			*o = with
+		}
+		dir, drop = filepath.Join(tmp, notesSheetsDir), del
+	} else {
+		drop = func() { os.RemoveAll(dir) } // the copy goes too, after
+	}
+	sh, err := notesMakeSheets(d, at, dir)
+	if err != nil {
+		logf("voice: the meeting's notes: no contact sheets: %v", recErr(err))
+		drop()
+		return notesSheets{}
+	}
+	sh.del = drop
+	return sh
+}
+
+// notesSlow reports whether err is Claude taking longer than its limit.
+func notesSlow(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "took too long")
+}
+
+// notesAskClaude asks Claude Code started with o the question q, in a conversation of its own, within limit, and
+// returns its notes.
+func notesAskClaude(o claudecode.Options, q string, limit time.Duration) (string, error) {
 	conv, err := claudeStart(o)
 	if err != nil {
-		return "", nil, errors.New("couldn't start Claude Code: " + err.Error())
+		return "", errors.New("couldn't start Claude Code: " + err.Error())
 	}
 	defer conv.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), notesWait)
+	ctx, cancel := context.WithTimeout(context.Background(), limit+notesSlack) // the net: claudecode stops at limit
 	defer cancel()
 	var text strings.Builder
-	res, err := claudeCount{conv, useNotes}.Ask(ctx, v.notesQuestion(d, o, at), func(l claudecode.Line) {
+	res, err := claudeCount{conv, useNotes}.Ask(ctx, q, func(l claudecode.Line) {
 		switch l.Kind {
 		case claudecode.Message: // what came before a tool was a preamble
 			text.Reset()
@@ -170,36 +279,55 @@ func (v *voiceState) notesWrite(d recDone) (string, []string, error) {
 	})
 	switch {
 	case err != nil:
-		return "", nil, err
+		return "", err
 	case res.IsError:
-		return "", nil, errors.New("Claude: " + nonEmpty(strings.TrimSpace(res.Text), "something went wrong"))
+		return "", errors.New("Claude: " + nonEmpty(strings.TrimSpace(res.Text), "something went wrong"))
 	}
 	out := strings.TrimSpace(nonEmpty(res.Text, text.String()))
 	if out == "" {
-		return "", nil, errors.New("Claude had no notes")
+		return "", errors.New("Claude had no notes")
 	}
-	return out, seen, nil
+	return out, nil
 }
 
 // notesQuestion is what goes to Claude on stdin: the owner's instructions, the instruction, the transcript and the
-// screenshots, each with its full path as Claude Code started with o sees it (in the folder at).
-func (v *voiceState) notesQuestion(d recDone, o claudecode.Options, at string) string {
+// screenshots: their contact sheets, then each with its full path as Claude Code started with o sees it (in the folder
+// at); with more than notesListAll only the ones on the sheets. unseen: the transcript alone, no pictures.
+func (v *voiceState) notesQuestion(d recDone, o claudecode.Options, at string, sh notesSheets, unseen bool) string {
 	var b strings.Builder
 	if in := strings.TrimSpace(v.s.cfg.Get().Voice.Meeting.Instructions); in != "" {
 		b.WriteString(meetMine + "\n" + in + "\n\n")
 	}
-	b.WriteString(notesAsk + "\n\nThe meeting: " + d.title() + ".\n\nTranscript:\n\n" + d.transcript())
-	if len(d.shots) > 0 {
-		b.WriteString("\nScreenshots (time, file name, full path):\n\n")
-		for _, s := range d.shots {
-			p := filepath.Join(at, filepath.FromSlash(s.name))
-			if lp, err := o.Path(p); err == nil {
-				p = lp
-			}
-			fmt.Fprintf(&b, "[%s] %s %s\n", d.stamp(s.at), path.Base(s.name), p)
-		}
-		b.WriteString("\n" + notesShotsAsk + "\n")
+	shots, sheets := len(d.shots) > 0, len(sh.list) > 0
+	b.WriteString(notesAsk(shots, sheets, unseen) + "\n\nThe meeting: " + d.title() + ".\n\nTranscript:\n\n" + d.transcript())
+	if !shots || unseen {
+		return b.String()
 	}
+	claudePath := func(p string) string {
+		if lp, err := o.Path(p); err == nil {
+			return lp
+		}
+		return p
+	}
+	list := d.shots
+	if sheets {
+		b.WriteString("\nContact sheets (each one picture of up to 10 screenshots, labelled with their times and file names):\n\n")
+		for i, s := range sh.list {
+			fmt.Fprintf(&b, "Sheet %d of %d, %s to %s: %s\n", i+1, len(sh.list), d.stamp(s.from), d.stamp(s.to), claudePath(s.file))
+		}
+		if len(d.shots) > notesListAll {
+			list = sh.kept
+		}
+	}
+	if len(list) < len(d.shots) {
+		b.WriteString("\nThe screenshots on the sheets, to read one full size (time, file name, full path):\n\n")
+	} else {
+		b.WriteString("\nScreenshots (time, file name, full path):\n\n")
+	}
+	for _, s := range list {
+		fmt.Fprintf(&b, "[%s] %s %s\n", d.stamp(s.at), path.Base(s.name), claudePath(filepath.Join(at, filepath.FromSlash(s.name))))
+	}
+	b.WriteString("\n" + notesShotsAsk + "\n")
 	return b.String()
 }
 
@@ -233,6 +361,9 @@ func notesFile(d recDone, n notesParts, shotsAt []string, prefix string) string 
 			b.WriteString(" [" + d.stamp(s.at) + "](" + prefix + linkPath(strings.Split(s.name, "/")...) + ")")
 		}
 		b.WriteString("\n")
+		if d.shotsUnseen {
+			b.WriteString("- The screenshots weren't looked at for these notes: Claude took too long with them.\n")
+		}
 	} else if d.shotsWhy != "" {
 		b.WriteString("- No screenshots: " + d.shotsWhy + "\n")
 	}

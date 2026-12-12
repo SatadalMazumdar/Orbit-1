@@ -408,6 +408,8 @@ type recDone struct {
 	shots     []recShot
 	why       string // recording stopped early: why
 	shotsWhy  string // why no screenshot was being taken at the end ("" = they were)
+	// shotsUnseen: the notes were written from the transcript alone (Claude took too long with the screenshots)
+	shotsUnseen bool
 	// shotsAt are the folder whose screenshots' paths Claude was given for the notes, as Orbit and as Claude Code see
 	// it (nil: dir): a copy when dir can't be reached from where Claude Code runs (voice_notes_copy.go)
 	shotsAt []string
@@ -417,17 +419,34 @@ type recDone struct {
 
 // stamp is a line's time in the audio (since recording started, less the pauses before it), "mm:ss" (or "h:mm:ss").
 func (d *recDone) stamp(at int) string {
+	s := d.secs(at)
+	if s >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
+	}
+	return fmt.Sprintf("%02d:%02d", s/60, s%60)
+}
+
+// secs is a time on the meeting's clock as seconds in the audio (since recording started, less the pauses before it).
+func (d *recDone) secs(at int) int {
 	p := at - d.from
 	for _, g := range d.gaps {
 		if at > g[0] {
 			p -= min(at, g[1]) - g[0]
 		}
 	}
-	s := max(0, p/voice.Rate)
-	if s >= 3600 {
-		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
+	return max(0, p/voice.Rate)
+}
+
+// length is how long the recording is, as far as its lines and screenshots go.
+func (d *recDone) length() time.Duration {
+	end := 0
+	for _, l := range d.lines {
+		end = max(end, d.secs(l.To))
 	}
-	return fmt.Sprintf("%02d:%02d", s/60, s%60)
+	for _, s := range d.shots {
+		end = max(end, d.secs(s.at))
+	}
+	return time.Duration(end) * time.Second
 }
 
 // transcript is the lines as text: "[mm:ss] Me: …" each.
