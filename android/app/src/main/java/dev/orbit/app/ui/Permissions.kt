@@ -485,6 +485,8 @@ private fun PermRow(e: PermEntry, row: PermFeatures.Row, all: Map<String, PermEn
         Column(Modifier.weight(1f)) {
             Text(e.title, style = MaterialTheme.typography.titleSmall, color = c.text, modifier = Modifier.padding(end = 8.dp))
             Text(e.spec.why, style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(end = 8.dp))
+            if (row.usedBy.isNotEmpty()) Text("Used by " + row.usedBy.joinToString(", "), style = MaterialTheme.typography.bodySmall,
+                color = c.muted, modifier = Modifier.padding(end = 8.dp))
             Row(Modifier.fillMaxWidth().heightIn(min = if (row.action.label != null) 48.dp else 36.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(color))
                 Spacer(Modifier.width(8.dp))

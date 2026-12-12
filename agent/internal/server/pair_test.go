@@ -263,7 +263,7 @@ func TestPermsPerRoute(t *testing.T) {
 		perm, method, path, body string
 	}{
 		{auth.PermPower, "POST", "/api/action", `{"action":"lock"}`},
-		{auth.PermPower, "POST", "/api/action", `{"action":"custom:steam"}`},
+		{auth.PermCommands, "POST", "/api/action", `{"action":"custom:steam"}`}, // saved commands: not power
 		{auth.PermMedia, "POST", "/api/action", `{"action":"volume_up"}`},
 		{auth.PermRing, "POST", "/api/action", `{"action":"ring"}`},
 		{auth.PermPower, "POST", "/api/devices/self1/action", `{"action":"sleep"}`},
@@ -443,5 +443,31 @@ func TestPairCodeTailscaleUnread(t *testing.T) {
 	w := e.req("POST", "/api/pair/code", local, "session", "")
 	if w.Code != 503 || !strings.Contains(w.Body.String(), "can't read Tailscale") {
 		t.Fatalf("code with Tailscale unread: %d %s", w.Code, w.Body)
+	}
+}
+
+// A saved command (custom:<id>) needs "Run saved commands", never power: a phone with power allowed is still asked
+// on this PC (commands is ask-first), and power denied doesn't stop a device allowed to run commands
+// (remote-exec 2).
+func TestSavedCommandsNeedCommands(t *testing.T) {
+	e := newEnv(t, nil)
+	e.phoneAuth(t, "android-1")
+	e.setPerm("android-1", auth.PermCommands, auth.Ask)
+	asked := stubConsent(t, false)
+	if w := e.asPhone(t, "android-1", "POST", "/api/action", `{"action":"custom:steam"}`); w.Code != 403 || *asked != 1 ||
+		errorOf(t, w) != "Dev android-1 isn't allowed running saved commands on this PC" {
+		t.Fatalf("phone, commands ask, refused: %d %s, asked %d", w.Code, w.Body, *asked)
+	}
+	if calls := e.exec.got(); len(calls) != 0 {
+		t.Fatalf("ran %v", calls)
+	}
+	e.setPerm("android-1", auth.PermCommands, auth.Allow)
+	e.setPerm("android-1", auth.PermPower, auth.Deny)
+	if w := e.asPhone(t, "android-1", "POST", "/api/action", `{"action":"custom:steam"}`); w.Code != 200 {
+		t.Fatalf("commands allowed, power denied: %d %s", w.Code, w.Body)
+	}
+	// voice commands on this PC still run saved commands
+	if _, err := e.srv.voiceAction(e.cfg.ID(), "custom:steam"); err != nil {
+		t.Fatalf("voice: %v", err)
 	}
 }

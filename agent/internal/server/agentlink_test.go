@@ -5,6 +5,7 @@ package server
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -236,5 +237,19 @@ func TestAgentQuestionsSetting(t *testing.T) {
 	}
 	if w := e.req("PUT", "/api/agent/settings", local, testKey, `{"questions":"auto"}`); !strings.Contains(w.Body.String(), `"questions":"auto"`) || e.cfg.Get().Agents.Questions != "" {
 		t.Fatalf("set auto: %s", w.Body)
+	}
+}
+
+// When the platform can't tell whose program asks to connect (a Mac whose process scan ran out of time), the
+// request is refused and no card asks the user (ai-agents 9).
+func TestAgentConnectRefusedWhenUserUnknown(t *testing.T) {
+	e := newEnv(t, nil)
+	e.srv.opt.SameUser = func(_, _ netip.AddrPort) (bool, error) { return false, platform.ErrUnsupported }
+	w := e.xreq("POST", "/api/x/v1/connect", "", `{}`, "X-Orbit-Extension", "1")
+	if w.Code != 403 || !strings.Contains(w.Body.String(), "try again") {
+		t.Fatalf("can't tell: %d %s", w.Code, w.Body)
+	}
+	if w := e.req("GET", "/api/agentlink", local, testKey, ""); strings.Contains(w.Body.String(), `"request":"`) {
+		t.Fatalf("a card was offered: %s", w.Body)
 	}
 }

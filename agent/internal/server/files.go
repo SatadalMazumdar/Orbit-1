@@ -204,6 +204,7 @@ type extras struct {
 	mic    micState
 	remote remoteInput
 	mirror mirrorState // phone mirrors over adb (mirror.go)
+	adb    adbUse      // Orbit's own adb server, stopped when unused (adb_idle.go)
 	cards  islandCards // island cards (island_cards.go)
 	share  shareState  // shared mouse and keyboard (sharemouse.go)
 	ctrl   ctrlHub     // phones controlled through the Orbit app (control.go)
@@ -559,7 +560,8 @@ var dangerousExt = func() map[string]bool {
 		settingcontent-ms scf chm
 		theme themepack rdp inf ps1xml psc1 psd1 xll diagcab gadget jnlp wsc ade adp mde website
 		command terminal app workflow tool scpt
-		desktop sh appimage deb rpm`) {
+		desktop sh appimage deb rpm
+		py pyw pyz pyzw wsb`) {
 		m[e] = true
 	}
 	return m

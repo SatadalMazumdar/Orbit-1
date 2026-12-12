@@ -25,7 +25,7 @@ export interface Filter { field: string; op: string; value?: unknown }
 export interface SortBy { field: string; desc?: boolean }
 export interface Peer { id: string; name: string; lastSync?: string | number; lastError?: string; pending?: number; shared?: boolean }
 export interface VaultInfo { root: string; id: string; notes: number; files: number; folders: number; bytes: number; sync: { on: boolean; peers: Peer[] } }
-export interface VaultSettings { dir: string; defaultDir: string; sync: boolean; drive?: string; inDrive?: boolean; checklistDays?: number }
+export interface VaultSettings { dir: string; defaultDir: string; sync: boolean; drive?: string; inDrive?: boolean; checklistDays?: number; dirWarning?: string }
 export interface Relocated { dir: string; copied: number; same: number; conflicts: number; failed: number }
 
 // Live updates: the event stream's "vault" event bumps tick; views refetch what they show.

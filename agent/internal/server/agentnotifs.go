@@ -113,7 +113,7 @@ func agentNotifs(feed []model.FeedItem, since time.Time, app string, limit int) 
 		if len(out) >= limit {
 			break
 		}
-		if strings.HasPrefix(it.From, "x:") || !since.IsZero() && !it.Time.After(since) {
+		if strings.HasPrefix(it.From, "x:") || !since.IsZero() && !it.Time.After(since) || secretApp(it.Pkg, it.App) {
 			continue
 		}
 		if app != "" && !strings.Contains(strings.ToLower(it.App), app) && !strings.Contains(strings.ToLower(it.Pkg), app) {
@@ -125,25 +125,152 @@ func agentNotifs(feed []model.FeedItem, since time.Time, app string, limit int) 
 }
 
 // cleanNotif is a phone notification with what an AI agent mustn't see taken out: a notification with a one-time
-// code keeps its app and sender, and its text says the code was hidden; every title and text goes through
-// scrubText. Ids, keys, the package, actions and reply hints are left out.
+// code keeps its app and sender, its text says the code was hidden and every word with a digit in its title is
+// hidden; every title and text goes through scrubText. Digits of any script are read as ASCII digits first.
+// Ids, keys, the package, actions and reply hints are left out.
 func cleanNotif(it model.FeedItem) agentNotif {
-	text := clip(strings.TrimSpace(scrubText(it.Text)), agentNotifText)
-	if otpCode(it.Title+"\n"+it.Text) != "" {
+	title, body := foldText(it.Title), foldText(it.Text)
+	text := clip(strings.TrimSpace(scrubText(body)), agentNotifText)
+	if agentOtp(title, body) {
 		text = otpHidden
+		title = hideTitleCodes(title)
 	}
-	return agentNotif{App: clip(strings.TrimSpace(scrubText(it.App)), 60), Title: clip(strings.TrimSpace(scrubText(it.Title)), agentNotifTitle),
+	return agentNotif{App: clip(strings.TrimSpace(scrubText(foldText(it.App))), 60), Title: clip(strings.TrimSpace(scrubText(title)), agentNotifTitle),
 		Text: text, Time: it.Time.UTC(), Device: nonEmpty(it.FromName, "phone")}
 }
 
-// linkOrMail finds e-mail addresses (group 1) and links (group 2): with a scheme, starting with www., or a bare
-// domain followed by a path ("amzn.in/d/…").
-var linkOrMail = regexp.MustCompile(`(?i)([a-z0-9._%+\-]+@[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.[a-z]{2,})|` +
-	`(\b(?:https?://|www\.)[^\s<>"'` + "`" + `]+|\b[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.[a-z]{2,}/[^\s<>"'` + "`" + `]*)`)
+// secretApps are apps whose notifications an AI agent never reads, whatever they say: authenticators and password
+// managers (their notifications are codes and sign-in prompts), and banking and payment apps (codes, amounts,
+// account numbers). secretApp also matches any package or app name with "bank" or "authenticator" in it.
+var secretApps = map[string]bool{
+	// authenticators
+	"com.google.android.apps.authenticator2": true, "com.azure.authenticator": true, "com.authy.authy": true,
+	"com.duosecurity.duomobile": true, "com.okta.android.auth": true, "org.fedorahosted.freeotp": true,
+	"org.liberty.android.freeotpplus": true, "com.beemdevelopment.aegis": true, "com.yubico.yubioath": true,
+	"com.twofasapp": true, "com.lastpass.authenticator": true, "me.jmh.authenticatorpro": true,
+	// password managers
+	"com.x8bit.bitwarden": true, "com.onepassword.android": true, "com.agilebits.onepassword": true,
+	"com.lastpass.lpandroid": true, "com.dashlane": true, "keepass2android.keepass2android": true,
+	"keepass2android.keepass2android_nonet": true, "com.kunzisoft.keepass.free": true, "com.kunzisoft.keepass.libre": true,
+	"com.callpod.android_apps.keeper": true, "proton.android.pass": true, "com.google.android.gms.auth": true,
+	// banking and payments whose package doesn't say "bank"
+	"com.sbi.lotusintouch": true, "com.sbi.upi": true, "com.snapwork.hdfc": true, "com.axis.mobile": true,
+	"com.phonepe.app": true, "net.one97.paytm": true, "com.google.android.apps.nbu.paisa.user": true,
+	"in.org.npci.upiapp": true, "com.paypal.android.p2pmobile": true, "com.revolut.revolut": true,
+	"com.transferwise.android": true, "com.venmo": true, "com.squareup.cash": true, "com.monzo.android": true,
+	"com.starlingbank.android": true, "com.chase.sig.android": true, "com.wf.wellsfargomobile": true,
+	"com.infonow.bofa": true, "com.konylabs.capitalone": true, "com.usaa.mobile.android.usaa": true,
+}
+
+// secretApp: notifications of pkg (or of an app called app) are left out of what AI agents read; see secretApps.
+func secretApp(pkg, app string) bool {
+	pkg, app = strings.ToLower(pkg), strings.ToLower(app)
+	if secretApps[pkg] {
+		return true
+	}
+	for _, w := range []string{"bank", "authenticator"} {
+		if strings.Contains(pkg, w) || strings.Contains(app, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// foldText is s with every decimal digit of any script as its ASCII digit ("٤٨٢" "४८२" "４８２" are "482") and the
+// full-width forms of ASCII as ASCII ("ＯＴＰ" is "OTP"), so the passes below see codes however they are written.
+func foldText(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r < utf8.RuneSelf:
+			return r
+		case r >= 0xFF01 && r <= 0xFF5E:
+			return r - 0xFEE0
+		case unicode.IsDigit(r):
+			if d := digitValue(r); d >= 0 {
+				return '0' + rune(d)
+			}
+		}
+		return r
+	}, s)
+}
+
+// digitValue is the value of the decimal digit r (-1 if r isn't one). Unicode keeps each script's digits as ten
+// code points in a row, zero first (its stability policy for Nd), so a range of Nd starts with a zero.
+func digitValue(r rune) int {
+	for _, g := range unicode.Nd.R16 {
+		if r >= rune(g.Lo) && r <= rune(g.Hi) {
+			if g.Stride != 1 {
+				return -1
+			}
+			return int(r-rune(g.Lo)) % 10
+		}
+	}
+	for _, g := range unicode.Nd.R32 {
+		if r >= rune(g.Lo) && r <= rune(g.Hi) {
+			if g.Stride != 1 {
+				return -1
+			}
+			return int(r-rune(g.Lo)) % 10
+		}
+	}
+	return -1
+}
+
+// otpKeywordIntl: the one-time code keywords of scripts that otpKeyword's \b can't mark (Hindi, Arabic, Russian,
+// Japanese, Chinese, Korean).
+var otpKeywordIntl = regexp.MustCompile(`ओटीपी|कोड|सत्यापन|पिन|पासवर्ड|رمز|كود|تحقق|كلمة السر|كلمة المرور|` +
+	`(?i:код|пароль|подтвержд|вход)|認証|コード|確認番号|暗証|ワンタイム|パスワード|ログイン|` +
+	`验证码|驗證碼|校验码|校驗碼|动态码|動態碼|密码|密碼|登录|登入|인증|코드|비밀번호|로그인`)
+
+// otpKeywordSignIn: signing in, which agentOtp counts as a code keyword too (otpKeyword is the phone's list).
+var otpKeywordSignIn = regexp.MustCompile(`(?i)\b(log ?in|sign ?in|logon)\b`)
+
+// digitWord is a word with a digit in it.
+var digitWord = regexp.MustCompile(`[\p{L}\p{N}_]*[0-9][\p{L}\p{N}_]*`)
+
+// ordinal: a day or a time written as one word ("10th", "5pm"), not a code.
+var ordinal = regexp.MustCompile(`(?i)^[0-9]{1,2}(st|nd|rd|th|am|pm)$`)
+
+// agentOtp: title or text (folded) has a one-time code keyword anywhere (otpKeyword, otpKeywordIntl,
+// otpKeywordSignIn). A code may then be anywhere and in any form (letters only: "RKQVP"; far from the keyword), so the
+// whole text is hidden, not only what looks like a code.
+func agentOtp(title, text string) bool {
+	s := capText(title+"\n"+text, otpMax)
+	return otpKeyword.MatchString(s) || otpKeywordIntl.MatchString(s) || otpKeywordSignIn.MatchString(s)
+}
+
+// codeKeyword: s has a one-time code keyword (agentOtp's).
+func codeKeyword(s string) bool { return agentOtp(s, "") }
+
+// hideTitleCodes hides the words of a title that may be a code, when agentOtp said the notification has one: every
+// word with a digit, and when the title itself names a code, words of 4 to 10 capital letters ("RKQVP"; a sender's
+// name such as "HDFCBK" stays when only the text names the code).
+func hideTitleCodes(title string) string {
+	title = digitWord.ReplaceAllString(title, numHidden)
+	if !codeKeyword(title) {
+		return title
+	}
+	return capsWord.ReplaceAllStringFunc(title, func(w string) string {
+		if n := utf8.RuneCountInString(w); n >= 4 && n <= 10 && !codeKeyword(w) {
+			return numHidden
+		}
+		return w
+	})
+}
+
+// capsWord is a word of capital letters only.
+var capsWord = regexp.MustCompile(`\p{Lu}+`)
+
+// linkOrMail finds e-mail addresses (group 1: letters of any script, a host without a dot too: "bob@localhost") and
+// links (group 2): with a scheme (any: "otpauth://…"), starting with www. or otpauth:, or a bare domain followed by a
+// path, a query or a fragment ("amzn.in/d/…", "example.com?token=…").
+var linkOrMail = regexp.MustCompile(`(?i)([\p{L}\p{N}._%+\-]+@[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)*)|` +
+	`(\b(?:[a-z][a-z0-9+.\-]*://|www\.|otpauth:)[^\s<>"'` + "`" + `]+|\b[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.[a-z]{2,}[/?#][^\s<>"'` + "`" + `]*)`)
 
 // scrubText takes out of a notification's text what an AI agent mustn't read:
 //   - an e-mail address becomes "[email]";
-//   - a link keeps its scheme and host: "https://bank.example/…" (no path, query, user or port);
+//   - a link keeps its scheme and host: "https://bank.example/…" (no path, query, user or port); an otpauth: link
+//     (a two-factor secret) becomes "[link]";
 //   - a number with 4 or more digits becomes "[number]": a phone number ("+91 98765 43210", "(022) 2345-6789"),
 //     a card, account, order or tracking number, a code, an amount of 1,000 or more. Digits may be grouped by spaces,
 //     dashes, dots, commas, slashes and brackets; a word that mixes letters and digits ("1Z999AA10123456784") counts as
@@ -174,6 +301,9 @@ func linkHost(u string) string {
 		u = u[:len(u)-1]
 	}
 	scheme, rest := "", u
+	if len(u) >= 8 && strings.EqualFold(u[:8], "otpauth:") {
+		return "[link]" + tail
+	}
 	if i := strings.Index(rest, "://"); i >= 0 {
 		scheme, rest = strings.ToLower(rest[:i+3]), rest[i+3:]
 	}
@@ -291,31 +421,60 @@ func scrubNumbers(s string) string {
 
 // hideNumber: run (a number, or a word with digits when glued) is one scrubNumbers hides; before is the text before it.
 func hideNumber(run string, glued bool, before string) bool {
-	digits, group, longest := 0, 0, 0
+	digits, group, longest, groups := 0, 0, 0, 0
 	for i := 0; i < len(run); i++ {
 		if isDigit(run[i]) {
 			digits++
 			group++
+			if group == 1 {
+				groups++
+			}
 			longest = max(longest, group)
 		} else {
 			group = 0
 		}
 	}
-	// short groups only (a score, a range, a time, a version) stay; so do dates and a year after a month
-	if digits < 4 || longest < 3 && digits < 6 {
+	// short groups only (a score, a range, a time, a version) stay; so do dates and a year after a month. Three or
+	// more groups split by spaces or dashes only ("1 2 3 4 5", "1-2-3-4") are a number spelled out.
+	if glued && mixedCode(run) { // "6vt4bxa2", "K4Z9QX": a code even with no keyword near
+		return true
+	}
+	spaced := !strings.ContainsAny(run, ".,/")
+	if digits < 4 || longest < 3 && digits < 6 && !(groups >= 3 && spaced) {
 		return false
 	}
 	if glued {
 		return true
 	}
 	if numDate.MatchString(run) {
-		return !validDate(run)
+		// a date with dashes has a 4-digit year: "11-11-11" may as well be a reference number
+		return !validDate(run) || strings.Contains(run, "-") && strings.IndexByte(run, '-') < 4 && len(run)-strings.LastIndexByte(run, '-') == 3
 	}
 	if len(run) == 4 && digits == 4 && (strings.HasPrefix(run, "19") || strings.HasPrefix(run, "20")) && monthBefore.MatchString(before) {
 		return false
 	}
 	return true
 }
+
+// mixedCode: w is one word of 5 to 10 letters and digits, both, that isn't a time ("14h30") or an ordinal.
+func mixedCode(w string) bool {
+	n, digits, letters := 0, 0, 0
+	for _, r := range w {
+		switch {
+		case r >= '0' && r <= '9':
+			digits++
+		case unicode.IsLetter(r):
+			letters++
+		default:
+			return false
+		}
+		n++
+	}
+	return n >= 5 && n <= 10 && digits > 0 && letters > 0 && !hourWord.MatchString(w) && !ordinal.MatchString(w)
+}
+
+// hourWord: a time written as one word ("14h30").
+var hourWord = regexp.MustCompile(`^[0-9]{1,2}h[0-9]{2}$`)
 
 // validDate: a numDate whose day and month can be a day and a month.
 func validDate(run string) bool {

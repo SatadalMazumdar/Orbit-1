@@ -97,7 +97,8 @@ func TestClaudeWSLOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.WSL == nil || o.Exe != "/home/me/.local/bin/claude" || o.Dir != "/home/me" || o.WSL.Distro != "Ubuntu-20.04" ||
+	// no folder chosen: an empty one of Orbit's, as WSL mounts it, never the home folder (audit 5.1.0, ai-agents 1)
+	if o.WSL == nil || o.Exe != "/home/me/.local/bin/claude" || o.Dir != "/mnt/c/Orbit/claude/work" || o.NoFetch || o.WSL.Distro != "Ubuntu-20.04" ||
 		o.WSL.Shell != "/usr/bin/bash" || o.WSL.Exe != `C:\Windows\System32\wsl.exe` || len(o.AddDirs) != 0 {
 		t.Fatalf("options %+v %+v", o, o.WSL)
 	}
@@ -105,7 +106,7 @@ func TestClaudeWSLOptions(t *testing.T) {
 	if err != nil || !slices.Contains(a, "/mnt/c/Orbit/claude/prompt.txt") {
 		t.Fatalf("args %q %v", a, err)
 	}
-	if p := ce.v.claudePlaceNow(); p != (claudePlace{WSL: true, Dir: "/home/me"}) {
+	if p := ce.v.claudePlaceNow(); p != (claudePlace{WSL: true, Dir: "/mnt/c/Orbit/claude/work"}) {
 		t.Fatalf("place %+v", p)
 	}
 	ce.v.claudeAsk("what's in my src folder?")
@@ -115,8 +116,18 @@ func TestClaudeWSLOptions(t *testing.T) {
 	}
 
 	setWhere(ce, config.ClaudeWhereWSL, "Debian", "/home/me/src")
-	if o, err := ce.v.claudeOptions(); err != nil || o.Dir != "/home/me/src" || o.WSL.Distro != "Debian" {
+	if o, err := ce.v.claudeOptions(); err != nil || o.Dir != "/home/me/src" || o.WSL.Distro != "Debian" || o.NoFetch {
 		t.Fatalf("Debian: %+v %v", o, err)
+	}
+	// the home folder chosen by the user: web search, but no web fetch
+	for _, d := range []string{"/home/me", "/home", "/"} {
+		f.mu.Lock()
+		f.dirs = append(f.dirs, d)
+		f.mu.Unlock()
+		setWhere(ce, config.ClaudeWhereWSL, "", d)
+		if o, err := ce.v.claudeOptions(); err != nil || o.Dir != d || !o.NoFetch {
+			t.Fatalf("%s: %+v %v", d, o, err)
+		}
 	}
 	for _, c := range []struct {
 		distro, dir string

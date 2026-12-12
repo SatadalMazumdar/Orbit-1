@@ -12,8 +12,16 @@ final class NotificationService: UNNotificationServiceExtension {
         self.handler = handler
         let c = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
         content = c
-        guard let m = PushBox.message(userInfo: request.content.userInfo), PushNotification.apply(m, to: c),
-              let p = PushContent.of(m), let category = PushNotification.category(p) else {
+        guard let m = PushBox.message(userInfo: request.content.userInfo), PushNotification.apply(m, to: c) else {
+            finish()
+            return
+        }
+        // The sealed box stays with the notification: a tap or an answer opens it again (PushBox.opened).
+        var info = c.userInfo
+        info["o"] = request.content.userInfo["o"]
+        info["t"] = request.content.userInfo["t"]
+        c.userInfo = info
+        guard let p = PushContent.of(m), let category = PushNotification.category(p) else {
             finish()
             return
         }

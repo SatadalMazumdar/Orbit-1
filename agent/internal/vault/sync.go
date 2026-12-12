@@ -239,7 +239,8 @@ func (v *Vault) Download(r io.Reader, want string) (string, error) {
 // CleanTemp removes leftover downloads (from a sync cut short).
 func (v *Vault) CleanTemp() { os.RemoveAll(filepath.Join(v.root, metaDir, "tmp")) }
 
-// ApplyGet moves a downloaded file (Download) to op.Path if the local file is still what the plan saw.
+// ApplyGet moves a downloaded file (Download) to op.Path if the local file is still what the plan saw. The local
+// version it replaces goes to .trash (a sync peer's write, ByPeer).
 func (v *Vault) ApplyGet(op Op, tmp string) error {
 	p, err := CleanPath(op.Path)
 	if err != nil || p == "" {
@@ -247,6 +248,9 @@ func (v *Vault) ApplyGet(op Op, tmp string) error {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.refusedLocked(ByPeer, p) {
+		return ErrRefused
+	}
 	v.refresh()
 	v.restat(p)
 	cur := ""
@@ -260,7 +264,16 @@ func (v *Vault) ApplyGet(op Op, tmp string) error {
 	if cur != op.Local {
 		return ErrConflict
 	}
-	return v.placeLocked(p, tmp, op.Remote.Mtime, op.Remote.Hash)
+	undo, err := v.keepLocked(ByPeer, v.lookup(p), op.Remote.Hash)
+	if err != nil {
+		return err
+	}
+	if err := v.placeLocked(p, tmp, op.Remote.Mtime, op.Remote.Hash); err != nil {
+		undo()
+		return err
+	}
+	v.markLocked(ByPeer, p)
+	return nil
 }
 
 // ApplyConflict keeps the local version under a conflict name, then moves the downloaded peer version in place.
@@ -276,6 +289,9 @@ func (v *Vault) ApplyConflict(op Op, who, tmp string) (string, error) {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.refusedLocked(ByPeer, p) {
+		return "", ErrRefused
+	}
 	v.refresh()
 	v.restat(p)
 	it := v.lookup(p)
@@ -301,7 +317,11 @@ func (v *Vault) ApplyConflict(op Op, who, tmp string) (string, error) {
 	}
 	delete(v.items, p)
 	v.indexOne(keep, op.Local)
-	return keep, v.placeLocked(p, tmp, op.Remote.Mtime, op.Remote.Hash)
+	if err := v.placeLocked(p, tmp, op.Remote.Mtime, op.Remote.Hash); err != nil {
+		return keep, err
+	}
+	v.markLocked(ByPeer, p)
+	return keep, nil
 }
 
 // restat rereads p if the disk no longer matches the index (an edit since the last scan); v.mu is held.
@@ -355,7 +375,7 @@ func (v *Vault) ApplyDelete(op Op) error {
 	defer v.mu.Unlock()
 	v.refresh()
 	v.restat(p)
-	err = v.deleteLocked(p, op.Local)
+	err = v.deleteLocked(p, op.Local, ByPeer)
 	if errors.Is(err, ErrNotFound) {
 		return nil
 	}

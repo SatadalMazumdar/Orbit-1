@@ -162,8 +162,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- orbit://pair?v=2&... (QR contents). Not BROWSABLE: web pages can't fire it; it only ever opens the
-                 confirm dialog (PROTOCOL 19.2). -->
+            <!-- orbit://pair?v=2&... (QR contents). Not BROWSABLE: web pages can't fire it; it only fills in the
+                 "Pair a device" screen, whose own button pairs (PROTOCOL 19.2). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

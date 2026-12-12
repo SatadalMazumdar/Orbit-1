@@ -591,6 +591,22 @@ enum Markdown {
         return t.components(separatedBy: "|").map { inline($0.trimmingCharacters(in: .whitespaces)) }
     }
 
+    /// The ")" that closes a link's target: parentheses inside it pair up (`(javascript:alert(3))`, `Foo_(bar)`).
+    private static func closing(_ s: [Character], from: Int) -> Int? {
+        var depth = 0
+        var k = from
+        while k < s.count, s[k] != "\n" {
+            if s[k] == ")" {
+                if depth == 0 { return k }
+                depth -= 1
+            } else if s[k] == "(" {
+                depth += 1
+            }
+            k += 1
+        }
+        return nil
+    }
+
     private static func find(_ s: [Character], _ pat: String, from: Int) -> Int? {
         let p = Array(pat)
         guard !p.isEmpty, from >= 0, s.count >= p.count, from <= s.count - p.count else { return nil }
@@ -679,7 +695,7 @@ enum Markdown {
                 var open = (close ?? 0) + 2
                 while close != nil, open < s.count, s[open] == " " { open += 1 }
                 let gt = close != nil && open < s.count && s[open] == "<" ? find(s, ">", from: open + 1) : nil
-                if let close, let end = find(s, ")", from: gt.map { $0 + 1 } ?? close + 2),
+                if let close, let end = gt != nil ? find(s, ")", from: gt! + 1) : closing(s, from: close + 2),
                    !s[i..<end].contains("\n") {
                     let text = String(s[textStart..<close])
                     var href: String

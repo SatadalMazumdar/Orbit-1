@@ -222,7 +222,7 @@ object VaultLocal {
 
     /** Front matter as written: key → value lines (a list's items as "- a" lines joined with ", "). */
     fun props(content: String): List<Pair<String, String>> {
-        val c = content.removePrefix("﻿")
+        val c = content.removePrefix("\uFEFF")
         if (!c.startsWith("---\n") && !c.startsWith("---\r\n")) return emptyList()
         val out = mutableListOf<Pair<String, String>>()
         for (raw in c.lineSequence().drop(1)) {

@@ -3,6 +3,99 @@
 What changed in each Orbit release. The same highlights show in the apps under **What's new**
 (`agent/web/ui/src/lib/shared/releases.json`); [docs/FEATURES.md](docs/FEATURES.md) lists everything Orbit does.
 
+## 5.1.1
+
+A security release. Orbit 5.1.0 was audited area by area and tested end to end; nothing let a device that is not
+paired, a web page or a stranger on the Wi-Fi in, but a paired device in the wrong hands, a program already
+running as you, or an AI agent fed hostile text could do more than it should. This release closes those. A few
+things now ask where they did not before; they are listed first.
+
+### What you will notice
+
+- **Saved commands started from a phone ask first.** Starting a saved command needs the "Run saved commands"
+  permission, for phones as for PCs, and that permission asks on the PC by default. Choose **Always allow** once
+  for your own phone.
+- **Admin mode for screen sharing needs a password.** You set it once on the PC (Settings → the admin mode
+  setting → **Set a password**, one Windows permission prompt, typed in its own window), then type it on the
+  phone each time you turn admin mode on. Five wrong tries lock it for 5 minutes, then longer. Use a long
+  phrase. A PC viewing another PC's screen no longer gets admin mode.
+- **If you set up admin mode under 5.1.0, set a password now.** Phones cannot use it until you do, but the
+  older helper stays on the PC and a program running as you can still use it. Orbit cannot remove it without a
+  Windows permission prompt, so it reminds you until you set a password or remove admin mode in Settings.
+- **Texts and calls from a PC ask on the phone (Android).** Sending a text, placing or answering a call, or
+  replying to a notification from a PC shows "Allow?" on the phone until you choose **Always allow from** that
+  PC, there or in Settings → Paired devices. **Always allow** counts only for requests that PC delivers to the
+  phone itself; one passed on by another PC still asks. A PC you pair from now on reads your texts, contacts and
+  call log,
+  and is sent new texts and call state, only if you leave that on while pairing.
+- **An AI agent's call is answered after unlocking (Android).** On a locked phone the call still rings and shows
+  who is asking and the question; the details and your answer wait for the unlock.
+- **"Ask Claude" no longer starts in your home folder.** With no folder set it works in an empty folder of
+  Orbit's own, plus your notes. It reads only inside the folder it works in and your notes, and even there not
+  SSH keys, cloud and tool sign-ins, browser profiles, `.env` files or Orbit's own settings. A whole drive
+  cannot be its folder.
+- **Notes keep what was replaced.** When a phone, another PC, an agent or sync replaces a note or file, the
+  earlier version goes to the vault's `.trash`. Orbit now empties its part of `.trash` after 30 days; for what
+  is in it today the 30 days start with this update. Once that part passes 2 GB, other devices, agents and sync
+  cannot replace or delete notes until you empty the `.trash` folder in the notes folder; your own deletes on
+  the PC still work and remove the oldest first.
+
+### Fixed
+
+- A paired phone could read the notifications every other phone mirrored to the PC, as a list and live. It now
+  gets only its own.
+- Running a scene from a phone could act on another PC without the "relay" permission.
+- Any paired device with "notify" could approve a command an AI agent asked to run. That now needs the new
+  permission **Approve what AI agents ask to run**: on for phones, ask-first for PCs, yours to change per device.
+- A phone listening to the PC's sound showed nothing on the PC. It now raises a notification and the banner, with
+  Stop.
+- The `notifications` tool for AI agents let some one-time codes through (digits in other scripts, codes with
+  letters, codes split in two or in the title, links without a path). A notification that names a code or a
+  sign-in, in English, Russian, Japanese, Chinese or Korean, now reaches an agent with its whole text hidden, so
+  some harmless ones ("Code review requested") are hidden too. It also leaves out authenticator,
+  password-manager, bank and payment apps altogether.
+- Text that other people or apps wrote (notifications, notes, files) now reaches an agent marked as data, not
+  instructions.
+- `files_get` could write a file that runs later (a PowerShell profile, `conftest.py`). It now writes only to the
+  project folder, Downloads, Desktop and temp, plain documents to Documents, adds `.download` to anything
+  that could run, and refuses names that end in a dot or a space or contain `~`.
+- The notes vault took programs and shortcuts from other devices without Windows' "downloaded" mark, and refused
+  nothing. They are now marked; `desktop.ini` and `autorun.inf` are refused.
+- One device could empty every note on every PC by rewriting them. Every replaced note now keeps its earlier
+  version in `.trash`, and the guard that stops a mass delete counts over 10 minutes, not per sync.
+- "Control from your PC" kept accepting touches and keys on a locked Android phone.
+- A link or QR code from outside the app could raise the pairing dialog on Android. It now only opens the Pair a
+  device screen, which says what the PC will be able to do.
+- Orbit's own adb server for the phone screen stayed running; it now stops two minutes after its last use and
+  when Orbit quits.
+- The "Remote control" feature switch did not stop a phone's mouse and keyboard input on the PC.
+- Unpairing a device left its open control and command-output streams running.
+- A timed pause did not shut paired devices out of Notes.
+- Smaller ones: accessory triggers are tied to the phone that owns the accessory; paired devices no longer get an
+  agent session's recent prompts; a muted agent stays muted under another name in the same session or on the
+  same agent machine; hidden and right-to-left characters in an agent's request are shown as codes and such a
+  request cannot be allowed from its summary; `/api/ping` over Tailscale refuses a foreign host name; `.py`,
+  `.pyw`, `.pyz`, `.pyzw` and `.wsb` files are received with `.download` added; the notes folder cannot be a
+  start-up or settings folder; `files_put` refuses `/proc`, `/sys` and `/dev`; on a Mac an agent's connect
+  request is refused when Orbit cannot tell which user sent it.
+- An open checklist, an open note and the Notes list on Android now follow changes made on the PC.
+- An agent kept quiet now hears the true reason (a game, a pause, quiet hours), not always "Quiet hours".
+- Android: Settings → Permissions lists each permission once; a note's link with an unsafe address shows as its
+  text.
+- Built with Go 1.27.5, which fixes five advisories in the standard library that reached Orbit's code.
+
+### Known limits
+
+- While you have an admin session open, a program running as you on the PC could still interfere with it. It can
+  no longer start one. It could record one sign-in and try guesses against it on its own machine, which a long
+  password defeats.
+- All AI agents on one PC share one link to Orbit, so a local agent that changes the name it sends can still get
+  around a mute outside one session.
+- A phone that keeps **Approve what AI agents ask to run** can approve from anywhere. On Android it must be
+  unlocked first; turn the permission to ask-first for a phone you do not trust that far.
+- A new text or call alert for a PC the phone cannot reach directly still passes through the PC it can reach.
+- The iPhone app's changes in this release were not built or run before it shipped.
+
 ## 5.1.0
 
 Orbit gets simpler. You pick what it does, in a shorter list of features; an AI agent's call rings for 30

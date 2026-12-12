@@ -95,7 +95,7 @@ func (s *Server) screenInfo(w http.ResponseWriter, r *http.Request) {
 		Video    []string      `json:"video,omitempty"`
 		Windows  bool          `json:"windows,omitempty"`
 		Pipe     bool          `json:"pipe"`
-		Admin    bool          `json:"admin"` // control sessions start in admin mode and may switch it (PROTOCOL 48.4)
+		Admin    bool          `json:"admin"` // admin mode is on here: control sessions may turn it on with the admin password (PROTOCOL 48.4)
 	}{Monitors: []monitorJSON{}, Pipe: true}
 	if s.screenOn() == nil {
 		mons, err := s.opt.Screen.Monitors()
@@ -305,8 +305,8 @@ func (s *Server) screenSession(w http.ResponseWriter, r *http.Request) {
 // startScreenSession registers a session for p (replacing p's previous one) and returns its token.
 func (s *Server) startScreenSession(p *auth.Peer, monitor int, control bool) (string, *apiError) {
 	tok := auth.NewToken()
-	admin := control && !p.Local && s.adminReady()
-	ss := &screenSess{hash: auth.HashToken(tok), device: p.DeviceID, name: p.Name, local: p.Local, monitor: monitor, control: control, admin: admin}
+	// Sessions start in the normal way: admin mode takes the admin password, per session (screen_admin.go).
+	ss := &screenSess{hash: auth.HashToken(tok), device: p.DeviceID, name: p.Name, local: p.Local, monitor: monitor, control: control}
 	st := &s.ext().screen
 	s.screenMu.Lock()
 	if st.byHash == nil {
@@ -329,10 +329,6 @@ func (s *Server) startScreenSession(p *auth.Peer, monitor int, control bool) (st
 		what := "Can see this screen"
 		if control {
 			what = "Can see and control this screen"
-		}
-		if admin {
-			what += " as administrator"
-			logf("screen: admin session started (%s)", p.Name)
 		}
 		logf("screen: session started (control %v)", control)
 		s.notify(platform.Note{Security: true, Device: p.Name, Title: what, Text: "Click Stop on the banner at the top of the screen to end it."})
@@ -366,7 +362,7 @@ func (s *Server) dropSession(st *screenState, hash string) {
 	if len(ss.held) > 0 && !s.opt.Demo && !s.opt.DryRun {
 		// A viewer that vanished mid-shortcut must not leave Ctrl or Win stuck down.
 		keys := ss.held
-		go s.screenFor(ss.admin).Input(platform.Monitor{}, []platform.InputEvent{{Kind: "keyup", Keys: keys}})
+		go s.screenForSession(ss.admin, ss.hash).Input(platform.Monitor{}, []platform.InputEvent{{Kind: "keyup", Keys: keys}})
 	}
 }
 
@@ -431,16 +427,80 @@ func (s *Server) updateBanner() {
 		mic = mic || (!ss.local && ss.mic != nil)
 	}
 	s.screenMu.Unlock()
-	if len(names) == 0 {
+	listening := s.listeningNames()
+	if len(names) == 0 && len(listening) == 0 {
 		hideBanner()
 		return
 	}
-	slices.Sort(names)
-	text := "Screen shared with " + strings.Join(names, ", ")
-	if mic {
-		text += " · their mic is on"
+	var parts []string
+	if len(names) > 0 {
+		slices.Sort(names)
+		text := "Screen shared with " + strings.Join(names, ", ")
+		if mic {
+			text += " · their mic is on"
+		}
+		parts = append(parts, text)
 	}
-	showBanner(text, s.StopScreenSessions, s.showOrbit)
+	switch len(listening) {
+	case 0:
+	case 1:
+		parts = append(parts, listening[0]+" is listening to this PC's sound")
+	default:
+		parts = append(parts, strings.Join(listening, ", ")+" are listening to this PC's sound")
+	}
+	showBanner(strings.Join(parts, " · "), s.stopShared, s.showOrbit)
+}
+
+// stopShared is the banner's Stop: every screen session and every phone listening to this PC's sound.
+func (s *Server) stopShared() {
+	s.StopScreenSessions()
+	h := s.plink()
+	for _, phone := range h.listening() {
+		h.stopLink(phone, model.LinkListen, "")
+	}
+	s.updateBanner()
+}
+
+// listening are the phones with a running listen link.
+func (h *linkHub) listening() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var phones []string
+	for k := range h.active {
+		if phone, kind, _ := strings.Cut(k, "\x00"); kind == model.LinkListen {
+			phones = append(phones, phone)
+		}
+	}
+	return phones
+}
+
+// listeningNames are the names of the phones that listen to this PC's sound now (PROTOCOL 29), sorted.
+func (s *Server) listeningNames() []string {
+	c := s.cfg.Get()
+	var names []string
+	for _, phone := range s.plink().listening() {
+		name := phone
+		if d, ok := c.Device(phone); ok && d.Name != "" {
+			name = d.Name
+		}
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// listenStarted tells the user at this PC that a phone now listens to its sound, the way a screen session does:
+// a security notification and the share banner with Stop (PROTOCOL 29).
+func (s *Server) listenStarted(phone string) {
+	name := phone
+	if d, ok := s.cfg.Get().Device(phone); ok && d.Name != "" {
+		name = d.Name
+	}
+	s.notify(platform.Note{Security: true, Device: name, Title: "Is listening to this PC's sound",
+		Text: "Click Stop on the banner at the top of the screen to end it."})
+	s.updateBanner()
 }
 
 // showOrbit brings the Orbit window up (the banner's "Open Orbit").
@@ -580,7 +640,7 @@ func (s *Server) screenStream(w http.ResponseWriter, r *http.Request) {
 	// GDI objects stay with the thread that made them.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	g, err := s.screenFor(admin).Open(m, scale)
+	g, err := s.screenForSession(admin, hash).Open(m, scale)
 	if err != nil {
 		e := execError(err)
 		writeErr(w, e.code, e.msg)
@@ -885,11 +945,19 @@ func (s *Server) screenInput(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, aerr.code, aerr.msg)
 		return
 	}
+	// Settings → Features → Remote control (modules.remote) off: a phone's mouse and keyboard input is refused like
+	// any switched-off feature; the video stream's control events (acks) still pass, so viewing goes on.
+	p := peerOf(r)
+	remoteOff := p != nil && !p.Local && !auth.IsPC(p.Kind) && !s.moduleOn("remote")
 	if r.URL.Query().Get("pipe") == "1" {
+		if remoteOff {
+			writeErr(w, http.StatusForbidden, "module off")
+			return
+		}
 		s.inputPipe(w, r)
 		return
 	}
-	p, tok := peerOf(r), r.URL.Query().Get("session")
+	tok := r.URL.Query().Get("session")
 	s.screenMu.Lock()
 	_, aerr := s.sessionOf(r)
 	s.screenMu.Unlock()
@@ -901,6 +969,10 @@ func (s *Server) screenInput(w http.ResponseWriter, r *http.Request) {
 		Events []rawEvent `json:"events"`
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if remoteOff && slices.ContainsFunc(in.Events, func(e rawEvent) bool { return !isControl(e.T) }) {
+		writeErr(w, http.StatusForbidden, "module off")
 		return
 	}
 	if aerr := s.applyInput(p, tok, in.Events); aerr != nil {

@@ -517,6 +517,15 @@ private fun BlockView(
                         }
                         IconBtn(R.drawable.ic_trash, "Unpair ${a.name}", { dialog("unpair:${a.id}") })
                     }
+                    // PROTOCOL 19.6: what this PC may do with the phone's texts, calls and notifications, per PC.
+                    if (settings.shareTelephony) Column(Modifier.padding(start = 40.dp)) {
+                        val grant = a.id in settings.telGrantPcs
+                        SettingRow("Texts, calls and notification replies without asking", "Let ${a.name} send texts, make calls and reply to notifications without asking",
+                            { vm.setTelGrant(a.id, !grant) }) { OrbitSwitch(grant) { vm.setTelGrant(a.id, it) } }
+                        val reads = settings.telReadable(a.id)
+                        SettingRow("Read texts, contacts and call log", "${a.name} can see your texts, contacts and recent calls",
+                            { vm.setTelRead(a.id, !reads) }) { OrbitSwitch(reads) { vm.setTelRead(a.id, it) } }
+                    }
                 }
                 Divider()
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -74,6 +74,23 @@ to an unlocked device; denial of service from devices you paired yourself; antiv
 By design: screenshots saved on a phone go to its public `Pictures/Orbit` folder, readable by any app with photo
 access.
 
+Known limit on shared PCs: while *Phone screen* over Wireless debugging is in use, Orbit's own adb server
+(`127.0.0.1:15037`) answers any program on the PC, including another user's, and adb has no way to tell them apart.
+Through it, that program can reach the connected phone as adb does. Orbit stops this server 2 minutes after the
+phone's screen, its app windows and the shared mouse stop using it, and when Orbit quits (PROTOCOL 24). On a PC that
+other people also sign in to, use the *Orbit app* setting for the phone's screen, which uses no adb.
+
+Known limit of admin mode for screen sharing (Windows, PROTOCOL 48.4): its SYSTEM helper starts a session only for a
+device that proves the admin password, which is set at the PC and checked by the helper itself, so a program running
+as you can't start one on its own. Such a program can, though, read one challenge and the device's answer to it from
+Orbit's memory and try passwords against them offline (PBKDF2-SHA256, 600,000 rounds): use a long password, such as a
+phrase of several words. While you have an admin session open, such a program runs in the same account as Orbit and
+can interfere with that session. Closing that as well would need every input event signed by the viewing device.
+
+If an older Orbit (5.1.0) set admin mode up, its helper has no password and serves any program running as you until
+you set a password or remove admin mode in Orbit's Settings (both ask for Windows' permission). Orbit can't remove it
+on its own: until you do, it shows a security notification on that PC when it starts and once a day.
+
 ## Verifying releases
 
 Every release publishes `SHA256SUMS`: check a download against it before you install it. Orbit doesn't update

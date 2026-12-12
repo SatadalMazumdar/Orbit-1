@@ -84,6 +84,11 @@ func ImportName(rel string) string {
 
 // ImportZip unpacks the zip at r (size bytes) under folder.
 func (v *Vault) ImportZip(r io.ReaderAt, size int64, folder string) (ImportResult, error) {
+	return v.ImportZipBy(r, size, folder, ByUser)
+}
+
+// ImportZipBy is ImportZip from o: each file is written with o's rules (PutFileBy).
+func (v *Vault) ImportZipBy(r io.ReaderAt, size int64, folder string, o Origin) (ImportResult, error) {
 	folder, err := CleanPath(folder)
 	if err != nil || folder == "" {
 		return ImportResult{}, ErrBadPath
@@ -142,7 +147,7 @@ func (v *Vault) ImportZip(r io.ReaderAt, size int64, folder string) (ImportResul
 			}
 			body = strings.NewReader(string(b))
 		}
-		_, err = v.PutFile(dst, body, true)
+		_, err = v.PutFileBy(dst, body, true, o)
 		rc.Close()
 		if err != nil {
 			reason := err.Error()

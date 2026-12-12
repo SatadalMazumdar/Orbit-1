@@ -496,3 +496,42 @@ func TestRuleBattery(t *testing.T) {
 		t.Fatalf("card %+v", re.cards)
 	}
 }
+
+// An accessory trigger fires only for the phone the accessory belongs to: another paired phone can't fake a
+// known accessory's state. An accessory no device has reported yet still counts for any paired phone.
+func TestRuleAccessoryOwner(t *testing.T) {
+	re := newRulesEnv(t)
+	re.putRules(t, alertRule("Car", config.RuleTrigger{Type: "accessory_disconnected", Device: "bt:CAR1"}),
+		alertRule("New", config.RuleTrigger{Type: "accessory_connected", Device: "bt:NEW1"}))
+	re.phone(t, "android-1", model.Accessory{ID: "bt:CAR1", Name: "Car", Kind: "car", Connected: true})
+	re.phone(t, "android-2")
+	post := func(phone, id string, b model.AccessoryStateBody) {
+		t.Helper()
+		ip, tok := re.phoneAuth(t, phone)
+		raw, _ := json.Marshal(model.Msg{ID: id, Type: model.MsgAccessoryState, To: "*", Time: re.now, Body: body(b)})
+		if w := re.req("POST", "/api/msg", ip+":1", tok, string(raw)); w.Code != 200 {
+			t.Fatalf("post: %d %s", w.Code, w.Body)
+		}
+		re.srv.bg.Wait()
+	}
+	count := func(name string) (c int) {
+		for _, r := range re.runs(t) {
+			if r.Name == name {
+				c++
+			}
+		}
+		return c
+	}
+	post("android-2", "cccc000000000001", model.AccessoryStateBody{ID: "bt:CAR1", Name: "Car", Connected: false, At: re.now})
+	if c := count("Car"); c != 0 {
+		t.Fatalf("another phone's report fired the rule: %d runs", c)
+	}
+	post("android-1", "cccc000000000002", model.AccessoryStateBody{ID: "bt:CAR1", Name: "Car", Connected: false, At: re.now})
+	if c := count("Car"); c != 1 {
+		t.Fatalf("the owner's report: %d runs", c)
+	}
+	post("android-2", "cccc000000000003", model.AccessoryStateBody{ID: "bt:NEW1", Name: "New", Connected: true, At: re.now})
+	if c := count("New"); c != 1 {
+		t.Fatalf("an accessory nobody reported yet: %d runs", c)
+	}
+}

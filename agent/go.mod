@@ -2,6 +2,8 @@ module orbit
 
 go 1.26.0
 
+toolchain go1.27.5
+
 require (
 	fyne.io/systray v1.12.2
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e

@@ -13,7 +13,8 @@ enum PushNotification {
         c.subtitle = p.subtitle
         c.body = p.body
         c.threadIdentifier = m.pc
-        // Only what the app needs when the notification is opened or answered; the ciphertext goes.
+        // Only what the app needs when the notification is opened or answered. The extension keeps the sealed box
+        // ("o", "t") too: the app opens it again and acts only on what is inside (PushBox.opened).
         var info: [String: Any] = ["id": m.id, "pc": m.pc, "k": m.k]
         if m.k == "link", let b = m.b { info["url"] = b }
         c.userInfo = info

@@ -431,6 +431,8 @@ class OrbitRepository private constructor(private val app: Context) {
             is LiveMsg.Calls -> if (callBook.replaceFrom(agentId, msg.calls, now)) publishCalls()
             is LiveMsg.Config -> applyConfig(agentId, msg.config)
             is LiveMsg.Notify -> Unit // mirrored notifications arrive through the inbox (PROTOCOL 13)
+            // A note changed on that PC: the copy syncs, so an open note, checklist and the Notes list show it.
+            LiveMsg.Vault -> dev.orbit.app.notes.NotesVault.get(app).onPcChanged(agentId)
         }
     }
 
@@ -878,13 +880,16 @@ class OrbitRepository private constructor(private val app: Context) {
 
         // Direct only to a paired agent; any other agent is reached through a paired one (it relays by id).
         val entry = s.agent(d.id)
-        val direct: ApiResult<ActionResult> = if (entry != null) callAgent(entry, s, ACTION_TIMEOUT) { action(action, delaySec, value, actionId) }
+        // A saved command (custom:<id>) may wait while the PC asks its user first (PROTOCOL 28): its answer, or its
+        // refusal, comes after that, so it isn't taken for an unreachable PC.
+        val asks = action.startsWith(Actions.CUSTOM_PREFIX)
+        val direct: ApiResult<ActionResult> = if (entry != null) callAgent(entry, s, if (asks) ASK_TIMEOUT else ACTION_TIMEOUT) { action(action, delaySec, value, actionId) }
         else ApiResult.Err(0, "${d.name} is not paired with this phone")
         if (direct is ApiResult.Ok || (direct is ApiResult.Err && !direct.isNetwork && !direct.isAuth)) {
             return outcome(direct, action, d)
         }
         for (relay in onlinePaired(st, s, exceptId = d.id)) {
-            val r = callAgent(relay, s, RELAY_TIMEOUT) { deviceAction(d.id, action, delaySec, value, actionId) }
+            val r = callAgent(relay, s, if (asks) ASK_TIMEOUT + 2000 else RELAY_TIMEOUT) { deviceAction(d.id, action, delaySec, value, actionId) }
             if (r is ApiResult.Ok || (r is ApiResult.Err && !r.isNetwork && !r.isAuth)) return outcome(r, action, d)
         }
         return outcome(direct, action, d)
@@ -1171,7 +1176,7 @@ class OrbitRepository private constructor(private val app: Context) {
      * [confirmedReplace]: the user confirmed replacing the existing pairing with [PairInfo.id]; an answer naming any
      * other already-paired PC id is refused (nothing stored).
      */
-    suspend fun pair(info: PairInfo, confirmedReplace: Boolean = false): ActionOutcome {
+    suspend fun pair(info: PairInfo, confirmedReplace: Boolean = false, shareReads: Boolean = false): ActionOutcome {
         if (info.host.isNotEmpty() && !Tailnet.isAcceptableHost(info.host)) return ActionOutcome(false, "${info.host} is not a Tailscale address")
         if (info.host.isEmpty() && (info.pin == null || info.lanIps.isEmpty())) return ActionOutcome(false, "This code has no address to pair with")
         val s = settings.snapshot()
@@ -1196,6 +1201,9 @@ class OrbitRepository private constructor(private val app: Context) {
         val keptHost = old?.host?.takeIf { info.host.isEmpty() && it.isNotBlank() }
         val host = keptHost ?: info.host
         val port = if (keptHost != null) old?.port ?: info.port else info.port
+        // PROTOCOL 19.6: a new PC reads texts, contacts and call log only when the user left that on; a replaced pairing
+        // keeps its choice. Stored before the PC itself, so it never reads in between (no list yet = every paired PC).
+        if (old == null) settings.pairedPc(resp.agentId, s.agents.map { it.id }, shareReads)
         settings.upsertAgent(AgentEntry(resp.agentId, name, host, port, sealed, Times.now(), peer))
         // Paired over the home network without a Tailscale address: that is the only way to reach it, so turn it on.
         val lanOn = via == Transport.LAN && host.isEmpty() && !s.lanEnabled
@@ -1211,6 +1219,7 @@ class OrbitRepository private constructor(private val app: Context) {
         dev.orbit.app.medialink.PcMedia.stopAllFor(app, id)
         dev.orbit.app.control.ControlLink.stopFor(app, id) // CTRL-CONTRACT: its control stream and screen capture end
         settings.forgetMediaFor(id)
+        settings.forgetTelFor(id)
         settings.removeAgent(id)
         replies.remove(id)
         labsByAgent.remove(id)
@@ -1277,6 +1286,8 @@ class OrbitRepository private constructor(private val app: Context) {
         private const val REPORT_TIMEOUT = 3000
         private const val DEVICES_TIMEOUT = 5000
         private const val ACTION_TIMEOUT = 5000
+        /** A saved command: the PC's "Allow?" answers within 30 s, then the command starts. */
+        const val ASK_TIMEOUT = 50_000
         private const val RELAY_TIMEOUT = 7000 // the relaying agent itself waits up to 5 s
         private const val WOL_TIMEOUT = 3000
         private const val PING_TIMEOUT = 3000

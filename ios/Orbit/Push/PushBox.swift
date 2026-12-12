@@ -130,4 +130,15 @@ enum PushBox {
         PushPairs.remember(m.seenKey)
         return m
     }
+
+    /// The message a delivered notification came from, opened again when it is tapped or answered: from the PC of
+    /// its pair and not expired (shown once already, so no seen check). nil for a notification without a box that
+    /// opens; the plain "id", "pc", "k" and "url" keys a relay can set are never used.
+    static func opened(userInfo: [AnyHashable: Any], now: Date = Date()) -> PushMessage? {
+        guard let box = userInfo["o"] as? String, let to = userInfo["t"] as? String, let key = PushBoxKey.load(),
+              let plain = try? open(box, kind: "alert", to: to, key: key), let m = PushRules.decode(plain),
+              let pairPC = PushPairs.all()[to], m.pc == pairPC else { return nil }
+        if let e = m.e, e > 0, e < Int64(now.timeIntervalSince1970) { return nil }
+        return m
+    }
 }

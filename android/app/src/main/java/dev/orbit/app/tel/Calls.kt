@@ -28,9 +28,11 @@ import dev.orbit.shared.CallBody
 import dev.orbit.shared.Msg
 import dev.orbit.shared.Msgs
 import dev.orbit.shared.Parked
+import dev.orbit.shared.PcGrants
 import dev.orbit.shared.Times
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -113,14 +115,23 @@ class CallWatcher(private val context: Context, private val scope: CoroutineScop
         repo.reportOwnCall(body)
         val settings = repo.settings.snapshot()
         if (!settings.shareTelephony || settings.agents.isEmpty()) return
+        // PROTOCOL 19.6: every device while there is no read list yet; else the PCs allowed to read the call log and
+        // the other phones (which showed this phone's calls before), one Msg each.
+        val phones = repo.state.value.let { st ->
+            st.devices.filter { !it.agent && it.source == "report" && it.parentId == null && it.id != st.selfId }.map { it.id }
+        }
         // A lost state leaves the PCs showing a call that ended (offhook never goes stale there), so a failed send
         // is retried with backoff until it goes through or a newer state replaces it.
-        val m = Messenger.create(context, Msgs.CALL, Msgs.ALL, body)
-        for (wait in SEND_RETRIES) {
-            if (runCatching { Messenger.send(context, m) }.getOrNull() is ApiResult.Ok) break
-            if (wait == 0L || snap.value != s) break
-            delay(wait)
-            if (snap.value != s) break
+        coroutineScope {
+            for (to in PcGrants.pushTargets(settings.telReadPcs, phones)) launch {
+                val m = Messenger.create(context, Msgs.CALL, to, body)
+                for (wait in SEND_RETRIES) {
+                    if (runCatching { Messenger.send(context, m) }.getOrNull() is ApiResult.Ok) break
+                    if (wait == 0L || snap.value != s) break
+                    delay(wait)
+                    if (snap.value != s) break
+                }
+            }
         }
         // Parked in v3 (recents list): no call-log push after each call; contacts for dialing are still answered.
         if (Parked.RECENTS_PUSH && s.state == Msgs.CALL_IDLE) PhoneContacts.afterCall(context, scope)

@@ -137,7 +137,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun cancelSlowShare() { _slowShare.value = null }
 
     /** A pairing waiting for confirmation; [old] = this phone's existing pairing with the same PC id. */
-    class PendingPair(val info: PairInfo, val old: AgentEntry?)
+    /** [fromLink]: an orbit://pair link from outside the app; it only fills in the "Pair a device" screen. */
+    class PendingPair(val info: PairInfo, val old: AgentEntry?, val fromLink: Boolean = false)
     private val _pendingPair = MutableStateFlow<PendingPair?>(null)
     val pendingPair: StateFlow<PendingPair?> = _pendingPair.asStateFlow()
 
@@ -302,7 +303,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             signal(d.id, RingPulse.Pending)
             repo.runAction(d.id, action, id)
             viewModelScope.launch {
-                delay(ACTION_TIMEOUT_MS)
+                // a saved command may wait for the PC's own "Allow?" first: its answer still shows here
+                delay(if (action.startsWith(Actions.CUSTOM_PREFIX)) OrbitRepository.ASK_TIMEOUT + 10_000L else ACTION_TIMEOUT_MS)
                 if (inflight.remove(id) != null) clearSignal(d.id)
             }
             return
@@ -506,6 +508,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * orbit://pair?v=2… from the in-app QR scanner, or a VIEW intent ([external]): never pairs by itself, only asks.
      * An already-paired PC id is replaced only after an explicit dialog, and never from an external link (PROTOCOL 19.2).
+     * An external link only fills in the "Pair a device" screen ([PendingPair.fromLink]); its own button pairs.
      */
     fun pair(uri: String, external: Boolean = false) {
         if (dev.orbit.shared.PhonePairUri.isPhone(uri)) return offerPhonePair(uri, external)
@@ -520,12 +523,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (old != null && external) {
             return toast("${old.name} is already paired. To replace that pairing, scan its code in Orbit (Settings → Pair a device)", false)
         }
-        _pendingPair.value = PendingPair(info, old)
+        _pendingPair.value = PendingPair(info, old, fromLink = external)
     }
 
     fun cancelPair() { _pendingPair.value = null }
 
-    fun confirmPair(pp: PendingPair) {
+    /** [shareReads]: the user left "Let <PC> read texts, contacts and call log" on (PROTOCOL 19.6). */
+    fun confirmPair(pp: PendingPair, shareReads: Boolean = false) {
         val info = pp.info
         _pendingPair.value = null
         if (_pairing.value) return
@@ -533,7 +537,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         toast("Pairing with ${info.name}…", null)
         viewModelScope.launch {
             try {
-                show(repo.pair(info, confirmedReplace = pp.old != null))
+                show(repo.pair(info, confirmedReplace = pp.old != null, shareReads = shareReads))
             } finally {
                 _pairing.value = false
             }
@@ -672,6 +676,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setPopupApp(key: String, allowed: Boolean) = viewModelScope.launch { store.setPopupApp(key, allowed) }
     fun setExcludedApp(pkg: String, excluded: Boolean) = viewModelScope.launch { store.setExcludedApp(pkg, excluded) }
     fun setPauseOnCall(on: Boolean) = viewModelScope.launch { store.setPauseOnCall(on) }
+    /** PROTOCOL 19.6: "Send texts and make calls without asking" for one paired PC. */
+    fun setTelGrant(pcId: String, on: Boolean) = viewModelScope.launch { store.setTelGrant(pcId, on) }
+    /** PROTOCOL 19.6: "Read texts, contacts and call log" for one paired PC. */
+    fun setTelRead(pcId: String, on: Boolean) = viewModelScope.launch { store.setTelRead(pcId, on) }
+
     fun setShareTelephony(on: Boolean) = viewModelScope.launch {
         store.setShareTelephony(on)
         repo.refresh()

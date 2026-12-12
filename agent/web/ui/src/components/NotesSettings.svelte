@@ -52,6 +52,7 @@
       <button type="button" class="btn sm press" disabled={!changed || busy} onclick={() => put({ dir: dir.trim() }, 'Vault folder changed')}>Save</button>
       {#if st?.dir && st.dir !== st.defaultDir}<button type="button" class="btn sm ghost press" disabled={busy} onclick={() => put({ dir: '' }, 'Back to the default folder')}>Use default</button>{/if}
     </div>
+    {#if st?.dirWarning}<p class="err" role="alert">{st.dirWarning}</p>{/if}
   </div>
 </div>
 

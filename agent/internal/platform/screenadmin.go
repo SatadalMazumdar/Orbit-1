@@ -18,11 +18,14 @@ var (
 	ErrScreenAdminDeclined = errors.New("Windows didn't allow it: the permission prompt on this PC was declined")
 	// ErrScreenAdminClosed: the helper's listener was closed.
 	ErrScreenAdminClosed = errors.New("screen helper: closed")
+	// ErrScreenAdminNoPassword: the admin password prompt was closed without setting one.
+	ErrScreenAdminNoPassword = errors.New("no admin password was set")
 )
 
 // ScreenAdminListener accepts the normal Orbit's connections in the helper (already checked: Orbit of the
-// signed-in user, from its install path).
+// signed-in user, from its install path; the admin password is checked on each connection by the helper).
 type ScreenAdminListener interface {
 	Accept() (io.ReadWriteCloser, error)
 	Close() error
+	User() string // the SID of the user signed in on the helper's desktop
 }

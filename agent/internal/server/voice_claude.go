@@ -64,7 +64,27 @@ var (
 		return p, nil
 	}
 	claudeDir = func() string { return filepath.Join(platform.DataDir(), "claude") }
+	// claudeDenyDirs are Orbit's own folders (its config with the pairing records and tokens, its data): Claude Code
+	// never reads them, but for the folders it works in inside them (claudecode.Options.Deny).
+	claudeDenyDirs = func() []string { return []string{platform.ConfigDir(), platform.DataDir()} }
 )
+
+// claudeWorkDir is the folder Claude Code works in when the user chose none: an empty one of Orbit's, so that it
+// reads only the Orbit Notes vault (added) and what the user chose, never the whole home folder.
+func claudeWorkDir() string { return filepath.Join(claudeDir(), "work") }
+
+// claudeHoldsHome: folder dir is the home folder or one above it (Windows and macOS ignore letter case).
+func claudeHoldsHome(dir string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" || dir == "" {
+		return false
+	}
+	if goos != "linux" {
+		home, dir = strings.ToLower(home), strings.ToLower(dir)
+	}
+	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(home))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
 
 // claudeState is asking Claude's part of voiceState.
 type claudeState struct {
@@ -162,8 +182,8 @@ func (v *voiceState) claudeOptionsFor(model string) (claudecode.Options, error) 
 	}
 	dir := c.Dir
 	if dir == "" {
-		if dir, err = os.UserHomeDir(); err != nil {
-			return claudecode.Options{}, errors.New("no home folder for Claude")
+		if dir = claudeWorkDir(); os.MkdirAll(dir, 0o700) != nil {
+			return claudecode.Options{}, errors.New("couldn't make Claude's folder in Orbit's data folder")
 		}
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
@@ -177,7 +197,8 @@ func (v *voiceState) claudeOptionsFor(model string) (claudecode.Options, error) 
 	if err := os.WriteFile(prompt, []byte(v.claudePrompt()), 0o600); err != nil {
 		return claudecode.Options{}, err
 	}
-	o := claudecode.Options{Exe: exe, Dir: dir, Model: c.ModelName(), Prompt: prompt}
+	o := claudecode.Options{Exe: exe, Dir: dir, Model: c.ModelName(), Prompt: prompt, Deny: claudeDenyDirs(),
+		NoFetch: claudeHoldsHome(dir)}
 	v.notesGive(&o) // the Orbit Notes vault too, read-only, where Claude Code can be given it (voice_claude_notes.go)
 	return o, nil
 }
@@ -237,6 +258,9 @@ func (v *voiceState) claudeConvNow(noWeb bool) (claudeConv, error) {
 		return nil, err
 	}
 	o.NoWeb, o.Resume = noWeb, resume
+	if o.NoFetch && !noWeb {
+		logf("voice: Claude's folder holds the whole home folder: no web fetch in this conversation, web search only")
+	}
 	// the user's MCP servers, never with other people's words (PROTOCOL 49.17), and Orbit's notes tools when the
 	// vault's folder can't be given (voice_claude_notes.go)
 	if ask, err = v.claudeAskWrite(&o, noWeb); err != nil {

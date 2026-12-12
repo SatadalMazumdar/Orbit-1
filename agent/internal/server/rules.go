@@ -463,6 +463,20 @@ type ruleEvent struct {
 	src    string // the phone that reported it (home / accessory events): rate-limited per rule (ruleMinGap)
 }
 
+// accessoryOf reports whether phone may report accessory id ("acc:…") to the rules: it lists that accessory in its
+// own report, or the device list shows it on phone. An accessory no device has reported yet counts for any paired
+// phone, as before (its owner is unknown).
+func (s *Server) accessoryOf(phone, id string) bool {
+	raw := strings.TrimPrefix(id, "acc:")
+	if rep, ok := s.reg.Report(phone); ok && slices.ContainsFunc(rep.Accessories, func(a model.Accessory) bool {
+		return a.ID == raw || a.ID == id
+	}) {
+		return true
+	}
+	d, known := s.reg.Device(id)
+	return !known || d.Source != "accessory" || d.ParentID == phone
+}
+
 func (ev ruleEvent) matches(t config.RuleTrigger) bool {
 	if t.Type != ev.typ {
 		return false
@@ -593,6 +607,9 @@ func (s *Server) onRuleMsg(m model.Msg) {
 		id := b.ID
 		if !strings.HasPrefix(id, "acc:") {
 			id = "acc:" + id
+		}
+		if !s.accessoryOf(m.From, id) { // another phone's (or a PC's) accessory: only its own host reports it
+			return
 		}
 		st := s.rulesSt()
 		st.mu.Lock()

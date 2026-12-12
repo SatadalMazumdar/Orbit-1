@@ -166,4 +166,22 @@ class AgentCallTest {
         val alarm = AgentCalls.alert(again.call.breaksThrough, RingerMode.Silent, dnd = true)
         assertEquals(CallSound.Alarm, alarm.sound)
     }
+
+    /** Audit 5.1.0 mobile 2: a securely locked phone shows who asks and the question, not the details; answers wait for the unlock. */
+    @Test fun theLockScreenShowsOnlyWhoAsksAndTheQuestion() {
+        val c = call()
+        val shown = AgentCalls.onLockScreen(c)
+        assertEquals("", shown.body)
+        assertEquals("", shown.reason)
+        assertEquals(c.title, shown.title)
+        assertEquals(c.agent, shown.agent)
+        assertEquals(c.pcName, shown.pcName)
+        assertEquals(c.options, shown.options)
+        assertEquals("Claude is asking you something", AgentCalls.lockScreenText(c))
+        assertEquals("An agent is asking you something", AgentCalls.lockScreenText(c.copy(agent = "")))
+        assertFalse(AgentCalls.lockScreenText(c).contains(c.title))
+        assertTrue(AgentCalls.needsUnlock(keyguardLocked = true, deviceSecure = true))
+        assertFalse(AgentCalls.needsUnlock(keyguardLocked = true, deviceSecure = false)) // a swipe lock: as before
+        assertFalse(AgentCalls.needsUnlock(keyguardLocked = false, deviceSecure = true))
+    }
 }

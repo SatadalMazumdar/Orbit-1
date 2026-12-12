@@ -258,9 +258,12 @@ func (s *Server) respond(w http.ResponseWriter, res model.ActionResult, aerr *ap
 	flush(w)
 }
 
-// actionPerm is the permission an action on this PC needs (PROTOCOL 19.5). Custom commands start programs,
-// so they need power like shutting down does.
+// actionPerm is the permission an action on this PC needs (PROTOCOL 19.5). Saved commands (custom:<id>) start
+// programs, so they need "Run saved commands" (commands), with or without their output.
 func actionPerm(action string) string {
+	if strings.HasPrefix(action, model.CustomPrefix) {
+		return auth.PermCommands
+	}
 	switch action {
 	case model.ActMute, model.ActVolumeDown, model.ActVolumeUp, model.ActPlayPause, model.ActNext, model.ActPrevious,
 		model.ActPauseMedia, model.ActVolumeSet, model.ActMuteOn, model.ActMuteOff:

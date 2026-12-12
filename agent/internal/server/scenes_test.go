@@ -290,7 +290,8 @@ func TestRemoteScenesNeverAutoRun(t *testing.T) {
 }
 
 // "scenes" starts a scene but gives no more than the device may do step by step: each step needs the permission
-// its action needs on its own (PROTOCOL 19.5). "ask" prompts with the scene's name.
+// the same action on that device needs on its own (PROTOCOL 19.5): relay for a step on another PC, the action's
+// own permission for this PC. "ask" prompts with the scene's name.
 func TestSceneStepsNeedTheirPermission(t *testing.T) {
 	defer func(g string) { goos = g }(goos)
 	goos = "windows"
@@ -299,27 +300,41 @@ func TestSceneStepsNeedTheirPermission(t *testing.T) {
 	e.cfg.Update(func(c *config.Config) error {
 		c.Scenes = []model.Scene{
 			{ID: "s:night", Name: "Goodnight", Steps: []model.SceneStep{{DeviceID: "lap1", Action: "volume_set", Value: &v}, {DeviceID: "lap1", Action: "shutdown"}}},
-			{ID: "s:quiet", Name: "Quiet", Steps: []model.SceneStep{{DeviceID: "lap1", Action: "volume_set", Value: &v}}}}
+			{ID: "s:lock", Name: "Lock here", Steps: []model.SceneStep{{DeviceID: "self1", Action: "lock"}}}}
 		return nil
 	})
-	e.setPerm("peer1", auth.PermPower, auth.Deny)
+	// a step on another PC is relaying, whatever its action: without relay nothing reaches the other PC
+	e.setPerm("peer1", auth.PermRelay, auth.Deny)
 	if w := e.req("POST", "/api/scenes/s:night/run", tsPeer, testKey, ""); w.Code != 403 || len(remote()) != 0 {
-		t.Fatalf("power denied, scene with shutdown: %d, remote got %v", w.Code, remote())
+		t.Fatalf("relay denied, scene on another PC: %d, remote got %v", w.Code, remote())
 	}
-	if w := e.req("POST", "/api/scenes/s:quiet/run", tsPeer, testKey, ""); w.Code != 200 || len(remote()) != 1 {
-		t.Fatalf("media-only scene: %d %s, remote got %v", w.Code, w.Body, remote())
+	// a phone (relay denied by default) can't make this PC shut another PC down through a scene
+	e.phoneAuth(t, "android-1")
+	e.setPerm("android-1", auth.PermRelay, auth.Deny)
+	if w := e.asPhone(t, "android-1", "POST", "/api/scenes/s:night/run", ""); w.Code != 403 || len(remote()) != 0 {
+		t.Fatalf("phone, scene on another PC: %d, remote got %v", w.Code, remote())
+	}
+	// relay allowed: the other PC decides on its own power
+	e.setPerm("peer1", auth.PermRelay, auth.Allow)
+	e.setPerm("peer1", auth.PermPower, auth.Deny)
+	if w := e.req("POST", "/api/scenes/s:night/run", tsPeer, testKey, ""); w.Code != 200 || len(remote()) != 2 {
+		t.Fatalf("relay allowed: %d %s, remote got %v", w.Code, w.Body, remote())
+	}
+	// a step on this PC needs that action's own permission
+	if w := e.req("POST", "/api/scenes/s:lock/run", tsPeer, testKey, ""); w.Code != 403 {
+		t.Fatalf("power denied, lock this PC: %d", w.Code)
 	}
 	var asked []string
 	auth.Consent = func(name, perm, detail string) (bool, bool) {
 		asked = append(asked, perm+" "+detail)
 		return true, false
 	}
-	e.setPerm("peer1", auth.PermPower, auth.Ask)
-	if w := e.req("POST", "/api/scenes/s:night/run", tsPeer, testKey, ""); w.Code != 200 || !slices.Equal(asked, []string{"power Goodnight"}) {
-		t.Fatalf("power ask: %d, asked %v", w.Code, asked)
+	e.setPerm("peer1", auth.PermRelay, auth.Ask)
+	if w := e.req("POST", "/api/scenes/s:night/run", tsPeer, testKey, ""); w.Code != 200 || !slices.Equal(asked, []string{"relay Goodnight"}) {
+		t.Fatalf("relay ask: %d, asked %v", w.Code, asked)
 	}
 	// this PC's dashboard is never asked
-	e.setPerm("peer1", auth.PermPower, auth.Deny)
+	e.setPerm("peer1", auth.PermRelay, auth.Deny)
 	if w := e.req("POST", "/api/scenes/s:night/run", local, "session", ""); w.Code != 200 {
 		t.Fatalf("dashboard run: %d %s", w.Code, w.Body)
 	}

@@ -27,6 +27,15 @@ class ActionReceiver : BroadcastReceiver() {
             // docs/NOTES.md 6 "calls": Dismiss on an agent's call notification (tells the PC: it ends on every device).
             AGENT_CALL_DISMISS -> {
                 val app = context.applicationContext
+                // Only once unlocked: Android 12+ asks before this runs; an older one opens the call screen instead,
+                // which asks for the unlock before it dismisses.
+                val km = app.getSystemService(android.app.KeyguardManager::class.java)
+                if (km != null && dev.orbit.shared.AgentCalls.needsUnlock(km.isKeyguardLocked, km.isDeviceSecure)) {
+                    if (dev.orbit.app.agent.AgentCallCenter.active.value != null) {
+                        runCatching { dev.orbit.app.agent.AgentCallCenter.screenIntent(app).send() }
+                    }
+                    return
+                }
                 val pending = goAsync()
                 val pc = intent.getStringExtra(EXTRA_FROM)
                 val id = intent.getStringExtra(EXTRA_ID)

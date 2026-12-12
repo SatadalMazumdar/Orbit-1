@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"orbit/internal/auth"
@@ -138,6 +139,8 @@ type agentLive struct {
 	polls    map[string]*askPoll // open permission questions, by message id: is their hook still waiting?
 	presAt   time.Time           // the cached presence answer (hookPresence)
 	pres     Presence
+	seenMu   sync.Mutex          // guards seen alone (agentHush may run under the other locks)
+	seen     map[string][]string // agent machine name → the agent names that came through it (agentSeen)
 }
 
 func init() {
@@ -245,7 +248,11 @@ func (s *Server) linkAgentHook(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 	out := hookAnswer{Session: &sess, Shown: "none"}
-	hushed, _, until := s.agentHush(agent, caller.name, s.opt.Now())
+	// muted by the name the session started with too: a session can't get around muting by changing its name
+	hushed, _, until := s.agentHush(sess.Agent, caller.name, s.opt.Now())
+	if !hushed && agent != sess.Agent {
+		hushed, _, until = s.agentHush(agent, caller.name, s.opt.Now())
+	}
 	out.Quiet, out.Until = hushed, until.UTC()
 	switch {
 	case in.Event == "permission":
@@ -310,7 +317,10 @@ func (s *Server) hookTouch(key, agent, project, source string, now time.Time, f 
 		l.sessions[key] = ss
 	}
 	prev := *ss
-	ss.Agent, ss.Updated = agent, now
+	if ss.Agent == "" { // a session keeps the name it started with (muting goes by it)
+		ss.Agent = agent
+	}
+	ss.Updated = now
 	if project != "" {
 		ss.Project = project
 	}
@@ -403,6 +413,12 @@ func (s *Server) agentSessionsGet(w http.ResponseWriter, r *http.Request) {
 	s.hookPruneLocked(s.now())
 	list := s.hookListLocked()
 	l.mu.Unlock()
+	if p := peerOf(r); p == nil || !p.Local { // the steps (prompts, commands) stay on this PC, as in publishSessions
+		list = slices.Clone(list)
+		for i := range list {
+			list[i].Steps = nil
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"sessions": list})
 }
 
@@ -459,6 +475,31 @@ func (s *Server) hookStatus(ctx context.Context, ss AgentSession, verb, text, ac
 // input, so: an input the one line doesn't show whole (several lines, cut) is Review (Allow only on the page that
 // shows all of it, never on the island), and one too long to show at all can't be allowed from Orbit. At most
 // hookMaxAsks questions are open: more answer 409 and the agent asks in its terminal.
+// showHidden makes the characters of a permission's full input that change how it reads without being seen visible
+// as \uXXXX codes: bidi controls (U+202E turns the rest of a line around), zero-width and other format characters,
+// variation selectors, fillers that show as blank, and control characters other than a line break or a tab.
+// hidden reports whether there were any. The one-line summary is cleaned by platform.CleanDisplay.
+func showHidden(s string) (out string, hidden bool) {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\n' || r == '\t':
+		case unicode.IsControl(r), unicode.Is(unicode.Cf, r), unicode.Is(unicode.Bidi_Control, r),
+			unicode.Is(unicode.Variation_Selector, r), r == 0x115F, r == 0x1160, r == 0x3164, r == 0xFFA0, r == 0x2800:
+			hidden = true
+			if r > 0xFFFF {
+				fmt.Fprintf(&b, "\\U%08X", r)
+			} else {
+				fmt.Fprintf(&b, "\\u%04X", r)
+			}
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String(), hidden
+}
+
 func (s *Server) hookAsk(ctx context.Context, key string, ss AgentSession, in hookEvent, hushed bool, until time.Time) (AgentMsg, error) {
 	tool := platform.CleanDisplay(in.Tool, 80)
 	summary := platform.CleanDisplay(in.Summary, 140)
@@ -476,6 +517,7 @@ func (s *Server) hookAsk(ctx context.Context, key string, ss AgentSession, in ho
 		cut += utf8.RuneCountInString(detail[hookMaxDetail:])
 		detail = strings.ToValidUTF8(detail[:hookMaxDetail], "")
 	}
+	detail, hidden := showHidden(detail)
 	review := !in.Complete || cut > 0 || !short
 	var rules []string
 	for _, r := range in.Rules {
@@ -498,6 +540,10 @@ func (s *Server) hookAsk(ctx context.Context, key string, ss AgentSession, in ho
 	}
 	opts := []string{PermAllow, PermDeny}
 	switch {
+	case hidden:
+		body.WriteString("\n\n**It has hidden characters, shown above as \\u codes.** They can make it read differently from what " +
+			"runs. Allow isn't offered here: answer in the terminal.")
+		opts = []string{PermDeny}
 	case cut > 0:
 		body.WriteString(fmt.Sprintf("\n\n**Cut: %d more characters aren't shown.** Allow isn't offered here: answer in the terminal to see all of it.", cut))
 		opts = []string{PermDeny}

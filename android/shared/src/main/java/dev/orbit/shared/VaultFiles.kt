@@ -90,7 +90,7 @@ object VaultFiles {
     /** A text file's bytes as text: UTF-8 (a BOM dropped), else Latin-1, so any file shows something. */
     fun text(bytes: ByteArray): String = try {
         Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes)).toString().removePrefix("﻿")
+            .decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
     } catch (_: CharacterCodingException) {
         String(bytes, Charsets.ISO_8859_1)
     }

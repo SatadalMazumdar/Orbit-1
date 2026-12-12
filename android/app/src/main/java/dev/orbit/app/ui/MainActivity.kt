@@ -551,17 +551,16 @@ private fun OrbitRoot(vm: MainViewModel) {
             danger = false, secure = true,
         )
     }
-    // PROTOCOL 19.2: QR, deep link and manual pairing all stop here until the user confirms name + address.
+    // PROTOCOL 19.2: QR, deep link and manual pairing all stop here until the user confirms name + address. A link
+    // from another app only fills in the "Pair a device" screen; nothing pairs until its own button is pressed.
     val pendingPair by vm.pendingPair.collectAsStateWithLifecycle()
     pendingPair?.let { pp ->
         val p = pp.info
         val old = pp.old
-        if (old == null) ConfirmDialog(
-            "Pair with ${p.name} (${p.address})?", "Pair",
-            onConfirm = { addMode = null; vm.confirmPair(pp) }, onDismiss = vm::cancelPair,
-            text = "Only pair if this is your PC and you just opened “Add a phone” on it. ${p.name} will be able to " +
-                "send this phone messages, files and requests." + if (p.overLan) " Pairing over your home network (key checked)." else "",
-            danger = false, secure = true,
+        if (old == null && pp.fromLink) PairLinkSheet(
+            p, settings, toast, onConfirm = { reads -> addMode = null; vm.confirmPair(pp, reads) }, onDismiss = vm::cancelPair,
+        ) else if (old == null) PairDialog(
+            p, settings, onConfirm = { reads -> addMode = null; vm.confirmPair(pp, reads) }, onDismiss = vm::cancelPair,
         ) else ConfirmDialog(
             "Replace pairing for ${old.name}?", "Replace",
             onConfirm = { addMode = null; vm.confirmPair(pp) }, onDismiss = vm::cancelPair,

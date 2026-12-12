@@ -94,7 +94,7 @@ func TestClaudeNotesTools(t *testing.T) {
 	}
 	line := strings.Join(a, " ")
 	tok := ce.notesTok(t)
-	if !strings.Contains(line, "--tools "+claudecode.Tools+" --allowedTools "+claudecode.Tools+",mcp__orbit-notes --strict-mcp-config") ||
+	if !strings.Contains(line, "--tools "+claudecode.Tools+" --allowedTools Read(//mnt/c/Orbit/claude/work/**),WebSearch,WebFetch,mcp__orbit-notes --strict-mcp-config") ||
 		!strings.Contains(line, "--permission-mode dontAsk") || strings.Contains(line, "--add-dir") || strings.Contains(line, tok) ||
 		!strings.Contains(line, "--mcp-config /mnt/c/Orbit/claude/ask-") || strings.Contains(line, "bypass") || strings.Contains(line, "acceptEdits") {
 		t.Fatalf("args %q", line)
@@ -292,7 +292,7 @@ func TestClaudeNotesNoWebAndQuick(t *testing.T) {
 	ce.mu.Unlock()
 	a, _ := claudecode.Args(o)
 	if !o.NoWeb || !slices.Equal(o.MCPServers, []string{claudecode.NotesServer}) ||
-		!strings.Contains(strings.Join(a, " "), "--tools Read,Glob,Grep --allowedTools Read,Glob,Grep,mcp__orbit-notes ") {
+		!strings.Contains(strings.Join(a, " "), "--tools Read,Glob,Grep --allowedTools Read(//mnt/c/Orbit/claude/work/**),mcp__orbit-notes ") {
 		t.Fatalf("no web: %+v %q", o, a)
 	}
 	ce.v.claudeEndPlain(nil)
@@ -350,7 +350,7 @@ func TestClaudeNotesMeeting(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !o.NoWeb || len(o.AddDirs) != 0 || !slices.Equal(o.MCPServers, []string{claudecode.MeetingServer}) ||
-		!strings.Contains(strings.Join(a, " "), "--tools Read,Glob,Grep --allowedTools Read,Glob,Grep,mcp__orbit-meeting --strict-mcp-config") {
+		!strings.Contains(strings.Join(a, " "), "--tools Read,Glob,Grep --allowedTools Read(//mnt/c/Orbit/claude/work/**),mcp__orbit-meeting --strict-mcp-config") {
 		t.Fatalf("options %+v %q", o, a)
 	}
 	skill, _ := os.ReadFile(o.Prompt)

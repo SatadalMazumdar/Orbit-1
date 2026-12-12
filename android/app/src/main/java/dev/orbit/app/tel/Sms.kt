@@ -66,13 +66,16 @@ object Sms {
         })
     }
 
-    /** `sms` to every device; one-time codes redacted unless "Forward one-time codes" is on. */
+    /**
+     * `sms` to every device, or once a read list is stored only to the PCs on it (PROTOCOL 19.6); one-time codes
+     * redacted unless "Forward one-time codes" is on.
+     */
     suspend fun emit(context: Context, address: String, body: String, timeMs: Long, inbound: Boolean) {
         val s = OrbitSettings.get(context).snapshot()
         if (!s.shareTelephony || s.agents.isEmpty()) return
         val text = if (s.forwardOtp) body else Otp.redact(body)
         val b = SmsBody(threadId(context, address), address, Tel.contactName(context, address), text, Times.formatMillis(timeMs), inbound)
-        runCatching { Messenger.send(context, Messenger.create(context, Msgs.SMS, Msgs.ALL, b)) }
+        for (to in dev.orbit.shared.PcGrants.pushTargets(s.telReadPcs)) runCatching { Messenger.send(context, Messenger.create(context, Msgs.SMS, to, b)) }
     }
 
     /** Sends [b] for [requester]; the outcome arrives in [SmsSentReceiver]. Returns an error text or null. */

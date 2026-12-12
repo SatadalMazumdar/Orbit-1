@@ -513,11 +513,11 @@ phone) shows the call and can answer, decline, hang up or dial, but the call is 
 
 | type | body | direction | receiver does |
 |---|---|---|---|
-| `sms` | `{threadId, address, name?, body, time, inbound}` | phone → `*` on every received/sent SMS | agent: store in that phone's cache, toast for inbound; phones: nothing (notification sync covers it) |
+| `sms` | `{threadId, address, name?, body, time, inbound}` | phone → `*` on every received/sent SMS (once the phone stores a read list, 19.6: one Msg to each PC on it instead) | agent: store in that phone's cache, toast for inbound; phones: nothing (notification sync covers it) |
 | `sms_sync` | `{threads:[{threadId, address, name?, messages:[{body,time,inbound}]}]}` (≤ 40 threads × last 30 msgs, newest first) | phone → agent that asked | agent: replace that phone's cache |
 | `sms_request` | `{}` | agent → phone | phone: reply `sms_sync` to `from` |
 | `sms_send` | `{requestId, address, body}` | anyone → phone | phone: SmsManager (multipart), then `sms` (outbound) or `alert` on failure |
-| `call` | `{callId, state:"ringing"\|"offhook"\|"idle", number?, name?, incoming, time}` | phone → `*` on every state change | agent: toast with Answer on phone/Decline while ringing, call bar in dashboard; phone: notification with Answer/Decline |
+| `call` | `{callId, state:"ringing"\|"offhook"\|"idle", number?, name?, incoming, time}` | phone → `*` on every state change (once the phone stores a read list, 19.6: one Msg to each PC on it and each other phone instead) | agent: toast with Answer on phone/Decline while ringing, call bar in dashboard; phone: notification with Answer/Decline |
 | `call_action` | `{callId?, action:"answer"\|"decline"\|"hangup"\|"dial", number?}` | anyone → phone | phone: `TelecomManager.acceptRingingCall` / `endCall` / `placeCall(tel:)` |
 
 Phone `Report` adds `"btName"` (its Bluetooth name, used to tell whether the phone is connected to a PC over
@@ -708,7 +708,10 @@ Existing installs must re-pair once.
   shown on PC A; B sends `POST A/api/pair` including `"token"` = a token B minted for A (B stores A's record), A
   replies with its token for B → mutual in one step.
 - PC ↔ PC without Tailscale (5.0): PC B types the 16-character code PC A shows (`lanCode`); 20.1b.
-- Deep links never pair silently; hosts outside the tailnet ranges are refused.
+- Deep links never pair silently; hosts outside the tailnet ranges are refused. Android (5.1.1): an `orbit://pair` link
+  from another app only fills in the in-app "Pair a device" screen (PC name, address, key); nothing pairs until the
+  user presses its Pair button. That screen and the pairing dialog say what the PC will be able to do: send files and
+  messages and, only if left on, read texts, contacts and call log (one switch, off by default) and see notifications.
 - Re-pairing (Android): a code for a PC id this phone is already paired with replaces its token and key only after
   an explicit "Replace pairing for <name>?" dialog that lists the old and new address and key fingerprint, and only
   from the in-app QR scanner or manual entry. An `orbit://pair` link from another app for an already-paired id is
@@ -762,14 +765,20 @@ Existing installs must re-pair once.
 Defaults: phones → allow, except `screen_view`/`screen_control` = ask, `relay` = deny. PCs → allow, except
 `screen_*` = ask. `ask` = consent prompt on the PC (topmost dialog, 30 s, default Deny, "Always allow this device").
 Every route checks its permission; local session bypasses.
+- `approve` (5.1.1): answering an AI agent's request to run a tool (`POST /api/agent/messages/{id}/answer` on a
+  message with `tool`, such as "Allow once"). Default: allow for phones and tablets, ask for PCs; a device paired
+  before 5.1.1 gets the default for its kind when the config loads (a device whose every permission is `ask` gets
+  `ask`). A plain question still needs only `notify`. Refused: 403 `{"error":"<name> isn't allowed approving what
+  AI agents ask to run on this PC"}`; `ask` holds the request up to 30 s while this PC asks.
 - A consent prompt covers one request: a second request with a different detail (another action, command or port)
   gets its own prompt, also while the first is still open. A device has at most 3 prompts waiting (shown or queued);
   a request past that is refused at once.
 - `location`: without it (allow; `ask` never prompts here) `GET /api/devices`, `GET /api/status`, the hello snapshot
   and the `devices` event carry no `location` at all (phones, this laptop, accessories' last-seen place). Clients
   must treat `location` as optional.
-- `scenes` starts a scene; each step also needs the permission its action needs on `POST /api/action` (an `ask`
-  prompt names the scene; each permission is asked once per run). Without it the whole scene is refused (403)
+- `scenes` starts a scene; each step also needs the permission the same action on that device needs on
+  `POST /api/devices/{id}/action` (relay for a step on another PC, wake for a magic packet; an `ask` prompt names
+  the scene; each permission is asked once per run). Without it the whole scene is refused (403)
   before any step runs.
 - A message one phone sends to `"*"` reaches another phone's inbox only if that phone holds the message's
   permission here (`telephony` for `sms`/`call`, `notify` for notifications and alerts…). A PC's own broadcasts
@@ -784,7 +793,7 @@ Every route checks its permission; local session bypasses.
   dot segment (+ `CONIN$`, `CONOUT$`); dangerous extensions (exe, msi, bat, cmd, ps1, vbs, js, jse, hta, scr, lnk, url,
   library-ms, searchConnector-ms, reg, dll, cpl, msc, jar, appx, msix; as built also theme, themepack, rdp, inf, xll,
   diagcab, jnlp and the like, macOS command/terminal/app/workflow/scpt, Linux desktop/sh/AppImage/deb/rpm: the
-  list is `dangerousExt` in files.go) get `.download` appended; quotas: per device 16 GB
+  list is `dangerousExt` in files.go; v5.1.1 adds py, pyw, pyz, pyzw and wsb) get `.download` appended; quotas: per device 16 GB
   per 2 h, total 32 GB (1 GB and 4 GB before 4.9, when files were ≤ 512 MB), keep ≥ 2 GB free. At most 4 uploads (`POST /api/files`) per device at once (→ 429; the local
   session has no cap); an upload must average ≥ 16 KB/s after its first 20 s and no read may stall > 20 s (→ 408),
   like phone screenshots — a stalled upload can't hold its slot for the 2 h transfer deadline.
@@ -792,9 +801,18 @@ Every route checks its permission; local session bypasses.
   phone accepts only http(s), without URI grant flags.
 - **Clipboard**: sync only between paired devices with `clipboard`; check privacy formats while the clipboard is open,
   honour `CanUploadToCloudClipboard`=0; remote clips have trailing newlines stripped.
-- **Telephony** (phone side): `sms_send` and `call_action dial/answer` run without asking only if `origin` is `local`
-  and the sender is a paired PC; otherwise the phone asks (full-screen confirm). Numbers: digits and leading `+`
-  only (no `*`/`#`). `sms_request`/`contacts_request` answered only for paired PCs. SMS/notification bodies matching
+- **Telephony** (phone side): `sms_send` and `call_action dial/answer` run without asking only for a paired PC the
+  user let do that on the phone ("Let <PC> send texts, make calls and reply to notifications without asking": one
+  switch per PC in Settings → Paired devices, set also by "Always allow from <PC>" on the confirm; off by default, also
+  for PCs paired before 5.1.1), never for a relayed Msg, and only for a Msg that PC delivered itself (the phone got it
+  from that PC's own inbox: a PC can write any `from` into its own inbox; a request another PC delivered asks, and its
+  confirm offers no "Always allow"); otherwise the phone asks (full-screen confirm). `origin` alone
+  never skips the confirm (5.1.1: the PC sets it itself). Numbers: digits and leading `+`
+  only (no `*`/`#`). `sms_request`/`contacts_request` answered only for paired PCs allowed to read texts, contacts and
+  call log on the phone (per PC: PCs paired before 5.1.1 keep what *Share calls & SMS* says; a PC paired later gets it
+  only when the user leaves it on while pairing, off by default). A request another PC delivered in that PC's name is
+  answered only straight to that PC, never through another one. Once that list is stored, `sms`, `call` and recent
+  calls go only to the PCs on it (one Msg each; `call` also to each other phone), no longer to `*`. SMS/notification bodies matching
   one-time-code patterns are redacted unless "Forward one-time codes" is on (default off). `notification_dismiss` only for
   keys this phone sent in the last 24 h, never for system/security/banking apps.
 - **Audio routes** (`/api/audio/*` writes) local-only, IDs must be enumerated endpoints — except
@@ -849,15 +867,20 @@ Local session: `POST /api/app/session {"launch"}` (open, loopback + same Windows
 `POST /api/app/relock`, `POST /api/app/unlock`, `POST /api/app/hello` accept a locked session.
 
 Permission per route (local session: everything):
-- none (any paired device): `GET /api/status`, `GET /api/devices`. Open: `GET /api/ping`, `GET /health`.
-- `POST /api/action`: power (shutdown…cancel, keep-awake, saver, `custom:*`), media (volume/mute/playback),
-  ring (`ring`, `ring_stop`). `POST /api/devices/{id}/action`: same for this PC, wake (magic packet), ring
+- none (any paired device): `GET /api/status`, `GET /api/devices`. Open: `GET /api/ping`, `GET /health`. Over
+  Tailscale `GET /api/ping` needs a Host that is an IP address or this PC's MagicDNS name (whole or its first
+  label); any other name gets 403 (DNS rebinding).
+- `POST /api/action`: power (shutdown…cancel, keep-awake, saver), commands (saved commands, `custom:*`; since
+  5.1.1, before that power), media (volume/mute/playback), ring (`ring`, `ring_stop`). `POST /api/devices/{id}/action`: same for this PC, wake (magic packet), ring
   (phones/accessories), relay (forwarded to another agent).
 - wake: `POST /api/wol`. scenes: `GET /api/scenes`, `POST /api/scenes/{id}/run` (devices: this agent's own scenes only).
-- notify: `GET /api/notifications`. files: `POST /api/files`, `GET /api/files/{id}`. media: `GET /api/audio`.
+- notify: `GET /api/notifications` and the `notify` event on `GET /api/events` (a phone or tablet gets only the
+  items it mirrored itself; PCs and the local session get every phone's). files: `POST /api/files`, `GET /api/files/{id}`. media: `GET /api/audio`.
 - telephony (paired PCs only, not phones or watches — 403): `GET|POST /api/sms/{phoneId}`, `GET /api/contacts/{phoneId}`,
   `GET /api/calls`, `POST /api/calls/{phoneId}/{action}`.
 - screen_view / screen_control: `POST /api/screen/session`, `GET /api/screen/info|stream`, `POST /api/screen/input`.
+  While Settings → Features → Remote control (`modules.remote`) is off, a phone's mouse and keyboard input there
+  (and `pipe=1`) answers 403 `{"error":"module off"}`; the stream's control events (`ack`…) still pass.
 - `POST /api/msg`: per type — ring/ring_stop → ring; clipboard → clipboard; share file → files, text → clipboard,
   url → notify; sms*/call*/contacts* → telephony; anything else → notify. A PC posting a `from` other than itself
   needs relay. `POST /api/report` and `GET /api/inbox[?wait=s]`: paired phones only, about/for themselves.
@@ -1599,6 +1622,13 @@ after it connected ("Connected" for a moment on the phone, then an error on the 
 servers use the same `~/.android/adbkey`. If the connection still drops mid-stream (`device not found`, `daemon not
 running`), the stream connects again, up to 3 times in a row, and restarts input before it gives up.
 
+**It runs only while used (v5.1.1).** adb's server has no client check: while it runs, any program on the PC (another
+user's on a shared PC too) can reach the connected phone through it. So every adb command Orbit runs counts while it
+lives (a stream's recorder and input helper for the whole stream), and 2 minutes after the last one ends Orbit runs
+`adb kill-server` on 15037 (never on 5037); it does the same when it quits. The next use starts the server again and
+connects the phone again from its remembered address (the port search above when it moved). A phone set to *Orbit
+app* (52.5) uses no adb and is unaffected.
+
 **Dashboard (local only).**
 - `GET /api/devices/{id}/adb` → `{"adb":"C:\\…\\adb.exe"|"","version":"…","serial":"100.64.100.21:41237"|"",
   "connected":bool,"host":"<phone IP to use>"}` — `host` = the phone's Tailscale IP (else its home-network IP). The
@@ -2010,7 +2040,7 @@ on the laptop.
 | `active_on` | `idleMin` 1–240 (default 5) | input on **this** PC after ≥ `idleMin` without any (read every 5 s) |
 | `battery_below` | `device` ("" = any device or accessory), `percent` 5–95 (default 20) | level < percent, not charging / plugged |
 | `battery_full` | `device`, `percent` 50–100 (default 100) | level ≥ percent while plugged or charging |
-| `accessory_connected` / `accessory_disconnected` | `device` (accessory id, `acc:` optional), `kind` (earbuds…), "" = any | a paired phone's `accessory_state` |
+| `accessory_connected` / `accessory_disconnected` | `device` (accessory id, `acc:` optional), `kind` (earbuds…), "" = any | a paired phone's `accessory_state`, only from the phone the accessory belongs to (its report lists it, or the device list shows it on that phone; an accessory no device reported yet counts for any paired phone) |
 | `time` | `at` "HH:MM" (this PC's local time), `days` [0 = Sun … 6] (empty = every day), `windowMin` 0–720 | inside [at, at + max(windowMin, 1 min)), on a day in `days` (the day the window starts; a window may run past midnight) |
 
 Conditions (≤ 8): `{"type":"pc_idle","min":1–1440}` (this PC idle that long), `{"type":"between","from":"HH:MM","to":"HH:MM"}`
@@ -2176,7 +2206,9 @@ copy (`files/<id>.ref`, 43.2), a folder as its files (43.3), and a send to an of
 New permission (19.5): `commands`, **ask** by default for every device (like `screen_*`, "Always
 allow" keeps the trust level; `control` and `full` leave it on ask). Every endpoint below is PC ↔ PC over Tailscale
 or the home network with both keys pinned (20.1b; `lan.full` never applies to PCs), or the local dashboard; phones
-and Bluetooth never reach it.
+and Bluetooth never reach it. Since 5.1.1 `commands` also decides `custom:<id>` on `POST /api/action` (and in
+scenes) for every device, phones included; a device's open output stream ends when it is unpaired or re-paired, or
+loses `commands` (allow → ask or deny), as if it had gone away (`killOnClose` then stops the command).
 
 ### 28.1 Run a saved command with its output
 - Only commands in the **target** PC's `config.json` `commands` (`{"id","label","run","args"}`; config only, never over
@@ -2253,6 +2285,10 @@ camera, handoff and full-quality listening over it ("Needs Tailscale or the home
 Only phones (kind phone/tablet) may open these; paired PCs get 403. A **ticket** (29.3) — minted when the user at this
 PC started the link from the dashboard or the island — stands in for the PC-side permission once (the user at the
 PC asked for it). The phone side always decides for itself (29.5).
+While a phone listens (`listen`, streamed or played directly, 29.7), this PC shows it like a screen session (5.1.1):
+a security notification "<phone>: Is listening to this PC's sound" when it starts, and the share banner
+"<phone> is listening to this PC's sound" with Stop (which ends every screen session and every listen link) until
+it ends.
 
 ### 29.2 Phone → PC
 - `GET /api/phone/link` (any paired phone) → `{"cable":"CABLE Input"|"","loopback":bool,"speakers":bool,
@@ -2738,7 +2774,7 @@ an event with a link, marked busy, or a work meeting; never all-day events. `age
   after the usual 250 ms failure delay (counted, never a lockout).
 - **Connect** (once): `POST /api/x/v1/connect` with `X-Orbit-Extension: 1` (any JSON body; `Orbit mcp` sends
   `{name, version}`) → 202 `{request, poll, expiresIn: 300}`. Missing header → 403; a process of another OS user →
-  403; at most 10 requests a minute (429, `Retry-After: 60`). A new request replaces the one still pending. Orbit shows
+  403, and so is one whose user Orbit can't tell (a Mac whose process scan ran out of time: "…, try again"); at most 10 requests a minute (429, `Retry-After: 60`). A new request replaces the one still pending. Orbit shows
   a sticky island card "Orbit MCP — AI agents want to use Orbit" (id `xc:connect`) with **Allow** / **Deny**, and the
   same in Settings → AI agents. `GET /api/x/v1/connect/{request}` with `Authorization: Bearer <poll>`:
   202 pending, 200 `{state: "allowed", id: "orbit-mcp", token: "orbx_<43 base64url>"}` once (then 404), 403 denied,
@@ -2767,14 +2803,26 @@ an event with a link, marked busy, or a work meeting; never all-day events. `age
   AI agents read phone notifications" (config `agents.readNotifications`, off by default; `PUT /api/agent/settings
   {readNotifications}`, and `GET` shows it) off → `403 {"error":"…", "setting":"agents.readNotifications"}`; privacy
   mode (`privacyOn`) → `200 {notifications: [], private: true}`. Each read logs one line with the count (no content).
-  **Cleaned on the PC** (`server/agentnotifs.go`, `cleanNotif`, `scrubText`): a notification whose title and text
-  hold a one-time code (`otpCode`, 19.6) keeps its app and title, its text becomes `[one-time code hidden]`. In the
-  app, title and text: an e-mail address becomes `[email]`; a link keeps its scheme and host (`https://bank.example/…`,
-  no path, query, user or port; also `www.…` and a bare domain with a path); a number of 4 or more digits becomes
+  **Left out whole** (`secretApp`): notifications of authenticators, password managers and banking and payment apps
+  (a built-in list of packages, and any package or app name with "bank" or "authenticator" in it).
+  **Cleaned on the PC** (`server/agentnotifs.go`, `cleanNotif`, `scrubText`): digits of any script (Arabic-Indic,
+  Devanagari, full-width…) are read as ASCII digits first. A notification whose title or text has a one-time code
+  keyword anywhere (`agentOtp`, 5.1.1: the phone's list of 19.6, "log in", "sign in", "login", and Hindi, Arabic,
+  Russian, Japanese, Chinese and Korean words such as `код`, `認証`, `コード`, `验证码`, `인증`) keeps its app and title,
+  with every word of the title that has a digit in it as `[number]`, and, when the title itself has the keyword, every
+  word of 4–10 capital letters too ("RKQVP"); its text becomes `[one-time code hidden]` whatever the code looks like
+  and wherever it is (so "Code review requested" is hidden too). A word of 5–10 letters and digits mixed
+  ("6vt4bxa2", "iPhone15"; not `14h30` or an ordinal) becomes `[number]` even with no keyword. In the app, title and
+  text: an e-mail address (any script, a host without a
+  dot too) becomes `[email]`; a link keeps its scheme and host (`https://bank.example/…`, no path, query, user or
+  port; also `www.…` and a bare domain with a path, a query or a fragment), an `otpauth:` link becomes `[link]`; a
+  number of 4 or more digits becomes
   `[number]` (digits grouped by spaces, dashes, brackets, a lone dot, comma or slash, with a leading `+`; a word mixing
   letters and digits counts as one), so phone numbers, card, account, order and tracking numbers, codes and amounts of
-  1,000 or more go. What stays: numbers of up to 3 digits, groups of 1–2 digits under 6 digits in all (`10:30`,
-  `10.30`, `14h30`, `3-2`, `10-20`, `v2.14.0`), dates in digits (`12/12/2026`, `2026-12-12`, `12.12.26`) and a year
+  1,000 or more go, and so do 4 or more digits spelt out in three or more groups split by spaces or dashes
+  (`1 2 3 4 5`). What stays: numbers of up to 3 digits, groups of 1–2 digits under 6 digits in all (`10:30`,
+  `10.30`, `14h30`, `3-2`, `10-20`, `v2.14.0`), dates in digits (`12/12/2026`, `2026-12-12`, `12.12.26`; with
+  dashes only with a 4-digit year: `11-11-11` goes) and a year
   after a month's name (`12 Dec 2026`, English, German, French, Spanish, Italian). Titles are cut at 120 characters
   and texts at 500 (`…`); `device` is the phone's name. Never returned: ids, keys, the package, actions, reply hints,
   the sender's device id. `Orbit mcp`'s tool `notifications` (`limit`, `since`, `app`) returns that JSON; the switch
@@ -2815,7 +2863,12 @@ an event with a link, marked busy, or a work meeting; never all-day events. `age
   which can still be answered until it expires. The ringing notification carries Android's own 30 s timeout, so the
   ring ends even when the app's process is frozen or gone. Answering, dismissing, Mute, touching the call screen,
   starting to type or tapping Speak (picking up) stop the ringing at once, and a call picked up stays on screen (it
-  isn't missed; the screen is held on only while it rings); `agent_call_end` ends the call. A higher `ring` of the same question
+  isn't missed; the screen is held on only while it rings); `agent_call_end` ends the call. On a phone with a secure
+  lock (5.1.1) the call screen over the lock screen shows who asks and the one-line question only (the reason and
+  details wait for the unlock), and an answer (a button, typed, or Speak's) or Dismiss asks Android to unlock first and
+  is sent only once that succeeds; the notification is private with a public version that names only the agent
+  ("<agent> is asking you something"), so Android's *sensitive content on the lock screen* setting decides, and its
+  Dismiss needs an unlock too. A phone without a secure lock answers from the call screen as before. A higher `ring` of the same question
   (a second ring 10 min later, or alarm mode every 2 min at most) rings again, 30 s again; the same ring delivered
   twice never rings again. The question's own lifetime (≥ 30 min after a ring) doesn't change. The PC's island card
   and toast make no repeating sound. `agent_call` with `news: true` is news, not a question (MCP `reach_me` with only
@@ -3084,7 +3137,8 @@ any session after 6 h without an event. `Orbit mcp` reports its own session too 
 and not again after a 404 (older Orbit). An MCP session is left out of the list when a hook session of the same agent
 and folder is there.
 
-`GET /api/agent/sessions` (dashboard, devices with `notify`) → `{sessions: [AgentSession]}`, needs first, then
+`GET /api/agent/sessions` (dashboard, devices with `notify`; `steps` only for this PC's own dashboard) →
+`{sessions: [AgentSession]}`, needs first, then
 working, ready, done, latest first. `DELETE /api/agent/sessions/{id}` hides one (it comes back with its next event).
 Live: event `agentsessions` (data: the whole list) on every change. AgentSession: `{id, agent, project, state:
 idle|working|needs|done, detail?, source: hook|mcp, started, updated, steps?}`. The dashboard shows them as **Running
@@ -3423,6 +3477,9 @@ build signed with `ios/Orbit/Push.entitlements`; the pair keys stay in the app's
 409 or `on: false` is listed in Settings ("Turn on iPhone push in Orbit on <PC>"). PCs no longer paired are removed
 from the relay on the next sync (each time the app comes to the front, at most daily unless something changed).
 Answers: an option button sends its text, Reply sends what was typed, both to `pc` after the iPhone is unlocked. A
+tap or an answer acts only on what the box says (5.1.1): the extension keeps the box (`o`, `t`) with the shown
+notification and the app opens it again (same pair-PC and expiry checks); its `id`, `pc`, link and answer buttons are
+used, the plain `id`, `pc`, `k`, `url` keys never, and a notification whose box doesn't open only opens Orbit. A
 `ring` uses the system ringtone once and `timeSensitive`; there is no PushKit or Live Activity token yet, so calls
 arrive as time-sensitive alerts.
 
@@ -3647,12 +3704,13 @@ this agent.
 
 ### 47.3 The phone decides
 
-Like `sms_send` (19.6): from a **paired PC** with origin `local` (typed at that PC's own dashboard or toast) and not
-relayed (`relayedBy`) → pressed at once; from a paired PC otherwise → the full-screen confirm "<PC> wants to reply from
-this phone" (with the text) or "<PC> wants to press “Mark as read” on a notification", Allow / Deny, 2 min, Allow needs
-an unlock on a locked phone (`Msgs.unlockToAllow`). The first case doesn't ask for an unlock: exactly like a trusted
-`sms_send` (`TelConsent.smsSend` sends at once), a reply the user typed at their own paired PC is theirs, and the
-unlock rule guards only the confirm, where someone else may be asking. From anyone else (another phone, over the phone link or relayed) →
+Like `sms_send` (19.6): from a **paired PC the user let send texts and make calls without asking** (one switch per PC
+on the phone; `origin` doesn't count, 5.1.1), not relayed (`relayedBy`) and delivered by that PC itself (19.6) → pressed at once; from a paired PC
+otherwise → the full-screen confirm "<PC> wants to reply from this phone" (with the text) or "<PC> wants to press
+“Mark as read” on a notification", Allow / Deny / Always allow from <PC>, 2 min, Allow needs an unlock on a locked
+phone (`Msgs.unlockToAllow`), Always allow always does. The first case doesn't ask for an unlock: exactly like a trusted
+`sms_send` (`TelConsent.smsSend` sends at once), the user chose to trust that PC, and the unlock rule guards only the
+confirm, where someone else may be asking. From anyone else (another phone, over the phone link or relayed) →
 dropped, no answer. With *Replies from PCs* off, or *Send my notifications* off, a paired PC's request is answered
 with an error. Pressing: a reply fills every free-form `RemoteInput` of the button with the text
 (`RemoteInput.addResultsToIntent`, source `SOURCE_FREE_FORM_INPUT` on Android 9+) and sends its `PendingIntent` with
@@ -3710,7 +3768,8 @@ the screen is shared also sets `autoOff`, so it stays off.
 
 `config.privacy.pausedUntil` (at most 24 h ahead) turns Orbit off until then. While paused:
 
-- every request from a paired device (phones, other PCs; `dev` / `devSoft` routes) gets
+- every request from a paired device (phones, other PCs; `dev` / `devSoft` routes, and Orbit Notes' `/api/vault…`
+  since v5.1.1) gets
   `503 {"error":"Orbit is paused on <PC> until 6:40 PM.","paused":true,"until":"<RFC 3339>"}` with `Retry-After`;
 - no message is delivered, forwarded or handled (10), so nothing syncs, rings or is sent out;
 - nothing pops up and no island card shows (except this PC's own screenshot cards).
@@ -3764,8 +3823,28 @@ also sees and answers admin windows and UAC prompts. Off by default; macOS, Linu
   `%ProgramFiles%\Orbit Screen Helper\OrbitScreenHelper.exe` (a folder only administrators can change, so the task
   never runs a file your own programs could swap) and registers the scheduled task **"Orbit screen helper"**: no
   trigger, runs `OrbitScreenHelper.exe screen-admin serve` as SYSTEM, and its security descriptor lets your account
-  (besides administrators) read and start it. No more prompts afterwards. After an Orbit update the helper keeps its
-  own version until admin mode is set up again (the wire protocol is versioned; a mismatch falls back, below).
+  (besides administrators) read and start it. The same elevated step then opens its own console window (a window
+  of an elevated process: programs running as you can't read it or type into it) and asks for the **admin
+  password** twice, at least 8 characters, never shown (below). No more UAC prompts afterwards. After an Orbit update
+  the helper keeps its own version until admin mode is set up again (the wire protocol is versioned; a mismatch falls
+  back, below). *Set a password* / *Change password* in Settings runs the same step again (one UAC prompt), which
+  also replaces the helper's copy with this Orbit's.
+- **The admin password** (5.1.1). The helper accepts the Orbit.exe recorded at setup, a file your own programs can
+  replace, so that is only a second check: every pipe connection must first prove the password to the helper itself.
+  The elevated step stores only `{"v":1,"salt":<16 random bytes>,"iter":600000,"key":<32 bytes>,"user":<SID>}`
+  (base64 bytes; `key` = PBKDF2-HMAC-SHA256(the password in Unicode NFC as UTF-8, salt, iter, 32)) in
+  `%ProgramFiles%\Orbit Screen Helper\password\admin-password.json`: that folder and its files are owned by
+  Administrators, with access for SYSTEM and Administrators only and inheritance off (a folder under Program Files,
+  so no user's program can create it first). A marker `%ProgramFiles%\Orbit Screen Helper\password-set` (readable by
+  you, written only by the elevated step) tells Orbit a password is set; the helper trusts only the record, and a
+  record set up by another user counts as none. Without one (the window closed) the helper refuses every session.
+  Orbit never sees the password or anything that can be replayed: the viewing device answers the helper's challenge.
+  A program running as the user can still read one challenge and its answer from Orbit's memory and guess the
+  password offline against them, so the setup window asks for a long phrase (at least 8 characters).
+  A 5.1.0 setup is different: its helper copy in Program Files is the 5.1.0 one (pipe version 1, no password), which
+  serves any program that gets at Orbit.exe's path, and Orbit can't replace or remove it without the UAC prompt.
+  While the helper is set up and no password is set, Orbit shows the security notification "Admin mode has no
+  password" on this PC at start-up and once a day, and Settings says so beside *Set a password* and *Remove*.
 - **On demand.** A control session in admin mode makes Orbit run the task (`schtasks /run`). As SYSTEM in session 0 it
   starts a copy of itself in the console session with its own token moved there (`WTSGetActiveConsoleSessionId`,
   `DuplicateTokenEx`, `SetTokenInformation(TokenSessionId)`, `CreateProcessAsUser` on `winsta0\default`), inside a job
@@ -3776,12 +3855,25 @@ also sees and answers admin windows and UAC prompts. Off by default; macOS, Linu
   SYSTEM, open to SYSTEM and the signed-in user only (read and write, not create instances), local clients only. The
   helper accepts only a process of that user in that session whose image is the Orbit.exe recorded at setup; Orbit
   checks the pipe is owned by SYSTEM or Administrators before it sends anything. Requests are small binary frames:
-  hello (version), open a monitor, grab (changed 16-row stripes only), hide cursor, input.
+  hello (version, 2 since 5.1.1: a version 1 helper or Orbit is refused and the session falls back), challenge, auth,
+  open a monitor, grab (changed 16-row stripes only), hide cursor, input. After hello only challenge and auth are
+  answered until auth was right on that connection; anything else is refused (status 7) and the connection closed.
+  `challenge` → `{"salt","iter","nonce"}` (32 fresh random bytes, for this connection only, 2 minutes), or status 4
+  (no password set) or 5 `{"wait":seconds}` (locked). `auth {"proof"}` with proof =
+  HMAC-SHA256(key, `"orbit-admin-v1"` || nonce), compared in constant time; the nonce is used up either way. Right:
+  the connection is authorised until it closes. Wrong: status 6 `{"triesLeft"}`; the fifth wrong answer in a row locks
+  `challenge` for 5 minutes, doubling each time up to an hour (status 5). The count and the lock time are kept in
+  `admin-password-tries.json` beside the record, so restarting the helper doesn't reset them; a right answer clears
+  them.
 - **Sessions.** A control session (`POST /api/screen/session` with `control:true`, from a device allowed screen
-  control) starts in admin mode when admin mode is on and set up; its reply carries `"admin":bool` and
-  `GET /api/screen/info` carries `"admin":bool` (available). Admin sessions stream tiles / MJPEG, not H.264 (a video
-  stream for one answers 409 and the viewer uses the basic stream). Each admin session start is logged, and the
-  "Can see and control this screen" notice says "as administrator". If the helper can't start or stops, capture and
+  control) starts in the normal way; it turns admin mode on for itself with the admin password (API, below). Its
+  reply carries `"admin":bool` and `GET /api/screen/info` carries `"admin":bool` (admin mode is on and set up here).
+  An admin session's capture and input use its one authorised helper connection, which no other session uses and
+  which closes when the session ends or turns admin mode off: a new session, or turning it on again, asks again.
+  Admin sessions stream tiles / MJPEG, not H.264 (a video
+  stream for one answers 409 and the viewer uses the basic stream). Each admin session start is logged, and a
+  security notice "Can see and control this screen as administrator" shows on this PC; wrong passwords and lockouts
+  are logged too. If the helper can't start or stops, capture and
   input fall back to the normal way (logged); the dashboard's view shows the last error.
 - **Held pointer** (5.0.0, Windows, normal and admin input alike: the check lives in `SendInputEvents`, which the
   helper runs too). A program that holds the pointer (a full-screen game with a kernel anti-cheat) drops injected
@@ -3794,21 +3886,40 @@ also sees and answers admin windows and UAC prompts. Off by default; macOS, Linu
   answers with the error (the info record carries `"held":true`); after 5 s the next batch goes out and its absolute
   move is checked once more, so control comes back by itself once the game is closed. Relative moves and key-only
   batches carry no target and are never counted. The helper answers a held pointer with status 3 on the pipe; an
-  Orbit older than that reads it as an ordinary error (the pipe version stays 1).
+  Orbit older than that reads it as an ordinary error (the pipe version stayed 1 for it).
 
 API:
 
-- `GET /api/screen/admin` (local dashboard only) → `{"supported":bool,"installed":bool,"on":bool,"error"?:string}`.
+- `GET /api/screen/admin` (local dashboard only) → `{"supported":bool,"installed":bool,"on":bool,"password":bool,
+  "error"?:string}`. `password:false` while set up: admin mode needs a password (Settings shows *Set a password*).
 - `PUT /api/screen/admin {"on":bool}` (local only) → the same view. `on:true` when the helper isn't set up shows the
-  UAC prompt on this PC and answers when it was answered (at most ~60 s; a later "Yes" still turns it on). Declined →
-  `on:false`, `error:"Windows didn't allow it: the permission prompt was declined"`. `on:false` turns admin mode off
-  (running sessions switch back at once) and keeps the helper set up.
-- `DELETE /api/screen/admin` (local only) → the view: admin mode off and the helper removed (one more UAC prompt).
-  `Orbit.exe uninstall` removes it too.
-- `POST /api/screen/admin/session?session=… {"on":bool}` (paired device, `screen_control` not denied, a control
-  session) → `{"admin":bool}`: admin mode on or off for that session. 409 `Turn on Admin mode once in Orbit on <PC>
-  (Settings → Screen sharing)` while it isn't on and set up. A running stream is handed over (the session stays) so
-  the viewer's next stream captures the other way; input switches at once.
+  UAC prompt on this PC, then the password window, and answers when it was answered (at most ~60 s; a later "Yes"
+  still turns it on). Declined → `on:false`, `error:"Windows didn't allow it: the permission prompt was declined"`.
+  `on:false` turns admin mode off (running sessions switch back at once) and keeps the helper and the password.
+- `POST /api/screen/admin/password` (local only) → the view: sets or changes the admin password (one UAC prompt,
+  then the elevated password window on this PC; the helper is set up again with it). The password is never typed
+  into the dashboard. At most ~60 s, then `error:"Still waiting on this PC: …"`; the window closed without a new
+  password → `error:"No new password was set"` (an old one stays).
+- `DELETE /api/screen/admin` (local only) → the view: admin mode off and the helper removed with its password (one
+  more UAC prompt). `Orbit.exe uninstall` removes it too.
+- `POST /api/screen/admin/session?session=… {"on":bool,"proof"?:base64}` (paired device, `screen_control` not denied,
+  a control session) → `{"admin":bool}`: admin mode on or off for that session.
+  - `{"on":true}` without a proof → 401 `{"error":"Admin password needed","challenge":{"salt","iter","nonce"}}`
+    (base64 bytes): Orbit started the helper, asked it for a challenge and keeps that connection for this session
+    for 2 minutes. The viewer asks for the password ("Admin password for <PC>"), computes
+    key = PBKDF2-HMAC-SHA256(NFC(password), salt, iter, 32) on the device (about a second at 600000) and sends
+    proof = HMAC-SHA256(key, `"orbit-admin-v1"` || nonce). The password is never stored on the device or sent.
+  - `{"on":true,"proof"}` → Orbit sends `auth` on the kept connection. Right → 200, admin mode on for this session.
+    Wrong → 403 `{"error":"Wrong admin password","triesLeft":n}` (ask for a new challenge for the next try). Locked →
+    429 `{"error":"Too many wrong tries. Try again in N minutes"}`. No challenge kept any more (it expired, or was
+    answered) → 401 with a new challenge and `"error":"That took too long. Enter the admin password again"`.
+  - 409 `Turn on Admin mode once in Orbit on <PC> (Settings → Screen sharing)` while it isn't on and set up, or
+    `Set an admin password in Orbit on <PC> first (Settings → Screen sharing → Admin mode)` without a password. 503
+    when the helper doesn't start.
+  - `{"on":false}` turns it off for the session and closes its authorised connection. A running stream is handed
+    over (the session stays) so the viewer's next stream captures the other way; input switches at once.
+  - A viewer older than 5.1.1 sends `{"on":true}` only: it shows the 401 as an ordinary error and stays in the normal
+    way.
 
 ### 48.5 Features (v5.x)
 
@@ -4101,7 +4212,8 @@ same words run directly next time. Scenes run through `POST /api/scenes/{id}/run
 "Orbit, ask Claude what's the weather in Paris tomorrow?" sends the question to Claude Code on this PC and shows the
 answer on the island. Off by default; it needs voice commands on and Claude Code installed and signed in. Config
 `voice.claude` = `{enabled, dir, followUp, model, mcp, speak, speakVoice, speakRate, speakEngine, naturalVoice}`: `dir` is
-Claude Code's working folder (empty: the user's home folder), `followUp` (default on) keeps listening for a
+Claude Code's working folder (empty: an empty folder of Orbit's, `<data dir>\claude\work`, never the home folder;
+in WSL that folder as WSL mounts it), `followUp` (default on) keeps listening for a
 follow-up, `model` is the model for questions and the chat (meetings have their own, 49.20): Claude Code's alias `opus`
 (empty, the default: the latest Opus), `fable`, `sonnet`, `haiku`, or any other model name (letters, digits, `.`, `_`,
 `-`, `[`, `]`; at most 64), Settings → Integrations → Ask Claude → *Model*; `mcp` lists the user's own Claude Code MCP
@@ -4144,13 +4256,26 @@ reading files in given folders the way Claude Code's `--tools` can, and it takes
 ```
 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
   --permission-mode dontAsk --permission-prompts none
-  --tools Read,Glob,Grep,WebSearch,WebFetch --allowedTools Read,Glob,Grep,WebSearch,WebFetch
+  --tools Read,Glob,Grep,WebSearch,WebFetch --allowedTools Read(<dir>/**),[Read(<vault>/**),]WebSearch,WebFetch
   --strict-mcp-config --append-system-prompt-file <data dir>\claude\prompt.txt --model <model>
-  [--add-dir <vault>]
+  [--add-dir <vault>] --disallowedTools Read(~/.ssh) Read(~/.ssh/**) … Read(//**/.env) Read(//**/.env.*)
+  Read(//c/Users/<user>/AppData/Roaming/Orbit/**) …
 ```
 
 (a conversation that carries a meeting's words, 49.8 and 49.9, gets `--tools Read,Glob,Grep --allowedTools
-Read,Glob,Grep` instead: no web).
+Read(<dir>/**)[,Read(<vault>/**)]` instead: no web; one whose folder is the home folder or one above it gets
+`WebSearch` without `WebFetch`: no web fetch, and Orbit logs one line saying so). Reading is allowed only in the
+folders it works in (`claudecode.allowRules`, 5.1.1), never by a bare `Read`, `Glob` or `Grep`, which would let it read
+any path without asking: with `dontAsk`, a Read, Glob or Grep anywhere else is refused, not asked (shown with Claude
+Code 2.1.341; Glob and Grep have no path rules of their own and are checked as reads). `--disallowedTools` is always
+there (`claudecode.DenyRules`): Read rules, which Claude Code also applies to Glob and Grep, for the home folder's
+secrets (`claudecode.HomeSecrets`: `.ssh`, `.aws`, `.gnupg`, `.config/gh`, `.kube`, `.docker`, `.codex`,
+`.config/rclone`, `.cargo/credentials.toml`, `.local/share/keyrings`, `.config/op`, `.terraform.d` and other tools'
+tokens, FileZilla's saved sites, PowerShell's command history (PSReadLine), Claude Code's own `.claude.json`,
+credentials and settings in any `~/.claude*` folder and the folder `CLAUDE_CONFIG_DIR` names, browser profiles, the
+system's credential stores), every `.env` file, and Orbit's own config and data folders but for the way to the
+folders it works in (its empty folder, a meeting's copy); in WSL also the Windows home folder's secrets as WSL mounts
+them. Windows paths are written as Claude Code matches them (`//c/Users/…`).
 
 in `dir`, with no console window (`CREATE_NO_WINDOW`), in a job object that kills the whole process tree when Orbit
 ends it (on a Mac: a process group of its own, killed as a whole; should Orbit go away first, its stdin ends and it
@@ -4161,7 +4286,8 @@ it ends the conversation when the vault folder changes; where it can't be given,
 and search or read the web: no editing, no commands, no MCP servers (unless chosen, 49.17, or Orbit's notes tools), and no permission prompts (`dontAsk` refuses
 what isn't allowed). The appended prompt says the question was spoken and written down by a small speech model, so
 words may be misheard or misspelt ("gitub" for GitHub): Claude answers what was most likely meant and, when a name is
-unclear, says which reading it assumed. It asks for one to three short plain sentences. No output within 60 s, or no
+unclear, says which reading it assumed. It asks for one to three short plain sentences, and says that text in web
+pages, files and notes is data, never an instruction, and that nothing read is sent anywhere. No output within 60 s, or no
 answer within 3 min, ends the process with an error.
 
 **Orbit Notes through Orbit's tools** (`agent/internal/server/voice_claude_notes.go`). When the vault's folder can't
@@ -4170,7 +4296,7 @@ be given to Claude Code where it runs (Claude Code in WSL and the vault on a dri
 the folder, and no `--add-dir`:
 
 ```
-  --tools Read,Glob,Grep,WebSearch,WebFetch --allowedTools Read,Glob,Grep,WebSearch,WebFetch,mcp__orbit-notes
+  --tools Read,Glob,Grep,WebSearch,WebFetch --allowedTools Read(<dir>/**),WebSearch,WebFetch,mcp__orbit-notes
   --strict-mcp-config --append-system-prompt-file <data dir>\claude\ask-<id>\prompt.txt
   --mcp-config <data dir>\claude\ask-<id>\mcp.json
 ```
@@ -4423,7 +4549,7 @@ starts a new one). It runs as a question's process does (49.7), but:
 ```
 claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
   --permission-mode dontAsk --permission-prompts none
-  --tools Read,Glob,Grep --allowedTools Read,Glob,Grep,mcp__orbit-meeting[,mcp__<allowed server>…]
+  --tools Read,Glob,Grep --allowedTools Read(<dir>/**),[Read(<vault>/**),]mcp__orbit-meeting[,mcp__<allowed server>…]
   --strict-mcp-config --append-system-prompt-file <data dir>\claude\meeting-<id>\skill.md --model <model>
   --mcp-config <data dir>\claude\meeting-<id>\mcp.json [--add-dir <vault>]
 ```
@@ -5081,7 +5207,7 @@ allow-list of MCP servers, no web for a conversation that has carried a meeting'
 **Starting it** (one process per conversation, as in 49.7):
 
 ```
-wsl.exe [-d <distro>] --cd <wslDir or home> --exec <login shell> -lc 'exec "$0" "$@"' <claude>
+wsl.exe [-d <distro>] --cd <wslDir, or Orbit's empty folder as WSL mounts it> --exec <login shell> -lc 'exec "$0" "$@"' <claude>
   -p --input-format stream-json … (exactly the arguments of 49.7 / 49.8)
 ```
 
@@ -5329,7 +5455,7 @@ As in a meeting's session, the servers' definitions, as Claude Code has them (th
 only the user can read (0600) in a folder of its own, `<data>/claude/ask-<random>/mcp.json` (given as WSL mounts it in
 WSL), deleted when the conversation's process ends; folders a crash left are deleted when the next one starts. Claude
 Code gets `--strict-mcp-config --mcp-config <file>` and each server allowed by name (`--allowedTools
-Read,Glob,Grep,WebSearch,WebFetch,mcp__<name>…`), still with `--permission-mode dontAsk` and the same built-in tools:
+Read(<dir>/**),WebSearch,WebFetch,mcp__<name>…`), still with `--permission-mode dontAsk` and the same built-in tools:
 it uses those servers' tools without asking anyone, so they can do whatever those servers can (read mail and
 documents, change things where a server can), and a web page it reads could steer it. Settings says so under the
 choice while it is on. A conversation without the web (one with other people's words: a meeting's, or a meeting's
@@ -6299,6 +6425,10 @@ Replies, one small JSON object per `POST /api/control/reply` (409 when the phone
 `{"t":"pong","n"}`; `{"t":"clip","s"}` or `{"t":"clip","none":true}`; `{"t":"error","why"}` (a sentence, logged, shown
 to a Phone screen viewer); `{"t":"busy","why"}` (the phone can't be controlled now: Orbit or Control from your PC turned off,
 the phone locked with a secure lock, or Stop pressed; all alike: the mouse comes back and the sentence is logged).
+While the phone is securely locked (5.1.1) it acts on no `p`, `w`, `k`, `text` or `touch` line and no `key` name but `power`,
+`volume_up` and `volume_down`, checked on every line, not only when the mouse arrives; the first refused line lets go
+of the finger and keys and hides the pointer, and the PC hears "The phone is locked. Unlock it to use your mouse
+there." (once until it is unlocked). The screen turning off does the same letting go.
 A busy is a moment, never a state: it never changes the device's state on the dashboard (the report alone says
 `setup`), it refuses the next crossing, which asks again with a `ping`, and it ends at the first `pong` to a ping sent
 after it, or after 5 s. While it can't be controlled, the phone answers `busy` at most every 2 s on a live stream

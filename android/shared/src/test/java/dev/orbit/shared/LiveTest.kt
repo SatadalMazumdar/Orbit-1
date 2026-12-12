@@ -55,6 +55,8 @@ class LiveTest {
         assertNull(bare.devices); assertNull(bare.calls); assertNull(bare.config)
 
         assertEquals(1, (LiveMsg.parse(SseEvent("devices", """{"devices":[{"id":"a"}]}""")) as LiveMsg.DeviceList).devices.size)
+        // the vault changed on the PC: no body (end to end test 5.1.1, an open checklist missed a tick made there)
+        assertEquals(LiveMsg.Vault, LiveMsg.parse(SseEvent("vault", "null")))
         assertEquals("a1", (LiveMsg.parse(SseEvent("action", """{"actionId":"a1","state":"done"}""")) as LiveMsg.Action).event.actionId)
         assertEquals("p", (LiveMsg.parse(SseEvent("call", """{"phoneId":"p","state":"active"}""")) as LiveMsg.Call).call.phoneId)
         assertEquals(2, (LiveMsg.parse(SseEvent("calls", """{"calls":[{"phoneId":"p"},{"phoneId":"q"}]}""")) as LiveMsg.Calls).calls.size)

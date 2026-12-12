@@ -467,7 +467,7 @@ func (s *Server) handle(m model.Msg) {
 		it := s.addFeed(m, b)
 		private := s.privacyOn() // PROTOCOL 48: kept in the feed, not streamed, no code card
 		if !private {
-			s.events.PublishPerm("notify", auth.PermNotify, it) // docs/V3-API.md 1
+			s.publishFeedItem(it) // docs/V3-API.md 1
 		}
 		s.dndSeenApp(b.Pkg, it.App)         // for Do Not Disturb's exceptions (dnd.go)
 		if !b.Live && s.cfg.Get().Notify && // an ongoing status update only refreshes Notifications
@@ -751,6 +751,15 @@ func (s *Server) addFeed(m model.Msg, b model.NotificationBody) model.FeedItem {
 	s.feedMu.Unlock()
 	s.unreadChanged(n)
 	return it
+}
+
+// publishFeedItem streams a mirrored notification like GET /api/notifications shows it: to this PC's dashboard,
+// paired PCs and the phone it came from, never to another phone or tablet. Each needs "notify" allowed.
+func (s *Server) publishFeedItem(it model.FeedItem) {
+	s.events.publishWith("notify", func(sub *eventSub) (any, bool) {
+		p := sub.peer
+		return it, p != nil && p.Can(auth.PermNotify) == auth.Allow && (p.Local || auth.IsPC(p.Kind) || p.DeviceID == it.From)
+	})
 }
 
 func (s *Server) removeFeed(match func(model.FeedItem) bool) (removed []model.FeedItem) {
@@ -1046,7 +1055,12 @@ func (s *Server) getNotifications(w http.ResponseWriter, r *http.Request) {
 	s.feedMu.Lock()
 	items := uniqueIDs(slices.Clone(s.feed), func(it model.FeedItem) string { return it.ID })
 	s.feedMu.Unlock()
-	if items == nil {
+	// A phone or tablet sees only what it mirrored itself, never another phone's notifications; this PC's own
+	// session and paired PCs see the whole feed.
+	if p := peerOf(r); p != nil && !p.Local && !auth.IsPC(p.Kind) {
+		items = slices.DeleteFunc(items, func(it model.FeedItem) bool { return it.From != p.DeviceID })
+	}
+	if len(items) == 0 {
 		items = []model.FeedItem{}
 	}
 	writeJSON(w, http.StatusOK, map[string][]model.FeedItem{"items": items})

@@ -149,6 +149,7 @@ var permTextLinux = map[string]string{
 	auth.PermScenes:        "run shortcuts on this computer",
 	auth.PermRelay:         "relay messages through this computer",
 	auth.PermCommands:      "run a saved command on this computer and see its output",
+	auth.PermApprove:       "approve a command an AI agent wants to run on this computer",
 	auth.PermMic:           "use its microphone as a microphone on this computer",
 	auth.PermListen:        "play this computer's sound on it",
 }

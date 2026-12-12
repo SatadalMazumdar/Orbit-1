@@ -17,8 +17,9 @@ import (
 )
 
 // Version is the wire protocol's version; a helper set up by another Orbit version answers with its own and is only
-// used when they match.
-const Version = 1
+// used when they match. 2 (5.1.1): the admin password (challenge and auth before anything else); a version 1 helper
+// asks for nothing and is never used any more.
+const Version = 2
 
 // Requests (client → helper): op byte, uint32 little-endian payload length, payload.
 const (
@@ -28,6 +29,9 @@ const (
 	opGrab     byte = 4 // → frame (binary, see writeFrame)
 	opCursor   byte = 5 // {"hide"} → {}
 	opInput    byte = 6 // {"m","events"} → {}
+	// The admin password (password.go): every other op but hello is refused until auth was right on the connection.
+	opChallenge byte = 7 // → {"salt","iter","nonce"} | stNoPassword | stLocked
+	opAuth      byte = 8 // {"proof"} → {} | stWrong | stLocked | stErr (no challenge, or it expired)
 )
 
 // Answers (helper → client): status byte, uint32 length, payload (JSON, a frame, or an error message).
@@ -38,6 +42,11 @@ const (
 	// stHeld: a program holds the pointer, input is refused (platform.ErrPointerHeld). An Orbit older than this
 	// status reads it like any status it doesn't know, as an ordinary error, so Version stays the same.
 	stHeld byte = 3
+	// The admin password (version 2).
+	stNoPassword byte = 4 // no record on this PC (or one set up by another user)
+	stLocked     byte = 5 // {"wait": seconds}: too many wrong tries
+	stWrong      byte = 6 // {"triesLeft"}
+	stDenied     byte = 7 // the op needs a right auth first; the helper closes the connection
 )
 
 const (

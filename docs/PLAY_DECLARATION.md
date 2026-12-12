@@ -54,10 +54,13 @@ Tailscale account, or a demo video (see "Open items").
 > - READ_SMS: shows the user's SMS conversations on their paired PCs so they can read and reply there. One-time
 >   codes are hidden unless the user allows them.
 > - RECEIVE_SMS: shows a new text on the user's PCs when it arrives.
-> - SEND_SMS: sends the reply the user typed on their own PC. A text requested from anywhere other than that PC's
->   own screen is confirmed on the phone first.
+> - SEND_SMS: sends the reply the user typed on their own PC. Every text is confirmed on the phone first, unless
+>   the user chose "Always allow" for that PC on the phone (one setting per PC, off by default).
 > - READ_CALL_LOG: Android provides the ringing caller's number only with this permission; Orbit uses it to show who
 >   is calling on the user's PCs, and lists recent calls there when the user opens Calls on a PC.
+>
+> Each paired PC reads the SMS conversations, contacts and call log only if the user allows it for that PC on the
+> phone (asked while pairing, off by default).
 >
 > The data goes only to the user's own paired devices, directly over the user's Tailscale network or home network
 > (encrypted). Orbit has no servers; nothing is sent to the developer or third parties, and nothing is used for ads.

@@ -570,6 +570,11 @@ func (s *Schema) coerceAll(props map[string]any) map[string]any {
 // UpdateRow merges props into a note's properties (a nil value removes one) and, when body is non-nil, replaces
 // its page. Works on any note; inside a database the values follow its fields' types.
 func (v *Vault) UpdateRow(p string, props map[string]any, body *string, ifHash string) (Note, error) {
+	return v.UpdateRowBy(p, props, body, ifHash, ByUser)
+}
+
+// UpdateRowBy is UpdateRow for a write from o: ByPeer keeps the replaced version in .trash.
+func (v *Vault) UpdateRowBy(p string, props map[string]any, body *string, ifHash string, o Origin) (Note, error) {
 	for range 5 {
 		n, err := v.Read(p)
 		if err != nil {
@@ -596,7 +601,7 @@ func (v *Vault) UpdateRow(p string, props map[string]any, body *string, ifHash s
 		if len(props) > 0 {
 			content = SetProps(content, props)
 		}
-		n2, err := v.Write(n.Path, content, n.Hash)
+		n2, err := v.WriteBy(n.Path, content, n.Hash, o)
 		if errors.Is(err, ErrConflict) && ifHash == "" {
 			continue
 		}

@@ -295,11 +295,34 @@ class OrbitApi(
         }
 
     /**
-     * `POST /api/screen/admin/session?session=` (PROTOCOL 48.4): admin mode on or off for this control session. 409 =
-     * admin mode isn't set up (or is off) on the PC: it is turned on there once, in Orbit's settings.
+     * `POST /api/screen/admin/session?session=` (PROTOCOL 48.4): admin mode on or off for this control session. Turning
+     * it on takes the PC's admin password: without [proof] the PC answers 401 with a challenge, returned here as Ok with
+     * [ScreenAdminState.challenge] set ([AdminProof.prove] answers it; call again with the proof). 403 = wrong password
+     * (the message says how many tries are left), 429 = too many wrong tries, 409 = admin mode isn't set up, is off or
+     * has no password on the PC: it is set there, in Orbit's settings.
      */
-    suspend fun screenAdmin(session: String, on: Boolean): ApiResult<ScreenAdminState> =
-        call("POST", "/api/screen/admin/session?session=${queryEscape(session)}", encodeJson(ScreenAdminRequest(on)))
+    suspend fun screenAdmin(session: String, on: Boolean, proof: ByteArray? = null): ApiResult<ScreenAdminState> {
+        var challenge: ScreenAdminState? = null
+        var triesLeft: Int? = null
+        val body = encodeJson(ScreenAdminRequest(on, proof?.let { java.util.Base64.getEncoder().encodeToString(it) }))
+        // The body is buffered, not streamed: a streamed request's 401 makes HttpURLConnection throw instead of answering.
+        val write: (HttpURLConnection) -> Unit = { conn ->
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            conn.outputStream.use { it.write(body.encodeToByteArray()) }
+        }
+        val r = exchange("POST", "/api/screen/admin/session?session=${queryEscape(session)}", idempotent = false, write = write,
+            onError = { code, text ->
+                when (code) {
+                    401 -> challenge = decodeJsonOrNull<ScreenAdminState>(text)?.takeIf { it.challenge != null }
+                    403 -> triesLeft = decodeJsonOrNull<ScreenAdminState>(text)?.triesLeft
+                }
+            }) { conn -> OrbitJson.decodeFromString(serializer<ScreenAdminState>(), readCapped(conn.inputStream, MAX_BODY)) }
+        if (r is ApiResult.Err) {
+            challenge?.let { if (r.code == 401) return ApiResult.Ok(it.copy(admin = false), 0) }
+            triesLeft?.let { n -> if (r.code == 403) return r.copy(message = r.message + if (n == 1) ". 1 try left" else ". $n tries left") }
+        }
+        return r
+    }
 
     /**
      * [keepAlive]: the connection goes back to the pool afterwards — the viewer posts input and frame acks many times a
@@ -624,12 +647,13 @@ class OrbitApi(
     private suspend fun <T> exchange(
         method: String, path: String, auth: Boolean = true, readTimeoutMs: Int = timeoutMs,
         headers: Map<String, String> = emptyMap(), replayable: Boolean = true, idempotent: Boolean = method == "GET",
-        keepAlive: Boolean = false, write: ((HttpURLConnection) -> Unit)?, read: (HttpURLConnection) -> T,
+        keepAlive: Boolean = false, write: ((HttpURLConnection) -> Unit)?, onError: ((Int, String) -> Unit)? = null,
+        read: (HttpURLConnection) -> T,
     ): ApiResult<T> = withContext(Dispatchers.IO) {
         var tries = 0
         var result: ApiResult<T>
         while (true) {
-            val (r, failure) = attempt(method, path, auth, readTimeoutMs, headers, keepAlive, write, read)
+            val (r, failure) = attempt(method, path, auth, readTimeoutMs, headers, keepAlive, write, read, onError)
             // A cancelled caller (superseded tap, screen gone) gets a CancellationException, never an Err to show.
             ensureActive()
             result = r
@@ -640,10 +664,10 @@ class OrbitApi(
         result
     }
 
-    /** One try of [exchange]: its result, and why it failed when a retry could help. */
+    /** One try of [exchange]: its result, and why it failed when a retry could help. [onError] sees an error's body. */
     private suspend fun <T> attempt(
         method: String, path: String, auth: Boolean, readTimeoutMs: Int, headers: Map<String, String>, keepAlive: Boolean,
-        write: ((HttpURLConnection) -> Unit)?, read: (HttpURLConnection) -> T,
+        write: ((HttpURLConnection) -> Unit)?, read: (HttpURLConnection) -> T, onError: ((Int, String) -> Unit)? = null,
     ): Pair<ApiResult<T>, Retry.Failure?> = coroutineScope {
         // Turn Orbit off: the one gate every request to a paired device passes (nothing is sent while off).
         if (!OrbitOff.allows(coroutineContext)) return@coroutineScope ApiResult.Err(0, OrbitOff.MESSAGE) to null
@@ -703,6 +727,7 @@ class OrbitApi(
             val latency = ((System.nanoTime() - started) / 1_000_000).toInt()
             if (code !in 200..299) {
                 val text = conn.errorStream?.let { runCatching { readCapped(it, MAX_ERROR) }.getOrNull() }.orEmpty()
+                onError?.invoke(code, text)
                 val msg = if (code == 401 && auth && token.isNullOrBlank()) "Not paired with this PC" else errorMessage(code, text)
                 reusable = true
                 val busy = if (code == 503) Retry.Failure.Busy(Retry.afterMs(conn.getHeaderField("Retry-After"))) else null
@@ -911,10 +936,23 @@ data class ScreenSession(
 )
 
 @Serializable
-data class ScreenAdminRequest(val on: Boolean)
+data class ScreenAdminRequest(val on: Boolean, val proof: String? = null)
 
+/**
+ * The answer of `POST /api/screen/admin/session` (PROTOCOL 48.4). [challenge] (with [error] "Admin password needed"):
+ * the PC wants the admin password's proof. [triesLeft]: from a 403 (wrong password).
+ */
 @Serializable
-data class ScreenAdminState(val admin: Boolean = false)
+data class ScreenAdminState(
+    val admin: Boolean = false, val challenge: AdminChallenge? = null, val error: String? = null, val triesLeft: Int? = null,
+)
+
+/** A PC's admin password challenge (base64 fields), answered with [AdminProof.prove]. */
+@Serializable
+data class AdminChallenge(val salt: String = "", val iter: Int = 0, val nonce: String = "") {
+    fun saltBytes(): ByteArray = java.util.Base64.getDecoder().decode(salt)
+    fun nonceBytes(): ByteArray = java.util.Base64.getDecoder().decode(nonce)
+}
 
 /** What the inbox poll tells the home PC about where the phone is (docs/PRESENCE.md). */
 data class InboxPresence(val wifiDbm: Int?, val ap: String?, val screenOn: Boolean) {

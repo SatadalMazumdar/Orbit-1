@@ -107,6 +107,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dev.orbit.app.R
 import dev.orbit.app.data.OrbitRepository
+import dev.orbit.shared.AdminChallenge
+import dev.orbit.shared.AdminProof
 import dev.orbit.shared.ApiResult
 import dev.orbit.shared.InputEvent
 import dev.orbit.shared.OrbitApi
@@ -457,7 +459,10 @@ private fun ScreenRoot(
     var noVideo by remember { mutableStateOf(false) }
     /** Admin mode (PROTOCOL 48.4): the session sees and controls the PC as administrator (basic stream, no video). */
     var admin by remember { mutableStateOf(false) }
-    var adminHelp by remember { mutableStateOf(false) }
+    /** Why admin mode can't be turned on here (shown in a dialog); "" = the general explanation. */
+    var adminHelp by remember { mutableStateOf<String?>(null) }
+    /** The PC asks for its admin password (a challenge to answer); null = no dialog. */
+    var adminAsk by remember { mutableStateOf<AdminAsk?>(null) }
     var picker by remember { mutableStateOf(false) }
     var pickerNote by remember { mutableStateOf<String?>(null) }
     /** "Fit to phone": a shared window is resized to suit this screen (and again after rotating). */
@@ -722,15 +727,18 @@ private fun ScreenRoot(
                 onAdmin = adminToggle@{
                     val r = ready ?: return@adminToggle
                     val sid = active?.id ?: return@adminToggle
-                    if (!admin && !r.info.admin) { adminHelp = true; return@adminToggle }
+                    if (!admin && !r.info.admin) { adminHelp = ""; return@adminToggle }
                     val on = !admin
                     scope.launch {
                         when (val res = r.client.api.screenAdmin(sid, on)) {
-                            is ApiResult.Ok -> {
-                                admin = res.value.admin
-                                note = if (admin) "Admin mode: you can see and answer admin prompts on $name" else "Admin mode off"
+                            is ApiResult.Ok -> when (val ch = res.value.challenge) {
+                                null -> {
+                                    admin = res.value.admin
+                                    note = if (admin) "Admin mode: you can see and answer admin prompts on $name" else "Admin mode off"
+                                }
+                                else -> adminAsk = AdminAsk(r.client.api, sid, ch)
                             }
-                            is ApiResult.Err -> if (res.code == 409) adminHelp = true else note = res.message
+                            is ApiResult.Err -> if (res.code == 409) adminHelp = res.message else note = res.message
                         }
                     }
                 },
@@ -786,12 +794,25 @@ private fun ScreenRoot(
             }
         }
         val r = ready
-        if (adminHelp && !pip) ConfirmDialog(
-            title = "Admin mode",
-            text = "Turn on Admin mode once in Orbit on $name (Settings → Screen sharing). Windows asks for permission there one time; " +
-                "after that you can switch it on here to see and answer admin prompts.",
-            confirm = "OK", onConfirm = { adminHelp = false }, onDismiss = { adminHelp = false }, danger = false, dismiss = "Close",
-        )
+        adminHelp?.let { why ->
+            if (!pip) ConfirmDialog(
+                title = "Admin mode",
+                text = why.ifBlank {
+                    "Turn on Admin mode once in Orbit on $name (Settings → Screen sharing). Windows asks for permission there one time, " +
+                        "and you choose an admin password. After that you can switch it on here with that password."
+                },
+                confirm = "OK", onConfirm = { adminHelp = null }, onDismiss = { adminHelp = null }, danger = false, dismiss = "Close",
+            )
+        }
+        adminAsk?.let { ask ->
+            if (!pip) AdminPasswordDialog(pc = name, ask = ask, onDone = { ok, msg ->
+                adminAsk = null
+                if (ok) {
+                    admin = true
+                    note = "Admin mode: you can see and answer admin prompts on $name"
+                } else if (msg != null) note = msg
+            }, onAsk = { adminAsk = it })
+        }
         if (picker && canWindows && active != null && !pip) {
             WindowPicker(
                 pc = name, note = pickerNote, monitors = r.info.monitors, shownMonitor = shownMonitor, window = video.window, fit = fitOn,
@@ -1444,4 +1465,77 @@ private fun typed(sender: InputSender, mods: Mods, s: String) {
         if (part.isNotEmpty()) sender.send(Screen.text(part))
         if (i < parts.lastIndex) sender.send(Screen.key("enter"))
     }
+}
+
+/** An admin password challenge from the PC (PROTOCOL 48.4), and what the last try said. */
+private data class AdminAsk(val api: OrbitApi, val session: String, val challenge: AdminChallenge, val error: String? = null)
+
+/**
+ * Asks for [pc]'s admin password and turns admin mode on with its proof. The password stays in this dialog's memory
+ * only: it is never stored or sent (PBKDF2 runs here, off the main thread, about a second). A wrong password asks
+ * again with a new challenge ([onAsk]); [onDone] (true = admin mode on; else the message to show, if any) closes it.
+ */
+@Composable
+private fun AdminPasswordDialog(pc: String, ask: AdminAsk, onDone: (Boolean, String?) -> Unit, onAsk: (AdminAsk) -> Unit) {
+    val c = Orbit.colors
+    var pw by remember(ask) { mutableStateOf("") }
+    var busy by remember(ask) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val submit: () -> Unit = submit@{
+        if (busy || pw.isEmpty()) return@submit
+        busy = true
+        val typed = pw
+        scope.launch {
+            // A challenge this phone can't answer (bad fields, too many or too few iterations): said in the dialog.
+            val proof = if (!AdminProof.answerable(ask.challenge)) null
+            else withContext(Dispatchers.Default) { runCatching { AdminProof.prove(typed, ask.challenge) }.getOrNull() }
+            if (proof == null) {
+                onAsk(ask.copy(error = "This PC's admin password can't be checked from this phone"))
+                return@launch
+            }
+            when (val res = ask.api.screenAdmin(ask.session, true, proof)) {
+                is ApiResult.Ok -> when (val ch = res.value.challenge) {
+                    null -> onDone(res.value.admin, null)
+                    else -> onAsk(ask.copy(challenge = ch, error = res.value.error)) // the challenge expired: a new one
+                }
+                is ApiResult.Err -> if (res.code == 403) {
+                    // wrong: a new challenge for the next try
+                    when (val again = ask.api.screenAdmin(ask.session, true)) {
+                        is ApiResult.Ok -> again.value.challenge?.let { onAsk(ask.copy(challenge = it, error = res.message)) }
+                            ?: onDone(again.value.admin, null)
+                        is ApiResult.Err -> onDone(false, again.message)
+                    }
+                } else onDone(false, res.message)
+            }
+        }
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (!busy) onDone(false, null) },
+        confirmButton = { TextBtn("Turn on", submit, c.text, enabled = !busy && pw.isNotEmpty()) },
+        dismissButton = { TextBtn("Cancel", { onDone(false, null) }, c.muted, enabled = !busy) },
+        title = {
+            NoObscuredTouches()
+            Text("Admin password for $pc", style = MaterialTheme.typography.titleLarge)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field(
+                    pw, { pw = it }, "Admin password",
+                    keyboard = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false),
+                    visual = androidx.compose.ui.text.input.PasswordVisualTransformation(), error = ask.error != null && !busy,
+                    onDone = submit,
+                )
+                when {
+                    busy -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = c.muted, strokeWidth = 2.dp)
+                        Text("Checking the password…", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    ask.error != null -> Text(ask.error, color = c.bad, style = MaterialTheme.typography.bodyMedium)
+                    else -> Text("The password set for Admin mode in Orbit on $pc.", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        containerColor = c.surface, titleContentColor = c.text, textContentColor = c.muted,
+        shape = IslandShape, tonalElevation = 0.dp,
+    )
 }

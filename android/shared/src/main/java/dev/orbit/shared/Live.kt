@@ -144,9 +144,12 @@ sealed interface LiveMsg {
     data class Config(val config: LiveConfig) : LiveMsg
     /** Mirrored notification (PROTOCOL 13 FeedItem), raw JSON. */
     data class Notify(val json: String) : LiveMsg
+    /** The PC's vault changed (no body): the phone's copy of Orbit Notes syncs. */
+    data object Vault : LiveMsg
 
     companion object {
         fun parse(ev: SseEvent): LiveMsg? {
+            if (ev.event == "vault") return Vault
             val o = LiveJson.obj(ev.data) ?: return null
             return when (ev.event) {
                 "hello" -> Hello(

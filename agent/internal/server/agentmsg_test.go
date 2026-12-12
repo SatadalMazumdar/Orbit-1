@@ -4,11 +4,13 @@ package server
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"orbit/internal/auth"
 	"orbit/internal/config"
 )
 
@@ -227,5 +229,44 @@ func TestAgentCallDirectAndBypass(t *testing.T) {
 	now = now.Add(5 * time.Minute)
 	if code, _, _ := call(`{}`); code != 409 {
 		t.Fatalf("after answer: %d", code)
+	}
+}
+
+// An agent's request to run a tool needs "approve" (asked on this PC when ask-first); a plain question needs only
+// notify, and this PC's own dashboard is never asked (PROTOCOL 19.5).
+func TestAgentAnswerToolNeedsApprove(t *testing.T) {
+	e := newEnv(t, nil)
+	ptok := e.pair(t, "ph1", "phone", "100.64.1.9")
+	add := func(id, tool string) {
+		e.srv.amsg.mu.Lock()
+		e.srv.agentLocked()
+		e.srv.amsg.list = append(e.srv.amsg.list, &AgentMsg{ID: id, Kind: "question", Agent: "Claude Code", Title: "Allow Bash: rm -rf build?",
+			Options: []string{"Allow once", "Deny"}, State: "open", Tool: tool, Created: e.srv.now()})
+		e.srv.amsg.mu.Unlock()
+	}
+	answer := func(id, ip, tok string) *httptest.ResponseRecorder {
+		return e.req("POST", "/api/agent/messages/"+id+"/answer", ip, tok, `{"answer":"Allow once"}`)
+	}
+	add("perm1", "Bash")
+	add("plain", "")
+	e.setPerm("ph1", auth.PermApprove, auth.Deny)
+	if w := answer("perm1", "100.64.1.9:5000", ptok); w.Code != 403 || errorOf(t, w) != "Dev ph1 isn't allowed approving what AI agents ask to run on this PC" {
+		t.Fatalf("approve denied: %d %s", w.Code, w.Body)
+	}
+	if w := answer("plain", "100.64.1.9:5000", ptok); w.Code != 200 {
+		t.Fatalf("plain question with notify: %d %s", w.Code, w.Body)
+	}
+	e.setPerm("ph1", auth.PermApprove, auth.Ask)
+	asked := stubConsent(t, false)
+	if w := answer("perm1", "100.64.1.9:5000", ptok); w.Code != 403 || *asked != 1 {
+		t.Fatalf("ask, refused on this PC: %d, asked %d", w.Code, *asked)
+	}
+	asked = stubConsent(t, true)
+	if w := answer("perm1", "100.64.1.9:5000", ptok); w.Code != 200 || *asked != 1 || !strings.Contains(w.Body.String(), `"answer":"Allow once"`) {
+		t.Fatalf("ask, allowed on this PC: %d %s, asked %d", w.Code, w.Body, *asked)
+	}
+	add("perm2", "Bash")
+	if w := answer("perm2", local, testKey); w.Code != 200 || *asked != 1 {
+		t.Fatalf("this PC's dashboard: %d %s, asked %d", w.Code, w.Body, *asked)
 	}
 }

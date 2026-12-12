@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -88,11 +89,49 @@ func (s *Server) vaultOpen() (*vault.Vault, error) {
 		seedVault(v)
 	}
 	v.CleanTemp()
+	v.SetPeerRules(vaultPeerRules())
 	v.OnWrite(func(string) { s.vaultChanged(true) })
 	st.v, st.dir, st.err = v, s.vaultDir(), nil
 	st.peers = nil // sync state belongs to the vault (vault_sync.go keys it by vault id)
 	logf("notes: vault at %s", dir)
 	return v, nil
+}
+
+// vaultPeerRules is what the vault does with writes from other devices, AI agents and sync peers (docs/NOTES.md 2):
+// never a desktop.ini or autorun.inf (Explorer reads them as soon as the folder opens), and a name that runs code
+// gets the mark of the web, so Windows asks before running it, as for Downloads. Names stay as sent: sync matches
+// files by name.
+func vaultPeerRules() vault.PeerRules {
+	return vault.PeerRules{
+		Refuse: func(p string) bool {
+			b := strings.ToLower(path.Base(p))
+			return b == "desktop.ini" || b == "autorun.inf"
+		},
+		Mark: func(p, fp string) {
+			if !vaultRunsCode(p) {
+				return
+			}
+			if err := markDownloaded(fp); err != nil {
+				logf("notes: couldn't mark %s as downloaded: %v", p, err)
+			}
+		},
+	}
+}
+
+// vaultRunsCode: p's name runs code when opened (dangerousExt, which holds the shortcut types lnk, url, library-ms
+// and scf, plus search-ms).
+func vaultRunsCode(p string) bool {
+	ext := strings.ToLower(strings.TrimPrefix(path.Ext(p), "."))
+	return dangerousExt[ext] || ext == "search-ms"
+}
+
+// vaultOrigin: the dashboard on this PC writes as the user; a paired device or an AI agent (linkAuth: no peer)
+// writes as a peer (a replaced version is kept in .trash, vault.ByPeer).
+func vaultOrigin(r *http.Request) vault.Origin {
+	if p := auth.FromContext(r.Context()); p != nil && p.Local {
+		return vault.ByUser
+	}
+	return vault.ByPeer
 }
 
 func seedVault(v *vault.Vault) {
@@ -192,7 +231,7 @@ func (s *Server) vaultDev(h http.HandlerFunc) http.Handler {
 		if !ok || !s.featureRoute(w, r) { // Orbit Notes turned off (PROTOCOL 48.5)
 			return
 		}
-		if !p.Local && s.isOff() { // Orbit off (PROTOCOL 48.2): other devices get nothing
+		if !p.Local && s.paused() { // Orbit off or paused (PROTOCOL 48.2): other devices get nothing
 			s.refusePaused(w)
 			return
 		}
@@ -258,6 +297,10 @@ func vaultErr(w http.ResponseWriter, err error) {
 		writeErr(w, http.StatusBadRequest, "invalid path (use a/b/name.md; no names starting with \".\", no : * ? \" < > |)")
 	case errors.Is(err, vault.ErrIsDir):
 		writeErr(w, http.StatusBadRequest, "that is a folder")
+	case errors.Is(err, vault.ErrRefused):
+		writeErr(w, http.StatusForbidden, "other devices can't put a desktop.ini or autorun.inf in your notes")
+	case errors.Is(err, vault.ErrTrashFull):
+		writeErr(w, http.StatusInsufficientStorage, "The notes trash is full. Empty the .trash folder in the notes folder on the PC, then try again.")
 	case errors.Is(err, vault.ErrNotNote):
 		writeErr(w, http.StatusBadRequest, "not a note: notes end in .md (other files: /file)")
 	case errors.As(err, &se):
@@ -324,7 +367,7 @@ func (s *Server) vaultWriteNote(w http.ResponseWriter, r *http.Request) {
 		vaultErr(w, err)
 		return
 	}
-	n, err := v.Write(qpath(r), *in.Content, in.IfHash)
+	n, err := v.WriteBy(qpath(r), *in.Content, in.IfHash, vaultOrigin(r))
 	if err != nil {
 		vaultErr(w, err)
 		return
@@ -370,7 +413,7 @@ func (s *Server) vaultProps(w http.ResponseWriter, r *http.Request) {
 		vaultErr(w, err)
 		return
 	}
-	n, err := v.UpdateRow(qpath(r), in.Props, in.Body, in.IfHash)
+	n, err := v.UpdateRowBy(qpath(r), in.Props, in.Body, in.IfHash, vaultOrigin(r))
 	if err != nil {
 		vaultErr(w, err)
 		return
@@ -403,7 +446,7 @@ func (s *Server) vaultMove(w http.ResponseWriter, r *http.Request) {
 		vaultErr(w, err)
 		return
 	}
-	if err := v.Move(in.From, in.To); err != nil {
+	if err := v.MoveBy(in.From, in.To, vaultOrigin(r)); err != nil {
 		vaultErr(w, err)
 		return
 	}
@@ -415,7 +458,7 @@ func (s *Server) vaultDelete(w http.ResponseWriter, r *http.Request) {
 	if v == nil {
 		return
 	}
-	if err := v.Delete(qpath(r)); err != nil {
+	if err := v.DeleteBy(qpath(r), vaultOrigin(r)); err != nil {
 		vaultErr(w, err)
 		return
 	}
@@ -522,7 +565,7 @@ func (s *Server) vaultPutFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	longTransfer(w)
-	e, err := v.PutFile(qpath(r), r.Body, truthy(r.URL.Query().Get("ifNew")))
+	e, err := v.PutFileBy(qpath(r), r.Body, truthy(r.URL.Query().Get("ifNew")), vaultOrigin(r))
 	if err != nil {
 		vaultErr(w, err)
 		return
@@ -560,7 +603,7 @@ func (s *Server) vaultUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	longTransfer(w)
-	e, err := v.PutFile(p, r.Body, true)
+	e, err := v.PutFileBy(p, r.Body, true, vaultOrigin(r))
 	if err != nil {
 		vaultErr(w, err)
 		return
@@ -659,8 +702,21 @@ func (s *Server) vaultSettings() map[string]any {
 	if len(drives) > 0 {
 		drive = drives[0]
 	}
-	return map[string]any{"dir": s.vaultDir(), "defaultDir": defaultVaultDir(), "custom": c.Dir != "", "sync": !c.SyncOff,
+	m := map[string]any{"dir": s.vaultDir(), "defaultDir": defaultVaultDir(), "custom": c.Dir != "", "sync": !c.SyncOff,
 		"drive": drive, "inDrive": inGoogleDrive(s.vaultDir(), drives), "checklistDays": c.KeepChecklists()}
+	// a folder chosen before 5.1.1 that is now refused keeps working; the dashboard asks to move it
+	if c.Dir != "" && !inGoogleDrive(s.vaultDir(), drives) {
+		if err := vaultDirOK(filepath.Clean(s.vaultDir())); err != nil {
+			msg := err.Error()
+			if why, ok := strings.CutPrefix(msg, "choose another folder: "); ok {
+				msg = "Move your notes to another folder: " + why + "."
+			} else {
+				msg = "Move your notes: " + msg + "."
+			}
+			m["dirWarning"] = msg
+		}
+	}
+	return m
 }
 
 func (s *Server) vaultGetSettings(w http.ResponseWriter, r *http.Request) {
@@ -726,16 +782,67 @@ func (s *Server) vaultPutSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.vaultSettings())
 }
 
-// vaultDirOK refuses folders that would share far more than notes with every paired PC: a drive's root, the home
-// folder or anything above it.
+// vaultDirOK refuses folders that would share far more than notes with every paired PC, or let them write where
+// programs start from or keep their settings: a drive's root, the home folder or anything above it, a Startup
+// folder, the hidden folders in the home folder (.config, .local, .ssh…), AppData (Windows), Library (macOS, but
+// for the iCloud and Google Drive folders in it), and Documents or Desktop themselves (a folder in them is fine).
 func vaultDirOK(d string) error {
+	home, _ := os.UserHomeDir()
+	var apps []string // where programs keep settings, wherever they are (AppData, ~/.config, ~/Library/Caches…)
+	if c, err := os.UserConfigDir(); err == nil {
+		apps = append(apps, c)
+	}
+	if c, err := os.UserCacheDir(); err == nil {
+		apps = append(apps, c)
+	}
+	return vaultDirCheck(d, home, runtime.GOOS, apps)
+}
+
+func vaultDirCheck(d, home, goos string, apps []string) error {
 	if filepath.Dir(d) == d {
 		return errors.New("choose a folder, not a whole drive")
 	}
-	if home, err := os.UserHomeDir(); err == nil {
-		rel, err := filepath.Rel(d, home)
-		if err == nil && (rel == "." || !strings.HasPrefix(rel, "..")) {
+	fold := goos != "linux" // Windows and macOS names ignore case
+	eq := func(a, b string) bool { return a == b || fold && strings.EqualFold(a, b) }
+	under := func(dir, root string) (string, bool) {
+		if fold {
+			dir, root = strings.ToLower(dir), strings.ToLower(root)
+		}
+		rel, err := filepath.Rel(root, dir)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", false
+		}
+		return filepath.ToSlash(rel), true
+	}
+	settings := errors.New("choose another folder: programs keep their settings there, and your other devices could change them")
+	segs := strings.Split(filepath.ToSlash(d), "/")
+	for i := 1; i < len(segs); i++ {
+		if eq(segs[i], "Startup") && eq(segs[i-1], "Programs") {
+			return errors.New("choose another folder: what is in a Startup folder runs when you sign in")
+		}
+	}
+	if home != "" {
+		if _, ok := under(home, d); ok {
 			return errors.New("choose a folder inside your home folder, not the home folder itself or above it")
+		}
+		if rel, ok := under(d, home); ok {
+			parts := strings.Split(rel, "/")
+			switch first := parts[0]; {
+			case strings.HasPrefix(first, "."):
+				return settings
+			case goos == "windows" && eq(first, "AppData"):
+				return settings
+			case goos == "darwin" && eq(first, "Library") &&
+				!(len(parts) > 2 && (eq(parts[1], "CloudStorage") || eq(parts[1], "Mobile Documents"))):
+				return settings
+			case len(parts) == 1 && (eq(first, "Documents") || eq(first, "Desktop")):
+				return errors.New("choose or make a folder inside " + first + ", not " + first + " itself")
+			}
+		}
+	}
+	for _, a := range apps {
+		if _, ok := under(d, a); ok && a != "" {
+			return settings
 		}
 	}
 	return nil
@@ -764,7 +871,7 @@ func (s *Server) vaultImport(w http.ResponseWriter, r *http.Request) {
 		vaultErr(w, err)
 		return
 	}
-	res, err := v.ImportZip(tmp, n, folder)
+	res, err := v.ImportZipBy(tmp, n, folder, vaultOrigin(r))
 	if err != nil {
 		vaultErr(w, err)
 		return

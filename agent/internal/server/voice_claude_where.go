@@ -71,17 +71,56 @@ func (v *voiceState) claudePlaceNow() claudePlace {
 	if c.Where != config.ClaudeWhereWSL {
 		d := c.Dir
 		if d == "" {
-			d, _ = os.UserHomeDir()
+			d = claudeWorkDir()
 		}
 		return claudePlace{Dir: d}
 	}
 	p := claudePlace{WSL: true, Distro: c.Distro, Dir: c.WSLDir}
 	if p.Dir == "" {
 		if info, err := v.wslInfo(c.Distro); err == nil {
-			p.Dir = info.Home
+			p.Dir, _ = wslWorkDir(info)
 		}
 	}
 	return p
+}
+
+// wslWorkDir is claudeWorkDir as Claude Code in WSL (info) reaches it, through WSL's mount of its drive.
+func wslWorkDir(info claudecode.WSLInfo) (string, error) {
+	m := claudecode.Mounts{Distro: info.Distro, List: info.Mounts}
+	d, err := m.Linux(claudeWorkDir())
+	if err != nil {
+		return "", errors.New("Orbit's data folder isn't reachable from " + info.Distro)
+	}
+	return d, nil
+}
+
+// wslHoldsHome: Linux folder dir in WSL (info) is a home folder or one above it: the WSL user's, or Windows' as WSL
+// mounts it.
+func wslHoldsHome(info claudecode.WSLInfo, dir string) bool {
+	homes := []string{info.Home}
+	if h, err := os.UserHomeDir(); err == nil {
+		if lh, err := (claudecode.Mounts{Distro: info.Distro, List: info.Mounts}).Linux(h); err == nil {
+			homes = append(homes, lh)
+		}
+	}
+	for _, h := range homes {
+		if h != "" && linuxInside(h, dir) {
+			return true
+		}
+	}
+	return false
+}
+
+// wslDeny are what Claude Code in WSL never reads on Windows' side: Orbit's own folders, and the Windows home
+// folder's secrets (claudecode.HomeSecrets; "~/" there is the WSL user's home).
+func wslDeny() []string {
+	d := claudeDenyDirs()
+	if h, err := os.UserHomeDir(); err == nil {
+		for _, s := range claudecode.HomeSecrets {
+			d = append(d, filepath.Join(h, filepath.FromSlash(s)))
+		}
+	}
+	return d
 }
 
 // wslDistrosNow are WSL's distributions (kept wslListFor).
@@ -182,7 +221,12 @@ func (v *voiceState) claudeWSLOptions(c config.VoiceClaude) (claudecode.Options,
 	}
 	dir := c.WSLDir
 	if dir == "" {
-		dir = info.Home
+		if err := os.MkdirAll(claudeWorkDir(), 0o700); err != nil {
+			return claudecode.Options{}, errors.New("couldn't make Claude's folder in Orbit's data folder")
+		}
+		if dir, err = wslWorkDir(info); err != nil {
+			return claudecode.Options{}, err
+		}
 	} else if !wslDirOK(info.Distro, dir) {
 		return claudecode.Options{}, errors.New("Claude's folder isn't there in " + info.Distro)
 	}
@@ -199,7 +243,8 @@ func (v *voiceState) claudeWSLOptions(c config.VoiceClaude) (claudecode.Options,
 	if _, err := w.Mounts.Linux(prompt); err != nil {
 		return claudecode.Options{}, errors.New("Orbit's data folder isn't reachable from " + info.Distro)
 	}
-	o := claudecode.Options{Exe: info.Claude, Dir: dir, Model: c.ModelName(), Prompt: prompt, WSL: w}
+	o := claudecode.Options{Exe: info.Claude, Dir: dir, Model: c.ModelName(), Prompt: prompt, WSL: w, Deny: wslDeny(),
+		NoFetch: wslHoldsHome(info, dir)}
 	// the Orbit Notes vault too, read-only, where WSL mounts it; where it doesn't, the conversation gets Orbit's notes
 	// tools instead (voice_claude_notes.go)
 	v.notesGive(&o)

@@ -167,4 +167,16 @@ object AgentCalls {
         else -> "Missed call"
     }
     fun caller(call: AgentCallBody): String = "${call.agent.ifBlank { "An agent" }} on ${call.pcName.ifBlank { "your PC" }}"
+
+    /**
+     * The call as the screen shows it while the phone is securely locked: who asks, from which PC, the one-line
+     * question and the answers to pick; the reason and the details wait for the unlock.
+     */
+    fun onLockScreen(call: AgentCallBody): AgentCallBody = call.copy(reason = "", body = "")
+
+    /** The notification's lock-screen version (when Android hides sensitive content there): who asks, nothing else. */
+    fun lockScreenText(call: AgentCallBody): String = "${call.agent.ifBlank { "An agent" }} is asking you something"
+
+    /** An answer or a dismiss waits for the unlock only on a securely locked phone (a PIN, pattern or password). */
+    fun needsUnlock(keyguardLocked: Boolean, deviceSecure: Boolean): Boolean = keyguardLocked && deviceSecure
 }

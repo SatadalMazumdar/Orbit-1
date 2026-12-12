@@ -20,8 +20,8 @@ const callTimeout = 10 * time.Second
 // ErrGone: the helper's connection broke (it exited, or stopped answering).
 var ErrGone = errors.New("the admin screen helper stopped")
 
-// Client is one connection to the helper. Requests on it are serialised; a capture (Open, then Grab) holds its
-// own connection.
+// Client is one connection to the helper. Requests on it are serialised (an admin session's capture and input share
+// its one authorised connection).
 type Client struct {
 	mu     sync.Mutex
 	rw     io.ReadWriteCloser
@@ -58,6 +58,11 @@ func (c *Client) Broken() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.brok
 func (c *Client) call(op byte, payload []byte) ([]byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.callLocked(op, payload)
+}
+
+// callLocked is call with c.mu held: the answer (in c.buf) stays valid until the lock is let go.
+func (c *Client) callLocked(op byte, payload []byte) ([]byte, error) {
 	if c.broken {
 		return nil, ErrGone
 	}
@@ -80,6 +85,20 @@ func (c *Client) call(op byte, payload []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %s", platform.ErrInputBlocked, p)
 	case stHeld:
 		return nil, fmt.Errorf("%w: %s", platform.ErrPointerHeld, p)
+	case stNoPassword:
+		return nil, ErrNoPassword
+	case stLocked:
+		var l lockedAns
+		json.Unmarshal(p, &l)
+		return nil, &LockedError{Wait: time.Duration(l.Wait) * time.Second}
+	case stWrong:
+		var w wrongAns
+		json.Unmarshal(p, &w)
+		return nil, &WrongPasswordError{TriesLeft: w.TriesLeft}
+	case stDenied: // the helper closes the connection
+		c.broken = true
+		c.rw.Close()
+		return nil, ErrNotAuthorised
 	default:
 		return nil, errors.New(string(p))
 	}
@@ -98,6 +117,19 @@ func (c *Client) callJSON(op byte, in, out any) error {
 		return fmt.Errorf("%w: %v", ErrProtocol, err)
 	}
 	return nil
+}
+
+// Challenge asks for a challenge: ErrNoPassword, *LockedError, or the salt, iterations and nonce for the proof.
+func (c *Client) Challenge() (Challenge, error) {
+	var ch Challenge
+	err := c.callJSON(opChallenge, struct{}{}, &ch)
+	return ch, err
+}
+
+// Auth sends the proof for the last challenge: nil (this connection may now capture and inject), a
+// *WrongPasswordError, a *LockedError, or another error (no challenge, or it expired).
+func (c *Client) Auth(proof []byte) error {
+	return c.callJSON(opAuth, authReq{Proof: proof}, nil)
 }
 
 // Monitors lists the helper's displays.
@@ -129,12 +161,12 @@ func (c *Client) HideCursor(hide bool) error {
 
 // GrabRaw takes a frame (valid until the next grab on this connection).
 func (c *Client) GrabRaw() (platform.Frame, error) {
-	p, err := c.call(opGrab, nil)
+	c.mu.Lock() // held until decoded: another request on the connection would reuse the answer's buffer
+	defer c.mu.Unlock()
+	p, err := c.callLocked(opGrab, nil)
 	if err != nil {
 		return platform.Frame{}, err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if err := c.dec.decode(p); err != nil {
 		c.broken = true
 		c.rw.Close()

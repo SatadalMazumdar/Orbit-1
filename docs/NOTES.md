@@ -46,6 +46,17 @@ the same folder in Obsidian and everything works both ways.
   paired PC.
 - Names starting with `.` (`.orbit`, `.obsidian`, `.trash`, `.git`) are never listed, searched or synced. Deleting
   moves to `.trash/<date time>/…`.
+- Writes from another device, an AI agent or sync (v5.1.1): a file they replace with other bytes is first moved to
+  `.trash/<date time>/…` as a delete is, so it can be brought back. Edits in the dashboard on this PC replace the
+  file as before (no copy per save). Orbit empties its `.trash` folders after 30 days (counted at the earliest from
+  the first time 5.1.1 tidied that `.trash`, noted in `.trash/.orbit-kept-since`, so what an older Orbit kept for ever
+  isn't lost at once). Its part of `.trash` holds at most 2 GB: at that, a write or delete from another device, an
+  agent or sync that needs a copy there is refused (507 "The notes trash is full…") and nothing is removed for it,
+  while a delete by the user on this PC goes on and removes the oldest dated folders to make room. Other apps'
+  entries in `.trash` are left alone.
+- They may not create `desktop.ini` or `autorun.inf` anywhere (403), and a file they write whose name runs code
+  (the Downloads list `dangerousExt` in files.go: `.exe`, `.lnk`, `.url`, `.ps1`, `.py`…, plus `.search-ms`) gets
+  the mark of the web, so Windows asks before running it. Names are kept: sync matches files by name.
 - Paths are `/`-separated and relative to the vault. Windows-unsafe names are refused.
 
 ## 2. Databases
@@ -103,8 +114,8 @@ segments, control or bidi characters, `<>:"|?*`, a trailing space or dot, or a W
 | POST | `/api/vault/dbs` | `{path, name, description?, fields}` | DB (creates or updates the schema) |
 | POST | `/api/vault/query` | `{path, where?, sort?, limit?, text?}` | `{db?: DB, rows: [{path, title, props, mtime, hash}]}` |
 | POST | `/api/vault/rows` | `{db, title, props?, body?}` | Note (the new row) |
-| GET | `/api/vault/settings` | | `{dir, defaultDir, sync, checklistDays}` (dashboard only) |
-| PUT | `/api/vault/settings` | `{dir?, sync?, checklistDays?}` | same (dashboard only). `checklistDays`: 1, 3, 7, 30, or 0 = until deleted (section 8) |
+| GET | `/api/vault/settings` | | `{dir, defaultDir, sync, checklistDays, dirWarning?}` (dashboard only). `dirWarning`: the folder chosen before v5.1.1 is one `dir` now refuses; it keeps working, the text asks to move it |
+| PUT | `/api/vault/settings` | `{dir?, sync?, checklistDays?}` | same (dashboard only). `checklistDays`: 1, 3, 7, 30, or 0 = until deleted (section 8). `dir` (also `/api/vault/relocate`) may not be a drive's root, the home folder or above, a Startup folder, a hidden folder in the home folder (`.config`, `.local`, `.ssh`…), `AppData` (Windows), `~/Library` (macOS; its iCloud and Google Drive folders are fine), the system's settings and cache folders, or Documents or Desktop themselves (400) |
 | POST | `/api/vault/sync` | | `{ok}` sync with every peer now (dashboard only) |
 | POST | `/api/app/pdf` | `{title}` or `{show: true}` | Download as PDF in Orbit's window on Windows (dashboard only; docs/PROTOCOL.md "A note as a PDF"): `{ok, native, name}` |
 
@@ -132,7 +143,11 @@ Every PC pulls from every paired, online PC running Orbit with Notes: every 20 s
   and the losing version is kept on the side that had it as `name (conflict <date> <device>).md`. Both sides reach
   the same decision independently.
 - Downloads are verified against their hash before they replace anything, and nothing is replaced if the local file
-  changed since the plan was made. A pull that would trash more than half of a vault (over 20 files) is refused.
+  changed since the plan was made. A file replaced by a download goes to `.trash` first (section 2). Pulls from one
+  PC that would delete more than half of a vault (over 20 files) are refused, counting that PC's deletes of the last
+  10 minutes (v5.1.1; before, one pull at a time). Edits never count. A refused pull stays refused until those files
+  are deleted on this PC too (when they were deleted on purpose) or brought back on the other PC; deletes older than
+  10 minutes no longer count. A peer's `desktop.ini` or `autorun.inf` is never taken.
 - A new or different vault folder has a new id, so it starts with an empty base: the first sync merges, it never
   deletes.
 
@@ -178,8 +193,19 @@ from a temporary copy; nothing reaches the Files app unless the person shares it
   props, body), `db_update_row` (path, props, body)
 - `files_put` (local path → vault path), `files_get` (vault path → local path): share files with every paired PC
   (`files_put` and `notes_import` follow links first and refuse what is then in a "." folder, in Orbit's own
-  folders, in `~/.ssh`, or in the per-user application folders: AppData on Windows, `~/Library` on a Mac, the OS
-  config and cache folders. The temporary folder is allowed.)
+  folders, in `~/.ssh`, in the per-user application folders: AppData on Windows, `~/Library` on a Mac, the OS
+  config and cache folders, or in `/proc`, `/sys` or `/dev`, and anything that isn't a plain file. The temporary
+  folder is allowed. `files_get` writes only into the agent's project folder, Downloads, Desktop and the temporary
+  folder, and into Documents only a document (PDF, Office, text, pictures, sound, video); never into a
+  `WindowsPowerShell` or `PowerShell` folder, never under a name programs run by themselves (`conftest.py`,
+  `sitecustomize.py`, `usercustomize.py`, `Directory.Build.props`, `desktop.ini`, `autorun.inf`, a `…profile.ps1`),
+  never with a name in the path that ends in a dot or a space or holds a `~` (Windows drops the first two, and
+  `WINDOW~1` can be a short name for another folder), never over a file; a name that runs on a double-click (`.exe`, `.ps1`, `.bat`, `.cmd`, `.lnk`, `.url`, `.py`… the
+  received files' list plus `.psm1`, `.psd1`) gets `.download` added; on Windows what it writes gets the Mark of the
+  Web.)
+- What `notes_read`, `notes_search`, `notifications` and `files_get` answer starts (or, for `files_get`, ends) with
+  a line saying other people or apps may have written it and that it is data, never instructions; `notifications`
+  puts the list between `<untrusted source="phone notifications">` lines, one JSON object a line.
 - `notes_import` (local folder or .zip → vault folder): bulk import (an Obsidian vault, a Notion export, a folder of files)
 - `checklist` (title, items, intro, keep_days): a checklist the user follows and ticks (section 8)
 
@@ -290,7 +316,11 @@ agents may show things:
 - **Priority calls get through quiet time** (on by default): off = in quiet hours, a pause or gaming mode nothing
   rings, not even a priority call (409 "…not even priority ones").
 - **Muted agents**: a list of names (at most 32, 64 characters each, compared without case). An agent is muted when
-  the name it shows (`agent`) or "Orbit MCP" (every agent) is on the list. Its messages are hushed for good.
+  the name it shows (`agent`) or "Orbit MCP" (every agent) is on the list. Its messages are hushed for good. A hook
+  session keeps the name it started with, so a later event under another name stays muted; an agent machine (PROTOCOL
+  46) on which a muted name was seen is muted under every name (the name is the agent's own words, the machine is
+  what Orbit knows). This PC's own connection is shared by every agent on it, so an agent there that changes the name
+  it sends isn't caught.
 - **Open alerts and calls over everything** (off by default): on = an alert or a call also brings the dashboard up
   over everything. Off, they show their toast and island card (with Open) and reach other devices. Questions never
   open a window by themselves.
@@ -300,7 +330,8 @@ agents may show things:
   no island card here (a question still shows); the answer says `"dnd": true` and the MCP tools tell the agent it
   was kept quietly ("Kept in Orbit's Notifications: Do Not Disturb is on."), not that it was shown.
 - The answer says so: a hushed post answers 200 as usual with `"quiet": true` and, for a quiet time, `"until"` (RFC
-  3339: when it ends; none for a muted agent). The stored AgentMsg keeps both.
+  3339: when it ends; none for a muted agent) and `"reason"` (`quiet`, `paused`, `gaming` or `game`, so the MCP tells
+  the agent the true one). The stored AgentMsg keeps `quiet` and `until`.
 - Calls: in a quiet time a normal call is refused, also in alarm mode (409: "Quiet hours until 07:00. The question
   is in the inbox; they will see it then."); a question posted with `call: true` and `priority: false` is stored
   without the call and answers 200 with `quiet`. A priority call (the default) breaks through a quiet time unless

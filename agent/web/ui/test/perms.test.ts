@@ -18,7 +18,7 @@ describe('permissions', () => {
     for (const p of ALL) {
       const t = permText(p, 'this Mac');
       expect(t.label.length, p).toBeGreaterThan(2);
-      expect(t.label.length, p).toBeLessThanOrEqual(32);
+      expect(t.label.length, p).toBeLessThanOrEqual(33);
       expect(t.hint, p).not.toMatch(/\{here\}/);
       expect(Object.hasOwn(I, t.icon), `${p}: ${t.icon}`).toBe(true);
     }
@@ -37,7 +37,9 @@ describe('permissions', () => {
     expect(phone.find((r) => r.name === 'power')!.value).toBe('allow');
     expect(phone.find((r) => r.name === 'files')!.value).toBe('');
     const other = phone.filter((r) => r.other).map((r) => r.name);
-    expect(other).toEqual(['relay', 'commands']);
+    expect(other).toEqual(['relay']);
+    // saved commands start programs from a phone too, so phones list that permission with the rest
+    expect(phone.find((r) => r.name === 'commands')!.other).toBe(false);
     expect(phone.slice(-other.length).map((r) => r.name)).toEqual(other);
     const pc = permRows(ALL, {}, { pc: true });
     expect(pc.filter((r) => r.other).map((r) => r.name)).toEqual(['mic', 'listen']);

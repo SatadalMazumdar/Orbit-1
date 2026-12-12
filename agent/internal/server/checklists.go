@@ -123,6 +123,9 @@ func (s *Server) linkChecklist(w http.ResponseWriter, r *http.Request) {
 		out["quiet"] = true
 		if !until.IsZero() {
 			out["until"] = until.UTC()
+			if r := s.quietReason(); r != "" {
+				out["reason"] = r
+			}
 		}
 		if s.isOff() {
 			out["off"] = true

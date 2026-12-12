@@ -121,12 +121,13 @@ object NotifActions {
     }
 
     /**
-     * Who may press (PROTOCOL 19.6, like `sms_send`): a paired PC, from its own dashboard (origin local), not relayed →
-     * [Decision.ALLOW]; a paired PC otherwise → [Decision.ASK] (a confirm on the phone); anyone else → [Decision.DENY].
+     * Who may press (PROTOCOL 19.6, like `sms_send`): a paired PC the user let do this without asking ([PcGrants]),
+     * not relayed, delivered by that PC itself ([PcGrants.ownDelivery]) → [Decision.ALLOW]; a paired PC otherwise → [Decision.ASK] (a confirm on the phone); anyone else →
+     * [Decision.DENY]. The Msg's `origin` doesn't count: the PC sets it itself.
      */
-    fun decide(pairedPc: Boolean, localOrigin: Boolean, relayed: Boolean): Decision = when {
+    fun decide(pairedPc: Boolean, granted: Boolean, relayed: Boolean, from: String, deliveredBy: String?): Decision = when {
         !pairedPc || relayed -> Decision.DENY
-        localOrigin -> Decision.ALLOW
+        PcGrants.withoutAsking(pairedPc, granted, relayed, from, deliveredBy) -> Decision.ALLOW
         else -> Decision.ASK
     }
 }

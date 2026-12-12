@@ -238,6 +238,11 @@ func TestHelperADB(t *testing.T) {
 		f.Close()
 	}
 	switch strings.Join(args, " ") {
+	case "kill-server":
+		if os.Getenv("ANDROID_ADB_SERVER_PORT") != "15037" {
+			fmt.Fprintln(os.Stderr, "error: wrong server")
+			os.Exit(1)
+		}
 	case "version":
 		fmt.Print("Android Debug Bridge version 1.0.41\nVersion 35.0.2-12147458\nInstalled as /x/adb\n")
 	case "pair 100.64.0.5:37099 123456":
@@ -429,5 +434,22 @@ func TestFindPort(t *testing.T) {
 	}
 	if !IsADBReply(cnxn()) || IsADBReply([]byte("HTTP/1.1 400 Bad Request\r\n\r\n")) {
 		t.Error("IsADBReply")
+	}
+}
+
+// KillServer stops Orbit's own adb server only, never adb's shared one on 5037.
+func TestKillServer(t *testing.T) {
+	ex, log := fakeExec(t)
+	ctx := context.Background()
+	for _, port := range []int{0, SharedPort} {
+		if err := (Client{Path: "/fake/adb", Exec: ex, Port: port}).KillServer(ctx); err == nil {
+			t.Errorf("port %d: killed", port)
+		}
+	}
+	if err := (Client{Path: "/fake/adb", Exec: ex, Port: ServerPort}).KillServer(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(log); string(b) != "kill-server\n" {
+		t.Fatalf("adb ran %q", b)
 	}
 }

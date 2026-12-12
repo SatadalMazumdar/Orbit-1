@@ -115,7 +115,11 @@ type mirror struct {
 }
 
 func (s *Server) adbClient() adb.Client {
-	return adb.Client{Path: adbFinder().Find(s.cfg.Get().AdbPath), Exec: adbExec, Port: adbPort}
+	c := adb.Client{Path: adbFinder().Find(s.cfg.Get().AdbPath), Exec: adbExec, Port: adbPort}
+	if c.Port > 0 && c.Port != adb.SharedPort { // Orbit's own server: stopped when nothing uses it (adb_idle.go)
+		c.Exec = s.adbCounted(c.Port)
+	}
+	return c
 }
 
 // adbVersion caches `adb version` per binary.

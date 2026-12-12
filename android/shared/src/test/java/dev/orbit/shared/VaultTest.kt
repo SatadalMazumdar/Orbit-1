@@ -88,6 +88,16 @@ class VaultTest {
         assertTrue(Markdown.inline("issue #12").none { it.link != null })
     }
 
+    /** A link to another scheme shows as its plain text, with no stray ")" (end to end test, 5.1.1). */
+    @Test fun anUnsafeLinkIsItsTextOnly() {
+        val s = Markdown.inline("[link](javascript:alert(3)) after")
+        assertEquals("link after", s.joinToString("") { it.text })
+        assertTrue(s.none { it.link != null })
+        val wiki = Markdown.inline("[Foo](https://en.wikipedia.org/wiki/Foo_(bar)).")
+        assertEquals(MdTarget.Url("https://en.wikipedia.org/wiki/Foo_(bar)"), wiki.first().link)
+        assertEquals("Foo.", wiki.joinToString("") { it.text })
+    }
+
     @Test fun htmlStaysText() {
         val b = Markdown.parse("<script>alert(1)</script>\n<img src=x onerror=alert(1)>")
         val text = (b.single() as MdBlock.Paragraph).spans.joinToString("") { it.text }

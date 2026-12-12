@@ -360,7 +360,7 @@ func (v *Vault) SweepChecklists(now time.Time) []string {
 	}
 	var gone []string
 	for _, c := range cs {
-		if err := v.deleteLocked(c.path, c.hash); err == nil {
+		if err := v.deleteLocked(c.path, c.hash, ByUser); err == nil {
 			gone = append(gone, c.path)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -582,5 +583,37 @@ func TestClaudeClean(t *testing.T) {
 	s.flush()
 	if want := []string{"The Moon is 3.8 cm away?", "No.", "It drifts 3.8 cm a year!", "Wow.", "Really"}; !slices.Equal(got, want) {
 		t.Fatalf("sentences %q", got)
+	}
+}
+
+// With no folder chosen Claude Code works in an empty folder of Orbit's, never the home folder; a folder that holds
+// the home folder gets no web fetch; Orbit's own folders are always denied (audit 5.1.0, ai-agents 1).
+func TestClaudeFolderDefault(t *testing.T) {
+	ce := newClaudeEnv(t)
+	ce.cfg.Update(func(c *config.Config) error { c.Voice.Claude.Dir = ""; return nil })
+	o, err := ce.v.claudeOptions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(o.Dir); o.Dir != claudeWorkDir() || err != nil || !st.IsDir() || o.NoFetch || len(o.Deny) != 2 {
+		t.Fatalf("default: %+v", o)
+	}
+	if p := ce.v.claudePlaceNow(); p.Dir != claudeWorkDir() {
+		t.Fatalf("place %+v", p)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home folder")
+	}
+	for d, want := range map[string]bool{home: true, filepath.Dir(home): true, t.TempDir(): false} {
+		ce.cfg.Update(func(c *config.Config) error { c.Voice.Claude.Dir = d; return nil })
+		o, err := ce.v.claudeOptions()
+		if err != nil || o.Dir != d || o.NoFetch != want {
+			t.Errorf("%s: %+v %v", d, o, err)
+		}
+		a, _ := claudecode.Args(o)
+		if line := strings.Join(a, " "); strings.Contains(line, "WebFetch") == want || !strings.Contains(line, "Read(~/.ssh/**)") {
+			t.Errorf("%s: %s", d, line)
+		}
 	}
 }

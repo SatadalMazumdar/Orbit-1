@@ -172,13 +172,16 @@ object ControlLink {
             return
         }
         if (!s.live) { s.live = true; ControlLog.w("control stream to ${s.pcId} is live"); ControlNotice.update(app) }
-        when (val l = ControlLines.parse(raw)) {
+        val l = ControlLines.parse(raw)
+        // a securely locked phone: nothing the PC sends acts on the screen (the service checks again as it acts)
+        if (ControlRules.refusedWhenLocked(l) && svc.lockedSecurely()) { svc.refuseLocked(say); return }
+        when (l) {
             is ControlLines.Pointer -> svc.pointer(l.x, l.y, l.buttons, say)
             ControlLines.Hide -> svc.hide()
-            is ControlLines.Wheel -> svc.wheel(l.dx, l.dy)
+            is ControlLines.Wheel -> svc.wheel(l.dx, l.dy, say)
             is ControlLines.Key -> svc.key(l.code, l.up, say)
             is ControlLines.Text -> svc.text(l.text, say)
-            is ControlLines.Touch -> svc.touch(l.action, l.x, l.y)
+            is ControlLines.Touch -> svc.touch(l.action, l.x, l.y, say)
             is ControlLines.NamedKey -> svc.namedKey(l.name, say)
             is ControlLines.Clip -> if (!ControlService.setClip(app, l.text)) say(ControlLines.error("The phone's clipboard didn't take it"))
             ControlLines.ClipGet -> say(ControlLines.clip(svc.clipText()))

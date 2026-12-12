@@ -2,7 +2,7 @@
 
 // Package adb runs Google's Android Debug Bridge for "a phone's screen on a PC" (PROTOCOL 24). Orbit never ships
 // or downloads adb: it is found on this PC (config "adbPath", PATH, the standard SDK folders) and run only with the
-// fixed argument lists below — version, pair, connect, disconnect, devices -l, exec-out screenrecord, shell pm path,
+// fixed argument lists below — version, kill-server (Orbit's own server only), pair, connect, disconnect, devices -l, exec-out screenrecord, shell pm path,
 // the injector's app_process, pkill of a stuck screenrecord, an app window's capture and its pkill, push of one file
 // into the phone's Download folder, the same-device check (a random hex value written to and read back from /data/local/tmp)
 // and, for "Shared mouse and keyboard" (PROTOCOL 51, pointer.go), the app's pointer wake broadcast, its overlay
@@ -399,6 +399,22 @@ func (c Client) Disconnect(ctx context.Context, endpoint string) error {
 		return errors.New("invalid address")
 	}
 	out, err := c.run(ctx, timeoutQuick, "disconnect", endpoint)
+	if err != nil {
+		return errWith(err, out)
+	}
+	return nil
+}
+
+// SharedPort is adb's own default server port, which other programs on this PC use: Orbit never stops that server.
+const SharedPort = 5037
+
+// KillServer runs `adb kill-server` against Orbit's own server (c.Port). It refuses adb's shared server: a client
+// without a port of its own (0 or SharedPort) does nothing.
+func (c Client) KillServer(ctx context.Context) error {
+	if c.Port <= 0 || c.Port == SharedPort {
+		return errors.New("not Orbit's own adb server")
+	}
+	out, err := c.run(ctx, timeoutQuick, "kill-server")
 	if err != nil {
 		return errWith(err, out)
 	}

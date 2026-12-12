@@ -143,7 +143,7 @@ func TestClaudeAskMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	line := strings.Join(a, " ")
-	if !strings.Contains(line, "--allowedTools "+claudecode.Tools+",mcp__github ") || !strings.Contains(line, "--permission-mode dontAsk") ||
+	if !strings.Contains(line, "--allowedTools Read(/"+filepath.ToSlash(o.Dir)+"/**),WebSearch,WebFetch,mcp__github ") || !strings.Contains(line, "--permission-mode dontAsk") ||
 		!strings.Contains(line, "--strict-mcp-config") || !strings.Contains(line, "--mcp-config "+o.MCPConfig) ||
 		!strings.Contains(line, "--tools "+claudecode.Tools+" ") {
 		t.Fatalf("args %q", a)
