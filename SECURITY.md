@@ -1,7 +1,52 @@
-# Security policy
+# Security
 
-Orbit can lock, shut down and (optionally) remotely control your devices, so security reports get the highest
-priority.
+Orbit can lock, shut down and, if you allow it, remotely control your devices. It is built so that only your own
+paired devices can ask it to, and so that you can check that claim yourself. This page says how Orbit protects
+you, what it does not protect against, and how to report a problem. Security reports get the highest priority.
+
+**On this page:** [How Orbit protects you](#how-orbit-protects-you) · [Security review](#security-review) ·
+[Reporting a vulnerability](#reporting-a-vulnerability) · [Scope](#scope) · [Known limits](#known-limits) ·
+[Verifying releases](#verifying-releases)
+
+## How Orbit protects you
+
+There is no Orbit server and no account. Your devices talk to each other directly, so there is no company
+database of your devices, messages or files to breach.
+
+| Who | What stops them |
+|---|---|
+| **Someone on the internet** | Orbit listens only on loopback, the PC's Tailscale addresses and the home networks you confirmed. It never listens on a wildcard or a public address, and needs no port forwarding. |
+| **Someone on the same Wi-Fi** (a guest, a café network with your Wi-Fi's name) | The home-network listener runs only on networks you said are home. Connections use TLS 1.3 with the PC's key pinned at pairing. A device that isn't paired learns only that Orbit runs here. |
+| **Another device on a tailnet** | Orbit accepts only devices owned by your own Tailscale account, and only after pairing. Shared-in and tagged devices are refused. |
+| **A web page open in your browser** | The dashboard's API refuses requests from other origins, from other host names and without its session. |
+| **A paired device in the wrong hands** | Each device is paired separately with a one-time code and has its own token and its own Allow / Ask / Deny switches. Sensitive requests ask on the PC or on the phone first. Unpairing ends its token and its open streams at once. |
+| **An AI agent fed hostile text** | An agent gets a narrow set of tools and nothing is ever allowed by itself. Text that other people or apps wrote reaches it marked as data, one-time codes are hidden, "Ask Claude" reads only inside its own folder and your notes, and files an agent saves go only to safe places with names that can't run. |
+| **A program already running as you on the PC** | It can't use Orbit's agent tools until you allow *Orbit MCP* once. It can't start an admin screen session: the helper that runs with system rights checks an admin password that only your phone proves. What it can still do is under [Known limits](#known-limits). |
+
+What you control:
+
+- **Everything risky is off until you turn it on**: screen view and control, admin mode, voice, meetings, the
+  phone's notifications for agents.
+- **Screen sharing is never silent.** Every session is confirmed on the PC, a banner shows while it runs, and a
+  phone listening to the PC's sound shows on the PC too.
+- **Orbit never updates itself.** Nothing new runs on your devices until you install it.
+- **Nothing hidden on the PC.** [docs/TRANSPARENCY.md](docs/TRANSPARENCY.md) lists every change Orbit makes to
+  your system and how to undo it; [PRIVACY.md](PRIVACY.md) lists every case where something leaves your devices.
+
+## Security review
+
+Orbit 5.1.0 went through a full security review in six areas (the network perimeter and pairing, remote
+execution, files and the notes vault, AI agents, the dashboard and media, the phone apps), with the perimeter
+tested end to end against a running install: 309 routes without credentials, from loopback, the home network and
+Tailscale.
+
+- **Nothing was found for an attacker who isn't paired**: not for another device on the network, a web page, or a
+  stranger on the Wi-Fi.
+- It found 3 high, 13 medium and 17 low issues for a paired device in the wrong hands, a program already running
+  as you, or an AI agent fed hostile text. All were fixed in 5.1.1, and a second pass over the fixes raised 15
+  more points that were fixed in the same release. [CHANGELOG.md](CHANGELOG.md) lists each one.
+
+Reports from security researchers are welcome (below).
 
 ## Reporting a vulnerability
 
@@ -71,23 +116,31 @@ Out of scope: attacks that need an already compromised Tailscale account, admin/
 to an unlocked device; denial of service from devices you paired yourself; antivirus false positives (see
 [docs/TRANSPARENCY.md](docs/TRANSPARENCY.md#why-antivirus-might-still-warn); tell us in a normal issue).
 
-By design: screenshots saved on a phone go to its public `Pictures/Orbit` folder, readable by any app with photo
-access.
+## Known limits
 
-Known limit on shared PCs: while *Phone screen* over Wireless debugging is in use, Orbit's own adb server
+Things Orbit does not protect against today. They are stated here so you can decide with them in view.
+
+**Screenshots on the phone (by design).** Screenshots saved on a phone go to its public `Pictures/Orbit` folder,
+readable by any app with photo access.
+
+**A phone that may approve agents.** A paired phone keeps the permission *Approve what AI agents ask to run* by
+default, so whoever holds it unlocked can approve an agent's command. On Android the phone must be unlocked before
+it can answer. Set the permission to ask-first for a phone you don't trust that far.
+
+**Shared PCs and the phone's screen over Wireless debugging.** While *Phone screen* over Wireless debugging is in use, Orbit's own adb server
 (`127.0.0.1:15037`) answers any program on the PC, including another user's, and adb has no way to tell them apart.
 Through it, that program can reach the connected phone as adb does. Orbit stops this server 2 minutes after the
 phone's screen, its app windows and the shared mouse stop using it, and when Orbit quits (PROTOCOL 24). On a PC that
 other people also sign in to, use the *Orbit app* setting for the phone's screen, which uses no adb.
 
-Known limit of admin mode for screen sharing (Windows, PROTOCOL 48.4): its SYSTEM helper starts a session only for a
+**Admin mode for screen sharing (Windows, PROTOCOL 48.4).** Its SYSTEM helper starts a session only for a
 device that proves the admin password, which is set at the PC and checked by the helper itself, so a program running
 as you can't start one on its own. Such a program can, though, read one challenge and the device's answer to it from
 Orbit's memory and try passwords against them offline (PBKDF2-SHA256, 600,000 rounds): use a long password, such as a
 phrase of several words. While you have an admin session open, such a program runs in the same account as Orbit and
 can interfere with that session. Closing that as well would need every input event signed by the viewing device.
 
-If an older Orbit (5.1.0) set admin mode up, its helper has no password and serves any program running as you until
+**Admin mode set up by Orbit 5.1.0.** If an older Orbit (5.1.0) set admin mode up, its helper has no password and serves any program running as you until
 you set a password or remove admin mode in Orbit's Settings (both ask for Windows' permission). Orbit can't remove it
 on its own: until you do, it shows a security notification on that PC when it starts and once a day.
 

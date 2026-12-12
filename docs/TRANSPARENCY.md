@@ -5,11 +5,33 @@ Orbit is a remote for **your own** devices. Because it can lock, sleep or shut d
 why Orbit needs it, where you can see it, and how to undo it. If Orbit ever does something on your PC that is not on
 this page, that is a bug — please report it (see [SECURITY.md](../SECURITY.md)).
 
-Ground rules the code follows (REDESIGN §9.5):
+## In one minute
+
+- **You can see everything.** Every file, registry value, firewall rule and program Orbit adds is in
+  [the table](#the-table), with where to look and how to undo it.
+- **You can undo everything.** *Uninstall* removes all of it ([what it removes](#uninstall-removes)), or run Orbit
+  [without installing](#running-without-installing) and it changes nothing.
+- **Per user, no admin rights**, except for its firewall rules and, only if you turn it on, admin mode for screen
+  sharing. Orbit says why before Windows asks.
+- **Off until you turn it on**: the microphone, speech models, meetings, recording, screen sharing and
+  [every other sensitive capability](#sensitive-capabilities).
+- **Nothing leaves your devices** except to your own paired devices, and the few cases listed under
+  [Network](#network) and in [PRIVACY.md](../PRIVACY.md).
+- **No self-update, no packer, no hidden code.** The program is built from this repository
+  ([The binary](#the-binary)); antivirus warnings are explained [below](#why-antivirus-might-still-warn).
+
+**On this page:** [The table](#the-table) · [Programs Orbit starts](#programs-orbit-starts) ·
+[Sensitive capabilities](#sensitive-capabilities) · [macOS](#macos) · [Network](#network) ·
+[Android](#android-app-what-leaves-the-phone) · [iPhone](#iphone-app-what-leaves-the-phone) ·
+[Updates](#updates) · [The binary](#the-binary) · [Antivirus](#why-antivirus-might-still-warn)
+
+## Ground rules
+
+The rules the code follows (REDESIGN §9.5):
 
 - No packer, no obfuscation, no encrypted code. The exe is a plain Go program built from this repo. The one thing
   ever downloaded is the speech model for voice commands, and only when you turn them on, and the natural voice for
-reading Claude's answers and the other speech models, each only when you install it (see *Voice commands* below).
+  reading Claude's answers and the other speech models, each only when you install it (see *Voice commands* below).
   Voice commands, asking Claude, meetings and recording meetings are all off until you turn them on: until then Orbit
   opens no microphone, loads no speech model, looks for no calls and records nothing.
 - Nothing hidden: no hidden scripts, no scheduled tasks (except the admin-mode screen helper you turn on, below), no services, no drivers, no browser extensions, no

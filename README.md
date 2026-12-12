@@ -1,65 +1,112 @@
-# Orbit
+<p align="center">
+  <img src="design/logo.svg" width="84" alt="Orbit logo">
+</p>
 
-**Your PCs and phones, working as one.**
+<h1 align="center">Orbit</h1>
+
+<p align="center">
+  <b>Your PCs and phones, working as one.</b><br>
+  Your devices talk to each other directly. No Orbit server, no account, no tracking.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later">
+  <img src="https://img.shields.io/badge/runs%20on-Windows%20%C2%B7%20Android%20%C2%B7%20Ubuntu%20%C2%B7%20macOS-informational" alt="Runs on Windows, Android, Ubuntu and macOS">
+  <img src="https://img.shields.io/badge/cloud-none-success" alt="No cloud">
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="docs/FEATURES.md">All features</a> ·
+  <a href="#ai-agents-mcp">AI agents</a> ·
+  <a href="#security">Security</a> ·
+  <a href="docs/COMPARISON.md">Comparison</a> ·
+  <a href="CHANGELOG.md">What's new</a>
+</p>
 
 Phone ringing in the other room? Earbuds left at the café? An AI agent stuck on a question while you make coffee?
-Orbit connects your own PCs and phones so the answer is on whichever device is in front of you. Your devices talk to
-each other directly, over your own Tailscale network or your home Wi-Fi. There is no Orbit server, no account and no
-tracking ([PRIVACY.md](PRIVACY.md)).
+Orbit connects your own PCs and phones so the answer is on whichever device is in front of you.
 
-## What you get
+## Why Orbit
 
-- **An AI agent needs you.** It asks on the island while you're at the PC, and rings your Android phone with the
-  question when you've walked away. Answer from either; approve or deny Claude Code's next step the same way. Works
-  with any MCP agent (Claude Code, Codex, Cursor and others) and with their hooks ([below](#ai-agents-mcp)).
-- **Your phone is in another room.** Answer its calls, reply to texts and notifications, and clear them from your PC
-  (Android).
-- **Your hands are full (Windows, Mac).** Say “Orbit, pause” or “Orbit, lock”, or ask Claude a question and hear the
-  answer. Off until you turn it on; speech is turned into text on your PC.
-- **“What did we decide in that call?” (Windows, Mac).** Orbit follows the meeting, suggests what to say when you're
-  asked, and, if you turn recording on, writes the notes into Orbit Notes.
-- **You can't find your phone, or your earbuds.** Ring the phone from any PC and see where it was last. Walk off
-  without your earbuds and every device tells you where they were.
-- **It's on the other device.** Clipboard text and images, links, files and folders go both ways (up to 8 GB; a
-  transfer resumes, and waits for a device that's offline). Your phone's photos and screen on the PC, once you allow
-  it.
-- **Your phone or laptop is on the desk beside you (Windows, Mac, Linux).** Move the mouse off the side of the screen
-  and it carries on there, with the keyboard and copy and paste. Drag your devices to where they are, on the PC.
-- **Your PC is across the house.** Wake, lock, sleep or shut it down, control its music, or see and use its screen
-  from your phone or another PC.
-- **You need quiet.** One switch quiets every device. Privacy mode keeps texts and codes off a screen you share, and
-  you can pause Orbit for a few hours.
-- **Every device at a glance.** PCs, phones and their Bluetooth accessories (earbuds, mice, controllers, watches)
-  with battery and last seen; on Windows and Mac, an island at the top of the screen in the shape, layout and colour you choose.
-- **Notes for you and your agents.** Orbit Notes is a Markdown vault (Obsidian compatible) synced between your PCs,
-  with an offline copy on the phone. Agents search, read and write it.
+| | |
+|---|---|
+| **Private by design** | Your devices reach each other over your home Wi-Fi or your own Tailscale network. There is no Orbit server to sign in to, to trust or to be breached, and nothing is tracked ([PRIVACY.md](PRIVACY.md)). |
+| **It knows where you are** | At your desk, an AI agent's question appears on the island at the top of the screen. Walk away and your phone rings with the same question. Orbit measures presence; it doesn't guess from screen lock. |
+| **One app instead of six** | Notifications, calls, texts, clipboard, files, screen sharing, a shared mouse and keyboard, notes and AI agent approvals, in one app with one set of permissions per device. |
+| **Nothing hidden** | Free software under the GPL. Every change Orbit makes to your PC is listed with how to undo it ([docs/TRANSPARENCY.md](docs/TRANSPARENCY.md)). Orbit never updates itself. |
+
+## What you can do
+
+### Let AI agents reach you, wherever you are
+
+A coding agent can run for an hour and then stop on one question. Orbit asks on the island while you're at the PC,
+and rings your Android phone with the question when you've walked away. Answer from either; allow or deny Claude
+Code's next step the same way. It works with any MCP agent (Claude Code, Codex, Cursor and others) and with their
+hooks ([AI agents](#ai-agents-mcp)). You decide when agents may reach you: quiet hours, a pause, gaming mode and
+muting one agent keep everything in the inbox.
+
+### Use your phone without picking it up
+
+Answer its calls, reply to texts and notifications, and clear them from your PC (Android). See its photos and its
+screen on the PC, once you allow it. Can't find the phone? Ring it from any PC and see where it was last. Walk off
+without your earbuds and every device tells you where they were.
+
+### Reach your PC from the sofa
+
+Wake, lock, sleep or shut down a PC, control its music, or see and use its screen from your phone or another PC.
+Every session is confirmed on the PC, and a banner shows while the screen is shared.
+
+### Move things between devices
+
+Clipboard text and images, links, files and folders go both ways (up to 8 GB; a transfer resumes, and waits for a
+device that's offline). With your phone or laptop on the desk beside you (Windows, Mac, Linux), move the mouse off
+the side of the screen and it carries on there, with the keyboard and copy and paste.
+
+### Keep notes that your agents can use
+
+Orbit Notes is a Markdown vault (Obsidian compatible) synced between your PCs, with an offline copy on the phone.
+Agents search, read and write it, and can hand you a checklist to tick off on any device.
+
+### Talk to it, and let it follow your meetings (Windows, Mac)
+
+Say “Orbit, pause” or “Orbit, lock”, or ask Claude a question and hear the answer. In a call, Orbit follows the
+meeting, suggests what to say when you're asked, and, if you turn recording on, writes the notes into Orbit Notes.
+All of it is off until you turn it on; speech is turned into text on your PC.
+
+### Get quiet when you need it
+
+One switch quiets every device. Privacy mode keeps texts and codes off a screen you share, and you can pause Orbit
+for a few hours.
+
+### Pick only what you want
+
+Setup asks what you want Orbit for and turns on only that. Every feature has its own switch, and every paired
+device has its own Allow / Ask / Deny permissions.
 
 Everything Orbit does: [docs/FEATURES.md](docs/FEATURES.md). How it compares with NectarLink, TwinDesk, KDE
 Connect, Phone Link, Coucou, CodeIsland and Claude Code Remote Control, including where Orbit is behind:
 [docs/COMPARISON.md](docs/COMPARISON.md).
 
-### Limits, up front
+## How it works
 
-- **Your home network** between your devices; nothing else to install or sign up for. To use Orbit with a device
-  that isn't home, add Tailscale (optional).
-- **Agent calls ring Android phones.** The iPhone app is experimental, works only while it is open, and has no
-  agent calls.
-- **The island** is on Windows and macOS. On Linux, agent questions show as desktop notifications.
-- **Desktop downloads aren't code-signed.** Windows shows SmartScreen and macOS asks once before opening (the
-  Microsoft Store build is signed by the Store). Check every download against `SHA256SUMS`, or build it yourself.
-- **The Mac app** is untested on a real Mac and has fewer features ([below](#macos-limitations)).
-- **Phone calls stay on the phone.** The PC shows the call and can answer, decline or hang up, but you talk on the
-  phone (PC call audio was removed in 4.7.2).
-- **Agents on other machines need the `orbit` program there.** A server or VM reaches you through a PC that runs
-  Orbit, over the same Tailscale account ([below](#agents-on-another-machine)); there is no relay outside your tailnet.
+```mermaid
+flowchart LR
+    subgraph home["Your home network or your own Tailscale"]
+        PC["PC<br>Orbit agent + dashboard"]
+        Laptop["Laptop<br>Orbit agent"]
+        Phone["Phone<br>Orbit app"]
+    end
+    Agent["AI agent<br>Claude Code, Codex, Cursor"] -- "MCP and hooks, on the PC" --> PC
+    PC <-- "paired, encrypted" --> Phone
+    PC <-- "paired, encrypted" --> Laptop
+    Laptop <-- "paired, encrypted" --> Phone
+```
 
-| Part | What it is |
-|---|---|
-| Desktop agent | Windows 10/11, Ubuntu 22.04/24.04 and macOS 14+. A tray or menu bar app with a dashboard window. It serves its API on TCP port 17800, only to your own devices |
-| Android app | Android 8+. The app, home-screen widgets, Quick Settings tiles and a share target |
-| iPhone app | Experimental. Device list, controls, sending and receiving text and links, and agent questions while the app is open |
+Each PC runs a small agent that serves its API only to your own devices. Each device is paired separately, with
+a one-time code, and gets its own token and its own permissions. There is nothing in the middle.
 
-## How Orbit knows where you are
+### How Orbit knows where you are
 
 A coding agent can run for an hour and then stop on one question. A desktop island only helps while you're looking
 at the screen. A push service buzzes your phone whether you're at the desk or not, and screen lock or idle time are
@@ -70,7 +117,21 @@ agent's call rings through Silent and Do Not Disturb, at most 2 in 10 minutes an
 gaming mode and muting one agent keep everything in the Agent inbox, and you decide whether a call may ring
 through them ([docs/NOTES.md](docs/NOTES.md#6-agent-messages-alerts-questions-reports-call-me)).
 
-## What you need
+## Platforms
+
+| | What you get | Status |
+|---|---|---|
+| **Windows 10/11** | The desktop agent: tray app, dashboard window, the island, voice, meetings | Full |
+| **Android 8+** | The app, home-screen widgets, Quick Settings tiles, a share target, agent calls | Full |
+| **Ubuntu 22.04/24.04** | The desktop agent; agent questions show as desktop notifications (no island) | Full, fewer extras |
+| **macOS 14+** | The desktop agent with the island | Limited, untested on a real Mac ([details](#macos-limitations)) |
+| **iPhone (iOS 17+)** | Device list, controls, text and links, agent questions while the app is open | Experimental ([details](#iphone-experimental)) |
+
+## Install
+
+Three steps: install Orbit on a PC, install the app on your phone, pair them.
+
+### What you need
 
 - **Your home network.** Phones and PCs reach each other over your Wi-Fi or LAN (TLS 1.3, keys pinned at pairing),
   only on networks you said are home. Setup asks once per network ("Is ‘Home’ your home network?"); *Settings →
@@ -78,8 +139,6 @@ through them ([docs/NOTES.md](docs/NOTES.md#6-agent-messages-alerts-questions-re
 - **Away from home (optional): Tailscale.** [Tailscale](https://tailscale.com/download) on every device, signed in
   to the same account, lets Orbit reach a device that isn't home, and turns on the left-behind alerts and agent
   machines. Orbit accepts only devices owned by your own Tailscale account; shared-in and tagged devices are refused.
-
-## Install
 
 Downloads are on the GitHub **Releases** page. Each release has a `SHA256SUMS` file (`SHA256SUMS-linux` for the
 Linux packages).
@@ -152,88 +211,6 @@ To get notifications, rings and files in the background:
 
 On Android 13+, *Allow restricted settings* (*App info → ⋮*) may be needed before notification access or SMS can be
 granted to an app that isn't from Play.
-
-## macOS limitations
-
-The Mac app is the same agent as on Windows, but it is limited, and nobody has tested it on a real Mac yet
-([docs/MAC.md](docs/MAC.md), [docs/MAC-FEATURES.md](docs/MAC-FEATURES.md)):
-
-- **No reliable walk-away lock.** Phones rarely stay connected to a Mac over Bluetooth, so leave it off.
-- The **Bluetooth link** to the phone is built but not yet tried on a real Mac.
-- The release build isn't notarized. The first time, right-click Orbit → **Open** (or *System Settings → Privacy &
-  Security → Open Anyway*).
-- No hibernate and no power saver. Orbit can't read or switch Focus / Do Not Disturb, and it shows no battery for
-  Bluetooth accessories.
-- Media control works with Music and Spotify only. The Wi-Fi name is blank on macOS 14.4+.
-- Phone-as-microphone, remote mic and the audio links between the phone and the Mac are built but not yet tried on a
-  real Mac; the microphone ones need BlackHole, a free virtual cable you install yourself.
-- Voice commands, Ask Claude, meeting answers and meeting recording are built for the Mac but not yet tried on one.
-  A call is noticed by itself only on macOS 14.2+, and a Mac saves no screenshots of the meeting window.
-  The island's clock (*Show the time*) is built for the Mac but not yet tried on one.
-- Screen view and control of the Mac use an API Apple has retired, so a future macOS may break them.
-
-## iPhone (Experimental)
-
-The iPhone app (iOS 17+) works **while it is open**: iOS suspends it in the background. Notifications while it is
-closed come through iPhone push, a preview that is off by default and needs a relay and a build signed for push
-(PROTOCOL 44). It works on your home Wi-Fi with nothing else installed; Tailscale is optional, to reach your PCs away
-from home. iOS permissions are asked only when a feature needs them. Your data stays on your own devices.
-
-| Android feature | iPhone today | Could be built on iPhone | Not possible on iPhone, and why |
-|---|---|---|---|
-| Devices with battery, online state and delay | Yes | | |
-| PC actions: lock, sleep, shut down, keep awake, mute, wake, custom actions | Yes | | |
-| Media player and volume of a PC | Yes | | |
-| Scenes | Yes, with a confirmation for shut down and restart | | |
-| Send text or a link to one PC or all | Yes, from the app (Paste button) and from any app's Share → Orbit (to one PC) | | |
-| Text, links and alerts from a PC | Yes, while open; while closed as notifications through iPhone push (a preview: needs a relay and a build signed for push) | | |
-| Find my phone (a PC rings the phone) | Yes, while open; follows the ring / silent switch. While closed, a time-sensitive notification with the ringtone, through push (preview) | | Ringing through silent mode, or for longer than one notification sound, needs Apple's Critical Alerts entitlement |
-| AI agent questions and messages | Yes, while open: answer or dismiss. While closed, notifications with answer buttons through push (preview) | | |
-| Agent calls | A time-sensitive notification through push (preview), with answer buttons | A ringing call screen with PushKit and CallKit, not built: App Review risk | |
-| The phone's battery on the PCs | Yes, while open | | |
-| Files to and from PCs | Yes: pick in Files or Share → Orbit, in parts that go on after a drop; received while open, saved in Files › Orbit | In the background (a background upload session); not built | iOS stops a transfer about half a minute after the app or the share sheet closes |
-| Home-screen widgets, quick actions | Yes: devices and battery, Lock / Mute / scene buttons, Shortcuts and Siri, quick actions on the app icon | | Widgets refresh when iOS lets them (about every 15 minutes or more) |
-| Orbit Notes | Yes: capture to Inbox, browse, search, read, edit, rename, delete, tick to-dos | A copy to read offline; not built | |
-| Connect over the home network without Tailscale | Yes, with the PC's key pinned (Local Network permission); addresses come from the pairing code or the PC, and the iPhone tries them only on the same subnet | | Telling Wi-Fi networks apart needs location access and a special entitlement, and finding a PC whose address changed needs Apple's multicast entitlement: scan the code again then |
-| QR scanner inside the app | Yes (Camera permission, asked when the scanner opens); the Camera app and a typed code work too | | |
-| Home with six looks and Customise | Yes: reorder, switch off and restyle each section, six accents; gentle motion (none with Reduce Motion) | | |
-| Use the phone as a PC microphone | Yes, while that screen is open (Microphone permission); the PC needs VB-CABLE | | Keeping it on after you leave Orbit: not done on purpose (see PROTOCOL 29) |
-| View and control a PC screen | Yes: H.264 (Windows) or the basic picture (Mac), touch or trackpad as the mouse, keyboard with shortcuts, Paste | | |
-| Clipboard sync in the background | | | iOS lets only the app on screen read the clipboard, and apps don't run in the background |
-| The phone's notifications on the PC | | | iOS gives apps no access to other apps' notifications |
-| SMS, calls and call log from the PC | | | iOS has no API to read or send SMS, place calls or read the call log |
-| The phone's screen on the PC, and control | | | No input control on iOS; view-only screen broadcast needs the user to start it every time |
-| Bluetooth accessories' battery | | | iOS has no API for other devices' battery |
-| Left-behind alerts and location | | Possible but not built: needs Always location and Bluetooth in the background, an App Review risk | |
-
-It isn't in the App Store. `Orbit-iOS.ipa` on the release is unsigned. Install it with a sideloading tool that signs
-it with your Apple ID (AltStore, Sideloadly), install it from TestFlight when you are invited, or build and run it
-from Xcode ([docs/BUILDING.md](docs/BUILDING.md)). To pair, tap **+** → **Scan the QR code** and scan the PC's
-code, or scan it with the iPhone **Camera** app and tap **Open in Orbit**, then **Pair**, with the iPhone on the same
-Wi-Fi as the PC: no Tailscale needed. For a PC that isn't on this Wi-Fi, tap **+** → enter the PC's Tailscale address
-or name (from the Tailscale app) and the pairing code. On Android, **Type a code instead** pairs with the
-16-character code the PC shows, on the same Wi-Fi.
-
-## Using your phone as a PC microphone
-
-*Use as PC microphone* sends the phone's microphone to a Windows PC, where it plays into a virtual audio cable that
-PC apps can pick as a microphone ("CABLE Output"). The remote mic works the same way when you control another PC.
-Both need **VB-CABLE**, a separate driver from VB-Audio that you download and install yourself:
-<https://vb-audio.com/Cable/>. Orbit never bundles or installs it. Without it, these features are unavailable.
-
-## Clipboard on Android
-
-Android 10 and later don't let background apps read the clipboard. Orbit therefore sends what you copy while Orbit
-is open, or when you tap the **Send clipboard** Quick Settings tile, notification button or app shortcut. With
-clipboard sync on, what you copy on a PC reaches the phone automatically.
-
-Older Orbit versions (before 3.0) had an optional "automatic in background" mode. You turned it on by granting
-`READ_LOGS` over adb, and it used an overlay window to read the clipboard. That mode and both permissions were
-removed. If you granted it back then, you can take the grant back:
-
-```sh
-adb shell pm revoke dev.orbit android.permission.READ_LOGS
-```
 
 ## AI agents (MCP)
 
@@ -314,20 +291,132 @@ agents: Always Orbit* keeps the questions in Orbit.
 Details: [docs/NOTES.md](docs/NOTES.md), [docs/PRESENCE.md](docs/PRESENCE.md). What changed in each release:
 [CHANGELOG.md](CHANGELOG.md).
 
-## Security and transparency
+## Security
 
-- Orbit listens only on loopback, the PC's Tailscale addresses, and the home networks you confirmed (never a
-  wildcard or a public address). Each
-  device is paired separately and gets its own token. Each device also has its own Allow / Ask / Deny switches for
-  power, screen, clipboard, files, calls and more.
-- Screen view and control are off until you turn them on (*Settings → Screen sharing*). Every session is confirmed on the PC,
-  and a banner shows while the screen is shared.
-- Orbit never updates itself. You install each new version yourself from the Releases page (check it against
-  `SHA256SUMS`), the Microsoft Store or Google Play.
-- [PRIVACY.md](PRIVACY.md) says what Orbit keeps, where, and every case where something leaves your devices.
-- [docs/TRANSPARENCY.md](docs/TRANSPARENCY.md) lists everything Orbit changes on your PC, why, and how to undo it.
-  <!-- TODO(maintainer): link the published security audit here once it is in the repository. -->
-- Found a vulnerability? Report it privately as described in [SECURITY.md](SECURITY.md). Don't open a public issue.
+Orbit can lock, shut down and, if you allow it, remotely control your devices, so it is built to be checked.
+
+- **No way in from outside.** Orbit listens only on loopback, the PC's Tailscale addresses and the home networks
+  you confirmed, never on a wildcard or a public address. Over Tailscale it accepts only devices owned by your own
+  account. On your home network it uses TLS 1.3 with keys pinned at pairing.
+- **Every device is paired separately** with a one-time code, gets its own token, and has its own Allow / Ask /
+  Deny switches for power, screen, clipboard, files, calls and more.
+- **Screen view and control are off until you turn them on** (*Settings → Screen sharing*). Every session is
+  confirmed on the PC, and a banner shows while the screen is shared. Admin mode needs its own password.
+- **AI agents get a narrow set of tools**: messages, questions, approvals, notes and the files you share. They
+  can't control the PC, its screen or clipboard, or your phone, and Orbit never allows an agent's request by
+  itself. Text other people wrote reaches an agent marked as data, and one-time codes are hidden from it.
+- **Reviewed.** Version 5.1.0 went through a full security review, area by area, with end-to-end tests. It found
+  nothing for a device that isn't paired, a web page or a stranger on the Wi-Fi; what it found for a paired device
+  in the wrong hands was fixed in 5.1.1 ([CHANGELOG.md](CHANGELOG.md)).
+- **No self-update.** You install each new version yourself and can check it against `SHA256SUMS`.
+
+More: [SECURITY.md](SECURITY.md) (the security model, known limits, how to report a vulnerability) ·
+[docs/TRANSPARENCY.md](docs/TRANSPARENCY.md) (everything Orbit changes on your PC, why, and how to undo it) ·
+[PRIVACY.md](PRIVACY.md) (what Orbit keeps, where, and every case where something leaves your devices).
+
+Found a vulnerability? Report it privately as described in [SECURITY.md](SECURITY.md). Don't open a public issue.
+
+## Limits, up front
+
+- **Your home network** between your devices; nothing else to install or sign up for. To use Orbit with a device
+  that isn't home, add Tailscale (optional).
+- **Agent calls ring Android phones.** The iPhone app is experimental, works only while it is open, and has no
+  agent calls.
+- **The island** is on Windows and macOS. On Linux, agent questions show as desktop notifications.
+- **Desktop downloads aren't code-signed.** Windows shows SmartScreen and macOS asks once before opening (the
+  Microsoft Store build is signed by the Store). Check every download against `SHA256SUMS`, or build it yourself.
+- **The Mac app** is untested on a real Mac and has fewer features ([below](#macos-limitations)).
+- **Phone calls stay on the phone.** The PC shows the call and can answer, decline or hang up, but you talk on the
+  phone (PC call audio was removed in 4.7.2).
+- **Agents on other machines need the `orbit` program there.** A server or VM reaches you through a PC that runs
+  Orbit, over the same Tailscale account ([below](#agents-on-another-machine)); there is no relay outside your tailnet.
+
+<details>
+<summary><b>More: phone as a PC microphone, clipboard on Android</b></summary>
+
+### Using your phone as a PC microphone
+
+*Use as PC microphone* sends the phone's microphone to a Windows PC, where it plays into a virtual audio cable that
+PC apps can pick as a microphone ("CABLE Output"). The remote mic works the same way when you control another PC.
+Both need **VB-CABLE**, a separate driver from VB-Audio that you download and install yourself:
+<https://vb-audio.com/Cable/>. Orbit never bundles or installs it. Without it, these features are unavailable.
+
+### Clipboard on Android
+
+Android 10 and later don't let background apps read the clipboard. Orbit therefore sends what you copy while Orbit
+is open, or when you tap the **Send clipboard** Quick Settings tile, notification button or app shortcut. With
+clipboard sync on, what you copy on a PC reaches the phone automatically.
+
+Older Orbit versions (before 3.0) had an optional "automatic in background" mode. You turned it on by granting
+`READ_LOGS` over adb, and it used an overlay window to read the clipboard. That mode and both permissions were
+removed. If you granted it back then, you can take the grant back:
+
+```sh
+adb shell pm revoke dev.orbit android.permission.READ_LOGS
+```
+
+</details>
+
+## macOS limitations
+
+The Mac app is the same agent as on Windows, but it is limited, and nobody has tested it on a real Mac yet
+([docs/MAC.md](docs/MAC.md), [docs/MAC-FEATURES.md](docs/MAC-FEATURES.md)):
+
+- **No reliable walk-away lock.** Phones rarely stay connected to a Mac over Bluetooth, so leave it off.
+- The **Bluetooth link** to the phone is built but not yet tried on a real Mac.
+- The release build isn't notarized. The first time, right-click Orbit → **Open** (or *System Settings → Privacy &
+  Security → Open Anyway*).
+- No hibernate and no power saver. Orbit can't read or switch Focus / Do Not Disturb, and it shows no battery for
+  Bluetooth accessories.
+- Media control works with Music and Spotify only. The Wi-Fi name is blank on macOS 14.4+.
+- Phone-as-microphone, remote mic and the audio links between the phone and the Mac are built but not yet tried on a
+  real Mac; the microphone ones need BlackHole, a free virtual cable you install yourself.
+- Voice commands, Ask Claude, meeting answers and meeting recording are built for the Mac but not yet tried on one.
+  A call is noticed by itself only on macOS 14.2+, and a Mac saves no screenshots of the meeting window.
+  The island's clock (*Show the time*) is built for the Mac but not yet tried on one.
+- Screen view and control of the Mac use an API Apple has retired, so a future macOS may break them.
+
+## iPhone (Experimental)
+
+The iPhone app (iOS 17+) works **while it is open**: iOS suspends it in the background. Notifications while it is
+closed come through iPhone push, a preview that is off by default and needs a relay and a build signed for push
+(PROTOCOL 44). It works on your home Wi-Fi with nothing else installed; Tailscale is optional, to reach your PCs away
+from home. iOS permissions are asked only when a feature needs them. Your data stays on your own devices.
+
+| Android feature | iPhone today | Could be built on iPhone | Not possible on iPhone, and why |
+|---|---|---|---|
+| Devices with battery, online state and delay | Yes | | |
+| PC actions: lock, sleep, shut down, keep awake, mute, wake, custom actions | Yes | | |
+| Media player and volume of a PC | Yes | | |
+| Scenes | Yes, with a confirmation for shut down and restart | | |
+| Send text or a link to one PC or all | Yes, from the app (Paste button) and from any app's Share → Orbit (to one PC) | | |
+| Text, links and alerts from a PC | Yes, while open; while closed as notifications through iPhone push (a preview: needs a relay and a build signed for push) | | |
+| Find my phone (a PC rings the phone) | Yes, while open; follows the ring / silent switch. While closed, a time-sensitive notification with the ringtone, through push (preview) | | Ringing through silent mode, or for longer than one notification sound, needs Apple's Critical Alerts entitlement |
+| AI agent questions and messages | Yes, while open: answer or dismiss. While closed, notifications with answer buttons through push (preview) | | |
+| Agent calls | A time-sensitive notification through push (preview), with answer buttons | A ringing call screen with PushKit and CallKit, not built: App Review risk | |
+| The phone's battery on the PCs | Yes, while open | | |
+| Files to and from PCs | Yes: pick in Files or Share → Orbit, in parts that go on after a drop; received while open, saved in Files › Orbit | In the background (a background upload session); not built | iOS stops a transfer about half a minute after the app or the share sheet closes |
+| Home-screen widgets, quick actions | Yes: devices and battery, Lock / Mute / scene buttons, Shortcuts and Siri, quick actions on the app icon | | Widgets refresh when iOS lets them (about every 15 minutes or more) |
+| Orbit Notes | Yes: capture to Inbox, browse, search, read, edit, rename, delete, tick to-dos | A copy to read offline; not built | |
+| Connect over the home network without Tailscale | Yes, with the PC's key pinned (Local Network permission); addresses come from the pairing code or the PC, and the iPhone tries them only on the same subnet | | Telling Wi-Fi networks apart needs location access and a special entitlement, and finding a PC whose address changed needs Apple's multicast entitlement: scan the code again then |
+| QR scanner inside the app | Yes (Camera permission, asked when the scanner opens); the Camera app and a typed code work too | | |
+| Home with six looks and Customise | Yes: reorder, switch off and restyle each section, six accents; gentle motion (none with Reduce Motion) | | |
+| Use the phone as a PC microphone | Yes, while that screen is open (Microphone permission); the PC needs VB-CABLE | | Keeping it on after you leave Orbit: not done on purpose (see PROTOCOL 29) |
+| View and control a PC screen | Yes: H.264 (Windows) or the basic picture (Mac), touch or trackpad as the mouse, keyboard with shortcuts, Paste | | |
+| Clipboard sync in the background | | | iOS lets only the app on screen read the clipboard, and apps don't run in the background |
+| The phone's notifications on the PC | | | iOS gives apps no access to other apps' notifications |
+| SMS, calls and call log from the PC | | | iOS has no API to read or send SMS, place calls or read the call log |
+| The phone's screen on the PC, and control | | | No input control on iOS; view-only screen broadcast needs the user to start it every time |
+| Bluetooth accessories' battery | | | iOS has no API for other devices' battery |
+| Left-behind alerts and location | | Possible but not built: needs Always location and Bluetooth in the background, an App Review risk | |
+
+It isn't in the App Store. `Orbit-iOS.ipa` on the release is unsigned. Install it with a sideloading tool that signs
+it with your Apple ID (AltStore, Sideloadly), install it from TestFlight when you are invited, or build and run it
+from Xcode ([docs/BUILDING.md](docs/BUILDING.md)). To pair, tap **+** → **Scan the QR code** and scan the PC's
+code, or scan it with the iPhone **Camera** app and tap **Open in Orbit**, then **Pair**, with the iPhone on the same
+Wi-Fi as the PC: no Tailscale needed. For a PC that isn't on this Wi-Fi, tap **+** → enter the PC's Tailscale address
+or name (from the Tailscale app) and the pairing code. On Android, **Type a code instead** pairs with the
+16-character code the PC shows, on the same Wi-Fi.
 
 ## Build from source and contribute
 
@@ -364,3 +453,4 @@ to sell or advertise a product or service.
 You're welcome to fork Orbit. If you distribute a modified version, use a different name and logo, and sign it with
 your own keys. Android won't install an APK signed with another key over the app, so a fork can't replace the
 official Android app, and the official app can't replace a fork. Details: [TRADEMARK.md](TRADEMARK.md).
+
