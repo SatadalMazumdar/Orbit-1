@@ -161,8 +161,14 @@ func ScreenAdminMarkPassword() error {
 func ScreenAdminAskPassword(check func(string) string) (string, error) {
 	procAllocConsole.Call() // Orbit is a GUI program: a console of its own (fails harmlessly when it has one)
 	if hwnd, _, _ := procGetConsoleWindow.Call(); hwnd != 0 {
-		const swShowNormal = 1
-		procShowWindow.Call(hwnd, swShowNormal) // started hidden by the UAC launch
+		// Started hidden by the UAC launch, and Windows answers a process's first ShowWindow with the way it was
+		// launched (hidden), whatever was asked: so ask twice, then check.
+		const swShowNormal, swRestore = 1, 9
+		procShowWindow.Call(hwnd, swShowNormal)
+		procShowWindow.Call(hwnd, swRestore)
+		if v, _, _ := procIsWindowVisible.Call(hwnd); v == 0 {
+			return "", errors.New("the password window could not be shown")
+		}
 		procSetForegroundWindow.Call(hwnd)
 	}
 	procSetConsoleTitleW.Call(uintptr(unsafe.Pointer(wstr("Orbit: admin password"))))

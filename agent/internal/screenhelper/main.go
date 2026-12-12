@@ -75,7 +75,14 @@ func askPassword(user string) error {
 	if user == "" {
 		return errors.New("--user is required")
 	}
+	// Reading the console can't be interrupted, so a prompt nobody answers ends the process: the task is set up
+	// already, and the normal Orbit sees that no (new) password was set.
+	limit := time.AfterFunc(platform.ScreenAdminPromptLimit, func() {
+		log.Printf("screen-admin install: no admin password typed in %s", platform.ScreenAdminPromptLimit)
+		os.Exit(0)
+	})
 	pw, err := platform.ScreenAdminAskPassword(CheckPassword)
+	limit.Stop()
 	if err != nil {
 		return err
 	}

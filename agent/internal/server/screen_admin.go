@@ -620,6 +620,14 @@ func adminInstallError(err error) string {
 // screenAdminDelete: DELETE /api/screen/admin → the view: turns admin mode off and removes the helper (Windows asks
 // for permission once more).
 func (s *Server) screenAdminDelete(w http.ResponseWriter, r *http.Request) {
+	st := s.admin()
+	st.mu.Lock()
+	busy := st.installing
+	st.mu.Unlock()
+	if busy { // removing it under the password prompt would leave that prompt writing into nothing
+		writeJSON(w, http.StatusOK, s.adminView("Finish or close the admin password window on this PC first"))
+		return
+	}
 	if err := s.setScreenAdmin(false); err != nil {
 		writeJSON(w, http.StatusOK, s.adminView(err.Error()))
 		return
