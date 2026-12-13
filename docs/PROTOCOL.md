@@ -500,6 +500,34 @@ What a PC does with it (`model.Report.Off`, `registry/merge.go`, `server/msg.go`
   and, when known, a map link.
 - **Not listed**: the user's own Orbit phones (section 3), wired USB devices.
 
+### Find my devices (Android)
+
+- **What it shows**: one row per device with a valid `location` (not `0,0`, lat/lon in range; this phone itself left
+  out): the haversine distance from this phone's own fix ("45 m", "1.2 km", "320 km"; "nearby (within ±X m)" when the
+  device's `accuracyM` plus this phone's is at least the distance, and then no direction), the initial bearing in words
+  ("NE · 42°") and an arrow toward it that turns with the phone (`TYPE_ROTATION_VECTOR`, else accelerometer +
+  magnetometer; corrected to true north with Android's `GeomagneticField`, low-pass filtered; sensors registered only
+  while the screen is shown; no compass → no arrow, the bearing is from north), the fix's age, source in words (GPS,
+  network, Windows location, Mac location, where it was dropped, from a nearby phone) and accuracy ("±30 m"), dimmed
+  when more than 24 h old. Tapping a row shows that device full screen: a big arrow and the distance, updating as the
+  user walks. **Navigate**: `google.navigation:q=<lat>,<lon>` for `com.google.android.apps.maps`, else
+  `geo:<lat>,<lon>?q=<lat>,<lon>(<name>)` for any maps app, else
+  `https://www.google.com/maps/dir/?api=1&destination=<lat>,<lon>` in the browser. Orbit's own PCs and phones without
+  a position are listed under "No location" with the reason when it can be told (desktop and Linux PCs report none).
+  Reached from a device's page ("Find my devices", opened on that device when it has a position) and from search.
+- **Data**: nothing new on the wire. Opening the screen (and pull to refresh) runs the phone's normal refresh
+  (`GET /api/devices` on every paired PC over whatever transport reaches it: home Wi-Fi, Tailscale, Bluetooth). Rows
+  come from the phone's merged list; each device's position is the newest `location.time` any paired PC's own list has
+  for it, so one PC that may not send positions doesn't hide another's. The last list is kept in memory and in
+  `find-devices.json` in the app's no-backup folder: with no PC reachable the screen shows it, filled in from that copy,
+  with "PC not reachable: showing positions from <time>". This phone's own position comes from Android's location
+  service while the screen is shown (one fix at once, then updates every few seconds) and never leaves the phone; without
+  the location permission the screen offers to ask for it (its prominent disclosure first).
+- **Permission**: a PC sends positions only to phones it allows `location` (section 19.5). That is the default for a
+  paired phone (trust "full"); trust "control" denies it and "ask" never prompts for it, so then no position arrives.
+  When no PC sends a single position (other than this phone's own accessories'), the screen says to set Location to
+  Allow for this phone in the PC dashboard's Settings → Permissions. Nothing changed on the PC side.
+
 ## 13. Wear additions — removed
 
 The watch app's messages (`/orbit/ring`, `/orbit/find-phone`, `/orbit/quick`, watch left-behind) were dropped with

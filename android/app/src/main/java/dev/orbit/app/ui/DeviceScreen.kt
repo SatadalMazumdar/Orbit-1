@@ -93,6 +93,8 @@ class DeviceCallbacks(
     val unavailable: (String) -> Unit = {},
     /** Orbit Notes of a paired PC (docs/NOTES.md); null = not offered. */
     val notes: ((Device) -> Unit)? = null,
+    /** Find my devices (PROTOCOL 12), opened on this device when it has a position; null = not offered. */
+    val find: ((Device) -> Unit)? = null,
     /** Home of a paired PC (PROTOCOL 54); null = turned off in Features. */
     val home: ((Device) -> Unit)? = null,
     /** The PC has Home on (its live config); only then is [home] offered. */
@@ -439,16 +441,23 @@ private fun FindSection(d: Device, state: OrbitState, settings: SettingsData?, c
     val own = d.parentId != null && d.parentId == state.selfId && !dev.orbit.shared.Tags.isFindHub(d)
     // Companion apps live on this phone: only for its own accessories (a PC's headset is set up on the PC).
     val companion = own && (d.kind == Kinds.EARBUDS || d.kind == Kinds.HEADPHONES || d.kind == Kinds.WATCH)
-    if (label == null && !(own && settings != null) && !companion) return
+    // Find my devices: from a device with a position (opened on it), and from a paired PC's page.
+    val find = cb.find?.takeIf { d.id != state.selfId && (loc != null || (d.agent && settings?.isPaired(d.id) == true)) }
+    if (label == null && !(own && settings != null) && !companion && find == null) return
     Column(Modifier.fillMaxWidth().clip(TileShape).background(c.surface)) {
         if (label != null) SettingRow(
             if (loc != null) "$label · Map" else label, onClick = loc?.let { l -> { MapLink.open(context, l) } }, icon = R.drawable.ic_map_pin,
         ) { if (loc != null) Glyph(R.drawable.ic_chevron_right, c.faint, 16.dp) }
+        if (find != null) {
+            if (label != null) Divider()
+            SettingRow("Find my devices", if (loc != null) "How far away it is and which way" else "How far away your devices are and which way",
+                { find(d) }, icon = R.drawable.ic_locate) { Glyph(R.drawable.ic_chevron_right, c.faint, 16.dp) }
+        }
         if (own && settings != null) {
             val accId = d.id.removePrefix("acc:")
             val on = settings.leftBehindOn(accId, d.kind)
             val memo = settings.memos[accId]
-            if (label != null) Divider()
+            if (label != null || find != null) Divider()
             SettingRow("Left-behind alert", "Notify when you walk away without it", { cb.leftBehind(accId, !on) }, icon = R.drawable.ic_radar) {
                 OrbitSwitch(on) { cb.leftBehind(accId, it) }
             }

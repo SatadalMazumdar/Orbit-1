@@ -66,7 +66,7 @@ class SettingsRowsTest {
     @Test fun routesLandOnTheirSetting() {
         assertEquals(page(Features.CALENDAR), SettingsCats.catOf(SettingsCats.CALENDAR))
         // Every palette entry that opens Settings at a category still resolves to one, a feature's own titled as its page.
-        val handledElsewhere = setOf("quick", "permissions", "pair", "add")
+        val handledElsewhere = setOf("quick", "permissions", "pair", "add", "find")
         SettingsEntries.filter { it.id !in handledElsewhere }.forEach { e ->
             val to = SettingsCats.catOf(e.id)
             assertNotNull(e.id, to)

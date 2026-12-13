@@ -80,6 +80,7 @@ val SettingsEntries: List<SettingEntry> = listOf(
     SettingEntry("labs", "Use this phone from your PC", listOf("wireless debugging", "adb", "mirror")),
     SettingEntry("appearance", "Appearance", listOf("theme", "dark", "light", "motion", "animations", "home style")),
     SettingEntry("about", "About Orbit", listOf("version", "update", "check for updates", "what's new", "tour", "quick start", "release notes")),
+    SettingEntry("find", "Find my devices", listOf("find", "where", "locate", "lost", "distance", "direction", "navigate", "map")),
     SettingEntry("pair", "Pair a PC", listOf("scan qr", "pairing code", "add pc")),
     SettingEntry("add", "Add device", listOf("bluetooth", "other device", "nas")),
 )

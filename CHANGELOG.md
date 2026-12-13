@@ -41,6 +41,11 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
   be left alone moves its time when you use the PC.
 - **Screens off when you walk away.** While Coding mode is on, Orbit can turn your monitors off once the camera
   at your desk has seen nobody for 5 minutes, and back on when you come back. Off until you turn it on.
+- **Find my devices** on Android. A device's page (or search) opens a list of where your PCs, other phones and
+  accessories were last seen: how far away each is and which way, with an arrow that turns with your phone, how old and
+  how accurate the position is, and **Navigate** to open directions in Google Maps or another maps app. Tap one for a
+  big arrow that updates as you walk. With no PC in reach it shows the last positions it got. Positions come from your
+  PCs, as before: only to phones a PC allows Location (the default for a paired phone).
 
 ### Privacy
 
