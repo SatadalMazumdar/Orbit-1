@@ -166,6 +166,12 @@ func init() {
 		s.mux.Handle("PUT /api/home/scenes", s.localOnly(s.homePutScenes))
 		s.mux.Handle("POST /api/home/drive/signin", s.localOnly(s.homeDriveSignIn))
 		s.mux.Handle("POST /api/home/drive/signout", s.localOnly(s.homeDriveSignOut))
+		s.mux.Handle("GET /api/home/hue/discover", s.localOnly(s.homeHueDiscover))
+		s.mux.Handle("POST /api/home/hue", s.localOnly(s.homeHueLink))
+		s.mux.Handle("POST /api/home/hue/{id}/sync", s.localOnly(s.homeHueSync))
+		s.mux.Handle("DELETE /api/home/hue/{id}", s.localOnly(s.homeHueForget))
+		s.mux.Handle("PUT /api/home/ha", s.localOnly(s.homeHASet))
+		s.mux.Handle("POST /api/home/ha/sync", s.localOnly(s.homeHASync))
 		// use: also paired devices with the home permission
 		s.mux.Handle("GET /api/home/state", s.dev(auth.PermHome, s.homeState))
 		s.mux.Handle("POST /api/home/devices/{id}/control", s.dev(auth.PermHome, s.homeControl))
@@ -259,6 +265,19 @@ type homeView struct {
 	Regions  []string           `json:"regions,omitempty"`
 	Versions []string           `json:"versions,omitempty"`
 	Sensors  *homeSensorPolling `json:"sensors,omitempty"`
+	Hue      []homeHueView      `json:"hue,omitempty"`           // linked bridges (this PC's page only)
+	HA       *homeHAView        `json:"homeAssistant,omitempty"` // this PC's page only
+}
+
+type homeHueView struct {
+	home.HueBridge
+	Linked bool `json:"linked"` // its username is saved
+}
+
+type homeHAView struct {
+	URL      string `json:"url"`
+	HasToken bool   `json:"hasToken"`
+	home.HAStatus
 }
 
 type homeTuyaView struct {
@@ -317,6 +336,11 @@ func (s *Server) homeBuild(mgr *home.Manager, local bool) homeView {
 		sort.Strings(v.Regions)
 		v.Versions = tuya.Versions
 		v.Sensors = &homeSensorPolling{EverySec: int(home.SensorEvery / time.Second)}
+		v.Hue = []homeHueView{}
+		for _, b := range cfg.Hue {
+			v.Hue = append(v.Hue, homeHueView{HueBridge: b, Linked: store.HasSecret(home.SecretHue(b.ID))})
+		}
+		v.HA = &homeHAView{URL: cfg.HA.URL, HasToken: store.HasSecret(home.SecretHA()), HAStatus: mgr.HAStatus()}
 	}
 	h := s.homeSt()
 	h.mu.Lock()
@@ -594,8 +618,9 @@ func (s *Server) homeTuyaSync(w http.ResponseWriter, r *http.Request) {
 			next = append(next, n)
 			delete(old, d.ID)
 		}
-		for _, d := range c.Devices { // devices added by hand stay
-			if _, left := old[d.ID]; left && !slices.ContainsFunc(devs, func(x tuya.CloudDevice) bool { return x.ID == d.ID }) && d.IP != "" {
+		for _, d := range c.Devices { // devices added by hand stay, and Hue's and Home Assistant's
+			if _, left := old[d.ID]; left && !slices.ContainsFunc(devs, func(x tuya.CloudDevice) bool { return x.ID == d.ID }) &&
+				(d.IP != "" || d.Source != "") {
 				next = append(next, d)
 			}
 		}
@@ -630,6 +655,9 @@ type homeDeviceIn struct {
 }
 
 func applyDevice(d *home.Device, in homeDeviceIn) error {
+	if d.Source != "" && (in.IP != nil || in.Version != nil || in.Category != nil || in.LocalKey != nil && *in.LocalKey != "") {
+		return badRule("Hue and Home Assistant devices take a name, hidden and armed only")
+	}
 	if in.Name != nil {
 		n, err := home.CleanName(*in.Name)
 		if err != nil {

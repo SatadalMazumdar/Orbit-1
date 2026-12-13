@@ -83,6 +83,12 @@ func CheckCommand(c Command) error {
 	if c.Color != nil && (c.Color.H < 0 || c.Color.H > 360 || c.Color.S < 0 || c.Color.S > 100 || c.Color.V < 0 || c.Color.V > 100) {
 		return errors.New("colour: hue 0–360, saturation and value 0–100")
 	}
+	if c.Position != nil && (*c.Position < 0 || *c.Position > 100) {
+		return errors.New("position is 0–100")
+	}
+	if c.Target != nil && (*c.Target < -50 || *c.Target > 150 || *c.Target != *c.Target) {
+		return errors.New("the target temperature isn't valid")
+	}
 	if len(c.Mode) > 32 || len(c.Values) > 20 {
 		return errors.New("too much to set")
 	}

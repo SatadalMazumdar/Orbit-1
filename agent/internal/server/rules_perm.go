@@ -72,7 +72,7 @@ func (s *Server) rulePerms(r config.Rule, scenes []model.Scene) []string {
 	}
 	add(auth.PermScenes)
 	switch r.Trigger.Type {
-	case config.TrigCameraMotion, config.TrigSensor, config.TrigDeviceState:
+	case config.TrigCameraMotion, config.TrigSensor, config.TrigDeviceState, config.TrigInverter:
 		add(auth.PermHome)
 	}
 	for _, a := range r.Actions {

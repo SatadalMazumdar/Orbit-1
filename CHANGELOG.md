@@ -28,14 +28,23 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
 - **Routines from your phone.** Make, change, turn on and off and delete routines on your phone, not only on the
   PC. A phone can only add what it is allowed to do itself: a routine that shuts the PC down needs the phone to have
   the power permission, one that runs a saved command the commands permission, and so on.
+- **Philips Hue.** Orbit finds your Hue bridge, you press its button, and your Hue lights, rooms and scenes show up
+  next to your other devices: on and off, brightness, white and colour, in scenes and routines.
+- **Home Assistant.** Give Orbit your Home Assistant's address and a long-lived token, and its lights, switches, fans,
+  air conditioners, blinds, locks and scenes work from Orbit and your phone; its motion and door sensors can start
+  routines. That's also the way to use Matter, Zigbee and Z-Wave devices with Orbit.
+- **Inverters.** An inverter or UPS on the Smart Life app (such as Microtek) shows whether it runs on mains or battery,
+  the battery level, the load and the voltages. Routines can react to a power cut, the power coming back or the
+  battery running low: turn off a lamp, or tell your phone.
 - **Screens off when you walk away.** While Coding mode is on, Orbit can turn your monitors off once the camera
   at your desk has seen nobody for 5 minutes, and back on when you come back. Off until you turn it on.
 
 ### Privacy
 
-- Camera passwords, device keys, the Tuya secret and the Google sign-in are kept in your system's secret store,
-  never in plain text and never in Orbit's log. Video stays on your PC unless you turn on Google Drive.
-- Orbit talks to cameras and devices only at the home-network addresses you added.
+- Camera passwords, device keys, the Tuya secret, Hue and Home Assistant sign-ins and the Google sign-in are kept in
+  your system's secret store, never in plain text and never in Orbit's log. Video stays on your PC unless you turn on Google Drive.
+- Orbit talks to cameras and devices only at the home-network addresses you added, and to Home Assistant only at the
+  address you typed. Finding a Hue bridge asks Signify's discovery service only when you tick that box.
 
 ## 5.2.0
 

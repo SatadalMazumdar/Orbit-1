@@ -104,7 +104,8 @@ func homeCommand(h *config.HomeSet) home.Command {
 	if h == nil {
 		return home.Command{}
 	}
-	c := home.Command{On: h.On, Toggle: h.Toggle, Brightness: h.Brightness, Temp: h.Temp, Mode: h.Mode}
+	c := home.Command{On: h.On, Toggle: h.Toggle, Brightness: h.Brightness, Temp: h.Temp, Mode: h.Mode, Position: h.Position,
+		Locked: h.Locked, Target: h.Target}
 	if h.Color != nil {
 		c.Color = &home.HSV{H: h.Color.H, S: h.Color.S, V: h.Color.V}
 	}
@@ -199,6 +200,12 @@ func (s *Server) homeEvent(e home.Event) {
 		typ = config.TrigSensor
 	case "device_state":
 		typ = config.TrigDeviceState
+	case "inverter":
+		typ = config.TrigInverter
+		e.State = "on_" + e.State // on_battery, on_mains
+	case "inverter_level":
+		typ = config.TrigInverter
+		e.State = "battery_below"
 	default:
 		return
 	}
@@ -206,7 +213,7 @@ func (s *Server) homeEvent(e home.Event) {
 	if desc == "" {
 		desc = e.Name + " " + e.State
 	}
-	s.fireEvent(ruleEvent{typ: typ, device: e.ID, kind: e.State, name: e.Name, desc: desc,
+	s.fireEvent(ruleEvent{typ: typ, device: e.ID, kind: e.State, name: e.Name, desc: desc, level: e.Level, prev: e.Prev,
 		key: fmt.Sprintf("home|%s|%s|%d", e.ID, e.State, e.At.UnixNano())})
 }
 
@@ -220,7 +227,7 @@ func (s *Server) homeRuleWatch() {
 		return
 	}
 	var ids []string
-	sensors := false
+	sensors, inverters := false, false
 	all := false
 	for _, r := range s.activeRules() {
 		switch r.Trigger.Type {
@@ -232,6 +239,8 @@ func (s *Server) homeRuleWatch() {
 			}
 		case config.TrigSensor:
 			sensors = true
+		case config.TrigInverter:
+			inverters = true
 		}
 	}
 	if all {
@@ -242,4 +251,5 @@ func (s *Server) homeRuleWatch() {
 	}
 	mgr.SetWatchers(homeWatchID, ids)
 	mgr.WantSensors(homeWatchID, sensors)
+	mgr.WantInverters(homeWatchID, inverters)
 }

@@ -6833,13 +6833,14 @@ Everything lives in `<data folder>/Home/`: `home.json` (settings, devices, camer
 Secret Service) and `clips/<camera id>/<YYYYMMDD-HHMMSS>.mp4` with a `.json` beside each. Secrets never appear in
 `home.json`, in an answer or in the log: the Tuya Access Secret (`tuya.secret`), each device's local key
 (`dev.<id>.key`), each camera's password (`cam.<id>.pass`), the Google client secret (`drive.secret`) and refresh
-token (`drive.token`). Answers say `hasSecret`, `hasKey`, `hasPassword` instead. Stream addresses are saved and sent
+token (`drive.token`), each Hue bridge's username (`hue.<bridge id>.user`) and the Home Assistant token
+(`ha.token`). Answers say `hasSecret`, `hasKey`, `hasPassword` instead. Stream addresses are saved and sent
 without credentials.
 
 | `home.json` key | default | allowed |
 |---|---|---|
 | `tuya.region` / `tuya.accessId` | "" | `in` (openapi.tuyain.com) · `cn` · `us` · `us-e` · `eu` · `eu-w` · `sg`; Access ID ≤ 64 |
-| `devices[]` | [] | ≤ 100: `{id, name, category, product, kind, ip, version, cloud, hidden, armed, dps}` |
+| `devices[]` | [] | ≤ 100 Tuya: `{id, name, category, product, kind, ip, version, cloud, hidden, armed, dps}`; Hue and Home Assistant add `source`, `bridge`, `ref`, `readOnly` (≤ 300 each, 54.8, 54.9) |
 | `cameras[]` | [] | ≤ 8: `{id, name, host, device, user, model, main, sub, ptz, snapshot, armed, record, hidden}` |
 | `scenes[]` | [] | ≤ 50, each 1–30 steps `{device, set}` |
 | `recording.preSec` | 10 | 0–30 |
@@ -6851,6 +6852,8 @@ without credentials.
 | `drive.on` / `drive.clientId` | false / "" | the user's own OAuth client (Desktop app) |
 | `drive.keepDays` | 30 | 0–3650: clips on Drive older than this are deleted from Drive |
 | `screenOff.on` / `camera` / `minutes` | false / "" / 5 | minutes 1–120 |
+| `hue[]` | [] | ≤ 4 linked bridges `{id, name, host, model}` (54.8) |
+| `homeAssistant.url` | "" | 54.9 |
 
 ### 54.2 Smart devices (Tuya)
 
@@ -6940,6 +6943,11 @@ This PC's dashboard only (`localOnly`):
 | `PUT /api/home/scenes` | `{scenes: [{id?, name, steps: [{device, set}]}]}` |
 | `POST /api/home/drive/signin` | `{url, opened}`: the browser opens on the PC; the view's `drive.signedIn` turns true when done |
 | `POST /api/home/drive/signout` | forgets the token → the view |
+| `GET /api/home/hue/discover[?cloud=1]` | `{bridges: [{id?, host, name?, via: mdns · cloud}]}` (54.8) |
+| `POST /api/home/hue` | `{host}` → links the bridge → the view; 409 button not pressed, 502 unreachable |
+| `POST /api/home/hue/{id}/sync` · `DELETE /api/home/hue/{id}` | reads its devices again · forgets it → the view |
+| `PUT /api/home/ha` | `{url, token}` (54.9) → the view; 400 bad address, 502 refused or unreachable; `url` "" forgets it |
+| `POST /api/home/ha/sync` | reads the entities again → the view |
 
 Also for paired devices with the **`home`** permission (`Ask` by default for PCs, as other permissions):
 
@@ -6979,3 +6987,87 @@ Smart triggers (26) gain:
 Phones edit routines with PUT /api/rules (26.1: scenes, plus home for these kinds, each set to allow). Home actions
 fail with "Home is off" while the feature is off. `AlertBody` gains `camera` (a Home camera id on
 `deviceId`, the PC); older phones ignore it.
+
+### 54.8 Philips Hue
+
+A Hue bridge's local REST API, version 1 (`internal/home/hue`). **Finding:** `GET /api/home/hue/discover[?cloud=1]`
+sends one mDNS question (PTR `_hue._tcp.local`, QU bit) to 224.0.0.251:5353 and reads answers for 3 s (A records,
+the TXT `bridgeid`); with `cloud=1` it also asks Signify's discovery service `https://discovery.meethue.com/` (a cloud
+call; the dashboard asks only when the user ticks it). Only private and link-local addresses are kept from either
+answer; the user may type the address instead. **Linking:** `POST /api/home/hue {host}` reads the bridge's public
+`/api/config` (bridge id, name, model), then `POST /api {"devicetype":"orbit#pc"}`: the bridge answers error 101
+until its round button has been pressed in the last 30 s (409 "press the round button…"). The username it returns is
+sealed as `hue.<bridge id>.user`; the bridge goes to `home.json` `hue[]` `{id, name, host, model}` (≤ 4 bridges).
+Every request goes over https to the address the user picked (the bridge signs its own certificate, so it isn't
+checked), through a dialer that refuses anything but private and link-local addresses (never the metadata
+addresses); redirects are never followed.
+
+**Devices.** Lights (`l<id>`), rooms, zones and light groups (`g<id>`; Entertainment areas are left out) and scenes
+(`s<group>/<scene id>`, recycled app scenes left out; a light scene runs on group 0) become devices with `source:
+"hue"`, `bridge`, `ref`, id `hue-<last 6 of the bridge id>-<ref>`, kind `light` (`plug` for on/off plug-in units)
+or `scene`, category `hue_light` · `hue_group` · `hue_scene`, ≤ 300 per bridge. `POST /api/home/hue/{id}/sync`
+reads them again (names changed in Orbit and hiding stay; gone ones leave, with their scene steps); `DELETE
+/api/home/hue/{id}` forgets the bridge, its username and its devices (Orbit stays listed under the Hue app's
+Settings → Apps until removed there). **State:** every 5 s while Home runs, `GET /lights` and `GET /groups` (two
+requests per bridge). `bri` 1–254 ↔ brightness 0–100; `ct` in the light's mired range (153–500 by default) ↔ temp
+0 (warm)–100 (cool); `hue` 0–65535 / `sat` 0–254 ↔ colour; unreachable lights are offline. **Control:** a command's
+on, toggle, brightness, temp and colour become `PUT /lights/<id>/state` or `PUT /groups/<id>/action`; a scene
+device takes `{on: true}` only (`PUT /groups/<group>/action {"scene": id}`). Modes, values, position, lock and
+target are refused (400).
+
+### 54.9 Home Assistant
+
+The user's own Home Assistant (`internal/home/ha`), which brings Matter, Zigbee, Z-Wave and every integration the
+user already has there. **Orbit doesn't commission Matter devices itself: add them to Home Assistant.** `PUT
+/api/home/ha {url, token ("" keeps the saved one)}`: `url` is `http(s)://host[:port]` without user, path, query or
+fragment; plain `http` only for this PC or the home network (a private or loopback address, a name without dots or
+ending in `.local`, `.lan`, `.home.arpa`, `.internal`; otherwise 400 "use https://"). It is checked with `GET /api/`
+(`Authorization: Bearer <token>`; 502 "refused the access token" on 401/403), the token sealed as `ha.token`, the
+address saved as `home.json` `homeAssistant.url`; an empty `url` forgets both and every Home Assistant device.
+Connections go through a dialer that refuses link-local, multicast and unspecified addresses after DNS (the metadata
+services can't be reached through a name either); redirects are never followed (an answer with one is an error);
+https certificates are checked as usual.
+
+**Entities** (`GET /api/states`, on setup, `POST /api/home/ha/sync` and every WebSocket connection) become devices
+`{id: "ha-<entity id>", source: "ha", ref: <entity id>, category: <domain>, product: <device_class>}`, ≤ 300 (the
+switchable ones first); names changed in Orbit, hiding and arming stay. Kinds: `light` → light; `switch`,
+`input_boolean` → switch (`plug` with device class outlet); `fan` → fan; `climate` → ac; `cover` → cover; `lock` →
+lock; `scene`, `script` → scene; `binary_sensor` → sensor (read only); `sensor` → `reading` (read only); any other
+domain → `other`, read only (`readOnly: true`) and hidden until the user shows it. Automations, zones, sun, updates,
+buttons, inputs and similar aren't devices and are left out. **State:** brightness 0–255 → 0–100 (a fan's
+`percentage`), `color_temp_kelvin` in `min/max_color_temp_kelvin` → temp, `hs_color` → colour; climate: `on` unless
+`off`, `mode` the HVAC mode, `target` = `temperature`, `current` = `current_temperature`, `text` the HVAC action;
+cover: `position` (`current_position`, or 0/100); lock: `locked`; binary sensors with device class motion, occupancy,
+presence → `sensor` motion/still, door, window, opening, garage door → open/closed, smoke, moisture, gas, CO,
+safety, problem, tamper → alarm/normal (routine `sensor` triggers, 54.7); `sensor` → `text` "12.5 °C"; `unavailable`
+→ offline. **Live:** WebSocket `/api/websocket` (`auth_required` → `{"type":"auth","access_token"}` → `auth_ok`;
+`{"id":1,"type":"subscribe_events","event_type":"state_changed"}`; a ping every 30 s), reconnected with back-off
+(2 s to 1 min) and at once when the address or token change. GET `/api/home` gives `homeAssistant {url, hasToken,
+connected, error?, since?}`. **Control** (`POST /api/services/<domain>/<service>` with `entity_id`): light
+`turn_on` (`brightness_pct`, `color_temp_kelvin`, `hs_color`) / `turn_off`; switch, input_boolean, fan
+`turn_on`/`turn_off` (fan `set_percentage` from brightness, `set_preset_mode` from mode when listed); climate
+`turn_off`, `set_hvac_mode` (only a listed mode), `turn_on`, `set_temperature` (`target`); cover
+`set_cover_position` (`position` 0–100) or `open_cover`/`close_cover` (`on`); lock `lock`/`unlock` (`locked`);
+scene, script `turn_on` (`{on: true}`). Anything else, and every read-only device, is refused (400).
+
+Commands (54.2) gain `position` 0–100, `locked` and `target` (−50…150); routine `home_device` `set` takes them too.
+
+### 54.10 Inverters and UPSes (Tuya)
+
+Tuya categories `ups`, `nbq`, `inv` and `znrb` are kind `inverter` (a home inverter such as Microtek's on the Smart
+Life app). Their readouts come from the thing model's data points by code, scaled with the model's `scale`; the
+state gains `inverter {mode: mains | battery | bypass, onBattery, battery %, loadW, loadPct, inputV, outputV,
+charging, charge}`, each only when found, and `battery` / `power` mirror it. Mode from an enum or text data point
+(`work_mode`, `ups_status`, `power_status`, `status`, …: words with "bat", "inverter", "backup", "discharg" mean
+battery; "main", "grid", "line", "utility", "ac", "normal" mean mains), else a mains flag (`mains_status`, `ac_input`,
+…), else a battery flag (`battery_mode`, …), else the input voltage (≥ 90 V = mains). Battery: `battery_percentage`,
+`battery_capacity`, `battery_soc`, `soc`, …; load: `output_power`, `load_power`, … (W) and `load_percentage`,
+`load_rate`, …; voltages: `input_voltage`, `ac_input_voltage`, `mains_voltage`, … and `output_voltage`, …; charging:
+`charge_state`, `charging`, …. Every data point stays in `values`. A cloud-only inverter (no LAN port seen) is read
+from the cloud every 60 s while Home runs, every 15 s while an enabled routine has an `inverter` trigger.
+
+| trigger | fields |
+|---|---|
+| `inverter` | `device` "" or an inverter; `kind` `on_battery` (a power cut: mains → battery) · `on_mains` (power back) · `battery_below` with `percent` 5–95 (default 30; fires when the level crosses below it) |
+
+GET `/api/home` and `/api/home/state` serve the device with its `inverter` state; phones show the readouts.

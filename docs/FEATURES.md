@@ -479,7 +479,18 @@ use them through the PC, from anywhere.
   commands… for what the routine does: a phone can't add an action it isn't allowed to run itself) [All]
 - Screen off while coding (off by default): the desk camera seeing nobody for 5 min turns the monitors off while
   Coding mode is on; its next motion turns them on [PC]
-- Camera passwords, device keys, the Tuya secret and the Google sign-in in the system's secret store; never logged [PC]
+- Philips Hue: Find bridges (mDNS on the home network, Signify's discovery service only if you tick it) or type the
+  address, press the bridge's button, Link; lights, rooms, zones and Hue scenes appear with the other devices: on/off,
+  brightness, colour temperature, colour, in scenes and routines; read every 5 s [All]
+- Home Assistant: its address and a long-lived access token; lights, switches, fans, thermostats (mode, target),
+  blinds (position), locks and scenes are switched from Orbit; motion and door sensors start routines; readings and
+  other entities are shown, read only. Live over its WebSocket. Covers Matter, Zigbee and Z-Wave through Home
+  Assistant: Orbit doesn't commission Matter devices itself [All]
+- Inverters and UPSes on Smart Life (Tuya `ups`, `nbq`, `inv`, `znrb`, such as Microtek): mains or battery, battery %,
+  load, input and output voltage, charging; routines on a power cut, power back or the battery falling below a level
+  (read from the cloud every 60 s, every 15 s while a routine waits for it) [All]
+- Camera passwords, device keys, the Tuya secret, Hue usernames, the Home Assistant token and the Google sign-in in the
+  system's secret store; never logged [PC]
 
 ## AI agents
 

@@ -248,6 +248,20 @@ func normalizeRule(r config.Rule) (config.Rule, error) {
 		if !validHomeState(t.Type, t.Kind) {
 			return bad("unknown state " + strconv.Quote(t.Kind))
 		}
+	case config.TrigInverter:
+		keepDevice, keepKind = true, true
+		switch t.Kind {
+		case "on_battery", "on_mains":
+		case "battery_below":
+			if t.Percent == 0 {
+				t.Percent = 30
+			}
+			if t.Percent < 5 || t.Percent > 95 {
+				return bad("the battery level must be between 5% and 95%")
+			}
+		default:
+			return bad(`an inverter trigger is "on_battery", "on_mains" or "battery_below"`)
+		}
 	case config.TrigTime:
 		if _, ok := parseHHMM(t.At); !ok {
 			return bad("the time must be HH:MM")
@@ -281,7 +295,7 @@ func normalizeRule(r config.Rule) (config.Rule, error) {
 	if t.Type != config.TrigActiveOn {
 		t.IdleMin = 0
 	}
-	if t.Type != config.TrigBatteryBelow && t.Type != config.TrigBatteryFull {
+	if t.Type != config.TrigBatteryBelow && t.Type != config.TrigBatteryFull && !(t.Type == config.TrigInverter && t.Kind == "battery_below") {
 		t.Percent = 0
 	}
 	if t.Type != config.TrigTime {
@@ -504,6 +518,7 @@ type ruleEvent struct {
 	kind   string // accessory kind
 	name   string // device name for the log and {device}
 	level  int    // battery %
+	prev   int    // inverter battery_below: the level before
 	key    string // occurrence (with the rule id: run once)
 	desc   string // "Pixel 8 left home"
 	src    string // the phone that reported it (home / accessory events): rate-limited per rule (ruleMinGap)
@@ -529,6 +544,9 @@ func (ev ruleEvent) matches(t config.RuleTrigger) bool {
 	}
 	if t.Device != "" && t.Device != ev.device && "acc:"+t.Device != ev.device {
 		return false
+	}
+	if t.Type == config.TrigInverter && t.Kind == "battery_below" { // fires when the level crosses the threshold
+		return ev.kind == "battery_below" && ev.level < t.Percent && ev.prev >= t.Percent
 	}
 	return t.Kind == "" || t.Kind == ev.kind
 }

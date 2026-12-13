@@ -31,18 +31,35 @@ import (
 const (
 	MaxDevices = 100
 	MaxCameras = 8
+	MaxBridges = 4   // Hue bridges
+	MaxLinked  = 300 // devices from one Hue bridge or from Home Assistant
 	maxName    = 64
 )
 
 // Config is home.json.
 type Config struct {
-	Tuya      TuyaCloud `json:"tuya"`
-	Devices   []Device  `json:"devices"`
-	Cameras   []Camera  `json:"cameras"`
-	Recording Recording `json:"recording"`
-	Drive     Drive     `json:"drive"`
-	ScreenOff ScreenOff `json:"screenOff"`
-	Scenes    []Scene   `json:"scenes,omitempty"`
+	Tuya      TuyaCloud   `json:"tuya"`
+	Devices   []Device    `json:"devices"`
+	Cameras   []Camera    `json:"cameras"`
+	Recording Recording   `json:"recording"`
+	Drive     Drive       `json:"drive"`
+	ScreenOff ScreenOff   `json:"screenOff"`
+	Scenes    []Scene     `json:"scenes,omitempty"`
+	Hue       []HueBridge `json:"hue,omitempty"`
+	HA        HAConfig    `json:"homeAssistant,omitempty"`
+}
+
+// HueBridge is a linked Philips Hue bridge (its username is in the secret store).
+type HueBridge struct {
+	ID    string `json:"id"`   // the bridge id, 16 hex digits
+	Name  string `json:"name"` // as the bridge calls itself
+	Host  string `json:"host"` // its address on the home network
+	Model string `json:"model,omitempty"`
+}
+
+// HAConfig is the user's Home Assistant (the long-lived access token is in the secret store).
+type HAConfig struct {
+	URL string `json:"url,omitempty"` // http(s)://host[:port], no path
 }
 
 // TuyaCloud is the user's Tuya IoT cloud project (the Access Secret is in the secret store).
@@ -64,6 +81,11 @@ type Device struct {
 	Hidden   bool      `json:"hidden,omitempty"`
 	Armed    bool      `json:"armed,omitempty"` // a sensor watched for routines and alerts
 	DPs      []tuya.DP `json:"dps,omitempty"`   // its data points, from the cloud's thing model
+	// Source is where the device comes from: "" Tuya, "hue" a Hue bridge, "ha" Home Assistant.
+	Source   string `json:"source,omitempty"`
+	Bridge   string `json:"bridge,omitempty"`   // hue: the bridge id
+	Ref      string `json:"ref,omitempty"`      // hue: l<light> | g<group> | s<group>/<scene>; ha: the entity id
+	ReadOnly bool   `json:"readOnly,omitempty"` // shown, not switched (a Home Assistant domain Orbit doesn't control)
 }
 
 // Camera is one ONVIF camera (its password is in the secret store).
@@ -201,8 +223,7 @@ func LANHost(host string) (string, error) {
 		return "", errors.New("use the camera's IP address on your home network, such as 192.168.1.43")
 	}
 	// Cloud metadata services sit on link-local addresses too; no camera or plug lives there.
-	meta := a.Unmap() == netip.MustParseAddr("169.254.169.254") || a == netip.MustParseAddr("fd00:ec2::254")
-	if !a.IsPrivate() && !a.IsLinkLocalUnicast() || meta {
+	if !LANAddr(a) {
 		return "", errors.New("Home only connects to addresses on your home network (192.168.x.x, 10.x.x.x, 172.16–31.x.x)")
 	}
 	return h, nil
@@ -238,6 +259,8 @@ func SecretDeviceKey(id string) string { return "dev." + id + ".key" }
 func SecretCamera(id string) string    { return "cam." + id + ".pass" }
 func SecretDriveClient() string        { return "drive.secret" }
 func SecretDriveToken() string         { return "drive.token" }
+func SecretHue(bridge string) string   { return "hue." + bridge + ".user" }
+func SecretHA() string                 { return "ha.token" }
 
 // Open loads the store in dir (made if missing). vault nil keeps secrets in memory only.
 func Open(dir string, vault Vault) (*Store, error) {
@@ -383,6 +406,8 @@ func KindOf(category string) string {
 		return "ac"
 	case "pir", "mcs", "ywbj", "rqbj", "sj", "wsdcg", "hps", "cobj", "sos", "ldcg":
 		return "sensor"
+	case "ups", "nbq", "inv", "znrb":
+		return "inverter"
 	}
 	return "other"
 }

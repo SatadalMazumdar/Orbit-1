@@ -34,6 +34,9 @@ const (
 	TrigCameraMotion = "camera_motion" // a camera saw motion
 	TrigSensor       = "sensor"        // a sensor changed: Kind "motion" | "open" | "closed" | "alarm"
 	TrigDeviceState  = "device_state"  // a device was switched: Kind "on" | "off"
+	// TrigInverter: an inverter or UPS: Kind "on_battery" (a power cut), "on_mains" (power back) or "battery_below"
+	// (its battery fell below Percent).
+	TrigInverter = "inverter"
 )
 
 // RuleTrigger is what starts a rule. Fields not used by Type stay empty.
@@ -106,6 +109,9 @@ type HomeSet struct {
 	Temp       *int       `json:"temp,omitempty"`       // 0 warm … 100 cold
 	Color      *HomeColor `json:"color,omitempty"`
 	Mode       string     `json:"mode,omitempty"`
+	Position   *int       `json:"position,omitempty"` // a cover: 0 closed … 100 open
+	Locked     *bool      `json:"locked,omitempty"`   // a lock
+	Target     *float64   `json:"target,omitempty"`   // a thermostat's temperature
 }
 
 // HomeColor is a colour as hue 0–360, saturation and value 0–100.
@@ -135,6 +141,18 @@ func (h *HomeSet) clone() *HomeSet {
 	if h.Color != nil {
 		v := *h.Color
 		c.Color = &v
+	}
+	if h.Position != nil {
+		v := *h.Position
+		c.Position = &v
+	}
+	if h.Locked != nil {
+		v := *h.Locked
+		c.Locked = &v
+	}
+	if h.Target != nil {
+		v := *h.Target
+		c.Target = &v
 	}
 	return &c
 }

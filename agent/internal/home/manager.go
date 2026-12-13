@@ -5,6 +5,7 @@ package home
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -14,13 +15,15 @@ import (
 // Event is something routines can start on (server/rules.go): a camera saw motion, a sensor changed, a device was
 // switched.
 type Event struct {
-	Type   string    `json:"type"`   // camera_motion | sensor | device_state
-	ID     string    `json:"id"`     // camera or device id
-	Name   string    `json:"name"`   // its name
-	State  string    `json:"state"`  // motion | still | open | closed | on | off
-	Clip   string    `json:"clip"`   // camera_motion: the clip being recorded, if any
-	At     time.Time `json:"at"`     // when
-	Detail string    `json:"detail"` // a line for the log
+	Type   string    `json:"type"`            // camera_motion | sensor | device_state | inverter | inverter_level
+	ID     string    `json:"id"`              // camera or device id
+	Name   string    `json:"name"`            // its name
+	State  string    `json:"state"`           // motion | still | open | closed | on | off
+	Clip   string    `json:"clip"`            // camera_motion: the clip being recorded, if any
+	At     time.Time `json:"at"`              // when
+	Detail string    `json:"detail"`          // a line for the log
+	Level  int       `json:"level,omitempty"` // inverter_level: the battery % now
+	Prev   int       `json:"prev,omitempty"`  // and before
 }
 
 // Hooks are what the manager tells the rest of Orbit.
@@ -37,19 +40,31 @@ type Manager struct {
 	hooks Hooks
 	now   func() time.Time
 
-	mu      sync.Mutex
-	ctx     context.Context
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
-	running bool
-	states  map[string]DeviceState // by device id
-	devMu   map[string]*sync.Mutex // one exchange per device at a time
-	cams    map[string]*camRun
-	wants   map[string]map[string]bool // camera id → who wants its motion events (rules, screen-off)
-	sensors map[string]bool            // who wants sensors polled ("rules")
-	cloud   *tuya.Cloud
-	cloudID string // the access id + region the client was made for
-	drive   *driveRun
+	mu        sync.Mutex
+	ctx       context.Context
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
+	running   bool
+	states    map[string]DeviceState // by device id
+	devMu     map[string]*sync.Mutex // one exchange per device at a time
+	cams      map[string]*camRun
+	wants     map[string]map[string]bool // camera id → who wants its motion events (rules, screen-off)
+	sensors   map[string]bool            // who wants sensors polled ("rules")
+	inverters map[string]bool            // who wants inverters read often ("rules")
+	cloud     *tuya.Cloud
+	cloudID   string // the access id + region the client was made for
+	drive     *driveRun
+
+	hueCache hueCache
+	ha       haRun
+	// Where devices may be: LANHost and LANAddr (tests let loopback in with SetNetCheck).
+	lanHost func(string) (string, error)
+	lanAddr func(netip.Addr) bool
+}
+
+// SetNetCheck replaces the home-network checks for Hue bridges (tests only: their fakes listen on loopback).
+func (m *Manager) SetNetCheck(host func(string) (string, error), addr func(netip.Addr) bool) {
+	m.lanHost, m.lanAddr = host, addr
 }
 
 // NewManager makes a manager on store. Nothing runs before Start.
@@ -64,7 +79,7 @@ func NewManager(store *Store, hooks Hooks) *Manager {
 		hooks.Changed = func() {}
 	}
 	return &Manager{store: store, hooks: hooks, now: time.Now, states: map[string]DeviceState{}, devMu: map[string]*sync.Mutex{},
-		cams: map[string]*camRun{}, wants: map[string]map[string]bool{}, sensors: map[string]bool{}}
+		cams: map[string]*camRun{}, wants: map[string]map[string]bool{}, sensors: map[string]bool{}, inverters: map[string]bool{}, lanHost: LANHost, lanAddr: LANAddr}
 }
 
 // Store is the manager's store.
@@ -85,6 +100,8 @@ func (m *Manager) Start() {
 	m.goLoop(m.pollDevices)
 	m.goLoop(m.upkeep)
 	m.goLoop(m.driveLoop)
+	m.goLoop(m.hueLoop)
+	m.goLoop(m.haLoop)
 	m.syncCamerasLocked()
 	m.hooks.Log("home: started")
 }

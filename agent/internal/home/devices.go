@@ -26,6 +26,9 @@ const (
 	cloudEvery   = 5 * time.Minute
 	SensorEvery  = 20 * time.Second
 	exchangeWait = 6 * time.Second
+	// InverterEvery is how often a cloud-only inverter is read; InverterFast while a routine waits for a power cut.
+	InverterEvery = time.Minute
+	InverterFast  = 15 * time.Second
 )
 
 // DeviceState is a device's last known state.
@@ -40,8 +43,14 @@ type DeviceState struct {
 	Power      *float64       `json:"power,omitempty"`
 	Sensor     string         `json:"sensor,omitempty"` // motion | still | open | closed | alarm | normal
 	Battery    *int           `json:"battery,omitempty"`
-	Values     map[string]any `json:"values,omitempty"` // every data point by code (or number when the code isn't known)
-	Via        string         `json:"via,omitempty"`    // local | cloud
+	Values     map[string]any `json:"values,omitempty"`   // every data point by code (or number when the code isn't known)
+	Position   *int           `json:"position,omitempty"` // a cover: 0 closed – 100 open
+	Locked     *bool          `json:"locked,omitempty"`   // a lock
+	Target     *float64       `json:"target,omitempty"`   // a thermostat's target temperature
+	Current    *float64       `json:"current,omitempty"`  // the temperature it reads
+	Text       string         `json:"text,omitempty"`     // a reading in words ("21.5 °C", "Heating"), for read-only kinds
+	Inverter   *Inverter      `json:"inverter,omitempty"` // an inverter or UPS (inverter.go)
+	Via        string         `json:"via,omitempty"`      // local | cloud
 	At         time.Time      `json:"at"`
 	Error      string         `json:"error,omitempty"`
 }
@@ -61,12 +70,16 @@ type Command struct {
 	Temp       *int           `json:"temp,omitempty"`
 	Color      *HSV           `json:"color,omitempty"`
 	Mode       string         `json:"mode,omitempty"`
-	Values     map[string]any `json:"values,omitempty"` // data points by code (or number)
+	Values     map[string]any `json:"values,omitempty"`   // data points by code (or number)
+	Position   *int           `json:"position,omitempty"` // a cover: 0 closed – 100 open
+	Locked     *bool          `json:"locked,omitempty"`   // a lock: true locks, false unlocks
+	Target     *float64       `json:"target,omitempty"`   // a thermostat's target temperature
 }
 
 // Empty reports whether the command changes nothing.
 func (c Command) Empty() bool {
-	return c.On == nil && !c.Toggle && c.Brightness == nil && c.Temp == nil && c.Color == nil && c.Mode == "" && len(c.Values) == 0
+	return c.On == nil && !c.Toggle && c.Brightness == nil && c.Temp == nil && c.Color == nil && c.Mode == "" && len(c.Values) == 0 &&
+		c.Position == nil && c.Locked == nil && c.Target == nil
 }
 
 // Data point codes, most likely first.
@@ -305,6 +318,13 @@ func stateOf(d Device, vals map[string]any) DeviceState {
 		b := map[string]int{"low": 10, "middle": 50, "high": 100}[s]
 		st.Battery = &b
 	}
+	if IsInverter(d) {
+		inv := inverterOf(d, vals)
+		st.Inverter, st.Battery = inv, inv.Battery
+		if inv.LoadW != nil {
+			st.Power = inv.LoadW
+		}
+	}
 	return st
 }
 
@@ -366,6 +386,16 @@ func (m *Manager) setState(d Device, st DeviceState) {
 	if st.Sensor != "" && st.Sensor != old.Sensor {
 		m.event(Event{Type: "sensor", ID: d.ID, Name: d.Name, State: st.Sensor, Detail: d.Name + ": " + st.Sensor})
 	}
+	if n, o := st.Inverter, old.Inverter; n != nil && o != nil {
+		if n.Mode != o.Mode && (n.Mode == "battery" || n.Mode == "mains") && (o.Mode == "battery" || o.Mode == "mains" || o.Mode == "bypass") {
+			m.event(Event{Type: "inverter", ID: d.ID, Name: d.Name, State: n.Mode,
+				Detail: d.Name + map[bool]string{true: " is on battery (power cut)", false: " is back on mains"}[n.Mode == "battery"]})
+		}
+		if n.Battery != nil && o.Battery != nil && *n.Battery != *o.Battery {
+			m.event(Event{Type: "inverter_level", ID: d.ID, Name: d.Name, State: "battery", Level: *n.Battery, Prev: *o.Battery,
+				Detail: fmt.Sprintf("%s battery at %d%%", d.Name, *n.Battery)})
+		}
+	}
 }
 
 // Refresh reads one device now.
@@ -380,6 +410,12 @@ func (m *Manager) Refresh(ctx context.Context, id string) (DeviceState, error) {
 }
 
 func (m *Manager) read(ctx context.Context, d Device) (DeviceState, error) {
+	switch d.Source {
+	case SourceHue:
+		return m.hueRead(ctx, d)
+	case SourceHA:
+		return m.haRead(ctx, d)
+	}
 	l := m.devLock(d.ID)
 	l.Lock()
 	defer l.Unlock()
@@ -422,7 +458,19 @@ func (m *Manager) Control(ctx context.Context, id string, c Command) (DeviceStat
 	if !ok {
 		return DeviceState{}, errors.New("no such device")
 	}
+	if d.ReadOnly {
+		return DeviceState{}, errors.New(d.Name + " can only be watched, not switched")
+	}
 	cur, _ := m.State(id)
+	switch d.Source {
+	case SourceHue:
+		return m.hueControl(ctx, d, cur, c)
+	case SourceHA:
+		return m.haControl(ctx, d, cur, c)
+	}
+	if c.Position != nil || c.Locked != nil || c.Target != nil {
+		return DeviceState{}, errors.New(d.Name + " can't do that")
+	}
 	vals, err := values(d, cur, c)
 	if err != nil {
 		return DeviceState{}, err
@@ -492,12 +540,18 @@ func (m *Manager) pollDevices(ctx context.Context) {
 		cfg := m.store.Get()
 		now := m.now()
 		for _, d := range cfg.Devices {
-			if d.Kind == "sensor" && d.Cloud {
-				continue // batched below
+			if d.Source != "" || d.Kind == "sensor" && d.Cloud {
+				continue // Hue and Home Assistant have their own loops; cloud sensors are batched below
 			}
 			every := localEvery
 			if !m.canLocal(d) {
 				every = cloudEvery
+				if IsInverter(d) {
+					every = InverterEvery
+					if m.invertersWanted() {
+						every = InverterFast
+					}
+				}
 			}
 			if now.Sub(last[d.ID]) < every {
 				continue
@@ -520,6 +574,24 @@ func (m *Manager) pollDevices(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+	}
+}
+
+func (m *Manager) invertersWanted() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.inverters) > 0
+}
+
+// WantInverters says whether routines wait for an inverter's power cut or battery level (it is then read every
+// InverterFast when it is cloud only).
+func (m *Manager) WantInverters(who string, on bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if on {
+		m.inverters[who] = true
+	} else {
+		delete(m.inverters, who)
 	}
 }
 
