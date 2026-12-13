@@ -7,10 +7,11 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ### Added
 
-- **Map.** The dashboard's new Map (the pin in the header, or "Map" in search) shows where each device was last
-  seen: laptops' own location, phones' last position, accessories where they disconnected. Each has **Directions**
-  (Google Maps in the browser) and **Send to** a phone, which offers to open them. Map tiles come from OpenStreetMap
-  through Orbit, only while the Map is open, and are kept for 7 days.
+- **Find my devices** on Android. A device's page (or search) opens a list of where your PCs, other phones and
+  accessories were last seen: how far away each is and which way, with an arrow that turns with your phone, how old and
+  how accurate the position is, and **Navigate** to open directions in Google Maps or another maps app. Tap one for a
+  big arrow that updates as you walk. With no PC in reach it shows the last positions it got. Positions come from your
+  PCs, as before: only to phones a PC allows Location (the default for a paired phone).
 
 ## 5.1.2
 

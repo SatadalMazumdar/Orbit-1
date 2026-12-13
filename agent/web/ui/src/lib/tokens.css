@@ -18,7 +18,6 @@
   --accent-text: #09090b;
   --offline: #52525b;
   --glass: #18181bcc;
-  --map-tiles: invert(1) hue-rotate(180deg) brightness(.9) contrast(.85); /* OSM tiles are light: the Map turns them dark */
   --r-tile: 20px;
   --r-card: 16px;
   --r-button: 12px;
@@ -67,7 +66,6 @@
     --accent-text: #fafafa;
     --offline: #a1a1aa;
     --glass: #ffffffcc;
-  --map-tiles: none;
     color-scheme: light;
   }
 }
@@ -89,7 +87,6 @@
   --accent-text: #09090b;
   --offline: #52525b;
   --glass: #18181bcc;
-  --map-tiles: invert(1) hue-rotate(180deg) brightness(.9) contrast(.85);
   color-scheme: dark;
 }
 :root[data-mode='light'] {
@@ -110,7 +107,6 @@
   --accent-text: #fafafa;
   --offline: #a1a1aa;
   --glass: #ffffffcc;
-  --map-tiles: none;
   color-scheme: light;
 }
 @media (prefers-reduced-motion: reduce) {

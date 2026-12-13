@@ -61,7 +61,6 @@
   // Orbit Notes (docs/NOTES.md): its own chunk
   const notes = $derived(ui.sheet === 'notes' ? import('./notes/Notes.svelte') : null);
   const claude = $derived(ui.sheet === 'claude' ? import('./components/ClaudeChat.svelte') : null); // the Ask Claude chat (PROTOCOL 49.14)
-  const map = $derived(ui.sheet === 'map' ? import('./components/MapSheet.svelte') : null); // the Map (PROTOCOL 12, Map)
   // the Meetings page (PROTOCOL 49.9): its own chunk; only where meetings exist and while the feature is on (an old
   // link, or the feature turned off while it's open, lands on Home)
   const meetOn = $derived(meetingsHere(host.os, featureOn('meetings')));
@@ -283,8 +282,6 @@
     {#await notes then m}<m.default />{/await}
   {:else if claude}
     {#await claude then m}<m.default />{/await}
-  {:else if map}
-    {#await map then m}<m.default />{/await}
   {:else if meetings}
     {#await meetings then m}{#key ui.sheetArg}<m.default arg={ui.sheetArg} />{/key}{/await}
   {/if}

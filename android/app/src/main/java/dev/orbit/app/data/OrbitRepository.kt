@@ -461,6 +461,19 @@ class OrbitRepository private constructor(private val app: Context) {
         publish(result, false)
     }
 
+    /**
+     * Find my devices: each paired PC's own last device list (one PC that may not send this phone positions, or an
+     * older reply, must not hide where another PC saw a device), and whether any paired PC answered [st]'s refresh.
+     */
+    suspend fun findSources(st: OrbitState): Pair<List<List<Device>>, Boolean> {
+        val s = settings.snapshot()
+        val reached = s.agents.isNotEmpty() && s.agents.any { it.id !in st.agentErrors }
+        return liveRepliesFor(s).map { it.devices } to reached
+    }
+
+    /** Whether this phone is paired with any PC. */
+    suspend fun hasPcs(): Boolean = settings.snapshot().agents.isNotEmpty()
+
     /** Stored replies of agents that are still paired. */
     private fun liveRepliesFor(s: SettingsData): List<Devices.AgentReply> =
         replies.filterKeys { s.isPaired(it) }.values.map { it.reply }
