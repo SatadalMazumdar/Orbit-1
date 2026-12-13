@@ -34,6 +34,25 @@ data class HomeDevice(
     val armed: Boolean? = null,
     val hasKey: Boolean = false,
     val state: HomeDeviceState? = null,
+    /** Where it comes from: null Tuya, "hue" a Hue bridge, "ha" Home Assistant (PROTOCOL 54.8, 54.9). */
+    val source: String? = null,
+    val ref: String? = null,
+    /** Shown, not switched (a Home Assistant reading, an unknown domain). */
+    val readOnly: Boolean? = null,
+)
+
+/** An inverter or UPS's readouts (PROTOCOL 54.10); null fields weren't reported. [mode] mains | battery | bypass. */
+@Serializable
+data class HomeInverter(
+    val mode: String? = null,
+    val onBattery: Boolean? = null,
+    val battery: Int? = null,
+    val loadW: Double? = null,
+    val loadPct: Int? = null,
+    val inputV: Double? = null,
+    val outputV: Double? = null,
+    val charging: Boolean? = null,
+    val charge: String? = null,
 )
 
 /** A device's last known state. [temp] 0 warm … 100 cool; [sensor] motion | still | open | closed | alarm | normal. */
@@ -52,6 +71,15 @@ data class HomeDeviceState(
     val via: String? = null,
     val at: String? = null,
     val error: String? = null,
+    /** A cover: 0 closed … 100 open. */
+    val position: Int? = null,
+    val locked: Boolean? = null,
+    /** A thermostat's target and the temperature it reads. */
+    val target: Double? = null,
+    val current: Double? = null,
+    /** A reading in words ("21.5 °C", "Cooling"). */
+    val text: String? = null,
+    val inverter: HomeInverter? = null,
 )
 
 @Serializable
@@ -69,6 +97,9 @@ data class HomeCommand(
     val temp: Int? = null,
     val color: HomeColor? = null,
     val mode: String? = null,
+    val position: Int? = null,
+    val locked: Boolean? = null,
+    val target: Double? = null,
 )
 
 /** A stream of a camera: an RFC 6381 [codec] ("avc1.640033", "hvc1.1.2.H150.90") and its size. */
@@ -136,13 +167,19 @@ object SmartHome {
     const val SWITCH = "switch"
     const val FAN = "fan"
     const val AC = "ac"
+    const val COVER = "cover"
+    const val LOCK = "lock"
+    const val SCENE = "scene"
+    const val INVERTER = "inverter"
     const val SENSOR = "sensor"
+    const val READING = "reading"
     const val OTHER = "other"
 
     /** The order kinds are listed in, with their headings. */
     val KINDS: List<Pair<String, String>> = listOf(
-        LIGHT to "Lights", PLUG to "Plugs", SWITCH to "Switches", FAN to "Fans", AC to "Air conditioners",
-        SENSOR to "Sensors", OTHER to "Other",
+        INVERTER to "Inverters", LIGHT to "Lights", PLUG to "Plugs", SWITCH to "Switches", FAN to "Fans", AC to "Air conditioners",
+        COVER to "Blinds and covers", LOCK to "Locks", SCENE to "Hue and Home Assistant scenes", SENSOR to "Sensors",
+        READING to "Readings", OTHER to "Other",
     )
 
     /** How often the open Home screen asks again when no "home" event says something changed. */
@@ -165,8 +202,18 @@ object SmartHome {
         return KINDS.mapNotNull { (k, label) -> by[k]?.sortedBy { it.name.lowercase() }?.let { label to it } }
     }
 
-    /** Whether a device has an on/off switch: everything but a sensor. */
-    fun switchable(d: HomeDevice): Boolean = d.kind != SENSOR
+    /** Whether a device has an on/off switch (and can be a routine's "switch a device"): not sensors, readings,
+     *  inverters, locks, scenes or read-only devices. */
+    fun switchable(d: HomeDevice): Boolean = d.readOnly != true && d.kind !in setOf(SENSOR, READING, INVERTER, LOCK, SCENE)
+
+    /** Where a device comes from, for its line: "Hue", "Home Assistant", or null (Tuya). */
+    fun sourceLabel(d: HomeDevice): String? = when (d.source) {
+        "hue" -> "Hue"
+        "ha" -> "Home Assistant"
+        else -> null
+    }
+
+    private fun n1(v: Double): String = String.format(java.util.Locale.ROOT, "%.1f", v).removeSuffix(".0")
 
     /** One line under a device's name: its state, or why it can't be reached. */
     fun line(d: HomeDevice): String {
@@ -174,17 +221,67 @@ object SmartHome {
         s.error?.takeIf { it.isNotBlank() }?.let { return it }
         if (!s.online) return "Offline"
         val parts = mutableListOf<String>()
-        if (d.kind == SENSOR) {
-            s.sensor?.let { parts += sensorLabel(it) }
-            if (d.armed == true) parts += "armed"
-        } else {
-            s.on?.let { parts += if (it) "On" else "Off" }
-            if (s.on == true && s.brightness != null && d.kind == LIGHT) parts += "${s.brightness}%"
-            s.power?.let { parts += "${String.format(java.util.Locale.ROOT, "%.1f", it).removeSuffix(".0")} W" }
+        when (d.kind) {
+            SENSOR -> {
+                s.sensor?.let { parts += sensorLabel(it) } ?: s.text?.let { parts += it }
+                if (d.armed == true) parts += "armed"
+            }
+            INVERTER -> {
+                val inv = s.inverter
+                inv?.mode?.let { parts += modeLabel(it) }
+                inv?.battery?.let { parts += "battery $it%" }
+                inv?.loadW?.let { parts += "${n1(it)} W" } ?: inv?.loadPct?.let { parts += "load $it%" }
+                if (inv?.charging == true) parts += "charging"
+            }
+            COVER -> s.position?.let { parts += when { it <= 0 -> "Closed"; it >= 100 -> "Open"; else -> "$it% open" } } ?: s.text?.let { parts += it }
+            LOCK -> s.locked?.let { parts += if (it) "Locked" else "Unlocked" } ?: s.text?.let { parts += it }
+            SCENE -> parts += s.text ?: "Tap to run"
+            READING, OTHER -> s.text?.let { parts += it } ?: s.on?.let { parts += if (it) "On" else "Off" }
+            else -> {
+                if (d.kind == AC && (s.target != null || s.current != null)) {
+                    parts += if (s.on == false) "Off" else s.mode?.let(::words) ?: "On"
+                    if (s.on != false) s.target?.let { parts += "set ${n1(it)}°" }
+                    s.current?.let { parts += "now ${n1(it)}°" }
+                } else {
+                    s.on?.let { parts += if (it) "On" else "Off" }
+                    if (s.on == true && s.brightness != null && d.kind == LIGHT) parts += "${s.brightness}%"
+                    s.power?.let { parts += "${n1(it)} W" }
+                }
+            }
         }
-        s.battery?.let { parts += "battery $it%" }
+        if (d.kind != INVERTER) s.battery?.let { parts += "battery $it%" }
+        sourceLabel(d)?.let { parts += it }
         return parts.joinToString(" · ").ifEmpty { "Online" }
     }
+
+    fun modeLabel(mode: String): String = when (mode) {
+        "battery" -> "On battery"
+        "bypass" -> "Bypass"
+        "mains" -> "Mains"
+        else -> words(mode)
+    }
+
+    /** An inverter's readouts as label to value, in the order the screen lists them. */
+    fun inverterLines(inv: HomeInverter?): List<Pair<String, String>> {
+        inv ?: return emptyList()
+        val out = mutableListOf<Pair<String, String>>()
+        inv.mode?.let { out += "Power" to if (it == "battery") "On battery (power cut)" else modeLabel(it) }
+        inv.battery?.let { out += "Battery" to "$it%" }
+        if (inv.charging != null || inv.charge != null) {
+            val yes = if (inv.charging == true) "Yes" else "No"
+            out += "Charging" to (inv.charge?.let { "$yes · $it" } ?: yes)
+        }
+        listOfNotNull(inv.loadW?.let { "${n1(it)} W" }, inv.loadPct?.let { "$it%" }).takeIf { it.isNotEmpty() }?.let { out += "Load" to it.joinToString(" · ") }
+        inv.inputV?.let { out += "Input" to "${n1(it)} V" }
+        inv.outputV?.let { out += "Output" to "${n1(it)} V" }
+        return out
+    }
+
+    /** "heat_cool" → "Heat cool". */
+    fun words(s: String): String = s.replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+    /** A thermostat's next target a half degree [up] or down. */
+    fun nudge(target: Double, up: Boolean): Double = Math.round((target + if (up) 0.5 else -0.5) * 2) / 2.0
 
     fun sensorLabel(s: String): String = when (s) {
         "motion" -> "Motion"

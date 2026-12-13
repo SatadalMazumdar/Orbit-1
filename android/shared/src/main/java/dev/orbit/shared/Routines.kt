@@ -27,6 +27,7 @@ object Routines {
     const val CAMERA_MOTION = "camera_motion"
     const val SENSOR = "sensor"
     const val DEVICE_STATE = "device_state"
+    const val INVERTER = "inverter"
 
     // Conditions.
     const val PC_IDLE = "pc_idle"
@@ -51,7 +52,13 @@ object Routines {
     const val NOTIFY_PHONE = "notify_phone"
 
     /** What the phone's editor offers as a new trigger, condition and action (the others are shown, kept, not made). */
-    val NEW_TRIGGERS = listOf(LEAVE_HOME, ARRIVE_HOME, CAMERA_MOTION, SENSOR, DEVICE_STATE)
+    val NEW_TRIGGERS = listOf(LEAVE_HOME, ARRIVE_HOME, CAMERA_MOTION, SENSOR, DEVICE_STATE, INVERTER)
+
+    /** What an inverter trigger waits for (PROTOCOL 54.10), with the words the editor shows. */
+    val INVERTER_KINDS = listOf("on_battery" to "Power cut", "on_mains" to "Power back", "battery_below" to "Battery low")
+
+    /** Battery levels the editor offers for battery_below. */
+    val INVERTER_LEVELS = listOf(20, 30, 50)
     val NEW_CONDITIONS = listOf(NOBODY_HOME, SOMEONE_HOME, AFTER_DARK, CODING_ON)
     val NEW_ACTIONS = listOf(CAMERA_ARM, SENSOR_ARM, HOME_DEVICE, HOME_SCENE, WAIT, NOTIFY_PHONE)
 
@@ -162,12 +169,19 @@ object Routines {
 
     // ---- building the kinds the phone's editor makes ----------------------------------------------------------
 
-    /** A trigger: [device] "" = any; [kind] the state ("" = any) for `sensor` and `device_state`. */
-    fun trigger(type: String, device: String = "", kind: String = ""): JsonObject = obj(
-        "type" to JsonPrimitive(type),
-        "device" to device.takeIf { it.isNotEmpty() }?.let(::JsonPrimitive),
-        "kind" to kind.takeIf { it.isNotEmpty() }?.let(::JsonPrimitive),
-    )
+    /**
+     * A trigger: [device] "" = any; [kind] the state ("" = any) for `sensor` and `device_state`, what happens for
+     * `inverter` (on_battery when not given); [percent] for an inverter's battery_below (30 when not given).
+     */
+    fun trigger(type: String, device: String = "", kind: String = "", percent: Int? = null): JsonObject {
+        val k = if (type == INVERTER && INVERTER_KINDS.none { it.first == kind }) "on_battery" else kind
+        return obj(
+            "type" to JsonPrimitive(type),
+            "device" to device.takeIf { it.isNotEmpty() }?.let(::JsonPrimitive),
+            "kind" to k.takeIf { it.isNotEmpty() }?.let(::JsonPrimitive),
+            "percent" to if (type == INVERTER && k == "battery_below") JsonPrimitive((percent ?: 30).coerceIn(5, 95)) else null,
+        )
+    }
 
     fun condition(type: String): JsonObject = obj("type" to JsonPrimitive(type))
 
@@ -209,6 +223,7 @@ object Routines {
         CAMERA_MOTION -> "A camera sees motion"
         SENSOR -> "A sensor changes"
         DEVICE_STATE -> "A device is switched"
+        INVERTER -> "Power cut or low battery"
         PC_IDLE -> "The PC is idle"
         BETWEEN -> "Between two times"
         AFTER_DARK -> "After dark"
@@ -251,6 +266,11 @@ object Routines {
                 "on" -> " turns on"
                 "off" -> " turns off"
                 else -> " is switched"
+            }
+            INVERTER -> named("the inverter", "an inverter") + when (kind) {
+                "on_mains" -> " is back on mains"
+                "battery_below" -> "'s battery drops below ${t.i("percent") ?: 30}%"
+                else -> " goes on battery"
             }
             TIME -> "it is ${t.s("at").ifEmpty { "?" }}"
             BATTERY_BELOW -> "a battery is below ${t.i("percent") ?: 20}%"

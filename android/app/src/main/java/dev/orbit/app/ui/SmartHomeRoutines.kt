@@ -120,7 +120,10 @@ private fun RoutineEditor(
     val cameras = listOf("" to "Any") + v?.cameras.orEmpty().map { it.id to it.name }
     val sensors = listOf("" to "Any") + v?.devices.orEmpty().filter { it.kind == SmartHome.SENSOR }.map { it.id to it.name }
     val switches = listOf("" to "Any") + v?.devices.orEmpty().filter { SmartHome.switchable(it) }.map { it.id to it.name }
-    fun setTrigger(type: String, device: String = "", kind: String = "") { rule = Routines.withTrigger(rule, Routines.trigger(type, device, kind)) }
+    val inverters = listOf("" to "Any") + v?.devices.orEmpty().filter { it.kind == SmartHome.INVERTER }.map { it.id to it.name }
+    fun setTrigger(type: String, device: String = "", kind: String = "", percent: Int? = null) {
+        rule = Routines.withTrigger(rule, Routines.trigger(type, device, kind, percent))
+    }
     val tType = Routines.type(t)
     val tDevice = (t["device"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
     val tKind = (t["kind"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
@@ -156,6 +159,14 @@ private fun RoutineEditor(
                     Routines.DEVICE_STATE -> {
                         Chips(switches, tDevice) { setTrigger(tType, it, tKind) }
                         Chips(listOf("" to "On or off", "on" to "Turns on", "off" to "Turns off"), tKind) { setTrigger(tType, tDevice, it) }
+                    }
+                    Routines.INVERTER -> {
+                        val pct = (t["percent"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+                        Chips(inverters, tDevice) { setTrigger(tType, it, tKind, pct) }
+                        Chips(Routines.INVERTER_KINDS, tKind) { setTrigger(tType, tDevice, it, pct) }
+                        if (tKind == "battery_below") Chips(Routines.INVERTER_LEVELS.map { "$it" to "Below $it%" }, (pct ?: 30).toString()) {
+                            setTrigger(tType, tDevice, tKind, it.toInt())
+                        }
                     }
                 }
 

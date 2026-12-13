@@ -95,4 +95,37 @@ class SmartHomeTest {
         assertNull(OrbitJson.decodeFromString<AlertBody>("""{"title":"x"}""").camera)
         assertFalse(encodeJson(AlertBody("x")).contains("camera"))
     }
+
+    @Test fun hueHomeAssistantAndInverters() {
+        val v = OrbitJson.decodeFromString<HomeView>("""{"devices":[
+          {"id":"inv1","name":"Microtek","kind":"inverter","state":{"id":"inv1","online":true,"battery":64,
+            "inverter":{"mode":"battery","onBattery":true,"battery":64,"loadW":212.44,"loadPct":18,"inputV":0.0,"outputV":229.6,"charging":false}}},
+          {"id":"ha-climate.x","name":"AC","kind":"ac","source":"ha","ref":"climate.x","state":{"id":"a","online":true,"on":true,"mode":"heat_cool","target":22.5,"current":25.0}},
+          {"id":"ha-cover.b","name":"Blinds","kind":"cover","source":"ha","state":{"id":"c","online":true,"position":40}},
+          {"id":"ha-lock.f","name":"Door","kind":"lock","source":"ha","state":{"id":"k","online":true,"locked":false}},
+          {"id":"ha-sensor.o","name":"Outside","kind":"reading","source":"ha","readOnly":true,"state":{"id":"r","online":true,"text":"12.5 °C"}},
+          {"id":"hue-1-s1-x","name":"Relax","kind":"scene","source":"hue","state":{"id":"s","online":true}},
+          {"id":"hue-1-l1","name":"Bedside","kind":"light","source":"hue","state":{"id":"l","online":true,"on":true,"brightness":45}}]}""")
+        val by = v.devices.associateBy { it.id }
+        assertEquals("On battery · battery 64% · 212.4 W", SmartHome.line(by.getValue("inv1")))
+        assertEquals(
+            listOf("Power" to "On battery (power cut)", "Battery" to "64%", "Charging" to "No", "Load" to "212.4 W · 18%", "Input" to "0 V", "Output" to "229.6 V"),
+            SmartHome.inverterLines(by.getValue("inv1").state?.inverter),
+        )
+        assertEquals(listOf("Power" to "Mains", "Charging" to "Yes · float"), SmartHome.inverterLines(HomeInverter(mode = "mains", charging = true, charge = "float")))
+        assertEquals("Heat cool · set 22.5° · now 25° · Home Assistant", SmartHome.line(by.getValue("ha-climate.x")))
+        assertEquals("40% open · Home Assistant", SmartHome.line(by.getValue("ha-cover.b")))
+        assertEquals("Unlocked · Home Assistant", SmartHome.line(by.getValue("ha-lock.f")))
+        assertEquals("12.5 °C · Home Assistant", SmartHome.line(by.getValue("ha-sensor.o")))
+        assertEquals("Tap to run · Hue", SmartHome.line(by.getValue("hue-1-s1-x")))
+        assertEquals("On · 45% · Hue", SmartHome.line(by.getValue("hue-1-l1")))
+        assertEquals(listOf("ha-climate.x", "ha-cover.b", "hue-1-l1"), v.devices.filter(SmartHome::switchable).map { it.id })
+        assertEquals("Inverters", SmartHome.groups(v.devices).first().first) // the power first
+        assertEquals(23.0, SmartHome.nudge(22.5, true))
+        assertEquals(22.0, SmartHome.nudge(22.5, false))
+        // Commands send only what is set.
+        assertEquals("""{"toggle":false,"position":20}""", encodeJson(HomeCommand(position = 20)))
+        assertEquals("""{"toggle":false,"locked":true}""", encodeJson(HomeCommand(locked = true)))
+        assertEquals("""{"toggle":false,"target":21.5}""", encodeJson(HomeCommand(target = 21.5)))
+    }
 }

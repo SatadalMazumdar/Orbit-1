@@ -128,7 +128,8 @@ internal class SmartHomeModel(private val repo: OrbitRepository, val pcId: Strin
 
     private fun optimistic(d: HomeDevice, cmd: HomeCommand): HomeDevice {
         val s = d.state ?: return d
-        return d.copy(state = s.copy(on = cmd.on ?: s.on, brightness = cmd.brightness ?: s.brightness, temp = cmd.temp ?: s.temp))
+        return d.copy(state = s.copy(on = cmd.on ?: s.on, brightness = cmd.brightness ?: s.brightness, temp = cmd.temp ?: s.temp,
+            position = cmd.position ?: s.position, locked = cmd.locked ?: s.locked, target = cmd.target ?: s.target))
     }
 
     private fun explain(r: ApiResult.Err): String = when {
@@ -233,20 +234,58 @@ internal fun SmartHomeScreen(pcId: String, openCamera: String?, onBack: () -> Un
     }
 }
 
-/** One device: its switch, and for a light on its brightness (and colour temperature when it reports one). */
+/**
+ * One device: its switch, and what its kind needs: a light's brightness (and colour temperature when it reports one), a
+ * cover's position, a thermostat's target, a lock's button, a scene's Run, an inverter's readouts. Read-only devices
+ * only show their state.
+ */
 @Composable
 private fun DeviceRow(d: HomeDevice, m: SmartHomeModel) {
     val c = Orbit.colors
     val s = d.state
     val bad = s != null && (!s.online || !s.error.isNullOrBlank())
+    val live = s != null && s.online && d.readOnly != true
+    val icon = when (d.kind) {
+        SmartHome.SENSOR -> R.drawable.ic_radar
+        SmartHome.INVERTER -> if (s?.inverter?.onBattery == true) R.drawable.ic_battery_low else R.drawable.ic_battery_charging
+        SmartHome.LOCK -> R.drawable.ic_lock
+        SmartHome.SCENE -> R.drawable.ic_sparkles
+        SmartHome.AC -> R.drawable.ic_leaf
+        SmartHome.READING, SmartHome.OTHER -> R.drawable.ic_other
+        else -> R.drawable.ic_plug
+    }
     Column {
-        SettingRow(d.name.ifEmpty { "Device" }, SmartHome.line(d), icon = if (d.kind == SmartHome.SENSOR) R.drawable.ic_radar else R.drawable.ic_plug,
-            subtitleColor = if (bad) c.bad else c.muted) {
-            if (SmartHome.switchable(d) && s?.on != null) NamedSwitch(s.on == true, d.name) { on -> m.control(d, HomeCommand(on = on)) }
+        SettingRow(d.name.ifEmpty { "Device" }, SmartHome.line(d), icon = icon, subtitleColor = if (bad) c.bad else c.muted) {
+            when {
+                !live -> Unit
+                d.kind == SmartHome.SCENE -> TextBtn("Run", { m.control(d, HomeCommand(on = true)) }, c.accent)
+                d.kind == SmartHome.LOCK && s?.locked != null ->
+                    TextBtn(if (s.locked == true) "Unlock" else "Lock", { m.control(d, HomeCommand(locked = s.locked != true)) }, c.accent)
+                SmartHome.switchable(d) && s?.on != null -> NamedSwitch(s.on == true, d.name) { on -> m.control(d, HomeCommand(on = on)) }
+            }
         }
-        if (d.kind == SmartHome.LIGHT && s?.on == true && s.online) {
+        if (d.kind == SmartHome.INVERTER) {
+            SmartHome.inverterLines(s?.inverter).forEach { (k, v) ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 1.dp)) {
+                    Text(k, style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.weight(0.4f))
+                    Text(v, style = MaterialTheme.typography.bodySmall,
+                        color = if (k == "Power" && s?.inverter?.onBattery == true) c.bad else c.text, modifier = Modifier.weight(0.6f))
+                }
+            }
+        }
+        if (!live || s == null) return@Column
+        if (d.kind == SmartHome.LIGHT && s.on == true) {
             s.brightness?.let { b -> LevelSlider("Brightness: ${d.name}", b) { m.control(d, HomeCommand(brightness = it)) } }
             s.temp?.let { t -> LevelSlider("Colour temperature: ${d.name}", t) { m.control(d, HomeCommand(temp = it)) } }
+        }
+        if (d.kind == SmartHome.COVER) s.position?.let { p -> LevelSlider("Position: ${d.name}", p) { m.control(d, HomeCommand(position = it)) } }
+        if (d.kind == SmartHome.AC && s.on == true) s.target?.let { t ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextBtn("−", { m.control(d, HomeCommand(target = SmartHome.nudge(t, false))) }, c.accent)
+                Text("Set to ${SmartHome.words(t.toString().removeSuffix(".0"))}°", style = MaterialTheme.typography.bodyMedium, color = c.text,
+                    modifier = Modifier.padding(top = 10.dp))
+                TextBtn("+", { m.control(d, HomeCommand(target = SmartHome.nudge(t, true))) }, c.accent)
+            }
         }
     }
 }

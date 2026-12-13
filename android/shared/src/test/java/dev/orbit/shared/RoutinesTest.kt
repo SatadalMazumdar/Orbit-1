@@ -130,6 +130,19 @@ class RoutinesTest {
         assertEquals("Away: add at least one action", Routines.saveError(400, "Away: add at least one action"))
     }
 
+    @Test fun inverterTriggers() {
+        assertEquals("""{"type":"inverter","kind":"on_battery"}""", Routines.trigger(Routines.INVERTER).toString())
+        assertEquals("""{"type":"inverter","device":"i1","kind":"battery_below","percent":30}""",
+            Routines.trigger(Routines.INVERTER, "i1", "battery_below").toString())
+        assertEquals("""{"type":"inverter","kind":"battery_below","percent":5}""", Routines.trigger(Routines.INVERTER, kind = "battery_below", percent = 1).toString())
+        assertEquals("""{"type":"inverter","kind":"on_mains"}""", Routines.trigger(Routines.INVERTER, kind = "on_mains", percent = 40).toString())
+        val inv = Routines.Names { if (it == "i1") "Microtek" else null }
+        assertEquals("Microtek goes on battery", Routines.triggerLabel(Routines.trigger(Routines.INVERTER, "i1"), inv))
+        assertEquals("The inverter is back on mains", Routines.triggerLabel(Routines.trigger(Routines.INVERTER, kind = "on_mains"), inv))
+        assertEquals("Microtek's battery drops below 20%", Routines.triggerLabel(Routines.trigger(Routines.INVERTER, "i1", "battery_below", 20), inv))
+        assertTrue(Routines.INVERTER in Routines.NEW_TRIGGERS)
+    }
+
     @Test fun badInputIsEmpty() {
         assertEquals(emptyList(), Routines.parse(null))
         assertEquals(emptyList(), Routines.parse("not json"))
