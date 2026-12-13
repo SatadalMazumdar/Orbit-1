@@ -561,7 +561,7 @@ func (s *Server) homeTuyaSync(w http.ResponseWriter, r *http.Request) {
 				n.DPs = dps
 			}
 			n.Cloud = d.Sub
-			if f, ok := lan[d.ID]; ok && tuya.ValidVersion(f.Version) {
+			if f, ok := lan[d.ID]; ok && tuya.ValidVersion(f.Version) && validLAN(f.IP) {
 				n.IP, n.Version, n.Cloud = f.IP, f.Version, false
 			} else if !had || n.IP == "" {
 				n.Cloud = true // not heard on the home network (asleep, behind a gateway): the cloud until it is
@@ -649,6 +649,9 @@ func applyDevice(d *home.Device, in homeDeviceIn) error {
 	}
 	return nil
 }
+
+// validLAN reports whether an address heard on the network is one Home may connect to.
+func validLAN(ip string) bool { _, err := home.LANHost(ip); return err == nil }
 
 func validTuyaID(id string) bool {
 	if len(id) < 8 || len(id) > 40 {
