@@ -62,12 +62,12 @@ func TestStoreSecrets(t *testing.T) {
 }
 
 func TestLANHost(t *testing.T) {
-	for _, ok := range []string{"192.168.1.43", "192.168.1.43:8000", "10.0.0.5", "http://172.16.0.9:80/onvif/device_service"} {
+	for _, ok := range []string{"192.168.1.43", "169.254.10.20", "192.168.1.43:8000", "10.0.0.5", "http://172.16.0.9:80/onvif/device_service"} {
 		if _, err := LANHost(ok); err != nil {
 			t.Errorf("%s: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"8.8.8.8", "example.com", "127.0.0.1", "169.254.169.254:80x", ""} {
+	for _, bad := range []string{"8.8.8.8", "example.com", "127.0.0.1", "169.254.169.254:80x", "169.254.169.254", "169.254.169.254:80", "[fd00:ec2::254]:80", ""} {
 		if _, err := LANHost(bad); err == nil {
 			t.Errorf("%s accepted", bad)
 		}

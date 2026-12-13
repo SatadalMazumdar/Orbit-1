@@ -197,7 +197,9 @@ func LANHost(host string) (string, error) {
 	if err != nil {
 		return "", errors.New("use the camera's IP address on your home network, such as 192.168.1.43")
 	}
-	if !a.IsPrivate() && !a.IsLinkLocalUnicast() {
+	// Cloud metadata services sit on link-local addresses too; no camera or plug lives there.
+	meta := a.Unmap() == netip.MustParseAddr("169.254.169.254") || a == netip.MustParseAddr("fd00:ec2::254")
+	if !a.IsPrivate() && !a.IsLinkLocalUnicast() || meta {
 		return "", errors.New("Home only connects to addresses on your home network (192.168.x.x, 10.x.x.x, 172.16–31.x.x)")
 	}
 	return h, nil
