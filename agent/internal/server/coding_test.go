@@ -420,3 +420,54 @@ func (ce *codingEnv) codingQ(t *testing.T) *AgentMsg {
 	}
 	return nil
 }
+
+// Status tells when auto will turn it on (autoAt) and a hand choice that holds it (hand, handUntil); {"auto":true}
+// ends the hand choice so the schedule decides again.
+func TestCodingAutoAtAndBackToAuto(t *testing.T) {
+	ce := newCodingEnv(t)
+	defer func(g string) { goos = g }(goos)
+	goos = "windows"
+	ce.featureOn(t)
+	ce.clkMu.Lock()
+	ce.now = time.Date(2026, 12, 14, 22, 0, 0, 0, time.Local) // outside the cheap window
+	ce.idle = 3 * time.Minute
+	ce.clkMu.Unlock()
+	ce.srv.codingStep(context.Background())
+	st := ce.srv.codingStatus()
+	want := time.Date(2026, 12, 14, 22, 7, 0, 0, time.Local).UTC().Format(time.RFC3339)
+	if st.On || st.AutoAt != want || st.Hand != "" {
+		t.Fatalf("away 3 min: %+v (want autoAt %s)", st, want)
+	}
+	if w := ce.req("POST", "/api/coding/mode", local, testKey, `{"on":false}`); w.Code != 200 {
+		t.Fatalf("off: %d %s", w.Code, w.Body)
+	}
+	st = ce.srv.codingStatus()
+	if st.Hand != "off" || st.HandUntil == "" || st.AutoAt != "" {
+		t.Fatalf("off by hand: %+v", st)
+	}
+	if w := ce.req("POST", "/api/coding/mode", local, testKey, `{"auto":true}`); w.Code != 200 {
+		t.Fatalf("auto: %d %s", w.Code, w.Body)
+	}
+	if st = ce.srv.codingStatus(); st.Hand != "" {
+		t.Fatalf("back to auto: %+v", st)
+	}
+	// phones: the coding_off action with until "auto" does the same
+	ce.req("POST", "/api/coding/mode", local, testKey, `{"on":false}`)
+	if _, aerr := ce.srv.check(model.ActionRequest{Action: model.ActCodingOff, Until: "auto"}); aerr != nil {
+		t.Fatalf("check until auto: %v", aerr.msg)
+	}
+	if _, _, aerr := ce.srv.runLocal(model.ActionRequest{Action: model.ActCodingOff, Until: "auto"}); aerr != nil {
+		t.Fatalf("action until auto: %v", aerr.msg)
+	}
+	st = ce.srv.codingStatus()
+	if st.Hand != "" || st.AutoAt != want {
+		t.Fatalf("back to auto: %+v", st)
+	}
+	ce.clkMu.Lock()
+	ce.idle = 11 * time.Minute
+	ce.clkMu.Unlock()
+	ce.srv.codingStep(context.Background())
+	if st = ce.srv.codingStatus(); !st.On || st.Source != "auto" || st.AutoAt != "" {
+		t.Errorf("away 11 min: %+v", st)
+	}
+}

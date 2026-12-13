@@ -140,9 +140,16 @@ data class CodingMode(
     val costToday: Double? = null,
     val currency: String? = null,
     val needsAdmin: Boolean? = null,
+    /** "on" / "off" while a hand choice holds (auto waits for it to end), until [handUntil]. */
+    val hand: String? = null,
+    val handUntil: String? = null,
+    /** Auto mode turns it on at this time if nobody touches the PC until then. */
+    val autoAt: String? = null,
 ) {
     val untilInstant: Instant? get() = Times.parse(until)
     val pausedUntilInstant: Instant? get() = Times.parse(pausedUntil)
+    val handUntilInstant: Instant? get() = Times.parse(handUntil)
+    val autoAtInstant: Instant? get() = Times.parse(autoAt)
 }
 
 /** PROTOCOL 16 `Status.pending`: [at] RFC3339 when the delayed [action] fires. */
@@ -287,6 +294,8 @@ data class ActionRequest(
     val on: Boolean? = null,
     /** `media_seek`. */
     val positionMs: Long? = null,
+    /** `coding_on` / `coding_off` (PROTOCOL 53): "HH:MM", or "auto" to hand it back to the schedule. */
+    val until: String? = null,
 )
 
 @Serializable

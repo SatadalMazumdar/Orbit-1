@@ -133,10 +133,14 @@ func (s *Server) check(req model.ActionRequest) (*config.Command, *apiError) {
 		return nil, &apiError{http.StatusBadRequest, "value must be between 0 and 100"}
 	}
 	if req.Action == model.ActCodingOn || req.Action == model.ActCodingOff { // minutes, or until "HH:MM", or neither
+		// until "auto": end the hand choice, the schedule decides again (PROTOCOL 53)
+		if req.Until == codingUntilAuto && req.Value != nil {
+			return nil, &apiError{http.StatusBadRequest, errCodingTime.Error()}
+		}
 		if v := req.Value; v != nil && (*v < 1 || *v > codingMaxMinutes || req.Until != "") {
 			return nil, &apiError{http.StatusBadRequest, errCodingTime.Error()}
 		}
-		if _, ok := nextClock(time.Now(), req.Until); req.Until != "" && !ok {
+		if _, ok := nextClock(time.Now(), req.Until); req.Until != "" && req.Until != codingUntilAuto && !ok {
 			return nil, &apiError{http.StatusBadRequest, errCodingTime.Error()}
 		}
 	}
@@ -175,6 +179,12 @@ func (s *Server) runLocal(req model.ActionRequest) (res model.ActionResult, then
 		s.demoApply(req, delay)
 		return res, nil, nil
 	case req.Action == model.ActCodingOn || req.Action == model.ActCodingOff: // PROTOCOL 53
+		if req.Until == codingUntilAuto {
+			if err := s.codingBackToAuto(); err != nil {
+				return res, nil, &apiError{http.StatusInternalServerError, err.Error()}
+			}
+			return res, nil, nil
+		}
 		minutes := 0
 		if req.Value != nil {
 			minutes = *req.Value

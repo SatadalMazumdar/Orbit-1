@@ -18,7 +18,7 @@ func feedState(e *Energy, a, b time.Time, w float64, st State) {
 func TestHistoryHoursAndBaseline(t *testing.T) {
 	var e Energy
 	feedState(&e, at(10, 0), at(12, 0), 150, State{Away: true}) // idle, Coding mode off: the baseline
-	feedState(&e, at(12, 0), at(13, 0), 200, State{})            // someone at the PC: not counted
+	feedState(&e, at(12, 0), at(13, 0), 200, State{})           // someone at the PC: not counted
 	if len(e.Hours) != 3 {
 		t.Fatalf("hours = %d, want 3: %+v", len(e.Hours), e.Hours)
 	}
@@ -39,8 +39,8 @@ func TestHistoryHoursAndBaseline(t *testing.T) {
 func TestSavings(t *testing.T) {
 	m := codingmode.Meter{RatePerUnit: 15, CheapRatePerUnit: 14.15}
 	var e Energy
-	feedState(&e, at(18, 0), at(20, 0), 80, State{On: true})   // 2 h on at 80 W, outside the cheap window
-	feedState(&e, at(20, 0), at(21, 0), 300, State{On: true})  // a heavy build in Coding mode: no negative saving
+	feedState(&e, at(18, 0), at(20, 0), 80, State{On: true})  // 2 h on at 80 W, outside the cheap window
+	feedState(&e, at(20, 0), at(21, 0), 300, State{On: true}) // a heavy build in Coding mode: no negative saving
 	d := e.Days(at(21, 0), 2, m, 150)
 	if d[0].KWh != 0 || d[1].Day != "2026-12-14" {
 		t.Fatalf("days %+v", d)

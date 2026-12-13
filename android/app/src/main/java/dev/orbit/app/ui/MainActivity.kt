@@ -423,6 +423,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                                 home = if (dev.orbit.shared.Features.HOME in featuresOff) null else { d -> context.startActivity(SmartHomeActivity.intent(context, d.id)) },
                                 homeOffered = { d -> dev.orbit.shared.SmartHome.offered(pcOff[d.id]) },
                                 codingOn = { d, min -> vm.act(d, Actions.CODING_ON, value = min) },
+                                codingAuto = { d -> vm.codingAuto(d) },
                             ),
                         )
                         screen.startsWith(AGENTS) -> AgentScreen(

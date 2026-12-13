@@ -68,13 +68,18 @@ object Coding {
 
     /**
      * The line under the device page's Coding mode chip, so the state shows even when the schedule runs it:
-     * "On · auto", "On · until 09:00", "On", "On · test", "Paused", "Off · auto" (the schedule turns it on by itself),
+     * "On · auto", "On · until 09:00", "On", "On · test", "Paused", "On in 4:59" (auto turns it on then if nobody touches
+     * the PC), "Off until 09:00" (turned off by hand: auto waits), "Off · auto" (the schedule turns it on by itself),
      * "Off"; "" when not reported.
      */
     fun chip(cm: CodingMode?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
         if (cm == null) return ""
         if (cm.source == "pause" || cm.pausedUntilInstant?.isAfter(now) == true) return "Paused"
-        if (!cm.on) return if (cm.schedule == "auto") "Off · auto" else "Off"
+        if (!cm.on) {
+            if (cm.hand == "off") return cm.handUntilInstant?.takeIf { it.isAfter(now) }?.let { "Off until " + time(it, now, zone) } ?: "Off"
+            cm.autoAtInstant?.takeIf { it.isAfter(now) }?.let { return "On in " + countdown(java.time.Duration.between(now, it)) }
+            return if (cm.schedule == "auto") "Off · auto" else "Off"
+        }
         val until = cm.untilInstant?.takeIf { it.isAfter(now) }
         return when {
             cm.source == "auto" -> "On · auto"
@@ -82,6 +87,16 @@ object Coding {
             until != null -> "On · until " + time(until, now, zone)
             else -> "On"
         }
+    }
+
+    /** A hand choice holds while the schedule is auto: "Back to auto" is offered. */
+    fun canGoAuto(cm: CodingMode?): Boolean = cm != null && cm.schedule == "auto" && (cm.hand == "on" || cm.hand == "off")
+
+    /** "4:59", "12:00", "1:02:03". */
+    fun countdown(d: java.time.Duration): String {
+        val s = maxOf(0L, (d.toMillis() + 999) / 1000)
+        val h = s / 3600; val m = s % 3600 / 60; val sec = s % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
     }
 
     /** "09:00" today, "Mon 09:00" on another day. */

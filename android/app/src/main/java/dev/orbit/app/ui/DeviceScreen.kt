@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -98,6 +99,8 @@ class DeviceCallbacks(
     val homeOffered: (Device) -> Boolean = { false },
     /** PROTOCOL 53: Coding mode on for [Int] minutes (null = until turned off). */
     val codingOn: (Device, Int?) -> Unit = { d, _ -> run(d, Actions.CODING_ON) },
+    /** PROTOCOL 53: end a hand choice, Coding mode follows its schedule again. */
+    val codingAuto: (Device) -> Unit = {},
 )
 
 /** Device screen (REDESIGN 4.2): the tile expanded into a control deck. Shared ring + name with the tile. */
@@ -237,6 +240,14 @@ private fun PowerChips(d: Device, cb: DeviceCallbacks, toast: Toast?) {
     var awakeOn by remember(d.keepAwake) { mutableStateOf(d.keepAwake == true) }
     var codingOn by remember(d.codingMode?.on) { mutableStateOf(d.codingMode?.on == true) }
     var codingSheet by rememberSaveable { mutableStateOf(false) }
+    // a live countdown under the chip while auto is about to turn it on
+    val codingNow by produceState(java.time.Instant.now(), d.codingMode?.autoAt) {
+        while (d.codingMode?.autoAtInstant?.isAfter(java.time.Instant.now()) == true) {
+            kotlinx.coroutines.delay(1000)
+            value = java.time.Instant.now()
+        }
+        value = java.time.Instant.now()
+    }
     val chips = actions + listOfNotNull(Actions.KEEP_AWAKE_ON.takeIf { awake }, Actions.CODING.takeIf { coding })
     chips.chunked(if (chips.size > 4) (chips.size + 1) / 2 else 4).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -246,15 +257,17 @@ private fun PowerChips(d: Device, cb: DeviceCallbacks, toast: Toast?) {
                         awakeOn = !awakeOn
                         cb.run(d, if (awakeOn) Actions.KEEP_AWAKE_ON else Actions.KEEP_AWAKE_OFF)
                     }
-                    Actions.CODING -> DeckChip("Coding mode", R.drawable.ic_leaf, selected = codingOn, toggle = true, sub = Coding.chip(d.codingMode)) {
-                        if (codingOn) { codingOn = false; cb.run(d, Actions.CODING_OFF) } else codingSheet = true
+                    Actions.CODING -> DeckChip("Coding mode", R.drawable.ic_leaf, selected = codingOn, toggle = true, sub = Coding.chip(d.codingMode, codingNow)) {
+                        if (codingOn && !Coding.canGoAuto(d.codingMode)) { codingOn = false; cb.run(d, Actions.CODING_OFF) } else codingSheet = true
                     }
                     else -> DeckChip(DeviceUi.label(d, a), DeviceUi.icon(d, a)) { cb.run(d, a) }
                 }
             }
         }
     }
-    if (codingSheet) CodingSheet(d, toast, onDismiss = { codingSheet = false }) { minutes ->
+    if (codingSheet) CodingSheet(d, toast, onDismiss = { codingSheet = false },
+        onAuto = { codingSheet = false; cb.codingAuto(d) },
+        onOff = { codingSheet = false; codingOn = false; cb.run(d, Actions.CODING_OFF) }) { minutes ->
         codingSheet = false
         codingOn = true
         cb.codingOn(d, minutes)
@@ -263,14 +276,21 @@ private fun PowerChips(d: Device, cb: DeviceCallbacks, toast: Toast?) {
 
 /** Coding mode on: for how long (30 min · 1 hour · 2 hours · until 09:00 · until turned off). */
 @Composable
-private fun CodingSheet(d: Device, toast: Toast?, onDismiss: () -> Unit, onPick: (Int?) -> Unit) {
+private fun CodingSheet(d: Device, toast: Toast?, onDismiss: () -> Unit, onAuto: () -> Unit, onOff: () -> Unit, onPick: (Int?) -> Unit) {
     val c = Orbit.colors
     OrbitSheet(onDismiss, toast) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             Text("Coding mode on ${d.name}", style = MaterialTheme.typography.titleLarge, color = c.text, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
             Text("Saves power while agents work. For how long?", style = MaterialTheme.typography.bodyMedium, color = c.muted,
                 modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
-            Panel {
+            if (Coding.canGoAuto(d.codingMode)) {
+                Panel {
+                    SettingRow("Back to auto", "Turned ${d.codingMode?.hand} by hand: the schedule decides again", onAuto, icon = R.drawable.ic_leaf)
+                    if (d.codingMode?.on == true) { Divider(); SettingRow("Turn off now", null, onOff, icon = R.drawable.ic_leaf) }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+            if (d.codingMode?.on != true) Panel {
                 Coding.CHOICES.forEachIndexed { i, ch ->
                     if (i > 0) Divider()
                     SettingRow(ch.label, null, { onPick(Coding.minutes(ch)) }, icon = R.drawable.ic_leaf)
