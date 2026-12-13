@@ -27,6 +27,7 @@ export const ACT: Record<string, [string, string]> = {
   send_clip: ['Send clipboard', 'clipboard'], send_file: ['Send file', 'upload'], screen: ['Remote', 'monitor'], mirror: ['Phone screen', 'phone'],
   find: ['Find', 'radar'], screenshot: ['Screenshot', 'camera'], // PROTOCOL 31.2
   gaming_on: ['Gaming mode on', 'gamepad'], gaming_off: ['Gaming mode off', 'gamepad'], // PROTOCOL 18.1
+  coding_on: ['Coding mode on', 'leaf'], coding_off: ['Coding mode off', 'leaf'], // PROTOCOL 53
 };
 // Extra words the palette matches for an action.
 export const ALIAS: Record<string, string> = {
@@ -34,7 +35,7 @@ export const ALIAS: Record<string, string> = {
   ring: 'find locate beep where', ring_stop: 'stop ringing', screen_off: 'display off monitor off', logoff: 'log off logout sign out',
   play_pause: 'pause play music media', mute: 'silence quiet', volume_down: 'quieter', volume_up: 'louder',
   screen: 'remote desktop view control share screen', send_clip: 'clipboard paste copy link to', send_file: 'upload share transfer',
-  keep_awake_on: 'caffeine awake', lock: 'lock', screenshot: 'screenshot screen shot capture grab snap picture print screen', mirror: 'mirror phone screen android adb scrcpy view control cast',
+  keep_awake_on: 'caffeine awake', coding_on: 'coding mode eco save power agents', coding_off: 'coding mode eco save power', lock: 'lock', screenshot: 'screenshot screen shot capture grab snap picture print screen', mirror: 'mirror phone screen android adb scrcpy view control cast',
 };
 const PEND: Record<string, string> = { shutdown: 'shuts down', restart: 'restarts', sleep: 'sleeps', hibernate: 'hibernates', lock: 'locks', logoff: 'signs out' };
 

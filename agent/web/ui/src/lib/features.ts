@@ -83,6 +83,7 @@ export function shortcutFeature(id: string): string {
   switch (kind) {
     case 'find': return 'find';
     case 'gaming': return 'agents';
+    case 'coding': return 'coding';
     case 'screen': return 'screen';
     case 'mirror': case 'phoneapp': return 'phone-screen';
     case 'act': return arg === 'ring' || arg === 'find' ? 'find' : '';

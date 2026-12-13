@@ -2,6 +2,8 @@
 // Smart triggers (PROTOCOL 26): the rules this PC runs by itself, their ready-made templates and how they read.
 // Pure: covered by test/rules.test.ts.
 import { DELAYABLE, actLabel, isAcc, isPC, isPhone, isSelf, nameOf, unpaired } from './devices';
+import { codingMinutes } from './scenes';
+import { durLabel } from './coding';
 import type { Device, Scene } from './types';
 
 export type TriggerType = 'leave_home' | 'arrive_home' | 'active_on' | 'battery_below' | 'battery_full'
@@ -108,7 +110,8 @@ export function describeAction(a: RuleAction, devs: Device[] = [], scenes: Scene
       const d = devs.find((x) => x.id === a.deviceId);
       const verb = actLabel(d || { id: '' }, a.action || '');
       const later = a.delaySec && DELAYABLE.has(a.action || '') ? ` after ${delayText(a.delaySec)}` : '';
-      return `${verb} ${dev(a.deviceId)}${a.action === 'volume_set' ? ` to ${a.value ?? 0}%` : ''}${later}`;
+      const long = a.action === 'coding_on' && codingMinutes(a.value) ? ` for ${durLabel(codingMinutes(a.value))}` : '';
+      return `${verb} ${dev(a.deviceId)}${a.action === 'volume_set' ? ` to ${a.value ?? 0}%` : ''}${long}${later}`;
     }
     case 'scene': return `Run ${scenes.find((s) => s.id === a.sceneId)?.name || 'a shortcut'}`;
     case 'island_alert': return `Alert: “${a.text || ''}”`;
@@ -138,6 +141,7 @@ export function cleanRule(r: Rule): Rule {
         type: 'device', deviceId: a.deviceId || '', action: a.action || '',
         ...(DELAYABLE.has(a.action || '') && (a.delaySec || 0) > 0 ? { delaySec: Math.round(Number(a.delaySec)) } : {}),
         ...(a.action === 'volume_set' ? { value: Math.max(0, Math.min(100, Math.round(Number(a.value ?? 50)) || 0)) } : {}),
+        ...(a.action === 'coding_on' && codingMinutes(a.value) ? { value: codingMinutes(a.value) } : {}),
       };
       case 'scene': return { type: 'scene', sceneId: a.sceneId || '' };
       case 'island_alert': return { type: 'island_alert', text: (a.text || '').trim() };

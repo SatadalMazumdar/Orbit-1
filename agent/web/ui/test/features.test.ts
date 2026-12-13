@@ -77,8 +77,7 @@ describe('the dashboard table', () => {
     const feats = new Set(win.map((i) => i.feat).filter(Boolean));
     for (const f of feats) expect(Object.keys(FEATURE_UI), f).toContain(f);
     // every feature a PC has hides something here (Settings rows or Home cards), so turning one off shows
-    // TODO(coding dashboard step): Coding mode's Settings rows (CodingSettings.svelte) come with the dashboard; then drop this exception
-    for (const id of Object.keys(FEATURE_UI)) if (id !== 'coding') expect(feats.has(id) || !!FEATURE_UI[id].home?.length, id).toBe(true);
+    for (const id of Object.keys(FEATURE_UI)) expect(feats.has(id) || !!FEATURE_UI[id].home?.length, id).toBe(true);
   });
 });
 
@@ -98,7 +97,7 @@ describe('Quick search and Home shortcuts', () => {
   });
   test('shortcutFeature, the same as the agent’s (server/home_shortcuts.go)', () => {
     expect(Object.fromEntries(BUILTIN.map((b) => [b, shortcutFeature(b)]))).toEqual({
-      find: 'find', lockall: '', clip: '', focus: '', privacy: '', gaming: 'agents',
+      find: 'find', lockall: '', clip: '', focus: '', privacy: '', gaming: 'agents', coding: 'coding',
     });
     expect(shortcutFeature('act:pixel:ring')).toBe('find');
     expect(shortcutFeature('act:pc:lock')).toBe('');

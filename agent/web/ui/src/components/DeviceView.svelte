@@ -16,10 +16,12 @@
   import VolumeSlider from './VolumeSlider.svelte';
   import DevFlow from './DevFlow.svelte'; // --- developer flow (PROTOCOL 28) ---
   import PhoneLink from './PhoneLink.svelte'; // phone ↔ PC media (PROTOCOL 29)
+  import CodingHogs from './CodingHogs.svelte'; // Coding mode's watchdog (PROTOCOL 53)
+  import { featureOn } from '../lib/features.svelte';
   import { orderDevices, own } from '../lib/core';
   import { ACT, FIND_HUB_URL, KIND_LABEL, TRUST_TEXT, batteryLine, can, canMirror, capsOf, hostLabel, isAcc, isFindHub, isPC, isPhone, isSelf, kindIcon, leftBehind, metaLine, nameOf, normMac, pendingText, pinOptions, spotMap, telephony, trustHint } from '../lib/devices';
   import { actShortcut, appShortcut, mirrorShortcut, screenShortcut } from '../lib/prefs';
-  import { isPinned, pin, pinnedApps, recentApps, togglePin } from '../lib/shortcuts.svelte';
+  import { codingHere, isPinned, pin, pinnedApps, recentApps, togglePin } from '../lib/shortcuts.svelte';
   import { levelOf, loadPaired, pairedState, setTrust } from '../lib/paired.svelte';
   import { ringOf } from '../lib/ring';
   import { host as thisHost } from '../lib/session.svelte';
@@ -314,6 +316,8 @@
     {#if isPhone(d) && !self && !acc}<PhoneLink {d} />{/if}<!-- phone ↔ PC media (PROTOCOL 29): mic, listen, speakers, camera -->
 
     {#if pc}<DevFlow {d} />{/if}<!-- developer flow (PROTOCOL 28): commands, notify when a program finishes -->
+
+    {#if self && d.os === 'windows' && featureOn('coding') && codingHere(d)}<CodingHogs />{/if}<!-- Coding mode's watchdog (PROTOCOL 53): this PC's power hogs -->
 
     {#if acc && can(d, 'ring', sid)}
       <button type="button" class="btn wide press" class:primary={ringing} onclick={() => run(d, ringing ? 'ring_stop' : 'ring')}>

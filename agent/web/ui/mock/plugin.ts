@@ -9,6 +9,7 @@ import { agentMock } from './agentmsg.ts'; // docs/NOTES.md 6
 import { meetingsMock } from './meetings.ts'; // the Meetings page (PROTOCOL 49.9)
 import { shareMock } from './sharemouse.ts'; // Shared mouse and keyboard (SHARE-CONTRACT 2)
 import { phoneControlMock } from './phonecontrol.ts'; // how this PC controls each phone (CTRL-CONTRACT 3)
+import { codingMock } from './coding.ts'; // Coding mode (PROTOCOL 53)
 import { MOCK_QR, connections, demo, scene, setupMock, type Dev } from './demo.ts';
 import { readFileSync } from 'node:fs';
 const featuresData = JSON.parse(readFileSync(new URL('../src/lib/shared/features.json', import.meta.url), 'utf8')); // Settings → Features
@@ -22,7 +23,12 @@ export function orbitMock(): Plugin {
   const subs = new Set<ServerResponse>();
   const send = (res: ServerResponse, type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
   const publish = (type: string, data: unknown) => { for (const r of subs) send(r, type, data); };
-  const devices = () => ({ self: st.selfId, devices: st.devices.filter((d) => !d.hidden), time: new Date().toISOString() });
+  // Coding mode (PROTOCOL 53) on the mock's own PC while its feature is on: its status and its two actions
+  const withCoding = (d: Dev): Dev => {
+    const c = d.id === st.selfId ? coding.device(!featOff.has('coding')) : null;
+    return c ? { ...d, codingMode: c.codingMode, actions: [...(d.actions || []), ...c.extra] } : d;
+  };
+  const devices = () => ({ self: st.selfId, devices: st.devices.filter((d) => !d.hidden).map(withCoding), time: new Date().toISOString() });
   const pubDevices = () => publish('devices', devices());
   const vm = vaultMock(publish); // Orbit Notes (docs/NOTES.md 3)
   const am = agentMock(publish); // agent messages (docs/NOTES.md 6)
@@ -49,6 +55,7 @@ export function orbitMock(): Plugin {
       if (a === 'keep_awake_on' || a === 'keep_awake_off') d.keepAwake = a === 'keep_awake_on';
       if (a === 'gaming_on' || a === 'gaming_off') { d.gaming = a === 'gaming_on'; d.gamingUntil = d.gaming ? new Date(Date.now() + 3 * 3600e3).toISOString() : undefined; } // PROTOCOL 18.1
       if (a === 'volume_set') d.volume = { level: Number(body.value) || 0, muted: false };
+      if (a === 'coding_on' || a === 'coding_off') { coding.action(a, body); msg = a === 'coding_on' ? 'Coding mode on' : 'Coding mode off'; } // PROTOCOL 53
       if (a === 'mute_on' || a === 'mute_off') d.volume = { level: d.volume?.level ?? 0, muted: a === 'mute_on' };
       if (a === 'shutdown' || a === 'restart') {
         const at = Date.now() + (body.delaySec || 10) * 1000;
@@ -78,6 +85,7 @@ export function orbitMock(): Plugin {
   const featOff = new Set((process.env.ORBIT_MOCK_OFF || '').split(',').map((x) => x.trim()).filter((x) => FEATURE_IDS.includes(x)));
   const featureList = () => ({ features: FEATURE_IDS.map((id) => ({ id, on: !featOff.has(id) })) });
   const ctrlm = phoneControlMock(publish); // how this PC controls each phone (CTRL-CONTRACT 3)
+  const coding = codingMock(() => pubDevices()); // Coding mode (PROTOCOL 53)
   const sharem = shareMock(publish, () => !featOff.has('sharemouse'), ctrlm.phoneShare); // its switch is the feature's (ORBIT_MOCK_OFF=sharemouse: off)
   const voiceMock: Record<string, any> = {
     enabled: true, mic: 'mic1', micName: 'Headset microphone', aliases: [], mid: true, model: 'light', downloadBytes: 0, prompts: [], commands: [],
@@ -141,6 +149,8 @@ export function orbitMock(): Plugin {
         if (p.startsWith('/api/voice/meeting') && featOff.has('meetings')) return json(res, 403, { error: 'module off' }); // Settings → Features
         if (meetm(p, m, url, b, res)) return; // the Meetings page (PROTOCOL 49.9)
         if (sharem(p, m, b, res)) return; // Shared mouse and keyboard (SHARE-CONTRACT 2)
+        if (p.startsWith('/api/coding') && featOff.has('coding')) return json(res, 403, { error: 'Coding mode is off in Settings → Features' });
+        if (coding.handle(p, m, b, res)) return; // Coding mode (PROTOCOL 53)
         if (ctrlm.handle(p, m, b, res)) return; // how this PC controls each phone (CTRL-CONTRACT 3)
         { const r = await setup(p, m, b); if (r) return json(res, r[0], r[1]); } // first-run setup (docs/ONBOARDING.md)
         if (p === '/api/usage') return json(res, 200, usageReport(Number(url.searchParams.get('days')) || 30)); // PROTOCOL 49.21
@@ -157,6 +167,7 @@ export function orbitMock(): Plugin {
           if (!FEATURE_IDS.includes(b.id)) return json(res, 400, { error: 'unknown feature' });
           if (b.on) featOff.delete(b.id); else featOff.add(b.id);
           publish('config', { offFeatures: [...featOff] });
+          if (b.id === 'coding') pubDevices();
           return json(res, 200, featureList());
         }
         // Privacy mode and Pause (PROTOCOL 48): ORBIT_MOCK_ORBIT_OFF=1 starts with Orbit off

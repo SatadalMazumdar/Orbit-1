@@ -11,7 +11,7 @@
   import { api } from '../lib/api';
   import { actLabel, capsOf, homeList, isPC, nameOf, pinOptions } from '../lib/devices';
   import { MAX_SHORTCUTS, appShortcut, codeShortcut } from '../lib/prefs';
-  import { DELAYS, cleanStep, sceneDevices, stepActs } from '../lib/scenes';
+  import { CODING_STEP_FOR, DELAYS, cleanStep, sceneDevices, stepActs } from '../lib/scenes';
   import { SCENE_ICONS, builtins, isPinned, order, pin, pinnedApps, recentApps, setOrder, shortcutList, togglePin } from '../lib/shortcuts.svelte';
   import { devices, extra, loadScenes, mods, selfId } from '../lib/store.svelte';
   import { openSheet, reduced, toast } from '../lib/ui.svelte';
@@ -214,6 +214,10 @@
             </select>
             {#if st.action === 'volume_set'}
               <input class="input num" type="number" min="0" max="100" bind:value={st.value} aria-label="Volume (0–100)" />
+            {:else if st.action === 'coding_on'}<!-- Coding mode (PROTOCOL 53): how long -->
+              <select class="input" value={st.value || 0} onchange={(e) => (st.value = Number(e.currentTarget.value) || undefined)} aria-label="How long">
+                {#each CODING_STEP_FOR as [v, l] (v)}<option value={v}>{l}</option>{/each}
+              </select>
             {:else if ['shutdown', 'restart', 'sleep', 'hibernate', 'lock', 'logoff'].includes(st.action)}
               <select class="input" value={st.delaySec || 0} onchange={(e) => (st.delaySec = Number(e.currentTarget.value))} aria-label="When">
                 {#each DELAYS as [v, l] (v)}<option value={v}>{l}</option>{/each}

@@ -192,6 +192,8 @@ function optimistic(d: Device, a: string, extraBody: Record<string, unknown>) {
   if (a === 'keep_awake_on' || a === 'keep_awake_off') override(d.id, { keepAwake: a === 'keep_awake_on' });
   else if (a === 'gaming_on') override(d.id, { gaming: true, gamingUntil: new Date(Date.now() + 3 * 3600e3).toISOString() }); // PROTOCOL 18.1
   else if (a === 'gaming_off') override(d.id, { gaming: false, gamingUntil: undefined });
+  else if ((a === 'coding_on' || a === 'coding_off') && d.codingMode) // PROTOCOL 53: the agent's status follows within a second
+    override(d.id, { codingMode: { ...d.codingMode, on: a === 'coding_on', source: a === 'coding_on' ? 'manual' : '', until: a === 'coding_on' && Number(extraBody.value) > 0 ? new Date(Date.now() + Number(extraBody.value) * 60e3).toISOString() : undefined, pausedUntil: undefined, pausedBy: undefined } });
   else if (a === 'mute_on' || a === 'mute_off') override(d.id, { volume: { level: d.volume?.level ?? 0, muted: a === 'mute_on' } });
   else if (a === 'volume_set') override(d.id, { volume: { level: Number(extraBody.value) || 0, muted: false } });
   else if (a === 'ring') extra.ringing[d.id] = Date.now() + 30000;
