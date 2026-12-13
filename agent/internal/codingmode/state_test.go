@@ -304,3 +304,15 @@ func TestWatchdogThrottleIsRestored(t *testing.T) {
 		t.Error("watchdog throttle not restored on exit")
 	}
 }
+
+func TestWatchdogThrottleRestoredWhileOff(t *testing.T) {
+	p, pr := newFakePower(), newFakeProcs(procs()...)
+	e, _, _, _ := engine(t, p, pr)
+	node := procs()[4]
+	if err := e.Throttle(node, Defaults(), true); err != nil || !pr.eff[13] {
+		t.Fatalf("throttle: %v", err)
+	}
+	if n := e.RestoreWatchdogThrottles(); n != 1 || pr.eff[13] || e.Throttled(13, 103) {
+		t.Fatalf("restored %d, still throttled %v", n, pr.eff[13])
+	}
+}

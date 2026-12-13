@@ -45,6 +45,32 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
 - Gaming mode on / off as a shortcut: Home's shortcuts and the island's row, the quick launcher, a PC's pin in the
   phone's Shortcuts; on for 3 hours, it shows until when (or that a game turned it on) [All]
 - Custom commands, defined only in the PC's local `config.json`, never sent over the network; they run visibly [PC]
+- Coding mode (off until you turn it on in Settings → Features): low power while AI agents work and nobody is at
+  the PC. Power saver, the PC kept awake with the screen off after 2 min, CPU boost off, the CPU capped at 70 %,
+  efficiency mode for browsers, chat and sync apps (never terminals, editors, runtimes or agents). Every value is
+  saved before it changes and comes back exactly when the mode ends, also after a crash or restart; power saver or
+  Keep awake that were on before stay on. One admin prompt, only if Windows refuses the CPU settings and you allow
+  it ([PROTOCOL.md](PROTOCOL.md) 53) [PC]
+- Coding mode's schedule: auto (outside your cheap power hours and after 10 min without input; off again when you
+  are back or the cheap hours start; windows may cross midnight), by hand only, or off. By hand always wins: on with
+  no end, for 30 min, 1 or 2 hours, until a time, or off until the schedule's next turn [PC]
+- Coding mode from anywhere: Home's status chip and shortcut, the island's shortcut, the tray, Quick search ("coding
+  2h", "eco", "save power"), scene steps and Smart triggers, `Orbit.exe coding on|off|status|dry-run`; on phones
+  a chip on the PC's page, a Quick Settings tile, the PowerPad widget and the PC card's status [All]
+- Settings → Coding mode, the feature's page (32 settings): Test for 5 minutes (then everything comes back),
+  Preview changes (what turning it on would change, changing nothing), Recent activity, Reset to defaults [PC]
+- Power hog watchdog (Coding mode, Windows): a program over 25 % CPU or GPU for 10 min while you're away gets a card
+  and a question on your phones: Throttle, Kill (asks again), Ignore, Always ignore. Home lists this PC's busiest
+  programs with estimated watts. Windows' own processes, services, security software and Orbit are never ended [PC]
+- Auto-kill (Coding mode on by its auto schedule, you away): throttle first, then a 2-minute countdown on the island
+  and your phones (Kill now, Keep, Always keep), then a polite close and, after 15 s, a forced one; only that
+  process. Never the app in front or one you typed into in the last 30 min; terminals, editors and agents only when
+  their parent is gone. At most 3 an hour, then it asks. Restart it re-runs a closed program in its folder. Off in
+  Settings → Coding mode → Auto-kill [PC]
+- Sleep at night (Coding mode, off by default): the PC sleeps after 30 min without input when no agent runs [PC]
+- Power meter (Coding mode, hidden until set up): a Tuya-type smart plug read on your home network (no cloud) or
+  fixed watts; watts and today's cost at your cheap and normal rates on the status chip [PC]
+- Coding mode on a Mac: keeps the Mac awake and turns the screen off; the other parts are Windows only [PC]
 - Wake-on-LAN: sent by a device on the same LAN (your phone on home Wi-Fi, or any other PC running Orbit); PC MACs
   are learned automatically [All]
 - "Lock all PCs"; tray Lock and Sleep [PC/Phone]
@@ -427,7 +453,7 @@ Details: [NOTES.md](NOTES.md).
 ## AI agents
 
 - `orbit mcp`: an MCP server for Claude Code, Codex and other local agents. Tools: `notify`, `island`, `alert`,
-  `ask`, `get_answer`, `report`, `call_me`, `presence`, `calibrate_presence`, `reach_me`, `usage`, `notifications`, and the Notes tools
+  `ask`, `get_answer`, `report`, `call_me`, `presence`, `calibrate_presence`, `reach_me`, `usage`, `notifications`, `coding_mode`, `power_hogs`, `kill_process`, and the Notes tools
   (`notes_*`, `db_*`, `files_put`, `files_get`, `checklist`). The first use asks you to Allow "Orbit MCP" once; Settings → AI agents →
   *Orbit MCP connection* shows it connected, with Revoke ([PROTOCOL.md](PROTOCOL.md) 40) [PC]
 - An agent can read your recent phone notifications (`notifications`: "what did I miss?", "did Priya message me?").
@@ -435,6 +461,10 @@ Details: [NOTES.md](NOTES.md).
   first: app, sender or chat name, text and time stay; one-time codes, phone numbers and other numbers of 4 or more
   digits, e-mail addresses and links past their host are removed. Nothing in privacy mode or for an agent on another
   machine ([PROTOCOL.md](PROTOCOL.md) 40) [PC]
+- Agents and Coding mode: `coding_mode` shows it and pauses it for 1–60 min for a heavy run (a full build), shown on
+  the island, if you let agents pause it; `power_hogs` lists the busiest processes; `kill_process` ends a process
+  the agent started itself at once (Windows checks who is calling) and asks you Kill / Don't kill for anything else.
+  Hooks and MCP tell Orbit the agent's process, so its children are never taken for orphans ([PROTOCOL.md](PROTOCOL.md) 53.7) [PC]
 - Orbit and Forge are separate apps. With Forge installed, agents ask their questions through Forge's `ask` and
   Orbit's `ask` is not offered; "Questions from AI agents: Always Orbit" keeps them in Orbit [PC]
 - Agent calls (`call_me`) are priority calls: they ring through Silent and Do Not Disturb; "Ring through Silent"

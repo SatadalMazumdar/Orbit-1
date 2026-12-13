@@ -684,6 +684,33 @@ func (e *Engine) Elevate(cfg Config) ([]Step, error) {
 
 // Exit restores everything Enter changed, in reverse order (efficiency mode, the power settings, keep awake, power
 // saver), and forgets it; Manual and Pause are kept. Off already: nothing.
+// RestoreWatchdogThrottles gives the processes the watchdog throttled while Coding mode was off their priority back
+// (the user is back, or the watchdog was turned off); while the mode is on, Exit does that. It returns how many.
+func (e *Engine) RestoreWatchdogThrottles() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.loadLocked()
+	if e.st.On || e.Procs.Restore == nil {
+		return 0
+	}
+	n := 0
+	keep := e.st.Procs[:0]
+	for _, t := range e.st.Procs {
+		if !t.ByWatchdog {
+			keep = append(keep, t)
+			continue
+		}
+		if err := e.Procs.Restore(t.PID, t.Created, t.OldClass, t.OldThrottle); err == nil {
+			n++
+		}
+	}
+	if len(keep) != len(e.st.Procs) {
+		e.st.Procs = keep
+		e.saveLocked()
+	}
+	return n
+}
+
 func (e *Engine) Exit() []Step {
 	e.mu.Lock()
 	defer e.mu.Unlock()
