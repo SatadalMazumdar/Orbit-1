@@ -452,6 +452,31 @@ trash) after the days set in Settings → Notes → *Keep checklists for* (1, 3,
 normal note. The Notes settings page has one more row for it (4 in all).
 Details: [NOTES.md](NOTES.md).
 
+## Home: smart devices and cameras
+
+Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 54). The PC talks to the devices; phones
+use them through the PC, from anywhere.
+
+- Tuya / Smart Life lights, plugs, switches, fans and sensors: linked once through your own free Tuya IoT cloud
+  project (Access ID and Secret; India's data center works), grouped by kind, or added by hand without the cloud [PC]
+- Switched on your home network first (local protocol 3.1, 3.3, 3.4, 3.5), the cloud only when a device can't be
+  reached; on/off, brightness, colour temperature, colour, other data points by name; states read every 30 s [All]
+- Battery sensors (door, motion) read from the cloud only while one is armed or a routine needs them [All]
+- Home scenes: several devices at once ("Movie": lamp at 20 %, fan off), from the PC, a phone or a routine [All]
+- ONVIF cameras: add by address, user name and password, or Find cameras on the network; main and sub stream found
+  and checked; addresses a camera answers with are forced back to the one you typed [PC]
+- Live view on the PC and phones through the PC (the camera's H.264 sub stream), pan and tilt when it can [All]
+- Record on motion (ONVIF motion events): arm a camera; clips with 10 s before and 30 s after the motion, at most
+  5 min each, in the PC's data folder; kept 14 days or 20 GB, oldest first; play, download and delete [All]
+- Google Drive copy of the clips (optional): your own OAuth client, scope drive.file, "Orbit Cameras" folder, its own
+  retention [PC]
+- Routines: when a camera sees motion, a sensor opens or a device is switched; only after dark, when nobody is home or
+  while Coding mode is on; switch devices, run a Home scene, arm or disarm cameras and sensors, wait, notify the
+  phones (the alert opens the camera) [All]
+- Screen off while coding (off by default): the desk camera seeing nobody for 5 min turns the monitors off while
+  Coding mode is on; its next motion turns them on [PC]
+- Camera passwords, device keys, the Tuya secret and the Google sign-in in the system's secret store; never logged [PC]
+
 ## AI agents
 
 - `orbit mcp`: an MCP server for Claude Code, Codex and other local agents. Tools: `notify`, `island`, `alert`,

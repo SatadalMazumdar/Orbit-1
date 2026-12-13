@@ -6802,3 +6802,168 @@ minutes of them, or `""` = not enough yet, savings 0) and `idleHours`. The savin
   "Coding" in the PC card's status line.
 - **iPhone**: the device's on/off button and the status line.
 - Older clients ignore `codingMode` and show the two action ids as plain buttons or not at all.
+
+## 54. Home: smart devices, cameras and their routines (after v5.2)
+
+Smart lights, plugs, switches and sensors (Tuya / Smart Life), ONVIF/RTSP cameras with live view and recording on
+motion, optional upload of the clips to the user's Google Drive, and Smart triggers (26) that use them. Feature
+`home` (Settings → Features), **off by default**: nothing runs, no file is opened and no device is contacted until
+it is on; every `/api/home*` path answers `403 module off` while it is off. Windows, macOS and Linux; phones use it
+through a PC. The PC talks to the devices; a phone gets everything from the PC through the device API (no new
+cloud). Agent: `internal/home` (store, manager, devices, cameras, recorder, retention, Drive), `internal/home/tuya`
+(local protocol 3.1–3.5, OpenAPI, LAN discovery), `internal/home/onvif` (SOAP, WS-Security, events, WS-Discovery),
+`internal/home/rtsp` (own RTSP client), `internal/home/media` (H.264/H.265 parsing, fragmented MP4 writer);
+`internal/server/home.go` (routes), `rules_home.go` (routines), `homescreen.go` (screen off while coding). No
+third-party module is added; Orbit doesn't need ffmpeg.
+
+### 54.1 Files and secrets
+
+Everything lives in `<data folder>/Home/`: `home.json` (settings, devices, cameras, scenes; mode 0600),
+`secrets.bin` (a JSON map sealed with the OS secret store, as `platform.ProtectSecret`: DPAPI, the Keychain key,
+Secret Service) and `clips/<camera id>/<YYYYMMDD-HHMMSS>.mp4` with a `.json` beside each. Secrets never appear in
+`home.json`, in an answer or in the log: the Tuya Access Secret (`tuya.secret`), each device's local key
+(`dev.<id>.key`), each camera's password (`cam.<id>.pass`), the Google client secret (`drive.secret`) and refresh
+token (`drive.token`). Answers say `hasSecret`, `hasKey`, `hasPassword` instead. Stream addresses are saved and sent
+without credentials.
+
+| `home.json` key | default | allowed |
+|---|---|---|
+| `tuya.region` / `tuya.accessId` | "" | `in` (openapi.tuyain.com) · `cn` · `us` · `us-e` · `eu` · `eu-w` · `sg`; Access ID ≤ 64 |
+| `devices[]` | [] | ≤ 100: `{id, name, category, product, kind, ip, version, cloud, hidden, armed, dps}` |
+| `cameras[]` | [] | ≤ 8: `{id, name, host, device, user, model, main, sub, ptz, snapshot, armed, record, hidden}` |
+| `scenes[]` | [] | ≤ 50, each 1–30 steps `{device, set}` |
+| `recording.preSec` | 10 | 0–30 |
+| `recording.postSec` | 30 | 5–300 |
+| `recording.maxSec` | 300 | 30–1800 (a longer motion goes on in a new clip) |
+| `recording.keepDays` | 14 | 0–365 (0 = kept) |
+| `recording.maxGB` | 20 | 0–2000 (0 = no cap; the oldest clips go first) |
+| `drive.on` / `drive.clientId` | false / "" | the user's own OAuth client (Desktop app) |
+| `drive.keepDays` | 30 | 0–3650: clips on Drive older than this are deleted from Drive |
+| `screenOff.on` / `camera` / `minutes` | false / "" / 5 | minutes 1–120 |
+
+### 54.2 Smart devices (Tuya)
+
+**Setup.** The user makes a Cloud project at iot.tuya.com (Data Center "India" for accounts made in India), links
+the Smart Life app account (Devices → Link App Account) and gives Orbit the Access ID and Secret. OpenAPI requests
+are signed with HMAC-SHA256 (`sign = HEX(HMAC(secret, clientId + token + t + nonce + stringToSign))`, upper case);
+the token is fetched with `GET /v1.0/token?grant_type=1` and renewed before it expires or on code 1010/1011.
+`POST /api/home/tuya/sync` lists the linked account's devices (`/v1.0/iot-01/associated-users/devices`, paged),
+reads each one's thing model (`/v2.0/cloud/thing/{id}/model`: data point numbers, codes, types, ranges) and listens
+6 s for LAN broadcasts (UDP 6666 plain, 6667 AES-ECB with the well-known key, 7000 for 3.5) to learn each device's
+address and protocol version. Names the user changed and devices added by hand stay. Local keys go to the secrets.
+
+**Control.** Local first: TCP 6668 with the device's local key, protocol 3.1/3.3 (55AA frames, CRC32), 3.4 (session
+key negotiation, HMAC-SHA256 frames) or 3.5 (6699 frames, AES-GCM). When the device can't be reached locally (no
+address, asleep, behind a gateway) the cloud is used (`/v1.0/iot-03/devices/{id}/status` and `/commands`). A command
+`{on, toggle, brightness 0–100, temp 0–100, color {h 0–360, s, v 0–100}, mode, values {code: value}}` is mapped to
+the device's own data points by code (`switch_led`, `bright_value_v2`, `temp_value_v2`, `colour_data_v2`, …) with
+the ranges from its model. States are read every 30 s (local) or 5 min (cloud). Battery sensors are cloud only and
+are polled every 20 s only while a sensor is armed or a routine has a `sensor` trigger.
+
+### 54.3 Cameras
+
+**Adding.** `POST /api/home/cameras {host, user, password, name?}`; `host` must be a private or link-local IPv4/IPv6
+address (with an optional port; the ONVIF port defaults to 80 and the device service to `/onvif/device_service`).
+Orbit asks for the camera's clock (`GetSystemDateAndTime`, used for the WS-Security PasswordDigest), its services,
+profiles, stream and snapshot addresses, then opens both streams over RTSP to learn the real codec and size (ONVIF
+answers may be wrong: the CP Plus Ezykam+ says H.264 for its H.265 main stream). The biggest profile is `main`, the
+smallest `sub`. **Every address a camera returns is pinned to the host the user typed** (scheme, host and port
+replaced), so a camera can't make Orbit connect anywhere else. `GET /api/home/cameras/discover` sends a WS-Discovery
+probe to 239.255.255.250:3702 for 3 s and lists answers from private addresses.
+
+**Streams.** Orbit's own RTSP client (DESCRIBE, SETUP over TCP interleaved, PLAY; Digest or Basic auth; OPTIONS
+keep-alive) depacketises H.264 (RFC 6184) and H.265 (RFC 7798). One connection per stream is shared by every viewer
+and the recorder; it closes 10 s after the last one leaves and reconnects with back-off (2 s to 1 min).
+
+**Live view.** `GET /api/home/cameras/{id}/live[?stream=main]` answers `application/x-orbit-video` records (20.6): a
+keep-alive first, a config `{codec, w, h, fps: 0, encoder: "camera", hw: false, color: "bt709", camera}` before the
+first key frame and whenever the size or codec changes (`codec` the RFC 6381 string, e.g. `avc1.640033`), then
+frames (flags bit 0 = key; payload u32 capture ms + one access unit in Annex B with the parameter sets in front of
+key frames), a keep-alive every 2 s without frames. The default is the H.264 sub stream when there is one. A slow
+viewer skips to the next key frame.
+
+**Motion.** ONVIF PullPoint (`CreatePullPointSubscription`, `PullMessages` with a 10 s wait, renewed while under 20 s
+of its 60 s life are left). Topics ending in `MotionAlarm`, `CellMotionDetector/Motion` and similar count; `true`
+starts motion, `false` ends it. Motion is watched while a camera is armed, a routine has a `camera_motion` trigger for
+it, or it is the screen-off camera.
+
+**Recording.** An armed camera keeps the last `preSec` of its recording stream (`record`: `main`, the default, or
+`sub`) in memory; motion starts a clip (fragmented MP4, one fragment per second or so, starting at a key frame) that
+goes on until `postSec` after the motion ends, split at `maxSec`. Retention runs every hour: clips older than
+`keepDays` go, then the oldest until all clips take at most `maxGB`.
+
+**Snapshot.** `GET .../snapshot` fetches the ONVIF snapshot address with the camera's credentials and passes the JPEG
+on; cameras whose snapshot fails (the CP Plus answers 500) need the client to grab a frame from the live view.
+
+### 54.4 Google Drive (optional)
+
+OAuth 2.0 for installed apps with PKCE (S256) and a loopback redirect on 127.0.0.1 (a random port, open for 5
+minutes), scope `https://www.googleapis.com/auth/drive.file` only (Orbit sees only files it made). The user brings
+their own OAuth client (Google Cloud console → enable the Drive API → OAuth consent screen → Credentials → OAuth
+client ID → Desktop app). The refresh token is sealed in the secrets. Finished clips are uploaded with resumable
+uploads (8 MB chunks, resumed after an error) into a folder "Orbit Cameras"; clips on Drive older than
+`drive.keepDays` are deleted from Drive. Deleting a clip on the PC leaves the copy on Drive.
+
+### 54.5 Screen off while coding
+
+Off by default. While Coding mode (53) is on and `screenOff.on`: when the chosen camera has seen no motion for
+`screenOff.minutes` and nobody has touched the PC for a minute, Orbit turns the monitors off (`screen_off`); the
+camera's next motion turns them back on (`platform.WakeDisplay`: a one-pixel mouse move on Windows, `xset dpms force
+on` on X11, `caffeinate -u` on a Mac). Only screens this option turned off are woken.
+
+### 54.6 HTTP
+
+This PC's dashboard only (`localOnly`):
+
+| route | answer |
+|---|---|
+| `GET /api/home` | the full view: `{on, running, pc, error?, tuya {region, accessId, hasSecret}, devices [Device + {hasKey, state?}], cameras [{id, name, model, host, user, hasPassword, armed, ptz, snapshot, record, hidden, live, main, motion}], scenes, recording, drive {…, hasSecret, signedIn, waiting, uploading?, pending, error?}, screenOff, clips, regions, versions, sensors}` |
+| `PUT /api/home/settings` | `{recording?, drive? {on?, clientId?, clientSecret? ("" keeps, "-" deletes), keepDays?}, screenOff?}` → the view; 400 out of range |
+| `PUT /api/home/tuya` | `{region, accessId, accessSecret ("" keeps)}`: checked with the cloud first (502 with its message); both empty forgets the project |
+| `POST /api/home/tuya/sync` | 54.2 → the view |
+| `POST /api/home/devices` | by hand `{id (8–40 letters and digits), name, ip?, version?, localKey? (16), category?}` |
+| `PUT` / `DELETE /api/home/devices/{id}` | `{name?, ip?, version?, localKey?, category?, hidden?, armed?}` / removes it, its key and its scene steps |
+| `GET /api/home/cameras/discover` | `{cameras: [{host, device, name}]}` |
+| `POST /api/home/cameras` | 54.3 → the view; 502 with the reason (wrong password, no ONVIF, no stream) |
+| `PUT` / `DELETE /api/home/cameras/{id}` | `{name?, armed?, record?, hidden?, password?}` / removes it and its password (its clips stay) |
+| `PUT /api/home/scenes` | `{scenes: [{id?, name, steps: [{device, set}]}]}` |
+| `POST /api/home/drive/signin` | `{url, opened}`: the browser opens on the PC; the view's `drive.signedIn` turns true when done |
+| `POST /api/home/drive/signout` | forgets the token → the view |
+
+Also for paired devices with the **`home`** permission (`Ask` by default for PCs, as other permissions):
+
+| route | answer |
+|---|---|
+| `GET /api/home/state` | the view without settings, secrets, camera addresses, data point lists or hidden items; 409 while Home isn't running |
+| `POST /api/home/devices/{id}/control` | a command (54.2) → the device's state; 400 bad values, 404 unknown, 502 unreachable |
+| `POST /api/home/scenes/{id}/run` | `{ok, done, total, message}` |
+| `POST /api/home/cameras/{id}/arm` | `{on}` → `{ok, armed}` |
+| `GET /api/home/cameras/{id}/live` | 54.3 |
+| `GET /api/home/cameras/{id}/snapshot` | `image/jpeg`; 502 when the camera can't |
+| `POST /api/home/cameras/{id}/ptz` | `{pan, tilt, zoom}` each −1…1 (continuous move) or `{stop: true}` |
+| `GET /api/home/clips[?camera=]` | `{clips: [{id, camera, name, start, seconds, bytes, codec, width, height, live?, uploaded?}]}` newest first, ≤ 500 |
+| `GET /api/home/clips/{camera}/{name}[.mp4][?download=1]` | `video/mp4` with ranges |
+| `DELETE /api/home/clips/{camera}/{name}` | `{ok}` |
+
+Event `home` `{changed: true}` (at most twice a second) to the local dashboard and peers with `home`: refetch the view.
+
+### 54.7 Routines
+
+Smart triggers (26) gain:
+
+| kind | fields |
+|---|---|
+| trigger `camera_motion` | `device`: a camera id or "" (any) |
+| trigger `sensor` | `device` "" or a sensor; `kind` `motion` · `open` · `closed` · `alarm` · `clear` · "" (any change) |
+| trigger `device_state` | `device` "" or a device; `kind` `on` · `off` · "" |
+| condition `after_dark` | `from`/`to` `HH:MM`, default 18:30–06:30 |
+| condition `nobody_home` / `someone_home` | from the phones' home/away reports (26); with no phone reporting, neither holds |
+| condition `coding_on` | Coding mode is on on this PC |
+| action `home_device` | `deviceId`, `set` `{on?, toggle?, brightness?, temp?, color?, mode?}` |
+| action `home_scene` | `sceneId` (a Home scene) |
+| action `camera_arm` / `sensor_arm` | `on`, `deviceId` or "" for every camera / sensor |
+| action `wait` | `delaySec` 1–3600; the run's time limit grows by the waits |
+| action `notify_phone` | `text` 1–200 characters (`{device}` = the trigger's), `deviceId` optional camera: an alert to every phone, `AlertBody.camera` set so tapping it opens that camera |
+
+Home actions fail with "Home is off" while the feature is off. `AlertBody` gains `camera` (a Home camera id on
+`deviceId`, the PC); older phones ignore it.

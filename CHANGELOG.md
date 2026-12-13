@@ -3,6 +3,37 @@
 What changed in each Orbit release. The same highlights show in the apps under **What's new**
 (`agent/web/ui/src/lib/shared/releases.json`); [docs/FEATURES.md](docs/FEATURES.md) lists everything Orbit does.
 
+## Unreleased
+
+Home: smart lights and plugs, cameras that record when something moves, and routines for them. It is off until
+you turn it on in Settings → Features. Your PC talks to the devices; your phone gets everything through your PC.
+
+### What you will notice
+
+- **Smart devices (Tuya / Smart Life).** Link your Smart Life account through a free Tuya IoT cloud project once,
+  and Orbit lists your lights, plugs, switches and sensors. It switches them on your home network first (local
+  protocol 3.1 to 3.5) and through Tuya's cloud only when a device can't be reached. Lights get brightness,
+  colour temperature and colour. Scenes switch several devices at once.
+- **Cameras (ONVIF / RTSP).** Add a camera by its address, user name and password, or let Orbit find cameras on
+  your network. Watch it live on the PC and on your phone, from anywhere, and move it if it can pan and tilt.
+- **Record on motion.** Arm a camera and Orbit records a clip whenever the camera sees motion, with 10 seconds
+  from before the motion and 30 seconds after it. Clips are kept for 14 days or up to 20 GB, then the oldest go.
+  Play and delete them on the PC and the phone.
+- **Google Drive (optional).** Sign in with your own Google OAuth client and clips also go to an "Orbit Cameras"
+  folder on your Drive. Orbit can only see the files it made there.
+- **Routines for Home.** Smart triggers can start when a camera sees motion, a sensor opens or a device is
+  switched, check that nobody is home, that it's dark or that Coding mode is on, and then switch devices, run a
+  Home scene, arm or disarm cameras and sensors, wait, or tell your phones. For example: when you leave, arm the
+  cameras and turn a lamp on; when you come home, disarm them.
+- **Screens off when you walk away.** While Coding mode is on, Orbit can turn your monitors off once the camera
+  at your desk has seen nobody for 5 minutes, and back on when you come back. Off until you turn it on.
+
+### Privacy
+
+- Camera passwords, device keys, the Tuya secret and the Google sign-in are kept in your system's secret store,
+  never in plain text and never in Orbit's log. Video stays on your PC unless you turn on Google Drive.
+- Orbit talks to cameras and devices only at the home-network addresses you added.
+
 ## 5.2.0
 
 Coding mode: a PC that mostly runs AI agents while nobody sits at it uses less power. It is off until you turn it
