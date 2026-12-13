@@ -35,7 +35,7 @@ var Builtins = []string{model.ActShutdown, model.ActRestart, model.ActSleep, mod
 	model.ActLogoff, model.ActScreenOff, model.ActCancel, model.ActMute, model.ActVolumeDown, model.ActVolumeUp,
 	model.ActPlayPause, model.ActNext, model.ActPrevious, model.ActPauseMedia, model.ActRing, model.ActRingStop,
 	model.ActKeepAwake, model.ActAllowSleep, model.ActVolumeSet, model.ActMuteOn, model.ActMuteOff,
-	model.ActSaverOn, model.ActSaverOff, model.ActGamingOn, model.ActGamingOff}
+	model.ActSaverOn, model.ActSaverOff, model.ActGamingOn, model.ActGamingOff, model.ActCodingOn, model.ActCodingOff}
 
 // deferred actions take the session, power or display away: answer first, act 300 ms later.
 var deferred = map[string]bool{model.ActShutdown: true, model.ActRestart: true, model.ActSleep: true,
@@ -50,7 +50,7 @@ var macBuiltins = map[string]bool{model.ActShutdown: true, model.ActRestart: tru
 	model.ActVolumeDown: true, model.ActVolumeUp: true, model.ActPlayPause: true, model.ActNext: true,
 	model.ActPrevious: true, model.ActPauseMedia: true, model.ActRing: true, model.ActRingStop: true,
 	model.ActKeepAwake: true, model.ActAllowSleep: true, model.ActVolumeSet: true, model.ActMuteOn: true,
-	model.ActMuteOff: true, model.ActGamingOn: true, model.ActGamingOff: true}
+	model.ActMuteOff: true, model.ActGamingOn: true, model.ActGamingOff: true, model.ActCodingOn: true, model.ActCodingOff: true}
 
 // linuxSkip are the built-ins a Linux machine may lack: hibernate (logind says whether it can), and power saver
 // (power-profiles-daemon). Everything else runs through logind, the desktop and the sound server (actions_linux.go).
@@ -82,6 +82,9 @@ func SupportedActions(cfg config.Config, demo, dryRun bool) []string {
 		}
 	case goos == "linux":
 		for _, a := range Builtins {
+			if a == model.ActCodingOn || a == model.ActCodingOff { // Coding mode: Windows and Macs
+				continue
+			}
 			if ok := linuxSkip[a]; ok == nil || ok() {
 				out = append(out, a)
 			}
@@ -89,6 +92,9 @@ func SupportedActions(cfg config.Config, demo, dryRun bool) []string {
 	}
 	if cfg.Screen && cfg.Labs.Screen && (goos == "windows" || goos == "darwin" || goos == "linux" || demo) {
 		out = append(out, model.ActScreen) // client-side: opens the viewer (PROTOCOL 15)
+	}
+	if !cfg.CodingOn { // the feature "coding" is off until turned on (PROTOCOL 53)
+		out = slices.DeleteFunc(out, func(a string) bool { return a == model.ActCodingOn || a == model.ActCodingOff })
 	}
 	for _, c := range cfg.Commands {
 		out = append(out, model.CustomPrefix+c.ID)
@@ -126,6 +132,18 @@ func (s *Server) check(req model.ActionRequest) (*config.Command, *apiError) {
 	if req.Action == model.ActVolumeSet && (req.Value == nil || *req.Value < 0 || *req.Value > 100) {
 		return nil, &apiError{http.StatusBadRequest, "value must be between 0 and 100"}
 	}
+	if req.Action == model.ActCodingOn || req.Action == model.ActCodingOff { // minutes, or until "HH:MM", or neither
+		// until "auto": end the hand choice, the schedule decides again (PROTOCOL 53)
+		if req.Until == codingUntilAuto && req.Value != nil {
+			return nil, &apiError{http.StatusBadRequest, errCodingTime.Error()}
+		}
+		if v := req.Value; v != nil && (*v < 1 || *v > codingMaxMinutes || req.Until != "") {
+			return nil, &apiError{http.StatusBadRequest, errCodingTime.Error()}
+		}
+		if _, ok := nextClock(time.Now(), req.Until); req.Until != "" && req.Until != codingUntilAuto && !ok {
+			return nil, &apiError{http.StatusBadRequest, errCodingTime.Error()}
+		}
+	}
 	if !slices.Contains(SupportedActions(cfg, s.opt.Demo, s.opt.DryRun), req.Action) {
 		return nil, &apiError{http.StatusNotImplemented, "not supported on this machine"}
 	}
@@ -159,6 +177,21 @@ func (s *Server) runLocal(req model.ActionRequest) (res model.ActionResult, then
 		return res, nil, nil
 	case s.opt.Demo:
 		s.demoApply(req, delay)
+		return res, nil, nil
+	case req.Action == model.ActCodingOn || req.Action == model.ActCodingOff: // PROTOCOL 53
+		if req.Until == codingUntilAuto {
+			if err := s.codingBackToAuto(); err != nil {
+				return res, nil, &apiError{http.StatusInternalServerError, err.Error()}
+			}
+			return res, nil, nil
+		}
+		minutes := 0
+		if req.Value != nil {
+			minutes = *req.Value
+		}
+		if err := s.setCodingManual(req.Action == model.ActCodingOn, minutes, req.Until); err != nil {
+			return res, nil, &apiError{http.StatusBadRequest, err.Error()}
+		}
 		return res, nil, nil
 	case s.opt.DryRun:
 		logf("dry-run: %s (delay %ds)", req.Action, delay)
@@ -455,6 +488,8 @@ var phrases = map[string][2]string{ // [now, later]; %[1]s = device name, %[2]s 
 	model.ActSaverOff:   {"Power saver off for %[1]s"},
 	model.ActGamingOn:   {"%[1]s is in gaming mode for 3 hours"},
 	model.ActGamingOff:  {"Gaming mode off for %[1]s"},
+	model.ActCodingOn:   {"Coding mode on for %[1]s"},
+	model.ActCodingOff:  {"Coding mode off for %[1]s"},
 }
 
 // nouns name a pending action in "Cancelled … on Desk PC".

@@ -210,6 +210,52 @@ func SetKeepAwake(on bool) error {
 	return nil
 }
 
+// sysAwake is Coding mode's `caffeinate -s` (the system stays awake, the display may sleep).
+var sysAwake struct {
+	sync.Mutex
+	cmd  *exec.Cmd
+	done chan struct{}
+}
+
+// SetSystemAwake keeps the Mac awake while the display may sleep (Coding mode), or lets it sleep again:
+// `caffeinate -s -w <Orbit's pid>`, independent of SetKeepAwake. Not persisted.
+func SetSystemAwake(on bool) error {
+	sysAwake.Lock()
+	defer sysAwake.Unlock()
+	running := false
+	if sysAwake.done != nil {
+		select {
+		case <-sysAwake.done:
+		default:
+			running = true
+		}
+	}
+	if on {
+		if running {
+			return nil
+		}
+		cmd := exec.Command("/usr/bin/caffeinate", "-s", "-w", strconv.Itoa(os.Getpid()))
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("caffeinate: %w", err)
+		}
+		done := make(chan struct{})
+		go func() { cmd.Wait(); close(done) }()
+		sysAwake.cmd, sysAwake.done = cmd, done
+		return nil
+	}
+	if running {
+		sysAwake.cmd.Process.Kill()
+		select {
+		case <-sysAwake.done:
+		case <-time.After(2 * time.Second):
+			return errors.New("caffeinate didn't stop")
+		}
+	}
+	sysAwake.cmd, sysAwake.done = nil, nil
+	return nil
+}
+
 // ---- files ---------------------------------------------------------------------------------------------
 
 // MarkDownloaded puts the com.apple.quarantine attribute on a received file, so Gatekeeper checks it on first open

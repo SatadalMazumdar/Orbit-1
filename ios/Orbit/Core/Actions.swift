@@ -12,6 +12,7 @@ enum Actions {
         "keep_awake_off": "Allow sleep", "mute_on": "Mute", "mute_off": "Unmute",
         "power_saver_on": "Power saver", "power_saver_off": "Power saver off",
         "gaming_on": "Gaming mode", "gaming_off": "Gaming mode off",
+        "coding_on": "Coding mode", "coding_off": "Coding mode off",
     ]
     static let icons: [String: String] = [
         "lock": "lock.fill", "sleep": "moon.fill", "screen_off": "display", "shutdown": "power",
@@ -23,6 +24,7 @@ enum Actions {
         "keep_awake_off": "cup.and.saucer", "mute_on": "speaker.slash.fill", "mute_off": "speaker.wave.2.fill",
         "power_saver_on": "leaf.fill", "power_saver_off": "leaf",
         "gaming_on": "gamecontroller.fill", "gaming_off": "gamecontroller",
+        "coding_on": "chevron.left.forwardslash.chevron.right", "coding_off": "chevron.left.forwardslash.chevron.right",
     ]
     /// Destructive actions need a confirmation first (PROTOCOL 4.1).
     static let destructive: Set<String> = ["shutdown", "restart", "hibernate", "logoff"]
@@ -32,7 +34,8 @@ enum Actions {
     /// The order actions are offered in; anything else the agent lists comes after, by name.
     static let order = ["lock", "sleep", "screen_off", "play_pause", "previous", "next", "volume_down", "volume_up",
                         "mute", "mute_on", "mute_off", "pause_media", "keep_awake_on", "keep_awake_off",
-                        "power_saver_on", "power_saver_off", "gaming_on", "gaming_off", "ring", "ring_stop", "wake", "cancel", "restart",
+                        "power_saver_on", "power_saver_off", "gaming_on", "gaming_off",
+                        "coding_on", "coding_off", "ring", "ring_stop", "wake", "cancel", "restart",
                         "shutdown", "hibernate", "logoff"]
 
     static func label(_ id: String, custom: [CustomAction]? = nil) -> String {
@@ -51,13 +54,19 @@ enum Actions {
     }
 
     /// The buttons for a device: what it lists, minus client-side ids, and for the on/off pairs only the one that
-    /// changes its current state (keep awake, mute, power saver, gaming mode: PROTOCOL 18.1).
+    /// changes its current state (keep awake, mute, power saver, gaming mode: PROTOCOL 18.1, coding mode: PROTOCOL 53).
     static func buttons(for d: Device) -> [String] {
         let list = d.actions ?? []
         var hide = notButtons
         hide.insert((d.keepAwake ?? false) ? "keep_awake_on" : "keep_awake_off")
         hide.insert((d.powerSaver ?? false) ? "power_saver_on" : "power_saver_off")
         hide.insert((d.gaming ?? false) ? "gaming_on" : "gaming_off")
+        // Coding mode: only while the PC reports it (its feature on); on with no time limit, off.
+        if let c = d.codingMode {
+            hide.insert(c.isOn ? "coding_on" : "coding_off")
+        } else {
+            hide.formUnion(["coding_on", "coding_off"])
+        }
         if let v = d.volume, list.contains("mute_on"), list.contains("mute_off") {
             hide.insert((v.muted ?? false) ? "mute_on" : "mute_off")
             hide.insert("mute") // the one-way button above says which way it goes

@@ -50,6 +50,60 @@ struct Pending: Codable, Hashable {
     var at: String?
 }
 
+/// Coding mode of a PC (PROTOCOL 53), only while its Coding mode feature is on. `source` auto | manual | test | pause;
+/// `until` / `pausedUntil` RFC3339; `schedule` auto | manual | off; `watts` / `costToday` only with a power meter.
+struct CodingMode: Codable, Hashable {
+    var on: Bool?
+    var source: String?
+    var until: String?
+    var schedule: String?
+    var pausedUntil: String?
+    var pausedBy: String?
+    var watts: Double?
+    var costToday: Double?
+    var currency: String?
+    var needsAdmin: Bool?
+
+    var isOn: Bool { on ?? false }
+
+    /// "Coding mode · auto", "Coding mode · until 09:00", "Coding mode · paused", plus "96 W · ₹11 today" with a
+    /// meter; "" while off (and not paused).
+    func line(now: Date = Date(), timeZone: TimeZone = .current) -> String {
+        let paused = source == "pause" || (IDs.parseDate(pausedUntil).map { $0 > now } ?? false)
+        if !isOn && !paused { return "" }
+        var parts = ["Coding mode"]
+        if paused {
+            parts.append("paused")
+        } else if source == "auto" {
+            parts.append("auto")
+        } else if source == "test" {
+            parts.append("test")
+        } else if let u = IDs.parseDate(until), u > now {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = timeZone
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = timeZone
+            f.dateFormat = cal.isDate(u, inSameDayAs: now) ? "HH:mm" : "EEE HH:mm"
+            parts.append("until " + f.string(from: u))
+        }
+        if let w = watts { parts.append("\(Int(w.rounded())) W") }
+        if let c = costToday {
+            let n = c >= 10 ? String(Int(c.rounded())) : String(format: "%.1f", c).replacingOccurrences(of: ".0", with: "")
+            let sign: String
+            switch (currency ?? "INR").uppercased() {
+            case "", "INR": sign = "₹"
+            case "USD": sign = "$"
+            case "EUR": sign = "€"
+            case "GBP": sign = "£"
+            default: sign = (currency ?? "") + " "
+            }
+            parts.append(sign + n + " today")
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
 struct CustomAction: Codable, Hashable {
     var id: String
     var label: String
@@ -81,6 +135,7 @@ struct Device: Codable, Hashable, Identifiable {
     var gaming: Bool? // gaming mode is on (PROTOCOL 18.1)
     var volume: Volume?
     var media: Media?
+    var codingMode: CodingMode? // PROTOCOL 53: agents only, while their Coding mode feature is on
 
     var isOnline: Bool { online ?? false }
     var isAccessory: Bool { parentId != nil || source == "accessory" }

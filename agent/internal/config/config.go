@@ -22,6 +22,7 @@ import (
 
 	"orbit/internal/adb"
 	"orbit/internal/auth"
+	"orbit/internal/codingmode"
 	"orbit/internal/model"
 	"orbit/internal/platform"
 )
@@ -97,6 +98,13 @@ type Config struct {
 	// Onboarded: setup (the dashboard's first-run pages) was finished on this PC. Kept here, not in the browser, so
 	// every Orbit window and browser on this PC knows (boot JSON "onboarded", PUT /api/config).
 	Onboarded bool `json:"onboarded,omitempty"`
+	// CodingOn: the feature "coding" (Settings → Features), off until turned on. CodingMode is its settings
+	// (internal/codingmode; validated on every load and save, each bad value back to its default).
+	CodingOn   bool              `json:"codingOn,omitempty"`
+	CodingMode codingmode.Config `json:"codingMode"`
+	// HomeOn: the feature "home" (Settings → Features, PROTOCOL 54), off until turned on. Its settings, devices and
+	// cameras live in <DataDir>/Home (internal/home), its secrets sealed beside them, not here.
+	HomeOn bool `json:"homeOn,omitempty"`
 }
 
 // Privacy is privacy mode and the pause (PROTOCOL 48). Privacy mode keeps personal content off this PC's screen and
@@ -591,7 +599,8 @@ func defaults() Config {
 		WalkAwayLock: WalkAway{GraceSec: DefaultGraceSec}, LAN: LAN{Port: DefaultLANPort},
 		Bluetooth: Bluetooth{Enabled: true}, Modules: Modules{Remote: true}, LANAuto: true, ShareMouse: ShareMouse{Clipboard: true, Accept: true},
 		Island: Island{Media: true, ThisPC: true, HideAfter: DefaultHideAfter, Bar: !quietIsland, Reveal: true, PopUp: !quietIsland,
-			Shortcuts: true, Opening: DefaultOpening, Side: DefaultSide, Width: DefaultWidth, BatteryRingAt: RingTaskbar}}
+			Shortcuts: true, Opening: DefaultOpening, Side: DefaultSide, Width: DefaultWidth, BatteryRingAt: RingTaskbar},
+		CodingMode: codingmode.Defaults()}
 }
 
 // islandUnset: an in-memory config built without island settings at all (Memory starts it with the defaults).
@@ -970,6 +979,7 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 	set(c.fixRemoteAgents(), func() {}) // PROTOCOL 46
 	set(c.dropRetired(), func() {})     // features removed in 5.1
 	set(c.Agents.Questions != "" && c.Agents.Questions != QuestionsOrbit, func() { c.Agents.Questions = "" })
+	set(c.fixCoding(), func() {})
 	set(c.AdbPath != "" && !adb.ValidConfigPath(c.AdbPath, runtime.GOOS), func() { c.AdbPath = "" })
 	for id, ep := range c.Adb {
 		set(id == "" || len(id) > maxDeviceIDLen || !adb.ValidSerial(ep), func() { delete(c.Adb, id) })
@@ -1128,12 +1138,25 @@ func (c Config) clone() Config {
 	out.Voice.Mid = cloneBool(c.Voice.Mid)
 	// PROTOCOL 49.7
 	out.Voice.Claude = c.Voice.Claude.clone()
+	out.CodingMode = c.CodingMode.Clone()
 	if c.MeetingWake != nil { // PROTOCOL 39
 		w := *c.MeetingWake
 		w.WorkWords = slices.Clone(w.WorkWords)
 		out.MeetingWake = &w
 	}
 	return out
+}
+
+// fixCoding fills Coding mode's settings (all of them when there are none) and sets each bad value back to its
+// default; it reports whether anything changed.
+func (c *Config) fixCoding() bool {
+	if c.CodingMode.IsZero() {
+		c.CodingMode = codingmode.Defaults()
+		return true
+	}
+	fixed, problems := codingmode.Validate(c.CodingMode)
+	c.CodingMode = fixed
+	return len(problems) > 0
 }
 
 // NormalizeKey strips dashes and whitespace and uppercases (the network key of versions before PROTOCOL 19).

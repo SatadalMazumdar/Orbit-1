@@ -80,6 +80,9 @@ func (s *mcpServer) trackPost(ctx context.Context, event string) {
 	t.mu.Unlock()
 	cwd, _ := os.Getwd()
 	body := hookPost{Event: event, Agent: s.title(""), Session: id, Project: cwd, Source: "mcp", Silent: true}
+	if s.orbit.remote == nil { // a pid means nothing on another machine
+		body.PID = os.Getppid()
+	}
 	tok := s.orbit.loadToken()
 	if tok == "" {
 		return

@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -56,6 +57,7 @@ import dev.orbit.app.data.SettingsData
 import dev.orbit.app.find.CompanionApp
 import dev.orbit.app.find.MapLink
 import dev.orbit.shared.Actions
+import dev.orbit.shared.Coding
 import dev.orbit.shared.Device
 import dev.orbit.shared.Format
 import dev.orbit.shared.Kinds
@@ -91,6 +93,16 @@ class DeviceCallbacks(
     val unavailable: (String) -> Unit = {},
     /** Orbit Notes of a paired PC (docs/NOTES.md); null = not offered. */
     val notes: ((Device) -> Unit)? = null,
+    /** Find my devices (PROTOCOL 12), opened on this device when it has a position; null = not offered. */
+    val find: ((Device) -> Unit)? = null,
+    /** Home of a paired PC (PROTOCOL 54); null = turned off in Features. */
+    val home: ((Device) -> Unit)? = null,
+    /** The PC has Home on (its live config); only then is [home] offered. */
+    val homeOffered: (Device) -> Boolean = { false },
+    /** PROTOCOL 53: Coding mode on for [Int] minutes (null = until turned off). */
+    val codingOn: (Device, Int?) -> Unit = { d, _ -> run(d, Actions.CODING_ON) },
+    /** PROTOCOL 53: end a hand choice, Coding mode follows its schedule again. */
+    val codingAuto: (Device) -> Unit = {},
 )
 
 /** Device screen (REDESIGN 4.2): the tile expanded into a control deck. Shared ring + name with the tile. */
@@ -125,6 +137,7 @@ fun DeviceScreen(
                     style = MaterialTheme.typography.bodyMedium.merge(Tabular), color = c.muted, textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
+                UpcomingLine(d, center = true)
                 d.note?.takeIf { it.isNotBlank() }?.let {
                     Spacer(Modifier.height(4.dp))
                     // "Not at home" is where the PC is, not an error (HOMEFIRST).
@@ -140,14 +153,17 @@ fun DeviceScreen(
                     PrimaryButton("Find in Find Hub", { dev.orbit.app.tags.FindHub.open(ctx) }, Modifier.fillMaxWidth().height(56.dp), icon = R.drawable.ic_radar)
                 }
                 if (!d.online && d.canWake) PrimaryButton("Wake ${d.name}", { cb.run(d, Actions.WAKE) }, Modifier.fillMaxWidth().height(56.dp), icon = R.drawable.ic_wake)
-                PowerChips(d, cb)
+                PowerChips(d, cb, toast)
                 if (d.online && DeviceUi.hasCap(d, Caps.VOLUME) && (d.volume != null || Actions.VOLUME_SET in d.actions)) VolumeRow(d, cb)
                 if (d.media != null && (d.online || isSelf)) MediaCard(d, isSelf, busy, cb.media)
                 // PROTOCOL 29.5: this phone's mic / listening / speakers with a paired PC.
                 if (!isSelf && d.agent && settings?.isPaired(d.id) == true) PcMediaCard(d)
                 ToolChips(d, isSelf, labsScreen, cb, onLink = { linkOpen = true },
                     shot = d.agent && settings?.isPaired(d.id) == true)
-                if (cb.notes != null && !isSelf && d.agent && settings?.isPaired(d.id) == true) NotesRow(d) { cb.notes.invoke(d) }
+                if (cb.notes != null && !isSelf && d.agent && settings?.isPaired(d.id) == true) NotesRow { cb.notes.invoke(d) }
+                if (cb.home != null && !isSelf && d.agent && settings?.isPaired(d.id) == true && cb.homeOffered(d)) {
+                    LinkRow(R.drawable.ic_plug, "Home", "Lights, plugs and cameras through ${d.name}") { cb.home.invoke(d) }
+                }
                 if (children.isNotEmpty()) Accessories(children, state, cb.open)
                 FindSection(d, state, settings, cb)
                 if (d.online && Actions.SHUTDOWN in d.actions) {
@@ -175,18 +191,23 @@ fun DeviceScreen(
 
 /** Orbit Notes: the PC's notes, files and databases. */
 @Composable
-private fun NotesRow(d: Device, onClick: () -> Unit) {
+private fun NotesRow(onClick: () -> Unit) =
+    LinkRow(R.drawable.ic_notes, "Notes & files", "Your notes and shared files, also offline", onClick)
+
+/** A row that opens a page of this PC: icon, title, one line, chevron. */
+@Composable
+private fun LinkRow(icon: Int, title: String, line: String, onClick: () -> Unit) {
     val c = Orbit.colors
     Row(
         Modifier.fillMaxWidth().clip(TileShape).background(c.surface).clickable(onClick = onClick)
             .padding(horizontal = 16.dp).heightIn(min = 64.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Glyph(R.drawable.ic_notes, c.text, 22.dp)
+        Glyph(icon, c.text, 22.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("Notes & files", style = MaterialTheme.typography.titleSmall, color = c.text)
-            Text("Your notes and shared files, also offline", style = MaterialTheme.typography.bodySmall,
+            Text(title, style = MaterialTheme.typography.titleSmall, color = c.text)
+            Text(line, style = MaterialTheme.typography.bodySmall,
                 color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Glyph(R.drawable.ic_chevron_right, c.muted, 18.dp)
@@ -210,20 +231,78 @@ private fun PendingRow(d: Device, cb: DeviceCallbacks) {
     }
 }
 
-/** Lock / Sleep / Screen off / Keep awake: big equal chips. */
+/** Lock / Sleep / Screen off / Keep awake / Coding mode: big equal chips (five go in two rows). */
 @Composable
-private fun PowerChips(d: Device, cb: DeviceCallbacks) {
+private fun PowerChips(d: Device, cb: DeviceCallbacks, toast: Toast?) {
     if (!d.online) return
     val actions = listOf(Actions.LOCK, Actions.SLEEP, Actions.SCREEN_OFF).filter { DeviceUi.canRun(d, it) }
     val awake = d.keepAwake != null || Actions.KEEP_AWAKE_ON in d.actions
-    if (actions.isEmpty() && !awake) return
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        actions.forEach { a -> DeckChip(DeviceUi.label(d, a), DeviceUi.icon(d, a)) { cb.run(d, a) } }
-        if (awake) {
-            var on by remember(d.keepAwake) { mutableStateOf(d.keepAwake == true) }
-            DeckChip("Keep awake", R.drawable.ic_wake, selected = on, toggle = true) {
-                on = !on
-                cb.run(d, if (on) Actions.KEEP_AWAKE_ON else Actions.KEEP_AWAKE_OFF)
+    // PROTOCOL 53: only while the PC's Coding mode feature is on (it reports codingMode then).
+    val coding = Coding.offered(d)
+    if (actions.isEmpty() && !awake && !coding) return
+    var awakeOn by remember(d.keepAwake) { mutableStateOf(d.keepAwake == true) }
+    var codingOn by remember(d.codingMode?.on) { mutableStateOf(d.codingMode?.on == true) }
+    var codingSheet by rememberSaveable { mutableStateOf(false) }
+    // a live countdown under the chip while auto is about to turn it on
+    val codingNow by produceState(java.time.Instant.now(), d.codingMode?.autoAt, d.codingMode?.idleSince) {
+        while (true) {
+            val counting = d.codingMode?.autoAtInstant?.isAfter(java.time.Instant.now()) == true
+            if (!counting && d.codingMode?.idleSince == null) break
+            kotlinx.coroutines.delay(if (counting) 1000 else 15_000)
+            value = java.time.Instant.now()
+        }
+        value = java.time.Instant.now()
+    }
+    val chips = actions + listOfNotNull(Actions.KEEP_AWAKE_ON.takeIf { awake }, Actions.CODING.takeIf { coding })
+    chips.chunked(if (chips.size > 4) (chips.size + 1) / 2 else 4).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { a ->
+                when (a) {
+                    Actions.KEEP_AWAKE_ON -> DeckChip("Keep awake", R.drawable.ic_wake, selected = awakeOn, toggle = true) {
+                        awakeOn = !awakeOn
+                        cb.run(d, if (awakeOn) Actions.KEEP_AWAKE_ON else Actions.KEEP_AWAKE_OFF)
+                    }
+                    Actions.CODING -> DeckChip("Coding mode", R.drawable.ic_leaf, selected = codingOn, toggle = true, sub = Coding.chip(d.codingMode, codingNow)) {
+                        if (codingOn && !Coding.canGoAuto(d.codingMode)) { codingOn = false; cb.run(d, Actions.CODING_OFF) } else codingSheet = true
+                    }
+                    else -> DeckChip(DeviceUi.label(d, a), DeviceUi.icon(d, a)) { cb.run(d, a) }
+                }
+            }
+        }
+    }
+    if (coding) Coding.presence(d.codingMode, codingNow).takeIf { it.isNotEmpty() }?.let {
+        Text(it, style = MaterialTheme.typography.labelSmall, color = Orbit.colors.muted, modifier = Modifier.padding(start = 4.dp))
+    }
+    if (codingSheet) CodingSheet(d, toast, onDismiss = { codingSheet = false },
+        onAuto = { codingSheet = false; cb.codingAuto(d) },
+        onOff = { codingSheet = false; codingOn = false; cb.run(d, Actions.CODING_OFF) }) { minutes ->
+        codingSheet = false
+        codingOn = true
+        cb.codingOn(d, minutes)
+    }
+}
+
+/** Coding mode on: for how long (30 min · 1 hour · 2 hours · until 09:00 · until turned off). */
+@Composable
+private fun CodingSheet(d: Device, toast: Toast?, onDismiss: () -> Unit, onAuto: () -> Unit, onOff: () -> Unit, onPick: (Int?) -> Unit) {
+    val c = Orbit.colors
+    OrbitSheet(onDismiss, toast) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            Text("Coding mode on ${d.name}", style = MaterialTheme.typography.titleLarge, color = c.text, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+            Text("Saves power while agents work. For how long?", style = MaterialTheme.typography.bodyMedium, color = c.muted,
+                modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
+            if (Coding.canGoAuto(d.codingMode)) {
+                Panel {
+                    SettingRow("Back to auto", "Turned ${d.codingMode?.hand} by hand: the schedule decides again", onAuto, icon = R.drawable.ic_leaf)
+                    if (d.codingMode?.on == true) { Divider(); SettingRow("Turn off now", null, onOff, icon = R.drawable.ic_leaf) }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+            if (d.codingMode?.on != true) Panel {
+                Coding.CHOICES.forEachIndexed { i, ch ->
+                    if (i > 0) Divider()
+                    SettingRow(ch.label, null, { onPick(Coding.minutes(ch)) }, icon = R.drawable.ic_leaf)
+                }
             }
         }
     }
@@ -271,12 +350,13 @@ private fun ToolChips(
 
 @Composable
 private fun RowScope.DeckChip(
-    label: String, icon: Int, modifier: Modifier = Modifier.weight(1f), selected: Boolean = false, toggle: Boolean = false, onClick: () -> Unit,
-) = DeckChipBox(label, icon, modifier, selected, toggle, onClick)
+    label: String, icon: Int, modifier: Modifier = Modifier.weight(1f), selected: Boolean = false, toggle: Boolean = false, sub: String = "",
+    onClick: () -> Unit,
+) = DeckChipBox(label, icon, modifier, selected, toggle, sub, onClick)
 
 @android.annotation.SuppressLint("ModifierParameter") // callers always pass a weight
 @Composable
-internal fun DeckChipBox(label: String, icon: Int, modifier: Modifier, selected: Boolean, toggle: Boolean, onClick: () -> Unit) {
+internal fun DeckChipBox(label: String, icon: Int, modifier: Modifier, selected: Boolean, toggle: Boolean, sub: String = "", onClick: () -> Unit) {
     val c = Orbit.colors
     val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
@@ -284,13 +364,16 @@ internal fun DeckChipBox(label: String, icon: Int, modifier: Modifier, selected:
     Column(
         modifier.heightIn(min = 80.dp).pressScale(interaction).clip(TileShape).background(bg)
             .clickable(interaction, null, role = if (toggle) Role.Switch else Role.Button) { haptics.press(); onClick() }
-            .semantics { if (toggle) stateDescription = if (selected) "On" else "Off" }
+            .semantics { if (toggle) stateDescription = sub.ifEmpty { if (selected) "On" else "Off" } }
             .padding(vertical = 12.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Glyph(icon, if (selected) c.live else c.text, 22.dp)
         Spacer(Modifier.height(8.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        // the state in words when it is more than on/off (Coding mode: "On · auto", "Off · auto", "Paused")
+        if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.labelSmall, color = if (selected) c.live else c.muted, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
@@ -358,16 +441,23 @@ private fun FindSection(d: Device, state: OrbitState, settings: SettingsData?, c
     val own = d.parentId != null && d.parentId == state.selfId && !dev.orbit.shared.Tags.isFindHub(d)
     // Companion apps live on this phone: only for its own accessories (a PC's headset is set up on the PC).
     val companion = own && (d.kind == Kinds.EARBUDS || d.kind == Kinds.HEADPHONES || d.kind == Kinds.WATCH)
-    if (label == null && !(own && settings != null) && !companion) return
+    // Find my devices: from a device with a position (opened on it), and from a paired PC's page.
+    val find = cb.find?.takeIf { d.id != state.selfId && (loc != null || (d.agent && settings?.isPaired(d.id) == true)) }
+    if (label == null && !(own && settings != null) && !companion && find == null) return
     Column(Modifier.fillMaxWidth().clip(TileShape).background(c.surface)) {
         if (label != null) SettingRow(
             if (loc != null) "$label · Map" else label, onClick = loc?.let { l -> { MapLink.open(context, l) } }, icon = R.drawable.ic_map_pin,
         ) { if (loc != null) Glyph(R.drawable.ic_chevron_right, c.faint, 16.dp) }
+        if (find != null) {
+            if (label != null) Divider()
+            SettingRow("Find my devices", if (loc != null) "How far away it is and which way" else "How far away your devices are and which way",
+                { find(d) }, icon = R.drawable.ic_locate) { Glyph(R.drawable.ic_chevron_right, c.faint, 16.dp) }
+        }
         if (own && settings != null) {
             val accId = d.id.removePrefix("acc:")
             val on = settings.leftBehindOn(accId, d.kind)
             val memo = settings.memos[accId]
-            if (label != null) Divider()
+            if (label != null || find != null) Divider()
             SettingRow("Left-behind alert", "Notify when you walk away without it", { cb.leftBehind(accId, !on) }, icon = R.drawable.ic_radar) {
                 OrbitSwitch(on) { cb.leftBehind(accId, it) }
             }

@@ -12,6 +12,7 @@
 //	SetSearchKey(name string) // the quick launcher's active hotkey next to "Quick search…" ("" = none; Windows)
 //	SetRing(ico []byte, line string) // the battery ring as the icon and its tooltip line (nil = Orbit's icon; Windows)
 //	SetOff(off bool) // "Turn Orbit off" becomes "Turn Orbit on" while Orbit is off (PROTOCOL 48.2)
+//	SetCoding(shown, on bool) // the "Coding mode" items show (the feature is on) and its check (PROTOCOL 53; Windows, macOS)
 //	Quit()
 package tray
 
@@ -31,6 +32,8 @@ type Handler struct {
 	OnSendTo        func(id string) // "Send clipboard to" → a device (PROTOCOL 27.3)
 	OnScene         func(id string) // a "Scenes" submenu entry
 	OnPower         func()          // "Turn Orbit off" / "Turn Orbit on" (PROTOCOL 48.2); nil = no item
+	OnCoding        func()          // "Coding mode" (a check item): on with no end, or off (PROTOCOL 53); nil = no items
+	OnCodingFor     func()          // "Coding mode for 2 hours"
 	Autostart       func() bool
 	SetAutostart    func(bool) error
 	OnQuit          func() // "Quit Orbit": core shuts the server down; Run returns afterwards

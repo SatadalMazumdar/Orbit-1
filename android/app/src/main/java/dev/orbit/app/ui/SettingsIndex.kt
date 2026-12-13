@@ -104,6 +104,7 @@ object SettingsCats {
         SettingsCat(page(Features.NOTES), "Orbit Notes", R.drawable.ic_notes, PAGES, "notes"),
         SettingsCat(page(Features.MEETINGS), "Meetings", R.drawable.ic_meetings, PAGES, "meetings calls transcripts recordings minutes"),
         SettingsCat(page(Features.AGENTS), "AI agents", R.drawable.ic_terminal, PAGES, "ai agents claude codex mcp calls"),
+        SettingsCat(page(Features.HOME), "Home", R.drawable.ic_plug, PAGES, "smart home lights plugs cameras clips routines tuya"),
         SettingsCat(page(Features.OTHER_NOTIFICATIONS), "Other devices’ notifications", R.drawable.ic_archive, PAGES, "other phone mirrored pop up"),
         SettingsCat(page(Features.PHONE_MIC), "Phone mic and camera", R.drawable.ic_mic, PAGES, "microphone camera speaker"),
     )

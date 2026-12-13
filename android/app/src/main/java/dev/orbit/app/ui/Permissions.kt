@@ -131,7 +131,7 @@ private val PERM_TEXTS = listOf(
         "Left-behind alerts, AI agents' calls and call confirmations over the lock screen. Without it, a plain notification.", R.drawable.ic_bell),
     PermText(PermFeatures.DND, "Do Not Disturb access",
         "Do Not Disturb follows your PCs, and AI agents' priority calls ring through it. Without it, neither works here.", R.drawable.ic_bell_off),
-    PermText(PermFeatures.LOCATION, "Location", "Wi-Fi name, where you left your earbuds, Locate. Without it, none of these.", R.drawable.ic_map_pin),
+    PermText(PermFeatures.LOCATION, "Location", "Wi-Fi name, where you left your earbuds, Locate, how far away your devices are. Without it, none of these.", R.drawable.ic_map_pin),
     PermText(PermFeatures.BG_LOCATION, "Location all the time",
         "Left-behind alerts and Locate with Orbit closed (choose “Allow all the time”). Without it, only while Orbit is open.", R.drawable.ic_radar),
     PermText(PermFeatures.BLUETOOTH, "Nearby devices",

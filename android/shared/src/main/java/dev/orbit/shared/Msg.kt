@@ -120,12 +120,13 @@ data class ShareBody(
  * `alert` (left-behind, low battery…). [kind] [Msgs.ALERT_APP]: a notification like an app's (an AI agent's, a
  * job's), named [app], which "In Orbit only" keeps in Orbit (PROTOCOL 33); null = one of Orbit's own notices.
  * [note]: a vault note the alert is about (an agent's new checklist, docs/NOTES.md Checklists): a tap opens it; older
- * PCs never send it.
+ * PCs never send it. [camera]: a Home camera on the PC [deviceId] (PROTOCOL 54, a routine's "Notify my phones"): a tap
+ * opens its live view; older PCs never send it.
  */
 @Serializable
 data class AlertBody(
     val title: String, val text: String = "", val deviceId: String? = null, val kind: String? = null, val app: String? = null,
-    val note: String? = null,
+    val note: String? = null, val camera: String? = null,
 )
 
 // --- v1.2 SMS & calls (PROTOCOL 14) ---

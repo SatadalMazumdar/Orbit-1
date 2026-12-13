@@ -530,6 +530,7 @@ private fun HeroCard(d: Device, meta: String, data: HomeData, cb: HomeCallbacks)
                     style = MaterialTheme.typography.bodySmall.merge(Tabular), color = if (pending != null) c.warn else c.muted,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
+                UpcomingLine(d)
             }
             val battery = Format.batteryLabel(d)
             if (battery.isNotEmpty()) Text(
@@ -644,6 +645,7 @@ private fun DeviceRow(d: Device, meta: String, signal: RingSignal?, notice: Tile
                 notice?.text ?: if (findHub) "In Find Hub" else meta, style = MaterialTheme.typography.bodySmall.merge(Tabular),
                 color = if (notice?.warn == true) c.warn else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            UpcomingLine(d)
         }
         val battery = Format.batteryLabel(d)
         if (battery.isNotEmpty()) {

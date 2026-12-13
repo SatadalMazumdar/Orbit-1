@@ -91,7 +91,9 @@ after foreground location).
 
 > Foreground location: shows the name of the Wi-Fi network the phone is on (Android treats it as location) on the
 > user's own PCs, and puts the phone's last known position on the Find page of the user's PCs (and, only if the
-> user turns on sharing, on their other phones).
+> user turns on sharing, on their other phones). While the user has Find my devices open, it compares the phone's
+> position with where their other devices were last seen, to show how far away each is and which way; that
+> position stays on the phone.
 >
 > Background location: left-behind alerts and Find. When the user's earbuds, watch or Bluetooth tag disconnect while
 > Orbit is closed, Orbit records where, so the user can see where they last had it, and warns them if they walk

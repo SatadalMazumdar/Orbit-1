@@ -300,6 +300,7 @@ internal fun PcRow(d: Device, meta: String, data: HomeData, cb: HomeCallbacks) {
                 style = MaterialTheme.typography.bodySmall.merge(Tabular), color = if (pending != null) c.warn else c.muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            UpcomingLine(d)
         }
         actions.forEach { a ->
             val label = DeviceUi.label(d, a)

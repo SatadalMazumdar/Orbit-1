@@ -21,7 +21,8 @@ import { dndPaused, toggleDND } from './dnd.svelte'; // Do Not Disturb for an ho
 import { loadPrivacy, pause, priv, resume, togglePrivacy, turnOff, turnOn } from './privacy.svelte';
 import { offOf, palFeature } from './features'; // Settings → Features (PROTOCOL 48.5) // Privacy mode and Pause Orbit
 import { PAUSE_HOURS, hoursLabel, pausedText } from './privacy';
-import { toggleGaming } from './shortcuts.svelte'; // gaming mode (PROTOCOL 18.1)
+import { codingHere, toggleGaming } from './shortcuts.svelte'; // gaming mode (PROTOCOL 18.1), Coding mode (53)
+import { actionBody, durLabel, parseDuration } from './coding'; // Coding mode (PROTOCOL 53)
 import { canMirror, gamingText, pkgLabel } from './devices';
 import { openPhoneAppWin, phoneAppLabel, phoneAppsOpen, phoneRecents } from '../screen/phoneapps.svelte'; // a phone's apps (PROTOCOL 24)
 import { toggleMeet } from './meetkeys'; // the meeting shortcuts' actions (PROTOCOL 49.10)
@@ -128,6 +129,8 @@ export class PaletteState {
       ] : []),
       // gaming mode on this PC (PROTOCOL 18.1), where the agent has it
       ...(gamingText(self) ? [{ label: self?.gaming ? (self.gamingUntil ? 'Turn off gaming mode' : 'Gaming mode settings') : 'Turn on gaming mode for 3 hours', icon: 'gamepad', words: 'gaming mode game play quiet agents calls', run: toggleGaming }] : []),
+      // Coding mode on this PC (PROTOCOL 53), where the agent has it: on (until turned off), off, for a while ("coding 3h")
+      ...(self && codingHere(self) ? this.codingRows(self, open) : []),
       // a meeting (PROTOCOL 49.8): the answer, or why there's none, shows on the island
       ...(host.os !== 'linux' ? [{ feat: 'meetings', label: 'Answer that', icon: 'message', words: 'meeting answer reply suggest what should i say help me answer claude', run: () => post('/api/voice/meeting/answer').catch(() => {}) }] : []),
       // the meeting shortcuts' actions (PROTOCOL 49.10): the island shows what happened
@@ -141,6 +144,21 @@ export class PaletteState {
     ].filter((r: { feat?: string }) => !r.feat || !off.has(r.feat)); // Settings → Features: nothing of a feature that is off
   });
   phone = $derived(mods().calls ? defaultPhone() : null);
+
+  // codingRows: the palette's Coding mode rows (feature "coding"). "coding 90m" offers that time too.
+  private codingRows(self: Device, open: PaletteHost['sheet']) {
+    const on = !!self.codingMode?.on, words = 'coding mode eco save power low power agents energy electricity';
+    const go = (a: string, body: Record<string, unknown> = {}) => () => run(self, a, body, { toast: true });
+    const typed = parseDuration(/^\s*(?:coding|eco)(?: mode)?(?: for)?\s+(.+)$/i.exec(this.q)?.[1]);
+    const rows = [
+      on ? { feat: 'coding', label: 'Turn off Coding mode', icon: 'leaf', words: `${words} off stop end`, run: go('coding_off') }
+        : { feat: 'coding', label: 'Turn on Coding mode', icon: 'leaf', words: `${words} on start`, run: go('coding_on') },
+      { feat: 'coding', label: 'Coding mode for 2 hours', icon: 'leaf', words: `${words} 2h 2 hours two`, run: go('coding_on', actionBody({ minutes: 120 })) },
+      { feat: 'coding', label: 'Coding mode settings', icon: 'settings', words: `${words} settings schedule cheap hours watchdog hogs auto kill`, run: () => open('settings', 'feature:coding') },
+    ];
+    if (typed && typed !== 120) rows.unshift({ feat: 'coding', label: `Coding mode for ${durLabel(typed)}`, icon: 'leaf', words: `${words} ${this.q.toLowerCase()}`, run: go('coding_on', actionBody({ minutes: typed })) });
+    return rows;
+  }
 
   // act: a device action row; what opens UI goes to the host.
   act = (d: Device, a: string, x: Record<string, unknown>) => {

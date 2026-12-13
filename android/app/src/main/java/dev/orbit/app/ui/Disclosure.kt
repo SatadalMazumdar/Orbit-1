@@ -62,7 +62,8 @@ internal enum class Disclosure(
         "This phone's location (precise or approximate, as you choose) and the name of the Wi-Fi network it's on, " +
             "which Android counts as location.",
         "Shows the Wi-Fi name on your PCs, remembers where you last had your earbuds, watch or tag, and puts this " +
-            "phone's last position on your PCs' Find page and, if you turn on sharing, on your other phones.",
+            "phone's last position on your PCs' Find page and, if you turn on sharing, on your other phones. While Find my " +
+            "devices is open, it tells how far away your other devices are and which way.",
         "Settings → Permissions → Location, or Android's Settings → Apps → Orbit → Permissions.",
     ),
     BACKGROUND_LOCATION(

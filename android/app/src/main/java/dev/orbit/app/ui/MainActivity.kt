@@ -149,6 +149,7 @@ private const val NOTE = "note:" // Notes on one note (a report opened from the 
 private const val NOTES = "notes:" // Orbit Notes (NotesScreen); + the PC it was opened from, or nothing from Home
 private const val HOME_NOTE = "homenote:" // Notes on one note opened from Home's Notes section
 private const val MEETINGS = "meetings:" // Meetings (MEET); + the meeting open, or nothing for the list
+private const val FIND = "find:" // Find my devices (FindScreen); + the device to open on, or nothing for the list
 private const val MEETING_NOTE = "meetnote:" // Notes on a meeting's note, from Meetings; + `meetingId\npath`
 
 @Composable
@@ -176,6 +177,7 @@ private fun OrbitRoot(vm: MainViewModel) {
     val ringing by vm.ringing.collectAsStateWithLifecycle()
     val contacts by vm.contacts.collectAsStateWithLifecycle()
     val labsScreen by vm.labsScreen.collectAsStateWithLifecycle()
+    val pcOff by vm.repo.pcFeaturesOff.collectAsStateWithLifecycle()
 
     var route by rememberSaveable { mutableStateOf(HOME) }
     var paletteOpen by rememberSaveable { mutableStateOf(false) }
@@ -326,6 +328,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                 "add" -> addMode = AddMode.Menu
                 "quick" -> pickShortcut = true
                 "permissions" -> { permsFromSettings = false; permsFocus = null; route = PERMISSIONS }
+                "find" -> route = FIND
                 else -> { route = SETTINGS; settingsFocus = cmd.id }
             }
         }
@@ -419,8 +422,17 @@ private fun OrbitRoot(vm: MainViewModel) {
                                 } },
                                 unavailable = { vm.toast(it, false) },
                                 notes = { route = NOTES + it.id },
+                                find = { route = FIND + it.id },
+                                home = if (dev.orbit.shared.Features.HOME in featuresOff) null else { d -> context.startActivity(SmartHomeActivity.intent(context, d.id)) },
+                                homeOffered = { d -> dev.orbit.shared.SmartHome.offered(pcOff[d.id]) },
+                                codingOn = { d, min -> vm.act(d, Actions.CODING_ON, value = min) },
+                                codingAuto = { d -> vm.codingAuto(d) },
                             ),
                         )
+                        screen.startsWith(FIND) -> FindScreen(vm, screen.removePrefix(FIND).ifEmpty { null }) {
+                            val from = screen.removePrefix(FIND)
+                            route = if (from.isNotEmpty() && state.device(from) != null) DEVICE + from else HOME
+                        }
                         screen.startsWith(AGENTS) -> AgentScreen(
                             screen.removePrefix(AGENTS).ifEmpty { null }, onBack = { route = HOME }, onNote = { route = NOTE + it },
                         )

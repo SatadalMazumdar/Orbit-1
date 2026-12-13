@@ -49,7 +49,12 @@ var (
 	notifItem *systray.MenuItem // "Notifications (n)"
 	powerItem *systray.MenuItem // "Turn Orbit off" / "Turn Orbit on" (PROTOCOL 48.2)
 	offNow    bool
-	notifN    int // last SetNotifications
+
+	codingItem  *systray.MenuItem // "Coding mode" (check) and "Coding mode for 2 hours" (PROTOCOL 53)
+	codingFor   *systray.MenuItem
+	codingShown bool // last SetCoding
+	codingOn    bool
+	notifN      int // last SetNotifications
 
 	searchItem *systray.MenuItem // "Quick search…" (the quick launcher, PROTOCOL 23.4)
 	searchKey  string            // last SetSearchKey
@@ -136,6 +141,10 @@ func onReady(h Handler) {
 	find := systray.AddMenuItem("Find my phone", "Ring every phone")
 	sendTo := systray.AddMenuItem("Send clipboard to", "")
 	sendClip := sendTo.AddSubMenuItem("All phones", "Send this PC's clipboard text to your phones")
+	coding := systray.AddMenuItemCheckbox("Coding mode", "Low power while AI agents work", false)
+	coding2h := systray.AddMenuItem("Coding mode for 2 hours", "")
+	coding.Hide()
+	coding2h.Hide()
 	systray.AddSeparator()
 	power := systray.AddMenuItem(powerLabel(offNow), "Orbit stops syncing and showing anything until you turn it on")
 	if h.OnPower == nil {
@@ -161,6 +170,10 @@ func onReady(h Handler) {
 	sendItem, onSendTo = sendTo, h.OnSendTo
 	applySendLocked()
 	notifItem = notifs
+	if h.OnCoding != nil {
+		codingItem, codingFor = coding, coding2h
+		applyCodingLocked()
+	}
 	if h.OnPower != nil { // a hidden item is never retitled (SetTitle re-inserts it)
 		powerItem = power
 	}
@@ -192,6 +205,10 @@ func onReady(h Handler) {
 				call(h.OnSleep)
 			case <-power.ClickedCh:
 				call(h.OnPower)
+			case <-coding.ClickedCh:
+				call(h.OnCoding)
+			case <-coding2h.ClickedCh:
+				call(h.OnCodingFor)
 			case <-find.ClickedCh:
 				call(h.OnFindPhone)
 			case <-sendClip.ClickedCh:
@@ -476,5 +493,37 @@ func SetOff(off bool) {
 	offNow = off
 	if ready && powerItem != nil {
 		powerItem.SetTitle(powerLabel(off))
+	}
+}
+
+// SetCoding shows or hides the "Coding mode" items and checks the first while the mode is on; may be called before
+// or after the icon exists.
+func SetCoding(shown, on bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	codingShown, codingOn = shown, on
+	if ready {
+		applyCodingLocked()
+	}
+}
+
+// applyCodingLocked: a hidden item is never checked (that re-inserts it, like SetTitle), so it is shown first.
+func applyCodingLocked() {
+	if codingItem == nil {
+		return
+	}
+	if !codingShown {
+		codingItem.Hide()
+		codingFor.Hide()
+		return
+	}
+	codingItem.Show()
+	codingFor.Show()
+	if codingOn != codingItem.Checked() {
+		if codingOn {
+			codingItem.Check()
+		} else {
+			codingItem.Uncheck()
+		}
 	}
 }

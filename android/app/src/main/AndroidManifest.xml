@@ -246,6 +246,16 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Home (PROTOCOL 54): a PC's smart devices and cameras, opened from its page or a camera alert. -->
+        <activity
+            android:name=".ui.SmartHomeActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:enableOnBackInvokedCallback="true"
+            tools:targetApi="33"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- PROTOCOL 15: biometric step for widget/notification power actions when "Lock Orbit" covers them -->
         <activity
             android:name=".lock.AuthActivity"
@@ -348,6 +358,19 @@
             android:exported="true"
             android:icon="@drawable/ic_power"
             android:label="Orbit"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+
+        <!-- PROTOCOL 53 "Coding mode": on (no time limit) / off on the main PC that offers it -->
+        <service
+            android:name=".quick.CodingTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_leaf"
+            android:label="Coding mode"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
