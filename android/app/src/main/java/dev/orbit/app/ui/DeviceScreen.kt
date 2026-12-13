@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -56,6 +57,7 @@ import dev.orbit.app.data.SettingsData
 import dev.orbit.app.find.CompanionApp
 import dev.orbit.app.find.MapLink
 import dev.orbit.shared.Actions
+import dev.orbit.shared.Coding
 import dev.orbit.shared.Device
 import dev.orbit.shared.Format
 import dev.orbit.shared.Kinds
@@ -91,6 +93,10 @@ class DeviceCallbacks(
     val unavailable: (String) -> Unit = {},
     /** Orbit Notes of a paired PC (docs/NOTES.md); null = not offered. */
     val notes: ((Device) -> Unit)? = null,
+    /** PROTOCOL 53: Coding mode on for [Int] minutes (null = until turned off). */
+    val codingOn: (Device, Int?) -> Unit = { d, _ -> run(d, Actions.CODING_ON) },
+    /** PROTOCOL 53: end a hand choice, Coding mode follows its schedule again. */
+    val codingAuto: (Device) -> Unit = {},
 )
 
 /** Device screen (REDESIGN 4.2): the tile expanded into a control deck. Shared ring + name with the tile. */
@@ -140,7 +146,7 @@ fun DeviceScreen(
                     PrimaryButton("Find in Find Hub", { dev.orbit.app.tags.FindHub.open(ctx) }, Modifier.fillMaxWidth().height(56.dp), icon = R.drawable.ic_radar)
                 }
                 if (!d.online && d.canWake) PrimaryButton("Wake ${d.name}", { cb.run(d, Actions.WAKE) }, Modifier.fillMaxWidth().height(56.dp), icon = R.drawable.ic_wake)
-                PowerChips(d, cb)
+                PowerChips(d, cb, toast)
                 if (d.online && DeviceUi.hasCap(d, Caps.VOLUME) && (d.volume != null || Actions.VOLUME_SET in d.actions)) VolumeRow(d, cb)
                 if (d.media != null && (d.online || isSelf)) MediaCard(d, isSelf, busy, cb.media)
                 // PROTOCOL 29.5: this phone's mic / listening / speakers with a paired PC.
@@ -210,20 +216,78 @@ private fun PendingRow(d: Device, cb: DeviceCallbacks) {
     }
 }
 
-/** Lock / Sleep / Screen off / Keep awake: big equal chips. */
+/** Lock / Sleep / Screen off / Keep awake / Coding mode: big equal chips (five go in two rows). */
 @Composable
-private fun PowerChips(d: Device, cb: DeviceCallbacks) {
+private fun PowerChips(d: Device, cb: DeviceCallbacks, toast: Toast?) {
     if (!d.online) return
     val actions = listOf(Actions.LOCK, Actions.SLEEP, Actions.SCREEN_OFF).filter { DeviceUi.canRun(d, it) }
     val awake = d.keepAwake != null || Actions.KEEP_AWAKE_ON in d.actions
-    if (actions.isEmpty() && !awake) return
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        actions.forEach { a -> DeckChip(DeviceUi.label(d, a), DeviceUi.icon(d, a)) { cb.run(d, a) } }
-        if (awake) {
-            var on by remember(d.keepAwake) { mutableStateOf(d.keepAwake == true) }
-            DeckChip("Keep awake", R.drawable.ic_wake, selected = on, toggle = true) {
-                on = !on
-                cb.run(d, if (on) Actions.KEEP_AWAKE_ON else Actions.KEEP_AWAKE_OFF)
+    // PROTOCOL 53: only while the PC's Coding mode feature is on (it reports codingMode then).
+    val coding = Coding.offered(d)
+    if (actions.isEmpty() && !awake && !coding) return
+    var awakeOn by remember(d.keepAwake) { mutableStateOf(d.keepAwake == true) }
+    var codingOn by remember(d.codingMode?.on) { mutableStateOf(d.codingMode?.on == true) }
+    var codingSheet by rememberSaveable { mutableStateOf(false) }
+    // a live countdown under the chip while auto is about to turn it on
+    val codingNow by produceState(java.time.Instant.now(), d.codingMode?.autoAt, d.codingMode?.idleSince) {
+        while (true) {
+            val counting = d.codingMode?.autoAtInstant?.isAfter(java.time.Instant.now()) == true
+            if (!counting && d.codingMode?.idleSince == null) break
+            kotlinx.coroutines.delay(if (counting) 1000 else 15_000)
+            value = java.time.Instant.now()
+        }
+        value = java.time.Instant.now()
+    }
+    val chips = actions + listOfNotNull(Actions.KEEP_AWAKE_ON.takeIf { awake }, Actions.CODING.takeIf { coding })
+    chips.chunked(if (chips.size > 4) (chips.size + 1) / 2 else 4).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { a ->
+                when (a) {
+                    Actions.KEEP_AWAKE_ON -> DeckChip("Keep awake", R.drawable.ic_wake, selected = awakeOn, toggle = true) {
+                        awakeOn = !awakeOn
+                        cb.run(d, if (awakeOn) Actions.KEEP_AWAKE_ON else Actions.KEEP_AWAKE_OFF)
+                    }
+                    Actions.CODING -> DeckChip("Coding mode", R.drawable.ic_leaf, selected = codingOn, toggle = true, sub = Coding.chip(d.codingMode, codingNow)) {
+                        if (codingOn && !Coding.canGoAuto(d.codingMode)) { codingOn = false; cb.run(d, Actions.CODING_OFF) } else codingSheet = true
+                    }
+                    else -> DeckChip(DeviceUi.label(d, a), DeviceUi.icon(d, a)) { cb.run(d, a) }
+                }
+            }
+        }
+    }
+    if (coding) Coding.presence(d.codingMode, codingNow).takeIf { it.isNotEmpty() }?.let {
+        Text(it, style = MaterialTheme.typography.labelSmall, color = Orbit.colors.muted, modifier = Modifier.padding(start = 4.dp))
+    }
+    if (codingSheet) CodingSheet(d, toast, onDismiss = { codingSheet = false },
+        onAuto = { codingSheet = false; cb.codingAuto(d) },
+        onOff = { codingSheet = false; codingOn = false; cb.run(d, Actions.CODING_OFF) }) { minutes ->
+        codingSheet = false
+        codingOn = true
+        cb.codingOn(d, minutes)
+    }
+}
+
+/** Coding mode on: for how long (30 min · 1 hour · 2 hours · until 09:00 · until turned off). */
+@Composable
+private fun CodingSheet(d: Device, toast: Toast?, onDismiss: () -> Unit, onAuto: () -> Unit, onOff: () -> Unit, onPick: (Int?) -> Unit) {
+    val c = Orbit.colors
+    OrbitSheet(onDismiss, toast) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            Text("Coding mode on ${d.name}", style = MaterialTheme.typography.titleLarge, color = c.text, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+            Text("Saves power while agents work. For how long?", style = MaterialTheme.typography.bodyMedium, color = c.muted,
+                modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
+            if (Coding.canGoAuto(d.codingMode)) {
+                Panel {
+                    SettingRow("Back to auto", "Turned ${d.codingMode?.hand} by hand: the schedule decides again", onAuto, icon = R.drawable.ic_leaf)
+                    if (d.codingMode?.on == true) { Divider(); SettingRow("Turn off now", null, onOff, icon = R.drawable.ic_leaf) }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+            if (d.codingMode?.on != true) Panel {
+                Coding.CHOICES.forEachIndexed { i, ch ->
+                    if (i > 0) Divider()
+                    SettingRow(ch.label, null, { onPick(Coding.minutes(ch)) }, icon = R.drawable.ic_leaf)
+                }
             }
         }
     }
@@ -271,12 +335,13 @@ private fun ToolChips(
 
 @Composable
 private fun RowScope.DeckChip(
-    label: String, icon: Int, modifier: Modifier = Modifier.weight(1f), selected: Boolean = false, toggle: Boolean = false, onClick: () -> Unit,
-) = DeckChipBox(label, icon, modifier, selected, toggle, onClick)
+    label: String, icon: Int, modifier: Modifier = Modifier.weight(1f), selected: Boolean = false, toggle: Boolean = false, sub: String = "",
+    onClick: () -> Unit,
+) = DeckChipBox(label, icon, modifier, selected, toggle, sub, onClick)
 
 @android.annotation.SuppressLint("ModifierParameter") // callers always pass a weight
 @Composable
-internal fun DeckChipBox(label: String, icon: Int, modifier: Modifier, selected: Boolean, toggle: Boolean, onClick: () -> Unit) {
+internal fun DeckChipBox(label: String, icon: Int, modifier: Modifier, selected: Boolean, toggle: Boolean, sub: String = "", onClick: () -> Unit) {
     val c = Orbit.colors
     val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
@@ -284,13 +349,16 @@ internal fun DeckChipBox(label: String, icon: Int, modifier: Modifier, selected:
     Column(
         modifier.heightIn(min = 80.dp).pressScale(interaction).clip(TileShape).background(bg)
             .clickable(interaction, null, role = if (toggle) Role.Switch else Role.Button) { haptics.press(); onClick() }
-            .semantics { if (toggle) stateDescription = if (selected) "On" else "Off" }
+            .semantics { if (toggle) stateDescription = sub.ifEmpty { if (selected) "On" else "Off" } }
             .padding(vertical = 12.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Glyph(icon, if (selected) c.live else c.text, 22.dp)
         Spacer(Modifier.height(8.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        // the state in words when it is more than on/off (Coding mode: "On · auto", "Off · auto", "Paused")
+        if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.labelSmall, color = if (selected) c.live else c.muted, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 

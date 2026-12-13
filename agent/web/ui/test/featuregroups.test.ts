@@ -45,7 +45,7 @@ describe('the shared table', () => {
       remote: 'Mouse and keyboard', screen: 'Screens', voice: 'Voice', automation: 'Automations', agents: 'AI agents', calls: 'Calls and texts', island: 'Island' });
     expect(Object.fromEntries(FEATURE_GROUPS.map((g) => [g.id, g.features]))).toEqual({
       everyday: ['clipboard', 'files', 'find', 'media'], phone: ['notifications', 'calls', 'phone-mic'], screens: ['screen', 'remote'],
-      desk: ['island', 'quick-search', 'automation'], notes: ['notes'], voice: ['voice', 'meetings'], dev: ['agents', 'downloads'],
+      desk: ['island', 'quick-search', 'automation'], notes: ['notes'], voice: ['voice', 'meetings'], dev: ['agents', 'downloads', 'coding'],
     });
   });
   test('groups: unique ids, in the dashboard’s order, plain words', () => {
@@ -149,7 +149,7 @@ describe('the groups a computer shows', () => {
   test('Windows: its shown features only, in each group’s order, no group empty', () => {
     expect(ids(groupsHere('windows'))).toEqual({
       everyday: ['clipboard', 'files', 'find', 'media'], phone: ['notifications', 'calls'], screens: ['screen', 'remote'],
-      desk: ['island', 'quick-search', 'automation'], notes: ['notes'], voice: ['voice', 'meetings'], dev: ['agents', 'downloads'],
+      desk: ['island', 'quick-search', 'automation'], notes: ['notes'], voice: ['voice', 'meetings'], dev: ['agents', 'downloads', 'coding'],
     });
   });
   test('Linux drops what it doesn’t have, and a group left empty', () => {
@@ -218,7 +218,7 @@ describe('setup: what to use Orbit for', () => {
     expect(QUICK_PICKS.map((p) => p.label)).toEqual(['Just the basics', 'Everything', 'I’m a developer']);
     expect(sorted(pickOf(qp('basics'), 'windows'))).toEqual(['alerts', 'clip-history', 'clipboard', 'files', 'find', 'screenshots', 'sync']);
     expect(pickOf(qp('all'), 'windows').size).toBe(winIds.length);
-    expect(sorted(pickOf(qp('dev'), 'windows'))).toEqual(['agents', 'alerts', 'clip-history', 'clipboard', 'downloads', 'files', 'find', 'quick-search', 'screenshots', 'sync']);
+    expect(sorted(pickOf(qp('dev'), 'windows'))).toEqual(['agents', 'alerts', 'clip-history', 'clipboard', 'coding', 'downloads', 'files', 'find', 'quick-search', 'screenshots', 'sync']);
     expect(pickOf(qp('dev'), 'linux').has('quick-search')).toBe(false); // Linux has no Quick search
   });
   test('the first run starts on Everyday; run again starts from what’s on now', () => {

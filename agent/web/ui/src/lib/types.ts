@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Shapes of what the agent sends (docs/PROTOCOL.md 3, 22; docs/V3-API.md). Every field is optional on purpose:
 // device data comes from other PCs and phones, so the UI never trusts that a field is there or well-formed.
+import type { CodingStatus } from './coding';
 
 export interface Battery { level: number; charging?: boolean; plugged?: boolean }
 export interface Network { type?: string; ssid?: string; signal?: number; lanIp?: string; tailscaleIp?: string; latencyMs?: number }
@@ -22,6 +23,7 @@ export interface Device {
   via?: string; note?: string; hidden?: boolean; updatedAt?: string; media?: Media;
   volume?: { level: number; muted?: boolean }; keepAwake?: boolean; pending?: { action: string; at: string };
   gaming?: boolean; gamingUntil?: string; // gaming mode (PROTOCOL 18.1): gamingUntil = on by hand until then, absent = a full-screen game
+  codingMode?: CodingStatus; // Coding mode (PROTOCOL 53): only while the feature is on there
   // v3 (docs/V3-API.md 3)
   caps?: string[]; trust?: Trust; primary?: string;
   // Do Not Disturb (docs/SYNC.md 4): dndSettable = Orbit can switch it (caps "dnd"); dndFollowing = this PC can't

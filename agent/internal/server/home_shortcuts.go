@@ -37,7 +37,7 @@ func parseShortcutID(id string) (kind, dev, arg string, ok bool) {
 		return "", "", "", false
 	}
 	switch id {
-	case "find", "lockall", "clip", "focus", "privacy", "gaming": // focus: pause Do Not Disturb (PROTOCOL 25.3); privacy: 48; gaming: 18.1
+	case "find", "lockall", "clip", "focus", "privacy", "gaming", "coding": // focus: pause Do Not Disturb (PROTOCOL 25.3); privacy: 48; gaming: 18.1; coding: 53
 		return id, "", "", true
 	}
 	kind, rest, found := strings.Cut(id, ":")
@@ -152,6 +152,8 @@ func shortcutFeature(id string) string {
 		return "find"
 	case "gaming":
 		return "agents"
+	case "coding":
+		return "coding"
 	case "screen":
 		return "screen"
 	case "mirror", "phoneapp":
@@ -204,6 +206,8 @@ func (s *Server) RunHomeShortcut(id string) error {
 		return s.TogglePrivacy()
 	case "gaming": // PROTOCOL 18.1: off when switched on by hand, else on for gamingHours
 		return s.setGaming(!s.cfg.Get().Agents.Gaming.On(s.opt.Now()))
+	case "coding": // PROTOCOL 53: off when on, else on with no end
+		return s.ToggleCoding()
 	case "clip":
 		n, err := s.SendClipboardToPhones()
 		if err == nil && n == 0 {

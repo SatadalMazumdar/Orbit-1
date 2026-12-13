@@ -11,7 +11,7 @@
   import Sheet from './Sheet.svelte';
   import { api } from '../lib/api';
   import { DELAYABLE, actLabel, isAcc, isPhone, nameOf } from '../lib/devices';
-  import { DELAYS } from '../lib/scenes';
+  import { CODING_STEP_FOR, DELAYS } from '../lib/scenes';
   import { ACC_KINDS, ACTIONS, ALL_PCS, DAYS, MAX_RULES, TRIGGERS, cleanRule, describeTrigger, newRule, ruleActs, ruleDevices,
     ruleProblem, summary, templates, trigIcon, type Rule, type RuleAction, type RuleRun, type TriggerType } from '../lib/rules';
   import { host } from '../lib/session.svelte';
@@ -201,6 +201,10 @@
               </select>
               {#if a.action === 'volume_set'}
                 <input class="input num" type="number" min="0" max="100" bind:value={a.value} aria-label="Volume (0–100)" />
+              {:else if a.action === 'coding_on'}<!-- Coding mode (PROTOCOL 53): how long -->
+                <select class="input" value={a.value || 0} onchange={(e) => (a.value = Number(e.currentTarget.value) || undefined)} aria-label="How long">
+                  {#each CODING_STEP_FOR as [v, l] (v)}<option value={v}>{l}</option>{/each}
+                </select>
               {:else if DELAYABLE.has(a.action || '')}
                 <select class="input" value={a.delaySec || 0} onchange={(e) => (a.delaySec = Number(e.currentTarget.value))} aria-label="When">
                   {#each [...DELAYS.slice(0, 3), [600, 'in 10 min'] as [number, string], ...DELAYS.slice(3)] as [v, l] (v)}<option value={v}>{l}</option>{/each}

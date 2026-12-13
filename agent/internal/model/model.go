@@ -106,6 +106,35 @@ type Status struct {
 	// gaming mode is on (PROTOCOL 18.1); gamingUntil: switched on by hand until then (absent while on: a full-screen game)
 	Gaming      bool       `json:"gaming,omitempty"`
 	GamingUntil *time.Time `json:"gamingUntil,omitempty"`
+
+	// Coding mode (feature "coding", PROTOCOL 53): absent while the feature is off here
+	CodingMode *CodingStatus `json:"codingMode,omitempty"`
+}
+
+// CodingStatus is Coding mode on a PC (PROTOCOL 53): on or off, who decided (auto | manual | test | pause, "" = off
+// by the schedule), until when (RFC 3339; absent = no set end), the schedule mode (auto | manual | off), an agent's
+// pause, the power meter's readings when one is set up, and whether a CPU setting needs admin rights.
+type CodingStatus struct {
+	On          bool     `json:"on"`
+	Source      string   `json:"source,omitempty"`
+	Until       string   `json:"until,omitempty"`
+	Schedule    string   `json:"schedule"`
+	PausedUntil string   `json:"pausedUntil,omitempty"`
+	PausedBy    string   `json:"pausedBy,omitempty"`
+	Watts       *float64 `json:"watts,omitempty"`
+	CostToday   *float64 `json:"costToday,omitempty"`
+	Currency    string   `json:"currency,omitempty"`
+	NeedsAdmin  bool     `json:"needsAdmin,omitempty"`
+	// Hand: "on" or "off" while a hand choice holds (HandUntil: until then, RFC 3339; absent = until changed). Auto
+	// mode waits for it to end; POST /api/coding/mode {"auto":true} ends it at once.
+	Hand      string `json:"hand,omitempty"`
+	HandUntil string `json:"handUntil,omitempty"`
+	// AutoAt: auto mode turns it on at this time (RFC 3339) if nobody touches the PC until then; absent otherwise.
+	AutoAt string `json:"autoAt,omitempty"`
+	// IdleSince: no keyboard or mouse input on the PC since then (RFC 3339; absent under a minute). AwaySince: Orbit has
+	// taken the user as away from the PC since then (no input and the phone not at the desk); absent while at the PC.
+	IdleSince string `json:"idleSince,omitempty"`
+	AwaySince string `json:"awaySince,omitempty"`
 }
 
 // Connect tells paired devices how else to reach this agent (PROTOCOL 20.3); a nil member = that transport is off.
@@ -279,6 +308,7 @@ type Device struct {
 	PowerSaver    bool           `json:"powerSaver,omitempty"`
 	Gaming        bool           `json:"gaming,omitempty"` // PROTOCOL 18.1
 	GamingUntil   *time.Time     `json:"gamingUntil,omitempty"`
+	CodingMode    *CodingStatus  `json:"codingMode,omitempty"` // agents: from Status (PROTOCOL 53)
 	Volume        *Volume        `json:"volume,omitempty"`
 	Media         *Media         `json:"media,omitempty"`   // agents: from Status; phones: from their report (PROTOCOL 22.1)
 	Via           string         `json:"via,omitempty"`     // phones: transport of their last report, "lan" | "bt" (PROTOCOL 20.3)
@@ -333,7 +363,8 @@ type Ping struct {
 type ActionRequest struct {
 	Action   string `json:"action"`
 	DelaySec int    `json:"delaySec,omitempty"`
-	Value    *int   `json:"value,omitempty"`    // volume_set: 0..100
+	Value    *int   `json:"value,omitempty"`    // volume_set: 0..100; coding_on: minutes (1..1440)
+	Until    string `json:"until,omitempty"`    // coding_on: "HH:MM" local time (the next one)
 	ActionID string `json:"actionId,omitempty"` // client generated (≤ 64 of [A-Za-z0-9_-]): ties its "action" events to the tap (docs/V3-API.md 2)
 }
 
@@ -415,6 +446,8 @@ const (
 	ActSaverOff   = "power_saver_off"
 	ActGamingOn   = "gaming_on" // PROTOCOL 18.1: gaming mode for its usual 3 hours
 	ActGamingOff  = "gaming_off"
+	ActCodingOn   = "coding_on" // PROTOCOL 53: Coding mode; value = minutes, until = "HH:MM", neither = no end
+	ActCodingOff  = "coding_off"
 	CustomPrefix  = "custom:"
 )
 

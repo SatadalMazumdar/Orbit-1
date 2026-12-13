@@ -11,6 +11,7 @@
 package intent
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -56,6 +57,8 @@ type Command struct {
 	Action   string `json:"action,omitempty"`   // KindAction: a device action (lock, sleep, …); KindMedia: Media*
 	Device   string `json:"device,omitempty"`   // KindAction, KindMedia: the device's id
 	DelaySec int    `json:"delaySec,omitempty"` // KindAction: run it this many seconds from now (1..MaxDelay)
+	Minutes  int    `json:"minutes,omitempty"`  // KindAction coding_on: for this long (1..1440; 0 = no end)
+	Until    string `json:"until,omitempty"`    // KindAction coding_on: until this time, "HH:MM"
 	Contact  string `json:"contact,omitempty"`  // KindCall
 	Scene    string `json:"scene,omitempty"`    // KindScene
 	Text     string `json:"text"`               // for people: "Sleep Desk in 30 min"
@@ -74,7 +77,7 @@ func Parse(text string, c Ctx) *Command {
 		return cmd
 	}
 	s := strings.Join(polite(durations(numbers(w0))), " ")
-	for _, f := range []func(string, string, Ctx) *Command{dnd, meeting, scene, device} {
+	for _, f := range []func(string, string, Ctx) *Command{dnd, meeting, scene, coding, device} {
 		if cmd := f(s, text, c); cmd != nil {
 			return cmd
 		}
@@ -203,6 +206,71 @@ func scene(s, _ string, c Ctx) *Command {
 		return nil
 	}
 	return &Command{Kind: KindScene, Scene: hit[0].ID, Text: "Run " + hit[0].Name}
+}
+
+// ---- Coding mode --------------------------------------------------------------------------------------------
+
+// Coding mode on this PC (PROTOCOL 53): "coding mode on", "eco", "save power", "coding 2h", "coding until 9",
+// "coding off". Only when this PC has it (the feature is on).
+var (
+	codingHead  = `(?:(?:turn|switch) on |start |enable |enter |go into |activate )?(?:the )?(?:coding|eco)(?: mode)?(?: on)?`
+	reCodingOn  = []*regexp.Regexp{re(`^` + codingHead + `$`), re(`^(?:turn|switch) (?:the )?(?:coding|eco)(?: mode)? on$`), re(`^save (?:power|energy)$`)}
+	reCodingFor = re(`^` + codingHead + `(?: for)? #d(\d+)$`)
+	reCodingTil = re(`^` + codingHead + ` (?:until|till|til) (\d{1,2})(?: (\d{2}))?(?: ?(am|pm|oclock))?$`)
+	reCodingOff = []*regexp.Regexp{
+		re(`^(?:(?:turn|switch) off|stop|end|disable|exit|leave|quit) (?:the )?(?:coding|eco)(?: mode)?$`),
+		re(`^(?:(?:turn|switch) )?(?:the )?(?:coding|eco)(?: mode)? off$`),
+	}
+)
+
+func coding(s, _ string, c Ctx) *Command {
+	self, ok := c.self()
+	if !ok || !self.can("coding_on") {
+		return nil
+	}
+	on := func(t string) *Command {
+		return &Command{Kind: KindAction, Action: "coding_on", Device: self.ID, Text: t}
+	}
+	for _, r := range reCodingOff {
+		if r.MatchString(s) {
+			return &Command{Kind: KindAction, Action: "coding_off", Device: self.ID, Text: "Coding mode off"}
+		}
+	}
+	for _, r := range reCodingOn {
+		if r.MatchString(s) {
+			return on("Coding mode on")
+		}
+	}
+	if m := reCodingFor.FindStringSubmatch(s); m != nil {
+		sec := atoi(m[1])
+		if sec < 60 || sec > 1440*60 {
+			return nil
+		}
+		cmd := on("Coding mode for " + HumanDelay(sec/60*60))
+		cmd.Minutes = sec / 60
+		return cmd
+	}
+	if m := reCodingTil.FindStringSubmatch(s); m != nil {
+		h, min := atoi(m[1]), atoi(m[2])
+		switch {
+		case m[3] == "pm" && h >= 1 && h <= 11:
+			h += 12
+		case m[3] == "am" && h == 12:
+			h = 0
+		case m[3] == "am" || m[3] == "pm":
+			if h < 1 || h > 12 {
+				return nil
+			}
+		}
+		if h > 23 || min > 59 {
+			return nil
+		}
+		at := fmt.Sprintf("%02d:%02d", h, min)
+		cmd := on("Coding mode until " + at)
+		cmd.Until = at
+		return cmd
+	}
+	return nil
 }
 
 // ---- devices -----------------------------------------------------------------------------------------------

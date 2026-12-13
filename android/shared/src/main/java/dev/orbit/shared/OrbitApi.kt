@@ -98,13 +98,13 @@ class OrbitApi(
     }
 
     /** [actionId] (v3, V3-API 2): echoed in the `action` events of [events]; older agents ignore it. */
-    suspend fun action(action: String, delaySec: Int = 0, value: Int? = null, actionId: String? = null): ApiResult<ActionResult> =
-        call("POST", "/api/action", encodeJson(ActionRequest(action, delaySec, value, actionId)), idempotent = actionId != null)
+    suspend fun action(action: String, delaySec: Int = 0, value: Int? = null, actionId: String? = null, until: String? = null): ApiResult<ActionResult> =
+        call("POST", "/api/action", encodeJson(ActionRequest(action, delaySec, value, actionId, until = until)), idempotent = actionId != null)
 
     suspend fun deviceAction(
-        id: String, action: String, delaySec: Int = 0, value: Int? = null, actionId: String? = null,
+        id: String, action: String, delaySec: Int = 0, value: Int? = null, actionId: String? = null, until: String? = null,
     ): ApiResult<ActionResult> =
-        call("POST", "/api/devices/${pathEscape(id)}/action", encodeJson(ActionRequest(action, delaySec, value, actionId)), idempotent = actionId != null)
+        call("POST", "/api/devices/${pathEscape(id)}/action", encodeJson(ActionRequest(action, delaySec, value, actionId, until = until)), idempotent = actionId != null)
 
     // --- v3.1 phone ↔ phone link (docs/PHONE-LINK.md) ---
 

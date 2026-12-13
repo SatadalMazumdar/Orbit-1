@@ -221,12 +221,12 @@ func normalizeScenes(in, old []model.Scene, now time.Time) ([]model.Scene, error
 				return nil, badScene(sc.Name + ": unknown action " + strconv.Quote(st.Action))
 			case st.DelaySec < 0 || st.DelaySec > 3600:
 				return nil, badScene(sc.Name + ": delaySec must be between 0 and 3600")
-			case st.Action == model.ActVolumeSet && (st.Value == nil || *st.Value < 0 || *st.Value > 100):
-				return nil, badScene(sc.Name + ": volume must be between 0 and 100")
 			}
-			if st.Action != model.ActVolumeSet {
-				st.Value = nil
+			v, msg := stepValue(st.Action, st.Value)
+			if msg != "" {
+				return nil, badScene(sc.Name + ": " + msg)
 			}
+			st.Value = v
 			if !model.Delayable[st.Action] {
 				st.DelaySec = 0
 			}
@@ -245,6 +245,24 @@ func normalizeScenes(in, old []model.Scene, now time.Time) ([]model.Scene, error
 func sameScene(a, b model.Scene) bool {
 	a.UpdatedAt, b.UpdatedAt = time.Time{}, time.Time{}
 	return reflect.DeepEqual(a, b)
+}
+
+// stepValue is the value a scene step or rule action keeps: volume_set's level (0–100, required), coding_on and
+// coding_off's minutes (1–1440; none = no end); any other action has none. msg says what is wrong ("" = fine).
+func stepValue(action string, v *int) (*int, string) {
+	switch action {
+	case model.ActVolumeSet:
+		if v == nil || *v < 0 || *v > 100 {
+			return nil, "volume must be between 0 and 100"
+		}
+		return v, ""
+	case model.ActCodingOn, model.ActCodingOff:
+		if v != nil && (*v < 1 || *v > codingMaxMinutes) {
+			return nil, "Coding mode minutes must be between 1 and 1440"
+		}
+		return v, ""
+	}
+	return nil, ""
 }
 
 // knownAction: an action a scene step may name (validated again by whoever runs it).

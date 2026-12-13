@@ -195,6 +195,7 @@ Unknown action `400`; action not supported here `501`; execution failed `500 {"e
 | `mute` `volume_down` `volume_up` `play_pause` `next` `previous` | media virtual keys via `SendInput` | no |
 | `custom:<id>` | user-defined command from config `commands` (never from the network) | no |
 | `wake` | **client-side**: Wake-on-LAN magic packet (see 4.2) | no |
+| `coding_on` `coding_off` | Coding mode on or off by hand (53.2); `value` minutes (1–1440) or `until` `"HH:MM"`; Windows and macOS, only while the feature `coding` is on | no |
 
 Clients MUST confirm destructive actions (dialog, "tap again", or hold) before sending.
 
@@ -2793,6 +2794,8 @@ an event with a link, marked busy, or a work meeting; never all-day events. `age
   6); `GET /presence` (12 a minute) and `POST /presence/calibrate` (3 a minute) (docs/PRESENCE.md); `/vault/…`
   (docs/NOTES.md 3), among them `POST /vault/checklist` (counted with `/notify`, below); `GET /usage` (49.21); `GET
   /notifications` (20 a minute, below). Over a limit → 429 with `Retry-After`.
+- **Coding mode** (5.2, 53.6–53.7): the tools `coding_mode` (status, pause for 1–60 min, resume), `power_hogs`
+  and `kill_process` on `/api/x/v1/coding/*`, gated by the feature `coding` (`403 module off`).
 - **Reading phone notifications** (5.1): `GET /api/x/v1/notifications?limit=20&since=<RFC 3339>&app=<text>` →
   `{notifications: [{app, title, text, time, device}], private: false}`, newest first, from the feed of mirrored phone
   notifications (in memory, at most 100, lost when Orbit restarts); the agents' own (`from: "x:…"`) are left out.
@@ -6470,3 +6473,341 @@ refused for a minute). The phone acts only on lines from a stream it opened itse
 the pinned link. The service reads nothing from the screen except, when asked to type, paste or copy, the focused
 editable field and its selection; it logs no key, text or clipboard. While Orbit is turned off on the phone it does
 nothing and answers `busy`. Neither side logs or stores lines, keys, text, clipboards or frames.
+
+## 53. Coding mode (v5.2)
+
+A low-power profile for a PC that mostly runs AI agents while nobody sits at it: power saver, the system kept awake
+with the screen off, CPU boost off and the CPU capped, Windows' efficiency mode for busy apps. A schedule turns it on
+and off by itself; a watchdog finds processes burning power and, in auto mode only, throttles, warns and then closes
+them. Feature `coding` (Settings → Features, group "For developers"), **off by default**; Windows and macOS (the Mac
+only keeps the system awake and turns the screen off). Linux has none: no actions, routes answer `403 module off`.
+Turning the feature off ends the mode (everything restored) and takes its cards and questions away. Agent:
+`internal/codingmode` (the logic, the power plan and process calls), `internal/server/coding.go` (loop, watchdog
+cards, routes, log, Status), `coding_agents.go` (agents' pids, MCP routes, admin helper, tray, CLI). No Home Assistant
+entity: the MQTT bridge was removed in 5.1 (30).
+
+### 53.1 Config: `codingMode` in `config.json`
+
+Every field has a default; `PUT /api/coding` runs `codingmode.Validate`, which sets each bad value back to its
+default and reports one line per field ("schedule.idleMinutes: 0 isn't between 1 and 240; using 10"). Lists are
+trimmed, deduplicated case-insensitively and capped at 100 names; a name with `/` or `\` or over 260 characters is
+dropped.
+
+| field | default | allowed |
+|---|---|---|
+| `schedule.mode` | `auto` | `auto` · `manual` · `off` |
+| `schedule.cheapWindows` | `[{name: "MSEDCL daytime discount", start: "09:00", end: "17:00", days: every day}]` | ≤ 12 windows; `start`/`end` `HH:MM`, not equal (end before start crosses midnight); `days` `mon`…`sun` (none or all bad = every day); `name` ≤ 60 characters. A window with a bad time is dropped |
+| `schedule.autoOnWhen` | `outsideCheapWindowsAndIdle` | also `outsideCheapWindows`, `idleOnly` |
+| `schedule.idleMinutes` | 10 | 1–240 |
+| `schedule.exitWhenUserActive` | true | auto mode only |
+| `profile.powerSaver` | true | power saver (18) while on |
+| `profile.keepAwake` | true | the system only; the display may sleep |
+| `profile.screenOffAfterMinutes` | 2 | 0–240; 0 = the screen timeout is left alone |
+| `profile.cpuBoost` | `off` | `off` (PERFBOOSTMODE 0, Disabled) · `efficient` (3, Efficient Enabled) · `on` (2, Aggressive) |
+| `profile.cpuMaxPercent` | 70 | 30–100 (PROCTHROTTLEMAX) |
+| `profile.elevate` | `ask` | `ask` · `never`: admin rights for a CPU setting Windows refused (53.4) |
+| `profile.efficiencyMode.enabled` | true | |
+| `profile.efficiencyMode.apps` | `chrome.exe msedge.exe firefox.exe Teams.exe ms-teams.exe Discord.exe Spotify.exe Slack.exe steam.exe EpicGamesLauncher.exe OneDrive.exe Dropbox.exe` | patterns |
+| `profile.efficiencyMode.protect` | `Orbit.exe WindowsTerminal.exe pwsh.exe powershell.exe cmd.exe node.exe bun.exe deno.exe python*.exe git.exe claude* codex* Code.exe Cursor.exe docker* com.docker* wsl* vmmem* tailscale*` | patterns: never throttled by the profile, killed by the watchdog only as orphans (53.5) |
+| `agents.processNames` | `claude* codex*` | patterns: "an agent is running" (night sleep) |
+| `agents.heavyRunPrompt` | true | agents may pause Coding mode (53.7) |
+| `watchdog.enabled` | true | |
+| `watchdog.cpuPercent` / `gpuPercent` | 25 / 25 | 1–100 |
+| `watchdog.sustainedMinutes` | 10 | 1–240 |
+| `watchdog.onlyWhenAway` | true | |
+| `watchdog.notify` | `["island","phones"]` | each `island` or `phones` |
+| `watchdog.ignoreList` | `[]` | patterns |
+| `watchdog.cpuFullLoadWatts` | 65 | 1–2000; a process's watts ≈ its CPU % × this |
+| `watchdog.autoKill.enabled` | true | |
+| `watchdog.autoKill.onlyInAutoMode` | true | |
+| `watchdog.autoKill.onlyWhenAway` | true | |
+| `watchdog.autoKill.throttleFirstMinutes` | 5 | 1–60 |
+| `watchdog.autoKill.warningSeconds` | 120 | 10–600 |
+| `watchdog.autoKill.graceSeconds` | 15 | 1–120 |
+| `watchdog.autoKill.maxKillsPerHour` | 3 | 0–20 (0 = never by itself) |
+| `watchdog.autoKill.killOrphansOfProtected` | true | |
+| `watchdog.autoKill.neverKill` | `[]` | patterns |
+| `nightSleep` | `{enabled: false, afterIdleMinutes: 30, onlyWhenNoAgentRunning: true}` | `afterIdleMinutes` 1–720 |
+| `meter.enabled` / `meter.source` | false / `none` | `none` · `tuya-local` · `manual-watts` (53.9) |
+| `meter.tuya` | `{deviceId: "", localKey: "", ip: "", version: "3.3"}` | each ≤ 64 characters |
+| `meter.manualWatts` | 0 | 0–5000 |
+| `meter.ratePerUnit` / `cheapRatePerUnit` | 15.0 / 14.15 | 0–1000 per kWh |
+| `meter.currency` | `INR` | three letters |
+
+Patterns (`codingmode.Match`): case ignored, `*` any run of characters, `?` one; a pattern without `.exe` also
+matches `<name>.exe` (`claude*` matches `claude.exe`, `Code` matches `Code.exe`).
+
+### 53.2 Actions and Status
+
+Actions `coding_on` / `coding_off` (`POST /api/action`, `POST /api/devices/{id}/action`; permission `power`, like
+power saver and keep awake). Listed in `actions` only while the feature is on, on Windows and macOS; a request while
+it is off → `403 module off`. `value` minutes (1–1440) or `until` `"HH:MM"` (local time, the next one: today if still
+ahead, else tomorrow); both, or a bad value → `400 give minutes (1–1440) or until "HH:MM"`.
+- `coding_on` with neither: on with no end. With a time: on until then.
+- `coding_off` with a time: off until then, whatever the schedule says.
+- `coding_off` with neither: in auto mode, off until the schedule's next turn: inside a cheap window, that window's
+  end (auto may turn it on again after it); outside, the next window's start; no window at all, or `idleOnly` with
+  the next turn more than 8 hours away, 8 hours. In the manual and off schedules the hand choice simply ends.
+- Either id with `until` `"auto"` (no `value`): the hand choice ends now and the schedule decides again ("Back to
+  auto"); the same as POST `/api/coding/mode` `{"auto":true}`. Nothing happens without a hand choice or during a test.
+- Scene steps and Smart trigger actions (rule action type `device`) keep `value` (1–1440, none = no end) for the two
+  ids; another value → 400 "Coding mode minutes must be between 1 and 1440".
+
+`Status.codingMode` → Device `codingMode` (absent while the feature is off there):
+`{on, source?, until?, schedule, pausedUntil?, pausedBy?, watts?, costToday?, currency?, needsAdmin?, hand?, handUntil?,
+autoAt?, idleSince?, awaySince?}`. `hand` `on` · `off` while a hand choice holds (not a test), `handUntil` its end (RFC 3339; absent = until
+changed): auto waits for it. `autoAt` (RFC 3339) while the schedule is auto and only the time away is missing: auto
+turns it on then if nobody touches the PC (input moves it; a status push follows when it moves by more than 20 s), so
+phones count down without polling. `idleSince` (RFC 3339): no input on the PC since then, absent under a minute;
+`awaySince`: Orbit takes the user as away since then (no input and the phone not at the desk; the start of the input
+gap). The dashboard's Now row and Android's PC page show "No input for 12 min · away for 9 min". `source`
+`auto` · `manual` · `test` · `pause` (off because an agent paused it) · absent (off by the schedule); `until`,
+`pausedUntil` RFC 3339 UTC; `schedule` the schedule mode; `watts`, `costToday`, `currency` only with the meter (53.9);
+`needsAdmin` true while Windows refused a CPU setting (53.4). Clients show `on` with the source and until when;
+Android's chip says "On in 4:59" from `autoAt`, "Off until 09:00" from `hand`, and its sheet offers Back to auto.
+
+### 53.3 The schedule
+
+`codingmode.Decide`, a pure function of the time, the settings, the time since the last input, the hand choice, an
+agent's pause and what auto mode did last, runs every 5 s (and at once on a settings change or a route). In order:
+1. An agent's pause (53.7) forces off until it ends.
+2. A hand choice (53.2, the tray, CLI, Test for 5 minutes) wins until its time ends; with no end it holds until the
+   next hand choice.
+3. Schedule `off` and `manual` never turn it on by themselves.
+4. `auto`: turns on when `autoOnWhen` is met: `outsideCheapWindowsAndIdle` = outside every cheap window and no input
+   for `idleMinutes`; `outsideCheapWindows` = outside every cheap window; `idleOnly` = no input for `idleMinutes`.
+   Once on it stays on until a cheap window starts (not for `idleOnly`) or, with `exitWhenUserActive` (always for
+   `idleOnly`), the user is back (input in the last minute). After "you're back" it comes on again only after
+   `idleMinutes` without input, whatever `autoOnWhen` says.
+
+Windows are local wall-clock time, recomputed every call, so DST and time-zone changes need nothing more. A window
+that crosses midnight belongs to the day it starts on: `fri 22:00–06:00` covers Saturday 03:00, and a Saturday
+listed alone doesn't start one at Friday 22:00. Several windows may overlap; inside, the latest end counts. The hand
+choice and the pause live in `coding-state.json` (53.4), so "until 09:00" survives a restart; the auto state does not.
+
+### 53.4 Turning on and off: `coding-state.json`
+
+`coding-state.json` in the config folder (`%APPDATA%\Orbit`, `~/Library/Application Support/Orbit`; 0600, written
+through a temp file and a rename) holds what to restore, written **before** each change is made: `{on, source, until,
+startedAt, powerSaverWasOn, powerSaverSet, keepAwakeWasOn, keepAwakeSet, scheme, settings: [{step, sub, setting, ac,
+dc, admin}], procs: [{pid, createTime, name, oldPriorityClass, oldThrottle, byWatchdog}], manual, pause}`. Deleted when
+the mode is off with no hand choice, pause or throttled process left. A file that can't be read counts as on with
+nothing saved, so the mode ends and the file goes.
+
+**Entering** (each a step `{id, name, detail, status: ok|failed|skipped|planned, code?: needs-admin|unsupported,
+message?}`; a failed step doesn't stop the others):
+1. `save`: the state above with `on: true`. If it can't be written nothing changes and the mode doesn't start.
+2. `power-saver` (18): skipped when not in the profile or **already on** ("Already on: left on"); else
+   `powerSaverSet` is saved, then power saver turns on.
+3. `keep-awake`: the system only (`SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`; Mac
+   `caffeinate -s -w <Orbit's pid>`), independent of the Keep awake button. Skipped when the user's Keep awake is
+   already on.
+4. `screen-timeout`, `cpu-boost`, `cpu-max` on the **active** power plan (no plan is copied or switched): each
+   setting's AC and DC values are read, saved, then written, and the plan is applied again
+   (`PowerSetActiveScheme`). Settings (per-user powrprof, `PowerWriteACValueIndex` / `DCValueIndex`):
+   - VIDEOIDLE: subgroup `7516b95f-f776-4464-8c53-06167f40cc99`, setting `3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e`,
+     `screenOffAfterMinutes` × 60 s (left alone at 0).
+   - PERFBOOSTMODE: subgroup `54533251-82be-4824-96c1-47b60b740d00`, setting
+     `be337238-0d82-4146-a960-4f3749d470c7`, 0 / 3 / 2 (53.1).
+   - PROCTHROTTLEMAX: same subgroup, setting `bc5038f7-23e0-4960-96da-33abaf5935ec`, `cpuMaxPercent`.
+5. `efficiency`: every running process of this user named in `apps` and not in `protect` (never Orbit): its
+   priority class and power throttling state are saved, then `PROCESS_POWER_THROTTLING_EXECUTION_SPEED` (EcoQoS) and
+   `IDLE_PRIORITY_CLASS`, Task Manager's "Efficiency mode". Every 30 s while on, newly started listed apps get the
+   same.
+
+**Admin rights.** Some OEM or policy-locked plans refuse PERFBOOSTMODE and PROCTHROTTLEMAX without admin rights
+(`ERROR_ACCESS_DENIED`): the step fails with `code: needs-admin` and `Status.codingMode.needsAdmin` is true. Once
+while the mode is on, with `profile.elevate` `ask`, a sticky island card (`coding:admin`) asks "Windows needs admin
+rights to cap the CPU on this PC. Allow once?" **Allow once** marks those settings `admin: true` in the state file,
+then starts `Orbit.exe coding-admin <plan GUID> <setting GUID> <ac> <dc> [<setting GUID> <ac> <dc>]` through UAC
+(`ShellExecuteEx` `runas`, hidden window, waits up to 2 min). The arguments are checked before the start (hex digits
+and `-` only) and again in the elevated process (`codingmode.ParseAdminArgs`): a plan GUID, then one or two triples
+whose setting is PERFBOOSTMODE (value 0–6) or PROCTHROTTLEMAX (0–100), each value a number or `-` (left alone).
+Nothing else can be passed. It writes the values and applies the plan if it is the active one. **No** sets
+`profile.elevate` to `never` (those two are skipped; Reset to defaults asks again). A declined UAC prompt leaves them
+as they were and is logged. No service, task or helper stays behind.
+
+**Leaving** restores in reverse order and confirms each: efficiency mode (each process's saved priority class and
+throttling state, or "the system decides" when it wasn't readable; a process that ended or whose pid now belongs to
+another one is skipped), the power settings (the saved AC and DC values on the saved plan; a refused write of a
+setting written with admin rights goes through `coding-admin` again, one prompt; then the plan in use is applied
+again), keep awake off (only if Coding mode turned it on), power saver off (only if Coding mode turned it on).
+**Power saver or Keep awake that were on before stay on.** Failures are logged; the hand choice and the pause stay.
+
+**Restart and crash.** Quitting Orbit ends the mode (restored). At the next start, a state file that says `on`
+(Orbit crashed, was killed, or the PC restarted) is checked against the schedule: should it still be on, what a
+restart loses is applied again (keep awake, efficiency mode for the listed apps running now; saved processes that are
+gone are forgotten); else everything is restored as above. Each run is logged with its steps.
+
+**Dry run** (`codingmode.Plan`): the same list of steps with `status: planned` or `skipped`, changing nothing.
+
+**macOS**: keep awake (`caffeinate -s`) and the screen off after `screenOffAfterMinutes` without input
+(`pmset displaysleepnow`, once per idle stretch); every other step is `skipped` with `code: unsupported` ("Windows
+only").
+
+### 53.5 The watchdog
+
+Runs while the feature is on and `watchdog.enabled`, whether Coding mode is on or not (Windows; the Mac has no
+process sampling). Every 60 s: this session's processes (Toolhelp; `GetProcessTimes` for CPU and creation time; the
+token's user for the owner) and GPU per pid (PDH `\GPU Engine(*)\Utilization Percentage`, summed over engines). CPU %
+= processor time since the last sample ÷ wall time ÷ logical processors. A process is over a limit while a sample is
+at or above `cpuPercent` or `gpuPercent`; it is a **hog** after `sustainedMinutes` over without a break. A process
+is known by pid **and** creation time: a reused pid is another process, and every call on one checks it.
+
+"Away" = no input for 2 minutes and Presence doesn't say at the PC. Every 15 s the foreground window's process is
+noted when there was input in those 15 s ("typed into"), kept 30 min, memory only.
+
+**Never killed by anyone** (`codingmode.NeverKill`, built in, not editable): Orbit itself; processes of SYSTEM,
+LOCAL SERVICE, NETWORK SERVICE or another user, and any whose owner can't be read; Windows' own (`System Registry
+Idle "Memory Compression" smss csrss wininit winlogon lsass lsaiso services svchost dwm explorer fontdrvhost audiodg
+sihost ctfmon conhost LogonUI userinit StartMenuExperienceHost ShellExperienceHost SearchHost TextInputHost
+WUDFHost`); security software (`MsMpEng NisSrv SecurityHealthService SecurityHealthSystray MpDefenderCoreService
+MpCmdRun MsSense SenseIR SenseCncProxy smartscreen avp avpui ekrn egui bdagent bdservicehost vsserv mcshield mfemms
+ccSvcHst NortonSecurity AvastSvc AvastUI AVGSvc MBAMService mbam CSFalconService SentinelAgent SentinelServiceHost
+SophosHealth savservice WRSA`). **Never killed by the watchdog**, but by your confirmed tap: the app in the
+foreground window, anything typed into in the last 30 min, `ignoreList`, `neverKill`. `protect` processes are
+throttled or killed by the watchdog only as orphans.
+
+**Orphan rule** (`codingmode.Orphaned`): `yes` when the parent is gone (not running, or its pid now belongs to a
+process created after the child) and neither the process nor any ancestor is a live agent session's process (42.4:
+hooks and `Orbit mcp` report the agent's pid, verified through the loopback connection on Windows); `no` when its
+parent runs or it is (under) a live agent session; `unknown` when it can't be told (no parent id or times, or the
+parent runs outside this session). Unknown is never treated as orphaned.
+
+**Without auto-kill** (the user decides): a new hog, while away when `onlyWhenAway`, not ignored and not hard
+never-kill, gets one card (`coding:hog:<pid>`, island: **Throttle · Kill · Ignore**) and a question on the phones from
+the agent "Orbit watchdog" (**Throttle · Kill · Ignore · Always ignore**), e.g. "node.exe is using a lot of power —
+45% CPU for 20 min, about 29 W". Kill asks again ("Kill node.exe? **Confirm kill · Cancel**"); only the second tap
+closes it. Always ignore adds the name to `ignoreList`. Throttle puts it in efficiency mode (also a protected one;
+restored when Coding mode ends).
+
+**Auto-kill ladder**, only when all hold: `autoKill.enabled`; Coding mode on **by the auto schedule**
+(`onlyInAutoMode`); away (`onlyWhenAway`); no never-kill reason; not protected, or protected and orphaned `yes` with
+`killOrphansOfProtected`. Else the card above.
+1. **Throttle**: efficiency mode. Back under the limits within `throttleFirstMinutes`: stops there, logged.
+2. **Warn**: a countdown card and phone question for `warningSeconds`: "Killing node.exe — 52% CPU for 25 min, about
+   34 W · **Kill now · Keep · Always keep**". Keep cancels; Always keep adds the name to `neverKill`. The user coming
+   back (input), the process coming to the front, the mode changing or the load dropping cancels the countdown (the
+   normal card instead, or nothing when it dropped).
+3. **Close**: its main windows get `WM_CLOSE`; a process without one gets `taskkill.exe /PID <n>` (no `/F`). After
+   `graceSeconds` still running: `TerminateProcess`. Only that process, never its tree. (**Kill tree**,
+   `killtree` on the route below, is `taskkill.exe /T /F /PID <n>` at once, only by a confirmed tap.)
+4. **Report**: card "Killed node.exe — 52% CPU for 25 min. Saved about 34 W." with **Restart it** (when its command
+   line and folder were read before the kill), an alert to the phones, a log line, and a note in `Agents/Reports/`.
+   Restart it runs that command line in that folder, visibly (a console program gets its own console).
+
+**Limits**: at most `maxKillsPerHour` automatic kills in a rolling hour and never two within a minute; past either,
+the ladder stops and asks ("Not killed by itself: 3 kills in the last hour already"). Taps and agents' kills don't
+count. Cards of a process that ended by itself go; a report (and Restart it) stays an hour.
+
+**Night sleep** (`nightSleep.enabled`): after `afterIdleMinutes` without input and, with `onlyWhenNoAgentRunning`,
+no agent working or waiting (live sessions) and no process named in `agents.processNames`, the PC sleeps (action
+`sleep`), once per idle stretch.
+
+### 53.6 HTTP
+
+Dashboard routes, this PC's own dashboard only (`localOnly`) unless a permission is named; every `/api/coding*` path
+belongs to the feature (`403 module off` while it is off):
+
+| route | answer |
+|---|---|
+| `GET /api/coding` | `{config, status, reason, steps, hogs, meter, os}` (`config.meter.tuya.localKey` always empty, `meter.hasKey` says one is saved): `reason` why it is on or off now in words, `steps` of the last enter or exit, `hogs` the watchdog's list (≤ 15), `os` `windows` · `darwin` |
+| `PUT /api/coding` | a partial `codingMode` (only the fields given change), or `{"reset": true}` for the defaults → the same view + `problems` (the values set back to their defaults); an empty `localKey` keeps the saved one. 400 bad JSON |
+| `POST /api/coding/meter/test` | reads the plug once with the settings given (53.9) |
+| `GET /api/coding/meter/history` | the last 30 days and 24 hours of energy, with Coding mode's estimated saving (53.9) |
+| `POST /api/coding/mode` (`power`) | `{on, minutes?, until?}` as 53.2 → `{status, steps}`; 400 `on is required` or a bad time |
+| `POST /api/coding/test` | on for 5 minutes (`source: test`), then the schedule takes over again and restores → `{steps, until, on}` |
+| `GET /api/coding/dryrun` | `{steps}`, all `planned` or `skipped` |
+| `GET /api/coding/hogs` (`commands`) | `{hogs}` |
+| `POST /api/coding/hogs/{pid}/{action}` (`commands`) | `throttle` `kill` `killtree` `killnow` `keep` `alwayskeep` `ignore` `alwaysignore` `cancel` `restart`; `kill`, `killtree` and `killnow` need `{"confirm": true}` (else 400). → `{ok, hog}`; 404 a pid the watchdog doesn't know; 409 refused (hard never-kill, gone, nothing to restart) |
+| `GET /api/coding/log?n=` | `{entries: [{time, kind, text, steps?, hog?}]}` newest first, `n` 1–500 (100) |
+
+A hog: `{pid, createTime, name, cpu, gpu, minutesOver, watts, parentPid, parentName?, orphaned: yes|no|unknown,
+protected, neverKill?, hard?, hog, stage?, auto?, ends?, throttled?, result?, canRestart?}`; `neverKill` the reason in
+words, `hard` also for taps; `stage` `asked` · `confirm` · `throttled` · `warning` · `closing` · `killed` · `failed` ·
+`resolved` · `kept` · `ignored`; `ends` the countdown's end. The log is `coding-log.jsonl` in the data folder (the
+last 500 entries; `kind` `enter` `exit` `recover` `manual` `test` `pause` `efficiency` `throttle` `warn` `resolved`
+`kill` `restart` `sleep` `settings` `admin`).
+
+Agent routes (`/api/x/v1`, token and guard of 40; `403 module off` on Linux or while the feature is off):
+
+| route | answer |
+|---|---|
+| `GET /coding` | `{status, reason, pauses}`; `pauses` = `agents.heavyRunPrompt` |
+| `POST /coding/pause` | `{minutes 1–60, reason?, agent?}` → the same; `403 pauses off` when agents may not pause it; 400 out of range |
+| `POST /coding/resume` | ends a pause → the same |
+| `GET /coding/hogs` | `{hogs, watchdog}` (`watchdog` false: no readings) |
+| `POST /coding/kill` | `{pid, reason, agent?, agentPid?}` → `{id, state, result?, asked, name, pid}`; 400 no pid or reason; 404 not in this user's session; 409 not Windows |
+| `GET /coding/kill/{id}?wait=<s>` | the same, waiting ≤ 25 s while `asked` or `killing`; only the caller that made it (else 404) |
+
+Pause and kill share one limit of 20 a minute (429). `state`: `refused` (hard never-kill), `killing`, `asked`,
+`killed`, `failed`, `declined` (Don't kill, or the question dismissed), `expired` (no answer in 10 minutes).
+
+### 53.7 MCP tools
+
+`Orbit mcp` adds three tools (40):
+- `coding_mode` `{action: status|pause|resume, minutes?: 1–60, reason?}`: status in one line; `pause` needs
+  `minutes`, turns Coding mode off for that long and shows "Claude Code paused Coding mode for 20 min: full build"
+  on the island (`coding:pause`) until it ends; `resume` ends the pause. A later pause replaces the earlier one.
+- `power_hogs` `{}` (read-only): the watchdog's list as lines (CPU %, GPU %, minutes over, about W, parent, orphaned,
+  protected, never ended or asked first).
+- `kill_process` `{pid, reason}` (destructive): hard never-kill → refused. **Own tree**: a process the calling agent
+  started, directly or further down (`codingmode.Descendant`: each step up older than the one below), ends at once,
+  but only when Windows vouches for the caller: the server finds the process at the other end of the loopback
+  connection (`GetExtendedTcpTable`), and that process's parent is the agent. `agentPid` in the body is a hint, never
+  enough; an agent machine (46) is never own tree. **Anything else**, and own-tree processes with a soft never-kill
+  reason, becomes a question from that agent: "Claude Code wants to end node.exe (pid 4242)" with the reason,
+  **Kill · Don't kill**, expiring after 10 minutes; quiet hours and muting apply like any agent question. The tool
+  waits for the answer (as `ask`). Ending is polite, then forced after `graceSeconds`, only that process; each kill is
+  logged and written to `Agents/Reports/`.
+
+The feature off, Linux, or pauses off answer in one plain sentence, not a tool error.
+
+### 53.8 CLI
+
+`Orbit.exe coding on [--for 2h|--until 09:00] | off | status | dry-run` asks the running Orbit over the named pipe
+(`coding on [<minutes>|until HH:MM]`, `coding off|status|dry-run`); the text to print comes back through a file in
+`<data>\coding-cli\` (16 hex digits, read once and deleted). `--for`: a Go duration or plain minutes, whole minutes,
+1 min to 24 h; `--until` `HH:MM`; `off` takes neither (in auto mode: until the schedule's next turn, 53.2). `status`
+prints on or off, the source and end, why, the schedule, a pause, whether admin rights are needed and the last
+steps; `dry-run` prints every planned step and changes nothing. Exit codes: 0 done, 1 Orbit isn't running or
+refused, 2 a bad command line. `Orbit.exe coding-admin …` is the elevated helper (53.4); started by hand it only
+accepts the same fixed arguments.
+
+### 53.9 Power meter
+
+Hidden until set up (`meter.enabled` and a `source`). `tuya-local`: a Tuya-type smart plug read over the home network
+with its local protocol (TCP 6668, versions 3.3 and 3.4), no cloud, every 30 s; `deviceId`, `localKey` and `ip`
+come from the user. `manual-watts`: a fixed `manualWatts`. The day's kWh is split between the cheap windows (`cheapRatePerUnit`)
+and the rest (`ratePerUnit`), kept in `coding-meter.json` (data folder) so a restart doesn't lose it, and shows as
+`Status.codingMode.watts`, `costToday` and `currency` ("Coding mode · auto · 96 W · ₹11 today"). The local key is
+stored in `config.json` only and never sent back: not in `GET /api/coding`, the log, errors or other devices.
+
+`coding-meter.json` also keeps an hourly history for 31 days: per local hour `kwh`, `cheap` (the hour started in a cheap
+window), `onH`/`onKWh` (Coding mode on, a 5-minute test not counted) and `idleH`/`idleKWh` (Coding mode off and nobody
+at the PC). `GET /api/coding/meter/history` (this PC's dashboard only) returns `days` (30, oldest first: `day`, `kwh`,
+`cost`, `onH`, `onKWh`, `savedKWh`, `savedCost`), `hours` (24: `at` = `2006-01-02T15`, `kwh`, `onH`, `savedKWh`),
+`month` (this calendar month: `kwh`, `cost`, `savedKWh`, `savedCost`), `projectedSavedCost` (the month at the last 7
+days' pace), `onWatts` (average in Coding mode over the 30 days), `currency`, and the baseline: `baselineWatts`,
+`baselineSource` (`set` = `meter.baselineWatts`, `measured` = the average of the idle hours over 14 days, needing 30
+minutes of them, or `""` = not enough yet, savings 0) and `idleHours`. The saving is an estimate: per hour,
+`onH × baselineWatts − onKWh`, never below 0, priced at the hour's rate.
+
+### 53.10 Clients
+
+- **Dashboard**: Settings → Coding mode (the feature's page): every value above, Reset to defaults, **Test for 5
+  minutes**, **Preview changes** (dry run), the last steps (a `needs-admin` one says Orbit asks once) and Recent
+  activity (the log). Home: a status chip ("Coding mode · auto", "· until 09:00", "· paused by Claude Code") whose
+  click turns it on or off for 30 min, 1 hour, 2 hours, until 09:00 or until turned off; the built-in shortcut
+  `coding` (Home's shortcuts and the island's row run it by that id: off when on, else on with no end); this PC's
+  power hogs with Throttle, Kill (hold), Ignore and Always ignore, and Keep · Always keep · Kill now during a
+  countdown, Restart it after a kill. Quick search: Turn on / Turn off Coding mode, Coding mode for 2 hours, "coding
+  3h" for any time, Coding mode settings. Plain sentences typed in Quick search or spoken (49.11): "coding mode on", "eco", "save power",
+  "coding 2h", "coding until 9", "coding off". Scene steps and Smart trigger actions with a duration.
+- **Tray** (Windows, macOS): "Coding mode" (checked while on; on with no end or off) and "Coding mode for 2 hours",
+  shown only while the feature is on.
+- **Android**: a Coding mode chip on the PC's page with the same durations and its state under it ("On · auto", "On · until 09:00", "Off · auto" while the schedule may turn it on, "Paused", "Off"), a Quick Settings tile (the main PC, or
+  the first that offers it; on with no end or off), the PowerPad widget's fourth button while the PC offers it, and
+  "Coding" in the PC card's status line.
+- **iPhone**: the device's on/off button and the status line.
+- Older clients ignore `codingMode` and show the two action ids as plain buttons or not at all.

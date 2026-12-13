@@ -293,15 +293,14 @@ func normalizeRule(r config.Rule) (config.Rule, error) {
 				return bad("unknown action " + strconv.Quote(a.Action))
 			case a.DelaySec < 0 || a.DelaySec > 3600:
 				return bad("delaySec must be between 0 and 3600")
-			case a.Action == model.ActVolumeSet && (a.Value == nil || *a.Value < 0 || *a.Value > 100):
-				return bad("volume must be between 0 and 100")
 			}
-			n.DeviceID, n.Action = a.DeviceID, a.Action
+			v, msg := stepValue(a.Action, a.Value)
+			if msg != "" {
+				return bad(msg)
+			}
+			n.DeviceID, n.Action, n.Value = a.DeviceID, a.Action, v
 			if model.Delayable[a.Action] {
 				n.DelaySec = a.DelaySec
-			}
-			if a.Action == model.ActVolumeSet {
-				n.Value = a.Value
 			}
 		case config.ActScene:
 			if a.SceneID == "" || len(a.SceneID) > 64 {

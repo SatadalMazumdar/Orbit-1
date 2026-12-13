@@ -1,5 +1,52 @@
 [
   {
+    "v": "5.2.0",
+    "title": "Coding mode: save power while agents work",
+    "items": [
+      {
+        "icon": "leaf",
+        "text": "Coding mode: low power while AI agents work and nobody is at the PC"
+      },
+      {
+        "icon": "clock",
+        "text": "Turns on by itself outside cheap power hours, or by hand for a while"
+      },
+      {
+        "icon": "radar",
+        "text": "The watchdog finds programs that keep the CPU or GPU busy"
+      },
+      {
+        "icon": "alert",
+        "text": "Auto-kill: slow down, warn, then close a hog; you can stop it"
+      },
+      {
+        "icon": "timer",
+        "text": "Test it for 5 minutes in Settings → Coding mode; everything comes back"
+      },
+      {
+        "icon": "phone",
+        "text": "Turn it on or off from Home, the palette, shortcuts and your phone"
+      }
+    ],
+    "slides": [
+      {
+        "icon": "leaf",
+        "h": "Coding mode",
+        "p": "Power saver, screen off and slower apps while agents work and you’re away."
+      },
+      {
+        "icon": "radar",
+        "h": "Find power hogs",
+        "p": "See which program keeps the CPU busy. Slow it down, close it or ignore it."
+      },
+      {
+        "icon": "timer",
+        "h": "Try it first",
+        "p": "Settings → Coding mode → Test for 5 minutes. Then everything goes back."
+      }
+    ]
+  },
+  {
     "v": "5.1",
     "title": "Pick what Orbit does, calmer calls, checklists",
     "items": [

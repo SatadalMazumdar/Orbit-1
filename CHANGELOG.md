@@ -3,6 +3,47 @@
 What changed in each Orbit release. The same highlights show in the apps under **What's new**
 (`agent/web/ui/src/lib/shared/releases.json`); [docs/FEATURES.md](docs/FEATURES.md) lists everything Orbit does.
 
+## 5.2.0
+
+Coding mode: a PC that mostly runs AI agents while nobody sits at it uses less power. It is off until you turn it
+on in Settings → Features (For developers). It is complete on Windows; a Mac only keeps itself awake and turns the
+screen off; phones turn it on and off and show it.
+
+### What you will notice
+
+- **Coding mode.** Power saver, the PC kept awake with the screen off after 2 minutes, CPU boost off, the CPU
+  capped at 70 %, and Windows' efficiency mode for browsers, chat and sync apps (never terminals, editors,
+  runtimes or agents). Orbit saves every value before it changes it and puts each one back when the mode ends,
+  also after a crash or a restart. Power saver or Keep awake that were already on stay on.
+- **It turns on by itself.** In auto mode (the default) it comes on outside your cheap power hours (09:00–17:00
+  to start with; set your own, across midnight too) once nobody has touched the PC for 10 minutes, and goes off
+  when you are back or the cheap hours start. You can always turn it on or off by hand: with no end, for 30
+  minutes, 1 or 2 hours, or until a time. Off by hand in auto mode lasts until the schedule's next turn.
+- **Turn it on from anywhere.** Home's status chip and shortcut, the island's shortcut, the tray, Quick search
+  ("coding 2h", "eco", "save power"), scene steps and Smart triggers, and `Orbit.exe coding on|off|status|dry-run`.
+  On Android: a chip on the PC's page, a Quick Settings tile, the PowerPad widget and the PC card. On the iPhone:
+  the PC's button.
+- **Try it first.** Settings → Coding mode → **Test for 5 minutes** turns it on and puts everything back by
+  itself; **Preview changes** lists what it would change and changes nothing. Recent activity shows every change,
+  restore and kill.
+- **Power hog watchdog.** A program over 25 % CPU or GPU for 10 minutes while you're away gets a card on the
+  island and a question on your phones: Throttle, Kill (it asks again), Ignore or Always ignore. Home lists this
+  PC's busiest programs with their estimated watts.
+- **Auto-kill, in auto mode only.** While Coding mode is on by its schedule and you are away, a hog is first
+  slowed down; if that doesn't help in 5 minutes, a 2-minute countdown shows on the island and your phones
+  (Kill now, Keep, Always keep); then Orbit asks it to close and ends it after 15 seconds. At most 3 an hour, then
+  it only asks. It never ends Windows' own processes, services, security software, the app in front or one you
+  typed into in the last 30 minutes, and ends terminals, editors and agents only when what started them is gone.
+  **Restart it** on the report starts the program again. Turn it off in Settings → Coding mode → Auto-kill.
+- **AI agents and Coding mode.** New MCP tools: `coding_mode` lets an agent pause it for up to an hour for a full
+  build (the island says who and why; you can forbid it), `power_hogs` lists the busiest processes, and
+  `kill_process` ends a process the agent started itself, checked through Windows; anything else asks you first.
+- **One admin prompt, only if needed.** Some PCs refuse the CPU settings without admin rights. Orbit then asks
+  once on the island; **Allow once** shows Windows' permission prompt, **No** skips those two settings from then on.
+- **Power meter (optional).** With a Tuya-type smart plug on your home network (read locally, no cloud) or a fixed
+  wattage, the status chip shows the watts and today's cost at your cheap and normal rates. Hidden until you set
+  it up. Settings shows a 30-day chart of the units used and what Coding mode saved, with this month's saving.
+
 ## 5.1.2
 
 Fixes two things 5.1.1 broke on Windows.

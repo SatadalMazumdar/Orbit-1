@@ -83,7 +83,10 @@ fun meta(d: Device, state: OrbitState): String {
     val host = d.parentId?.let(state::device)
     // V3-API 8: a PC's Bluetooth accessory says where it is ("With Desk PC" / "Last connected 10:42 · Laptop").
     if (d.isAccessory && host?.agent == true) return Format.pcAccessoryLine(d, host.name)
-    return Format.networkLine(d, if (d.isAccessory) state.parentName(d) else null, via = state.via[d.id])
+    val line = Format.networkLine(d, if (d.isAccessory) state.parentName(d) else null, via = state.via[d.id])
+    // PROTOCOL 53: "Wi-Fi · Home · 34 ms · Coding mode · until 09:00" while it's on (or paused).
+    val coding = if (d.online) dev.orbit.shared.Coding.line(d.codingMode) else ""
+    return if (coding.isEmpty()) line else "$line · $coding"
 }
 
 /**

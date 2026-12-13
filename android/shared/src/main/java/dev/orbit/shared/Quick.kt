@@ -14,7 +14,8 @@ import java.util.Locale
  *  - `scene:<sceneId>`         run a scene (same prefix as [Scenes.ACTION_PREFIX])
  *  - `clip`                    send this phone's clipboard to every device
  * [Actions.POWER_SAVER] is a client-side toggle: it becomes `power_saver_on` / `power_saver_off` per target;
- * [Actions.GAMING] the same with `gaming_on` / `gaming_off` (PROTOCOL 18.1).
+ * [Actions.GAMING] the same with `gaming_on` / `gaming_off` (PROTOCOL 18.1), [Actions.CODING] with `coding_on` /
+ * `coding_off` (PROTOCOL 53; on = until turned off).
  */
 sealed interface QuickAction {
     val id: String
@@ -130,11 +131,25 @@ object Quick {
         return "${d.name} · on until ${t.format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))}"
     }
 
+    /** Coding mode toggle (PROTOCOL 53): off while on, else on (no time limit). */
+    fun codingAction(d: Device): String = if (Coding.isOn(d)) Actions.CODING_OFF else Actions.CODING_ON
+
+    /** "Desk PC · until 09:00" / "Desk PC · auto" / "Desk PC · paused" / "Desk PC · on", or just the name while off. */
+    fun codingSubtitle(d: Device, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+        val line = Coding.line(d.codingMode, now, zone)
+        return when {
+            line.isEmpty() -> d.name
+            line == "Coding mode" -> "${d.name} · on"
+            else -> "${d.name} · " + line.removePrefix("Coding mode · ")
+        }
+    }
+
     /** Whether [d] can run [action] now (wake: when offline with wake info; toggles: their on action). */
     fun canRun(d: Device, action: String): Boolean = Features.ofAction(action).let { it == null || Features.isOn(it) } && when (action) {
         Actions.WAKE -> d.canWake && !d.online
         Actions.POWER_SAVER -> d.online && Actions.POWER_SAVER_ON in d.actions
         Actions.GAMING -> d.online && Actions.GAMING_ON in d.actions
+        Actions.CODING -> d.online && Coding.offered(d)
         Actions.TOUCHPAD -> d.online && Actions.SCREEN in d.actions
         else -> d.online && action in d.actions
     }
@@ -147,6 +162,7 @@ object Quick {
                 d == null -> emptyList()
                 q.action == Actions.POWER_SAVER -> listOf(d.id to saverAction(listOf(d)))
                 q.action == Actions.GAMING -> listOf(d.id to gamingAction(d))
+                q.action == Actions.CODING -> listOf(d.id to codingAction(d))
                 else -> listOf(d.id to q.action)
             }
         }
@@ -191,6 +207,7 @@ object Quick {
                 d == null -> "Removed device"
                 q.action == Actions.POWER_SAVER && d.powerSaver == true -> "${d.name} · on"
                 q.action == Actions.GAMING -> gamingSubtitle(d)
+                q.action == Actions.CODING -> codingSubtitle(d)
                 else -> d.name
             }
             QuickInfo(q, info.label, sub, info.iconRes, destructive = info.destructive, hold = Actions.needsHold(q.action),
@@ -262,6 +279,7 @@ object Quick {
         }
         val saver = if (Actions.POWER_SAVER_ON in ids) listOf(Actions.POWER_SAVER) else emptyList()
         val gaming = if (Actions.GAMING_ON in ids) listOf(Actions.GAMING) else emptyList()
-        return builtIn + saver + gaming + d.actions.filter { Actions.isCustom(it) }
+        val coding = if (Coding.offered(d)) listOf(Actions.CODING) else emptyList()
+        return builtIn + saver + gaming + coding + d.actions.filter { Actions.isCustom(it) }
     }
 }

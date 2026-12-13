@@ -61,6 +61,28 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(Actions.label("gaming_on"), "Gaming mode")
     }
 
+    /// Coding mode (PROTOCOL 53): buttons only while the PC reports it, the one that changes it; the status line.
+    func testCodingMode() throws {
+        var d = Device(id: "p", name: "PC", actions: ["lock", "coding_on", "coding_off"])
+        XCTAssertEqual(Actions.buttons(for: d), ["lock"]) // feature off on the PC: no codingMode
+        d.codingMode = CodingMode(on: false, schedule: "auto")
+        XCTAssertEqual(Actions.buttons(for: d), ["lock", "coding_on"])
+        d.codingMode = CodingMode(on: true, source: "auto")
+        XCTAssertEqual(Actions.buttons(for: d), ["lock", "coding_off"])
+        XCTAssertEqual(Actions.label("coding_on"), "Coding mode")
+
+        let json = """
+        {"id":"p","name":"PC","codingMode":{"on":true,"source":"manual","until":"2026-12-13T16:30:00Z","schedule":"auto","watts":96.4,"costToday":11.2,"currency":"INR","future":1}}
+        """
+        let pc = try JSONDecoder().decode(Device.self, from: Data(json.utf8))
+        let now = IDs.parseDate("2026-12-13T14:00:00Z")!
+        let tz = TimeZone(identifier: "Asia/Kolkata")!
+        XCTAssertEqual(pc.codingMode?.line(now: now, timeZone: tz), "Coding mode · until 22:00 · 96 W · ₹11 today")
+        XCTAssertEqual(CodingMode(on: true, source: "auto").line(now: now, timeZone: tz), "Coding mode · auto")
+        XCTAssertEqual(CodingMode(on: false, source: "pause", pausedUntil: "2026-12-13T14:20:00Z").line(now: now, timeZone: tz), "Coding mode · paused")
+        XCTAssertEqual(CodingMode(on: false, schedule: "auto").line(now: now, timeZone: tz), "")
+    }
+
     func testOlderAgentKeepsPlainMute() {
         let d = Device(id: "p", name: "PC", actions: ["mute", "lock"], volume: Volume(level: 10, muted: false))
         XCTAssertEqual(Actions.buttons(for: d), ["lock", "mute"])
