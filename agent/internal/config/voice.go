@@ -125,6 +125,12 @@ type VoiceDictation struct {
 	// Clean: the text goes to Claude Code to be tidied before it's typed (PROTOCOL 49.18); off by default
 	Clean      bool   `json:"clean,omitempty"`
 	CleanModel string `json:"cleanModel,omitempty"` // Claude's model for it ("" = ClaudeModelFast)
+	// Copy: what was typed also goes on this PC's clipboard, marked private (never synced or kept in the history);
+	// off by default
+	Copy bool `json:"copy,omitempty"`
+	// Pointer: while a dictation is heard or written, a small sign follows the mouse pointer instead of the island's
+	// sign and panel (Windows); off by default
+	Pointer bool `json:"pointer,omitempty"`
 	// Language is what dictations are read in: "" (as Language above says), SpeechEnglish or SpeechHindiEnglish
 	Language string `json:"language,omitempty"`
 	// Speech is the speech model that reads dictations (PROTOCOL 49.20): "" the one commands use (Voice.Speech), else

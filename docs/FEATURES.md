@@ -190,7 +190,10 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   0.3 s types nothing, nor does Win+Ctrl+D or another shortcut that starts with the same keys; at most 5 minutes at a
   time. Text is typed only once Ctrl, Win, Alt and Shift are let go; where it can't be typed (an administrator window, the
   lock screen) the island shows it for 30 s with **Copy**. Nothing leaves the PC; the sound isn't kept and the text isn't
-  saved or logged. If Wispr Flow uses the same keys, both react. Not on the Mac yet.
+  saved or logged. If Wispr Flow uses the same keys, both react. Not on the Mac yet. *Copy it too* (off by default)
+  also puts what was typed on the PC's clipboard, marked private: never synced to other devices or kept in the clipboard
+  history. *Show at the pointer* (off by default) shows the dots beside the mouse pointer instead of on the island while
+  you speak and while it writes; clicks go through them.
   *Clean up with Claude* (off by default) sends the text, never the sound, to your Claude Code before it's typed:
   punctuation, capitals, mishearings, "scratch that", "no, I mean Tuesday", "new line" and "bullet" fixed, your language
   and words kept. When Claude is slow (8 s), fails or returns something far from what you said, your words are typed as

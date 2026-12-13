@@ -12,6 +12,8 @@ export type Dictation = {
   holdError: string; toggleError: string; mic: boolean; installed: boolean; installing: boolean; progress: number; error: string;
   downloadBytes: number; language: DictLang; hindi: boolean; hindiModels: string[];
   clean: boolean; cleanModel: string; fastModel: string; found: boolean; // Claude's cleanup (PROTOCOL 49.20)
+  copy: boolean; // what was typed also goes on the clipboard (private)
+  pointer: boolean; pointerSupported: boolean; // shown at the mouse pointer instead of on the island (Windows)
   speech: string; commandsSpeech: string; speechModels: DictSpeech[]; // the speech model reading dictations ("" = the commands' one)
 };
 export type DictSpeech = { id: string; name: string; memoryBytes: number; hindi: boolean };
@@ -39,7 +41,7 @@ export function dictOf(x: any): Dictation | null {
     suggest: { hold: str(suggest.hold), toggle: str(suggest.toggle) }, holdError: str(x.holdError), toggleError: str(x.toggleError),
     mic: !!x.mic, installed: !!x.installed, installing: !!x.installing, progress: typeof x.progress === 'number' ? x.progress : 0,
     error: str(x.error), downloadBytes: typeof x.downloadBytes === 'number' ? x.downloadBytes : 0,
-    clean: !!x.clean, cleanModel: str(x.cleanModel), fastModel: str(x.fastModel) || 'haiku', found: !!x.found,
+    clean: !!x.clean, cleanModel: str(x.cleanModel), fastModel: str(x.fastModel) || 'haiku', found: !!x.found, copy: !!x.copy, pointer: !!x.pointer, pointerSupported: !!x.pointerSupported,
     language: (['', 'en', 'hi-en'] as const).find((l) => l === x.language) ?? '', hindi: !!x.hindi,
     hindiModels: (Array.isArray(x.hindiModels) ? x.hindiModels : []).filter((m: unknown) => typeof m === 'string'),
     speech: str(x.speech), commandsSpeech: str(x.commandsSpeech),
@@ -108,6 +110,6 @@ export function dictLine(d: Dictation): { text: string; tone: '' | 'ok' | 'err' 
 }
 
 export const getDictation = () => api('/api/voice/dictation');
-export type DictPatch = Partial<{ on: boolean; hold: string; toggle: string; clean: boolean; cleanModel: string; language: DictLang; speech: string }>;
+export type DictPatch = Partial<{ on: boolean; hold: string; toggle: string; clean: boolean; cleanModel: string; copy: boolean; pointer: boolean; language: DictLang; speech: string }>;
 export const putDictation = (p: DictPatch) =>
   api('/api/voice/dictation', { method: 'PUT', body: p });

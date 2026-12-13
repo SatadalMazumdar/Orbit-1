@@ -55,7 +55,7 @@ export const groupLabel = (id: string, h: { Here: string }) => (id === 'pc' ? h.
 // Settings a Mac doesn't have (each section hides these rows on a Mac too), so search skips them there.
 export const WIN_ONLY = new Set(['n-gaming-auto', 'i-status', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
   'voice-claude-wsldir', 'voice-record-shots', 'voice-dictate', 'voice-dictate-hold', 'voice-dictate-toggle', 'voice-dictate-speech',
-  'voice-dictate-language', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-words']);
+  'voice-dictate-language', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-copy', 'voice-dictate-pointer', 'voice-dictate-words']);
 
 export function settingsItems(h: SettingsHost): SettingsItem[] {
   const all = allItems(h);
@@ -210,6 +210,8 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'integrations', label: 'Model for what Orbit doesn’t know', anchor: 'voice-fallback-model', words: 'claude fallback model', feat: 'voice' },
     { cat: 'integrations', label: 'Let Claude take what Orbit doesn’t know', anchor: 'voice-fallback-on', words: 'claude fallback did you mean unknown command understand sentence voice ai', feat: 'voice' },
     { cat: 'integrations', label: 'Clean up dictation with Claude', anchor: 'voice-dictate-clean', words: 'dictation dictate cleanup clean punctuation scratch that correction claude typing', feat: 'dictation' },
+    { cat: 'integrations', label: 'Copy what you dictate', anchor: 'voice-dictate-copy', words: 'dictation dictate copy clipboard paste again typed', feat: 'dictation' },
+    { cat: 'integrations', label: 'Show dictation at the pointer', anchor: 'voice-dictate-pointer', words: 'dictation dictate pointer cursor mouse dots island listening', feat: 'dictation' },
     { cat: 'integrations', label: 'Keep listening for a follow-up', anchor: 'voice-claude-follow', words: 'claude follow up question conversation listening', feat: 'claude' },
     { cat: 'integrations', label: 'Read answers aloud', anchor: 'voice-claude-speak', words: 'claude read aloud speak speech voice text to speech tts narrator speed rate test', feat: 'claude' },
     { cat: 'integrations', label: 'Voice that reads answers', anchor: 'voice-claude-engine', words: 'claude natural voice windows mac voice neural female male woman man download tts text to speech supertonic', feat: 'claude' },

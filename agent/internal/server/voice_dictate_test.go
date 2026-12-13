@@ -55,6 +55,10 @@ func newDictRig(t *testing.T) *dictRig {
 			oldKeys, oldClash, oldWait, oldLog
 		dictKeep, dictPanelSet, islandStatusSupported, islandStatusSet, islandMiniSet = oldKeep, oldPanel, oldStSup, oldStSet, oldMini
 	})
+	oldPtSet, oldPtSup := pointerSet, pointerSupported
+	t.Cleanup(func() { pointerSet, pointerSupported = oldPtSet, oldPtSup })
+	pointerSet = func(string) {} // nor the pointer's sign
+	pointerSupported = func() bool { return false }
 	dictPanelSet = func(*platform.IslandDictPanel, func(string)) {} // the real island is never touched
 	islandStatusSet = func([]platform.IslandStatus) {}
 	islandMiniSet = func(*platform.IslandMini) {}
@@ -612,5 +616,80 @@ func TestDictatePlayingIsQuiet(t *testing.T) {
 	q, n := r.take()
 	if n != 3 || len(q) != 2 || q[0][0] != 0 || q[0][1] != 0 || q[1][0] != 0.25 {
 		t.Fatalf("queued %v (%d)", q, n)
+	}
+}
+
+// With Copy on, what was typed also goes on this PC's clipboard; off (the default), the clipboard is left alone.
+func TestDictateCopyTyped(t *testing.T) {
+	r := newDictRig(t)
+	clip := func() string {
+		r.e.desk.mu.Lock()
+		defer r.e.desk.mu.Unlock()
+		return r.e.desk.clip
+	}
+	r.key(dictHold, platform.DictDown)
+	r.opened()
+	r.speak(1, 1.5)
+	r.after(2 * time.Second)
+	r.key(dictHold, platform.DictUp)
+	r.done()
+	if r.text() != "Hello world. " || clip() != "" {
+		t.Fatalf("copy off: typed %q, clipboard %q", r.text(), clip())
+	}
+
+	r.e.cfg.Update(func(c *config.Config) error { c.Voice.Dictation.Copy = true; return nil })
+	r.mu.Lock()
+	r.typed = nil
+	r.mu.Unlock()
+	r.key(dictHold, platform.DictDown)
+	r.opened()
+	r.speak(1, 1.5)
+	r.after(2 * time.Second)
+	r.key(dictHold, platform.DictUp)
+	r.done()
+	if r.text() != "Hello world. " || clip() != "Hello world. " {
+		t.Fatalf("copy on: typed %q, clipboard %q", r.text(), clip())
+	}
+	if !r.e.srv.dictView().Copy {
+		t.Error("the view doesn't say Copy is on")
+	}
+}
+
+// At the pointer: while heard and written the pointer shows the sign, and the island gets neither the sign nor the
+// panel; once typed the pointer's sign goes.
+func TestDictatePointer(t *testing.T) {
+	r := newDictRig(t)
+	var mu sync.Mutex
+	var signs []string
+	var panels int
+	pointerSupported = func() bool { return true }
+	pointerSet = func(s string) { mu.Lock(); signs = append(signs, s); mu.Unlock() }
+	dictPanelSet = func(p *platform.IslandDictPanel, _ func(string)) {
+		if p != nil {
+			mu.Lock()
+			panels++
+			mu.Unlock()
+		}
+	}
+	r.e.cfg.Update(func(c *config.Config) error { c.Voice.Dictation.Pointer = true; return nil })
+	r.key(dictHold, platform.DictDown)
+	r.opened()
+	r.speak(1, 1.5)
+	if st := r.v.statusNow(); slices.ContainsFunc(st, func(s platform.IslandStatus) bool { return s.ID == dictStatusID }) {
+		t.Errorf("the island has Dictation's sign: %+v", st)
+	}
+	r.after(2 * time.Second)
+	r.key(dictHold, platform.DictUp)
+	r.done()
+	mu.Lock()
+	defer mu.Unlock()
+	if r.text() != "Hello world. " {
+		t.Fatalf("typed %q", r.text())
+	}
+	if panels != 0 || !slices.Contains(signs, platform.SignHear) || signs[len(signs)-1] != "" {
+		t.Fatalf("panels %d, pointer signs %q", panels, signs)
+	}
+	if v := r.e.srv.dictView(); !v.Pointer || !v.PointerOK {
+		t.Errorf("view: %+v", v)
 	}
 }

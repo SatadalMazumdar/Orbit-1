@@ -97,6 +97,8 @@ var (
 	dictModsWait, dictModsPoll = 2 * time.Second, 20 * time.Millisecond
 	dictKeep                   = 60 * time.Second // the speech model stays loaded this long after the last dictation
 	dictPanelSet               = platform.SetIslandDictPanel
+	pointerSet                 = platform.SetPointerSign
+	pointerSupported           = func() bool { return platform.PointerSupported }
 )
 
 // dictSuggest are the one-click suggestions under the pickers (never defaults): what the owner asked for.
@@ -698,8 +700,32 @@ func (v *voiceState) dictShown() {
 	v.dictPanelShow()
 }
 
-// dictPanelShow updates the panel beside the pill, or with the pill off the controls card.
+// dictAtPointer: Dictation shows at the mouse pointer (its Pointer setting, where the desktop can), not on the island.
+func (v *voiceState) dictAtPointer() bool {
+	return pointerSupported() && v.s.cfg.Get().Voice.Dictation.Pointer && !v.s.opt.Demo
+}
+
+// dictPointerSign is the pointer's sign for where Dictation is now: hearing, writing, else none.
+func (v *voiceState) dictPointerSign() string {
+	switch s := v.dictStatus(); {
+	case s == nil:
+		return ""
+	case s.Sign == platform.SignHear, s.Sign == platform.SignWrite:
+		return s.Sign
+	}
+	return ""
+}
+
+// dictPanelShow updates the panel beside the pill, or with the pill off the controls card; at the pointer, the
+// pointer's sign alone (nothing on the island).
 func (v *voiceState) dictPanelShow() {
+	if v.dictAtPointer() {
+		dictPanelSet(nil, nil)
+		v.s.HideCard(dictCtlCardID)
+		pointerSet(v.dictPointerSign())
+		return
+	}
+	pointerSet("")
 	p := v.dictPanel()
 	if v.s.statusBeside() {
 		v.s.HideCard(dictCtlCardID)
@@ -820,7 +846,7 @@ func (v *voiceState) dictStatus() *platform.IslandStatus {
 // dictPill is Dictation's steady pill with the status pill off (nil: none).
 func (v *voiceState) dictPill() *platform.IslandMini {
 	switch s := v.dictStatus(); {
-	case s == nil || s.Icon == "check": // Fix needs the panel, which needs the status pill
+	case s == nil || s.Icon == "check" || v.dictAtPointer(): // Fix needs the panel, which needs the status pill
 		return nil
 	case s.Live:
 		return &platform.IslandMini{Icon: "mic", Title: dictTitle, Text: dictTitle, Accent: "live", Steady: true}
@@ -954,6 +980,10 @@ type dictView struct {
 	CleanModel string `json:"cleanModel"`
 	FastModel  string `json:"fastModel"`
 	Found      bool   `json:"found"`
+	Copy       bool   `json:"copy"` // what was typed also goes on the clipboard (private)
+	// shown at the mouse pointer instead of on the island: on, and whether this desktop can
+	Pointer   bool `json:"pointer"`
+	PointerOK bool `json:"pointerSupported"`
 }
 
 func (s *Server) dictView() dictView {
@@ -975,6 +1005,7 @@ func (s *Server) dictView() dictView {
 	if !st.Installing && !st.Installed {
 		dv.Error = st.Error
 	}
+	dv.Copy, dv.Pointer, dv.PointerOK = c.Dictation.Copy, c.Dictation.Pointer, pointerSupported()
 	dv.Clean, dv.CleanModel, dv.FastModel = c.Dictation.Clean, c.Dictation.CleanModel, config.ClaudeModelFast
 	if dv.Supported {
 		dv.Found, _ = v.claudeStatus()
@@ -1005,6 +1036,8 @@ func (s *Server) putDictation(w http.ResponseWriter, r *http.Request) {
 		// Claude's cleanup (voice_clean.go)
 		Clean      *bool   `json:"clean"`
 		CleanModel *string `json:"cleanModel"`
+		Copy       *bool   `json:"copy"` // what was typed also goes on the clipboard
+		Pointer    *bool   `json:"pointer"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -1053,6 +1086,12 @@ func (s *Server) putDictation(w http.ResponseWriter, r *http.Request) {
 	if in.Clean != nil {
 		d.Clean = *in.Clean
 	}
+	if in.Copy != nil {
+		d.Copy = *in.Copy
+	}
+	if in.Pointer != nil {
+		d.Pointer = *in.Pointer
+	}
 	if m := in.CleanModel; m != nil {
 		if len(*m) > config.MaxClaudeModel || !claudecode.ValidModel(*m) {
 			writeErr(w, http.StatusBadRequest, "not a model name")
@@ -1077,6 +1116,9 @@ func (s *Server) putDictation(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.cfg.Update(func(c *config.Config) error { c.Voice.Dictation = d; return nil }); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if d.Pointer != cur.Dictation.Pointer {
+		s.voice().dictShown() // a dictation on now moves to (or from) the pointer
 	}
 	if d.On && !cur.Dictation.On {
 		s.voice().dictInstall() // the speech model, as voice commands download it (nothing when it's there)

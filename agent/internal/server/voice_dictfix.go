@@ -61,9 +61,22 @@ func (v *voiceState) dictType(read string) {
 	if v.dictDeliver(text) {
 		typedCount(text)
 		v.dictKeepTyped(text)
+		v.dictCopyTyped(text)
 	}
 	if len(learned) > 0 {
 		v.dictLearn(learned, wordsSpoken)
+	}
+}
+
+// dictCopyTyped puts a typed text on this PC's clipboard too when Dictation's Copy is on, marked private as the Copy
+// card does (never synced to other devices or kept in the history).
+func (v *voiceState) dictCopyTyped(text string) {
+	if !v.s.cfg.Get().Voice.Dictation.Copy || v.s.opt.Demo || text == "" {
+		return
+	}
+	v.s.clip.remember(clipHash(text)) // clipboard sync takes it for Orbit's own write
+	if err := v.s.setPrivateClip(text); err != nil {
+		logf("dictation: couldn't set the clipboard: %v", err)
 	}
 }
 

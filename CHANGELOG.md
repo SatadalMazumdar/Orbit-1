@@ -46,6 +46,10 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
   how accurate the position is, and **Navigate** to open directions in Google Maps or another maps app. Tap one for a
   big arrow that updates as you walk. With no PC in reach it shows the last positions it got. Positions come from your
   PCs, as before: only to phones a PC allows Location (the default for a paired phone).
+- **Dictation: Copy it too.** What you dictate can also go on the PC's clipboard, to paste again. It's marked private,
+  so it isn't synced or kept in the clipboard history. Off by default.
+- **Dictation: Show at the pointer.** While you speak and while it writes, small dots follow the mouse pointer instead
+  of showing on the island. Windows; off by default.
 
 ### Privacy
 
