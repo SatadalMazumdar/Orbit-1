@@ -481,6 +481,9 @@ func TestMCPConnectSharedBetweenProcesses(t *testing.T) {
 	}
 	f.answer = "allowed"
 	f.mu.Unlock()
+	// o1 polls Orbit, saves the token, and o2 picks it up from mcp.json: give that time on a busy machine (each call
+	// still returns as soon as the token is there)
+	o1.wait, o2.wait = 2*time.Second, 2*time.Second
 	got := session(t, o2, callLine(2, "notify", `{"message":"done"}`))
 	if text, isErr := toolText(t, got["2"]); isErr || text != "Sent to all your devices." {
 		t.Errorf("o2: %q %v", text, isErr)

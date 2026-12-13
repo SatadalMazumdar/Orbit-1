@@ -171,6 +171,8 @@ func newEnv(t *testing.T, mod func(*Options, *registry.Options)) *env {
 	e.reg = registry.New(ropt)
 	opt.Registry = e.reg
 	e.srv = New(opt)
+	// a call's pause/resume runs in the background: it ends with its test, never later against the next test's mediaNow
+	t.Cleanup(func() { waitFor(t, "call media", e.srv.calls.media.idle) })
 	return e
 }
 

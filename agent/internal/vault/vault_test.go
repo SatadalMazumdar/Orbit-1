@@ -18,6 +18,7 @@ func open(t *testing.T) *Vault {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(v.pruning.Wait) // a delete's background PruneTrash ends before the folder is removed
 	return v
 }
 

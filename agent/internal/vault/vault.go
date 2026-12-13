@@ -160,7 +160,8 @@ type Vault struct {
 	nidx    *nameIndex
 	onWrite func(path string)
 	now     func() time.Time
-	pruned  time.Time // last PruneTrash started by trashLocked
+	pruned  time.Time      // last PruneTrash started by trashLocked
+	pruning sync.WaitGroup // that PruneTrash while it runs (tests wait for it before removing the folder)
 	peer    PeerRules
 	// trashBytes is Orbit's part of .trash (its dated folders), measured at trashAt (zero: not yet) plus what was moved
 	// there since.
@@ -960,7 +961,11 @@ func (v *Vault) trashLocked(fp, p string, o Origin) (string, error) {
 	}
 	if now := v.now(); now.Sub(v.pruned) >= trashPruneEvery {
 		v.pruned = now
-		go v.PruneTrash()
+		v.pruning.Add(1)
+		go func() {
+			defer v.pruning.Done()
+			v.PruneTrash()
+		}()
 	}
 	return dst, nil
 }

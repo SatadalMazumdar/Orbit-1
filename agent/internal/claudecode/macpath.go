@@ -3,7 +3,7 @@
 package claudecode
 
 import (
-	"path/filepath"
+	"path"
 	"slices"
 	"strings"
 )
@@ -14,11 +14,11 @@ import (
 func macCandidates(home string) []string {
 	var c []string
 	if home != "" {
-		c = append(c, filepath.Join(home, ".local", "bin", "claude"), filepath.Join(home, ".claude", "local", "claude"))
+		c = append(c, path.Join(home, ".local", "bin", "claude"), path.Join(home, ".claude", "local", "claude"))
 	}
 	c = append(c, "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
 	if home != "" {
-		c = append(c, filepath.Join(home, ".npm-global", "bin", "claude"))
+		c = append(c, path.Join(home, ".npm-global", "bin", "claude"))
 	}
 	return c
 }
@@ -32,8 +32,8 @@ func macPath(exe, cur string) string {
 			dirs = append(dirs, d)
 		}
 	}
-	if filepath.IsAbs(exe) {
-		add(filepath.Dir(exe))
+	if path.IsAbs(exe) {
+		add(path.Dir(exe))
 	}
 	for _, d := range strings.Split(cur, ":") {
 		add(d)
