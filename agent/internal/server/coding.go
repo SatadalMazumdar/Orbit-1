@@ -255,9 +255,7 @@ func (s *Server) codingDecideLocked() (cfg codingmode.Config, d codingmode.Decis
 	case d.On && (d.Source != prev.Source || !d.Until.Equal(prev.Until)):
 		cs.eng.Enter(cfg, d) // already on: who decided and until when
 	case d.On && reapply:
-		if n := cs.eng.Reapply(cfg); n > 0 {
-			s.codingLog("efficiency", fmt.Sprintf("Efficiency mode for %d more", n), nil, nil)
-		}
+		cs.eng.Reapply(cfg) // newly started helpers of the listed apps: not worth a log line each 30 s
 	}
 	cs.eng.ScreenTick(cfg, idle)
 	if d.On != prev.On || d.Source != prev.Source {

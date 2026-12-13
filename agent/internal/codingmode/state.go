@@ -538,6 +538,14 @@ func (e *Engine) throttleLocked(cfg Config) (done []Proc, failed int, err error)
 	if err != nil {
 		return nil, 0, err
 	}
+	// forget the ones that ended (browsers start and end helpers all day): nothing to give back to them
+	if e.Procs.Alive != nil {
+		n := len(e.st.Procs)
+		e.st.Procs = slices.DeleteFunc(e.st.Procs, func(t Throttled) bool { return !e.Procs.Alive(t.PID, t.Created) })
+		if len(e.st.Procs) != n && len(targets) == 0 {
+			e.saveLocked()
+		}
+	}
 	for _, p := range targets {
 		if e.throttleOneLocked(p, false) == nil {
 			done = append(done, p)
