@@ -314,6 +314,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // An actionId makes a retry after a dropped connection safe (V3-API 2).
                 val r = repo.runAction(d.id, action, delaySec, value, newActionId())
                 if (!r.ok) toast(r.message, false)
+                else if (action == Actions.CODING_ON) { toast(r.message); repo.refresh() } // Coding mode for N minutes
                 return@launchBusy
             }
             signal(d.id, RingPulse.Pending)

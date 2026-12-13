@@ -119,7 +119,31 @@ data class Status(
     val dndSettable: Boolean? = null,
     /** PCs only: the device whose DND this PC follows by keeping its toasts quiet. */
     val dndFollowing: String? = null,
+    // --- PROTOCOL 53 ---
+    /** Coding mode of this PC; null when its Coding mode feature is off (or an older agent). */
+    val codingMode: CodingMode? = null,
 )
+
+/**
+ * PROTOCOL 53 `codingMode` (Status and agent Devices). [source] auto | manual | test | pause; [until] / [pausedUntil]
+ * RFC3339; [schedule] auto | manual | off; [watts] / [costToday] only with a power meter.
+ */
+@Serializable
+data class CodingMode(
+    val on: Boolean = false,
+    val source: String? = null,
+    val until: String? = null,
+    val schedule: String? = null,
+    val pausedUntil: String? = null,
+    val pausedBy: String? = null,
+    val watts: Double? = null,
+    val costToday: Double? = null,
+    val currency: String? = null,
+    val needsAdmin: Boolean? = null,
+) {
+    val untilInstant: Instant? get() = Times.parse(until)
+    val pausedUntilInstant: Instant? get() = Times.parse(pausedUntil)
+}
 
 /** PROTOCOL 16 `Status.pending`: [at] RFC3339 when the delayed [action] fires. */
 @Serializable
@@ -224,6 +248,8 @@ data class Device(
     val dndSettable: Boolean? = null,
     /** PCs only: the device whose DND this PC follows (it can't switch Windows' DND itself). */
     val dndFollowing: String? = null,
+    // --- PROTOCOL 53: agents only, while their Coding mode feature is on ---
+    val codingMode: CodingMode? = null,
 ) {
     val isAccessory: Boolean get() = parentId != null || source == "accessory"
     val isSelf: Boolean get() = source == "self"

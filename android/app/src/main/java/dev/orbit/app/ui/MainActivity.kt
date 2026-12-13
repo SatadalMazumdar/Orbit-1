@@ -419,6 +419,7 @@ private fun OrbitRoot(vm: MainViewModel) {
                                 } },
                                 unavailable = { vm.toast(it, false) },
                                 notes = { route = NOTES + it.id },
+                                codingOn = { d, min -> vm.act(d, Actions.CODING_ON, value = min) },
                             ),
                         )
                         screen.startsWith(AGENTS) -> AgentScreen(
