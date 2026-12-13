@@ -179,6 +179,7 @@ func (s *Server) live(st *model.Status) {
 	st.KeepAwake = s.pw.awake
 	st.PowerSaver = s.pw.demoSaver
 	s.pw.mu.Unlock()
+	st.Upcoming = s.upcomingStatus() // PROTOCOL 26.6 (rules_upcoming.go)
 	if slices.Contains(st.Actions, model.ActVolumeSet) {
 		st.Volume = s.volume(now)
 	}
@@ -192,6 +193,9 @@ func (s *Server) live(st *model.Status) {
 			u := p.Gaming.Until.UTC()
 			st.GamingUntil = &u
 		}
+	}
+	if slices.Contains(st.Actions, model.ActCodingOn) { // PROTOCOL 53
+		st.CodingMode = s.codingStatus()
 	}
 	st.Media = s.nowPlaying()   // PROTOCOL 22.1 (media.go)
 	st.DNDState = s.dndStatus() // docs/SYNC.md 4 (sync.go)

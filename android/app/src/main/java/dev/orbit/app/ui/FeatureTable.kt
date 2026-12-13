@@ -58,6 +58,8 @@ object FeatureTable {
             "opening the Meetings screen (a link into it lands on Home)", own(Features.MEETINGS), new = true),
         Row(Features.AGENTS, "new: agents", "AI agent call rows; Agents on Home",
             "AI agents' calls and presence checks", own(Features.AGENTS), new = true),
+        Row(Features.HOME, "new: home", "Home on a PC's page and its screen",
+            "opening Home and camera alerts' live view (the alert still shows)", own(Features.HOME), new = true),
         Row(Features.OTHER_NOTIFICATIONS, "Show other devices' notifications (showOtherNotifications)",
             "Other devices' notification rows", "other devices' notifications (as the setting did)", { s, _ -> s.showOtherNotifications },
             master = "other-notifs"),

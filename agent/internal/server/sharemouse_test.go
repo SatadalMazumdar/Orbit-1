@@ -135,7 +135,7 @@ func TestShareMouseAPI(t *testing.T) {
 		return v
 	}
 	v := get()
-	if !v.Can || v.On || !v.Clipboard || !v.Accept || v.Back != "Ctrl+Alt+Esc" || len(v.Screens) != 2 || v.Now != "" {
+	if !v.Can || v.On || !v.Clipboard || !v.Accept || v.Back != shareBackName() || len(v.Screens) != 2 || v.Now != "" {
 		t.Fatalf("view %+v", v)
 	}
 	ids := []string{}

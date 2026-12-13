@@ -161,9 +161,12 @@ func TestFeaturesKeepTodaysBehaviour(t *testing.T) {
 	}
 	s := &Server{opt: Options{}}
 	got := s.offFeatures(c)
-	want := []string{"notifications", "screen", "pc-shots", "voice", "dictation", "claude", "downloads", "sharemouse"} // sharemouse: off until turned on (PROTOCOL 51)
+	want := []string{"notifications", "screen", "pc-shots", "voice", "dictation", "claude", "downloads", "sharemouse", "coding", "home"} // sharemouse, coding, home: off until turned on (PROTOCOL 51, 53, 54)
 	if !slices.Equal(got, want) {
 		t.Errorf("off after loading an old config: %v, want %v", got, want)
+	}
+	if on := s.onFeatures(c); len(on)+len(got) != len(features) || slices.ContainsFunc(on, func(id string) bool { return slices.Contains(got, id) }) {
+		t.Errorf("on %v and off %v don't split the features", on, got)
 	}
 	for _, f := range features {
 		if f.get == nil && !f.shell && !s.featureOnIn(&f, c) {

@@ -22,5 +22,10 @@ export function cleanStep(st: SceneStep): SceneStep {
     deviceId: st.deviceId, action: st.action,
     ...(DELAYABLE.has(st.action) && (st.delaySec || 0) > 0 ? { delaySec: st.delaySec } : {}),
     ...(st.action === 'volume_set' ? { value: Math.max(0, Math.min(100, Math.round(Number(st.value ?? 50)) || 0)) } : {}),
+    ...(st.action === 'coding_on' && codingMinutes(st.value) ? { value: codingMinutes(st.value) } : {}),
   };
 }
+
+// Coding mode (PROTOCOL 53): coding_on may carry how long in minutes (1–1440); none = until it's turned off.
+export const CODING_STEP_FOR: [number, string][] = [[0, 'until turned off'], [30, 'for 30 min'], [60, 'for 1 hour'], [120, 'for 2 hours'], [240, 'for 4 hours'], [480, 'for 8 hours']];
+export const codingMinutes = (v: unknown) => { const n = Math.round(Number(v)); return n >= 1 && n <= 1440 ? n : 0; };

@@ -15,6 +15,7 @@ import { onPrivacyEvent } from './privacy.svelte'; // Privacy mode and Pause Orb
 import { onVaultEvent } from './notes.svelte'; // Orbit Notes (docs/NOTES.md 3)
 import { onShareEvent } from './sharemouse.svelte'; // Shared mouse and keyboard (SHARE-CONTRACT 2)
 import { onPhoneControlEvent } from './phonecontrol.svelte'; // how this PC controls each phone (CTRL-CONTRACT 3)
+import { onHomeEvent } from './home.svelte'; // Home: smart devices and cameras (PROTOCOL 54)
 import { loadAgentLink, onAgentEvent, onAgentLinkEvent, onSessionsEvent } from './agentmsg.svelte'; // agent messages (docs/NOTES.md 6), the agents' connection (PROTOCOL 40), live sessions (PROTOCOL 42)
 import type { Call, Device, Media, Scene } from './types';
 import { toast } from './ui.svelte';
@@ -63,6 +64,7 @@ function handle(type: string, ev: MessageEvent) {
   if (type === 'vault') return onVaultEvent(type); // Orbit Notes (docs/NOTES.md 3): no body, views refetch
   if (type === 'sharemouse') return onShareEvent(); // Shared mouse and keyboard: no body, its page refetches
   if (type === 'phonecontrol') return onPhoneControlEvent(); // how this PC controls each phone: no body, its views refetch
+  if (type === 'home') return onHomeEvent(); // Home (PROTOCOL 54): {"changed":true}, its page refetches GET /api/home
   let data: unknown;
   try { data = JSON.parse(ev.data); } catch { if (type === 'agentmsg') onAgentEvent(null); return; }
   if (type === 'agentmsg') return onAgentEvent(data); // docs/NOTES.md 6: one message, or none after bulk changes
@@ -88,7 +90,7 @@ function open() {
     stopPolls();
     handle('hello', e as MessageEvent);
   });
-  for (const t of ['devices', 'action', 'call', 'calls', 'notify', 'config', 'left_behind', 'agentlink', 'vault', 'agentmsg', 'agentsessions', 'privacy', 'sharemouse', 'phonecontrol']) s.addEventListener(t, (e) => handle(t, e as MessageEvent));
+  for (const t of ['devices', 'action', 'call', 'calls', 'notify', 'config', 'left_behind', 'agentlink', 'vault', 'agentmsg', 'agentsessions', 'privacy', 'sharemouse', 'phonecontrol', 'home']) s.addEventListener(t, (e) => handle(t, e as MessageEvent));
   s.onerror = () => {
     if (es !== s) return;
     s.close();
@@ -192,6 +194,8 @@ function optimistic(d: Device, a: string, extraBody: Record<string, unknown>) {
   if (a === 'keep_awake_on' || a === 'keep_awake_off') override(d.id, { keepAwake: a === 'keep_awake_on' });
   else if (a === 'gaming_on') override(d.id, { gaming: true, gamingUntil: new Date(Date.now() + 3 * 3600e3).toISOString() }); // PROTOCOL 18.1
   else if (a === 'gaming_off') override(d.id, { gaming: false, gamingUntil: undefined });
+  else if ((a === 'coding_on' || a === 'coding_off') && d.codingMode) // PROTOCOL 53: the agent's status follows within a second
+    override(d.id, { codingMode: { ...d.codingMode, on: a === 'coding_on', source: a === 'coding_on' ? 'manual' : '', until: a === 'coding_on' && Number(extraBody.value) > 0 ? new Date(Date.now() + Number(extraBody.value) * 60e3).toISOString() : undefined, pausedUntil: undefined, pausedBy: undefined } });
   else if (a === 'mute_on' || a === 'mute_off') override(d.id, { volume: { level: d.volume?.level ?? 0, muted: a === 'mute_on' } });
   else if (a === 'volume_set') override(d.id, { volume: { level: Number(extraBody.value) || 0, muted: false } });
   else if (a === 'ring') extra.ringing[d.id] = Date.now() + 30000;

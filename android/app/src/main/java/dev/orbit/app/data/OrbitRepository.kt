@@ -172,6 +172,14 @@ class OrbitRepository private constructor(private val app: Context) {
     /** Labs: screen view/control is on on at least one paired PC (V3-API 5; off by default; last known until it answers). */
     val labsScreen: StateFlow<Boolean> = _labsScreen.asStateFlow()
 
+    private val _pcOff = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
+    /** Each PC's features that are off there (its live config's `offFeatures`), once heard while the app is visible. */
+    val pcFeaturesOff: StateFlow<Map<String, Set<String>>> = _pcOff.asStateFlow()
+
+    private val _homeChanged = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    /** A PC whose Home changed (its "home" event, PROTOCOL 54): an open Home screen of that PC refetches. */
+    val homeChanged: SharedFlow<String> = _homeChanged.asSharedFlow()
+
     private val _modules = MutableStateFlow<Set<String>>(emptySet())
     /** Modules switched on on this phone ([Modules] ids: calls, notifications, remote). */
     val modules: StateFlow<Set<String>> = _modules.asStateFlow()
@@ -433,10 +441,12 @@ class OrbitRepository private constructor(private val app: Context) {
             is LiveMsg.Notify -> Unit // mirrored notifications arrive through the inbox (PROTOCOL 13)
             // A note changed on that PC: the copy syncs, so an open note, checklist and the Notes list show it.
             LiveMsg.Vault -> dev.orbit.app.notes.NotesVault.get(app).onPcChanged(agentId)
+            LiveMsg.Home -> _homeChanged.tryEmit(agentId)
         }
     }
 
     private fun applyConfig(agentId: String, c: LiveConfig) {
+        c.offFeatures?.let { off -> _pcOff.update { it + (agentId to off) } }
         c.labsScreen?.let { on ->
             if (labsByAgent.put(agentId, on) != on) labsPrefs.edit { putBoolean(agentId, on) }
         }
@@ -881,7 +891,9 @@ class OrbitRepository private constructor(private val app: Context) {
      * Agents: direct `POST /api/action`, falling back to `POST /api/devices/{id}/action` through another online agent.
      * Destructive actions must be confirmed by the caller first.
      */
-    suspend fun runAction(deviceId: String, action: String, delaySec: Int = 0, value: Int? = null, actionId: String? = null): ActionOutcome {
+    suspend fun runAction(
+        deviceId: String, action: String, delaySec: Int = 0, value: Int? = null, actionId: String? = null, until: String? = null,
+    ): ActionOutcome {
         if (BuildConfig.DEBUG) demo?.let { return it.action(deviceId, action, delaySec, value) }
         val st = _state.value
         val d = st.device(deviceId) ?: return ActionOutcome(false, "Unknown device")
@@ -896,13 +908,13 @@ class OrbitRepository private constructor(private val app: Context) {
         // A saved command (custom:<id>) may wait while the PC asks its user first (PROTOCOL 28): its answer, or its
         // refusal, comes after that, so it isn't taken for an unreachable PC.
         val asks = action.startsWith(Actions.CUSTOM_PREFIX)
-        val direct: ApiResult<ActionResult> = if (entry != null) callAgent(entry, s, if (asks) ASK_TIMEOUT else ACTION_TIMEOUT) { action(action, delaySec, value, actionId) }
+        val direct: ApiResult<ActionResult> = if (entry != null) callAgent(entry, s, if (asks) ASK_TIMEOUT else ACTION_TIMEOUT) { action(action, delaySec, value, actionId, until) }
         else ApiResult.Err(0, "${d.name} is not paired with this phone")
         if (direct is ApiResult.Ok || (direct is ApiResult.Err && !direct.isNetwork && !direct.isAuth)) {
             return outcome(direct, action, d)
         }
         for (relay in onlinePaired(st, s, exceptId = d.id)) {
-            val r = callAgent(relay, s, if (asks) ASK_TIMEOUT + 2000 else RELAY_TIMEOUT) { deviceAction(d.id, action, delaySec, value, actionId) }
+            val r = callAgent(relay, s, if (asks) ASK_TIMEOUT + 2000 else RELAY_TIMEOUT) { deviceAction(d.id, action, delaySec, value, actionId, until) }
             if (r is ApiResult.Ok || (r is ApiResult.Err && !r.isNetwork && !r.isAuth)) return outcome(r, action, d)
         }
         return outcome(direct, action, d)
@@ -1237,6 +1249,7 @@ class OrbitRepository private constructor(private val app: Context) {
         replies.remove(id)
         labsByAgent.remove(id)
         labsPrefs.edit { remove(id) }
+        _pcOff.update { it - id }
         _labsScreen.value = labsByAgent.values.any { it }
         removedAt[id] = android.os.SystemClock.elapsedRealtime()
         _state.update { st -> st.copy(devices = st.devices.filterNot { it.id == id || it.parentId == id }).withCounts() }

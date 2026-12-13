@@ -149,3 +149,51 @@ func writeES(scheme string, ac bool, value uint32) error {
 	}
 	return call(p, 0, uintptr(unsafe.Pointer(&s)), uintptr(unsafe.Pointer(&sub)), uintptr(unsafe.Pointer(&set)), uintptr(value))
 }
+
+// ---- for Coding mode (internal/codingmode): any setting of a plan, per user like the ones above ----------------
+
+// ActiveScheme is the active power plan's GUID.
+func ActiveScheme() (string, error) { return activeScheme() }
+
+// ApplyScheme makes scheme active (again: values written to the active plan take effect).
+func ApplyScheme(scheme string) error { return setActiveScheme(scheme) }
+
+func valueGUIDs(scheme, sub, setting string) (s, b, v windows.GUID, err error) {
+	if s, err = parseGUID(scheme); err != nil {
+		return
+	}
+	if b, err = parseGUID(sub); err != nil {
+		return
+	}
+	v, err = parseGUID(setting)
+	return
+}
+
+// ReadValue reads a setting's AC (plugged in) or DC (battery) value index on scheme.
+func ReadValue(scheme, sub, setting string, ac bool) (uint32, error) {
+	s, b, set, err := valueGUIDs(scheme, sub, setting)
+	if err != nil {
+		return 0, err
+	}
+	p := procReadDCValueIndex
+	if ac {
+		p = procReadACValueIndex
+	}
+	var v uint32
+	err = call(p, 0, uintptr(unsafe.Pointer(&s)), uintptr(unsafe.Pointer(&b)), uintptr(unsafe.Pointer(&set)), uintptr(unsafe.Pointer(&v)))
+	return v, err
+}
+
+// WriteValue writes a setting's AC or DC value index on scheme (it takes effect once the plan is applied again). A
+// refusal wraps windows.ERROR_ACCESS_DENIED.
+func WriteValue(scheme, sub, setting string, ac bool, value uint32) error {
+	s, b, set, err := valueGUIDs(scheme, sub, setting)
+	if err != nil {
+		return err
+	}
+	p := procWriteDCValueIndex
+	if ac {
+		p = procWriteACValueIndex
+	}
+	return call(p, 0, uintptr(unsafe.Pointer(&s)), uintptr(unsafe.Pointer(&b)), uintptr(unsafe.Pointer(&set)), uintptr(value))
+}

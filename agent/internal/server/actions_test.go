@@ -48,8 +48,8 @@ func TestSupportedActionsMac(t *testing.T) {
 	}
 }
 
-// Linux lists every built-in except hibernate (only when logind can) and power saver (only with
-// power-profiles-daemon).
+// Linux lists every built-in except hibernate (only when logind can), power saver (only with
+// power-profiles-daemon) and Coding mode (Windows and Macs).
 func TestSupportedActionsLinux(t *testing.T) {
 	defer func(g string, s map[string]func() bool) { goos, linuxSkip = g, s }(goos, linuxSkip)
 	goos = "linux"
@@ -58,7 +58,8 @@ func TestSupportedActionsLinux(t *testing.T) {
 			model.ActSaverOn: func() bool { return avail }, model.ActSaverOff: func() bool { return avail }}
 		got := SupportedActions(config.Config{}, false, false)
 		for _, a := range Builtins {
-			want := avail || (a != model.ActHibernate && a != model.ActSaverOn && a != model.ActSaverOff)
+			want := (avail || (a != model.ActHibernate && a != model.ActSaverOn && a != model.ActSaverOff)) &&
+				a != model.ActCodingOn && a != model.ActCodingOff // Coding mode: Windows and Macs only
 			if slices.Contains(got, a) != want {
 				t.Errorf("available=%v: %s listed %v", avail, a, !want)
 			}

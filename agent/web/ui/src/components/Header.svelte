@@ -8,13 +8,14 @@
   import { onlineCount } from '../lib/core';
   import { isSelf, nameOf } from '../lib/devices';
   import { host } from '../lib/session.svelte';
-  import { conn, devices, mods, selfId, unread } from '../lib/store.svelte';
+  import { conn, devices, extra, mods, now, run, selfId, unread } from '../lib/store.svelte';
   import { agents, waitingCount } from '../lib/agentmsg.svelte'; // docs/NOTES.md 6
   import { openGuide, openSheet, ui } from '../lib/ui.svelte';
   import { clock, privacyLine } from '../lib/privacy';
   import { loadPrivacy, priv, resume, turnOn } from '../lib/privacy.svelte'; // Privacy mode and Pause Orbit
   import { featureOn } from '../lib/features.svelte';
   import { meetingsHere } from '../lib/meetings'; // the Meetings page (PROTOCOL 49.9)
+  import { CODING_FOR, actionBody, codingChip } from '../lib/coding'; // Coding mode (PROTOCOL 53)
 
   onMount(() => { loadPrivacy(); });
 
@@ -29,6 +30,15 @@
     { label: 'What’s new', icon: 'sparkles', run: () => openGuide('new') },
     { label: 'What can Orbit do?', icon: 'play', run: () => openGuide('tour') },
   ];
+  // Coding mode (PROTOCOL 53): a chip while it's on (or an agent paused it); its menu turns it off or on for a while
+  const coding = $derived(featureOn('coding') && extra.tick >= 0 ? codingChip(self?.codingMode, now()) : ''); // extra.tick: a pause's end passes
+  let codeBtn = $state<HTMLElement>(), codeMenu = $state(false);
+  const codeItems = $derived(self ? [
+    ...(self.codingMode?.on || self.codingMode?.pausedUntil ? [{ label: 'Turn off', icon: 'power', run: () => run(self, 'coding_off', {}, { toast: true }) }] : []),
+    ...CODING_FOR.map((f, i) => ({ label: f.minutes ? `On for ${f.label}` : f.label.replace(/^Until/, 'On until'), icon: f.minutes ? 'timer' : 'leaf', sep: i === 0 && !!(self.codingMode?.on || self.codingMode?.pausedUntil),
+      run: () => run(self, 'coding_on', actionBody(f), { toast: true }) })),
+    { label: 'Coding mode settings', icon: 'settings', sep: true, run: () => openSheet('settings', 'feature:coding') },
+  ] : []);
 </script>
 
 <header class="hd">
@@ -73,6 +83,10 @@
     <button type="button" class="link" disabled={priv.busy} onclick={resume}>Resume</button></p>
 {:else if priv.v?.on}
   <button type="button" class="chip press" onclick={() => openSheet('settings', 'privacy')} title="Privacy mode settings"><Icon name="hide" size={13} />Privacy mode {privacyLine(priv.v).replace(/^On/, 'on')}</button>
+{/if}
+{#if coding}
+  <button type="button" class="chip press" bind:this={codeBtn} onclick={() => (codeMenu = !codeMenu)} aria-haspopup="menu" aria-expanded={codeMenu} title="Coding mode"><Icon name="leaf" size={13} />{coding}</button>
+  {#if codeMenu && codeBtn}<Menu anchor={codeBtn} items={codeItems} onclose={() => (codeMenu = false)} />{/if}
 {/if}
 {#if conn.error && conn.mode !== 'stream'}
   <p class="banner" role="status"><Icon name="wifi_off" size={14} />{conn.error}</p>

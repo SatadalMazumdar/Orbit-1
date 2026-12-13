@@ -12,6 +12,7 @@ import type { Device } from './types';
 
 export interface Intent {
   kind: string; text: string; action?: string; device?: string; delaySec?: number;
+  minutes?: number; until?: string; // coding_on: for how long, or until "HH:MM"
   contact?: string; scene?: string;
 }
 
@@ -27,7 +28,7 @@ export function normIntent(q: string, v: unknown): IntentAnswer {
   const i = (o.intent && typeof o.intent === 'object' ? o.intent : null) as Record<string, unknown> | null;
   const intent: Intent | null = i && str(i.kind) && str(i.text) ? {
     kind: str(i.kind), text: str(i.text), action: str(i.action), device: str(i.device), delaySec: num(i.delaySec),
-    contact: str(i.contact), scene: str(i.scene),
+    minutes: num(i.minutes), until: str(i.until, 5), contact: str(i.contact), scene: str(i.scene),
   } : null;
   return { q: q.trim(), intent, claude: o.claude === true, meeting: o.meeting === true };
 }
@@ -113,9 +114,12 @@ export function saidItems(a: IntentAnswer | null, c: PalCtx, x: SaidCtx): PalIte
       const delay = DELAYABLE.has(a2) && it.delaySec ? it.delaySec : 0;
       const ok = a2 === 'ring_stop' ? can(d, 'ring_stop', c.selfId) : devActions(d, c.selfId, c.ringing, x.remote, x.shots).includes(a2);
       if (!ok || (it.delaySec && !delay)) return [];
+      const extra: Record<string, unknown> = delay ? { delaySec: delay } : {};
+      if (a2 === 'coding_on' && it.minutes) extra.value = it.minutes;
+      else if (a2 === 'coding_on' && it.until) extra.until = it.until;
       return [row({
-        id: `a|${d.id}|${a2}|${delay || ''}`, icon: actIcon(a2), hold: HOLD.has(a2), sub: sub(d),
-        run: () => c.act(d, a2, delay ? { delaySec: delay } : {}),
+        id: `a|${d.id}|${a2}|${delay || ''}${extra.value || extra.until || ''}`, icon: actIcon(a2), hold: HOLD.has(a2), sub: sub(d),
+        run: () => c.act(d, a2, extra),
       })];
     }
   }

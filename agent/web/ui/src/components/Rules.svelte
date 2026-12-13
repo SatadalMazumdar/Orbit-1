@@ -3,6 +3,8 @@
   // Smart triggers (PROTOCOL 26): rules this PC runs by itself — when a phone leaves or comes home, when you sit
   // down here, when a battery crosses a level, when an accessory connects, at a time. Saved with PUT /api/rules on
   // this PC only; each PC has its own. Ready-made templates add one in a tap, then they are editable.
+  // While Home is on (PROTOCOL 54), its cameras, sensors, devices and scenes (GET /api/home) feed the Home triggers,
+  // conditions and steps.
   import { away, watchAway } from '../lib/away.svelte'; // 5.1: "I leave home" needs Tailscale
   import { NEEDS_TS, awayTrigger } from '../lib/homefirst';
   import { onMount } from 'svelte';
@@ -11,11 +13,13 @@
   import Sheet from './Sheet.svelte';
   import { api } from '../lib/api';
   import { DELAYABLE, actLabel, isAcc, isPhone, nameOf } from '../lib/devices';
-  import { DELAYS } from '../lib/scenes';
-  import { ACC_KINDS, ACTIONS, ALL_PCS, DAYS, MAX_RULES, TRIGGERS, cleanRule, describeTrigger, newRule, ruleActs, ruleDevices,
-    ruleProblem, summary, templates, trigIcon, type Rule, type RuleAction, type RuleRun, type TriggerType } from '../lib/rules';
+  import { CODING_STEP_FOR, DELAYS } from '../lib/scenes';
+  import { ACC_KINDS, ACTIONS, ALL_PCS, CONDITIONS, comingUp, DAYS, HOME_ACTIONS, HOME_TRIGGERS, INVERTER_KINDS, MAX_RULES, MAX_WAIT, SENSOR_KINDS, TRIGGERS, cleanRule, describeTrigger, newRule, ruleActs, ruleDevices,
+    ruleProblem, summary, templates, trigIcon, type ConditionType, type HomeNames, type Rule, type RuleAction, type RuleRun, type TriggerType } from '../lib/rules';
+  import { featureOn } from '../lib/features.svelte';
+  import { getHome } from '../lib/home';
   import { host } from '../lib/session.svelte';
-  import { devices, selfId } from '../lib/store.svelte';
+  import { devices, extra, now, selfId } from '../lib/store.svelte';
   import type { Scene } from '../lib/types';
   import { reduced, toast } from '../lib/ui.svelte';
 
@@ -28,10 +32,20 @@
   const phones = $derived(devs.filter((d) => isPhone(d) && d.source === 'report'));
   const accs = $derived(devs.filter((d) => isAcc(d)));
   const batt = $derived(devs.filter((d) => !!d.battery));
-  const tpls = $derived(templates(devs, selfId(), scenes));
+  // Home's things, while the feature is on: their names for the words and the pickers.
+  const homeOn = $derived(featureOn('home'));
+  let home = $state<HomeNames | null>(null);
+  $effect(() => { if (homeOn && !home) getHome().then((v) => (home = { devices: v.devices || [], cameras: v.cameras || [], scenes: v.scenes || [] })).catch(() => {}); });
+  const names = $derived(home || { devices: [], cameras: [], scenes: [] });
+  const sensors = $derived(names.devices.filter((d) => d.kind === 'sensor'));
+  const switchable = $derived(names.devices.filter((d) => !['sensor', 'reading', 'inverter', 'lock', 'other'].includes(d.kind || '')));
+  const inverters = $derived(names.devices.filter((d) => d.kind === 'inverter'));
+  const tpls = $derived(templates(devs, selfId(), scenes, homeOn && home ? home : undefined));
   const tsOff = $derived(away.on === false);
   $effect(() => { watchAway(); });
   const full = $derived(!!list && list.length >= MAX_RULES);
+  // Coming up (PROTOCOL 26.6): this PC's routines about to run, counting down with the store's 1 s clock.
+  const soon = $derived(extra.tick >= 0 ? comingUp(devs.find((d) => d.id === selfId())?.upcoming, now()) : []);
 
   async function loadRuns() { try { runs = (await api('/api/rules/log')).runs || []; } catch { /* keep the last list */ } }
   onMount(() => {
@@ -74,7 +88,11 @@
     if (!draft) return;
     const t = draft.trigger;
     draft.trigger = { type, ...(type === 'battery_below' ? { percent: 20 } : type === 'battery_full' ? { percent: 100 } : type === 'active_on' ? { idleMin: 5 }
-      : type === 'time' ? { at: t.at || '23:30', days: [], windowMin: 0 } : {}) };
+      : type === 'time' ? { at: t.at || '23:30', days: [], windowMin: 0 } : type === 'inverter' ? { kind: 'on_battery' } : {}) };
+  }
+  function addCondition(type: ConditionType) {
+    if (!draft) return;
+    draft.conditions.push(type === 'pc_idle' ? { type, min: 15 } : type === 'between' ? { type, from: '22:00', to: '07:00' } : { type });
   }
   function addAction(type: RuleAction['type']) {
     if (!draft) return;
@@ -84,6 +102,11 @@
     if (type === 'island_alert') a.text = '';
     if (type === 'pause_media') a.target = 'this';
     if (type === 'left_behind_alerts') a.on = true;
+    if (type === 'home_device') { a.deviceId = switchable[0]?.id || ''; a.set = { on: true }; }
+    if (type === 'home_scene') a.sceneId = names.scenes[0]?.id || '';
+    if (type === 'camera_arm' || type === 'sensor_arm') { a.deviceId = ''; a.on = true; }
+    if (type === 'wait') a.delaySec = 60;
+    if (type === 'notify_phone') a.text = '';
     draft.actions.push(a);
   }
   function setDev(a: RuleAction, id: string) {
@@ -105,7 +128,7 @@
         {#each list as r (r.id)}
           <li class="row">
             <Icon name={trigIcon(r.trigger.type)} />
-            <span class="grow">{r.name}<small>{summary(r, devs, scenes)}{#if tsOff && awayTrigger(r.trigger.type)}{' · '}{NEEDS_TS}{/if}</small></span>
+            <span class="grow">{r.name}<small>{summary(r, devs, scenes, names)}{#if tsOff && awayTrigger(r.trigger.type)}{' · '}{NEEDS_TS}{/if}</small></span>
             <button type="button" class="ib sm press" onclick={() => edit(r)} aria-label={`Edit ${r.name}`}><Icon name="edit" size={15} /></button>
             <button type="button" class="switch" role="switch" aria-checked={r.enabled} aria-label={r.name} disabled={busy} onclick={() => toggle(r)}></button>
           </li>
@@ -130,7 +153,7 @@
         <div class="row">
           <span class="lbl">When</span>
           <select class="input" value={draft.trigger.type} onchange={(e) => setTrigger(e.currentTarget.value as TriggerType)} aria-label="Trigger">
-            {#each TRIGGERS as [k, l] (k)}<option value={k} disabled={tsOff && awayTrigger(k) && draft.trigger.type !== k}>{l}{tsOff && awayTrigger(k) ? ` (${NEEDS_TS})` : ''}</option>{/each}
+            {#each TRIGGERS.filter(([k]) => homeOn || !HOME_TRIGGERS.has(k) || draft?.trigger.type === k) as [k, l] (k)}<option value={k} disabled={tsOff && awayTrigger(k) && draft.trigger.type !== k}>{l}{tsOff && awayTrigger(k) ? ` (${NEEDS_TS})` : ''}</option>{/each}
           </select>
           {#if draft.trigger.type === 'leave_home' || draft.trigger.type === 'arrive_home'}
             <select class="input" bind:value={draft.trigger.device} aria-label="Phone">
@@ -157,6 +180,38 @@
             {/if}
           {:else if draft.trigger.type === 'time'}
             <input class="input time" type="time" bind:value={draft.trigger.at} aria-label="Time" />
+          {:else if draft.trigger.type === 'camera_motion'}
+            <select class="input" bind:value={draft.trigger.device} aria-label="Camera">
+              <option value={undefined}>Any camera</option>
+              {#each names.cameras as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+            </select>
+          {:else if draft.trigger.type === 'sensor'}
+            <select class="input" bind:value={draft.trigger.device} aria-label="Sensor">
+              <option value={undefined}>Any sensor</option>
+              {#each sensors as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+            </select>
+            <select class="input" bind:value={draft.trigger.kind} aria-label="What happens">
+              {#each SENSOR_KINDS as [k, l] (k)}<option value={k || undefined}>{l}</option>{/each}
+            </select>
+          {:else if draft.trigger.type === 'device_state'}
+            <select class="input" bind:value={draft.trigger.device} aria-label="Home device">
+              <option value={undefined}>Any Home device</option>
+              {#each switchable as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+            </select>
+            <select class="input" bind:value={draft.trigger.kind} aria-label="On or off">
+              <option value={undefined}>Turns on or off</option><option value="on">Turns on</option><option value="off">Turns off</option>
+            </select>
+          {:else if draft.trigger.type === 'inverter'}
+            <select class="input" bind:value={draft.trigger.device} aria-label="Inverter">
+              <option value={undefined}>Any inverter</option>
+              {#each inverters as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+            </select>
+            <select class="input" bind:value={draft.trigger.kind} aria-label="What happens">
+              {#each INVERTER_KINDS as [k, l] (k)}<option value={k}>{l}</option>{/each}
+            </select>
+            {#if draft.trigger.kind === 'battery_below'}
+              <label class="inl"><input class="input num" type="number" min="5" max="95" bind:value={draft.trigger.percent} aria-label="Percent" /> %</label>
+            {/if}
           {/if}
         </div>
         {#if draft.trigger.type === 'time'}
@@ -168,13 +223,17 @@
           </div>
           <div class="row"><label class="inl">Keep waiting for the conditions <input class="input num" type="number" min="0" max="720" bind:value={draft.trigger.windowMin} aria-label="Window in minutes" /> min</label></div>
         {/if}
-        <p class="hint sub">{describeTrigger(draft.trigger, devs)}</p>
+        <p class="hint sub">{describeTrigger(draft.trigger, devs, names)}</p>
 
         <span class="lbl">Only if</span>
         {#each draft.conditions as c, j (j)}
           <div class="row step">
             {#if c.type === 'pc_idle'}
               <label class="inl grow">{host.Here} has been idle for <input class="input num" type="number" min="1" max="1440" bind:value={c.min} aria-label="Idle minutes" /> min</label>
+            {:else if c.type === 'after_dark'}
+              <label class="inl grow">After dark, from <input class="input time" type="time" value={c.from || '18:30'} onchange={(e) => (c.from = e.currentTarget.value)} aria-label="From" /> to <input class="input time" type="time" value={c.to || '06:30'} onchange={(e) => (c.to = e.currentTarget.value)} aria-label="To" /></label>
+            {:else if c.type !== 'between'}
+              <span class="grow">{CONDITIONS.find(([k]) => k === c.type)?.[1]}</span>
             {:else}
               <label class="inl grow">Between <input class="input time" type="time" bind:value={c.from} aria-label="From" /> and <input class="input time" type="time" bind:value={c.to} aria-label="To" /></label>
             {/if}
@@ -184,6 +243,10 @@
         <div class="row foot">
           <button type="button" class="btn sm press" onclick={() => draft!.conditions.push({ type: 'pc_idle', min: 15 })}><Icon name="plus" size={14} />{host.Here} is idle</button>
           <button type="button" class="btn sm press" onclick={() => draft!.conditions.push({ type: 'between', from: '22:00', to: '07:00' })}><Icon name="plus" size={14} />Time of day</button>
+          <select class="input" value="" onchange={(e) => { if (e.currentTarget.value) addCondition(e.currentTarget.value as ConditionType); e.currentTarget.value = ''; }} aria-label="Add a condition">
+            <option value="">More conditions…</option>
+            {#each CONDITIONS.filter(([k]) => k !== 'pc_idle' && k !== 'between') as [k, l] (k)}<option value={k}>{l}</option>{/each}
+          </select>
         </div>
 
         <span class="lbl">Then</span>
@@ -201,6 +264,10 @@
               </select>
               {#if a.action === 'volume_set'}
                 <input class="input num" type="number" min="0" max="100" bind:value={a.value} aria-label="Volume (0–100)" />
+              {:else if a.action === 'coding_on'}<!-- Coding mode (PROTOCOL 53): how long -->
+                <select class="input" value={a.value || 0} onchange={(e) => (a.value = Number(e.currentTarget.value) || undefined)} aria-label="How long">
+                  {#each CODING_STEP_FOR as [v, l] (v)}<option value={v}>{l}</option>{/each}
+                </select>
               {:else if DELAYABLE.has(a.action || '')}
                 <select class="input" value={a.delaySec || 0} onchange={(e) => (a.delaySec = Number(e.currentTarget.value))} aria-label="When">
                   {#each [...DELAYS.slice(0, 3), [600, 'in 10 min'] as [number, string], ...DELAYS.slice(3)] as [v, l] (v)}<option value={v}>{l}</option>{/each}
@@ -215,6 +282,37 @@
               <input class="input grow" bind:value={a.text} maxlength="200" placeholder={'Alert text — {device} and {level} fill in'} aria-label="Alert text" />
             {:else if a.type === 'pause_media'}
               <select class="input" bind:value={a.target} aria-label="Where"><option value="this">Pause media on {host.here}</option><option value="all">Pause media on every PC</option></select>
+            {:else if a.type === 'home_device'}
+              <select class="input" bind:value={a.deviceId} aria-label="Home device">
+                {#if !a.deviceId}<option value="">Pick a device</option>{/if}
+                {#if a.deviceId && !switchable.some((d) => d.id === a.deviceId)}<option value={a.deviceId}>Unknown device</option>{/if}
+                {#each switchable as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+              </select>
+              <select class="input" value={a.set?.on === false ? 'off' : 'on'} onchange={(e) => (a.set = e.currentTarget.value === 'off' ? { on: false } : { on: true })} aria-label="On or off"><option value="on">On</option><option value="off">Off</option></select>
+              {#if a.set?.on !== false && switchable.find((d) => d.id === a.deviceId)?.kind === 'light'}
+                <label class="inl">at <input class="input num" type="number" min="1" max="100" placeholder="—" value={a.set?.brightness ?? ''} onchange={(e) => { const n = Number(e.currentTarget.value); a.set = { on: true, ...(e.currentTarget.value && n >= 1 && n <= 100 ? { brightness: Math.round(n) } : {}) }; }} aria-label="Brightness" /> %</label>
+              {/if}
+            {:else if a.type === 'home_scene'}
+              <select class="input" bind:value={a.sceneId} aria-label="Home scene">
+                {#if !names.scenes.length}<option value="">No Home scenes yet</option>{/if}
+                {#each names.scenes as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+              </select>
+            {:else if a.type === 'camera_arm' || a.type === 'sensor_arm'}
+              <select class="input" value={a.on ? '1' : ''} onchange={(e) => (a.on = !!e.currentTarget.value)} aria-label="Arm or disarm"><option value="1">Arm</option><option value="">Disarm</option></select>
+              <select class="input" bind:value={a.deviceId} aria-label={a.type === 'camera_arm' ? 'Camera' : 'Sensor'}>
+                <option value="">{a.type === 'camera_arm' ? 'every camera' : 'every sensor'}</option>
+                {#each a.type === 'camera_arm' ? names.cameras : sensors as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+              </select>
+            {:else if a.type === 'wait'}
+              <label class="inl grow">Wait <input class="input num" type="number" min="1" max={MAX_WAIT} bind:value={a.delaySec} aria-label="Seconds" /> s, then go on</label>
+            {:else if a.type === 'notify_phone'}
+              <input class="input grow" bind:value={a.text} maxlength="200" placeholder={'What to tell your phones — {device} fills in'} aria-label="Message" />
+              {#if names.cameras.length}
+                <select class="input" bind:value={a.deviceId} aria-label="Camera to open">
+                  <option value={undefined}>No camera</option>
+                  {#each names.cameras as c (c.id)}<option value={c.id}>Opens {c.name}</option>{/each}
+                </select>
+              {/if}
             {:else if a.type === 'left_behind_alerts'}
               <select class="input" value={a.on ? '1' : ''} onchange={(e) => (a.on = !!e.currentTarget.value)} aria-label="On or off"><option value="1">Turn on left-behind alerts</option><option value="">Turn off left-behind alerts</option></select>
               <select class="input" bind:value={a.deviceId} aria-label="Phone">
@@ -230,7 +328,7 @@
         <div class="row foot">
           <select class="input" value="" onchange={(e) => { if (e.currentTarget.value) addAction(e.currentTarget.value as RuleAction['type']); e.currentTarget.value = ''; }} aria-label="Add an action">
             <option value="">Add an action…</option>
-            {#each ACTIONS as [k, l] (k)}<option value={k}>{l}</option>{/each}
+            {#each ACTIONS.filter(([k]) => homeOn || !HOME_ACTIONS.has(k)) as [k, l] (k)}<option value={k}>{l}</option>{/each}
           </select>
         </div>
         <div class="row foot">
@@ -240,6 +338,15 @@
           <button class="btn sm primary press" disabled={busy}>Save</button>
         </div>
       </form>
+    {/if}
+
+    {#if soon.length}
+      <h3 class="label">Coming up</h3>
+      <div class="group">
+        {#each soon as u (u.rule + u.what)}
+          <div class="row"><Icon name="timer" /><span class="grow">{u.what} in {u.left}<small>{u.name}{u.note ? ` · ${u.note}` : ''}</small></span></div>
+        {/each}
+      </div>
     {/if}
 
     <h3 class="label">Last runs</h3>

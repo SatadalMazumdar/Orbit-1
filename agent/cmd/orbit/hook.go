@@ -72,6 +72,7 @@ type hookPost struct {
 	Cut      int      `json:"cut,omitempty"`      // detail was cut: this many characters are not shown (Allow is never offered)
 	Rules    []string `json:"rules,omitempty"`    // what "Allow for this session" adds, as rules ("Bash(npm run:*)")
 	Wait     int      `json:"wait,omitempty"`
+	PID      int      `json:"pid,omitempty"` // the agent's process: whoever started this hook or Orbit mcp (Coding mode)
 }
 
 // hookDeliver is deliverHook (tests replace it).
@@ -165,6 +166,9 @@ func runHook(args []string) (code int) {
 		return 0
 	}
 	ev.Wait = max(*wait, 0)
+	if *remote == "" { // a pid means nothing on another machine
+		ev.PID = os.Getppid()
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	o := newMCPOrbit(platform.ConfigDir())

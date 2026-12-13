@@ -311,7 +311,7 @@ internal class PowerPadWidget : PackWidget(sizes(150 to 150)) {
                 if (d.online) Pulse(14.dp) else Glyph(R.drawable.widget_dot, W.offline, 8.dp)
             }
             val meta = listOf(Format.batteryLabel(d), if (d.online) Format.networkLabel(d.network?.type) else "Offline",
-                if (d.keepAwake == true) "Awake" else "", d.volume?.let { if (it.muted) "Muted" else "Vol ${it.level}" } ?: "")
+                if (d.keepAwake == true) "Awake" else "", if (dev.orbit.shared.Coding.isOn(d)) "Coding" else "", d.volume?.let { if (it.muted) "Muted" else "Vol ${it.level}" } ?: "")
             Label(meta.filter { it.isNotBlank() }.joinToString(" · "), size = 11)
             Spacer(GlanceModifier.defaultWeight())
             val at = d.pending?.atInstant?.toEpochMilli()?.takeIf { it > now() }
@@ -330,14 +330,23 @@ internal class PowerPadWidget : PackWidget(sizes(150 to 150)) {
                     }
                 }
                 else -> {
-                    val acts = listOf(Actions.LOCK, Actions.SLEEP, Actions.SCREEN_OFF, Actions.RESTART, Actions.SHUTDOWN).filter { DeviceUi.canRun(d, it) }.take(4)
+                    // PROTOCOL 53: Coding mode takes the 4th button while the PC offers it (its on/off action, lit while on).
+                    val coding = dev.orbit.shared.Coding.offered(d)
+                    val codingOn = dev.orbit.shared.Coding.isOn(d)
+                    val power = listOf(Actions.LOCK, Actions.SLEEP, Actions.SCREEN_OFF, Actions.RESTART, Actions.SHUTDOWN).filter { DeviceUi.canRun(d, it) }
+                    val acts = if (coding) power.take(3) + dev.orbit.shared.Quick.codingAction(d) else power.take(4)
                     if (acts.isEmpty()) Label("Offline", size = 12)
                     acts.chunked(2).forEach { row ->
                         Row(GlanceModifier.fillMaxWidth().padding(top = 4.dp)) {
                             row.forEachIndexed { i, a ->
                                 if (i > 0) Spacer(GlanceModifier.width(6.dp))
                                 Box(GlanceModifier.defaultWeight().height(36.dp).background(W.raised).cornerRadius(12.dp).clickable(act(d, a)), contentAlignment = Alignment.Center) {
-                                    Glyph(c.icon(d, a), c.tint(d, a, if (Actions.isDestructive(a)) W.danger else W.text), 16.dp, description = DeviceUi.label(d, a))
+                                    val normal = when {
+                                        Actions.isDestructive(a) -> W.danger
+                                        a == Actions.CODING_OFF && codingOn -> W.live
+                                        else -> W.text
+                                    }
+                                    Glyph(c.icon(d, a), c.tint(d, a, normal), 16.dp, description = DeviceUi.label(d, a))
                                 }
                             }
                         }

@@ -4,7 +4,8 @@
 // pinned from a device, the screen viewer or the editor (one action, a PC's screen, an app on a PC; ids in
 // prefs.ts). The order is remembered on this PC; keys 1–9 run the first nine.
 import { dict, own } from './core';
-import { FIND_HUB_URL, describePin, gamingText, nameOf, pinSuggestions } from './devices';
+import { FIND_HUB_URL, acts, describePin, gamingText, nameOf, pinSuggestions } from './devices';
+import { codingText } from './coding'; // Coding mode (PROTOCOL 53)
 import { DESTRUCTIVE_STEPS, sceneUndoable } from './scenes';
 import { BUILTIN, K, MAX_SHORTCUTS, SHORTCUTS_DEFAULT, codeShortcut, load, normShortcuts, parseShortcut, pref, save, setPref, type DevRef } from './prefs';
 import { actState, byId, clipAll, conn, devices, extra, findPhone, live, lockAll, media, mods, openUrl, run, runScene, selfId, sendClip } from './store.svelte';
@@ -27,6 +28,7 @@ const BUILT: Record<string, { label: string; icon: string; run: () => unknown }>
   focus: { label: 'Do Not Disturb', icon: 'moon', run: toggleDND }, // the id is Focus's, which it replaced in 5.1
   privacy: { label: 'Privacy mode', icon: 'hide', run: togglePrivacy },
   gaming: { label: 'Gaming mode', icon: 'gamepad', run: () => toggleGaming() }, // PROTOCOL 18.1
+  coding: { label: 'Coding mode', icon: 'leaf', run: () => toggleCoding() }, // PROTOCOL 53
 };
 
 export const order = $state({ ids: normShortcuts(load(K.shortcuts, SHORTCUTS_DEFAULT)) });
@@ -43,6 +45,7 @@ const builtSub = (id: string, devs: Device[]) => {
   if (id === 'focus') return dndPaused() ? 'On · tap to end' : 'For an hour';
   if (id === 'privacy') return priv.v?.on ? 'On · tap to turn off' : 'Off';
   if (id === 'gaming') return gamingText(byId(selfId())) || 'Off';
+  if (id === 'coding') { const d = byId(selfId()); return codingText(d?.codingMode, codingHere(d)) || 'Off'; }
   return id === 'lockall' ? 'Every PC' : 'To every device';
 };
 const sceneSub = (s: Scene, devs: Device[]) => {
@@ -58,6 +61,7 @@ export function shortcutList(scenes: Scene[] | null = extra.scenes): Shortcut[] 
   const ids = [...order.ids, ...sc.map((s) => `scene:${s.id}`).filter((k) => !order.ids.includes(k))];
   for (const id of ids) {
     if (off.has(shortcutFeature(id))) continue;
+    if (id === 'coding' && !codingHere(devs.find((d) => d.id === sid))) continue; // a PC without Coding mode (Linux, an older Orbit)
     if (id.startsWith('scene:')) {
       const s = sc.find((x) => `scene:${x.id}` === id);
       if (s) {
@@ -105,6 +109,16 @@ export function toggleGaming() {
   return run(d, d.gaming ? 'gaming_off' : 'gaming_on', {}, { toast: true });
 }
 
+// codingHere: this PC has Coding mode now (the feature is on and the agent lists its actions; never on Linux).
+export const codingHere = (d: Device | null | undefined) => !!d && acts(d).includes('coding_on');
+// toggleCoding: Coding mode on this PC (PROTOCOL 53): off when it's on, else on until turned off. How long and the
+// schedule: the header chip's menu and Settings → Coding mode.
+export function toggleCoding() {
+  const d = byId(selfId());
+  if (!d || !codingHere(d)) return;
+  return run(d, d.codingMode?.on ? 'coding_off' : 'coding_on', {}, { toast: true });
+}
+
 // ---- the screen viewer's per-device target (pref scrTarget, see ScreenViewer remember()) ----
 type Mem = TargetMem & Record<string, unknown>;
 const targets = () => dict<Mem>(pref<unknown>('scrTarget', null), (v) => (v && typeof v === 'object' ? v : {}));
@@ -139,7 +153,7 @@ export function setOrder(ids: string[]) {
   save(K.shortcuts, order.ids);
 }
 // Privacy mode and gaming mode only where the agent has them (an older Orbit answers no /api/privacy, lists no gaming_on).
-export const builtins = () => BUILTIN.filter((id) => (id !== 'privacy' || !!priv.v) && (id !== 'gaming' || !!gamingText(byId(selfId()))) && !offOf(live.config).has(shortcutFeature(id)))
+export const builtins = () => BUILTIN.filter((id) => (id !== 'privacy' || !!priv.v) && (id !== 'gaming' || !!gamingText(byId(selfId()))) && (id !== 'coding' || codingHere(byId(selfId()))) && !offOf(live.config).has(shortcutFeature(id)))
   .map((id) => ({ id, ...BUILT[id] }));
 export const isPinned = (id: string) => order.ids.includes(id);
 export function pin(id: string, label = '', quiet = false): boolean {

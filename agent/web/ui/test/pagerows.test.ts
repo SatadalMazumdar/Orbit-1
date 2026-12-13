@@ -245,14 +245,14 @@ describe('features turned off', () => {
     expect([a.hidden, b.hidden, a.hasAttribute(FIRST)]).toEqual([false, false, false]);
   });
   test('offAnchors, itemOff and catOff read the index', () => {
-    const off = new Set(['voice', 'dictation', 'meetings', 'claude', 'downloads']);
+    const off = new Set(['voice', 'dictation', 'meetings', 'claude', 'downloads', 'coding', 'home']);
     const anchors = offAnchors(win, off);
     expect(anchors.has('voice')).toBe(true);
     expect(anchors.has('voice-dictate')).toBe(true);
     expect(anchors.has('theme')).toBe(false);
     expect(itemOff(win.find((i) => i.anchor === 'voice')!, off)).toBe(true);
     expect(itemOff(win.find((i) => i.anchor === 'theme')!, off)).toBe(false);
-    expect(catOff('integrations', win, off)).toBe(true); // voice, dictation, meetings, Ask Claude, Downloads
+    expect(catOff('integrations', win, off)).toBe(true); // voice, dictation, meetings, Ask Claude, Downloads, Coding mode, Home
     expect(catOff('integrations', win, new Set(['voice']))).toBe(false);
     expect(catOff('general', win, new Set(FEATURES.map((f) => f.id)))).toBe(false); // has rows of no feature
     expect(catOff('features', win, new Set(FEATURES.map((f) => f.id)))).toBe(false); // the page never hides
@@ -409,7 +409,7 @@ describe.each([['Windows', WIN, win], ['Mac', MAC, mac], ['Linux', LINUX, linux]
 // launcher) names that setting's row (FEATURE_UI.master). On the feature's page the row is drawn once, as the page's
 // top switch (FeaturePage gives it the row's anchor), and the row's component leaves it out there (onPage).
 const goFeatures = readFileSync(join(src, '../../../internal/server/features.go'), 'utf8');
-const NO_ROW = ['clipboard', 'sharemouse']; // their switch has no row of its own on the dashboard: the page's switch is all of it
+const NO_ROW = ['clipboard', 'sharemouse', 'coding', 'home']; // their switch has no row of its own on the dashboard: the page's switch is all of it
 const MASTER = Object.entries(FEATURE_UI).filter(([, u]) => u.master).map(([f, u]) => [f, u.master!] as const);
 // the {#if}s around a point of a Svelte file: their conditions, and whether the point is in their {:else}
 function ifsAt(text: string, at: number): { c: string; inElse: boolean }[] {
@@ -460,13 +460,13 @@ describe('one switch per page', () => {
 // Files and photos 2, Find my devices 1, Media 2, Mouse and keyboard 7, Screens 4, Voice 39, Automations 3, Island 17,
 // AI agents 16, Meetings 18; the rest as now. 5.1 took out Focus (2), Leaving (3), Extensions (1) and the island's order
 // and timer rows; Notifications gained Do Not Disturb's block (4 rows); AI agents gained reading phone notifications
-// and Usage (2 rows); Notes gained "Keep checklists for" (1 row).
+// and Usage (2 rows); Notes gained "Keep checklists for" (1 row). 5.2 added Coding mode (32 rows) and Home (10 rows).
 const COUNTS = {
-  features: 16, general: 3, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
+  features: 18, general: 3, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
   'feature:clipboard': 3, 'feature:files': 3, 'feature:notifications': 11, 'feature:find': 3, 'feature:media': 2, 'feature:remote': 8,
   'feature:screen': 5, 'feature:voice': 34, 'feature:automation': 5, 'feature:calls': 1, 'feature:island': 7, 'feature:quick-search': 2,
   'feature:notes': 4, 'feature:meetings': 15, 'feature:agents': 18,
-  'feature:downloads': 1,
+  'feature:downloads': 1, 'feature:coding': 33, 'feature:home': 13,
 };
 describe('feature pages: what moved (Windows)', () => {
   test('the sections that are gone, and where their ids open', () => {
@@ -476,7 +476,7 @@ describe('feature pages: what moved (Windows)', () => {
       'clips → features', 'notes → feature:notes', 'ai → feature:agents', 'integrations → features', 'labs → feature:agents',
     ]);
     expect(heirs('modules', win, here)).toEqual(['calls', 'notifications', 'remote']);
-    expect(heirs('integrations', win, here)).toEqual(['voice', 'meetings', 'downloads']); // shown features: Voice took voice, dictation and Ask Claude
+    expect(heirs('integrations', win, here)).toEqual(['voice', 'meetings', 'downloads', 'coding', 'home']); // shown features: Voice took voice, dictation and Ask Claude
   });
   test('the sections that stay keep only rows of no feature', () => {
     const stay = win.filter((i) => homeOf(i, here) === i.cat);

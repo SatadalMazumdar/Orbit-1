@@ -32,10 +32,15 @@ var (
 	notifItem ID
 	powerItem ID // "Turn Orbit off" / "Turn Orbit on" (PROTOCOL 48.2)
 	offNow    bool
-	autoItem  ID
-	scenes    ID // the "Scenes" submenu
-	sendMenu  ID // the "Send Clipboard To" submenu (PROTOCOL 27.3)
-	target    ID // OrbitTrayTarget: menu actions and clicks
+
+	codingItem  ID // "Coding Mode" (checked while on) and "Coding Mode for 2 Hours" (PROTOCOL 53)
+	codingFor   ID
+	codingShown bool // last SetCoding
+	codingOn    bool
+	autoItem    ID
+	scenes      ID // the "Scenes" submenu
+	sendMenu    ID // the "Send Clipboard To" submenu (PROTOCOL 27.3)
+	target      ID // OrbitTrayTarget: menu actions and clicks
 
 	notifN     int
 	scenesWant []Scene
@@ -181,6 +186,13 @@ func build() {
 	st := add(menu, "Send Clipboard To", "", nil)
 	sendMenu = cocoa.Retain(newMenu())
 	cocoa.Send(st, "setSubmenu:", sendMenu)
+	if h.OnCoding != nil {
+		ci := add(menu, "Coding Mode", "", h.OnCoding)
+		cf := add(menu, "Coding Mode for 2 Hours", "", h.OnCodingFor)
+		mu.Lock()
+		codingItem, codingFor = ci, cf
+		mu.Unlock()
+	}
 	sep(menu)
 	if h.OnPower != nil {
 		mu.Lock()
@@ -220,6 +232,7 @@ func build() {
 	if powerItem != 0 {
 		cocoa.Send(powerItem, "setTitle:", cocoa.String(powerLabel(offNow)))
 	}
+	applyCoding(codingItem, codingFor, codingShown, codingOn)
 	cocoa.Send(btn, "setToolTip:", cocoa.String(orDefault(tip)))
 	q := quitting
 	mu.Unlock()
@@ -446,4 +459,26 @@ func SetOff(off bool) {
 	if r && it != 0 {
 		cocoa.Async(func() { cocoa.Send(it, "setTitle:", cocoa.String(powerLabel(off))) })
 	}
+}
+
+// SetCoding shows or hides the "Coding Mode" items and checks the first while the mode is on; may be called before
+// or after the items exist.
+func SetCoding(shown, on bool) {
+	mu.Lock()
+	codingShown, codingOn = shown, on
+	r, ci, cf := ready, codingItem, codingFor
+	mu.Unlock()
+	if r {
+		cocoa.Async(func() { applyCoding(ci, cf, shown, on) })
+	}
+}
+
+// applyCoding (main thread).
+func applyCoding(ci, cf ID, shown, on bool) {
+	if ci == 0 {
+		return
+	}
+	cocoa.Send(ci, "setHidden:", !shown)
+	cocoa.Send(cf, "setHidden:", !shown)
+	cocoa.Send(ci, "setState:", onOff(on))
 }

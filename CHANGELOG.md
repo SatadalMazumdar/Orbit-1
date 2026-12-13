@@ -5,13 +5,95 @@ What changed in each Orbit release. The same highlights show in the apps under *
 
 ## Unreleased
 
-### Added
+Home: smart lights and plugs, cameras that record when something moves, and routines for them. It is off until
+you turn it on in Settings → Features. Your PC talks to the devices; your phone gets everything through your PC.
 
+### What you will notice
+
+- **Smart devices (Tuya / Smart Life).** Link your Smart Life account through a free Tuya IoT cloud project once,
+  and Orbit lists your lights, plugs, switches and sensors. It switches them on your home network first (local
+  protocol 3.1 to 3.5) and through Tuya's cloud only when a device can't be reached. Lights get brightness,
+  colour temperature and colour. Scenes switch several devices at once.
+- **Cameras (ONVIF / RTSP).** Add a camera by its address, user name and password, or let Orbit find cameras on
+  your network. Watch it live on the PC and on your phone, from anywhere, and move it if it can pan and tilt.
+- **Record on motion.** Arm a camera and Orbit records a clip whenever the camera sees motion, with 10 seconds
+  from before the motion and 30 seconds after it. Clips are kept for 14 days or up to 20 GB, then the oldest go.
+  Play and delete them on the PC and the phone.
+- **Google Drive (optional).** Sign in with your own Google OAuth client and clips also go to an "Orbit Cameras"
+  folder on your Drive. Orbit can only see the files it made there.
+- **Routines for Home.** Smart triggers can start when a camera sees motion, a sensor opens or a device is
+  switched, check that nobody is home, that it's dark or that Coding mode is on, and then switch devices, run a
+  Home scene, arm or disarm cameras and sensors, wait, or tell your phones. For example: when you leave, arm the
+  cameras and turn a lamp on; when you come home, disarm them.
+- **Routines from your phone.** Make, change, turn on and off and delete routines on your phone, not only on the
+  PC. A phone can only add what it is allowed to do itself: a routine that shuts the PC down needs the phone to have
+  the power permission, one that runs a saved command the commands permission, and so on.
+- **Philips Hue.** Orbit finds your Hue bridge, you press its button, and your Hue lights, rooms and scenes show up
+  next to your other devices: on and off, brightness, white and colour, in scenes and routines.
+- **Home Assistant.** Give Orbit your Home Assistant's address and a long-lived token, and its lights, switches, fans,
+  air conditioners, blinds, locks and scenes work from Orbit and your phone; its motion and door sensors can start
+  routines. That's also the way to use Matter, Zigbee and Z-Wave devices with Orbit.
+- **Inverters.** An inverter or UPS on the Smart Life app (such as Microtek) shows whether it runs on mains or battery,
+  the battery level, the load and the voltages. Routines can react to a power cut, the power coming back or the
+  battery running low: turn off a lamp, or tell your phone.
+- **Coming up.** Your phone shows when a routine is about to run, such as "Sleep Desk PC in 4:12" under the PC,
+  counting down each second, and the routines page on the PC lists what's coming. A routine that waits for the PC to
+  be left alone moves its time when you use the PC.
+- **Screens off when you walk away.** While Coding mode is on, Orbit can turn your monitors off once the camera
+  at your desk has seen nobody for 5 minutes, and back on when you come back. Off until you turn it on.
 - **Find my devices** on Android. A device's page (or search) opens a list of where your PCs, other phones and
   accessories were last seen: how far away each is and which way, with an arrow that turns with your phone, how old and
   how accurate the position is, and **Navigate** to open directions in Google Maps or another maps app. Tap one for a
   big arrow that updates as you walk. With no PC in reach it shows the last positions it got. Positions come from your
   PCs, as before: only to phones a PC allows Location (the default for a paired phone).
+
+### Privacy
+
+- Camera passwords, device keys, the Tuya secret, Hue and Home Assistant sign-ins and the Google sign-in are kept in
+  your system's secret store, never in plain text and never in Orbit's log. Video stays on your PC unless you turn on Google Drive.
+- Orbit talks to cameras and devices only at the home-network addresses you added, and to Home Assistant only at the
+  address you typed. Finding a Hue bridge asks Signify's discovery service only when you tick that box.
+
+## 5.2.0
+
+Coding mode: a PC that mostly runs AI agents while nobody sits at it uses less power. It is off until you turn it
+on in Settings → Features (For developers). It is complete on Windows; a Mac only keeps itself awake and turns the
+screen off; phones turn it on and off and show it.
+
+### What you will notice
+
+- **Coding mode.** Power saver, the PC kept awake with the screen off after 2 minutes, CPU boost off, the CPU
+  capped at 70 %, and Windows' efficiency mode for browsers, chat and sync apps (never terminals, editors,
+  runtimes or agents). Orbit saves every value before it changes it and puts each one back when the mode ends,
+  also after a crash or a restart. Power saver or Keep awake that were already on stay on.
+- **It turns on by itself.** In auto mode (the default) it comes on outside your cheap power hours (09:00–17:00
+  to start with; set your own, across midnight too) once nobody has touched the PC for 10 minutes, and goes off
+  when you are back or the cheap hours start. You can always turn it on or off by hand: with no end, for 30
+  minutes, 1 or 2 hours, or until a time. Off by hand in auto mode lasts until the schedule's next turn.
+- **Turn it on from anywhere.** Home's status chip and shortcut, the island's shortcut, the tray, Quick search
+  ("coding 2h", "eco", "save power"), scene steps and Smart triggers, and `Orbit.exe coding on|off|status|dry-run`.
+  On Android: a chip on the PC's page, a Quick Settings tile, the PowerPad widget and the PC card. On the iPhone:
+  the PC's button.
+- **Try it first.** Settings → Coding mode → **Test for 5 minutes** turns it on and puts everything back by
+  itself; **Preview changes** lists what it would change and changes nothing. Recent activity shows every change,
+  restore and kill.
+- **Power hog watchdog.** A program over 25 % CPU or GPU for 10 minutes while you're away gets a card on the
+  island and a question on your phones: Throttle, Kill (it asks again), Ignore or Always ignore. Home lists this
+  PC's busiest programs with their estimated watts.
+- **Auto-kill, in auto mode only.** While Coding mode is on by its schedule and you are away, a hog is first
+  slowed down; if that doesn't help in 5 minutes, a 2-minute countdown shows on the island and your phones
+  (Kill now, Keep, Always keep); then Orbit asks it to close and ends it after 15 seconds. At most 3 an hour, then
+  it only asks. It never ends Windows' own processes, services, security software, the app in front or one you
+  typed into in the last 30 minutes, and ends terminals, editors and agents only when what started them is gone.
+  **Restart it** on the report starts the program again. Turn it off in Settings → Coding mode → Auto-kill.
+- **AI agents and Coding mode.** New MCP tools: `coding_mode` lets an agent pause it for up to an hour for a full
+  build (the island says who and why; you can forbid it), `power_hogs` lists the busiest processes, and
+  `kill_process` ends a process the agent started itself, checked through Windows; anything else asks you first.
+- **One admin prompt, only if needed.** Some PCs refuse the CPU settings without admin rights. Orbit then asks
+  once on the island; **Allow once** shows Windows' permission prompt, **No** skips those two settings from then on.
+- **Power meter (optional).** With a Tuya-type smart plug on your home network (read locally, no cloud) or a fixed
+  wattage, the status chip shows the watts and today's cost at your cheap and normal rates. Hidden until you set
+  it up. Settings shows a 30-day chart of the units used and what Coding mode saved, with this month's saving.
 
 ## 5.1.2
 

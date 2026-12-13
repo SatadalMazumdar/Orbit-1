@@ -492,6 +492,7 @@ func (s *Server) agentSetAnswer(id, answer, by string) (AgentMsg, error) {
 	s.agentStopRing(&out)
 	s.events.PublishPerm("agentmsg", auth.PermNotify, out)
 	s.hookAnswered(out)
+	s.codingAnswered(out) // the watchdog's questions (coding.go)
 	logf("agents: %s answered by %s", id, by)
 	return out, nil
 }
@@ -605,6 +606,10 @@ func (s *Server) agentAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	s.amsg.mu.Unlock()
 	if p := peerOf(r); tool != "" && !p.Local && !s.permit(w, r, auth.PermApprove, cleanText(title, agentTitleMax)) {
+		return
+	}
+	// the watchdog's questions throttle or kill programs: "commands", like its routes (coding.go)
+	if p := peerOf(r); !p.Local && s.codingQuestion(r.PathValue("id")) && !s.permit(w, r, auth.PermCommands, cleanText(title, agentTitleMax)) {
 		return
 	}
 	m, err := s.agentSetAnswer(r.PathValue("id"), in.Answer, peerName(r))

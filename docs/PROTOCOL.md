@@ -195,6 +195,7 @@ Unknown action `400`; action not supported here `501`; execution failed `500 {"e
 | `mute` `volume_down` `volume_up` `play_pause` `next` `previous` | media virtual keys via `SendInput` | no |
 | `custom:<id>` | user-defined command from config `commands` (never from the network) | no |
 | `wake` | **client-side**: Wake-on-LAN magic packet (see 4.2) | no |
+| `coding_on` `coding_off` | Coding mode on or off by hand (53.2); `value` minutes (1–1440) or `until` `"HH:MM"`; Windows and macOS, only while the feature `coding` is on | no |
 
 Clients MUST confirm destructive actions (dialog, "tap again", or hold) before sending.
 
@@ -2085,9 +2086,19 @@ the rest, this PC's own power actions last (like scenes):
 | `left_behind_alerts` | `on` (required), `deviceId` (a phone; "" = every paired phone) | `left_behind_alerts` message (26.3) |
 
 - `GET /api/rules` (local session, or a paired device with **scenes**) → `{"rules":[…]}`.
-- `PUT /api/rules` (local only) `{"rules":[…]}` replaces the list: validated as above (400 with the reason), new ids
-  `r:<8 hex>`, fields a type doesn't use dropped, defaults filled in. Answers the saved list. A config edited by hand
-  is checked again when it runs: invalid or disabled rules are skipped.
+- `PUT /api/rules` (local session, or a paired device with **scenes**, after v5.2) `{"rules":[…]}` replaces the list:
+  validated as above (400 with the reason), new ids `r:<8 hex>`, fields a type doesn't use dropped, defaults filled
+  in. Answers the saved list. A config edited by hand is checked again when it runs: invalid or disabled rules are
+  skipped. A paired device may only save a rule it could run itself, because rules run later with nobody asked:
+  every new or changed rule (also one turned back on) needs each of these set to **allow** on this PC ("ask" isn't
+  enough; 403 `"<rule>: <device> isn't allowed <permission> on this PC"`): `scenes`; `home` for the Home triggers
+  and actions (54.7); for a `device` action the action's own permission (power for shut down, restart, sleep, lock…,
+  commands for `custom:` saved commands, media, ring, wake) and, when another device runs it, what routing needs
+  (relay for another PC; `*pc` needs both); a `scene` action every step of that scene the same way; `pause_media`
+  media (+ relay for `all`); `island_alert`, `notifications_here`, `left_behind_alerts`, `notify_phone` notify.
+  Rules left as they were, renamed, turned off or removed are not checked. The check runs against the list as it was
+  read; when the PC's rules or scenes changed before the save, 409 (load and retry). Older PCs answer 403 "only
+  available on this PC".
 - `GET /api/rules/log` (same as GET) → `{"runs":[{"time","ruleId","name","trigger":"Pixel 8 left home","ok","message":"done" | "1 of 3 done · <first error>"}]}`,
   newest first, the last 20, in memory only.
 
@@ -2151,6 +2162,30 @@ each PC shows a notification "<phone>: Left the home network" when a paired phon
 
 Whether the phone was unlocked or locked does not matter: away is decided from its Wi-Fi only. Dashboard: Settings →
 Connections → "Tell me when a device leaves home".
+
+### 26.6 Coming up (`Status.upcoming`, after v5.2)
+
+Each PC's `Status` (and its entry in the device list) carries `upcoming`: the routines about to run on that PC,
+soonest first, at most 8, absent when none (or Smart triggers are off there):
+
+```jsonc
+"upcoming": [ { "rule": "r:1a2b3c4d", "name": "Bedtime", "what": "Sleep Desk PC", "at": "<RFC 3339>", "idle": true },
+              { "rule": "r:5e6f7a8b", "name": "Goodnight", "what": "Shut down Laptop", "at": "<RFC 3339>", "pending": "<device id>" } ]
+```
+
+- A `time` rule whose window opens within the hour (or is open and hasn't run), when its other conditions hold
+  (`between` / `after_dark` checked at `at`, the home and Coding conditions now). With `pc_idle` conditions `at` is
+  the later of the window start and last input + the longest `min`, and `idle` is true: any input moves it. A time
+  the window ends before is not listed.
+- `pending`: a `device` action of a run that is waiting on its `delaySec`. That device's own `Status.pending` is the
+  timer (16); the entry names the routine and stays only while the device still shows the same action at about the
+  same time, so a cancelled timer drops it. Clients show it on that device once, not twice.
+- `what`: "<Shut down | Restart | Sleep | Hibernate | Lock | Sign out of> <device>" for a rule with a single such
+  action, the routine's name otherwise.
+- `active_on` and the event triggers are not listed: they run when something happens, not at a time.
+
+The list is worked out every 5 s; a status update (`devices` event) goes out only when it names other routines or a
+time moved by more than 20 s, so phones count down locally between updates.
 
 ## 27. Clipboard history, codes on the island, send to a device (v3.10)
 
@@ -2821,6 +2856,8 @@ an event with a link, marked busy, or a work meeting; never all-day events. `age
   6); `GET /presence` (12 a minute) and `POST /presence/calibrate` (3 a minute) (docs/PRESENCE.md); `/vault/…`
   (docs/NOTES.md 3), among them `POST /vault/checklist` (counted with `/notify`, below); `GET /usage` (49.21); `GET
   /notifications` (20 a minute, below). Over a limit → 429 with `Retry-After`.
+- **Coding mode** (5.2, 53.6–53.7): the tools `coding_mode` (status, pause for 1–60 min, resume), `power_hogs`
+  and `kill_process` on `/api/x/v1/coding/*`, gated by the feature `coding` (`403 module off`).
 - **Reading phone notifications** (5.1): `GET /api/x/v1/notifications?limit=20&since=<RFC 3339>&app=<text>` →
   `{notifications: [{app, title, text, time, device}], private: false}`, newest first, from the feed of mirrored phone
   notifications (in memory, at most 100, lost when Orbit restarts); the agents' own (`from: "x:…"`) are left out.
@@ -3993,7 +4030,9 @@ API (local dashboard only):
 - `GET /api/features` → `{"features":[{"id","on"}]}`, every feature in the list's order.
 - `PUT /api/features {"id","on"}` → the same list. A feature with its own switch changes that setting, with what
   changing it there does (turning `clip-history` off forgets the clips). `400` for an unknown id or no `on`.
-- The `config` event (V3-API 5) carries `"offFeatures":[ids]`, the features off now, so every dashboard follows.
+- The `config` event (V3-API 5) carries `"offFeatures":[ids]`, the features off now, so every dashboard follows. After v5.2 it also
+  carries `"onFeatures":[ids]`, the features on now; with both a client knows which features the PC has at all (a PC
+  without `onFeatures` is older than Home, so the phone shows no Home row for it).
 
 The dashboard hides what an off feature has: its Settings rows (the settings index names each row's feature,
 `SettingsItem.feat`), a Settings section with nothing else, its Home cards, Quick search commands and Home
@@ -6498,3 +6537,600 @@ refused for a minute). The phone acts only on lines from a stream it opened itse
 the pinned link. The service reads nothing from the screen except, when asked to type, paste or copy, the focused
 editable field and its selection; it logs no key, text or clipboard. While Orbit is turned off on the phone it does
 nothing and answers `busy`. Neither side logs or stores lines, keys, text, clipboards or frames.
+
+## 53. Coding mode (v5.2)
+
+A low-power profile for a PC that mostly runs AI agents while nobody sits at it: power saver, the system kept awake
+with the screen off, CPU boost off and the CPU capped, Windows' efficiency mode for busy apps. A schedule turns it on
+and off by itself; a watchdog finds processes burning power and, in auto mode only, throttles, warns and then closes
+them. Feature `coding` (Settings → Features, group "For developers"), **off by default**; Windows and macOS (the Mac
+only keeps the system awake and turns the screen off). Linux has none: no actions, routes answer `403 module off`.
+Turning the feature off ends the mode (everything restored) and takes its cards and questions away. Agent:
+`internal/codingmode` (the logic, the power plan and process calls), `internal/server/coding.go` (loop, watchdog
+cards, routes, log, Status), `coding_agents.go` (agents' pids, MCP routes, admin helper, tray, CLI). No Home Assistant
+entity: the MQTT bridge was removed in 5.1 (30).
+
+### 53.1 Config: `codingMode` in `config.json`
+
+Every field has a default; `PUT /api/coding` runs `codingmode.Validate`, which sets each bad value back to its
+default and reports one line per field ("schedule.idleMinutes: 0 isn't between 1 and 240; using 10"). Lists are
+trimmed, deduplicated case-insensitively and capped at 100 names; a name with `/` or `\` or over 260 characters is
+dropped.
+
+| field | default | allowed |
+|---|---|---|
+| `schedule.mode` | `auto` | `auto` · `manual` · `off` |
+| `schedule.cheapWindows` | `[{name: "MSEDCL daytime discount", start: "09:00", end: "17:00", days: every day}]` | ≤ 12 windows; `start`/`end` `HH:MM`, not equal (end before start crosses midnight); `days` `mon`…`sun` (none or all bad = every day); `name` ≤ 60 characters. A window with a bad time is dropped |
+| `schedule.autoOnWhen` | `outsideCheapWindowsAndIdle` | also `outsideCheapWindows`, `idleOnly` |
+| `schedule.idleMinutes` | 10 | 1–240 |
+| `schedule.exitWhenUserActive` | true | auto mode only |
+| `profile.powerSaver` | true | power saver (18) while on |
+| `profile.keepAwake` | true | the system only; the display may sleep |
+| `profile.screenOffAfterMinutes` | 2 | 0–240; 0 = the screen timeout is left alone |
+| `profile.cpuBoost` | `off` | `off` (PERFBOOSTMODE 0, Disabled) · `efficient` (3, Efficient Enabled) · `on` (2, Aggressive) |
+| `profile.cpuMaxPercent` | 70 | 30–100 (PROCTHROTTLEMAX) |
+| `profile.elevate` | `ask` | `ask` · `never`: admin rights for a CPU setting Windows refused (53.4) |
+| `profile.efficiencyMode.enabled` | true | |
+| `profile.efficiencyMode.apps` | `chrome.exe msedge.exe firefox.exe Teams.exe ms-teams.exe Discord.exe Spotify.exe Slack.exe steam.exe EpicGamesLauncher.exe OneDrive.exe Dropbox.exe` | patterns |
+| `profile.efficiencyMode.protect` | `Orbit.exe WindowsTerminal.exe pwsh.exe powershell.exe cmd.exe node.exe bun.exe deno.exe python*.exe git.exe claude* codex* Code.exe Cursor.exe docker* com.docker* wsl* vmmem* tailscale*` | patterns: never throttled by the profile, killed by the watchdog only as orphans (53.5) |
+| `agents.processNames` | `claude* codex*` | patterns: "an agent is running" (night sleep) |
+| `agents.heavyRunPrompt` | true | agents may pause Coding mode (53.7) |
+| `watchdog.enabled` | true | |
+| `watchdog.cpuPercent` / `gpuPercent` | 25 / 25 | 1–100 |
+| `watchdog.sustainedMinutes` | 10 | 1–240 |
+| `watchdog.onlyWhenAway` | true | |
+| `watchdog.notify` | `["island","phones"]` | each `island` or `phones` |
+| `watchdog.ignoreList` | `[]` | patterns |
+| `watchdog.cpuFullLoadWatts` | 65 | 1–2000; a process's watts ≈ its CPU % × this |
+| `watchdog.autoKill.enabled` | true | |
+| `watchdog.autoKill.onlyInAutoMode` | true | |
+| `watchdog.autoKill.onlyWhenAway` | true | |
+| `watchdog.autoKill.throttleFirstMinutes` | 5 | 1–60 |
+| `watchdog.autoKill.warningSeconds` | 120 | 10–600 |
+| `watchdog.autoKill.graceSeconds` | 15 | 1–120 |
+| `watchdog.autoKill.maxKillsPerHour` | 3 | 0–20 (0 = never by itself) |
+| `watchdog.autoKill.killOrphansOfProtected` | true | |
+| `watchdog.autoKill.neverKill` | `[]` | patterns |
+| `nightSleep` | `{enabled: false, afterIdleMinutes: 30, onlyWhenNoAgentRunning: true}` | `afterIdleMinutes` 1–720 |
+| `meter.enabled` / `meter.source` | false / `none` | `none` · `tuya-local` · `manual-watts` (53.9) |
+| `meter.tuya` | `{deviceId: "", localKey: "", ip: "", version: "3.3"}` | each ≤ 64 characters |
+| `meter.manualWatts` | 0 | 0–5000 |
+| `meter.ratePerUnit` / `cheapRatePerUnit` | 15.0 / 14.15 | 0–1000 per kWh |
+| `meter.currency` | `INR` | three letters |
+
+Patterns (`codingmode.Match`): case ignored, `*` any run of characters, `?` one; a pattern without `.exe` also
+matches `<name>.exe` (`claude*` matches `claude.exe`, `Code` matches `Code.exe`).
+
+### 53.2 Actions and Status
+
+Actions `coding_on` / `coding_off` (`POST /api/action`, `POST /api/devices/{id}/action`; permission `power`, like
+power saver and keep awake). Listed in `actions` only while the feature is on, on Windows and macOS; a request while
+it is off → `403 module off`. `value` minutes (1–1440) or `until` `"HH:MM"` (local time, the next one: today if still
+ahead, else tomorrow); both, or a bad value → `400 give minutes (1–1440) or until "HH:MM"`.
+- `coding_on` with neither: on with no end. With a time: on until then.
+- `coding_off` with a time: off until then, whatever the schedule says.
+- `coding_off` with neither: in auto mode, off until the schedule's next turn: inside a cheap window, that window's
+  end (auto may turn it on again after it); outside, the next window's start; no window at all, or `idleOnly` with
+  the next turn more than 8 hours away, 8 hours. In the manual and off schedules the hand choice simply ends.
+- Either id with `until` `"auto"` (no `value`): the hand choice ends now and the schedule decides again ("Back to
+  auto"); the same as POST `/api/coding/mode` `{"auto":true}`. Nothing happens without a hand choice or during a test.
+- Scene steps and Smart trigger actions (rule action type `device`) keep `value` (1–1440, none = no end) for the two
+  ids; another value → 400 "Coding mode minutes must be between 1 and 1440".
+
+`Status.codingMode` → Device `codingMode` (absent while the feature is off there):
+`{on, source?, until?, schedule, pausedUntil?, pausedBy?, watts?, costToday?, currency?, needsAdmin?, hand?, handUntil?,
+autoAt?, idleSince?, awaySince?}`. `hand` `on` · `off` while a hand choice holds (not a test), `handUntil` its end (RFC 3339; absent = until
+changed): auto waits for it. `autoAt` (RFC 3339) while the schedule is auto and only the time away is missing: auto
+turns it on then if nobody touches the PC (input moves it; a status push follows when it moves by more than 20 s), so
+phones count down without polling. `idleSince` (RFC 3339): no input on the PC since then, absent under a minute;
+`awaySince`: Orbit takes the user as away since then (no input and the phone not at the desk; the start of the input
+gap). The dashboard's Now row and Android's PC page show "No input for 12 min · away for 9 min". `source`
+`auto` · `manual` · `test` · `pause` (off because an agent paused it) · absent (off by the schedule); `until`,
+`pausedUntil` RFC 3339 UTC; `schedule` the schedule mode; `watts`, `costToday`, `currency` only with the meter (53.9);
+`needsAdmin` true while Windows refused a CPU setting (53.4). Clients show `on` with the source and until when;
+Android's chip says "On in 4:59" from `autoAt`, "Off until 09:00" from `hand`, and its sheet offers Back to auto.
+
+### 53.3 The schedule
+
+`codingmode.Decide`, a pure function of the time, the settings, the time since the last input, the hand choice, an
+agent's pause and what auto mode did last, runs every 5 s (and at once on a settings change or a route). In order:
+1. An agent's pause (53.7) forces off until it ends.
+2. A hand choice (53.2, the tray, CLI, Test for 5 minutes) wins until its time ends; with no end it holds until the
+   next hand choice.
+3. Schedule `off` and `manual` never turn it on by themselves.
+4. `auto`: turns on when `autoOnWhen` is met: `outsideCheapWindowsAndIdle` = outside every cheap window and no input
+   for `idleMinutes`; `outsideCheapWindows` = outside every cheap window; `idleOnly` = no input for `idleMinutes`.
+   Once on it stays on until a cheap window starts (not for `idleOnly`) or, with `exitWhenUserActive` (always for
+   `idleOnly`), the user is back (input in the last minute). After "you're back" it comes on again only after
+   `idleMinutes` without input, whatever `autoOnWhen` says.
+
+Windows are local wall-clock time, recomputed every call, so DST and time-zone changes need nothing more. A window
+that crosses midnight belongs to the day it starts on: `fri 22:00–06:00` covers Saturday 03:00, and a Saturday
+listed alone doesn't start one at Friday 22:00. Several windows may overlap; inside, the latest end counts. The hand
+choice and the pause live in `coding-state.json` (53.4), so "until 09:00" survives a restart; the auto state does not.
+
+### 53.4 Turning on and off: `coding-state.json`
+
+`coding-state.json` in the config folder (`%APPDATA%\Orbit`, `~/Library/Application Support/Orbit`; 0600, written
+through a temp file and a rename) holds what to restore, written **before** each change is made: `{on, source, until,
+startedAt, powerSaverWasOn, powerSaverSet, keepAwakeWasOn, keepAwakeSet, scheme, settings: [{step, sub, setting, ac,
+dc, admin}], procs: [{pid, createTime, name, oldPriorityClass, oldThrottle, byWatchdog}], manual, pause}`. Deleted when
+the mode is off with no hand choice, pause or throttled process left. A file that can't be read counts as on with
+nothing saved, so the mode ends and the file goes.
+
+**Entering** (each a step `{id, name, detail, status: ok|failed|skipped|planned, code?: needs-admin|unsupported,
+message?}`; a failed step doesn't stop the others):
+1. `save`: the state above with `on: true`. If it can't be written nothing changes and the mode doesn't start.
+2. `power-saver` (18): skipped when not in the profile or **already on** ("Already on: left on"); else
+   `powerSaverSet` is saved, then power saver turns on.
+3. `keep-awake`: the system only (`SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`; Mac
+   `caffeinate -s -w <Orbit's pid>`), independent of the Keep awake button. Skipped when the user's Keep awake is
+   already on.
+4. `screen-timeout`, `cpu-boost`, `cpu-max` on the **active** power plan (no plan is copied or switched): each
+   setting's AC and DC values are read, saved, then written, and the plan is applied again
+   (`PowerSetActiveScheme`). Settings (per-user powrprof, `PowerWriteACValueIndex` / `DCValueIndex`):
+   - VIDEOIDLE: subgroup `7516b95f-f776-4464-8c53-06167f40cc99`, setting `3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e`,
+     `screenOffAfterMinutes` × 60 s (left alone at 0).
+   - PERFBOOSTMODE: subgroup `54533251-82be-4824-96c1-47b60b740d00`, setting
+     `be337238-0d82-4146-a960-4f3749d470c7`, 0 / 3 / 2 (53.1).
+   - PROCTHROTTLEMAX: same subgroup, setting `bc5038f7-23e0-4960-96da-33abaf5935ec`, `cpuMaxPercent`.
+5. `efficiency`: every running process of this user named in `apps` and not in `protect` (never Orbit): its
+   priority class and power throttling state are saved, then `PROCESS_POWER_THROTTLING_EXECUTION_SPEED` (EcoQoS) and
+   `IDLE_PRIORITY_CLASS`, Task Manager's "Efficiency mode". Every 30 s while on, newly started listed apps get the
+   same.
+
+**Admin rights.** Some OEM or policy-locked plans refuse PERFBOOSTMODE and PROCTHROTTLEMAX without admin rights
+(`ERROR_ACCESS_DENIED`): the step fails with `code: needs-admin` and `Status.codingMode.needsAdmin` is true. Once
+while the mode is on, with `profile.elevate` `ask`, a sticky island card (`coding:admin`) asks "Windows needs admin
+rights to cap the CPU on this PC. Allow once?" **Allow once** marks those settings `admin: true` in the state file,
+then starts `Orbit.exe coding-admin <plan GUID> <setting GUID> <ac> <dc> [<setting GUID> <ac> <dc>]` through UAC
+(`ShellExecuteEx` `runas`, hidden window, waits up to 2 min). The arguments are checked before the start (hex digits
+and `-` only) and again in the elevated process (`codingmode.ParseAdminArgs`): a plan GUID, then one or two triples
+whose setting is PERFBOOSTMODE (value 0–6) or PROCTHROTTLEMAX (0–100), each value a number or `-` (left alone).
+Nothing else can be passed. It writes the values and applies the plan if it is the active one. **No** sets
+`profile.elevate` to `never` (those two are skipped; Reset to defaults asks again). A declined UAC prompt leaves them
+as they were and is logged. No service, task or helper stays behind.
+
+**Leaving** restores in reverse order and confirms each: efficiency mode (each process's saved priority class and
+throttling state, or "the system decides" when it wasn't readable; a process that ended or whose pid now belongs to
+another one is skipped), the power settings (the saved AC and DC values on the saved plan; a refused write of a
+setting written with admin rights goes through `coding-admin` again, one prompt; then the plan in use is applied
+again), keep awake off (only if Coding mode turned it on), power saver off (only if Coding mode turned it on).
+**Power saver or Keep awake that were on before stay on.** Failures are logged; the hand choice and the pause stay.
+
+**Restart and crash.** Quitting Orbit ends the mode (restored). At the next start, a state file that says `on`
+(Orbit crashed, was killed, or the PC restarted) is checked against the schedule: should it still be on, what a
+restart loses is applied again (keep awake, efficiency mode for the listed apps running now; saved processes that are
+gone are forgotten); else everything is restored as above. Each run is logged with its steps.
+
+**Dry run** (`codingmode.Plan`): the same list of steps with `status: planned` or `skipped`, changing nothing.
+
+**macOS**: keep awake (`caffeinate -s`) and the screen off after `screenOffAfterMinutes` without input
+(`pmset displaysleepnow`, once per idle stretch); every other step is `skipped` with `code: unsupported` ("Windows
+only").
+
+### 53.5 The watchdog
+
+Runs while the feature is on and `watchdog.enabled`, whether Coding mode is on or not (Windows; the Mac has no
+process sampling). Every 60 s: this session's processes (Toolhelp; `GetProcessTimes` for CPU and creation time; the
+token's user for the owner) and GPU per pid (PDH `\GPU Engine(*)\Utilization Percentage`, summed over engines). CPU %
+= processor time since the last sample ÷ wall time ÷ logical processors. A process is over a limit while a sample is
+at or above `cpuPercent` or `gpuPercent`; it is a **hog** after `sustainedMinutes` over without a break. A process
+is known by pid **and** creation time: a reused pid is another process, and every call on one checks it.
+
+"Away" = no input for 2 minutes and Presence doesn't say at the PC. Every 15 s the foreground window's process is
+noted when there was input in those 15 s ("typed into"), kept 30 min, memory only.
+
+**Never killed by anyone** (`codingmode.NeverKill`, built in, not editable): Orbit itself; processes of SYSTEM,
+LOCAL SERVICE, NETWORK SERVICE or another user, and any whose owner can't be read; Windows' own (`System Registry
+Idle "Memory Compression" smss csrss wininit winlogon lsass lsaiso services svchost dwm explorer fontdrvhost audiodg
+sihost ctfmon conhost LogonUI userinit StartMenuExperienceHost ShellExperienceHost SearchHost TextInputHost
+WUDFHost`); security software (`MsMpEng NisSrv SecurityHealthService SecurityHealthSystray MpDefenderCoreService
+MpCmdRun MsSense SenseIR SenseCncProxy smartscreen avp avpui ekrn egui bdagent bdservicehost vsserv mcshield mfemms
+ccSvcHst NortonSecurity AvastSvc AvastUI AVGSvc MBAMService mbam CSFalconService SentinelAgent SentinelServiceHost
+SophosHealth savservice WRSA`). **Never killed by the watchdog**, but by your confirmed tap: the app in the
+foreground window, anything typed into in the last 30 min, `ignoreList`, `neverKill`. `protect` processes are
+throttled or killed by the watchdog only as orphans.
+
+**Orphan rule** (`codingmode.Orphaned`): `yes` when the parent is gone (not running, or its pid now belongs to a
+process created after the child) and neither the process nor any ancestor is a live agent session's process (42.4:
+hooks and `Orbit mcp` report the agent's pid, verified through the loopback connection on Windows); `no` when its
+parent runs or it is (under) a live agent session; `unknown` when it can't be told (no parent id or times, or the
+parent runs outside this session). Unknown is never treated as orphaned.
+
+**Without auto-kill** (the user decides): a new hog, while away when `onlyWhenAway`, not ignored and not hard
+never-kill, gets one card (`coding:hog:<pid>`, island: **Throttle · Kill · Ignore**) and a question on the phones from
+the agent "Orbit watchdog" (**Throttle · Kill · Ignore · Always ignore**), e.g. "node.exe is using a lot of power —
+45% CPU for 20 min, about 29 W". Kill asks again ("Kill node.exe? **Confirm kill · Cancel**"); only the second tap
+closes it. Always ignore adds the name to `ignoreList`. Throttle puts it in efficiency mode (also a protected one;
+restored when Coding mode ends).
+
+**Auto-kill ladder**, only when all hold: `autoKill.enabled`; Coding mode on **by the auto schedule**
+(`onlyInAutoMode`); away (`onlyWhenAway`); no never-kill reason; not protected, or protected and orphaned `yes` with
+`killOrphansOfProtected`. Else the card above.
+1. **Throttle**: efficiency mode. Back under the limits within `throttleFirstMinutes`: stops there, logged.
+2. **Warn**: a countdown card and phone question for `warningSeconds`: "Killing node.exe — 52% CPU for 25 min, about
+   34 W · **Kill now · Keep · Always keep**". Keep cancels; Always keep adds the name to `neverKill`. The user coming
+   back (input), the process coming to the front, the mode changing or the load dropping cancels the countdown (the
+   normal card instead, or nothing when it dropped).
+3. **Close**: its main windows get `WM_CLOSE`; a process without one gets `taskkill.exe /PID <n>` (no `/F`). After
+   `graceSeconds` still running: `TerminateProcess`. Only that process, never its tree. (**Kill tree**,
+   `killtree` on the route below, is `taskkill.exe /T /F /PID <n>` at once, only by a confirmed tap.)
+4. **Report**: card "Killed node.exe — 52% CPU for 25 min. Saved about 34 W." with **Restart it** (when its command
+   line and folder were read before the kill), an alert to the phones, a log line, and a note in `Agents/Reports/`.
+   Restart it runs that command line in that folder, visibly (a console program gets its own console).
+
+**Limits**: at most `maxKillsPerHour` automatic kills in a rolling hour and never two within a minute; past either,
+the ladder stops and asks ("Not killed by itself: 3 kills in the last hour already"). Taps and agents' kills don't
+count. Cards of a process that ended by itself go; a report (and Restart it) stays an hour.
+
+**Night sleep** (`nightSleep.enabled`): after `afterIdleMinutes` without input and, with `onlyWhenNoAgentRunning`,
+no agent working or waiting (live sessions) and no process named in `agents.processNames`, the PC sleeps (action
+`sleep`), once per idle stretch.
+
+### 53.6 HTTP
+
+Dashboard routes, this PC's own dashboard only (`localOnly`) unless a permission is named; every `/api/coding*` path
+belongs to the feature (`403 module off` while it is off):
+
+| route | answer |
+|---|---|
+| `GET /api/coding` | `{config, status, reason, steps, hogs, meter, os}` (`config.meter.tuya.localKey` always empty, `meter.hasKey` says one is saved): `reason` why it is on or off now in words, `steps` of the last enter or exit, `hogs` the watchdog's list (≤ 15), `os` `windows` · `darwin` |
+| `PUT /api/coding` | a partial `codingMode` (only the fields given change), or `{"reset": true}` for the defaults → the same view + `problems` (the values set back to their defaults); an empty `localKey` keeps the saved one. 400 bad JSON |
+| `POST /api/coding/meter/test` | reads the plug once with the settings given (53.9) |
+| `GET /api/coding/meter/history` | the last 30 days and 24 hours of energy, with Coding mode's estimated saving (53.9) |
+| `POST /api/coding/mode` (`power`) | `{on, minutes?, until?}` as 53.2 → `{status, steps}`; 400 `on is required` or a bad time |
+| `POST /api/coding/test` | on for 5 minutes (`source: test`), then the schedule takes over again and restores → `{steps, until, on}` |
+| `GET /api/coding/dryrun` | `{steps}`, all `planned` or `skipped` |
+| `GET /api/coding/hogs` (`commands`) | `{hogs}` |
+| `POST /api/coding/hogs/{pid}/{action}` (`commands`) | `throttle` `kill` `killtree` `killnow` `keep` `alwayskeep` `ignore` `alwaysignore` `cancel` `restart`; `kill`, `killtree` and `killnow` need `{"confirm": true}` (else 400). → `{ok, hog}`; 404 a pid the watchdog doesn't know; 409 refused (hard never-kill, gone, nothing to restart) |
+| `GET /api/coding/log?n=` | `{entries: [{time, kind, text, steps?, hog?}]}` newest first, `n` 1–500 (100) |
+
+A hog: `{pid, createTime, name, cpu, gpu, minutesOver, watts, parentPid, parentName?, orphaned: yes|no|unknown,
+protected, neverKill?, hard?, hog, stage?, auto?, ends?, throttled?, result?, canRestart?}`; `neverKill` the reason in
+words, `hard` also for taps; `stage` `asked` · `confirm` · `throttled` · `warning` · `closing` · `killed` · `failed` ·
+`resolved` · `kept` · `ignored`; `ends` the countdown's end. The log is `coding-log.jsonl` in the data folder (the
+last 500 entries; `kind` `enter` `exit` `recover` `manual` `test` `pause` `efficiency` `throttle` `warn` `resolved`
+`kill` `restart` `sleep` `settings` `admin`).
+
+Agent routes (`/api/x/v1`, token and guard of 40; `403 module off` on Linux or while the feature is off):
+
+| route | answer |
+|---|---|
+| `GET /coding` | `{status, reason, pauses}`; `pauses` = `agents.heavyRunPrompt` |
+| `POST /coding/pause` | `{minutes 1–60, reason?, agent?}` → the same; `403 pauses off` when agents may not pause it; 400 out of range |
+| `POST /coding/resume` | ends a pause → the same |
+| `GET /coding/hogs` | `{hogs, watchdog}` (`watchdog` false: no readings) |
+| `POST /coding/kill` | `{pid, reason, agent?, agentPid?}` → `{id, state, result?, asked, name, pid}`; 400 no pid or reason; 404 not in this user's session; 409 not Windows |
+| `GET /coding/kill/{id}?wait=<s>` | the same, waiting ≤ 25 s while `asked` or `killing`; only the caller that made it (else 404) |
+
+Pause and kill share one limit of 20 a minute (429). `state`: `refused` (hard never-kill), `killing`, `asked`,
+`killed`, `failed`, `declined` (Don't kill, or the question dismissed), `expired` (no answer in 10 minutes).
+
+### 53.7 MCP tools
+
+`Orbit mcp` adds three tools (40):
+- `coding_mode` `{action: status|pause|resume, minutes?: 1–60, reason?}`: status in one line; `pause` needs
+  `minutes`, turns Coding mode off for that long and shows "Claude Code paused Coding mode for 20 min: full build"
+  on the island (`coding:pause`) until it ends; `resume` ends the pause. A later pause replaces the earlier one.
+- `power_hogs` `{}` (read-only): the watchdog's list as lines (CPU %, GPU %, minutes over, about W, parent, orphaned,
+  protected, never ended or asked first).
+- `kill_process` `{pid, reason}` (destructive): hard never-kill → refused. **Own tree**: a process the calling agent
+  started, directly or further down (`codingmode.Descendant`: each step up older than the one below), ends at once,
+  but only when Windows vouches for the caller: the server finds the process at the other end of the loopback
+  connection (`GetExtendedTcpTable`), and that process's parent is the agent. `agentPid` in the body is a hint, never
+  enough; an agent machine (46) is never own tree. **Anything else**, and own-tree processes with a soft never-kill
+  reason, becomes a question from that agent: "Claude Code wants to end node.exe (pid 4242)" with the reason,
+  **Kill · Don't kill**, expiring after 10 minutes; quiet hours and muting apply like any agent question. The tool
+  waits for the answer (as `ask`). Ending is polite, then forced after `graceSeconds`, only that process; each kill is
+  logged and written to `Agents/Reports/`.
+
+The feature off, Linux, or pauses off answer in one plain sentence, not a tool error.
+
+### 53.8 CLI
+
+`Orbit.exe coding on [--for 2h|--until 09:00] | off | status | dry-run` asks the running Orbit over the named pipe
+(`coding on [<minutes>|until HH:MM]`, `coding off|status|dry-run`); the text to print comes back through a file in
+`<data>\coding-cli\` (16 hex digits, read once and deleted). `--for`: a Go duration or plain minutes, whole minutes,
+1 min to 24 h; `--until` `HH:MM`; `off` takes neither (in auto mode: until the schedule's next turn, 53.2). `status`
+prints on or off, the source and end, why, the schedule, a pause, whether admin rights are needed and the last
+steps; `dry-run` prints every planned step and changes nothing. Exit codes: 0 done, 1 Orbit isn't running or
+refused, 2 a bad command line. `Orbit.exe coding-admin …` is the elevated helper (53.4); started by hand it only
+accepts the same fixed arguments.
+
+### 53.9 Power meter
+
+Hidden until set up (`meter.enabled` and a `source`). `tuya-local`: a Tuya-type smart plug read over the home network
+with its local protocol (TCP 6668, versions 3.3 and 3.4), no cloud, every 30 s; `deviceId`, `localKey` and `ip`
+come from the user. `manual-watts`: a fixed `manualWatts`. The day's kWh is split between the cheap windows (`cheapRatePerUnit`)
+and the rest (`ratePerUnit`), kept in `coding-meter.json` (data folder) so a restart doesn't lose it, and shows as
+`Status.codingMode.watts`, `costToday` and `currency` ("Coding mode · auto · 96 W · ₹11 today"). The local key is
+stored in `config.json` only and never sent back: not in `GET /api/coding`, the log, errors or other devices.
+
+`coding-meter.json` also keeps an hourly history for 31 days: per local hour `kwh`, `cheap` (the hour started in a cheap
+window), `onH`/`onKWh` (Coding mode on, a 5-minute test not counted) and `idleH`/`idleKWh` (Coding mode off and nobody
+at the PC). `GET /api/coding/meter/history` (this PC's dashboard only) returns `days` (30, oldest first: `day`, `kwh`,
+`cost`, `onH`, `onKWh`, `savedKWh`, `savedCost`), `hours` (24: `at` = `2006-01-02T15`, `kwh`, `onH`, `savedKWh`),
+`month` (this calendar month: `kwh`, `cost`, `savedKWh`, `savedCost`), `projectedSavedCost` (the month at the last 7
+days' pace), `onWatts` (average in Coding mode over the 30 days), `currency`, and the baseline: `baselineWatts`,
+`baselineSource` (`set` = `meter.baselineWatts`, `measured` = the average of the idle hours over 14 days, needing 30
+minutes of them, or `""` = not enough yet, savings 0) and `idleHours`. The saving is an estimate: per hour,
+`onH × baselineWatts − onKWh`, never below 0, priced at the hour's rate.
+
+### 53.10 Clients
+
+- **Dashboard**: Settings → Coding mode (the feature's page): every value above, Reset to defaults, **Test for 5
+  minutes**, **Preview changes** (dry run), the last steps (a `needs-admin` one says Orbit asks once) and Recent
+  activity (the log). Home: a status chip ("Coding mode · auto", "· until 09:00", "· paused by Claude Code") whose
+  click turns it on or off for 30 min, 1 hour, 2 hours, until 09:00 or until turned off; the built-in shortcut
+  `coding` (Home's shortcuts and the island's row run it by that id: off when on, else on with no end); this PC's
+  power hogs with Throttle, Kill (hold), Ignore and Always ignore, and Keep · Always keep · Kill now during a
+  countdown, Restart it after a kill. Quick search: Turn on / Turn off Coding mode, Coding mode for 2 hours, "coding
+  3h" for any time, Coding mode settings. Plain sentences typed in Quick search or spoken (49.11): "coding mode on", "eco", "save power",
+  "coding 2h", "coding until 9", "coding off". Scene steps and Smart trigger actions with a duration.
+- **Tray** (Windows, macOS): "Coding mode" (checked while on; on with no end or off) and "Coding mode for 2 hours",
+  shown only while the feature is on.
+- **Android**: a Coding mode chip on the PC's page with the same durations and its state under it ("On · auto", "On · until 09:00", "Off · auto" while the schedule may turn it on, "Paused", "Off"), a Quick Settings tile (the main PC, or
+  the first that offers it; on with no end or off), the PowerPad widget's fourth button while the PC offers it, and
+  "Coding" in the PC card's status line.
+- **iPhone**: the device's on/off button and the status line.
+- Older clients ignore `codingMode` and show the two action ids as plain buttons or not at all.
+
+## 54. Home: smart devices, cameras and their routines (after v5.2)
+
+Smart lights, plugs, switches and sensors (Tuya / Smart Life), ONVIF/RTSP cameras with live view and recording on
+motion, optional upload of the clips to the user's Google Drive, and Smart triggers (26) that use them. Feature
+`home` (Settings → Features), **off by default**: nothing runs, no file is opened and no device is contacted until
+it is on; every `/api/home*` path answers `403 module off` while it is off. Windows, macOS and Linux; phones use it
+through a PC. The PC talks to the devices; a phone gets everything from the PC through the device API (no new
+cloud). Agent: `internal/home` (store, manager, devices, cameras, recorder, retention, Drive), `internal/home/tuya`
+(local protocol 3.1–3.5, OpenAPI, LAN discovery), `internal/home/onvif` (SOAP, WS-Security, events, WS-Discovery),
+`internal/home/rtsp` (own RTSP client), `internal/home/media` (H.264/H.265 parsing, fragmented MP4 writer);
+`internal/server/home.go` (routes), `rules_home.go` (routines), `homescreen.go` (screen off while coding). No
+third-party module is added; Orbit doesn't need ffmpeg.
+
+### 54.1 Files and secrets
+
+Everything lives in `<data folder>/Home/`: `home.json` (settings, devices, cameras, scenes; mode 0600),
+`secrets.bin` (a JSON map sealed with the OS secret store, as `platform.ProtectSecret`: DPAPI, the Keychain key,
+Secret Service) and `clips/<camera id>/<YYYYMMDD-HHMMSS>.mp4` with a `.json` beside each. Secrets never appear in
+`home.json`, in an answer or in the log: the Tuya Access Secret (`tuya.secret`), each device's local key
+(`dev.<id>.key`), each camera's password (`cam.<id>.pass`), the Google client secret (`drive.secret`) and refresh
+token (`drive.token`), each Hue bridge's username (`hue.<bridge id>.user`) and the Home Assistant token
+(`ha.token`). Answers say `hasSecret`, `hasKey`, `hasPassword` instead. Stream addresses are saved and sent
+without credentials.
+
+| `home.json` key | default | allowed |
+|---|---|---|
+| `tuya.region` / `tuya.accessId` | "" | `in` (openapi.tuyain.com) · `cn` · `us` · `us-e` · `eu` · `eu-w` · `sg`; Access ID ≤ 64 |
+| `devices[]` | [] | ≤ 100 Tuya: `{id, name, category, product, kind, ip, version, cloud, hidden, armed, dps}`; Hue and Home Assistant add `source`, `bridge`, `ref`, `readOnly` (≤ 300 each, 54.8, 54.9) |
+| `cameras[]` | [] | ≤ 8: `{id, name, host, device, user, model, main, sub, ptz, snapshot, armed, record, hidden}` |
+| `scenes[]` | [] | ≤ 50, each 1–30 steps `{device, set}` |
+| `recording.preSec` | 10 | 0–30 |
+| `recording.postSec` | 30 | 5–300 |
+| `recording.maxSec` | 300 | 30–1800 (a longer motion goes on in a new clip) |
+| `recording.keepDays` | 14 | 0–365 (0 = kept) |
+| `recording.maxGB` | 20 | 0–2000 (0 = no cap; the oldest clips go first) |
+| `recording.folder` | `""` | where clips are saved (`""` = Home's data folder): a full path, made if missing, writable, never inside the notes vault (400). GET `/api/home` (this PC) gives `clipsAt` (the folder in use) and `driveFolder` ("Orbit Cameras" beside the vault when the vault is in a Google Drive for desktop folder: clips there reach Drive with no sign-in). `recording` and `screenOff` in PUT `/api/home/settings` are patches: fields left out keep their saved values |
+| `drive.on` / `drive.clientId` | false / "" | the user's own OAuth client (Desktop app) |
+| `drive.keepDays` | 30 | 0–3650: clips on Drive older than this are deleted from Drive |
+| `screenOff.on` / `camera` / `minutes` | false / "" / 5 | minutes 1–120 |
+| `hue[]` | [] | ≤ 4 linked bridges `{id, name, host, model}` (54.8) |
+| `homeAssistant.url` | "" | 54.9 |
+
+### 54.2 Smart devices (Tuya)
+
+**Setup.** The user makes a Cloud project at iot.tuya.com (Data Center "India" for accounts made in India), links
+the Smart Life app account (Devices → Link App Account) and gives Orbit the Access ID and Secret. OpenAPI requests
+are signed with HMAC-SHA256 (`sign = HEX(HMAC(secret, clientId + token + t + nonce + stringToSign))`, upper case);
+the token is fetched with `GET /v1.0/token?grant_type=1` and renewed before it expires or on code 1010/1011.
+`POST /api/home/tuya/sync` lists the linked account's devices (`/v1.0/iot-01/associated-users/devices`, paged),
+reads each one's thing model (`/v2.0/cloud/thing/{id}/model`: data point numbers, codes, types, ranges) and listens
+6 s for LAN broadcasts (UDP 6666 plain, 6667 AES-ECB with the well-known key, 7000 for 3.5) to learn each device's
+address and protocol version. Names the user changed and devices added by hand stay. Local keys go to the secrets.
+
+**Control.** Local first: TCP 6668 with the device's local key, protocol 3.1/3.3 (55AA frames, CRC32), 3.4 (session
+key negotiation, HMAC-SHA256 frames) or 3.5 (6699 frames, AES-GCM). When the device can't be reached locally (no
+address, asleep, behind a gateway) the cloud is used (`/v1.0/iot-03/devices/{id}/status` and `/commands`). A command
+`{on, toggle, brightness 0–100, temp 0–100, color {h 0–360, s, v 0–100}, mode, values {code: value}}` is mapped to
+the device's own data points by code (`switch_led`, `bright_value_v2`, `temp_value_v2`, `colour_data_v2`, …) with
+the ranges from its model. States are read every 30 s (local) or 5 min (cloud). Battery sensors are cloud only and
+are polled every 20 s only while a sensor is armed or a routine has a `sensor` trigger.
+
+### 54.3 Cameras
+
+**Adding.** `POST /api/home/cameras {host, user, password, name?}`; `host` must be a private or link-local IPv4/IPv6
+address (with an optional port; the ONVIF port defaults to 80 and the device service to `/onvif/device_service`).
+Orbit asks for the camera's clock (`GetSystemDateAndTime`, used for the WS-Security PasswordDigest), its services,
+profiles, stream and snapshot addresses, then opens both streams over RTSP to learn the real codec and size (ONVIF
+answers may be wrong: the CP Plus Ezykam+ says H.264 for its H.265 main stream). The biggest profile is `main`, the
+smallest `sub`. **Every address a camera returns is pinned to the host the user typed** (scheme, host and port
+replaced), so a camera can't make Orbit connect anywhere else. `GET /api/home/cameras/discover` sends a WS-Discovery
+probe to 239.255.255.250:3702 for 3 s and lists answers from private addresses.
+
+**Streams.** Orbit's own RTSP client (DESCRIBE, SETUP over TCP interleaved, PLAY; Digest or Basic auth; OPTIONS
+keep-alive) depacketises H.264 (RFC 6184) and H.265 (RFC 7798). One connection per stream is shared by every viewer
+and the recorder; it closes 10 s after the last one leaves and reconnects with back-off (2 s to 1 min).
+
+**Live view.** `GET /api/home/cameras/{id}/live[?stream=main]` answers `application/x-orbit-video` records (20.6): a
+keep-alive first, a config `{codec, w, h, fps: 0, encoder: "camera", hw: false, color: "bt709", camera}` before the
+first key frame and whenever the size or codec changes (`codec` the RFC 6381 string, e.g. `avc1.640033`), then
+frames (flags bit 0 = key; payload u32 capture ms + one access unit in Annex B with the parameter sets in front of
+key frames), a keep-alive every 2 s without frames. The default is the H.264 sub stream when there is one. A slow
+viewer skips to the next key frame.
+
+**Motion.** ONVIF PullPoint (`CreatePullPointSubscription`, `PullMessages` with a 10 s wait, renewed while under 20 s
+of its 60 s life are left). Topics ending in `MotionAlarm`, `CellMotionDetector/Motion` and similar count; `true`
+starts motion, `false` ends it. Motion is watched while a camera is armed, a routine has a `camera_motion` trigger for
+it, or it is the screen-off camera.
+
+**Recording.** An armed camera keeps the last `preSec` of its recording stream (`record`: `main`, the default, or
+`sub`) in memory; motion starts a clip (fragmented MP4, one fragment per second or so, starting at a key frame) that
+goes on until `postSec` after the motion ends, split at `maxSec`. Retention runs every hour: clips older than
+`keepDays` go, then the oldest until all clips take at most `maxGB`.
+
+**Snapshot.** `GET .../snapshot` fetches the ONVIF snapshot address with the camera's credentials and passes the JPEG
+on; cameras whose snapshot fails (the CP Plus answers 500) need the client to grab a frame from the live view.
+
+### 54.4 Google Drive (optional)
+
+OAuth 2.0 for installed apps with PKCE (S256) and a loopback redirect on 127.0.0.1 (a random port, open for 5
+minutes), scope `https://www.googleapis.com/auth/drive.file` only (Orbit sees only files it made). The user brings
+their own OAuth client (Google Cloud console → enable the Drive API → OAuth consent screen → Credentials → OAuth
+client ID → Desktop app). The refresh token is sealed in the secrets. Finished clips are uploaded with resumable
+uploads (8 MB chunks, resumed after an error) into a folder "Orbit Cameras"; clips on Drive older than
+`drive.keepDays` are deleted from Drive. Deleting a clip on the PC leaves the copy on Drive.
+
+### 54.5 Screen off while coding
+
+Off by default. While Coding mode (53) is on and `screenOff.on`: when the chosen camera has seen no motion for
+`screenOff.minutes` and nobody has touched the PC for a minute, Orbit turns the monitors off (`screen_off`); the
+camera's next motion turns them back on (`platform.WakeDisplay`: a one-pixel mouse move on Windows, `xset dpms force
+on` on X11, `caffeinate -u` on a Mac). Only screens this option turned off are woken.
+
+### 54.6 HTTP
+
+This PC's dashboard only (`localOnly`):
+
+| route | answer |
+|---|---|
+| `GET /api/home` | the full view: `{on, running, pc, error?, tuya {region, accessId, hasSecret}, devices [Device + {hasKey, state?}], cameras [{id, name, model, host, user, hasPassword, armed, ptz, snapshot, record, hidden, live, main, motion}], scenes, recording, drive {…, hasSecret, signedIn, waiting, uploading?, pending, error?}, screenOff, clips, regions, versions, sensors}` |
+| `PUT /api/home/settings` | `{recording?, drive? {on?, clientId?, clientSecret? ("" keeps, "-" deletes), keepDays?}, screenOff?}` → the view; 400 out of range |
+| `PUT /api/home/tuya` | `{region, accessId, accessSecret ("" keeps)}`: checked with the cloud first (502 with its message); both empty forgets the project |
+| `POST /api/home/tuya/sync` | 54.2 → the view |
+| `POST /api/home/devices` | by hand `{id (8–40 letters and digits), name, ip?, version?, localKey? (16), category?}` |
+| `PUT` / `DELETE /api/home/devices/{id}` | `{name?, ip?, version?, localKey?, category?, hidden?, armed?}` / removes it, its key and its scene steps |
+| `GET /api/home/cameras/discover` | `{cameras: [{host, device, name}]}` |
+| `POST /api/home/cameras` | 54.3 → the view; 502 with the reason (wrong password, no ONVIF, no stream) |
+| `PUT` / `DELETE /api/home/cameras/{id}` | `{name?, armed?, record?, hidden?, password?}` / removes it and its password (its clips stay) |
+| `PUT /api/home/scenes` | `{scenes: [{id?, name, steps: [{device, set}]}]}` |
+| `POST /api/home/drive/signin` | `{url, opened}`: the browser opens on the PC; the view's `drive.signedIn` turns true when done |
+| `POST /api/home/drive/signout` | forgets the token → the view |
+| `GET /api/home/hue/discover[?cloud=1]` | `{bridges: [{id?, host, name?, via: mdns · cloud}]}` (54.8) |
+| `POST /api/home/hue` | `{host}` → links the bridge → the view; 409 button not pressed, 502 unreachable |
+| `POST /api/home/hue/{id}/sync` · `DELETE /api/home/hue/{id}` | reads its devices again · forgets it → the view |
+| `PUT /api/home/ha` | `{url, token}` (54.9) → the view; 400 bad address, 502 refused or unreachable; `url` "" forgets it |
+| `POST /api/home/ha/sync` | reads the entities again → the view |
+
+Also for paired devices with the **`home`** permission (`Ask` by default for PCs, as other permissions):
+
+| route | answer |
+|---|---|
+| `GET /api/home/state` | the view without settings, secrets, camera addresses, data point lists or hidden items; 409 while Home isn't running |
+| `POST /api/home/devices/{id}/control` | a command (54.2) → the device's state; 400 bad values, 404 unknown, 502 unreachable |
+| `POST /api/home/scenes/{id}/run` | `{ok, done, total, message}` |
+| `POST /api/home/cameras/{id}/arm` | `{on}` → `{ok, armed}` |
+| `GET /api/home/cameras/{id}/live` | 54.3 |
+| `GET /api/home/cameras/{id}/snapshot` | `image/jpeg`; 502 when the camera can't |
+| `POST /api/home/cameras/{id}/ptz` | `{pan, tilt, zoom}` each −1…1 (continuous move) or `{stop: true}` |
+| `GET /api/home/clips[?camera=]` | `{clips: [{id, camera, name, start, seconds, bytes, codec, width, height, live?, uploaded?}]}` newest first, ≤ 500 |
+| `GET /api/home/clips/{camera}/{name}[.mp4][?download=1]` | `video/mp4` with ranges |
+| `DELETE /api/home/clips/{camera}/{name}` | `{ok}` |
+
+Event `home` `{changed: true}` (at most twice a second) to the local dashboard and peers with `home`: refetch the view.
+
+### 54.7 Routines
+
+Smart triggers (26) gain:
+
+| kind | fields |
+|---|---|
+| trigger `camera_motion` | `device`: a camera id or "" (any) |
+| trigger `sensor` | `device` "" or a sensor; `kind` `motion` · `open` · `closed` · `alarm` · `clear` · "" (any change) |
+| trigger `device_state` | `device` "" or a device; `kind` `on` · `off` · "" |
+| condition `after_dark` | `from`/`to` `HH:MM`, default 18:30–06:30 |
+| condition `nobody_home` / `someone_home` | from the phones' home/away reports (26); with no phone reporting, neither holds |
+| condition `coding_on` | Coding mode is on on this PC |
+| action `home_device` | `deviceId`, `set` `{on?, toggle?, brightness?, temp?, color?, mode?}` |
+| action `home_scene` | `sceneId` (a Home scene) |
+| action `camera_arm` / `sensor_arm` | `on`, `deviceId` or "" for every camera / sensor |
+| action `wait` | `delaySec` 1–3600; the run's time limit grows by the waits |
+| action `notify_phone` | `text` 1–200 characters (`{device}` = the trigger's), `deviceId` optional camera: an alert to every phone, `AlertBody.camera` set so tapping it opens that camera |
+
+Phones edit routines with PUT /api/rules (26.1: scenes, plus home for these kinds, each set to allow). Home actions
+fail with "Home is off" while the feature is off. `AlertBody` gains `camera` (a Home camera id on
+`deviceId`, the PC); older phones ignore it.
+
+### 54.8 Philips Hue
+
+A Hue bridge's local REST API, version 1 (`internal/home/hue`). **Finding:** `GET /api/home/hue/discover[?cloud=1]`
+sends one mDNS question (PTR `_hue._tcp.local`, QU bit) to 224.0.0.251:5353 and reads answers for 3 s (A records,
+the TXT `bridgeid`); with `cloud=1` it also asks Signify's discovery service `https://discovery.meethue.com/` (a cloud
+call; the dashboard asks only when the user ticks it). Only private and link-local addresses are kept from either
+answer; the user may type the address instead. **Linking:** `POST /api/home/hue {host}` reads the bridge's public
+`/api/config` (bridge id, name, model), then `POST /api {"devicetype":"orbit#pc"}`: the bridge answers error 101
+until its round button has been pressed in the last 30 s (409 "press the round button…"). The username it returns is
+sealed as `hue.<bridge id>.user`; the bridge goes to `home.json` `hue[]` `{id, name, host, model}` (≤ 4 bridges).
+Every request goes over https to the address the user picked (the bridge signs its own certificate, so it isn't
+checked), through a dialer that refuses anything but private and link-local addresses (never the metadata
+addresses); redirects are never followed.
+
+**Devices.** Lights (`l<id>`), rooms, zones and light groups (`g<id>`; Entertainment areas are left out) and scenes
+(`s<group>/<scene id>`, recycled app scenes left out; a light scene runs on group 0) become devices with `source:
+"hue"`, `bridge`, `ref`, id `hue-<last 6 of the bridge id>-<ref>`, kind `light` (`plug` for on/off plug-in units)
+or `scene`, category `hue_light` · `hue_group` · `hue_scene`, ≤ 300 per bridge. `POST /api/home/hue/{id}/sync`
+reads them again (names changed in Orbit and hiding stay; gone ones leave, with their scene steps); `DELETE
+/api/home/hue/{id}` forgets the bridge, its username and its devices (Orbit stays listed under the Hue app's
+Settings → Apps until removed there). **State:** every 5 s while Home runs, `GET /lights` and `GET /groups` (two
+requests per bridge). `bri` 1–254 ↔ brightness 0–100; `ct` in the light's mired range (153–500 by default) ↔ temp
+0 (warm)–100 (cool); `hue` 0–65535 / `sat` 0–254 ↔ colour; unreachable lights are offline. **Control:** a command's
+on, toggle, brightness, temp and colour become `PUT /lights/<id>/state` or `PUT /groups/<id>/action`; a scene
+device takes `{on: true}` only (`PUT /groups/<group>/action {"scene": id}`). Modes, values, position, lock and
+target are refused (400).
+
+### 54.9 Home Assistant
+
+The user's own Home Assistant (`internal/home/ha`), which brings Matter, Zigbee, Z-Wave and every integration the
+user already has there. **Orbit doesn't commission Matter devices itself: add them to Home Assistant.** `PUT
+/api/home/ha {url, token ("" keeps the saved one)}`: `url` is `http(s)://host[:port]` without user, path, query or
+fragment; plain `http` only for this PC or the home network (a private or loopback address, a name without dots or
+ending in `.local`, `.lan`, `.home.arpa`, `.internal`; otherwise 400 "use https://"). It is checked with `GET /api/`
+(`Authorization: Bearer <token>`; 502 "refused the access token" on 401/403), the token sealed as `ha.token`, the
+address saved as `home.json` `homeAssistant.url`; an empty `url` forgets both and every Home Assistant device.
+Connections go through a dialer that refuses link-local, multicast and unspecified addresses after DNS (the metadata
+services can't be reached through a name either); redirects are never followed (an answer with one is an error);
+https certificates are checked as usual.
+
+**Entities** (`GET /api/states`, on setup, `POST /api/home/ha/sync` and every WebSocket connection) become devices
+`{id: "ha-<entity id>", source: "ha", ref: <entity id>, category: <domain>, product: <device_class>}`, ≤ 300 (the
+switchable ones first); names changed in Orbit, hiding and arming stay. Kinds: `light` → light; `switch`,
+`input_boolean` → switch (`plug` with device class outlet); `fan` → fan; `climate` → ac; `cover` → cover; `lock` →
+lock; `scene`, `script` → scene; `binary_sensor` → sensor (read only); `sensor` → `reading` (read only); any other
+domain → `other`, read only (`readOnly: true`) and hidden until the user shows it. Automations, zones, sun, updates,
+buttons, inputs and similar aren't devices and are left out. **State:** brightness 0–255 → 0–100 (a fan's
+`percentage`), `color_temp_kelvin` in `min/max_color_temp_kelvin` → temp, `hs_color` → colour; climate: `on` unless
+`off`, `mode` the HVAC mode, `target` = `temperature`, `current` = `current_temperature`, `text` the HVAC action;
+cover: `position` (`current_position`, or 0/100); lock: `locked`; binary sensors with device class motion, occupancy,
+presence → `sensor` motion/still, door, window, opening, garage door → open/closed, smoke, moisture, gas, CO,
+safety, problem, tamper → alarm/normal (routine `sensor` triggers, 54.7); `sensor` → `text` "12.5 °C"; `unavailable`
+→ offline. **Live:** WebSocket `/api/websocket` (`auth_required` → `{"type":"auth","access_token"}` → `auth_ok`;
+`{"id":1,"type":"subscribe_events","event_type":"state_changed"}`; a ping every 30 s), reconnected with back-off
+(2 s to 1 min) and at once when the address or token change. GET `/api/home` gives `homeAssistant {url, hasToken,
+connected, error?, since?}`. **Control** (`POST /api/services/<domain>/<service>` with `entity_id`): light
+`turn_on` (`brightness_pct`, `color_temp_kelvin`, `hs_color`) / `turn_off`; switch, input_boolean, fan
+`turn_on`/`turn_off` (fan `set_percentage` from brightness, `set_preset_mode` from mode when listed); climate
+`turn_off`, `set_hvac_mode` (only a listed mode), `turn_on`, `set_temperature` (`target`); cover
+`set_cover_position` (`position` 0–100) or `open_cover`/`close_cover` (`on`); lock `lock`/`unlock` (`locked`);
+scene, script `turn_on` (`{on: true}`). Anything else, and every read-only device, is refused (400).
+
+Commands (54.2) gain `position` 0–100, `locked` and `target` (−50…150); routine `home_device` `set` takes them too.
+
+### 54.10 Inverters and UPSes (Tuya)
+
+Tuya categories `ups`, `nbq`, `inv` and `znrb` are kind `inverter` (a home inverter such as Microtek's on the Smart
+Life app). Their readouts come from the thing model's data points by code, scaled with the model's `scale`; the
+state gains `inverter {mode: mains | battery | bypass, onBattery, battery %, loadW, loadPct, inputV, outputV,
+charging, charge}`, each only when found, and `battery` / `power` mirror it. Mode from an enum or text data point
+(`work_mode`, `ups_status`, `power_status`, `status`, …: words with "bat", "inverter", "backup", "discharg" mean
+battery; "main", "grid", "line", "utility", "ac", "normal" mean mains), else a mains flag (`mains_status`, `ac_input`,
+…), else a battery flag (`battery_mode`, …), else the input voltage (≥ 90 V = mains). Battery: `battery_percentage`,
+`battery_capacity`, `battery_soc`, `soc`, …; load: `output_power`, `load_power`, … (W) and `load_percentage`,
+`load_rate`, …; voltages: `input_voltage`, `ac_input_voltage`, `mains_voltage`, … and `output_voltage`, …; charging:
+`charge_state`, `charging`, …. Every data point stays in `values`. A cloud-only inverter (no LAN port seen) is read
+from the cloud every 60 s while Home runs, every 15 s while an enabled routine has an `inverter` trigger.
+
+| trigger | fields |
+|---|---|
+| `inverter` | `device` "" or an inverter; `kind` `on_battery` (a power cut: mains → battery) · `on_mains` (power back) · `battery_below` with `percent` 5–95 (default 30; fires when the level crosses below it) |
+
+GET `/api/home` and `/api/home/state` serve the device with its `inverter` state; phones show the readouts.

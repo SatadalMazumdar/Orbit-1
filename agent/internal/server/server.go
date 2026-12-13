@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"orbit/internal/auth"
+	"orbit/internal/codingmode"
 	"orbit/internal/config"
 	"orbit/internal/model"
 	"orbit/internal/platform"
@@ -80,6 +81,7 @@ type Options struct {
 	Volume         VolumeControl                                          // default playback device (default: audio package)
 	KeepAwake      func(on bool) error                                    // default platform.SetKeepAwake
 	PowerSaver     PowerSaver                                             // power saver button (default: powersave, ConfigDir)
+	Coding         *codingmode.Engine                                     // Coding mode (default: this PC's, coding-state.json)
 	Battery        func() *model.Battery                                  // charge limit; default platform.Battery
 	Bluetooth      func(ctx context.Context) ([]platform.BTDevice, error) // walk-away lock; default platform.PairedBluetooth
 	Ringer         AccessoryRinger                                        // rings this PC's audio accessories (default: audio package)
@@ -598,6 +600,9 @@ func (s *Server) Start(addr string) error {
 		s.usageStart(ctx)         // what Orbit spends, counted: PROTOCOL 49.21 (usage.go)
 		s.startVoice(ctx)         // voice commands, PROTOCOL 49 (voice.go)
 		go s.watchGaming(ctx)     // what gaming mode turns off (gaming.go)
+		go s.watchCoding(ctx)     // Coding mode and its watchdog, PROTOCOL 53 (coding.go)
+		go s.watchMeter(ctx)      // Coding mode's power meter (coding_meter.go)
+		go s.watchHome(ctx)       // Home: smart devices and cameras, PROTOCOL 54 (home.go)
 		go s.watchAdminOpen(ctx)  // admin mode's helper left without a password by 5.1.0 (screen_admin.go)
 		go s.watchVault(ctx)      // Orbit Notes sync, docs/NOTES.md 4 (vault_sync.go)
 		go s.watchChecklists(ctx) // expired checklists to the trash, docs/NOTES.md 8 (checklists.go)
@@ -615,6 +620,10 @@ func (s *Server) Start(addr string) error {
 // (bounded by ctx and shutdownWait); work a late handler tries to start after that is dropped (goBG).
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.linkStop() // endpoint.json goes (agentlink.go)
+	if s.http != nil && !s.opt.Demo {
+		s.codingEnd() // the PC's settings come back (coding.go)
+		s.homeStop()  // cameras and devices let go, a clip being recorded finished (home.go)
+	}
 	s.StopCalls()
 	s.StopMics()
 	s.StopPhoneLinks() // phone ↔ PC media streams (phonelink.go)

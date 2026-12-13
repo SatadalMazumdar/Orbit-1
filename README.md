@@ -48,7 +48,8 @@ A coding agent can run for an hour and then stop on one question. Orbit asks on 
 and rings your Android phone with the question when you've walked away. Answer from either; allow or deny Claude
 Code's next step the same way. It works with any MCP agent (Claude Code, Codex, Cursor and others) and with their
 hooks ([AI agents](#ai-agents-mcp)). You decide when agents may reach you: quiet hours, a pause, gaming mode and
-muting one agent keep everything in the inbox.
+muting one agent keep everything in the inbox. Coding mode (Windows) runs the PC on low power while agents work and you're away,
+and its watchdog finds programs burning power.
 
 ### Use your phone without picking it up
 

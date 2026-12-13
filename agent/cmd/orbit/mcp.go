@@ -286,7 +286,7 @@ func (s *mcpServer) callTool(ctx context.Context, params json.RawMessage) (any, 
 	}
 	var text string
 	var err error
-	waits := p.Name == "ask" || p.Name == "call_me" || p.Name == "get_answer" || p.Name == "reach_me"
+	waits := p.Name == "ask" || p.Name == "call_me" || p.Name == "get_answer" || p.Name == "reach_me" || p.Name == "kill_process"
 	if waits { // this session in "Running now" (mcp_session.go)
 		s.track("needs")
 		defer s.track("working")

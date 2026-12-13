@@ -18,6 +18,8 @@
   import QuietRows from './QuietRows.svelte'; // Do Not Disturb's quiet hours and pause (PROTOCOL 33)
   import Sheet from './Sheet.svelte';
   import DevFlowSettings from './DevFlowSettings.svelte'; // --- developer flow (PROTOCOL 28) ---
+  import CodingSettings from './CodingSettings.svelte'; // Coding mode (PROTOCOL 53)
+  import HomeSettings from './HomeSettings.svelte'; // Home: smart devices and cameras (PROTOCOL 54)
   import VoiceSettings from './VoiceSettings.svelte'; // voice commands (PROTOCOL 49)
   import ClipSettings from './ClipSettings.svelte'; // PROTOCOL 27
   import ScreenshotSettings from './ScreenshotSettings.svelte'; // PROTOCOL 29
@@ -639,6 +641,8 @@
   {:else if k === 'leftHome'}{@render leftHome()}
   {:else if k === 'VoiceSettings'}<VoiceSettings /><!-- voice commands (PROTOCOL 49) -->
   {:else if k === 'DevFlowSettings'}<DevFlowSettings /><!-- developer flow (PROTOCOL 28): Downloads watch -->
+  {:else if k === 'CodingSettings'}<CodingSettings /><!-- Coding mode (PROTOCOL 53) -->
+  {:else if k === 'HomeSettings'}<HomeSettings /><!-- Home (PROTOCOL 54) -->
   {:else if k === 'labs'}{@render labs()}
   {:else if k === 'about'}{@render about()}
   {/if}

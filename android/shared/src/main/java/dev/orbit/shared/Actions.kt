@@ -52,6 +52,11 @@ object Actions {
     const val GAMING_OFF = "gaming_off"
     /** Client-side only: gaming mode toggle (on/off from the PC's known state, see [Quick.gamingAction]). */
     const val GAMING = "gaming"
+    /** PROTOCOL 53: Coding mode on (optional `value` minutes; none = until turned off) / off; not grid tiles. */
+    const val CODING_ON = "coding_on"
+    const val CODING_OFF = "coding_off"
+    /** Client-side only: Coding mode toggle (on/off from the PC's known state, see [Quick.codingAction]). */
+    const val CODING = "coding"
 
     /**
      * v2 UX "Undo instead of confirm": [isUndoable] actions are sent with this delay (PROTOCOL 4.1 `delaySec`) and an
@@ -97,6 +102,9 @@ object Actions {
         ActionInfo(GAMING_ON, "Gaming mode on", R.drawable.ic_gamepad),
         ActionInfo(GAMING_OFF, "Gaming mode off", R.drawable.ic_gamepad),
         ActionInfo(GAMING, "Gaming mode", R.drawable.ic_gamepad),
+        ActionInfo(CODING_ON, "Coding mode on", R.drawable.ic_leaf),
+        ActionInfo(CODING_OFF, "Coding mode off", R.drawable.ic_leaf),
+        ActionInfo(CODING, "Coding mode", R.drawable.ic_leaf),
     )
     private val byId = (all + controls).associateBy { it.id }
 
@@ -111,8 +119,8 @@ object Actions {
     fun needsHold(id: String): Boolean = isDestructive(id) && !isUndoable(id)
     fun isCustom(id: String): Boolean = id.startsWith(CUSTOM_PREFIX)
     fun isScreen(id: String): Boolean = id == SCREEN || id == TOUCHPAD
-    /** Client-side toggles: sent as their on or off action by [Quick.targets] (power saver, gaming mode). */
-    fun isToggle(id: String): Boolean = id == POWER_SAVER || id == GAMING
+    /** Client-side toggles: sent as their on or off action by [Quick.targets] (power saver, gaming mode, coding mode). */
+    fun isToggle(id: String): Boolean = id == POWER_SAVER || id == GAMING || id == CODING
     /** "Lock Orbit → also for power actions & screen control" covers these. */
     fun needsAuth(id: String): Boolean = isDestructive(id) || isScreen(id)
 

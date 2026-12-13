@@ -65,7 +65,7 @@ struct DeviceRow: View {
         .contentShape(Rectangle())
     }
 
-    /// The line under a device's name (here and in Home's list): note, pending action, online, latency, route.
+    /// The line under a device's name (here and in Home's list): note, pending action, online, latency, route, coding mode.
     @MainActor static func meta(_ device: Device, store: Store) -> String {
         var parts: [String] = []
         if let n = device.note, !n.isEmpty { parts.append(n) }
@@ -80,6 +80,8 @@ struct DeviceRow: View {
         if device.isAgent && !store.isPaired(device) && device.id != "" { parts.append("not paired") }
         if let ms = device.network?.latencyMs { parts.append("\(ms) ms") }
         if store.isPaired(device) && store.home.preferred(device.id) { parts.append("Home network") }
+        // PROTOCOL 53: "Coding mode · until 09:00" while it's on (or paused).
+        if device.isOnline, let line = device.codingMode?.line(), !line.isEmpty { parts.append(line) }
         return parts.joined(separator: " · ")
     }
 
