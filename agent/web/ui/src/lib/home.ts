@@ -1,23 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Home (feature "home", PROTOCOL 54): smart lights, plugs and sensors (Tuya, on the home network or through the
-// cloud), IP cameras (ONVIF and RTSP) that record clips when something moves, scenes, and Google Drive backup of the
+// cloud; Philips Hue bridges; the user's Home Assistant), inverters, IP cameras (ONVIF and RTSP) that record clips when something moves, scenes, and Google Drive backup of the
 // clips. The shapes GET /api/home serves (agent/internal/server/home.go), the words and icons the Home page uses, and
 // the small API wrappers at the end. Pure except those wrappers: covered by test/home.test.ts.
 import { api, enc, post } from './api';
 
 // ---- what the agent sends ----
 
-export type DeviceKind = 'light' | 'plug' | 'switch' | 'fan' | 'ac' | 'sensor' | 'other';
+export type DeviceKind = 'light' | 'plug' | 'switch' | 'fan' | 'ac' | 'cover' | 'lock' | 'scene' | 'inverter' | 'sensor' | 'reading' | 'other';
+// An inverter or UPS's readouts (PROTOCOL 54.10); a field is missing when its data points don't say.
+export interface InverterState {
+  mode?: 'mains' | 'battery' | 'bypass' | string; onBattery?: boolean; battery?: number; loadW?: number; loadPct?: number; inputV?: number; outputV?: number;
+  charging?: boolean; charge?: string;
+}
 export interface HomeDP { id: number | string; code: string; type: string; mode?: string; min?: number; max?: number; scale?: number; step?: number; unit?: string; range?: string[] }
 export interface HSV { h: number; s: number; v: number }
 export interface DeviceState {
   id: string; online: boolean; on?: boolean; brightness?: number; temp?: number; color?: HSV; mode?: string; power?: number;
   sensor?: 'motion' | 'still' | 'open' | 'closed' | 'alarm' | 'normal' | string; battery?: number; values?: Record<string, unknown>;
-  via?: 'local' | 'cloud' | string; at?: string; error?: string;
+  via?: 'local' | 'cloud' | 'ha' | string; at?: string; error?: string;
+  position?: number; locked?: boolean; target?: number; current?: number; text?: string; inverter?: InverterState;
 }
 export interface HomeDevice {
   id: string; name: string; category?: string; product?: string; kind: DeviceKind | string; ip?: string; version?: string; cloud?: boolean;
   hidden?: boolean; armed?: boolean; dps?: HomeDP[]; hasKey?: boolean; state?: DeviceState;
+  source?: '' | 'hue' | 'ha' | string; bridge?: string; ref?: string; readOnly?: boolean;
 }
 export interface StreamInfo { codec: string; width: number; height: number }
 export interface CameraMotion { watching: boolean; motion: boolean; last?: string; since?: string; error?: string }
@@ -26,7 +33,10 @@ export interface HomeCamera {
   record: 'main' | 'sub' | string; hidden?: boolean; live: StreamInfo; main: StreamInfo; motion: CameraMotion;
 }
 // What a device is told to do: a scene step, a routine's home_device action, POST …/control.
-export interface Command { on?: boolean; toggle?: boolean; brightness?: number; temp?: number; color?: HSV; mode?: string; values?: Record<string, unknown> }
+export interface Command {
+  on?: boolean; toggle?: boolean; brightness?: number; temp?: number; color?: HSV; mode?: string; values?: Record<string, unknown>;
+  position?: number; locked?: boolean; target?: number;
+}
 export interface SceneStep { device: string; set: Command }
 export interface HomeScene { id?: string; name: string; steps: SceneStep[] }
 export interface Recording { preSec: number; postSec: number; maxSec: number; keepDays: number; maxGB: number; folder?: string }
@@ -35,6 +45,9 @@ export interface DriveView {
   uploading?: string | boolean; pending: number; error?: string;
 }
 export interface ScreenOff { on?: boolean; camera?: string; minutes: number }
+export interface HueBridge { id: string; name: string; host: string; model?: string; linked: boolean }
+export interface FoundBridge { id?: string; host: string; name?: string; via: 'mdns' | 'cloud' | string }
+export interface HAView { url: string; hasToken: boolean; connected: boolean; error?: string; since?: string }
 export interface HomeView {
   on: boolean; running: boolean; pc?: string; error?: string;
   tuya?: { region: string; accessId: string; hasSecret: boolean };
@@ -42,6 +55,7 @@ export interface HomeView {
   recording?: Recording; drive?: DriveView; screenOff?: ScreenOff;
   clipsAt?: string; driveFolder?: string; // where clips are saved; a Google Drive for desktop folder beside the vault
   clips: number; regions?: string[]; versions?: string[]; sensors?: { everySec: number; active: boolean };
+  hue?: HueBridge[]; homeAssistant?: HAView;
 }
 export interface Clip {
   id: string; camera: string; name: string; start: string; seconds: number; bytes: number; codec: string; width?: number; height?: number;
@@ -51,10 +65,12 @@ export interface FoundCamera { host: string; device?: string; name?: string }
 
 // ---- devices in words ----
 
-export const KIND_ORDER: string[] = ['light', 'plug', 'switch', 'fan', 'ac', 'sensor', 'other'];
+export const KIND_ORDER: string[] = ['inverter', 'light', 'plug', 'switch', 'fan', 'ac', 'cover', 'lock', 'scene', 'sensor', 'reading', 'other'];
 const KIND: Record<string, [string, string, string]> = { // kind → [group label, one device, icon]
   light: ['Lights', 'Light', 'sun'], plug: ['Plugs', 'Plug', 'plug'], switch: ['Switches', 'Switch', 'toggle'], fan: ['Fans', 'Fan', 'refresh'],
-  ac: ['Air conditioners', 'Air conditioner', 'leaf'], sensor: ['Sensors', 'Sensor', 'radar'], other: ['Other devices', 'Device', 'other'],
+  ac: ['Air conditioners', 'Air conditioner', 'leaf'], cover: ['Blinds and covers', 'Cover', 'menu'], lock: ['Locks', 'Lock', 'lock'],
+  scene: ['Hue and Home Assistant scenes', 'Scene', 'sparkles'], inverter: ['Inverters', 'Inverter', 'battery'],
+  sensor: ['Sensors', 'Sensor', 'radar'], reading: ['Readings', 'Reading', 'gauge'], other: ['Other devices', 'Device', 'other'],
 };
 const kindKey = (k: string) => (KIND[k] ? k : 'other');
 export const kindLabel = (k: string) => KIND[kindKey(k)][0];
@@ -71,15 +87,57 @@ export function groupDevices(list: HomeDevice[]): { kind: string; label: string;
 const SENSOR: Record<string, string> = { motion: 'Motion', still: 'No motion', open: 'Open', closed: 'Closed', alarm: 'Alarm', normal: 'Normal' };
 export const sensorText = (s?: string) => (s ? SENSOR[s] || s : '');
 
+// sourceLabel: where a device comes from, for its line: "Hue", "Home Assistant", "" (Tuya).
+export const sourceLabel = (d: HomeDevice) => (d.source === 'hue' ? 'Hue' : d.source === 'ha' ? 'Home Assistant' : '');
+
+const n1 = (v: number) => Math.round(v * 10) / 10;
+
+// inverterLines: an inverter's readouts as label/value pairs, in the order the card shows them.
+export function inverterLines(inv?: InverterState): [string, string][] {
+  if (!inv) return [];
+  const out: [string, string][] = [];
+  if (inv.mode) out.push(['Power', inv.mode === 'battery' ? 'On battery (power cut)' : inv.mode === 'bypass' ? 'Bypass' : 'Mains']);
+  if (typeof inv.battery === 'number') out.push(['Battery', `${Math.round(inv.battery)}%`]);
+  if (typeof inv.charging === 'boolean' || inv.charge) out.push(['Charging', inv.charge ? `${inv.charging ? 'Yes' : 'No'} · ${inv.charge}` : inv.charging ? 'Yes' : 'No']);
+  const load = [typeof inv.loadW === 'number' ? `${n1(inv.loadW)} W` : '', typeof inv.loadPct === 'number' ? `${Math.round(inv.loadPct)}%` : ''].filter(Boolean);
+  if (load.length) out.push(['Load', load.join(' · ')]);
+  if (typeof inv.inputV === 'number') out.push(['Input', `${n1(inv.inputV)} V`]);
+  if (typeof inv.outputV === 'number') out.push(['Output', `${n1(inv.outputV)} V`]);
+  return out;
+}
+
 // deviceLine: the second line under a device's name: "On · 80% · 12 W", "Off", "Open · battery 60%", "Offline".
 export function deviceLine(d: HomeDevice): string {
   const s = d.state;
   if (!s) return d.cloud && !d.ip ? 'Through the cloud' : 'No state yet';
   if (!s.online) return s.error ? `Offline · ${s.error}` : 'Offline';
   const parts: string[] = [];
-  if (kindKey(d.kind) === 'sensor') {
+  const k = kindKey(d.kind);
+  if (k === 'inverter') {
+    const inv = s.inverter;
+    if (inv?.mode) parts.push(inv.mode === 'battery' ? 'On battery' : inv.mode === 'bypass' ? 'Bypass' : 'Mains');
+    if (typeof inv?.battery === 'number') parts.push(`battery ${Math.round(inv.battery)}%`);
+    if (typeof inv?.loadW === 'number') parts.push(`${n1(inv.loadW)} W`);
+    else if (typeof inv?.loadPct === 'number') parts.push(`load ${Math.round(inv.loadPct)}%`);
+    if (inv?.charging) parts.push('charging');
+  } else if (k === 'ac' && (typeof s.target === 'number' || typeof s.current === 'number')) {
+    parts.push(s.on === false ? 'Off' : s.mode ? haWords(s.mode) : 'On');
+    if (typeof s.target === 'number' && s.on !== false) parts.push(`set ${n1(s.target)}°`);
+    if (typeof s.current === 'number') parts.push(`now ${n1(s.current)}°`);
+  } else if (k === 'cover') {
+    if (typeof s.position === 'number') parts.push(s.position <= 0 ? 'Closed' : s.position >= 100 ? 'Open' : `${Math.round(s.position)}% open`);
+    else if (s.text) parts.push(s.text);
+  } else if (k === 'lock') {
+    if (typeof s.locked === 'boolean') parts.push(s.locked ? 'Locked' : 'Unlocked');
+    else if (s.text) parts.push(s.text);
+  } else if (k === 'scene') {
+    parts.push(s.text || 'Tap Run to use it');
+  } else if (k === 'reading' || (k === 'other' && s.text)) {
+    if (s.text) parts.push(s.text);
+  } else if (k === 'sensor') {
     if (s.sensor) parts.push(sensorText(s.sensor));
     if (typeof s.battery === 'number') parts.push(`battery ${Math.round(s.battery)}%`);
+    if (!s.sensor && s.text) parts.push(s.text);
     if (d.armed === false) parts.push('not armed');
   } else {
     if (typeof s.on === 'boolean') parts.push(s.on ? 'On' : 'Off');
@@ -87,8 +145,16 @@ export function deviceLine(d: HomeDevice): string {
     if (typeof s.power === 'number') parts.push(`${Math.round(s.power * 10) / 10} W`);
   }
   if (s.via === 'cloud') parts.push('cloud');
+  const src = sourceLabel(d);
+  if (src) parts.push(src);
   return parts.join(' · ') || 'Online';
 }
+
+// haWords: "heat_cool" → "Heat cool".
+export const haWords = (s: string) => { const t = s.replace(/_/g, ' '); return t ? t[0].toUpperCase() + t.slice(1) : ''; };
+
+// switchable: a device a scene step or routine can switch on and off (not sensors, readings or read-only ones).
+export const switchable = (d: HomeDevice) => !d.readOnly && !['sensor', 'reading', 'inverter', 'lock'].includes(kindKey(d.kind));
 
 // commandText: a step's change in words: "on", "off", "on at 40%", "toggle", "warm white".
 export function commandText(c: Command): string {
@@ -100,6 +166,9 @@ export function commandText(c: Command): string {
   if (typeof c.temp === 'number') parts.push(c.temp < 34 ? 'warm' : c.temp > 66 ? 'cool' : 'neutral');
   if (c.color) parts.push('colour');
   if (c.mode) parts.push(c.mode);
+  if (typeof c.position === 'number') parts.push(`to ${Math.round(c.position)}% open`);
+  if (typeof c.locked === 'boolean') parts.push(c.locked ? 'lock' : 'unlock');
+  if (typeof c.target === 'number') parts.push(`at ${c.target}°`);
   return parts.join(' ') || 'no change';
 }
 export const stepText = (s: SceneStep, devices: HomeDevice[]) => `${devices.find((d) => d.id === s.device)?.name || 'A removed device'} ${commandText(s.set)}`;
@@ -263,6 +332,12 @@ export const putScenes = (scenes: HomeScene[]) => api<HomeView>('/api/home/scene
 export const runScene = (id: string) => post<{ ok: boolean; done: number; total: number; message?: string }>(`/api/home/scenes/${enc(id)}/run`, {}, { timeout: 30000 });
 export const driveSignin = () => post<{ url: string; opened: boolean }>('/api/home/drive/signin', {});
 export const driveSignout = () => post<HomeView>('/api/home/drive/signout', {});
+export const discoverHue = (cloud: boolean) => api<{ bridges: FoundBridge[] }>(`/api/home/hue/discover${cloud ? '?cloud=1' : ''}`, { timeout: 15000 });
+export const linkHue = (host: string) => post<HomeView>('/api/home/hue', { host }, { timeout: 40000 });
+export const syncHue = (id: string) => post<HomeView>(`/api/home/hue/${enc(id)}/sync`, {}, { timeout: 40000 });
+export const forgetHue = (id: string) => api<HomeView>(`/api/home/hue/${enc(id)}`, { method: 'DELETE' });
+export const putHA = (b: { url: string; token: string }) => api<HomeView>('/api/home/ha', { method: 'PUT', body: b, timeout: 50000 });
+export const syncHA = () => post<HomeView>('/api/home/ha/sync', {}, { timeout: 50000 });
 export const getClips = (camera = '') => api<{ clips: Clip[] }>(`/api/home/clips${camera ? `?camera=${enc(camera)}` : ''}`);
 export const deleteClip = (id: string) => api<{ ok: boolean }>(clipApi(id), { method: 'DELETE' });
 

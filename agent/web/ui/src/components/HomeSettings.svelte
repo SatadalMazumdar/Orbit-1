@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
-  // Settings → Home (feature "home", PROTOCOL 54): smart devices (Tuya, through the cloud account or added by hand),
-  // scenes, IP cameras with a live view, recorded clips, recording limits, Google Drive backup, and turning the screen
+  // Settings → Home (feature "home", PROTOCOL 54): smart devices (Tuya, through the cloud account or added by hand;
+  // Philips Hue bridges; Home Assistant; inverters), scenes, IP cameras with a live view, recorded clips, recording limits, Google Drive backup, and turning the screen
   // off while coding when nobody is in front of a camera. Everything comes from GET /api/home, fetched again on the
   // agent's "home" event (lib/home.svelte.ts) and every 5 s while the event stream is down. This PC's dashboard only.
   // Secrets (the Tuya Access Secret, camera passwords, local keys, the Drive client secret) are never shown back: their
@@ -13,8 +13,9 @@
     CATEGORIES, DRIVE_DAYS, REC_KEYS, REC_LIMITS, SCREEN_MIN, addCamera, addDevice, armCamera, bytesText, cleanCommand, clipUrl, clipWhen, commandText,
     controlDevice, deleteCamera, deleteClip, deleteDevice, deviceLine, discoverCameras, driveLine, driveSignin, driveSignout, getClips, getHome, groupDevices,
     hexToHsv, hsvToHex, isHevc, kindIcon, motionText, numIn, putCamera, putDevice, putHomeSettings, putScenes, putTuya, regionLabel, runScene, sceneProblem,
-    secsText, sortClips, stepText, streamText, syncTuya, validLocalKey,
-    type Clip, type Command, type FoundCamera, type HomeDevice, type HomeScene, type HomeView, type Recording,
+    secsText, sortClips, stepText, streamText, syncTuya, validLocalKey, switchable, inverterLines, haWords,
+    discoverHue, linkHue, syncHue, forgetHue, putHA, syncHA,
+    type Clip, type Command, type FoundBridge, type FoundCamera, type HomeDevice, type HomeScene, type HomeView, type Recording,
   } from '../lib/home';
   import { homeLive } from '../lib/home.svelte';
   import { conn } from '../lib/store.svelte';
@@ -53,7 +54,7 @@
 
   // ---- devices ----
   const groups = $derived(view ? groupDevices(view.devices) : []);
-  const controllable = $derived((view?.devices || []).filter((d) => d.kind !== 'sensor'));
+  const controllable = $derived((view?.devices || []).filter(switchable));
   async function control(d: HomeDevice, c: Command) {
     try {
       const s = await controlDevice(d.id, c);
@@ -67,7 +68,8 @@
     if (!e) return;
     const key = e.localKey.trim();
     if (key && !validLocalKey(key)) { toast('The local key is 16 characters', { error: true }); return; }
-    const body: Record<string, unknown> = { name: e.name.trim(), ip: e.ip.trim(), version: e.version.trim(), hidden: e.hidden };
+    const d = view?.devices.find((x) => x.id === e.id);
+    const body: Record<string, unknown> = d?.source ? { name: e.name.trim(), hidden: e.hidden } : { name: e.name.trim(), ip: e.ip.trim(), version: e.version.trim(), hidden: e.hidden };
     if (key) body.localKey = key;
     if (await run(() => putDevice(e.id, body), 'Device saved')) editDev = null;
   }
@@ -100,6 +102,37 @@
     catch (e) { toast((e as Error).message, { error: true }); }
     finally { syncing = false; }
   }
+
+  // ---- Philips Hue (PROTOCOL 54.8) ----
+  let hueFound = $state<FoundBridge[] | null>(null), hueAsk = $state(false), hueHost = $state(''), hueBusy = $state(''), delHue = $state('');
+  async function findHue() {
+    hueBusy = 'find';
+    try { hueFound = (await discoverHue(hueAsk)).bridges; if (hueFound.length && !hueHost) hueHost = hueFound[0].host; }
+    catch (e) { toast((e as Error).message, { error: true }); }
+    finally { hueBusy = ''; }
+  }
+  async function linkBridge() {
+    const h = hueHost.trim();
+    if (!h) { toast('Type the bridge’s address or find it first', { error: true }); return; }
+    hueBusy = 'link';
+    try { take(await linkHue(h)); toast('Hue bridge linked'); hueFound = null; hueHost = ''; }
+    catch (e) { toast((e as Error).message, { error: true }); }
+    finally { hueBusy = ''; }
+  }
+
+  // ---- Home Assistant (PROTOCOL 54.9) ----
+  let haForm = $state({ url: '', token: '' }), haFor = '', haBusy = $state(false);
+  $effect(() => { const u = view?.homeAssistant?.url || ''; if (view && u !== haFor) { haFor = u; haForm = { url: u, token: '' }; } });
+  async function saveHA(forget = false) {
+    haBusy = true;
+    try {
+      take(await putHA(forget ? { url: '', token: '' } : { url: haForm.url.trim(), token: haForm.token.trim() }));
+      toast(forget ? 'Home Assistant removed' : 'Home Assistant connected');
+      haForm.token = '';
+    } catch (e) { toast((e as Error).message, { error: true }); }
+    finally { haBusy = false; }
+  }
+  const haLine = (h?: HomeView['homeAssistant']) => !h?.url ? 'Not set up' : h.connected ? `Connected · ${h.url}` : h.error ? `Not connected · ${h.error}` : `Connecting to ${h.url}…`;
 
   // ---- scenes ----
   let scene = $state<HomeScene | null>(null), sceneAt = $state(-1), running = $state('');
@@ -232,14 +265,34 @@
         {@const s = d.state}
         <div class="row col" class:off={!!d.hidden || (s && !s.online)}>
           <Icon name={kindIcon(d.kind)} /><span class="grow">{d.name}{#if d.hidden}<small class="badge">Hidden</small>{/if}<small>{deviceLine(d)}</small></span>
-          {#if d.kind === 'sensor'}
+          {#if d.kind === 'scene' && !d.readOnly}
+            <button type="button" class="btn sm press" disabled={!s?.online && !!s} onclick={() => control(d, { on: true })}><Icon name="play" size={14} />Run</button>
+          {:else if d.kind === 'lock' && s && typeof s.locked === 'boolean'}
+            <button type="button" class="btn sm press" disabled={!s.online} onclick={() => control(d, { locked: !s.locked })}><Icon name="lock" size={14} />{s.locked ? 'Unlock' : 'Lock'}</button>
+          {:else if d.readOnly}
+            <!-- shown, not switched -->
+          {:else if d.kind === 'sensor'}
             <label class="inl"><small>Armed</small><button type="button" class="switch" role="switch" aria-checked={d.armed !== false} aria-label={`${d.name} armed`} disabled={busy}
               onclick={() => run(() => putDevice(d.id, { armed: d.armed === false }), d.armed === false ? `${d.name} armed` : `${d.name} not armed`)}></button></label>
           {:else if s && typeof s.on === 'boolean'}
             <button type="button" class="switch" role="switch" aria-checked={!!s.on} aria-label={d.name} disabled={!s.online} onclick={() => control(d, { on: !s.on })}></button>
           {/if}
           <button type="button" class="ib sm press" aria-label={`Edit ${d.name}`} onclick={() => (editDev?.id === d.id ? (editDev = null) : openDev(d))}><Icon name="edit" size={15} /></button>
-          {#if s?.online && s.on && (d.kind === 'light' || typeof s.brightness === 'number' || typeof s.temp === 'number' || s.color)}
+          {#if d.kind === 'inverter' && s?.inverter}
+            <dl class="full inv">{#each inverterLines(s.inverter) as [k, val] (k)}<dt>{k}</dt><dd class:warn={k === 'Power' && s.inverter.onBattery}>{val}</dd>{/each}</dl>
+          {/if}
+          {#if s?.online && !d.readOnly && d.kind === 'cover' && typeof s.position === 'number'}
+            <div class="full ctl"><label><small>Closed</small><input type="range" min="0" max="100" value={s.position} aria-label={`${d.name} position`} onchange={(e) => control(d, { position: Number(e.currentTarget.value) })} /><small>Open</small></label></div>
+          {/if}
+          {#if s?.online && !d.readOnly && d.kind === 'ac' && typeof s.target === 'number' && s.on}
+            {@const t = s.target}
+            <div class="full ctl"><label><small>Set to</small>
+              <button type="button" class="ib sm press" aria-label={`${d.name} colder`} onclick={() => control(d, { target: Math.round((t - 0.5) * 2) / 2 })}>−</button>
+              <small class="u">{t}°</small>
+              <button type="button" class="ib sm press" aria-label={`${d.name} warmer`} onclick={() => control(d, { target: Math.round((t + 0.5) * 2) / 2 })}>+</button>
+              {#if s.mode}<small>{haWords(s.mode)}</small>{/if}</label></div>
+          {/if}
+          {#if s?.online && s.on && !d.readOnly && d.kind !== 'scene' && d.kind !== 'cover' && (d.kind === 'light' || typeof s.brightness === 'number' || typeof s.temp === 'number' || s.color)}
             <div class="full ctl">
               {#if typeof s.brightness === 'number'}
                 <label><small>Brightness</small><input type="range" min="1" max="100" value={s.brightness} aria-label={`${d.name} brightness`} onchange={(e) => control(d, { brightness: Number(e.currentTarget.value) })} /><small class="u">{Math.round(s.brightness)}%</small></label>
@@ -256,10 +309,14 @@
             {@const e = editDev}
             <form class="full form" onsubmit={(ev) => { ev.preventDefault(); saveDev(); }}>
               <label>Name<input class="input" bind:value={e.name} maxlength="64" autocomplete="off" /></label>
+              {#if !d.source}
               <label>IP address<input class="input" bind:value={e.ip} placeholder="192.168.1.40" autocomplete="off" spellcheck="false" /></label>
               <label>Version<select class="input sel" bind:value={e.version}>
                 {#each versions.includes(e.version) || !e.version ? versions : [...versions, e.version] as x (x)}<option value={x}>{x}</option>{/each}</select></label>
               <label>Local key<input class="input" type="password" bind:value={e.localKey} placeholder={d.hasKey ? 'Saved' : '16 characters'} autocomplete="new-password" spellcheck="false" /></label>
+              {:else}
+              <small>{d.source === 'hue' ? 'From your Hue bridge' : `From Home Assistant: ${d.ref}`}. Removing it here only lasts until the next sync: hide it instead.</small>
+              {/if}
               <label>Hide from the phones<button type="button" class="switch" role="switch" aria-checked={e.hidden} aria-label="Hidden" onclick={() => (e.hidden = !e.hidden)}></button></label>
               <div class="fb">
                 {#if delDev === d.id}
@@ -277,7 +334,7 @@
         </div>
       {/each}
     {:else}
-      <div class="row"><Icon name="home" /><span class="grow">No devices yet<small>Link your Tuya cloud account below and sync, or add one by hand.</small></span></div>
+      <div class="row"><Icon name="home" /><span class="grow">No devices yet<small>Link your Tuya cloud account, a Hue bridge or Home Assistant below, or add a device by hand.</small></span></div>
     {/each}
   </div>
 
@@ -298,6 +355,57 @@
         <label>Access ID<input class="input" bind:value={tuya.accessId} autocomplete="off" spellcheck="false" /></label>
         <label>Access Secret<input class="input" type="password" bind:value={tuya.secret} placeholder={v.tuya?.hasSecret ? 'Saved' : ''} autocomplete="new-password" spellcheck="false" /></label>
         <div class="fb"><button class="btn sm primary press" disabled={busy}>Save</button></div>
+      </form>
+    </div>
+  </div>
+
+  <h3 class="label" id="s-hm-hue">Philips Hue</h3>
+  <div class="group">
+    {#each v.hue || [] as b (b.id)}
+      <div class="row col"><Icon name="sun" /><span class="grow">{b.name}<small>{b.host} · {b.linked ? 'Linked' : 'Not linked: link it again'}{b.model ? ` · ${b.model}` : ''}</small></span>
+        <button type="button" class="btn sm press" disabled={busy} onclick={() => run(() => syncHue(b.id), 'Hue devices read again')}><Icon name="refresh" size={14} />Sync</button>
+        {#if delHue === b.id}
+          <button type="button" class="btn sm press" onclick={() => (delHue = '')}>Keep</button>
+          <button type="button" class="btn sm danger press" disabled={busy} onclick={() => run(() => forgetHue(b.id), 'Hue bridge removed').then(() => (delHue = ''))}>Remove {b.name}</button>
+        {:else}
+          <button type="button" class="ib sm press" aria-label={`Remove ${b.name}`} onclick={() => (delHue = b.id)}><Icon name="trash" size={15} /></button>
+        {/if}
+      </div>
+    {/each}
+    <div class="row col"><Icon name="plus" /><span class="grow">Link a Hue bridge<small>Orbit talks to the bridge on this network. Its lights, rooms and scenes join your devices.</small></span>
+      <button type="button" class="btn sm press" disabled={!!hueBusy} onclick={findHue}>{#if hueBusy === 'find'}<span class="spin"></span>Looking…{:else}<Icon name="search" size={14} />Find bridges{/if}</button>
+      <label class="full inl"><input type="checkbox" bind:checked={hueAsk} /><small>Also ask Signify’s discovery service (discovery.meethue.com) when the bridge isn’t found on the network</small></label>
+      {#if hueFound}
+        <div class="full chips">
+          {#each hueFound as f (f.host)}<button type="button" class="btn sm ghost press" aria-pressed={hueHost === f.host} onclick={() => (hueHost = f.host)}>{f.name || 'Hue bridge'}<small>{f.host}</small></button>{/each}
+          {#if !hueFound.length}<small>No bridge answered. Type its address (the Hue app shows it under Settings → Bridges).</small>{/if}
+        </div>
+      {/if}
+      <form class="full form" onsubmit={(e) => { e.preventDefault(); linkBridge(); }}>
+        <label>Bridge address<input class="input" bind:value={hueHost} placeholder="192.168.1.20" autocomplete="off" spellcheck="false" /></label>
+        <small>Press the round button on top of the bridge, then Link within 30 seconds.</small>
+        <div class="fb"><button class="btn sm primary press" disabled={!!hueBusy}>{#if hueBusy === 'link'}<span class="spin"></span>Linking…{:else}Link{/if}</button></div>
+      </form>
+    </div>
+  </div>
+
+  <h3 class="label" id="s-hm-ha">Home Assistant</h3>
+  <div class="group">
+    <div class="row col"><Icon name="home" /><span class="grow">Your Home Assistant<small>{haLine(v.homeAssistant)}</small></span>
+      {#if v.homeAssistant?.url}<button type="button" class="btn sm press" disabled={busy} onclick={() => run(syncHA, 'Home Assistant read again')}><Icon name="refresh" size={14} />Sync</button>{/if}
+      <small class="full">Lights, switches, fans, air conditioners, blinds, locks and scenes from Home Assistant work here and on your phones; its motion and door sensors can start routines. Matter, Zigbee and Z-Wave devices come this way: add them to Home Assistant.</small>
+      <ol class="full how">
+        <li>In Home Assistant, open your profile → Security → Long-lived access tokens → Create token.</li>
+        <li>Paste the token and Home Assistant’s address here. Use https:// for an address outside your home network.</li>
+      </ol>
+      <form class="full form" onsubmit={(e) => { e.preventDefault(); saveHA(); }}>
+        <label>Address<input class="input" bind:value={haForm.url} placeholder="http://homeassistant.local:8123" autocomplete="off" spellcheck="false" /></label>
+        <label>Access token<input class="input" type="password" bind:value={haForm.token} placeholder={v.homeAssistant?.hasToken ? 'Saved' : ''} autocomplete="new-password" spellcheck="false" /></label>
+        <div class="fb">
+          {#if v.homeAssistant?.url}<button type="button" class="btn sm danger press" disabled={haBusy} onclick={() => saveHA(true)}>Remove</button>{/if}
+          <span class="grow"></span>
+          <button class="btn sm primary press" disabled={haBusy}>{#if haBusy}<span class="spin"></span>Connecting…{:else}Connect{/if}</button>
+        </div>
       </form>
     </div>
   </div>
@@ -566,6 +674,10 @@
   .ctl label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
   .ctl input[type='range'] { flex: 1; max-width: 280px; }
   .ctl input[type='color'] { width: 40px; height: 28px; padding: 0; border: none; background: none; }
+  .inv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 4px 0; padding-inline-start: 50px; font-size: 13px; }
+  .inv dt { color: var(--muted); }
+  .inv dd { margin: 0; }
+  .inv dd.warn { color: var(--bad, #d33); font-weight: 600; }
   .form { display: grid; gap: 8px; }
   .form label { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; max-width: 360px; font-size: 13px; color: var(--muted); }
   .form .input:not(.n):not(.sel) { max-width: 220px; min-height: 32px; padding: 4px 8px; font-size: 13px; }

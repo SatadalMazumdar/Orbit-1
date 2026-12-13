@@ -272,8 +272,10 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'integrations', label: 'Recent activity', anchor: 'cm-log', words: 'coding mode log history activity kills what happened', feat: 'coding' },
     { cat: 'integrations', label: 'Reset to defaults', anchor: 'cm-reset', words: 'coding mode reset defaults restore start over', feat: 'coding' },
     // Home (smart devices and cameras, components/HomeSettings.svelte): every section on its page
-    { cat: 'integrations', label: 'Smart devices', anchor: 'hm-devices', words: 'home smart devices lights bulbs plugs switches fans sensors on off brightness colour tuya smart life', feat: 'home' },
+    { cat: 'integrations', label: 'Smart devices', anchor: 'hm-devices', words: 'home smart devices lights bulbs plugs switches fans sensors on off brightness colour tuya smart life inverter ups power cut battery microtek', feat: 'home' },
     { cat: 'integrations', label: 'Tuya cloud account', anchor: 'hm-tuya', words: 'home tuya smart life cloud access id secret region sync devices iot', feat: 'home' },
+    { cat: 'integrations', label: 'Philips Hue', anchor: 'hm-hue', words: 'home philips hue bridge lights link button find discover rooms zones scenes', feat: 'home' },
+    { cat: 'integrations', label: 'Home Assistant', anchor: 'hm-ha', words: 'home assistant hass token matter zigbee z-wave thermostat blinds cover lock websocket', feat: 'home' },
     { cat: 'integrations', label: 'Add a device by hand', anchor: 'hm-add-device', words: 'home add device by hand local key ip version tuya', feat: 'home' },
     { cat: 'integrations', label: 'Home scenes', anchor: 'hm-scenes', words: 'home scenes several devices at once lights movie night run', feat: 'home' },
     { cat: 'integrations', label: 'Cameras', anchor: 'hm-cameras', words: 'home cameras cctv ip camera onvif rtsp live view motion armed ptz snapshot', feat: 'home' },

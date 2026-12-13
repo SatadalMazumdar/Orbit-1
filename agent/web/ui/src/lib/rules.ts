@@ -10,7 +10,7 @@ import { durLabel } from './coding';
 import type { Device, Scene } from './types';
 
 export type TriggerType = 'leave_home' | 'arrive_home' | 'active_on' | 'battery_below' | 'battery_full'
-  | 'accessory_connected' | 'accessory_disconnected' | 'time' | 'camera_motion' | 'sensor' | 'device_state';
+  | 'accessory_connected' | 'accessory_disconnected' | 'time' | 'camera_motion' | 'sensor' | 'device_state' | 'inverter';
 export interface RuleTrigger {
   type: TriggerType; device?: string; kind?: string; percent?: number; idleMin?: number; at?: string; days?: number[]; windowMin?: number;
 }
@@ -43,9 +43,12 @@ export const TRIGGERS: [TriggerType, string, string][] = [
   ['camera_motion', 'A camera sees motion', 'camera'],
   ['sensor', 'A sensor goes off', 'radar'],
   ['device_state', 'A Home device turns on or off', 'plug'],
+  ['inverter', 'The inverter: a power cut or low battery', 'battery'],
 ];
 // The Home feature's triggers and steps: offered only while Home is on.
-export const HOME_TRIGGERS = new Set<TriggerType>(['camera_motion', 'sensor', 'device_state']);
+export const HOME_TRIGGERS = new Set<TriggerType>(['camera_motion', 'sensor', 'device_state', 'inverter']);
+// An inverter trigger's kinds (PROTOCOL 54.10).
+export const INVERTER_KINDS: [string, string][] = [['on_battery', 'Goes on battery (power cut)'], ['on_mains', 'Is back on mains'], ['battery_below', 'Battery drops below']];
 export const HOME_ACTIONS = new Set<ActionType>(['home_device', 'home_scene', 'camera_arm', 'sensor_arm']);
 export const CONDITIONS: [ConditionType, string][] = [
   ['pc_idle', 'This PC is idle'], ['between', 'Time of day'], ['after_dark', 'After dark'], ['nobody_home', 'Nobody is home'],
@@ -111,6 +114,11 @@ export function describeTrigger(t: RuleTrigger, devs: Device[] = [], home: HomeN
       return `${what} ${k[t.kind || ''] || 'goes off'}`;
     }
     case 'device_state': return `${hn(home.devices, t.device, 'A Home device')} ${t.kind === 'on' ? 'turns on' : t.kind === 'off' ? 'turns off' : 'turns on or off'}`;
+    case 'inverter': {
+      const what = hn(home.devices, t.device, 'The inverter');
+      if (t.kind === 'battery_below') return `${what}'s battery drops below ${t.percent || 30}%`;
+      return `${what} ${t.kind === 'on_mains' ? 'is back on mains' : 'goes on battery (power cut)'}`;
+    }
   }
   return t.type;
 }
@@ -173,8 +181,12 @@ export const summary = (r: Rule, devs: Device[] = [], scenes: Scene[] = [], home
 /** What PUT /api/rules gets: only the fields each type uses. */
 export function cleanRule(r: Rule): Rule {
   const t = r.trigger, tr: RuleTrigger = { type: t.type };
-  if (['leave_home', 'arrive_home', 'battery_below', 'battery_full', 'accessory_connected', 'accessory_disconnected', 'camera_motion', 'sensor', 'device_state'].includes(t.type) && t.device) tr.device = t.device;
+  if (['leave_home', 'arrive_home', 'battery_below', 'battery_full', 'accessory_connected', 'accessory_disconnected', 'camera_motion', 'sensor', 'device_state', 'inverter'].includes(t.type) && t.device) tr.device = t.device;
   if ((t.type.startsWith('accessory_') || t.type === 'sensor' || t.type === 'device_state') && t.kind) tr.kind = t.kind;
+  if (t.type === 'inverter') {
+    tr.kind = INVERTER_KINDS.some(([k]) => k === t.kind) ? t.kind : 'on_battery';
+    if (tr.kind === 'battery_below') tr.percent = Math.max(5, Math.min(95, Math.round(Number(t.percent)) || 30));
+  }
   if (t.type === 'battery_below' || t.type === 'battery_full') tr.percent = Math.round(Number(t.percent)) || (t.type === 'battery_full' ? 100 : 20);
   if (t.type === 'active_on') tr.idleMin = Math.round(Number(t.idleMin)) || 5;
   if (t.type === 'time') { tr.at = t.at || ''; tr.days = [...new Set(t.days || [])].sort((a, b) => a - b); tr.windowMin = Math.max(0, Math.round(Number(t.windowMin)) || 0); }

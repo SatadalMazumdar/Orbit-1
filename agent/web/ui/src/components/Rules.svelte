@@ -14,7 +14,7 @@
   import { api } from '../lib/api';
   import { DELAYABLE, actLabel, isAcc, isPhone, nameOf } from '../lib/devices';
   import { CODING_STEP_FOR, DELAYS } from '../lib/scenes';
-  import { ACC_KINDS, ACTIONS, ALL_PCS, CONDITIONS, DAYS, HOME_ACTIONS, HOME_TRIGGERS, MAX_RULES, MAX_WAIT, SENSOR_KINDS, TRIGGERS, cleanRule, describeTrigger, newRule, ruleActs, ruleDevices,
+  import { ACC_KINDS, ACTIONS, ALL_PCS, CONDITIONS, DAYS, HOME_ACTIONS, HOME_TRIGGERS, INVERTER_KINDS, MAX_RULES, MAX_WAIT, SENSOR_KINDS, TRIGGERS, cleanRule, describeTrigger, newRule, ruleActs, ruleDevices,
     ruleProblem, summary, templates, trigIcon, type ConditionType, type HomeNames, type Rule, type RuleAction, type RuleRun, type TriggerType } from '../lib/rules';
   import { featureOn } from '../lib/features.svelte';
   import { getHome } from '../lib/home';
@@ -38,7 +38,8 @@
   $effect(() => { if (homeOn && !home) getHome().then((v) => (home = { devices: v.devices || [], cameras: v.cameras || [], scenes: v.scenes || [] })).catch(() => {}); });
   const names = $derived(home || { devices: [], cameras: [], scenes: [] });
   const sensors = $derived(names.devices.filter((d) => d.kind === 'sensor'));
-  const switchable = $derived(names.devices.filter((d) => d.kind !== 'sensor'));
+  const switchable = $derived(names.devices.filter((d) => !['sensor', 'reading', 'inverter', 'lock', 'other'].includes(d.kind || '')));
+  const inverters = $derived(names.devices.filter((d) => d.kind === 'inverter'));
   const tpls = $derived(templates(devs, selfId(), scenes, homeOn && home ? home : undefined));
   const tsOff = $derived(away.on === false);
   $effect(() => { watchAway(); });
@@ -85,7 +86,7 @@
     if (!draft) return;
     const t = draft.trigger;
     draft.trigger = { type, ...(type === 'battery_below' ? { percent: 20 } : type === 'battery_full' ? { percent: 100 } : type === 'active_on' ? { idleMin: 5 }
-      : type === 'time' ? { at: t.at || '23:30', days: [], windowMin: 0 } : {}) };
+      : type === 'time' ? { at: t.at || '23:30', days: [], windowMin: 0 } : type === 'inverter' ? { kind: 'on_battery' } : {}) };
   }
   function addCondition(type: ConditionType) {
     if (!draft) return;
@@ -198,6 +199,17 @@
             <select class="input" bind:value={draft.trigger.kind} aria-label="On or off">
               <option value={undefined}>Turns on or off</option><option value="on">Turns on</option><option value="off">Turns off</option>
             </select>
+          {:else if draft.trigger.type === 'inverter'}
+            <select class="input" bind:value={draft.trigger.device} aria-label="Inverter">
+              <option value={undefined}>Any inverter</option>
+              {#each inverters as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+            </select>
+            <select class="input" bind:value={draft.trigger.kind} aria-label="What happens">
+              {#each INVERTER_KINDS as [k, l] (k)}<option value={k}>{l}</option>{/each}
+            </select>
+            {#if draft.trigger.kind === 'battery_below'}
+              <label class="inl"><input class="input num" type="number" min="5" max="95" bind:value={draft.trigger.percent} aria-label="Percent" /> %</label>
+            {/if}
           {/if}
         </div>
         {#if draft.trigger.type === 'time'}

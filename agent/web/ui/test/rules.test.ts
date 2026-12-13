@@ -132,3 +132,20 @@ describe('Home in rules', () => {
     expect(bare.actions).toEqual([{ type: 'camera_arm', deviceId: '', on: true }]);
   });
 });
+
+// Inverters (PROTOCOL 54.10): a power cut, the power back, the battery falling.
+describe('inverter triggers', () => {
+  const home = { devices: [{ id: 'i1', name: 'Microtek', kind: 'inverter' }], cameras: [], scenes: [] };
+  test('read plainly', () => {
+    expect(describeTrigger({ type: 'inverter', kind: 'on_battery' })).toBe('The inverter goes on battery (power cut)');
+    expect(describeTrigger({ type: 'inverter', device: 'i1', kind: 'on_mains' }, [], home)).toBe('Microtek is back on mains');
+    expect(describeTrigger({ type: 'inverter', device: 'i1', kind: 'battery_below', percent: 25 }, [], home)).toBe("Microtek's battery drops below 25%");
+  });
+  test('what PUT /api/rules gets', () => {
+    const base: Rule = { ...newRule(), name: 'Cut', actions: [{ type: 'notify_phone', text: 'Power cut' }] };
+    expect(cleanRule({ ...base, trigger: { type: 'inverter', device: 'i1', kind: 'battery_below', percent: 2 } }).trigger)
+      .toEqual({ type: 'inverter', device: 'i1', kind: 'battery_below', percent: 5 });
+    expect(cleanRule({ ...base, trigger: { type: 'inverter', kind: 'on_battery', percent: 40 } }).trigger).toEqual({ type: 'inverter', kind: 'on_battery' });
+    expect(cleanRule({ ...base, trigger: { type: 'inverter', kind: 'nonsense' } }).trigger).toEqual({ type: 'inverter', kind: 'on_battery' });
+  });
+});

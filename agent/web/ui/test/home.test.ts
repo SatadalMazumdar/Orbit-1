@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import {
   bytesText, cleanCommand, clipApi, clipUrl, clipWhen, commandText, deviceLine, driveLine, groupDevices, hexToHsv, hsvToHex, isHevc, kindIcon, kindLabel,
   motionText, numIn, ptzBody, REC_LIMITS, regionLabel, sceneProblem, secsText, snapshotName, sortClips, stepText, streamText, validLocalKey,
+  inverterLines, sourceLabel, switchable, haWords,
   type Clip, type HomeDevice,
 } from '../src/lib/home';
 
@@ -119,5 +120,40 @@ describe('settings', () => {
     expect(driveLine({ hasSecret: true, signedIn: false, waiting: true, pending: 0 })).toBe('Finish signing in in your browser');
     expect(driveLine({ on: true, account: 'me@example.com', hasSecret: true, signedIn: true, waiting: false, uploading: true, pending: 3 })).toBe('Signed in as me@example.com · uploading · 3 waiting');
     expect(driveLine({ hasSecret: true, signedIn: true, waiting: false, pending: 0 })).toBe('Signed in · uploads off');
+  });
+});
+
+describe('Hue, Home Assistant and inverters', () => {
+  test('inverter readouts and line', () => {
+    const inv: HomeDevice = { id: 'i1', name: 'Microtek', kind: 'inverter', state: { id: 'i1', online: true, inverter: {
+      mode: 'battery', onBattery: true, battery: 64, loadW: 212.44, loadPct: 18, inputV: 0, outputV: 229.6, charging: false } } };
+    expect(deviceLine(inv)).toBe('On battery · battery 64% · 212.4 W');
+    expect(inverterLines(inv.state!.inverter)).toEqual([
+      ['Power', 'On battery (power cut)'], ['Battery', '64%'], ['Charging', 'No'], ['Load', '212.4 W · 18%'], ['Input', '0 V'], ['Output', '229.6 V'],
+    ]);
+    expect(inverterLines({ mode: 'mains', charging: true, charge: 'float' })).toEqual([['Power', 'Mains'], ['Charging', 'Yes · float']]);
+    expect(inverterLines(undefined)).toEqual([]);
+    expect(groupDevices([lamp, inv]).map((g) => g.kind)).toEqual(['inverter', 'light']); // the power first
+  });
+  test('Home Assistant and Hue kinds read in words, with where they come from', () => {
+    const ac: HomeDevice = { id: 'ha-climate.x', name: 'AC', kind: 'ac', source: 'ha', state: { id: 'a', online: true, on: true, mode: 'heat_cool', target: 22.5, current: 25 } };
+    expect(deviceLine(ac)).toBe('Heat cool · set 22.5° · now 25° · Home Assistant');
+    const blinds: HomeDevice = { id: 'c', name: 'Blinds', kind: 'cover', source: 'ha', state: { id: 'c', online: true, position: 0 } };
+    expect(deviceLine(blinds)).toBe('Closed · Home Assistant');
+    expect(deviceLine({ ...blinds, state: { id: 'c', online: true, position: 40 } })).toBe('40% open · Home Assistant');
+    const lock: HomeDevice = { id: 'k', name: 'Door', kind: 'lock', source: 'ha', state: { id: 'k', online: true, locked: false } };
+    expect(deviceLine(lock)).toBe('Unlocked · Home Assistant');
+    const reading: HomeDevice = { id: 'r', name: 'Outside', kind: 'reading', source: 'ha', readOnly: true, state: { id: 'r', online: true, text: '12.5 °C' } };
+    expect(deviceLine(reading)).toBe('12.5 °C · Home Assistant');
+    const scene: HomeDevice = { id: 's', name: 'Relax', kind: 'scene', source: 'hue', state: { id: 's', online: true } };
+    expect(deviceLine(scene)).toBe('Tap Run to use it · Hue');
+    expect(deviceLine({ ...lamp, source: 'hue' })).toBe('On · 80% · Hue');
+    expect(sourceLabel(lamp)).toBe('');
+    expect(kindLabel('cover')).toBe('Blinds and covers');
+    expect(haWords('fan_only')).toBe('Fan only');
+    expect([lamp, plug, door, reading, lock, scene, { ...lamp, readOnly: true }].filter(switchable).map((d) => d.id)).toEqual(['l1', 'p1', 's']);
+    expect(commandText({ position: 30 })).toBe('to 30% open');
+    expect(commandText({ locked: true })).toBe('lock');
+    expect(commandText({ target: 21 })).toBe('at 21°');
   });
 });
