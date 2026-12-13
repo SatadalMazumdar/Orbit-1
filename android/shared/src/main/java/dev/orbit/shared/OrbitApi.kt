@@ -614,6 +614,57 @@ class OrbitApi(
     suspend fun presenceReport(r: PresenceReport): ApiResult<Unit> =
         request("POST", "/api/presence/report", encodeJson(r), auth = true, idempotent = true) { }
 
+    // --- Home (PROTOCOL 54): the routes paired devices with the "home" permission may use ---
+
+    /** GET /api/home/state. 403 "module off" while Home is off on the PC; 409 while it isn't running. */
+    suspend fun homeState(): ApiResult<HomeView> =
+        exchange("GET", SmartHome.STATE, readTimeoutMs = 15_000, write = null) { conn -> decodeVault<HomeView>(conn) }
+
+    /** Switches a device; the PC answers with its new state (502 + message when the device can't be reached). */
+    suspend fun homeControl(id: String, cmd: HomeCommand): ApiResult<HomeDeviceState> =
+        exchange("POST", SmartHome.controlPath(id), readTimeoutMs = 15_000, idempotent = true, write = jsonBody(encodeJson(cmd))) { conn ->
+            OrbitJson.decodeFromString(HomeDeviceState.serializer(), readCapped(conn.inputStream, MAX_BODY))
+        }
+
+    suspend fun homeScene(id: String): ApiResult<HomeSceneResult> =
+        exchange("POST", SmartHome.scenePath(id), readTimeoutMs = 30_000, idempotent = false, write = jsonBody("{}")) { conn ->
+            OrbitJson.decodeFromString(HomeSceneResult.serializer(), readCapped(conn.inputStream, MAX_BODY))
+        }
+
+    suspend fun homeArm(id: String, on: Boolean): ApiResult<Unit> =
+        request("POST", SmartHome.armPath(id), """{"on":$on}""", auth = true, idempotent = true) { }
+
+    /** A PTZ move or stop; not retried (a late move after its stop would leave the camera turning). */
+    suspend fun homePtz(id: String, move: HomePtz): ApiResult<Unit> =
+        request("POST", SmartHome.ptzPath(id), encodeJson(move), auth = true, idempotent = false) { }
+
+    suspend fun homeClips(camera: String? = null): ApiResult<HomeClips> =
+        exchange("GET", SmartHome.clipsPath(camera), readTimeoutMs = 15_000, write = null) { conn -> decodeVault<HomeClips>(conn) }
+
+    /** DELETE a clip at [path] ([SmartHome.clipPath]). */
+    suspend fun homeClipDelete(path: String): ApiResult<Unit> =
+        request("DELETE", path, null, auth = true, idempotent = true) { }
+
+    /**
+     * GET a clip at [path] with `Range: bytes=[from]-[to]`, as [vaultFileRange] does for a note's video: [sink] gets
+     * the body, the status (206 for the range) and Content-Range.
+     */
+    suspend fun <T> homeClipRange(path: String, from: Long, to: Long, sink: (InputStream, Int, String?) -> T): ApiResult<T> =
+        exchange("GET", path, readTimeoutMs = 20_000, replayable = true,
+            headers = mapOf("Range" to VaultFiles.range(from, to)), write = null) { conn ->
+            conn.inputStream.use { sink(it, conn.responseCode, conn.getHeaderField("Content-Range")) }
+        }
+
+    /** GET /api/rules (PROTOCOL 26) as raw JSON, so fields this phone doesn't know survive a save ([Routines]). */
+    suspend fun rulesJson(): ApiResult<String> =
+        exchange("GET", "/api/rules", readTimeoutMs = 15_000, write = null) { conn -> readCapped(conn.inputStream, MAX_VAULT) }
+
+    /** PUT /api/rules with the whole list ([Routines.encode]); the PC answers with the list as saved. */
+    suspend fun putRulesJson(body: String): ApiResult<String> =
+        exchange("PUT", "/api/rules", readTimeoutMs = 15_000, idempotent = true, write = jsonBody(body)) { conn ->
+            readCapped(conn.inputStream, MAX_VAULT)
+        }
+
     private suspend inline fun <reified T> vaultGet(path: String): ApiResult<T> =
         exchange("GET", path, readTimeoutMs = 20_000, write = null) { conn -> decodeVault<T>(conn) }
 

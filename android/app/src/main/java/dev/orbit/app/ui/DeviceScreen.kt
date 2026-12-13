@@ -92,6 +92,10 @@ class DeviceCallbacks(
     val unavailable: (String) -> Unit = {},
     /** Orbit Notes of a paired PC (docs/NOTES.md); null = not offered. */
     val notes: ((Device) -> Unit)? = null,
+    /** Home of a paired PC (PROTOCOL 54); null = turned off in Features. */
+    val home: ((Device) -> Unit)? = null,
+    /** The PC has Home on (its live config); only then is [home] offered. */
+    val homeOffered: (Device) -> Boolean = { false },
     /** PROTOCOL 53: Coding mode on for [Int] minutes (null = until turned off). */
     val codingOn: (Device, Int?) -> Unit = { d, _ -> run(d, Actions.CODING_ON) },
 )
@@ -150,7 +154,10 @@ fun DeviceScreen(
                 if (!isSelf && d.agent && settings?.isPaired(d.id) == true) PcMediaCard(d)
                 ToolChips(d, isSelf, labsScreen, cb, onLink = { linkOpen = true },
                     shot = d.agent && settings?.isPaired(d.id) == true)
-                if (cb.notes != null && !isSelf && d.agent && settings?.isPaired(d.id) == true) NotesRow(d) { cb.notes.invoke(d) }
+                if (cb.notes != null && !isSelf && d.agent && settings?.isPaired(d.id) == true) NotesRow { cb.notes.invoke(d) }
+                if (cb.home != null && !isSelf && d.agent && settings?.isPaired(d.id) == true && cb.homeOffered(d)) {
+                    LinkRow(R.drawable.ic_plug, "Home", "Lights, plugs and cameras through ${d.name}") { cb.home.invoke(d) }
+                }
                 if (children.isNotEmpty()) Accessories(children, state, cb.open)
                 FindSection(d, state, settings, cb)
                 if (d.online && Actions.SHUTDOWN in d.actions) {
@@ -178,18 +185,23 @@ fun DeviceScreen(
 
 /** Orbit Notes: the PC's notes, files and databases. */
 @Composable
-private fun NotesRow(d: Device, onClick: () -> Unit) {
+private fun NotesRow(onClick: () -> Unit) =
+    LinkRow(R.drawable.ic_notes, "Notes & files", "Your notes and shared files, also offline", onClick)
+
+/** A row that opens a page of this PC: icon, title, one line, chevron. */
+@Composable
+private fun LinkRow(icon: Int, title: String, line: String, onClick: () -> Unit) {
     val c = Orbit.colors
     Row(
         Modifier.fillMaxWidth().clip(TileShape).background(c.surface).clickable(onClick = onClick)
             .padding(horizontal = 16.dp).heightIn(min = 64.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Glyph(R.drawable.ic_notes, c.text, 22.dp)
+        Glyph(icon, c.text, 22.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("Notes & files", style = MaterialTheme.typography.titleSmall, color = c.text)
-            Text("Your notes and shared files, also offline", style = MaterialTheme.typography.bodySmall,
+            Text(title, style = MaterialTheme.typography.titleSmall, color = c.text)
+            Text(line, style = MaterialTheme.typography.bodySmall,
                 color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Glyph(R.drawable.ic_chevron_right, c.muted, 18.dp)

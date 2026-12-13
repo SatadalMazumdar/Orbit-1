@@ -176,6 +176,7 @@ private fun OrbitRoot(vm: MainViewModel) {
     val ringing by vm.ringing.collectAsStateWithLifecycle()
     val contacts by vm.contacts.collectAsStateWithLifecycle()
     val labsScreen by vm.labsScreen.collectAsStateWithLifecycle()
+    val pcOff by vm.repo.pcFeaturesOff.collectAsStateWithLifecycle()
 
     var route by rememberSaveable { mutableStateOf(HOME) }
     var paletteOpen by rememberSaveable { mutableStateOf(false) }
@@ -419,6 +420,8 @@ private fun OrbitRoot(vm: MainViewModel) {
                                 } },
                                 unavailable = { vm.toast(it, false) },
                                 notes = { route = NOTES + it.id },
+                                home = if (dev.orbit.shared.Features.HOME in featuresOff) null else { d -> context.startActivity(SmartHomeActivity.intent(context, d.id)) },
+                                homeOffered = { d -> dev.orbit.shared.SmartHome.offered(pcOff[d.id]) },
                                 codingOn = { d, min -> vm.act(d, Actions.CODING_ON, value = min) },
                             ),
                         )

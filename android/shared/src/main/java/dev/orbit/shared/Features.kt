@@ -90,12 +90,14 @@ object Features {
     /** Meetings (MEET): the meetings a PC recorded, read here from Orbit Notes; a screen, nothing in the background. */
     const val MEETINGS = "meetings"
     const val AGENTS = "agents"
+    /** Home (PROTOCOL 54): a PC's smart devices, cameras and clips, reached through that PC; a screen, nothing in the background. */
+    const val HOME = "home"
     const val OTHER_NOTIFICATIONS = "other-notifications"
     const val PHONE_MIC = "phone-mic"
     const val PUSH = "push"
 
     /** Android's features that had no switch before: they get one of their own (on unless turned off). */
-    val NEW_ON_ANDROID = setOf(SCREEN, SCREENSHOTS, FILES, FIND, MEDIA, ALERTS, SYNC, NOTES, MEETINGS, AGENTS, PHONE_MIC)
+    val NEW_ON_ANDROID = setOf(SCREEN, SCREENSHOTS, FILES, FIND, MEDIA, ALERTS, SYNC, NOTES, MEETINGS, AGENTS, HOME, PHONE_MIC)
 
     /**
      * The new switches turned off, from what this phone stored: only ids that are still a new switch. An id Orbit no

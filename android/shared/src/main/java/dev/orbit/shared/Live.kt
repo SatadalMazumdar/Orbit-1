@@ -106,6 +106,8 @@ data class CallInfo(
 data class LiveConfig(
     val labsScreen: Boolean? = null,
     val modules: Map<String, Boolean> = emptyMap(),
+    /** The features off on that PC (PROTOCOL 48.5 `offFeatures`); null = an older PC that doesn't say. */
+    val offFeatures: Set<String>? = null,
 ) {
     companion object {
         fun fromJson(o: JsonObject?): LiveConfig? {
@@ -116,6 +118,7 @@ data class LiveConfig(
                 labsScreen = labs?.bool("screen"),
                 modules = mods?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.booleanOrNull?.let { k to it } }
                     ?.toMap().orEmpty(),
+                offFeatures = (o["offFeatures"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.toSet(),
             )
         }
     }
@@ -146,10 +149,13 @@ sealed interface LiveMsg {
     data class Notify(val json: String) : LiveMsg
     /** The PC's vault changed (no body): the phone's copy of Orbit Notes syncs. */
     data object Vault : LiveMsg
+    /** The PC's Home changed (PROTOCOL 54: device state, motion, a clip; at most twice a second): refetch its state. */
+    data object Home : LiveMsg
 
     companion object {
         fun parse(ev: SseEvent): LiveMsg? {
             if (ev.event == "vault") return Vault
+            if (ev.event == "home") return Home
             val o = LiveJson.obj(ev.data) ?: return null
             return when (ev.event) {
                 "hello" -> Hello(
