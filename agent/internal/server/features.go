@@ -125,6 +125,17 @@ func (s *Server) offFeatures(c config.Config) []string {
 	return out
 }
 
+// onFeatures lists the features that are on in c, in the table's order (the config event's "onFeatures").
+func (s *Server) onFeatures(c config.Config) []string {
+	out := []string{}
+	for i := range features {
+		if s.featureOnIn(&features[i], c) {
+			out = append(out, features[i].id)
+		}
+	}
+	return out
+}
+
 // pathFeature: the feature whose routes path belongs to ("" none). "*" in a prefix matches one path segment.
 func pathFeature(path string) string {
 	for _, f := range features {

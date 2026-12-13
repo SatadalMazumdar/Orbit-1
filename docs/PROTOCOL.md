@@ -4002,7 +4002,9 @@ API (local dashboard only):
 - `GET /api/features` → `{"features":[{"id","on"}]}`, every feature in the list's order.
 - `PUT /api/features {"id","on"}` → the same list. A feature with its own switch changes that setting, with what
   changing it there does (turning `clip-history` off forgets the clips). `400` for an unknown id or no `on`.
-- The `config` event (V3-API 5) carries `"offFeatures":[ids]`, the features off now, so every dashboard follows.
+- The `config` event (V3-API 5) carries `"offFeatures":[ids]`, the features off now, so every dashboard follows. After v5.2 it also
+  carries `"onFeatures":[ids]`, the features on now; with both a client knows which features the PC has at all (a PC
+  without `onFeatures` is older than Home, so the phone shows no Home row for it).
 
 The dashboard hides what an off feature has: its Settings rows (the settings index names each row's feature,
 `SettingsItem.feat`), a Settings section with nothing else, its Home cards, Quick search commands and Home

@@ -165,6 +165,9 @@ func TestFeaturesKeepTodaysBehaviour(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("off after loading an old config: %v, want %v", got, want)
 	}
+	if on := s.onFeatures(c); len(on)+len(got) != len(features) || slices.ContainsFunc(on, func(id string) bool { return slices.Contains(got, id) }) {
+		t.Errorf("on %v and off %v don't split the features", on, got)
+	}
 	for _, f := range features {
 		if f.get == nil && !f.shell && !s.featureOnIn(&f, c) {
 			t.Errorf("%s is off in an old config", f.id)

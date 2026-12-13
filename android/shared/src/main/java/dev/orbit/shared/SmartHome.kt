@@ -190,8 +190,8 @@ object SmartHome {
 
     /**
      * The PC offers Home: its live config lists the features off there ([off], null = not heard yet) without "home".
-     * A PC older than Home doesn't list it either; its Home screen then says to update that PC (GET /api/home/state
-     * isn't there).
+     * A PC older than Home doesn't list it either, but it doesn't send `onFeatures`, so [LiveConfig] counts Home as
+     * off there.
      */
     fun offered(off: Set<String>?): Boolean = off != null && Features.HOME !in off
 

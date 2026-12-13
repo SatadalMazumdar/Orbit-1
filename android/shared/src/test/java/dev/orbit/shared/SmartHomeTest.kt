@@ -86,6 +86,11 @@ class SmartHomeTest {
         assertEquals(setOf("home", "notes"), cfg?.offFeatures)
         val old = LiveConfig.fromJson(OrbitJson.parseToJsonElement("""{"labs":{}}""") as kotlinx.serialization.json.JsonObject)
         assertNull(old?.offFeatures)
+        // A PC before Home lists offFeatures but not onFeatures: no Home row for it.
+        val beforeHome = LiveConfig.fromJson(OrbitJson.parseToJsonElement("""{"offFeatures":["notes"]}""") as kotlinx.serialization.json.JsonObject)
+        assertFalse(SmartHome.offered(beforeHome?.offFeatures))
+        val withHome = LiveConfig.fromJson(OrbitJson.parseToJsonElement("""{"offFeatures":["notes"],"onFeatures":["home"]}""") as kotlinx.serialization.json.JsonObject)
+        assertTrue(SmartHome.offered(withHome?.offFeatures))
     }
 
     @Test fun homeEventAndAlertCamera() {

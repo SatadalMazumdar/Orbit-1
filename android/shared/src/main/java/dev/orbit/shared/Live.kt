@@ -110,6 +110,16 @@ data class LiveConfig(
     val offFeatures: Set<String>? = null,
 ) {
     companion object {
+        /**
+         * `offFeatures`, plus Home for a PC that doesn't list `onFeatures`: that PC is older than Home (PROTOCOL 48.5),
+         * so it has no Home to offer.
+         */
+        private fun offFeatures(o: JsonObject): Set<String>? {
+            fun ids(key: String) = (o[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.toSet()
+            val off = ids("offFeatures") ?: return null
+            return if (ids("onFeatures") == null) off + Features.HOME else off
+        }
+
         fun fromJson(o: JsonObject?): LiveConfig? {
             o ?: return null
             val labs = o["labs"] as? JsonObject
@@ -118,7 +128,7 @@ data class LiveConfig(
                 labsScreen = labs?.bool("screen"),
                 modules = mods?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.booleanOrNull?.let { k to it } }
                     ?.toMap().orEmpty(),
-                offFeatures = (o["offFeatures"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.toSet(),
+                offFeatures = offFeatures(o),
             )
         }
     }

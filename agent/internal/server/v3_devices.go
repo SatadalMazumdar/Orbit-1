@@ -47,13 +47,14 @@ type configEvent struct {
 	Island    config.Island  `json:"island"` // docs/SYNC.md 1
 	Sync      config.Sync    `json:"sync"`
 	Off       []string       `json:"offFeatures"`      // the features off on this PC (PROTOCOL 48.5, features.go)
+	On        []string       `json:"onFeatures"`       // the features on: with Off, every feature this PC has
 	Paused    bool           `json:"paused,omitempty"` // Orbit is paused or off (PROTOCOL 48.2)
 	OrbitOff  bool           `json:"orbitOff,omitempty"`
 }
 
 func (s *Server) configEvent(c config.Config) configEvent {
 	return configEvent{Labs: c.Labs, Modules: c.Modules, LANPrompt: s.lanPrompt(), Island: c.Island, Sync: c.Sync,
-		Off: s.offFeatures(c), Paused: c.Privacy.Paused(s.opt.Now()), OrbitOff: c.Privacy.Off}
+		Off: s.offFeatures(c), On: s.onFeatures(c), Paused: c.Privacy.Paused(s.opt.Now()), OrbitOff: c.Privacy.Off}
 }
 
 func init() {
