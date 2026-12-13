@@ -234,7 +234,7 @@ private fun PowerChips(d: Device, cb: DeviceCallbacks, toast: Toast?) {
                         awakeOn = !awakeOn
                         cb.run(d, if (awakeOn) Actions.KEEP_AWAKE_ON else Actions.KEEP_AWAKE_OFF)
                     }
-                    Actions.CODING -> DeckChip("Coding mode", R.drawable.ic_leaf, selected = codingOn, toggle = true) {
+                    Actions.CODING -> DeckChip("Coding mode", R.drawable.ic_leaf, selected = codingOn, toggle = true, sub = Coding.chip(d.codingMode)) {
                         if (codingOn) { codingOn = false; cb.run(d, Actions.CODING_OFF) } else codingSheet = true
                     }
                     else -> DeckChip(DeviceUi.label(d, a), DeviceUi.icon(d, a)) { cb.run(d, a) }
@@ -310,12 +310,13 @@ private fun ToolChips(
 
 @Composable
 private fun RowScope.DeckChip(
-    label: String, icon: Int, modifier: Modifier = Modifier.weight(1f), selected: Boolean = false, toggle: Boolean = false, onClick: () -> Unit,
-) = DeckChipBox(label, icon, modifier, selected, toggle, onClick)
+    label: String, icon: Int, modifier: Modifier = Modifier.weight(1f), selected: Boolean = false, toggle: Boolean = false, sub: String = "",
+    onClick: () -> Unit,
+) = DeckChipBox(label, icon, modifier, selected, toggle, sub, onClick)
 
 @android.annotation.SuppressLint("ModifierParameter") // callers always pass a weight
 @Composable
-internal fun DeckChipBox(label: String, icon: Int, modifier: Modifier, selected: Boolean, toggle: Boolean, onClick: () -> Unit) {
+internal fun DeckChipBox(label: String, icon: Int, modifier: Modifier, selected: Boolean, toggle: Boolean, sub: String = "", onClick: () -> Unit) {
     val c = Orbit.colors
     val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
@@ -323,13 +324,16 @@ internal fun DeckChipBox(label: String, icon: Int, modifier: Modifier, selected:
     Column(
         modifier.heightIn(min = 80.dp).pressScale(interaction).clip(TileShape).background(bg)
             .clickable(interaction, null, role = if (toggle) Role.Switch else Role.Button) { haptics.press(); onClick() }
-            .semantics { if (toggle) stateDescription = if (selected) "On" else "Off" }
+            .semantics { if (toggle) stateDescription = sub.ifEmpty { if (selected) "On" else "Off" } }
             .padding(vertical = 12.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Glyph(icon, if (selected) c.live else c.text, 22.dp)
         Spacer(Modifier.height(8.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        // the state in words when it is more than on/off (Coding mode: "On · auto", "Off · auto", "Paused")
+        if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.labelSmall, color = if (selected) c.live else c.muted, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 

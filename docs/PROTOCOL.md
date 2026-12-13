@@ -6797,7 +6797,7 @@ minutes of them, or `""` = not enough yet, savings 0) and `idleHours`. The savin
   "coding 2h", "coding until 9", "coding off". Scene steps and Smart trigger actions with a duration.
 - **Tray** (Windows, macOS): "Coding mode" (checked while on; on with no end or off) and "Coding mode for 2 hours",
   shown only while the feature is on.
-- **Android**: a Coding mode chip on the PC's page with the same durations, a Quick Settings tile (the main PC, or
+- **Android**: a Coding mode chip on the PC's page with the same durations and its state under it ("On · auto", "On · until 09:00", "Off · auto" while the schedule may turn it on, "Paused", "Off"), a Quick Settings tile (the main PC, or
   the first that offers it; on with no end or off), the PowerPad widget's fourth button while the PC offers it, and
   "Coding" in the PC card's status line.
 - **iPhone**: the device's on/off button and the status line.

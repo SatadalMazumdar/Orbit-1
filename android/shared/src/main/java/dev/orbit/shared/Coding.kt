@@ -66,6 +66,24 @@ object Coding {
         return listOfNotNull("Coding mode", how, watts, cost).joinToString(" · ")
     }
 
+    /**
+     * The line under the device page's Coding mode chip, so the state shows even when the schedule runs it:
+     * "On · auto", "On · until 09:00", "On", "On · test", "Paused", "Off · auto" (the schedule turns it on by itself),
+     * "Off"; "" when not reported.
+     */
+    fun chip(cm: CodingMode?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+        if (cm == null) return ""
+        if (cm.source == "pause" || cm.pausedUntilInstant?.isAfter(now) == true) return "Paused"
+        if (!cm.on) return if (cm.schedule == "auto") "Off · auto" else "Off"
+        val until = cm.untilInstant?.takeIf { it.isAfter(now) }
+        return when {
+            cm.source == "auto" -> "On · auto"
+            cm.source == "test" -> "On · test"
+            until != null -> "On · until " + time(until, now, zone)
+            else -> "On"
+        }
+    }
+
     /** "09:00" today, "Mon 09:00" on another day. */
     private fun time(at: Instant, now: Instant, zone: ZoneId): String {
         val t = at.atZone(zone)

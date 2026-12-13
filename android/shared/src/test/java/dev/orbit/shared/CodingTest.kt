@@ -32,6 +32,19 @@ class CodingTest {
         assertNull(OrbitJson.decodeFromString<Device>("""{"id":"a"}""").codingMode) // feature off / older agent
     }
 
+    @Test fun chipText() {
+        fun chip(cm: CodingMode?) = Coding.chip(cm, now, zone)
+        assertEquals("", chip(null))
+        assertEquals("Off · auto", chip(CodingMode(on = false, schedule = "auto")))
+        assertEquals("Off", chip(CodingMode(on = false, schedule = "manual")))
+        assertEquals("Off", chip(CodingMode(on = false, schedule = "off")))
+        assertEquals("On · auto", chip(CodingMode(on = true, source = "auto", schedule = "auto")))
+        assertEquals("On · test", chip(CodingMode(on = true, source = "test")))
+        assertEquals("On · until 22:00", chip(CodingMode(on = true, source = "manual", until = "2026-12-13T16:30:00Z")))
+        assertEquals("On", chip(CodingMode(on = true, source = "manual", until = "2026-12-13T03:30:00Z")))
+        assertEquals("Paused", chip(CodingMode(on = false, source = "pause", schedule = "auto", pausedUntil = "2026-12-13T14:20:00Z")))
+    }
+
     @Test fun statusText() {
         fun line(cm: CodingMode?) = Coding.line(cm, now, zone)
         assertEquals("", line(null))
