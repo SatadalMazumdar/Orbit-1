@@ -50,6 +50,10 @@ class CodingTest {
         assertTrue(Coding.canGoAuto(CodingMode(on = false, schedule = "auto", hand = "off")))
         assertFalse(Coding.canGoAuto(CodingMode(on = false, schedule = "manual", hand = "off")))
         assertEquals("1:02:03", Coding.countdown(java.time.Duration.ofSeconds(3723)))
+        assertEquals("No input for 12 min · away for 9 min",
+            Coding.presence(CodingMode(idleSince = "2026-12-13T13:48:00Z", awaySince = "2026-12-13T13:51:00Z"), now))
+        assertEquals("No input for 1 h 05 min", Coding.presence(CodingMode(idleSince = "2026-12-13T12:55:00Z"), now))
+        assertEquals("", Coding.presence(CodingMode(), now))
     }
 
     @Test fun statusText() {

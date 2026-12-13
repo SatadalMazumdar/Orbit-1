@@ -12,6 +12,7 @@ import { api, post } from './api';
 export interface CodingStatus {
   on: boolean; source?: string; until?: string; schedule?: string; pausedUntil?: string; pausedBy?: string;
   watts?: number; costToday?: number; currency?: string; needsAdmin?: boolean;
+  hand?: 'on' | 'off'; handUntil?: string; autoAt?: string; idleSince?: string; awaySince?: string; // PROTOCOL 53.2
 }
 export interface CodingWindow { name: string; start: string; end: string; days: string[] }
 export interface CodingConfig {
@@ -106,6 +107,34 @@ export function codingText(s: CodingStatus | null | undefined, has: boolean, now
   if (s.until) return `On until ${hm(s.until, now)}`;
   return s.source === 'auto' ? 'On · auto' : 'On';
 }
+
+// since: "12 min", "1 h 05 min" from an RFC 3339 start ('' if missing or ahead).
+export function since(iso: string | undefined, now = Date.now()): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t) || t > now) return '';
+  const m = Math.floor((now - t) / 60000);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}
+
+// presenceText: "No input for 12 min · away for 9 min", "No input for 3 min"; '' while in use.
+export function presenceText(s: CodingStatus | null | undefined, now = Date.now()): string {
+  if (!s) return '';
+  const idle = since(s.idleSince, now), away = since(s.awaySince, now);
+  return [idle && `No input for ${idle}`, away && `away for ${away}`].filter(Boolean).join(' · ');
+}
+
+// autoText: "Turns on by itself in 4:59" while auto is about to; "Off by hand until 09:00: auto waits" during a hand
+// choice under the auto schedule; '' otherwise.
+export function autoText(s: CodingStatus | null | undefined, now = Date.now()): string {
+  if (!s || s.on) return '';
+  if (s.schedule === 'auto' && s.hand === 'off') return s.handUntil ? `Off by hand until ${hm(s.handUntil, now)}: auto waits` : 'Off by hand: auto waits';
+  const at = s.autoAt ? Date.parse(s.autoAt) : NaN;
+  if (!Number.isFinite(at) || at <= now) return '';
+  const sec = Math.ceil((at - now) / 1000);
+  return `Turns on by itself in ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+export const backToAuto = () => post<{ status: CodingStatus }>('/api/coding/mode', { auto: true });
 
 // ---- how long ----
 

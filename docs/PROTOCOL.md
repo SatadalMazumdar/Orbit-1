@@ -6555,10 +6555,12 @@ ahead, else tomorrow); both, or a bad value → `400 give minutes (1–1440) or 
 
 `Status.codingMode` → Device `codingMode` (absent while the feature is off there):
 `{on, source?, until?, schedule, pausedUntil?, pausedBy?, watts?, costToday?, currency?, needsAdmin?, hand?, handUntil?,
-autoAt?}`. `hand` `on` · `off` while a hand choice holds (not a test), `handUntil` its end (RFC 3339; absent = until
+autoAt?, idleSince?, awaySince?}`. `hand` `on` · `off` while a hand choice holds (not a test), `handUntil` its end (RFC 3339; absent = until
 changed): auto waits for it. `autoAt` (RFC 3339) while the schedule is auto and only the time away is missing: auto
 turns it on then if nobody touches the PC (input moves it; a status push follows when it moves by more than 20 s), so
-phones count down without polling. `source`
+phones count down without polling. `idleSince` (RFC 3339): no input on the PC since then, absent under a minute;
+`awaySince`: Orbit takes the user as away since then (no input and the phone not at the desk; the start of the input
+gap). The dashboard's Now row and Android's PC page show "No input for 12 min · away for 9 min". `source`
 `auto` · `manual` · `test` · `pause` (off because an agent paused it) · absent (off by the schedule); `until`,
 `pausedUntil` RFC 3339 UTC; `schedule` the schedule mode; `watts`, `costToday`, `currency` only with the meter (53.9);
 `needsAdmin` true while Windows refused a CPU setting (53.4). Clients show `on` with the source and until when;

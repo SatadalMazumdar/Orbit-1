@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Coding mode on the dashboard (lib/coding.ts, PROTOCOL 53): the chip, the shortcut's line, how long, the settings
 // page's checks, the hogs list's buttons; and its steps in Scenes and Smart triggers.
-import { describe, expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import {
   CODING_FOR, actionBody, cleanPatterns, cleanWindow, codingChip, codingText, countdown, daysText, durLabel, hogButtons, hogLine, hogStage, matchPattern,
-  meterLine, money, numberIn, parseDuration, patternProblem, problemText, toggleDay, windowProblem, windowText, type CodingHog, type CodingStatus,
+  meterLine, money, numberIn, parseDuration, patternProblem, problemText, toggleDay, windowProblem, windowText, presenceText, autoText, type CodingHog, type CodingStatus,
 } from '../src/lib/coding';
 import { cleanStep } from '../src/lib/scenes';
 import { cleanRule, describeAction, newRule } from '../src/lib/rules';
@@ -149,5 +149,19 @@ describe('scenes and smart triggers', () => {
     expect(describeAction({ type: 'device', deviceId: 'pc', action: 'coding_on', value: 120 }, devs)).toBe('Coding mode on Desk PC for 2 hours');
     expect(describeAction({ type: 'device', deviceId: 'pc', action: 'coding_on' }, devs)).toBe('Coding mode on Desk PC');
     expect(describeAction({ type: 'device', deviceId: 'pc', action: 'coding_off' }, devs)).toBe('Coding mode off Desk PC');
+  });
+});
+
+describe('presence and auto lines', () => {
+  const now = Date.parse('2026-12-13T14:00:00Z');
+  it('says how long the PC has had no input and the user has been away', () => {
+    expect(presenceText({ on: false, idleSince: '2026-12-13T13:48:00Z', awaySince: '2026-12-13T13:51:00Z' }, now)).toBe('No input for 12 min · away for 9 min');
+    expect(presenceText({ on: false, idleSince: '2026-12-13T12:55:00Z' }, now)).toBe('No input for 1 h 05 min');
+    expect(presenceText({ on: false }, now)).toBe('');
+  });
+  it('counts down to auto and says when a hand choice holds it', () => {
+    expect(autoText({ on: false, schedule: 'auto', autoAt: '2026-12-13T14:04:59Z' }, now)).toBe('Turns on by itself in 4:59');
+    expect(autoText({ on: false, schedule: 'auto', hand: 'off' }, now)).toBe('Off by hand: auto waits');
+    expect(autoText({ on: true, schedule: 'auto', autoAt: '2026-12-13T14:04:59Z' }, now)).toBe('');
   });
 });

@@ -9,7 +9,7 @@
   import MeterSavings from './MeterSavings.svelte';
   import {
     AUTO_ON, BOOSTS, DAY_IDS, METER_SOURCES, MODES, TUYA_VERSIONS, meterLine, testMeter, STEP_LABEL, cleanWindow, codingLog, countdown, dayName, dryRunCoding, getCoding, hm, limitText,
-    newWindow, numberIn, patternProblem, problemText, putCoding, resetCoding, stepIcon, testCoding, toggleDay, windowProblem, windowText,
+    newWindow, numberIn, patternProblem, problemText, putCoding, resetCoding, stepIcon, testCoding, toggleDay, windowProblem, windowText, presenceText, autoText, backToAuto,
     type CodingConfig, type CodingLogEntry, type CodingStep, type CodingView, type CodingWindow, type LimitKey,
   } from '../lib/coding';
   import { toast } from '../lib/ui.svelte';
@@ -70,6 +70,12 @@
   let tnow = $state(Date.now()), timer = 0;
   onMount(() => { timer = window.setInterval(() => (tnow = Date.now()), 1000); });
   onDestroy(() => clearInterval(timer));
+  // the Now row: idle, away and auto's countdown come from the status; refreshed every 20 s
+  onMount(() => { const id = window.setInterval(() => { if (!busy) getCoding().then((v) => { if (view) { view.status = v.status; view.reason = v.reason; } }).catch(() => {}); }, 20000); return () => clearInterval(id); });
+  async function goAuto() {
+    try { const r = await backToAuto(); if (view) view.status = r.status; toast('Coding mode follows its schedule again'); load(); }
+    catch (e) { toast((e as Error).message, { error: true }); }
+  }
   let test = $state<{ steps: CodingStep[]; until: string } | null>(null), preview = $state<CodingStep[] | null>(null), testBusy = $state(false);
   const left = $derived(test ? countdown(test.until, tnow) : '');
   async function runTest() {
@@ -151,11 +157,14 @@
   <div class="group">
     <div class="row col" id="s-cm-now"><Icon name="leaf" /><span class="grow">{view.status?.on ? 'Coding mode is on' : 'Coding mode is off'}
       {#if view.reason}<small>{view.reason}</small>{/if}
+      {#if presenceText(view.status, tnow)}<small>{presenceText(view.status, tnow)}</small>{/if}
+      {#if autoText(view.status, tnow)}<small class="live">{autoText(view.status, tnow)}</small>{/if}
       {#if view.status?.needsAdmin}<small class="warn">Two CPU settings need admin rights. Orbit skips them until you allow it.</small>{/if}
       <small>Try it: Orbit makes every change for 5 minutes, then puts everything back.</small></span>
       <div class="btns">
         <button type="button" class="btn sm press" disabled={testBusy || !!left} onclick={runTest}><Icon name="timer" size={14} />{left ? `Testing · ${left}` : 'Test for 5 minutes'}</button>
         <button type="button" class="btn sm press" disabled={testBusy} onclick={runPreview}><Icon name="list" size={14} />Preview changes</button>
+        {#if view.status?.hand && c.schedule.mode === 'auto'}<button type="button" class="btn sm press" disabled={testBusy} onclick={goAuto}><Icon name="leaf" size={14} />Back to auto</button>{/if}
       </div>
       {#if stepsShown}
         <div class="full">

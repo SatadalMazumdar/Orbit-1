@@ -229,9 +229,11 @@ private fun PowerChips(d: Device, cb: DeviceCallbacks, toast: Toast?) {
     var codingOn by remember(d.codingMode?.on) { mutableStateOf(d.codingMode?.on == true) }
     var codingSheet by rememberSaveable { mutableStateOf(false) }
     // a live countdown under the chip while auto is about to turn it on
-    val codingNow by produceState(java.time.Instant.now(), d.codingMode?.autoAt) {
-        while (d.codingMode?.autoAtInstant?.isAfter(java.time.Instant.now()) == true) {
-            kotlinx.coroutines.delay(1000)
+    val codingNow by produceState(java.time.Instant.now(), d.codingMode?.autoAt, d.codingMode?.idleSince) {
+        while (true) {
+            val counting = d.codingMode?.autoAtInstant?.isAfter(java.time.Instant.now()) == true
+            if (!counting && d.codingMode?.idleSince == null) break
+            kotlinx.coroutines.delay(if (counting) 1000 else 15_000)
             value = java.time.Instant.now()
         }
         value = java.time.Instant.now()
@@ -252,6 +254,9 @@ private fun PowerChips(d: Device, cb: DeviceCallbacks, toast: Toast?) {
                 }
             }
         }
+    }
+    if (coding) Coding.presence(d.codingMode, codingNow).takeIf { it.isNotEmpty() }?.let {
+        Text(it, style = MaterialTheme.typography.labelSmall, color = Orbit.colors.muted, modifier = Modifier.padding(start = 4.dp))
     }
     if (codingSheet) CodingSheet(d, toast, onDismiss = { codingSheet = false },
         onAuto = { codingSheet = false; cb.codingAuto(d) },

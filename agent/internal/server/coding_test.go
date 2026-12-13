@@ -438,6 +438,23 @@ func TestCodingAutoAtAndBackToAuto(t *testing.T) {
 	if st.On || st.AutoAt != want || st.Hand != "" {
 		t.Fatalf("away 3 min: %+v (want autoAt %s)", st, want)
 	}
+	if idleWant := time.Date(2026, 12, 14, 21, 57, 0, 0, time.Local).UTC().Format(time.RFC3339); st.IdleSince != idleWant {
+		t.Errorf("idleSince %q, want %q", st.IdleSince, idleWant)
+	}
+	cs := ce.srv.coding()
+	cs.mu.Lock()
+	cs.setAwayLocked(true, ce.now, 3*time.Minute)
+	cs.setAwayLocked(true, ce.now.Add(time.Minute), 4*time.Minute) // still away: the start doesn't move
+	cs.mu.Unlock()
+	if st := ce.srv.codingStatus(); st.AwaySince != time.Date(2026, 12, 14, 21, 57, 0, 0, time.Local).UTC().Format(time.RFC3339) {
+		t.Errorf("awaySince %q", st.AwaySince)
+	}
+	cs.mu.Lock()
+	cs.setAwayLocked(false, ce.now, 0)
+	cs.mu.Unlock()
+	if st := ce.srv.codingStatus(); st.AwaySince != "" {
+		t.Errorf("back at the PC: awaySince %q", st.AwaySince)
+	}
 	if w := ce.req("POST", "/api/coding/mode", local, testKey, `{"on":false}`); w.Code != 200 {
 		t.Fatalf("off: %d %s", w.Code, w.Body)
 	}

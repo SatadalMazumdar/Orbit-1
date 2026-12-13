@@ -71,6 +71,8 @@ type codingSrv struct {
 	lastTyped   time.Time
 	away        bool
 	autoAt      time.Time // Status.autoAt last told to devices
+	awaySince   time.Time // cs.away became true then (zero while at the PC)
+	idleShown   bool      // Status.idleSince was told to devices
 	idle        time.Duration
 	wasActive   bool
 	slept       bool
@@ -262,13 +264,16 @@ func (s *Server) codingDecideLocked() (cfg codingmode.Config, d codingmode.Decis
 	cs.eng.ScreenTick(cfg, idle)
 	cs.mu.Lock()
 	cs.idle = idle
+	idleShow := idle >= time.Minute
+	idleMoved := idleShow != cs.idleShown
+	cs.idleShown = idleShow
 	at := s.codingAutoAtLocked(now, cfg, st, d.On)
 	moved := !at.Equal(cs.autoAt) && (at.IsZero() != cs.autoAt.IsZero() || absDur(at.Sub(cs.autoAt)) > 20*time.Second)
 	if moved || at.IsZero() != cs.autoAt.IsZero() {
 		cs.autoAt = at
 	}
 	cs.mu.Unlock()
-	if d.On != prev.On || d.Source != prev.Source || moved {
+	if d.On != prev.On || d.Source != prev.Source || moved || idleMoved {
 		s.devicesChanged() // Status.codingMode
 	}
 	s.codingTray(true, cs.eng.Running())
@@ -308,13 +313,21 @@ func (s *Server) codingWatch(ctx context.Context, now time.Time, cfg codingmode.
 		}
 		away := idle >= agentAwayAfter && !s.presence(ctx).AtPC // the phone probe only once input stopped
 		cs.mu.Lock()
-		cs.away = away
+		changed := away != cs.away
+		cs.setAwayLocked(away, now, idle)
 		cs.mu.Unlock()
+		if changed {
+			s.devicesChanged() // Status.codingMode.awaySince
+		}
 	}
 	if active {
 		cs.mu.Lock()
-		cs.away = false
+		changed := cs.away
+		cs.setAwayLocked(false, now, idle)
 		cs.mu.Unlock()
+		if changed {
+			s.devicesChanged()
+		}
 	}
 	env := s.codingEnv(now, cfg, d)
 	var eff []codingmode.Effect
@@ -833,6 +846,18 @@ func (s *Server) codingAutoAtLocked(now time.Time, cfg codingmode.Config, st cod
 	return now.Add(left).Truncate(time.Second)
 }
 
+// setAwayLocked notes whether the user is away and since when: the start of the input gap, which is when they left.
+// cs.mu held.
+func (cs *codingSrv) setAwayLocked(away bool, now time.Time, idle time.Duration) {
+	switch {
+	case away && !cs.away:
+		cs.awaySince = now.Add(-idle).Truncate(time.Second)
+	case !away:
+		cs.awaySince = time.Time{}
+	}
+	cs.away = away
+}
+
 func absDur(d time.Duration) time.Duration {
 	if d < 0 {
 		return -d
@@ -870,8 +895,15 @@ func (s *Server) codingStatus() *model.CodingStatus {
 		}
 	}
 	cs.mu.Lock()
-	if !cs.autoAt.IsZero() && cs.autoAt.After(s.opt.Now()) {
+	now := s.opt.Now()
+	if !cs.autoAt.IsZero() && cs.autoAt.After(now) {
 		out.AutoAt = cs.autoAt.UTC().Format(time.RFC3339)
+	}
+	if cs.idle >= time.Minute {
+		out.IdleSince = now.Add(-cs.idle).Truncate(time.Second).UTC().Format(time.RFC3339)
+	}
+	if cs.away && !cs.awaySince.IsZero() {
+		out.AwaySince = cs.awaySince.UTC().Format(time.RFC3339)
 	}
 	cs.mu.Unlock()
 	if c.Meter.Enabled && c.Meter.Source != codingmode.SourceNone {

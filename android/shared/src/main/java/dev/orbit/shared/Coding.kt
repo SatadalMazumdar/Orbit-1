@@ -89,6 +89,18 @@ object Coding {
         }
     }
 
+    /** The PC page's line: "No input for 12 min · away for 9 min", "No input for 3 min"; "" while in use. */
+    fun presence(cm: CodingMode?, now: Instant = Instant.now()): String {
+        if (cm == null) return ""
+        fun since(at: Instant?): String? {
+            if (at == null || at.isAfter(now)) return null
+            val m = java.time.Duration.between(at, now).toMinutes()
+            return if (m < 60) "$m min" else "${m / 60} h %02d min".format(m % 60)
+        }
+        return listOfNotNull(since(cm.idleSinceInstant)?.let { "No input for $it" }, since(cm.awaySinceInstant)?.let { "away for $it" })
+            .joinToString(" · ")
+    }
+
     /** A hand choice holds while the schedule is auto: "Back to auto" is offered. */
     fun canGoAuto(cm: CodingMode?): Boolean = cm != null && cm.schedule == "auto" && (cm.hand == "on" || cm.hand == "off")
 

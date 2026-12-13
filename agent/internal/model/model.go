@@ -131,6 +131,10 @@ type CodingStatus struct {
 	HandUntil string `json:"handUntil,omitempty"`
 	// AutoAt: auto mode turns it on at this time (RFC 3339) if nobody touches the PC until then; absent otherwise.
 	AutoAt string `json:"autoAt,omitempty"`
+	// IdleSince: no keyboard or mouse input on the PC since then (RFC 3339; absent under a minute). AwaySince: Orbit has
+	// taken the user as away from the PC since then (no input and the phone not at the desk); absent while at the PC.
+	IdleSince string `json:"idleSince,omitempty"`
+	AwaySince string `json:"awaySince,omitempty"`
 }
 
 // Connect tells paired devices how else to reach this agent (PROTOCOL 20.3); a nil member = that transport is off.

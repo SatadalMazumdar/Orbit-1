@@ -145,11 +145,16 @@ data class CodingMode(
     val handUntil: String? = null,
     /** Auto mode turns it on at this time if nobody touches the PC until then. */
     val autoAt: String? = null,
+    /** No input on the PC since then (absent under a minute); Orbit takes the user as away since [awaySince]. */
+    val idleSince: String? = null,
+    val awaySince: String? = null,
 ) {
     val untilInstant: Instant? get() = Times.parse(until)
     val pausedUntilInstant: Instant? get() = Times.parse(pausedUntil)
     val handUntilInstant: Instant? get() = Times.parse(handUntil)
     val autoAtInstant: Instant? get() = Times.parse(autoAt)
+    val idleSinceInstant: Instant? get() = Times.parse(idleSince)
+    val awaySinceInstant: Instant? get() = Times.parse(awaySince)
 }
 
 /** PROTOCOL 16 `Status.pending`: [at] RFC3339 when the delayed [action] fires. */
