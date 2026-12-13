@@ -70,6 +70,8 @@ type codingSrv struct {
 	lastReapply time.Time
 	lastTyped   time.Time
 	away        bool
+	autoAt      time.Time // Status.autoAt last told to devices
+	idle        time.Duration
 	wasActive   bool
 	slept       bool
 	asks        map[string]codingQ // phone question id → its hog
@@ -258,7 +260,15 @@ func (s *Server) codingDecideLocked() (cfg codingmode.Config, d codingmode.Decis
 		cs.eng.Reapply(cfg) // newly started helpers of the listed apps: not worth a log line each 30 s
 	}
 	cs.eng.ScreenTick(cfg, idle)
-	if d.On != prev.On || d.Source != prev.Source {
+	cs.mu.Lock()
+	cs.idle = idle
+	at := s.codingAutoAtLocked(now, cfg, st, d.On)
+	moved := !at.Equal(cs.autoAt) && (at.IsZero() != cs.autoAt.IsZero() || absDur(at.Sub(cs.autoAt)) > 20*time.Second)
+	if moved || at.IsZero() != cs.autoAt.IsZero() {
+		cs.autoAt = at
+	}
+	cs.mu.Unlock()
+	if d.On != prev.On || d.Source != prev.Source || moved {
 		s.devicesChanged() // Status.codingMode
 	}
 	s.codingTray(true, cs.eng.Running())
@@ -809,6 +819,27 @@ func (s *Server) codingResume() error {
 }
 
 // codingStatus is Status.codingMode.
+// codingAutoAtLocked is when auto mode would turn it on if nobody touches the PC (zero: it wouldn't by waiting, or a
+// hand choice or a pause holds). cs.mu held.
+func (s *Server) codingAutoAtLocked(now time.Time, cfg codingmode.Config, st codingmode.State, on bool) time.Time {
+	if on || st.Manual != nil && (st.Manual.Until.IsZero() || now.Before(st.Manual.Until)) ||
+		st.Pause != nil && now.Before(st.Pause.Until) {
+		return time.Time{}
+	}
+	left, ok := s.coding().sched.AutoIn(now, cfg, s.coding().idle)
+	if !ok {
+		return time.Time{}
+	}
+	return now.Add(left).Truncate(time.Second)
+}
+
+func absDur(d time.Duration) time.Duration {
+	if d < 0 {
+		return -d
+	}
+	return d
+}
+
 func (s *Server) codingStatus() *model.CodingStatus {
 	cs := s.coding()
 	st := cs.eng.State()
@@ -829,6 +860,20 @@ func (s *Server) codingStatus() *model.CodingStatus {
 	if p := st.Pause; p != nil && s.opt.Now().Before(p.Until) {
 		out.PausedUntil, out.PausedBy = p.Until.UTC().Format(time.RFC3339), p.By
 	}
+	if m := st.Manual; m != nil && m.Source != codingmode.ByTest && (m.Until.IsZero() || s.opt.Now().Before(m.Until)) {
+		out.Hand = "off"
+		if m.On {
+			out.Hand = "on"
+		}
+		if !m.Until.IsZero() {
+			out.HandUntil = m.Until.UTC().Format(time.RFC3339)
+		}
+	}
+	cs.mu.Lock()
+	if !cs.autoAt.IsZero() && cs.autoAt.After(s.opt.Now()) {
+		out.AutoAt = cs.autoAt.UTC().Format(time.RFC3339)
+	}
+	cs.mu.Unlock()
 	if c.Meter.Enabled && c.Meter.Source != codingmode.SourceNone {
 		out.Currency = c.Meter.Currency
 		if w, cost, ok := s.meterNow(c.Meter); ok { // a reading under 2 minutes old (coding_meter.go)
@@ -1031,8 +1076,17 @@ func (s *Server) codingMode(w http.ResponseWriter, r *http.Request) {
 		On      *bool  `json:"on"`
 		Minutes int    `json:"minutes"`
 		Until   string `json:"until"`
+		Auto    bool   `json:"auto"` // end a hand choice: the schedule decides again
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if in.Auto {
+		if err := s.codingBackToAuto(); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"status": s.codingStatus(), "steps": s.coding().eng.LastSteps()})
 		return
 	}
 	if in.On == nil {
@@ -1044,6 +1098,26 @@ func (s *Server) codingMode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": s.codingStatus(), "steps": s.coding().eng.LastSteps()})
+}
+
+// codingUntilAuto as a coding_on / coding_off action's until: back to the schedule (codingBackToAuto).
+const codingUntilAuto = "auto"
+
+// codingBackToAuto ends a hand choice (not a test or an agent's pause): the schedule decides again at once.
+func (s *Server) codingBackToAuto() error {
+	cs := s.coding()
+	if m := cs.eng.State().Manual; m == nil || m.Source == codingmode.ByTest {
+		return nil
+	}
+	if err := cs.eng.SetManual(nil); err != nil {
+		return err
+	}
+	cs.mu.Lock()
+	cs.sched.Reset()
+	cs.mu.Unlock()
+	s.codingLog("manual", "Back to the schedule", nil, nil)
+	s.codingDecide()
+	return nil
 }
 
 // codingTest: POST /api/coding/test (dashboard): on for 5 minutes, then everything comes back by itself →

@@ -294,6 +294,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * flashes or shakes it. Shutdown / restart go out with the Undo delay and show the Undo snackbar; [delaySec]
      * timers and [value] (volume) use the request path. Auth / hold happen before (the caller).
      */
+    /** PROTOCOL 53: Coding mode back to its schedule (ends a hand choice). */
+    fun codingAuto(d: Device) {
+        launchBusy(actionKey(d, Actions.CODING_OFF)) {
+            val r = repo.runAction(d.id, Actions.CODING_OFF, until = "auto", actionId = newActionId())
+            if (!r.ok) toast(r.message, false) else toast("Coding mode follows its schedule again")
+            repo.refresh()
+        }
+    }
+
     fun act(d: Device, action: String, delaySec: Int = 0, value: Int? = null) {
         if (action == Actions.PLAY_PAUSE && d.media != null) return mediaControl(d, MediaControl.PLAY_PAUSE)
         if (delaySec == 0 && value == null && !Actions.isToggle(action)) {

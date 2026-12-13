@@ -216,5 +216,25 @@ func (s *Scheduler) Next(now time.Time, cfg Config, idle time.Duration, manual *
 	return d
 }
 
+// AutoIn is how long until auto mode turns Coding mode on if nobody touches the PC (no hand choice, no pause): only
+// when the time away is all that is missing. ok false: auto wouldn't turn it on by waiting (not auto, already on, or
+// something else holds it off, such as a cheap window).
+func (s *Scheduler) AutoIn(now time.Time, cfg Config, idle time.Duration) (left time.Duration, ok bool) {
+	if cfg.Schedule.Mode != ModeAuto {
+		return 0, false
+	}
+	idleFor := time.Duration(cfg.Schedule.IdleMinutes) * time.Minute
+	if idle >= idleFor {
+		return 0, false
+	}
+	if d, _ := Decide(now, cfg, idle, nil, nil, s.st); d.On {
+		return 0, false
+	}
+	if d, _ := Decide(now, cfg, idleFor, nil, nil, s.st); !d.On {
+		return 0, false
+	}
+	return idleFor - idle, true
+}
+
 // Reset forgets what auto mode did (the schedule's settings changed, or the mode was ended by hand).
 func (s *Scheduler) Reset() { s.st = AutoState{} }

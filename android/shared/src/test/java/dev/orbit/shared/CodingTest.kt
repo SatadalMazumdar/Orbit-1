@@ -43,6 +43,13 @@ class CodingTest {
         assertEquals("On · until 22:00", chip(CodingMode(on = true, source = "manual", until = "2026-12-13T16:30:00Z")))
         assertEquals("On", chip(CodingMode(on = true, source = "manual", until = "2026-12-13T03:30:00Z")))
         assertEquals("Paused", chip(CodingMode(on = false, source = "pause", schedule = "auto", pausedUntil = "2026-12-13T14:20:00Z")))
+        // off by hand: auto waits until then; auto about to turn it on: a countdown
+        assertEquals("Off until Mon 09:00", chip(CodingMode(on = false, schedule = "auto", hand = "off", handUntil = "2026-12-14T03:30:00Z")))
+        assertEquals("On in 7:00", chip(CodingMode(on = false, schedule = "auto", autoAt = "2026-12-13T14:07:00Z")))
+        assertEquals("Off · auto", chip(CodingMode(on = false, schedule = "auto", autoAt = "2026-12-13T13:00:00Z")))
+        assertTrue(Coding.canGoAuto(CodingMode(on = false, schedule = "auto", hand = "off")))
+        assertFalse(Coding.canGoAuto(CodingMode(on = false, schedule = "manual", hand = "off")))
+        assertEquals("1:02:03", Coding.countdown(java.time.Duration.ofSeconds(3723)))
     }
 
     @Test fun statusText() {

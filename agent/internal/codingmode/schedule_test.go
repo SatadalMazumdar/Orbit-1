@@ -254,3 +254,23 @@ func TestNightSleep(t *testing.T) {
 		t.Error("night sleep without the agent rule / disabled")
 	}
 }
+
+// AutoIn: only the time away missing gives a wait; a cheap window, another mode or already on give none.
+func TestSchedulerAutoIn(t *testing.T) {
+	var s Scheduler
+	night, noon := at(kolkata, 0, 22, 0), at(kolkata, 0, 12, 0)
+	c := Defaults() // auto, outside cheap windows and away 10 min
+	if left, ok := s.AutoIn(night, c, 3*time.Minute); !ok || left != 7*time.Minute {
+		t.Errorf("night, away 3 min: %v %v", left, ok)
+	}
+	if _, ok := s.AutoIn(noon, c, 3*time.Minute); ok {
+		t.Error("a cheap window: waiting doesn't turn it on")
+	}
+	if _, ok := s.AutoIn(night, c, time.Hour); ok {
+		t.Error("away long enough: nothing to wait for")
+	}
+	m := cfgWith(func(c *Config) { c.Schedule.Mode = ModeManual })
+	if _, ok := s.AutoIn(night, m, 3*time.Minute); ok {
+		t.Error("manual schedule")
+	}
+}

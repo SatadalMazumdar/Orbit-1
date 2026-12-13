@@ -125,6 +125,12 @@ type CodingStatus struct {
 	CostToday   *float64 `json:"costToday,omitempty"`
 	Currency    string   `json:"currency,omitempty"`
 	NeedsAdmin  bool     `json:"needsAdmin,omitempty"`
+	// Hand: "on" or "off" while a hand choice holds (HandUntil: until then, RFC 3339; absent = until changed). Auto
+	// mode waits for it to end; POST /api/coding/mode {"auto":true} ends it at once.
+	Hand      string `json:"hand,omitempty"`
+	HandUntil string `json:"handUntil,omitempty"`
+	// AutoAt: auto mode turns it on at this time (RFC 3339) if nobody touches the PC until then; absent otherwise.
+	AutoAt string `json:"autoAt,omitempty"`
 }
 
 // Connect tells paired devices how else to reach this agent (PROTOCOL 20.3); a nil member = that transport is off.

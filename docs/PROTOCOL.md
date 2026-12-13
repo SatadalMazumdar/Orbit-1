@@ -6548,14 +6548,21 @@ ahead, else tomorrow); both, or a bad value → `400 give minutes (1–1440) or 
 - `coding_off` with neither: in auto mode, off until the schedule's next turn: inside a cheap window, that window's
   end (auto may turn it on again after it); outside, the next window's start; no window at all, or `idleOnly` with
   the next turn more than 8 hours away, 8 hours. In the manual and off schedules the hand choice simply ends.
+- Either id with `until` `"auto"` (no `value`): the hand choice ends now and the schedule decides again ("Back to
+  auto"); the same as POST `/api/coding/mode` `{"auto":true}`. Nothing happens without a hand choice or during a test.
 - Scene steps and Smart trigger actions (rule action type `device`) keep `value` (1–1440, none = no end) for the two
   ids; another value → 400 "Coding mode minutes must be between 1 and 1440".
 
 `Status.codingMode` → Device `codingMode` (absent while the feature is off there):
-`{on, source?, until?, schedule, pausedUntil?, pausedBy?, watts?, costToday?, currency?, needsAdmin?}`. `source`
+`{on, source?, until?, schedule, pausedUntil?, pausedBy?, watts?, costToday?, currency?, needsAdmin?, hand?, handUntil?,
+autoAt?}`. `hand` `on` · `off` while a hand choice holds (not a test), `handUntil` its end (RFC 3339; absent = until
+changed): auto waits for it. `autoAt` (RFC 3339) while the schedule is auto and only the time away is missing: auto
+turns it on then if nobody touches the PC (input moves it; a status push follows when it moves by more than 20 s), so
+phones count down without polling. `source`
 `auto` · `manual` · `test` · `pause` (off because an agent paused it) · absent (off by the schedule); `until`,
 `pausedUntil` RFC 3339 UTC; `schedule` the schedule mode; `watts`, `costToday`, `currency` only with the meter (53.9);
-`needsAdmin` true while Windows refused a CPU setting (53.4). Clients show `on` with the source and until when.
+`needsAdmin` true while Windows refused a CPU setting (53.4). Clients show `on` with the source and until when;
+Android's chip says "On in 4:59" from `autoAt`, "Off until 09:00" from `hand`, and its sheet offers Back to auto.
 
 ### 53.3 The schedule
 
