@@ -241,21 +241,24 @@ func cameraView(c home.Camera, mgr *home.Manager, store *home.Store, local bool)
 
 // homeView is GET /api/home (local) and, trimmed, GET /api/home/state.
 type homeView struct {
-	On        bool               `json:"on"`
-	Running   bool               `json:"running"`
-	PC        string             `json:"pc"`
-	Error     string             `json:"error,omitempty"`
-	Tuya      *homeTuyaView      `json:"tuya,omitempty"`
-	Devices   []homeDeviceView   `json:"devices"`
-	Cameras   []homeCameraView   `json:"cameras"`
-	Scenes    []home.Scene       `json:"scenes"`
-	Recording *home.Recording    `json:"recording,omitempty"`
-	Drive     *homeDriveView     `json:"drive,omitempty"`
-	ScreenOff *home.ScreenOff    `json:"screenOff,omitempty"`
-	Clips     int                `json:"clips"`
-	Regions   []string           `json:"regions,omitempty"`
-	Versions  []string           `json:"versions,omitempty"`
-	Sensors   *homeSensorPolling `json:"sensors,omitempty"`
+	On        bool             `json:"on"`
+	Running   bool             `json:"running"`
+	PC        string           `json:"pc"`
+	Error     string           `json:"error,omitempty"`
+	Tuya      *homeTuyaView    `json:"tuya,omitempty"`
+	Devices   []homeDeviceView `json:"devices"`
+	Cameras   []homeCameraView `json:"cameras"`
+	Scenes    []home.Scene     `json:"scenes"`
+	Recording *home.Recording  `json:"recording,omitempty"`
+	Drive     *homeDriveView   `json:"drive,omitempty"`
+	ScreenOff *home.ScreenOff  `json:"screenOff,omitempty"`
+	Clips     int              `json:"clips"`
+	ClipsAt   string           `json:"clipsAt,omitempty"`     // the folder clips are saved in (this PC's page only)
+	DriveDir  string           `json:"driveFolder,omitempty"` // a folder Google Drive for desktop syncs, beside the vault
+	// (offered as the clips folder: on Drive with no sign-in)
+	Regions  []string           `json:"regions,omitempty"`
+	Versions []string           `json:"versions,omitempty"`
+	Sensors  *homeSensorPolling `json:"sensors,omitempty"`
 }
 
 type homeTuyaView struct {
@@ -306,6 +309,7 @@ func (s *Server) homeBuild(mgr *home.Manager, local bool) homeView {
 	if local {
 		v.Tuya = &homeTuyaView{Region: cfg.Tuya.Region, AccessID: cfg.Tuya.AccessID, HasSecret: store.HasSecret(home.SecretTuya())}
 		v.Recording, v.ScreenOff = &cfg.Recording, &cfg.ScreenOff
+		v.ClipsAt, v.DriveDir = store.ClipsDir(), s.homeDriveFolder()
 		v.Drive = &homeDriveView{Drive: cfg.Drive, HasSecret: store.HasSecret(home.SecretDriveClient()), DriveStatus: mgr.DriveStatus()}
 		for k := range tuya.Regions {
 			v.Regions = append(v.Regions, k)
@@ -349,14 +353,15 @@ func (s *Server) homePutSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Recording *home.Recording `json:"recording"`
+		// recording and screenOff are patches: the fields sent change, the others stay as saved
+		Recording json.RawMessage `json:"recording"`
 		Drive     *struct {
 			On           *bool   `json:"on"`
 			ClientID     *string `json:"clientId"`
 			ClientSecret *string `json:"clientSecret"` // "" keeps the saved one; "-" deletes it
 			KeepDays     *int    `json:"keepDays"`
 		} `json:"drive"`
-		ScreenOff *home.ScreenOff `json:"screenOff"`
+		ScreenOff json.RawMessage `json:"screenOff"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -377,7 +382,19 @@ func (s *Server) homePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_, err = store.Update(func(c *home.Config) error {
-		if r := in.Recording; r != nil {
+		if len(in.Recording) > 0 && string(in.Recording) != "null" {
+			next := c.Recording
+			if err := json.Unmarshal(in.Recording, &next); err != nil {
+				return badRule("recording: " + err.Error())
+			}
+			r := &next
+			if r.Folder != c.Recording.Folder {
+				f, err := s.homeClipsFolder(r.Folder)
+				if err != nil {
+					return badRule(err.Error())
+				}
+				r.Folder = f
+			}
 			if r.PreSec < 0 || r.PreSec > 30 || r.PostSec < 5 || r.PostSec > 300 || r.MaxSec < 30 || r.MaxSec > 1800 ||
 				r.KeepDays < 0 || r.KeepDays > 365 || r.MaxGB < 0 || r.MaxGB > 2000 {
 				return badRule("recording: pre-roll 0–30 s, post-roll 5–300 s, longest clip 30–1800 s, keep 0–365 days, 0–2000 GB")
@@ -405,7 +422,12 @@ func (s *Server) homePutSettings(w http.ResponseWriter, r *http.Request) {
 				c.Drive.On = *d.On
 			}
 		}
-		if so := in.ScreenOff; so != nil {
+		if len(in.ScreenOff) > 0 && string(in.ScreenOff) != "null" {
+			next := c.ScreenOff
+			if err := json.Unmarshal(in.ScreenOff, &next); err != nil {
+				return badRule("screen off: " + err.Error())
+			}
+			so := &next
 			if so.Minutes < 1 || so.Minutes > 120 {
 				return badRule("minutes without motion: 1–120")
 			}
@@ -1318,4 +1340,41 @@ func (s *Server) homeDriveSignOut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.homeGet(w, r)
+}
+
+// homeDriveFolder is "Orbit Cameras" beside the notes vault when the vault is in a folder Google Drive for desktop
+// syncs (a path with "My Drive" or "Google Drive" in it), else "".
+func (s *Server) homeDriveFolder() string {
+	v := s.vaultDir()
+	low := strings.ToLower(filepath.ToSlash(v))
+	if !strings.Contains(low, "/my drive") && !strings.Contains(low, "google drive") {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(filepath.Clean(v)), "Orbit Cameras")
+}
+
+// homeClipsFolder checks a clips folder ("" = Orbit's own): a full path, not inside the notes vault (videos would be
+// copied to every device), made if missing and writable. It returns the cleaned path.
+func (s *Server) homeClipsFolder(f string) (string, error) {
+	f = strings.TrimSpace(f)
+	if f == "" {
+		return "", nil
+	}
+	if len(f) > 400 || !filepath.IsAbs(f) {
+		return "", errors.New("clips folder: give the full path of a folder")
+	}
+	f = filepath.Clean(f)
+	if rel, err := filepath.Rel(filepath.Clean(s.vaultDir()), f); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", errors.New("clips folder: not inside the notes vault (videos would be copied to every device); pick a folder beside it")
+	}
+	if err := os.MkdirAll(f, 0o700); err != nil {
+		return "", errors.New("clips folder: can't make it: " + err.Error())
+	}
+	t, err := os.CreateTemp(f, ".orbit-write-*")
+	if err != nil {
+		return "", errors.New("clips folder: can't write there: " + err.Error())
+	}
+	t.Close()
+	os.Remove(t.Name())
+	return f, nil
 }

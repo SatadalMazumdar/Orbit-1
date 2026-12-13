@@ -171,7 +171,7 @@
   const shownClips = $derived(clips ? (allClips ? clips : clips.slice(0, 20)) : []);
 
   // ---- recording, Drive, screen off ----
-  function setRec(k: keyof Recording, e: Event) {
+  function setRec(k: (typeof REC_KEYS)[number], e: Event) {
     const el = e.currentTarget as HTMLInputElement, lim = REC_LIMITS[k], v = numIn(el.value, lim);
     if (v === null) { toast(`${lim[2]}: use a number from ${lim[0]} to ${lim[1]}`, { error: true }); el.value = String(view?.recording?.[k] ?? ''); return; }
     if (v !== view?.recording?.[k]) run(() => putHomeSettings({ recording: { [k]: v } }), 'Saved');
@@ -451,6 +451,15 @@
             <label title={`${lim[0]}–${lim[1]} ${lim[3]}`}>{lim[2]}<input class="input n" type="number" min={lim[0]} max={lim[1]} value={r[k]} disabled={busy} onchange={(e) => setRec(k, e)} />{lim[3]}</label>
           {/each}
         </div></div>
+      <div class="row col" id="s-hm-folder"><Icon name="folder" /><span class="grow">Clips folder<small>{v.clipsAt ?? ''}</small>
+        {#if v.driveFolder && r.folder !== v.driveFolder}<small>Your notes are in Google Drive: save clips beside them and Drive for desktop uploads them, no sign-in. Clips deleted here go to Drive’s bin.</small>{/if}</span>
+        <div class="full ctl">
+          <input class="input" type="text" placeholder="Orbit’s own folder" value={r.folder ?? ''} disabled={busy} aria-label="Clips folder"
+            onchange={(e) => { const f = (e.currentTarget as HTMLInputElement).value.trim(); if (f !== (r.folder ?? '')) run(() => putHomeSettings({ recording: { folder: f } }), f ? 'Clips go to that folder' : 'Clips stay in Orbit’s folder'); }} />
+          {#if v.driveFolder && r.folder !== v.driveFolder}<button type="button" class="btn" disabled={busy} onclick={() => run(() => putHomeSettings({ recording: { folder: v.driveFolder } }), 'Clips go to Google Drive')}>Use Google Drive</button>{/if}
+          {#if r.folder}<button type="button" class="btn" disabled={busy} onclick={() => run(() => putHomeSettings({ recording: { folder: '' } }), 'Clips stay in Orbit’s folder')}>Use Orbit’s folder</button>{/if}
+        </div>
+        <small class="full">Clips already saved stay where they are.</small></div>
     {/if}
   </div>
 

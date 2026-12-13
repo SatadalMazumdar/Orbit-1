@@ -29,7 +29,7 @@ export interface HomeCamera {
 export interface Command { on?: boolean; toggle?: boolean; brightness?: number; temp?: number; color?: HSV; mode?: string; values?: Record<string, unknown> }
 export interface SceneStep { device: string; set: Command }
 export interface HomeScene { id?: string; name: string; steps: SceneStep[] }
-export interface Recording { preSec: number; postSec: number; maxSec: number; keepDays: number; maxGB: number }
+export interface Recording { preSec: number; postSec: number; maxSec: number; keepDays: number; maxGB: number; folder?: string }
 export interface DriveView {
   on?: boolean; clientId?: string; account?: string; folderId?: string; keepDays?: number; hasSecret: boolean; signedIn: boolean; waiting: boolean;
   uploading?: string | boolean; pending: number; error?: string;
@@ -40,6 +40,7 @@ export interface HomeView {
   tuya?: { region: string; accessId: string; hasSecret: boolean };
   devices: HomeDevice[]; cameras: HomeCamera[]; scenes: HomeScene[];
   recording?: Recording; drive?: DriveView; screenOff?: ScreenOff;
+  clipsAt?: string; driveFolder?: string; // where clips are saved; a Google Drive for desktop folder beside the vault
   clips: number; regions?: string[]; versions?: string[]; sensors?: { everySec: number; active: boolean };
 }
 export interface Clip {
@@ -213,11 +214,12 @@ export function ptzBody(dir: PtzDir | null): { pan?: number; tilt?: number; stop
 }
 
 // ---- settings ranges (the agent's, home.go) ----
-export const REC_LIMITS: Record<keyof Recording, [number, number, string, string]> = {
+type RecNum = Exclude<keyof Recording, 'folder'>;
+export const REC_LIMITS: Record<RecNum, [number, number, string, string]> = {
   preSec: [0, 30, 'Before the motion', 's'], postSec: [5, 300, 'After the motion stops', 's'], maxSec: [30, 1800, 'Longest clip', 's'],
   keepDays: [0, 365, 'Keep clips for', 'days'], maxGB: [0, 2000, 'Most space for clips', 'GB'],
 };
-export const REC_KEYS = Object.keys(REC_LIMITS) as (keyof Recording)[];
+export const REC_KEYS = Object.keys(REC_LIMITS) as RecNum[];
 export const DRIVE_DAYS: [number, number] = [0, 3650];
 export const SCREEN_MIN: [number, number] = [1, 120];
 

@@ -99,6 +99,9 @@ type Recording struct {
 	MaxSec   int `json:"maxSec"`   // the longest clip (a longer motion goes on in a new clip)
 	KeepDays int `json:"keepDays"` // clips older than this are deleted (0 = kept)
 	MaxGB    int `json:"maxGB"`    // and the oldest go when all clips take more than this (0 = no cap)
+	// Folder is where clips are saved ("" = Orbit's own data folder). A folder Google Drive for desktop syncs (as the
+	// notes vault can be) puts them on Drive with no sign-in; retention deletes there too.
+	Folder string `json:"folder,omitempty"`
 }
 
 // Drive is the optional upload of clips to the user's Google Drive (client secret and token in the secret store).

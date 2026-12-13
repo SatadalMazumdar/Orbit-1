@@ -468,6 +468,8 @@ use them through the PC, from anywhere.
 - Live view on the PC and phones through the PC (the camera's H.264 sub stream), pan and tilt when it can [All]
 - Record on motion (ONVIF motion events): arm a camera; clips with 10 s before and 30 s after the motion, at most
   5 min each, in the PC's data folder; kept 14 days or 20 GB, oldest first; play, download and delete [All]
+- Clips folder: any folder; when the notes vault is in Google Drive for desktop, *Use Google Drive* saves clips in
+  "Orbit Cameras" beside it, so Drive uploads them with no sign-in, and retention deletes there too [PC]
 - Google Drive copy of the clips (optional): your own OAuth client, scope drive.file, "Orbit Cameras" folder, its own
   retention [PC]
 - Routines: when a camera sees motion, a sensor opens or a device is switched; only after dark, when nobody is home or

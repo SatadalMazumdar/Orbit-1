@@ -43,7 +43,19 @@ var clipRE = regexp.MustCompile(`^c[0-9a-f]{8}/\d{8}-\d{6}(-\d+)?$`)
 // ValidClipID reports whether id names a clip (and nothing outside the clips folder).
 func ValidClipID(id string) bool { return clipRE.MatchString(id) }
 
-func (s *Store) clipsDir() string { return filepath.Join(s.dir, "clips") }
+// ClipsDir is where clips are saved now.
+func (s *Store) ClipsDir() string { return s.clipsDir() }
+
+// clipsDir is where clips are saved: Recording.Folder, else "clips" in Home's own folder.
+func (s *Store) clipsDir() string {
+	s.mu.Lock()
+	f := s.cfg.Recording.Folder
+	s.mu.Unlock()
+	if f != "" {
+		return f
+	}
+	return filepath.Join(s.dir, "clips")
+}
 
 // ClipPath is a clip's file.
 func (s *Store) ClipPath(id string) string {

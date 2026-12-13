@@ -280,6 +280,7 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'integrations', label: 'Add a camera', anchor: 'hm-add-camera', words: 'home add camera find discover onvif host password', feat: 'home' },
     { cat: 'integrations', label: 'Recorded clips', anchor: 'hm-clips', words: 'home clips recordings motion video play download delete', feat: 'home' },
     { cat: 'integrations', label: 'Recording', anchor: 'hm-recording', words: 'home recording seconds before after longest keep days storage gb space', feat: 'home' },
+    { cat: 'integrations', label: 'Clips folder', anchor: 'hm-folder', words: 'home clips folder google drive desktop save where recordings camera', feat: 'home' },
     { cat: 'integrations', label: 'Google Drive backup', anchor: 'hm-drive', words: 'home google drive backup upload clips cloud oauth client sign in', feat: 'home' },
     { cat: 'integrations', label: 'Screen off while coding', anchor: 'hm-screenoff', words: 'home screen off coding mode camera nobody there minutes', feat: 'home' },
     { cat: 'labs', label: 'iPhone push', anchor: 'labs-iospush', words: 'ios iphone apns push relay notifications', feat: 'agents' },

@@ -6837,6 +6837,7 @@ without credentials.
 | `recording.maxSec` | 300 | 30–1800 (a longer motion goes on in a new clip) |
 | `recording.keepDays` | 14 | 0–365 (0 = kept) |
 | `recording.maxGB` | 20 | 0–2000 (0 = no cap; the oldest clips go first) |
+| `recording.folder` | `""` | where clips are saved (`""` = Home's data folder): a full path, made if missing, writable, never inside the notes vault (400). GET `/api/home` (this PC) gives `clipsAt` (the folder in use) and `driveFolder` ("Orbit Cameras" beside the vault when the vault is in a Google Drive for desktop folder: clips there reach Drive with no sign-in). `recording` and `screenOff` in PUT `/api/home/settings` are patches: fields left out keep their saved values |
 | `drive.on` / `drive.clientId` | false / "" | the user's own OAuth client (Desktop app) |
 | `drive.keepDays` | 30 | 0–3650: clips on Drive older than this are deleted from Drive |
 | `screenOff.on` / `camera` / `minutes` | false / "" / 5 | minutes 1–120 |

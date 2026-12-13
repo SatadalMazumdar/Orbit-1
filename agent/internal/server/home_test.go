@@ -185,6 +185,32 @@ func TestHomeCamerasAndClips(t *testing.T) {
 	if w.Code != 200 || st.Get().ScreenOff.Minutes != 7 {
 		t.Errorf("screen-off: %d %s", w.Code, w.Body)
 	}
+	// one field is a patch: the others stay as saved
+	if w := e.req("PUT", "/api/home/settings", local, testKey, `{"recording":{"keepDays":3}}`); w.Code != 200 ||
+		st.Get().Recording.KeepDays != 3 || st.Get().Recording.PostSec != 30 {
+		t.Errorf("recording patch: %d %s %+v", w.Code, w.Body, st.Get().Recording)
+	}
+	if w := e.req("PUT", "/api/home/settings", local, testKey, `{"screenOff":{"minutes":9}}`); w.Code != 200 ||
+		st.Get().ScreenOff.Minutes != 9 || st.Get().ScreenOff.Camera != "c0a1b2c3d" {
+		t.Errorf("screen-off patch: %d %s", w.Code, w.Body)
+	}
+	// a clips folder: a full path, never inside the notes vault
+	if w := e.req("PUT", "/api/home/settings", local, testKey, `{"recording":{"folder":"relative/clips"}}`); w.Code != 400 {
+		t.Errorf("relative folder: %d", w.Code)
+	}
+	inVault, _ := json.Marshal(filepath.Join(e.srv.vaultDir(), "Cameras"))
+	if w := e.req("PUT", "/api/home/settings", local, testKey, `{"recording":{"folder":`+string(inVault)+`}}`); w.Code != 400 {
+		t.Errorf("folder inside the vault: %d", w.Code)
+	}
+	elsewhere := filepath.Join(t.TempDir(), "Orbit Cameras")
+	ej, _ := json.Marshal(elsewhere)
+	if w := e.req("PUT", "/api/home/settings", local, testKey, `{"recording":{"folder":`+string(ej)+`}}`); w.Code != 200 ||
+		st.Get().Recording.Folder != elsewhere || !strings.HasPrefix(st.ClipPath("c0a1b2c3d/20261213-101500"), elsewhere) {
+		t.Fatalf("clips folder: %d %s", w.Code, w.Body)
+	}
+	if w := e.req("PUT", "/api/home/settings", local, testKey, `{"recording":{"folder":""}}`); w.Code != 200 || st.Get().Recording.Folder != "" {
+		t.Errorf("back to Orbit's folder: %d", w.Code)
+	}
 	// clips: listed, served with ranges, deleted; nothing outside the clips folder
 	id := "c0a1b2c3d/20261213-101500"
 	p := st.ClipPath(id)
