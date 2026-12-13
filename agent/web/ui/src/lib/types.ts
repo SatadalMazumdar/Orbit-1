@@ -14,6 +14,10 @@ export interface Media {
 
 export type Trust = 'full' | 'control' | 'ask' | 'custom';
 
+// Upcoming (PROTOCOL 26.6): a routine about to run. pending: the device whose own pending timer this is; idle: input
+// moves it.
+export interface Upcoming { rule: string; name: string; what: string; at: string; idle?: boolean; pending?: string }
+
 export interface Device {
   id: string; name?: string; kind?: string; os?: string; source?: string; agent?: boolean; online?: boolean;
   off?: boolean; // Orbit was turned off there (PROTOCOL 11.1)
@@ -24,6 +28,7 @@ export interface Device {
   volume?: { level: number; muted?: boolean }; keepAwake?: boolean; pending?: { action: string; at: string };
   gaming?: boolean; gamingUntil?: string; // gaming mode (PROTOCOL 18.1): gamingUntil = on by hand until then, absent = a full-screen game
   codingMode?: CodingStatus; // Coding mode (PROTOCOL 53): only while the feature is on there
+  upcoming?: Upcoming[]; // routines about to run on that PC, soonest first (PROTOCOL 26.6)
   // v3 (docs/V3-API.md 3)
   caps?: string[]; trust?: Trust; primary?: string;
   // Do Not Disturb (docs/SYNC.md 4): dndSettable = Orbit can switch it (caps "dnd"); dndFollowing = this PC can't

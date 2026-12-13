@@ -67,6 +67,8 @@ type rulesState struct {
 	lastRun   map[string]time.Time // rule|phone → when a phone's event last started it (ruleMinGap)
 	claims    map[string]ruleClaim // claimNotifs → the PC that took it
 	nextPrune time.Time
+	upcoming  []model.Upcoming // Status.upcoming as last pushed (rules_upcoming.go)
+	waits     []ruleWait       // device actions a run left waiting on their delay
 }
 
 type accState struct {
@@ -722,6 +724,7 @@ func (s *Server) watchRules(ctx context.Context) {
 // checkRules is one pass of the polled triggers.
 func (s *Server) checkRules() {
 	if !s.featureOn("automation") { // Smart triggers turned off here (PROTOCOL 48.5)
+		s.setUpcoming(nil)
 		return
 	}
 	rules := s.activeRules()
@@ -749,11 +752,13 @@ func (s *Server) checkRules() {
 	}
 	st.mu.Unlock()
 	if len(rules) == 0 {
+		s.setUpcoming(nil)
 		return
 	}
 	s.checkActive(rules, now)
 	s.checkBattery(rules)
 	s.checkTime(rules, now)
+	s.setUpcoming(s.upcoming(rules, now))
 }
 
 func (s *Server) checkActive(rules []config.Rule, now time.Time) {
@@ -890,7 +895,14 @@ func (s *Server) RunRule(ctx context.Context, r config.Rule, ev ruleEvent) model
 				step(false, "no PC online for "+a.Action)
 				continue
 			}
-			scene(model.Scene{Name: r.Name, Steps: steps})
+			run, then := s.RunScene(ctx, model.Scene{Name: r.Name, Steps: steps})
+			thens = append(thens, then)
+			for _, res := range run.Results {
+				step(res.OK, res.Message)
+				if res.OK && a.DelaySec > 0 { // it now waits on that device's timer: Status.upcoming points to it
+					s.ruleWaiting(r, res.DeviceID, res.Action, time.Duration(a.DelaySec)*time.Second)
+				}
+			}
 		case config.ActScene:
 			sc, ok := s.ownScene(a.SceneID)
 			if !ok {

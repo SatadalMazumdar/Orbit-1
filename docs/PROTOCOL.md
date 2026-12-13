@@ -2135,6 +2135,30 @@ each PC shows a notification "<phone>: Left the home network" when a paired phon
 Whether the phone was unlocked or locked does not matter: away is decided from its Wi-Fi only. Dashboard: Settings →
 Connections → "Tell me when a device leaves home".
 
+### 26.6 Coming up (`Status.upcoming`, after v5.2)
+
+Each PC's `Status` (and its entry in the device list) carries `upcoming`: the routines about to run on that PC,
+soonest first, at most 8, absent when none (or Smart triggers are off there):
+
+```jsonc
+"upcoming": [ { "rule": "r:1a2b3c4d", "name": "Bedtime", "what": "Sleep Desk PC", "at": "<RFC 3339>", "idle": true },
+              { "rule": "r:5e6f7a8b", "name": "Goodnight", "what": "Shut down Laptop", "at": "<RFC 3339>", "pending": "<device id>" } ]
+```
+
+- A `time` rule whose window opens within the hour (or is open and hasn't run), when its other conditions hold
+  (`between` / `after_dark` checked at `at`, the home and Coding conditions now). With `pc_idle` conditions `at` is
+  the later of the window start and last input + the longest `min`, and `idle` is true: any input moves it. A time
+  the window ends before is not listed.
+- `pending`: a `device` action of a run that is waiting on its `delaySec`. That device's own `Status.pending` is the
+  timer (16); the entry names the routine and stays only while the device still shows the same action at about the
+  same time, so a cancelled timer drops it. Clients show it on that device once, not twice.
+- `what`: "<Shut down | Restart | Sleep | Hibernate | Lock | Sign out of> <device>" for a rule with a single such
+  action, the routine's name otherwise.
+- `active_on` and the event triggers are not listed: they run when something happens, not at a time.
+
+The list is worked out every 5 s; a status update (`devices` event) goes out only when it names other routines or a
+time moved by more than 20 s, so phones count down locally between updates.
+
 ## 27. Clipboard history, codes on the island, send to a device (v3.10)
 
 ### 27.1 Clipboard history (each PC agent)

@@ -477,6 +477,8 @@ use them through the PC, from anywhere.
   phones (the alert opens the camera) [All]
 - Routines made and changed from the phone too, when the PC allows it the scenes permission (and home, power,
   commands… for what the routine does: a phone can't add an action it isn't allowed to run itself) [All]
+- Coming up: a routine about to run ("Sleep Desk PC in 4:12": time routines within the hour, idle countdowns, actions
+  waiting on their delay) under the PC on the phone, counting down, and on the routines page [All]
 - Screen off while coding (off by default): the desk camera seeing nobody for 5 min turns the monitors off while
   Coding mode is on; its next motion turns them on [PC]
 - Philips Hue: Find bridges (mDNS on the home network, Signify's discovery service only if you tick it) or type the

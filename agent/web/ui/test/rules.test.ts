@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Smart triggers (PROTOCOL 26): templates, descriptions and what PUT /api/rules gets.
 import { describe, expect, test } from 'vitest';
-import { ALL_PCS, addMin, cleanRule, daysText, describeAction, describeCondition, describeTrigger, newRule, ruleActs, ruleProblem, summary, templates, type Rule } from '../src/lib/rules';
+import { ALL_PCS, addMin, comingUp, cleanRule, daysText, describeAction, describeCondition, describeTrigger, newRule, ruleActs, ruleProblem, summary, templates, type Rule } from '../src/lib/rules';
 import type { Device } from '../src/lib/types';
 
 const SELF = 'self';
@@ -147,5 +147,22 @@ describe('inverter triggers', () => {
       .toEqual({ type: 'inverter', device: 'i1', kind: 'battery_below', percent: 5 });
     expect(cleanRule({ ...base, trigger: { type: 'inverter', kind: 'on_battery', percent: 40 } }).trigger).toEqual({ type: 'inverter', kind: 'on_battery' });
     expect(cleanRule({ ...base, trigger: { type: 'inverter', kind: 'nonsense' } }).trigger).toEqual({ type: 'inverter', kind: 'on_battery' });
+  });
+});
+
+describe('comingUp', () => {
+  test('soonest first, past ones dropped, notes for idle and timers', () => {
+    const now = Date.parse('2026-11-05T17:30:00Z');
+    const rows = comingUp([
+      { rule: 'r:3', name: 'Later', what: 'Later', at: '2026-11-05T18:32:03Z' },
+      { rule: 'r:1', name: 'Old', what: 'Old', at: '2026-11-05T17:29:00Z' },
+      { rule: 'r:2', name: 'Bedtime', what: 'Sleep Desk', at: '2026-11-05T17:34:12Z', idle: true },
+      { rule: 'r:4', name: 'Goodnight', what: 'Shut down Laptop', at: '2026-11-05T17:35:00Z', pending: 'lap' },
+    ], now);
+    expect(rows.map((r) => r.rule)).toEqual(['r:2', 'r:4', 'r:3']);
+    expect(rows[0]).toMatchObject({ what: 'Sleep Desk', left: '4:12', note: 'If nobody uses this PC until then' });
+    expect(rows[1].note).toBe('Waiting on its timer');
+    expect(rows[2].left).toBe('1:02:03');
+    expect(comingUp(undefined, now)).toEqual([]);
   });
 });

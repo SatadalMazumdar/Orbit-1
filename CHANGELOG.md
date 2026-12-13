@@ -36,6 +36,9 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
 - **Inverters.** An inverter or UPS on the Smart Life app (such as Microtek) shows whether it runs on mains or battery,
   the battery level, the load and the voltages. Routines can react to a power cut, the power coming back or the
   battery running low: turn off a lamp, or tell your phone.
+- **Coming up.** Your phone shows when a routine is about to run, such as "Sleep Desk PC in 4:12" under the PC,
+  counting down each second, and the routines page on the PC lists what's coming. A routine that waits for the PC to
+  be left alone moves its time when you use the PC.
 - **Screens off when you walk away.** While Coding mode is on, Orbit can turn your monitors off once the camera
   at your desk has seen nobody for 5 minutes, and back on when you come back. Off until you turn it on.
 

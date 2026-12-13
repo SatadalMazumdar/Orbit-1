@@ -421,7 +421,7 @@ func fromStatus(s model.Status) model.Device {
 	n := s.Network
 	d := model.Device{ID: s.ID, Name: orDefault(s.Name, s.Hostname), Kind: orDefault(s.Kind, "pc"), OS: s.OS, Network: &n,
 		Location: s.Location, Actions: slices.Clone(s.Actions), CustomActions: slices.Clone(s.CustomActions),
-		Pending: s.Pending, KeepAwake: s.KeepAwake, PowerSaver: s.PowerSaver, Gaming: s.Gaming, GamingUntil: s.GamingUntil, CodingMode: s.CodingMode, Volume: s.Volume, Media: s.Media.Clean(),
+		Pending: s.Pending, Upcoming: slices.Clone(s.Upcoming), KeepAwake: s.KeepAwake, PowerSaver: s.PowerSaver, Gaming: s.Gaming, GamingUntil: s.GamingUntil, CodingMode: s.CodingMode, Volume: s.Volume, Media: s.Media.Clean(),
 		DNDState: cleanDND(s.DNDState)}
 	if s.Battery != nil {
 		b := *s.Battery

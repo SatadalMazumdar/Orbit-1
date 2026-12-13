@@ -7,7 +7,8 @@ import { commandText, type Command } from './home';
 import { DELAYABLE, actLabel, isAcc, isPC, isPhone, isSelf, nameOf, unpaired } from './devices';
 import { codingMinutes } from './scenes';
 import { durLabel } from './coding';
-import type { Device, Scene } from './types';
+import type { Device, Scene, Upcoming } from './types';
+import { countdown } from './core';
 
 export type TriggerType = 'leave_home' | 'arrive_home' | 'active_on' | 'battery_below' | 'battery_full'
   | 'accessory_connected' | 'accessory_disconnected' | 'time' | 'camera_motion' | 'sensor' | 'device_state' | 'inverter';
@@ -27,6 +28,20 @@ export interface HomeNames { devices: { id: string; name: string; kind?: string 
 const noHome: HomeNames = { devices: [], cameras: [], scenes: [] };
 export interface Rule { id: string; name: string; enabled: boolean; trigger: RuleTrigger; conditions: RuleCondition[]; actions: RuleAction[] }
 export interface RuleRun { time: string; ruleId: string; name: string; trigger: string; ok: boolean; message: string }
+
+// comingUp: the routines of Status.upcoming still ahead at now, as rows for the routines page: what, how long until
+// ("4:12", "1:02:03"), and a note for an idle countdown or a device timer (PROTOCOL 26.6).
+export function comingUp(list: Upcoming[] | undefined, now: number): { rule: string; name: string; what: string; left: string; note: string }[] {
+  return (list || [])
+    .map((u) => ({ u, sec: (Date.parse(u.at) - now) / 1000 }))
+    .filter(({ sec }) => sec > 0)
+    .sort((a, b) => a.sec - b.sec)
+    .map(({ u, sec }) => ({
+      rule: u.rule, name: u.name, what: u.what,
+      left: sec >= 3600 ? `${Math.floor(sec / 3600)}:${countdown(sec % 3600).padStart(5, '0')}` : countdown(sec),
+      note: u.pending ? 'Waiting on its timer' : u.idle ? 'If nobody uses this PC until then' : '',
+    }));
+}
 
 export const MAX_RULES = 32;
 export const ALL_PCS = '*pc';

@@ -14,12 +14,12 @@
   import { api } from '../lib/api';
   import { DELAYABLE, actLabel, isAcc, isPhone, nameOf } from '../lib/devices';
   import { CODING_STEP_FOR, DELAYS } from '../lib/scenes';
-  import { ACC_KINDS, ACTIONS, ALL_PCS, CONDITIONS, DAYS, HOME_ACTIONS, HOME_TRIGGERS, INVERTER_KINDS, MAX_RULES, MAX_WAIT, SENSOR_KINDS, TRIGGERS, cleanRule, describeTrigger, newRule, ruleActs, ruleDevices,
+  import { ACC_KINDS, ACTIONS, ALL_PCS, CONDITIONS, comingUp, DAYS, HOME_ACTIONS, HOME_TRIGGERS, INVERTER_KINDS, MAX_RULES, MAX_WAIT, SENSOR_KINDS, TRIGGERS, cleanRule, describeTrigger, newRule, ruleActs, ruleDevices,
     ruleProblem, summary, templates, trigIcon, type ConditionType, type HomeNames, type Rule, type RuleAction, type RuleRun, type TriggerType } from '../lib/rules';
   import { featureOn } from '../lib/features.svelte';
   import { getHome } from '../lib/home';
   import { host } from '../lib/session.svelte';
-  import { devices, selfId } from '../lib/store.svelte';
+  import { devices, extra, now, selfId } from '../lib/store.svelte';
   import type { Scene } from '../lib/types';
   import { reduced, toast } from '../lib/ui.svelte';
 
@@ -44,6 +44,8 @@
   const tsOff = $derived(away.on === false);
   $effect(() => { watchAway(); });
   const full = $derived(!!list && list.length >= MAX_RULES);
+  // Coming up (PROTOCOL 26.6): this PC's routines about to run, counting down with the store's 1 s clock.
+  const soon = $derived(extra.tick >= 0 ? comingUp(devs.find((d) => d.id === selfId())?.upcoming, now()) : []);
 
   async function loadRuns() { try { runs = (await api('/api/rules/log')).runs || []; } catch { /* keep the last list */ } }
   onMount(() => {
@@ -336,6 +338,15 @@
           <button class="btn sm primary press" disabled={busy}>Save</button>
         </div>
       </form>
+    {/if}
+
+    {#if soon.length}
+      <h3 class="label">Coming up</h3>
+      <div class="group">
+        {#each soon as u (u.rule + u.what)}
+          <div class="row"><Icon name="timer" /><span class="grow">{u.what} in {u.left}<small>{u.name}{u.note ? ` · ${u.note}` : ''}</small></span></div>
+        {/each}
+      </div>
     {/if}
 
     <h3 class="label">Last runs</h3>

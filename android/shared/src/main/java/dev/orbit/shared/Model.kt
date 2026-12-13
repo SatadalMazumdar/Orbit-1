@@ -158,6 +158,22 @@ data class PendingAction(val action: String = "", val at: String? = null) {
     val atInstant: Instant? get() = Times.parse(at)
 }
 
+/**
+ * PROTOCOL 26.6 `Status.upcoming`: a routine about to run on that PC. [pending] names the device whose own `pending`
+ * timer this is (that device shows it already); [idle]: it waits for the PC to stay untouched, so input moves it.
+ */
+@Serializable
+data class Upcoming(
+    val rule: String = "",
+    val name: String = "",
+    val what: String = "",
+    val at: String? = null,
+    val idle: Boolean = false,
+    val pending: String? = null,
+) {
+    val atInstant: Instant? get() = Times.parse(at)
+}
+
 /** PROTOCOL 16 `Status.volume` (default render endpoint). */
 @Serializable
 data class Volume(val level: Int = 0, val muted: Boolean = false)
@@ -257,6 +273,8 @@ data class Device(
     val dndFollowing: String? = null,
     // --- PROTOCOL 53: agents only, while their Coding mode feature is on ---
     val codingMode: CodingMode? = null,
+    // --- PROTOCOL 26.6: agents only, the routines about to run there, soonest first ---
+    val upcoming: List<Upcoming> = emptyList(),
 ) {
     val isAccessory: Boolean get() = parentId != null || source == "accessory"
     val isSelf: Boolean get() = source == "self"

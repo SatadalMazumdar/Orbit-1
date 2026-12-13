@@ -95,6 +95,7 @@ type Status struct {
 	DryRun        bool           `json:"dryRun"`
 	Location      *Location      `json:"location,omitempty"` // laptops with Windows location on and config "location"
 	Pending       *Pending       `json:"pending,omitempty"`  // a delayed action is scheduled (PROTOCOL 16)
+	Upcoming      []Upcoming     `json:"upcoming,omitempty"` // routines about to run here, soonest first (PROTOCOL 26.6)
 	KeepAwake     bool           `json:"keepAwake,omitempty"`
 	PowerSaver    bool           `json:"powerSaver,omitempty"` // power saver button is on (PROTOCOL 18)
 	Volume        *Volume        `json:"volume,omitempty"`     // default render endpoint (Windows)
@@ -158,6 +159,18 @@ type ConnectBT struct {
 type Pending struct {
 	Action string    `json:"action"`
 	At     time.Time `json:"at"`
+}
+
+// Upcoming is a routine that is about to run (PROTOCOL 26.6): its id and name, what it will do ("Sleep Desk PC" or
+// the routine's name), and when (if nobody touches the PC, for a "PC idle" condition). Pending names the device whose
+// Status.pending is this same timer (an action that is already waiting on its delay); empty otherwise.
+type Upcoming struct {
+	Rule    string    `json:"rule"`
+	Name    string    `json:"name"`
+	What    string    `json:"what"`
+	At      time.Time `json:"at"`
+	Idle    bool      `json:"idle,omitempty"`    // it waits for the PC to stay idle: input moves it
+	Pending string    `json:"pending,omitempty"` // the device whose Status.pending this is
 }
 
 // Volume of the default playback device: Level 0..100.
@@ -298,8 +311,9 @@ type Device struct {
 	CustomActions []CustomAction `json:"customActions,omitempty"`
 	Note          string         `json:"note,omitempty"`
 	Hidden        bool           `json:"hidden"`
-	Off           bool           `json:"off,omitempty"`     // Orbit was turned off there (PROTOCOL 11.1): offline, not an error
-	Pending       *Pending       `json:"pending,omitempty"` // agents: copied from Status
+	Off           bool           `json:"off,omitempty"`      // Orbit was turned off there (PROTOCOL 11.1): offline, not an error
+	Pending       *Pending       `json:"pending,omitempty"`  // agents: copied from Status
+	Upcoming      []Upcoming     `json:"upcoming,omitempty"` // agents: copied from Status (PROTOCOL 26.6)
 	KeepAwake     bool           `json:"keepAwake,omitempty"`
 	PowerSaver    bool           `json:"powerSaver,omitempty"`
 	Gaming        bool           `json:"gaming,omitempty"` // PROTOCOL 18.1

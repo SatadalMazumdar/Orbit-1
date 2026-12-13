@@ -135,6 +135,7 @@ fun DeviceScreen(
                     style = MaterialTheme.typography.bodyMedium.merge(Tabular), color = c.muted, textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
+                UpcomingLine(d, center = true)
                 d.note?.takeIf { it.isNotBlank() }?.let {
                     Spacer(Modifier.height(4.dp))
                     // "Not at home" is where the PC is, not an error (HOMEFIRST).

@@ -9,12 +9,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 import dev.orbit.shared.Actions
+import dev.orbit.shared.ComingUp
 import dev.orbit.shared.Device
 import dev.orbit.shared.Format
 
@@ -63,4 +72,26 @@ fun tileNotice(
         return TileNotice("Left behind? $seen", warn = true, action = "With me" to onWithMe)
     }
     return null
+}
+
+/**
+ * PROTOCOL 26.6: the routine about to run on [d] ("Sleep Desk PC in 4:12") under its line, counting down each second
+ * on the phone between the PC's updates. Nothing when no routine is coming up.
+ */
+@Composable
+fun UpcomingLine(d: Device, modifier: Modifier = Modifier, center: Boolean = false) {
+    if (d.upcoming.isEmpty() || !d.online) return
+    val now by produceState(java.time.Instant.now(), d.upcoming, d.online) {
+        while (ComingUp.nearest(d, java.time.Instant.now()) != null) {
+            value = java.time.Instant.now()
+            kotlinx.coroutines.delay(1000)
+        }
+        value = java.time.Instant.now()
+    }
+    val u = ComingUp.nearest(d, now) ?: return
+    Text(
+        ComingUp.text(u, now), style = MaterialTheme.typography.bodySmall.merge(Tabular), color = Orbit.colors.live,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = if (center) TextAlign.Center else null,
+        modifier = modifier.semantics { contentDescription = u.name + ": " + ComingUp.text(u, now) },
+    )
 }
