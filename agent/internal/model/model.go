@@ -700,6 +700,9 @@ type AlertBody struct {
 	// Note: a vault note the alert opens when tapped (a checklist an AI agent made, docs/NOTES.md 8), read from
 	// DeviceID's vault (GET /api/vault/note?path=). Older phones ignore it and show a plain alert.
 	Note string `json:"note,omitempty"`
+	// Camera: a Home camera on DeviceID (a PC) the alert opens when tapped (PROTOCOL 54), live view from
+	// GET /api/home/cameras/{id}/live. Older phones ignore it.
+	Camera string `json:"camera,omitempty"`
 }
 
 // AlertApp is AlertBody.Kind for an app-like notification (PROTOCOL 33).

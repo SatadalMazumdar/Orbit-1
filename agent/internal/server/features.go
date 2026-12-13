@@ -64,6 +64,9 @@ var features = []feature{
 	// PROTOCOL 53: off until turned on (it changes power settings and may close programs)
 	{id: "coding", get: func(c config.Config) bool { return c.CodingOn }, set: func(c *config.Config, on bool) { c.CodingOn = on },
 		paths: []string{"/api/coding", "/api/x/v1/coding"}},
+	// PROTOCOL 54: off until turned on (it talks to cameras and smart devices on the home network)
+	{id: "home", get: func(c config.Config) bool { return c.HomeOn }, set: func(c *config.Config, on bool) { c.HomeOn = on },
+		paths: []string{"/api/home"}},
 }
 
 var errNoShell = errors.New("not supported on this machine")
@@ -276,6 +279,8 @@ func (s *Server) setFeature(f *feature, on bool) error {
 		s.shareKick()
 	case "coding":
 		s.devicesChanged() // its actions and Status.codingMode come or go
+	case "home":
+		s.homeSync() // Home starts or stops (home.go)
 	}
 	return nil
 }

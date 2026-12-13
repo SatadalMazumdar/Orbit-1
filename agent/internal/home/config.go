@@ -42,6 +42,7 @@ type Config struct {
 	Recording Recording `json:"recording"`
 	Drive     Drive     `json:"drive"`
 	ScreenOff ScreenOff `json:"screenOff"`
+	Scenes    []Scene   `json:"scenes,omitempty"`
 }
 
 // TuyaCloud is the user's Tuya IoT cloud project (the Access Secret is in the secret store).

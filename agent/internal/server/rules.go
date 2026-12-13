@@ -218,6 +218,13 @@ func normalizeRule(r config.Rule) (config.Rule, error) {
 		}
 	case config.TrigAccConnect, config.TrigAccDrop:
 		keepDevice, keepKind = true, true
+	case config.TrigCameraMotion:
+		keepDevice = true
+	case config.TrigSensor, config.TrigDeviceState:
+		keepDevice, keepKind = true, true
+		if !validHomeState(t.Type, t.Kind) {
+			return bad("unknown state " + strconv.Quote(t.Kind))
+		}
 	case config.TrigTime:
 		if _, ok := parseHHMM(t.At); !ok {
 			return bad("the time must be HH:MM")
@@ -273,6 +280,18 @@ func normalizeRule(r config.Rule) (config.Rule, error) {
 				return bad("times must be HH:MM")
 			}
 			c.Min = 0
+		case config.CondAfterDark:
+			if c.From == "" && c.To == "" {
+				c.From, c.To = darkFrom, darkTo
+			}
+			_, okF := parseHHMM(c.From)
+			_, okT := parseHHMM(c.To)
+			if !okF || !okT {
+				return bad("times must be HH:MM")
+			}
+			c.Min = 0
+		case config.CondNobodyHome, config.CondSomeoneHome, config.CondCodingOn:
+			c.Min, c.From, c.To = 0, "", ""
 		default:
 			return bad("unknown condition " + strconv.Quote(c.Type))
 		}
@@ -331,6 +350,11 @@ func normalizeRule(r config.Rule) (config.Rule, error) {
 				return bad("device id is too long")
 			}
 			n.On, n.DeviceID = a.On, a.DeviceID
+		case config.ActHomeDevice, config.ActHomeScene, config.ActCameraArm, config.ActSensorArm, config.ActWait,
+			config.ActNotifyPhone:
+			if msg := normalizeHomeAction(a, &n); msg != "" {
+				return bad(msg)
+			}
 		default:
 			return bad("unknown action type " + strconv.Quote(a.Type))
 		}
@@ -494,8 +518,12 @@ func (s *Server) conditionsHold(r config.Rule, now time.Time) bool {
 			if s.opt.UserIdle() < time.Duration(c.Min)*time.Minute {
 				return false
 			}
-		case config.CondBetween:
+		case config.CondBetween, config.CondAfterDark:
 			if !between(c.From, c.To, now) {
+				return false
+			}
+		case config.CondNobodyHome, config.CondSomeoneHome, config.CondCodingOn:
+			if !s.homeCondition(c.Type) {
 				return false
 			}
 		}
@@ -786,7 +814,7 @@ func (s *Server) runIfConditions(r config.Rule, ev ruleEvent) {
 // startRule runs a rule's actions in the background and logs the run.
 func (s *Server) startRule(r config.Rule, ev ruleEvent) {
 	s.goBG(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), ruleRunTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), ruleRunTimeout+ruleWaits(r))
 		defer cancel()
 		s.RunRule(ctx, r, ev)
 	})
@@ -842,6 +870,13 @@ func (s *Server) RunRule(ctx context.Context, r config.Rule, ev ruleEvent) model
 			step(s.claimHere(claimNotifs))
 		case config.ActLeftBehind:
 			step(s.sendLeftBehind(a.DeviceID, *a.On))
+		case config.ActWait:
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Duration(a.DelaySec) * time.Second):
+			}
+		case config.ActHomeDevice, config.ActHomeScene, config.ActCameraArm, config.ActSensorArm, config.ActNotifyPhone:
+			s.runHomeAction(ctx, a, ev, step)
 		}
 	}
 	for _, f := range thens {

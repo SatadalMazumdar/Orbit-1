@@ -13,7 +13,7 @@ import (
 // AllPerms lists every permission in display order (PROTOCOL 19.5).
 var AllPerms = []string{PermPower, PermMedia, PermRing, PermWake, PermNotify, PermClipboard, PermFiles, PermTelephony,
 	PermLocation, PermScenes, PermRelay, PermScreenView, PermScreenControl, PermCommands,
-	PermMic, PermListen, PermApprove}
+	PermMic, PermListen, PermApprove, PermHome}
 
 // askFirst are the permissions every trust level but "ask" still asks for by default (screen, saved commands with
 // output, PROTOCOL 28; a phone's mic and listening to this PC, PROTOCOL 29); "Always allow" on the
@@ -40,7 +40,7 @@ func (d Decision) Valid() bool { return d == Allow || d == Ask || d == Deny }
 func IsPC(kind string) bool { return kind == "pc" || kind == "laptop" || kind == "server" }
 
 // DefaultPerms are the permissions a newly paired device gets: phones allow everything except screen, commands,
-// mic and listen (ask) and relay (deny); PCs allow everything except those and approve (ask).
+// mic and listen (ask) and relay (deny); PCs allow everything except those, approve and home (ask).
 func DefaultPerms(kind string) map[string]Decision {
 	m := make(map[string]Decision, len(AllPerms))
 	for _, p := range AllPerms {
@@ -53,6 +53,7 @@ func DefaultPerms(kind string) map[string]Decision {
 	}
 	if IsPC(kind) {
 		m[PermApprove] = Ask
+		m[PermHome] = Ask
 	} else {
 		m[PermRelay] = Deny
 	}
