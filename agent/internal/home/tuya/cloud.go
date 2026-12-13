@@ -345,3 +345,29 @@ func (c *Cloud) CloudSet(ctx context.Context, id string, values map[string]any) 
 	return c.do(ctx, http.MethodPost, "/v1.0/iot-03/devices/"+url.PathEscape(id)+"/commands", nil,
 		map[string]any{"commands": cmds}, nil)
 }
+
+// CloudStatuses reads up to 20 devices' data points in one request, by device id then code.
+func (c *Cloud) CloudStatuses(ctx context.Context, ids []string) (map[string]map[string]any, error) {
+	if len(ids) == 0 || len(ids) > 20 {
+		return nil, errors.New("ask for 1 to 20 devices")
+	}
+	var r []struct {
+		ID     string `json:"id"`
+		Status []struct {
+			Code  string `json:"code"`
+			Value any    `json:"value"`
+		} `json:"status"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1.0/iot-03/devices/status", url.Values{"device_ids": {strings.Join(ids, ",")}}, nil, &r); err != nil {
+		return nil, err
+	}
+	out := make(map[string]map[string]any, len(r))
+	for _, d := range r {
+		m := make(map[string]any, len(d.Status))
+		for _, s := range d.Status {
+			m[s.Code] = s.Value
+		}
+		out[d.ID] = m
+	}
+	return out, nil
+}
