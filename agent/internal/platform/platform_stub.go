@@ -98,6 +98,7 @@ func WatchClipboard(onChange func()) (func(), error)              { return nil, 
 func ClipboardSnapshot() (text string, sensitive bool, err error) { return "", false, ErrUnsupported }
 func HelloAvailable() bool                                        { return false }
 func SetKeepAwake(on bool) error                                  { return ErrUnsupported }
+func SetSystemAwake(on bool) error                                { return ErrUnsupported }
 func PairedBluetooth(ctx context.Context) ([]BTDevice, error)     { return nil, ErrUnsupported }
 func VerifyUser(message string) (bool, error)                     { return false, ErrUnsupported }
 

@@ -61,6 +61,9 @@ var features = []feature{
 	// PROTOCOL 51. No paths: POST /api/sharemouse/in (another PC's mouse coming here) is gated by its own Accept switch
 	// and the screen-control permission, never by this PC's own sharing switch.
 	{id: "sharemouse", get: func(c config.Config) bool { return c.ShareMouse.On }, set: func(c *config.Config, on bool) { c.ShareMouse.On = on }},
+	// PROTOCOL 53: off until turned on (it changes power settings and may close programs)
+	{id: "coding", get: func(c config.Config) bool { return c.CodingOn }, set: func(c *config.Config, on bool) { c.CodingOn = on },
+		paths: []string{"/api/coding"}},
 }
 
 var errNoShell = errors.New("not supported on this machine")
@@ -172,7 +175,8 @@ func (s *Server) msgFeatureOn(m model.Msg) bool {
 
 // actionFeatureOK refuses an action of a feature that is off (ring and stop ringing: Find my devices).
 func (s *Server) actionFeatureOK(w http.ResponseWriter, action string) bool {
-	if (action == model.ActRing || action == model.ActRingStop) && !s.featureOn("find") {
+	if (action == model.ActRing || action == model.ActRingStop) && !s.featureOn("find") ||
+		(action == model.ActCodingOn || action == model.ActCodingOff) && !s.featureOn("coding") {
 		writeErr(w, http.StatusForbidden, "module off")
 		return false
 	}
@@ -270,6 +274,8 @@ func (s *Server) setFeature(f *feature, on bool) error {
 		s.syncPCShots()
 	case "sharemouse":
 		s.shareKick()
+	case "coding":
+		s.devicesChanged() // its actions and Status.codingMode come or go
 	}
 	return nil
 }

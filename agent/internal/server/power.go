@@ -193,6 +193,9 @@ func (s *Server) live(st *model.Status) {
 			st.GamingUntil = &u
 		}
 	}
+	if slices.Contains(st.Actions, model.ActCodingOn) { // PROTOCOL 53
+		st.CodingMode = s.codingStatus()
+	}
 	st.Media = s.nowPlaying()   // PROTOCOL 22.1 (media.go)
 	st.DNDState = s.dndStatus() // docs/SYNC.md 4 (sync.go)
 }

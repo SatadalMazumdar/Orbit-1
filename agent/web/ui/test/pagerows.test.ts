@@ -409,7 +409,7 @@ describe.each([['Windows', WIN, win], ['Mac', MAC, mac], ['Linux', LINUX, linux]
 // launcher) names that setting's row (FEATURE_UI.master). On the feature's page the row is drawn once, as the page's
 // top switch (FeaturePage gives it the row's anchor), and the row's component leaves it out there (onPage).
 const goFeatures = readFileSync(join(src, '../../../internal/server/features.go'), 'utf8');
-const NO_ROW = ['clipboard', 'sharemouse']; // their switch has no row of its own on the dashboard: the page's switch is all of it
+const NO_ROW = ['clipboard', 'sharemouse', 'coding']; // their switch has no row of its own on the dashboard: the page's switch is all of it
 const MASTER = Object.entries(FEATURE_UI).filter(([, u]) => u.master).map(([f, u]) => [f, u.master!] as const);
 // the {#if}s around a point of a Svelte file: their conditions, and whether the point is in their {:else}
 function ifsAt(text: string, at: number): { c: string; inElse: boolean }[] {
@@ -462,11 +462,11 @@ describe('one switch per page', () => {
 // and timer rows; Notifications gained Do Not Disturb's block (4 rows); AI agents gained reading phone notifications
 // and Usage (2 rows); Notes gained "Keep checklists for" (1 row).
 const COUNTS = {
-  features: 16, general: 3, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
+  features: 17, general: 3, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
   'feature:clipboard': 3, 'feature:files': 3, 'feature:notifications': 11, 'feature:find': 3, 'feature:media': 2, 'feature:remote': 8,
   'feature:screen': 5, 'feature:voice': 34, 'feature:automation': 5, 'feature:calls': 1, 'feature:island': 7, 'feature:quick-search': 2,
   'feature:notes': 4, 'feature:meetings': 15, 'feature:agents': 18,
-  'feature:downloads': 1,
+  'feature:downloads': 1, 'feature:coding': 0,
 };
 describe('feature pages: what moved (Windows)', () => {
   test('the sections that are gone, and where their ids open', () => {

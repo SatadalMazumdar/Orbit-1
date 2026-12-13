@@ -33,7 +33,7 @@ export const FEATURE_ICON: Record<string, string> = {
   'clip-history': 'list', screenshots: 'image', 'pc-shots': 'camera', files: 'folder', find: 'radar', island: 'app_window',
   alerts: 'battery', sync: 'swap', automation: 'list_checks', calendar: 'calendar', notes: 'note',
   voice: 'mic', dictation: 'type', meetings: 'users', claude: 'message', agents: 'sparkles', 'quick-search': 'search',
-  downloads: 'download', sharemouse: 'mouse',
+  downloads: 'download', sharemouse: 'mouse', coding: 'leaf',
 };
 
 // What a feature hides on this dashboard besides its Settings rows (those name their feature in the settings index):
@@ -74,6 +74,7 @@ export const FEATURE_UI: Record<string, FeatureUI> = {
   agents: {},
   'quick-search': { master: 'quick' },
   downloads: { master: 'dev-downloads' },
+  coding: {}, // its switch has no row: the page's switch is all of it (off until turned on, the agent's default)
 };
 
 // shortcutFeature: the feature a Home shortcut belongs to ('' none): a shortcut of a feature that is off isn't shown.
