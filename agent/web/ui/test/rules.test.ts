@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Smart triggers (PROTOCOL 26): templates, descriptions and what PUT /api/rules gets.
 import { describe, expect, test } from 'vitest';
-import { ALL_PCS, addMin, cleanRule, daysText, describeTrigger, newRule, ruleActs, ruleProblem, summary, templates, type Rule } from '../src/lib/rules';
+import { ALL_PCS, addMin, cleanRule, daysText, describeAction, describeCondition, describeTrigger, newRule, ruleActs, ruleProblem, summary, templates, type Rule } from '../src/lib/rules';
 import type { Device } from '../src/lib/types';
 
 const SELF = 'self';
@@ -67,5 +67,68 @@ describe('rules', () => {
     expect(ruleProblem({ ...newRule(), name: 'A', actions: [{ type: 'pause_media' }] })).toBe('');
     expect(ruleActs(SELF, devs)).toEqual(['lock', 'sleep', 'shutdown', 'pause_media']);
     expect(ruleActs(ALL_PCS, devs)).toContain('lock');
+  });
+});
+
+// Home (PROTOCOL 54): its triggers, conditions and steps in words, what they send, the checks and the two templates.
+describe('Home in rules', () => {
+  const home = {
+    devices: [{ id: 'l1', name: 'Lamp', kind: 'light' }, { id: 's1', name: 'Front door', kind: 'sensor' }, { id: 'p1', name: 'Kettle', kind: 'plug' }],
+    cameras: [{ id: 'c1', name: 'Porch' }], scenes: [{ id: 'h1', name: 'Movie night' }],
+  };
+  test('triggers and conditions read plainly', () => {
+    expect(describeTrigger({ type: 'camera_motion' })).toBe('A camera sees motion');
+    expect(describeTrigger({ type: 'camera_motion', device: 'c1' }, [], home)).toBe('Porch sees motion');
+    expect(describeTrigger({ type: 'sensor', device: 's1', kind: 'open' }, [], home)).toBe('Front door opens');
+    expect(describeTrigger({ type: 'sensor' })).toBe('A sensor goes off');
+    expect(describeTrigger({ type: 'device_state', device: 'l1', kind: 'off' }, [], home)).toBe('Lamp turns off');
+    expect(describeTrigger({ type: 'device_state' })).toBe('A Home device turns on or off');
+    expect(describeCondition({ type: 'after_dark' })).toBe('after dark (18:30–06:30)');
+    expect(describeCondition({ type: 'nobody_home' })).toBe('nobody is home');
+    expect(describeCondition({ type: 'coding_on' })).toBe('Coding mode is on');
+  });
+  test('steps read plainly', () => {
+    expect(describeAction({ type: 'home_device', deviceId: 'l1', set: { on: true, brightness: 30 } }, [], [], home)).toBe('Switch Lamp on at 30%');
+    expect(describeAction({ type: 'home_scene', sceneId: 'h1' }, [], [], home)).toBe('Run Movie night');
+    expect(describeAction({ type: 'camera_arm', deviceId: '', on: true })).toBe('Arm every camera');
+    expect(describeAction({ type: 'sensor_arm', deviceId: 's1', on: false }, [], [], home)).toBe('Disarm Front door');
+    expect(describeAction({ type: 'wait', delaySec: 120 })).toBe('Wait 2 min');
+    expect(describeAction({ type: 'notify_phone', text: 'Motion at {device}', deviceId: 'c1' }, [], [], home)).toBe('Tell my phones: “Motion at {device}” with Porch');
+  });
+  test('what PUT /api/rules gets', () => {
+    const r: Rule = { ...newRule(), name: 'x', trigger: { type: 'sensor', device: 's1', kind: 'motion', percent: 3 },
+      conditions: [{ type: 'after_dark', min: 4 }, { type: 'nobody_home', from: '1' }],
+      actions: [
+        { type: 'home_device', deviceId: 'l1', set: { on: true, brightness: 0, temp: 4 } }, { type: 'home_device', deviceId: 'l1', set: { on: false, brightness: 50 } },
+        { type: 'camera_arm', on: true, text: 'no' }, { type: 'wait', delaySec: 99999 }, { type: 'notify_phone', text: '  hi  ', deviceId: 'c1' },
+      ] };
+    const c = cleanRule(r);
+    expect(c.trigger).toEqual({ type: 'sensor', device: 's1', kind: 'motion' });
+    expect(c.conditions).toEqual([{ type: 'after_dark' }, { type: 'nobody_home' }]);
+    expect(c.actions).toEqual([
+      { type: 'home_device', deviceId: 'l1', set: { on: true } }, { type: 'home_device', deviceId: 'l1', set: { on: false } },
+      { type: 'camera_arm', deviceId: '', on: true }, { type: 'wait', delaySec: 3600 }, { type: 'notify_phone', text: 'hi', deviceId: 'c1' },
+    ]);
+  });
+  test('checks before saving', () => {
+    const r = (a: Rule['actions'][number]): Rule => ({ ...newRule(), name: 'x', actions: [a] });
+    expect(ruleProblem(r({ type: 'home_device', set: { on: true } }))).toBe('Pick a Home device');
+    expect(ruleProblem(r({ type: 'home_scene' }))).toBe('Pick a Home scene');
+    expect(ruleProblem(r({ type: 'wait', delaySec: 0 }))).toBe('Wait between 1 and 3600 seconds');
+    expect(ruleProblem(r({ type: 'notify_phone', text: ' ' }))).toBe('Write what to tell your phones');
+    expect(ruleProblem(r({ type: 'camera_arm', on: true }))).toBe('');
+  });
+  test('the Home templates only while Home is on', () => {
+    expect(templates(devs, SELF, []).map((t) => t.id)).not.toContain('home-leave');
+    const t = templates(devs, SELF, [], home);
+    expect(t.map((x) => x.id).slice(-2)).toEqual(['home-leave', 'home-arrive']);
+    expect(t.find((x) => x.id === 'home-leave')!.make()[0]).toMatchObject({
+      trigger: { type: 'leave_home' }, conditions: [{ type: 'nobody_home' }],
+      actions: [{ type: 'camera_arm', deviceId: '', on: true }, { type: 'home_device', deviceId: 'l1', set: { on: true } }],
+    });
+    expect(t.find((x) => x.id === 'home-arrive')!.make()[0]).toMatchObject({ trigger: { type: 'arrive_home' }, actions: [{ type: 'camera_arm', deviceId: '', on: false }] });
+    // without a light or plug it only arms the cameras
+    const bare = templates(devs, SELF, [], { ...home, devices: [] }).find((x) => x.id === 'home-leave')!.make()[0];
+    expect(bare.actions).toEqual([{ type: 'camera_arm', deviceId: '', on: true }]);
   });
 });

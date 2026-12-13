@@ -25,7 +25,7 @@ const file = data as { shownFeatures: ShownFeature[]; featureGroups: Omit<Featur
 export const SHOWN: ShownFeature[] = file.shownFeatures;
 
 // The dashboard's own icons (lib/icons.ts): the phones draw their own.
-const GROUP_ICON: Record<string, string> = { everyday: 'sparkles', phone: 'phone', screens: 'monitor', desk: 'app_window', notes: 'note', voice: 'mic', dev: 'terminal' };
+const GROUP_ICON: Record<string, string> = { everyday: 'sparkles', phone: 'phone', screens: 'monitor', desk: 'app_window', notes: 'note', voice: 'mic', dev: 'terminal', home: 'home' };
 const SHOWN_ICON: Record<string, string> = { media: 'music', remote: 'mouse', screen: 'monitor', automation: 'list_checks' };
 
 // Dashboard order. Everyday is on from the start and "Always useful" in setup.

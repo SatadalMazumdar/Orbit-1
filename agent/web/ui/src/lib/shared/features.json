@@ -129,7 +129,8 @@
     { "id": "meetings", "parts": ["meetings"], "main": ["meetings"] },
     { "id": "agents", "parts": ["agents"], "main": ["agents"] },
     { "id": "downloads", "parts": ["downloads"], "main": ["downloads"] },
-    { "id": "coding", "parts": ["coding"], "main": ["coding"] }
+    { "id": "coding", "parts": ["coding"], "main": ["coding"] },
+    { "id": "home", "parts": ["home"], "main": ["home"] }
   ],
   "featureGroups": [
     { "id": "everyday", "name": "Everyday", "line": "Copy on one device and paste on another, send files, find a lost phone.",
@@ -144,6 +145,7 @@
     { "id": "voice", "name": "Voice and meetings", "line": "Talk to Orbit, type by speaking, and get help in meetings.",
       "features": ["voice", "meetings"], "android": { "name": "Meetings" } },
     { "id": "dev", "name": "For developers", "line": "AI agents’ questions and calls on your phone, and Orbit’s MCP tools.",
-      "features": ["agents", "downloads", "coding"] }
+      "features": ["agents", "downloads", "coding"] },
+    { "id": "home", "name": "Home", "line": "Smart lights and plugs, cameras and routines for them.", "features": ["home"] }
   ]
 }
