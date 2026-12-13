@@ -27,6 +27,7 @@ export function demo() {
     { id: '5e6f7a8b9c0d1e2f', name: 'Laptop', kind: 'laptop', os: 'windows', source: 'agent', agent: true, online: true, host: '100.64.100.42',
       battery: { level: 64, charging: true, plugged: true }, network: { type: 'wifi', ssid: 'Home', signal: 82, latencyMs: 18 },
       wake: { mac: 'F4:6B:8C:12:34:56', broadcast: '192.168.1.255' }, actions: [...PC_ACTS, 'wake'], volume: { level: 25, muted: true }, keepAwake: true,
+      location: { lat: 12.9784, lon: 77.6408, accuracyM: 120, time: ago(6 * min), source: 'windows' }, // the Map (PROTOCOL 12, Map)
       media: { app: 'Microsoft Edge', title: 'Lo-fi beats to code to', artist: 'Chillhop Music', state: 'paused', positionMs: 1312000, durationMs: 3600000,
         at: ago(4000), canPrev: true, canNext: true, canSeek: true, art: ART1, output: 'Speakers (Realtek(R) Audio)' } },
     { id: 'acc:bt:B8F6531A2B3C', name: 'JBL Flip 6', kind: 'speaker', source: 'accessory', parentId: '5e6f7a8b9c0d1e2f', online: false, connected: false,
@@ -34,6 +35,7 @@ export function demo() {
     { id: 'ts:nNAS1CNTRL', name: 'nas', kind: 'server', os: 'linux', source: 'tailscale', online: true, host: '100.64.100.70', dns: 'nas.tail0000aa.ts.net' },
     { id: 'android-3f2a9c71d0e4b5a6', name: 'Pixel 8', kind: 'phone', os: 'android', source: 'report', online: true, host: '100.64.100.5',
       battery: { level: 81 }, network: { type: 'wifi', ssid: 'Home', signal: 90, latencyMs: 34 }, actions: ['ring', 'ring_stop', 'call', 'sms'], updatedAt: ago(40000),
+      location: { lat: 12.9698, lon: 77.7500, accuracyM: 12, time: ago(2 * min), source: 'gps' },
       media: { app: 'YouTube Music', title: 'Hey Jude', artist: 'The Beatles', album: '1', state: 'playing', positionMs: 95000, durationMs: 431000, at: ago(40000),
         canPrev: true, canNext: true, canSeek: true, art: ART2, output: 'Galaxy Buds2 Pro' } },
     { id: 'acc:bt:A0B1C2D3E4F5', name: 'Galaxy Buds2 Pro', kind: 'earbuds', source: 'accessory', parentId: 'android-3f2a9c71d0e4b5a6', online: true, connected: true, battery: { level: 70 }, actions: ['ring', 'ring_stop'] },
@@ -43,7 +45,7 @@ export function demo() {
     { id: 'android-5d8e2b4a6c1f7093', name: 'Galaxy A55', kind: 'phone', os: 'android', source: 'report', online: true, host: '100.64.100.11', battery: { level: 63 },
       network: { type: 'wifi', ssid: 'Home' }, actions: ['ring', 'ring_stop'], updatedAt: ago(90000) },
     { id: 'android-9b1c4e7f20a35d68', name: 'Pixel', kind: 'phone', os: 'android', source: 'report', online: false, lastSeen: ago(180 * min), battery: { level: 40 },
-      network: { type: 'cellular' }, actions: ['ring', 'ring_stop'] },
+      network: { type: 'cellular' }, actions: ['ring', 'ring_stop'], location: { lat: 13.0358, lon: 77.5970, accuracyM: 1400, time: ago(30 * 60 * min), source: 'network' } },
     { id: 'm:0a1b2c3d', name: 'Old PC', kind: 'pc', source: 'manual', online: false, host: '192.168.1.50', wake: { mac: '1C:00:00:00:22:9F', broadcast: '192.168.1.255' }, actions: ['wake'], lastSeen: ago(26 * 60 * min) },
   ];
   const t = (m: number) => ago(m * min);

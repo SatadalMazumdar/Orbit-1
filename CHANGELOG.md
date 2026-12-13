@@ -3,6 +3,15 @@
 What changed in each Orbit release. The same highlights show in the apps under **What's new**
 (`agent/web/ui/src/lib/shared/releases.json`); [docs/FEATURES.md](docs/FEATURES.md) lists everything Orbit does.
 
+## Unreleased
+
+### Added
+
+- **Map.** The dashboard's new Map (the pin in the header, or "Map" in search) shows where each device was last
+  seen: laptops' own location, phones' last position, accessories where they disconnected. Each has **Directions**
+  (Google Maps in the browser) and **Send to** a phone, which offers to open them. Map tiles come from OpenStreetMap
+  through Orbit, only while the Map is open, and are kept for 7 days.
+
 ## 5.1.2
 
 Fixes two things 5.1.1 broke on Windows.

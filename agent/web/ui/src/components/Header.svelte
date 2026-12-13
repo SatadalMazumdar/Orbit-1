@@ -46,6 +46,7 @@
     <button type="button" class="ib mt press" onclick={() => openSheet('meetings')} aria-label="Meetings" title="Meetings"><Icon name="users" /><span class="mw">Meetings</span></button>
   {/if}
   <button type="button" class="ib press" onclick={() => openSheet('notes')} aria-label="Notes" title="Notes"><Icon name="note" /></button>
+  <button type="button" class="ib press" onclick={() => openSheet('map')} aria-label="Map" title="Map · where your devices are"><Icon name="map_pin" /></button><!-- PROTOCOL 12, Map -->
   <button type="button" class="ib press" onclick={() => { ui.paletteInit = ''; ui.palette = true; }} aria-label={`Search and run (${palKey})`} title={`Search and run · ${palKey}`} aria-keyshortcuts={host.mac ? 'Meta+K' : 'Control+K'}>
     <Icon name="search" />
   </button>

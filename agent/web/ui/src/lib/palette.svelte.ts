@@ -135,6 +135,7 @@ export class PaletteState {
         { feat: 'meetings', label: 'Start or end listening to a meeting', icon: 'mic', words: 'meeting start stop end listen listening follow transcript', run: () => toggleMeet(false).catch(() => {}) },
         { feat: 'meetings', label: 'Start or stop recording the meeting', icon: 'film', words: 'meeting record recording start stop save notetaker', run: () => toggleMeet(true).catch(() => {}) },
       ] : []),
+      { label: 'Map: where are my devices', icon: 'map_pin', words: 'map where location locate find last seen directions navigate lost phone laptop', run: () => open('map') }, // PROTOCOL 12, Map
       { feat: 'automation', label: 'Smart triggers', icon: 'sparkles', words: 'triggers rules automation automate when leave home battery bedtime', run: () => open('rules') }, // PROTOCOL 26
       { label: 'Refresh devices', icon: 'refresh', words: 'refresh reload rescan', run: () => loadDevices(true) },
       { label: 'Features', icon: 'toggle', words: 'features turn on off enable disable switch', run: () => open('settings', 'features') }, // PROTOCOL 48.5

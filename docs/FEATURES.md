@@ -225,6 +225,7 @@ Each link runs only while you use it, with a notification and Stop on the phone.
 - Ring Bluetooth earbuds while they are the phone's audio output [Phone]
 - Bluetooth tags picked in Android's companion-device dialog: ring, battery, last seen [Phone]
 - Last-seen place of an accessory when it disconnected; phones share their last position with your PCs [Phone/PC]
+- Map: every device's last known position on an OpenStreetMap map, with Directions in the browser or sent to a phone [PC]
 - Left-behind alerts: you moved away within a short time of an accessory disconnecting; shown on every device, and
   "It's with me" on one clears them everywhere [All]
 

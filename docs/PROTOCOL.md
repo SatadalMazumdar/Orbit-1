@@ -173,6 +173,7 @@ the code is wrong.
 | `GET /api/pair` | key 🔒 | `{"uri":"orbit://pair?…","qr":"data:image/png;base64,…"}` |
 | `POST /api/app/show` | key 🔒 | open/focus the dashboard window (a second `Orbit.exe` launch calls this, reading the key from config) |
 | `POST /api/app/quit` | key 🔒 | exit the app (used by the installer to replace a running copy) |
+| `GET /api/map/tile/{z}/{x}/{y}` | key 🔒 | the dashboard Map's OpenStreetMap tile, through this agent (section 12, Map) |
 | `GET /` and static files | none | dashboard (see section 2 for key injection) |
 
 ### 4.1 Actions
@@ -498,6 +499,27 @@ What a PC does with it (`model.Report.Off`, `registry/merge.go`, `server/msg.go`
 - **No left-behind** for PC accessories (the phone keeps its own alerts); UIs show "Last connected 10:42 · this PC"
   and, when known, a map link.
 - **Not listed**: the user's own Orbit phones (section 3), wired USB devices.
+
+### Map (PC dashboard)
+
+- **What it shows**: the dashboard's **Map** (header button, or "Map: where are my devices" in search) puts every
+  device with a `location` on a map: laptops' own fix (`Status.location`, Windows / macOS location), phones' last
+  `Report.location`, accessories where they dropped (above). A marker per device with its name, an accuracy circle
+  when `accuracyM` is known, dimmed when the fix is more than 24 h old; it opens fitted to all of them (one device:
+  zoom 15). Beside it a list: age, source in words, accuracy, and **Directions**
+  (`https://www.google.com/maps/dir/?api=1&destination=<lat>,<lon>`, opened in this PC's browser through
+  `POST /api/app/open`), **Send to <phone>** (the same link as a `share` url Msg, section 10: the phone offers Open) and
+  **Show**. PCs and phones without a position are listed with the reason when it can be told (desktop and Linux PCs
+  report none). Location permission (`seesLocation`, 19) is unchanged: only this PC's dashboard has the page.
+- **Tiles**: `GET /api/map/tile/{z}/{x}/{y}` (this PC's dashboard only) → `image/png`, `Cache-Control: private,
+  max-age=86400`. `z` 0..19, `x` and `y` 0..2^z−1, plain digits (else `400`). The agent fetches
+  `https://tile.openstreetmap.org/{z}/{x}/{y}.png` with `User-Agent: Orbit/<version> (+https://github.com/pyANSH/Orbit)`
+  and a 10 s timeout, at most 4 at once, one download per tile however many ask; only a `200 image/png` that starts
+  with the PNG signature and is at most 1 MB is accepted. Cached in `<data dir>/map-tiles/{z}/{x}/{y}.png` (0600,
+  written atomically); a cached tile younger than 7 days is served without asking; a failed fetch serves the stale
+  one, else `502`. The cache is kept under about 200 MB (checked at most every 10 minutes: over it, the oldest files
+  go until 90%). Demo mode: `404`, no network. The dashboard's CSP stays `img-src 'self' data:`: the page never
+  loads anything from another host. docs/TRANSPARENCY.md says what leaves the PC.
 
 ## 13. Wear additions — removed
 

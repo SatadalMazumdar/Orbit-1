@@ -15,7 +15,8 @@ export type Sheet = '' | 'settings' | 'shortcuts' | 'player' | 'onboarding' | 's
   | 'meetings' // the Meetings page (PROTOCOL 49.9), arg = a meeting's id or a vault path of one
   | 'appwin' // a phone app's viewer in the Orbit window (no native app window here), arg = screen/appwin.ts appWinArg
   | 'phoneapps' // a phone's apps, each opened in a window of its own (the device page's Phone apps), arg = device id
-  | 'claude'; // the Ask Claude chat (PROTOCOL 49.14)
+  | 'claude' // the Ask Claude chat (PROTOCOL 49.14)
+  | 'map'; // where every device was last seen (PROTOCOL 12, Map)
 
 export const ui = $state({
   device: '' as string, // device view open (id)

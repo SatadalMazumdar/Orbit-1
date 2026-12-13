@@ -232,9 +232,10 @@ out only to:
 | Connection | When | What |
 |---|---|---|
 | HTTPS to the **push relay your iPhone registered** (PROTOCOL 44) | Only with Settings → Labs → *iPhone push* on (off by default) and a paired iPhone that registered for push, when an AI agent's question comes in while you're away from the PC, an agent calls, or this PC sends that iPhone a link, text, file or Find my phone | One signed `POST /v1/push` per message and phone (two more tries if the relay is down). It carries an address, the kind (alert or call) and the message sealed to your iPhone's key: the relay can't read it and never learns which PC sent it. The per-phone signing key is encrypted like pairing tokens. Turn the switch off, or unpair the iPhone |
+| HTTPS to **`tile.openstreetmap.org`** (the OpenStreetMap Foundation's map tiles) | Only while the dashboard's **Map** is open, for the map squares it shows that aren't already cached (at most 4 downloads at once) | The tile numbers in the address (`/{zoom}/{x}/{y}.png`), which reveal the area of the map being viewed, plus this PC's IP address and `Orbit/<version>` as the User-Agent, as any web request does. No device names, ids or exact positions are sent. Tiles are kept up to 7 days in `map-tiles\` in Orbit's data folder (`%LOCALAPPDATA%\Orbit\map-tiles`; at most about 200 MB, the oldest deleted first); delete the folder to clear it. **Directions** opens Google Maps (`https://www.google.com/maps/dir/?api=1&destination=<lat>,<lon>`) in your browser, or on the phone you send it to, only when you press it: the destination's coordinates are all Orbit puts in it (PROTOCOL 12, Map) |
 
 Orbit has no server of its own, no analytics and no telemetry. It talks to your own devices, to the push relay of
-your iPhone (only with the *iPhone push* preview on) and, for links you open, to your browser. The relay forwards sealed messages to Apple's push service; it is open source
+your iPhone (only with the *iPhone push* preview on), to OpenStreetMap's tile server while the Map is open and, for links you open, to your browser. The relay forwards sealed messages to Apple's push service; it is open source
 (`agent/cmd/orbit-relay`) and you can run your own ([spikes/IOS-PUSH.md](spikes/IOS-PUSH.md)).
 
 ## Android app: what leaves the phone
