@@ -52,6 +52,7 @@ type Saved struct {
 	Setting string  `json:"setting"`
 	AC      *uint32 `json:"ac,omitempty"`
 	DC      *uint32 `json:"dc,omitempty"`
+	Admin   bool    `json:"admin,omitempty"` // written with admin rights (Elevate): the restore may need them too
 }
 
 // Throttled is a process put in efficiency mode, with what to give it back.
@@ -89,10 +90,11 @@ type Saver interface {
 	Off() (failed []string, err error)
 }
 
-// ElevateProcessorSettings, when set, writes the CPU boost and max state values with admin rights (one UAC prompt)
-// after a per-user write was refused. TODO(coding-admin): set by cmd/orbit's `Orbit.exe coding-admin` helper; until
-// then a refused write is reported as needs-admin and skipped.
-var ElevateProcessorSettings func(scheme string, settings []Saved, values map[string]uint32) error
+// ElevateProcessorSettings, when set (Windows: cmd/orbit, `Orbit.exe coding-admin` through one UAC prompt), writes
+// the CPU boost and maximum values (each Saved's AC and DC; nil = left alone) on scheme with admin rights and applies
+// the plan again. Enter never calls it: a refused write is reported as needs-admin, the server asks the user, and
+// Elevate writes them on a yes. Exit uses it for the values Elevate wrote when the per-user restore is refused.
+var ElevateProcessorSettings func(scheme string, values []Saved) error
 
 // Engine turns Coding mode's profile on and off with an exact restore. The zero value is unusable: New fills it.
 type Engine struct {
@@ -488,11 +490,6 @@ func (e *Engine) writeSettingsLocked(cfg Config) []Step {
 				wrote = true
 			}
 		}
-		if werr != nil && errors.Is(werr, ErrAccessDenied) && s.step != StepScreen && ElevateProcessorSettings != nil {
-			if err := ElevateProcessorSettings(scheme, []Saved{sv}, map[string]uint32{s.setting: s.v}); err == nil {
-				werr, wrote = nil, true
-			}
-		}
 		if werr != nil {
 			step.Status, step.Code, step.Message = StatusFailed, codeOf(werr), werr.Error()
 			if step.Code == CodeNeedsAdmin {
@@ -613,6 +610,78 @@ func (e *Engine) Throttled(pid int, created int64) bool {
 	return slices.ContainsFunc(e.st.Procs, func(t Throttled) bool { return t.PID == pid && t.Created == created })
 }
 
+// Elevate writes cfg's CPU boost and maximum with admin rights (ElevateProcessorSettings: one UAC prompt) after the
+// user allowed it, on the plan Enter saved them from; their old values are already saved, and Exit restores them the
+// same way if it must. Not on, nothing saved or no helper: an error.
+func (e *Engine) Elevate(cfg Config) ([]Step, error) {
+	if ElevateProcessorSettings == nil {
+		return nil, ErrUnsupported
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.loadLocked()
+	if !e.st.On || e.st.Scheme == "" {
+		return nil, errors.New("Coding mode isn't on")
+	}
+	want := map[string]change{}
+	for _, c := range settingsFor(cfg) {
+		if c.step != StepScreen {
+			want[c.setting] = c
+		}
+	}
+	var vals []Saved
+	var idx []int
+	for i, sv := range e.st.Settings {
+		c, ok := want[sv.Setting]
+		if !ok {
+			continue
+		}
+		v := Saved{Step: sv.Step, Sub: sv.Sub, Setting: sv.Setting}
+		if sv.AC != nil {
+			v.AC = &c.v
+		}
+		if sv.DC != nil {
+			v.DC = &c.v
+		}
+		vals, idx = append(vals, v), append(idx, i)
+	}
+	if len(vals) == 0 {
+		return nil, errors.New("no CPU setting to change")
+	}
+	for _, i := range idx { // saved first: a crash during the prompt still restores with admin rights
+		e.st.Settings[i].Admin = true
+	}
+	if err := e.saveLocked(); err != nil {
+		return nil, err
+	}
+	err := ElevateProcessorSettings(e.st.Scheme, vals)
+	var steps []Step
+	for _, v := range vals {
+		c := want[v.Setting]
+		st := Step{ID: c.step, Name: c.name, Detail: settingDetail(c.step, c.v) + " (with admin rights)", Status: StatusOK}
+		if err != nil {
+			st.Status, st.Message = StatusFailed, err.Error()
+		}
+		steps = append(steps, st)
+	}
+	if err != nil {
+		for _, i := range idx {
+			e.st.Settings[i].Admin = false
+		}
+		e.saveLocked()
+		return steps, err
+	}
+	e.needsAdmin = false
+	for i := range e.last { // the last run's steps show the settings as changed now
+		for _, st := range steps {
+			if e.last[i].ID == st.ID && e.last[i].Code == CodeNeedsAdmin {
+				e.last[i] = st
+			}
+		}
+	}
+	return steps, nil
+}
+
 // Exit restores everything Enter changed, in reverse order (efficiency mode, the power settings, keep awake, power
 // saver), and forgets it; Manual and Pause are kept. Off already: nothing.
 func (e *Engine) Exit() []Step {
@@ -656,10 +725,13 @@ func (e *Engine) Exit() []Step {
 
 	if len(st.Settings) > 0 {
 		wrote := false
+		var admin []Saved // refused, but written with admin rights before: restored the same way, together
+		var adminAt []int
 		for i := len(st.Settings) - 1; i >= 0; i-- {
 			sv := st.Settings[i]
 			step := Step{ID: sv.Step, Name: map[string]string{StepScreen: "Screen turns off", StepBoost: "CPU boost", StepMax: "CPU maximum"}[sv.Step],
 				Detail: "Restored", Status: StatusOK}
+			denied := false
 			for _, v := range []struct {
 				ac  bool
 				was *uint32
@@ -673,11 +745,25 @@ func (e *Engine) Exit() []Step {
 				}
 				if err := e.Power.Write(st.Scheme, sv.Sub, sv.Setting, v.ac, *v.was); err != nil {
 					step.Status, step.Code, step.Message = StatusFailed, codeOf(err), err.Error()
+					denied = denied || errors.Is(err, ErrAccessDenied)
 				} else {
 					wrote = true
 				}
 			}
+			if denied && sv.Admin && sv.Step != StepScreen && ElevateProcessorSettings != nil {
+				admin, adminAt = append(admin, sv), append(adminAt, len(steps))
+			}
 			steps = append(steps, step)
+		}
+		if len(admin) > 0 {
+			err := ElevateProcessorSettings(st.Scheme, admin)
+			for _, i := range adminAt {
+				if err == nil {
+					steps[i].Status, steps[i].Code, steps[i].Message, steps[i].Detail = StatusOK, "", "", "Restored with admin rights"
+				} else {
+					steps[i].Message = "Couldn't restore with admin rights: " + err.Error()
+				}
+			}
 		}
 		if wrote && e.Power.Apply != nil { // the plan in use now (the saved one, or another the user picked meanwhile)
 			cur := st.Scheme

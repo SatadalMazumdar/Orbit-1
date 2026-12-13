@@ -97,3 +97,26 @@ func Orphaned(p Proc, procs map[int]Proc, agents []int, parentAlive func(pid int
 	}
 	return OrphanNo
 }
+
+// Descendant says whether p was started, directly or further down, by the process ancestor (not ancestor itself).
+// Each step up must be older than the one below it: a parent id that now belongs to a newer process ends the chain
+// (that is not who started it). Unknown creation times end it too. procs is this session's list by pid.
+func Descendant(p Proc, ancestor int, procs map[int]Proc) bool {
+	if ancestor <= 0 || p.PID == ancestor {
+		return false
+	}
+	for cur, i := p, 0; i < 64; i++ {
+		if cur.PPID == 0 || cur.PPID == cur.PID {
+			return false
+		}
+		par, ok := procs[cur.PPID]
+		if !ok || par.Created == 0 || cur.Created == 0 || par.Created > cur.Created {
+			return false
+		}
+		if par.PID == ancestor {
+			return true
+		}
+		cur = par
+	}
+	return false
+}

@@ -30,8 +30,7 @@ import (
 // on every settings change), the watchdog's cards on the island and questions on the phones, the routes, the run log
 // (coding-log.jsonl) and the Status. Nothing runs while the feature is off; turning it off ends the mode (restored).
 //
-// Hook points for later steps: codingAgentPIDs (live agent sessions' pids, from hooks and MCP), codingPause /
-// codingResume (the MCP coding_mode tool), codingmode.ElevateProcessorSettings (Orbit.exe coding-admin).
+// The agents' side (their pids, the MCP tools, the CPU settings with admin rights, the tray, the CLI): coding_agents.go.
 
 // codingTick is how often the loop runs: the decision, the ladder's countdowns and the Mac's screen timer. The
 // slower parts keep their own pace inside it (typing every 15 s, efficiency every 30 s, the watchdog every 60 s).
@@ -42,6 +41,7 @@ const (
 	codingAgent        = "Orbit watchdog" // the agent name of the watchdog's questions on the phones
 	codingCardPrefix   = "coding:hog:"
 	codingPauseCard    = "coding:pause"
+	codingAdminCard    = "coding:admin"
 	codingLogKeep      = 500
 	codingHogsShown    = 15
 	codingTestFor      = 5 * time.Minute
@@ -76,6 +76,11 @@ type codingSrv struct {
 	hogQ        map[int]string     // hog pid → its open question
 	logN        int                // lines in the log file (-1: not counted yet)
 	logMu       sync.Mutex
+	kills       map[string]*codingKill // an agent's kill_process that asked the user, by question id (coding_agents.go)
+	adminAsked  bool                   // the admin rights card was shown since the mode came on
+	tray        func(shown, on bool)   // the tray's "Coding mode" items (OnCodingTray)
+	trayHave    [2]bool
+	traySent    bool
 }
 
 var codingOf sync.Map // *Server → *codingSrv
@@ -136,6 +141,7 @@ func (s *Server) codingEnd() {
 	if steps := cs.eng.Exit(); steps != nil {
 		s.codingLog("exit", "Orbit is quitting: settings restored", steps, nil)
 	}
+	s.HideCard(codingAdminCard)
 }
 
 // codingStep decides whether Coding mode is on and makes it so, then runs the watchdog and night sleep.
@@ -187,10 +193,12 @@ func (s *Server) codingDecideLocked() (cfg codingmode.Config, d codingmode.Decis
 			s.codingLog("exit", "Coding mode was turned off in Features: settings restored", cs.eng.Exit(), nil)
 		}
 		s.codingHideAll()
+		s.codingAdminDone()
 		cs.mu.Lock()
 		cs.dec, cs.recovered = codingmode.Decision{}, false
 		cs.sched.Reset()
 		cs.mu.Unlock()
+		s.codingTray(false, false)
 		return cfg, d, 0, false
 	}
 	cfg = c.CodingMode
@@ -229,6 +237,7 @@ func (s *Server) codingDecideLocked() (cfg codingmode.Config, d codingmode.Decis
 		if d.On {
 			s.codingLog("recover", "Still on after a restart: "+d.Reason, steps, nil)
 			cs.eng.Enter(cfg, d)
+			s.codingAdminAsk(cfg)
 		} else {
 			s.codingLog("recover", "Restored after a restart", steps, nil)
 		}
@@ -239,8 +248,10 @@ func (s *Server) codingDecideLocked() (cfg codingmode.Config, d codingmode.Decis
 			text = "Couldn't turn on: " + err.Error()
 		}
 		s.codingLog("enter", text, steps, nil)
+		s.codingAdminAsk(cfg)
 	case !d.On && running:
 		s.codingLog("exit", "Off: "+d.Reason, cs.eng.Exit(), nil)
+		s.codingAdminDone()
 	case d.On && (d.Source != prev.Source || !d.Until.Equal(prev.Until)):
 		cs.eng.Enter(cfg, d) // already on: who decided and until when
 	case d.On && reapply:
@@ -252,6 +263,7 @@ func (s *Server) codingDecideLocked() (cfg codingmode.Config, d codingmode.Decis
 	if d.On != prev.On || d.Source != prev.Source {
 		s.devicesChanged() // Status.codingMode
 	}
+	s.codingTray(true, cs.eng.Running())
 	return cfg, d, idle, true
 }
 
@@ -322,11 +334,6 @@ func (s *Server) codingEnv(now time.Time, cfg codingmode.Config, d codingmode.De
 	}
 	return env
 }
-
-// codingAgentPIDs are the live agent sessions' processes (the orphan rule). TODO(coding hooks): hooks and Orbit's
-// MCP server report their agent's pid; until then none are known, so a protected process is never an orphan of a
-// live session by this rule (only by its parent's).
-func (s *Server) codingAgentPIDs() []int { return nil }
 
 // codingAgentRunning: a process named like agents.processNames runs, or an agent session is working or waiting.
 func (s *Server) codingAgentRunning(cfg codingmode.Config) bool {
@@ -564,6 +571,9 @@ func (s *Server) codingInput(pid int, in string, confirmed bool) ([]codingmode.E
 
 // codingAnswered routes a phone's answer to a watchdog question (agentSetAnswer).
 func (s *Server) codingAnswered(m AgentMsg) {
+	if s.codingKillAnswered(m) { // an agent's kill_process (coding_agents.go)
+		return
+	}
 	cs := s.coding()
 	cs.mu.Lock()
 	q, ok := cs.asks[m.ID]
@@ -610,7 +620,8 @@ func (s *Server) codingQuestion(id string) bool {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	_, ok := cs.asks[id]
-	return ok
+	_, kill := cs.kills[id]
+	return ok || kill
 }
 
 // codingPost puts a watchdog question in the agent inbox: the phones show it (and an iPhone gets a push when the user
@@ -666,7 +677,7 @@ func (s *Server) codingHideHog(pid int) {
 // codingHideAll takes every Coding mode card away (the feature was turned off).
 func (s *Server) codingHideAll() {
 	for _, c := range s.Cards() {
-		if strings.HasPrefix(c.ID, codingCardPrefix) || c.ID == codingPauseCard {
+		if strings.HasPrefix(c.ID, codingCardPrefix) || c.ID == codingPauseCard || c.ID == codingAdminCard {
 			s.HideCard(c.ID)
 		}
 	}
@@ -1056,8 +1067,8 @@ func (s *Server) codingHogs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"hogs": s.codingHogList(s.cfg.Get().CodingMode, d)})
 }
 
-// codingHogAction: POST /api/coding/hogs/{pid}/{throttle|kill|killtree|ignore|alwaysignore|keep|alwayskeep|restart}
-// ("commands"; kill and killtree need {"confirm":true}) → {"ok":true, "hog":…}.
+// codingHogAction: POST /api/coding/hogs/{pid}/{throttle|kill|killtree|killnow|ignore|alwaysignore|keep|alwayskeep|
+// restart|cancel} ("commands"; kill, killtree and killnow need {"confirm":true}) → {"ok":true, "hog":…}.
 func (s *Server) codingHogAction(w http.ResponseWriter, r *http.Request) {
 	pid, err := strconv.Atoi(r.PathValue("pid"))
 	if err != nil || pid <= 0 {
@@ -1072,8 +1083,9 @@ func (s *Server) codingHogAction(w http.ResponseWriter, r *http.Request) {
 	}
 	act := r.PathValue("action")
 	switch act {
-	case codingmode.InThrottle, codingmode.InIgnore, codingmode.InAlwaysIgnore, codingmode.InKeep, codingmode.InAlwaysKeep, codingmode.InRestart:
-	case codingmode.InKill, codingmode.InKillTree:
+	case codingmode.InThrottle, codingmode.InIgnore, codingmode.InAlwaysIgnore, codingmode.InKeep, codingmode.InAlwaysKeep, codingmode.InRestart,
+		codingmode.InCancel:
+	case codingmode.InKill, codingmode.InKillTree, codingmode.InKillNow: // killnow: the countdown's kill, at once
 		if !in.Confirm {
 			writeErr(w, http.StatusBadRequest, `a kill needs "confirm":true`)
 			return

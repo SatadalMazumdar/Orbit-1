@@ -68,6 +68,7 @@ type AgentSession struct {
 	Started time.Time   `json:"started"`
 	Updated time.Time   `json:"updated"`
 	Steps   []AgentStep `json:"steps,omitempty"` // what it did lately, oldest first (hookMaxSteps, hookStepBytes)
+	PID     int         `json:"-"`               // the agent's process on this PC (Coding mode; never sent anywhere)
 	asked   time.Time   // the last permission question
 }
 
@@ -171,6 +172,7 @@ type hookEvent struct {
 	Cut      int      `json:"cut"`      // characters of the input left out of detail: Allow isn't offered at all
 	Rules    []string `json:"rules"`    // what "Allow for this session" adds ("Bash(npm run:*)"); none: not offered
 	Wait     int      `json:"wait"`     // seconds the question may stay open at most (0 = Orbit decides)
+	PID      int      `json:"pid"`      // the agent's process (the hook's or Orbit mcp's parent): Coding mode only
 }
 
 // hookAnswer is what the endpoint answers.
@@ -227,7 +229,11 @@ func (s *Server) linkAgentHook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, hookAnswer{Shown: "none"})
 		return
 	}
+	pid := s.hookAgentPID(r, in.PID) // coding_agents.go
 	sess, prev := s.hookTouch(key, agent, projectName(in.Project), in.Source, now, func(ss *AgentSession) {
+		if pid > 0 {
+			ss.PID = pid
+		}
 		switch in.Event {
 		case "start":
 			ss.State, ss.Detail = "idle", ""

@@ -63,7 +63,7 @@ var features = []feature{
 	{id: "sharemouse", get: func(c config.Config) bool { return c.ShareMouse.On }, set: func(c *config.Config, on bool) { c.ShareMouse.On = on }},
 	// PROTOCOL 53: off until turned on (it changes power settings and may close programs)
 	{id: "coding", get: func(c config.Config) bool { return c.CodingOn }, set: func(c *config.Config, on bool) { c.CodingOn = on },
-		paths: []string{"/api/coding"}},
+		paths: []string{"/api/coding", "/api/x/v1/coding"}},
 }
 
 var errNoShell = errors.New("not supported on this machine")

@@ -112,6 +112,7 @@ func runGUI(f flags) int {
 		platform.SetTaskbarBadge(n)
 	}, func() bool { return showCalls(srv) }, shellOpt)
 	srv.OnOrbitOff(tray.SetOff)            // "Turn Orbit off" / "Turn Orbit on" in the tray (PROTOCOL 48.2)
+	srv.OnCodingTray(tray.SetCoding)       // "Coding mode" in the tray while the feature is on (PROTOCOL 53)
 	platform.OnToast = srv.ToastAction     // call toast buttons (Answer/Decline) and "open Orbit" clicks
 	platform.OnToastReply = srv.ToastReply // a phone notification's reply typed into its toast (PROTOCOL 47)
 	sendServer.Store(srv)                  // "send" on the named pipe, "Send to" entries (send.go, sendto.go)
@@ -188,6 +189,8 @@ func runGUI(f flags) int {
 		OnSleep:         func() { go trayAction(f, model.ActSleep) },
 		OnFindPhone:     func() { findPhones(srv) },
 		OnPower:         func() { go srv.TogglePower() }, // PROTOCOL 48.2
+		OnCoding:        codingTray(func() error { return srv.ToggleCoding() }),
+		OnCodingFor:     codingTray(func() error { return srv.CodingFor(120) }),
 		OnScene:         func(id string) { runTrayScene(srv, reg, id) },
 		OnClipboard:     func() { sendClipboard(srv) },
 		OnSendTo:        func(id string) { sendClipboardTo(srv, id) }, // "Send clipboard to…" (PROTOCOL 27.3)
@@ -446,4 +449,18 @@ func fileHash(path string) ([32]byte, error) {
 	}
 	copy(sum[:], h.Sum(nil))
 	return sum, nil
+}
+
+// codingTray is a tray item's handler for Coding mode (PROTOCOL 53): nil on Linux (no such feature there).
+func codingTray(f func() error) func() {
+	if runtime.GOOS == "linux" {
+		return nil
+	}
+	return func() {
+		go func() {
+			if err := f(); err != nil {
+				log.Printf("tray: coding mode: %v", err)
+			}
+		}()
+	}
 }

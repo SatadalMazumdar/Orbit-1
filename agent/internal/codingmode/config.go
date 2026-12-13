@@ -29,6 +29,9 @@ const (
 	BoostEfficient = "efficient"
 	BoostOn        = "on"
 
+	ElevateAsk   = "ask"   // a refused CPU setting: ask once on the island, then Windows' UAC prompt
+	ElevateNever = "never" // the user said no: those two settings are skipped
+
 	SourceNone      = "none"
 	SourceTuyaLocal = "tuya-local"
 	SourceManual    = "manual-watts"
@@ -73,6 +76,7 @@ type Profile struct {
 	CPUBoost              string     `json:"cpuBoost"`              // off | efficient | on
 	CPUMaxPercent         int        `json:"cpuMaxPercent"`         // 30–100
 	EfficiencyMode        Efficiency `json:"efficiencyMode"`
+	Elevate               string     `json:"elevate"` // ask | never: admin rights for a CPU setting Windows refused
 }
 
 // Efficiency is Windows efficiency mode (EcoQoS + idle priority) for the listed apps, never the protected ones.
@@ -149,7 +153,7 @@ func Defaults() Config {
 				Days: []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}}},
 			AutoOnWhen: OutsideCheapAndIdle, IdleMinutes: 10, ExitWhenUserActive: true,
 		},
-		Profile: Profile{PowerSaver: true, KeepAwake: true, ScreenOffAfterMinutes: 2, CPUBoost: BoostOff, CPUMaxPercent: 70,
+		Profile: Profile{PowerSaver: true, KeepAwake: true, ScreenOffAfterMinutes: 2, CPUBoost: BoostOff, CPUMaxPercent: 70, Elevate: ElevateAsk,
 			EfficiencyMode: Efficiency{Enabled: true,
 				Apps: []string{"chrome.exe", "msedge.exe", "firefox.exe", "Teams.exe", "ms-teams.exe", "Discord.exe", "Spotify.exe",
 					"Slack.exe", "steam.exe", "EpicGamesLauncher.exe", "OneDrive.exe", "Dropbox.exe"},
@@ -303,6 +307,10 @@ func Validate(c Config) (Config, []string) {
 	between("profile.screenOffAfterMinutes", &p.ScreenOffAfterMinutes, 0, 240, d.Profile.ScreenOffAfterMinutes)
 	oneOf("profile.cpuBoost", &p.CPUBoost, d.Profile.CPUBoost, BoostOff, BoostEfficient, BoostOn)
 	between("profile.cpuMaxPercent", &p.CPUMaxPercent, 30, 100, d.Profile.CPUMaxPercent)
+	if p.Elevate == "" { // a config from before the setting
+		p.Elevate = d.Profile.Elevate
+	}
+	oneOf("profile.elevate", &p.Elevate, d.Profile.Elevate, ElevateAsk, ElevateNever)
 	list("profile.efficiencyMode.apps", &p.EfficiencyMode.Apps)
 	list("profile.efficiencyMode.protect", &p.EfficiencyMode.Protect)
 	list("agents.processNames", &c.Agents.ProcessNames)

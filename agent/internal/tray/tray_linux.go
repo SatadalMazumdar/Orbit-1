@@ -332,3 +332,6 @@ func SetOff(off bool) {
 		powerItem.SetTitle(powerLabel(off))
 	}
 }
+
+// SetCoding: the Linux tray has no Coding mode items (the feature is Windows and macOS).
+func SetCoding(shown, on bool) {}
