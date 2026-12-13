@@ -131,6 +131,7 @@ type Meter struct {
 	Source           string  `json:"source"` // none | tuya-local | manual-watts
 	Tuya             Tuya    `json:"tuya"`
 	ManualWatts      float64 `json:"manualWatts"`
+	BaselineWatts    float64 `json:"baselineWatts"` // the PC left alone without Coding mode, for the savings; 0 = measure it
 	RatePerUnit      float64 `json:"ratePerUnit"`
 	CheapRatePerUnit float64 `json:"cheapRatePerUnit"`
 	Currency         string  `json:"currency"`
@@ -343,6 +344,7 @@ func Validate(c Config) (Config, []string) {
 	oneOf("meter.source", &m.Source, d.Meter.Source, SourceNone, SourceTuyaLocal, SourceManual)
 	oneOf("meter.tuya.version", &m.Tuya.Version, d.Meter.Tuya.Version, "3.1", "3.3", "3.4")
 	betweenF("meter.manualWatts", &m.ManualWatts, 0, 5000, d.Meter.ManualWatts)
+	betweenF("meter.baselineWatts", &m.BaselineWatts, 0, 5000, d.Meter.BaselineWatts)
 	betweenF("meter.ratePerUnit", &m.RatePerUnit, 0, 1000, d.Meter.RatePerUnit)
 	betweenF("meter.cheapRatePerUnit", &m.CheapRatePerUnit, 0, 1000, d.Meter.CheapRatePerUnit)
 	m.Tuya.DeviceID, m.Tuya.IP, m.Tuya.LocalKey = strings.TrimSpace(m.Tuya.DeviceID), strings.TrimSpace(m.Tuya.IP), strings.TrimSpace(m.Tuya.LocalKey)

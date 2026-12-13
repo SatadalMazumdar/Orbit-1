@@ -7,7 +7,9 @@ package server
 // one device whose input is the microphone apps pick (audio.VirtualMic also takes VB-CABLE for Mac or Loopback).
 
 // cableHint is what to install on pc, and what call apps then pick (the 409 when there is no cable).
-func cableHint(pc string) string { return "Install " + cableInstall("on "+pc) + " as the microphone in your call app" }
+func cableHint(pc string) string {
+	return "Install " + cableInstall("on "+pc) + " as the microphone in your call app"
+}
 
 // cableInstall is the install hint's middle: "<cable> <where> (free, <site>), then pick <its microphone>".
 func cableInstall(where string) string {

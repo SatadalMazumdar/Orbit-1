@@ -16,7 +16,7 @@ export function codingDefaults() {
     watchdog: { enabled: true, cpuPercent: 25, gpuPercent: 25, sustainedMinutes: 10, onlyWhenAway: true, notify: ['island', 'phones'], ignoreList: [] as string[], cpuFullLoadWatts: 65,
       autoKill: { enabled: true, onlyInAutoMode: true, onlyWhenAway: true, throttleFirstMinutes: 5, warningSeconds: 120, graceSeconds: 15, maxKillsPerHour: 3, killOrphansOfProtected: true, neverKill: [] as string[] } },
     nightSleep: { enabled: false, afterIdleMinutes: 30, onlyWhenNoAgentRunning: true },
-    meter: { enabled: process.env.ORBIT_MOCK_METER === '1', source: process.env.ORBIT_MOCK_METER === '1' ? 'manual-watts' : 'none', tuya: { deviceId: '', localKey: '', ip: '', version: '3.3' }, manualWatts: 96, ratePerUnit: 15, cheapRatePerUnit: 14.15, currency: 'INR' },
+    meter: { enabled: process.env.ORBIT_MOCK_METER === '1', source: process.env.ORBIT_MOCK_METER === '1' ? 'manual-watts' : 'none', tuya: { deviceId: '', localKey: '', ip: '', version: '3.3' }, manualWatts: 96, baselineWatts: 0, ratePerUnit: 15, cheapRatePerUnit: 14.15, currency: 'INR' },
   };
 }
 
@@ -87,6 +87,7 @@ export function codingMock(onChange: () => void) {
         st.on = true; st.source = 'test'; st.until = new Date(Date.now() + 5 * 60e3).toISOString(); note('test', 'Testing for 5 minutes'); onChange();
         return json(res, 200, { steps: steps('ok'), until: st.until, on: true });
       }
+      if (p === '/api/coding/meter/history') return json(res, 200, meterHistoryMock());
       if (p === '/api/coding/dryrun') return json(res, 200, { steps: steps('planned') });
       if (p === '/api/coding/log') return json(res, 200, { entries: log });
       if (p === '/api/coding/hogs' && m === 'GET') { const w = hogs.find((h) => h.stage === 'warning'); if (w && Date.parse(w.ends) < Date.now()) w.ends = ends(); return json(res, 200, { hogs }); }
@@ -107,4 +108,23 @@ export function codingMock(onChange: () => void) {
       return json(res, 404, { error: 'not found' });
     },
   };
+}
+
+// meterHistoryMock: 30 days and 24 hours of made-up readings for the savings chart (a 150 W idle PC, 85 W in Coding mode).
+function meterHistoryMock() {
+  const base = 150, on = 85, days: object[] = [], hours: object[] = [];
+  let mk = 0, mc = 0, sk = 0, sc = 0, week = 0;
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 864e5), onH = i > 20 ? 0 : 9 + (i % 4), kwh = 2.2 + (i % 5) * 0.3, onKWh = onH * on / 1000;
+    const savedKWh = onH * (base - on) / 1000, cost = kwh * 14.8, savedCost = savedKWh * 15;
+    days.push({ day: d.toISOString().slice(0, 10), kwh, cost, onH, onKWh, savedKWh, savedCost });
+    if (d.getMonth() === new Date().getMonth()) { mk += kwh; mc += cost; sk += savedKWh; sc += savedCost; }
+    if (i < 7) week += savedCost;
+  }
+  for (let i = 23; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 36e5), hr = d.getHours(), onH = hr >= 17 || hr < 9 ? 1 : 0;
+    hours.push({ at: `${d.toISOString().slice(0, 10)}T${String(hr).padStart(2, '0')}`, kwh: onH ? on / 1000 : 0.13 + (hr % 3) * 0.02, onH, savedKWh: onH ? (base - on) / 1000 : 0 });
+  }
+  return { currency: 'INR', baselineWatts: base, baselineSource: 'measured', idleHours: 42, days, hours, onWatts: on,
+    month: { kwh: mk, cost: mc, savedKWh: sk, savedCost: sc }, projectedSavedCost: week / 7 * 31 };
 }

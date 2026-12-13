@@ -154,7 +154,7 @@ func (s *Server) meterStep(ctx context.Context) {
 		return
 	}
 	ms.fails, ms.err = 0, ""
-	ms.energy.Add(now, watts, c.CodingMode.Schedule.CheapWindows)
+	ms.energy.AddState(now, watts, c.CodingMode.Schedule.CheapWindows, s.meterState())
 	ms.watts, ms.at = watts, now
 	ms.next = now.Add(meterEvery)
 	if now.Sub(ms.saved) >= meterSaveEvery {
@@ -274,4 +274,84 @@ func (s *Server) codingMeterTest(w http.ResponseWriter, r *http.Request) {
 		out["amps"] = *rd.Amps
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// meterState is Coding mode on (and not a test) and nobody at the PC, for the savings history.
+func (s *Server) meterState() meter.State {
+	cs := s.coding()
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	return meter.State{On: cs.dec.On && cs.dec.Source != "test", Away: cs.away}
+}
+
+// meterBaselineDays is how far back the measured baseline looks.
+const meterBaselineDays = 14
+
+// meterHistory is GET /api/coding/meter/history: the PC's energy over the last 30 days and 24 hours, with the
+// estimated saving from Coding mode (meter.Savings). baselineSource: "set" (meter.baselineWatts), "measured" (idle
+// hours without Coding mode, idleHours of them) or "" (not enough yet: savings are 0).
+type meterHistory struct {
+	Currency       string           `json:"currency"`
+	BaselineWatts  float64          `json:"baselineWatts"`
+	BaselineSource string           `json:"baselineSource"`
+	IdleHours      float64          `json:"idleHours"`
+	Days           []meter.DaySum   `json:"days"`
+	Hours          []meter.HourSum  `json:"hours"`
+	OnWatts        float64          `json:"onWatts"`            // average watts while Coding mode was on, last 30 days (0: never on)
+	Month          meterHistoryPart `json:"month"`              // this calendar month so far
+	ProjectedSaved float64          `json:"projectedSavedCost"` // the month's saving at the last 7 days' pace
+}
+
+type meterHistoryPart struct {
+	KWh       float64 `json:"kwh"`
+	Cost      float64 `json:"cost"`
+	SavedKWh  float64 `json:"savedKWh"`
+	SavedCost float64 `json:"savedCost"`
+}
+
+func (s *Server) meterHistoryNow() meterHistory {
+	m := s.cfg.Get().CodingMode.Meter
+	ms := s.meter()
+	now := s.opt.Now()
+	ms.mu.Lock()
+	e := ms.energy
+	e.Hours = append([]meter.Hour(nil), e.Hours...)
+	ms.mu.Unlock()
+	out := meterHistory{Currency: m.Currency}
+	bw, idle, ok := e.Baseline(now, meterBaselineDays)
+	out.IdleHours = idle
+	switch {
+	case m.BaselineWatts > 0:
+		out.BaselineWatts, out.BaselineSource = m.BaselineWatts, "set"
+	case ok:
+		out.BaselineWatts, out.BaselineSource = bw, "measured"
+	}
+	out.Days = e.Days(now, 30, m, out.BaselineWatts)
+	out.Hours = e.LastHours(now, 24, out.BaselineWatts)
+	var onH, onKWh, week float64
+	month := now.Format("2006-01")
+	for i, d := range out.Days {
+		onH += d.OnH
+		onKWh += d.OnKWh
+		if i >= len(out.Days)-7 {
+			week += d.SavedCost
+		}
+		if d.Day[:7] == month {
+			out.Month.KWh += d.KWh
+			out.Month.Cost += d.Cost
+			out.Month.SavedKWh += d.SavedKWh
+			out.Month.SavedCost += d.SavedCost
+		}
+	}
+	if onH > 0 {
+		out.OnWatts = onKWh * 1000 / onH
+	}
+	y, mo, _ := now.Date()
+	daysIn := time.Date(y, mo+1, 0, 12, 0, 0, 0, now.Location()).Day()
+	out.ProjectedSaved = week / 7 * float64(daysIn)
+	return out
+}
+
+func (s *Server) codingMeterHistory(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.meterHistoryNow())
 }

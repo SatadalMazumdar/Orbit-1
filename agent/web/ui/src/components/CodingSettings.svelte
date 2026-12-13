@@ -6,6 +6,7 @@
   // On a Mac only the schedule, keeping awake and the screen work: the rest shows "Windows only".
   import { onDestroy, onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import MeterSavings from './MeterSavings.svelte';
   import {
     AUTO_ON, BOOSTS, DAY_IDS, METER_SOURCES, MODES, TUYA_VERSIONS, meterLine, testMeter, STEP_LABEL, cleanWindow, codingLog, countdown, dayName, dryRunCoding, getCoding, hm, limitText,
     newWindow, numberIn, patternProblem, problemText, putCoding, resetCoding, stepIcon, testCoding, toggleDay, windowProblem, windowText,
@@ -319,7 +320,9 @@
           <label>Price per unit<input class="input n" type="number" min="0" max="1000" step="0.01" value={c.meter.ratePerUnit} disabled={busy} onchange={(e) => num('meter.ratePerUnit', 'ratePerUnit', e, 'Price per unit', false)} /></label>
           <label>In cheap hours<input class="input n" type="number" min="0" max="1000" step="0.01" value={c.meter.cheapRatePerUnit} disabled={busy} onchange={(e) => num('meter.cheapRatePerUnit', 'cheapRatePerUnit', e, 'Cheap price per unit', false)} /></label>
           <label>Currency<input class="input n" maxlength="3" value={c.meter.currency} disabled={busy} autocomplete="off" spellcheck="false" onchange={(e) => set('meter.currency', e.currentTarget.value.trim().toUpperCase(), 'Saved')} /></label>
+          <label title="What this PC draws when left alone without Coding mode, for the savings. 0 measures it.">Without Coding mode<input class="input n" type="number" min="0" max="5000" value={c.meter.baselineWatts} disabled={busy} onchange={(e) => num('meter.baselineWatts', 'baselineWatts', e, 'Without Coding mode', false)} />W (0 = measure)</label>
         </div>
+        {#if c.meter.enabled && c.meter.source !== 'none'}<MeterSavings refresh={c.meter.baselineWatts + 1} />{/if}
       {/if}</div>
     <div class="row col" id="s-cm-log"><Icon name="list" /><span class="grow">Recent activity</span>
       {#if log === null}<small class="none">Loading…</small>

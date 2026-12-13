@@ -32,7 +32,7 @@ export interface CodingConfig {
   nightSleep: { enabled: boolean; afterIdleMinutes: number; onlyWhenNoAgentRunning: boolean };
   meter: {
     enabled: boolean; source: string; tuya: { deviceId: string; localKey: string; ip: string; version: string };
-    manualWatts: number; ratePerUnit: number; cheapRatePerUnit: number; currency: string;
+    manualWatts: number; baselineWatts: number; ratePerUnit: number; cheapRatePerUnit: number; currency: string;
   };
 }
 // One change Coding mode makes (or made, or would make).
@@ -49,6 +49,14 @@ export interface CodingMeter {
 export interface CodingView {
   config: CodingConfig; problems?: string[]; status: CodingStatus | null; reason: string; steps: CodingStep[]; hogs: CodingHog[];
   meter?: CodingMeter; os: string;
+}
+// GET /api/coding/meter/history: the PC's energy (30 days, 24 hours) and Coding mode's estimated saving against the
+// baseline (the PC left alone without Coding mode: set by the user, or measured from idle hours; "" = not enough yet).
+export interface MeterDay { day: string; kwh: number; cost: number; onH: number; onKWh: number; savedKWh: number; savedCost: number }
+export interface MeterHour { at: string; kwh: number; onH: number; savedKWh: number }
+export interface MeterHistory {
+  currency: string; baselineWatts: number; baselineSource: 'set' | 'measured' | ''; idleHours: number; days: MeterDay[]; hours: MeterHour[];
+  onWatts: number; month: { kwh: number; cost: number; savedKWh: number; savedCost: number }; projectedSavedCost: number;
 }
 export interface MeterTest { watts: number; volts?: number; amps?: number }
 export interface CodingLogEntry { time: string; kind: string; text: string; steps?: CodingStep[]; hog?: CodingHog }
@@ -197,7 +205,7 @@ export function matchPattern(pattern: string, exe: string): boolean {
 export const LIMITS = {
   idleMinutes: [1, 240], screenOffAfterMinutes: [0, 240], cpuMaxPercent: [30, 100], cpuPercent: [1, 100], gpuPercent: [1, 100],
   sustainedMinutes: [1, 240], cpuFullLoadWatts: [1, 2000], throttleFirstMinutes: [1, 60], warningSeconds: [10, 600], graceSeconds: [1, 120],
-  maxKillsPerHour: [0, 20], afterIdleMinutes: [1, 720], manualWatts: [0, 5000], ratePerUnit: [0, 1000], cheapRatePerUnit: [0, 1000],
+  maxKillsPerHour: [0, 20], afterIdleMinutes: [1, 720], manualWatts: [0, 5000], baselineWatts: [0, 5000], ratePerUnit: [0, 1000], cheapRatePerUnit: [0, 1000],
 } as const;
 export type LimitKey = keyof typeof LIMITS;
 // numberIn: a typed number within its limits, or null when it isn't one (the field shows its limits).
@@ -243,7 +251,7 @@ const FIELD: Record<string, string> = {
   'watchdog.cpuFullLoadWatts': 'Watts at full CPU load', 'watchdog.notify': 'Tell me on', 'watchdog.ignoreList': 'Ignored programs',
   'watchdog.autoKill.throttleFirstMinutes': 'Slow it down first for', 'watchdog.autoKill.warningSeconds': 'Warning time',
   'watchdog.autoKill.graceSeconds': 'Time to close', 'watchdog.autoKill.maxKillsPerHour': 'Closes per hour', 'watchdog.autoKill.neverKill': 'Never close',
-  'nightSleep.afterIdleMinutes': 'Sleep after', 'meter.source': 'Power meter', 'meter.manualWatts': 'Watts', 'meter.ratePerUnit': 'Price per unit',
+  'nightSleep.afterIdleMinutes': 'Sleep after', 'meter.source': 'Power meter', 'meter.manualWatts': 'Watts', 'meter.baselineWatts': 'Without Coding mode', 'meter.ratePerUnit': 'Price per unit',
   'meter.cheapRatePerUnit': 'Cheap price per unit', 'meter.currency': 'Currency', 'meter.tuya': 'Smart plug', 'meter.tuya.version': 'Plug version',
 };
 export function problemText(p: string): string {
@@ -328,6 +336,9 @@ export const getCoding = () => api<CodingView>('/api/coding');
 export const putCoding = (patch: Record<string, unknown>) => api<CodingView>('/api/coding', { method: 'PUT', body: patch });
 export const resetCoding = () => putCoding({ reset: true });
 export const testCoding = () => post<{ steps: CodingStep[]; until: string; on: boolean }>('/api/coding/test', {});
+export const meterHistory = () => api<MeterHistory>('/api/coding/meter/history');
+// kwhText: "0.42 kWh", "12.3 kWh", "124 kWh"
+export const kwhText = (v: number) => `${!Number.isFinite(v) ? '0' : v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : Math.round(v)} kWh`;
 export const testMeter = (meter: Record<string, unknown>) => post<MeterTest>('/api/coding/meter/test', meter, { timeout: 15000 });
 export const dryRunCoding = () => api<{ steps: CodingStep[] }>('/api/coding/dryrun');
 export const codingLog = (n = 20) => api<{ entries: CodingLogEntry[] }>(`/api/coding/log?n=${n}`);

@@ -941,6 +941,7 @@ func init() {
 		s.mux.Handle("POST /api/coding/hogs/{pid}/{action}", s.dev(auth.PermCommands, s.codingHogAction))
 		s.mux.Handle("GET /api/coding/log", s.localOnly(s.codingLogGet))
 		s.mux.Handle("POST /api/coding/meter/test", s.localOnly(s.codingMeterTest))
+		s.mux.Handle("GET /api/coding/meter/history", s.localOnly(s.codingMeterHistory))
 	})
 }
 

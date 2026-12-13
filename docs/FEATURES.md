@@ -70,6 +70,8 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
 - Sleep at night (Coding mode, off by default): the PC sleeps after 30 min without input when no agent runs [PC]
 - Power meter (Coding mode, hidden until set up): a Tuya-type smart plug read on your home network (no cloud) or
   fixed watts; watts and today's cost at your cheap and normal rates on the status chip [PC]
+- Power meter savings: a 30-day and 24-hour chart of the units used, the part in Coding mode and the estimated saving,
+  with this month's saving and where it's heading; measured against what the PC draws left alone, or watts you set [PC]
 - Coding mode on a Mac: keeps the Mac awake and turns the screen off; the other parts are Windows only [PC]
 - Wake-on-LAN: sent by a device on the same LAN (your phone on home Wi-Fi, or any other PC running Orbit); PC MACs
   are learned automatically [All]

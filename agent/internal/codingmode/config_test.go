@@ -35,7 +35,7 @@ func TestConfigJSONNames(t *testing.T) {
 		`"sustainedMinutes":10`, `"onlyWhenAway":true`, `"notify":["island","phones"]`, `"ignoreList":[]`, `"cpuFullLoadWatts":65`,
 		`"autoKill":{"enabled":true,"onlyInAutoMode":true,"onlyWhenAway":true,"throttleFirstMinutes":5,"warningSeconds":120,"graceSeconds":15,"maxKillsPerHour":3,"killOrphansOfProtected":true,"neverKill":[]}`,
 		`"nightSleep":{"enabled":false,"afterIdleMinutes":30,"onlyWhenNoAgentRunning":true}`,
-		`"meter":{"enabled":false,"source":"none","tuya":{"deviceId":"","localKey":"","ip":"","version":"3.3"},"manualWatts":0,"ratePerUnit":15,"cheapRatePerUnit":14.15,"currency":"INR"}`} {
+		`"meter":{"enabled":false,"source":"none","tuya":{"deviceId":"","localKey":"","ip":"","version":"3.3"},"manualWatts":0,"baselineWatts":0,"ratePerUnit":15,"cheapRatePerUnit":14.15,"currency":"INR"}`} {
 		if !strings.Contains(s, k) {
 			t.Errorf("JSON lacks %s\n%s", k, s)
 		}

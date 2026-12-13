@@ -6705,6 +6705,7 @@ belongs to the feature (`403 module off` while it is off):
 | `GET /api/coding` | `{config, status, reason, steps, hogs, meter, os}` (`config.meter.tuya.localKey` always empty, `meter.hasKey` says one is saved): `reason` why it is on or off now in words, `steps` of the last enter or exit, `hogs` the watchdog's list (≤ 15), `os` `windows` · `darwin` |
 | `PUT /api/coding` | a partial `codingMode` (only the fields given change), or `{"reset": true}` for the defaults → the same view + `problems` (the values set back to their defaults); an empty `localKey` keeps the saved one. 400 bad JSON |
 | `POST /api/coding/meter/test` | reads the plug once with the settings given (53.9) |
+| `GET /api/coding/meter/history` | the last 30 days and 24 hours of energy, with Coding mode's estimated saving (53.9) |
 | `POST /api/coding/mode` (`power`) | `{on, minutes?, until?}` as 53.2 → `{status, steps}`; 400 `on is required` or a bad time |
 | `POST /api/coding/test` | on for 5 minutes (`source: test`), then the schedule takes over again and restores → `{steps, until, on}` |
 | `GET /api/coding/dryrun` | `{steps}`, all `planned` or `skipped` |
@@ -6772,6 +6773,16 @@ come from the user. `manual-watts`: a fixed `manualWatts`. The day's kWh is spli
 and the rest (`ratePerUnit`), kept in `coding-meter.json` (data folder) so a restart doesn't lose it, and shows as
 `Status.codingMode.watts`, `costToday` and `currency` ("Coding mode · auto · 96 W · ₹11 today"). The local key is
 stored in `config.json` only and never sent back: not in `GET /api/coding`, the log, errors or other devices.
+
+`coding-meter.json` also keeps an hourly history for 31 days: per local hour `kwh`, `cheap` (the hour started in a cheap
+window), `onH`/`onKWh` (Coding mode on, a 5-minute test not counted) and `idleH`/`idleKWh` (Coding mode off and nobody
+at the PC). `GET /api/coding/meter/history` (this PC's dashboard only) returns `days` (30, oldest first: `day`, `kwh`,
+`cost`, `onH`, `onKWh`, `savedKWh`, `savedCost`), `hours` (24: `at` = `2006-01-02T15`, `kwh`, `onH`, `savedKWh`),
+`month` (this calendar month: `kwh`, `cost`, `savedKWh`, `savedCost`), `projectedSavedCost` (the month at the last 7
+days' pace), `onWatts` (average in Coding mode over the 30 days), `currency`, and the baseline: `baselineWatts`,
+`baselineSource` (`set` = `meter.baselineWatts`, `measured` = the average of the idle hours over 14 days, needing 30
+minutes of them, or `""` = not enough yet, savings 0) and `idleHours`. The saving is an estimate: per hour,
+`onH × baselineWatts − onKWh`, never below 0, priced at the hour's rate.
 
 ### 53.10 Clients
 

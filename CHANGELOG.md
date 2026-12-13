@@ -42,7 +42,7 @@ screen off; phones turn it on and off and show it.
   once on the island; **Allow once** shows Windows' permission prompt, **No** skips those two settings from then on.
 - **Power meter (optional).** With a Tuya-type smart plug on your home network (read locally, no cloud) or a fixed
   wattage, the status chip shows the watts and today's cost at your cheap and normal rates. Hidden until you set
-  it up.
+  it up. Settings shows a 30-day chart of the units used and what Coding mode saved, with this month's saving.
 
 ## 5.1.2
 

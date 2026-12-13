@@ -23,13 +23,39 @@ type Energy struct {
 	NormalKWh float64   `json:"normalKWh"`
 	LastAt    time.Time `json:"lastAt"`
 	LastWatts float64   `json:"lastWatts"`
+	Hours     []Hour    `json:"hours,omitempty"` // the last HistoryDays days, one entry per local hour with readings
 }
+
+// HistoryDays is how long the hourly history is kept.
+const HistoryDays = 31
+
+// State is what the PC was doing during a reading: Coding mode on, and nobody at the PC.
+type State struct{ On, Away bool }
+
+// Hour is one local hour of the history. Idle is the time with Coding mode off and nobody at the PC: its average
+// watts is what the PC draws when left alone without Coding mode, the baseline the savings are measured against.
+type Hour struct {
+	At      string  `json:"at"` // 2006-01-02T15, local
+	KWh     float64 `json:"kwh"`
+	Cheap   bool    `json:"cheap,omitempty"` // the hour started inside a cheap window
+	OnH     float64 `json:"onH,omitempty"`   // hours Coding mode was on
+	OnKWh   float64 `json:"onKWh,omitempty"`
+	IdleH   float64 `json:"idleH,omitempty"`
+	IdleKWh float64 `json:"idleKWh,omitempty"`
+}
+
+func hourOf(t time.Time) string { return t.Format("2006-01-02T15") }
 
 func dayOf(t time.Time) string { return t.Format("2006-01-02") }
 
 // Add counts a reading of watts at at: the time since the last reading at the mean of the two, cut at local
 // midnight (the day's totals start again) and at the cheap windows' edges (each piece goes to its side).
 func (e *Energy) Add(at time.Time, watts float64, ws []codingmode.Window) {
+	e.AddState(at, watts, ws, State{})
+}
+
+// AddState is Add that also fills the hourly history, with st as the state for the time since the last reading.
+func (e *Energy) AddState(at time.Time, watts float64, ws []codingmode.Window, st State) {
 	if math.IsNaN(watts) || math.IsInf(watts, 0) || watts < 0 {
 		return
 	}
@@ -47,14 +73,50 @@ func (e *Energy) Add(at time.Time, watts float64, ws []codingmode.Window) {
 		}
 		e.roll(t)
 		kwh := mean * next.Sub(t).Hours() / 1000
-		if in, _ := codingmode.InWindow(t, ws); in {
+		in, _ := codingmode.InWindow(t, ws)
+		if in {
 			e.CheapKWh += kwh
 		} else {
 			e.NormalKWh += kwh
 		}
+		h := e.hour(t, in)
+		hrs := next.Sub(t).Hours()
+		h.KWh += kwh
+		switch {
+		case st.On:
+			h.OnH += hrs
+			h.OnKWh += kwh
+		case st.Away:
+			h.IdleH += hrs
+			h.IdleKWh += kwh
+		}
 		t = next
 	}
 	e.roll(at)
+	e.prune(at)
+}
+
+// hour is the history entry for t's hour, added when missing (readings come in time order).
+func (e *Energy) hour(t time.Time, cheap bool) *Hour {
+	k := hourOf(t)
+	if n := len(e.Hours); n > 0 && e.Hours[n-1].At == k {
+		return &e.Hours[n-1]
+	}
+	e.Hours = append(e.Hours, Hour{At: k, Cheap: cheap})
+	return &e.Hours[len(e.Hours)-1]
+}
+
+// prune drops hours older than HistoryDays.
+func (e *Energy) prune(now time.Time) {
+	y, m, d := now.Date()
+	cut := hourOf(time.Date(y, m, d-HistoryDays+1, 0, 0, 0, 0, now.Location()))
+	i := 0
+	for i < len(e.Hours) && e.Hours[i].At < cut {
+		i++
+	}
+	if i > 0 {
+		e.Hours = append([]Hour(nil), e.Hours[i:]...)
+	}
 }
 
 // roll starts a new day when t is on another day than e.Day.
@@ -64,10 +126,10 @@ func (e *Energy) roll(t time.Time) {
 	}
 }
 
-// nextEdge is the first time after t where the day or the cheap/normal side changes.
+// nextEdge is the first time after t where the hour or the cheap/normal side changes.
 func nextEdge(t time.Time, ws []codingmode.Window) time.Time {
 	y, m, d := t.Date()
-	edge := time.Date(y, m, d+1, 0, 0, 0, 0, t.Location())
+	edge := time.Date(y, m, d, t.Hour()+1, 0, 0, 0, t.Location()) // the next hour (the history's buckets)
 	if in, end := codingmode.InWindow(t, ws); in {
 		if end.After(t) && end.Before(edge) {
 			edge = end
@@ -98,6 +160,12 @@ func Load(path string) Energy {
 		return e
 	}
 	if b, err := os.ReadFile(path); err == nil && json.Unmarshal(b, &e) == nil {
+		for _, h := range e.Hours {
+			if bad(h.KWh) || bad(h.OnH) || bad(h.OnKWh) || bad(h.IdleH) || bad(h.IdleKWh) {
+				e.Hours = nil
+				break
+			}
+		}
 		if math.IsNaN(e.CheapKWh) || e.CheapKWh < 0 || math.IsNaN(e.NormalKWh) || e.NormalKWh < 0 {
 			return Energy{}
 		}
@@ -105,3 +173,5 @@ func Load(path string) Energy {
 	}
 	return Energy{}
 }
+
+func bad(f float64) bool { return math.IsNaN(f) || math.IsInf(f, 0) || f < 0 }

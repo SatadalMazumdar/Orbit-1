@@ -26,7 +26,9 @@ func TestIOSPushMessages(t *testing.T) {
 	relay := newFakeRelay(t, pair.Public().(ed25519.PublicKey))
 	b64 := base64.RawURLEncoding.EncodeToString
 	reg := `{"relay":"` + relay.srv.URL + `","key":"` + b64(pair.Seed()) + `","box":"` + b64(box.PublicKey().Bytes()) + `"}`
-	link := func() { e.srv.send(e.srv.newMsg(model.MsgShare, "iph", model.ShareBody{Kind: "url", URL: "https://example.com/a"})) }
+	link := func() {
+		e.srv.send(e.srv.newMsg(model.MsgShare, "iph", model.ShareBody{Kind: "url", URL: "https://example.com/a"}))
+	}
 
 	// Labs switch off: no target, nothing pushed
 	link()
