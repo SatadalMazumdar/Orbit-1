@@ -85,6 +85,14 @@
         <ClaudeModelPick saved={d.cleanModel} def={d.fastModel} label="Model for the cleanup" disabled={busy}
           onsave={(m) => save({ cleanModel: m }, `The cleanup uses ${modelLabel(m || d!.fastModel)}`)} /></div>
     {/if}
+    <div class="row" id="s-voice-dictate-copy"><Icon name="copy" /><span class="grow">Copy it too<small>What you say is typed and also put on {host.here}’s clipboard, to paste again. It isn’t synced to your other devices or kept in the clipboard history.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={d.copy} aria-label="Copy it too" disabled={busy}
+        onclick={() => d && save({ copy: !d.copy }, d.copy ? 'Dictation only types' : 'Dictation types and copies')}></button></div>
+    {#if d.pointerSupported}
+      <div class="row" id="s-voice-dictate-pointer"><Icon name="mic" /><span class="grow">Show at the pointer<small>While you speak and while it’s written, small dots follow the mouse pointer. The island stays as it is.</small></span>
+        <button type="button" class="switch" role="switch" aria-checked={d.pointer} aria-label="Show at the pointer" disabled={busy}
+          onclick={() => d && save({ pointer: !d.pointer }, d.pointer ? 'Dictation shows on the island' : 'Dictation shows at the pointer')}></button></div>
+    {/if}
     <DictWords />
   </div>
 {/if}

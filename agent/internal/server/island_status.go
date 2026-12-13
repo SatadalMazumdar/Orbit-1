@@ -64,7 +64,7 @@ func (v *voiceState) statusNow() []platform.IslandStatus {
 		list = append(list, platform.IslandStatus{ID: "voice", Icon: "mic", Accent: "live", Words: voiceWaiting,
 			Card: voiceCtlCardID, Pop: true})
 	}
-	if d := v.dictStatus(); d != nil { // Dictation (voice_dictate.go): its panel opens beside the pill
+	if d := v.dictStatus(); d != nil && !v.dictAtPointer() { // Dictation (voice_dictate.go): its panel opens beside the pill
 		list = append(list, *d)
 	}
 	if doing := v.claudeDoing(); doing != "" {

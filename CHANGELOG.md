@@ -3,6 +3,15 @@
 What changed in each Orbit release. The same highlights show in the apps under **What's new**
 (`agent/web/ui/src/lib/shared/releases.json`); [docs/FEATURES.md](docs/FEATURES.md) lists everything Orbit does.
 
+## Unreleased
+
+### Added
+
+- **Dictation: Copy it too.** What you dictate can also go on the PC's clipboard, to paste again. It's marked private,
+  so it isn't synced or kept in the clipboard history. Off by default.
+- **Dictation: Show at the pointer.** While you speak and while it writes, small dots follow the mouse pointer instead
+  of showing on the island. Windows; off by default.
+
 ## 5.1.2
 
 Fixes two things 5.1.1 broke on Windows.

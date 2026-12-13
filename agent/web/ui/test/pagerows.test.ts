@@ -464,7 +464,7 @@ describe('one switch per page', () => {
 const COUNTS = {
   features: 16, general: 3, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
   'feature:clipboard': 3, 'feature:files': 3, 'feature:notifications': 11, 'feature:find': 3, 'feature:media': 2, 'feature:remote': 8,
-  'feature:screen': 5, 'feature:voice': 34, 'feature:automation': 5, 'feature:calls': 1, 'feature:island': 7, 'feature:quick-search': 2,
+  'feature:screen': 5, 'feature:voice': 36, 'feature:automation': 5, 'feature:calls': 1, 'feature:island': 7, 'feature:quick-search': 2,
   'feature:notes': 4, 'feature:meetings': 15, 'feature:agents': 18,
   'feature:downloads': 1,
 };
