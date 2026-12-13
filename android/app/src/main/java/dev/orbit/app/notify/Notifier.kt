@@ -148,6 +148,11 @@ object Notifier {
         PendingIntent.getActivity(context, "note:$path".hashCode(), MainActivity.openNoteIntent(context, path),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
+    /** Opens Home of the paired PC [pcId] on its camera [camera]'s live view (PROTOCOL 54 camera alerts). */
+    fun openCamera(context: Context, pcId: String, camera: String): PendingIntent =
+        PendingIntent.getActivity(context, "camera:$pcId/$camera".hashCode(), dev.orbit.app.ui.SmartHomeActivity.intent(context, pcId, camera),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
     /**
      * ACTION_VIEW of [uri]. Links and maps ([mime] null) get no URI grant flags; received files ([mime] set) grant
      * read access to our own saved copy only.

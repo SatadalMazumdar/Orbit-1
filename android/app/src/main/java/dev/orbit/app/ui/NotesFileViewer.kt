@@ -178,6 +178,11 @@ internal fun SoundPanel(entry: VaultEntry, actions: FileActions, onClose: () -> 
     }
 }
 
+/** The player's controls for another full-screen video (a Home camera clip), white on black as here. */
+@Composable
+internal fun PlayerControls(player: NotesPlayer, modifier: Modifier = Modifier) =
+    Controls(player, Color.White, Color.White.copy(alpha = 0.3f), Color.White, Color.Black, modifier)
+
 /** Seek bar with times, then back 10 s · play / pause · forward 10 s · speed. */
 @Composable
 private fun Controls(player: NotesPlayer, fg: Color, track: Color, accent: Color, onAccent: Color, modifier: Modifier = Modifier) {

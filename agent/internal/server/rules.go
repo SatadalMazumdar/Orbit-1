@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,7 +49,7 @@ const (
 func init() {
 	extraRoutes = append(extraRoutes, func(s *Server) {
 		s.mux.Handle("GET /api/rules", s.dev(auth.PermScenes, s.getRules))
-		s.mux.Handle("PUT /api/rules", s.localOnly(s.putRules))
+		s.mux.Handle("PUT /api/rules", s.dev(auth.PermScenes, s.putRules))
 		s.mux.Handle("GET /api/rules/log", s.dev(auth.PermScenes, s.getRulesLog))
 	})
 }
@@ -66,6 +67,8 @@ type rulesState struct {
 	lastRun   map[string]time.Time // rule|phone → when a phone's event last started it (ruleMinGap)
 	claims    map[string]ruleClaim // claimNotifs → the PC that took it
 	nextPrune time.Time
+	upcoming  []model.Upcoming // Status.upcoming as last pushed (rules_upcoming.go)
+	waits     []ruleWait       // device actions a run left waiting on their delay
 }
 
 type accState struct {
@@ -106,10 +109,26 @@ func (s *Server) putRules(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	p := peerOf(r)
+	// A paired device's list is checked against the saved one before the config is locked (the check reads the
+	// device list, which reads the config); the save then only goes ahead if nothing changed meanwhile.
+	var before config.Config
+	if !p.Local {
+		before = s.cfg.Get()
+		if list, err := normalizeRules(in.Rules); err == nil {
+			if err := s.rulesPermitted(p, before.Rules, list, before.Scenes); err != nil {
+				writeErr(w, http.StatusForbidden, err.Error())
+				return
+			}
+		}
+	}
 	cfg, err := s.cfg.Update(func(c *config.Config) error {
 		list, err := normalizeRules(in.Rules)
 		if err != nil {
 			return err
+		}
+		if !p.Local && (!reflect.DeepEqual(c.Rules, before.Rules) || !reflect.DeepEqual(c.Scenes, before.Scenes)) {
+			return errRulesChanged
 		}
 		c.Rules = list
 		return nil
@@ -119,9 +138,15 @@ func (s *Server) putRules(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &bad):
 		writeErr(w, http.StatusBadRequest, string(bad))
 		return
+	case errors.Is(err, errRulesChanged):
+		writeErr(w, http.StatusConflict, err.Error())
+		return
 	case err != nil:
 		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
+	}
+	if !p.Local {
+		logf("rules: %s saved %d routines", p.Name, len(cfg.Rules))
 	}
 	writeJSON(w, http.StatusOK, rulesBody{Rules: cfg.Rules})
 }
@@ -218,6 +243,27 @@ func normalizeRule(r config.Rule) (config.Rule, error) {
 		}
 	case config.TrigAccConnect, config.TrigAccDrop:
 		keepDevice, keepKind = true, true
+	case config.TrigCameraMotion:
+		keepDevice = true
+	case config.TrigSensor, config.TrigDeviceState:
+		keepDevice, keepKind = true, true
+		if !validHomeState(t.Type, t.Kind) {
+			return bad("unknown state " + strconv.Quote(t.Kind))
+		}
+	case config.TrigInverter:
+		keepDevice, keepKind = true, true
+		switch t.Kind {
+		case "on_battery", "on_mains":
+		case "battery_below":
+			if t.Percent == 0 {
+				t.Percent = 30
+			}
+			if t.Percent < 5 || t.Percent > 95 {
+				return bad("the battery level must be between 5% and 95%")
+			}
+		default:
+			return bad(`an inverter trigger is "on_battery", "on_mains" or "battery_below"`)
+		}
 	case config.TrigTime:
 		if _, ok := parseHHMM(t.At); !ok {
 			return bad("the time must be HH:MM")
@@ -251,7 +297,7 @@ func normalizeRule(r config.Rule) (config.Rule, error) {
 	if t.Type != config.TrigActiveOn {
 		t.IdleMin = 0
 	}
-	if t.Type != config.TrigBatteryBelow && t.Type != config.TrigBatteryFull {
+	if t.Type != config.TrigBatteryBelow && t.Type != config.TrigBatteryFull && !(t.Type == config.TrigInverter && t.Kind == "battery_below") {
 		t.Percent = 0
 	}
 	if t.Type != config.TrigTime {
@@ -273,6 +319,18 @@ func normalizeRule(r config.Rule) (config.Rule, error) {
 				return bad("times must be HH:MM")
 			}
 			c.Min = 0
+		case config.CondAfterDark:
+			if c.From == "" && c.To == "" {
+				c.From, c.To = darkFrom, darkTo
+			}
+			_, okF := parseHHMM(c.From)
+			_, okT := parseHHMM(c.To)
+			if !okF || !okT {
+				return bad("times must be HH:MM")
+			}
+			c.Min = 0
+		case config.CondNobodyHome, config.CondSomeoneHome, config.CondCodingOn:
+			c.Min, c.From, c.To = 0, "", ""
 		default:
 			return bad("unknown condition " + strconv.Quote(c.Type))
 		}
@@ -331,6 +389,11 @@ func normalizeRule(r config.Rule) (config.Rule, error) {
 				return bad("device id is too long")
 			}
 			n.On, n.DeviceID = a.On, a.DeviceID
+		case config.ActHomeDevice, config.ActHomeScene, config.ActCameraArm, config.ActSensorArm, config.ActWait,
+			config.ActNotifyPhone:
+			if msg := normalizeHomeAction(a, &n); msg != "" {
+				return bad(msg)
+			}
 		default:
 			return bad("unknown action type " + strconv.Quote(a.Type))
 		}
@@ -457,6 +520,7 @@ type ruleEvent struct {
 	kind   string // accessory kind
 	name   string // device name for the log and {device}
 	level  int    // battery %
+	prev   int    // inverter battery_below: the level before
 	key    string // occurrence (with the rule id: run once)
 	desc   string // "Pixel 8 left home"
 	src    string // the phone that reported it (home / accessory events): rate-limited per rule (ruleMinGap)
@@ -483,6 +547,9 @@ func (ev ruleEvent) matches(t config.RuleTrigger) bool {
 	if t.Device != "" && t.Device != ev.device && "acc:"+t.Device != ev.device {
 		return false
 	}
+	if t.Type == config.TrigInverter && t.Kind == "battery_below" { // fires when the level crosses the threshold
+		return ev.kind == "battery_below" && ev.level < t.Percent && ev.prev >= t.Percent
+	}
 	return t.Kind == "" || t.Kind == ev.kind
 }
 
@@ -494,8 +561,12 @@ func (s *Server) conditionsHold(r config.Rule, now time.Time) bool {
 			if s.opt.UserIdle() < time.Duration(c.Min)*time.Minute {
 				return false
 			}
-		case config.CondBetween:
+		case config.CondBetween, config.CondAfterDark:
 			if !between(c.From, c.To, now) {
+				return false
+			}
+		case config.CondNobodyHome, config.CondSomeoneHome, config.CondCodingOn:
+			if !s.homeCondition(c.Type) {
 				return false
 			}
 		}
@@ -653,6 +724,7 @@ func (s *Server) watchRules(ctx context.Context) {
 // checkRules is one pass of the polled triggers.
 func (s *Server) checkRules() {
 	if !s.featureOn("automation") { // Smart triggers turned off here (PROTOCOL 48.5)
+		s.setUpcoming(nil)
 		return
 	}
 	rules := s.activeRules()
@@ -680,11 +752,13 @@ func (s *Server) checkRules() {
 	}
 	st.mu.Unlock()
 	if len(rules) == 0 {
+		s.setUpcoming(nil)
 		return
 	}
 	s.checkActive(rules, now)
 	s.checkBattery(rules)
 	s.checkTime(rules, now)
+	s.setUpcoming(s.upcoming(rules, now))
 }
 
 func (s *Server) checkActive(rules []config.Rule, now time.Time) {
@@ -786,7 +860,7 @@ func (s *Server) runIfConditions(r config.Rule, ev ruleEvent) {
 // startRule runs a rule's actions in the background and logs the run.
 func (s *Server) startRule(r config.Rule, ev ruleEvent) {
 	s.goBG(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), ruleRunTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), ruleRunTimeout+ruleWaits(r))
 		defer cancel()
 		s.RunRule(ctx, r, ev)
 	})
@@ -821,7 +895,14 @@ func (s *Server) RunRule(ctx context.Context, r config.Rule, ev ruleEvent) model
 				step(false, "no PC online for "+a.Action)
 				continue
 			}
-			scene(model.Scene{Name: r.Name, Steps: steps})
+			run, then := s.RunScene(ctx, model.Scene{Name: r.Name, Steps: steps})
+			thens = append(thens, then)
+			for _, res := range run.Results {
+				step(res.OK, res.Message)
+				if res.OK && a.DelaySec > 0 { // it now waits on that device's timer: Status.upcoming points to it
+					s.ruleWaiting(r, res.DeviceID, res.Action, time.Duration(a.DelaySec)*time.Second)
+				}
+			}
 		case config.ActScene:
 			sc, ok := s.ownScene(a.SceneID)
 			if !ok {
@@ -842,6 +923,13 @@ func (s *Server) RunRule(ctx context.Context, r config.Rule, ev ruleEvent) model
 			step(s.claimHere(claimNotifs))
 		case config.ActLeftBehind:
 			step(s.sendLeftBehind(a.DeviceID, *a.On))
+		case config.ActWait:
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Duration(a.DelaySec) * time.Second):
+			}
+		case config.ActHomeDevice, config.ActHomeScene, config.ActCameraArm, config.ActSensorArm, config.ActNotifyPhone:
+			s.runHomeAction(ctx, a, ev, step)
 		}
 	}
 	for _, f := range thens {

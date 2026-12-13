@@ -1,5 +1,52 @@
 [
   {
+    "v": "5.3.0",
+    "title": "Home: smart devices, cameras and routines",
+    "items": [
+      {
+        "icon": "home",
+        "text": "Home: Smart Life lights, plugs and sensors, switched on your home network"
+      },
+      {
+        "icon": "camera",
+        "text": "Cameras: watch live on the PC and your phone, record when something moves"
+      },
+      {
+        "icon": "sun",
+        "text": "Philips Hue lights, rooms and scenes after one press of the bridge button"
+      },
+      {
+        "icon": "link",
+        "text": "Home Assistant: its lights, blinds, locks and sensors in Orbit"
+      },
+      {
+        "icon": "battery",
+        "text": "Inverters: mains or battery, battery level and load; routines on a power cut"
+      },
+      {
+        "icon": "phone",
+        "text": "Make and change routines on your phone, and see which one runs next"
+      }
+    ],
+    "slides": [
+      {
+        "icon": "home",
+        "h": "Your home in Orbit",
+        "p": "Lights, plugs, cameras and sensors next to your PCs. Settings → Features → Home."
+      },
+      {
+        "icon": "camera",
+        "h": "Record on motion",
+        "p": "Arm a camera and Orbit keeps a clip whenever it sees motion."
+      },
+      {
+        "icon": "battery",
+        "h": "Ready for power cuts",
+        "p": "When the inverter goes to battery, a routine can turn off a lamp or tell you."
+      }
+    ]
+  },
+  {
     "v": "5.2.0",
     "title": "Coding mode: save power while agents work",
     "items": [

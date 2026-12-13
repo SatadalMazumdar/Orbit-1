@@ -246,6 +246,16 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Home (PROTOCOL 54): a PC's smart devices and cameras, opened from its page or a camera alert. -->
+        <activity
+            android:name=".ui.SmartHomeActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:enableOnBackInvokedCallback="true"
+            tools:targetApi="33"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- PROTOCOL 15: biometric step for widget/notification power actions when "Lock Orbit" covers them -->
         <activity
             android:name=".lock.AuthActivity"

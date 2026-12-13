@@ -278,6 +278,7 @@ object MessageHandler {
                 val b = m.bodyAs<AlertBody>() ?: return
                 val text = b.text.take(2000)
                 val note = b.note?.trim()?.takeIf { it.isNotEmpty() }
+                val camera = b.camera?.trim()?.takeIf { it.isNotEmpty() && it.length <= 64 && paired != null }
                 val appKey = OtherDevicePopups.key(null, b.app).takeIf { b.kind == Msgs.ALERT_APP && it.isNotEmpty() }
                 val item = Inbox.Item(m.id, Inbox.ALERT, from, b.title.take(200), text, fromId = m.from, app = appKey, appKey = appKey)
                 // PROTOCOL 33: an app-like alert (an AI agent's, a job's) stays in the list in "In Orbit only"
@@ -290,8 +291,10 @@ object MessageHandler {
                     .setContentText(text)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                     .setAutoCancel(true)
-                    // An alert about a note (an agent's new checklist) opens that note.
-                    .setContentIntent(note?.let { Notifier.openNote(ctx, it) } ?: Notifier.openApp(ctx, b.deviceId))
+                    // An alert about a note (an agent's new checklist) opens that note; one about a Home camera of the
+                    // paired PC that sent it (PROTOCOL 54) opens that camera's live view.
+                    .setContentIntent(note?.let { Notifier.openNote(ctx, it) } ?: paired?.let { p -> camera?.let { Notifier.openCamera(ctx, p.id, it) } }
+                        ?: Notifier.openApp(ctx, b.deviceId))
                     .build()
                 Notifier.post(ctx, "alert:${m.id}", Notifier.ID_ITEM, n)
                 Inbox.add(ctx, item)

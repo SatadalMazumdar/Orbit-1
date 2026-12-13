@@ -102,6 +102,9 @@ type Config struct {
 	// (internal/codingmode; validated on every load and save, each bad value back to its default).
 	CodingOn   bool              `json:"codingOn,omitempty"`
 	CodingMode codingmode.Config `json:"codingMode"`
+	// HomeOn: the feature "home" (Settings → Features, PROTOCOL 54), off until turned on. Its settings, devices and
+	// cameras live in <DataDir>/Home (internal/home), its secrets sealed beside them, not here.
+	HomeOn bool `json:"homeOn,omitempty"`
 }
 
 // Privacy is privacy mode and the pause (PROTOCOL 48). Privacy mode keeps personal content off this PC's screen and

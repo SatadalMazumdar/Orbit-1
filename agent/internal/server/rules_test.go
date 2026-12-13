@@ -250,12 +250,9 @@ func TestRulesAPI(t *testing.T) {
 		!strings.Contains(errorOf(t, w), "unknown trigger") {
 		t.Fatalf("bad put: %d %s", w.Code, w.Body)
 	}
-	// paired devices: read with the scenes permission, never write
+	// paired devices: read with the scenes permission (writing: TestRulesFromPhone)
 	if w := re.asPhone(t, "android-1", "GET", "/api/rules", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"Low"`) {
 		t.Fatalf("phone get: %d %s", w.Code, w.Body)
-	}
-	if w := re.asPhone(t, "android-1", "PUT", "/api/rules", `{"rules":[]}`); w.Code != 403 {
-		t.Fatalf("phone put: %d", w.Code)
 	}
 	re.setPerm("android-1", auth.PermScenes, auth.Deny)
 	if w := re.asPhone(t, "android-1", "GET", "/api/rules/log", ""); w.Code != 403 {

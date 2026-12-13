@@ -602,6 +602,7 @@ func (s *Server) Start(addr string) error {
 		go s.watchGaming(ctx)     // what gaming mode turns off (gaming.go)
 		go s.watchCoding(ctx)     // Coding mode and its watchdog, PROTOCOL 53 (coding.go)
 		go s.watchMeter(ctx)      // Coding mode's power meter (coding_meter.go)
+		go s.watchHome(ctx)       // Home: smart devices and cameras, PROTOCOL 54 (home.go)
 		go s.watchAdminOpen(ctx)  // admin mode's helper left without a password by 5.1.0 (screen_admin.go)
 		go s.watchVault(ctx)      // Orbit Notes sync, docs/NOTES.md 4 (vault_sync.go)
 		go s.watchChecklists(ctx) // expired checklists to the trash, docs/NOTES.md 8 (checklists.go)
@@ -621,6 +622,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	s.linkStop() // endpoint.json goes (agentlink.go)
 	if s.http != nil && !s.opt.Demo {
 		s.codingEnd() // the PC's settings come back (coding.go)
+		s.homeStop()  // cameras and devices let go, a clip being recorded finished (home.go)
 	}
 	s.StopCalls()
 	s.StopMics()

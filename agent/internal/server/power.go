@@ -179,6 +179,7 @@ func (s *Server) live(st *model.Status) {
 	st.KeepAwake = s.pw.awake
 	st.PowerSaver = s.pw.demoSaver
 	s.pw.mu.Unlock()
+	st.Upcoming = s.upcomingStatus() // PROTOCOL 26.6 (rules_upcoming.go)
 	if slices.Contains(st.Actions, model.ActVolumeSet) {
 		st.Volume = s.volume(now)
 	}

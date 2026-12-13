@@ -10,6 +10,7 @@ import { meetingsMock } from './meetings.ts'; // the Meetings page (PROTOCOL 49.
 import { shareMock } from './sharemouse.ts'; // Shared mouse and keyboard (SHARE-CONTRACT 2)
 import { phoneControlMock } from './phonecontrol.ts'; // how this PC controls each phone (CTRL-CONTRACT 3)
 import { codingMock } from './coding.ts'; // Coding mode (PROTOCOL 53)
+import { homeMock } from './home.ts'; // Home: smart devices and cameras (PROTOCOL 54)
 import { MOCK_QR, connections, demo, scene, setupMock, type Dev } from './demo.ts';
 import { readFileSync } from 'node:fs';
 const featuresData = JSON.parse(readFileSync(new URL('../src/lib/shared/features.json', import.meta.url), 'utf8')); // Settings → Features
@@ -86,6 +87,7 @@ export function orbitMock(): Plugin {
   const featureList = () => ({ features: FEATURE_IDS.map((id) => ({ id, on: !featOff.has(id) })) });
   const ctrlm = phoneControlMock(publish); // how this PC controls each phone (CTRL-CONTRACT 3)
   const coding = codingMock(() => pubDevices()); // Coding mode (PROTOCOL 53)
+  const home = homeMock(() => publish('home', { changed: true })); // Home (PROTOCOL 54); ORBIT_MOCK_OFF=home turns it off
   const sharem = shareMock(publish, () => !featOff.has('sharemouse'), ctrlm.phoneShare); // its switch is the feature's (ORBIT_MOCK_OFF=sharemouse: off)
   const voiceMock: Record<string, any> = {
     enabled: true, mic: 'mic1', micName: 'Headset microphone', aliases: [], mid: true, model: 'light', downloadBytes: 0, prompts: [], commands: [],
@@ -151,6 +153,8 @@ export function orbitMock(): Plugin {
         if (sharem(p, m, b, res)) return; // Shared mouse and keyboard (SHARE-CONTRACT 2)
         if (p.startsWith('/api/coding') && featOff.has('coding')) return json(res, 403, { error: 'Coding mode is off in Settings → Features' });
         if (coding.handle(p, m, b, res)) return; // Coding mode (PROTOCOL 53)
+        if (p.startsWith('/api/home') && featOff.has('home')) return json(res, 403, { error: 'module off' });
+        if (await home(p, m, m === 'GET' ? Object.fromEntries(url.searchParams) : b, res)) return; // Home (PROTOCOL 54): GET's query as its body
         if (ctrlm.handle(p, m, b, res)) return; // how this PC controls each phone (CTRL-CONTRACT 3)
         { const r = await setup(p, m, b); if (r) return json(res, r[0], r[1]); } // first-run setup (docs/ONBOARDING.md)
         if (p === '/api/usage') return json(res, 200, usageReport(Number(url.searchParams.get('days')) || 30)); // PROTOCOL 49.21
