@@ -42,7 +42,7 @@ func TestShareMouseNeedsAPI(t *testing.T) {
 		return v, raw
 	}
 	v, raw := get()
-	if v.How != "edge" || v.Back != "Ctrl+Alt+Esc" {
+	if v.How != "edge" || v.Back != shareBackName() {
 		t.Fatalf("view %+v", v)
 	}
 	if n, ok := raw["needs"].([]any); !ok || len(n) != 0 {
@@ -219,4 +219,12 @@ func TestShareMouseNeedsKeepTheMouseHome(t *testing.T) {
 	h.pos = sharemouse.Point{X: 230, Y: 0}
 	h.mu.Unlock()
 	waitUntil(t, func() bool { ph, id := st.m.Where(); return ph == sharemouse.Away && id == "lap1" })
+}
+
+// shareBackName is the back key the view should name on this system (macOS words it Control+Option+Esc).
+func shareBackName() string {
+	if shareGOOS == "darwin" {
+		return shareBackMac
+	}
+	return ShareBack
 }
