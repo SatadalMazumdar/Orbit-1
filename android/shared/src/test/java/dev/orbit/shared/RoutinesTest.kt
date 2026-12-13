@@ -86,6 +86,50 @@ class RoutinesTest {
         assertEquals("Turn off Lamp", Routines.actionLabel(Routines.homeDevice("l1", false), names))
     }
 
+    @Test fun editorChecksBeforeSaving() {
+        val t = Routines.trigger(Routines.LEAVE_HOME)
+        val ok = Routines.newRule("Away", t, actions = listOf(Routines.cameraArm("", true)))
+        assertEquals(null, Routines.problem(ok))
+        assertEquals("Add at least one action", Routines.problem(Routines.newRule("Away", t)))
+        assertEquals("The name must be 1–64 characters", Routines.problem(ok, "  "))
+        assertEquals("The name must be 1–64 characters", Routines.problem(ok, "x".repeat(65)))
+        assertEquals(null, Routines.problem(ok, "é".repeat(64))) // characters, not bytes
+        assertEquals("Pick when it runs", Routines.problem(Routines.withTrigger(ok, JsonObject(emptyMap()))))
+        val many = Routines.withActions(ok, List(21) { Routines.wait(5) })
+        assertEquals("At most 20 actions", Routines.problem(many))
+        val conds = Routines.withConditions(ok, List(9) { Routines.condition(Routines.AFTER_DARK) })
+        assertEquals("At most 8 conditions", Routines.problem(conds))
+        val badWait = Routines.withActions(ok, listOf(Routines.with(Routines.wait(5), "delaySec", JsonPrimitive(0))))
+        assertEquals("A wait is 1 to 3600 seconds", Routines.problem(badWait))
+        val badText = Routines.withActions(ok, listOf(Routines.with(Routines.notifyPhone("x"), "text", JsonPrimitive(" "))))
+        assertEquals("The text must be 1–200 characters", Routines.problem(badText))
+        val noDevice = Routines.withActions(ok, listOf(Routines.homeDevice("", true)))
+        assertEquals("Pick a device", Routines.problem(noDevice))
+        // Kinds from a newer PC aren't judged here: the PC checks them.
+        assertEquals(null, Routines.problem(Routines.parse(pc)[1]))
+    }
+
+    @Test fun movesActionsAndBuildsSensorArm() {
+        val r = Routines.parse(pc)[0]
+        val moved = Routines.moveAction(r, 2, 0)
+        assertEquals(listOf("wait", "camera_arm", "home_device", "notify_phone"), Routines.actions(moved).map(Routines::type))
+        assertEquals(r["futureField"], moved["futureField"])
+        assertEquals(r, Routines.moveAction(r, 0, 9))
+        assertEquals(r, Routines.moveAction(r, -1, 0))
+        assertEquals("""{"type":"sensor_arm","deviceId":"s1","on":true}""", Routines.sensorArm("s1", true).toString())
+        assertEquals("Arm Door", Routines.actionLabel(Routines.sensorArm("s1", true), names))
+        assertTrue(Routines.SENSOR_ARM in Routines.NEW_ACTIONS)
+    }
+
+    @Test fun saveErrorsSayWhatToDo() {
+        val old = "This PC's Orbit doesn't take routines from a phone yet: update it, or change them on the PC"
+        assertEquals(old, Routines.saveError(403, "only available on this PC"))
+        assertEquals(old, Routines.saveError(404, "not found"))
+        assertEquals("Night: Pixel isn't allowed power controls on this PC", Routines.saveError(403, "Night: Pixel isn't allowed power controls on this PC"))
+        assertEquals("This PC doesn't allow this phone to change routines", Routines.saveError(403, ""))
+        assertEquals("Away: add at least one action", Routines.saveError(400, "Away: add at least one action"))
+    }
+
     @Test fun badInputIsEmpty() {
         assertEquals(emptyList(), Routines.parse(null))
         assertEquals(emptyList(), Routines.parse("not json"))

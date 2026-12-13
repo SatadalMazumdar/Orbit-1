@@ -2058,9 +2058,19 @@ the rest, this PC's own power actions last (like scenes):
 | `left_behind_alerts` | `on` (required), `deviceId` (a phone; "" = every paired phone) | `left_behind_alerts` message (26.3) |
 
 - `GET /api/rules` (local session, or a paired device with **scenes**) → `{"rules":[…]}`.
-- `PUT /api/rules` (local only) `{"rules":[…]}` replaces the list: validated as above (400 with the reason), new ids
-  `r:<8 hex>`, fields a type doesn't use dropped, defaults filled in. Answers the saved list. A config edited by hand
-  is checked again when it runs: invalid or disabled rules are skipped.
+- `PUT /api/rules` (local session, or a paired device with **scenes**, after v5.2) `{"rules":[…]}` replaces the list:
+  validated as above (400 with the reason), new ids `r:<8 hex>`, fields a type doesn't use dropped, defaults filled
+  in. Answers the saved list. A config edited by hand is checked again when it runs: invalid or disabled rules are
+  skipped. A paired device may only save a rule it could run itself, because rules run later with nobody asked:
+  every new or changed rule (also one turned back on) needs each of these set to **allow** on this PC ("ask" isn't
+  enough; 403 `"<rule>: <device> isn't allowed <permission> on this PC"`): `scenes`; `home` for the Home triggers
+  and actions (54.7); for a `device` action the action's own permission (power for shut down, restart, sleep, lock…,
+  commands for `custom:` saved commands, media, ring, wake) and, when another device runs it, what routing needs
+  (relay for another PC; `*pc` needs both); a `scene` action every step of that scene the same way; `pause_media`
+  media (+ relay for `all`); `island_alert`, `notifications_here`, `left_behind_alerts`, `notify_phone` notify.
+  Rules left as they were, renamed, turned off or removed are not checked. The check runs against the list as it was
+  read; when the PC's rules or scenes changed before the save, 409 (load and retry). Older PCs answer 403 "only
+  available on this PC".
 - `GET /api/rules/log` (same as GET) → `{"runs":[{"time","ruleId","name","trigger":"Pixel 8 left home","ok","message":"done" | "1 of 3 done · <first error>"}]}`,
   newest first, the last 20, in memory only.
 
@@ -6966,5 +6976,6 @@ Smart triggers (26) gain:
 | action `wait` | `delaySec` 1–3600; the run's time limit grows by the waits |
 | action `notify_phone` | `text` 1–200 characters (`{device}` = the trigger's), `deviceId` optional camera: an alert to every phone, `AlertBody.camera` set so tapping it opens that camera |
 
-Home actions fail with "Home is off" while the feature is off. `AlertBody` gains `camera` (a Home camera id on
+Phones edit routines with PUT /api/rules (26.1: scenes, plus home for these kinds, each set to allow). Home actions
+fail with "Home is off" while the feature is off. `AlertBody` gains `camera` (a Home camera id on
 `deviceId`, the PC); older phones ignore it.

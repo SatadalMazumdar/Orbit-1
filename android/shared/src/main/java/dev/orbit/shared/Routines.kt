@@ -53,13 +53,16 @@ object Routines {
     /** What the phone's editor offers as a new trigger, condition and action (the others are shown, kept, not made). */
     val NEW_TRIGGERS = listOf(LEAVE_HOME, ARRIVE_HOME, CAMERA_MOTION, SENSOR, DEVICE_STATE)
     val NEW_CONDITIONS = listOf(NOBODY_HOME, SOMEONE_HOME, AFTER_DARK, CODING_ON)
-    val NEW_ACTIONS = listOf(CAMERA_ARM, HOME_DEVICE, HOME_SCENE, WAIT, NOTIFY_PHONE)
+    val NEW_ACTIONS = listOf(CAMERA_ARM, SENSOR_ARM, HOME_DEVICE, HOME_SCENE, WAIT, NOTIFY_PHONE)
 
     /** Sensor states a `sensor` trigger can wait for ("" = any change). */
     val SENSOR_KINDS = listOf("", "motion", "open", "closed", "alarm", "clear")
 
     const val MAX_WAIT_SEC = 3600
     const val MAX_NOTIFY = 200
+    const val MAX_NAME = 64
+    const val MAX_CONDITIONS = 8
+    const val MAX_ACTIONS = 20
 
     /** Names of the things a rule points at, for its labels; null = unknown (the label then says so in general). */
     fun interface Names {
@@ -110,6 +113,53 @@ object Routines {
 
     fun remove(list: List<JsonObject>, id: String): List<JsonObject> = list.filterNot { id.isNotEmpty() && id(it) == id }
 
+    /** [r] with its action at [from] moved to [to] (both clamped); the list is unchanged when either is out of range. */
+    fun moveAction(r: JsonObject, from: Int, to: Int): JsonObject {
+        val acts = actions(r).toMutableList()
+        if (from !in acts.indices || to !in acts.indices || from == to) return r
+        acts.add(to, acts.removeAt(from))
+        return withActions(r, acts)
+    }
+
+    // ---- checking before a save ---------------------------------------------------------------------------------
+
+    /**
+     * What stops [r] from being saved, as the PC would say it (PUT /api/rules checks the same and more); null = fine.
+     * [name] is the name it will be saved with.
+     */
+    fun problem(r: JsonObject, name: String = name(r)): String? {
+        val acts = actions(r)
+        val n = name.trim()
+        return when {
+            n.isEmpty() || n.codePointCount(0, n.length) > MAX_NAME -> "The name must be 1–$MAX_NAME characters"
+            type(trigger(r)).isEmpty() -> "Pick when it runs"
+            conditions(r).size > MAX_CONDITIONS -> "At most $MAX_CONDITIONS conditions"
+            acts.isEmpty() -> "Add at least one action"
+            acts.size > MAX_ACTIONS -> "At most $MAX_ACTIONS actions"
+            else -> acts.firstNotNullOfOrNull(::actionProblem)
+        }
+    }
+
+    private fun actionProblem(a: JsonObject): String? = when (type(a)) {
+        WAIT -> if ((a.i("delaySec") ?: 0) !in 1..MAX_WAIT_SEC) "A wait is 1 to $MAX_WAIT_SEC seconds" else null
+        NOTIFY_PHONE, ISLAND_ALERT -> a.s("text").trim().let { if (it.isEmpty() || it.codePointCount(0, it.length) > MAX_NOTIFY) "The text must be 1–$MAX_NOTIFY characters" else null }
+        HOME_DEVICE -> if (a.s("deviceId").isEmpty()) "Pick a device" else null
+        HOME_SCENE -> if (a.s("sceneId").isEmpty()) "Pick a Home scene" else null
+        CAMERA_ARM, SENSOR_ARM -> if ((a["on"] as? JsonPrimitive)?.booleanOrNull == null) "Arm or disarm?" else null
+        else -> null
+    }
+
+    /**
+     * The words for a refused save. A PC from before phones could edit routines answers 403 "only available on this
+     * PC" (or 404); a newer one says which permission the phone lacks, and that is shown as it is.
+     */
+    fun saveError(code: Int, message: String): String = when {
+        code == 404 || (code == 403 && message.contains("only available on this PC")) ->
+            "This PC's Orbit doesn't take routines from a phone yet: update it, or change them on the PC"
+        code == 403 -> message.ifBlank { "This PC doesn't allow this phone to change routines" }
+        else -> message
+    }
+
     // ---- building the kinds the phone's editor makes ----------------------------------------------------------
 
     /** A trigger: [device] "" = any; [kind] the state ("" = any) for `sensor` and `device_state`. */
@@ -129,6 +179,10 @@ object Routines {
         "type" to JsonPrimitive(HOME_DEVICE), "deviceId" to JsonPrimitive(device),
         "set" to JsonObject(mapOf("on" to JsonPrimitive(on))),
     )
+
+    /** Arm or disarm a sensor ([sensor] "" = every sensor). */
+    fun sensorArm(sensor: String, on: Boolean): JsonObject =
+        obj("type" to JsonPrimitive(SENSOR_ARM), "deviceId" to JsonPrimitive(sensor), "on" to JsonPrimitive(on))
 
     fun homeScene(scene: String): JsonObject = obj("type" to JsonPrimitive(HOME_SCENE), "sceneId" to JsonPrimitive(scene))
 

@@ -72,7 +72,7 @@ internal fun SmartHomeRoutines(m: SmartHomeModel) {
             saving = false
             when (r) {
                 is ApiResult.Ok -> { rules = Routines.parse(r.value); problem = null; done() }
-                is ApiResult.Err -> problem = if (r.code == 403 || r.code == 404) "Change routines in Orbit on the PC: it doesn't take them from a phone" else r.message
+                is ApiResult.Err -> problem = Routines.saveError(r.code, r.message)
                 null -> problem = "Not paired with this PC"
             }
         }
@@ -125,11 +125,12 @@ private fun RoutineEditor(
     val tDevice = (t["device"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
     val tKind = (t["kind"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
 
+    val savedName = name.trim().ifEmpty { Routines.triggerLabel(t, names) }.take(Routines.MAX_NAME)
+    val invalid = Routines.problem(rule, savedName)
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            PrimaryButton("Save", { onSave(Routines.withName(rule, name.trim().ifEmpty { Routines.triggerLabel(t, names) })) },
-                busy = saving, enabled = Routines.actions(rule).isNotEmpty())
+            PrimaryButton("Save", { onSave(Routines.withName(rule, savedName)) }, busy = saving, enabled = invalid == null)
         },
         dismissButton = {
             Row {
@@ -173,10 +174,12 @@ private fun RoutineEditor(
                 Heading("Do")
                 val acts = Routines.actions(rule)
                 acts.forEachIndexed { i, a ->
-                    Removable(Routines.actionLabel(a, names)) { rule = Routines.withActions(rule, acts.filterIndexed { j, _ -> j != i }) }
+                    Removable(Routines.actionLabel(a, names), onUp = if (i > 0) { { rule = Routines.moveAction(rule, i, i - 1) } } else null) {
+                        rule = Routines.withActions(rule, acts.filterIndexed { j, _ -> j != i })
+                    }
                 }
-                ActionAdder(v) { rule = Routines.withActions(rule, acts + it) }
-                problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.bad) }
+                if (acts.size < Routines.MAX_ACTIONS) ActionAdder(v) { rule = Routines.withActions(rule, acts + it) }
+                (problem ?: invalid?.takeIf { acts.isNotEmpty() })?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.bad) }
             }
         },
         containerColor = c.surface, titleContentColor = c.text, textContentColor = c.text,
@@ -191,9 +194,11 @@ private fun ActionAdder(v: HomeView?, onAdd: (JsonObject) -> Unit) {
     var on by remember { mutableStateOf(true) }
     var text by remember { mutableStateOf("") }
     val cams = v?.cameras.orEmpty().map { it.id to it.name }
+    val sensors = v?.devices.orEmpty().filter { it.kind == SmartHome.SENSOR }.map { it.id to it.name }
     val devices = v?.devices.orEmpty().filter { SmartHome.switchable(it) }.map { it.id to it.name }
     val scenes = v?.scenes.orEmpty().map { it.id to it.name }
     val offered = Routines.NEW_ACTIONS.filter { it != Routines.HOME_DEVICE || devices.isNotEmpty() }.filter { it != Routines.HOME_SCENE || scenes.isNotEmpty() }
+        .filter { it != Routines.SENSOR_ARM || sensors.isNotEmpty() }
     Chips(offered.map { it to "+ ${Routines.typeName(it)}" }, kind) { kind = it; target = ""; on = true; text = "" }
     val k = kind ?: return
     val made: JsonObject? = when (k) {
@@ -201,6 +206,11 @@ private fun ActionAdder(v: HomeView?, onAdd: (JsonObject) -> Unit) {
             Chips(listOf("" to "Every camera") + cams, target) { target = it }
             Chips(listOf("on" to "Arm", "off" to "Disarm"), if (on) "on" else "off") { on = it == "on" }
             Routines.cameraArm(target, on)
+        }
+        Routines.SENSOR_ARM -> {
+            Chips(listOf("" to "Every sensor") + sensors, target) { target = it }
+            Chips(listOf("on" to "Arm", "off" to "Disarm"), if (on) "on" else "off") { on = it == "on" }
+            Routines.sensorArm(target, on)
         }
         Routines.HOME_DEVICE -> {
             Chips(devices, target) { target = it }
@@ -239,9 +249,10 @@ private fun Chips(options: List<Pair<String, String>>, selected: String?, onPick
 }
 
 @Composable
-private fun Removable(label: String, onRemove: () -> Unit) {
+private fun Removable(label: String, onUp: (() -> Unit)? = null, onRemove: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = Orbit.colors.text, modifier = Modifier.weight(1f))
+        onUp?.let { TextBtn("Up", it, Orbit.colors.muted) }
         IconBtn(R.drawable.ic_close, "Remove $label", onRemove)
     }
 }

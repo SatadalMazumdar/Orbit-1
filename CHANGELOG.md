@@ -25,6 +25,9 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
   switched, check that nobody is home, that it's dark or that Coding mode is on, and then switch devices, run a
   Home scene, arm or disarm cameras and sensors, wait, or tell your phones. For example: when you leave, arm the
   cameras and turn a lamp on; when you come home, disarm them.
+- **Routines from your phone.** Make, change, turn on and off and delete routines on your phone, not only on the
+  PC. A phone can only add what it is allowed to do itself: a routine that shuts the PC down needs the phone to have
+  the power permission, one that runs a saved command the commands permission, and so on.
 - **Screens off when you walk away.** While Coding mode is on, Orbit can turn your monitors off once the camera
   at your desk has seen nobody for 5 minutes, and back on when you come back. Off until you turn it on.
 

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,7 +49,7 @@ const (
 func init() {
 	extraRoutes = append(extraRoutes, func(s *Server) {
 		s.mux.Handle("GET /api/rules", s.dev(auth.PermScenes, s.getRules))
-		s.mux.Handle("PUT /api/rules", s.localOnly(s.putRules))
+		s.mux.Handle("PUT /api/rules", s.dev(auth.PermScenes, s.putRules))
 		s.mux.Handle("GET /api/rules/log", s.dev(auth.PermScenes, s.getRulesLog))
 	})
 }
@@ -106,10 +107,26 @@ func (s *Server) putRules(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	p := peerOf(r)
+	// A paired device's list is checked against the saved one before the config is locked (the check reads the
+	// device list, which reads the config); the save then only goes ahead if nothing changed meanwhile.
+	var before config.Config
+	if !p.Local {
+		before = s.cfg.Get()
+		if list, err := normalizeRules(in.Rules); err == nil {
+			if err := s.rulesPermitted(p, before.Rules, list, before.Scenes); err != nil {
+				writeErr(w, http.StatusForbidden, err.Error())
+				return
+			}
+		}
+	}
 	cfg, err := s.cfg.Update(func(c *config.Config) error {
 		list, err := normalizeRules(in.Rules)
 		if err != nil {
 			return err
+		}
+		if !p.Local && (!reflect.DeepEqual(c.Rules, before.Rules) || !reflect.DeepEqual(c.Scenes, before.Scenes)) {
+			return errRulesChanged
 		}
 		c.Rules = list
 		return nil
@@ -119,9 +136,15 @@ func (s *Server) putRules(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &bad):
 		writeErr(w, http.StatusBadRequest, string(bad))
 		return
+	case errors.Is(err, errRulesChanged):
+		writeErr(w, http.StatusConflict, err.Error())
+		return
 	case err != nil:
 		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
+	}
+	if !p.Local {
+		logf("rules: %s saved %d routines", p.Name, len(cfg.Rules))
 	}
 	writeJSON(w, http.StatusOK, rulesBody{Rules: cfg.Rules})
 }

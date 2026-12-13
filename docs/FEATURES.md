@@ -475,6 +475,8 @@ use them through the PC, from anywhere.
 - Routines: when a camera sees motion, a sensor opens or a device is switched; only after dark, when nobody is home or
   while Coding mode is on; switch devices, run a Home scene, arm or disarm cameras and sensors, wait, notify the
   phones (the alert opens the camera) [All]
+- Routines made and changed from the phone too, when the PC allows it the scenes permission (and home, power,
+  commands… for what the routine does: a phone can't add an action it isn't allowed to run itself) [All]
 - Screen off while coding (off by default): the desk camera seeing nobody for 5 min turns the monitors off while
   Coding mode is on; its next motion turns them on [PC]
 - Camera passwords, device keys, the Tuya secret and the Google sign-in in the system's secret store; never logged [PC]
