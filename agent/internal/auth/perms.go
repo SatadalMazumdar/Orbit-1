@@ -126,8 +126,8 @@ func TrustPerms(level, kind string) map[string]Decision {
 	return m
 }
 
-// TrustOf names the level perms matches, or TrustCustom. Screen view/control (and a PC's approve) may be "allow" in
-// full and control too: "Always allow" on the consent prompt sets them without leaving the level.
+// TrustOf names the level perms matches, or TrustCustom. Screen view/control (and a PC's approve and home) may be
+// "allow" in full and control too: "Always allow" on the consent prompt sets them without leaving the level.
 func TrustOf(perms map[string]Decision, kind string) string {
 	for _, level := range TrustLevels {
 		want := TrustPerms(level, kind)
@@ -137,7 +137,7 @@ func TrustOf(perms map[string]Decision, kind string) string {
 			if got == "" {
 				got = want[p]
 			}
-			if got != want[p] && !((askFirst(p) || p == PermApprove) && level != TrustAsk && got == Allow) {
+			if got != want[p] && !((askFirst(p) || p == PermApprove || p == PermHome) && level != TrustAsk && got == Allow) {
 				match = false
 				break
 			}
