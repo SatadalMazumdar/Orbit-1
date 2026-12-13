@@ -63,6 +63,17 @@ func TestLiveCamera(t *testing.T) {
 		t.Fatalf("subscribe: %v", err)
 	}
 	defer sub.Close(context.Background())
+	if os.Getenv("ORBIT_CAM_PTZ") != "" && len(profs) > 0 { // move the camera there and back: its motion detection fires
+		go func() {
+			time.Sleep(5 * time.Second)
+			for _, pan := range []float64{0.6, -0.6} {
+				t.Logf("ptz pan %v: %v", pan, c.Move(ctx, profs[0].Token, pan, 0, 0))
+				time.Sleep(1500 * time.Millisecond)
+				c.Stop(ctx, profs[0].Token)
+				time.Sleep(time.Second)
+			}
+		}()
+	}
 	end := time.Now().Add(40 * time.Second)
 	for time.Now().Before(end) {
 		evs, err := sub.Pull(ctx, 10*time.Second)
