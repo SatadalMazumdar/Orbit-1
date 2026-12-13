@@ -306,9 +306,9 @@ func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	res.settle(max(n, 1))       // an empty file counts as a byte
+	res.settle(max(n, 1)) // an empty file counts as a byte
 	s.noteUpload(id, peerID(r)) // a phone's image clip may name only its own upload (PROTOCOL 41)
-	if perDevice {              // another device's upload: it, and the device it names, may fetch it (PROTOCOL 43.2)
+	if perDevice {        // another device's upload: it, and the device it names, may fetch it (PROTOCOL 43.2)
 		s.allowFetch(id, dev, uploadTargets(r.Header.Get(toHeader))...)
 	}
 	logf("file %s received (%d bytes)", id, n)
