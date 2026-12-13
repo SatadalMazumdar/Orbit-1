@@ -123,8 +123,12 @@ func TestVoiceHeavyCommands(t *testing.T) {
 		pcm = append(pcm, fakePCM(u.id, u.secs)...)
 	}
 	me.micFeed(t, pcm, func() bool { return len(me.v.status().Recent) >= 2 && !me.v.claudeBusy() })
+	// a command runs off the listening loop (voiceState.said), so the question can be answered before the volume
+	// change ends: the recent list's order isn't fixed
 	r := me.v.status().Recent
-	if r[1].Intent != voice.VolumeDown || r[0].Intent != "claude" || r[0].Heard != "what's two plus two?" {
+	vol := slices.ContainsFunc(r, func(h voiceHeard) bool { return h.Intent == voice.VolumeDown })
+	ask := slices.ContainsFunc(r, func(h voiceHeard) bool { return h.Intent == "claude" && h.Heard == "what's two plus two?" })
+	if len(r) != 2 || !vol || !ask {
 		t.Fatalf("recent %+v", r)
 	}
 	if q := me.conv(0).questions(); !slices.Equal(q, []string{"what's two plus two?"}) {
