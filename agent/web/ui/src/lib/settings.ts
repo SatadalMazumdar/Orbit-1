@@ -249,6 +249,7 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'integrations', label: 'Screen off after', anchor: 'cm-screen', words: 'coding mode screen display timeout monitor off minutes', feat: 'coding' },
     { cat: 'integrations', label: 'CPU boost', anchor: 'cm-boost', words: 'coding mode turbo boost processor performance', feat: 'coding' },
     { cat: 'integrations', label: 'Highest CPU speed', anchor: 'cm-cpumax', words: 'coding mode cpu max processor throttle percent limit', feat: 'coding' },
+    { cat: 'integrations', label: 'Ask for elevation when needed', anchor: 'cm-elevate', words: 'coding mode uac elevation permission cpu limit', feat: 'coding' },
     { cat: 'integrations', label: 'Efficiency mode for busy apps', anchor: 'cm-eff', words: 'coding mode efficiency mode eco qos throttle browsers background', feat: 'coding' },
     { cat: 'integrations', label: 'Apps to slow down', anchor: 'cm-eff-apps', words: 'coding mode apps list chrome edge browser teams discord spotify', feat: 'coding' },
     { cat: 'integrations', label: 'Never slow down', anchor: 'cm-protect', words: 'coding mode protect protected terminal node python claude codex docker wsl', feat: 'coding' },

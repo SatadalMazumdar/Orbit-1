@@ -57,7 +57,7 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
 - Coding mode from anywhere: Home's status chip and shortcut, the island's shortcut, the tray, Quick search ("coding
   2h", "eco", "save power"), scene steps and Smart triggers, `Orbit.exe coding on|off|status|dry-run`; on phones
   a chip on the PC's page, a Quick Settings tile, the PowerPad widget and the PC card's status [All]
-- Settings → Coding mode, the feature's page (32 settings): Test for 5 minutes (then everything comes back),
+- Settings → Coding mode, the feature's page (33 settings): Test for 5 minutes (then everything comes back),
   Preview changes (what turning it on would change, changing nothing), Recent activity, Reset to defaults [PC]
 - Power hog watchdog (Coding mode, Windows): a program over 25 % CPU or GPU for 10 min while you're away gets a card
   and a question on your phones: Throttle, Kill (asks again), Ignore, Always ignore. Home lists this PC's busiest

@@ -601,6 +601,7 @@ func (s *Server) Start(addr string) error {
 		s.startVoice(ctx)         // voice commands, PROTOCOL 49 (voice.go)
 		go s.watchGaming(ctx)     // what gaming mode turns off (gaming.go)
 		go s.watchCoding(ctx)     // Coding mode and its watchdog, PROTOCOL 53 (coding.go)
+		go s.watchMeter(ctx)      // Coding mode's power meter (coding_meter.go)
 		go s.watchAdminOpen(ctx)  // admin mode's helper left without a password by 5.1.0 (screen_admin.go)
 		go s.watchVault(ctx)      // Orbit Notes sync, docs/NOTES.md 4 (vault_sync.go)
 		go s.watchChecklists(ctx) // expired checklists to the trash, docs/NOTES.md 8 (checklists.go)

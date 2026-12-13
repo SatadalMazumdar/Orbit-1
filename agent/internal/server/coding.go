@@ -312,6 +312,11 @@ func (s *Server) codingWatch(ctx context.Context, now time.Time, cfg codingmode.
 	var eff []codingmode.Effect
 	if returned {
 		eff = append(eff, cs.wd.UserReturned(env)...)
+		if !d.On {
+			if n := cs.eng.RestoreWatchdogThrottles(); n > 0 {
+				s.codingLog("restore", fmt.Sprintf("You're back: %d throttled program(s) at full speed again", n), nil, nil)
+			}
+		}
 	}
 	eff = append(eff, cs.wd.Tick(env)...)
 	s.codingApply(eff, cfg)
@@ -827,7 +832,10 @@ func (s *Server) codingStatus() *model.CodingStatus {
 		out.PausedUntil, out.PausedBy = p.Until.UTC().Format(time.RFC3339), p.By
 	}
 	if c.Meter.Enabled && c.Meter.Source != codingmode.SourceNone {
-		out.Currency = c.Meter.Currency // watts and cost come with the meter (phase 2)
+		out.Currency = c.Meter.Currency
+		if w, cost, ok := s.meterNow(c.Meter); ok { // a reading under 2 minutes old (coding_meter.go)
+			out.Watts, out.CostToday = &w, &cost
+		}
 	}
 	return out
 }
@@ -934,6 +942,7 @@ func init() {
 		s.mux.Handle("GET /api/coding/hogs", s.dev(auth.PermCommands, s.codingHogs))
 		s.mux.Handle("POST /api/coding/hogs/{pid}/{action}", s.dev(auth.PermCommands, s.codingHogAction))
 		s.mux.Handle("GET /api/coding/log", s.localOnly(s.codingLogGet))
+		s.mux.Handle("POST /api/coding/meter/test", s.localOnly(s.codingMeterTest))
 	})
 }
 
@@ -945,7 +954,8 @@ type codingView struct {
 	Reason   string              `json:"reason"` // why it is on or off now, in words
 	Steps    []codingmode.Step   `json:"steps"`  // the last time it came on or went off
 	Hogs     []codingmode.Hog    `json:"hogs"`
-	OS       string              `json:"os"` // windows | darwin | linux: the dashboard marks "Windows only" parts
+	Meter    meterView           `json:"meter"` // the power meter now (coding_meter.go)
+	OS       string              `json:"os"`    // windows | darwin | linux: the dashboard marks "Windows only" parts
 }
 
 func (s *Server) codingViewNow(problems []string) codingView {
@@ -958,8 +968,10 @@ func (s *Server) codingViewNow(problems []string) codingView {
 	if steps == nil {
 		steps = []codingmode.Step{}
 	}
+	mv := s.meterViewNow(cfg.Meter)
+	cfg.Meter.Tuya.LocalKey = "" // never sent back: hasKey says one is saved, and a PUT with "" keeps it
 	return codingView{Config: cfg, Problems: problems, Status: s.codingStatus(), Reason: d.Reason, Steps: steps,
-		Hogs: s.codingHogList(cfg, d), OS: goos}
+		Hogs: s.codingHogList(cfg, d), Meter: mv, OS: goos}
 }
 
 func (s *Server) codingHogList(cfg codingmode.Config, d codingmode.Decision) []codingmode.Hog {
@@ -997,6 +1009,9 @@ func (s *Server) codingPut(w http.ResponseWriter, r *http.Request) {
 		next := c.CodingMode.Clone()
 		if err := json.Unmarshal(raw, &next); err != nil {
 			return err
+		}
+		if next.Meter.Tuya.LocalKey == "" { // the dashboard never has the saved key: "" keeps it
+			next.Meter.Tuya.LocalKey = c.CodingMode.Meter.Tuya.LocalKey
 		}
 		c.CodingMode, problems = codingmode.Validate(next)
 		return nil

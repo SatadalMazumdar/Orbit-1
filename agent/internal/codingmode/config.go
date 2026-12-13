@@ -341,7 +341,7 @@ func Validate(c Config) (Config, []string) {
 
 	m := &c.Meter
 	oneOf("meter.source", &m.Source, d.Meter.Source, SourceNone, SourceTuyaLocal, SourceManual)
-	oneOf("meter.tuya.version", &m.Tuya.Version, d.Meter.Tuya.Version, "3.1", "3.3", "3.4", "3.5")
+	oneOf("meter.tuya.version", &m.Tuya.Version, d.Meter.Tuya.Version, "3.1", "3.3", "3.4")
 	betweenF("meter.manualWatts", &m.ManualWatts, 0, 5000, d.Meter.ManualWatts)
 	betweenF("meter.ratePerUnit", &m.RatePerUnit, 0, 1000, d.Meter.RatePerUnit)
 	betweenF("meter.cheapRatePerUnit", &m.CheapRatePerUnit, 0, 1000, d.Meter.CheapRatePerUnit)

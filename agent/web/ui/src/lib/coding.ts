@@ -17,7 +17,7 @@ export interface CodingWindow { name: string; start: string; end: string; days: 
 export interface CodingConfig {
   schedule: { mode: string; cheapWindows: CodingWindow[]; autoOnWhen: string; idleMinutes: number; exitWhenUserActive: boolean };
   profile: {
-    powerSaver: boolean; keepAwake: boolean; screenOffAfterMinutes: number; cpuBoost: string; cpuMaxPercent: number;
+    powerSaver: boolean; keepAwake: boolean; screenOffAfterMinutes: number; cpuBoost: string; cpuMaxPercent: number; elevate?: string;
     efficiencyMode: { enabled: boolean; apps: string[]; protect: string[] };
   };
   agents: { processNames: string[]; heavyRunPrompt: boolean };
@@ -42,7 +42,15 @@ export interface CodingHog {
   orphaned?: 'yes' | 'no' | 'unknown' | string; protected?: boolean; neverKill?: string; hard?: boolean; hog?: boolean; stage?: string; auto?: boolean;
   ends?: string; throttled?: boolean; result?: string; canRestart?: boolean;
 }
-export interface CodingView { config: CodingConfig; problems?: string[]; status: CodingStatus | null; reason: string; steps: CodingStep[]; hogs: CodingHog[]; os: string }
+// The power meter now: watts only from a reading under 2 minutes old; the saved local key never comes back (hasKey).
+export interface CodingMeter {
+  watts?: number; kwhToday: number; cheapKWhToday: number; costToday: number; currency: string; lastReading?: string; error?: string; hasKey: boolean;
+}
+export interface CodingView {
+  config: CodingConfig; problems?: string[]; status: CodingStatus | null; reason: string; steps: CodingStep[]; hogs: CodingHog[];
+  meter?: CodingMeter; os: string;
+}
+export interface MeterTest { watts: number; volts?: number; amps?: number }
 export interface CodingLogEntry { time: string; kind: string; text: string; steps?: CodingStep[]; hog?: CodingHog }
 
 // ---- the status in words ----
@@ -214,7 +222,16 @@ export const AUTO_ON: [string, string][] = [
   ['idleOnly', 'Whenever the PC is idle'],
 ];
 export const BOOSTS: [string, string][] = [['off', 'Off'], ['efficient', 'Efficient'], ['on', 'On']];
-export const METER_SOURCES: [string, string][] = [['none', 'Not set up'], ['manual-watts', 'A fixed number of watts'], ['tuya-local', 'Tuya smart plug']];
+export const METER_SOURCES: [string, string][] = [['none', 'None'], ['tuya-local', 'Tuya plug on this network'], ['manual-watts', 'Fixed watts']];
+export const TUYA_VERSIONS = ['3.3', '3.4'];
+
+// meterLine: "96 W · 1.24 kWh today · ₹18" (no watts without a fresh reading)
+export function meterLine(m: CodingMeter | undefined): string {
+  if (!m) return '';
+  const kwh = Number.isFinite(m.kwhToday) ? m.kwhToday : 0;
+  return [typeof m.watts === 'number' && Number.isFinite(m.watts) ? `${Math.round(m.watts)} W` : '',
+    `${kwh < 10 ? kwh.toFixed(2) : kwh.toFixed(1)} kWh today`, money(m.costToday || 0, m.currency || 'INR')].filter(Boolean).join(' · ');
+}
 
 // problemText: one of the agent's problems ("schedule.idleMinutes: 0 isn't between 1 and 240; using 10") with the
 // setting's name in place of its path.
@@ -263,7 +280,7 @@ export function hogFrom(h: CodingHog): string {
 
 // hogButtons: what a row offers by its stage. The countdown: Keep · Always keep · Kill now. Closed: Restart it
 // (when its command line was saved). Never killed: no Kill.
-export type HogBtn = 'throttle' | 'kill' | 'ignore' | 'alwaysignore' | 'keep' | 'alwayskeep' | 'killnow' | 'restart';
+export type HogBtn = 'throttle' | 'kill' | 'killtree' | 'ignore' | 'alwaysignore' | 'keep' | 'alwayskeep' | 'killnow' | 'restart';
 export function hogButtons(h: CodingHog): HogBtn[] {
   switch (h.stage) {
     case 'warning': return h.hard ? ['keep', 'alwayskeep'] : ['keep', 'alwayskeep', 'killnow'];
@@ -274,7 +291,7 @@ export function hogButtons(h: CodingHog): HogBtn[] {
   }
   const out: HogBtn[] = [];
   if (!h.throttled) out.push('throttle');
-  if (!h.hard) out.push('kill');
+  if (!h.hard) out.push('kill', 'killtree');
   out.push('ignore', 'alwaysignore');
   return out;
 }
@@ -293,11 +310,11 @@ export function hogStage(h: CodingHog, now = Date.now()): string {
   return h.throttled ? 'Slowed down' : '';
 }
 export const HOG_BTN: Record<HogBtn, string> = {
-  throttle: 'Throttle', kill: 'Kill', ignore: 'Ignore', alwaysignore: 'Always ignore', keep: 'Keep', alwayskeep: 'Always keep', killnow: 'Kill now', restart: 'Restart it',
+  throttle: 'Throttle', kill: 'Kill', killtree: 'Kill tree', ignore: 'Ignore', alwaysignore: 'Always ignore', keep: 'Keep', alwayskeep: 'Always keep', killnow: 'Kill now', restart: 'Restart it',
 };
 // The path segment POST /api/coding/hogs/{pid}/{action} takes: Kill now is a confirmed kill.
 export const hogAction = (b: HogBtn) => (b === 'killnow' ? 'kill' : b);
-export const hogConfirm = (b: HogBtn) => b === 'kill' || b === 'killnow';
+export const hogConfirm = (b: HogBtn) => b === 'kill' || b === 'killnow' || b === 'killtree';
 
 const KIND_ICON: Record<string, string> = {
   enter: 'leaf', exit: 'power', recover: 'restart', manual: 'pointer', test: 'timer', pause: 'pause', efficiency: 'gauge', throttle: 'gauge',
@@ -311,6 +328,7 @@ export const getCoding = () => api<CodingView>('/api/coding');
 export const putCoding = (patch: Record<string, unknown>) => api<CodingView>('/api/coding', { method: 'PUT', body: patch });
 export const resetCoding = () => putCoding({ reset: true });
 export const testCoding = () => post<{ steps: CodingStep[]; until: string; on: boolean }>('/api/coding/test', {});
+export const testMeter = (meter: Record<string, unknown>) => post<MeterTest>('/api/coding/meter/test', meter, { timeout: 15000 });
 export const dryRunCoding = () => api<{ steps: CodingStep[] }>('/api/coding/dryrun');
 export const codingLog = (n = 20) => api<{ entries: CodingLogEntry[] }>(`/api/coding/log?n=${n}`);
 export const codingHogs = () => api<{ hogs: CodingHog[] }>('/api/coding/hogs');

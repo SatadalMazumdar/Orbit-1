@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   CODING_FOR, actionBody, cleanPatterns, cleanWindow, codingChip, codingText, countdown, daysText, durLabel, hogButtons, hogLine, hogStage, matchPattern,
-  money, numberIn, parseDuration, patternProblem, problemText, toggleDay, windowProblem, windowText, type CodingHog, type CodingStatus,
+  meterLine, money, numberIn, parseDuration, patternProblem, problemText, toggleDay, windowProblem, windowText, type CodingHog, type CodingStatus,
 } from '../src/lib/coding';
 import { cleanStep } from '../src/lib/scenes';
 import { cleanRule, describeAction, newRule } from '../src/lib/rules';
@@ -34,6 +34,13 @@ describe('the header chip', () => {
     expect(money(4.46, 'INR')).toBe('₹4.5');
     expect(money(12, 'usd')).toBe('$12');
     expect(money(3, 'CHF')).toBe('CHF 3');
+  });
+  test('the meter’s line on the settings page', () => {
+    const m = { kwhToday: 1.236, cheapKWhToday: 0.5, costToday: 18.4, currency: 'INR', hasKey: true };
+    expect(meterLine({ ...m, watts: 96.4 })).toBe('96 W · 1.24 kWh today · ₹18');
+    expect(meterLine(m)).toBe('1.24 kWh today · ₹18');
+    expect(meterLine({ ...m, kwhToday: 12.34 })).toBe('12.3 kWh today · ₹18');
+    expect(meterLine(undefined)).toBe('');
   });
   test('the shortcut’s second line', () => {
     expect(codingText(null, false)).toBe('');
@@ -111,8 +118,8 @@ describe('power hogs', () => {
     expect(hogLine({ ...h, gpu: 61, minutesOver: 0, watts: 0 })).toBe('45% CPU · 61% GPU');
   });
   test('buttons by stage: never Kill for what is never killed; the countdown keeps or kills now', () => {
-    expect(hogButtons(h)).toEqual(['throttle', 'kill', 'ignore', 'alwaysignore']);
-    expect(hogButtons({ ...h, throttled: true })).toEqual(['kill', 'ignore', 'alwaysignore']);
+    expect(hogButtons(h)).toEqual(['throttle', 'kill', 'killtree', 'ignore', 'alwaysignore']);
+    expect(hogButtons({ ...h, throttled: true })).toEqual(['kill', 'killtree', 'ignore', 'alwaysignore']);
     expect(hogButtons({ ...h, hard: true })).toEqual(['throttle', 'ignore', 'alwaysignore']);
     expect(hogButtons({ ...h, stage: 'warning' })).toEqual(['keep', 'alwayskeep', 'killnow']);
     expect(hogButtons({ ...h, stage: 'killed', canRestart: true })).toEqual(['restart']);

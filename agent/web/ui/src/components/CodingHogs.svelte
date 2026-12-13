@@ -21,7 +21,7 @@
   const rest = $derived((hogs || []).filter((h) => !h.hog && !h.stage));
 
   const DONE: Record<HogBtn, string> = {
-    throttle: 'slowed down', kill: 'closing', killnow: 'closing', ignore: 'ignored for now', alwaysignore: 'always ignored', keep: 'kept',
+    throttle: 'slowed down', kill: 'closing', killtree: 'closing with what it started', killnow: 'closing', ignore: 'ignored for now', alwaysignore: 'always ignored', keep: 'kept',
     alwayskeep: 'never closed now', restart: 'started again',
   };
   async function act(h: CodingHog, b: HogBtn) {
@@ -42,7 +42,7 @@
     {#if hogButtons(h).length}
       <div class="bs">
         {#each hogButtons(h) as b (b)}
-          {#if b === 'kill' || b === 'killnow'}
+          {#if b === 'kill' || b === 'killnow' || b === 'killtree'}
             <HoldButton cls="btn sm danger" label={`${HOG_BTN[b]} ${h.name}`} disabled={!!busy} onconfirm={() => act(h, b)}>{HOG_BTN[b]}</HoldButton>
           {:else}
             <button type="button" class="btn sm press" disabled={!!busy} onclick={() => act(h, b)}>{HOG_BTN[b]}</button>

@@ -7,7 +7,7 @@
   import { onDestroy, onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import {
-    AUTO_ON, BOOSTS, DAY_IDS, METER_SOURCES, MODES, STEP_LABEL, cleanWindow, codingLog, countdown, dayName, dryRunCoding, getCoding, hm, limitText,
+    AUTO_ON, BOOSTS, DAY_IDS, METER_SOURCES, MODES, TUYA_VERSIONS, meterLine, testMeter, STEP_LABEL, cleanWindow, codingLog, countdown, dayName, dryRunCoding, getCoding, hm, limitText,
     newWindow, numberIn, patternProblem, problemText, putCoding, resetCoding, stepIcon, testCoding, toggleDay, windowProblem, windowText,
     type CodingConfig, type CodingLogEntry, type CodingStep, type CodingView, type CodingWindow, type LimitKey,
   } from '../lib/coding';
@@ -90,6 +90,28 @@
     catch (e) { toast((e as Error).message, { error: true }); } finally { busy = false; }
   }
   const meterOpen = $state({ v: false });
+
+  // ---- the power meter: the local key is never sent back, so its field starts empty ("Saved" when there is one) ----
+  function saveKey(e: Event) {
+    const el = e.currentTarget as HTMLInputElement, k = el.value.trim();
+    el.value = '';
+    if (!k) return;
+    if (k.length !== 16) { toast('The local key is 16 characters', { error: true }); return; }
+    set('meter.tuya.localKey', k, 'Local key saved');
+  }
+  let meterTest = $state<{ ok: boolean; text: string } | null>(null), meterBusy = $state(false);
+  async function runMeterTest() {
+    if (!cfg) return;
+    const m = cfg.meter;
+    meterBusy = true; meterTest = null;
+    try {
+      const r = await testMeter({ source: m.source, manualWatts: m.manualWatts, tuya: { ...m.tuya, localKey: '' } });
+      meterTest = { ok: true, text: [`${Math.round(r.watts * 10) / 10} W`, r.volts ? `${Math.round(r.volts)} V` : ''].filter(Boolean).join(' · ') };
+    } catch (e) { meterTest = { ok: false, text: (e as Error).message }; }
+    finally { meterBusy = false; }
+  }
+  // today's numbers while the meter is on: GET /api/coding again every 30 s
+  onMount(() => { const id = window.setInterval(() => { if (cfg?.meter.enabled && !busy) getCoding().then((v) => { if (view) view.meter = v.meter; }).catch(() => {}); }, 30000); return () => clearInterval(id); });
   const stepsShown = $derived(test?.steps || preview);
 </script>
 
@@ -186,6 +208,8 @@
       </div></div>
     <div class="row" id="s-cm-cpumax" class:off={mac}><Icon name="gauge" /><span class="grow">Highest CPU speed{@render winOnly()}<small>A share of full speed. {limitText('cpuMaxPercent')}%.</small></span>
       <input class="input n" type="number" min="30" max="100" value={c.profile.cpuMaxPercent} disabled={busy || mac} aria-label="Highest CPU speed, percent" onchange={(e) => num('profile.cpuMaxPercent', 'cpuMaxPercent', e, 'Highest CPU speed')} /><small class="u">%</small></div>
+    <div class="row" id="s-cm-elevate" class:off={mac}><Icon name="shield" /><span class="grow">Ask for elevation when needed{@render winOnly()}<small>Some PCs only allow CPU limits with admin rights. Orbit asks once each time.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={(c.profile.elevate || 'ask') === 'ask'} aria-label="Ask for elevation when needed" disabled={busy || mac} onclick={() => set('profile.elevate', (c.profile.elevate || 'ask') === 'ask' ? 'never' : 'ask', 'Admin rights')}></button></div>
     <div class="row" id="s-cm-eff" class:off={mac}><Icon name="leaf" /><span class="grow">Efficiency mode for busy apps{@render winOnly()}<small>Slows down the apps below while Coding mode is on.</small></span>
       <button type="button" class="switch" role="switch" aria-checked={c.profile.efficiencyMode.enabled} aria-label="Efficiency mode for busy apps" disabled={busy || mac} onclick={() => flip('profile.efficiencyMode.enabled', c.profile.efficiencyMode.enabled, 'Efficiency mode')}></button></div>
     <div class="row col" id="s-cm-eff-apps" class:off={mac || !c.profile.efficiencyMode.enabled}><Icon name="app_window" /><span class="grow">Apps to slow down{@render winOnly()}<small>Program names. * matches anything.</small></span>
@@ -267,7 +291,9 @@
           <label><button type="button" class="switch" role="switch" aria-checked={c.nightSleep.onlyWhenNoAgentRunning} aria-label="Only when no agent is running" disabled={busy || mac} onclick={() => flip('nightSleep.onlyWhenNoAgentRunning', c.nightSleep.onlyWhenNoAgentRunning, 'Only when no agent runs')}></button>Only when no agent is running</label>
         </div>
       {/if}</div>
-    <div class="row col" id="s-cm-meter"><Icon name="plug" /><span class="grow">Power meter<small>{c.meter.enabled ? 'Shows watts and today’s cost while Coding mode is on.' : 'Not set up. With a smart plug, Orbit shows watts and today’s cost.'}</small></span>
+    <div class="row col" id="s-cm-meter"><Icon name="plug" /><span class="grow">Power meter<small>{c.meter.enabled ? 'Reads the plug every 30 s and counts today’s units and cost.' : 'Not set up. With a smart plug, Orbit shows watts and today’s cost.'}</small>
+      {#if c.meter.enabled && c.meter.source !== 'none' && view.meter}<small class="today">Now: {meterLine(view.meter)}</small>
+        {#if view.meter.error}<small class="warn">Last read failed: {view.meter.error}</small>{/if}{/if}</span>
       {#if !c.meter.enabled && !meterOpen.v}
         <button type="button" class="btn sm press" disabled={busy} onclick={() => (meterOpen.v = true)}>Set up</button>
       {:else}
@@ -279,10 +305,16 @@
             <label>Watts<input class="input n" type="number" min="0" max="5000" value={c.meter.manualWatts} disabled={busy} onchange={(e) => num('meter.manualWatts', 'manualWatts', e, 'Watts', false)} /></label>
           {:else if c.meter.source === 'tuya-local'}
             <label>Device ID<input class="input" value={c.meter.tuya.deviceId} disabled={busy} autocomplete="off" spellcheck="false" onchange={(e) => set('meter.tuya.deviceId', e.currentTarget.value.trim(), 'Saved')} /></label>
-            <label>Local key<input class="input" type="password" value={c.meter.tuya.localKey} disabled={busy} autocomplete="off" onchange={(e) => set('meter.tuya.localKey', e.currentTarget.value.trim(), 'Saved')} /></label>
+            <label>Local key<input class="input" type="password" value="" placeholder={view.meter?.hasKey ? 'Saved' : '16 characters'} disabled={busy} autocomplete="new-password" spellcheck="false" onchange={saveKey} /></label>
             <label>IP address<input class="input" value={c.meter.tuya.ip} disabled={busy} autocomplete="off" spellcheck="false" placeholder="192.168.1.40" onchange={(e) => set('meter.tuya.ip', e.currentTarget.value.trim(), 'Saved')} /></label>
             <label>Version<select class="input sel" value={c.meter.tuya.version} disabled={busy} onchange={(e) => set('meter.tuya.version', e.currentTarget.value, 'Saved')}>
-              {#each ['3.1', '3.3', '3.4', '3.5'] as v (v)}<option value={v}>{v}</option>{/each}</select></label>
+              {#each TUYA_VERSIONS.includes(c.meter.tuya.version) ? TUYA_VERSIONS : [...TUYA_VERSIONS, c.meter.tuya.version] as v (v)}<option value={v}>{v}</option>{/each}</select></label>
+          {/if}
+          {#if c.meter.source !== 'none'}
+            <div class="mtest">
+              <button type="button" class="btn sm press" disabled={busy || meterBusy} onclick={runMeterTest}><Icon name="plug" size={14} />{meterBusy ? 'Testing…' : 'Test connection'}</button>
+              {#if meterTest}<small class={meterTest.ok ? 'ok' : 'warn'} role="status">{meterTest.text}</small>{/if}
+            </div>
           {/if}
           <label>Price per unit<input class="input n" type="number" min="0" max="1000" step="0.01" value={c.meter.ratePerUnit} disabled={busy} onchange={(e) => num('meter.ratePerUnit', 'ratePerUnit', e, 'Price per unit', false)} /></label>
           <label>In cheap hours<input class="input n" type="number" min="0" max="1000" step="0.01" value={c.meter.cheapRatePerUnit} disabled={busy} onchange={(e) => num('meter.cheapRatePerUnit', 'cheapRatePerUnit', e, 'Cheap price per unit', false)} /></label>
@@ -372,6 +404,8 @@
   .add1 { margin-left: 32px; }
   .form { display: grid; gap: 8px; }
   .form label { justify-content: space-between; max-width: 360px; }
+  .mtest { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .mtest .ok { color: var(--muted); }
   .form .input:not(.n):not(.sel) { max-width: 220px; min-height: 32px; padding: 4px 8px; font-size: 13px; }
   .log li { display: flex; gap: 10px; padding: 3px 0; font-size: 13px; }
   .log .t { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 42px; }
