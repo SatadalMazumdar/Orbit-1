@@ -127,7 +127,7 @@ export function sinceText(c: Pick<Card, 'state' | 'since'>, now: number): string
 // Attention: what the top line says. level: the alert level it speaks for ("quiet": nothing needs the user).
 export interface Attention { level: Level | 'quiet'; text: string; sub: string; n: number }
 export interface Ringing { who: string; phone: string }
-// attention: in order — a ringing phone, an agent that calls, agents that wait (how many, and the one that waited
+// attention: in order — a ringing phone, an agent that calls, an urgent alert, agents that wait (how many, and the one that waited
 // longest), agents that need a look, agents that finished and weren't seen yet, else all quiet with how many work.
 // unseen: the ids of cards whose finish wasn't seen yet. hidden: Privacy mode (no caller, no text of a message).
 export function attention(list: Card[], ring: Ringing | null, unseen: Set<string>, now: number, hidden = false): Attention {
@@ -135,6 +135,9 @@ export function attention(list: Card[], ring: Ringing | null, unseen: Set<string
   const live = list.filter((c) => !c.muted);
   const call = live.filter((c) => c.calling).sort((a, b) => a.since - b.since)[0];
   if (call) return { level: 'urgent', text: `${who(call)} is calling you`, sub: hidden ? '' : call.line, n: 1 };
+  // an urgent alert outranks those that only wait
+  const hot = live.filter((c) => c.urgent && c.state === 'caution').sort((a, b) => a.since - b.since);
+  if (hot.length) return { level: 'urgent', text: hot.length === 1 ? `${who(hot[0])}: urgent` : `${hot.length} urgent`, sub: hidden ? '' : hot[0].line, n: hot.length };
   const turn = live.filter((c) => c.state === 'turn').sort((a, b) => a.since - b.since);
   if (turn.length === 1) return { level: turn[0].urgent ? 'urgent' : 'turn', text: `${who(turn[0])} needs you`, sub: sinceText(turn[0], now), n: 1 };
   if (turn.length) return { level: turn.some((c) => c.urgent) ? 'urgent' : 'turn', text: `${turn.length} need you`, sub: `${who(turn[0])} ${sinceText(turn[0], now)}`, n: turn.length };
@@ -160,7 +163,7 @@ export function summary(list: Card[]): string {
 // A card's size by the height it gets: "hero" alone on the block, then lg, md, sm (a name and one line) and xs (one line).
 export type CardSize = 'hero' | 'lg' | 'md' | 'sm' | 'xs';
 // Least heights and widths, in the screen's unit.
-export const AGENT = { gap: 0.7, head: 2.3, hero: 9.5, heroMax: 24, lg: 8.4, md: 6.2, sm: 4.5, xs: 3.2, minW: 12.5, chips: 2.6, chipW: 9 };
+export const AGENT = { gap: 0.7, head: 2.3, hero: 15, heroMax: 26, lg: 10.8, md: 7.4, sm: 5.4, xs: 3.2, minW: 12.5, chips: 2.6, chipW: 11 };
 export interface AgentGrid {
   cols: number; rows: number; size: CardSize;
   row: number; // a row's height, px

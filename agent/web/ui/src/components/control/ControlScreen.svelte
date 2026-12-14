@@ -1,73 +1,119 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
-  // The control screen (PROTOCOL 55): Orbit full screen on a small second display that stays on all day, so it is
-  // an ambient screen first and a set of controls second. The agent's window covers the display picked in Settings →
-  // General and never takes the keyboard (server/controlscreen.go).
+  // The control screen (PROTOCOL 55): Orbit full screen on a small second display that stays on all day — a monitor
+  // for the AI agents that work while you do something else, and a set of controls second. The agent's window
+  // covers the display picked in Settings → Control screen and never takes the keyboard (server/controlscreen.go).
   //
-  // What shows comes from the layout (PROTOCOL 55.2, lib/controllayout.ts; read every 2 s with the rest of the
-  // screen's state, lib/control.svelte.ts): its columns left to right, each with its blocks top to bottom (the
-  // shortcuts and Home's devices as one deck of tiles, CtlDeck.svelte), its theme, the art's glow, the clock. What's
-  // playing, the deck and the notifications share a column's spare height; a column with none of them centres what
-  // it has. Portrait: one column that scrolls. Every size is in --u, one unit that grows with the display (1280 × 720
-  // is 80 × 45 units; it never goes under 13 px, so a small display shows fewer, not smaller, things), and nothing is
-  // boxed twice: tiles sit on the page, which takes a soft glow from the art.
+  // On top, one line answers "does anything need me?" (CtlTop: all quiet, or who needs you and for how long). Under
+  // it the layout's columns (PROTOCOL 55.2, lib/controllayout.ts; read every 2 s with the rest of the screen's state,
+  // lib/control.svelte.ts), the agents first (CtlAgents: one card per session). Everything is grey but what needs
+  // you: the four alert levels (done, your turn, caution, urgent; lib/controlalert.ts) own the colours, light the
+  // display's edges in their own rhythm (CtlEdge) and sound (lib/controlsound.ts), until a tap anywhere says they
+  // were seen (lib/controlmon.svelte.ts). On a display taller than wide the blocks stand in one column in their
+  // portrait order. When a column holds more than its display has room for, the blocks that matter least give way
+  // whole (data-give: the higher, the sooner), so nothing is ever cut in the middle and nothing scrolls.
   //
-  // Nobody touches it or moves the pointer over it for idle.after seconds: the layout fades and only the clock rests
-  // there (CtlIdle.svelte); a touch or the pointer brings it all back at once, and the tap that wakes it presses
-  // nothing (a veil takes it). Calls, agents' messages and new notifications take the whole screen over
-  // (CtlTakeover.svelte). The top-right button of the last column closes the screen when held for a second
-  // (LONG_PRESS_MS), and so does Esc when the page has the keyboard. The page moves a few px every other minute
-  // (lib/control.ts shift) so a display that shows it all day keeps no ghost of it.
-  import { onMount } from 'svelte';
-  import HoldButton from '../HoldButton.svelte';
-  import Icon from '../Icon.svelte';
+  // Every size is in --u, one unit that grows with the display (1280 × 720 is 80 × 45 units; never under 13 px) and
+  // with the layout's density. Nobody touches it for idle.after seconds: only the clock rests there (CtlIdle), with
+  // the agents' state as a row of dots under it; urgent wakes it. Calls, agents' questions and new notifications take
+  // the whole screen over (CtlTakeover). The page moves a few px every other minute (lib/control.ts shift) so a
+  // display that shows it all day keeps no ghost of it.
+  import { onMount, untrack } from 'svelte';
+  import CtlAgents from './CtlAgents.svelte';
+  import CtlClock from './CtlClock.svelte';
   import CtlDeck from './CtlDeck.svelte';
+  import CtlEdge from './CtlEdge.svelte';
   import CtlIdle from './CtlIdle.svelte';
   import CtlMedia from './CtlMedia.svelte';
   import CtlNotifs from './CtlNotifs.svelte';
   import CtlPhones from './CtlPhones.svelte';
   import CtlStatus from './CtlStatus.svelte';
   import CtlTakeover from './CtlTakeover.svelte';
+  import CtlTop from './CtlTop.svelte';
   import CtlVoice from './CtlVoice.svelte';
   import CtlVolume from './CtlVolume.svelte';
-  import { LONG_PRESS_MS, clockOptions, clockParts, closeBeside, closeControl, isLight, restLine, restShift, shift } from '../../lib/control';
+  import { agents } from '../../lib/agentmsg.svelte';
+  import { clockOptions, clockParts, closeControl, isLight, restLine, restShift, shift } from '../../lib/control';
   import { ctl, watchControl } from '../../lib/control.svelte';
-  import { columnParts, gridColumns, resting, themeOf, themeVars } from '../../lib/controllayout';
+  import { attention, cards, normMonitor, sessionOf, type Ringing } from '../../lib/controlagents';
+  import { filmNow, sources } from '../../lib/controlalert';
+  import { GIVE, giveWay } from '../../lib/controlfit';
+  import { clockFace, columnParts, densityScale, gridColumns, hasBlock, portraitOrder, resting, themeOf, themeVars, type Block } from '../../lib/controllayout';
+  import { mon, seen, tick } from '../../lib/controlmon.svelte';
+  import { unlockSound } from '../../lib/controlsound';
   import { safeArt } from '../../lib/core';
-  import { loadPrivacy } from '../../lib/privacy.svelte';
+  import { dndPaused } from '../../lib/dnd.svelte';
+  import { loadPrivacy, priv } from '../../lib/privacy.svelte';
   import { comingUp } from '../../lib/rules';
-  import { byId, now, players, selfId } from '../../lib/store.svelte';
+  import { byId, live, now, players, selfId } from '../../lib/store.svelte';
   import { reduced } from '../../lib/ui.svelte';
+  import type { Call } from '../../lib/types';
 
   let t = $state(new Date());
+  let portrait = $state(false);
   onMount(() => {
     const stop = watchControl();
-    loadPrivacy(); // Privacy mode hides what notifications say (the stream keeps it fresh)
+    loadPrivacy(); // Privacy mode hides what notifications and agents say (the stream keeps it fresh)
     const i = setInterval(() => (t = new Date()), 1000);
-    return () => { clearInterval(i); stop(); };
+    // a display that is turned while the screen is open: the arrangement follows at once
+    const mq = matchMedia('(max-aspect-ratio: 1/1)');
+    const turn = () => (portrait = mq.matches);
+    turn();
+    mq.addEventListener('change', turn);
+    return () => { clearInterval(i); stop(); mq.removeEventListener('change', turn); };
   });
 
   const layout = $derived(ctl.layout);
+  const theme = $derived(themeOf(layout.theme));
   const vars = $derived(themeVars(layout));
-  const light = $derived(vars['--bg'] ? isLight(vars['--bg']) : !!themeOf(layout.theme).light);
+  const light = $derived(vars['--bg'] ? isLight(vars['--bg']) : !!theme.light);
   const cols = $derived(layout.columns.map((c) => columnParts(c)));
+  const order = $derived(portraitOrder(layout));
+  const face = $derived(clockFace(layout));
+  const has = (b: Block) => hasBlock(layout, b, portrait);
 
   const fmt = $derived(new Intl.DateTimeFormat([], clockOptions(layout.clock)));
   const clock = $derived(clockParts(fmt.formatToParts(t)));
+  // the small clock on top never carries the seconds: they would only move the line about
+  const small = $derived(clockParts(new Intl.DateTimeFormat([], clockOptions({ ...layout.clock, seconds: false })).formatToParts(t)));
   const date = $derived(t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }));
   const minute = $derived(Math.floor(t.getTime() / 60000));
   const move = $derived(shift(minute));
   const art = $derived(layout.glow ? safeArt(players()[0]?.media?.art) : '');
 
+  // ---- the agents and the alerts ----
+  const hidden = $derived(!!priv.v?.on);
+  const monitor = $derived(normMonitor(ctl.view?.agents, ctl.view?.film));
+  const nowMs = $derived(t.getTime());
+  const list = $derived(cards(monitor.sessions, agents.list, nowMs));
+  const call = $derived(((live.calls || []) as Call[]).find((c) => c.state === 'ringing' || c.state === 'answering'));
+  const ring = $derived<(Ringing & { id: string }) | null>(call ? { id: `${call.phoneId}:${call.callId || ''}`, who: call.name || call.number || 'Unknown caller', phone: call.phoneName || 'phone' } : null);
+  const att = $derived(attention(list, ring, mon.unseen, nowMs, hidden));
+  const oldestAsk = $derived(list.filter((c) => c.state === 'turn' && c.ask && !c.muted).sort((a, b) => a.since - b.since)[0]?.ask?.id || '');
+  const film = $derived(filmNow(layout.alerts, monitor.film));
+  const dnd = $derived(monitor.dnd || dndPaused());
+  const ctx = $derived({ alerts: layout.alerts, film, dnd });
+  $effect(() => {
+    const at = nowMs;
+    // a phone call rings on this PC by itself (the call pop-up's chime): the screen adds no second sound
+    const n = { ...ctx, ringsHere: true, tried: ctl.view?.try ? { level: String(ctl.view.try.level || ''), n: Number(ctl.view.try.n) || 0 } : null,
+      sources: sources(list, agents.list, ring, monitor.hush, at, (m) => sessionOf(m, monitor.sessions)) };
+    untrack(() => tick(at, n)); // it reads and writes the alerts it keeps: only what is true now re-runs it
+  });
+  let agentsEmpty = $state(false);
+
   // ---- resting: the clock alone after idle.after seconds untouched; a touch or the pointer wakes it ----
   let lastTouch = $state(Date.now()), taken = $state(false), guard = $state(false), guardT = 0;
   let px = NaN, py = NaN;
-  const rest = $derived(resting(layout.idle.after, lastTouch, t.getTime(), taken));
+  const rest = $derived(resting(layout.idle.after, lastTouch, nowMs, taken));
   const next = $derived(comingUp(byId(selfId())?.upcoming, now())[0]);
   const line = $derived(rest ? restLine(players()[0]?.media, next) : null);
   // a takeover counts as a touch: when it leaves, the layout shows for idle.after again
   $effect(() => { void taken; lastTouch = Date.now(); });
+  // urgent wakes the screen
+  $effect(() => { if (mon.edge?.level === 'urgent') lastTouch = Date.now(); });
   function touch(e: Event) {
+    if (e.type === 'pointerdown') { unlockSound(); seen(Date.now(), ctx); }
     // the tap that wakes the screen only wakes it: the veil stays until that tap is over
     if (rest && e.type === 'pointerdown') { guard = true; clearTimeout(guardT); guardT = window.setTimeout(() => (guard = false), 900); }
     const n = Date.now();
@@ -83,63 +129,89 @@
   }
   function veilUp(e: Event) { e.preventDefault(); e.stopPropagation(); clearTimeout(guardT); guardT = window.setTimeout(() => (guard = false), 60); }
   const fadeMs = () => (reduced() ? 0 : 400);
+  // what the resting clock shows of the agents: a dot each (their level's colour when they need you) and one line
+  const restAgents = $derived(list.length ? { dots: list.slice(0, 16).map((c) => ({ id: c.id, state: c.state, mark: mon.marks.get(c.id) || null })), text: att.level === 'quiet' ? att.sub || 'All quiet' : `${att.text}${att.sub ? ` · ${att.sub}` : ''}` } : null);
 
   const close = () => { closeControl().catch(() => {}); };
   function key(e: KeyboardEvent) { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close(); } }
+  // what gives way first when a column is too short (lib/controlfit.ts)
+  const give = (b: Block | 'deck') => GIVE[b];
+  // the blocks that grow into a column's spare height (and shrink to their least)
+  const FLEX: Block[] = ['agents', 'media', 'shortcuts', 'home', 'notifications'];
+  // re-run the give-way check when what is in the columns changes
+  const fitKey = $derived(`${portrait}|${JSON.stringify(layout.columns)}|${order.join()}|${list.length}|${agentsEmpty}|${layout.density}`);
 </script>
 
 <svelte:window onkeydown={key} onpointermovecapture={touch} onpointerdowncapture={touch} onwheelcapture={touch} onkeydowncapture={touch} />
 
-{#snippet closer(slim: boolean)}
-  <HoldButton cls={slim ? 'corner slim' : 'corner'} label="close the control screen" ms={LONG_PRESS_MS} onconfirm={close}><Icon name="close" /></HoldButton>
+{#snippet block(b: Block, tall: boolean)}
+  {#if b === 'agents'}<CtlAgents {list} now={nowMs} marks={mon.marks} {hidden} {light} {tall} bind:empty={agentsEmpty} />
+  {:else if b === 'clock'}
+    <div class="hero" class:tall>
+      <CtlClock time={clock.time} period={clock.period} {face} max={tall ? 7 : 4.6} />
+      <p class="date">{date}</p>
+    </div>
+  {:else if b === 'status'}<CtlStatus />
+  {:else if b === 'media'}<CtlMedia />
+  {:else if b === 'volume'}<CtlVolume />
+  {:else if b === 'voice'}<div class="bar"><CtlVoice /></div>
+  {:else if b === 'phones'}<CtlPhones />
+  {:else if b === 'notifications'}<CtlNotifs />
+  {/if}
 {/snippet}
 
-<main class="ctl" class:light class:rest aria-label="Control screen"
+<main class="ctl look-{theme.look.back} tile-{theme.look.tile} corner-{theme.look.corner} font-{theme.look.font}" class:light class:rest class:portrait class:film
+  aria-label="Control screen" style:--dens={densityScale(layout.density)}
   style:--bg={vars['--bg']} style:--surface={vars['--surface']} style:--raised={vars['--raised']} style:--raised-hover={vars['--raised-hover']}
   style:--line={vars['--line']} style:--text={vars['--text']} style:--muted={vars['--muted']} style:--faint={vars['--faint']}
-  style:--accent={vars['--accent']} style:--accent-text={vars['--accent-text']}>
-  {#if art}<img class="glow" src={art} alt="" draggable="false" />{/if}
-  <div class="frame" class:away={rest} inert={rest} style:--cols={gridColumns(layout)} style:--sx={`${move[0]}px`} style:--sy={`${move[1]}px`}>
-    {#each cols as parts, i (i)}
-      {@const last = i === cols.length - 1}
-      <section class="col">
-        {#if last && !closeBeside(parts)}<div class="bar slim">{@render closer(true)}</div>{/if}
-        {#each parts as p, j (p.kind === 'deck' ? 'deck' : p.block)}
-          {#if p.kind === 'deck'}<CtlDeck groups={p.groups} />
-          {:else if p.block === 'clock'}
-            <div class="hero">
-              <div class="clock" aria-live="off"><b>{clock.time}</b>{#if clock.period}<i>{clock.period}</i>{/if}</div>
-              <p class="date">{date}</p>
-            </div>
-          {:else if p.block === 'status'}<CtlStatus />
-          {:else if p.block === 'media'}<CtlMedia />
-          {:else if p.block === 'volume'}<CtlVolume />
-          {:else if p.block === 'voice'}<div class="bar"><CtlVoice />{#if last && j === 0}{@render closer(false)}{/if}</div>
-          {:else if p.block === 'phones'}<CtlPhones />
-          {:else if p.block === 'notifications'}<CtlNotifs />
-          {/if}
+  style:--accent={vars['--accent']} style:--accent-text={vars['--accent-text']}
+  style:--m1={theme.look.mesh?.[0]} style:--m2={theme.look.mesh?.[1]}>
+  {#if theme.look.back !== 'plain'}<div class="back" aria-hidden="true" data-fit="skip"></div>{/if}
+  {#if art}<img class="glow" src={art} alt="" draggable="false" data-fit="skip" />{/if}
+  <div class="frame" class:away={rest} inert={rest} style:--sx={`${move[0]}px`} style:--sy={`${move[1]}px`}>
+    <CtlTop {att} ask={oldestAsk} time={small.time} period={small.period} {date} clock={!has('clock')} status={!has('status')} {light} onclose={close} />
+    {#if portrait}
+      <div class="stack" use:giveWay={fitKey}>
+        {#each order as b (b)}
+          <div class="slot s-{b}" data-give={give(b === 'shortcuts' || b === 'home' ? 'deck' : b)} data-flex={FLEX.includes(b) || undefined}>
+            {#if b === 'shortcuts' || b === 'home'}
+              {#if order.find((x) => x === 'shortcuts' || x === 'home') === b}<CtlDeck groups={order.filter((x): x is 'shortcuts' | 'home' => x === 'shortcuts' || x === 'home')} />{/if}
+            {:else}{@render block(b, true)}{/if}
+          </div>
         {/each}
-      </section>
-    {/each}
+      </div>
+    {:else}
+      <div class="cols" style:--cols={gridColumns(layout)}>
+        {#each cols as parts, i (i)}
+          <section class="col" use:giveWay={fitKey}>
+            {#each parts as p (p.kind === 'deck' ? 'deck' : p.block)}
+              {#if p.kind === 'deck'}<div class="slot s-deck" data-give={give('deck')} data-flex><CtlDeck groups={p.groups} /></div>
+              {:else}<div class="slot s-{p.block}" data-give={give(p.block)} data-flex={FLEX.includes(p.block) || undefined}>{@render block(p.block, false)}</div>{/if}
+            {/each}
+          </section>
+        {/each}
+      </div>
+    {/if}
   </div>
   {#if rest}
-    <CtlIdle time={clock.time} period={clock.period} {date} {line} move={restShift(minute)} ms={fadeMs()} />
+    <CtlIdle time={clock.time} period={clock.period} {date} {line} {face} agents={restAgents} {light} move={restShift(minute)} ms={fadeMs()} />
   {/if}
   {#if rest || guard}
     <button type="button" class="veil" tabindex="-1" aria-label="Show the controls" onpointerup={veilUp} onclick={veilUp}></button>
   {/if}
-  <CtlTakeover {layout} now={t.getTime()} bind:taken />
+  <CtlTakeover {layout} now={nowMs} bind:taken />
+  <CtlEdge edge={mon.edge} dim={mon.dim} size={layout.alerts.edge.size} {light} />
 </main>
 
 <style>
   .ctl {
-    --u: max(13px, min(1.25vw, 2.2222vh));
+    --u: calc(max(13px, min(1.25vw, 2.2222vh)) * var(--dens, 1));
     --tile: color-mix(in srgb, var(--surface) 88%, transparent);
     --edge: inset 0 0 0 1px color-mix(in srgb, var(--text) 7%, transparent);
     --wash: color-mix(in srgb, var(--text) 8%, transparent);
     --shade: color-mix(in srgb, #000 70%, transparent); /* a shadow under what floats (the art, a takeover's card) */
-    position: relative; height: 100vh; overflow: hidden; font-size: var(--u); line-height: 1.3; color: var(--text);
-    background: radial-gradient(120% 100% at 0% 0%, color-mix(in srgb, var(--accent) 6%, var(--bg)), var(--bg) 62%);
+    --r-tile: 1.5em; --r-card: 1.4em;
+    position: relative; height: 100vh; overflow: hidden; font-size: var(--u); line-height: 1.3; color: var(--text); background: var(--bg);
     user-select: none; -webkit-user-select: none; touch-action: manipulation;
   }
   /* a light theme ("paper"): the status colours of Orbit's light theme, softer shadows, tiles that read on paper */
@@ -151,39 +223,70 @@
     --wash: color-mix(in srgb, var(--text) 7%, transparent);
     --shade: color-mix(in srgb, #3b2a1a 24%, transparent);
   }
+
+  /* ---- what lies behind (the theme's look) ---- */
+  .back { position: absolute; inset: 0; pointer-events: none; }
+  .look-glow .back { background: radial-gradient(120% 100% at 0% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 62%); }
+  /* two soft lights that drift very slowly (transform only: the compositor moves it) */
+  .look-mesh .back {
+    inset: -20%;
+    background: radial-gradient(40% 45% at 18% 22%, color-mix(in srgb, var(--m1) 30%, transparent), transparent 70%),
+      radial-gradient(45% 50% at 82% 78%, color-mix(in srgb, var(--m2) 26%, transparent), transparent 70%);
+    animation: drift 90s ease-in-out infinite alternate;
+  }
+  @keyframes drift { from { transform: translate(-3%, -2%) rotate(0deg); } to { transform: translate(3%, 2%) rotate(8deg); } }
+  .look-scan .back { background: repeating-linear-gradient(0deg, color-mix(in srgb, var(--text) 3.5%, transparent) 0 1px, transparent 1px 4px); }
+  .look-dots .back { background: radial-gradient(color-mix(in srgb, var(--text) 9%, transparent) 1px, transparent 1.3px) 0 0 / 1.2em 1.2em; }
+  .tile-glass.look-mesh .back { animation: none; } /* frosted tiles over a moving light would re-blur every frame */
+  @media (prefers-reduced-motion: reduce) { .look-mesh .back { animation: none; } }
+
+  /* ---- how the tiles are drawn ---- */
+  .tile-line { --tile: transparent; --edge: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent); }
+  .tile-glass { --tile: color-mix(in srgb, var(--surface) 62%, transparent); --edge: inset 0 0 0 1px color-mix(in srgb, var(--text) 13%, transparent), inset 0 1px 0 color-mix(in srgb, #fff 8%, transparent); }
+  .tile-glass :global(.ctile), .tile-glass :global(.card), .tile-glass :global(.notifs li), .tile-glass :global(.phones li) { backdrop-filter: blur(1.4em) saturate(1.3); -webkit-backdrop-filter: blur(1.4em) saturate(1.3); }
+  .corner-soft { --r-tile: 0.9em; --r-card: 0.85em; }
+  .corner-sharp { --r-tile: 0.2em; --r-card: 0.2em; }
+  .font-mono { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; letter-spacing: -0.01em; }
+
   /* the art, far out of focus, behind everything: the page takes the colour of what's playing */
   .glow {
     position: absolute; left: -15%; top: -15%; width: 130%; height: 130%; object-fit: cover; pointer-events: none;
-    filter: blur(calc(var(--u) * 6)) saturate(1.5); opacity: 0.22;
+    filter: blur(calc(var(--u) * 6)) saturate(1.5); opacity: 0.2;
   }
-  .light .glow { opacity: 0.2; mix-blend-mode: multiply; filter: blur(calc(var(--u) * 6)) saturate(1.2); }
+  .light .glow { opacity: 0.18; mix-blend-mode: multiply; filter: blur(calc(var(--u) * 6)) saturate(1.2); }
+
   .frame {
-    position: relative; height: 100%; display: grid; grid-template-columns: var(--cols);
-    gap: 1.9em; padding: 1.5em 1.7em 1.6em; transform: translate(var(--sx, 0), var(--sy, 0));
-    transition: transform 3s ease-in-out, opacity 400ms ease, visibility 0s;
+    position: relative; height: 100%; display: flex; flex-direction: column; gap: 1.3em; padding: 1.3em 1.7em 1.6em;
+    transform: translate(var(--sx, 0), var(--sy, 0)); transition: transform 3s ease-in-out, opacity 400ms ease, visibility 0s;
   }
   /* resting: the layout fades out under the clock (and comes back at once on a touch) */
   .frame.away { opacity: 0; visibility: hidden; transition: transform 3s ease-in-out, opacity 400ms ease, visibility 0s linear 400ms; }
   @media (prefers-reduced-motion: reduce) { .frame, .frame.away { transition: none; } }
 
-  /* a column: its blocks top to bottom; what's playing, the deck and the notifications share its spare height, and
-     a column with none of them has its blocks in the middle */
-  .col { container-type: inline-size; display: flex; flex-direction: column; gap: 1.2em; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
-  /* (a column given more than the display holds scrolls, rather than cut its last block off) */
-  .col:not(:has(> :global(.media), > :global(.deck), > :global(.notifs))) { justify-content: center; }
-  /* what's playing at the top of its column sits in the middle of the room it has (under something, at its foot) */
-  .col > :global(.media:first-child) { justify-content: center; }
-  .hero { display: flex; flex-direction: column; gap: 0.5em; min-width: 0; flex: none; }
-  .hero + :global(.pills) { margin-top: -0.4em; }
-  .clock { display: flex; align-items: baseline; white-space: nowrap; }
-  .clock b { font-size: min(5.2em, 27cqw); font-weight: 500; line-height: 0.92; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
-  .clock i { font-size: min(1.45em, 7.5cqw); font-style: normal; font-weight: 500; color: var(--muted); margin-left: 0.4em; }
-  .date { font-size: 1.2em; color: var(--muted); }
+  /* landscape: the columns; a column's blocks top to bottom, the ones that grow share its spare height */
+  .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--cols); gap: 1.9em; }
+  .col { container-type: inline-size; display: flex; flex-direction: column; gap: 1.2em; min-width: 0; min-height: 0; overflow: hidden; }
+  .col:not(:has(> .s-media, > .s-deck, > .s-notifications, > .s-agents:not(:has(:global(.empty))))) { justify-content: center; }
+  /* a slot is one block: as tall as the block, or a share of the spare height for the ones that grow */
+  .slot { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: none; }
+  .slot.s-media, .slot.s-deck, .slot.s-notifications { flex: 1 1 0; overflow: hidden; }
+  .slot.s-media { min-height: 12em; }
+  .slot.s-agents:not(:has(:global(.empty))) { flex: 2 1 0; min-height: 7.5em; overflow: hidden; }
+  .slot.s-deck:has(:global(.deck)) { min-height: 0; }
+  .slot :global(.agents), .slot :global(.media), .slot :global(.deck), .slot :global(.notifs) { flex: 1 1 0; }
+  /* gave way (lib/controlfit.ts) */
+  .slot:global([data-gone]) { display: none; }
 
-  /* Listen and Record (with the close button when they open the last column), or the close button alone */
+  /* portrait: one column, the attention line and the clock on top, agents as full-width rows */
+  .stack { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1.3em; overflow: hidden; }
+  .portrait .slot.s-agents:not(:has(:global(.empty))) { flex: 3 1 0; }
+
+  .hero { display: flex; flex-direction: column; gap: 0.4em; min-width: 0; flex: none; }
+  .date { font-size: 1.15em; color: var(--muted); }
+  .hero.tall .date { font-size: 1.4em; }
+
+  /* Listen and Record */
   .bar { display: flex; align-items: center; gap: 0.7em; min-width: 0; flex: none; }
-  .bar.slim { justify-content: flex-end; margin-bottom: -0.4em; }
-  .bar + :global(.phones), .bar + :global(.notifs), :global(.phones) + :global(.notifs) { margin-top: -0.7em; }
   .ctl :global(.corner) {
     display: grid; place-items: center; flex: none; width: 3.4em; height: 3.4em; margin-left: auto; border-radius: 50%;
     background: var(--tile); box-shadow: var(--edge); color: var(--faint);
@@ -201,7 +304,7 @@
   /* a tile: its icon on top, its name and its state under it */
   .ctl :global(.ctile) {
     position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 0.35em; min-width: 0; width: 100%; height: 100%;
-    padding: 0.95em 1em 0.9em; border-radius: 1.5em; text-align: left; background: var(--tile); box-shadow: var(--edge); color: var(--text); overflow: hidden;
+    padding: 0.95em 1em 0.9em; border-radius: var(--r-tile); text-align: left; background: var(--tile); box-shadow: var(--edge); color: var(--text); overflow: hidden;
   }
   .ctl :global(.ctile .ico) {
     display: grid; place-items: center; flex: none; width: 2.5em; height: 2.5em; border-radius: 50%; background: var(--wash);
@@ -210,7 +313,7 @@
   .ctl :global(.ctile .tx) { display: grid; gap: 0.12em; min-width: 0; }
   .ctl :global(.ctile b) {
     font-size: 1.02em; font-weight: 600; line-height: 1.2; overflow: hidden; overflow-wrap: anywhere;
-    display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical;
+    display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical;
   }
   .ctl :global(.ctile small) { font-size: 0.84em; line-height: 1.25; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ctl :global(.ctile:disabled), .ctl :global(.ctile.dim) { opacity: 0.45; }
@@ -219,13 +322,4 @@
   .ctl :global(.ctile.on small) { color: color-mix(in srgb, var(--text) 82%, transparent); }
   .ctl :global(.ctile.bad) { background: color-mix(in srgb, var(--danger) 20%, var(--tile)); }
   .ctl :global(.ctile.bad .ico) { background: var(--danger); color: #fff; }
-
-  /* ---- portrait: one column, the page scrolls ---- */
-  @media (max-aspect-ratio: 1/1) {
-    .frame { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-content: start; gap: 1.6em; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
-    .col { display: contents; }
-    .bar { order: -1; }
-    .bar.slim { margin-bottom: 0; }
-    .hero + :global(.pills), .bar + :global(.phones), .bar + :global(.notifs), :global(.phones) + :global(.notifs) { margin-top: 0; }
-  }
 </style>

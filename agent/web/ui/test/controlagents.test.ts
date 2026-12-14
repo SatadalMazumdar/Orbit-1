@@ -116,6 +116,10 @@ describe('attention: does anything need me?', () => {
     expect(attention(list, null, new Set(), T)).toMatchObject({ level: 'urgent', text: 'Claude Code in a is calling you', sub: 'Deploy now?' });
     expect(attention(list, null, new Set(), T, true).sub).toBe('');
   });
+  test('an urgent alert outranks a wait', () => {
+    const list = cards([sess('a', { state: 'needs' }), sess('b', { agent: 'Codex' })], [msg({ id: 'e', kind: 'alert', agent: 'Codex', urgent: true, title: 'Prod is down' })], T);
+    expect(attention(list, null, new Set(), T)).toMatchObject({ level: 'urgent', text: 'Codex in b: urgent', sub: 'Prod is down' });
+  });
   test('a muted agent never asks for attention', () => {
     expect(attention(cards([sess('a', { state: 'needs', muted: true })], [], T), null, new Set(), T).level).toBe('quiet');
   });
