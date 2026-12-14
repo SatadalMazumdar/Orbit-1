@@ -6941,7 +6941,7 @@ key negotiation, HMAC-SHA256 frames) or 3.5 (6699 frames, AES-GCM). When the dev
 address, asleep, behind a gateway) the cloud is used (`/v1.0/iot-03/devices/{id}/status` and `/commands`). A command
 `{on, toggle, brightness 0–100, temp 0–100, color {h 0–360, s, v 0–100}, mode, values {code: value}}` is mapped to
 the device's own data points by code (`switch_led`, `bright_value_v2`, `temp_value_v2`, `colour_data_v2`, …) with
-the ranges from its model. States are read every 30 s (local) or 5 min (cloud). Battery sensors are cloud only and
+the ranges from its model (lights: 54.11). States are read every 30 s (local) or 5 min (cloud). Battery sensors are cloud only and
 are polled every 20 s only while a sensor is armed or a routine has a `sensor` trigger.
 
 ### 54.3 Cameras
@@ -7082,8 +7082,8 @@ Settings → Apps until removed there). **State:** every 5 s while Home runs, `G
 requests per bridge). `bri` 1–254 ↔ brightness 0–100; `ct` in the light's mired range (153–500 by default) ↔ temp
 0 (warm)–100 (cool); `hue` 0–65535 / `sat` 0–254 ↔ colour; unreachable lights are offline. **Control:** a command's
 on, toggle, brightness, temp and colour become `PUT /lights/<id>/state` or `PUT /groups/<id>/action`; a scene
-device takes `{on: true}` only (`PUT /groups/<group>/action {"scene": id}`). Modes, values, position, lock and
-target are refused (400).
+device takes `{on: true}` only (`PUT /groups/<group>/action {"scene": id}`). `mode` takes `white` or `colour`
+(54.11); other modes, values, position, lock and target are refused (400).
 
 ### 54.9 Home Assistant
 
@@ -7141,6 +7141,42 @@ from the cloud every 60 s while Home runs, every 15 s while an enabled routine h
 | `inverter` | `device` "" or an inverter; `kind` `on_battery` (a power cut: mains → battery) · `on_mains` (power back) · `battery_below` with `percent` 5–95 (default 30; fires when the level crosses below it) |
 
 GET `/api/home` and `/api/home/state` serve the device with its `inverter` state; phones show the readouts.
+
+### 54.11 Lights: white, colour or both
+
+Many bulbs carry two sets of LEDs and two modes: **white** (the white LEDs; brightness and warmth) and **colour**
+(the colour LEDs; hue, saturation and brightness). Others have only one. A light's state (GET `/api/home`,
+`/api/home/state`, the answer to `…/control`) gains `light {dim?, white?, temp?, colour?, kelvinMin?, kelvinMax?}`
+(absent for anything that isn't a light; each member only when true or known): `white` it has a white mode, `temp`
+its warmth can be set, `colour` it has a colour mode, `kelvinMin`/`kelvinMax` its white range when the light says.
+`mode` is then `white` or `colour` for the mode it is in (a light with one mode always says that one), or the
+device's own word for others (Tuya `scene`, `music`). `brightness` is the brightness of the LEDs that are lit: in
+colour mode the colour's `v`. Fields are only added; older phones ignore `light`.
+
+- **Tuya:** from the thing model. Colour with `colour_data_v2` / `colour_data`, white with `bright_value(_v2)` or
+  `temp_value(_v2)`, warmth with `temp_value(_v2)`; when `work_mode` lists its values, a mode missing there is
+  missing. A light added by hand (no model) gets the standard light data points it reports: 20 `switch_led`, 21
+  `work_mode`, 22 `bright_value_v2` (10–1000), 23 `temp_value_v2` (0–1000), 24 `colour_data_v2`, or the older 1–5
+  (`bright_value` 25–255, `temp_value` 0–255, `colour_data`). Colour is read as the cloud sends it (JSON `{h, s, v}`,
+  `s`/`v` 0–1000, or 0–255 for `colour_data`) or as the bulb does on the home network (hex `hhhhssssvvvv`, or
+  `rrggbb0hhhssvv` for `colour_data`), and is sent on the home network as hex unless the bulb itself reported JSON.
+- **Hue:** `ct` in the light's state or capabilities → white with warmth; `hue`/`xy` → colour; a dimmable light
+  without either → white. `colormode` `ct` → white, `hs`/`xy` → colour. Kelvin from the mired range. Rooms and
+  zones the same from their last action.
+- **Home Assistant:** `supported_color_modes`: `hs`, `xy`, `rgb`, `rgbw`, `rgbww` → colour; `color_temp` → white
+  with warmth (kelvin range from `min/max_color_temp_kelvin`); `white` or `brightness` → white. `color_mode`
+  `color_temp`, `white`, `brightness` → white, a colour one → colour.
+
+**Commands.** `mode: "white" | "colour"` puts a light in that mode (Tuya `work_mode`; Hue and Home Assistant have no
+mode to set, so white sends the current warmth as `ct` / `color_temp_kelvin`, or `white` for a Home Assistant white
+channel, and colour the current colour); a mode the light lacks is refused (400). `temp` puts it in white mode and
+`color` in colour mode (both at once, or either with the other mode, is refused). `brightness` alone goes to the
+mode the light is in: on Tuya `bright_value(_v2)` in white mode and the `v` of `colour_data(_v2)` (keeping its hue
+and saturation) in colour mode; with `color`, it is that colour's `v`.
+
+The dashboard shows a light with both a White / Colour switch (`aria-pressed`), White with brightness and a
+warm-to-cool warmth slider, Colour with the colour and brightness; a white-only light never shows a colour, a
+colour-only one never a warmth. Its line says the mode: "On · 70% · warm white", "On · 45% · colour".
 
 ## 55. Control screen (after v5.2, Windows)
 

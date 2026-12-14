@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -327,16 +328,7 @@ func (m *Manager) hueApply(b HueBridge, lights map[string]hue.Light, groups map[
 				st = DeviceState{ID: d.ID, Error: "the bridge no longer has this room"}
 				break
 			}
-			on := g.State.AnyOn != nil && *g.State.AnyOn
-			st.On = &on
-			if g.Action.Bri != nil {
-				p := hue.BriPct(*g.Action.Bri)
-				st.Brightness = &p
-			}
-			if g.Action.CT != nil {
-				p := hue.CTPct(*g.Action.CT, 153, 500)
-				st.Temp = &p
-			}
+			st = hueGroupState(d.ID, g)
 		case 's':
 			if _, had := m.State(d.ID); had {
 				continue // a scene has no state to read; it stays as it was
@@ -368,13 +360,71 @@ func hueLightState(id string, l hue.Light) DeviceState {
 		}
 		st.Color = &HSV{H: hue.HueDeg(*l.State.Hue), S: hue.SatPct(*l.State.Sat), V: v}
 	}
-	switch l.State.ColorMode {
-	case "ct":
-		st.Mode = "white"
-	case "hs", "xy":
-		st.Mode = "colour"
+	st.Mode = hueMode(l.State.ColorMode)
+	caps := LightCaps{Dim: l.Dimmable(), Temp: l.HasCT(), Colour: l.HasColor()}
+	caps.White = caps.Temp || !caps.Colour && caps.Dim
+	if caps.Temp {
+		lo, hi := l.CTRange()
+		caps.KelvinMin, caps.KelvinMax = miredK(hi), miredK(lo)
+	}
+	if caps.White || caps.Colour {
+		st.Light = &caps
+		if st.Mode == "" {
+			st.Mode = caps.onlyMode()
+		}
 	}
 	return st
+}
+
+// hueGroupState is a room or zone's state, from its last action (the bridge keeps no other).
+func hueGroupState(id string, g hue.Group) DeviceState {
+	st := DeviceState{ID: id, Online: true, Via: "local"}
+	on := g.State.AnyOn != nil && *g.State.AnyOn
+	st.On = &on
+	a := g.Action
+	if a.Bri != nil {
+		p := hue.BriPct(*a.Bri)
+		st.Brightness = &p
+	}
+	if a.CT != nil {
+		p := hue.CTPct(*a.CT, 153, 500)
+		st.Temp = &p
+	}
+	if a.Hue != nil && a.Sat != nil {
+		v := 100
+		if st.Brightness != nil {
+			v = *st.Brightness
+		}
+		st.Color = &HSV{H: hue.HueDeg(*a.Hue), S: hue.SatPct(*a.Sat), V: v}
+	}
+	caps := LightCaps{Dim: a.Bri != nil, Temp: a.CT != nil, Colour: a.Hue != nil || len(a.XY) == 2}
+	caps.White = caps.Temp || !caps.Colour && caps.Dim
+	if caps.White || caps.Colour {
+		st.Light = &caps
+		st.Mode = hueMode(a.ColorMode)
+		if st.Mode == "" {
+			st.Mode = caps.onlyMode()
+		}
+	}
+	return st
+}
+
+func hueMode(colormode string) string {
+	switch colormode {
+	case "ct":
+		return ModeWhite
+	case "hs", "xy":
+		return ModeColour
+	}
+	return ""
+}
+
+// miredK: mired → kelvin.
+func miredK(m int) int {
+	if m <= 0 {
+		return 0
+	}
+	return int(math.Round(1e6 / float64(m)))
 }
 
 func (m *Manager) hueBridge(d Device) (HueBridge, error) {
@@ -435,7 +485,37 @@ func hueState(c Command, cur DeviceState, ctLo, ctHi int) (hue.State, error) {
 			s.Bri = &b
 		}
 	}
-	if c.Mode != "" || len(c.Values) > 0 || c.Position != nil || c.Locked != nil || c.Target != nil {
+	// A Hue light has no mode of its own: white is a colour temperature, colour a hue and saturation.
+	switch c.Mode {
+	case "":
+	case ModeWhite:
+		if cur.Light != nil && !cur.Light.White || c.Color != nil {
+			return s, errors.New("this light has no white mode, only colour")
+		}
+		if s.CT == nil && (cur.Light == nil || cur.Light.Temp) {
+			t := 50
+			if cur.Temp != nil {
+				t = *cur.Temp
+			}
+			ct := hue.PctCT(t, ctLo, ctHi)
+			s.CT = &ct
+		}
+	case ModeColour:
+		if cur.Light != nil && !cur.Light.Colour || c.Temp != nil {
+			return s, errors.New("this light has no colour mode, only white")
+		}
+		if s.Hue == nil {
+			col := HSV{H: 0, S: 100}
+			if cur.Color != nil {
+				col = *cur.Color
+			}
+			h, sat := hue.DegHue(col.H), hue.PctSat(col.S)
+			s.Hue, s.Sat = &h, &sat
+		}
+	default:
+		return s, errors.New("Hue lights take on, brightness, colour temperature, colour and the white or colour mode")
+	}
+	if len(c.Values) > 0 || c.Position != nil || c.Locked != nil || c.Target != nil {
 		return s, errors.New("Hue lights take on, brightness, colour temperature and colour")
 	}
 	if s.On == nil && s.Bri == nil && s.CT == nil && s.Hue == nil {

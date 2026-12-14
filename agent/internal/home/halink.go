@@ -365,8 +365,11 @@ func haState(d Device, e ha.Entity) DeviceState {
 			}
 			st.Color = &HSV{H: int(math.Round(h)), S: int(math.Round(s)), V: v}
 		}
-		if cm := e.Str("color_mode"); cm != "" {
-			st.Mode = map[bool]string{true: "white", false: "colour"}[cm == "color_temp" || cm == "white" || cm == "brightness"]
+		if e.Domain() == "light" {
+			st.Light, st.Mode = haLightCaps(e.Attributes), haLightMode(e.Attributes)
+			if st.Mode == "" && st.Light != nil {
+				st.Mode = st.Light.onlyMode()
+			}
 		}
 		if w, ok := e.Num("current_power_w"); ok {
 			st.Power = &w
@@ -496,10 +499,47 @@ func haCalls(d Device, attrs map[string]any, cur DeviceState, c Command) ([]haCa
 	var out []haCall
 	switch dom {
 	case "light":
-		if c.Position != nil || c.Locked != nil || c.Target != nil || c.Mode != "" || len(c.Values) > 0 {
+		if c.Position != nil || c.Locked != nil || c.Target != nil || len(c.Values) > 0 || c.Mode != "" && c.Mode != ModeWhite && c.Mode != ModeColour {
 			return unsupported()
 		}
 		data := map[string]any{}
+		caps := cur.Light
+		if caps == nil {
+			caps = haLightCaps(attrs)
+		}
+		// Home Assistant has no mode to set: white is a colour temperature (or the white channel), colour a colour.
+		switch c.Mode {
+		case ModeWhite:
+			if caps != nil && !caps.White || c.Color != nil {
+				return nil, errors.New(d.Name + " has no white mode, only colour")
+			}
+			if c.Temp == nil && (caps == nil || caps.Temp) {
+				t := 50
+				if cur.Temp != nil {
+					t = *cur.Temp
+				}
+				c.Temp = &t
+			} else if c.Temp == nil && inList(attrs["supported_color_modes"], "white") {
+				b := 100
+				if c.Brightness != nil {
+					b = *c.Brightness
+				} else if cur.Brightness != nil {
+					b = *cur.Brightness
+				}
+				data["white"] = int(math.Round(float64(max(1, min(100, b))) * 255 / 100))
+			}
+		case ModeColour:
+			if caps != nil && !caps.Colour || c.Temp != nil {
+				return nil, errors.New(d.Name + " has no colour mode, only white")
+			}
+			if c.Color == nil {
+				col := HSV{H: 0, S: 100}
+				if cur.Color != nil {
+					col = *cur.Color
+				}
+				data["hs_color"] = []int{max(0, min(360, col.H)), max(0, min(100, col.S))}
+			}
+		}
 		if c.Brightness != nil {
 			data["brightness_pct"] = max(0, min(100, *c.Brightness))
 		}
@@ -512,6 +552,9 @@ func haCalls(d Device, attrs map[string]any, cur DeviceState, c Command) ([]haCa
 			if c.Brightness == nil && c.Color.V > 0 {
 				data["brightness_pct"] = max(1, min(100, c.Color.V))
 			}
+		}
+		if _, ok := data["white"]; ok {
+			delete(data, "brightness_pct") // "white" is the white channel's brightness
 		}
 		switch {
 		case on != nil && !*on:
