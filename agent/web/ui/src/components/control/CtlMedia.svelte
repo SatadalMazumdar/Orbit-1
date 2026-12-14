@@ -1,41 +1,67 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
-  // What's playing (the mini player's pick: a playing device first), its art and big Previous / Play-Pause / Next.
+  // What's playing (the mini player's pick: a playing device first): its art as large as the column allows, the
+  // title, who and where, how far in it is, and Previous / Play-Pause / Next. The art gives way first when the
+  // column is short. Nothing playing: nothing here, and the clock above has the column.
+  import { onMount } from 'svelte';
   import Icon from '../Icon.svelte';
-  import { safeArt } from '../../lib/core';
+  import { fmtMs, mediaPos, safeArt } from '../../lib/core';
   import { nameOf } from '../../lib/devices';
-  import { media, players } from '../../lib/store.svelte';
+  import { media, now, players } from '../../lib/store.svelte';
 
   const d = $derived(players()[0]);
   const m = $derived(d?.media || {});
   const playing = $derived(m.state === 'playing');
   const art = $derived(safeArt(m.art));
+  let tick = $state(now());
+  onMount(() => { const i = setInterval(() => (tick = now()), 1000); return () => clearInterval(i); });
+  const dur = $derived(Number(m.durationMs) > 0 ? Number(m.durationMs) : 0);
+  const pos = $derived(dur ? mediaPos(m, tick) : 0);
 </script>
 
 {#if d && (m.title || m.app)}
-  <section class="sec media" aria-labelledby="ctl-media">
-    <h2 id="ctl-media">Now playing</h2>
-    <div class="now">
-      <span class="art">{#if art}<img src={art} alt="" draggable="false" />{:else}<Icon name="music" size={26} />{/if}</span>
-      <span class="tx"><b>{m.title || m.app}</b><small>{[m.artist, nameOf(d)].filter(Boolean).join(' · ')}</small></span>
-    </div>
+  <section class="media" aria-label="Now playing">
+    <div class="art" aria-hidden="true">{#if art}<img src={art} alt="" draggable="false" />{:else}<Icon name="music" />{/if}</div>
+    <div class="meta"><b>{m.title || m.app}</b><small>{[m.artist, nameOf(d)].filter(Boolean).join(' · ')}</small></div>
+    {#if dur}
+      <div class="prog">
+        <div class="line" role="progressbar" aria-label="Position" aria-valuemin={0} aria-valuemax={Math.round(dur / 1000)} aria-valuenow={Math.round(pos / 1000)}
+          aria-valuetext={`${fmtMs(pos)} of ${fmtMs(dur)}`}><i style:--p={`${(pos / dur) * 100}%`}></i></div>
+        <span>{fmtMs(pos)}</span><span>{fmtMs(dur)}</span>
+      </div>
+    {/if}
     <div class="keys">
-      <button type="button" class="ctile press k" disabled={!m.canPrev} onclick={() => media(d, 'previous')} aria-label="Previous"><Icon name="previous" size={24} /></button>
-      <button type="button" class="ctile press k pp" onclick={() => media(d, 'play_pause')} aria-label={playing ? 'Pause' : 'Play'}><Icon name={playing ? 'pause' : 'play'} size={26} /></button>
-      <button type="button" class="ctile press k" disabled={!m.canNext} onclick={() => media(d, 'next')} aria-label="Next"><Icon name="next" size={24} /></button>
+      <button type="button" class="k press" disabled={!m.canPrev} onclick={() => media(d, 'previous')} aria-label="Previous"><Icon name="previous" /></button>
+      <button type="button" class="k pp press" onclick={() => media(d, 'play_pause')} aria-label={playing ? 'Pause' : 'Play'}><Icon name={playing ? 'pause' : 'play'} /></button>
+      <button type="button" class="k press" disabled={!m.canNext} onclick={() => media(d, 'next')} aria-label="Next"><Icon name="next" /></button>
     </div>
   </section>
 {/if}
 
 <style>
-  .now { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0 2px; }
-  .art { width: 64px; height: 64px; border-radius: 14px; background: var(--raised); display: grid; place-items: center; overflow: hidden; flex: none; color: var(--muted); }
+  .media { container-type: size; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 0.9em; min-width: 0; }
+  /* square, as large as the column is wide, less when the rest (about 11 units) needs the height */
+  .art {
+    align-self: flex-start; height: min(100cqw, 100cqh - 11.2em); aspect-ratio: 1; flex: none; border-radius: 1.5em; overflow: hidden;
+    display: grid; place-items: center; background: var(--tile); color: var(--faint);
+    box-shadow: 0 1.4em 3em -1.2em color-mix(in srgb, #000 70%, transparent), var(--edge);
+  }
   .art img { width: 100%; height: 100%; object-fit: cover; }
-  .tx { display: grid; min-width: 0; }
-  .tx b, .tx small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tx b { font-size: 16px; font-weight: 600; }
-  .tx small { font-size: 13px; color: var(--muted); }
-  .keys { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 8px; }
-  .k { justify-content: center; }
-  .pp { background: var(--accent); color: var(--accent-text); }
+  .art :global(svg.icon) { width: 30%; height: 30%; }
+  @container (max-height: 15.5em) { .art { display: none; } }
+  .meta { display: grid; gap: 0.1em; min-width: 0; }
+  .meta b, .meta small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta b { font-size: 1.3em; font-weight: 600; letter-spacing: -0.01em; }
+  .meta small { font-size: 0.98em; color: var(--muted); }
+  .prog { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35em; }
+  .line { grid-column: 1 / -1; height: 0.3em; border-radius: 1em; background: var(--wash); overflow: hidden; }
+  .line i { display: block; height: 100%; width: var(--p); border-radius: inherit; background: var(--text); transition: width 1s linear; }
+  .prog span { font-size: 0.78em; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .prog span:last-child { text-align: right; }
+  .keys { display: flex; align-items: center; gap: 0.8em; }
+  .k { display: grid; place-items: center; flex: none; width: 3.3em; height: 3.3em; border-radius: 50%; background: var(--tile); box-shadow: var(--edge); }
+  .k:disabled { opacity: 0.4; }
+  .pp { width: 4em; height: 4em; background: var(--accent); color: var(--accent-text); box-shadow: none; }
+  .pp :global(svg.icon) { width: 1.5em; height: 1.5em; }
+  @media (max-aspect-ratio: 1/1) { .media { flex: none; height: 28em; } }
 </style>

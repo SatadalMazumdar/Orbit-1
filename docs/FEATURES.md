@@ -599,11 +599,15 @@ use them through the PC, from anywhere.
   opens the feature page that took its rows, or the Features list when they went to several. On Linux the features it
   doesn't have (island, voice, dictation, meetings, Ask Claude, Quick search) have no page, and their rows stay where
   they were [PC]
-- Control screen (Windows): Settings → General → Control screen puts a full-screen page of controls on a display you
-  pick, usually a small second monitor: Home's shortcuts, Listen (dictation) and Record with Pause and Stop, what's
-  playing, Coding mode, Do Not Disturb, Lock PC, your home's lights and plugs, phones' batteries with Ring and Find,
-  and the latest notifications. Large touch targets, a clock, always dark; a tap never takes the keyboard from the app
-  you type in. Open now, or every time Orbit starts; it hides while its display is unplugged and comes back with it.
+- Control screen (Windows): Settings → General → Control screen puts Orbit full screen on a display you pick, usually
+  a small second monitor that stays on all day. On the left what's happening now: a large clock, what's switched on
+  (Do Not Disturb, Coding mode, the next routine), what's playing over its art, this PC's volume. In the middle
+  Home's shortcuts, Do Not Disturb, Coding mode, Lock PC and your home's lights and plugs, as tiles that fill the
+  display. On the right Listen (dictation) and Record with Pause and Stop, phones' batteries with Ring and Find, and
+  the latest notifications (in Privacy mode without their text). It sizes itself to the display, from 800 × 480 up,
+  portrait too; the page takes the colour of the album art and moves a few pixels now and then so nothing burns in.
+  Always dark; a tap never takes the keyboard from the app you type in. Open now, or every time Orbit starts; it
+  hides while its display is unplugged and comes back with it.
   Hold its corner button for a second to close it. General shows 7 settings (PROTOCOL 55) [PC]
 - Turn Orbit off: Settings → Privacy mode & pause → "Until I turn it on", the tray or menu bar, or Quick search. Like
   a pause with no end: nothing reaches or leaves the PC, the microphone is free, AI agents' messages wait in the

@@ -56,6 +56,43 @@ export function battLine(b: { level: number; charging?: boolean } | undefined): 
   return `${Math.round(Math.min(100, b.level))}%${b.charging ? ' · charging' : ''}`;
 }
 
+// deckGrid: how the deck's tiles (the shortcuts, then Home's devices: counts, one per group, each under its own
+// heading) share a w × h box, in px; u is the screen's unit (ControlScreen's --u). The grid whose tiles are biggest
+// and that fits without scrolling wins, and its rows grow to fill the height (up to DECK.maxH, never taller than a
+// tile is wide). When nothing fits: the most columns, rows at their least, and the deck scrolls. h of 0 is "as
+// tall as it likes" (the portrait page scrolls as a whole). tight: rows with little room, so the tiles pack closer.
+export const DECK = { gap: 0.7, head: 2.3, minW: 7, minH: 6.9, maxH: 10.5, freeH: 8.4, tightH: 8.2 };
+export interface DeckGrid { cols: number; row: number; tight: boolean }
+export function deckGrid(w: number, h: number, counts: number[], u: number): DeckGrid {
+  const groups = counts.filter((n) => n > 0), gap = DECK.gap * u, minH = DECK.minH * u;
+  const grid = (cols: number, row: number): DeckGrid => ({ cols, row: Math.round(row), tight: row < DECK.tightH * u });
+  if (!groups.length || !(w > 0) || !(u > 0)) return grid(1, minH);
+  const most = Math.max(1, Math.min(Math.max(...groups), Math.floor((w + gap) / (DECK.minW * u + gap))));
+  if (!(h > 0)) return grid(most, DECK.freeH * u);
+  let best = grid(most, minH), score = 0;
+  for (let c = 1; c <= most; c++) {
+    const rows = groups.reduce((a, n) => a + Math.ceil(n / c), 0), tw = (w - (c - 1) * gap) / c;
+    const th = (h - groups.length * DECK.head * u - (rows - groups.length) * gap) / rows;
+    if (th < minH) continue;
+    const row = Math.min(th, DECK.maxH * u, tw * 1.05), sc = row * Math.min(tw, row * 1.5);
+    if (sc >= score) { score = sc; best = grid(c, row); } // a tie: the more columns, the less stretched the tiles
+  }
+  return best;
+}
+
+// clockParts: the clock's digits and its AM / PM (empty on a 24-hour clock) apart, so the page can set them in
+// two sizes. parts: Intl.DateTimeFormat#formatToParts of the time.
+export function clockParts(parts: { type: string; value: string }[]): { time: string; period: string } {
+  const period = parts.find((p) => p.type === 'dayPeriod')?.value || '';
+  const time = parts.filter((p) => p.type !== 'dayPeriod').map((p) => p.value).join('').trim();
+  return { time, period };
+}
+
+// shift: where the whole page sits at minute n, a few px around its place: a screen that shows the same picture
+// all day (a small OLED or LCD) keeps no ghost of it. A slow loop of 8 places, each [x, y] in px.
+const SHIFT: [number, number][] = [[0, 0], [2, 0], [2, 2], [0, 2], [-2, 2], [-2, 0], [-2, -2], [0, -2]];
+export const shift = (minute: number): [number, number] => SHIFT[((Math.floor(minute / 2) % SHIFT.length) + SHIFT.length) % SHIFT.length];
+
 // LONG_PRESS_MS: how long the corner button is held to close the control screen (no accidental taps).
 export const LONG_PRESS_MS = 1000;
 

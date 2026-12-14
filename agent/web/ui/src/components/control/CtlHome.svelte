@@ -1,15 +1,19 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
-  // Home's lights, plugs and switches (feature "home", PROTOCOL 54): one on/off tile each, in Home's kind order,
-  // hidden devices left out. GET /api/home again when the agent says something changed (home.svelte.ts).
+  // The deck's Home tiles (feature "home", PROTOCOL 54): the lights, plugs and switches, one on/off tile each, in
+  // Home's kind order, hidden devices left out. GET /api/home again when the agent says something changed
+  // (home.svelte.ts). count: how many tiles (CtlDeck lays them out).
   import Icon from '../Icon.svelte';
   import { featureOn } from '../../lib/features.svelte';
   import { controlDevice, deviceLine, getHome, groupDevices, kindIcon, switchable, type HomeDevice } from '../../lib/home';
   import { homeLive } from '../../lib/home.svelte';
   import { toast } from '../../lib/ui.svelte';
 
+  let { count = $bindable(0) }: { count?: number } = $props();
+
   const on = $derived(featureOn('home'));
   let devs = $state<HomeDevice[]>([]), busy = $state('');
+  $effect(() => { count = on ? devs.length : 0; });
   async function load() {
     try {
       const v = await getHome();
@@ -31,17 +35,17 @@
 </script>
 
 {#if on && devs.length}
-  <section class="sec" aria-labelledby="ctl-home">
-    <h2 id="ctl-home">Home</h2>
-    <div class="tiles">
+  <div class="grp">
+    <header class="gh"><h2 class="lbl" id="ctl-home">Home</h2></header>
+    <div class="tiles" role="group" aria-labelledby="ctl-home">
       {#each devs as d (d.id)}
         {@const lit = !!d.state?.on}
         <button type="button" class="ctile press" class:on={lit} class:dim={d.state && !d.state.online} aria-pressed={lit} aria-busy={busy === d.id}
-          disabled={busy === d.id} onclick={() => flip(d)}>
-          <span class="ic" aria-hidden="true"><Icon name={kindIcon(d.kind)} size={22} /></span>
+          disabled={busy === d.id} aria-label={d.name} onclick={() => flip(d)}>
+          <span class="ico" aria-hidden="true"><Icon name={kindIcon(d.kind)} /></span>
           <span class="tx"><b>{d.name}</b><small>{deviceLine(d) || (lit ? 'On' : 'Off')}</small></span>
         </button>
       {/each}
     </div>
-  </section>
+  </div>
 {/if}
