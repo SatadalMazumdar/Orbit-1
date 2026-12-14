@@ -426,6 +426,22 @@ export function placeOf(to: string, items: SettingsItem[], here: Set<string>): {
 export const offPlace = (feat: string, here: Set<string>) =>
   (shownIn(feat, here) ? { page: featurePage(shownOf(feat)), anchor: pagePartsHere(feat, here).length > 1 ? `part-${feat}` : '' } : { page: 'features', anchor: `feature-${shownOf(feat)}` });
 
+// pageMarks: what Settings.svelte hands lib/pagerows.ts markRows for the page open, and so the only thing that hides a
+// row: off = the anchors that hide (the rows of a part that is off; on a section, the rows that moved to a feature's
+// page; on a feature's page, the other features' rows of the parts it shares), keep = a feature's page's own anchors
+// (its rows, its parts' switches, an alias of one of its parts), title = a feature's page's name (a heading that only
+// repeats it hides). test/pagerows.test.ts runs it over every page's rows on every computer.
+export function pageMarks(page: string, items: SettingsItem[], here: Set<string>, off: Set<string>, os: string): { off: Set<string>; keep: Set<string> | null; title: string } {
+  const f = pageFeature(page);
+  const feature = f ? shownHere(os).find((x) => x.id === f) : undefined;
+  const hide = offAnchors(items, off);
+  const keep = f ? new Set([...featureAnchors(items, f), ...switchAnchors(f, here), ...Object.keys(ANCHOR_FEAT).filter((a) => feature?.parts.includes(ANCHOR_FEAT[a]))]) : null;
+  for (const a of movedAnchors(items, here)) if (!keep?.has(a)) hide.add(a); // other features' rows (and headings)
+  if (f) for (const a of switchAnchors(f, here)) hide.delete(a); // a part's switch shows while it's off
+  for (const a of TRIMMED) hide.add(a); // rows left out (TRIMMED)
+  return { off: hide, keep, title: feature?.name || '' };
+}
+
 // ---- rows left out (a first pass of fewer settings) ----
 // TRIMMED: rows that only tune how something looks or behaves, where Orbit's default is good. They are left out of
 // every page and out of search (Settings.svelte hides them like the rows of a feature that is off: lib/pagerows.ts),
