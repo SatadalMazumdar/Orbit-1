@@ -601,22 +601,26 @@ use them through the PC, from anywhere.
   opens the feature page that took its rows, or the Features list when they went to several. On Linux the features it
   doesn't have (island, voice, dictation, meetings, Ask Claude, Quick search) have no page, and their rows stay where
   they were [PC]
-- Control screen (Windows): Settings → General → Control screen puts Orbit full screen on a display you pick, usually
-  a small second monitor that stays on all day. On the left what's happening now: a large clock, what's switched on
-  (Do Not Disturb, Coding mode, the next routine), what's playing over its art, this PC's volume. In the middle
-  Home's shortcuts, Do Not Disturb, Coding mode, Lock PC and your home's lights and plugs, as tiles that fill the
-  display. On the right Listen (dictation) and Record with Pause and Stop, phones' batteries with Ring and Find, and
-  the latest notifications (in Privacy mode without their text). It sizes itself to the display, from 800 × 480 up,
-  portrait too; the page takes the colour of the album art and moves a few pixels now and then so nothing burns in.
-  A tap never takes the keyboard from the app you type in. Open now, or every time Orbit starts; it hides while its
-  display is unplugged and comes back with it. Themes (Orbit's own colours, Midnight, Ember, Aurora, Violet, Forest,
-  or the light Paper). After a while untouched (never, 30 seconds to 15 minutes; a minute at first) it shows only
-  the clock, and the full layout comes back when the pointer moves over it or it is tapped. A phone call, an AI
-  agent's question or a new notification takes the whole screen, where it can be answered, and each can be turned
-  off. Everything else (the columns, their widths, which blocks go where, single colours, the clock's seconds and
-  12- or 24-hour time) lives in one layout file: Export, edit, Import; Reset goes back to the default, and the open
-  screen updates by itself. Hold its corner button for a second to close it. General shows 10 settings
-  (PROTOCOL 55, 55.2) [PC]
+- Control screen (Windows): Settings → This PC → Control screen puts Orbit full screen on a display you pick, usually
+  a small second monitor that stays on all day, as a monitor for your AI agents. The line on top says who needs you
+  ("Claude Code in orbit needs you"; a tap opens the question). Each running agent has a card: working with its last
+  step and its plan's "3 of 7", your turn, caution, done or idle, and how long; one large card, two or three side by
+  side, up to six in a steady grid, more with the finished ones folded. A card that waits opens its question where it
+  can be answered. Four alert levels (done, your turn, caution, urgent) light the display's edges in their colour and
+  rhythm (never more than one pulse a second; calm with reduced motion) and play a short sound (three sets, a volume,
+  each level on or off, Try it in Settings), until you tap the screen; muted agents, quiet hours, pause and Gaming
+  mode keep them quiet, Do Not Disturb and film mode (while something is full screen) let only urgent ones sound.
+  Beside the agents: what's playing, Home's shortcuts, Do Not Disturb, Coding mode, Lock PC and your home's lights
+  and plugs as tiles that fill the display (a "More" tile when they don't all fit), Listen and Record, the volume,
+  phones' batteries with Ring and Find, and the latest notifications (in Privacy mode without their text). It sizes
+  itself to the display, from 800 × 480 up, portrait and a 2560 × 720 strip too, and never cuts or scrolls: what
+  doesn't fit gives way whole, the agents last. Thirteen themes (Orbit's own colours, Graphite, Midnight, Aurora,
+  Ember, Violet, Forest, Glass, Terminal, Dot matrix, Flip, Night, the light Paper), an accent, five clock faces with
+  or without seconds, three sizes; the blocks and their order for a wide and a tall display; after a while untouched
+  it shows only the clock, with a dot per busy agent. A phone call, an AI agent's question or a new notification
+  takes the whole screen, where it can be answered, and each can be turned off. Everything lives in one layout file:
+  Export, edit, Import; Reset goes back to the default, and the open screen updates by itself. Hold its corner button
+  for a second to close it. Its page shows 18 settings (PROTOCOL 55, 55.2 to 55.4) [PC]
 - Turn Orbit off: Settings → Privacy mode & pause → "Until I turn it on", the tray or menu bar, or Quick search. Like
   a pause with no end: nothing reaches or leaves the PC, the microphone is free, AI agents' messages wait in the
   inbox. It stays off after a restart. The dashboard and Quick search keep working, with "Orbit is off" and a Turn
