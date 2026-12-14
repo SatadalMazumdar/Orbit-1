@@ -46,6 +46,7 @@ func init() {
 		s.mux.Handle("PUT /api/app/control", s.localOnly(s.putControl))
 		s.mux.Handle("POST /api/app/control", s.localOnly(s.postControl))
 		s.mux.Handle("POST /api/app/control/window", s.launcherGate(s.postControlWindow))
+		s.mux.Handle("GET /api/app/control/window", s.launcherGate(s.getControlWindow))
 	})
 }
 
@@ -221,4 +222,33 @@ func (s *Server) controlDictate() (bool, error) {
 	}
 	v.dictStart(dictToggle, dictClock())
 	return v.dict.spoken() != nil, nil
+}
+
+// controlIdleOff is how long the PC goes without input before the control screen turns off (dark) and, with the
+// app lock on, locks: the same wait as the Orbit window's idle relock.
+const controlIdleOff = idleRelock
+
+// getControlWindow is GET /api/app/control/window → {"off":bool}: off while the PC has had no input for
+// controlIdleOff. Like its POST, it needs no session (a locked page still goes dark). Going off locks the control
+// screen's session when the app lock is on; a tap on the screen is input, so it wakes, and the PIN unlocks it.
+func (s *Server) getControlWindow(w http.ResponseWriter, r *http.Request) {
+	off := s.opt.UserIdle() >= controlIdleOff
+	if off {
+		s.holdControlSessions()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"off": off})
+}
+
+// holdControlSessions locks the control screen's session until its PIN (no-op without the app lock).
+func (s *Server) holdControlSessions() {
+	if !s.cfg.Get().Locked() {
+		return
+	}
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	for _, ss := range s.sessions {
+		if ss.control {
+			ss.unlocked, ss.held = false, true
+		}
+	}
 }

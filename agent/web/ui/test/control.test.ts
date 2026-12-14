@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The control screen's pure helpers (src/lib/control.ts, PROTOCOL 55) and its fragment (src/lib/boot.ts).
 import { expect, test } from 'vitest';
-import { battLine, displayName, elapsed, pickDefault, sizeLabel, type ControlDisplay } from '../src/lib/control';
+import { WAKE_MS, battLine, darkNow, displayName, elapsed, pickDefault, sizeLabel, type ControlDisplay } from '../src/lib/control';
 import { controlOf, launcherOf, popoutOf } from '../src/lib/boot';
 
 const main: ControlDisplay = { id: '\\\\.\\DISPLAY1', x: 0, y: 0, w: 2560, h: 1440, primary: true };
@@ -42,4 +42,11 @@ test('battLine', () => {
   expect(battLine({ level: 82.4, charging: true })).toBe('82% · charging');
   expect(battLine(undefined)).toBe('');
   expect(battLine({ level: -1 })).toBe('');
+});
+
+test('darkNow: dark while the agent says off, except just after a tap', () => {
+    expect(darkNow(false, 0, 1e6)).toBe(false);
+    expect(darkNow(true, 0, 1e6)).toBe(true);
+    expect(darkNow(true, 1e6, 1e6 + WAKE_MS - 1)).toBe(false);
+    expect(darkNow(true, 1e6, 1e6 + WAKE_MS)).toBe(true);
 });

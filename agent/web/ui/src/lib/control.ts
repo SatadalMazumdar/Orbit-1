@@ -16,6 +16,9 @@ export interface ControlView {
 export const getControl = () => api<ControlView>('/api/app/control');
 export const putControl = (p: { enabled?: boolean; monitor?: string; label?: string }) => api<ControlView>('/api/app/control', { method: 'PUT', body: p });
 export const openControl = (d?: ControlDisplay) => post('/api/app/control', d ? { op: 'open', monitor: d.id, label: sizeLabel(d) } : { op: 'open' });
+// controlOff: GET /api/app/control/window — the PC has had no input for a while, so the screen goes dark (and, with
+// the app lock, locks). Raw: it needs no session, so a locked page still goes dark.
+export const controlOff = () => api<{ off: boolean }>('/api/app/control/window', { raw: true });
 export const closeControl = () => post('/api/app/control/window', { op: 'close' }, { raw: true });
 export const runControlShortcut = (id: string) => post('/api/app/control', { op: 'shortcut', id }, { timeout: 65000 });
 export const toggleDictation = () => post<{ ok: boolean; dictating: boolean }>('/api/app/control', { op: 'dictate' });
@@ -55,3 +58,10 @@ export function battLine(b: { level: number; charging?: boolean } | undefined): 
 
 // LONG_PRESS_MS: how long the corner button is held to close the control screen (no accidental taps).
 export const LONG_PRESS_MS = 1000;
+
+// WAKE_MS: after a tap wakes the dark screen it stays on this long even if the PC still reads idle (the tap's input
+// may not have reached it yet).
+export const WAKE_MS = 30_000;
+
+// darkNow: the screen is dark — the agent says off, unless a tap woke it within WAKE_MS.
+export const darkNow = (off: boolean, wokeAt: number, now: number) => off && now - wokeAt >= WAKE_MS;

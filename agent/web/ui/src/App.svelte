@@ -8,6 +8,7 @@
   import Home from './components/Home.svelte';
   import Launcher from './components/Launcher.svelte'; // the quick launcher window (PROTOCOL 23.4)
   import ControlScreen from './components/control/ControlScreen.svelte'; // the control screen window (PROTOCOL 55)
+  import CtlOff from './components/control/CtlOff.svelte'; // … dark while the PC is idle
   import LeftBehind from './components/LeftBehind.svelte'; // PROTOCOL 32
   import LockScreen from './components/LockScreen.svelte';
   import MiniPlayer from './components/MiniPlayer.svelte';
@@ -248,6 +249,7 @@
 
 <svelte:window onkeydown={onKey} />
 
+{#if session.control}<CtlOff />{/if}
 {#if lnch}
   <Launcher />
 {:else if session.control && session.view === 'app'}

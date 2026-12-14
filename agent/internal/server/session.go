@@ -36,6 +36,9 @@ type session struct {
 	// control: the control screen's session (PROTOCOL 55, controlscreen.go): like the launcher's — one at most, it follows
 	// the Orbit window's unlock and its expiry slides — since that page stays open for days.
 	control bool
+	// held: the control screen was locked because the PC went idle (controlIdle): it stays locked, not following the
+	// Orbit window's unlock, until the PIN is given on it.
+	held bool
 }
 
 // follows: a session that takes the Orbit window's unlock over and whose expiry slides (launcher, control screen).
@@ -260,7 +263,7 @@ func (s *Server) checkSession(r *http.Request) sessionState {
 		ss.unlocked = false
 	}
 	if ss.follows() { // PROTOCOL 23.4 (and 55): unlocked while the Orbit window is; relocks with it (LockSessions, idle)
-		if locked && !ss.unlocked && s.mainUnlockedLocked(now) {
+		if locked && !ss.unlocked && !ss.held && s.mainUnlockedLocked(now) {
 			ss.unlocked = true
 		}
 		ss.exp = now.Add(sessionTTL)
@@ -282,7 +285,7 @@ func (s *Server) SessionUnlock(r *http.Request) bool {
 	defer s.authMu.Unlock()
 	ss, ok := s.sessions[auth.HashToken(c.Value)]
 	if ok {
-		ss.unlocked, ss.used = true, s.opt.Now()
+		ss.unlocked, ss.held, ss.used = true, false, s.opt.Now()
 	}
 	return ok
 }

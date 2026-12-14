@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"orbit/internal/config"
 	"orbit/internal/platform"
@@ -138,5 +139,40 @@ func TestControlScreenSession(t *testing.T) {
 	unlockAs(e, dash)
 	if locked, _ := exchangeLaunch(t, e, e.srv.ControlURL()); locked {
 		t.Fatal("a control screen opened while the Orbit window is unlocked starts unlocked")
+	}
+}
+
+// The PC idle for controlIdleOff: the control screen is told to go dark, and with the app lock on its session locks
+// and stays locked even while the Orbit window is unlocked, until its own PIN.
+func TestControlScreenIdleOff(t *testing.T) {
+	withFakeControl(t)
+	idle := time.Duration(0)
+	e := newEnv(t, func(o *Options, _ *registry.Options) { o.UserIdle = func() time.Duration { return idle } })
+	e.cfg.Update(func(c *config.Config) error { c.Lock = config.Lock{Mode: config.LockPIN, PinHash: "x"}; return nil })
+	_, dash := exchangeLaunch(t, e, e.srv.LaunchURL())
+	unlockAs(e, dash)
+	_, ctl := exchangeLaunch(t, e, e.srv.ControlURL())
+	off := func() bool {
+		t.Helper()
+		w := withCookie(e, ctl, "GET", "/api/app/control/window", "")
+		var v struct{ Off bool }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil {
+			t.Fatalf("window: %d %s", w.Code, w.Body)
+		}
+		return v.Off
+	}
+	shortcut := func() int {
+		return withCookie(e, ctl, "POST", "/api/app/control", `{"op":"shortcut","id":"find"}`).Code
+	}
+	if off() || shortcut() == 423 {
+		t.Fatal("in use: on and unlocked")
+	}
+	idle = controlIdleOff
+	if !off() {
+		t.Fatal("idle: off")
+	}
+	idle = 0
+	if off() || shortcut() != 423 {
+		t.Fatal("woken: on, but locked until the PIN even though the Orbit window is unlocked")
 	}
 }

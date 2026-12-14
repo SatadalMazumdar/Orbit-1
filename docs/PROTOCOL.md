@@ -7165,6 +7165,9 @@ PUT  /api/app/control (local) {enabled?, monitor?, label?} → the same; enabled
 POST /api/app/control {op:"open", monitor?, label?} → {ok}; 400 without a display, 501 without WebView2
 POST /api/app/control/window {op:"close"} | {op:"reset"} → {ok}   (no session needed: this PC, the dashboard origin,
      this OS user; it only closes or reloads this PC's own window)
+GET /api/app/control/window → {off}   (same gate): off once the PC has had no input for 5 min (the idle relock's
+     wait). The page goes black over everything, lock screen included; with the app lock on, the control session locks
+     and stays locked, not following the Orbit window's unlock, until its own PIN. A tap wakes it (30 s grace).
 POST /api/app/control {op:"shortcut", id} → {ok}: Home's shortcut as the island runs it (RunHomeShortcut); a screen
      or an app opens in the Orbit window
 POST /api/app/control {op:"dictate"} → {ok, dictating}: a hands-free dictation (49.18, as the toggle shortcut's first
