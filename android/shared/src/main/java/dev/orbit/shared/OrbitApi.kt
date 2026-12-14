@@ -659,6 +659,13 @@ class OrbitApi(
     suspend fun rulesJson(): ApiResult<String> =
         exchange("GET", "/api/rules", readTimeoutMs = 15_000, write = null) { conn -> readCapped(conn.inputStream, MAX_VAULT) }
 
+    /**
+     * GET /api/rules/log (PROTOCOL 26.1): this PC's last routine runs, newest first, and how many routines are on
+     * ([RoutineRuns]). The PC never asks its user about this read: a phone set to "ask" gets 403.
+     */
+    suspend fun rulesLog(): ApiResult<RuleRunsResponse> =
+        exchange("GET", "/api/rules/log", readTimeoutMs = 15_000, write = null) { conn -> RoutineRuns.parseLog(readCapped(conn.inputStream, MAX_BODY)) }
+
     /** PUT /api/rules with the whole list ([Routines.encode]); the PC answers with the list as saved. */
     suspend fun putRulesJson(body: String): ApiResult<String> =
         exchange("PUT", "/api/rules", readTimeoutMs = 15_000, idempotent = true, write = jsonBody(body)) { conn ->

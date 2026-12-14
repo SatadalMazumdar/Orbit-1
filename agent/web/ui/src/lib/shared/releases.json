@@ -26,6 +26,10 @@
       {
         "icon": "phone",
         "text": "Make and change routines on your phone, and see which one runs next"
+      },
+      {
+        "icon": "list_checks",
+        "text": "Which routines just ran, on the dashboard and the phone’s Home screen"
       }
     ],
     "slides": [

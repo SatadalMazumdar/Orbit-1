@@ -25,6 +25,8 @@ enum class HomeBlock(val id: String, val label: String, val styles: List<String>
     Pc("pc", "Main PC", listOf(HomeStyle.CARD, HomeStyle.COMPACT)),
     Shortcuts("shortcuts", "Shortcuts", listOf(HomeStyle.CHIPS, HomeStyle.GRID, HomeStyle.LIST)),
     Devices("devices", "Devices", listOf(HomeStyle.LIST, HomeStyle.CARDS, HomeStyle.RINGS, HomeStyle.BATTERIES, HomeStyle.LINE)),
+    /** What the PCs' routines did lately, home / away and the next one (RoutineLog); near the devices in every look. */
+    Routines("routines", "Routines", listOf(HomeStyle.CARD)),
     Agents("agents", "Agents", listOf(HomeStyle.CARD)),
     Notes("notes", "Notes", listOf(HomeStyle.CARD));
 
@@ -89,7 +91,7 @@ enum class HomeLook(
         listOf(
             b(HomeBlock.Header, HomeStyle.TITLE), b(HomeBlock.Summary, HomeStyle.TILES), b(HomeBlock.Needs, HomeStyle.CARDS),
             b(HomeBlock.Pc, HomeStyle.CARD), b(HomeBlock.Shortcuts, HomeStyle.GRID), b(HomeBlock.Devices, HomeStyle.LIST),
-            b(HomeBlock.Agents, HomeStyle.CARD), b(HomeBlock.Notes, HomeStyle.CARD),
+            b(HomeBlock.Routines, HomeStyle.CARD), b(HomeBlock.Agents, HomeStyle.CARD), b(HomeBlock.Notes, HomeStyle.CARD),
         ),
     ),
     Focus(
@@ -97,7 +99,7 @@ enum class HomeLook(
         listOf(
             b(HomeBlock.Header, HomeStyle.GREETING), b(HomeBlock.Needs, HomeStyle.CARDS), b(HomeBlock.Pc, HomeStyle.CARD),
             b(HomeBlock.Shortcuts, HomeStyle.CHIPS), b(HomeBlock.Devices, HomeStyle.LINE),
-            b(HomeBlock.Summary, HomeStyle.ROW, on = false), b(HomeBlock.Agents, HomeStyle.CARD, on = false),
+            b(HomeBlock.Routines, HomeStyle.CARD), b(HomeBlock.Summary, HomeStyle.ROW, on = false), b(HomeBlock.Agents, HomeStyle.CARD, on = false),
             b(HomeBlock.Notes, HomeStyle.CARD, on = false),
         ),
     ),
@@ -107,13 +109,15 @@ enum class HomeLook(
             b(HomeBlock.Header, HomeStyle.TITLE), b(HomeBlock.Summary, HomeStyle.TILES), b(HomeBlock.Needs, HomeStyle.CARDS),
             b(HomeBlock.Pc, HomeStyle.CARD), b(HomeBlock.Agents, HomeStyle.CARD), b(HomeBlock.Notes, HomeStyle.CARD),
             b(HomeBlock.Shortcuts, HomeStyle.GRID), b(HomeBlock.Devices, HomeStyle.CARDS),
+            b(HomeBlock.Routines, HomeStyle.CARD),
         ),
     ),
     Console(
         "console", "Console", "Dense lists, exact numbers", HomeSurface.Flat, 8, compact = true, board = false,
         listOf(
             b(HomeBlock.Header, HomeStyle.COMPACT), b(HomeBlock.Summary, HomeStyle.ROW), b(HomeBlock.Needs, HomeStyle.CARDS),
-            b(HomeBlock.Pc, HomeStyle.COMPACT), b(HomeBlock.Devices, HomeStyle.LIST), b(HomeBlock.Shortcuts, HomeStyle.LIST),
+            b(HomeBlock.Pc, HomeStyle.COMPACT), b(HomeBlock.Devices, HomeStyle.LIST), b(HomeBlock.Routines, HomeStyle.CARD),
+            b(HomeBlock.Shortcuts, HomeStyle.LIST),
             b(HomeBlock.Agents, HomeStyle.CARD), b(HomeBlock.Notes, HomeStyle.CARD),
         ),
     ),
@@ -121,7 +125,7 @@ enum class HomeLook(
         "rings", "Rings", "Your devices around Orbit", HomeSurface.Filled, 20, compact = false, board = false,
         listOf(
             b(HomeBlock.Header, HomeStyle.COMPACT), b(HomeBlock.Devices, HomeStyle.RINGS), b(HomeBlock.Needs, HomeStyle.CARDS),
-            b(HomeBlock.Pc, HomeStyle.COMPACT), b(HomeBlock.Shortcuts, HomeStyle.CHIPS),
+            b(HomeBlock.Routines, HomeStyle.CARD), b(HomeBlock.Pc, HomeStyle.COMPACT), b(HomeBlock.Shortcuts, HomeStyle.CHIPS),
             b(HomeBlock.Summary, HomeStyle.ROW, on = false), b(HomeBlock.Agents, HomeStyle.CARD, on = false),
             b(HomeBlock.Notes, HomeStyle.CARD, on = false),
         ),
@@ -130,7 +134,7 @@ enum class HomeLook(
         "cards", "Cards", "A card per device, as before", HomeSurface.Filled, 12, compact = false, board = false,
         listOf(
             b(HomeBlock.Header, HomeStyle.GREETING), b(HomeBlock.Devices, HomeStyle.CARDS), b(HomeBlock.Needs, HomeStyle.CARDS),
-            b(HomeBlock.Pc, HomeStyle.CARD), b(HomeBlock.Shortcuts, HomeStyle.CHIPS), b(HomeBlock.Agents, HomeStyle.CARD),
+            b(HomeBlock.Routines, HomeStyle.CARD), b(HomeBlock.Pc, HomeStyle.CARD), b(HomeBlock.Shortcuts, HomeStyle.CHIPS), b(HomeBlock.Agents, HomeStyle.CARD),
             b(HomeBlock.Notes, HomeStyle.CARD), b(HomeBlock.Summary, HomeStyle.TILES, on = false),
         ),
     );

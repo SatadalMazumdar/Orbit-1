@@ -44,8 +44,9 @@ internal fun homeNames(v: HomeView?) = Routines.Names { id ->
         ?: v?.scenes?.firstOrNull { it.id == id }?.name
 }
 
+/** [open]: a rule id to show at once (from the app's Home screen): the list loads and that routine opens. */
 @Composable
-internal fun SmartHomeRoutines(m: SmartHomeModel) {
+internal fun SmartHomeRoutines(m: SmartHomeModel, open: String? = null) {
     val c = Orbit.colors
     val context = LocalContext.current
     val repo = remember { OrbitRepository.get(context) }
@@ -56,12 +57,20 @@ internal fun SmartHomeRoutines(m: SmartHomeModel) {
     var saving by remember { mutableStateOf(false) }
     val names = homeNames(m.view)
 
-    // Asked for only when wanted: a PC may ask its user before it shows its rules (the scenes permission).
-    var asked by remember { mutableStateOf(0) }
+    // Asked for only when wanted: a PC may ask its user before it shows its rules (the scenes permission). A routine
+    // tapped on the app's Home screen is wanted: that PC answered for Home already.
+    var asked by remember { mutableStateOf(if (open != null) 1 else 0) }
+    var pending by remember { mutableStateOf(open) }
     LaunchedEffect(m.pcId, asked) {
         if (asked == 0) return@LaunchedEffect
         val r = repo.agentClient(m.pcId, 8000)?.rulesJson()
         if (r is ApiResult.Ok) rules = Routines.parse(r.value) else if (r is ApiResult.Err) problem = r.message
+    }
+    LaunchedEffect(rules, pending) {
+        val id = pending ?: return@LaunchedEffect
+        val list = rules ?: return@LaunchedEffect
+        pending = null
+        list.firstOrNull { Routines.id(it) == id }?.let { editing = it }
     }
 
     /** Saves the whole list; the PC's answer (the list as saved, with new ids) replaces it. */

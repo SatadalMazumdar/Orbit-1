@@ -312,6 +312,26 @@ func (s *Server) devSoft(perm string, h http.HandlerFunc) http.Handler {
 	})
 }
 
+// devQuiet is dev for reads a device makes on its own (a phone's Home screen refreshing): only "allow" passes;
+// "ask" is refused without showing the user a question, so a background read never brings one up.
+func (s *Server) devQuiet(perm string, h http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := s.authenticate(w, r, false)
+		if !ok || !s.labRoute(w, r) {
+			return
+		}
+		if !p.Local && s.paused() { // PROTOCOL 48: a paused Orbit takes nothing from other devices
+			s.refusePaused(w)
+			return
+		}
+		if p.Can(perm) != auth.Allow {
+			writeErr(w, http.StatusForbidden, permMessage(p, perm))
+			return
+		}
+		h(w, r.WithContext(auth.WithPeer(r.Context(), p)))
+	})
+}
+
 // localOnly requires the dashboard session on this PC.
 func (s *Server) localOnly(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
