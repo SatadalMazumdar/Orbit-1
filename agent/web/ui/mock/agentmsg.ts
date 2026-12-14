@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Mock of agent messages (docs/NOTES.md 6) for `npm run dev`: an inbox with a report, an open question, an urgent
-// alert and some history, the dashboard's endpoints, and POST /api/dev/agentmsg {kind: question|urgent|alert|report|four|text}
+// alert and some history, the dashboard's endpoints, and POST /api/dev/agentmsg {kind: question|urgent|alert|report|four|text|call, session?, now?}
 // — a new message "from an agent" two seconds later (the palette's "Mock: …" commands). Never built.
 import type { ServerResponse } from 'node:http';
 
 type Msg = {
+  session?: string; // the live session it came from (the control screen's card)
   id: string; kind: 'alert' | 'question' | 'report'; agent: string; title: string; body?: string; level?: string; options?: string[]; allowText?: boolean; urgent?: boolean; call?: string; callReason?: string;
   state: string; answer?: string; answeredBy?: string; answeredAt?: string; expires?: string; note?: string; device: string; created: string; read: boolean;
 };
@@ -48,11 +49,11 @@ export function agentMock(publish: (type: string, data?: unknown) => void) {
   const expire = () => { for (const m of list) if (m.state === 'open' && m.expires && Date.parse(m.expires) <= Date.now()) m.state = 'expired'; };
   const json = (res: ServerResponse, code: number, x: unknown) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(x)); return true; };
 
-  function incoming(kind: string) {
-    const base = { id: id(), device: 'Desk PC', created: new Date().toISOString(), read: false };
+  function incoming(kind: string, session = '') {
+    const base = { id: id(), device: 'Desk PC', created: new Date().toISOString(), read: false, ...(session ? { session } : {}) };
     if (kind === 'call' || kind === 'priority') { // escalate the newest open question (or a new one) into a call
       let t = sorted().find((x) => x.kind === 'question' && x.state === 'open' && !x.call);
-      if (!t) { t = { ...base, kind: 'question', agent: 'Claude Code', title: 'Can I restart the server now?', options: ['Restart', 'Wait'], allowText: true, state: 'open', expires: new Date(Date.now() + 10 * 60000).toISOString() }; list.push(t); }
+      if (!t || session) { t = { ...base, kind: 'question', agent: 'Claude Code', title: 'Can I restart the server now?', options: ['Restart', 'Wait'], allowText: true, state: 'open', expires: new Date(Date.now() + 10 * 60000).toISOString() }; list.push(t); }
       Object.assign(t, { call: kind, urgent: true, callReason: kind === 'priority' ? 'Production is down and you didn’t answer for 2 minutes.' : 'You didn’t answer for 5 minutes and I can’t go on without this.' });
       publish('agentmsg', t);
       return;
@@ -118,7 +119,7 @@ export function agentMock(publish: (type: string, data?: unknown) => void) {
       if (method === 'DELETE') { link = { connected: false }; publish('agentlink', link); }
       return json(res, 200, link);
     }
-    if (p === '/api/dev/agentmsg' && method === 'POST') { setTimeout(() => incoming(String(b?.kind || 'question')), 2000); return json(res, 200, { ok: true }); }
+    if (p === '/api/dev/agentmsg' && method === 'POST') { setTimeout(() => incoming(String(b?.kind || 'question'), typeof b?.session === 'string' ? b.session : ''), b?.now ? 0 : 2000); return json(res, 200, { ok: true }); }
     if (p === '/api/agent/settings') {
       if (method === 'PUT') { if (typeof b?.calls === 'boolean') settings.calls = b.calls; if (typeof b?.priority === 'boolean') settings.priority = b.priority; if (typeof b?.bypass === 'boolean') settings.bypass = b.bypass; if (b?.pace === 'rarely' || b?.pace === 'normal' || b?.pace === 'often') settings.pace = b.pace; if (b?.questions === 'auto' || b?.questions === 'orbit') settings.questions = b.questions; if (!settings.calls) settings.priority = false;
         if (b?.quiet && typeof b.quiet === 'object') settings.quiet = { hours: b.quiet.hours === true, from: b.quiet.from || '22:00', to: b.quiet.to || '07:00', ...(b.quiet.until ? { until: b.quiet.until } : {}) };

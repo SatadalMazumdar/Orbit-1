@@ -7180,8 +7180,10 @@ colour-only one never a warmth. Its line says the mode: "On · 70% · warm white
 
 ## 55. Control screen (after v5.2, Windows)
 
-A full-screen page of controls on a display the user picks, usually a small second monitor, so the Orbit window and
-the island needn't be touched. Settings → General → Control screen: the display, Open now / Close, and "Open when
+A full-screen page on a display the user picks, usually a small second monitor: a monitor for the AI agents (who
+needs you, what each one does, 55.3) with alerts on the display's edges and in sound (55.4), and the controls one tap
+away, so the Orbit window and the island needn't be touched. Settings → This PC → Control screen (a page of its own;
+old links to `control`, `control-theme`… land on it; not listed on a Mac): the display, Open now / Close, and "Open when
 Orbit starts" (config `controlScreen {enabled, monitor, label}`; `monitor` is Windows' device name `\\.\DISPLAYn`,
 `label` its size when picked). Not synced. Agent: `server/controlscreen.go`, `platform/controlscreen_windows.go`;
 page: `web/ui/src/components/control/`.
@@ -7201,7 +7203,8 @@ Dark unless its layout's theme is a light one (55.2).
 
 ```
 GET  /api/app/control (local) → {supported, open, enabled, monitor, label, present, displays:[{id,x,y,w,h,primary}], dictating,
-     layout?}   (layout: 55.2; absent while it's the default one)
+     layout?, film, agents, try?}   (layout: 55.2; absent while it's the default one. film: something is full screen
+     on this PC, as Gaming mode's auto switch sees it. agents: 55.3. try: 55.4)
 PUT  /api/app/control (local) {enabled?, monitor?, label?, layout?} → the same; enabled true opens it now too (400
      without a display); a new monitor moves an open one there; layout: a whole layout to keep (400 {error} naming the
      field, and nothing saved, when it isn't valid), or null for the default one again; left out: unchanged
@@ -7215,6 +7218,8 @@ POST /api/app/control {op:"shortcut", id} → {ok}: Home's shortcut as the islan
      or an app opens in the Orbit window
 POST /api/app/control {op:"dictate"} → {ok, dictating}: a hands-free dictation (49.18, as the toggle shortcut's first
      press) typed into the app in front, or the stop of the one being spoken; 409 with the reason it can't start
+POST /api/app/control {op:"try", level} → {ok}: the open screen plays that level's alert once (55.4); level one of
+     done, turn, caution, urgent (400 otherwise)
 ```
 
 `open`, `shortcut` and `dictate` need an unlocked session (423 locked, 401 none).
@@ -7229,19 +7234,22 @@ when the page has the keyboard.
 ### 55.2 Layout
 
 How the control screen looks and what is on it is one JSON object, config `controlScreen.layout` (absent: the
-default below). Settings → General → Control screen picks its theme and when it rests on the clock, and exports
-and imports it as a file (`orbit-control-layout.json`) for everything else. The dashboard checks it
+default below). Settings → Control screen sets each field (a drawing shows the result on a wide and a tall display),
+and exports and imports it as a file (`orbit-control-layout.json`) for everything else. The dashboard checks it
 (`web/ui/src/lib/controllayout.ts` `checkLayout`) and the agent holds it to the same rules
 (`config/controllayout.go` `ControlLayout.Valid`); a stored one that isn't valid is dropped when the config loads.
 The open screen picks a change up on its next poll (within 2 s).
 
 | Field | What it is | Limits |
 |---|---|---|
+| `version` | the layout's version: 2 (55.2.1) | 1 or 2; absent: 1 |
 | `name` | the layout's name, for the user | text, at most 64 characters (UTF-16 units), no control characters |
-| `theme` | a built-in theme; `orbit` follows the Orbit window's own theme and accent | `orbit`, `midnight`, `ember`, `aurora`, `violet`, `forest`, `paper` (light) |
+| `theme` | a built-in theme; `orbit` follows the Orbit window's own theme and accent; each also brings its type, clock face, background and how tiles are drawn | `orbit`, `graphite`, `midnight`, `aurora`, `ember`, `violet`, `forest`, `glass`, `terminal`, `dots`, `flip`, `night`, `paper` (light) |
 | `colors` | single colours over the theme | keys `bg`, `surface`, `text`, `muted`, `accent`, `accentText`; values `#rrggbb` |
 | `glow` | the page takes the colour of the art that plays | true / false |
+| `density` | how large everything is drawn | `compact`, `comfortable`, `roomy` |
 | `columns` | left to right: `{width, blocks}` | 1 to 4 columns; `width` a number from 1 to 100, the column's share of the display; `blocks` at least one |
+| `portrait` | a display taller than wide: the blocks top to bottom; empty: arranged by itself (the clock, the agents, status, media, voice, shortcuts, home, volume, phones, notifications, of those the columns hold) | blocks, each once at most |
 | `idle.after` | seconds without a touch or the pointer until only the clock shows | whole seconds, 0 (never) to 86400 |
 | `takeover.calls` | a phone call takes the whole screen, where it can be answered | true / false |
 | `takeover.agents` | an AI agent's question takes the whole screen, where it can be answered | true / false |
@@ -7249,8 +7257,15 @@ The open screen picks a change up on its next poll (within 2 s).
 | `takeover.seconds` | how long a new notification stays | whole seconds, 3 to 60 |
 | `clock.seconds` | the clock shows seconds | true / false |
 | `clock.hour12` | a 12-hour clock; null as this PC's region has it | true / false / null |
+| `clock.style` | the clock's face; `theme`: the theme's own | `theme`, `digital`, `thin`, `mono`, `dots` (dot matrix), `flip` |
+| `alerts.edge.done` … `.urgent` | the edge light for that level (55.4) | true / false |
+| `alerts.edge.size` | how wide the edge light is | `thin`, `medium`, `wide` |
+| `alerts.sound.done` … `.urgent` | the sound for that level | true / false |
+| `alerts.sound.set` | the sounds | `mallet`, `arcade`, `glass` |
+| `alerts.sound.volume` | their volume | whole number 0 to 100 |
+| `alerts.film` | film mode: only urgent sounds, the edges dimmer; `auto` while something is full screen (`film`) | `auto`, `on`, `off` |
 
-Blocks, each on the screen once at most: `clock` (the time and the date), `status` (what is switched on now: Do Not
+Blocks, each on the screen once at most: `agents` (the AI agents, 55.3), `clock` (the time and the date), `status` (what is switched on now: Do Not
 Disturb, Coding mode, the next routine), `media` (what is playing, its art and Previous / Play / Next), `volume`
 (this PC's volume), `shortcuts` (Home's shortcuts, Do Not Disturb, Coding mode and Lock PC), `home` (the home's
 lights, plugs and switches), `voice` (Listen and Record), `phones` (the phones' batteries, Ring and Find),
@@ -7260,7 +7275,8 @@ first of them stands.
 A file may leave a field out (it takes the default) and may hold keys this version doesn't know (ignored; the
 exported file has notes under keys that start with `_`); a field that is there and wrong is refused with its name
 (`columns[1].blocks[2]: one of clock, status, …`). The agent stores what it was sent, so the dashboard sends a
-whole layout (`normLayout`). When the screen rests on the clock, the pointer moving over it or a tap brings the
+whole layout (`normLayout`). When the screen rests on the clock (agents that work or wait show as a row of dots under
+it), the pointer moving over it or a tap brings the
 whole layout back; a call, an agent's question or a new notification that `takeover` lets in shows on the whole
 screen, and goes back when it's answered or (a notification) after `takeover.seconds`.
 
@@ -7268,14 +7284,71 @@ The default:
 
 ```json
 {
-  "name": "", "theme": "orbit", "colors": {}, "glow": true,
+  "version": 2, "name": "", "theme": "orbit", "colors": {}, "glow": true, "density": "comfortable",
   "columns": [
-    {"width": 20, "blocks": ["clock", "status", "media", "volume"]},
-    {"width": 36, "blocks": ["shortcuts", "home"]},
-    {"width": 21, "blocks": ["voice", "phones", "notifications"]}
+    {"width": 46, "blocks": ["agents", "media"]},
+    {"width": 34, "blocks": ["shortcuts", "home"]},
+    {"width": 20, "blocks": ["voice", "volume", "phones", "notifications"]}
   ],
+  "portrait": [],
   "idle": {"after": 60},
   "takeover": {"calls": true, "agents": true, "notifications": true, "seconds": 8},
-  "clock": {"seconds": false, "hour12": null}
+  "clock": {"seconds": false, "hour12": null, "style": "theme"},
+  "alerts": {
+    "edge": {"done": true, "turn": true, "caution": true, "urgent": true, "size": "medium"},
+    "sound": {"done": true, "turn": true, "caution": true, "urgent": true, "set": "mallet", "volume": 40},
+    "film": "auto"
+  }
 }
 ```
+
+The screen never scrolls and never cuts a block in the middle: what a column (or the tall page) can't hold gives way
+whole, the notifications first, then the phones, the tiles, the volume, status, voice, media, the clock, the agents
+last (`web/ui/src/lib/controlfit.ts`). Tiles that don't all fit show a page at a time with a "More" tile; the clock
+sizes itself to the room it has, seconds included (`CtlClock.svelte`). `web/ui/test/control/overflow.matrix.mjs`
+checks this over every display size, theme, clock face and 0 to 9 agents on the mock.
+
+#### 55.2.1 Layout versions
+
+Version 1 (5.2, no `version`) had no agents. When a stored or imported layout is version 1: one whose columns are
+exactly version 1's default (`[clock, status, media, volume] 20 / [shortcuts, home] 36 / [voice, phones,
+notifications] 21`) takes today's default columns and keeps everything else (theme, colours, rest, takeover, clock);
+any other gets `agents` at the top of its first column, unless a column has it already. Fields version 1 didn't have
+take their defaults. Both sides migrate the same way (`migrateLayout`, `config.migrateControlLayout`, the shared
+cases in `web/ui/test/controllayout.fixture.json`); what is saved again is version 2.
+
+### 55.3 Agents
+
+`agents` in GET /api/app/control: `{sessions, hush, until?, dnd}`. `sessions` are the agents' sessions as "Running
+now" lists them (53, `GET /api/agent/sessions`), at most 40, each `{id, agent, project, state, detail, source,
+started, updated, since, step?, progress?, muted?, also?}`: `since` when the state began, `step` the last step
+("Bash · npm run build", "You: …"), `progress` `{done, total}` from the agent's own plan (Claude Code's TodoWrite,
+Codex's update_plan, read by the hook: `hook_agents.go` `planProgress`), `muted` the agent or its machine is muted,
+`also` the MCP sessions of the same agent and folder it stands for. Messages from MCP carry `session`
+(`<agent>:<session id>`) so a question lands on its card. `hush` is why agents are quiet now (`off`, `gaming`,
+`game`, `paused`, `quiet`; `until` when that ends), `dnd` whether Do Not Disturb is on.
+
+The block shows one card per session: working (a turning ring, the step, the plan's "3 of 7" bar or a calm sweep),
+your turn, caution, done, idle; one card large, two or three side by side, up to six in a grid that keeps each card
+where it was, more than that with the finished ones folded into "+N more". A card that waits for an answer opens the
+question where it can be answered (the takeover's path). No agents: one quiet line. The line on top of the screen
+says who needs you most ("Claude Code in orbit needs you"), and a tap there opens the oldest question.
+
+### 55.4 Alerts
+
+Four levels, each with its colour, icon and rhythm (`web/ui/src/lib/controlalert.ts`):
+
+| Level | From | Edge light | Pulses and sounds at (s after it began) |
+|---|---|---|---|
+| `done` | an agent finished; an alert or report with good news | one slow glow, then a mark on the card | once |
+| `turn` | a question waits for the answer or a permission | glows, then stays lit softly | 0, 60, 180 |
+| `caution` | an agent stopped on an error; a warning alert or report | glows, then stays lit softly | 0, 45, 90, 135, 180 |
+| `urgent` | a phone rings (its sound is the PC's own call chime: no second sound); an agent calls (`call_me`) or sends an urgent question or alert | a slow throb, at most one pulse a second (WCAG 2.3.1) | 0, 30, 90 (each a little louder), then every 60 |
+
+A tap anywhere on the screen acknowledges what shows: the light goes and the sounds stop until something new comes.
+The edge light animates opacity only; with reduced motion it fades in once and stays. Sounds are made on the page
+(Web Audio, no files), under 1.2 s each, peak below full scale; WebView2 starts with
+`--autoplay-policy=no-user-gesture-required` so they play without a click first (`webview_guard_windows.go`). Nothing
+sounds or lights from a muted agent; while agents are quiet (`hush`) only a call Orbit let through does; in Do Not
+Disturb and in film mode only urgent sounds and the edges are dimmer. Settings' "Try it" (POST op `try`) plays a level
+once on the open screen, whatever those say: `try` in the view is `{level, n}`, and the screen plays when `n` changes.

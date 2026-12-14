@@ -489,9 +489,10 @@ describe('one switch per page', () => {
 // and Usage (2 rows); Notes gained "Keep checklists for" (1 row). 5.2 added Coding mode (32 rows) and Home (10 rows);
 // the control screen gained its theme, idle clock and layout file (General, 3 rows). 5.1 had left out 18 rows (the
 // island's look and timing, one agents row, five voice and three meeting rows); they are back (Island 9, AI agents 1,
-// Voice 5, Meetings 3).
+// Voice 5, Meetings 3). The control screen then moved to a page of its own in This PC with its look,
+// alerts, blocks and takeover (18 rows).
 const COUNTS = {
-  features: 18, general: 10, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
+  features: 18, general: 3, control: 18, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
   'feature:clipboard': 3, 'feature:files': 3, 'feature:notifications': 11, 'feature:find': 3, 'feature:media': 2, 'feature:remote': 8,
   'feature:screen': 5, 'feature:voice': 41, 'feature:automation': 5, 'feature:calls': 1, 'feature:island': 16, 'feature:quick-search': 2,
   'feature:notes': 4, 'feature:meetings': 18, 'feature:agents': 19,
@@ -511,8 +512,9 @@ describe('feature pages: what moved (Windows)', () => {
     const stay = win.filter((i) => homeOf(i, here) === i.cat);
     const left = Object.fromEntries(CATS.filter((c) => c.id !== 'features' && !sectionGone(c.id, win, here)).map((c) => [c.id, stay.filter((i) => i.cat === c.id && i.anchor).map((i) => i.anchor).join(' ')]));
     expect(left).toEqual({
-      general: 'name type login control control-display control-open control-startup control-theme control-idle control-layout', look: 'theme colour', privacy: 'privacy-mode privacy-auto pause', lock: 'lock', perms: 'perms-os perms-devices',
+      general: 'name type login', look: 'theme colour', privacy: 'privacy-mode privacy-auto pause', lock: 'lock', perms: 'perms-os perms-devices',
       pair: 'pair agents agents-lan', paired: 'paired paired hidden', conn: 'c-lan c-ts c-bt c-full c-trust',
+      control: 'control control-display control-open control-startup control-preview control-theme control-accent control-clock control-density control-blocks control-portrait control-idle control-takeover control-alerts control-sound control-edge control-film control-layout',
       about: 'version guide setup keys log licences privacy-page',
     });
   });
@@ -538,7 +540,8 @@ describe('feature pages: what moved (Windows)', () => {
     expect(pageParts('feature:files', win, here)).toEqual(['ScreenshotSettings']);
     expect(pageParts('feature:find', win, here)).toEqual(['leftHome']); // a phone that left home: the left-behind alerts
     expect(pageParts('conn', win, here)).toEqual(['connections']);
-    expect(pageParts('general', win, here)).toEqual(['general', 'ControlScreenSettings']);
+    expect(pageParts('general', win, here)).toEqual(['general']);
+    expect(pageParts('control', win, here)).toEqual(['ControlScreenSettings']);
   });
   test('every feature here has a page with a name and an icon', () => {
     for (const f of shownHere('windows')) expect(f.icon, f.id).not.toBe('other');

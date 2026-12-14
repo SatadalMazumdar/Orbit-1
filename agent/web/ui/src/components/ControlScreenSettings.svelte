@@ -1,24 +1,36 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
-  // Settings → General → Control screen (PROTOCOL 55): pick a display (usually a small second monitor), open the
-  // control screen there now, and whether it opens when Orbit starts. Its layout (55.2, lib/controllayout.ts): the
-  // theme and when it rests on the clock here, everything else as a file to export, edit and import. Shown only where
-  // the agent can open it (Windows with WebView2: GET /api/app/control "supported").
+  // Settings → Control screen (PROTOCOL 55), a page of its own in "This PC": pick a display (usually a small second
+  // monitor), open the control screen there now, and whether it opens when Orbit starts; a drawing of the layout;
+  // then the layout's options (55.2, lib/controllayout.ts) grouped: how it looks, how agents alert (the edge light
+  // and the sound per level, with a "Try it" that plays on the open screen), which blocks show in what order (wide
+  // and tall displays), when it rests and what takes it over, and the whole layout as a file to export, edit and
+  // import. Where the agent can't open the screen (GET /api/app/control "supported" false: no WebView2, not
+  // Windows) the first rows say so; the layout can still be set. Every change is saved whole (PUT layout) and the
+  // open screen picks it up within two seconds.
   import { onMount } from 'svelte';
+  import ControlPreview from './ControlPreview.svelte';
   import Icon from './Icon.svelte';
-  import { closeControl, displayName, getControl, openControl, pickDefault, putControl, sizeLabel, type ControlView } from '../lib/control';
-  import { IDLE_CHOICES, THEMES, exportLayout, normLayout, parseLayout, type Layout } from '../lib/controllayout';
+  import { closeControl, displayName, getControl, openControl, pickDefault, putControl, sizeLabel, tryControl, type ControlView } from '../lib/control';
+  import {
+    ACCENTS, BLOCKS, BLOCK_HELP, BLOCK_NAMES, CLOCK_NAMES, CLOCK_STYLES, DENSITIES, DENSITY_NAMES, EDGE_NAMES, EDGE_SIZES, FILM_MODES, FILM_NAMES, IDLE_CHOICES,
+    LEVELS, LEVEL_HELP, LEVEL_NAMES, SOUND_NAMES, SOUND_SETS, THEMES, blockOn, exportLayout, inkOn, moveBlock, movePortrait, normLayout, parseLayout, portraitOrder,
+    toggleBlock, type Block, type Layout, type Level,
+  } from '../lib/controllayout';
+  import { LEVEL_COLORS, LEVEL_ICONS } from '../lib/controlalert';
   import { toast } from '../lib/ui.svelte';
 
-  let v = $state<ControlView | null>(null), pick = $state(''), busy = $state(false);
+  let v = $state<ControlView | null>(null), pick = $state(''), busy = $state(false), loaded = $state(false);
   async function load() {
     try { v = await getControl(); if (!pick || !v.displays.some((d) => d.id === pick)) pick = pickDefault(v); } catch { /* an older agent: no rows */ }
+    loaded = true;
   }
   onMount(() => {
     load();
     const i = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 5000); // displays come and go
     return () => clearInterval(i);
   });
+  const can = $derived(!!v?.supported);
   const chosen = $derived(v?.displays.find((d) => d.id === pick));
   async function step(f: () => Promise<unknown>, msg: string) {
     busy = true;
@@ -36,13 +48,37 @@
     await putControl({ enabled: on });
   }, on ? 'The control screen opens when Orbit starts' : 'The control screen no longer opens by itself');
 
-  // ---- the layout (PROTOCOL 55.2): always PUT whole ----
-  const layout = $derived(normLayout(v?.layout));
-  const saveLayout = (l: Layout | null, msg: string) => step(() => putControl({ layout: l }), msg);
+  // ---- the layout (PROTOCOL 55.2): always PUT whole; the page shows the change at once ----
+  let draft = $state<Layout | null>(null);
+  const layout = $derived(draft || normLayout(v?.layout));
+  $effect(() => { void v; draft = null; }); // what the agent has wins once it answers
+  function save(l: Layout, msg = '') { draft = l; step(() => putControl({ layout: l }), msg); }
   // a theme brings its own colours, so single colours from a file go
-  const setTheme = (id: string) => saveLayout({ ...layout, theme: id, colors: {} }, 'Control screen theme changed');
-  const setIdle = (after: number) => saveLayout({ ...layout, idle: { after } }, after ? 'The control screen shows only the clock when not used' : 'The control screen always shows everything');
+  const setTheme = (id: string) => save({ ...layout, theme: id, colors: {} });
+  const setAccent = (c: string) => {
+    const { accent: _a, accentText: _t, ...rest } = layout.colors;
+    void _a; void _t;
+    save({ ...layout, colors: c ? { ...rest, accent: c, accentText: inkOn(c) } : rest });
+  };
+  const setIdle = (after: number) => save({ ...layout, idle: { after } });
   const idleOther = $derived(IDLE_CHOICES.some(([n]) => n === layout.idle.after) ? 0 : layout.idle.after);
+  const setClock = (c: Partial<Layout['clock']>) => save({ ...layout, clock: { ...layout.clock, ...c } });
+  const setEdge = (lv: Level, on: boolean) => save({ ...layout, alerts: { ...layout.alerts, edge: { ...layout.alerts.edge, [lv]: on } } });
+  const setSound = (lv: Level, on: boolean) => save({ ...layout, alerts: { ...layout.alerts, sound: { ...layout.alerts.sound, [lv]: on } } });
+  let vol = $state<number | null>(null); // the slider while it moves (saved when let go)
+  const volume = $derived(vol ?? layout.alerts.sound.volume);
+  const saveVolume = () => { if (vol !== null) { const x = vol; vol = null; save({ ...layout, alerts: { ...layout.alerts, sound: { ...layout.alerts.sound, volume: x } } }); } };
+  const lvColor = (l: Level) => LEVEL_COLORS[l].dark;
+  async function tryIt(l: Level) {
+    try { await tryControl(l); toast(`${LEVEL_NAMES[l]}: playing on the control screen`); } catch (e) { toast((e as Error).message, { error: true }); }
+  }
+  const accent = $derived(layout.colors.accent || '');
+
+  // blocks: what shows (landscape) in what order, and the portrait order
+  const shown = $derived(layout.columns.flatMap((c, i) => c.blocks.map((b) => ({ b, col: i }))));
+  const hidden = $derived(BLOCKS.filter((b) => !blockOn(layout, b)));
+  const portrait = $derived(portraitOrder(layout));
+  const onlyOne = $derived(shown.length <= 1);
 
   const MAX_FILE = 64 << 10;
   let fileIn = $state<HTMLInputElement>(), fileErr = $state('');
@@ -54,7 +90,7 @@
     try { text = await f.text(); } catch { fileErr = 'Couldn’t read this file'; return; }
     const r = parseLayout(text);
     if (!r.layout) { fileErr = r.error; return; }
-    saveLayout(r.layout, 'Control screen layout imported');
+    save(r.layout, 'Control screen layout imported');
   }
   // exportFile: the layout as a download, as the cameras' snapshots are saved (HomeCameraView.svelte)
   function exportFile() {
@@ -64,43 +100,173 @@
     setTimeout(() => URL.revokeObjectURL(u), 30000);
     toast(`Layout saved · ${a.download}`);
   }
-  const resetLayout = () => { fileErr = ''; saveLayout(null, 'The control screen has its first layout again'); };
+  const resetLayout = () => { fileErr = ''; draft = null; step(() => putControl({ layout: null }), 'The control screen has its first layout again'); };
 </script>
 
-{#if v?.supported}
-  <h3 class="label" id="s-control">Control screen</h3>
+{#if v || loaded}
+  <h3 class="label" id="s-control">Where it shows</h3>
   <div class="group">
-    <div class="row" id="s-control-display"><Icon name="monitor" /><label class="grow" for="ctl-pick">Display<small>Everything one tap away, full screen on a small second monitor: shortcuts, listen and record, music, your home, phones and notifications. Hold its corner button for a second to close it.</small></label>
-      <select id="ctl-pick" class="input" value={pick} disabled={busy || !v.displays.length} onchange={(e) => choose(e.currentTarget.value)}>
-        {#if !pick}<option value="">Choose a display</option>{/if}
-        {#each v.displays as d, i (d.id)}<option value={d.id}>{displayName(d, i)}</option>{/each}
-        {#if v.monitor && !v.present}<option value={v.monitor} disabled>{v.label || 'A display'} · not connected</option>{/if}
+    {#if !v}
+      <div class="row" id="s-control-display"><Icon name="monitor" /><span class="grow">Can’t reach the control screen<small>Orbit didn’t answer. Try again in a moment.</small></span></div>
+    {:else if !can}
+      <div class="row" id="s-control-display"><Icon name="monitor" /><span class="grow">This computer can’t open the control screen<small>It needs Windows with Microsoft Edge WebView2 installed. You can still set up its layout below; it shows on a PC that can open it once you import the file there.</small></span></div>
+    {:else}
+      <div class="row" id="s-control-display"><Icon name="monitor" /><label class="grow" for="ctl-pick">Display<small>A monitor for your AI agents and everything one tap away, full screen on a small second display: who needs you, shortcuts, music, your home, phones and notifications. Hold its close button for a second to close it.</small></label>
+        <select id="ctl-pick" class="input" value={pick} disabled={busy || !v.displays.length} onchange={(e) => choose(e.currentTarget.value)}>
+          {#if !pick}<option value="">Choose a display</option>{/if}
+          {#each v.displays as d, i (d.id)}<option value={d.id}>{displayName(d, i)}</option>{/each}
+          {#if v.monitor && !v.present}<option value={v.monitor} disabled>{v.label || 'A display'} · not connected</option>{/if}
+        </select>
+      </div>
+      <div class="row" id="s-control-open"><span class="grow">{v.open ? 'Open' : 'Closed'}<small>{chosen?.primary ? 'This is your main display: the control screen will cover all of it.' : v.open && v.monitor && !v.present ? 'Its display isn’t connected. It comes back when the display does.' : 'It stays above other windows and never takes the keyboard from the app you’re typing in.'}</small></span>
+        {#if v.open}<button type="button" class="btn press" disabled={busy} onclick={closeNow}>Close</button>
+        {:else}<button type="button" class="btn primary press" disabled={busy || !chosen} onclick={openNow}>Open now</button>{/if}
+      </div>
+      <div class="row" id="s-control-startup"><span class="grow">Open when Orbit starts</span>
+        <button type="button" class="switch" role="switch" aria-checked={v.enabled} aria-label="Open the control screen when Orbit starts" disabled={busy || (!v.enabled && !chosen)}
+          onclick={() => setStartup(!v!.enabled)}></button></div>
+    {/if}
+    <div class="pvrow" id="s-control-preview"><ControlPreview {layout} /></div>
+  </div>
+
+  <h3 class="label">Look</h3>
+  <div class="group">
+    <div class="row col" id="s-control-theme"><span class="grow">Theme<small>{THEMES.find((t) => t.id === layout.theme)?.about}</small></span>
+      <div class="themes" role="radiogroup" aria-label="Control screen theme">
+        {#each THEMES as t (t.id)}
+          <button type="button" class="th press" role="radio" aria-checked={layout.theme === t.id} disabled={busy} onclick={() => setTheme(t.id)}
+            style:--tb={t.colors.bg || 'var(--bg)'} style:--tt={t.colors.text || 'var(--text)'} style:--ta={t.colors.accent || 'var(--accent)'}>
+            <span class="sw" aria-hidden="true"><b>12:45</b><i></i></span><span class="tn">{t.label}</span>
+          </button>
+        {/each}
+      </div>
+    </div>
+    <div class="row" id="s-control-accent"><span class="grow">Accent colour<small>The one colour for what is switched on. Alerts keep their own colours.</small></span>
+      <div class="accents" role="radiogroup" aria-label="Accent colour">
+        <button type="button" class="ac own" role="radio" aria-checked={!accent} aria-label="The theme’s own" title="The theme’s own" disabled={busy} onclick={() => setAccent('')}></button>
+        {#each ACCENTS as a (a.color)}
+          <button type="button" class="ac" role="radio" aria-checked={accent === a.color} aria-label={a.label} title={a.label} disabled={busy} style:--c={a.color} onclick={() => setAccent(a.color)}></button>
+        {/each}
+      </div>
+    </div>
+    <div class="row wrap" id="s-control-clock"><Icon name="clock" /><label class="grow" for="ctl-clock">Clock<small>Seconds, a 12- or 24-hour clock, and its face.</small></label>
+      <div class="ctlrow">
+        <select id="ctl-clock" class="input" value={layout.clock.style} disabled={busy} onchange={(e) => setClock({ style: e.currentTarget.value as Layout['clock']['style'] })}>
+          {#each CLOCK_STYLES as s (s)}<option value={s}>{CLOCK_NAMES[s]}</option>{/each}
+        </select>
+        <div class="seg" role="group" aria-label="12 or 24 hours">
+          <button type="button" aria-pressed={layout.clock.hour12 === null} onclick={() => setClock({ hour12: null })}>Auto</button>
+          <button type="button" aria-pressed={layout.clock.hour12 === true} onclick={() => setClock({ hour12: true })}>12 h</button>
+          <button type="button" aria-pressed={layout.clock.hour12 === false} onclick={() => setClock({ hour12: false })}>24 h</button>
+        </div>
+        <label class="inl"><button type="button" class="switch" role="switch" aria-checked={layout.clock.seconds} aria-label="Show seconds" disabled={busy} onclick={() => setClock({ seconds: !layout.clock.seconds })}></button>Seconds</label>
+      </div>
+    </div>
+    <div class="row" id="s-control-density"><span class="grow">Size of everything<small>Compact fits more on a small display; roomy reads from further away.</small></span>
+      <div class="seg" role="group" aria-label="Size of everything">
+        {#each DENSITIES as d (d)}<button type="button" aria-pressed={layout.density === d} onclick={() => save({ ...layout, density: d })}>{DENSITY_NAMES[d]}</button>{/each}
+      </div>
+    </div>
+  </div>
+
+  <h3 class="label">Agents and alerts</h3>
+  <div class="group">
+    <div class="row col" id="s-control-alerts"><span class="grow">How agents get your attention<small>The edges of the screen light up in the level’s colour and rhythm, and a short sound plays, until you tap the screen. Each level names its agent on the screen.</small></span>
+      <div class="levels" role="table" aria-label="Alerts per level">
+        <div class="lh" role="row"><span role="columnheader">Level</span><span role="columnheader">Edge light</span><span role="columnheader">Sound</span><span role="columnheader"><span class="vh">Try it</span></span></div>
+        {#each LEVELS as l (l)}
+          <div class="lr" role="row">
+            <span class="ln" role="cell"><span class="lg" style:--lc={lvColor(l)} aria-hidden="true"><Icon name={LEVEL_ICONS[l]} size={14} /></span><span><b>{LEVEL_NAMES[l]}</b><small>{LEVEL_HELP[l]}</small></span></span>
+            <span role="cell"><button type="button" class="switch" role="switch" aria-checked={layout.alerts.edge[l]} aria-label={`Edge light for ${LEVEL_NAMES[l]}`} disabled={busy} onclick={() => setEdge(l, !layout.alerts.edge[l])}></button></span>
+            <span role="cell"><button type="button" class="switch" role="switch" aria-checked={layout.alerts.sound[l]} aria-label={`Sound for ${LEVEL_NAMES[l]}`} disabled={busy} onclick={() => setSound(l, !layout.alerts.sound[l])}></button></span>
+            <span role="cell"><button type="button" class="btn sm press" disabled={!v?.open} title={v?.open ? undefined : 'Open the control screen to try it'} onclick={() => tryIt(l)}><Icon name="play" size={13} />Try it</button></span>
+          </div>
+        {/each}
+      </div>
+      {#if !v?.open}<small class="note">Try it plays on the open control screen.</small>{/if}
+    </div>
+    <div class="row wrap" id="s-control-sound"><Icon name="volume_up" /><label class="grow" for="ctl-sound">Sounds<small>Short tones made on the screen itself. A phone call that already rings on this PC gets no second sound.</small></label>
+      <div class="ctlrow">
+        <select id="ctl-sound" class="input" value={layout.alerts.sound.set} disabled={busy} onchange={(e) => save({ ...layout, alerts: { ...layout.alerts, sound: { ...layout.alerts.sound, set: e.currentTarget.value as Layout['alerts']['sound']['set'] } } })}>
+          {#each SOUND_SETS as s (s)}<option value={s}>{SOUND_NAMES[s]}</option>{/each}
+        </select>
+        <input class="vol" type="range" min="0" max="100" step="5" value={volume} aria-label="Alert volume" disabled={busy}
+          oninput={(e) => (vol = Number(e.currentTarget.value))} onchange={saveVolume} />
+        <span class="vn">{volume}</span>
+      </div>
+    </div>
+    <div class="row" id="s-control-edge"><span class="grow">Edge light width</span>
+      <div class="seg" role="group" aria-label="Edge light width">
+        {#each EDGE_SIZES as e (e)}<button type="button" aria-pressed={layout.alerts.edge.size === e} onclick={() => save({ ...layout, alerts: { ...layout.alerts, edge: { ...layout.alerts.edge, size: e } } })}>{EDGE_NAMES[e]}</button>{/each}
+      </div>
+    </div>
+    <div class="row" id="s-control-film"><Icon name="film" /><label class="grow" for="ctl-film">Film mode<small>Only urgent alerts make a sound, and the edges are dimmer. Do Not Disturb does the same.</small></label>
+      <select id="ctl-film" class="input" value={layout.alerts.film} disabled={busy} onchange={(e) => save({ ...layout, alerts: { ...layout.alerts, film: e.currentTarget.value as Layout['alerts']['film'] } })}>
+        {#each FILM_MODES as f (f)}<option value={f}>{FILM_NAMES[f]}</option>{/each}
       </select>
     </div>
-    <div class="row" id="s-control-open"><span class="grow">{v.open ? 'Open' : 'Closed'}<small>{chosen?.primary ? 'This is your main display: the control screen will cover all of it.' : v.open && v.monitor && !v.present ? 'Its display isn’t connected. It comes back when the display does.' : 'It stays above other windows and never takes the keyboard from the app you’re typing in.'}</small></span>
-      {#if v.open}<button type="button" class="btn press" disabled={busy} onclick={closeNow}>Close</button>
-      {:else}<button type="button" class="btn primary press" disabled={busy || !chosen} onclick={openNow}>Open now</button>{/if}
+  </div>
+
+  <h3 class="label">Blocks</h3>
+  <div class="group">
+    <div class="row col" id="s-control-blocks"><span class="grow">On a wide display<small>Top to bottom, column by column. Moving a block past the top or foot of its column takes it to the next one.</small></span>
+      <ol class="blist">
+        {#each shown as s, i (s.b)}
+          <li>
+            <span class="bn"><b>{BLOCK_NAMES[s.b]}</b><small>Column {s.col + 1} · {BLOCK_HELP[s.b]}</small></span>
+            <button type="button" class="btn sm ghost press" aria-label={`Move ${BLOCK_NAMES[s.b]} up`} disabled={busy || i === 0} onclick={() => save(moveBlock(layout, s.b, -1))}><Icon name="chevron_up" size={15} /></button>
+            <button type="button" class="btn sm ghost press" aria-label={`Move ${BLOCK_NAMES[s.b]} down`} disabled={busy || i === shown.length - 1} onclick={() => save(moveBlock(layout, s.b, 1))}><Icon name="chevron_down" size={15} /></button>
+            <button type="button" class="switch" role="switch" aria-checked="true" aria-label={`Show ${BLOCK_NAMES[s.b]}`} disabled={busy || onlyOne} onclick={() => save(toggleBlock(layout, s.b, false))}></button>
+          </li>
+        {/each}
+        {#each hidden as b (b)}
+          <li class="off">
+            <span class="bn"><b>{BLOCK_NAMES[b]}</b><small>Hidden · {BLOCK_HELP[b]}</small></span>
+            <button type="button" class="switch" role="switch" aria-checked="false" aria-label={`Show ${BLOCK_NAMES[b]}`} disabled={busy} onclick={() => save(toggleBlock(layout, b, true))}></button>
+          </li>
+        {/each}
+      </ol>
     </div>
-    <div class="row" id="s-control-startup"><span class="grow">Open when Orbit starts</span>
-      <button type="button" class="switch" role="switch" aria-checked={v.enabled} aria-label="Open the control screen when Orbit starts" disabled={busy || (!v.enabled && !chosen)}
-        onclick={() => setStartup(!v!.enabled)}></button></div>
-    <div class="row" id="s-control-theme"><Icon name="sun" /><label class="grow" for="ctl-theme">Theme<small>Picking a theme clears single colours set in the layout file.</small></label>
-      <select id="ctl-theme" class="input" value={layout.theme} disabled={busy} onchange={(e) => setTheme(e.currentTarget.value)}>
-        {#each THEMES as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
-      </select>
+    <div class="row col" id="s-control-portrait"><span class="grow">On a display taller than wide<small>{layout.portrait.length ? 'Your own order, top to bottom.' : 'Arranged by itself: the agents first, the lists last.'} What doesn’t fit gives way from the bottom of this list.</small></span>
+      <ol class="blist">
+        {#each portrait as b, i (b)}
+          <li>
+            <span class="bn"><b>{BLOCK_NAMES[b]}</b></span>
+            <button type="button" class="btn sm ghost press" aria-label={`Move ${BLOCK_NAMES[b]} up on a tall display`} disabled={busy || i === 0} onclick={() => save(movePortrait(layout, b, -1))}><Icon name="chevron_up" size={15} /></button>
+            <button type="button" class="btn sm ghost press" aria-label={`Move ${BLOCK_NAMES[b]} down on a tall display`} disabled={busy || i === portrait.length - 1} onclick={() => save(movePortrait(layout, b, 1))}><Icon name="chevron_down" size={15} /></button>
+          </li>
+        {/each}
+      </ol>
+      {#if layout.portrait.length}<button type="button" class="btn sm press auto" disabled={busy} onclick={() => save({ ...layout, portrait: [] })}><Icon name="undo" size={14} />Arrange by itself</button>{/if}
     </div>
-    <div class="row" id="s-control-idle"><Icon name="clock" /><label class="grow" for="ctl-idle">Clock only when not used<small>Moving the pointer over it or a tap brings everything back.</small></label>
+  </div>
+
+  <h3 class="label">Rest and full screen</h3>
+  <div class="group">
+    <div class="row" id="s-control-idle"><Icon name="clock" /><label class="grow" for="ctl-idle">Clock only when not used<small>Agents that work or wait still show as a row of dots under it. Moving the pointer over it or a tap brings everything back.</small></label>
       <select id="ctl-idle" class="input" value={String(layout.idle.after)} disabled={busy} onchange={(e) => setIdle(Number(e.currentTarget.value))}>
         {#each IDLE_CHOICES as [n, label] (n)}<option value={String(n)}>{label}</option>{/each}
         {#if idleOther}<option value={String(idleOther)}>After {idleOther} seconds</option>{/if}
       </select>
     </div>
-    <div class="row" id="s-control-layout"><Icon name="file" /><span class="grow">Layout file<small>Columns, blocks, colours and more live in one JSON file: export it, edit it, import it. The open screen updates by itself.</small>
+    <div class="row col" id="s-control-takeover"><span class="grow">Take the whole screen for<small>They show in the middle of the screen until answered or put away.</small></span>
+      <div class="tks">
+        {#each [['calls', 'Phone calls'], ['agents', 'Agents’ questions and alerts'], ['notifications', 'New notifications']] as const as [k, name] (k)}
+          <label class="inl"><button type="button" class="switch" role="switch" aria-checked={layout.takeover[k]} aria-label={name} disabled={busy}
+            onclick={() => save({ ...layout, takeover: { ...layout.takeover, [k]: !layout.takeover[k] } })}></button>{name}</label>
+        {/each}
+      </div>
+    </div>
+  </div>
+
+  <h3 class="label">Layout file</h3>
+  <div class="group">
+    <div class="row" id="s-control-layout"><Icon name="file" /><span class="grow">Export or import<small>Everything above and single colours live in one JSON file: export it, edit it, import it here or on another PC. The open screen updates by itself.</small>
         {#if fileErr}<small class="err" role="alert">{fileErr}</small>{/if}</span>
       <div class="btns">
         <button type="button" class="btn sm press" disabled={busy} onclick={() => fileIn?.click()}><Icon name="upload" size={14} />Import…</button>
         <button type="button" class="btn sm press" disabled={busy} onclick={exportFile}><Icon name="download" size={14} />Export</button>
-        <button type="button" class="btn sm press" disabled={busy || !v.layout} onclick={resetLayout}><Icon name="undo" size={14} />Reset</button>
+        <button type="button" class="btn sm press" disabled={busy || !v?.layout} onclick={resetLayout}><Icon name="undo" size={14} />Reset</button>
       </div>
       <input type="file" accept=".json,application/json" hidden bind:this={fileIn} onchange={(e) => { importFile(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} />
     </div>
@@ -109,4 +275,46 @@
 
 <style>
   .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .row.col { display: grid; gap: 10px; } /* a column flex row that wraps (.st .row) grows its lines very tall */
+  .row.wrap { flex-wrap: wrap; }
+  .pvrow { border-top: 1px solid var(--line); }
+  .ctlrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .inl { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .note { color: var(--faint); font-size: 12px; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+  .th { display: grid; gap: 5px; padding: 4px; border-radius: 12px; text-align: left; }
+  .th[aria-checked='true'] { box-shadow: 0 0 0 2px var(--live); }
+  .sw {
+    position: relative; display: flex; align-items: flex-end; height: 46px; padding: 6px 8px; border-radius: 9px; background: var(--tb); color: var(--tt);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tt) 14%, transparent); overflow: hidden;
+  }
+  .sw b { font-size: 16px; font-weight: 500; letter-spacing: -0.03em; }
+  .sw i { position: absolute; right: 8px; top: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--ta); }
+  .tn { font-size: 12px; color: var(--muted); padding: 0 2px; }
+  .accents { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .ac { width: 24px; height: 24px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 20%, transparent); }
+  .ac.own { background: conic-gradient(#4da3ff, #5eead4, #ffb020, #ff6b6b, #a78bfa, #4da3ff); }
+  .ac[aria-checked='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--live); }
+
+  .levels { display: grid; gap: 2px; }
+  .lh, .lr { display: grid; grid-template-columns: minmax(0, 1fr) 76px 60px 84px; align-items: center; gap: 10px; }
+  .lh { font-size: 11px; color: var(--faint); padding: 0 2px; }
+  .lr { padding: 6px 2px; border-top: 1px solid var(--line); }
+  .ln { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .ln > span:last-child { display: grid; min-width: 0; }
+  .ln small { color: var(--muted); font-size: 12px; }
+  .lg { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--lc); color: #0b0b0d; }
+  .vol { width: 140px; accent-color: var(--live); }
+  .vn { min-width: 2.5em; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  .blist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .blist li { display: flex; align-items: center; gap: 6px; padding: 6px 2px; border-top: 1px solid var(--line); }
+  .blist li.off .bn b { color: var(--muted); }
+  .bn { flex: 1; min-width: 0; display: grid; }
+  .bn small { color: var(--faint); font-size: 12px; }
+  .blist .switch { margin-left: 6px; }
+  .auto { justify-self: start; }
+  .tks { display: flex; flex-wrap: wrap; gap: 10px 18px; }
 </style>

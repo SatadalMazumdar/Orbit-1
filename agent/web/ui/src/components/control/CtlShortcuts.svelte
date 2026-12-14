@@ -8,7 +8,7 @@
   import HoldButton from '../HoldButton.svelte';
   import Icon from '../Icon.svelte';
   import { codingText } from '../../lib/coding';
-  import { runControlShortcut } from '../../lib/control';
+  import { pageOf, runControlShortcut } from '../../lib/control';
   import { own } from '../../lib/core';
   import { acts } from '../../lib/devices';
   import { dndPaused, toggleDND } from '../../lib/dnd.svelte';
@@ -18,7 +18,7 @@
   import { byId, extra, run, selfId } from '../../lib/store.svelte';
   import { toast } from '../../lib/ui.svelte';
 
-  let { count = $bindable(0) }: { count?: number } = $props();
+  let { count = $bindable(0), cap = Infinity }: { count?: number; cap?: number } = $props();
 
   const list = $derived(shortcutList());
   const self = $derived(byId(selfId()));
@@ -28,6 +28,11 @@
   const showCoding = $derived(codingHere(self) && !has('coding'));
   const showLock = $derived(!!self && acts(self).includes('lock'));
   $effect(() => { count = list.length + (showDnd ? 1 : 0) + (showCoding ? 1 : 0) + (showLock ? 1 : 0); });
+  // the tiles in order; when the deck holds fewer than there are, a page of them and a tile that turns the page
+  type Tile = { k: 's'; s: Shortcut } | { k: 'dnd' } | { k: 'coding' } | { k: 'lock' };
+  const tiles = $derived<Tile[]>([...list.map((s) => ({ k: 's' as const, s })), ...(showDnd ? [{ k: 'dnd' as const }] : []), ...(showCoding ? [{ k: 'coding' as const }] : []), ...(showLock ? [{ k: 'lock' as const }] : [])]);
+  let page = $state(0);
+  const pg = $derived(pageOf(tiles.length, cap, page));
 
   // on: a shortcut that is a switch, and is on now
   function on(s: Shortcut): boolean {
@@ -53,31 +58,34 @@
 
 {#snippet face(ic: string, name: string, state: string)}
   <span class="ico" aria-hidden="true"><Icon name={ic} /></span>
-  <span class="tx"><b>{name}</b>{#if state}<small>{state}</small>{/if}</span>
+  <span class="tx"><b>{name}</b>{#if state}<small data-cut="ok">{state}</small>{/if}</span>
 {/snippet}
 
-{#if count}
+{#if count && cap > 0}
   <div class="grp">
     <header class="gh"><h2 class="lbl" id="ctl-sc">Shortcuts</h2></header>
     <div class="tiles" role="group" aria-labelledby="ctl-sc">
-      {#each list as s (s.id)}
-        {#if s.hold && !s.disabled}
-          <HoldButton cls="ctile{s.offline ? ' dim' : ''}" label={`run ${s.label}`} onconfirm={() => go(s)}>{@render face(icon(s), s.short, s.sub)}</HoldButton>
-        {:else}
-          <button type="button" class="ctile press" class:on={on(s)} class:dim={s.offline} class:bad={st[s.id] === 'err'} disabled={!!s.disabled}
-            aria-busy={st[s.id] === 'busy'} aria-label={s.label} title={s.disabled || undefined} onclick={() => go(s)}>{@render face(icon(s), s.short, s.sub)}</button>
+      {#each tiles.slice(pg.from, pg.to) as t (t.k === 's' ? t.s.id : t.k)}
+        {#if t.k === 's'}
+          {@const s = t.s}
+          {#if s.hold && !s.disabled}
+            <HoldButton cls="ctile{s.offline ? ' dim' : ''}" label={`run ${s.label}`} onconfirm={() => go(s)}>{@render face(icon(s), s.short, s.sub)}</HoldButton>
+          {:else}
+            <button type="button" class="ctile press" class:on={on(s)} class:dim={s.offline} class:bad={st[s.id] === 'err'} disabled={!!s.disabled}
+              aria-busy={st[s.id] === 'busy'} aria-label={s.label} title={s.disabled || undefined} onclick={() => go(s)}>{@render face(icon(s), s.short, s.sub)}</button>
+          {/if}
+        {:else if t.k === 'dnd'}
+          <button type="button" class="ctile press" class:on={dnd} aria-pressed={dnd} onclick={() => toggleDND()}>{@render face('moon', 'Do Not Disturb', dnd ? 'On' : 'For an hour')}</button>
+        {:else if t.k === 'coding'}
+          <button type="button" class="ctile press" class:on={!!self?.codingMode?.on} aria-pressed={!!self?.codingMode?.on} onclick={() => toggleCoding()}>
+            {@render face('leaf', 'Coding mode', codingText(self?.codingMode, true) || 'Off')}
+          </button>
+        {:else if t.k === 'lock' && self}
+          <HoldButton cls="ctile" label="lock this PC" onconfirm={() => run(self, 'lock', {}, { toast: true })}>{@render face('lock', 'Lock PC', 'Hold')}</HoldButton>
         {/if}
       {/each}
-      {#if showDnd}
-        <button type="button" class="ctile press" class:on={dnd} aria-pressed={dnd} onclick={() => toggleDND()}>{@render face('moon', 'Do Not Disturb', dnd ? 'On' : 'For an hour')}</button>
-      {/if}
-      {#if showCoding}
-        <button type="button" class="ctile press" class:on={!!self?.codingMode?.on} aria-pressed={!!self?.codingMode?.on} onclick={() => toggleCoding()}>
-          {@render face('leaf', 'Coding mode', codingText(self?.codingMode, true) || 'Off')}
-        </button>
-      {/if}
-      {#if self && showLock}
-        <HoldButton cls="ctile" label="lock this PC" onconfirm={() => run(self, 'lock', {}, { toast: true })}>{@render face('lock', 'Lock PC', 'Hold')}</HoldButton>
+      {#if pg.pages > 1}
+        <button type="button" class="ctile press pager" aria-label={`More shortcuts, page ${pg.page + 1} of ${pg.pages}`} onclick={() => page++}>{@render face('chevron_right', 'More', `${pg.page + 1} of ${pg.pages}`)}</button>
       {/if}
     </div>
   </div>

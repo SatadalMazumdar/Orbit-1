@@ -35,7 +35,7 @@ describe('the sidebar', () => {
     expect(sidebar(H)).toEqual([
       ['', ['Features']],
       ['Devices', ['Add a phone or PC', 'Paired devices', 'Connections']],
-      ['This PC', ['General', 'Appearance', 'Privacy mode & pause', 'Lock Orbit', 'Permissions']],
+      ['This PC', ['General', 'Control screen', 'Appearance', 'Privacy mode & pause', 'Lock Orbit', 'Permissions']],
       ['', ['About']],
     ]);
   });
@@ -250,7 +250,9 @@ describe('no hidden rows', () => {
     expect(Object.keys(settings).filter((k) => /TRIM|LEFT_?OUT|HIDDEN|OMIT/i.test(k))).toEqual([]);
   });
   test('the Windows-only rows, exactly', () => {
-    expect([...WIN_ONLY].sort()).toEqual(['control', 'control-display', 'control-idle', 'control-layout', 'control-open', 'control-startup', 'control-theme',
+    expect([...WIN_ONLY].sort()).toEqual(['control', 'control-accent', 'control-alerts', 'control-blocks', 'control-clock', 'control-density', 'control-display', 'control-edge',
+      'control-film', 'control-idle', 'control-layout', 'control-open', 'control-portrait', 'control-preview', 'control-sound', 'control-startup',
+      'control-takeover', 'control-theme',
       'i-batt', 'i-listen', 'i-status', 'n-gaming-auto', 'screen-admin', 'voice-claude-distro', 'voice-claude-where', 'voice-claude-wsldir',
       'voice-dictate', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-copy', 'voice-dictate-hold', 'voice-dictate-language',
       'voice-dictate-pointer', 'voice-dictate-speech', 'voice-dictate-toggle', 'voice-dictate-words', 'voice-record-shots']);

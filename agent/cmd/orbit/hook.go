@@ -72,7 +72,9 @@ type hookPost struct {
 	Cut      int      `json:"cut,omitempty"`      // detail was cut: this many characters are not shown (Allow is never offered)
 	Rules    []string `json:"rules,omitempty"`    // what "Allow for this session" adds, as rules ("Bash(npm run:*)")
 	Wait     int      `json:"wait,omitempty"`
-	PID      int      `json:"pid,omitempty"` // the agent's process: whoever started this hook or Orbit mcp (Coding mode)
+	PID      int      `json:"pid,omitempty"`   // the agent's process: whoever started this hook or Orbit mcp (Coding mode)
+	Done     int      `json:"done,omitempty"`  // tool_done of the agent's plan (planProgress): the items finished…
+	Total    int      `json:"total,omitempty"` // … of this many
 }
 
 // hookDeliver is deliverHook (tests replace it).
@@ -228,6 +230,9 @@ func claudeEvent(h claudeHook) (hookPost, bool) {
 		ev.Event = "working" // the session is busy; approvals come with PermissionRequest
 	case "PostToolUse", "PostToolUseFailure": // the tool ran (or failed): a question about it was answered in the terminal
 		ev.Event, ev.Tool, ev.Summary = "tool_done", toolLabel(h.ToolName), stepSummary("claude", h.ToolName, h.ToolInput, h.Cwd)
+		if h.Event == "PostToolUse" { // the plan as the agent just wrote it (a failed write changed nothing)
+			ev.Done, ev.Total = planProgress(h.ToolName, h.ToolInput)
+		}
 	case "PermissionRequest":
 		if h.ToolName == "AskUserQuestion" || h.ToolName == "ExitPlanMode" { // answered in the terminal only (they need updatedInput)
 			ev.Event, ev.Kind, ev.Text = "needs", "input", map[bool]string{true: "Claude has a question for you", false: "Claude wants to leave plan mode"}[h.ToolName == "AskUserQuestion"]

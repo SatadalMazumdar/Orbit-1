@@ -26,7 +26,10 @@ import (
 //	POST /api/app/control (local) {op, monitor?, label?, id?} → {"ok":true,…}
 //	     op "open": opens it (on monitor, saved, when given); "shortcut": runs Home's shortcut id as the island does
 //	     (RunHomeShortcut: a screen or an app opens in the Orbit window); "dictate": starts a hands-free dictation
-//	     into the app in front, or stops the one being spoken ({"dictating"}).
+//	     into the app in front, or stops the one being spoken ({"dictating"}); "try" {level: done | turn | caution |
+//	     urgent}: the open screen plays that alert once (controlView's try: the level and a count that goes up).
+//	     controlView also has the agents' sessions and quiet (controlagents.go) and film (something is full screen).
+//	GET  /api/app/control/window → {"off"}: go dark (the PC idle; not while something is full screen, app lock off).
 //	POST /api/app/control/window {op} → {"ok":true}: "close" closes it; "reset" loads the page again at a fresh launch
 //	     URL (its session is gone). These two also work for a control page whose session is gone or locked
 //	     (launcherGate: this PC, the dashboard origin, this OS user): they only close or reload this PC's own window.
@@ -67,6 +70,9 @@ type controlView struct {
 	Displays  []platform.ControlDisplay `json:"displays"`         // the displays now, primary first
 	Dictating bool                      `json:"dictating"`        // a dictation is being spoken (Listen)
 	Layout    *config.ControlLayout     `json:"layout,omitempty"` // the screen's layout (PROTOCOL 55.2); absent: the default one
+	Film      bool                      `json:"film"`             // something is full screen on this PC (film mode "auto")
+	Agents    controlAgents             `json:"agents"`           // the agents' sessions and quiet (controlagents.go)
+	Try       *controlTryView           `json:"try,omitempty"`    // the latest alert tried from Settings
 }
 
 func (s *Server) controlView() controlView {
@@ -75,7 +81,8 @@ func (s *Server) controlView() controlView {
 	if ds == nil {
 		ds = []platform.ControlDisplay{}
 	}
-	v := controlView{Supported: controlSupported(), Open: controlShown(), Enabled: c.Enabled, Monitor: c.Monitor, Label: c.Label, Displays: ds, Layout: c.Layout}
+	v := controlView{Supported: controlSupported(), Open: controlShown(), Enabled: c.Enabled, Monitor: c.Monitor, Label: c.Label, Displays: ds, Layout: c.Layout,
+		Film: s.gameRunning(), Agents: s.controlAgents(), Try: s.controlTried()}
 	v.Present = c.Monitor != "" && slices.ContainsFunc(ds, func(d platform.ControlDisplay) bool { return d.ID == c.Monitor })
 	if voiceSupported() {
 		v.Dictating = s.voice().dict.spoken() != nil
@@ -187,11 +194,19 @@ func (s *Server) postControl(w http.ResponseWriter, r *http.Request) {
 		Monitor *string `json:"monitor"`
 		Label   string  `json:"label"`
 		ID      string  `json:"id"`
+		Level   string  `json:"level"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
 	switch in.Op {
+	case "try":
+		if !slices.Contains(controlLevels, in.Level) {
+			writeErr(w, http.StatusBadRequest, `level must be "done", "turn", "caution" or "urgent"`)
+			return
+		}
+		s.tryAlert(in.Level)
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	case "open":
 		if in.Monitor != nil {
 			if err := s.saveControlMonitor(*in.Monitor, in.Label); err != nil {
@@ -223,7 +238,7 @@ func (s *Server) postControl(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "dictating": on})
 	default:
-		writeErr(w, http.StatusBadRequest, `op must be "open", "shortcut" or "dictate"`)
+		writeErr(w, http.StatusBadRequest, `op must be "open", "shortcut", "dictate" or "try"`)
 	}
 }
 
@@ -253,8 +268,10 @@ const controlIdleOff = idleRelock
 // getControlWindow is GET /api/app/control/window → {"off":bool}: off while the PC has had no input for
 // controlIdleOff. Like its POST, it needs no session (a locked page still goes dark). Going off locks the control
 // screen's session when the app lock is on; a tap on the screen is input, so it wakes, and the PIN unlocks it.
+// While something is full screen here (a film, a game: no input for long is normal) it stays on, unless the app
+// lock is on: then going off and locking come first.
 func (s *Server) getControlWindow(w http.ResponseWriter, r *http.Request) {
-	off := s.opt.UserIdle() >= controlIdleOff
+	off := s.opt.UserIdle() >= controlIdleOff && (s.cfg.Get().Locked() || !s.gameRunning())
 	if off {
 		s.holdControlSessions()
 	}

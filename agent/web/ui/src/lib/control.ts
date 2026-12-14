@@ -6,13 +6,16 @@
 // typed into the app in front: this window never takes the keyboard). Pure helpers here are covered by
 // test/control.test.ts.
 import { api, post } from './api';
-import type { Layout, Part } from './controllayout';
+import type { Layout, Level, Part } from './controllayout';
 
 export interface ControlDisplay { id: string; x: number; y: number; w: number; h: number; primary: boolean }
 export interface ControlView {
   supported: boolean; open: boolean; enabled: boolean; monitor: string; label: string; present: boolean;
   displays: ControlDisplay[]; dictating: boolean;
   layout?: unknown; // the screen's layout (PROTOCOL 55.2, lib/controllayout.ts normLayout); absent: the default one
+  agents?: unknown; // the agent sessions and what keeps them quiet (PROTOCOL 55.3, lib/controlagents.ts normMonitor)
+  film?: boolean; // something is full screen on this PC (a film, a game, a presentation)
+  try?: { level?: string; n?: number }; // the last "Try it" from Settings: n counts them
 }
 
 export const getControl = () => api<ControlView>('/api/app/control');
@@ -24,6 +27,8 @@ export const openControl = (d?: ControlDisplay) => post('/api/app/control', d ? 
 export const controlOff = () => api<{ off: boolean }>('/api/app/control/window', { raw: true });
 export const closeControl = () => post('/api/app/control/window', { op: 'close' }, { raw: true });
 export const runControlShortcut = (id: string) => post('/api/app/control', { op: 'shortcut', id }, { timeout: 65000 });
+// tryControl: Settings' "Try it": the open control screen shows and sounds this level once (it reads it within 2 s).
+export const tryControl = (level: Level) => post('/api/app/control', { op: 'try', level });
 export const toggleDictation = () => post<{ ok: boolean; dictating: boolean }>('/api/app/control', { op: 'dictate' });
 
 // sizeLabel: a display's size, "1024 × 600".
@@ -61,18 +66,21 @@ export function battLine(b: { level: number; charging?: boolean } | undefined): 
 
 // deckGrid: how the deck's tiles (the shortcuts, then Home's devices: counts, one per group, each under its own
 // heading) share a w × h box, in px; u is the screen's unit (ControlScreen's --u). The grid whose tiles are biggest
-// and that fits without scrolling wins, and its rows grow to fill the height (up to DECK.maxH, never taller than a
-// tile is wide). When nothing fits: the most columns, rows at their least, and the deck scrolls. h of 0 is "as
-// tall as it likes" (the portrait page scrolls as a whole). tight: rows with little room, so the tiles pack closer.
+// and that fits wins, and its rows grow to fill the height (up to DECK.maxH, never taller than a tile is wide). When
+// nothing fits: the most columns, rows at their least, and each group shows as many tiles as its rows hold (caps,
+// one per group in counts' order: Infinity is all of them; 0 is none, a group the box has no row for). A group that
+// shows fewer than it has pages through them (pageOf): nothing scrolls, nothing is cut. h of 0 is "as tall as it
+// likes". tight: rows with little room, so the tiles pack closer.
 export const DECK = { gap: 0.7, head: 2.3, minW: 7, minH: 6.9, maxH: 10.5, freeH: 8.4, tightH: 8.2 };
-export interface DeckGrid { cols: number; row: number; tight: boolean }
+export interface DeckGrid { cols: number; row: number; tight: boolean; caps: number[] }
 export function deckGrid(w: number, h: number, counts: number[], u: number): DeckGrid {
   const groups = counts.filter((n) => n > 0), gap = DECK.gap * u, minH = DECK.minH * u;
-  const grid = (cols: number, row: number): DeckGrid => ({ cols, row: Math.round(row), tight: row < DECK.tightH * u });
+  const all = counts.map(() => Infinity);
+  const grid = (cols: number, row: number, caps = all): DeckGrid => ({ cols, row: Math.floor(row), tight: row < DECK.tightH * u, caps });
   if (!groups.length || !(w > 0) || !(u > 0)) return grid(1, minH);
   const most = Math.max(1, Math.min(Math.max(...groups), Math.floor((w + gap) / (DECK.minW * u + gap))));
   if (!(h > 0)) return grid(most, DECK.freeH * u);
-  let best = grid(most, minH), score = 0;
+  let best: DeckGrid | null = null, score = 0;
   for (let c = 1; c <= most; c++) {
     const rows = groups.reduce((a, n) => a + Math.ceil(n / c), 0), tw = (w - (c - 1) * gap) / c;
     const th = (h - groups.length * DECK.head * u - (rows - groups.length) * gap) / rows;
@@ -80,7 +88,28 @@ export function deckGrid(w: number, h: number, counts: number[], u: number): Dec
     const row = Math.min(th, DECK.maxH * u, tw * 1.05), sc = row * Math.min(tw, row * 1.5);
     if (sc >= score) { score = sc; best = grid(c, row); } // a tie: the more columns, the less stretched the tiles
   }
-  return best;
+  if (best) return best;
+  // too many: the rows the box holds, one for each group first (in order), then more to whoever has more to show
+  const want = counts.map((n) => Math.ceil(n / most)), rows = counts.map(() => 0);
+  let used = 0;
+  const cost = (i: number) => (rows[i] ? minH + gap : DECK.head * u + minH + (used ? gap : 0));
+  for (;;) {
+    let pick = -1;
+    for (let i = 0; i < counts.length; i++) if (rows[i] < want[i] && used + cost(i) <= h + 0.5 && (pick < 0 || (rows[i] === 0 && rows[pick] > 0) || (rows[pick] > 0 && want[i] - rows[i] > want[pick] - rows[pick]))) pick = i;
+    if (pick < 0) break;
+    used += cost(pick);
+    rows[pick]++;
+  }
+  return grid(most, minH, counts.map((n, i) => (rows[i] >= want[i] ? Infinity : rows[i] * most)));
+}
+
+// pageOf: which of a group's n tiles show when it holds cap of them, on page p: all of them when they fit; else
+// cap - 1 tiles and a last place that turns the page ("2 of 3"). from / to: the tiles' indexes (to not included).
+export function pageOf(n: number, cap: number, p: number): { from: number; to: number; page: number; pages: number } {
+  if (n <= cap) return { from: 0, to: n, page: 0, pages: 1 };
+  if (cap < 2) return { from: 0, to: 0, page: 0, pages: 1 };
+  const per = cap - 1, pages = Math.ceil(n / per), page = ((p % pages) + pages) % pages;
+  return { from: page * per, to: Math.min(n, (page + 1) * per), page, pages };
 }
 
 // deckNeed: the least height (px) the deck needs at width w to show every tile without scrolling: as many across as
@@ -126,7 +155,7 @@ export const flexible = (p: Part) => p.kind === 'deck' || p.block === 'media' ||
 export const closeBeside = (parts: Part[]) => parts[0]?.kind === 'block' && parts[0].block === 'voice';
 
 // clockOptions: how the clock is written: seconds or not, a 12- or 24-hour clock (null: as the PC's region has it).
-export function clockOptions(c: Layout['clock']): Intl.DateTimeFormatOptions {
+export function clockOptions(c: Pick<Layout['clock'], 'seconds' | 'hour12'>): Intl.DateTimeFormatOptions {
   return { hour: 'numeric', minute: '2-digit', ...(c.seconds ? { second: '2-digit' } : {}), ...(c.hour12 === null ? {} : { hour12: c.hour12 }) };
 }
 

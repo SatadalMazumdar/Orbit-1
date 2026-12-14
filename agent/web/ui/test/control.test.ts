@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The control screen's pure helpers (src/lib/control.ts, PROTOCOL 55) and its fragment (src/lib/boot.ts).
 import { expect, test } from 'vitest';
-import { DECK, NOTIF_QUEUE, deckNeed, WAKE_MS, arrivals, battLine, clockOptions, clockParts, closeBeside, darkNow, deckGrid, displayName, elapsed, flexible, isLight, optCols, pickDefault, pickTakeover, queueNotifs, restLine, restShift, shift, sizeLabel, type ControlDisplay } from '../src/lib/control';
-import { columnParts, defaultLayout } from '../src/lib/controllayout';
+import { DECK, NOTIF_QUEUE, deckNeed, pageOf, WAKE_MS, arrivals, battLine, clockOptions, clockParts, closeBeside, darkNow, deckGrid, displayName, elapsed, flexible, isLight, optCols, pickDefault, pickTakeover, queueNotifs, restLine, restShift, shift, sizeLabel, type ControlDisplay } from '../src/lib/control';
+import { V1_COLUMNS, columnParts } from '../src/lib/controllayout';
 import { controlOf, launcherOf, popoutOf } from '../src/lib/boot';
 
 const main: ControlDisplay = { id: '\\\\.\\DISPLAY1', x: 0, y: 0, w: 2560, h: 1440, primary: true };
@@ -52,7 +52,7 @@ test('darkNow: dark while the agent says off, except just after a tap', () => {
     expect(darkNow(true, 1e6, 1e6 + WAKE_MS)).toBe(true);
 });
 
-test('deckGrid: the tiles fill the box, and scroll only when they must', () => {
+test('deckGrid: the tiles fill the box; what doesn’t fit pages, never scrolls', () => {
   const u = 16;
   // 1280 × 720's deck: 8 shortcuts and 2 devices: three across (3 + 1 rows) are bigger than four across, and
   // their rows use the whole height
@@ -67,12 +67,19 @@ test('deckGrid: the tiles fill the box, and scroll only when they must', () => {
   expect(deckGrid(900, 600, [3, 2], u).cols).toBe(3);
   expect(deckGrid(900, 600, [3], u).row).toBeLessThanOrEqual(DECK.maxH * u);
   // a group with nothing in it takes no room
-  expect(deckGrid(560, 600, [8, 0], u)).toEqual(deckGrid(560, 600, [8], u));
-  // too many for the box: the most columns, the shortest rows, packed close (it scrolls)
+  expect({ ...deckGrid(560, 600, [8, 0], u), caps: [] }).toEqual({ ...deckGrid(560, 600, [8], u), caps: [] });
+  // too many for the box: the most columns, the shortest rows, packed close; each group shows what its rows hold
   const full = deckGrid(360, 300, [14, 9], u);
-  expect(full).toEqual({ cols: 3, row: Math.round(DECK.minH * u), tight: true });
-  // a page that scrolls as a whole (portrait): rows of the free height
-  expect(deckGrid(480, 0, [8, 2], u)).toEqual({ cols: 3, row: Math.round(DECK.freeH * u), tight: false });
+  expect(full).toMatchObject({ cols: 3, row: Math.round(DECK.minH * u), tight: true });
+  expect(full.caps).toEqual([6, 0]); // two rows of the first group; no room for the second's heading and a row
+  const two = deckGrid(360, 500, [14, 9], u);
+  expect(two.caps).toEqual([6, 3]);
+  const height = (g: typeof two, n: number[]) => n.reduce((a, k, i) => { const r = Math.ceil(Math.min(k, g.caps[i]) / g.cols); return r ? a + DECK.head * u + r * g.row + (r - 1) * DECK.gap * u : a; }, 0);
+  expect(height(two, [14, 9]) + DECK.gap * u).toBeLessThanOrEqual(501);
+  // all of them fit: no caps
+  expect(deckGrid(560, 600, [8, 2], u).caps).toEqual([Infinity, Infinity]);
+  // a page that is as tall as it likes: rows of the free height
+  expect(deckGrid(480, 0, [8, 2], u)).toEqual({ cols: 3, row: Math.round(DECK.freeH * u), tight: false, caps: [Infinity, Infinity] });
   // nothing to show, no size yet
   expect(deckGrid(560, 600, [], u).cols).toBe(1);
   expect(deckGrid(0, 0, [4], u).cols).toBe(1);
@@ -93,7 +100,7 @@ test('shift: a slow loop of small moves that comes back to its place', () => {
 });
 
 test('flexible and closeBeside: the parts that share the height; where the close button goes', () => {
-  const [a, b, c] = defaultLayout().columns.map(columnParts);
+  const [a, b, c] = V1_COLUMNS.map(columnParts); // the first layout's columns: every kind of part
   expect(a.map(flexible)).toEqual([false, false, true, false]); // clock, status, media, volume
   expect(b.map(flexible)).toEqual([true]); // the deck
   expect(c.map(flexible)).toEqual([false, false, true]); // voice, phones, notifications
@@ -176,4 +183,13 @@ test('deckNeed: the least height that shows every tile, and deckGrid fits in it'
   const g = deckGrid(w, need, [7, 10], u);
   expect(g.row).toBeGreaterThanOrEqual(Math.round(DECK.minH * u));
   expect(deckGrid(w, need - 20, [7, 10], u).cols).toBe(4); // less than that: the most columns, and it scrolls
+});
+
+test('pageOf: all when they fit, else cap - 1 tiles and a page turner', () => {
+  expect(pageOf(5, Infinity, 0)).toEqual({ from: 0, to: 5, page: 0, pages: 1 });
+  expect(pageOf(5, 5, 0)).toEqual({ from: 0, to: 5, page: 0, pages: 1 });
+  expect(pageOf(10, 4, 0)).toEqual({ from: 0, to: 3, page: 0, pages: 4 });
+  expect(pageOf(10, 4, 3)).toEqual({ from: 9, to: 10, page: 3, pages: 4 });
+  expect(pageOf(10, 4, 4)).toEqual({ from: 0, to: 3, page: 0, pages: 4 }); // round again
+  expect(pageOf(10, 1, 0)).toEqual({ from: 0, to: 0, page: 0, pages: 1 }); // no room for a tile and a turner
 });

@@ -75,8 +75,8 @@ type AgentMsg struct {
 	Reason     string    `json:"reason,omitempty"`   // quiet: why (quiet, paused, gaming, game), so the agent hears the true reason
 	Off        bool      `json:"off,omitempty"`      // quiet because Orbit is off until turned on (PROTOCOL 48.2)
 	QuietCall  time.Time `json:"quietCall,omitzero"` // a call the quiet time refused
-	Session    string    `json:"session,omitempty"`  // a permission request: the agent session it came from (agenthook.go)
-	Tool       string    `json:"tool,omitempty"`     // … and the tool it asks for
+	Session    string    `json:"session,omitempty"`  // the agent session it came from, as AgentSession.ID (agenthook.go; MCP: PROTOCOL 42.4)
+	Tool       string    `json:"tool,omitempty"`     // a permission request: the tool it asks for (only these have one)
 	Review     bool      `json:"review,omitempty"`   // … whose input the title doesn't show whole: Allow only after reading the body
 }
 
@@ -207,6 +207,7 @@ func (s *Server) linkAgentPost(w http.ResponseWriter, r *http.Request) {
 		Priority  *bool    `json:"priority"` // with call: through Silent / Do Not Disturb (default true)
 		Reason    string   `json:"reason"`   // why it calls
 		News      bool     `json:"news"`     // with call: news, nothing to answer but OK (reach_me while the user is away)
+		Session   string   `json:"session"`  // the posting session's id (Orbit mcp's "mcp-…"), as in its hook events
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2*agentMaxBody)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -272,6 +273,9 @@ func (s *Server) linkAgentPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.Ext, m.News = caller.ext, in.News
+	if sid := platform.CleanDisplay(in.Session, 100); sid != "" { // the same key as the session's (linkAgentHook)
+		m.Session = caller.ext + ":" + sid
+	}
 	hushed, _, until := s.agentHush(m.Agent, caller.name, s.opt.Now())
 	m.Quiet, m.Until, m.Off = hushed, until.UTC(), hushed && s.isOff()
 	if hushed && !until.IsZero() {

@@ -5,10 +5,13 @@
 // helpers for the screen's takeovers and its resting clock:
 //   POST /api/mock/notify {app?, title?, text?}  one new phone notification now (a made-up one without a body)
 //   POST /api/mock/media {playing: false}         nothing plays anywhere (true: back as it was)
-// Calls ring with GET /api/demo/ring (3 s later); agents' messages come with POST /api/dev/agentmsg {kind}.
+// Calls ring with GET /api/demo/ring (3 s later); agents' messages come with POST /api/dev/agentmsg {kind}. The agents'
+// sessions, film mode and the alert levels: mock/controlagents.ts (POST /api/mock/agents, /api/mock/alert); Settings'
+// "Try it" is POST /api/app/control {op:"try", level}.
 // Never built.
 import type { ServerResponse } from 'node:http';
 import { checkLayout } from '../src/lib/controllayout.ts';
+import { controlAgentsMock } from './controlagents.ts';
 
 type Notif = { id: string; from: string; fromName: string; time: string; pkg?: string; app: string; title: string; text: string };
 type Media = { devices: () => { media?: unknown; [k: string]: unknown }[]; changed: () => void };
@@ -21,7 +24,9 @@ const SAMPLES: Omit<Notif, 'id' | 'time' | 'from' | 'fromName'>[] = [
   { pkg: 'com.google.android.apps.messaging', app: 'Messages', title: 'Rahul', text: 'Football at 9 tonight? Booking the turf now' },
 ];
 
-export function controlMock(publish: (type: string, data?: unknown) => void, addNotif: (n: Notif) => void, media: Media) {
+export function controlMock(publish: (type: string, data?: unknown) => void, addNotif: (n: Notif) => void, media: Media, agentMsg: (b: object) => void) {
+  const mon = controlAgentsMock();
+  let tried = { level: '', n: 0 };
   const view = {
     supported: true, open: true, enabled: true, monitor: '\\\\.\\DISPLAY2', label: '1024 × 600', present: true, dictating: false,
     displays: [
@@ -33,7 +38,7 @@ export function controlMock(publish: (type: string, data?: unknown) => void, add
   let seq = 0;
   const saved = new Map<unknown, unknown>(); // a device → its media while POST /api/mock/media took it away
   const json = (res: ServerResponse, code: number, v: unknown) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(v)); return true; };
-  const out = () => { const { layout, ...rest } = view; return layout ? { ...rest, layout } : rest; };
+  const out = () => { const { layout, ...rest } = view; return { ...rest, ...mon.view(), ...(tried.n ? { try: tried } : {}), ...(layout ? { layout } : {}) }; };
 
   // handle: true when it answered. b = the parsed JSON body.
   return function handle(p: string, m: string, b: any, res: ServerResponse): boolean {
@@ -56,9 +61,20 @@ export function controlMock(publish: (type: string, data?: unknown) => void, add
         if (b?.op === 'dictate') { view.dictating = !view.dictating; return json(res, 200, { ok: true, dictating: view.dictating }); }
         if (b?.op === 'open') { view.open = true; return json(res, 200, { ok: true }); }
         if (b?.op === 'shortcut') return json(res, 200, { ok: true, message: 'Shortcut done' });
+        if (b?.op === 'try') {
+          if (!['done', 'turn', 'caution', 'urgent'].includes(b.level)) return json(res, 400, { error: 'level must be "done", "turn", "caution" or "urgent"' });
+          tried = { level: b.level, n: tried.n + 1 };
+          return json(res, 200, { ok: true });
+        }
         return json(res, 400, { error: 'unknown op' });
       }
     }
+    if (p === '/api/mock/alert' && m === 'POST' && b?.level === 'urgent') { // an agent calls you, on its card
+      agentMsg({ kind: 'call', session: mon.first()?.id || '', now: true });
+      return json(res, 200, { ok: true });
+    }
+    const r = mon.handle(p, m, b);
+    if (r !== undefined) return json(res, 200, r);
     if (p === '/api/app/control/window') return json(res, 200, m === 'GET' ? { off: false } : { ok: true });
     if (p === '/api/mock/notify' && m === 'POST') {
       const s = SAMPLES[seq % SAMPLES.length];

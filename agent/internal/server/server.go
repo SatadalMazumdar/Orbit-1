@@ -144,6 +144,7 @@ type Server struct {
 	events  eventHub     // live event stream (events.go)
 	vlt     vaultState   // Orbit Notes (vault.go, vault_sync.go)
 	amsg    agentMsgs    // what AI agents ask and report (agentmsg.go)
+	ctlTry  controlTry   // the control screen's alert tries (controlagents.go)
 	ipush   iosPush      // iPhone push through a relay, a preview (iospush.go)
 	replay  actionReplay // retried actions run once (v3_dedupe.go)
 	devFeed devicesFeed  // "devices" events (v3_devices.go)

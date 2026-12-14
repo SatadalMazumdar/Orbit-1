@@ -138,6 +138,34 @@ func stepSummary(src, tool string, input json.RawMessage, cwd string) string {
 	return summarizeTool(name, input, cwd).Summary
 }
 
+// planProgress is how far the agent's own plan is, from the tool that wrote it: Claude Code's TodoWrite
+// ({"todos":[{"content","status","activeForm"}]}) and Codex's update_plan ({"plan":[{"step","status"}]}), status
+// pending, in_progress or completed. done is the completed items, total all of them; 0, 0 for any other tool and
+// for a plan that isn't one (no items, an item without a known status), so Orbit keeps what it had.
+func planProgress(tool string, input json.RawMessage) (done, total int) {
+	key := map[string]string{"TodoWrite": "todos", "update_plan": "plan"}[tool]
+	if key == "" {
+		return 0, 0
+	}
+	var in map[string]json.RawMessage
+	var items []struct {
+		Status string `json:"status"`
+	}
+	if json.Unmarshal(input, &in) != nil || json.Unmarshal(in[key], &items) != nil || len(items) == 0 {
+		return 0, 0
+	}
+	for _, it := range items {
+		switch it.Status {
+		case "completed":
+			done++
+		case "pending", "in_progress":
+		default:
+			return 0, 0
+		}
+	}
+	return done, len(items)
+}
+
 // promptText: what the user asked, for the session's steps (one line, cut short).
 func promptText(s string) string {
 	return platform.CleanDisplay(strings.Join(strings.Fields(s), " "), 120)

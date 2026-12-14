@@ -104,6 +104,7 @@ const inInbox = "stored in the inbox"
 
 func (s *mcpServer) agentPost(ctx context.Context, tool string, body map[string]any) (agentMsg, error) {
 	body["agent"] = s.title("")
+	s.withSession(body)
 	st, b, err := s.orbit.call(ctx, tool, http.MethodPost, "/api/x/v1/agent/messages", body)
 	var m agentMsg
 	switch {
@@ -294,6 +295,7 @@ func (s *mcpServer) call(ctx context.Context, a callArgs, news bool) (text strin
 		if news {
 			body["news"] = true
 		}
+		s.withSession(body)
 		st, b, err = s.orbit.call(ctx, "call_me", http.MethodPost, "/api/x/v1/agent/messages", body)
 		if err == nil && st == http.StatusOK {
 			if err = json.Unmarshal(b, &posted); err == nil {
