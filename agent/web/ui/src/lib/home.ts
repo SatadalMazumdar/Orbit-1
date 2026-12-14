@@ -15,8 +15,11 @@ export interface InverterState {
 }
 export interface HomeDP { id: number | string; code: string; type: string; mode?: string; min?: number; max?: number; scale?: number; step?: number; unit?: string; range?: string[] }
 export interface HSV { h: number; s: number; v: number }
+// What a light can do (PROTOCOL 54.11): a white mode (white LEDs; warmth when temp), a colour mode (colour LEDs), or both.
+export interface LightCaps { dim?: boolean; white?: boolean; temp?: boolean; colour?: boolean; kelvinMin?: number; kelvinMax?: number }
+export type LightMode = 'white' | 'colour';
 export interface DeviceState {
-  id: string; online: boolean; on?: boolean; brightness?: number; temp?: number; color?: HSV; mode?: string; power?: number;
+  id: string; online: boolean; on?: boolean; brightness?: number; temp?: number; color?: HSV; mode?: string; power?: number; light?: LightCaps;
   sensor?: 'motion' | 'still' | 'open' | 'closed' | 'alarm' | 'normal' | string; battery?: number; values?: Record<string, unknown>;
   via?: 'local' | 'cloud' | 'ha' | string; at?: string; error?: string;
   position?: number; locked?: boolean; target?: number; current?: number; text?: string; inverter?: InverterState;
@@ -145,6 +148,7 @@ export function deviceLine(d: HomeDevice): string {
   } else {
     if (typeof s.on === 'boolean') parts.push(s.on ? 'On' : 'Off');
     if (s.on && typeof s.brightness === 'number') parts.push(`${Math.round(s.brightness)}%`);
+    if (s.on && k === 'light') { const w = lightWords(d); if (w) parts.push(w); }
     if (typeof s.power === 'number') parts.push(`${Math.round(s.power * 10) / 10} W`);
   }
   if (s.via === 'cloud') parts.push('cloud');
@@ -152,6 +156,63 @@ export function deviceLine(d: HomeDevice): string {
   if (src) parts.push(src);
   return parts.join(' · ') || 'Online';
 }
+
+// ---- lights: white, colour or both ----
+
+// warmthWord: a warmth 0 (warm) – 100 (cool) in a word.
+export const warmthWord = (t: number) => (t < 34 ? 'warm' : t > 66 ? 'cool' : 'neutral');
+
+// lightCaps: what a light can do: the agent's own word, or, from an agent that doesn't say, what its state shows.
+// null: not a light (nor anything with a brightness, warmth or colour).
+export function lightCaps(d: HomeDevice): LightCaps | null {
+  const s = d.state;
+  if (s?.light) return s.light;
+  if (!s || (d.kind !== 'light' && typeof s.brightness !== 'number' && typeof s.temp !== 'number' && !s.color)) return null;
+  const dim = typeof s.brightness === 'number', temp = typeof s.temp === 'number', colour = !!s.color;
+  return { dim, white: temp || (dim && !colour), temp, colour };
+}
+
+// lightMode: the mode a light is in, as far as its controls go: '' when it has both and is in neither (a scene, music).
+function lightModeOf(c: LightCaps, mode?: string): LightMode | '' {
+  if (c.white && !c.colour) return 'white';
+  if (c.colour && !c.white) return 'colour';
+  return mode === 'white' || mode === 'colour' ? mode : '';
+}
+
+export interface LightView { modes: boolean; mode: LightMode | ''; brightness: boolean; warmth: boolean; colour: boolean }
+// lightView: which controls a light shows: the White / Colour switch when it has both; brightness in either mode;
+// warmth only in white mode and only when it has one; the colour only in colour mode. null: no light controls.
+export function lightView(d: HomeDevice): LightView | null {
+  const c = lightCaps(d);
+  if (!c || (!c.white && !c.colour)) return null;
+  const mode = lightModeOf(c, d.state?.mode);
+  return { modes: !!(c.white && c.colour), mode, brightness: !!c.dim && mode !== '', warmth: mode === 'white' && !!c.temp, colour: mode === 'colour' };
+}
+
+// lightWords: the mode for a light's line: "warm white", "colour", "scene"; nothing for a light with one mode and no
+// warmth (there is nothing to tell).
+function lightWords(d: HomeDevice): string {
+  const c = lightCaps(d), s = d.state;
+  if (!c || !s) return '';
+  const mode = lightModeOf(c, s.mode);
+  if (mode === 'white') return c.temp && typeof s.temp === 'number' ? `${warmthWord(s.temp)} white` : c.colour ? 'white' : '';
+  if (mode === 'colour') return c.white ? 'colour' : '';
+  return s.mode ? haWords(s.mode).toLowerCase() : '';
+}
+
+// What the light controls send. Brightness goes as it is: the agent puts it on the LEDs of the mode the light is in.
+export const modeCommand = (mode: LightMode): Command => ({ mode });
+export const brightnessCommand = (pct: number): Command => ({ brightness: clamp(Math.round(pct), 1, 100) });
+export const warmthCommand = (t: number): Command => ({ temp: clamp(Math.round(t), 0, 100) });
+// colourCommand: a colour from the picker, at the brightness the light is at (the picker's own lightness is ignored).
+export function colourCommand(hex: string, d: HomeDevice): Command | null {
+  const c = hexToHsv(hex);
+  if (!c) return null;
+  const v = d.state?.brightness;
+  return { color: { h: c.h, s: c.s, v: typeof v === 'number' ? clamp(Math.round(v), 1, 100) : 100 } };
+}
+// swatchHex: a colour as the picker shows it: its hue and saturation at full value.
+export const swatchHex = (c?: HSV) => (c ? hsvToHex({ h: c.h, s: c.s, v: 100 }) : '#ffffff');
 
 // haWords: "heat_cool" → "Heat cool".
 export const haWords = (s: string) => { const t = s.replace(/_/g, ' '); return t ? t[0].toUpperCase() + t.slice(1) : ''; };
@@ -166,7 +227,7 @@ export function commandText(c: Command): string {
   else if (c.on === false) return 'off';
   else if (c.on === true || typeof c.brightness === 'number') parts.push('on');
   if (typeof c.brightness === 'number') parts.push(`at ${Math.round(c.brightness)}%`);
-  if (typeof c.temp === 'number') parts.push(c.temp < 34 ? 'warm' : c.temp > 66 ? 'cool' : 'neutral');
+  if (typeof c.temp === 'number') parts.push(warmthWord(c.temp));
   if (c.color) parts.push('colour');
   if (c.mode) parts.push(c.mode);
   if (typeof c.position === 'number') parts.push(`to ${Math.round(c.position)}% open`);

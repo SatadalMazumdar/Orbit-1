@@ -4,7 +4,6 @@ package home
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -39,7 +38,8 @@ type DeviceState struct {
 	Brightness *int           `json:"brightness,omitempty"` // 0–100
 	Temp       *int           `json:"temp,omitempty"`       // colour temperature 0 (warm) – 100 (cool)
 	Color      *HSV           `json:"color,omitempty"`
-	Mode       string         `json:"mode,omitempty"` // white | colour | scene | … (lights), the device's own words otherwise
+	Mode       string         `json:"mode,omitempty"`  // white | colour | scene | … (lights), the device's own words otherwise
+	Light      *LightCaps     `json:"light,omitempty"` // a light: white and/or colour, warmth (light.go)
 	Power      *float64       `json:"power,omitempty"`
 	Sensor     string         `json:"sensor,omitempty"` // motion | still | open | closed | alarm | normal
 	Battery    *int           `json:"battery,omitempty"`
@@ -148,45 +148,11 @@ func values(d Device, st DeviceState, c Command) (map[string]any, error) {
 		}
 		out[code] = *on
 	}
-	if c.Brightness != nil {
-		dp, ok := dpByCode(d, brightCodes...)
-		if !ok {
-			return nil, errors.New(d.Name + " can't be dimmed")
-		}
-		out[dp.Code] = toRange(dp, *c.Brightness)
-		if wm, ok := dpByCode(d, "work_mode"); ok && c.Color == nil {
-			out[wm.Code] = "white"
-		}
+	modeDone, err := lightValues(d, st, c, out)
+	if err != nil {
+		return nil, err
 	}
-	if c.Temp != nil {
-		dp, ok := dpByCode(d, tempCodes...)
-		if !ok {
-			return nil, errors.New(d.Name + " has no colour temperature")
-		}
-		out[dp.Code] = toRange(dp, *c.Temp)
-		if wm, ok := dpByCode(d, "work_mode"); ok {
-			out[wm.Code] = "white"
-		}
-	}
-	if c.Color != nil {
-		dp, ok := dpByCode(d, colourCodes...)
-		if !ok {
-			return nil, errors.New(d.Name + " has no colour")
-		}
-		h := max(0, min(360, c.Color.H))
-		s, v := max(0, min(100, c.Color.S)), max(1, min(100, c.Color.V))
-		if dp.Code == "colour_data_v2" {
-			b, _ := json.Marshal(map[string]int{"h": h, "s": s * 10, "v": v * 10})
-			out[dp.Code] = string(b)
-		} else {
-			b, _ := json.Marshal(map[string]int{"h": h, "s": s * 255 / 100, "v": v * 255 / 100})
-			out[dp.Code] = string(b)
-		}
-		if wm, ok := dpByCode(d, "work_mode"); ok {
-			out[wm.Code] = "colour"
-		}
-	}
-	if c.Mode != "" {
+	if c.Mode != "" && !modeDone {
 		dp, ok := dpByCode(d, "work_mode", "mode", "fan_mode")
 		if !ok {
 			return nil, errors.New(d.Name + " has no modes")
@@ -274,14 +240,9 @@ func stateOf(d Device, vals map[string]any) DeviceState {
 		}
 	}
 	for _, c := range colourCodes {
-		if s, ok := vals[c].(string); ok && strings.HasPrefix(s, "{") {
-			var x struct{ H, S, V float64 }
-			if json.Unmarshal([]byte(s), &x) == nil {
-				div := 10.0
-				if c == "colour_data" {
-					div = 2.55
-				}
-				st.Color = &HSV{H: int(x.H), S: int(x.S / div), V: int(x.V / div)}
+		if v, ok := vals[c]; ok {
+			if hsv, ok := parseColour(c, v); ok {
+				st.Color = &hsv
 			}
 			break
 		}
@@ -290,6 +251,14 @@ func stateOf(d Device, vals map[string]any) DeviceState {
 		st.Mode = s
 	} else if s, ok := vals["mode"].(string); ok {
 		st.Mode = s
+	}
+	if st.Light = tuyaLight(d); st.Light != nil {
+		if only := st.Light.onlyMode(); only != "" && st.Mode == "" {
+			st.Mode = only
+		}
+		if st.Mode == ModeColour && st.Color != nil { // the colour LEDs' brightness is the colour's V
+			st.Brightness = &st.Color.V
+		}
 	}
 	for _, c := range powerCodes {
 		if v, ok := tuya.Number(vals[c]); ok {
@@ -425,6 +394,7 @@ func (m *Manager) read(ctx context.Context, d Device) (DeviceState, error) {
 		vals, err := tuya.Status(cctx, m.local(d))
 		cancel()
 		if err == nil {
+			d = withModel(d, vals)
 			st := stateOf(d, byCode(d, vals))
 			st.Via = "local"
 			return st, nil
@@ -471,6 +441,7 @@ func (m *Manager) Control(ctx context.Context, id string, c Command) (DeviceStat
 	if c.Position != nil || c.Locked != nil || c.Target != nil {
 		return DeviceState{}, errors.New(d.Name + " can't do that")
 	}
+	d = withModel(d, cur.Values)
 	vals, err := values(d, cur, c)
 	if err != nil {
 		return DeviceState{}, err
@@ -478,14 +449,16 @@ func (m *Manager) Control(ctx context.Context, id string, c Command) (DeviceStat
 	l := m.devLock(d.ID)
 	l.Lock()
 	var via string
+	var sent map[string]any // what went to the bulb, by number, when that was on the home network
 	var setErr error
 	if m.canLocal(d) {
 		if num, err := byNumber(d, vals); err == nil {
+			num = localColours(d, cur, num)
 			cctx, cancel := context.WithTimeout(ctx, exchangeWait)
 			_, setErr = tuya.Set(cctx, m.local(d), num)
 			cancel()
 			if setErr == nil {
-				via = "local"
+				via, sent = "local", num
 			}
 		} else {
 			setErr = err
@@ -522,6 +495,9 @@ func (m *Manager) Control(ctx context.Context, id string, c Command) (DeviceStat
 	merged := maps.Clone(cur.Values)
 	if merged == nil {
 		merged = map[string]any{}
+	}
+	if sent != nil {
+		vals = sent // the hex colours the bulb now reports, so the next command speaks its way too
 	}
 	maps.Copy(merged, byCode(d, vals))
 	next = stateOf(d, merged)

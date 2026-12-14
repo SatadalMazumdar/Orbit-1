@@ -2,14 +2,14 @@
 <script lang="ts">
   // The header's Home button (feature "home", PROTOCOL 54): shown once there is a device not hidden from the phones;
   // it opens a small popover with the devices by kind, each with its line and its main control (HomeDeviceControl,
-  // the same one Settings → Home uses), a colour swatch for a light that is on, and a way to Home settings.
+  // the same one Settings → Home uses), a colour swatch for a light that is on in colour mode, and a way to Home settings.
   // GET /api/home is read on mount, on the agent's "home" event and while the popover is open every 5 s when the event
   // stream is down. A switch flips at once and goes back if the agent says no.
   import { onMount, tick } from 'svelte';
   import { scale } from 'svelte/transition';
   import Icon from './Icon.svelte';
   import HomeDeviceControl from './HomeDeviceControl.svelte';
-  import { controlDevice, deviceLine, getHome, hexToHsv, hsvToHex, kindIcon, quickGroups, type Command, type HomeDevice } from '../lib/home';
+  import { colourCommand, controlDevice, deviceLine, getHome, kindIcon, lightView, quickGroups, swatchHex, type Command, type HomeDevice } from '../lib/home';
   import { homeLive } from '../lib/home.svelte';
   import { conn } from '../lib/store.svelte';
   import { openSheet, reduced, toast } from '../lib/ui.svelte';
@@ -100,9 +100,9 @@
           <div class="dev" class:off={!!s && !s.online}>
             <Icon name={kindIcon(d.kind)} size={16} />
             <span class="grow"><span class="nm">{d.name}</span><small>{deviceLine(d)}</small></span>
-            {#if d.kind === 'light' && !d.readOnly && s?.online && s.on && s.color}
-              <input type="color" class="sw" value={hsvToHex(s.color)} aria-label={`${d.name} colour`} title="Colour"
-                onchange={(e) => { const c = hexToHsv(e.currentTarget.value); if (c) control(d, { color: c }); }} />
+            {#if d.kind === 'light' && !d.readOnly && s?.online && s.on && lightView(d)?.colour}
+              <input type="color" class="sw" value={swatchHex(s.color)} aria-label={`${d.name} colour`} title="Colour"
+                onchange={(e) => { const c = colourCommand(e.currentTarget.value, d); if (c) control(d, c); }} />
             {/if}
             <HomeDeviceControl {d} oncontrol={control} />
           </div>

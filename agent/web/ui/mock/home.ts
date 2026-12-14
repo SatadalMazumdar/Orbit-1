@@ -11,9 +11,13 @@ export function homeMock(changed: () => void) {
   let tuya: { region: string; accessId: string; hasSecret: boolean } | undefined = empty ? undefined : { region: 'in', accessId: 'k8f2mockaccessid', hasSecret: true };
   const devices: any[] = empty ? [] : [
     { id: 'bf01lamp', name: 'Desk lamp', category: 'dj', kind: 'light', ip: '192.168.1.40', version: '3.5', cloud: true, hasKey: true,
-      state: { id: 'bf01lamp', online: true, on: true, brightness: 70, temp: 40, via: 'local', at: iso(5e3) } },
+      state: { id: 'bf01lamp', online: true, on: true, brightness: 70, temp: 22, mode: 'white', light: { dim: true, white: true, temp: true, colour: true }, color: { h: 200, s: 80, v: 70 }, via: 'local', at: iso(5e3) } },
     { id: 'bf02strip', name: 'TV strip', category: 'dj', kind: 'light', ip: '192.168.1.41', version: '3.3', cloud: true, hasKey: true,
-      state: { id: 'bf02strip', online: true, on: false, brightness: 40, color: { h: 280, s: 80, v: 60 }, via: 'local', at: iso(5e3) } },
+      state: { id: 'bf02strip', online: true, on: true, brightness: 60, color: { h: 280, s: 80, v: 60 }, mode: 'colour', light: { dim: true, colour: true }, via: 'local', at: iso(5e3) } },
+    { id: 'bf07bulb', name: 'Living room bulb', category: 'dj', kind: 'light', ip: '192.168.1.44', version: '3.5', cloud: true, hasKey: true,
+      state: { id: 'bf07bulb', online: true, on: true, brightness: 45, temp: 50, color: { h: 330, s: 70, v: 45 }, mode: 'colour', light: { dim: true, white: true, temp: true, colour: true }, via: 'local', at: iso(5e3) } },
+    { id: 'bf08hall', name: 'Hall light', category: 'dj', kind: 'light', ip: '192.168.1.45', version: '3.4', cloud: true, hasKey: true,
+      state: { id: 'bf08hall', online: true, on: true, brightness: 80, temp: 85, mode: 'white', light: { dim: true, white: true, temp: true }, via: 'local', at: iso(5e3) } },
     { id: 'bf03plug', name: 'Kettle', category: 'cz', kind: 'plug', ip: '192.168.1.42', version: '3.4', cloud: true, hasKey: true,
       state: { id: 'bf03plug', online: true, on: false, power: 0, via: 'local', at: iso(5e3) } },
     { id: 'bf04door', name: 'Front door', category: 'mcs', kind: 'sensor', cloud: true, hasKey: true, armed: true,
@@ -24,7 +28,7 @@ export function homeMock(changed: () => void) {
       state: { id: 'bf06inv', online: true, battery: 86, power: 412, via: 'cloud', at: iso(30e3),
         inverter: { mode: 'mains', onBattery: false, battery: 86, loadW: 412, loadPct: 34, inputV: 231.8, outputV: 230, charging: true, charge: 'float' } } },
     { id: 'hue-abcdef-l1', name: 'Hue bedside', category: 'hue_light', kind: 'light', source: 'hue', bridge: '001788FFFEABCDEF', ref: 'l1',
-      state: { id: 'hue-abcdef-l1', online: true, on: true, brightness: 45, temp: 20, color: { h: 30, s: 40, v: 45 }, mode: 'white', via: 'local', at: iso(3e3) } },
+      state: { id: 'hue-abcdef-l1', online: true, on: true, brightness: 45, temp: 20, color: { h: 30, s: 40, v: 45 }, mode: 'white', light: { dim: true, white: true, temp: true, colour: true, kelvinMin: 2000, kelvinMax: 6536 }, via: 'local', at: iso(3e3) } },
     { id: 'hue-abcdef-s1-relax', name: 'Bedroom: Relax', category: 'hue_scene', kind: 'scene', source: 'hue', bridge: '001788FFFEABCDEF', ref: 's1/relax',
       state: { id: 'hue-abcdef-s1-relax', online: true, via: 'local', at: iso(3e3) } },
     { id: 'ha-climate.bedroom', name: 'Bedroom AC', category: 'climate', kind: 'ac', source: 'ha', ref: 'climate.bedroom',
@@ -125,9 +129,11 @@ export function homeMock(changed: () => void) {
         if (!d.state?.online) return json(res, 502, { error: `${d.name} didn’t answer` });
         const s = d.state;
         if (b.toggle) s.on = !s.on; if (typeof b.on === 'boolean') s.on = b.on;
-        if (typeof b.brightness === 'number') { s.brightness = b.brightness; s.on = true; }
-        if (typeof b.temp === 'number') s.temp = b.temp;
-        if (b.color) s.color = b.color;
+        // a light: a warmth puts it in white mode, a colour in colour mode; brightness is the colour's V in colour mode
+        if (b.mode === 'white' || b.mode === 'colour') { s.mode = b.mode; if (b.mode === 'colour' && s.color) s.brightness = s.color.v; }
+        if (typeof b.temp === 'number') { s.temp = b.temp; if (s.light) s.mode = 'white'; }
+        if (b.color) { s.color = b.color; if (s.light) s.mode = 'colour'; if (typeof b.brightness !== 'number') s.brightness = b.color.v; }
+        if (typeof b.brightness === 'number') { s.brightness = b.brightness; s.on = true; if (s.mode === 'colour' && s.color) s.color = { ...s.color, v: b.brightness }; }
         if (d.readOnly) return json(res, 400, { error: `${d.name} can only be watched, not switched` });
         if (typeof b.position === 'number') { s.position = b.position; s.text = b.position ? 'Open' : 'Closed'; }
         if (typeof b.locked === 'boolean') { s.locked = b.locked; s.text = b.locked ? 'Locked' : 'Unlocked'; }
