@@ -45,7 +45,7 @@
 <style>
   .phones { container-type: inline-size; flex: none; min-width: 0; }
   /* a narrow column: the name comes before Find (Ring stays) */
-  @container (max-width: 17em) { .find { display: none; } }
+  @container (max-width: 19em) { .phones .find { display: none; } }
   ul { list-style: none; display: grid; gap: 0.5em; margin: 0; padding: 0; }
   li { display: flex; align-items: center; gap: 0.6em; min-width: 0; padding: 0.6em 0.7em; border-radius: 1.4em; background: var(--tile); box-shadow: var(--edge); }
   li.off .batt, li.off .tx { opacity: 0.5; }

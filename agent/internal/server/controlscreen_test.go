@@ -176,3 +176,62 @@ func TestControlScreenIdleOff(t *testing.T) {
 		t.Fatal("woken: on, but locked until the PIN even though the Orbit window is unlocked")
 	}
 }
+
+// The layout (PROTOCOL 55.2): PUT keeps a valid one, refuses a bad one (keeping what was there), null clears it, and
+// a PUT without it leaves it alone.
+func TestControlScreenLayout(t *testing.T) {
+	withFakeControl(t)
+	e := newEnv(t, func(*Options, *registry.Options) {})
+	get := func() controlView {
+		t.Helper()
+		var v controlView
+		if err := json.Unmarshal(e.req("GET", "/api/app/control", local, testKey, "").Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if v := get(); v.Layout != nil {
+		t.Fatalf("a layout before one was saved: %+v", v.Layout)
+	}
+	good := `{"layout":{"name":"Desk","theme":"ember","colors":{"accent":"#ff0000"},"glow":false,` +
+		`"columns":[{"width":30,"blocks":["clock","media"]},{"width":70,"blocks":["home","shortcuts"]}],` +
+		`"idle":{"after":300},"takeover":{"calls":true,"agents":false,"notifications":true,"seconds":10},` +
+		`"clock":{"seconds":true,"hour12":false},"_about":"a note"}}`
+	w := e.req("PUT", "/api/app/control", local, testKey, good)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"theme":"ember"`) {
+		t.Fatalf("put: %d %s", w.Code, w.Body)
+	}
+	l := get().Layout
+	if l == nil || l.Name != "Desk" || l.Glow || len(l.Columns) != 2 || l.Columns[1].Blocks[0] != "home" || l.Idle.After != 300 ||
+		l.Takeover.Agents || l.Takeover.Seconds != 10 || l.Clock.Hour12 == nil || *l.Clock.Hour12 || l.Colors["accent"] != "#ff0000" {
+		t.Fatalf("read back: %+v", l)
+	}
+	for _, bad := range []struct{ body, want string }{
+		{`{"layout":{"theme":"neon","columns":[{"width":30,"blocks":["clock"]}],"takeover":{"seconds":8}}}`, "theme:"},
+		{`{"layout":{"theme":"orbit","columns":[{"width":30,"blocks":["clock","clock"]}],"takeover":{"seconds":8}}}`, "columns[0].blocks[1]:"},
+		{`{"layout":{"theme":"orbit","columns":[{"width":30,"blocks":["clock"]}],"takeover":{"seconds":99}}}`, "takeover.seconds:"},
+		{`{"layout":"ember"}`, "layout:"},
+		{`{"layout":{"theme":"orbit","columns":[{"width":30,"blocks":["clock"]}],"takeover":{"seconds":8}},"monitor":"a\nb"}`, ""},
+	} {
+		w := e.req("PUT", "/api/app/control", local, testKey, bad.body)
+		var out struct{ Error string }
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		if w.Code != 400 || !strings.HasPrefix(out.Error, bad.want) {
+			t.Errorf("%s: %d %s", bad.body, w.Code, w.Body)
+		}
+		if l := e.cfg.Get().ControlScreen.Layout; l == nil || l.Theme != "ember" {
+			t.Fatalf("%s changed the layout: %+v", bad.body, l)
+		}
+	}
+	// a PUT without a layout leaves it
+	if w := e.req("PUT", "/api/app/control", local, testKey, `{"enabled":false}`); w.Code != 200 || get().Layout == nil {
+		t.Fatalf("put without layout: %d %s", w.Code, w.Body)
+	}
+	// null: the default again
+	if w := e.req("PUT", "/api/app/control", local, testKey, `{"layout":null}`); w.Code != 200 || strings.Contains(w.Body.String(), `"layout"`) {
+		t.Fatalf("clear: %d %s", w.Code, w.Body)
+	}
+	if e.cfg.Get().ControlScreen.Layout != nil {
+		t.Fatal("cleared layout kept")
+	}
+}

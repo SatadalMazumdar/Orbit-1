@@ -53,5 +53,10 @@
   time { flex: none; font-variant-numeric: tabular-nums; }
   small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   p { margin: 0; font-size: 0.9em; line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  /* landscape: too short for even one (the deck took the column): nothing rather than a heading over nothing */
+  @media not (max-aspect-ratio: 1/1) {
+    .notifs { container-type: size; }
+    @container (max-height: 7.5em) { .notifs .gh, .notifs ul, .notifs .none { display: none; } }
+  }
   @media (max-aspect-ratio: 1/1) { .notifs { flex: none; } ul { overflow: visible; mask-image: none; -webkit-mask-image: none; } }
 </style>

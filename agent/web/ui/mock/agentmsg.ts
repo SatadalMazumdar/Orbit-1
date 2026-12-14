@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Mock of agent messages (docs/NOTES.md 6) for `npm run dev`: an inbox with a report, an open question, an urgent
-// alert and some history, the dashboard's endpoints, and POST /api/dev/agentmsg {kind: question|urgent|alert|report}
+// alert and some history, the dashboard's endpoints, and POST /api/dev/agentmsg {kind: question|urgent|alert|report|four|text}
 // — a new message "from an agent" two seconds later (the palette's "Mock: …" commands). Never built.
 import type { ServerResponse } from 'node:http';
 
@@ -60,6 +60,9 @@ export function agentMock(publish: (type: string, data?: unknown) => void) {
     const m: Msg = kind === 'urgent' ? { ...base, kind: 'question', agent: 'Claude Code', title: 'I need you: the migration is half done', body: 'The schema migration stopped at step **4 of 9** and the app is in maintenance mode.\n\nShould I roll back or keep going?', level: 'error', urgent: true, options: ['Roll back', 'Keep going'], allowText: true, state: 'open', expires: new Date(Date.now() + 10 * 60000).toISOString() }
       : kind === 'alert' ? { ...base, kind: 'alert', agent: 'Codex', title: 'Tests are green again', body: 'All **330** tests pass on `notes-vault`.', level: 'success', state: 'done' }
       : kind === 'report' ? { ...base, kind: 'report', agent: 'Claude Code', title: 'Refactor finished', body: REPORT, level: 'success', state: 'done', note: 'Projects/Reading.md' }
+      // four answers, and one that only takes typed text (the control screen's takeover shows both)
+      : kind === 'four' ? { ...base, kind: 'question', agent: 'Claude Code', title: 'Which release channel should 4.2 go to first?', body: 'The build is signed and every check passed. **Beta** reaches about 40 people; **Stable** everyone.', options: ['Beta', 'Stable', 'Internal only', 'Hold it'], state: 'open', expires: new Date(Date.now() + 9 * 60000).toISOString() }
+      : kind === 'text' ? { ...base, kind: 'question', agent: 'Codex', title: 'What should the new settings page be called?', body: 'It holds the control screen, the island and the hotkeys.', options: [], allowText: true, state: 'open', expires: new Date(Date.now() + 5 * 60000).toISOString() }
       : { ...base, kind: 'question', agent: 'Claude Code', title: 'Should I also update the Android app?', body: 'The vault API gained `/import`. The phone could offer **Import** too — about an hour of work.', options: ['Yes, do it', 'Not now'], allowText: true, state: 'open', expires: new Date(Date.now() + 75000).toISOString() };
     list.push(m);
     publish('agentmsg', m);

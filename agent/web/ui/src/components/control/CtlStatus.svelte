@@ -31,7 +31,7 @@
 {/if}
 
 <style>
-  .pills { list-style: none; display: flex; flex-wrap: wrap; gap: 0.45em; margin: 0.5em 0 0; padding: 0; min-width: 0; }
+  .pills { list-style: none; display: flex; flex-wrap: wrap; gap: 0.45em; margin: 0; padding: 0; min-width: 0; flex: none; }
   li { display: flex; align-items: center; gap: 0.4em; min-width: 0; max-width: 100%; height: 2em; padding: 0 0.8em 0 0.65em; border-radius: 1em; background: var(--wash); }
   li :global(svg.icon) { width: 1em; height: 1em; color: var(--muted); }
   span { font-size: 0.86em; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }

@@ -21,6 +21,7 @@
 
 {#if d && (m.title || m.app)}
   <section class="media" aria-label="Now playing">
+    <div class="in">
     <div class="art" aria-hidden="true">{#if art}<img src={art} alt="" draggable="false" />{:else}<Icon name="music" />{/if}</div>
     <div class="meta"><b>{m.title || m.app}</b><small>{[m.artist, nameOf(d)].filter(Boolean).join(' · ')}</small></div>
     {#if dur}
@@ -35,16 +36,18 @@
       <button type="button" class="k pp press" onclick={() => media(d, 'play_pause')} aria-label={playing ? 'Pause' : 'Play'}><Icon name={playing ? 'pause' : 'play'} /></button>
       <button type="button" class="k press" disabled={!m.canNext} onclick={() => media(d, 'next')} aria-label="Next"><Icon name="next" /></button>
     </div>
+    </div>
   </section>
 {/if}
 
 <style>
-  .media { container-type: size; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 0.9em; min-width: 0; }
+  .media { container-type: size; flex: 1 1 0; min-height: 11em; min-width: 0; justify-content: flex-end; }
+  .in { display: flex; flex-direction: column; justify-content: inherit; gap: 0.9em; height: 100%; min-width: 0; }
   /* square, as large as the column is wide, less when the rest (about 11 units) needs the height */
   .art {
     align-self: flex-start; height: min(100cqw, 100cqh - 11.2em); aspect-ratio: 1; flex: none; border-radius: 1.5em; overflow: hidden;
     display: grid; place-items: center; background: var(--tile); color: var(--faint);
-    box-shadow: 0 1.4em 3em -1.2em color-mix(in srgb, #000 70%, transparent), var(--edge);
+    box-shadow: 0 1.4em 3em -1.2em var(--shade, color-mix(in srgb, #000 70%, transparent)), var(--edge);
   }
   .art img { width: 100%; height: 100%; object-fit: cover; }
   .art :global(svg.icon) { width: 30%; height: 30%; }
@@ -63,5 +66,13 @@
   .k:disabled { opacity: 0.4; }
   .pp { width: 4em; height: 4em; background: var(--accent); color: var(--accent-text); box-shadow: none; }
   .pp :global(svg.icon) { width: 1.5em; height: 1.5em; }
+  /* a wide, short room (a column of its own, a wide layout): the art on the left, what plays beside it */
+  @container (min-aspect-ratio: 4/3) and (min-height: 9em) {
+    .in { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr auto auto auto 1fr; column-gap: 2em; row-gap: 0.9em; }
+    .art { display: grid; grid-row: 1 / -1; align-self: center; height: min(100cqh, 55cqw); }
+    .meta { grid-row: 2; } .prog { grid-row: 3; } .keys { grid-row: 4; }
+    .meta b { font-size: 1.6em; }
+    .meta small { font-size: 1.1em; }
+  }
   @media (max-aspect-ratio: 1/1) { .media { flex: none; height: 28em; } }
 </style>

@@ -11,6 +11,7 @@ import { shareMock } from './sharemouse.ts'; // Shared mouse and keyboard (SHARE
 import { phoneControlMock } from './phonecontrol.ts'; // how this PC controls each phone (CTRL-CONTRACT 3)
 import { codingMock } from './coding.ts'; // Coding mode (PROTOCOL 53)
 import { homeMock } from './home.ts'; // Home: smart devices and cameras (PROTOCOL 54)
+import { controlMock } from './control.ts'; // the control screen (PROTOCOL 55), its takeovers and resting clock
 import { MOCK_QR, connections, demo, scene, setupMock, type Dev } from './demo.ts';
 import { readFileSync } from 'node:fs';
 const featuresData = JSON.parse(readFileSync(new URL('../src/lib/shared/features.json', import.meta.url), 'utf8')); // Settings → Features
@@ -88,6 +89,7 @@ export function orbitMock(): Plugin {
   const ctrlm = phoneControlMock(publish); // how this PC controls each phone (CTRL-CONTRACT 3)
   const coding = codingMock(() => pubDevices()); // Coding mode (PROTOCOL 53)
   const home = homeMock(() => publish('home', { changed: true })); // Home (PROTOCOL 54); ORBIT_MOCK_OFF=home turns it off
+  const ctlm = controlMock(publish, (n) => { st.notifs = [n, ...st.notifs]; }, { devices: () => st.devices, changed: () => pubDevices() }); // the control screen (PROTOCOL 55)
   const sharem = shareMock(publish, () => !featOff.has('sharemouse'), ctrlm.phoneShare); // its switch is the feature's (ORBIT_MOCK_OFF=sharemouse: off)
   const voiceMock: Record<string, any> = {
     enabled: true, mic: 'mic1', micName: 'Headset microphone', aliases: [], mid: true, model: 'light', downloadBytes: 0, prompts: [], commands: [],
@@ -148,6 +150,7 @@ export function orbitMock(): Plugin {
         const b = m === 'GET' || m === 'DELETE' ? {} : await body(req);
         if (await vm(p, m, url, b, req, res)) return; // Orbit Notes
         if (am(p, m, b, res)) return; // agent messages
+        if (ctlm(p, m, b, res)) return; // the control screen (PROTOCOL 55); POST /api/mock/notify, /api/mock/media
         if (p.startsWith('/api/voice/meeting') && featOff.has('meetings')) return json(res, 403, { error: 'module off' }); // Settings → Features
         if (meetm(p, m, url, b, res)) return; // the Meetings page (PROTOCOL 49.9)
         if (sharem(p, m, b, res)) return; // Shared mouse and keyboard (SHARE-CONTRACT 2)

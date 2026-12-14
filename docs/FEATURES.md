@@ -606,9 +606,15 @@ use them through the PC, from anywhere.
   display. On the right Listen (dictation) and Record with Pause and Stop, phones' batteries with Ring and Find, and
   the latest notifications (in Privacy mode without their text). It sizes itself to the display, from 800 × 480 up,
   portrait too; the page takes the colour of the album art and moves a few pixels now and then so nothing burns in.
-  Always dark; a tap never takes the keyboard from the app you type in. Open now, or every time Orbit starts; it
-  hides while its display is unplugged and comes back with it.
-  Hold its corner button for a second to close it. General shows 7 settings (PROTOCOL 55) [PC]
+  A tap never takes the keyboard from the app you type in. Open now, or every time Orbit starts; it hides while its
+  display is unplugged and comes back with it. Themes (Orbit's own colours, Midnight, Ember, Aurora, Violet, Forest,
+  or the light Paper). After a while untouched (never, 30 seconds to 15 minutes; a minute at first) it shows only
+  the clock, and the full layout comes back when the pointer moves over it or it is tapped. A phone call, an AI
+  agent's question or a new notification takes the whole screen, where it can be answered, and each can be turned
+  off. Everything else (the columns, their widths, which blocks go where, single colours, the clock's seconds and
+  12- or 24-hour time) lives in one layout file: Export, edit, Import; Reset goes back to the default, and the open
+  screen updates by itself. Hold its corner button for a second to close it. General shows 10 settings
+  (PROTOCOL 55, 55.2) [PC]
 - Turn Orbit off: Settings → Privacy mode & pause → "Until I turn it on", the tray or menu bar, or Quick search. Like
   a pause with no end: nothing reaches or leaves the PC, the microphone is free, AI agents' messages wait in the
   inbox. It stays off after a restart. The dashboard and Quick search keep working, with "Orbit is off" and a Turn

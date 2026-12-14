@@ -53,7 +53,7 @@ export const DEFAULT_CAT = 'features';
 export const groupLabel = (id: string, h: { Here: string }) => (id === 'pc' ? h.Here : GROUPS.find((g) => g.id === id)?.label || '');
 
 // Settings a Mac doesn't have (each section hides these rows on a Mac too), so search skips them there.
-export const WIN_ONLY = new Set(['control', 'control-display', 'control-open', 'control-startup', 'n-gaming-auto', 'i-status', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
+export const WIN_ONLY = new Set(['control', 'control-display', 'control-open', 'control-startup', 'control-theme', 'control-idle', 'control-layout', 'n-gaming-auto', 'i-status', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
   'voice-claude-wsldir', 'voice-record-shots', 'voice-dictate', 'voice-dictate-hold', 'voice-dictate-toggle', 'voice-dictate-speech',
   'voice-dictate-language', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-copy', 'voice-dictate-pointer', 'voice-dictate-words']);
 
@@ -90,6 +90,9 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'general', label: 'Control screen display', anchor: 'control-display', words: 'control screen monitor display pick second small' },
     { cat: 'general', label: 'Open the control screen', anchor: 'control-open', words: 'control screen open now close' },
     { cat: 'general', label: 'Open the control screen when Orbit starts', anchor: 'control-startup', words: 'control screen startup start boot login always' },
+    { cat: 'general', label: 'Control screen theme', anchor: 'control-theme', words: 'control screen theme colours colors midnight ember aurora violet forest paper' },
+    { cat: 'general', label: 'Control screen clock only when not used', anchor: 'control-idle', words: 'control screen clock idle rest sleep only clock time untouched' },
+    { cat: 'general', label: 'Control screen layout file', anchor: 'control-layout', words: 'control screen layout file import export reset json columns blocks customise customize edit' },
     { cat: 'look', label: 'Theme', anchor: 'theme', words: 'dark light system mode' },
     { cat: 'look', label: 'Colour', anchor: 'colour', words: 'color accent palette' },
     { cat: 'privacy', label: 'Privacy mode', anchor: 'privacy-mode', words: 'private hide notifications texts sms codes clipboard previews island presenting' },

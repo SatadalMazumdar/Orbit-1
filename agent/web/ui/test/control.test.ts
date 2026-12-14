@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The control screen's pure helpers (src/lib/control.ts, PROTOCOL 55) and its fragment (src/lib/boot.ts).
 import { expect, test } from 'vitest';
-import { DECK, WAKE_MS, battLine, clockParts, darkNow, deckGrid, displayName, elapsed, pickDefault, shift, sizeLabel, type ControlDisplay } from '../src/lib/control';
+import { DECK, NOTIF_QUEUE, deckNeed, WAKE_MS, arrivals, battLine, clockOptions, clockParts, closeBeside, darkNow, deckGrid, displayName, elapsed, flexible, isLight, optCols, pickDefault, pickTakeover, queueNotifs, restLine, restShift, shift, sizeLabel, type ControlDisplay } from '../src/lib/control';
+import { columnParts, defaultLayout } from '../src/lib/controllayout';
 import { controlOf, launcherOf, popoutOf } from '../src/lib/boot';
 
 const main: ControlDisplay = { id: '\\\\.\\DISPLAY1', x: 0, y: 0, w: 2560, h: 1440, primary: true };
@@ -89,4 +90,90 @@ test('shift: a slow loop of small moves that comes back to its place', () => {
   expect(shift(2)).toEqual([2, 0]);
   expect(shift(16)).toEqual([0, 0]);
   for (let m = 0; m < 40; m++) { const [x, y] = shift(m); expect(Math.abs(x) <= 2 && Math.abs(y) <= 2).toBe(true); }
+});
+
+test('flexible and closeBeside: the parts that share the height; where the close button goes', () => {
+  const [a, b, c] = defaultLayout().columns.map(columnParts);
+  expect(a.map(flexible)).toEqual([false, false, true, false]); // clock, status, media, volume
+  expect(b.map(flexible)).toEqual([true]); // the deck
+  expect(c.map(flexible)).toEqual([false, false, true]); // voice, phones, notifications
+  expect(closeBeside(c)).toBe(true);
+  expect(closeBeside(a)).toBe(false);
+  expect(closeBeside(b)).toBe(false);
+  expect(closeBeside([])).toBe(false);
+});
+
+test('clockOptions: seconds and the 12-hour clock as the layout says', () => {
+  expect(clockOptions({ seconds: false, hour12: null })).toEqual({ hour: 'numeric', minute: '2-digit' });
+  expect(clockOptions({ seconds: true, hour12: false })).toEqual({ hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: false });
+  const f = (o: Intl.DateTimeFormatOptions) => clockParts(new Intl.DateTimeFormat('en-US', o).formatToParts(new Date(2026, 0, 1, 21, 5, 9)));
+  expect(f(clockOptions({ seconds: true, hour12: true }))).toEqual({ time: '9:05:09', period: 'PM' });
+  expect(f(clockOptions({ seconds: false, hour12: false }))).toEqual({ time: '21:05', period: '' });
+});
+
+test('restShift: the shift loop, wider, in units', () => {
+  for (let m = 0; m < 20; m++) expect(restShift(m)).toEqual(shift(m).map((v) => v * 0.75));
+  expect(Math.max(...Array.from({ length: 16 }, (_, m) => Math.abs(restShift(m)[0])))).toBe(1.5);
+});
+
+test('isLight: paper is light, the dark themes are not', () => {
+  expect(isLight('#f3efe6')).toBe(true);
+  expect(isLight('#ffffff')).toBe(true);
+  expect(isLight('#09090b')).toBe(false);
+  expect(isLight('#120b08')).toBe(false);
+  expect(isLight('#808080')).toBe(false);
+  expect(isLight(undefined)).toBe(false);
+  expect(isLight('red')).toBe(false);
+});
+
+test('restLine: what plays, else the next routine, else nothing', () => {
+  const next = { name: 'Bedtime', what: 'Sleep', left: '12:04' };
+  expect(restLine({ state: 'playing', title: 'Hey Jude', artist: 'The Beatles' }, next)).toEqual({ icon: 'music', text: 'Hey Jude · The Beatles' });
+  expect(restLine({ state: 'playing', app: 'Spotify' }, undefined)).toEqual({ icon: 'music', text: 'Spotify' });
+  expect(restLine({ state: 'paused', title: 'Hey Jude' }, next)).toEqual({ icon: 'timer', text: 'Bedtime in 12:04' });
+  expect(restLine(undefined, { name: '', what: 'Lock PC', left: '0:30' })).toEqual({ icon: 'timer', text: 'Lock PC in 0:30' });
+  expect(restLine({ state: 'paused' }, undefined)).toBeNull();
+});
+
+test('pickTakeover: a ringing call, then an agent, then a notification, each only when allowed', () => {
+  const all = { calls: true, agents: true, notifications: true, seconds: 8 };
+  expect(pickTakeover({ call: true, agent: true, notif: true }, all)).toBe('call');
+  expect(pickTakeover({ call: false, agent: true, notif: true }, all)).toBe('agent');
+  expect(pickTakeover({ call: false, agent: false, notif: true }, all)).toBe('notif');
+  expect(pickTakeover({ call: false, agent: false, notif: false }, all)).toBe('');
+  expect(pickTakeover({ call: true, agent: true, notif: true }, { ...all, calls: false })).toBe('agent');
+  expect(pickTakeover({ call: true, agent: true, notif: true }, { ...all, calls: false, agents: false })).toBe('notif');
+  expect(pickTakeover({ call: true, agent: true, notif: true }, { ...all, calls: false, agents: false, notifications: false })).toBe('');
+});
+
+test('arrivals: only what came after the screen opened, oldest first', () => {
+  const t0 = Date.parse('2026-12-14T10:00:00Z'), at = (s: number) => new Date(t0 + s * 1000).toISOString();
+  const items = [{ id: 'c', time: at(30) }, { id: 'b', time: at(10) }, { id: 'old', time: at(-600) }, { id: 'seen', time: at(20) }, { id: 'x' }];
+  expect(arrivals(items, new Set(['seen']), t0 - 60000).map((i) => i.id)).toEqual(['x', 'b', 'c']);
+  expect(arrivals([], new Set(), t0)).toEqual([]);
+});
+
+test('queueNotifs: newest win, each once, at most NOTIF_QUEUE', () => {
+  const n = (id: string) => ({ id });
+  expect(queueNotifs([n('a')], [n('b')]).map((x) => x.id)).toEqual(['a', 'b']);
+  expect(queueNotifs([n('a'), n('b')], [n('a')]).map((x) => x.id)).toEqual(['b', 'a']);
+  const many = queueNotifs([n('1'), n('2'), n('3'), n('4')], [n('5'), n('6'), n('7')]);
+  expect(many.map((x) => x.id)).toEqual(['3', '4', '5', '6', '7']);
+  expect(many.length).toBe(NOTIF_QUEUE);
+});
+
+test('optCols: two across, three in a row, four as two by two', () => {
+  expect([1, 2, 3, 4, 5, 6].map(optCols)).toEqual([1, 2, 3, 2, 3, 3]);
+});
+
+test('deckNeed: the least height that shows every tile, and deckGrid fits in it', () => {
+  const u = 16, w = 600;
+  expect(deckNeed(w, [0, 0], u)).toBe(0);
+  expect(deckNeed(0, [3], u)).toBe(0);
+  const need = deckNeed(w, [7, 10], u);
+  // 600 px fits 4 across: 2 + 3 rows under two headings
+  expect(need).toBe(Math.ceil(2 * DECK.head * u + 5 * DECK.minH * u + 3 * DECK.gap * u));
+  const g = deckGrid(w, need, [7, 10], u);
+  expect(g.row).toBeGreaterThanOrEqual(Math.round(DECK.minH * u));
+  expect(deckGrid(w, need - 20, [7, 10], u).cols).toBe(4); // less than that: the most columns, and it scrolls
 });

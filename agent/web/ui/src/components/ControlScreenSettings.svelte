@@ -1,11 +1,13 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
   // Settings → General → Control screen (PROTOCOL 55): pick a display (usually a small second monitor), open the
-  // control screen there now, and whether it opens when Orbit starts. Shown only where the agent can open it
-  // (Windows with WebView2: GET /api/app/control "supported").
+  // control screen there now, and whether it opens when Orbit starts. Its layout (55.2, lib/controllayout.ts): the
+  // theme and when it rests on the clock here, everything else as a file to export, edit and import. Shown only where
+  // the agent can open it (Windows with WebView2: GET /api/app/control "supported").
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { closeControl, displayName, getControl, openControl, pickDefault, putControl, sizeLabel, type ControlView } from '../lib/control';
+  import { IDLE_CHOICES, THEMES, exportLayout, normLayout, parseLayout, type Layout } from '../lib/controllayout';
   import { toast } from '../lib/ui.svelte';
 
   let v = $state<ControlView | null>(null), pick = $state(''), busy = $state(false);
@@ -33,6 +35,36 @@
     if (on && chosen && v?.monitor !== chosen.id) await putControl({ monitor: chosen.id, label: sizeLabel(chosen) });
     await putControl({ enabled: on });
   }, on ? 'The control screen opens when Orbit starts' : 'The control screen no longer opens by itself');
+
+  // ---- the layout (PROTOCOL 55.2): always PUT whole ----
+  const layout = $derived(normLayout(v?.layout));
+  const saveLayout = (l: Layout | null, msg: string) => step(() => putControl({ layout: l }), msg);
+  // a theme brings its own colours, so single colours from a file go
+  const setTheme = (id: string) => saveLayout({ ...layout, theme: id, colors: {} }, 'Control screen theme changed');
+  const setIdle = (after: number) => saveLayout({ ...layout, idle: { after } }, after ? 'The control screen shows only the clock when not used' : 'The control screen always shows everything');
+  const idleOther = $derived(IDLE_CHOICES.some(([n]) => n === layout.idle.after) ? 0 : layout.idle.after);
+
+  const MAX_FILE = 64 << 10;
+  let fileIn = $state<HTMLInputElement>(), fileErr = $state('');
+  async function importFile(f: File | undefined) {
+    if (!f) return;
+    fileErr = '';
+    if (f.size > MAX_FILE) { fileErr = 'This file is too large for a layout (64 KB at most)'; return; }
+    let text: string;
+    try { text = await f.text(); } catch { fileErr = 'Couldn’t read this file'; return; }
+    const r = parseLayout(text);
+    if (!r.layout) { fileErr = r.error; return; }
+    saveLayout(r.layout, 'Control screen layout imported');
+  }
+  // exportFile: the layout as a download, as the cameras' snapshots are saved (HomeCameraView.svelte)
+  function exportFile() {
+    const u = URL.createObjectURL(new Blob([exportLayout(layout)], { type: 'application/json' })), a = document.createElement('a');
+    a.href = u; a.download = 'orbit-control-layout.json';
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 30000);
+    toast(`Layout saved · ${a.download}`);
+  }
+  const resetLayout = () => { fileErr = ''; saveLayout(null, 'The control screen has its first layout again'); };
 </script>
 
 {#if v?.supported}
@@ -52,5 +84,29 @@
     <div class="row" id="s-control-startup"><span class="grow">Open when Orbit starts</span>
       <button type="button" class="switch" role="switch" aria-checked={v.enabled} aria-label="Open the control screen when Orbit starts" disabled={busy || (!v.enabled && !chosen)}
         onclick={() => setStartup(!v!.enabled)}></button></div>
+    <div class="row" id="s-control-theme"><Icon name="sun" /><label class="grow" for="ctl-theme">Theme<small>Picking a theme clears single colours set in the layout file.</small></label>
+      <select id="ctl-theme" class="input" value={layout.theme} disabled={busy} onchange={(e) => setTheme(e.currentTarget.value)}>
+        {#each THEMES as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
+      </select>
+    </div>
+    <div class="row" id="s-control-idle"><Icon name="clock" /><label class="grow" for="ctl-idle">Clock only when not used<small>Moving the pointer over it or a tap brings everything back.</small></label>
+      <select id="ctl-idle" class="input" value={String(layout.idle.after)} disabled={busy} onchange={(e) => setIdle(Number(e.currentTarget.value))}>
+        {#each IDLE_CHOICES as [n, label] (n)}<option value={String(n)}>{label}</option>{/each}
+        {#if idleOther}<option value={String(idleOther)}>After {idleOther} seconds</option>{/if}
+      </select>
+    </div>
+    <div class="row" id="s-control-layout"><Icon name="file" /><span class="grow">Layout file<small>Columns, blocks, colours and more live in one JSON file: export it, edit it, import it. The open screen updates by itself.</small>
+        {#if fileErr}<small class="err" role="alert">{fileErr}</small>{/if}</span>
+      <div class="btns">
+        <button type="button" class="btn sm press" disabled={busy} onclick={() => fileIn?.click()}><Icon name="upload" size={14} />Import…</button>
+        <button type="button" class="btn sm press" disabled={busy} onclick={exportFile}><Icon name="download" size={14} />Export</button>
+        <button type="button" class="btn sm press" disabled={busy || !v.layout} onclick={resetLayout}><Icon name="undo" size={14} />Reset</button>
+      </div>
+      <input type="file" accept=".json,application/json" hidden bind:this={fileIn} onchange={(e) => { importFile(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} />
+    </div>
   </div>
 {/if}
+
+<style>
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+</style>

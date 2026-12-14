@@ -3,6 +3,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -18,8 +19,10 @@ import (
 // the phones and the latest notifications are one tap away. Windows only for now (platform.OpenControl).
 //
 //	GET  /api/app/control (local) → controlView
-//	PUT  /api/app/control (local) {enabled?, monitor?, label?} → controlView: enabled opens it at Orbit's start (and
-//	     now); a new monitor moves it there when it's open.
+//	PUT  /api/app/control (local) {enabled?, monitor?, label?, layout?} → controlView: enabled opens it at Orbit's start
+//	     (and now); a new monitor moves it there when it's open; layout (PROTOCOL 55.2) is a whole layout to keep
+//	     (400 with what's wrong, and nothing saved, when it isn't valid) or null for the default one again. The open
+//	     screen reads it on its next poll.
 //	POST /api/app/control (local) {op, monitor?, label?, id?} → {"ok":true,…}
 //	     op "open": opens it (on monitor, saved, when given); "shortcut": runs Home's shortcut id as the island does
 //	     (RunHomeShortcut: a screen or an app opens in the Orbit window); "dictate": starts a hands-free dictation
@@ -55,14 +58,15 @@ func (s *Server) ControlURL() string { return s.newLaunch(launch{control: true})
 
 // controlView is GET /api/app/control.
 type controlView struct {
-	Supported bool                      `json:"supported"` // this PC can show it (Windows with WebView2)
-	Open      bool                      `json:"open"`      // it's open now (hidden while its display is away)
-	Enabled   bool                      `json:"enabled"`   // opens at Orbit's start
-	Monitor   string                    `json:"monitor"`   // the display picked ("" none)
-	Label     string                    `json:"label"`     // … as it was described when picked
-	Present   bool                      `json:"present"`   // … is connected now
-	Displays  []platform.ControlDisplay `json:"displays"`  // the displays now, primary first
-	Dictating bool                      `json:"dictating"` // a dictation is being spoken (Listen)
+	Supported bool                      `json:"supported"`        // this PC can show it (Windows with WebView2)
+	Open      bool                      `json:"open"`             // it's open now (hidden while its display is away)
+	Enabled   bool                      `json:"enabled"`          // opens at Orbit's start
+	Monitor   string                    `json:"monitor"`          // the display picked ("" none)
+	Label     string                    `json:"label"`            // … as it was described when picked
+	Present   bool                      `json:"present"`          // … is connected now
+	Displays  []platform.ControlDisplay `json:"displays"`         // the displays now, primary first
+	Dictating bool                      `json:"dictating"`        // a dictation is being spoken (Listen)
+	Layout    *config.ControlLayout     `json:"layout,omitempty"` // the screen's layout (PROTOCOL 55.2); absent: the default one
 }
 
 func (s *Server) controlView() controlView {
@@ -71,7 +75,7 @@ func (s *Server) controlView() controlView {
 	if ds == nil {
 		ds = []platform.ControlDisplay{}
 	}
-	v := controlView{Supported: controlSupported(), Open: controlShown(), Enabled: c.Enabled, Monitor: c.Monitor, Label: c.Label, Displays: ds}
+	v := controlView{Supported: controlSupported(), Open: controlShown(), Enabled: c.Enabled, Monitor: c.Monitor, Label: c.Label, Displays: ds, Layout: c.Layout}
 	v.Present = c.Monitor != "" && slices.ContainsFunc(ds, func(d platform.ControlDisplay) bool { return d.ID == c.Monitor })
 	if voiceSupported() {
 		v.Dictating = s.voice().dict.spoken() != nil
@@ -107,12 +111,24 @@ func (s *Server) saveControlMonitor(monitor, label string) error {
 
 func (s *Server) putControl(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Enabled *bool   `json:"enabled"`
-		Monitor *string `json:"monitor"`
-		Label   string  `json:"label"`
+		Enabled *bool           `json:"enabled"`
+		Monitor *string         `json:"monitor"`
+		Label   string          `json:"label"`
+		Layout  json.RawMessage `json:"layout"` // absent: unchanged; null: the default one
 	}
 	if !decode(w, r, &in) {
 		return
+	}
+	// the layout is checked first, so a bad one changes nothing
+	var layout *config.ControlLayout
+	reset := string(in.Layout) == "null"
+	if len(in.Layout) > 0 && !reset {
+		l, err := config.ParseControlLayout(in.Layout)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		layout = l
 	}
 	if in.Monitor != nil {
 		if err := s.saveControlMonitor(*in.Monitor, in.Label); err != nil {
@@ -126,6 +142,12 @@ func (s *Server) putControl(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, err := s.cfg.Update(func(c *config.Config) error { c.ControlScreen.Enabled = *in.Enabled; return nil }); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	if layout != nil || reset {
+		if _, err := s.cfg.Update(func(c *config.Config) error { c.ControlScreen.Layout = layout; return nil }); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}

@@ -1132,7 +1132,8 @@ func (c Config) clone() Config {
 		l := *c.AgentLink
 		out.AgentLink = &l
 	}
-	out.RemoteAgents = slices.Clone(c.RemoteAgents) // PROTOCOL 46
+	out.RemoteAgents = slices.Clone(c.RemoteAgents)           // PROTOCOL 46
+	out.ControlScreen.Layout = c.ControlScreen.Layout.clone() // PROTOCOL 55.2
 	out.Island.TimerPill = cloneBool(c.Island.TimerPill)
 	out.Island.BatteryRing, out.Island.FloatShortcuts = cloneBool(c.Island.BatteryRing), cloneBool(c.Island.FloatShortcuts)
 	out.Island.FloatStatus = cloneBool(c.Island.FloatStatus)

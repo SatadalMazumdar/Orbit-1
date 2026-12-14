@@ -4,10 +4,12 @@
   // 49.18; the control screen never takes the keyboard), tap again to stop. Record: starts recording a meeting as the
   // recording shortcut does (POST /api/voice/meeting/toggle {record}: it asks first when Ask before recording is on);
   // while a meeting is on the two give way to its time, Pause / Resume and Stop (which ends it and saves the
-  // recording). The state is read every 2 s (GET /api/voice, GET /api/app/control) while the page shows.
+  // recording). The state is read every 2 s while the page shows (GET /api/voice here; whether a dictation is on
+  // comes with the screen's shared read of GET /api/app/control, lib/control.svelte.ts).
   import { onMount } from 'svelte';
   import Icon from '../Icon.svelte';
-  import { elapsed, getControl, toggleDictation } from '../../lib/control';
+  import { elapsed, toggleDictation } from '../../lib/control';
+  import { ctl, setDictating, watchControl } from '../../lib/control.svelte';
   import { getDictation } from '../../lib/dictate';
   import { featureOn } from '../../lib/features.svelte';
   import { toggleMeet } from '../../lib/meetkeys';
@@ -15,26 +17,27 @@
   import { now } from '../../lib/store.svelte';
   import { toast } from '../../lib/ui.svelte';
 
-  let meet = $state<VoiceMeeting | null>(null), dictating = $state(false), dictOK = $state(false), busy = $state(''), tick = $state(Date.now());
+  let meet = $state<VoiceMeeting | null>(null), dictOK = $state(false), busy = $state(''), tick = $state(Date.now());
   async function load() {
     try {
-      const [v, c] = await Promise.all([getVoice(), getControl()]);
-      meet = v.meeting; dictating = c.dictating;
+      meet = (await getVoice()).meeting;
     } catch { /* the next round */ }
   }
   onMount(() => {
     load();
+    const stop = watchControl();
     getDictation().then((d) => (dictOK = !!d?.supported)).catch(() => {}); // Windows with the dictation keys
     const i = setInterval(() => { tick = now(); if (document.visibilityState === 'visible') load(); }, 2000);
     const j = setInterval(() => (tick = now()), 1000);
-    return () => { clearInterval(i); clearInterval(j); };
+    return () => { clearInterval(i); clearInterval(j); stop(); };
   });
   async function act(name: string, f: () => Promise<unknown>) {
     if (busy) return;
     busy = name;
     try { await f(); } catch (e) { toast((e as Error).message, { error: true }); } finally { busy = ''; load(); }
   }
-  const listen = () => act('listen', async () => { dictating = (await toggleDictation()).dictating; });
+  const listen = () => act('listen', async () => { setDictating((await toggleDictation()).dictating); });
+  const dictating = $derived(ctl.dictating);
   const record = () => act('record', () => toggleMeet(true));
   const pause = () => act('pause', () => pauseMeeting(!meet?.paused));
   // Stop: a recording (or its consent ask) stops through record; a meeting only listened to ends through listen
