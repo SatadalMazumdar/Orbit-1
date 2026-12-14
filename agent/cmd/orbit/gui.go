@@ -134,6 +134,7 @@ func runGUI(f flags) int {
 	}
 	reg.Start()
 	stopIsland := srv.StartMediaIsland() // the media island (docs/SYNC.md 2): native pill, off via island.media
+	srv.StartControlScreen()             // the control screen on its display, when set to open at start (PROTOCOL 55)
 	log.Printf("Orbit %s serving on 127.0.0.1:%d and this PC's Tailscale addresses (%s%s)", version, port, path, modeNote(f))
 	if !f.demo {
 		if stopPipe, err := servePipe(open, tray.Quit, func(task string) { runTask(srv, task) }); err == nil {

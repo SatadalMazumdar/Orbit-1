@@ -7,6 +7,7 @@
   import Gate from './components/Gate.svelte';
   import Home from './components/Home.svelte';
   import Launcher from './components/Launcher.svelte'; // the quick launcher window (PROTOCOL 23.4)
+  import ControlScreen from './components/control/ControlScreen.svelte'; // the control screen window (PROTOCOL 55)
   import LeftBehind from './components/LeftBehind.svelte'; // PROTOCOL 32
   import LockScreen from './components/LockScreen.svelte';
   import MiniPlayer from './components/MiniPlayer.svelte';
@@ -71,7 +72,7 @@
     if (session.view !== 'app') { stopLive(); return; }
     startLive();
     loadAgentMsgs(); // the Agent inbox and its badge (docs/NOTES.md 6)
-    if (session.popout || session.launcher) return; // a pop-out window shows its viewer only; the launcher its search
+    if (session.popout || session.launcher || session.control) return; // a pop-out window shows its viewer only; the launcher its search; the control screen its page
     checkIntent();
     // setup done is the PC's (boot JSON "onboarded"), so a window or browser that didn't run it doesn't show it again
     const here = !!load(K.onboarded, 0), setup = setupState(session.boot?.onboarded, here);
@@ -92,7 +93,7 @@
   // Guide (lib/guide.ts): the slideshow opens by itself on its "New in" slides once after an update — never on first
   // run (Onboarding records the version), never over a sheet, the palette or the screen viewer (it waits until they close).
   $effect(() => {
-    if (session.view !== 'app' || session.popout || session.launcher || !guide.onboarded || ui.sheet || ui.palette || ui.notifs) return;
+    if (session.view !== 'app' || session.popout || session.launcher || session.control || !guide.onboarded || ui.sheet || ui.palette || ui.notifs) return;
     const t = setTimeout(() => {
       const cur = session.boot?.version, prev = load(KG.seenVersion, '');
       if (!shouldShowWhatsNew({ current: cur, lastSeen: prev, onboarded: guide.onboarded, busy: !!ui.sheet || ui.palette || ui.notifs })) return;
@@ -110,7 +111,7 @@
   // Home's shortcuts go to this PC's agent for the island (SYNC 2b), once devices and scenes are in, when they change.
   let sentShortcuts = '';
   $effect(() => {
-    if (session.view !== 'app' || session.popout || session.launcher || !conn.loaded || !extra.scenes) return;
+    if (session.view !== 'app' || session.popout || session.launcher || session.control || !conn.loaded || !extra.scenes) return;
     const items = shortcutList().map((s) => ({ id: s.id, label: s.label, icon: s.icon, sub: s.sub, hold: s.hold }));
     const j = JSON.stringify(items);
     if (j === sentShortcuts) return;
@@ -119,6 +120,14 @@
   });
   // a device that disappears (unpaired, hidden) closes its view
   $effect(() => { if (ui.device && session.view === 'app' && devices().length && !byId(ui.device)) ui.device = ''; });
+
+  // The control screen (PROTOCOL 55) stays open for days: when its session is gone, the agent loads it again at a fresh
+  // launch URL (POST /api/app/control/window {op:"reset"} needs no session), after a pause so a broken agent isn't hammered.
+  $effect(() => {
+    if (!session.control || session.view !== 'dead') return;
+    const t = setTimeout(() => post('/api/app/control/window', { op: 'reset' }, { raw: true }).catch(() => {}), 5000);
+    return () => clearTimeout(t);
+  });
 
   // A pop-out window (POST /api/app/popout, Windows): it opens with its viewer, and closing the viewer closes it.
   let popShown = false;
@@ -133,7 +142,7 @@
   // The tray / toasts / Jump List leave an "open" intent for this window (PROTOCOL 19.7, 23).
   let intentBusy = false;
   async function checkIntent() {
-    if (session.view !== 'app' || session.popout || session.launcher || intentBusy) return;
+    if (session.view !== 'app' || session.popout || session.launcher || session.control || intentBusy) return;
     intentBusy = true;
     try {
       const r = await post('/api/app/intent', {}, { timeout: 4000, raw: true });
@@ -168,7 +177,7 @@
   };
 
   function onKey(e: KeyboardEvent) {
-    if (session.launcher || session.view !== 'app' || e.defaultPrevented || ui.sheet === 'screen' || ui.sheet === 'mirror' || ui.sheet === 'appwin') return;
+    if (session.launcher || session.control || session.view !== 'app' || e.defaultPrevented || ui.sheet === 'screen' || ui.sheet === 'mirror' || ui.sheet === 'appwin') return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       ui.paletteInit = '';
@@ -219,11 +228,11 @@
     tiles[j].scrollIntoView({ block: 'nearest' });
   }
 
-  $effect(() => { void sysAccent.color; applyTheme(themeOf(live.config)); }); // Settings → Appearance
+  $effect(() => { void sysAccent.color; const t = themeOf(live.config); applyTheme(session.control ? { ...t, mode: 'dark' } : t); }); // Settings → Appearance; the control screen is always dark
   // Only once signed in: before the launch token is traded this would 401 and end the session ("Reopen Orbit").
   $effect(() => { if (session.view === 'app') return watchSystemAccent(); });
   onMount(() => {
-    if (!session.launcher) watchIdle(); // the launcher: hidden most of the time, its idle would relock every window
+    if (!session.launcher && !session.control) watchIdle(); // the launcher: hidden most of the time, its idle would relock every window; the control screen: always on, untouched for hours
     const mq = matchMedia('(min-width: 820px)');
     const wide = () => { ui.wide = mq.matches; };
     wide();
@@ -241,6 +250,8 @@
 
 {#if lnch}
   <Launcher />
+{:else if session.control && session.view === 'app'}
+  <ControlScreen />
 {:else if session.view === 'dead'}
   <Gate />
 {:else if session.view === 'lock'}

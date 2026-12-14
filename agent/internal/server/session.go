@@ -33,7 +33,13 @@ type session struct {
 	// launcher: the quick launcher's session (PROTOCOL 23.4). At most one exists; it follows the Orbit window's
 	// unlock (mainUnlockedLocked) and its expiry slides with use (a warm launcher page never goes stale).
 	launcher bool
+	// control: the control screen's session (PROTOCOL 55, controlscreen.go): like the launcher's — one at most, it follows
+	// the Orbit window's unlock and its expiry slides — since that page stays open for days.
+	control bool
 }
+
+// follows: a session that takes the Orbit window's unlock over and whose expiry slides (launcher, control screen).
+func (ss *session) follows() bool { return ss.launcher || ss.control }
 
 type sessionState int
 
@@ -49,6 +55,7 @@ type launch struct {
 	exp      time.Time
 	unlocked bool
 	launcher bool // opens the quick launcher's session (LauncherURL)
+	control  bool // opens the control screen's session (ControlURL, PROTOCOL 55)
 }
 
 // LaunchURL is the dashboard URL with a fresh one-time launch token in the fragment (never sent to servers,
@@ -146,19 +153,19 @@ func (s *Server) postSession(w http.ResponseWriter, r *http.Request) {
 	if s.sessions == nil {
 		s.sessions = map[string]*session{}
 	}
-	if l.launcher { // one launcher window, one launcher session: a reloaded launcher page replaces the last one
+	if l.launcher || l.control { // one launcher (control screen) window, one session: a reloaded page replaces the last one
 		for h, ss := range s.sessions {
-			if ss.launcher {
+			if ss.launcher && l.launcher || ss.control && l.control {
 				delete(s.sessions, h)
 			}
 		}
 		locked = locked && !s.mainUnlockedLocked(now)
 	}
 	s.pruneSessionsLocked(now)
-	s.sessions[auth.HashToken(tok)] = &session{exp: now.Add(sessionTTL), used: now, unlocked: !locked, launcher: l.launcher}
+	s.sessions[auth.HashToken(tok)] = &session{exp: now.Add(sessionTTL), used: now, unlocked: !locked, launcher: l.launcher, control: l.control}
 	s.authMu.Unlock()
 	maxAge := int(sessionTTL.Seconds())
-	if l.launcher {
+	if l.launcher || l.control {
 		maxAge = 0 // a browser-session cookie: its server expiry slides (checkSession), the web view's life bounds it
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: tok, Path: "/", MaxAge: maxAge,
@@ -191,7 +198,7 @@ func (s *Server) pruneSessionsLocked(now time.Time) {
 // Caller holds authMu.
 func (s *Server) mainUnlockedLocked(now time.Time) bool {
 	for _, ss := range s.sessions {
-		if !ss.launcher && ss.unlocked && !now.After(ss.exp) && now.Sub(ss.used) <= idleRelock {
+		if !ss.follows() && ss.unlocked && !now.After(ss.exp) && now.Sub(ss.used) <= idleRelock {
 			return true
 		}
 	}
@@ -252,7 +259,7 @@ func (s *Server) checkSession(r *http.Request) sessionState {
 	} else if now.Sub(ss.used) > idleRelock {
 		ss.unlocked = false
 	}
-	if ss.launcher { // PROTOCOL 23.4: unlocked while the Orbit window is; relocks with it (LockSessions, idle)
+	if ss.follows() { // PROTOCOL 23.4 (and 55): unlocked while the Orbit window is; relocks with it (LockSessions, idle)
 		if locked && !ss.unlocked && s.mainUnlockedLocked(now) {
 			ss.unlocked = true
 		}

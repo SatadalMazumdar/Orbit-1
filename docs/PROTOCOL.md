@@ -7136,3 +7136,46 @@ from the cloud every 60 s while Home runs, every 15 s while an enabled routine h
 | `inverter` | `device` "" or an inverter; `kind` `on_battery` (a power cut: mains → battery) · `on_mains` (power back) · `battery_below` with `percent` 5–95 (default 30; fires when the level crosses below it) |
 
 GET `/api/home` and `/api/home/state` serve the device with its `inverter` state; phones show the readouts.
+
+## 55. Control screen (after v5.2, Windows)
+
+A full-screen page of controls on a display the user picks, usually a small second monitor, so the Orbit window and
+the island needn't be touched. Settings → General → Control screen: the display, Open now / Close, and "Open when
+Orbit starts" (config `controlScreen {enabled, monitor, label}`; `monitor` is Windows' device name `\\.\DISPLAYn`,
+`label` its size when picked). Not synced. Agent: `server/controlscreen.go`, `platform/controlscreen_windows.go`;
+page: `web/ui/src/components/control/`.
+
+The window is a WebView2 window like the pop-out (20.6): its own thread, the Orbit window's profile and navigation
+guards. Borderless (`WS_POPUP`) over the display's whole rectangle, topmost, no taskbar button and not in Alt+Tab
+(`WS_EX_TOOLWINDOW`), and never activated (`WS_EX_NOACTIVATE`, `WM_MOUSEACTIVATE` → `MA_NOACTIVATE`): a tap leaves the
+keyboard with the app in front. When its display goes it hides (it never moves onto another display) and comes back
+with it (`WM_DISPLAYCHANGE`, `WM_DPICHANGED`, and a check every 10 s while hidden). macOS and Linux: not yet
+(`supported` false).
+
+The page is the dashboard at `/#launch=<token>&control=1` (`Server.ControlURL`); after the boot the fragment keeps
+`#control=1`. Its session is like the quick launcher's (23.4): at most one, it starts unlocked while the Orbit window
+is unlocked and follows its unlock, its expiry slides with use, and a browser-session cookie. It doesn't watch idle
+(App.svelte). When its session is gone it asks for a fresh launch URL itself after 5 s (`/window` `op: "reset"`).
+Always dark.
+
+```
+GET  /api/app/control (local) → {supported, open, enabled, monitor, label, present, displays:[{id,x,y,w,h,primary}], dictating}
+PUT  /api/app/control (local) {enabled?, monitor?, label?} → the same; enabled true opens it now too (400 without a
+     display); a new monitor moves an open one there
+POST /api/app/control {op:"open", monitor?, label?} → {ok}; 400 without a display, 501 without WebView2
+POST /api/app/control/window {op:"close"} | {op:"reset"} → {ok}   (no session needed: this PC, the dashboard origin,
+     this OS user; it only closes or reloads this PC's own window)
+POST /api/app/control {op:"shortcut", id} → {ok}: Home's shortcut as the island runs it (RunHomeShortcut); a screen
+     or an app opens in the Orbit window
+POST /api/app/control {op:"dictate"} → {ok, dictating}: a hands-free dictation (49.18, as the toggle shortcut's first
+     press) typed into the app in front, or the stop of the one being spoken; 409 with the reason it can't start
+```
+
+`open`, `shortcut` and `dictate` need an unlocked session (423 locked, 401 none).
+
+What the page shows, each part only when it has something: Home's shortcuts (in Home's order; hold ones need a hold),
+Listen (dictation) and Record (`POST /api/voice/meeting/toggle {record:true}`; while a meeting is on its time,
+Pause/Resume and Stop), now playing (art, previous / play-pause / next), this PC (Coding mode, Do Not Disturb, Lock PC
+with a hold), Home's switchable devices (feature `home`, one on/off tile each), phones (battery, Ring / Stop, Find) and
+the 4 latest notifications. A clock top left; the corner button top right closes it after a 1 s hold; Esc closes it
+when the page has the keyboard.

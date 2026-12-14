@@ -19,6 +19,7 @@
   import Sheet from './Sheet.svelte';
   import DevFlowSettings from './DevFlowSettings.svelte'; // --- developer flow (PROTOCOL 28) ---
   import CodingSettings from './CodingSettings.svelte'; // Coding mode (PROTOCOL 53)
+  import ControlScreenSettings from './ControlScreenSettings.svelte'; // the control screen (PROTOCOL 55)
   import HomeSettings from './HomeSettings.svelte'; // Home: smart devices and cameras (PROTOCOL 54)
   import VoiceSettings from './VoiceSettings.svelte'; // voice commands (PROTOCOL 49)
   import ClipSettings from './ClipSettings.svelte'; // PROTOCOL 27
@@ -617,6 +618,7 @@
 {#snippet part(k: string)}
   {#if k === 'general'}{@render general()}
   {:else if k === 'quickSearch'}{@render quickSearch()}
+  {:else if k === 'ControlScreenSettings'}<ControlScreenSettings /><!-- the control screen (PROTOCOL 55) -->
   {:else if k === 'look'}{@render look()}
   {:else if k === 'privacy'}{@render privacy()}
   {:else if k === 'islandShare'}{@render islandShare()}

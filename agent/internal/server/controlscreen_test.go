@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package server
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"orbit/internal/config"
+	"orbit/internal/platform"
+	"orbit/internal/registry"
+)
+
+// fakeControl stands in for the control screen window (platform.OpenControl …).
+type fakeControl struct {
+	open    bool
+	monitor string
+	url     string
+	opens   int
+	resets  int
+}
+
+func withFakeControl(t *testing.T) *fakeControl {
+	t.Helper()
+	f := &fakeControl{}
+	o, c, r, sh, d, su, vs := openControl, closeControl, resetControl, controlShown, controlDisplays, controlSupported, voiceSupported
+	t.Cleanup(func() {
+		openControl, closeControl, resetControl, controlShown, controlDisplays, controlSupported, voiceSupported = o, c, r, sh, d, su, vs
+	})
+	openControl = func(m string, launch func() string) bool {
+		f.open, f.monitor, f.url = true, m, launch()
+		f.opens++
+		return true
+	}
+	closeControl = func() { f.open = false }
+	resetControl = func() { f.resets++ }
+	controlShown = func() bool { return f.open }
+	controlDisplays = func() []platform.ControlDisplay {
+		return []platform.ControlDisplay{{ID: `\\.\DISPLAY1`, W: 2560, H: 1440, Primary: true}, {ID: `\\.\DISPLAY2`, X: 2560, W: 1024, H: 600}}
+	}
+	controlSupported = func() bool { return true }
+	voiceSupported = func() bool { return false }
+	return f
+}
+
+func TestControlScreenRoutes(t *testing.T) {
+	f := withFakeControl(t)
+	e := newEnv(t, func(*Options, *registry.Options) {})
+	view := func(body string) controlView {
+		t.Helper()
+		var v controlView
+		if err := json.Unmarshal([]byte(body), &v); err != nil {
+			t.Fatalf("%v: %s", err, body)
+		}
+		return v
+	}
+	if v := view(e.req("GET", "/api/app/control", local, testKey, "").Body.String()); !v.Supported || v.Open || v.Monitor != "" || len(v.Displays) != 2 {
+		t.Fatalf("get: %+v", v)
+	}
+	// "Open at startup" without a display: refused
+	if w := e.req("PUT", "/api/app/control", local, testKey, `{"enabled":true}`); w.Code != 400 {
+		t.Fatalf("enable without display: %d %s", w.Code, w.Body)
+	}
+	if w := e.req("POST", "/api/app/control", local, testKey, `{"op":"open"}`); w.Code != 400 || f.open {
+		t.Fatalf("open without display: %d %s", w.Code, w.Body)
+	}
+	// open on a display: saved, opened at a control launch URL
+	w := e.req("POST", "/api/app/control", local, testKey, `{"op":"open","monitor":"\\\\.\\DISPLAY2","label":"1024 × 600"}`)
+	if w.Code != 200 || !f.open || f.monitor != `\\.\DISPLAY2` || !strings.HasSuffix(f.url, "&control=1") {
+		t.Fatalf("open: %d %s %+v", w.Code, w.Body, f)
+	}
+	if c := e.cfg.Get().ControlScreen; c.Monitor != `\\.\DISPLAY2` || c.Label != "1024 × 600" || c.Enabled {
+		t.Fatalf("saved: %+v", c)
+	}
+	if v := view(e.req("GET", "/api/app/control", local, testKey, "").Body.String()); !v.Open || !v.Present {
+		t.Fatalf("get open: %+v", v)
+	}
+	// another display while open: it moves there
+	if w := e.req("PUT", "/api/app/control", local, testKey, `{"monitor":"\\\\.\\DISPLAY1"}`); w.Code != 200 || f.monitor != `\\.\DISPLAY1` || f.opens != 2 {
+		t.Fatalf("move: %d %s %+v", w.Code, w.Body, f)
+	}
+	if w := e.req("PUT", "/api/app/control", local, testKey, `{"monitor":"a\nb"}`); w.Code != 400 {
+		t.Fatalf("bad monitor: %d", w.Code)
+	}
+	if w := e.req("PUT", "/api/app/control", local, testKey, `{"enabled":true}`); w.Code != 200 || !e.cfg.Get().ControlScreen.Enabled || f.opens != 2 {
+		t.Fatalf("enable while open: %d %s %+v", w.Code, w.Body, f)
+	}
+	for _, op := range []string{"close", "reset"} {
+		if w := e.req("POST", "/api/app/control/window", local, testKey, `{"op":"`+op+`"}`); w.Code != 200 {
+			t.Fatalf("%s: %d", op, w.Code)
+		}
+	}
+	if f.open || f.resets != 1 {
+		t.Fatalf("close/reset: %+v", f)
+	}
+	if w := e.req("POST", "/api/app/control", local, testKey, `{"op":"explode"}`); w.Code != 400 {
+		t.Fatalf("bad op: %d", w.Code)
+	}
+	if w := e.req("POST", "/api/app/control", local, testKey, `{"op":"shortcut","id":"nope:"}`); w.Code != 400 {
+		t.Fatalf("bad shortcut: %d", w.Code)
+	}
+	if w := e.req("POST", "/api/app/control", local, testKey, `{"op":"dictate"}`); w.Code != 409 {
+		t.Fatalf("dictate without voice: %d %s", w.Code, w.Body)
+	}
+	// from another machine: never
+	if w := e.req("POST", "/api/app/control/window", "100.64.0.9:5000", testKey, `{"op":"close"}`); w.Code != 403 {
+		t.Fatalf("remote close: %d", w.Code)
+	}
+
+	// at start: opens only when enabled with a display
+	f.open = false
+	e.srv.StartControlScreen()
+	if !f.open || f.monitor != `\\.\DISPLAY1` {
+		t.Fatalf("start: %+v", f)
+	}
+}
+
+// The control page's session follows the Orbit window's unlock (like the quick launcher's) and a locked one can
+// still close and reload its window, nothing else.
+func TestControlScreenSession(t *testing.T) {
+	withFakeControl(t)
+	e := newEnv(t, func(*Options, *registry.Options) {})
+	e.cfg.Update(func(c *config.Config) error { c.Lock = config.Lock{Mode: config.LockPIN, PinHash: "x"}; return nil })
+	_, dash := exchangeLaunch(t, e, e.srv.LaunchURL())
+	locked, ctl := exchangeLaunch(t, e, e.srv.ControlURL())
+	if !locked {
+		t.Fatal("the control screen must start locked while the Orbit window is")
+	}
+	for _, c := range []struct {
+		body, path string
+		code       int
+	}{{`{"op":"close"}`, "/window", 200}, {`{"op":"reset"}`, "/window", 200}, {`{"op":"open"}`, "", 423}, {`{"op":"shortcut","id":"find"}`, "", 423}} {
+		if w := withCookie(e, ctl, "POST", "/api/app/control"+c.path, c.body); w.Code != c.code {
+			t.Fatalf("locked %s: %d %s", c.body, w.Code, w.Body)
+		}
+	}
+	unlockAs(e, dash)
+	if locked, _ := exchangeLaunch(t, e, e.srv.ControlURL()); locked {
+		t.Fatal("a control screen opened while the Orbit window is unlocked starts unlocked")
+	}
+}

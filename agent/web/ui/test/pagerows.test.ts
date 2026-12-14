@@ -462,7 +462,7 @@ describe('one switch per page', () => {
 // and timer rows; Notifications gained Do Not Disturb's block (4 rows); AI agents gained reading phone notifications
 // and Usage (2 rows); Notes gained "Keep checklists for" (1 row). 5.2 added Coding mode (32 rows) and Home (10 rows).
 const COUNTS = {
-  features: 18, general: 3, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
+  features: 18, general: 7, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
   'feature:clipboard': 3, 'feature:files': 3, 'feature:notifications': 11, 'feature:find': 3, 'feature:media': 2, 'feature:remote': 8,
   'feature:screen': 5, 'feature:voice': 36, 'feature:automation': 5, 'feature:calls': 1, 'feature:island': 7, 'feature:quick-search': 2,
   'feature:notes': 4, 'feature:meetings': 15, 'feature:agents': 18,
@@ -482,7 +482,7 @@ describe('feature pages: what moved (Windows)', () => {
     const stay = win.filter((i) => homeOf(i, here) === i.cat);
     const left = Object.fromEntries(CATS.filter((c) => c.id !== 'features' && !sectionGone(c.id, win, here)).map((c) => [c.id, stay.filter((i) => i.cat === c.id && i.anchor).map((i) => i.anchor).join(' ')]));
     expect(left).toEqual({
-      general: 'name type login', look: 'theme colour', privacy: 'privacy-mode privacy-auto pause', lock: 'lock', perms: 'perms-os perms-devices',
+      general: 'name type login control control-display control-open control-startup', look: 'theme colour', privacy: 'privacy-mode privacy-auto pause', lock: 'lock', perms: 'perms-os perms-devices',
       pair: 'pair agents agents-lan', paired: 'paired paired hidden', conn: 'c-lan c-ts c-bt c-full c-trust',
       about: 'version guide setup keys log licences privacy-page',
     });
@@ -509,7 +509,7 @@ describe('feature pages: what moved (Windows)', () => {
     expect(pageParts('feature:files', win, here)).toEqual(['ScreenshotSettings']);
     expect(pageParts('feature:find', win, here)).toEqual(['leftHome']); // a phone that left home: the left-behind alerts
     expect(pageParts('conn', win, here)).toEqual(['connections']);
-    expect(pageParts('general', win, here)).toEqual(['general']);
+    expect(pageParts('general', win, here)).toEqual(['general', 'ControlScreenSettings']);
   });
   test('every feature here has a page with a name and an icon', () => {
     for (const f of shownHere('windows')) expect(f.icon, f.id).not.toBe('other');

@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package server
+
+import (
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+
+	"orbit/internal/config"
+	"orbit/internal/platform"
+)
+
+// The control screen (PROTOCOL 55): the dashboard's control page (#control=1, components/control/) full screen on a
+// display the user picks in Settings → General → Control screen, usually a small second monitor, so Home's
+// shortcuts, Listen and Record, what's playing, the home's lights and plugs, Coding mode, Do Not Disturb, Lock PC,
+// the phones and the latest notifications are one tap away. Windows only for now (platform.OpenControl).
+//
+//	GET  /api/app/control (local) → controlView
+//	PUT  /api/app/control (local) {enabled?, monitor?, label?} → controlView: enabled opens it at Orbit's start (and
+//	     now); a new monitor moves it there when it's open.
+//	POST /api/app/control (local) {op, monitor?, label?, id?} → {"ok":true,…}
+//	     op "open": opens it (on monitor, saved, when given); "shortcut": runs Home's shortcut id as the island does
+//	     (RunHomeShortcut: a screen or an app opens in the Orbit window); "dictate": starts a hands-free dictation
+//	     into the app in front, or stops the one being spoken ({"dictating"}).
+//	POST /api/app/control/window {op} → {"ok":true}: "close" closes it; "reset" loads the page again at a fresh launch
+//	     URL (its session is gone). These two also work for a control page whose session is gone or locked
+//	     (launcherGate: this PC, the dashboard origin, this OS user): they only close or reload this PC's own window.
+//
+// The page's session follows the Orbit window's unlock and its expiry slides, like the quick launcher's (session.go).
+
+// The control screen window, as variables so tests can fake it.
+var (
+	openControl      = platform.OpenControl
+	closeControl     = platform.CloseControl
+	resetControl     = platform.ResetControl
+	controlShown     = platform.ControlShown
+	controlDisplays  = platform.ControlDisplays
+	controlSupported = platform.ControlSupported
+)
+
+func init() {
+	extraRoutes = append(extraRoutes, func(s *Server) {
+		s.mux.Handle("GET /api/app/control", s.localOnly(s.getControl))
+		s.mux.Handle("PUT /api/app/control", s.localOnly(s.putControl))
+		s.mux.Handle("POST /api/app/control", s.localOnly(s.postControl))
+		s.mux.Handle("POST /api/app/control/window", s.launcherGate(s.postControlWindow))
+	})
+}
+
+// ControlURL is a fresh launch URL for the control page: a control screen session with &control=1 in the fragment.
+func (s *Server) ControlURL() string { return s.newLaunch(launch{control: true}) + "&control=1" }
+
+// controlView is GET /api/app/control.
+type controlView struct {
+	Supported bool                      `json:"supported"` // this PC can show it (Windows with WebView2)
+	Open      bool                      `json:"open"`      // it's open now (hidden while its display is away)
+	Enabled   bool                      `json:"enabled"`   // opens at Orbit's start
+	Monitor   string                    `json:"monitor"`   // the display picked ("" none)
+	Label     string                    `json:"label"`     // … as it was described when picked
+	Present   bool                      `json:"present"`   // … is connected now
+	Displays  []platform.ControlDisplay `json:"displays"`  // the displays now, primary first
+	Dictating bool                      `json:"dictating"` // a dictation is being spoken (Listen)
+}
+
+func (s *Server) controlView() controlView {
+	c := s.cfg.Get().ControlScreen
+	ds := controlDisplays()
+	if ds == nil {
+		ds = []platform.ControlDisplay{}
+	}
+	v := controlView{Supported: controlSupported(), Open: controlShown(), Enabled: c.Enabled, Monitor: c.Monitor, Label: c.Label, Displays: ds}
+	v.Present = c.Monitor != "" && slices.ContainsFunc(ds, func(d platform.ControlDisplay) bool { return d.ID == c.Monitor })
+	if voiceSupported() {
+		v.Dictating = s.voice().dict.spoken() != nil
+	}
+	return v
+}
+
+func (s *Server) getControl(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.controlView())
+}
+
+// StartControlScreen opens the control screen when it's set to open at Orbit's start (cmd/orbit, after Start).
+func (s *Server) StartControlScreen() {
+	if c := s.cfg.Get().ControlScreen; c.Enabled && c.Monitor != "" {
+		openControl(c.Monitor, s.ControlURL)
+	}
+}
+
+var errNoDisplay = errors.New("Pick a display for the control screen first")
+
+// saveControlMonitor keeps monitor (and its label) as the control screen's display.
+func (s *Server) saveControlMonitor(monitor, label string) error {
+	monitor, label = strings.TrimSpace(monitor), strings.TrimSpace(label)
+	if monitor == "" || !config.ValidControlMonitor(monitor) || !config.ValidControlMonitor(label) {
+		return errors.New("bad display")
+	}
+	_, err := s.cfg.Update(func(c *config.Config) error {
+		c.ControlScreen.Monitor, c.ControlScreen.Label = monitor, label
+		return nil
+	})
+	return err
+}
+
+func (s *Server) putControl(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Enabled *bool   `json:"enabled"`
+		Monitor *string `json:"monitor"`
+		Label   string  `json:"label"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.Monitor != nil {
+		if err := s.saveControlMonitor(*in.Monitor, in.Label); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	if in.Enabled != nil {
+		if *in.Enabled && s.cfg.Get().ControlScreen.Monitor == "" {
+			writeErr(w, http.StatusBadRequest, errNoDisplay.Error())
+			return
+		}
+		if _, err := s.cfg.Update(func(c *config.Config) error { c.ControlScreen.Enabled = *in.Enabled; return nil }); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	c := s.cfg.Get().ControlScreen
+	switch {
+	case in.Enabled != nil && *in.Enabled && !controlShown(): // "Open at startup" turned on: open it now too
+		openControl(c.Monitor, s.ControlURL)
+	case in.Monitor != nil && controlShown(): // another display: it moves there
+		openControl(c.Monitor, s.ControlURL)
+	}
+	writeJSON(w, http.StatusOK, s.controlView())
+}
+
+func (s *Server) postControlWindow(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Op string `json:"op"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	switch in.Op {
+	case "close":
+		closeControl()
+	case "reset":
+		resetControl()
+	default:
+		writeErr(w, http.StatusBadRequest, `op must be "close" or "reset"`)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) postControl(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Op      string  `json:"op"`
+		Monitor *string `json:"monitor"`
+		Label   string  `json:"label"`
+		ID      string  `json:"id"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	switch in.Op {
+	case "open":
+		if in.Monitor != nil {
+			if err := s.saveControlMonitor(*in.Monitor, in.Label); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
+		mon := s.cfg.Get().ControlScreen.Monitor
+		if mon == "" {
+			writeErr(w, http.StatusBadRequest, errNoDisplay.Error())
+			return
+		}
+		if !openControl(mon, s.ControlURL) {
+			writeErr(w, http.StatusNotImplemented, "The control screen needs Windows with Microsoft Edge WebView2")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	case "shortcut":
+		if err := s.RunHomeShortcut(in.ID); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	case "dictate":
+		on, err := s.controlDictate()
+		if err != nil {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "dictating": on})
+	default:
+		writeErr(w, http.StatusBadRequest, `op must be "open", "shortcut" or "dictate"`)
+	}
+}
+
+// controlDictate is the control screen's Listen: a hands-free dictation (as the toggle shortcut's first press) into
+// the app that has the keyboard — the control screen never takes it — or, while one is spoken, its stop (the words
+// are typed). It reports whether one is being spoken now.
+func (s *Server) controlDictate() (bool, error) {
+	if !voiceSupported() {
+		return false, errors.New("Dictation isn’t available on this PC")
+	}
+	v := s.voice()
+	if r := v.dict.spoken(); r != nil {
+		r.finish(true)
+		return false, nil
+	}
+	if why := v.dictWhyNot(); why != "" {
+		return false, errors.New(why)
+	}
+	v.dictStart(dictToggle, dictClock())
+	return v.dict.spoken() != nil, nil
+}

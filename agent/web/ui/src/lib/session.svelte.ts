@@ -8,7 +8,7 @@
 // Orbit window (a pop-out) counts too. The quick launcher window (#launcher=1) keeps that fragment, so a reload knows
 // what it is; it doesn't watch idle (its own input says nothing about the Orbit window's, App.svelte).
 import { api, hooks, post, type ApiError } from './api';
-import { LAST_INPUT, LAUNCHER_HASH, lastInput, launcherOf, lockModeOf, launchToken, popoutOf, readBoot, type Boot, type Popout } from './boot';
+import { CONTROL_HASH, LAST_INPUT, LAUNCHER_HASH, controlOf, lastInput, launcherOf, lockModeOf, launchToken, popoutOf, readBoot, type Boot, type Popout } from './boot';
 import { hostOS, hostWords } from './host';
 
 export type View = 'boot' | 'dead' | 'lock' | 'app';
@@ -29,6 +29,7 @@ export const session = $state({
   lockMsg: '',
   popout: null as Popout | null, // a pop-out window: only this viewer (boot.ts popoutOf)
   launcher: launcherOf(globalThis.location?.hash ?? ''), // the quick launcher window (the global hotkey): only the search box (boot.ts launcherOf); set again at boot
+  control: controlOf(globalThis.location?.hash ?? ''), // the control screen window (PROTOCOL 55): only the control page (boot.ts controlOf); set again at boot
 });
 
 let lastAct = Date.now(), hiddenAt = 0;
@@ -80,7 +81,8 @@ export async function bootSession(doc: Document = document, loc: Location = loca
   const launch = launchToken(loc.hash);
   session.popout = popoutOf(loc.hash);
   session.launcher = !session.popout && launcherOf(loc.hash);
-  if (loc.hash) history.replaceState(null, '', loc.pathname + loc.search + (session.launcher ? LAUNCHER_HASH : ''));
+  session.control = !session.popout && !session.launcher && controlOf(loc.hash);
+  if (loc.hash) history.replaceState(null, '', loc.pathname + loc.search + (session.launcher ? LAUNCHER_HASH : session.control ? CONTROL_HASH : ''));
   const b = readBoot(doc.querySelector('meta[name="orbit-boot"]')?.getAttribute('content'));
   Object.assign(host, hostWords(hostOS(b?.os, globalThis.navigator?.userAgent)));
   if (!b) return dead(`Orbit only opens in its own window on ${host.here}. Click ${host.trayIcon} to open it.`);
