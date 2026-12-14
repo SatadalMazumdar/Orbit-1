@@ -6,13 +6,16 @@
 // typed into the app in front: this window never takes the keyboard). Pure helpers here are covered by
 // test/control.test.ts.
 import { api, post } from './api';
-import type { Layout, Part } from './controllayout';
+import type { Layout, Level, Part } from './controllayout';
 
 export interface ControlDisplay { id: string; x: number; y: number; w: number; h: number; primary: boolean }
 export interface ControlView {
   supported: boolean; open: boolean; enabled: boolean; monitor: string; label: string; present: boolean;
   displays: ControlDisplay[]; dictating: boolean;
   layout?: unknown; // the screen's layout (PROTOCOL 55.2, lib/controllayout.ts normLayout); absent: the default one
+  agents?: unknown; // the agent sessions and what keeps them quiet (PROTOCOL 55.3, lib/controlagents.ts normMonitor)
+  film?: boolean; // something is full screen on this PC (a film, a game, a presentation)
+  try?: { level?: string; n?: number }; // the last "Try it" from Settings: n counts them
 }
 
 export const getControl = () => api<ControlView>('/api/app/control');
@@ -24,6 +27,8 @@ export const openControl = (d?: ControlDisplay) => post('/api/app/control', d ? 
 export const controlOff = () => api<{ off: boolean }>('/api/app/control/window', { raw: true });
 export const closeControl = () => post('/api/app/control/window', { op: 'close' }, { raw: true });
 export const runControlShortcut = (id: string) => post('/api/app/control', { op: 'shortcut', id }, { timeout: 65000 });
+// tryControl: Settings' "Try it": the open control screen shows and sounds this level once (it reads it within 2 s).
+export const tryControl = (level: Level) => post('/api/app/control', { op: 'try', level });
 export const toggleDictation = () => post<{ ok: boolean; dictating: boolean }>('/api/app/control', { op: 'dictate' });
 
 // sizeLabel: a display's size, "1024 × 600".
@@ -126,7 +131,7 @@ export const flexible = (p: Part) => p.kind === 'deck' || p.block === 'media' ||
 export const closeBeside = (parts: Part[]) => parts[0]?.kind === 'block' && parts[0].block === 'voice';
 
 // clockOptions: how the clock is written: seconds or not, a 12- or 24-hour clock (null: as the PC's region has it).
-export function clockOptions(c: Layout['clock']): Intl.DateTimeFormatOptions {
+export function clockOptions(c: Pick<Layout['clock'], 'seconds' | 'hour12'>): Intl.DateTimeFormatOptions {
   return { hour: 'numeric', minute: '2-digit', ...(c.seconds ? { second: '2-digit' } : {}), ...(c.hour12 === null ? {} : { hour12: c.hour12 }) };
 }
 

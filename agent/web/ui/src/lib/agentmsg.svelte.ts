@@ -17,6 +17,7 @@ export interface AgentMsg {
   state: AgentState; answer?: string; answeredBy?: string; answeredAt?: string; expires?: string; note?: string; device: string; created: string; read: boolean;
   quiet?: boolean; // it came in the quiet hours, during a pause or from a muted agent: in the inbox only
   tool?: string; // a permission request from an agent's hook (PROTOCOL 42.2): the tool
+  session?: string; // the live session it came from, when Orbit knows (PROTOCOL 42): the control screen's card for it
 }
 export type AgentFilter = 'all' | 'question' | 'report' | 'alert';
 export const AGENT_FILTERS: { id: AgentFilter; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'question', label: 'Questions' }, { id: 'report', label: 'Reports' }, { id: 'alert', label: 'Alerts' }];
@@ -42,6 +43,7 @@ export function normMsg(v: unknown): AgentMsg | null {
     answer: str(m.answer), answeredBy: str(m.answeredBy, 80), answeredAt: time(m.answeredAt), expires: time(m.expires), note: str(m.note, 500), device: str(m.device, 80), created: time(m.created) || new Date(0).toISOString(), read: m.read === true,
     quiet: m.quiet === true,
     ...(str(m.tool, 80) ? { tool: str(m.tool, 80) } : {}),
+    ...(str(m.session, 200) ? { session: str(m.session, 200) } : {}),
   };
 }
 export const normList = (v: unknown): AgentMsg[] => sortNewest((Array.isArray(v) ? v : []).map(normMsg).filter((m): m is AgentMsg => !!m));
