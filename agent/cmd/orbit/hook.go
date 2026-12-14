@@ -72,7 +72,7 @@ type hookPost struct {
 	Cut      int      `json:"cut,omitempty"`      // detail was cut: this many characters are not shown (Allow is never offered)
 	Rules    []string `json:"rules,omitempty"`    // what "Allow for this session" adds, as rules ("Bash(npm run:*)")
 	Wait     int      `json:"wait,omitempty"`
-	PID      int      `json:"pid,omitempty"` // the agent's process: whoever started this hook or Orbit mcp (Coding mode)
+	PID      int      `json:"pid,omitempty"`   // the agent's process: whoever started this hook or Orbit mcp (Coding mode)
 	Done     int      `json:"done,omitempty"`  // tool_done of the agent's plan (planProgress): the items finished…
 	Total    int      `json:"total,omitempty"` // … of this many
 }
