@@ -378,3 +378,31 @@ func TestCodexNoSessionRules(t *testing.T) {
 		t.Fatalf("%+v", ev)
 	}
 }
+
+// The agent's own plan (Claude Code's TodoWrite, Codex's update_plan) is the only progress Orbit shows.
+func TestPlanProgress(t *testing.T) {
+	for _, c := range []struct {
+		tool, input string
+		done, total int
+	}{
+		{"TodoWrite", `{"todos":[{"content":"a","status":"completed"},{"content":"b","status":"in_progress"},{"content":"c","status":"pending"}]}`, 1, 3},
+		{"update_plan", `{"plan":[{"step":"a","status":"completed"},{"step":"b","status":"completed"}]}`, 2, 2},
+		{"TodoWrite", `{"todos":[]}`, 0, 0},
+		{"TodoWrite", `{"todos":[{"content":"a","status":"maybe"}]}`, 0, 0},
+		{"TodoWrite", `not json`, 0, 0},
+		{"Bash", `{"todos":[{"status":"completed"}]}`, 0, 0},
+	} {
+		if d, n := planProgress(c.tool, json.RawMessage(c.input)); d != c.done || n != c.total {
+			t.Errorf("%s %s: %d/%d, want %d/%d", c.tool, c.input, d, n, c.done, c.total)
+		}
+	}
+	// the hook sends it with tool_done of PostToolUse only
+	ev, ok := claudeEvent(claudeHook{SessionID: "s1", Cwd: "/p/x", Event: "PostToolUse", ToolName: "TodoWrite", ToolInput: json.RawMessage(`{"todos":[{"content":"a","status":"completed"},{"content":"b","status":"pending"}]}`)})
+	if !ok || ev.Event != "tool_done" || ev.Done != 1 || ev.Total != 2 {
+		t.Fatalf("PostToolUse: %+v", ev)
+	}
+	ev, _ = claudeEvent(claudeHook{SessionID: "s1", Cwd: "/p/x", Event: "PostToolUseFailure", ToolName: "TodoWrite", ToolInput: json.RawMessage(`{"todos":[{"content":"a","status":"completed"}]}`)})
+	if ev.Done != 0 || ev.Total != 0 {
+		t.Fatalf("a failed write counted: %+v", ev)
+	}
+}
