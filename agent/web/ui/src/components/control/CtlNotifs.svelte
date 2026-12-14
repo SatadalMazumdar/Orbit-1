@@ -77,5 +77,5 @@
   p { margin: 0; font-size: 0.9em; line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   /* too short for even one (the deck took the column): nothing rather than a heading over nothing */
   .notifs { container-type: size; }
-  @container (max-height: 7.5em) { .notifs .gh, .notifs ul, .notifs .none { display: none; } }
+  @container (max-height: 7.5em) { .notifs .gh.gh, .notifs ul, .notifs .none { display: none; } } /* .gh.gh: over .ctl .gh */
 </style>

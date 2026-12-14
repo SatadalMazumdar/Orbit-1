@@ -198,7 +198,9 @@
   .card.sm .gl { width: 1.8em; height: 1.8em; }
   .card.md .gl { width: 1.9em; height: 1.9em; }
   .card.md { gap: 0.2em; }
-  .card.md .state { font-size: 1.02em; margin: 0; }
+  .card.md .foot { min-height: 0; } /* no hint on a md card: only the plan's bar */
+  .card.md .state { font-size: 1.02em; margin: 0; line-height: 1.25; }
+  .card.md .who { line-height: 1.12; }
   .card.xs { flex-direction: row; align-items: center; padding: 0 0.9em; gap: 0.6em; }
   .card.xs .top { flex: 1; }
   .card.xs .gl { width: 1.7em; height: 1.7em; }

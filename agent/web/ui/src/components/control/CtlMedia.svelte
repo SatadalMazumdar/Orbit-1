@@ -66,13 +66,14 @@
   .k:disabled { opacity: 0.4; }
   .pp { width: 4em; height: 4em; background: var(--accent); color: var(--accent-text); box-shadow: none; }
   .pp :global(svg.icon) { width: 1.5em; height: 1.5em; }
-  /* a wide, short room (a column of its own, a wide layout): the art on the left, what plays beside it */
-  @container (min-aspect-ratio: 4/3) and (min-height: 9em) {
+  /* a wide, short room (a column of its own, a wide layout): the art on the left, what plays beside it — when there
+     is room beside it for the keys (12.2em) */
+  @container (min-aspect-ratio: 4/3) and (min-height: 9em) and (min-width: 30em) {
     .in { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr auto auto auto 1fr; column-gap: 2em; row-gap: 0.7em; }
     .art { display: grid; grid-row: 1 / -1; align-self: center; height: min(100cqh, 55cqw); }
     .meta { grid-row: 2; } .prog { grid-row: 3; } .keys { grid-row: 4; }
   }
-  @container (min-aspect-ratio: 4/3) and (min-height: 15em) {
+  @container (min-aspect-ratio: 4/3) and (min-height: 15em) and (min-width: 30em) {
     .meta b { font-size: 1.6em; }
     .meta small { font-size: 1.1em; }
   }
@@ -81,5 +82,11 @@
     .in { gap: 0.6em; }
     .k { width: 2.9em; height: 2.9em; }
     .pp { width: 3.4em; height: 3.4em; }
+  }
+  /* narrow: the keys smaller and closer, so the three fit across */
+  @container (max-width: 13em) {
+    .keys { gap: 0.5em; }
+    .k { width: 2.6em; height: 2.6em; }
+    .pp { width: 3em; height: 3em; }
   }
 </style>

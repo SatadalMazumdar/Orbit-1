@@ -16,7 +16,9 @@
   let shortcuts = $state(0), home = $state(0);
   onMount(() => {
     const read = () => {
-      if (!el) return;
+      // hidden (its slot gave way): keep what it measured, so its least height, which decides whether it comes back,
+      // doesn't drop to nothing and bring it straight back (giveWay would flip it every frame)
+      if (!el || !el.getClientRects().length) return;
       const cs = getComputedStyle(el);
       u = parseFloat(cs.fontSize) || 16;
       w = el.clientWidth;

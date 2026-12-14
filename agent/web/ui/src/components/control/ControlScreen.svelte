@@ -139,6 +139,9 @@
   // the blocks that grow into a column's spare height (and shrink to their least)
   const FLEX: Block[] = ['agents', 'media', 'shortcuts', 'home', 'notifications'];
   // re-run the give-way check when what is in the columns changes
+  // portrait: the shortcuts and Home's devices share one deck, where the first of them is in the order
+  const deckGroups = $derived(order.filter((x): x is 'shortcuts' | 'home' => x === 'shortcuts' || x === 'home'));
+  const stackOrder = $derived(order.filter((b) => !(b === 'shortcuts' || b === 'home') || b === deckGroups[0]));
   const fitKey = $derived(`${portrait}|${JSON.stringify(layout.columns)}|${order.join()}|${list.length}|${agentsEmpty}|${layout.density}`);
 </script>
 
@@ -172,10 +175,9 @@
     <CtlTop {att} ask={oldestAsk} time={small.time} period={small.period} {date} clock={!has('clock')} status={!has('status')} {light} onclose={close} />
     {#if portrait}
       <div class="stack" use:giveWay={fitKey}>
-        {#each order as b (b)}
+        {#each stackOrder as b (b)}
           <div class="slot s-{b}" data-give={give(b === 'shortcuts' || b === 'home' ? 'deck' : b)} data-flex={FLEX.includes(b) || undefined}>
-            {#if b === 'shortcuts' || b === 'home'}
-              {#if order.find((x) => x === 'shortcuts' || x === 'home') === b}<CtlDeck groups={order.filter((x): x is 'shortcuts' | 'home' => x === 'shortcuts' || x === 'home')} />{/if}
+            {#if b === 'shortcuts' || b === 'home'}<CtlDeck groups={deckGroups} />
             {:else}{@render block(b, true)}{/if}
           </div>
         {/each}

@@ -35,10 +35,11 @@ export function giveWay(node: HTMLElement, key?: unknown) {
     raf = 0;
     const list = kids();
     for (const k of list) k.removeAttribute('data-gone');
-    const gap = parseFloat(getComputedStyle(node).rowGap) || 0;
+    const cs = getComputedStyle(node), gap = parseFloat(cs.rowGap) || 0;
+    const room = node.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
     // a block that grows into the spare height counts at its least height; any other at its height
     const items = list.map((k, i) => ({ id: String(i), give: Number(k.dataset.give) || 0, h: k.hasAttribute('data-flex') ? minOf(k) : k.getBoundingClientRect().height }));
-    const gone = new Set(pickGone(items, node.clientHeight, gap));
+    const gone = new Set(pickGone(items, room, gap));
     list.forEach((k, i) => { if (gone.has(String(i))) k.setAttribute('data-gone', ''); });
   };
   const later = () => { if (!raf) raf = requestAnimationFrame(run); };

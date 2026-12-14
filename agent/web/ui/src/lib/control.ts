@@ -76,7 +76,7 @@ export interface DeckGrid { cols: number; row: number; tight: boolean; caps: num
 export function deckGrid(w: number, h: number, counts: number[], u: number): DeckGrid {
   const groups = counts.filter((n) => n > 0), gap = DECK.gap * u, minH = DECK.minH * u;
   const all = counts.map(() => Infinity);
-  const grid = (cols: number, row: number, caps = all): DeckGrid => ({ cols, row: Math.round(row), tight: row < DECK.tightH * u, caps });
+  const grid = (cols: number, row: number, caps = all): DeckGrid => ({ cols, row: Math.floor(row), tight: row < DECK.tightH * u, caps });
   if (!groups.length || !(w > 0) || !(u > 0)) return grid(1, minH);
   const most = Math.max(1, Math.min(Math.max(...groups), Math.floor((w + gap) / (DECK.minW * u + gap))));
   if (!(h > 0)) return grid(most, DECK.freeH * u);

@@ -52,7 +52,9 @@
     }
     if (own && e.getAttribute('data-cut') !== 'ok' && !e.closest('[data-cut="ok"]')) {
       const clamp = s.webkitLineClamp && s.webkitLineClamp !== 'none';
-      if ((s.overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1) || (clamp && e.scrollHeight > e.clientHeight + 1))
+      // a clamped text cut hides at least a whole line; a pixel or two is the font's descent past its line box
+      const lh = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2;
+      if ((s.overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1) || (clamp && e.scrollHeight > e.clientHeight + lh / 2))
         out.push({ kind: 'text', el: path(e), text: txt(e), over: [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight] });
     }
     if (/(auto|scroll)/.test(`${s.overflowX} ${s.overflowY}`) && e.getAttribute('data-scroll') !== 'ok' && !e.closest('[data-scroll="ok"]')
