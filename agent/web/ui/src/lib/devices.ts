@@ -177,13 +177,19 @@ export function batteryLine(d: Device): string {
 // wifiBars for the meta line icon (0 = none).
 export const wifiBars = (d: Device) => (d.network?.type === 'wifi' ? signalBars(d.network.signal) : 0);
 
+// pendingParts: a delayed action that is scheduled (Device.pending): its verb ("shuts down"), the clock time and how
+// long is left ("40 s", "25 min"); null otherwise.
+export function pendingParts(d: Partial<Device> | null | undefined, at = Date.now()): { verb: string; clock: string; left: string } | null {
+  const p = d && d.pending, t = p && Date.parse(p.at);
+  if (!p || !t || !Number.isFinite(t) || t <= at) return null;
+  const s = Math.ceil((t - at) / 1000), verb = own(PEND, p.action) || (typeof p.action === 'string' ? p.action : '');
+  if (!verb) return null;
+  return { verb, clock: clock(p.at, at), left: s < 60 ? `${s} s` : humanDelay(Math.ceil(s / 60) * 60) };
+}
 // "Shuts down at 23:10 · in 25 min" while a delayed action is scheduled (Device.pending); '' otherwise.
 export function pendingText(d: Partial<Device> | null | undefined, at = Date.now()): string {
-  const p = d && d.pending, t = p && Date.parse(p.at);
-  if (!p || !t || !Number.isFinite(t) || t <= at) return '';
-  const s = Math.ceil((t - at) / 1000), v = own(PEND, p.action) || (typeof p.action === 'string' ? p.action : '');
-  if (!v) return '';
-  return `${v[0].toUpperCase()}${v.slice(1)} at ${clock(p.at, at)} · in ${s < 60 ? `${s} s` : humanDelay(Math.ceil(s / 60) * 60)}`;
+  const p = pendingParts(d, at);
+  return p ? `${p.verb[0].toUpperCase()}${p.verb.slice(1)} at ${p.clock} · in ${p.left}` : '';
 }
 
 // spotMap: where a disconnected accessory was when it dropped (its host's position then), as a map link, or ''.
