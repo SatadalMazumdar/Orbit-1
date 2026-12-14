@@ -52,14 +52,16 @@ export const DEFAULT_CAT = 'features';
 // groupLabel: a sidebar group's heading on this computer ("This Mac" on a Mac).
 export const groupLabel = (id: string, h: { Here: string }) => (id === 'pc' ? h.Here : GROUPS.find((g) => g.id === id)?.label || '');
 
-// Settings a Mac doesn't have (each section hides these rows on a Mac too), so search skips them there.
+// Settings only Windows has: their rows are drawn only there (the agent supports them on Windows only, or the markup
+// says host.win), so a Mac's and Linux's index leave them out and search doesn't offer them. Nothing else is left out of
+// any computer's index (test/settings.test.ts pins this list; test/pagerows.test.ts checks the markup's Windows-only rows).
 export const WIN_ONLY = new Set(['control', 'control-display', 'control-open', 'control-startup', 'control-theme', 'control-idle', 'control-layout', 'n-gaming-auto', 'i-status', 'i-listen', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
   'voice-claude-wsldir', 'voice-record-shots', 'voice-dictate', 'voice-dictate-hold', 'voice-dictate-toggle', 'voice-dictate-speech',
   'voice-dictate-language', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-copy', 'voice-dictate-pointer', 'voice-dictate-words']);
 
 export function settingsItems(h: SettingsHost): SettingsItem[] {
   const all = allItems(h);
-  return h.mac ? all.filter((i) => !i.anchor || !WIN_ONLY.has(i.anchor)) : all;
+  return (h.os || (h.mac ? 'darwin' : 'windows')) === 'windows' ? all : all.filter((i) => !i.anchor || !WIN_ONLY.has(i.anchor));
 }
 
 // partSwitches: on the page of a feature with several parts here, the switch row of each part whose switch isn't one
@@ -135,17 +137,17 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'modules', label: 'When your phone is on Do Not Disturb', anchor: 'dnd-phone', words: 'dnd sync follow quiet', feat: 'notifications' },
     { cat: 'modules', label: 'Calls that get through Do Not Disturb', anchor: 'dnd-calls', words: 'dnd focus starred contacts repeat callers exceptions', feat: 'notifications' },
     { cat: 'modules', label: 'Apps that get through Do Not Disturb', anchor: 'dnd-apps', words: 'dnd focus allow exceptions quiet', feat: 'notifications' },
-    { cat: 'island', label: 'Show the island', anchor: 'i-media', words: 'media island now playing music song off', feat: 'island' },
+    { cat: 'island', label: 'Show the island', anchor: 'i-media', words: 'media island now playing music song off include this pc pop up new songs', feat: 'island' },
     { cat: 'island', label: 'Hide after', anchor: 'i-hide', words: 'tuck timeout', feat: 'island' },
     { cat: 'island', label: 'Snooze', anchor: 'i-snooze', words: 'pause hide', feat: 'island' },
     { cat: 'island', label: 'Island look', anchor: 'i-look', words: 'look style design preview try', feat: 'island' },
-    { cat: 'island', label: 'At rest', anchor: 'i-rest', words: 'shape notch pill line hidden bar tucked time clock date opening swell', feat: 'island' },
+    { cat: 'island', label: 'At rest', anchor: 'i-rest', words: 'shape notch pill line hidden bar tucked show the time clock date how it opens opening swell', feat: 'island' },
     { cat: 'island', label: 'Player', anchor: 'i-player', words: 'layout compact card wide cover music', feat: 'island' },
     { cat: 'island', label: 'Status on the right', anchor: 'i-status', words: 'dots bar icons beside', feat: 'island' },
     { cat: 'island', label: 'Listen and record', anchor: 'i-listen', words: 'dictate dictation record meeting pause stop mic', feat: 'island' },
     { cat: 'island', label: 'Answers stay', anchor: 'i-answers', words: 'claude answer seconds keep', feat: 'island' },
     { cat: 'island', label: 'Width', anchor: 'i-width', words: 'wide narrow size', feat: 'island' },
-    { cat: 'island', label: 'Shortcuts on the island', anchor: 'i-shortcuts', words: 'buttons floating beside tiles icons', feat: 'island' },
+    { cat: 'island', label: 'Shortcuts on the island', anchor: 'i-shortcuts', words: 'buttons floating beside tiles icons shortcut style', feat: 'island' },
     { cat: 'island', label: 'Battery ring', anchor: 'i-batt', words: 'battery level taskbar tray', feat: 'island' },
     { cat: 'island', label: 'Island colour', anchor: 'i-colour', words: 'accent color background see-through glass outline ring glow corners round soft square', feat: 'island' },
     { cat: 'island', label: 'Position', anchor: 'i-place', words: 'placement edge top notch centre center drag reset', feat: 'island' },
@@ -426,29 +428,20 @@ export function placeOf(to: string, items: SettingsItem[], here: Set<string>): {
 export const offPlace = (feat: string, here: Set<string>) =>
   (shownIn(feat, here) ? { page: featurePage(shownOf(feat)), anchor: pagePartsHere(feat, here).length > 1 ? `part-${feat}` : '' } : { page: 'features', anchor: `feature-${shownOf(feat)}` });
 
-// ---- rows left out (a first pass of fewer settings) ----
-// TRIMMED: rows that only tune how something looks or behaves, where Orbit's default is good. They are left out of
-// every page and out of search (Settings.svelte hides them like the rows of a feature that is off: lib/pagerows.ts),
-// and what they were set to is still what Orbit does: nothing is reset. Their markup stays until the owner confirms
-// (test/settings.test.ts: each is in the index, none is a feature's switch). Turning things on or off, privacy,
-// consent, safety, languages, accounts, folders, where something runs, actions and shortcuts always stay.
-export const TRIMMED = new Set([
-  // Island: how it looks and how long it stays; the island itself, its position, shares, snooze and cards stay
-  'i-hide', 'i-rest', 'i-player', 'i-status', 'i-listen', 'i-answers', 'i-width', 'i-batt', 'i-colour',
-  // AI agents: where an alert opens (the island and a notification is the default)
-  'n-fullpage',
-  // Voice commands: the heading over "Let Claude take what Orbit doesn't know" (the switch stays) and its Claude model
-  'voice-fallback', 'voice-fallback-model',
-  // Claude models for one use each: the fast one for the cleanup, Opus in meetings
-  'voice-dictate-clean-model', 'voice-meeting-model',
-  // Ask Claude: reading speed
-  'voice-claude-rate',
-  // Meetings: the consent message's wording (asking before recording stays)
-  'voice-record-consent',
-  // speech models for dictation and meetings: both only pick among the models already downloaded, and "Same as for
-  // commands" is the default. The commands' one (voice-model) stays: it downloads models and is the only way to Hindi.
-  'voice-dictate-speech', 'voice-meeting-speech',
-]);
+// pageMarks: what Settings.svelte hands lib/pagerows.ts markRows for the page open, and so the only thing that hides a
+// row: off = the anchors that hide (the rows of a part that is off; on a section, the rows that moved to a feature's
+// page; on a feature's page, the other features' rows of the parts it shares), keep = a feature's page's own anchors
+// (its rows, its parts' switches, an alias of one of its parts), title = a feature's page's name (a heading that only
+// repeats it hides). test/pagerows.test.ts runs it over every page's rows on every computer.
+export function pageMarks(page: string, items: SettingsItem[], here: Set<string>, off: Set<string>, os: string): { off: Set<string>; keep: Set<string> | null; title: string } {
+  const f = pageFeature(page);
+  const feature = f ? shownHere(os).find((x) => x.id === f) : undefined;
+  const hide = offAnchors(items, off);
+  const keep = f ? new Set([...featureAnchors(items, f), ...switchAnchors(f, here), ...Object.keys(ANCHOR_FEAT).filter((a) => feature?.parts.includes(ANCHOR_FEAT[a]))]) : null;
+  for (const a of movedAnchors(items, here)) if (!keep?.has(a)) hide.add(a); // other features' rows (and headings)
+  if (f) for (const a of switchAnchors(f, here)) hide.delete(a); // a part's switch shows while it's off
+  return { off: hide, keep, title: feature?.name || '' };
+}
 
 // What each section renders, in order: Settings.svelte's snippets (lower case) and components (capitalised), with
 // the features of the rows each one holds ('' = rows of no feature). A section page renders the parts holding rows
@@ -544,13 +537,12 @@ const hits = (q: string[], hay: string) => { const w = words(hay); return q.ever
 
 export interface SettingsHit { cat: SettingsCat; items: SettingsItem[] }
 
-// Rows left out (TRIMMED) aren't found.
 export function searchSettings(query: string, items: SettingsItem[]): SettingsHit[] {
   const q = words(query);
   if (!q.length) return [];
   const out: SettingsHit[] = [];
   for (const cat of CATS) {
-    const found = items.filter((i) => i.cat === cat.id && !(i.anchor && TRIMMED.has(i.anchor)) && hits(q, `${i.label} ${i.words || ''} ${cat.label}`));
+    const found = items.filter((i) => i.cat === cat.id && hits(q, `${i.label} ${i.words || ''} ${cat.label}`));
     if (found.length || hits(q, `${cat.label} ${cat.words}`)) out.push({ cat, items: found });
   }
   return out;
