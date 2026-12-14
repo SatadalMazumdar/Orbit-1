@@ -114,7 +114,7 @@ describe('settings search', () => {
     expect(anchors('snooze')).toEqual(expect.arrayContaining(['popups-pause', 'n-pause']));
     expect(anchors('pause agents')).toEqual(['n-pause']);
     expect(anchors('mute')).toEqual(expect.arrayContaining(['n-muted']));
-    expect(anchors('full page')).toEqual([]); // left out (lib/settings.ts TRIMMED): alerts stay on the island
+    expect(anchors('full page')).toEqual(['n-fullpage']);
     expect(anchors('gaming')).toEqual(expect.arrayContaining(['n-gaming', 'n-gaming-auto']));
   });
 });

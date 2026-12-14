@@ -567,7 +567,7 @@
         {/if}
       {/if}
     {/if}
-    <!-- data-anchor: these follow the reading speed row, which may be left out (lib/settings.ts TRIMMED); they aren't part of it -->
+    <!-- data-anchor: these follow the reading speed row but aren't part of it (lib/pagerows.ts) -->
     <div class="row" data-anchor="voice-claude"><Icon name="shield" /><span class="grow"><small>Only what you say after “ask Claude” (or in a follow-up), and during a meeting what Orbit hears of it, goes to Claude, through Claude Code {placeAt(v.claude, host.here)}. Orbit keeps the questions and answers of the running conversation in memory only, for the chat and “Recently heard” above, until the conversation ends or Orbit restarts. Of earlier conversations it keeps only the id, the first question as a title, the time and the folder. Its log has one line per question.</small></span></div>
   </div>
 
@@ -646,7 +646,7 @@
           onchange={(e) => save({ meeting: { keepDays: Number((e.currentTarget as HTMLSelectElement).value) } })}>
           {#each KEEP_DAYS as k (k.days)}<option value={k.days}>{k.label}</option>{/each}
         </select></span></div>
-      {#if !host.mac}
+      {#if host.win}<!-- meeting screenshots: Windows only (lib/settings.ts WIN_ONLY) -->
         <div class="row" id="s-voice-record-shots"><Icon name="image" /><span class="grow">Screenshots<small>{shotsHint(v.meeting.shots)}</small>
           <select class="input field" aria-label="Screenshots" value={v.meeting.shots ?? 'window'} disabled={busy}
             onchange={(e) => save({ meeting: { shots: (e.currentTarget as HTMLSelectElement).value as MeetShots } })}>

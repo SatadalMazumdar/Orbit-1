@@ -51,6 +51,10 @@ const colors = (v: unknown): BodyColors => {
   return { body0: num(o.body0, 0x18181b), body1: num(o.body1, 0x18181b), text: num(o.text, 0xfafafa), sub: num(o.sub, 0xa1a1aa), accent: num(o.accent, 0x818cf8) };
 };
 
+// lookCache: the choices last served (they only change with the agent), so Settings → Island shows its rows at once
+// when it opens again; IslandLook still asks the agent each time.
+export const lookCache: { choices: LookChoices | null } = { choices: null };
+
 // choicesOf is the agent's choices, anything malformed left out; null when it serves none (an older agent).
 export function choicesOf(r: unknown): LookChoices | null {
   const c = isObj(r) && isObj(r.choices) ? r.choices : null;

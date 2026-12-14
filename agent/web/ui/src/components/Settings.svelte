@@ -1041,7 +1041,7 @@
     </div>
   {/snippet}
   {#if isl.media}<!-- the island's look (SYNC 2f), on Windows and the Mac -->
-    <IslandLook {isl} mac={host.mac} set={setIsland} ring={host.win ? ringRow : undefined} />
+    <IslandLook {isl} mac={host.mac} win={host.win} set={setIsland} ring={host.win ? ringRow : undefined} />
   {:else if host.win}
     <h3 class="label" transition:slide={{ duration: ms(200) }}>Look</h3>
     <div class="group" transition:slide={{ duration: ms(200) }}>{@render ringRow()}</div>
