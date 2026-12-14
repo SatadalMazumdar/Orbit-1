@@ -167,3 +167,12 @@ func TestIslandListenCaption(t *testing.T) {
 		t.Fatalf("double-click time %v", d)
 	}
 }
+
+// Shortcuts over two rows split evenly, so none sits alone under a full row.
+func TestScCols(t *testing.T) {
+	for n, want := range map[int]int{0: 0, 1: 1, 6: 6, 7: 4, 8: 4, 9: 5, 11: 6, 12: 6} {
+		if got := scCols(n); got != want {
+			t.Errorf("scCols(%d) = %d, want %d", n, got, want)
+		}
+	}
+}

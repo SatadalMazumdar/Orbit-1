@@ -352,7 +352,7 @@ func mediaSideRender(lk islandLook, now time.Time, ca float64) {
 		return
 	}
 	px := c.begin()
-	rad := float64(sh) / 2
+	rad := float64(min(sh, 2*pxAt(mFloatPad, mw.dpi)+pxAt(mFloatBtn, mw.dpi))) / 2 // a row's capsule ends, two rows or one
 	if mediaTilesOn() { // tiles sit in a rounded box, not a capsule
 		rad = s(scTileRad + 6)
 	}

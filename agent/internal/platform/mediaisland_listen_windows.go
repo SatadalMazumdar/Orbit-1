@@ -66,7 +66,16 @@ func mediaScN() int {
 }
 
 // mediaScCols is the columns the shortcuts take (the first row's buttons).
-func mediaScCols() int { return min(mediaScN(), islandRowMax) }
+func mediaScCols() int { return scCols(mediaScN()) }
+
+// scCols is how many of n shortcuts go in a row: up to islandRowMax, the rows balanced (7 → 4 + 3, not 6 + 1).
+func scCols(n int) int {
+	if n <= islandRowMax {
+		return n
+	}
+	rows := (n + islandRowMax - 1) / islandRowMax
+	return (n + rows - 1) / rows
+}
 
 // mediaScRows is the shortcuts area's rows: the shortcuts' (islandRowMax a row), and at least the group's column.
 func mediaScRows() int {
@@ -77,9 +86,10 @@ func mediaScRows() int {
 // w×h, gx apart across and gy down, and the group's buttons as a column with its left edge at gx0; hy is how far a
 // button's hit area reaches above and below it.
 func mediaScGrid(x0, y0, w, h, gx, gy, gx0, hy int32, side, tiles bool) {
+	cols := max(mediaScCols(), 1)
 	for i := range mediaScN() {
-		x := x0 + int32(i%islandRowMax)*(w+gx)
-		y := y0 + int32(i/islandRowMax)*(h+gy)
+		x := x0 + int32(i%cols)*(w+gx)
+		y := y0 + int32(i/cols)*(h+gy)
 		r := rect{x, y, x + w, y + h}
 		t := miTarget{r: r, hit: grow(r, gx/2, hy), kind: tkShortcut, act: actMore, icon: mglyphMore, side: side, tile: tiles}
 		if i < len(mw.row) {
