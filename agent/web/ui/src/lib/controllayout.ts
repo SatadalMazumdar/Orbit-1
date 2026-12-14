@@ -408,3 +408,50 @@ export const hasBlock = (l: Pick<Layout, 'columns' | 'portrait'>, b: Block, port
 
 // The choices Settings offers for idle.after (the file may hold any number of seconds).
 export const IDLE_CHOICES: [number, string][] = [[0, 'Never'], [30, 'After 30 seconds'], [60, 'After a minute'], [300, 'After 5 minutes'], [900, 'After 15 minutes']];
+
+// ---- arranging the blocks (Settings → Control screen) -----------------------------------------------------------
+
+// blockOn: the block shows in landscape (in one of the columns).
+export const blockOn = (l: Pick<Layout, 'columns'>, b: Block) => l.columns.some((c) => c.blocks.includes(b));
+// tidy: no column left empty (a layout needs at least one block: the caller keeps one).
+const tidy = (cols: Column[]) => cols.filter((c) => c.blocks.length);
+
+// toggleBlock: a block shown or hidden. Shown: the agents on top of the first column, anything else at the foot of
+// the last one; hidden: out of its column (an empty column goes) and out of the portrait list. The last block on the
+// screen can't be hidden (the layout is returned unchanged).
+export function toggleBlock(l: Layout, b: Block, on: boolean): Layout {
+  if (on === blockOn(l, b)) return l;
+  if (on) {
+    const cols = l.columns.map((c) => ({ ...c, blocks: [...c.blocks] }));
+    if (b === 'agents') cols[0].blocks.unshift(b); else cols[cols.length - 1].blocks.push(b);
+    return { ...l, columns: cols, portrait: l.portrait.length ? [...l.portrait, b] : [] };
+  }
+  const cols = tidy(l.columns.map((c) => ({ ...c, blocks: c.blocks.filter((x) => x !== b) })));
+  if (!cols.length) return l;
+  return { ...l, columns: cols, portrait: l.portrait.filter((x) => x !== b) };
+}
+
+// moveBlock: a block one place up (-1) or down (1) in landscape: within its column, and from a column's top or foot
+// into the column before or after it (where there is one). An empty column goes.
+export function moveBlock(l: Layout, b: Block, dir: -1 | 1): Layout {
+  const ci = l.columns.findIndex((c) => c.blocks.includes(b));
+  if (ci < 0) return l;
+  const cols = l.columns.map((c) => ({ ...c, blocks: [...c.blocks] }));
+  const col = cols[ci].blocks, i = col.indexOf(b), j = i + dir;
+  if (j >= 0 && j < col.length) [col[i], col[j]] = [col[j], col[i]];
+  else {
+    const to = cols[ci + dir];
+    if (!to) return l;
+    col.splice(i, 1);
+    if (dir < 0) to.blocks.push(b); else to.blocks.unshift(b);
+  }
+  return { ...l, columns: tidy(cols) };
+}
+
+// movePortrait: a block one place up or down in the portrait order (the automatic one becomes the layout's own).
+export function movePortrait(l: Layout, b: Block, dir: -1 | 1): Layout {
+  const list = [...portraitOrder(l)], i = list.indexOf(b), j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return l;
+  [list[i], list[j]] = [list[j], list[i]];
+  return { ...l, portrait: list };
+}

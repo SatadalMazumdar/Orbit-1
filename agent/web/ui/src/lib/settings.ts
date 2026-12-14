@@ -27,6 +27,8 @@ export const GROUPS: { id: string; label: string }[] = [
 export const CATS: SettingsCat[] = [
   { id: 'features', label: 'Features', icon: 'toggle', group: '', words: 'features turn on off enable disable switch use what orbit can do add' }, // lib/features.ts
   { id: 'general', label: 'General', icon: 'settings', group: 'pc', words: 'this pc this mac computer' },
+  // the control screen (PROTOCOL 55, ControlScreenSettings.svelte): a page of its own (it was the end of General)
+  { id: 'control', label: 'Control screen', icon: 'monitor', group: 'pc', words: 'control screen second monitor display small screen side screen agent monitor agents dashboard panel kiosk stream deck edge light alerts' },
   { id: 'look', label: 'Appearance', icon: 'sun', group: 'pc', words: 'look theme colour color' },
   { id: 'privacy', label: 'Privacy mode & pause', icon: 'hide', group: 'pc', words: 'private screen share sharing presenting meeting pause break' },
   { id: 'lock', label: 'Lock Orbit', icon: 'lock', group: 'pc', words: 'security app lock' },
@@ -53,7 +55,8 @@ export const DEFAULT_CAT = 'features';
 export const groupLabel = (id: string, h: { Here: string }) => (id === 'pc' ? h.Here : GROUPS.find((g) => g.id === id)?.label || '');
 
 // Settings a Mac doesn't have (each section hides these rows on a Mac too), so search skips them there.
-export const WIN_ONLY = new Set(['control', 'control-display', 'control-open', 'control-startup', 'control-theme', 'control-idle', 'control-layout', 'n-gaming-auto', 'i-status', 'i-listen', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
+export const WIN_ONLY = new Set(['control', 'control-display', 'control-open', 'control-startup', 'control-theme', 'control-idle', 'control-layout',
+  'control-preview', 'control-accent', 'control-clock', 'control-density', 'control-blocks', 'control-portrait', 'control-takeover', 'control-alerts', 'control-sound', 'control-edge', 'control-film', 'n-gaming-auto', 'i-status', 'i-listen', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
   'voice-claude-wsldir', 'voice-record-shots', 'voice-dictate', 'voice-dictate-hold', 'voice-dictate-toggle', 'voice-dictate-speech',
   'voice-dictate-language', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-copy', 'voice-dictate-pointer', 'voice-dictate-words']);
 
@@ -85,14 +88,25 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'general', label: h.login, anchor: 'login', words: 'autostart startup boot login' },
     { cat: 'general', label: 'Quick search', anchor: 'quick', words: 'hotkey shortcut launcher global keyboard', feat: 'quick-search' },
     { cat: 'general', label: 'What the quick search shortcut opens', anchor: 'quick-opens', words: 'voice listen speak microphone mic sentence launcher shortcut search box', feat: 'quick-search' },
-    // the control screen (PROTOCOL 55, ControlScreenSettings.svelte): Windows only (WIN_ONLY)
-    { cat: 'general', label: 'Control screen', anchor: 'control', words: 'control screen second monitor display small screen dashboard panel kiosk stream deck' },
-    { cat: 'general', label: 'Control screen display', anchor: 'control-display', words: 'control screen monitor display pick second small' },
-    { cat: 'general', label: 'Open the control screen', anchor: 'control-open', words: 'control screen open now close' },
-    { cat: 'general', label: 'Open the control screen when Orbit starts', anchor: 'control-startup', words: 'control screen startup start boot login always' },
-    { cat: 'general', label: 'Control screen theme', anchor: 'control-theme', words: 'control screen theme colours colors midnight ember aurora violet forest paper' },
-    { cat: 'general', label: 'Control screen clock only when not used', anchor: 'control-idle', words: 'control screen clock idle rest sleep only clock time untouched' },
-    { cat: 'general', label: 'Control screen layout file', anchor: 'control-layout', words: 'control screen layout file import export reset json columns blocks customise customize edit' },
+    // the control screen (PROTOCOL 55, ControlScreenSettings.svelte): its own page; Windows only (WIN_ONLY)
+    { cat: 'control', label: 'Control screen', anchor: 'control', words: 'control screen second monitor display small screen side screen dashboard panel kiosk stream deck agent monitor' },
+    { cat: 'control', label: 'Control screen display', anchor: 'control-display', words: 'control screen monitor display pick second small side' },
+    { cat: 'control', label: 'Open the control screen', anchor: 'control-open', words: 'control screen open now close' },
+    { cat: 'control', label: 'Open the control screen when Orbit starts', anchor: 'control-startup', words: 'control screen startup start boot login always' },
+    { cat: 'control', label: 'Control screen preview', anchor: 'control-preview', words: 'control screen preview look layout picture' },
+    { cat: 'control', label: 'Control screen theme', anchor: 'control-theme', words: 'control screen theme colours colors look graphite midnight aurora ember violet forest glass terminal dot matrix flip night paper' },
+    { cat: 'control', label: 'Control screen accent colour', anchor: 'control-accent', words: 'control screen accent colour color highlight' },
+    { cat: 'control', label: 'Control screen clock', anchor: 'control-clock', words: 'control screen clock style seconds 12 24 hour digital thin mono dot matrix flip time' },
+    { cat: 'control', label: 'Control screen size of everything', anchor: 'control-density', words: 'control screen density size compact comfortable roomy larger smaller text' },
+    { cat: 'control', label: 'Control screen blocks and their order', anchor: 'control-blocks', words: 'control screen blocks order columns arrange move show hide agents media shortcuts home phones notifications landscape' },
+    { cat: 'control', label: 'Control screen on a display taller than wide', anchor: 'control-portrait', words: 'control screen portrait vertical tall rotated order blocks' },
+    { cat: 'control', label: 'Control screen clock only when not used', anchor: 'control-idle', words: 'control screen clock idle rest sleep screensaver only clock time untouched' },
+    { cat: 'control', label: 'What takes the whole control screen', anchor: 'control-takeover', words: 'control screen takeover full screen calls questions notifications' },
+    { cat: 'control', label: 'Agent alerts on the control screen', anchor: 'control-alerts', words: 'control screen agent alerts edge light glow flash sound done your turn caution urgent level' },
+    { cat: 'control', label: 'Control screen alert sounds', anchor: 'control-sound', words: 'control screen alert sound sounds volume chime mallet arcade glass beep' },
+    { cat: 'control', label: 'Control screen edge light', anchor: 'control-edge', words: 'control screen edge light glow border thin medium wide' },
+    { cat: 'control', label: 'Control screen film mode', anchor: 'control-film', words: 'control screen film mode movie video full screen quiet dim' },
+    { cat: 'control', label: 'Control screen layout file', anchor: 'control-layout', words: 'control screen layout file import export reset json columns blocks customise customize edit' },
     { cat: 'look', label: 'Theme', anchor: 'theme', words: 'dark light system mode' },
     { cat: 'look', label: 'Colour', anchor: 'colour', words: 'color accent palette' },
     { cat: 'privacy', label: 'Privacy mode', anchor: 'privacy-mode', words: 'private hide notifications texts sms codes clipboard previews island presenting' },
@@ -377,8 +391,12 @@ export const movedAnchors = (items: SettingsItem[], here: Set<string>) =>
 // sectionGone: every setting of the section moved to a feature page, so it isn't listed (Features never goes).
 export function sectionGone(cat: string, items: SettingsItem[], here: Set<string>): boolean {
   const its = items.filter((i) => i.cat === cat);
+  if (ROWS_ONLY.has(cat) && !its.length) return true;
   return cat !== 'features' && its.length > 0 && its.every((i) => homeOf(i, here) !== cat);
 }
+// ROWS_ONLY: sections that are there only through their rows: a computer without any (a Mac has no control screen,
+// WIN_ONLY) doesn't list them.
+export const ROWS_ONLY = new Set(['control']);
 // heirs: the feature pages a section's settings went to (shown features' ids), in index order.
 export const heirs = (cat: string, items: SettingsItem[], here: Set<string>) =>
   [...new Set(items.filter((i) => i.cat === cat && i.feat && here.has(i.feat)).map((i) => shownOf(i.feat!)))];
@@ -458,7 +476,7 @@ export interface SettingsPart { cat: string; key: string; feats: string[] }
 export const PARTS: SettingsPart[] = [
   { cat: 'general', key: 'general', feats: [''] },
   { cat: 'general', key: 'quickSearch', feats: ['quick-search'] },
-  { cat: 'general', key: 'ControlScreenSettings', feats: [''] },
+  { cat: 'control', key: 'ControlScreenSettings', feats: [''] },
   { cat: 'look', key: 'look', feats: [''] },
   { cat: 'privacy', key: 'privacy', feats: [''] },
   { cat: 'privacy', key: 'islandShare', feats: ['island'] },
