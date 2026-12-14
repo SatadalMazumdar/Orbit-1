@@ -2100,7 +2100,12 @@ the rest, this PC's own power actions last (like scenes):
   read; when the PC's rules or scenes changed before the save, 409 (load and retry). Older PCs answer 403 "only
   available on this PC".
 - `GET /api/rules/log` (same as GET) → `{"runs":[{"time","ruleId","name","trigger":"Pixel 8 left home","ok","message":"done" | "1 of 3 done · <first error>"}]}`,
-  newest first, the last 20, in memory only.
+  newest first, the last 20, in memory only. After v5.2 it also carries `"awaySince":"<RFC 3339>"` while every paired
+  phone that sent a `home_state` (26.2) since the PC started is away (what `nobody_home` sees): the latest of their
+  `since`. Absent while one is home or none reported. The dashboard's Home card shows it as "Away since 18:04".
+  It also carries `"routines":<n>`, how many routines are on (the phone's Home block shows itself only when there are
+  some). Unlike GET /api/rules, this read never asks the PC's user: a device whose scenes permission is "ask" gets 403
+  (a phone's Home screen reads it in the background).
 
 **Once per occurrence**: home and accessory events are keyed by (rule, phone, state, since/at); `active_on` by the
 moment of input; `time` by (rule, window start) — inside the window the conditions are checked every 5 s until they

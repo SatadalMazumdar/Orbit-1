@@ -5,6 +5,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -260,6 +261,47 @@ func TestRulesAPI(t *testing.T) {
 	}
 	if w := re.req("GET", "/api/rules/log", local, "session", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"runs":[]`) {
 		t.Fatalf("log: %d %s", w.Code, w.Body)
+	}
+}
+
+// GET /api/rules/log carries awaySince while every paired phone that reported is away: when the last one left.
+func TestRulesLogAwaySince(t *testing.T) {
+	re := newRulesEnv(t)
+	re.phone(t, "android-1")
+	re.phone(t, "android-2")
+	away := func() string {
+		t.Helper()
+		w := re.req("GET", "/api/rules/log", local, "session", "")
+		var b struct {
+			AwaySince *time.Time `json:"awaySince"`
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &b) != nil {
+			t.Fatalf("log: %d %s", w.Code, w.Body)
+		}
+		if b.AwaySince == nil {
+			return ""
+		}
+		return b.AwaySince.UTC().Format(time.RFC3339)
+	}
+	state := func(from string, home bool, since time.Time) {
+		re.srv.onRuleMsg(model.Msg{Type: model.MsgHomeState, From: from, Time: re.now, Body: body(model.HomeStateBody{Home: home, Since: since})})
+	}
+	t1, t2 := re.now.Add(-20*time.Minute).Truncate(time.Second), re.now.Add(-5*time.Minute).Truncate(time.Second)
+	if a := away(); a != "" {
+		t.Fatalf("no phone reported: %q", a)
+	}
+	state("android-1", false, t1)
+	if a := away(); a != t1.UTC().Format(time.RFC3339) {
+		t.Fatalf("one phone away: %q", a)
+	}
+	state("android-2", true, t1)
+	if a := away(); a != "" {
+		t.Fatalf("a phone is home: %q", a)
+	}
+	state("android-2", false, t2)
+	state("stranger", true, t2) // not paired: doesn't count
+	if a := away(); a != t2.UTC().Format(time.RFC3339) {
+		t.Fatalf("both away: %q, want the later %s", a, t2)
 	}
 }
 
@@ -530,5 +572,36 @@ func TestRuleAccessoryOwner(t *testing.T) {
 	post("android-2", "cccc000000000003", model.AccessoryStateBody{ID: "bt:NEW1", Name: "New", Connected: true, At: re.now})
 	if c := count("New"); c != 1 {
 		t.Fatalf("an accessory nobody reported yet: %d runs", c)
+	}
+}
+
+// GET /api/rules/log: how many routines are on, and a device set to "ask" is refused without a question.
+func TestRulesLogQuiet(t *testing.T) {
+	re := newRulesEnv(t)
+	off := alertRule("off", config.RuleTrigger{Type: "leave_home"})
+	off.Enabled = false
+	re.putRules(t, alertRule("on", config.RuleTrigger{Type: "leave_home"}), off)
+	tok := re.pair(t, "ph1", "phone", "100.64.1.9")
+	count := func(w *httptest.ResponseRecorder) int {
+		t.Helper()
+		var b struct {
+			Routines int `json:"routines"`
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &b) != nil {
+			t.Fatalf("log: %d %s", w.Code, w.Body)
+		}
+		return b.Routines
+	}
+	if n := count(re.req("GET", "/api/rules/log", local, "session", "")); n != 1 {
+		t.Fatalf("dashboard: %d routines on, want 1", n)
+	}
+	re.setPerm("ph1", auth.PermScenes, auth.Allow)
+	if n := count(re.req("GET", "/api/rules/log", "100.64.1.9:5000", tok, "")); n != 1 {
+		t.Fatalf("allowed phone: %d routines on, want 1", n)
+	}
+	re.setPerm("ph1", auth.PermScenes, auth.Ask)
+	asked := stubConsent(t, true)
+	if w := re.req("GET", "/api/rules/log", "100.64.1.9:5000", tok, ""); w.Code != 403 || *asked != 0 {
+		t.Fatalf("ask: %d, asked %d; want 403 without a question", w.Code, *asked)
 	}
 }

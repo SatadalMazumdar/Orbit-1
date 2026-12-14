@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.orbit.app.R
 import dev.orbit.app.agent.AgentInbox
@@ -85,9 +87,15 @@ import dev.orbit.shared.AgentMsgs
 import dev.orbit.shared.Device
 import dev.orbit.shared.Format
 import dev.orbit.shared.Kinds
+import dev.orbit.shared.PcRun
+import dev.orbit.shared.RoutineRuns
 import dev.orbit.shared.QuickAction
 import dev.orbit.shared.Tags
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -208,7 +216,8 @@ fun GlanceScreen(data: HomeData, cb: HomeCallbacks, radial: RadialState, banner:
         else if (!dev.orbit.shared.Meetings.offered(on, notesOn, dev.orbit.shared.Meetings.any(notes.entries), dev.orbit.shared.Meetings.records(data.state.devices))) null
         else MeetingsHome(dev.orbit.shared.Meetings.list(notes.entries, emptyMap(), System.currentTimeMillis()).firstOrNull()?.title)
     }
-    val home = HomeParts(g, data, cb, tiles, notes, layout, meetings, checklists.gone)
+    val routines = rememberHomeRoutines(data, g, layout, featuresOff)
+    val home = HomeParts(g, data, cb, tiles, notes, layout, meetings, checklists.gone, routines)
     val shown = home.shown()
     val rows = HomeLayout.rows(shown, skin.board)
     val scrollTo: (String) -> Unit = { key -> scope.launch { list.scrollToKey(key, reduced) } }
@@ -263,6 +272,58 @@ fun GlanceScreen(data: HomeData, cb: HomeCallbacks, radial: RadialState, banner:
     }
 }
 
+/** Routines on Home: what the block shows and what tapping a run does. */
+private class HomeRoutines(val view: RoutinesView, val open: (PcRun) -> (() -> Unit)?)
+
+/**
+ * Home's Routines block (RoutineLog), null while it shows nothing: the block is off, Sync and automation is off, no PC
+ * is paired, or no PC has routines that are on, ran one in the last day or has one coming up. The PCs are asked when
+ * Home is shown or comes back, and again a few seconds after something that runs routines: this phone's home / away
+ * changed (the PCs' leave / arrive routines), or a PC's coming-up list names other routines (a timer started), or a
+ * PC came online.
+ */
+@Composable
+private fun rememberHomeRoutines(data: HomeData, g: GlanceState, layout: HomeLayout, featuresOff: Set<String>): HomeRoutines? {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val log = remember { dev.orbit.app.data.RoutineLog.get(context) }
+    val repo = remember { dev.orbit.app.data.OrbitRepository.get(context) }
+    val state by log.state.collectAsStateWithLifecycle()
+    val pcOff by repo.pcFeaturesOff.collectAsStateWithLifecycle()
+    val on = layout.on(HomeBlock.Routines) && !g.noPcs && dev.orbit.shared.Features.SYNC !in featuresOff &&
+        dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.SYNC)
+    LifecycleResumeEffect(on) {
+        if (on) scope.launch { log.refresh() }
+        onPauseOrDispose { }
+    }
+    val settings = data.settings
+    val presence = settings?.homePresence
+    val upcoming = remember(data.state.devices) {
+        val agents = data.state.devices.filter { it.agent }
+        agents.filter { it.online }.map { it.id }.toSet() + // a PC coming online has its log to tell
+            agents.flatMap { d -> d.upcoming.map { "${d.id}|${it.rule}|${it.pending.orEmpty()}" } }
+    }
+    val cue by rememberUpdatedState(Triple(presence?.home, presence?.since, upcoming))
+    LaunchedEffect(on) {
+        if (!on) return@LaunchedEffect
+        snapshotFlow { cue }.drop(1).collectLatest { delay(3_000); log.refresh(soon = true) }
+    }
+    if (!on) return null
+    val now = Instant.now()
+    val view = RoutinesView(
+        settings?.let { RoutineRuns.presenceLine(it.homePresence, it.homeWifi.entries.isNotEmpty(), now) },
+        RoutineRuns.recent(state.runs, now),
+        RoutineRuns.soonest(data.state.visible, now),
+    )
+    if (!RoutineRuns.shown(true, state.routines, view.recent.size, view.next != null)) return null
+    // A run opens its routine on that PC's Home screen (where routines are edited), unless Home is off here or there.
+    val homeOn = dev.orbit.shared.Features.HOME !in featuresOff && dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.HOME)
+    return HomeRoutines(view) { r ->
+        if (!homeOn || r.run.ruleId.isBlank() || dev.orbit.shared.Features.HOME in pcOff[r.pcId].orEmpty()) null
+        else { { context.startActivity(SmartHomeActivity.intent(context, r.pcId, routine = r.run.ruleId)) } }
+    }
+}
+
 /** Meetings on Home (MEET): offered, with the last meeting's title; null = not offered (no entry at all). */
 private class MeetingsHome(val last: String?)
 
@@ -272,6 +333,8 @@ private class HomeParts(
     val meetings: MeetingsHome? = null,
     /** Expired checklists (docs/NOTES.md, Checklists): never shown. */
     val gone: Set<String> = emptySet(),
+    /** Routines (PROTOCOL 26); null = not shown (turned off, or nothing to say). */
+    val routines: HomeRoutines? = null,
 ) {
     val state = data.state
     /** The cards and rings: every device but this phone, accessories last. */
@@ -294,6 +357,7 @@ private class HomeParts(
             // Features: AI agents and Orbit Notes turned off leave Home.
             HomeBlock.Agents -> !g.noPcs && g.inbox.isNotEmpty() && dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.AGENTS)
             HomeBlock.Notes -> !g.noPcs && dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.NOTES)
+            HomeBlock.Routines -> routines != null
         }
     }
 
@@ -337,6 +401,9 @@ private class HomeParts(
                 }
             }
             HomeBlock.Devices -> DevicesSection(style, play, order, holdHint, hideHint)
+            HomeBlock.Routines -> routines?.let { r ->
+                HomeSection("Routines", meta = r.view.recent.size.takeIf { it > 0 }?.toString()) { RoutinesPanel(r.view, r.open) }
+            }
             HomeBlock.Agents -> HomeSection(
                 "Agents", meta = if (g.unread > 0) "${g.unread} unread" else null, action = "All", onAction = cb.agents,
             ) { AgentsPanel(g.inbox, cb.agent) }

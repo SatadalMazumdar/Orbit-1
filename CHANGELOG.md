@@ -39,6 +39,10 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
 - **Coming up.** Your phone shows when a routine is about to run, such as "Sleep Desk PC in 4:12" under the PC,
   counting down each second, and the routines page on the PC lists what's coming. A routine that waits for the PC to
   be left alone moves its time when you use the PC.
+- **Routines on Home.** A Routines card on the dashboard and the phone's Home screen shows which routines ran in the
+  last day, what set each one off ("Pixel 8 left home") and how long ago, marks one that didn't finish with what went
+  wrong, says "Away since 18:04" while all your phones are away from home, and lists what runs next. Tap a routine
+  to open it.
 - **Screens off when you walk away.** While Coding mode is on, Orbit can turn your monitors off once the camera
   at your desk has seen nobody for 5 minutes, and back on when you come back. Off until you turn it on.
 - **Find my devices** on Android. A device's page (or search) opens a list of where your PCs, other phones and

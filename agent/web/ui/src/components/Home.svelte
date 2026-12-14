@@ -1,13 +1,14 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
-  // Home: header, call card, Shortcuts (large tiles, pin anything), the device grid (hosts span two rows, their accessories one, packed beside
-  // them) and the mini player. Reorders animate (FLIP); new devices fade + scale in.
+  // Home: header, call card, Shortcuts (large tiles, pin anything), Routines (what just ran), the device grid (hosts
+  // span two rows, their accessories one, packed beside them) and the mini player. Reorders animate (FLIP); new devices fade + scale in.
   import { cubicOut } from 'svelte/easing';
   import { fade, scale } from 'svelte/transition';
   import CallCard from './CallCard.svelte';
   import DeviceTile from './DeviceTile.svelte';
   import Header from './Header.svelte';
   import Icon from './Icon.svelte';
+  import RoutinesCard from './RoutinesCard.svelte'; // PROTOCOL 26
   import Shortcuts from './Shortcuts.svelte';
   import Transfers from './Transfers.svelte'; // PROTOCOL 43
   import { homeList, isAcc, kindIcon, metaLine, nameOf } from '../lib/devices';
@@ -63,6 +64,7 @@
 <!-- each card goes with its feature (Settings → Features, lib/features.ts FEATURE_UI) -->
 {#if featureOn('files')}<Transfers />{/if}<!-- file transfers, PROTOCOL 43 -->
 <Shortcuts />
+{#if featureOn('automation')}<RoutinesCard />{/if}<!-- smart triggers that just ran, PROTOCOL 26 -->
 
 <h2 class="label dh" id="dev-h">Devices</h2>
 {#if away.ask && !live.config.lanPrompt}
