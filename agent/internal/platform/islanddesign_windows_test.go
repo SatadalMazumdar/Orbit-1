@@ -67,6 +67,7 @@ func TestIslandLooksWindows(t *testing.T) {
 	noIslandWindow(t)
 	defer func() {
 		mw.cards, mw.item, mw.batts, mw.shortcuts, mw.row, mw.more, mw.mons, mw.pos = nil, nil, nil, nil, nil, nil, nil, nil
+		mw.listen = IslandListen{}
 		mw.free()
 		mw.out.free()
 		mw.sideC.free()
@@ -88,6 +89,11 @@ func TestIslandLooksWindows(t *testing.T) {
 	batts := []IslandBattery{{ID: "p", Name: "Pixel", Level: 80}}
 	scs := []IslandShortcut{{ID: "a", Label: "Lock", Icon: "lock"}, {ID: "b", Label: "Do not disturb", Icon: "moon"},
 		{ID: "c", Label: "Screenshot", Icon: "camera"}}
+	var many []IslandShortcut // two full rows and ⋯
+	for i := range 2*islandRowMax + 2 {
+		many = append(many, IslandShortcut{ID: fmt.Sprint("m", i), Label: fmt.Sprint("Shortcut ", i), Icon: "lock"})
+	}
+	rec := IslandListen{On: true, Meeting: true, Rec: true}
 	type state struct {
 		name  string
 		phase islandPhase
@@ -97,11 +103,16 @@ func TestIslandLooksWindows(t *testing.T) {
 		cards []IslandCard
 		sc    []IslandShortcut
 		float bool
+		lis   IslandListen // the Listen and Record group
 	}
-	states := []state{{"idle", phaseBar, false, nil, nil, nil, nil, false}, {"idle-time", phaseBar, true, nil, nil, nil, nil, false},
-		{"idle-ring", phaseBar, false, batts, nil, nil, nil, false}, {"idle-time-ring", phaseBar, true, batts, nil, nil, nil, false},
-		{"song", phaseExpanded, true, batts, song, nil, scs, false}, {"song-float", phaseExpanded, false, nil, song, nil, scs, true},
-		{"card", phaseExpanded, false, nil, nil, []IslandCard{card}, nil, false}}
+	states := []state{{"idle", phaseBar, false, nil, nil, nil, nil, false, IslandListen{}}, {"idle-time", phaseBar, true, nil, nil, nil, nil, false, IslandListen{}},
+		{"idle-ring", phaseBar, false, batts, nil, nil, nil, false, IslandListen{}}, {"idle-time-ring", phaseBar, true, batts, nil, nil, nil, false, IslandListen{}},
+		{"song", phaseExpanded, true, batts, song, nil, scs, false, IslandListen{}}, {"song-float", phaseExpanded, false, nil, song, nil, scs, true, IslandListen{}},
+		{"card", phaseExpanded, false, nil, nil, []IslandCard{card}, nil, false, IslandListen{}},
+		{"song-listen", phaseExpanded, false, nil, song, nil, scs, false, IslandListen{On: true}},
+		{"song-rows-rec", phaseExpanded, false, batts, song, nil, many, false, rec},
+		{"song-rows-float-rec", phaseExpanded, false, nil, song, nil, many, true, rec},
+		{"card-listen-only", phaseExpanded, false, nil, nil, []IslandCard{card}, []IslandShortcut{}, false, rec}}
 	for li, l := range testLooks() {
 		d := composeIsland(l)
 		for _, st := range states {
@@ -115,7 +126,8 @@ func TestIslandLooksWindows(t *testing.T) {
 				mediaApplyTheme()
 				mw.item, mw.hover, mw.cards, mw.mini, mw.batts = st.item, -1, st.cards, nil, st.batts
 				mw.mons, mw.pos, mw.shortcuts = []islandMonitor{m}, nil, st.sc
-				mw.row, mw.more = islandRow(st.sc, st.sc != nil)
+				mw.row, mw.more = islandRows(st.sc, st.sc != nil, islandRowsWin)
+				mw.listen = st.lis
 				mediaSetArt("")
 				ensureMediaFonts()
 				where := fmt.Sprintf("%+v/%s/%v@%d", l, st.name, m.Bounds, m.DPI)

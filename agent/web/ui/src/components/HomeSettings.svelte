@@ -9,6 +9,7 @@
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import HomeCameraView from './HomeCameraView.svelte';
+  import HomeDeviceControl from './HomeDeviceControl.svelte';
   import {
     CATEGORIES, DRIVE_DAYS, REC_KEYS, REC_LIMITS, SCREEN_MIN, addCamera, addDevice, armCamera, bytesText, cleanCommand, clipUrl, clipWhen, commandText,
     controlDevice, deleteCamera, deleteClip, deleteDevice, deviceLine, discoverCameras, driveLine, driveSignin, driveSignout, getClips, getHome, groupDevices,
@@ -265,17 +266,11 @@
         {@const s = d.state}
         <div class="row col" class:off={!!d.hidden || (s && !s.online)}>
           <Icon name={kindIcon(d.kind)} /><span class="grow">{d.name}{#if d.hidden}<small class="badge">Hidden</small>{/if}<small>{deviceLine(d)}</small></span>
-          {#if d.kind === 'scene' && !d.readOnly}
-            <button type="button" class="btn sm press" disabled={!s?.online && !!s} onclick={() => control(d, { on: true })}><Icon name="play" size={14} />Run</button>
-          {:else if d.kind === 'lock' && s && typeof s.locked === 'boolean'}
-            <button type="button" class="btn sm press" disabled={!s.online} onclick={() => control(d, { locked: !s.locked })}><Icon name="lock" size={14} />{s.locked ? 'Unlock' : 'Lock'}</button>
-          {:else if d.readOnly}
-            <!-- shown, not switched -->
-          {:else if d.kind === 'sensor'}
+          {#if d.kind === 'sensor' && !d.readOnly}
             <label class="inl"><small>Armed</small><button type="button" class="switch" role="switch" aria-checked={d.armed !== false} aria-label={`${d.name} armed`} disabled={busy}
               onclick={() => run(() => putDevice(d.id, { armed: d.armed === false }), d.armed === false ? `${d.name} armed` : `${d.name} not armed`)}></button></label>
-          {:else if s && typeof s.on === 'boolean'}
-            <button type="button" class="switch" role="switch" aria-checked={!!s.on} aria-label={d.name} disabled={!s.online} onclick={() => control(d, { on: !s.on })}></button>
+          {:else}
+            <HomeDeviceControl {d} oncontrol={control} />
           {/if}
           <button type="button" class="ib sm press" aria-label={`Edit ${d.name}`} onclick={() => (editDev?.id === d.id ? (editDev = null) : openDev(d))}><Icon name="edit" size={15} /></button>
           {#if d.kind === 'inverter' && s?.inverter}

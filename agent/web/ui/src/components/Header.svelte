@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
   // Home header: this PC, how many devices are online, Meetings (with its word where there is room; only where
-  // meetings exist and the feature is on), Notes, search, notifications, help (Quick start / What's new / Tour), settings. Under it, a slim line while Orbit is off (with Turn Orbit on), paused (with Resume) or Privacy mode is on.
+  // meetings exist and the feature is on), Home devices (HomeQuick, with the Home feature on and a device), Notes, search, notifications, help (Quick start / What's new / Tour), settings. Under it, a slim line while Orbit is off (with Turn Orbit on), paused (with Resume) or Privacy mode is on.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
+  import HomeQuick from './HomeQuick.svelte'; // Home devices popover (PROTOCOL 54)
   import { onlineCount } from '../lib/core';
   import { isSelf, nameOf } from '../lib/devices';
   import { host } from '../lib/session.svelte';
@@ -55,6 +56,7 @@
   {#if meetingsHere(host.os, featureOn('meetings'))}
     <button type="button" class="ib mt press" onclick={() => openSheet('meetings')} aria-label="Meetings" title="Meetings"><Icon name="users" /><span class="mw">Meetings</span></button>
   {/if}
+  {#if featureOn('home')}<HomeQuick />{/if}
   <button type="button" class="ib press" onclick={() => openSheet('notes')} aria-label="Notes" title="Notes"><Icon name="note" /></button>
   <button type="button" class="ib press" onclick={() => { ui.paletteInit = ''; ui.palette = true; }} aria-label={`Search and run (${palKey})`} title={`Search and run · ${palKey}`} aria-keyshortcuts={host.mac ? 'Meta+K' : 'Control+K'}>
     <Icon name="search" />
@@ -96,7 +98,8 @@
   .hd { display: flex; align-items: center; gap: 4px; padding: 14px 0 10px; container-type: inline-size; }
   /* Meetings: its word beside the icon where the header has room */
   .mt .mw { display: none; font-size: 13px; font-weight: 500; }
-  @container (max-width: 419px) { .hd > .ib { width: 32px; } } /* the tray flyout: room for the name beside one more button */
+  /* the tray flyout: room for the name beside one more button (:global, so the Home button from HomeQuick counts too) */
+  @container (max-width: 419px) { .hd { gap: 2px; } .hd > :global(.ib) { width: 32px; } }
   @container (min-width: 520px) { .ib.mt { display: inline-flex; align-items: center; width: auto; gap: 6px; padding: 0 12px 0 10px; } .mt .mw { display: inline; } }
   .logo { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--surface); color: var(--text); margin-right: 8px; flex: none; }
   .logo :global(.pill) { fill: var(--live); } /* Orbit's logo in its colours: the ring in text colour, the pill green */

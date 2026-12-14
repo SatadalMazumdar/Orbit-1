@@ -34,6 +34,7 @@ var (
 	mediaIslandStop    = platform.CloseMediaIsland
 	islandPrefsSet     = platform.SetIslandPrefs
 	islandShortcutsSet = platform.SetIslandShortcuts
+	islandListenSet    = platform.SetIslandListen
 	mediaChangedSet    = platform.SetMediaChanged
 )
 
@@ -149,7 +150,7 @@ func islandPrefs(isl config.Island, now time.Time) platform.IslandPrefs {
 		CallHideAfter: time.Duration(isl.CallHideAfter) * time.Second, Bar: isl.Bar, Reveal: isl.Reveal, PopUp: isl.PopUp,
 		Shortcuts: isl.Shortcuts, Opening: isl.Opening, Side: isl.Side, Width: isl.Width, InShare: isl.InShare,
 		Mini: isl.TimerPillOn(), Batteries: isl.BatteryRingPlace() == config.RingIsland,
-		FloatSc: isl.FloatShortcutsOn(), FloatSt: isl.FloatStatusOn(), Look: isl.Look(), ShowTime: isl.ShowTime,
+		FloatSc: isl.FloatShortcutsOn(), FloatSt: isl.FloatStatusOn(), Listen: isl.ListenButtonsOn(), Look: isl.Look(), ShowTime: isl.ShowTime,
 		ShowDate: isl.ShowDate}
 }
 
@@ -222,6 +223,7 @@ func (s *Server) StartMediaIsland() (stop func()) {
 		Settings:  s.showIslandSettings,
 		Prefs:     s.setIslandPrefs,
 		Shortcut:  s.RunHomeShortcut,
+		Listen:    s.islandListen, // the Listen and Record group (meeting_keys.go)
 		Card:      s.cardClicked,
 		Handoff:   s.islandHandoff,   // PROTOCOL 29.3 (phonelink.go)
 		SendFiles: s.islandDropFiles, // drop to send (island_idle.go)
@@ -295,6 +297,7 @@ func (s *Server) runMediaIsland(ctx context.Context, t *islandTracker, kick, hea
 		prefs.Meeting = s.inMeeting(now) // the call island folds sooner during a meeting (PROTOCOL 25.1)
 		islandPrefsSet(prefs)
 		islandShortcutsSet(islandShortcuts(cfg.HomeShortcuts, s.featureOn))
+		islandListenSet(s.voice().listenNow())
 		all := devs
 		if all == nil { // island.media off: the devices without the feed
 			all = s.reg.Snapshot(false)

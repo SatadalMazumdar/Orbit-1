@@ -53,7 +53,7 @@ export const DEFAULT_CAT = 'features';
 export const groupLabel = (id: string, h: { Here: string }) => (id === 'pc' ? h.Here : GROUPS.find((g) => g.id === id)?.label || '');
 
 // Settings a Mac doesn't have (each section hides these rows on a Mac too), so search skips them there.
-export const WIN_ONLY = new Set(['n-gaming-auto', 'i-status', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
+export const WIN_ONLY = new Set(['n-gaming-auto', 'i-status', 'i-listen', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
   'voice-claude-wsldir', 'voice-record-shots', 'voice-dictate', 'voice-dictate-hold', 'voice-dictate-toggle', 'voice-dictate-speech',
   'voice-dictate-language', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-copy', 'voice-dictate-pointer', 'voice-dictate-words']);
 
@@ -134,6 +134,7 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'island', label: 'At rest', anchor: 'i-rest', words: 'shape notch pill line hidden bar tucked time clock date opening swell', feat: 'island' },
     { cat: 'island', label: 'Player', anchor: 'i-player', words: 'layout compact card wide cover music', feat: 'island' },
     { cat: 'island', label: 'Status on the right', anchor: 'i-status', words: 'dots bar icons beside', feat: 'island' },
+    { cat: 'island', label: 'Listen and record', anchor: 'i-listen', words: 'dictate dictation record meeting pause stop mic', feat: 'island' },
     { cat: 'island', label: 'Answers stay', anchor: 'i-answers', words: 'claude answer seconds keep', feat: 'island' },
     { cat: 'island', label: 'Width', anchor: 'i-width', words: 'wide narrow size', feat: 'island' },
     { cat: 'island', label: 'Shortcuts on the island', anchor: 'i-shortcuts', words: 'buttons floating beside tiles icons', feat: 'island' },
@@ -425,7 +426,7 @@ export const offPlace = (feat: string, here: Set<string>) =>
 // consent, safety, languages, accounts, folders, where something runs, actions and shortcuts always stay.
 export const TRIMMED = new Set([
   // Island: how it looks and how long it stays; the island itself, its position, shares, snooze and cards stay
-  'i-hide', 'i-rest', 'i-player', 'i-status', 'i-answers', 'i-width', 'i-batt', 'i-colour',
+  'i-hide', 'i-rest', 'i-player', 'i-status', 'i-listen', 'i-answers', 'i-width', 'i-batt', 'i-colour',
   // AI agents: where an alert opens (the island and a notification is the default)
   'n-fullpage',
   // Voice commands: the heading over "Let Claude take what Orbit doesn't know" (the switch stays) and its Claude model

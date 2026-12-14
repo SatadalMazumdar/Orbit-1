@@ -30,6 +30,7 @@ func (s *Server) statusBeside() bool {
 
 // pushIslandStatus gives the island what is on now (nothing while the pill is off or Orbit is paused).
 func (s *Server) pushIslandStatus() {
+	islandListenSet(s.voice().listenNow()) // the island's Listen and Record group follows too (meeting_keys.go)
 	if !s.statusBeside() || s.paused() {
 		islandStatusSet(nil)
 		return

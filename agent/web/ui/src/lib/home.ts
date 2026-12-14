@@ -84,6 +84,9 @@ export function groupDevices(list: HomeDevice[]): { kind: string; label: string;
   return KIND_ORDER.filter((k) => by.has(k)).map((k) => ({ kind: k, label: kindLabel(k), devices: by.get(k)!.slice().sort((a, b) => a.name.localeCompare(b.name)) }));
 }
 
+// quickGroups: what the header's Home popover lists: groupDevices without the devices hidden from the phones.
+export const quickGroups = (list: HomeDevice[]) => groupDevices(list.filter((d) => !d.hidden));
+
 const SENSOR: Record<string, string> = { motion: 'Motion', still: 'No motion', open: 'Open', closed: 'Closed', alarm: 'Alarm', normal: 'Normal' };
 export const sensorText = (s?: string) => (s ? SENSOR[s] || s : '');
 
