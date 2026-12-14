@@ -7136,3 +7136,105 @@ from the cloud every 60 s while Home runs, every 15 s while an enabled routine h
 | `inverter` | `device` "" or an inverter; `kind` `on_battery` (a power cut: mains → battery) · `on_mains` (power back) · `battery_below` with `percent` 5–95 (default 30; fires when the level crosses below it) |
 
 GET `/api/home` and `/api/home/state` serve the device with its `inverter` state; phones show the readouts.
+
+## 55. Control screen (after v5.2, Windows)
+
+A full-screen page of controls on a display the user picks, usually a small second monitor, so the Orbit window and
+the island needn't be touched. Settings → General → Control screen: the display, Open now / Close, and "Open when
+Orbit starts" (config `controlScreen {enabled, monitor, label}`; `monitor` is Windows' device name `\\.\DISPLAYn`,
+`label` its size when picked). Not synced. Agent: `server/controlscreen.go`, `platform/controlscreen_windows.go`;
+page: `web/ui/src/components/control/`.
+
+The window is a WebView2 window like the pop-out (20.6): its own thread, the Orbit window's profile and navigation
+guards. Borderless (`WS_POPUP`) over the display's whole rectangle, topmost, no taskbar button and not in Alt+Tab
+(`WS_EX_TOOLWINDOW`), and never activated (`WS_EX_NOACTIVATE`, `WM_MOUSEACTIVATE` → `MA_NOACTIVATE`): a tap leaves the
+keyboard with the app in front. When its display goes it hides (it never moves onto another display) and comes back
+with it (`WM_DISPLAYCHANGE`, `WM_DPICHANGED`, and a check every 10 s while hidden). macOS and Linux: not yet
+(`supported` false).
+
+The page is the dashboard at `/#launch=<token>&control=1` (`Server.ControlURL`); after the boot the fragment keeps
+`#control=1`. Its session is like the quick launcher's (23.4): at most one, it starts unlocked while the Orbit window
+is unlocked and follows its unlock, its expiry slides with use, and a browser-session cookie. It doesn't watch idle
+(App.svelte). When its session is gone it asks for a fresh launch URL itself after 5 s (`/window` `op: "reset"`).
+Dark unless its layout's theme is a light one (55.2).
+
+```
+GET  /api/app/control (local) → {supported, open, enabled, monitor, label, present, displays:[{id,x,y,w,h,primary}], dictating,
+     layout?}   (layout: 55.2; absent while it's the default one)
+PUT  /api/app/control (local) {enabled?, monitor?, label?, layout?} → the same; enabled true opens it now too (400
+     without a display); a new monitor moves an open one there; layout: a whole layout to keep (400 {error} naming the
+     field, and nothing saved, when it isn't valid), or null for the default one again; left out: unchanged
+POST /api/app/control {op:"open", monitor?, label?} → {ok}; 400 without a display, 501 without WebView2
+POST /api/app/control/window {op:"close"} | {op:"reset"} → {ok}   (no session needed: this PC, the dashboard origin,
+     this OS user; it only closes or reloads this PC's own window)
+GET /api/app/control/window → {off}   (same gate): off once the PC has had no input for 5 min (the idle relock's
+     wait). The page goes black over everything, lock screen included; with the app lock on, the control session locks
+     and stays locked, not following the Orbit window's unlock, until its own PIN. A tap wakes it (30 s grace).
+POST /api/app/control {op:"shortcut", id} → {ok}: Home's shortcut as the island runs it (RunHomeShortcut); a screen
+     or an app opens in the Orbit window
+POST /api/app/control {op:"dictate"} → {ok, dictating}: a hands-free dictation (49.18, as the toggle shortcut's first
+     press) typed into the app in front, or the stop of the one being spoken; 409 with the reason it can't start
+```
+
+`open`, `shortcut` and `dictate` need an unlocked session (423 locked, 401 none).
+
+What the page shows, each part only when it has something: Home's shortcuts (in Home's order; hold ones need a hold),
+Listen (dictation) and Record (`POST /api/voice/meeting/toggle {record:true}`; while a meeting is on its time,
+Pause/Resume and Stop), now playing (art, previous / play-pause / next), this PC (Coding mode, Do Not Disturb, Lock PC
+with a hold), Home's switchable devices (feature `home`, one on/off tile each), phones (battery, Ring / Stop, Find) and
+the 4 latest notifications. A clock top left; the corner button top right closes it after a 1 s hold; Esc closes it
+when the page has the keyboard.
+
+### 55.2 Layout
+
+How the control screen looks and what is on it is one JSON object, config `controlScreen.layout` (absent: the
+default below). Settings → General → Control screen picks its theme and when it rests on the clock, and exports
+and imports it as a file (`orbit-control-layout.json`) for everything else. The dashboard checks it
+(`web/ui/src/lib/controllayout.ts` `checkLayout`) and the agent holds it to the same rules
+(`config/controllayout.go` `ControlLayout.Valid`); a stored one that isn't valid is dropped when the config loads.
+The open screen picks a change up on its next poll (within 2 s).
+
+| Field | What it is | Limits |
+|---|---|---|
+| `name` | the layout's name, for the user | text, at most 64 characters (UTF-16 units), no control characters |
+| `theme` | a built-in theme; `orbit` follows the Orbit window's own theme and accent | `orbit`, `midnight`, `ember`, `aurora`, `violet`, `forest`, `paper` (light) |
+| `colors` | single colours over the theme | keys `bg`, `surface`, `text`, `muted`, `accent`, `accentText`; values `#rrggbb` |
+| `glow` | the page takes the colour of the art that plays | true / false |
+| `columns` | left to right: `{width, blocks}` | 1 to 4 columns; `width` a number from 1 to 100, the column's share of the display; `blocks` at least one |
+| `idle.after` | seconds without a touch or the pointer until only the clock shows | whole seconds, 0 (never) to 86400 |
+| `takeover.calls` | a phone call takes the whole screen, where it can be answered | true / false |
+| `takeover.agents` | an AI agent's question takes the whole screen, where it can be answered | true / false |
+| `takeover.notifications` | a new notification takes the whole screen for `takeover.seconds` (a tap puts it away; not in Do Not Disturb or Gaming mode) | true / false |
+| `takeover.seconds` | how long a new notification stays | whole seconds, 3 to 60 |
+| `clock.seconds` | the clock shows seconds | true / false |
+| `clock.hour12` | a 12-hour clock; null as this PC's region has it | true / false / null |
+
+Blocks, each on the screen once at most: `clock` (the time and the date), `status` (what is switched on now: Do Not
+Disturb, Coding mode, the next routine), `media` (what is playing, its art and Previous / Play / Next), `volume`
+(this PC's volume), `shortcuts` (Home's shortcuts, Do Not Disturb, Coding mode and Lock PC), `home` (the home's
+lights, plugs and switches), `voice` (Listen and Record), `phones` (the phones' batteries, Ring and Find),
+`notifications` (the latest notifications). `shortcuts` and `home` in one column share one grid of tiles, where the
+first of them stands.
+
+A file may leave a field out (it takes the default) and may hold keys this version doesn't know (ignored; the
+exported file has notes under keys that start with `_`); a field that is there and wrong is refused with its name
+(`columns[1].blocks[2]: one of clock, status, …`). The agent stores what it was sent, so the dashboard sends a
+whole layout (`normLayout`). When the screen rests on the clock, the pointer moving over it or a tap brings the
+whole layout back; a call, an agent's question or a new notification that `takeover` lets in shows on the whole
+screen, and goes back when it's answered or (a notification) after `takeover.seconds`.
+
+The default:
+
+```json
+{
+  "name": "", "theme": "orbit", "colors": {}, "glow": true,
+  "columns": [
+    {"width": 20, "blocks": ["clock", "status", "media", "volume"]},
+    {"width": 36, "blocks": ["shortcuts", "home"]},
+    {"width": 21, "blocks": ["voice", "phones", "notifications"]}
+  ],
+  "idle": {"after": 60},
+  "takeover": {"calls": true, "agents": true, "notifications": true, "seconds": 8},
+  "clock": {"seconds": false, "hour12": null}
+}
+```

@@ -26,6 +26,10 @@
       {
         "icon": "phone",
         "text": "Make and change routines on your phone, and see which one runs next"
+      },
+      {
+        "icon": "monitor",
+        "text": "Control screen on a small second monitor, with themes and a layout you can edit"
       }
     ],
     "slides": [
