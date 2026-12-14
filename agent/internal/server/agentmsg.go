@@ -420,7 +420,7 @@ func (s *Server) agentCard(m *AgentMsg) {
 		}
 		card.Until = time.Now().Add(m.Expires.Sub(s.now())) // on the island's clock
 		for i, o := range m.Options {
-			if i == 2 { // the last button opens the full page
+			if i == 4 { // the island wraps them in rows; more are on the full page (Open)
 				break
 			}
 			card.Buttons = append(card.Buttons, platform.IslandButton{ID: "a" + fmt.Sprint(i), Label: o})

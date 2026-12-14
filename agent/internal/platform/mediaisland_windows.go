@@ -684,7 +684,7 @@ func mediaOpenW() int32 {
 	if cardsWide(mw.cards) {
 		w = max(w, mWideW)
 	}
-	if cardsAnswer(mw.cards) {
+	if cardsAnswer(mw.cards) || len(mw.cards) > 0 && cardRoomy(mw.cards[0]) {
 		w = max(w, mAnswerW)
 	}
 	return w
@@ -1442,7 +1442,7 @@ func mediaRowLayout(W, y int32) (caption rect) {
 
 // mediaCardH is an island card's section height (logical px): its lines, and its buttons when it has any.
 func mediaCardH(c IslandCard) int32 {
-	if cardAnswer(c) {
+	if cardAnswer(c) || cardRoomy(c) {
 		return mediaAnswerH(c)
 	}
 	if cardSlim(c) {
@@ -1471,7 +1471,7 @@ func mediaCardH(c IslandCard) int32 {
 func mediaCardSection(px []uint32, W int32, lk islandLook, now time.Time) []label {
 	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
 	c := mw.cards[0]
-	if cardAnswer(c) {
+	if cardAnswer(c) || cardRoomy(c) {
 		return mediaAnswerSection(px, W, lk, now)
 	}
 	if cardSlim(c) {
@@ -2672,9 +2672,61 @@ func mediaAnswerH(c IslandCard) int32 {
 	n := max(int32(len(answerLayout(c, pxAt(mediaOpenW(), mw.dpi)))), 1)
 	h := mAnswerTop + n*mAnswerLine + mAnswerBot
 	if len(c.Buttons) > 0 {
-		h += mAnswerBtnY + mCardBtn
+		_, _, _, rows := answerButtons(c, pxAt(mediaOpenW(), mw.dpi))
+		h += mAnswerBtnY + int32(rows)*mCardBtn + int32(rows-1)*mCardBtnGap
 	}
 	return h
+}
+
+// mCardBtnGap is between two rows of a card's buttons (logical px).
+const mCardBtnGap = 8
+
+// answerButtons lays an answer-style card's buttons out in a card W device px wide: x from the text's left,
+// width, row, and the rows used (flowButtons: whole labels, a new row when one is full).
+func answerButtons(c IslandCard, W int32) (xs, ws []int32, row []int, rows int) {
+	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
+	want := make([]int32, len(c.Buttons))
+	for i, b := range c.Buttons {
+		want[i] = max(mediaTextWidth(mfChip, cardBtnLabel(b))+2*s(16), s(64))
+	}
+	return flowButtons(want, W-2*s(mAnswerPad), s(8))
+}
+
+// cardRoomy: a card with buttons whose title, text or buttons don't fit its one-line layout (an agent's question
+// with its answers, say). It shows like an answer instead: the text wrapped over as many lines as it needs (up to
+// answerLines), the buttons whole, in rows. Cards with a countdown, progress, steps or a secret keep their layout.
+func cardRoomy(c IslandCard) bool {
+	if len(c.Buttons) == 0 || cardAnswer(c) || cardWide(c) || c.Secret || !c.Ends.IsZero() {
+		return false
+	}
+	if _, prog := cardProgress(c); prog {
+		return false
+	}
+	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
+	W := pxAt(mediaStyle().openW(mw.prefs.Width, false), mw.dpi)
+	gap, total := s(8), int32(0)
+	for _, b := range c.Buttons {
+		w := max(mediaTextWidth(mfChip, cardBtnLabel(b))+2*s(16), s(64))
+		total += w + gap
+		if mediaTextWidth(mfChip, cardBtnLabel(b)) > mediaTextWidth(mfChip, CleanDisplay(b.Label, 24)) {
+			return true // a label the one-line layout cuts short
+		}
+	}
+	total -= gap
+	textW := W - s(108) // the card layout: icon column at the left, × column at the right
+	if mediaSlim() {
+		if ws, inline := slimCardButtons(c, W); inline {
+			textW = W - s(56) - s(12) - s(12)
+			for _, w := range ws {
+				textW -= w + s(6)
+			}
+		} else {
+			textW = W - s(68)
+		}
+	} else if total > W-s(62)-s(14) { // the buttons start under the text
+		return true
+	}
+	return mediaTextWidth(mfTitle, cardTitle(c)) > textW || mediaTextWidth(mfSub, cardText(c, true)) > textW
 }
 
 // mediaAnswerSection draws an answer card: a small tinted round with the card's icon, the title, Note at the right
@@ -2690,8 +2742,12 @@ func mediaAnswerSection(px []uint32, W int32, lk islandLook, now time.Time) []la
 	ty := s(10) // the title row's top
 	th := s(28)
 	ic := rect{pad - s(2), ty + (th-d)/2, pad - s(2) + d, ty + (th-d)/2 + d}
-	mw.fillRound(px, ic, float64(d)/2, mix(mid, lk.accent, 0.24), false)
-	labels = append(labels, label{mfIcon, legibleOn(lk.accent, lk.fg, 3, mix(mid, lk.accent, 0.24)), islandGlyph(cardIcon(c)), ic, dtText | dtCenter})
+	icAcc := lk.accent
+	if !cardAnswer(c) { // a roomy card keeps its own colour (an urgent question's)
+		icAcc = cardAccent(c, mw.dark, lk.accent)
+	}
+	mw.fillRound(px, ic, float64(d)/2, mix(mid, icAcc, 0.24), false)
+	labels = append(labels, label{mfIcon, legibleOn(icAcc, lk.fg, 3, mix(mid, icAcc, 0.24)), islandGlyph(cardIcon(c)), ic, dtText | dtCenter})
 	right := W - pad
 	if more := cardMore(mw.cards); more != "" {
 		w := mediaTextWidth(mfSmall, more) + s(12)
@@ -2735,17 +2791,12 @@ func mediaAnswerSection(px []uint32, W int32, lk islandLook, now time.Time) []la
 	}
 	if len(c.Buttons) > 0 {
 		by := y + s(mAnswerBtnY)
-		want := make([]int32, len(c.Buttons))
+		xs, ws, row, _ := answerButtons(c, W)
 		for i, b := range c.Buttons {
-			want[i] = max(mediaTextWidth(mfChip, CleanDisplay(b.Label, 24))+2*s(16), s(64))
-		}
-		ws := fitButtons(want, W-2*pad, s(8), s(56))
-		x := pad
-		for i, b := range c.Buttons {
-			r := rect{x, by, x + ws[i], by + s(mCardBtn)}
+			ry := by + int32(row[i])*(s(mCardBtn)+s(mCardBtnGap))
+			r := rect{pad + xs[i], ry, pad + xs[i] + ws[i], ry + s(mCardBtn)}
 			mw.targets = append(mw.targets, miTarget{r: r, hit: grow(r, s(4), s(3)), act: actCardBtn + b.ID,
-				text: CleanDisplay(b.Label, 24), sel: b.Primary, kind: tkCardBtn, card: c.ID})
-			x += ws[i] + s(8)
+				text: cardBtnLabel(b), sel: b.Primary, kind: tkCardBtn, card: c.ID})
 		}
 	}
 	if mediaOn() { // the media part follows: a hairline between the two

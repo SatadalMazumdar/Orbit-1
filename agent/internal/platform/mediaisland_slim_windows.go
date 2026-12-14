@@ -211,7 +211,7 @@ func slimCardButtons(c IslandCard, W int32) ([]int32, bool) {
 // cardSlim: the card shows in the slim layout's one-line section (cards with progress keep their own).
 func cardSlim(c IslandCard) bool {
 	_, prog := cardProgress(c)
-	return mediaSlim() && !prog && !cardWide(c) && !cardAnswer(c)
+	return mediaSlim() && !prog && !cardWide(c) && !cardAnswer(c) && !cardRoomy(c)
 }
 
 // mediaSlimCardSection lays out and draws the first island card in a slim layout: a round icon, the title and

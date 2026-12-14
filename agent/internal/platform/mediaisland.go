@@ -299,6 +299,33 @@ const (
 	answerKeep  = 2000 // runes of an answer considered for them
 )
 
+// cardBtnLabel is a card button's label as shown: whole up to cardBtnRunes, so an answer can be read on the button.
+func cardBtnLabel(b IslandButton) string { return CleanDisplay(b.Label, cardBtnRunes) }
+
+// cardBtnRunes is the most of a button's label shown (a row of its own holds about this many).
+const cardBtnRunes = 60
+
+// flowButtons lays a card's buttons out left to right in rows avail wide, gap apart, each as wide as it wants
+// (one wider than a row takes the row): each button's x (from the row's left), width and row, and the rows used.
+// Nothing shrinks, so every label stays readable; a long answer takes a row of its own.
+func flowButtons(want []int32, avail, gap int32) (xs, ws []int32, row []int, rows int) {
+	xs, ws, row = make([]int32, len(want)), make([]int32, len(want)), make([]int, len(want))
+	x := int32(0)
+	for i, w := range want {
+		w = min(w, max(avail, 0))
+		if x > 0 && x+w > avail {
+			rows++
+			x = 0
+		}
+		xs[i], ws[i], row[i] = x, w, rows
+		x += w + gap
+	}
+	if len(want) > 0 {
+		rows++
+	}
+	return xs, ws, row, rows
+}
+
 // answerText is an answer card's text on one line (paragraphs run on).
 func answerText(c IslandCard) string { return CleanDisplay(c.Text, answerKeep) }
 
