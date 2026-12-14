@@ -11,6 +11,7 @@ import { shareMock } from './sharemouse.ts'; // Shared mouse and keyboard (SHARE
 import { phoneControlMock } from './phonecontrol.ts'; // how this PC controls each phone (CTRL-CONTRACT 3)
 import { codingMock } from './coding.ts'; // Coding mode (PROTOCOL 53)
 import { homeMock } from './home.ts'; // Home: smart devices and cameras (PROTOCOL 54)
+import { homePageMock } from './homepage.ts'; // the window's first page: routines, device scenes for screenshots
 import { controlMock } from './control.ts'; // the control screen (PROTOCOL 55), its takeovers and resting clock
 import { MOCK_QR, connections, demo, scene, setupMock, type Dev } from './demo.ts';
 import { readFileSync } from 'node:fs';
@@ -28,10 +29,12 @@ export function orbitMock(): Plugin {
   // Coding mode (PROTOCOL 53) on the mock's own PC while its feature is on: its status and its two actions
   const withCoding = (d: Dev): Dev => {
     const c = d.id === st.selfId ? coding.device(!featOff.has('coding')) : null;
-    return c ? { ...d, codingMode: c.codingMode, actions: [...(d.actions || []), ...c.extra] } : d;
+    const e = d.id === st.selfId ? { ...d, ...page.self() } : d; // the routine coming up here (PROTOCOL 26.6)
+    return c ? { ...e, codingMode: c.codingMode, actions: [...(e.actions || []), ...c.extra] } : e;
   };
   const devices = () => ({ self: st.selfId, devices: st.devices.filter((d) => !d.hidden).map(withCoding), time: new Date().toISOString() });
   const pubDevices = () => publish('devices', devices());
+  const page = homePageMock(st, () => pubDevices()); // mock/homepage.ts
   const vm = vaultMock(publish); // Orbit Notes (docs/NOTES.md 3)
   const am = agentMock(publish); // agent messages (docs/NOTES.md 6)
   const meetm = meetingsMock(vm.store, vm.changed); // the Meetings page (PROTOCOL 49.9): made-up meetings in the mock vault
@@ -161,6 +164,7 @@ export function orbitMock(): Plugin {
         if (ctrlm.handle(p, m, b, res)) return; // how this PC controls each phone (CTRL-CONTRACT 3)
         { const r = await setup(p, m, b); if (r) return json(res, r[0], r[1]); } // first-run setup (docs/ONBOARDING.md)
         if (p === '/api/usage') return json(res, 200, usageReport(Number(url.searchParams.get('days')) || 30)); // PROTOCOL 49.21
+        { const r = page.route(p, m, b); if (r !== undefined) return json(res, 200, r); } // smart triggers, POST /api/mock/devices
         if (p === '/api/status') return json(res, 200, { id: st.selfId, name: 'Desk PC', version: '3.0.0-dev' });
         if (p === '/api/app/session') return json(res, 200, { ok: true, locked: false });
         if (p === '/api/app/intent') return json(res, 200, { open: url.searchParams.get('open') || process.env.ORBIT_MOCK_OPEN || '' });
