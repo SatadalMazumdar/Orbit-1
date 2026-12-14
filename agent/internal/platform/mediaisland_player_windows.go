@@ -155,6 +155,9 @@ func mediaPlayerDraw(px []uint32, W, oy int32, g playerGeom, hoverAct string, lk
 		}
 		list := append(append([]IslandShortcut(nil), mw.row...), mw.more...)
 		t, sb, look := mw.sc.caption(now, list, hover)
+		if lt, lsb, ok := mediaListenHover(hoverAct); ok {
+			t, sb, look = lt, lsb, scIdle
+		}
 		if t == "" && hoverAct == actMore {
 			t, sb = strconv.Itoa(len(mw.more))+" more", "Click to pick one"
 		}
@@ -213,12 +216,14 @@ func mediaBatteryText(r rect, lk islandLook) []label {
 // mediaTilesOn: the shortcuts are tiles with their names (island.shortcutStyle tiles).
 func mediaTilesOn() bool { return mediaStyle().Tiles && mediaRowOn() }
 
-// mediaRowH is the shortcut row's logical height inside the island: round icons, or the taller tiles.
+// mediaRowH is the shortcuts area's logical height inside the island: a row of round icons (or the taller tiles),
+// and a row more for each further row (mediaScRows: two when the shortcuts or the Listen and Record group need it).
 func mediaRowH() int32 {
+	more := int32(mediaScRows() - 1)
 	if mediaStyle().Tiles {
-		return scTileRowH
+		return scTileRowH + more*(scTileH+scTileRowGap)
 	}
-	return mRowH
+	return mRowH + more*(mScBtn+mScRowGap)
 }
 
 // mediaTile draws a shortcut tile into c at r: a rounded square, its glyph, and its name under it (spin: a running

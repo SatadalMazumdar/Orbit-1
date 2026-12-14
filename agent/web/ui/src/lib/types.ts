@@ -82,6 +82,7 @@ export interface Island {
   batteryRing: boolean; // one ring with every device's battery (SYNC 2e); off wherever batteryRingAt points
   batteryRingAt: RingPlace; // where it shows: in the taskbar (the default) or on the island (Windows)
   floatShortcuts: boolean; // the shortcuts float in their own pill beside the open island
+  listenButtons: boolean; // Listen / Record (and a meeting's Pause, Stop) on the island, shortcuts on or off (Windows)
   floatStatus: boolean; // what is on (voice, a meeting, Claude): dots in the closed bar, a pill right of the open island (Windows)
   answerStay: 'read' | 'closed'; // Claude's answers stay as long as they take to read, or until closed
 }

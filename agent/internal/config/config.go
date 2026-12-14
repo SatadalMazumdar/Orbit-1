@@ -309,6 +309,7 @@ type Island struct {
 	BatteryRingAt  string `json:"batteryRingAt,omitempty"`  // where it shows: "island" | "taskbar" (RingPlaces); "" = taskbar
 	FloatShortcuts *bool  `json:"floatShortcuts,omitempty"` // the shortcuts float in their own pill left of the open island; nil = on
 	FloatStatus    *bool  `json:"floatStatus,omitempty"`    // what is on (voice, a meeting, Claude) in a pill right of the island; nil = on
+	ListenButtons  *bool  `json:"listenButtons,omitempty"`  // Listen / Record (and a meeting's Pause, Stop) right of the shortcuts, even with them off; nil = on
 	AnswerStay     string `json:"answerStay,omitempty"`     // how long Claude's answers stay: "read" | "closed" (AnswerStays); "" = read
 	// --- 5.0: the look as separate choices (docs/SYNC.md 2f); unset = the design's (fix fills them in) ---
 	Rest          string `json:"rest,omitempty"`          // notch | pill | line (Rests; Hidden is bar off)
@@ -1131,6 +1132,7 @@ func (c Config) clone() Config {
 	out.RemoteAgents = slices.Clone(c.RemoteAgents) // PROTOCOL 46
 	out.Island.TimerPill = cloneBool(c.Island.TimerPill)
 	out.Island.BatteryRing, out.Island.FloatShortcuts = cloneBool(c.Island.BatteryRing), cloneBool(c.Island.FloatShortcuts)
+	out.Island.ListenButtons = cloneBool(c.Island.ListenButtons)
 	out.Island.FloatStatus = cloneBool(c.Island.FloatStatus)
 	// PROTOCOL 49: the lists are edited in Update (a learned phrase replaces an older one)
 	out.Voice.Aliases, out.Voice.Off = slices.Clone(c.Voice.Aliases), slices.Clone(c.Voice.Off)

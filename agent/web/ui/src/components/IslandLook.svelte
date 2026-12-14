@@ -160,6 +160,10 @@
     <div class="row" id="s-i-status"><span class="grow">Status on the right<small>{#if mac}On Windows only; on a Mac it stays in the island.{:else}Closed, dots in the bar show what Orbit is doing; open, icons beside it hold their controls. Off, they show in the island.{/if}</small></span>
       <button type="button" class="switch" role="switch" aria-checked={isl.floatStatus} aria-label="Status on the right" onclick={() => set({ floatStatus: !isl.floatStatus }, isl.floatStatus ? 'Status in the island' : 'Status on the right')}></button></div>
     {/if}
+    {#if !mac}<!-- Listen / Record: Windows only (platform/mediaisland_listen_windows.go) -->
+    <div class="row" id="s-i-listen"><span class="grow">Listen and record<small>Right of the shortcuts: one click dictates, a double click records the meeting. During a meeting, Pause and Stop show there.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={isl.listenButtons} aria-label="Listen and record" onclick={() => set({ listenButtons: !isl.listenButtons }, isl.listenButtons ? 'Listen and record hidden' : 'Listen and record on the island')}></button></div>
+    {/if}
     <div class="row" id="s-i-answers"><span class="grow">Answers stay<small>How long Claude’s answers stay on the island. Pointing at one holds it; clicking it keeps it.</small></span>
       <div class="seg" role="radiogroup" aria-label="Answers stay">
         {#each ANSWER_STAYS as [k, l] (k)}
