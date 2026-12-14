@@ -2,7 +2,7 @@
 // The control screen's pure helpers (src/lib/control.ts, PROTOCOL 55) and its fragment (src/lib/boot.ts).
 import { expect, test } from 'vitest';
 import { DECK, NOTIF_QUEUE, deckNeed, WAKE_MS, arrivals, battLine, clockOptions, clockParts, closeBeside, darkNow, deckGrid, displayName, elapsed, flexible, isLight, optCols, pickDefault, pickTakeover, queueNotifs, restLine, restShift, shift, sizeLabel, type ControlDisplay } from '../src/lib/control';
-import { columnParts, defaultLayout } from '../src/lib/controllayout';
+import { V1_COLUMNS, columnParts } from '../src/lib/controllayout';
 import { controlOf, launcherOf, popoutOf } from '../src/lib/boot';
 
 const main: ControlDisplay = { id: '\\\\.\\DISPLAY1', x: 0, y: 0, w: 2560, h: 1440, primary: true };
@@ -93,7 +93,7 @@ test('shift: a slow loop of small moves that comes back to its place', () => {
 });
 
 test('flexible and closeBeside: the parts that share the height; where the close button goes', () => {
-  const [a, b, c] = defaultLayout().columns.map(columnParts);
+  const [a, b, c] = V1_COLUMNS.map(columnParts); // the first layout's columns: every kind of part
   expect(a.map(flexible)).toEqual([false, false, true, false]); // clock, status, media, volume
   expect(b.map(flexible)).toEqual([true]); // the deck
   expect(c.map(flexible)).toEqual([false, false, true]); // voice, phones, notifications

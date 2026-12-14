@@ -208,7 +208,7 @@ func TestControlScreenLayout(t *testing.T) {
 	}
 	for _, bad := range []struct{ body, want string }{
 		{`{"layout":{"theme":"neon","columns":[{"width":30,"blocks":["clock"]}],"takeover":{"seconds":8}}}`, "theme:"},
-		{`{"layout":{"theme":"orbit","columns":[{"width":30,"blocks":["clock","clock"]}],"takeover":{"seconds":8}}}`, "columns[0].blocks[1]:"},
+		{`{"layout":{"version":2,"theme":"orbit","columns":[{"width":30,"blocks":["clock","clock"]}],"takeover":{"seconds":8}}}`, "columns[0].blocks[1]:"},
 		{`{"layout":{"theme":"orbit","columns":[{"width":30,"blocks":["clock"]}],"takeover":{"seconds":99}}}`, "takeover.seconds:"},
 		{`{"layout":"ember"}`, "layout:"},
 		{`{"layout":{"theme":"orbit","columns":[{"width":30,"blocks":["clock"]}],"takeover":{"seconds":8}},"monitor":"a\nb"}`, ""},

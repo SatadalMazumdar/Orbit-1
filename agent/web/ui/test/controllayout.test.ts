@@ -7,6 +7,7 @@ import {
 } from '../src/lib/controllayout';
 
 const err = (v: unknown) => checkLayout(v).error;
+const isObj = (v: unknown): v is object => !!v && typeof v === 'object' && !Array.isArray(v);
 
 describe('checkLayout', () => {
   test('the default passes, and an empty object is the default', () => {
@@ -45,10 +46,11 @@ describe('checkLayout', () => {
       [{ clock: { seconds: 1 } }, 'clock.seconds:'],
       [{ clock: { hour12: 'yes' } }, 'clock.hour12:'],
     ];
-    for (const [v, want] of cases) expect(err(v), JSON.stringify(v)).toMatch(new RegExp(`^${want.replace(/[[\]().]/g, '\\$&')}`));
+    // version 2: a file of today (an older one would first get the agents block: migrateLayout)
+    for (const [v, want] of cases) expect(err(isObj(v) ? { version: 2, ...v } : v), JSON.stringify(v)).toMatch(new RegExp(`^${want.replace(/[[\]().]/g, '\\$&')}`));
   });
   test('unknown keys are ignored; colours are kept in lower case; widths rounded', () => {
-    const r = checkLayout({ _about: 'x', later: 1, colors: { accent: '#FF8A4C' }, columns: [{ width: 33.3333, blocks: ['clock'], note: 'x' }] });
+    const r = checkLayout({ version: 2, _about: 'x', later: 1, colors: { accent: '#FF8A4C' }, columns: [{ width: 33.3333, blocks: ['clock'], note: 'x' }] });
     expect(r.error).toBe('');
     expect(r.layout!.colors).toEqual({ accent: '#ff8a4c' });
     expect(r.layout!.columns).toEqual([{ width: 33.33, blocks: ['clock'] }]);
@@ -72,7 +74,7 @@ describe('the layout file', () => {
     const l: Layout = {
       ...defaultLayout(), name: 'Desk', theme: 'ember', colors: { accent: '#123456' }, glow: false,
       columns: [{ width: 40, blocks: ['clock', 'media'] }, { width: 60, blocks: ['home', 'shortcuts'] }],
-      idle: { after: 300 }, takeover: { calls: true, agents: false, notifications: true, seconds: 12 }, clock: { seconds: true, hour12: false },
+      idle: { after: 300 }, takeover: { calls: true, agents: false, notifications: true, seconds: 12 }, clock: { seconds: true, hour12: false, style: 'flip' },
     };
     const text = exportLayout(l);
     expect(text.endsWith('\n')).toBe(true);
@@ -119,7 +121,7 @@ describe('what shows', () => {
     expect(columnParts({ width: 1, blocks: ['voice', 'phones'] })).toEqual([{ kind: 'block', block: 'voice' }, { kind: 'block', block: 'phones' }]);
   });
   test('gridColumns', () => {
-    expect(gridColumns(defaultLayout())).toBe('minmax(0, 20fr) minmax(0, 36fr) minmax(0, 21fr)');
+    expect(gridColumns(defaultLayout())).toBe('minmax(0, 46fr) minmax(0, 34fr) minmax(0, 20fr)');
     expect(gridColumns({ columns: [{ width: 1.5, blocks: ['clock'] }] })).toBe('minmax(0, 1.5fr)');
   });
   test('resting: only after the wait, never when off or taken over', () => {
