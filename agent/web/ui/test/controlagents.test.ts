@@ -104,6 +104,12 @@ describe('attention: does anything need me?', () => {
     expect(attention([], null, new Set(), T)).toEqual({ level: 'quiet', text: 'All quiet', sub: '', n: 0 });
     expect(attention(cards([sess('a'), sess('b')], [], T), null, new Set(), T).sub).toBe('2 agents working');
   });
+  test('an agent without a card: its message speaks when the cards say nothing, or when it is urgent', () => {
+    expect(attention([], null, new Set(), T, false, [{ level: 'caution', who: 'Codex' }])).toEqual({ level: 'caution', text: 'Codex needs a look', sub: '', n: 1 });
+    const waiting = cards([sess('a', { state: 'needs', since: iso(60) })], [], T);
+    expect(attention(waiting, null, new Set(), T, false, [{ level: 'done', who: 'Codex' }]).level).toBe('turn');
+    expect(attention(waiting, null, new Set(), T, false, [{ level: 'urgent', who: 'Codex' }, { level: 'done', who: 'Gemini' }])).toEqual({ level: 'urgent', text: 'Codex: urgent', sub: '', n: 1 });
+  });
   test('who waited longest leads', () => {
     const list = cards([sess('a', { state: 'needs', since: iso(60) }), sess('b', { state: 'needs', since: iso(240), project: 'orbit' })], [], T);
     expect(attention(list, null, new Set(), T)).toEqual({ level: 'turn', text: '2 need you', sub: 'Claude Code in orbit waiting 4 min', n: 2 });

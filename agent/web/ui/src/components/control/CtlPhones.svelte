@@ -46,6 +46,8 @@
   .phones { container-type: inline-size; flex: none; min-width: 0; }
   /* a narrow column: the name comes before Find (Ring stays) */
   @container (max-width: 19em) { .phones .find { display: none; } }
+  /* narrower still: the battery's ring goes (the percentage stays under the name), so the name wraps between words */
+  @container (max-width: 12.5em) { .phones .batt { display: none; } .phones li { padding-left: 0.9em; } }
   ul { list-style: none; display: grid; gap: 0.5em; margin: 0; padding: 0; }
   li { display: flex; align-items: center; gap: 0.6em; min-width: 0; padding: 0.6em 0.7em; border-radius: 1.4em; background: var(--tile); box-shadow: var(--edge); }
   li.off .batt, li.off .tx { opacity: 0.5; }
@@ -57,7 +59,7 @@
   .chg .lv { stroke: var(--live); }
   .batt :global(svg.icon) { width: 1.15em; height: 1.15em; color: var(--muted); }
   .tx { display: grid; flex: 1; min-width: 0; margin-left: 0.15em; }
-  .tx b { overflow-wrap: anywhere; line-height: 1.2; } /* a name wraps, never cut */
+  .tx b { overflow-wrap: break-word; line-height: 1.2; } /* a name wraps between words, never cut */
   .tx small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tx b { font-size: 1.02em; font-weight: 600; }
   .tx small { font-size: 0.84em; color: var(--muted); }

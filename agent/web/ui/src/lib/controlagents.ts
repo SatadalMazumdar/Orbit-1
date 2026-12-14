@@ -130,7 +130,19 @@ export interface Ringing { who: string; phone: string }
 // attention: in order — a ringing phone, an agent that calls, an urgent alert, agents that wait (how many, and the one that waited
 // longest), agents that need a look, agents that finished and weren't seen yet, else all quiet with how many work.
 // unseen: the ids of cards whose finish wasn't seen yet. hidden: Privacy mode (no caller, no text of a message).
-export function attention(list: Card[], ring: Ringing | null, unseen: Set<string>, now: number, hidden = false): Attention {
+export function attention(list: Card[], ring: Ringing | null, unseen: Set<string>, now: number, hidden = false, loose: Loose[] = []): Attention {
+  const a = fromCards(list, ring, unseen, now, hidden);
+  // a message of an agent with no card (it has no session here): urgent outranks what the cards say; else it shows
+  // when the cards have nothing to say
+  const RANKED = ['urgent', 'turn', 'caution', 'done'] as const;
+  const m = [...loose].sort((x, y) => RANKED.indexOf(x.level) - RANKED.indexOf(y.level))[0];
+  if (!m || !(a.level === 'quiet' || (m.level === 'urgent' && a.level !== 'urgent'))) return a;
+  const text = m.level === 'urgent' ? `${m.who}: urgent` : m.level === 'turn' ? `${m.who} needs you` : m.level === 'caution' ? `${m.who} needs a look` : `${m.who} finished`;
+  return { level: m.level, text, sub: '', n: loose.filter((x) => x.level === m.level).length };
+}
+// Loose: a message that wants attention from an agent without a card (controlalert.ts sources, card '').
+export interface Loose { level: Level; who: string }
+function fromCards(list: Card[], ring: Ringing | null, unseen: Set<string>, now: number, hidden: boolean): Attention {
   if (ring) return { level: 'urgent', text: hidden ? 'Incoming call' : `${ring.who} is calling`, sub: ring.phone, n: 1 };
   const live = list.filter((c) => !c.muted);
   const call = live.filter((c) => c.calling).sort((a, b) => a.since - b.since)[0];
@@ -185,13 +197,14 @@ export function agentGrid(w: number, h: number, u: number, list: { id: string; q
   if (!n || !(w > 0) || !(h > 0) || !(u > 0)) return none;
   if (n === 1 && h >= AGENT.hero * u) return { ...none, rows: 1, size: 'hero', row: Math.floor(Math.min(h, AGENT.heroMax * u)), main: ids };
   // the best grid for k cards in a box hh tall whose rows are at least minH: the one whose cards are largest, a
-  // card counted by its height and by its width as a row of text (2.8 wide for 1 high)
+  // card counted by its height and by its width as a row of text (2.8 wide for 1 high); tall: rows of a list, never
+  // taller than a large card
   const best = (k: number, hh: number, minH: number) => {
     let out: { cols: number; rows: number; row: number } | null = null, score = 0;
     for (let cols = 1; cols <= (tall ? 1 : Math.min(k, 4)); cols++) {
       const rows = Math.ceil(k / cols), cw = (w - (cols - 1) * gap) / cols, row = (hh - (rows - 1) * gap) / rows;
       if (cw < AGENT.minW * u || row < minH) continue;
-      const capped = Math.min(row, AGENT.heroMax * u * 0.6), sc = Math.min(capped, cw / 2.8) + capped * 0.001;
+      const capped = Math.min(row, (tall ? AGENT.lg * 1.15 : AGENT.heroMax * 0.6) * u), sc = Math.min(capped, cw / 2.8) + capped * 0.001;
       if (sc > score) { score = sc; out = { cols, rows, row: Math.floor(capped) }; }
     }
     return out;

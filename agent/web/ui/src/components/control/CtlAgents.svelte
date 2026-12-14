@@ -151,7 +151,8 @@
     flex: none; margin: 0; font-size: 0.98em; line-height: 1.35; color: color-mix(in srgb, var(--text) 78%, transparent); min-width: 0; overflow: hidden; overflow-wrap: anywhere;
     display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical;
   }
-  .card.sm .line, .card.md .line { -webkit-line-clamp: 1; line-clamp: 1; }
+  /* one line: as much of it as fits (a step like "Write · migrations/0042_users.sql" never breaks after its dot) */
+  .card.sm .line, .card.md .line { display: block; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; }
   .foot { flex: none; margin-top: auto; min-height: 1.4em; display: flex; align-items: flex-end; }
   .foot > * { flex: 1; }
   .hint { display: flex; align-items: center; gap: 0.35em; font-size: 0.84em; font-weight: 600; color: var(--muted); }

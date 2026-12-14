@@ -88,8 +88,11 @@
   const list = $derived(cards(monitor.sessions, agents.list, nowMs));
   const call = $derived(((live.calls || []) as Call[]).find((c) => c.state === 'ringing' || c.state === 'answering'));
   const ring = $derived<(Ringing & { id: string }) | null>(call ? { id: `${call.phoneId}:${call.callId || ''}`, who: call.name || call.number || 'Unknown caller', phone: call.phoneName || 'phone' } : null);
-  const att = $derived(attention(list, ring, mon.unseen, nowMs, hidden));
-  const oldestAsk = $derived(list.filter((c) => c.state === 'turn' && c.ask && !c.muted).sort((a, b) => a.since - b.since)[0]?.ask?.id || '');
+  const loose = $derived(sources(list, agents.list, null, monitor.hush, nowMs, (m) => sessionOf(m, monitor.sessions)).filter((x) => !x.card && x.key.startsWith('msg:')));
+  const att = $derived(attention(list, ring, mon.unseen, nowMs, hidden, loose));
+  // what a tap on the line on top opens: the oldest question on a card, else a question of an agent without one
+  const oldestAsk = $derived(list.filter((c) => c.state === 'turn' && c.ask && !c.muted).sort((a, b) => a.since - b.since)[0]?.ask?.id
+    || agents.list.find((m) => m.kind === 'question' && loose.some((x) => x.key === `msg:${m.id}`))?.id || '');
   const film = $derived(filmNow(layout.alerts, monitor.film));
   const dnd = $derived(monitor.dnd || dndPaused());
   const ctx = $derived({ alerts: layout.alerts, film, dnd });
@@ -281,7 +284,7 @@
 
   /* portrait: one column, the attention line and the clock on top, agents as full-width rows */
   .stack { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1.3em; overflow: hidden; }
-  .portrait .slot.s-agents:not(:has(:global(.empty))) { flex: 3 1 0; }
+  .portrait .slot.s-agents:not(:has(:global(.empty))) { flex: 2 1 0; }
 
   .hero { display: flex; flex-direction: column; gap: 0.4em; min-width: 0; flex: none; }
   .date { font-size: 1.15em; color: var(--muted); }
