@@ -5,37 +5,20 @@
   // A run pushes nothing, so the log is read every 30 s while the window shows, when it comes back, when Smart
   // triggers closes and just after a coming-up routine's time. A row opens its rule in Smart triggers.
   // No rules (or Smart triggers off): no card. Rules but nothing ran today: one quiet line.
-  import { onMount } from 'svelte';
   import { slide } from 'svelte/transition';
   import Icon from './Icon.svelte';
-  import { api } from '../lib/api';
   import { featureOn } from '../lib/features.svelte';
-  import { comingUp, type Rule, type RuleRun } from '../lib/rules';
+  import { comingUp } from '../lib/rules';
   import { NONE_RAN, SOON_MAX, awayLine, recentRuns, showCard } from '../lib/routines';
+  import { loadRoutines, routineLog, watchRoutines } from '../lib/routinelog.svelte'; // shared with Home's glance
   import { devices, extra, now, selfId } from '../lib/store.svelte';
   import { openSheet, reduced, ui } from '../lib/ui.svelte';
 
-  const POLL_MS = 30000;
-  let rules = $state<Rule[] | null>(null), runs = $state<RuleRun[]>([]), awaySince = $state('');
+  let { flat = false }: { flat?: boolean } = $props(); // flat: no panel, hairlines (Home's Console look)
   const on = $derived(featureOn('automation'));
-  let inflight = false;
-  async function load() {
-    if (!on || inflight) return;
-    inflight = true;
-    try {
-      const [r, l] = await Promise.all([api('/api/rules'), api('/api/rules/log')]);
-      rules = Array.isArray(r?.rules) ? r.rules : [];
-      runs = Array.isArray(l?.runs) ? l.runs : [];
-      awaySince = typeof l?.awaySince === 'string' ? l.awaySince : '';
-    } catch { /* keep the last */ } finally { inflight = false; }
-  }
-  onMount(() => {
-    const vis = () => { if (document.visibilityState === 'visible') load(); };
-    const t = setInterval(vis, POLL_MS);
-    document.addEventListener('visibilitychange', vis);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
-  });
-  $effect(() => { if (on) load(); });
+  const rules = $derived(routineLog.rules), runs = $derived(routineLog.runs), awaySince = $derived(routineLog.awaySince);
+  const load = () => { if (on) loadRoutines(); };
+  $effect(() => { if (on) return watchRoutines(); });
   // Smart triggers closed: its rules may have changed
   let wasOpen = false;
   $effect(() => {
@@ -60,7 +43,7 @@
 </script>
 
 {#if showCard(on, rules, recent.length)}
-  <section class="rt" transition:slide={{ duration: reduced() ? 0 : 180 }} aria-labelledby="rt-h">
+  <section class="rt" class:flat transition:slide={{ duration: reduced() ? 0 : 180 }} aria-labelledby="rt-h">
     <div class="hd">
       <h2 id="rt-h" class="label">Routines</h2>
       {#if away}<span class="away"><Icon name="map_pin" size={13} />{away}</span>{/if}
@@ -103,7 +86,8 @@
 {/if}
 
 <style>
-  .rt { margin: 14px 0 12px; padding: 12px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+  .rt { padding: 12px 14px; border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--line); }
+  .rt.flat { padding: 10px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
   .hd { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
   h2 { margin: 0; }
   .away { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: var(--fs-meta); color: var(--text); }

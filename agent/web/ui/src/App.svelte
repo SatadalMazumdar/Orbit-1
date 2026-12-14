@@ -1,8 +1,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
   // The dashboard shell: session gates (reopen / lock), then Home and the device view — one column in the tray
-  // flyout (the primary surface, ≤ 440 px), two columns from 820 px — plus sheets, palette, notifications, toast.
+  // flyout (the primary surface, ≤ 440 px), two columns from 820 px (up to 1640 px across: Home fills a wide window)
+  // — plus sheets, palette, notifications, toast.
   import { onMount } from 'svelte';
+  import Customise from './components/homepage/Customise.svelte'; // Customise Home (lib/homelook.ts)
   import DeviceView from './components/DeviceView.svelte';
   import Gate from './components/Gate.svelte';
   import Home from './components/Home.svelte';
@@ -38,7 +40,7 @@
   import { go, shortcutList } from './lib/shortcuts.svelte';
   import { byId, conn, devices, extra, live, loadDevices, mods, selfId, startLive, stopLive } from './lib/store.svelte';
   import { applyTheme, sysAccent, themeOf, watchSystemAccent } from './lib/theme.svelte'; // PROTOCOL 34
-  import { closeDevice, closeSheet, guide, markDone, openDevice, openGuide, openPalette, openSheet, runUndo, setOnboarded, ui } from './lib/ui.svelte';
+  import { closeCustomise, closeDevice, closeSheet, guide, markDone, openDevice, openGuide, openPalette, openSheet, runUndo, setOnboarded, ui } from './lib/ui.svelte';
   import { featureOn } from './lib/features.svelte'; // Settings → Features
   import { isMeetingPath, meetingsHere } from './lib/meetings'; // the Meetings page (PROTOCOL 49.9)
   import { host } from './lib/session.svelte';
@@ -194,6 +196,7 @@
       if (ui.notifs) { ui.notifs = false; return; }
       if (agents.inbox) { agents.inbox = false; return; }
       if (ui.sheet && ui.sheet !== 'onboarding') { closeSheet(); return; }
+      if (ui.customise) { closeCustomise(); return; }
       if (ui.device && !ui.wide) { closeDevice(); return; }
       if (ui.device) ui.device = '';
       return;
@@ -260,16 +263,19 @@
   <LockScreen />
 {:else if session.view === 'app'}
   <div class="app" class:wide={ui.wide} class:dev={!!ui.device}>
-    <main class="col home" data-home hidden={!ui.wide && !!ui.device} inert={(!ui.wide && !!ui.device) || overlay}>
+    <main class="col home" data-home hidden={!ui.wide && (!!ui.device || ui.customise)} inert={(!ui.wide && (!!ui.device || ui.customise)) || overlay}>
       <Home />
     </main>
-    {#if dev}
+    {#if ui.customise}
+      <!-- Customise Home stands in the device panel's place: Home beside it is the preview -->
+      <aside class="col side" inert={overlay}><Customise /></aside>
+    {:else if dev}
       <aside class="col side" inert={overlay}>
         {#key ui.wide ? '' : dev.id}<DeviceView d={dev} />{/key}
       </aside>
     {/if}
   </div>
-  {#if !ui.sheet && (ui.wide || !ui.device)}<MiniPlayer />{/if}
+  {#if !ui.sheet && (ui.wide || (!ui.device && !ui.customise))}<MiniPlayer />{/if}
   {#if pill}<TourPill />{/if}
   {#if ui.sheet === 'settings'}<Settings />
   {:else if ui.sheet === 'shortcuts'}<ShortcutsEditor />
@@ -312,7 +318,7 @@
   .app { min-height: 100vh; }
   .col { padding: 0 var(--pad) 96px; min-width: 0; }
   .home { max-width: 760px; margin: 0 auto; }
-  .wide { display: grid; grid-template-columns: minmax(380px, 1fr) minmax(340px, 420px); gap: 8px; max-width: 1240px; margin: 0 auto; }
+  .wide { display: grid; grid-template-columns: minmax(380px, 1fr) minmax(340px, 420px); gap: 8px; max-width: 1640px; margin: 0 auto; }
   .wide .home { max-width: none; width: 100%; margin: 0; }
   .wide .side { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; border-left: 1px solid var(--line); padding-bottom: 32px; }
   .app:not(.wide) .side { max-width: 560px; margin: 0 auto; }
