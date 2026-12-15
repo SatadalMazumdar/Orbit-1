@@ -32,7 +32,7 @@
   $effect(() => { empty = !list.length; });
 
   const byId = $derived(new Map(list.map((c) => [c.id, c])));
-  const g = $derived(agentGrid(w, h, u, list.map((c) => ({ id: c.id, quiet: c.state === 'done' || c.state === 'idle' })), tall));
+  const g = $derived(agentGrid(w, h, u, list.map((c) => ({ id: c.id, quiet: c.state === 'done' || c.state === 'idle', hot: c.state === 'turn' || c.state === 'caution' })), tall));
   const head = $derived(summary(list));
   const ICON: Record<Card['state'], string> = { working: '', turn: 'help', caution: 'alert', done: 'check', idle: 'pause' };
   const icon = (c: Card) => (c.calling ? 'call' : ICON[c.state]);
@@ -55,8 +55,10 @@
   {@const mark = marks.get(c.id)}
   {@const since = sinceText(c, now)}
   {@const ln = line(c)}
+  {@const plan = c.progress ? `${c.progress.done} of ${c.progress.total}` : ''}
+  {@const roomy = g.size === 'lg' || g.size === 'hero'}
   <button type="button" class="card {g.size} {c.state}" class:mark={!!mark} class:ask={!!c.ask} style:--mk={col(mark || '')}
-    onclick={() => open(c)} tabindex={c.ask ? 0 : -1} aria-label={`${c.agent}${c.project ? ` in ${c.project}` : ''}: ${c.label}${since ? `, ${since}` : ''}`}>
+    onclick={() => open(c)} tabindex={c.ask ? 0 : -1} aria-label={`${c.agent}${c.project ? ` in ${c.project}` : ''}: ${c.label}${plan ? `, ${plan} steps` : ''}${since ? `, ${since}` : ''}`}>
     <div class="top">
       {@render glyph(c, g.size === 'hero')}
       <div class="who" data-unit>
@@ -67,9 +69,9 @@
     {#if g.size === 'xs'}
       <p class="state"><span style:color={col(tone(c))}>{c.label}</span>{#if since}<span class="when">{since}</span>{/if}</p>
     {:else}
-      {#if g.size !== 'sm'}<p class="state" style:color={col(tone(c))}>{c.label}{#if c.muted}<span class="muted"> · muted</span>{/if}</p>{/if}
+      {#if g.size !== 'sm'}<p class="state" style:color={col(tone(c))}>{c.label}{#if plan && !roomy}<span class="muted">· {plan}</span>{/if}{#if c.muted}<span class="muted">· muted</span>{/if}</p>{/if}
       {#if ln}<p class="line" data-cut="ok">{ln}</p>{/if}
-      {#if g.size === 'lg' || g.size === 'hero'}
+      {#if roomy}
         <div class="foot">
           {#if c.progress}
             <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax={c.progress.total} aria-valuenow={c.progress.done}>
@@ -85,6 +87,7 @@
         </div>
       {/if}
     {/if}
+    {#if c.progress && !roomy}<span class="plan" aria-hidden="true"><i style:--p={c.progress.done / c.progress.total}></i></span>{/if}
   </button>
 {/snippet}
 
@@ -146,7 +149,7 @@
   .when { flex: none; font-size: 0.8em; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .state { margin: 0.15em 0 0; font-size: 1.12em; font-weight: 650; letter-spacing: -0.005em; color: var(--muted); }
   .card.working .state { color: var(--text); }
-  .muted { font-weight: 400; color: var(--faint); }
+  .muted { margin-left: 0.35em; font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums; }
   .line {
     flex: none; margin: 0; font-size: 0.98em; line-height: 1.35; color: color-mix(in srgb, var(--text) 78%, transparent); min-width: 0; overflow: hidden; overflow-wrap: anywhere;
     display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical;
@@ -199,7 +202,9 @@
   .card.sm .gl { width: 1.8em; height: 1.8em; }
   .card.md .gl { width: 1.9em; height: 1.9em; }
   .card.md { gap: 0.2em; }
-  .card.md .foot { min-height: 0; } /* no hint on a md card: only the plan's bar */
+  /* a smaller card: the plan is a line along its lower edge (and "3 of 7" after the state where there is a row for it) */
+  .plan { position: absolute; left: 0; right: 0; bottom: 0; height: 0.24em; background: var(--wash); }
+  .plan i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--p)); background: var(--accent); border-radius: 0 1em 1em 0; }
   .card.md .state { font-size: 1.02em; margin: 0; line-height: 1.25; }
   .card.md .who { line-height: 1.12; }
   .card.xs { flex-direction: row; align-items: center; padding: 0 0.9em; gap: 0.6em; }

@@ -3,7 +3,7 @@
 // one card per session, the line on top and how the cards share their room.
 import { describe, expect, test } from 'vitest';
 import type { AgentMsg } from '../src/lib/agentmsg.svelte';
-import { AGENT, agentGrid, attention, cards, normMonitor, sessionOf, sinceText, span, summary, type MonSession } from '../src/lib/controlagents';
+import { AGENT, AGENT_ROWS, agentGrid, agentsLeast, attention, cards, normMonitor, sessionOf, sinceText, span, summary, type MonSession } from '../src/lib/controlagents';
 
 const T = Date.parse('2026-12-15T10:00:00Z');
 const iso = (agoS: number) => new Date(T - agoS * 1000).toISOString();
@@ -173,5 +173,29 @@ describe('agentGrid: nothing is ever cut', () => {
   test('stable places: a card keeps its place when another’s state changes', () => {
     const a = agentGrid(900, 500, u, ids(5)), b = agentGrid(900, 500, u, ids(5).map((x, i) => ({ ...x, quiet: i === 2 })));
     expect(a.main).toEqual(b.main);
+  });
+  test('too many for the room: the ones that need the user keep their cards, each in its place', () => {
+    // room for two rows: one card and "+N more"
+    const list = ids(4).map((x, i) => ({ ...x, quiet: i === 0, hot: i === 2 }));
+    const g = agentGrid(500, 2 * AGENT.xs * u + AGENT.gap * u, u, list, true);
+    expect(g.main).toEqual(['s2']);
+    expect(g.more).toEqual(['s0', 's1', 's3']);
+    // room for three rows: the waiting one and the first at work, in their order; the finished one is counted
+    const three = agentGrid(500, 3 * AGENT.xs * u + 2 * AGENT.gap * u, u, list, true);
+    expect(three.main).toEqual(['s1', 's2']);
+    expect(three.more).toEqual(['s0', 's3']);
+  });
+  test('agentsLeast: on a tall display a row for each agent, up to six; else nothing more than usual', () => {
+    expect(agentsLeast(3, false)).toBe(0);
+    expect(agentsLeast(0, true)).toBe(0);
+    expect(agentsLeast(1, true)).toBe(0);
+    expect(agentsLeast(3, true)).toBeCloseTo(AGENT.head + 3 * AGENT.xs + 2 * AGENT.gap + 0.1);
+    expect(agentsLeast(40, true)).toBe(agentsLeast(AGENT_ROWS, true));
+    // … and that height holds every one of them as a row
+    for (const n of [2, 3, 6]) {
+      const g = agentGrid(500, (agentsLeast(n, true) - AGENT.head) * u, u, ids(n), true);
+      expect(g.more, `n=${n}`).toEqual([]);
+      expect(g.main).toHaveLength(n);
+    }
   });
 });

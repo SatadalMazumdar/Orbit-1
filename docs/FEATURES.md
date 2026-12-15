@@ -605,7 +605,8 @@ use them through the PC, from anywhere.
   a small second monitor that stays on all day, as a monitor for your AI agents. The line on top says who needs you
   ("Claude Code in orbit needs you"; a tap opens the question). Each running agent has a card: working with its last
   step and its plan's "3 of 7", your turn, caution, done or idle, and how long; one large card, two or three side by
-  side, up to six in a steady grid, more with the finished ones folded. A card that waits opens its question where it
+  side, up to six in a steady grid, more with the finished ones folded; on a tall display a row each, and when
+  there isn't room for all, the ones that need you keep their cards. A card that waits opens its question where it
   can be answered. Four alert levels (done, your turn, caution, urgent) light the display's edges in their colour and
   rhythm (never more than one pulse a second; calm with reduced motion) and play a short sound (three sets, a volume,
   each level on or off, Try it in Settings), until you tap the screen; muted agents, quiet hours, pause and Gaming
