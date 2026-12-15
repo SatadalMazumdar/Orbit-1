@@ -15,6 +15,11 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
   your shortcuts as keys, what is playing and your Home devices. A phone or tablet on a stand can use it as a
   full-screen deck that rests on a clock. The launcher itself has no internet access: it shows what the Orbit app
   on the same phone gives it. Install `Orbit-launcher.apk` from the same release as `Orbit-phone.apk`.
+- **Orbit Launcher suggests your next app.** The home row holds six apps: your pinned ones, then the apps you are
+  most likely to open next, from what you open, at what time of day, and what usually follows what. The app list
+  starts with the same six. Turn on "Use notifications for suggestions" and an app with a notification waiting
+  moves up and gets a dot. It is all worked out on the phone and stays there: the launcher can't go online, reads
+  no notification's content, and "Clear suggestion history" forgets everything.
 - **Control screen as an agent monitor.** One line on top says who needs you; a card per AI agent shows its
   step and plan; the screen's edges glow and a short sound plays per alert level (done, your turn, caution,
   urgent) until you tap. The clock with seconds fits its column, and tall displays get their own arrangement.

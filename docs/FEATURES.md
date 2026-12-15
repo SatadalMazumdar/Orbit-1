@@ -703,13 +703,28 @@ network permission and keeps nothing about your PCs; the Orbit app on the same p
 the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same release (the same signing key).
 
 - **Home**: a large clock, the date, and one line from Orbit (an agent's question, what is playing, who is online, or
-  what to do when Orbit is missing, off or unpaired). Up to five pinned apps. Text and icons follow the wallpaper
-  (dark text on a light one). The Home button always returns here; Back never leaves the home screen. A pull down
+  what to do when Orbit is missing, off or unpaired). A row of six apps: the ones you pinned (up to six), and in
+  the places left, the apps you are most likely to open next. Text and icons follow the wallpaper (dark text on a
+  light one). The Home button always returns here; Back never leaves the home screen. A pull down
   opens the notification shade; a long press opens the launcher's settings [Phone]
 - **All apps**: pull up from anywhere on Home, or tap Apps. Search ranks as you type (start of the name, start of a
-  word, then letters in order; apps you open most come first among equals) and the keyboard's Go opens the first
-  result. A letter strip jumps through the list. Long press an app: Pin to home, App info, Uninstall. Work-profile
+  word, then letters in order; among equals the app you are more likely to open comes first) and the keyboard's Go
+  opens the first result. Until you type, the list starts with the six suggested apps. A letter strip jumps through
+  the list. Long press an app: Pin to home, App info, Uninstall. Work-profile
   apps are listed and marked. The list follows installs, updates and removals by itself [Phone]
+- **Suggested apps**: six apps, worked out on the phone from what you open in the launcher: how often and how lately
+  (a launch counts half after a week), what you usually open at this time of day on a weekday or at the weekend,
+  what usually follows the app you just left, and an app installed in the last two days that you haven't opened
+  yet. They change only when you come back to the home screen, each icon keeps its place while it still belongs,
+  and two apps with nearly the same score don't swap. Long press a suggestion: Pin to home, Don't suggest this app,
+  App info. Per app the launcher keeps a few fading counters, never a list of what you did when; an uninstalled app
+  is forgotten, and "Clear suggestion history" forgets everything. Suggestions can be turned off, and then nothing
+  about what you open is kept [Phone]
+- **Notifications for suggestions** (off until you turn it on; Android asks for notification access): an app with a
+  notification waiting moves up among the six and its icon gets a small dot, on home and in the app list. The boost
+  halves every hour. The launcher looks only at which app a notification is from, when it came and whether it is
+  ongoing or silent (music, downloads and services don't count); it never reads a title, a text or a name, keeps
+  this in memory only and, having no internet permission, can't send it anywhere [Phone]
 - **Deck** (the second page): **Agents** (open questions with their answers; a question that takes words opens in
   Orbit), **Shortcuts** (your Quick pins and the PCs' multi-step shortcuts as keys), **Now playing** (previous,
   play or pause, next, progress, volume; the card takes its tint from the cover) and **Home** (lights, plugs,
@@ -723,14 +738,17 @@ the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same relea
   minute it rests on a dim clock with Orbit's one line; any touch wakes it. On a wide screen the sections stand side
   by side in two or three columns [Phone]
 - **Settings**: make it the home app, deck mode, which deck sections show and in what order, the pinned apps and their
-  order, 12 or 24 hour clock [Phone]
+  order, suggestions (on or off, notifications, the apps kept out of them, clear the history), 12 or 24 hour clock
+  [Phone]
 - With Orbit's app lock on, the deck shows shortcuts, media and volume; agents' questions (counted, not shown) and
   Home open in Orbit. With Orbit off, the deck says so and presses nothing
 - Animations follow Android's "Remove animations"; every control has a name for the screen reader and is at least
   48 dp to touch
 - Permissions: the deck link (granted only to an app signed like Orbit), pulling down the notification shade, and
-  asking Android to uninstall an app you chose. No internet, no "all installed apps" permission (it lists apps
-  through Android's launcher service)
+  asking Android to uninstall an app you chose. One special access, only if you turn on notifications for
+  suggestions: Android's notification access. No internet, no usage access, no "all installed apps" permission (it
+  lists apps through Android's launcher service). Nothing about what you open or which apps notify you goes to the
+  Orbit app, to your PCs or into a backup
 
 ## Desktop app
 

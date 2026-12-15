@@ -136,6 +136,15 @@ No separate Play declaration form, but it falls under the User Data policy and n
 In-app disclosure: "The notifications that appear on this phone (app name, title and text) and what's playing in
 media apps."
 
+### Orbit Launcher's notification access (a separate app, `dev.orbit.launcher`)
+
+Orbit Launcher is a second app with its own listing, if it goes to Play. Its declaration for the same special access:
+
+| Access | Why | Notes |
+|---|---|---|
+| Notification access (`NotificationListenerService`, `.apps.NotesListener`) | "Use notifications for suggestions": an app with a notification waiting moves up among the launcher's six suggested apps and its icon gets a dot | Off by default. The user turns the switch on in Launcher settings, which opens Android's notification access page. The launcher reads the posting package, the post time, and whether a notification is ongoing or silent; never a title, text, person, picture or action. Kept in memory only, one count and time per app; nothing is stored. The app has no `INTERNET` permission, so nothing can leave the device. On Android 12 and later it declares `disabled_filter_types` "ongoing\|silent", so those are not delivered to it at all. With the switch off the service unbinds itself. `LauncherManifestTest` fails if the listener's code starts to read content or write to storage |
+| Usage access (`PACKAGE_USAGE_STATS`) | Not used | Suggestions count only what is opened from the launcher itself. The manifest test forbids this permission |
+
 ## Accessibility service ("Control from your PC", `control.ControlService`)
 
 Play's Accessibility API policy: an app that isn't an accessibility tool (`isAccessibilityTool="false"`) may use the
