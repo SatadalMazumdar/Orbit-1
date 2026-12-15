@@ -108,6 +108,9 @@ type Config struct {
 	// ControlScreen: a full-screen page of controls on a second (small) display (PROTOCOL 55, controlscreen.go).
 	// Never synced.
 	ControlScreen ControlScreen `json:"controlScreen,omitzero"`
+	// RunCommands: commands saved on this PC that an allowed phone can start by id (PROTOCOL 57, runcommands.go).
+	// Written only by this PC's own dashboard. Never synced.
+	RunCommands RunCommands `json:"runCommands,omitzero"`
 }
 
 // Privacy is privacy mode and the pause (PROTOCOL 48). Privacy mode keeps personal content off this PC's screen and
@@ -985,6 +988,7 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 	set(c.Agents.Questions != "" && c.Agents.Questions != QuestionsOrbit, func() { c.Agents.Questions = "" })
 	set(c.fixCoding(), func() {})
 	set(c.ControlScreen.fix(), func() {}) // PROTOCOL 55
+	set(c.RunCommands.fix(), func() {})   // PROTOCOL 57
 	set(c.AdbPath != "" && !adb.ValidConfigPath(c.AdbPath, runtime.GOOS), func() { c.AdbPath = "" })
 	for id, ep := range c.Adb {
 		set(id == "" || len(id) > maxDeviceIDLen || !adb.ValidSerial(ep), func() { delete(c.Adb, id) })
@@ -1097,6 +1101,7 @@ func (c Config) clone() Config {
 		}
 		out.Scenes[i] = sc
 	}
+	out.RunCommands.List = slices.Clone(c.RunCommands.List)
 	out.TrustTags = slices.Clone(c.TrustTags)
 	out.HomeShortcuts = slices.Clone(c.HomeShortcuts)
 	out.Island.SnoozedDevices = slices.Clone(c.Island.SnoozedDevices)
