@@ -24,6 +24,10 @@ class DeckFinishActivity : Activity() {
         // While Orbit is off the app itself says so (its own screen has the switch).
         val (quick, agent) = if (handle == null || OrbitOff.off) null to null else runBlocking { DeckHost.finish(applicationContext, handle) }
         val next = when {
+            // A saved command opens on its sheet: its run, what it printed, Stop.
+            quick != null && quick.startsWith(dev.orbit.shared.Quick.CMD) ->
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(MainActivity.EXTRA_COMMAND, quick)
             quick != null -> QuickActivity.intent(this, quick)
             else -> Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .apply { if (agent != null) putExtra(MainActivity.EXTRA_AGENT, agent) }

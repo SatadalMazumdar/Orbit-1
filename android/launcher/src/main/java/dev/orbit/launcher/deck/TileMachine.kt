@@ -3,6 +3,7 @@ package dev.orbit.launcher.deck
 
 import dev.orbit.shared.Actions
 import dev.orbit.shared.DeckResult
+import dev.orbit.shared.RunCommands
 
 /** Where a deck tile is between a touch and its result. Times are any monotonic milliseconds. */
 sealed interface TileState {
@@ -17,6 +18,8 @@ sealed interface TileState {
     data class Failed(val message: String, val until: Long) : TileState
     /** A delayed shutdown or restart went out: Undo is offered from [since] to [until] with these handles. */
     data class Undo(val ids: List<String>, val message: String, val since: Long, val until: Long) : TileState
+    /** A saved command's run ended while its key was on screen: how it went, and until [until] a tap opens it in Orbit. */
+    data class Ended(val ok: Boolean, val message: String, val until: Long) : TileState
 }
 
 /** What the tile must do after a transition. */
@@ -37,20 +40,24 @@ object TileMachine {
     const val DONE_MS = 1_600L
     const val FAILED_MS = 4_500L
     const val HINT_MS = 1_800L
+    /** How long a command's result stays on its key, with a tap leading to what it printed. */
+    const val ENDED_MS = 8_000L
 
     data class Step(val state: TileState, val effect: TileEffect? = null)
 
     private fun busy(s: TileState) = s is TileState.Running || s is TileState.Holding
 
     /** A finger went down. */
-    fun down(s: TileState, hold: Boolean, now: Long): Step = when {
+    fun down(s: TileState, hold: Boolean, now: Long, run: String = ""): Step = when {
         busy(s) || s is TileState.Undo -> Step(s)
+        watching(s, run) -> Step(s) // no hold: the tap opens it
         hold -> Step(TileState.Holding(now))
         else -> Step(s) // a plain tile acts on the tap, not on the touch
     }
 
     /** The finger came up on the tile ([tap]) or left it. */
-    fun up(s: TileState, hold: Boolean, tap: Boolean, now: Long): Step = when {
+    fun up(s: TileState, hold: Boolean, tap: Boolean, now: Long, run: String = ""): Step = when {
+        watching(s, run) -> if (tap) Step(TileState.Idle, TileEffect.OpenOrbit) else Step(s)
         s is TileState.Holding -> if (now - s.since >= Actions.HOLD_MS) Step(TileState.Running, TileEffect.Run) else Step(TileState.Hint(now + HINT_MS))
         busy(s) || s is TileState.Undo -> Step(s)
         !hold && tap -> Step(TileState.Running, TileEffect.Run)
@@ -64,8 +71,27 @@ object TileMachine {
         is TileState.Done -> if (now >= s.until) Step(TileState.Idle) else Step(s)
         is TileState.Failed -> if (now >= s.until) Step(TileState.Idle) else Step(s)
         is TileState.Undo -> if (now >= s.until) Step(TileState.Idle) else Step(s)
+        is TileState.Ended -> if (now >= s.until) Step(TileState.Idle) else Step(s)
         else -> Step(s)
     }
+
+    // ---- saved commands (PROTOCOL 57): the key follows the run the snapshot reports ----
+
+    /**
+     * A tap on this key opens the command in Orbit instead of starting it: while it runs (to watch or stop it), and
+     * for a moment after it ended (to read what it printed).
+     */
+    fun watching(s: TileState, run: String): Boolean = s is TileState.Ended || (run == RunCommands.RUNNING && (s is TileState.Idle || s is TileState.Done))
+
+    /** The snapshot's run for this key went from [was] to [run]: a run that ended shows its result on the key. */
+    fun ran(s: TileState, was: String, run: String, exit: Int?, now: Long): Step = when {
+        was != RunCommands.RUNNING || run == RunCommands.RUNNING || run.isEmpty() -> Step(s)
+        busy(s) || s is TileState.Undo -> Step(s)
+        else -> Step(TileState.Ended(run == RunCommands.DONE, "${runLine(run, exit)} · tap for output", now + ENDED_MS))
+    }
+
+    /** A command's last run on its key: "Running", "Worked", "Failed, exit 3", "Ran out of time", "Stopped". */
+    fun runLine(run: String, exit: Int?): String = RunCommands.word(run, exit ?: 0)
 
     /** 0..1 of the hold. */
     fun holdProgress(s: TileState, now: Long): Float =

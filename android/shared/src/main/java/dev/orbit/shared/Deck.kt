@@ -160,6 +160,13 @@ data class DeckShortcut(
     val undoable: Boolean = false,
     val available: Boolean = true,
     val needsOrbit: Boolean = false,
+    /**
+     * A saved command's last run ([RunCommands.RUNNING], DONE, FAILED, TIMEOUT, STOPPED); empty for every other
+     * shortcut and for a command that never ran. Its text, shell and output never come here: they open in Orbit.
+     */
+    val run: String = "",
+    /** The exit code of a run that [RunCommands.FAILED]. */
+    val exit: Int? = null,
 )
 
 /** What one PC, or this phone, is playing. [positionMs] is as of [at] (epoch ms); extrapolate while [playing]. */
@@ -275,6 +282,8 @@ data class DeckInput(
     val agents: List<AgentItem>? = emptyList(),
     /** Each PC's Home that answered, by PC id; empty = Home is off, not allowed or not there. */
     val homes: List<Pair<String, HomeView>> = emptyList(),
+    /** Each PC's saved commands that answered, by PC id (PROTOCOL 57); empty = none offered. */
+    val commands: Map<String, List<PhoneCommand>> = emptyMap(),
     /** Orbit's accent (dark, light) when it isn't the tokens' own. */
     val accent: Pair<Long, Long>? = null,
     val now: Instant = Instant.now(),
@@ -316,11 +325,15 @@ object DeckBuild {
     }
 
     private fun shortcuts(i: DeckInput): List<DeckShortcut> = i.pins.take(Deck.MAX_SHORTCUTS).map { q ->
-        val info = Quick.describe(q, i.devices, i.scenes)
+        val info = Quick.describe(q, i.devices, i.scenes, i.commands)
+        val last = (q as? QuickAction.SavedCommand)?.let { c -> i.commands[c.pcId]?.firstOrNull { it.id == c.commandId } }
+            ?.let { c -> c.last ?: if (c.running) PhoneRun("", RunCommands.RUNNING) else null }
         DeckShortcut(
             id = Deck.handle(K_QUICK, q.id), title = Deck.clip(info.title, 40), subtitle = Deck.clip(info.subtitle, 60),
             icon = i.iconName(info.iconRes), destructive = info.destructive, hold = info.hold, undoable = info.undoable,
-            available = info.available, needsOrbit = info.needsUi || i.needsAuth(q),
+            // a command that runs stays pressable: the press opens it in Orbit, where it can be stopped
+            available = info.available || last?.state == RunCommands.RUNNING, needsOrbit = info.needsUi || i.needsAuth(q),
+            run = last?.state.orEmpty().take(16), exit = last?.takeIf { it.state == RunCommands.FAILED }?.exit,
         )
     }
 

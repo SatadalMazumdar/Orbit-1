@@ -127,7 +127,7 @@ class DeckTest {
         val keys = Regex("\"([A-Za-z]+)\":").findAll(json).map { it.groupValues[1] }.toSet()
         assertEquals(emptySet(), keys - setOf(
             "v", "state", "message", "locked", "devices", "online", "total", "names", "shortcuts", "id", "title", "subtitle", "icon",
-            "destructive", "hold", "undoable", "available", "needsOrbit", "media", "device", "kind", "artist", "app", "playing",
+            "destructive", "hold", "undoable", "available", "needsOrbit", "run", "exit", "media", "device", "kind", "artist", "app", "playing",
             "positionMs", "durationMs", "at", "canPrev", "canNext", "art", "volumes", "level", "muted", "home", "pc", "name", "line",
             "on", "brightness", "scenes", "agents", "agent", "body", "options", "allowText", "urgent", "expiresAt", "agentsWaiting", "accentDark", "accentLight",
         ))
@@ -245,5 +245,50 @@ class DeckTest {
         assertEquals("No", DeckBuild.answer(item, 1))
         assertNull(DeckBuild.answer(item, 2))
         assertNull(DeckBuild.answer(item, null))
+    }
+
+    // ---- saved commands (PROTOCOL 57) ----
+
+    private val deploy = PhoneCommand("d3pl0y", "Deploy the site", "globe", last = PhoneRun("run-8f2a41c09b7d", RunCommands.FAILED, exit = 3, ms = 2100, startedAt = "2026-12-16T09:58:00Z", mine = true))
+    private val backup = PhoneCommand("b4ckup", "Back up photos", "database", oneTap = true, running = true, last = PhoneRun("run-77aa", RunCommands.RUNNING, ms = 9000))
+    private val fresh = PhoneCommand("fr3sh", "Free disk space")
+    private fun withCommands() = input().copy(
+        pins = listOf(QuickAction.SavedCommand(desk.id, "d3pl0y"), QuickAction.SavedCommand(desk.id, "b4ckup"), QuickAction.SavedCommand(desk.id, "fr3sh"), QuickAction.AllPcs(Actions.LOCK)),
+        commands = mapOf(desk.id to listOf(deploy, backup, fresh)),
+    )
+
+    @Test fun savedCommandsAreKeysWithTheirLastResult() {
+        val (d, b, f, lock) = DeckBuild.snapshot(withCommands()).shortcuts
+        assertEquals(listOf("Deploy the site", "Desk PC", "ic_${R.drawable.ic_globe}"), listOf(d.title, d.subtitle, d.icon))
+        assertTrue(d.hold && d.available && !d.needsOrbit)
+        assertEquals(RunCommands.FAILED to 3, d.run to d.exit)
+        // marked safe for one tap; while it runs the key stays pressable (the press opens it in Orbit)
+        assertTrue(!b.hold && b.available)
+        assertEquals(RunCommands.RUNNING to null, b.run to b.exit)
+        assertEquals("Desk PC · running", b.subtitle)
+        assertEquals("" to null, f.run to f.exit)
+        assertEquals("" to null, lock.run to lock.exit) // nothing but a command has a run
+        // the way back from a key: the same pin, by its handle only
+        assertEquals(QuickAction.SavedCommand(desk.id, "d3pl0y"), DeckBuild.pin(d.id, withCommands().pins))
+    }
+
+    @Test fun aCommandCrossesAsANameAnIconAndAResultOnly() {
+        val json = Deck.encode(DeckBuild.snapshot(withCommands()))
+        // its id, its PC, its run's id and when it ran stay in Orbit; the snapshot type has no field for its text,
+        // shell, folder or output (the key list in nothingThatReachesAPcCrossesTheBoundary is the whole of it)
+        listOf("d3pl0y", "b4ckup", "fr3sh", "run-8f2a41c09b7d", "run-77aa", "cmd:", desk.id, "2026-12-16T09:58", "output", "\"text\"", "shell", "\"dir\"")
+            .forEach { assertFalse(json.contains(it, ignoreCase = true), "the snapshot holds \"$it\": $json") }
+        // one key, whole: these are all the fields a command has outside Orbit
+        val key = encodeJson(DeckBuild.snapshot(withCommands()).shortcuts[0])
+        assertEquals(setOf("id", "title", "subtitle", "icon", "destructive", "hold", "undoable", "available", "needsOrbit", "run", "exit"),
+            Regex("\"([A-Za-z]+)\":").findAll(key).map { it.groupValues[1] }.toSet())
+    }
+
+    @Test fun anOldLauncherReadsASnapshotWithCommandResults() {
+        // fields it doesn't know are skipped; a new launcher reading an old Orbit gets no run
+        val old = Deck.snapshot("""{"v":1,"state":"ok","shortcuts":[{"id":"0123456789abcdef","title":"Lock","hold":false}]}""")!!
+        assertEquals("" to null, old.shortcuts[0].run to old.shortcuts[0].exit)
+        val newer = Deck.snapshot("""{"v":1,"state":"ok","shortcuts":[{"id":"0123456789abcdef","title":"Deploy","run":"failed","exit":3,"later":"x"}]}""")!!
+        assertEquals(RunCommands.FAILED to 3, newer.shortcuts[0].run to newer.shortcuts[0].exit)
     }
 }

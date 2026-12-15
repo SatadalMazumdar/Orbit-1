@@ -9,6 +9,7 @@ import dev.orbit.app.agent.AgentInbox
 import dev.orbit.app.data.FeatureSwitches
 import dev.orbit.app.data.HomeCalls
 import dev.orbit.app.data.OrbitRepository
+import dev.orbit.app.data.PcCommands
 import dev.orbit.app.lock.AppLock
 import dev.orbit.app.service.OrbitPower
 import dev.orbit.app.ui.HomeAccent
@@ -28,6 +29,7 @@ import dev.orbit.shared.MediaControl
 import dev.orbit.shared.OrbitOff
 import dev.orbit.shared.Quick
 import dev.orbit.shared.QuickAction
+import dev.orbit.shared.RunCommands
 import dev.orbit.shared.SmartHome
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,7 +74,10 @@ internal object DeckHost {
         val locked = s.appLock && AppLock.available(ctx)
         // The Quick row first, then the PC's multi-step shortcuts that aren't pinned.
         val pinned = repo.quickPins()
-        val pins = (pinned + st.scenes.map { QuickAction.RunScene(it.id) }).distinctBy { it.id }
+        // Then the commands saved on the PCs (PROTOCOL 57), as last heard while something watched.
+        val commands = if (OrbitOff.off) emptyMap() else PcCommands.get(ctx).state.value.mapValues { it.value.commands }
+        val saved = s.agents.flatMap { a -> commands[a.id].orEmpty().map { QuickAction.SavedCommand(a.id, it.id) } }
+        val pins = (pinned + st.scenes.map { QuickAction.RunScene(it.id) } + saved).distinctBy { it.id }
         val accent = UiPrefs.get(ctx).homeLayout.value.accent.takeIf { it != HomeAccent.Mint }?.let { it.dark to it.light }
         val input = DeckInput(
             off = false, paired = s.agents.isNotEmpty(), locked = locked,
@@ -82,6 +87,7 @@ internal object DeckHost {
             iconName = { res -> runCatching { ctx.resources.getResourceEntryName(res) }.getOrDefault("") },
             agents = if (Features.isOn(Features.AGENTS)) AgentInbox.get(ctx).state.value.items else null,
             homes = if (Features.isOn(Features.HOME)) homes.value else emptyList(),
+            commands = commands,
             accent = accent,
         )
         return Now(input, pins)
@@ -131,6 +137,9 @@ internal object DeckHost {
                         }
                     }
                     launch { repo.homeChanged.collect { delay(400); refreshHomes(ctx) } }
+                    // Saved commands: the lists, and how a run is going while one runs.
+                    launch { PcCommands.get(ctx).follow() }
+                    launch { PcCommands.get(ctx).state.collect { poke.tryEmit(Unit) } }
                     launch { repo.pcFeaturesOff.collect { refreshHomes(ctx) } }
                     launch { repo.state.collect { poke.tryEmit(Unit) } }
                     launch { inbox.state.collect { poke.tryEmit(Unit) } }
@@ -193,6 +202,8 @@ internal object DeckHost {
                 val q = DeckBuild.pin(a.id, n.pins) ?: return no("This shortcut is gone.")
                 val info = Quick.describe(q, st.devices, st.scenes)
                 when {
+                    // A command that runs: its key opens it in Orbit, where its output is and it can be stopped.
+                    q is QuickAction.SavedCommand && PcCommands.get(ctx).command(q.pcId, q.commandId)?.let(RunCommands::running) == true -> inOrbit
                     info.needsUi || n.input.needsAuth(q) -> inOrbit
                     !info.available -> no(info.subtitle.ifBlank { "Not available right now." })
                     else -> repo.runQuick(q).let { r ->

@@ -94,4 +94,49 @@ class TileMachineTest {
         // an undoable result without handles is just done
         assertTrue(TileMachine.result(TileState.Running, DeckResult(ok = true, undoMs = 5_000), t0).state is TileState.Done)
     }
+
+    // ---- saved commands (PROTOCOL 57) ----
+
+    @Test fun aRunningCommandOpensInOrbitInsteadOfStartingAgain() {
+        // no hold starts, and the tap asks Orbit to show it (its output and Stop are there)
+        assertEquals(TileMachine.Step(TileState.Idle), TileMachine.down(TileState.Idle, hold = true, now = t0, run = "running"))
+        assertEquals(TileMachine.Step(TileState.Idle, TileEffect.OpenOrbit), TileMachine.up(TileState.Idle, hold = true, tap = true, now = t0, run = "running"))
+        assertNull(TileMachine.up(TileState.Idle, hold = true, tap = false, now = t0, run = "running").effect)
+        // a command that isn't running keeps the ordinary rules, whatever its last result
+        listOf("", "done", "failed", "timeout", "stopped").forEach { run ->
+            assertEquals(TileState.Holding(t0), TileMachine.down(TileState.Idle, hold = true, now = t0, run = run).state, run)
+            assertEquals(TileMachine.Step(TileState.Running, TileEffect.Run), TileMachine.up(TileState.Idle, hold = false, tap = true, now = t0, run = run), run)
+        }
+    }
+
+    @Test fun aRunThatEndsShowsItsResultAndLeadsToItsOutput() {
+        val failed = TileMachine.ran(TileState.Idle, was = "running", run = "failed", exit = 3, now = t0)
+        assertEquals(TileState.Ended(false, "Failed, exit 3 · tap for output", t0 + TileMachine.ENDED_MS), failed.state)
+        assertNull(failed.effect)
+        val ok = TileMachine.ran(TileState.Done("Started", t0 + 500), was = "running", run = "done", exit = null, now = t0).state
+        assertEquals(TileState.Ended(true, "Worked · tap for output", t0 + TileMachine.ENDED_MS), ok)
+        assertEquals("Ran out of time · tap for output", (TileMachine.ran(TileState.Idle, "running", "timeout", null, t0).state as TileState.Ended).message)
+        // while it shows, a tap opens Orbit and a hold doesn't start; afterwards the key is a key again
+        assertEquals(TileMachine.Step(failed.state), TileMachine.down(failed.state, hold = true, now = t0 + 100, run = "failed"))
+        assertEquals(TileMachine.Step(TileState.Idle, TileEffect.OpenOrbit), TileMachine.up(failed.state, hold = true, tap = true, now = t0 + 100, run = "failed"))
+        assertEquals(failed.state, TileMachine.tick(failed.state, t0 + TileMachine.ENDED_MS - 1).state)
+        assertEquals(TileState.Idle, TileMachine.tick(failed.state, t0 + TileMachine.ENDED_MS).state)
+    }
+
+    @Test fun onlyAnEndingRunChangesTheKey() {
+        // first sight of an old result, a run starting, a result changing without a run in between: nothing
+        assertEquals(TileState.Idle, TileMachine.ran(TileState.Idle, was = "", run = "failed", exit = 1, now = t0).state)
+        assertEquals(TileState.Idle, TileMachine.ran(TileState.Idle, was = "done", run = "running", exit = null, now = t0).state)
+        assertEquals(TileState.Idle, TileMachine.ran(TileState.Idle, was = "done", run = "failed", exit = 1, now = t0).state)
+        assertEquals(TileState.Idle, TileMachine.ran(TileState.Idle, was = "running", run = "", exit = null, now = t0).state)
+        // a key in the middle of something else keeps it
+        val held = TileState.Holding(t0)
+        assertEquals(held, TileMachine.ran(held, was = "running", run = "done", exit = null, now = t0).state)
+        assertEquals(TileState.Running, TileMachine.ran(TileState.Running, was = "running", run = "done", exit = null, now = t0).state)
+    }
+
+    @Test fun runWordsOnAKey() {
+        assertEquals(listOf("Running", "Worked", "Failed, exit 3", "Failed", "Ran out of time", "Stopped", ""),
+            listOf("running" to null, "done" to 0, "failed" to 3, "failed" to null, "timeout" to null, "stopped" to null, "" to null).map { TileMachine.runLine(it.first, it.second) })
+    }
 }
