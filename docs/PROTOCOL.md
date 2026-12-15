@@ -7267,7 +7267,7 @@ The default:
 ```
 
 The screen never scrolls and never cuts a block in the middle: what a column (or the tall page) can't hold gives way
-whole, the notifications first, then the phones, the tiles, the volume, status, voice, media, the clock, the agents
+whole, the notifications first (also when they have no room for even one), then the phones, the tiles, the volume, status, voice, media, the clock, the agents
 last (`web/ui/src/lib/controlfit.ts`). Tiles that don't all fit show a page at a time with a "More" tile; the clock
 sizes itself to the room it has, seconds included (`CtlClock.svelte`). `web/ui/test/control/overflow.matrix.mjs`
 checks this over every display size, theme, clock face and 0 to 9 agents on the mock.
@@ -7294,7 +7294,10 @@ Codex's update_plan, read by the hook: `hook_agents.go` `planProgress`), `muted`
 
 The block shows one card per session: working (a turning ring, the step, the plan's "3 of 7" bar or a calm sweep),
 your turn, caution, done, idle; one card large, two or three side by side, up to six in a grid that keeps each card
-where it was, more than that with the finished ones folded into "+N more". A card that waits for an answer opens the
+where it was, more than that with the finished ones folded into "+N more". A card too small for the bar draws the
+plan as a line along its lower edge. On a tall display the cards are rows as wide as the display, and the block asks
+for a row for each of up to six agents before any other block keeps its place (`agentsLeast`); where there still isn't
+room for all, the ones that need you keep their cards and the others are counted. A card that waits for an answer opens the
 question where it can be answered (the takeover's path). No agents: one quiet line. The line on top of the screen
 says who needs you most ("Claude Code in orbit needs you"), and a tap there opens the oldest question.
 

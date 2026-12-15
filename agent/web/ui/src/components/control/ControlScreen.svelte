@@ -35,7 +35,7 @@
   import { agents } from '../../lib/agentmsg.svelte';
   import { clockOptions, clockParts, closeControl, isLight, restLine, restShift, shift } from '../../lib/control';
   import { ctl, watchControl } from '../../lib/control.svelte';
-  import { attention, cards, normMonitor, sessionOf, type Ringing } from '../../lib/controlagents';
+  import { agentsLeast, attention, cards, normMonitor, sessionOf, type Ringing } from '../../lib/controlagents';
   import { filmNow, sources } from '../../lib/controlalert';
   import { GIVE, giveWay } from '../../lib/controlfit';
   import { clockFace, columnParts, densityScale, gridColumns, hasBlock, portraitOrder, resting, themeOf, themeVars, type Block } from '../../lib/controllayout';
@@ -145,6 +145,8 @@
   // portrait: the shortcuts and Home's devices share one deck, where the first of them is in the order
   const deckGroups = $derived(order.filter((x): x is 'shortcuts' | 'home' => x === 'shortcuts' || x === 'home'));
   const stackOrder = $derived(order.filter((b) => !(b === 'shortcuts' || b === 'home') || b === deckGroups[0]));
+  // portrait: the agents ask for a row each before any other block keeps its place
+  const agentRows = $derived(agentsLeast(list.length, portrait));
   const fitKey = $derived(`${portrait}|${JSON.stringify(layout.columns)}|${order.join()}|${list.length}|${agentsEmpty}|${layout.density}`);
 </script>
 
@@ -179,7 +181,8 @@
     {#if portrait}
       <div class="stack" use:giveWay={fitKey}>
         {#each stackOrder as b (b)}
-          <div class="slot s-{b}" data-give={give(b === 'shortcuts' || b === 'home' ? 'deck' : b)} data-flex={FLEX.includes(b) || undefined}>
+          <div class="slot s-{b}" data-give={give(b === 'shortcuts' || b === 'home' ? 'deck' : b)} data-flex={FLEX.includes(b) || undefined}
+            style:min-height={b === 'agents' && agentRows ? `${agentRows}em` : undefined}>
             {#if b === 'shortcuts' || b === 'home'}<CtlDeck groups={deckGroups} />
             {:else}{@render block(b, true)}{/if}
           </div>
@@ -278,6 +281,8 @@
   .slot.s-media { min-height: 12em; }
   .slot.s-agents:not(:has(:global(.empty))) { flex: 2 1 0; min-height: 7.5em; overflow: hidden; }
   .slot.s-deck:has(:global(.deck)) { min-height: 0; }
+  /* the notifications show nothing under this height (CtlNotifs): they give way then, and their room goes to the others */
+  .slot.s-notifications:has(:global(.notifs)) { min-height: 7.6em; }
   .slot :global(.agents), .slot :global(.media), .slot :global(.deck), .slot :global(.notifs) { flex: 1 1 0; }
   /* gave way (lib/controlfit.ts) */
   .slot:global([data-gone]) { display: none; }

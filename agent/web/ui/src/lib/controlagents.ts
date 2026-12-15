@@ -190,8 +190,9 @@ const sizeOf = (h: number, u: number): CardSize => (h >= AGENT.lg * u ? 'lg' : h
 // two or three share the box as equal cards, stacked or side by side, whichever keeps them the better shape; more
 // become a grid whose places don't move. From seven on, when they don't all fit as cards with a name and a line,
 // the finished and idle ones (quiet) leave the grid for one row of chips. What still doesn't fit is counted in a
-// "+N more" card: nothing is ever cut. tall: a display taller than wide (full-width rows only).
-export function agentGrid(w: number, h: number, u: number, list: { id: string; quiet: boolean }[], tall = false): AgentGrid {
+// "+N more" card: nothing is ever cut, and the ones that need the user (hot) are the last to be counted there.
+// tall: a display taller than wide (full-width rows only).
+export function agentGrid(w: number, h: number, u: number, list: { id: string; quiet: boolean; hot?: boolean }[], tall = false): AgentGrid {
   const ids = list.map((c) => c.id), gap = AGENT.gap * u, n = ids.length;
   const none: AgentGrid = { cols: 1, rows: 0, size: 'xs', row: 0, main: [], more: [], rest: [], restShown: 0 };
   if (!n || !(w > 0) || !(h > 0) || !(u > 0)) return none;
@@ -224,7 +225,18 @@ export function agentGrid(w: number, h: number, u: number, list: { id: string; q
   const cols = tall ? 1 : Math.max(1, Math.min(4, Math.floor((w + gap) / (AGENT.minW * 1.4 * u + gap))));
   const rows = Math.max(1, Math.floor((hh + gap) / (AGENT.xs * u + gap))), cap = cols * rows;
   const shown = loud.length > cap ? Math.max(0, cap - 1) : loud.length;
-  return { ...none, ...rest, cols, rows, size: 'xs', row: Math.floor((hh - (rows - 1) * gap) / rows), main: loud.slice(0, shown), more: loud.slice(shown) };
+  // who keeps a card: the ones that need the user, then the ones at work, then the rest; each stays in its place
+  const rank = new Map(list.map((c) => [c.id, c.hot ? 0 : c.quiet ? 2 : 1]));
+  const keep = new Set([...loud].sort((a, b) => rank.get(a)! - rank.get(b)! || loud.indexOf(a) - loud.indexOf(b)).slice(0, shown));
+  return { ...none, ...rest, cols, rows, size: 'xs', row: Math.floor((hh - (rows - 1) * gap) / rows), main: loud.filter((id) => keep.has(id)), more: loud.filter((id) => !keep.has(id)) };
 }
 // agentsNeed: the least height (px) the agents block needs to be worth showing: its heading and one row.
 export const agentsNeed = (u: number) => Math.ceil((AGENT.head + AGENT.xs) * u);
+// agentsLeast: the least height (in the screen's unit) the agents block asks for on a tall display, where its cards
+// are rows: its heading and a row for each of up to six agents, so the other blocks give way before an agent is
+// counted in "+N more". 0: no more than the block's usual least.
+export const AGENT_ROWS = 6, AGENT_SLACK = 0.1; // the slack: a height in whole pixels still holds the rows
+export function agentsLeast(n: number, tall: boolean): number {
+  const rows = Math.min(Math.max(0, Math.floor(n)), AGENT_ROWS);
+  return tall && rows > 1 ? Math.round((AGENT.head + rows * AGENT.xs + (rows - 1) * AGENT.gap + AGENT_SLACK) * 100) / 100 : 0;
+}
