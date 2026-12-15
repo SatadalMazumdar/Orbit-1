@@ -77,6 +77,9 @@
     .meta b { font-size: 1.6em; }
     .meta small { font-size: 1.1em; }
   }
+  /* a display taller than wide: a card across the page */
+  :global(.ctl.portrait) .media { padding: 1em; border-radius: calc(var(--r-card, 1.4em) + 0.6em); background: var(--tile); box-shadow: var(--edge); }
+  :global(.ctl.portrait) .art { border-radius: var(--r-card, 1.4em); box-shadow: var(--edge); }
   /* short: the keys a little smaller */
   @container (max-height: 13.5em) {
     .in { gap: 0.6em; }
