@@ -2,6 +2,7 @@
 package dev.orbit.app.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import dev.orbit.shared.ApiResult
 import dev.orbit.shared.CommandRun
 import dev.orbit.shared.OrbitOff
@@ -31,14 +32,14 @@ import kotlinx.coroutines.sync.withLock
  * only from online PCs whose live config says Commands is on there. A PC that refuses (this phone isn't allowed, or
  * the feature went off) has its list dropped; one that doesn't answer keeps what it said last.
  */
-class PcCommands private constructor(private val repo: OrbitRepository) {
+class PcCommands private constructor(private val repo: OrbitRepository, private val prefs: SharedPreferences) {
     /** One PC's commands. [ask]: that PC asks at its own screen before each run this phone starts. */
     data class Pc(val commands: List<PhoneCommand> = emptyList(), val ask: Boolean = false)
 
     /** A command's sheet: which command, and the run to show ([run]: one this phone started; [problem]: why not). */
     data class Open(val pcId: String, val commandId: String, val run: CommandRun? = null, val starting: Boolean = false, val problem: String? = null)
 
-    private val _state = MutableStateFlow<Map<String, Pc>>(emptyMap())
+    private val _state = MutableStateFlow<Map<String, Pc>>(RunCommands.unpack(prefs.getString(KEPT, null)).mapValues { Pc(it.value) })
     /** PC id → its commands, in the PCs' own order. Only PCs that have some. */
     val state: StateFlow<Map<String, Pc>> = _state.asStateFlow()
 
@@ -51,11 +52,13 @@ class PcCommands private constructor(private val repo: OrbitRepository) {
     private fun publish(next: Map<String, Pc>) {
         _state.value = next
         RunCommands.known = next.mapValues { it.value.commands }
+        val kept = RunCommands.pack(RunCommands.known)
+        if (kept != prefs.getString(KEPT, null)) prefs.edit().putString(KEPT, kept).apply()
     }
 
     /** Asks every PC that offers Commands for its list. */
     suspend fun refresh() = lock.withLock {
-        if (OrbitOff.off) return@withLock publish(emptyMap())
+        if (OrbitOff.off) return@withLock // nothing is asked, and nothing shown: the names wait for Orbit to be back on
         val paired = repo.settings.snapshot().agents.map { it.id }
         val off = repo.pcFeaturesOff.value
         val online = repo.state.value.devices.filter { it.agent && it.online }.map { it.id }.toSet()
@@ -204,13 +207,22 @@ class PcCommands private constructor(private val repo: OrbitRepository) {
 
     companion object {
         private const val TIMEOUT_MS = 8000
+        private const val PREFS = "orbit_pc_commands"
+        private const val KEPT = "lists"
         /** The PC keeps 40 at most; a list is never drawn longer. */
         private const val MAX_COMMANDS = 40
 
         @Volatile private var instance: PcCommands? = null
 
         fun get(context: Context): PcCommands = instance ?: synchronized(this) {
-            instance ?: PcCommands(OrbitRepository.get(context)).also { instance = it }
+            instance ?: PcCommands(OrbitRepository.get(context), prefs(context)).also { instance = it }
+        }
+
+        private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+        /** When the app starts: pinned commands (widgets, tiles, app shortcuts) have their names before any PC answers. */
+        fun init(context: Context) {
+            RunCommands.known = RunCommands.unpack(prefs(context).getString(KEPT, null))
         }
     }
 }

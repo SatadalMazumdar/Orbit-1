@@ -98,4 +98,13 @@ class RunCommandsTest {
         assertEquals(R.drawable.ic_terminal, RunCommands.iconRes(null))
         assertEquals(R.drawable.ic_terminal, RunCommands.iconRes("unknown"))
     }
+
+    @Test fun listsKeptBetweenStartsHoldNamesOnly() {
+        val run = PhoneRun("run-1", RunCommands.FAILED, exit = 3, ms = 2100, mine = true)
+        val all = mapOf("a1" to listOf(PhoneCommand("d3pl0y", "Deploy the site", "globe", oneTap = true, running = true, last = run)), "a2" to emptyList())
+        val kept = RunCommands.pack(all)
+        assertFalse("run-1" in kept || "last" in kept && "failed" in kept, kept)
+        assertEquals(mapOf("a1" to listOf(PhoneCommand("d3pl0y", "Deploy the site", "globe", oneTap = true)), "a2" to emptyList()), RunCommands.unpack(kept))
+        listOf(null, "", "{", "[]", "{\"a1\":3}").forEach { assertTrue(RunCommands.unpack(it).isEmpty(), it) }
+    }
 }

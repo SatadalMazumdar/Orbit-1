@@ -23,6 +23,7 @@ class OrbitApp : Application() {
         dev.orbit.app.service.OrbitPower.init(this)
         dev.orbit.app.control.ControlState.refresh(this) // CTRL-CONTRACT: Control from your PC's one truth, and its setting watched
         dev.orbit.app.data.FeatureSwitches.init(this) // Features: the new switches, read before anything runs
+        dev.orbit.app.data.PcCommands.init(this) // PROTOCOL 57: names for pinned commands, before any widget draws
         dev.orbit.shared.OrbitApi.onNetworkError = { where, e ->
             android.util.Log.w("OrbitNet", "$where: ${e.javaClass.name}: ${e.message}" + (e.cause?.let { " (cause ${it.javaClass.name}: ${it.message})" } ?: ""))
         }

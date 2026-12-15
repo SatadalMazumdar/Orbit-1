@@ -203,9 +203,11 @@ object Quick {
                 RunCommands.running(cmd) -> "${d.name} · running"
                 else -> d.name
             }
-            // A command this phone hasn't heard of yet asks for the hold, like one not marked safe for one tap.
+            // A command this phone hasn't heard of yet asks for the hold, like one not marked safe for one tap. It can
+            // still be tried, and so can one last heard running: that may have ended since, or may run twice at once.
+            // The PC decides, and says why not.
             QuickInfo(q, cmd?.name?.ifBlank { null } ?: "Command", sub, RunCommands.iconRes(cmd?.icon), destructive = false,
-                hold = cmd?.oneTap != true, undoable = false, available = d != null && d.online && cmd != null && !RunCommands.running(cmd))
+                hold = cmd?.oneTap != true, undoable = false, available = d != null && d.online && (cmd != null || !commands.containsKey(q.pcId)))
         }
         is QuickAction.SendClipboard ->
             QuickInfo(q, "Send clipboard", "To all devices", R.drawable.ic_clipboard, destructive = false, hold = false,

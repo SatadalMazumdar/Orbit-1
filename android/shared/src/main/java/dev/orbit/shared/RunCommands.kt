@@ -2,6 +2,9 @@
 package dev.orbit.shared
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import java.time.Instant
 
 /**
@@ -80,7 +83,7 @@ object RunCommands {
 
     /**
      * Each paired PC's commands as last heard (PC id → list), so a pinned command can be drawn without a request.
-     * Set by the app when a PC answers; empty until then.
+     * Set by the app when a PC answers, and from [unpack] when it starts.
      */
     @Volatile var known: Map<String, List<PhoneCommand>> = emptyMap()
 
@@ -188,6 +191,18 @@ object RunCommands {
     /** [known] with [pcId]'s list replaced (null: that PC has none to offer any more). */
     fun with(all: Map<String, List<PhoneCommand>>, pcId: String, list: List<PhoneCommand>?): Map<String, List<PhoneCommand>> =
         if (list == null) all - pcId else all + (pcId to list)
+
+    /**
+     * [all] as the phone keeps it between starts, so a pinned command still has its name and icon before its PC
+     * answers: ids, names, icons and the one-tap mark. How runs went is left out: it would be old by then.
+     */
+    fun pack(all: Map<String, List<PhoneCommand>>): String =
+        OrbitJson.encodeToString(KEPT, all.mapValues { (_, l) -> l.map { PhoneCommand(it.id, it.name, it.icon, it.oneTap) } })
+
+    fun unpack(s: String?): Map<String, List<PhoneCommand>> =
+        if (s.isNullOrBlank()) emptyMap() else runCatching { OrbitJson.decodeFromString(KEPT, s) }.getOrDefault(emptyMap())
+
+    private val KEPT = MapSerializer(String.serializer(), ListSerializer(PhoneCommand.serializer()))
 
     private fun urlEncode(s: String): String = java.net.URLEncoder.encode(s, "UTF-8")
 }

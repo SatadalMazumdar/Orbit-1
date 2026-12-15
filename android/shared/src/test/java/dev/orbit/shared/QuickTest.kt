@@ -143,10 +143,10 @@ class QuickTest {
 
     @Test fun savedCommandSaysWhyItCannotRun() {
         fun info(pc: String, id: String, all: Map<String, List<PhoneCommand>> = cmds) = Quick.describe(QuickAction.SavedCommand(pc, id), devices, emptyList(), all)
-        // not heard of (yet): held, not available, and no guess about what it is
+        // not heard of (yet): held, no guess about what it is, and the PC decides when it is tried
         val unknown = info("a2", "d3pl0y")
         assertEquals(listOf("Command", "Laptop"), listOf(unknown.title, unknown.subtitle))
-        assertTrue(unknown.hold && !unknown.available)
+        assertTrue(unknown.hold && unknown.available)
         assertEquals("Not on Desk PC any more", info("a1", "g0ne").subtitle)
         assertFalse(info("a1", "g0ne").available)
         assertEquals("Media PC · offline", info("a3", "d3pl0y", mapOf("a3" to listOf(deploy))).subtitle)
@@ -154,6 +154,6 @@ class QuickTest {
         assertEquals("Removed device", info("zz", "d3pl0y").subtitle)
         val running = info("a1", "d3pl0y", mapOf("a1" to listOf(deploy.copy(running = true))))
         assertEquals("Desk PC · running", running.subtitle)
-        assertFalse(running.available) // one run at a time: the PC would refuse a second
+        assertTrue(running.available) // it may have ended since, or may run twice at once: the PC decides
     }
 }
