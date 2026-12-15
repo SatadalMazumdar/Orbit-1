@@ -45,12 +45,12 @@ import dev.orbit.ui.Orbit
 
 /**
  * The launcher's few settings, on one page: home app, deck mode, the deck's sections and their order, the pinned
- * apps, the clock. Nothing here leaves the device.
+ * apps, suggestions, the clock. Nothing here leaves the device.
  */
 @Composable
 fun SettingsPage(
-    prefs: LauncherPrefs, store: PrefsStore, favourites: List<AppEntry>, isHome: Boolean, accentFromOrbit: Boolean, version: String,
-    onSetHome: () -> Unit, onBack: () -> Unit,
+    prefs: LauncherPrefs, store: PrefsStore, favourites: List<AppEntry>, hidden: List<AppEntry>, notesGranted: Boolean, isHome: Boolean,
+    accentFromOrbit: Boolean, version: String, onSetHome: () -> Unit, onNotes: (Boolean) -> Unit, onCleared: () -> Unit, onBack: () -> Unit,
 ) {
     val c = Orbit.colors
     val haptics = rememberHaptics()
@@ -98,6 +98,44 @@ fun SettingsPage(
                     IconButton48(R.drawable.ic_close, "Unpin ${app.label}", { store.setFavourites(keys - app.key) }, size = 16.dp)
                 }
             }
+
+            Label("Suggestions")
+            SettingRow(
+                "Suggest apps",
+                "The free places on home and the top of the app list show the apps you are most likely to open next, worked out from what you open here, and when. Off keeps nothing of what you open.",
+                onClick = { haptics.confirm(); store.setSuggest(!prefs.suggest) }, toggled = prefs.suggest,
+            ) { OrbitSwitch(prefs.suggest) }
+            if (prefs.suggest) {
+                val notes = prefs.suggestNotes && notesGranted
+                Hairline(Modifier.padding(horizontal = 20.dp))
+                SettingRow(
+                    "Use notifications for suggestions",
+                    when {
+                        notes -> "An app with a new notification moves up and its icon gets a dot. Orbit Launcher looks only at which app it is from and when it came, never at what it says."
+                        prefs.suggestNotes -> "Waiting for notification access. Tap to turn it on for Orbit Launcher in Android's settings."
+                        notesGranted -> "Off. Android's notification access for Orbit Launcher is still on, but the launcher isn't listening; you can take it back in Android's settings."
+                        else -> "An app with a new notification moves up and its icon gets a dot. Opens Android's notification access. Orbit Launcher looks only at which app a notification is from and when it came, never at what it says."
+                    },
+                    onClick = { haptics.confirm(); onNotes(!notes) }, toggled = notes,
+                ) { OrbitSwitch(notes) }
+                Hairline(Modifier.padding(horizontal = 20.dp))
+                SettingRow("Clear suggestion history", "Forget what was opened and when. Suggestions start again from nothing.") {
+                    QuietButton("Clear", { haptics.confirm(); store.clearHistory(); onCleared() })
+                }
+                if (hidden.isNotEmpty()) {
+                    Text("Not suggested", style = MaterialTheme.typography.labelLarge, color = c.muted, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 2.dp))
+                    hidden.forEach { app ->
+                        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AppIcon(app.key, 36.dp)
+                            Gap(w = 14.dp)
+                            Text(app.label, style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1, modifier = Modifier.weight(1f))
+                            QuietButton("Suggest again", { store.setHidden(prefs.hidden - app.key) })
+                        }
+                    }
+                }
+            }
+            Text("All of this is worked out on this device and stays on it. Orbit Launcher can't go online.", style = MaterialTheme.typography.bodySmall, color = c.faint,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
 
             Label("Clock")
             Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

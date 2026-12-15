@@ -2,16 +2,12 @@
 package dev.orbit.launcher.apps
 
 import java.text.Normalizer
-import kotlin.math.ln
-
-/** How often and how lately an app was opened from the launcher: [count] launches, the last on epoch day [lastDay]. */
-data class AppUse(val count: Int = 0, val lastDay: Long = 0)
 
 /**
  * App search and order, without Android: what the app list shows for what was typed. A better kind of match always
  * wins (the name starts with it > a word in it starts with it > the words' first letters spell it > it is inside
- * the name > its letters appear in order); among equal matches the apps opened often and lately come first, then the
- * alphabet.
+ * the name > its letters appear in order); among equal matches the app more likely to be opened now comes first (the
+ * suggestions' score, [Suggest.scores]), then the alphabet.
  */
 object AppSearch {
     const val PREFIX = 5
@@ -44,22 +40,15 @@ object AppSearch {
         return i == q.length
     }
 
-    /** Opened often and lately = high: each launch counts less than the one before, and a week away halves it. */
-    fun frecency(use: AppUse?, today: Long): Double {
-        if (use == null || use.count <= 0) return 0.0
-        val days = (today - use.lastDay).coerceAtLeast(0)
-        return ln(1.0 + use.count) * Math.pow(0.5, days / 7.0)
-    }
-
     /**
      * [apps] (anything with a [label]) that answer [query], best first. An empty query keeps everything, in the
      * alphabet's order: that is the list itself, and it must not jump around as apps are used.
      */
-    fun <T> rank(query: String, apps: List<T>, today: Long, label: (T) -> String, use: (T) -> AppUse?): List<T> {
+    fun <T> rank(query: String, apps: List<T>, label: (T) -> String, score: (T) -> Double = { 0.0 }): List<T> {
         val q = normalize(query)
         if (q.isEmpty()) return apps.sortedWith(compareBy({ normalize(label(it)) }, { label(it) }))
         return apps.map { it to tier(normalize(label(it)), q) }.filter { it.second > NONE }
-            .sortedWith(compareByDescending<Pair<T, Int>> { it.second }.thenByDescending { frecency(use(it.first), today) }
+            .sortedWith(compareByDescending<Pair<T, Int>> { it.second }.thenByDescending { score(it.first) }
                 .thenBy { normalize(label(it.first)) })
             .map { it.first }
     }
@@ -73,7 +62,4 @@ object AppSearch {
         labels.forEachIndexed { i, l -> val c = letter(l); if (out.none { it.first == c }) out += c to i }
         return out.sortedBy { if (it.first == '#') '￿' else it.first }
     }
-
-    /** [use] after one more launch on [today]. */
-    fun used(use: AppUse?, today: Long): AppUse = AppUse((use?.count ?: 0).coerceAtMost(100_000) + 1, today)
 }

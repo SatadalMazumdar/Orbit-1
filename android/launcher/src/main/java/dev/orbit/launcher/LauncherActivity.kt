@@ -54,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,6 +94,8 @@ import dev.orbit.launcher.home.GlanceTap
 import dev.orbit.launcher.home.HomePage
 import dev.orbit.launcher.settings.PrefsCodec
 import dev.orbit.launcher.settings.PrefsStore
+import dev.orbit.launcher.apps.NoteSignals
+import dev.orbit.launcher.apps.Suggest
 import dev.orbit.launcher.settings.SettingsPage
 import dev.orbit.shared.ui.Motion
 import dev.orbit.ui.DarkColors
@@ -119,6 +122,9 @@ class LauncherActivity : ComponentActivity() {
     private val homePressed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private var isHome by mutableStateOf(true)
     private var charging by mutableStateOf(false)
+    /** Counts the times the launcher came back on screen: the suggestions are worked out then, and hold until the next. */
+    private var shown by mutableIntStateOf(0)
+    private var notesGranted by mutableStateOf(false)
     private val askForHome = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { isHome = holdsHome() }
     private val power = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -132,7 +138,7 @@ class LauncherActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         setContent {
             Launcher(
-                homePressed = homePressed, isHome = isHome, charging = charging, onSetHome = ::askToBeHome,
+                homePressed = homePressed, isHome = isHome, charging = charging, shown = shown, notesGranted = notesGranted, onSetHome = ::askToBeHome,
                 onWindow = { deckMode, keepOn -> applyWindow(deckMode, keepOn) }, window = window,
             )
         }
@@ -144,6 +150,12 @@ class LauncherActivity : ComponentActivity() {
         AppRepo.get(this).start()
         DeckClient.get(this).start()
         ContextCompat.registerReceiver(this, power, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        notesGranted = NoteSignals.granted(this)
+        shown++
     }
 
     override fun onStop() {
@@ -198,7 +210,7 @@ private enum class Page { Home, Deck }
 
 @Composable
 private fun Launcher(
-    homePressed: MutableSharedFlow<Unit>, isHome: Boolean, charging: Boolean, onSetHome: () -> Unit,
+    homePressed: MutableSharedFlow<Unit>, isHome: Boolean, charging: Boolean, shown: Int, notesGranted: Boolean, onSetHome: () -> Unit,
     onWindow: (deckMode: Boolean, keepOn: Boolean) -> Unit, window: android.view.Window,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -239,12 +251,39 @@ private fun Launcher(
         val byKey = remember(apps) { apps.associateBy { it.key } }
         val favourites = remember(prefs.favourites, byKey) { PrefsCodec.present(prefs.favourites, byKey.keys).mapNotNull { byKey[it] } }
 
+        // Suggestions. Worked out when the launcher comes on screen (and when a setting that decides them changes),
+        // then held: a launch or a notification while you are looking doesn't move an icon under your finger.
+        val appsLoaded by repo.loaded.collectAsStateWithLifecycle()
+        val notes by NoteSignals.notes.collectAsStateWithLifecycle()
+        val listening by NoteSignals.connects.collectAsStateWithLifecycle()
+        val notesOn = prefs.suggest && prefs.suggestNotes && notesGranted
+        var six by remember { mutableStateOf(emptyList<String>()) }
+        var scores by remember { mutableStateOf(emptyMap<String, Double>()) }
+        LaunchedEffect(shown, prefs.loaded, appsLoaded, apps, prefs.suggest, prefs.hidden, notesOn, listening, prefs.history.apps.isEmpty()) {
+            if (!prefs.loaded || !appsLoaded) return@LaunchedEffect
+            if (!prefs.suggest) { six = emptyList(); scores = emptyMap(); return@LaunchedEffect }
+            val input = Suggest.Input(
+                now = System.currentTimeMillis() / 60_000L, slot = Suggest.slot(java.time.LocalDateTime.now()),
+                apps = apps.map { Suggest.Candidate(it.key, it.packageName, it.installed / 60_000L) }, history = prefs.history,
+                notes = if (notesOn) notes else emptyMap(), hidden = prefs.hidden.toSet(), self = context.packageName,
+            )
+            scores = Suggest.scores(input)
+            six = Suggest.top(scores, six)
+        }
+        LaunchedEffect(apps, appsLoaded) { if (appsLoaded && apps.isNotEmpty()) store.pruneHistory(byKey.keys) }
+        val suggested = remember(six, byKey) { six.mapNotNull { byKey[it] } }
+        val homeSuggested = remember(suggested, prefs.favourites) {
+            suggested.filter { it.key !in prefs.favourites }.take((PrefsCodec.MAX_FAVOURITES - favourites.size).coerceAtLeast(0))
+        }
+        val dots = remember(notes, notesOn) { if (notesOn) notes.filterValues { !it.quiet && it.count > 0 }.keys else emptySet() }
+        val hiddenApps = remember(prefs.hidden, byKey) { prefs.hidden.mapNotNull { byKey[it] } }
+
         suspend fun settleDrawer(open: Boolean, velocity: Float = 0f) {
             drawer.animateTo(if (open) 1f else 0f, if (reduced) tween(Motion.reducedMs) else spring(Motion.smoothDamping, Motion.smoothStiffness), velocity)
         }
         fun launch(app: AppEntry) {
             if (repo.launch(app.key)) {
-                store.recordUse(app.key)
+                store.recordLaunch(app.key)
                 scope.launch { delay(400); drawer.snapTo(0f) } // closed by the time Home brings the launcher back
             } else Toast.makeText(context, "${app.label} couldn't be opened.", Toast.LENGTH_SHORT).show()
         }
@@ -252,6 +291,10 @@ private fun Launcher(
             val next = PrefsCodec.toggleFavourite(prefs.favourites, app.key)
             if (next == null) Toast.makeText(context, "Home holds ${PrefsCodec.MAX_FAVOURITES} apps. Unpin one first.", Toast.LENGTH_SHORT).show()
             else store.setFavourites(next)
+        }
+        fun hide(app: AppEntry) {
+            store.setHidden(prefs.hidden + app.key)
+            Toast.makeText(context, "${app.label} won't be suggested. Launcher settings can bring it back.", Toast.LENGTH_LONG).show()
         }
 
         LaunchedEffect(prefs.deckMode) { pager.scrollToPage(0) }
@@ -317,7 +360,7 @@ private fun Launcher(
             ) { index ->
                 when (pages[index]) {
                     Page.Home -> HomePage(
-                        clock = prefs.clock, line = line, favourites = favourites, showHomeHint = !isHome && !prefs.homeHintDismissed,
+                        clock = prefs.clock, line = line, favourites = favourites, suggested = homeSuggested, dots = dots, showHomeHint = !isHome && !prefs.homeHintDismissed,
                         onGlance = {
                             when (line.tap) {
                                 GlanceTap.OpenDeck -> scope.launch { pager.animateScrollToPage(deckIndex) }
@@ -327,7 +370,7 @@ private fun Launcher(
                             }
                         },
                         onLaunch = ::launch,
-                        onUnpin = { app -> store.setFavourites(prefs.favourites - app.key); Toast.makeText(context, "${app.label} unpinned.", Toast.LENGTH_SHORT).show() },
+                        onPin = ::pin, onHide = ::hide, onInfo = { repo.openInfo(it.key) },
                         onApps = { scope.launch { settleDrawer(true) } }, onSettings = { settings = true },
                         onSetHome = onSetHome, onDismissHint = store::dismissHomeHint,
                         modifier = Modifier.draggable(
@@ -384,8 +427,8 @@ private fun Launcher(
                     }
                 }
                 AppsPage(
-                    apps = apps, usage = prefs.usage, favourites = prefs.favourites, query = query, onQuery = { query = it }, listState = listState,
-                    onLaunch = ::launch, onPin = ::pin, onInfo = { repo.openInfo(it.key) }, onUninstall = { repo.uninstall(context, it.key) },
+                    apps = apps, suggested = suggested, scores = scores, dots = dots, favourites = prefs.favourites, query = query, onQuery = { query = it }, listState = listState,
+                    onLaunch = ::launch, onPin = ::pin, onHide = ::hide, onInfo = { repo.openInfo(it.key) }, onUninstall = { repo.uninstall(context, it.key) },
                     onSettings = { settings = true }, focus = searchFocus,
                     modifier = Modifier.zIndex(if (drawerOpen) 1f else -1f).then(if (drawerOpen) Modifier else Modifier.clearAndSetSemantics { })
                         .nestedScroll(handOver).graphicsLayer {
@@ -402,7 +445,12 @@ private fun Launcher(
                 exit = if (reduced) fadeOut(tween(Motion.reducedMs)) else slideOutHorizontally { it / 4 } + fadeOut(),
             ) {
                 SettingsPage(
-                    prefs = prefs, store = store, favourites = favourites, isHome = isHome, accentFromOrbit = accent != null,
+                    prefs = prefs, store = store, favourites = favourites, hidden = hiddenApps, notesGranted = notesGranted, isHome = isHome, accentFromOrbit = accent != null,
+                    onNotes = { on ->
+                        store.setSuggestNotes(on)
+                        if (on) { if (notesGranted) NoteSignals.rebind(context) else NoteSignals.openAccess(context) }
+                    },
+                    onCleared = { Toast.makeText(context, "Suggestion history cleared.", Toast.LENGTH_SHORT).show() },
                     version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() },
                     onSetHome = onSetHome, onBack = { settings = false },
                 )

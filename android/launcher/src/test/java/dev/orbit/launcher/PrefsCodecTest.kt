@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.orbit.launcher
 
-import dev.orbit.launcher.apps.AppUse
 import dev.orbit.launcher.settings.ClockStyle
 import dev.orbit.launcher.settings.DeckSection
 import dev.orbit.launcher.settings.LauncherPrefs
@@ -43,6 +42,7 @@ class PrefsCodecTest {
     @Test fun favourites() {
         assertEquals(emptyList(), PrefsCodec.favourites(null))
         assertEquals(listOf("a/b#0", "c/d#0"), PrefsCodec.favourites("a/b#0\n\n  c/d#0 \na/b#0\n"))
+        assertEquals(6, PrefsCodec.MAX_FAVOURITES) // the home row has six places
         val many = (1..9).map { "app$it" }
         assertEquals(many.take(PrefsCodec.MAX_FAVOURITES), PrefsCodec.favourites(many.joinToString("\n")))
         assertEquals(listOf("a", "b"), PrefsCodec.favourites(PrefsCodec.favourites(listOf("a", "b"))))
@@ -76,15 +76,13 @@ class PrefsCodecTest {
         assertTrue(ClockStyle.H24.is24(system = false))
     }
 
-    @Test fun usage() {
-        val map = mapOf("com.a/com.a.Main#0" to AppUse(3, 20_000), "odd key with spaces#10" to AppUse(1, 19_990))
-        assertEquals(map, PrefsCodec.usage(PrefsCodec.usage(map)))
-        // broken lines are skipped, the rest is kept
-        assertEquals(mapOf("k" to AppUse(2, 5)), PrefsCodec.usage("x 5 k\n2 5 k\n-1 5 j\n3 -2 j\n4 4\n\n"))
-        assertEquals(emptyMap(), PrefsCodec.usage(null))
-        val many = (1..PrefsCodec.MAX_USAGE + 50).associate { "k$it" to AppUse(1, it.toLong()) }
-        val kept = PrefsCodec.usage(PrefsCodec.usage(many))
-        assertEquals(PrefsCodec.MAX_USAGE, kept.size)
-        assertTrue("k${PrefsCodec.MAX_USAGE + 50}" in kept && "k1" !in kept) // the latest are the ones kept
+    @Test fun hiddenFromSuggestions() {
+        assertEquals(listOf("a", "b c"), PrefsCodec.hidden(PrefsCodec.hidden(listOf("a", "b c", "a"))))
+        assertEquals(listOf("a", "b"), PrefsCodec.hidden(" a \n\nb\na\n"))
+        assertEquals(emptyList(), PrefsCodec.hidden(null))
+        val many = (1..PrefsCodec.MAX_HIDDEN + 20).map { "k$it" }
+        val kept = PrefsCodec.hidden(PrefsCodec.hidden(many))
+        assertEquals(PrefsCodec.MAX_HIDDEN, kept.size)
+        assertEquals("k${PrefsCodec.MAX_HIDDEN + 20}", kept.last()) // the latest are the ones kept
     }
 }

@@ -5,7 +5,9 @@
 
     <!-- Every permission below says why Orbit Launcher holds it. There are three, none of them asks the user
          anything, and none lets the launcher go online: it has NO INTERNET permission, and
-         LauncherManifestTest fails when this list changes without the test being told. -->
+         LauncherManifestTest fails when this list changes without the test being told. One special access can be
+         given on top, by the user, in Android's settings: notification access (see the service below). There is no
+         usage access (PACKAGE_USAGE_STATS): suggestions count what is opened from the launcher itself. -->
 
     <!-- The deck link (PROTOCOL 56): read Orbit's deck (shortcuts, media, Home, agent questions) from the Orbit app
          on this phone and send deck presses to it. Signature level: Android gives it only because this app and
@@ -69,5 +71,24 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- "Use notifications for suggestions" (Launcher settings, off until the user turns it on): which apps
+             have a notification waiting, so that app moves up in the six suggestions and its icon gets a dot.
+             Android connects this only after the user gave Orbit Launcher notification access in Android's
+             settings; BIND_NOTIFICATION_LISTENER_SERVICE is not a permission the launcher holds, it says that only
+             Android may connect. The service keeps per app a count, the newest time and whether anything alerts,
+             in memory only: no title, text or person is read, nothing is stored, and nothing can be sent (no
+             INTERNET). Ongoing and silent notifications (music, downloads, services) aren't asked for at all on
+             Android 12 and later. While the switch is off the service lets go of the connection by itself. -->
+        <service
+            android:name=".apps.NotesListener"
+            android:exported="true"
+            android:label="Orbit Launcher"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data android:name="android.service.notification.disabled_filter_types" android:value="ongoing|silent" />
+        </service>
     </application>
 </manifest>

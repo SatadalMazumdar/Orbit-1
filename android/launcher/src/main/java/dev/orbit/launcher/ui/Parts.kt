@@ -282,6 +282,16 @@ fun AppIcon(key: String, size: Dp, modifier: Modifier = Modifier) {
     else Box(modifier.size(size).padding(size / 10).clip(CircleShape).background(Orbit.colors.raised.copy(alpha = 0.6f)))
 }
 
+/** An app's icon with, when [dot], the small dot that says a notification is waiting (in the live colour, ringed so it holds on any icon). */
+@Composable
+fun AppIcon(key: String, size: Dp, dot: Boolean, modifier: Modifier = Modifier) {
+    val c = Orbit.colors
+    Box(modifier.size(size)) {
+        AppIcon(key, size)
+        if (dot) Box(Modifier.align(Alignment.TopEnd).size(size / 4.4f).clip(CircleShape).background(c.bg).padding(1.5.dp).clip(CircleShape).background(c.live))
+    }
+}
+
 /** Icons are drawn once at this size and scaled down where they are shown smaller. */
 private const val ICON_DP = 56
 

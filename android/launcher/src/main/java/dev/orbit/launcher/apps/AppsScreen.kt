@@ -21,8 +21,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import dev.orbit.launcher.ui.SectionLabel
+import dev.orbit.shared.ui.Motion
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +44,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,17 +82,21 @@ import kotlinx.coroutines.launch
  * All apps: a search field and the list in the alphabet's order, with a letter strip to jump along it. Typing ranks
  * the list ([AppSearch]) and the keyboard's Go opens the first one. The keyboard comes only when the field is tapped,
  * so pulling the list up to look for an app by eye isn't interrupted. A long press on an app: pin it to home, its
- * App info, or uninstall.
+ * App info, or uninstall. Until something is typed, the list starts with the six [suggested] apps; [scores] (the
+ * suggestions' score per app key) orders equal matches of a search, and an app in [dots] (packages) has a notification
+ * waiting.
  */
 @Composable
 fun AppsPage(
-    apps: List<AppEntry>, usage: Map<String, AppUse>, favourites: List<String>, query: String, onQuery: (String) -> Unit,
-    listState: LazyListState, onLaunch: (AppEntry) -> Unit, onPin: (AppEntry) -> Unit, onInfo: (AppEntry) -> Unit, onUninstall: (AppEntry) -> Unit,
+    apps: List<AppEntry>, suggested: List<AppEntry>, scores: Map<String, Double>, dots: Set<String>, favourites: List<String>, query: String, onQuery: (String) -> Unit,
+    listState: LazyListState, onLaunch: (AppEntry) -> Unit, onPin: (AppEntry) -> Unit, onHide: (AppEntry) -> Unit, onInfo: (AppEntry) -> Unit, onUninstall: (AppEntry) -> Unit,
     onSettings: () -> Unit, focus: FocusRequester, modifier: Modifier = Modifier,
 ) {
     val c = Orbit.colors
-    val today = remember { System.currentTimeMillis() / 86_400_000L }
-    val shown = remember(apps, query, usage) { if (query.isBlank()) apps else AppSearch.rank(query, apps, today, { it.label }, { usage[it.key] }) }
+    val shown = remember(apps, query, scores) { if (query.isBlank()) apps else AppSearch.rank(query, apps, { it.label }, { scores[it.key] ?: 0.0 }) }
+    val suggesting = query.isBlank() && suggested.isNotEmpty()
+    // A lazy list holds on to the row it shows first, so a row that arrives above it would stay out of sight.
+    LaunchedEffect(suggesting) { if (suggesting && listState.firstVisibleItemIndex <= 1) listState.scrollToItem(0) }
     val sections = remember(shown, query) { if (query.isBlank()) AppSearch.sections(shown.map { it.label }) else emptyList() }
     val scope = rememberCoroutineScope()
 
@@ -108,18 +123,99 @@ fun AppsPage(
                 Text(if (apps.isEmpty()) "" else "No app is called that.", style = MaterialTheme.typography.bodyLarge, color = c.muted, modifier = Modifier.padding(horizontal = 32.dp, vertical = 24.dp))
             }
             LazyColumn(state = listState, contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize().padding(end = if (sections.isEmpty()) 0.dp else 36.dp)) {
+                if (suggesting) item(key = SUGGESTED_KEY, contentType = "suggested") {
+                    SuggestedRow(suggested, dots, favourites, onLaunch, onPin, onHide, onInfo)
+                }
                 items(shown, key = { it.key }, contentType = { "app" }) { app ->
-                    AppRow(app, pinned = app.key in favourites, top = query.isNotBlank() && app === shown.first(),
+                    AppRow(app, pinned = app.key in favourites, top = query.isNotBlank() && app === shown.first(), dot = app.packageName in dots,
                         onLaunch = { onLaunch(app) }, onPin = { onPin(app) }, onInfo = { onInfo(app) }, onUninstall = { onUninstall(app) })
                 }
             }
-            if (sections.size > 1) LetterStrip(sections, Modifier.align(Alignment.CenterEnd)) { index -> scope.launch { listState.scrollToItem(index) } }
+            if (sections.size > 1) LetterStrip(sections, Modifier.align(Alignment.CenterEnd)) { index -> scope.launch { listState.scrollToItem(index + if (suggesting) 1 else 0) } }
+        }
+    }
+}
+
+/** No app's key looks like this (a key is a component name and a profile number). */
+private const val SUGGESTED_KEY = "suggested row"
+
+/**
+ * The six apps most likely to be opened next, above the alphabet. They change only when the launcher comes back on
+ * screen, and then each icon moves or fades to its new place. A long press: pin it, keep it out of the suggestions,
+ * or its App info.
+ */
+@Composable
+private fun SuggestedRow(
+    suggested: List<AppEntry>, dots: Set<String>, favourites: List<String>,
+    onLaunch: (AppEntry) -> Unit, onPin: (AppEntry) -> Unit, onHide: (AppEntry) -> Unit, onInfo: (AppEntry) -> Unit,
+) {
+    val c = Orbit.colors
+    Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        SectionLabel("Suggested", Modifier.padding(start = 24.dp, top = 6.dp, bottom = 8.dp))
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            val cell = (maxWidth / Suggest.SIZE).coerceAtMost(96.dp)
+            LazyRow(userScrollEnabled = false, modifier = Modifier.fillMaxWidth()) {
+                items(suggested, key = { it.key }) { app ->
+                    val pinned = app.key in favourites
+                    val dot = app.packageName in dots
+                    var menu by remember { mutableStateOf(false) }
+                    Box(Modifier.width(cell).movingItem(this)) {
+                        Column(
+                            Modifier.fillMaxWidth().pressable(onLongClick = { menu = true }) { onLaunch(app) }
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = app.label + ", suggested" + (if (dot) ", has a notification" else "")
+                                    customActions = listOf(
+                                        CustomAccessibilityAction(if (pinned) "Unpin from home" else "Pin to home") { onPin(app); true },
+                                        CustomAccessibilityAction("Don't suggest this app") { onHide(app); true },
+                                        CustomAccessibilityAction("App info") { onInfo(app); true },
+                                    )
+                                }
+                                .padding(vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            AppIcon(app.key, 44.dp, dot)
+                            Gap(h = 6.dp)
+                            Text(app.label, style = MaterialTheme.typography.labelSmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 2.dp))
+                        }
+                        AppMenu(menu, { menu = false }, listOf(
+                            MenuItem(if (pinned) "Unpin from home" else "Pin to home") { onPin(app) },
+                            MenuItem("Don't suggest this app") { onHide(app) },
+                            MenuItem("App info") { onInfo(app) },
+                        ))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** An icon in a row of apps moves to its new place and fades in or out; with reduced motion it only fades, briefly. */
+@Composable
+fun Modifier.movingItem(scope: LazyItemScope): Modifier = with(scope) {
+    if (Orbit.reducedMotion) animateItem(fadeInSpec = tween(Motion.reducedMs), placementSpec = null, fadeOutSpec = tween(Motion.reducedMs))
+    else animateItem(
+        fadeInSpec = tween(260), placementSpec = spring<IntOffset>(Motion.smoothDamping, Motion.smoothStiffness), fadeOutSpec = tween(180),
+    )
+}
+
+class MenuItem(val label: String, val danger: Boolean = false, val run: () -> Unit)
+
+/** The small menu a long press on an app opens. */
+@Composable
+fun AppMenu(open: Boolean, onClose: () -> Unit, items: List<MenuItem>, offset: androidx.compose.ui.unit.DpOffset = androidx.compose.ui.unit.DpOffset(0.dp, 0.dp)) {
+    val c = Orbit.colors
+    DropdownMenu(open, onClose, containerColor = c.raised, shape = RoundedCornerShape(20.dp), offset = offset) {
+        items.forEach { item ->
+            DropdownMenuItem({ Text(item.label, style = MaterialTheme.typography.bodyLarge, color = if (item.danger) c.danger else c.text) }, { onClose(); item.run() },
+                contentPadding = PaddingValues(horizontal = 20.dp))
         }
     }
 }
 
 @Composable
-private fun AppRow(app: AppEntry, pinned: Boolean, top: Boolean, onLaunch: () -> Unit, onPin: () -> Unit, onInfo: () -> Unit, onUninstall: () -> Unit) {
+private fun AppRow(app: AppEntry, pinned: Boolean, top: Boolean, dot: Boolean, onLaunch: () -> Unit, onPin: () -> Unit, onInfo: () -> Unit, onUninstall: () -> Unit) {
     val c = Orbit.colors
     var menu by remember { mutableStateOf(false) }
     Box {
@@ -127,7 +223,7 @@ private fun AppRow(app: AppEntry, pinned: Boolean, top: Boolean, onLaunch: () ->
             Modifier.fillMaxWidth().height(60.dp).pressable(onLongClick = { menu = true }, onClick = onLaunch)
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
-                    contentDescription = app.label + if (app.work) ", work" else ""
+                    contentDescription = app.label + (if (app.work) ", work" else "") + (if (dot) ", has a notification" else "")
                     customActions = listOf(
                         CustomAccessibilityAction(if (pinned) "Unpin from home" else "Pin to home") { onPin(); true },
                         CustomAccessibilityAction("App info") { onInfo(); true },
@@ -137,7 +233,7 @@ private fun AppRow(app: AppEntry, pinned: Boolean, top: Boolean, onLaunch: () ->
                 .padding(horizontal = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AppIcon(app.key, 40.dp)
+            AppIcon(app.key, 40.dp, dot)
             Gap(w = 18.dp)
             Text(app.label, style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (app.work) Text("Work", style = MaterialTheme.typography.labelMedium, color = c.faint)
@@ -147,13 +243,11 @@ private fun AppRow(app: AppEntry, pinned: Boolean, top: Boolean, onLaunch: () ->
                     modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(c.accent).padding(horizontal = 10.dp, vertical = 4.dp))
             }
         }
-        DropdownMenu(menu, { menu = false }, containerColor = c.raised, shape = RoundedCornerShape(20.dp), offset = androidx.compose.ui.unit.DpOffset(24.dp, 0.dp)) {
-            @Composable fun item(label: String, color: androidx.compose.ui.graphics.Color = c.text, run: () -> Unit) =
-                DropdownMenuItem({ Text(label, style = MaterialTheme.typography.bodyLarge, color = color) }, { menu = false; run() }, contentPadding = PaddingValues(horizontal = 20.dp))
-            item(if (pinned) "Unpin from home" else "Pin to home", run = onPin)
-            item("App info", run = onInfo)
-            item("Uninstall", c.danger, onUninstall)
-        }
+        AppMenu(menu, { menu = false }, listOf(
+            MenuItem(if (pinned) "Unpin from home" else "Pin to home", run = onPin),
+            MenuItem("App info", run = onInfo),
+            MenuItem("Uninstall", danger = true, run = onUninstall),
+        ), offset = androidx.compose.ui.unit.DpOffset(24.dp, 0.dp))
     }
 }
 

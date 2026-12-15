@@ -29,7 +29,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.StrokeCap
+import dev.orbit.launcher.apps.AppMenu
+import dev.orbit.launcher.apps.MenuItem
+import dev.orbit.launcher.apps.movingItem
+import dev.orbit.launcher.settings.PrefsCodec
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,13 +107,15 @@ fun onWallpaper(style: TextStyle): TextStyle {
 }
 
 /**
- * Home: the time, the date, one line from Orbit, and the few apps you pinned. Everything else is one gesture away:
- * up for all apps, sideways for the deck, a long press for settings.
+ * Home: the time, the date, one line from Orbit, and a row of six apps: the ones you pinned first, then, in the places
+ * left, the apps you are most likely to open next ([suggested]; a faint line parts the two). An app in [dots]
+ * (packages) has a notification waiting. Everything else is one gesture away: up for all apps, sideways for the deck,
+ * a long press for settings.
  */
 @Composable
 fun HomePage(
-    clock: ClockStyle, line: GlanceLine, favourites: List<AppEntry>, showHomeHint: Boolean,
-    onGlance: () -> Unit, onLaunch: (AppEntry) -> Unit, onUnpin: (AppEntry) -> Unit, onApps: () -> Unit, onSettings: () -> Unit,
+    clock: ClockStyle, line: GlanceLine, favourites: List<AppEntry>, suggested: List<AppEntry>, dots: Set<String>, showHomeHint: Boolean,
+    onGlance: () -> Unit, onLaunch: (AppEntry) -> Unit, onPin: (AppEntry) -> Unit, onHide: (AppEntry) -> Unit, onInfo: (AppEntry) -> Unit, onApps: () -> Unit, onSettings: () -> Unit,
     onSetHome: () -> Unit, onDismissHint: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val c = Orbit.colors
@@ -141,17 +155,17 @@ fun HomePage(
                 }
                 Gap(h = 14.dp)
             }
-            if (favourites.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().widthIn(max = 520.dp), horizontalArrangement = Arrangement.spacedBy(if (wide) 20.dp else 0.dp, Alignment.Start)) {
-                    favourites.forEach { app ->
-                        Box(
-                            (if (wide) Modifier else Modifier.weight(1f)).defaultMinSize(minHeight = 64.dp)
-                                .pressable(onLongClick = { onUnpin(app) }) { onLaunch(app) }
-                                .semantics { role = Role.Button; contentDescription = app.label; onClick("Open") { onLaunch(app); true } },
-                            contentAlignment = Alignment.Center,
-                        ) { AppIcon(app.key, 52.dp) }
+            if (favourites.isNotEmpty() || suggested.isNotEmpty()) {
+                val cells = remember(favourites, suggested) { favourites.map { it to true } + suggested.map { it to false } }
+                val firstSuggested = if (favourites.isEmpty()) null else suggested.firstOrNull()?.key
+                BoxWithConstraints(Modifier.fillMaxWidth().widthIn(max = 520.dp)) {
+                    val cell = if (wide) 76.dp else maxWidth / PrefsCodec.MAX_FAVOURITES
+                    LazyRow(userScrollEnabled = false, modifier = Modifier.fillMaxWidth()) {
+                        items(cells, key = { it.first.key }) { (app, pinned) ->
+                            HomeIcon(app, pinned, dot = app.packageName in dots, parted = app.key == firstSuggested, onLaunch, onPin, onHide, onInfo,
+                                Modifier.width(cell).movingItem(this))
+                        }
                     }
-                    if (!wide) repeat(5 - favourites.size) { Spacer(Modifier.weight(1f)) }
                 }
                 Gap(h = 14.dp)
             }
@@ -168,6 +182,38 @@ fun HomePage(
             }
             Gap(h = 18.dp)
         }
+    }
+}
+
+/**
+ * One app in the home row. A suggestion looks like a pinned app; the first of them carries a faint line at its left,
+ * where the pinned ones end. A long press: unpin a pinned app; pin a suggestion or keep it out of the suggestions.
+ */
+@Composable
+private fun HomeIcon(
+    app: AppEntry, pinned: Boolean, dot: Boolean, parted: Boolean,
+    onLaunch: (AppEntry) -> Unit, onPin: (AppEntry) -> Unit, onHide: (AppEntry) -> Unit, onInfo: (AppEntry) -> Unit, modifier: Modifier = Modifier,
+) {
+    val c = Orbit.colors
+    var menu by remember { mutableStateOf(false) }
+    val actions = if (pinned) listOf(MenuItem("Unpin from home") { onPin(app) }, MenuItem("App info") { onInfo(app) })
+    else listOf(MenuItem("Pin to home") { onPin(app) }, MenuItem("Don't suggest this app") { onHide(app) }, MenuItem("App info") { onInfo(app) })
+    Box(
+        modifier.defaultMinSize(minHeight = 64.dp)
+            .drawBehind {
+                if (parted) drawLine(c.faint.copy(alpha = 0.45f), Offset(0f, size.height / 2 - 11.dp.toPx()), Offset(0f, size.height / 2 + 11.dp.toPx()), 1.dp.toPx(), StrokeCap.Round)
+            }
+            .pressable(onLongClick = { menu = true }) { onLaunch(app) }
+            .semantics {
+                role = Role.Button
+                contentDescription = app.label + (if (pinned) "" else ", suggested") + (if (dot) ", has a notification" else "")
+                onClick("Open") { onLaunch(app); true }
+                customActions = actions.map { a -> CustomAccessibilityAction(a.label) { a.run(); true } }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        AppIcon(app.key, 52.dp, dot)
+        AppMenu(menu, { menu = false }, actions)
     }
 }
 
