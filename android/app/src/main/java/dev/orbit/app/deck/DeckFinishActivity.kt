@@ -11,7 +11,7 @@ import dev.orbit.shared.OrbitOff
 import kotlinx.coroutines.runBlocking
 
 /**
- * Where Orbit Launcher hands over what only Orbit may finish (PROTOCOL 55): a shortcut that needs the app lock or a
+ * Where Orbit Launcher hands over what only Orbit may finish (PROTOCOL 56): a shortcut that needs the app lock or a
  * window (the clipboard, a PC's screen) goes to [QuickActivity], which authenticates, asks for the hold and offers
  * Undo exactly as it does for Orbit's own widgets and tiles; an agent's question opens in Orbit's inbox; anything
  * else just opens Orbit. It has no window of its own. Exported for the launcher only: starting it takes the signature

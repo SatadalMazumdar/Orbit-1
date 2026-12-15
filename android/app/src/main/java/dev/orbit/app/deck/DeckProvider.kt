@@ -16,7 +16,7 @@ import dev.orbit.shared.DeckResult
 import kotlinx.coroutines.runBlocking
 
 /**
- * The deck link's door (PROTOCOL 55): Orbit Launcher asks for the deck snapshot and sends deck presses here, with
+ * The deck link's door (PROTOCOL 56): Orbit Launcher asks for the deck snapshot and sends deck presses here, with
  * `ContentResolver.call`. Exported, and guarded twice: the manifest asks for the signature permission
  * [Deck.PERMISSION], and every call checks again that the caller is signed with the key this app is signed with
  * ([DeckGuard]). Anyone else gets a SecurityException and nothing more. No token, host or address is ever in an

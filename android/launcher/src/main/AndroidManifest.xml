@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Every permission below says why Orbit Launcher holds it. There are three, none of them asks the user
+         anything, and none lets the launcher go online: it has NO INTERNET permission, and
+         LauncherManifestTest fails when this list changes without the test being told. -->
+
+    <!-- The deck link (PROTOCOL 56): read Orbit's deck (shortcuts, media, Home, agent questions) from the Orbit app
+         on this phone and send deck presses to it. Signature level: Android gives it only because this app and
+         Orbit are signed with the same key. -->
+    <uses-permission android:name="dev.orbit.permission.DECK" />
+    <!-- A pull down on the home page opens the notification shade, as on any home screen. -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- "Uninstall" in an app's long-press menu opens Android's own "uninstall this app?" question; Android only
+         shows that question to apps that declare this. Nothing is removed without the user's yes there. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
+    <!-- The deck link's permission, with the very definition the Orbit app declares, so either app may be installed
+         first (DeckLinkTest in :app compares the two). -->
+    <permission
+        android:name="dev.orbit.permission.DECK"
+        android:label="Use Orbit's deck"
+        android:description="@string/deck_permission_description"
+        android:protectionLevel="signature" />
+
+    <!-- No QUERY_ALL_PACKAGES: the launcher lists exactly what a launcher lists, the activities apps offer a
+         launcher, and looks for the Orbit app. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <package android:name="dev.orbit" />
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="Orbit Launcher"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.OrbitLauncher"
+        tools:targetApi="31">
+
+        <!-- The home screen. One instance, never rebuilt for a rotation, a keyboard or a fold (the pages lay
+             themselves out again); HOME + DEFAULT make it a choice for the phone's home app, LAUNCHER lets it be
+             opened and tried before it is. -->
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:clearTaskOnLaunch="true"
+            android:excludeFromRecents="true"
+            android:resumeWhilePausing="true"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:enableOnBackInvokedCallback="true"
+            tools:targetApi="33">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

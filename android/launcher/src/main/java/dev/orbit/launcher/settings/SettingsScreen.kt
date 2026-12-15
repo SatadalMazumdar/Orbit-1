@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.orbit.launcher.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import dev.orbit.launcher.apps.AppEntry
+import dev.orbit.launcher.ui.AppIcon
+import dev.orbit.launcher.ui.Gap
+import dev.orbit.launcher.ui.Hairline
+import dev.orbit.launcher.ui.IconButton48
+import dev.orbit.launcher.ui.OrbitSwitch
+import dev.orbit.launcher.ui.QuietButton
+import dev.orbit.launcher.ui.SectionLabel
+import dev.orbit.launcher.ui.SettingRow
+import dev.orbit.launcher.ui.pressable
+import dev.orbit.launcher.ui.rememberHaptics
+import dev.orbit.shared.R
+import dev.orbit.ui.Orbit
+
+/**
+ * The launcher's few settings, on one page: home app, deck mode, the deck's sections and their order, the pinned
+ * apps, the clock. Nothing here leaves the device.
+ */
+@Composable
+fun SettingsPage(
+    prefs: LauncherPrefs, store: PrefsStore, favourites: List<AppEntry>, isHome: Boolean, accentFromOrbit: Boolean, version: String,
+    onSetHome: () -> Unit, onBack: () -> Unit,
+) {
+    val c = Orbit.colors
+    val haptics = rememberHaptics()
+    Box(Modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton48(R.drawable.ic_chevron_left, "Back", onBack, tint = c.text, size = 22.dp)
+                Text("Launcher settings", style = MaterialTheme.typography.titleLarge, color = c.text, modifier = Modifier.semantics { heading() })
+            }
+            Gap(h = 8.dp)
+
+            SettingRow("Home app", if (isHome) "Orbit Launcher is your home screen." else "Another app is your home screen.", onClick = if (isHome) null else onSetHome) {
+                if (!isHome) QuietButton("Set as home app", onSetHome)
+            }
+            Hairline(Modifier.padding(horizontal = 20.dp))
+            SettingRow(
+                "Use this device as a deck",
+                "For a phone or tablet on a stand: the deck comes first and fills the screen, the screen stays on while it charges, and after a quiet minute it rests on a clock.",
+                onClick = { haptics.confirm(); store.setDeckMode(!prefs.deckMode) }, toggled = prefs.deckMode,
+            ) { OrbitSwitch(prefs.deckMode) }
+
+            Label("Deck sections")
+            prefs.sections.forEachIndexed { i, s ->
+                SettingRow(s.section.label, if (s.on) null else "Hidden", onClick = { haptics.confirm(); store.setSections(prefs.sections.map { if (it.section == s.section) it.copy(on = !it.on) else it }) }, toggled = s.on) {
+                    IconButton48(R.drawable.ic_chevron_left, "Move ${s.section.label} up", { store.setSections(PrefsCodec.move(prefs.sections, i, -1)) }, Modifier.rotated(90f), enabled = i > 0)
+                    IconButton48(R.drawable.ic_chevron_right, "Move ${s.section.label} down", { store.setSections(PrefsCodec.move(prefs.sections, i, 1)) }, Modifier.rotated(90f), enabled = i < prefs.sections.lastIndex)
+                    OrbitSwitch(s.on)
+                }
+            }
+            Text("A section with nothing to show stays out of the way by itself.", style = MaterialTheme.typography.bodySmall, color = c.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+
+            Label("Pinned to home")
+            if (favourites.isEmpty()) {
+                Text("No apps pinned. In the app list, press and hold an app and choose Pin to home. Up to ${PrefsCodec.MAX_FAVOURITES} fit.",
+                    style = MaterialTheme.typography.bodyMedium, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            }
+            favourites.forEachIndexed { i, app ->
+                val keys = favourites.map { it.key }
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(app.key, 36.dp)
+                    Gap(w = 14.dp)
+                    Text(app.label, style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1, modifier = Modifier.weight(1f))
+                    IconButton48(R.drawable.ic_chevron_left, "Move ${app.label} earlier", { store.setFavourites(PrefsCodec.move(keys, i, -1)) }, enabled = i > 0)
+                    IconButton48(R.drawable.ic_chevron_right, "Move ${app.label} later", { store.setFavourites(PrefsCodec.move(keys, i, 1)) }, enabled = i < favourites.lastIndex)
+                    IconButton48(R.drawable.ic_close, "Unpin ${app.label}", { store.setFavourites(keys - app.key) }, size = 16.dp)
+                }
+            }
+
+            Label("Clock")
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ClockStyle.entries.forEach { style ->
+                    val on = prefs.clock == style
+                    Box(
+                        Modifier.pressable { store.setClock(style) }.clip(RoundedCornerShape(999.dp)).background(if (on) c.accent else c.raised)
+                            .padding(horizontal = 16.dp, vertical = 14.dp).semantics { role = Role.RadioButton; selected = on },
+                    ) { Text(style.label, style = MaterialTheme.typography.labelLarge, color = if (on) c.accentText else c.text) }
+                }
+            }
+
+            Label("Look")
+            SettingRow("Accent", if (accentFromOrbit) "The one you picked in Orbit: Settings, Appearance." else "Orbit's own. Pick another in Orbit: Settings, Appearance.")
+            Hairline(Modifier.padding(horizontal = 20.dp))
+            SettingRow("Text and background", "Follow your wallpaper: dark text on a light one, light text on a dark one.")
+
+            Label("About")
+            SettingRow("Orbit Launcher $version", "It can't go online: it has no internet permission. What it shows of your PCs comes from the Orbit app on this device, and these settings stay here.")
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) {
+    Gap(h = 18.dp)
+    SectionLabel(text, Modifier.padding(horizontal = 20.dp, vertical = 6.dp).semantics { heading() })
+}
+
+private fun Modifier.rotated(degrees: Float): Modifier = rotate(degrees)

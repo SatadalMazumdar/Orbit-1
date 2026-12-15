@@ -1007,6 +1007,7 @@ class OrbitRepository private constructor(private val app: Context) {
         val d = st.device(deviceId) ?: return ActionOutcome(false, "Unknown device")
         if (d.id == st.selfId) return PhoneMedia.control(app, action, positionMs, value)
         if (isOtherPhone(d, st)) return ActionOutcome(false, PhoneScope.NO_CONTROL) // PhoneScope: PCs' media only
+        if (BuildConfig.DEBUG && action != MediaControl.VOLUME) demo?.let { return it.action(deviceId, action, 0, value) }
         if (d.agent && action == MediaControl.VOLUME) return runAction(d.id, Actions.VOLUME_SET, 0, value)
         val s = settings.snapshot()
         val entry = s.agent(d.id)?.takeIf { d.agent }

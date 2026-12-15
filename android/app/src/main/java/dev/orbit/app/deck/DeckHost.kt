@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The Orbit app's side of the deck link (PROTOCOL 55), behind [DeckProvider]: builds the snapshot Orbit Launcher draws
+ * The Orbit app's side of the deck link (PROTOCOL 56), behind [DeckProvider]: builds the snapshot Orbit Launcher draws
  * from what the app already holds, runs the launcher's presses through the same repository, inbox and Home calls the
  * app's own screens use, and keeps all of it live only while a launcher says its deck is on screen ([watch]).
  * Nothing here opens a connection of its own, and nothing is fetched while nobody watches.

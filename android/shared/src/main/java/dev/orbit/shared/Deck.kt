@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 import java.security.MessageDigest
 import java.time.Instant
 
-// The on-device deck link (PROTOCOL 55): Orbit Launcher, a separate app with no network permission and no secrets,
+// The on-device deck link (PROTOCOL 56): Orbit Launcher, a separate app with no network permission and no secrets,
 // draws a deck (shortcuts, media, Home, agent questions) from one snapshot the Orbit app hands it, and sends deck
 // presses back. Both travel as JSON strings through Orbit's content provider, which only an app signed with Orbit's
 // own key may call. Nothing that could reach a PC crosses: no tokens, hosts, addresses or device ids. Every id in a

@@ -14,6 +14,8 @@ camerax = "1.5.3"
 zxing = "3.5.4"
 biometric = "1.1.0"
 fragment = "1.8.9"
+graphicsShapes = "1.0.1"
+palette = "1.0.0"
 
 [libraries]
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
@@ -39,6 +41,8 @@ camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = 
 camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
+graphics-shapes = { module = "androidx.graphics:graphics-shapes", version.ref = "graphicsShapes" }
+palette = { module = "androidx.palette:palette-ktx", version.ref = "palette" }
 fragment-ktx = { module = "androidx.fragment:fragment-ktx", version.ref = "fragment" }
 
 [plugins]
