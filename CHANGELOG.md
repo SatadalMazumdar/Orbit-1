@@ -13,6 +13,9 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
 - **Control screen as an agent monitor.** One line on top says who needs you; a card per AI agent shows its
   step and plan; the screen's edges glow and a short sound plays per alert level (done, your turn, caution,
   urgent) until you tap. The clock with seconds fits its column, and tall displays get their own arrangement.
+- **Control screen on a tall display.** Everything is larger, what's playing is one card with its art beside the
+  title, shortcuts sit in even rows with their names whole, and phones go two across. On a narrow display the
+  line on top no longer squeezes into a strip.
 - **Control screen settings.** Its own page in Settings (This PC), with a preview, 13 themes, five clock faces,
   size, block order for wide and tall displays, and Try it for each alert.
 - **Home on the computer, redesigned.** A glance that says what matters now, devices by kind, four looks

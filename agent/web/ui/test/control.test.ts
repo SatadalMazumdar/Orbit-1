@@ -68,9 +68,11 @@ test('deckGrid: the tiles fill the box; what doesn’t fit pages, never scrolls'
   expect(deckGrid(900, 600, [3], u).row).toBeLessThanOrEqual(DECK.maxH * u);
   // a group with nothing in it takes no room
   expect({ ...deckGrid(560, 600, [8, 0], u), caps: [] }).toEqual({ ...deckGrid(560, 600, [8], u), caps: [] });
-  // too many for the box: the most columns, the shortest rows, packed close; each group shows what its rows hold
+  // too many for the box: the most columns, packed close; each group shows what its rows hold, and those rows share
+  // the height that is left
   const full = deckGrid(360, 300, [14, 9], u);
-  expect(full).toMatchObject({ cols: 3, row: Math.round(DECK.minH * u), tight: true });
+  expect(full).toMatchObject({ cols: 3, row: Math.floor(((360 - 2 * DECK.gap * u) / 3) * 1.05), tight: true }); // … up to a tile's width
+  expect(full.row).toBeGreaterThanOrEqual(Math.floor(DECK.minH * u));
   expect(full.caps).toEqual([6, 0]); // two rows of the first group; no room for the second's heading and a row
   const two = deckGrid(360, 500, [14, 9], u);
   expect(two.caps).toEqual([6, 3]);
@@ -79,6 +81,7 @@ test('deckGrid: the tiles fill the box; what doesn’t fit pages, never scrolls'
   // all of them fit: no caps
   expect(deckGrid(560, 600, [8, 2], u).caps).toEqual([Infinity, Infinity]);
   // a page that is as tall as it likes: rows of the free height
+  expect(deckNeed(480, [8, 2], u, true)).toBeGreaterThan(deckNeed(480, [8, 2], u)); // roomy: wider tiles, easier rows
   expect(deckGrid(480, 0, [8, 2], u)).toEqual({ cols: 3, row: Math.round(DECK.freeH * u), tight: false, caps: [Infinity, Infinity] });
   // nothing to show, no size yet
   expect(deckGrid(560, 600, [], u).cols).toBe(1);

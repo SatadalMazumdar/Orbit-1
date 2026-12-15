@@ -71,7 +71,7 @@ export function battLine(b: { level: number; charging?: boolean } | undefined): 
 // one per group in counts' order: Infinity is all of them; 0 is none, a group the box has no row for). A group that
 // shows fewer than it has pages through them (pageOf): nothing scrolls, nothing is cut. h of 0 is "as tall as it
 // likes". tight: rows with little room, so the tiles pack closer.
-export const DECK = { gap: 0.7, head: 2.3, minW: 7, minH: 6.9, maxH: 10.5, freeH: 8.4, tightH: 8.2 };
+export const DECK = { gap: 0.7, head: 2.3, minW: 7, flowW: 9, minH: 6.9, maxH: 10.5, freeH: 8.4, tightH: 8.2 };
 export interface DeckGrid { cols: number; row: number; tight: boolean; caps: number[] }
 export function deckGrid(w: number, h: number, counts: number[], u: number): DeckGrid {
   const groups = counts.filter((n) => n > 0), gap = DECK.gap * u, minH = DECK.minH * u;
@@ -100,7 +100,10 @@ export function deckGrid(w: number, h: number, counts: number[], u: number): Dec
     used += cost(pick);
     rows[pick]++;
   }
-  return grid(most, minH, counts.map((n, i) => (rows[i] >= want[i] ? Infinity : rows[i] * most)));
+  // the rows it holds share what is left of the height (as above: up to DECK.maxH, never taller than a tile is wide)
+  const n = rows.reduce((a, r) => a + r, 0), shown = rows.filter((r) => r > 0).length;
+  const th = n ? (h - shown * DECK.head * u - (n - 1) * gap) / n : minH;
+  return grid(most, Math.max(minH, Math.min(th, DECK.maxH * u, ((w - (most - 1) * gap) / most) * 1.05)), counts.map((c, i) => (rows[i] >= want[i] ? Infinity : rows[i] * most)));
 }
 
 // pageOf: which of a group's n tiles show when it holds cap of them, on page p: all of them when they fit; else
@@ -115,12 +118,14 @@ export function pageOf(n: number, cap: number, p: number): { from: number; to: n
 // deckNeed: the least height (px) the deck needs at width w to show every tile without scrolling: as many across as
 // fit, the rows at their least (DECK.minH). The column gives the deck at least this much (or all it has) before what
 // shares the column with it (the notifications, what's playing) takes the rest. 0 when it has nothing to show.
-export function deckNeed(w: number, counts: number[], u: number): number {
+// roomy (a display taller than wide, where the deck has the page's width): what it likes to have, not its least:
+// tiles wide enough to read (DECK.flowW) at an easy height (DECK.freeH).
+export function deckNeed(w: number, counts: number[], u: number, roomy = false): number {
   const groups = counts.filter((n) => n > 0);
   if (!groups.length || !(w > 0) || !(u > 0)) return 0;
-  const gap = DECK.gap * u, cols = Math.max(1, Math.min(Math.max(...groups), Math.floor((w + gap) / (DECK.minW * u + gap))));
+  const gap = DECK.gap * u, cols = Math.max(1, Math.min(Math.max(...groups), Math.floor((w + gap) / ((roomy ? DECK.flowW : DECK.minW) * u + gap))));
   const rows = groups.reduce((a, n) => a + Math.ceil(n / cols), 0);
-  return Math.ceil(groups.length * DECK.head * u + rows * DECK.minH * u + (rows - groups.length) * gap);
+  return Math.ceil(groups.length * DECK.head * u + rows * (roomy ? DECK.freeH : DECK.minH) * u + (rows - groups.length) * gap);
 }
 
 // clockParts: the clock's digits and its AM / PM (empty on a 24-hour clock) apart, so the page can set them in

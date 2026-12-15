@@ -44,9 +44,10 @@
 </header>
 
 <style>
-  .top { display: flex; align-items: center; gap: 1.2em; min-width: 0; flex: none; }
+  /* a narrow display: the line keeps a width it can be read at, and what is beside it goes under it */
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7em 1.2em; min-width: 0; flex: none; }
   .att {
-    display: flex; align-items: center; gap: 0.8em; min-width: 0; flex: 1; padding: 0.55em 1.2em 0.55em 0.6em; border-radius: 2em; text-align: left; color: var(--text);
+    display: flex; align-items: center; gap: 0.8em; min-width: 0; flex: 1 1 18em; padding: 0.55em 1.2em 0.55em 0.6em; border-radius: 2em; text-align: left; color: var(--text);
     background: color-mix(in srgb, var(--lc, var(--text)) 10%, var(--tile)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lc, var(--text)) 22%, transparent);
   }
   .quiet .att { background: transparent; box-shadow: none; padding-left: 0; }
@@ -60,7 +61,7 @@
   .quiet .tx b { font-weight: 500; color: var(--muted); }
   .sub { font-size: 1em; color: var(--muted); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   .go { margin-left: auto; color: var(--muted); display: grid; }
-  .side { display: flex; align-items: center; gap: 1em; flex: none; min-width: 0; }
+  .side { display: flex; align-items: center; gap: 1em; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; }
   .side :global(.pills) { flex-wrap: nowrap; }
   .clk { display: flex; align-items: baseline; gap: 0.3em; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .clk b { font-size: 1.6em; font-weight: 500; letter-spacing: -0.02em; }

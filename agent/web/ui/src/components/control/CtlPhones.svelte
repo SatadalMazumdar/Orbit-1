@@ -49,6 +49,8 @@
   /* narrower still: the battery's ring goes (the percentage stays under the name), so the name wraps between words */
   @container (max-width: 12.5em) { .phones .batt { display: none; } .phones li { padding-left: 0.9em; } }
   ul { list-style: none; display: grid; gap: 0.5em; margin: 0; padding: 0; }
+  /* a wide room (a display taller than wide, a wide column): two phones across */
+  @container (min-width: 40em) { ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   li { display: flex; align-items: center; gap: 0.6em; min-width: 0; padding: 0.6em 0.7em; border-radius: 1.4em; background: var(--tile); box-shadow: var(--edge); }
   li.off .batt, li.off .tx { opacity: 0.5; }
   .batt { position: relative; display: grid; place-items: center; flex: none; width: 2.9em; height: 2.9em; }

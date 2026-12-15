@@ -183,7 +183,7 @@
         {#each stackOrder as b (b)}
           <div class="slot s-{b}" data-give={give(b === 'shortcuts' || b === 'home' ? 'deck' : b)} data-flex={FLEX.includes(b) || undefined}
             style:min-height={b === 'agents' && agentRows ? `${agentRows}em` : undefined}>
-            {#if b === 'shortcuts' || b === 'home'}<CtlDeck groups={deckGroups} />
+            {#if b === 'shortcuts' || b === 'home'}<CtlDeck groups={deckGroups} roomy />
             {:else}{@render block(b, true)}{/if}
           </div>
         {/each}
@@ -287,9 +287,18 @@
   /* gave way (lib/controlfit.ts) */
   .slot:global([data-gone]) { display: none; }
 
-  /* portrait: one column, the attention line and the clock on top, agents as full-width rows */
+  /* portrait: one column, the attention line and the clock on top, agents as full-width rows. The display is
+     narrow and has height to spare, so the unit follows the width more closely: everything is larger and read from
+     further away (a 1080 × 1920 display is 54 × 96 units) */
+  .ctl.portrait { --u: calc(max(13px, min(1.85vw, 1.2vh)) * var(--dens, 1)); }
   .stack { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1.3em; overflow: hidden; }
   .portrait .slot.s-agents:not(:has(:global(.empty))) { flex: 2 1 0; }
+  /* what's playing is a card across the page, its art beside the title (CtlMedia): it takes some of the spare
+     height, never most of the page */
+  .portrait .slot.s-media { flex: 1 0 12em; max-height: 26em; }
+  /* the deck takes the rows it likes (CtlDeck roomy) and gives them back when the page runs short: it is the only
+     block here that shrinks, so the room it measures doesn't depend on what it gave back */
+  .portrait .slot.s-shortcuts, .portrait .slot.s-home { flex: 0 1 auto; overflow: hidden; }
 
   .hero { display: flex; flex-direction: column; gap: 0.4em; min-width: 0; flex: none; }
   .date { font-size: 1.15em; color: var(--muted); }
