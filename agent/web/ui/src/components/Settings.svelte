@@ -21,6 +21,7 @@
   import CodingSettings from './CodingSettings.svelte'; // Coding mode (PROTOCOL 53)
   import ControlScreenSettings from './ControlScreenSettings.svelte'; // the control screen (PROTOCOL 55)
   import HomeSettings from './HomeSettings.svelte'; // Home: smart devices and cameras (PROTOCOL 54)
+  import CommandsSettings from './CommandsSettings.svelte'; // Commands: saved commands a phone can run (PROTOCOL 57)
   import VoiceSettings from './VoiceSettings.svelte'; // voice commands (PROTOCOL 49)
   import ClipSettings from './ClipSettings.svelte'; // PROTOCOL 27
   import ScreenshotSettings from './ScreenshotSettings.svelte'; // PROTOCOL 29
@@ -640,6 +641,7 @@
   {:else if k === 'DevFlowSettings'}<DevFlowSettings /><!-- developer flow (PROTOCOL 28): Downloads watch -->
   {:else if k === 'CodingSettings'}<CodingSettings /><!-- Coding mode (PROTOCOL 53) -->
   {:else if k === 'HomeSettings'}<HomeSettings /><!-- Home (PROTOCOL 54) -->
+  {:else if k === 'CommandsSettings'}<CommandsSettings /><!-- Commands (PROTOCOL 57) -->
   {:else if k === 'labs'}{@render labs()}
   {:else if k === 'about'}{@render about()}
   {/if}

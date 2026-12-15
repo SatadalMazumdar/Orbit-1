@@ -10,6 +10,7 @@ import { meetingsMock } from './meetings.ts'; // the Meetings page (PROTOCOL 49.
 import { shareMock } from './sharemouse.ts'; // Shared mouse and keyboard (SHARE-CONTRACT 2)
 import { phoneControlMock } from './phonecontrol.ts'; // how this PC controls each phone (CTRL-CONTRACT 3)
 import { codingMock } from './coding.ts'; // Coding mode (PROTOCOL 53)
+import { commandsMock } from './commands.ts'; // Commands (PROTOCOL 57)
 import { homeMock } from './home.ts'; // Home: smart devices and cameras (PROTOCOL 54)
 import { homePageMock } from './homepage.ts'; // the window's first page: routines, device scenes for screenshots
 import { controlMock } from './control.ts'; // the control screen (PROTOCOL 55), its takeovers and resting clock
@@ -91,6 +92,8 @@ export function orbitMock(): Plugin {
   const featureList = () => ({ features: FEATURE_IDS.map((id) => ({ id, on: !featOff.has(id) })) });
   const ctrlm = phoneControlMock(publish); // how this PC controls each phone (CTRL-CONTRACT 3)
   const coding = codingMock(() => pubDevices()); // Coding mode (PROTOCOL 53)
+  if (process.env.ORBIT_MOCK_COMMANDS === 'new') featOff.add('commands'); // never turned on
+  const cmdm = commandsMock(() => !featOff.has('commands'), (on) => { if (on) featOff.delete('commands'); else featOff.add('commands'); publish('config', { offFeatures: [...featOff] }); }); // Commands (PROTOCOL 57)
   const home = homeMock(() => publish('home', { changed: true })); // Home (PROTOCOL 54); ORBIT_MOCK_OFF=home turns it off
   const ctlm = controlMock(publish, (n) => { st.notifs = [n, ...st.notifs]; }, { devices: () => st.devices, changed: () => pubDevices() }, (b) => am('/api/dev/agentmsg', 'POST', b, { setHeader() {}, end() {} } as never)); // the control screen (PROTOCOL 55)
   const sharem = shareMock(publish, () => !featOff.has('sharemouse'), ctrlm.phoneShare); // its switch is the feature's (ORBIT_MOCK_OFF=sharemouse: off)
@@ -159,6 +162,7 @@ export function orbitMock(): Plugin {
         if (sharem(p, m, b, res)) return; // Shared mouse and keyboard (SHARE-CONTRACT 2)
         if (p.startsWith('/api/coding') && featOff.has('coding')) return json(res, 403, { error: 'Coding mode is off in Settings → Features' });
         if (coding.handle(p, m, b, res)) return; // Coding mode (PROTOCOL 53)
+        if (cmdm(p, m, b, res)) return; // Commands (PROTOCOL 57): this computer's own routes
         if (p.startsWith('/api/home') && featOff.has('home')) return json(res, 403, { error: 'module off' });
         if (await home(p, m, m === 'GET' ? Object.fromEntries(url.searchParams) : b, res)) return; // Home (PROTOCOL 54): GET's query as its body
         if (ctrlm.handle(p, m, b, res)) return; // how this PC controls each phone (CTRL-CONTRACT 3)

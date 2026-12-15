@@ -252,14 +252,14 @@ describe('features turned off', () => {
     expect([a.hidden, b.hidden, a.hasAttribute(FIRST)]).toEqual([false, false, false]);
   });
   test('offAnchors, itemOff and catOff read the index', () => {
-    const off = new Set(['voice', 'dictation', 'meetings', 'claude', 'downloads', 'coding', 'home']);
+    const off = new Set(['voice', 'dictation', 'meetings', 'claude', 'downloads', 'coding', 'home', 'commands']);
     const anchors = offAnchors(win, off);
     expect(anchors.has('voice')).toBe(true);
     expect(anchors.has('voice-dictate')).toBe(true);
     expect(anchors.has('theme')).toBe(false);
     expect(itemOff(win.find((i) => i.anchor === 'voice')!, off)).toBe(true);
     expect(itemOff(win.find((i) => i.anchor === 'theme')!, off)).toBe(false);
-    expect(catOff('integrations', win, off)).toBe(true); // voice, dictation, meetings, Ask Claude, Downloads, Coding mode, Home
+    expect(catOff('integrations', win, off)).toBe(true); // voice, dictation, meetings, Ask Claude, Downloads, Coding mode, Home, Commands
     expect(catOff('integrations', win, new Set(['voice']))).toBe(false);
     expect(catOff('general', win, new Set(FEATURES.map((f) => f.id)))).toBe(false); // has rows of no feature
     expect(catOff('features', win, new Set(FEATURES.map((f) => f.id)))).toBe(false); // the page never hides
@@ -492,11 +492,11 @@ describe('one switch per page', () => {
 // Voice 5, Meetings 3). The control screen then moved to a page of its own in This PC with its look,
 // alerts, blocks and takeover (18 rows).
 const COUNTS = {
-  features: 18, general: 3, control: 18, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
+  features: 19, general: 3, control: 18, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
   'feature:clipboard': 3, 'feature:files': 3, 'feature:notifications': 11, 'feature:find': 3, 'feature:media': 2, 'feature:remote': 8,
   'feature:screen': 5, 'feature:voice': 41, 'feature:automation': 5, 'feature:calls': 1, 'feature:island': 16, 'feature:quick-search': 2,
   'feature:notes': 4, 'feature:meetings': 18, 'feature:agents': 19,
-  'feature:downloads': 1, 'feature:coding': 33, 'feature:home': 13,
+  'feature:downloads': 1, 'feature:coding': 33, 'feature:home': 13, 'feature:commands': 4,
 };
 describe('feature pages: what moved (Windows)', () => {
   test('the sections that are gone, and where their ids open', () => {
@@ -506,7 +506,7 @@ describe('feature pages: what moved (Windows)', () => {
       'clips → features', 'notes → feature:notes', 'ai → feature:agents', 'integrations → features', 'labs → feature:agents',
     ]);
     expect(heirs('modules', win, here)).toEqual(['calls', 'notifications', 'remote']);
-    expect(heirs('integrations', win, here)).toEqual(['voice', 'meetings', 'downloads', 'coding', 'home']); // shown features: Voice took voice, dictation and Ask Claude
+    expect(heirs('integrations', win, here)).toEqual(['voice', 'meetings', 'downloads', 'coding', 'home', 'commands']); // shown features: Voice took voice, dictation and Ask Claude
   });
   test('the sections that stay keep only rows of no feature', () => {
     const stay = win.filter((i) => homeOf(i, here) === i.cat);
