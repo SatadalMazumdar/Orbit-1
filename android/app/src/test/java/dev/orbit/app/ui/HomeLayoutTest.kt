@@ -68,8 +68,8 @@ class HomeLayoutTest {
         assertFalse(l.on(HomeBlock.Pc)); assertEquals(HomeStyle.CARD, l.style(HomeBlock.Pc))
         assertTrue(l.on(HomeBlock.Needs)); assertTrue(l.on(HomeBlock.Notes)) // missing / unreadable switch = the look's
         // Each missing one goes after the nearest section before it in Overview: Summary after the greeting,
-        // Shortcuts after Pc, Routines after Devices, Agents after Routines.
-        assertEquals(listOf("header", "summary", "devices", "routines", "agents", "pc", "shortcuts", "needs", "notes"), ids(l))
+        // Shortcuts after Pc, Commands after Shortcuts, Routines after Devices, Agents after Routines.
+        assertEquals(listOf("header", "summary", "devices", "routines", "agents", "pc", "shortcuts", "commands", "needs", "notes"), ids(l))
     }
 
     @Test fun routinesComeToLayoutsStoredBeforeThem() {
@@ -85,7 +85,20 @@ class HomeLayoutTest {
         val json = """{"v":1,"look":"overview","blocks":[{"id":"header","on":true,"style":"title"},{"id":"devices","on":true,"style":"list"},
             {"id":"summary","on":true,"style":"tiles"},{"id":"needs","on":true,"style":"cards"},{"id":"pc","on":true,"style":"card"},
             {"id":"shortcuts","on":true,"style":"grid"},{"id":"agents","on":true,"style":"card"},{"id":"notes","on":true,"style":"card"}]}"""
-        assertEquals(listOf("header", "devices", "routines", "summary", "needs", "pc", "shortcuts", "agents", "notes"), ids(HomeLayout.read(json)))
+        assertEquals(listOf("header", "devices", "routines", "summary", "needs", "pc", "shortcuts", "commands", "agents", "notes"), ids(HomeLayout.read(json)))
+    }
+
+    @Test fun commandsComeToLayoutsStoredBeforeThem() {
+        // A layout saved before Commands existed: it shows up on, right after the shortcuts, and the look isn't "customised".
+        HomeLook.entries.forEach { look ->
+            val old = HomeLayout.of(look).let { it.copy(blocks = it.blocks.filter { s -> s.block != HomeBlock.Commands }) }
+            val read = HomeLayout.read(old.toJson())
+            assertEquals(look.id, look.blocks, read.blocks)
+            assertTrue(look.id, read.on(HomeBlock.Commands))
+            assertFalse(look.id, read.customised)
+            val at = read.blocks.indexOfFirst { it.block == HomeBlock.Commands }
+            assertEquals(look.id, HomeBlock.Shortcuts, read.blocks[at - 1].block)
+        }
     }
 
     @Test fun greetingStaysFirstAndOn() {
@@ -102,10 +115,10 @@ class HomeLayoutTest {
 
     @Test fun editsMoveToggleAndRestyle() {
         val l = HomeLayout.DEFAULT
-        assertEquals(listOf("header", "summary", "needs", "pc", "shortcuts", "devices", "routines", "agents", "notes"), ids(l))
-        assertEquals(listOf("header", "summary", "needs", "pc", "devices", "shortcuts", "routines", "agents", "notes"), ids(l.move(HomeBlock.Devices, -1)))
+        assertEquals(listOf("header", "summary", "needs", "pc", "shortcuts", "commands", "devices", "routines", "agents", "notes"), ids(l))
+        assertEquals(listOf("header", "summary", "needs", "pc", "shortcuts", "devices", "commands", "routines", "agents", "notes"), ids(l.move(HomeBlock.Devices, -1)))
         assertEquals(l, l.move(HomeBlock.Notes, 1)) // already last
-        assertEquals(listOf("header", "devices", "summary", "needs", "pc", "shortcuts", "routines", "agents", "notes"), ids(l.moveTo(5, 1)))
+        assertEquals(listOf("header", "devices", "summary", "needs", "pc", "shortcuts", "commands", "routines", "agents", "notes"), ids(l.moveTo(6, 1)))
         assertFalse(l.toggle(HomeBlock.Agents, false).on(HomeBlock.Agents))
         assertEquals(HomeStyle.CARDS, l.withStyle(HomeBlock.Devices, HomeStyle.CARDS).style(HomeBlock.Devices))
         assertEquals(l, l.withStyle(HomeBlock.Devices, HomeStyle.CHIPS)) // not one of its styles

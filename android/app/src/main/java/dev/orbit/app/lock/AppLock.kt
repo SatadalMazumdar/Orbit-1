@@ -70,6 +70,8 @@ object AppLock {
             is dev.orbit.shared.QuickAction.RunScene -> scenes.firstOrNull { it.id == q.sceneId }
                 ?.let { needsSceneAuth(context, s, it) } ?: (s != null && s.appLock && s.lockActions && available(context))
             is dev.orbit.shared.QuickAction.SendClipboard -> false
+            // A saved command runs a program on the PC: under the same sub-option as the power actions.
+            is dev.orbit.shared.QuickAction.SavedCommand -> s != null && s.appLock && s.lockActions && available(context)
         }
 
     /** Creates the prompt; must be called again in onCreate after a recreation so the result still arrives. */

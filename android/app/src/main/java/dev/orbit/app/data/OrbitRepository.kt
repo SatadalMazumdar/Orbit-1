@@ -143,6 +143,11 @@ class OrbitRepository private constructor(private val app: Context) {
         /** A demo PC's Home (PROTOCOL 54); null = it has none, ask the PC. */
         suspend fun home(pcId: String): dev.orbit.shared.HomeView? = null
         suspend fun homeControl(pcId: String, deviceId: String, cmd: dev.orbit.shared.HomeCommand): dev.orbit.shared.HomeDeviceState? = null
+        /** Saved commands (PROTOCOL 57) of [pcId]; null = this PC has none in the demo. */
+        suspend fun commands(pcId: String): dev.orbit.shared.PhoneCommandList? = null
+        suspend fun commandRun(pcId: String, commandId: String): dev.orbit.shared.CommandRun? = null
+        suspend fun commandState(pcId: String, runId: String): dev.orbit.shared.CommandRun? = null
+        suspend fun commandStop(pcId: String, runId: String): Boolean = false
     }
 
     @Volatile var demo: Demo? = null
@@ -1066,6 +1071,13 @@ class OrbitRepository private constructor(private val app: Context) {
     suspend fun runQuick(q: QuickAction, delaySec: Int = 0): QuickOutcome = when (q) {
         is QuickAction.SendClipboard -> QuickOutcome(false, "Open Orbit to send the clipboard")
         is QuickAction.RunScene -> runScene(q.sceneId).let { QuickOutcome(it.ok, it.message) }
+        // A saved command (PROTOCOL 57): started by its id; how it ends shows in its row and its sheet.
+        is QuickAction.SavedCommand -> PcCommands.get(app).let { cmds ->
+            val name = cmds.command(q.pcId, q.commandId)?.name?.ifBlank { null } ?: "Command"
+            val (run, problem) = cmds.start(q.pcId, q.commandId)
+            if (run == null) QuickOutcome(false, "$name: ${problem ?: "it didn't start."}")
+            else QuickOutcome(true, "$name: started on ${_state.value.device(q.pcId)?.name ?: "the PC"}")
+        }
         is QuickAction.OnDevice, is QuickAction.AllPcs -> coroutineScope {
             val st = _state.value
             val label = (q as? QuickAction.OnDevice)?.action ?: (q as QuickAction.AllPcs).action

@@ -217,7 +217,8 @@ fun GlanceScreen(data: HomeData, cb: HomeCallbacks, radial: RadialState, banner:
         else MeetingsHome(dev.orbit.shared.Meetings.list(notes.entries, emptyMap(), System.currentTimeMillis()).firstOrNull()?.title)
     }
     val routines = rememberHomeRoutines(data, g, layout, featuresOff)
-    val home = HomeParts(g, data, cb, tiles, notes, layout, meetings, checklists.gone, routines)
+    val commands = rememberHomeCommands(data, g, layout)
+    val home = HomeParts(g, data, cb, tiles, notes, layout, meetings, checklists.gone, routines, commands)
     val shown = home.shown()
     val rows = HomeLayout.rows(shown, skin.board)
     val scrollTo: (String) -> Unit = { key -> scope.launch { list.scrollToKey(key, reduced) } }
@@ -269,7 +270,39 @@ fun GlanceScreen(data: HomeData, cb: HomeCallbacks, radial: RadialState, banner:
             RadialMenuOverlay(radial, radial.device?.let { data.signals[it.id] }, cb.radialPick)
         }
         if (customise) HomeCustomise(prefs) { customise = false }
+        commands?.sheet?.let { CommandSheet(it, data.state.devices, data.settings, commands.store) }
     }
+}
+
+/** Commands on Home: the rows, the open sheet and where both come from. */
+private class HomeCommands(val rows: List<CommandRow>, val several: Boolean, val sheet: dev.orbit.app.data.PcCommands.Open?, val store: dev.orbit.app.data.PcCommands)
+
+/**
+ * Home's Commands block (PROTOCOL 57), null while there is nothing to it: the block is off, no PC is paired, or Orbit
+ * is off. The PCs are asked for their lists only while Home is on screen, and at once when a PC comes online or says
+ * its features changed. A sheet opened from a shortcut or the launcher shows even when the block is hidden.
+ */
+@Composable
+private fun rememberHomeCommands(data: HomeData, g: GlanceState, layout: HomeLayout): HomeCommands? {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val store = remember { dev.orbit.app.data.PcCommands.get(context) }
+    val repo = remember { dev.orbit.app.data.OrbitRepository.get(context) }
+    val all by store.state.collectAsStateWithLifecycle()
+    val sheet by store.open.collectAsStateWithLifecycle()
+    val pcOff by repo.pcFeaturesOff.collectAsStateWithLifecycle()
+    val on = !g.noPcs && !dev.orbit.shared.OrbitOff.off && (layout.on(HomeBlock.Commands) || data.pins.any { it is QuickAction.SavedCommand } || sheet != null)
+    LifecycleResumeEffect(on) {
+        val job = if (on) scope.launch { store.follow() } else null
+        onPauseOrDispose { job?.cancel() }
+    }
+    val cue = remember(data.state.devices, pcOff) {
+        data.state.devices.filter { it.agent && it.online }.map { it.id to dev.orbit.shared.RunCommands.offered(pcOff[it.id]) }
+    }
+    LaunchedEffect(on, cue) { if (on) { delay(300); runCatching { store.refresh() } } }
+    if (g.noPcs) return null
+    val rows = if (layout.on(HomeBlock.Commands)) commandRows(all, data.state.visible) else emptyList()
+    return HomeCommands(rows, rows.map { it.pc.id }.distinct().size > 1, sheet, store)
 }
 
 /** Routines on Home: what the block shows and what tapping a run does. */
@@ -335,6 +368,8 @@ private class HomeParts(
     val gone: Set<String> = emptySet(),
     /** Routines (PROTOCOL 26); null = not shown (turned off, or nothing to say). */
     val routines: HomeRoutines? = null,
+    /** Saved commands (PROTOCOL 57); null or no rows = not shown. */
+    val commands: HomeCommands? = null,
 ) {
     val state = data.state
     /** The cards and rings: every device but this phone, accessories last. */
@@ -358,6 +393,8 @@ private class HomeParts(
             HomeBlock.Agents -> !g.noPcs && g.inbox.isNotEmpty() && dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.AGENTS)
             HomeBlock.Notes -> !g.noPcs && dev.orbit.shared.Features.isOn(dev.orbit.shared.Features.NOTES)
             HomeBlock.Routines -> routines != null
+            // Shown once a PC offers some: a phone that isn't allowed, or a PC with Commands off, has nothing here.
+            HomeBlock.Commands -> commands?.rows?.isNotEmpty() == true
         }
     }
 
@@ -403,6 +440,9 @@ private class HomeParts(
             HomeBlock.Devices -> DevicesSection(style, play, order, holdHint, hideHint)
             HomeBlock.Routines -> routines?.let { r ->
                 HomeSection("Routines", meta = r.view.recent.size.takeIf { it > 0 }?.toString()) { RoutinesPanel(r.view, r.open) }
+            }
+            HomeBlock.Commands -> commands?.let { cm ->
+                HomeSection("Commands", meta = cm.rows.size.toString()) { CommandsPanel(cm.rows, cm.several) { r -> cm.store.show(r.pc.id, r.cmd.id) } }
             }
             HomeBlock.Agents -> HomeSection(
                 "Agents", meta = if (g.unread > 0) "${g.unread} unread" else null, action = "All", onAction = cb.agents,

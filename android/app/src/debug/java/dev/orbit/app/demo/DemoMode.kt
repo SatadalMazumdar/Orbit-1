@@ -397,6 +397,59 @@ private class DemoBackend(private val ctx: Context) : OrbitRepository.Demo {
         return next
     }
 
+    // Saved commands (PROTOCOL 57) of the Desk PC: one that works, one that fails, one that runs for a while.
+    private class DemoRun(val id: String, val command: String, val name: String, val started: Long, val lines: List<String>, val exit: Int, @Volatile var stopped: Long = 0)
+    private val demoRuns = java.util.concurrent.ConcurrentHashMap<String, DemoRun>()
+    private val demoCommands = listOf(
+        Triple(dev.orbit.shared.PhoneCommand("d3pl0y", "Deploy the site", "globe"), 0,
+            listOf("+ git pull --ff-only", "Already up to date.", "+ npm ci", "added 412 packages in 9s", "+ npm run build", "vite v8 building for production…", "✓ 214 modules transformed.", "+ rsync -a dist/ web:/var/www/site/", "Deployed.")),
+        Triple(dev.orbit.shared.PhoneCommand("m3dia", "Restart the media server", "refresh"), 1,
+            listOf("Restart-Service : Cannot open Jellyfin service on computer '.'.", "At line:1 char:1", "    + CategoryInfo          : PermissionDenied")),
+        Triple(dev.orbit.shared.PhoneCommand("fr33", "Free disk space", "database", oneTap = true), 0,
+            listOf("Filesystem      Size  Used Avail Use% Mounted on", "/dev/sdc        1007G  212G  745G  23% /", "C:\\             476G  401G   75G  85% /mnt/c")),
+    )
+
+    private fun demoState(r: DemoRun, now: Long = System.currentTimeMillis()): dev.orbit.shared.CommandRun {
+        val per = 700L
+        val end = r.started + per * r.lines.size
+        val at = if (r.stopped > 0) minOf(r.stopped, end) else minOf(now, end)
+        val shown = ((at - r.started) / per).toInt().coerceIn(0, r.lines.size)
+        val state = when {
+            r.stopped in 1 until end -> dev.orbit.shared.RunCommands.STOPPED
+            now < end -> dev.orbit.shared.RunCommands.RUNNING
+            r.exit == 0 -> dev.orbit.shared.RunCommands.DONE
+            else -> dev.orbit.shared.RunCommands.FAILED
+        }
+        return dev.orbit.shared.CommandRun(r.id, r.command, r.name, state, if (state == dev.orbit.shared.RunCommands.STOPPED) -1 else r.exit,
+            java.time.Instant.ofEpochMilli(r.started).toString(), at - r.started, "This phone", r.lines.take(shown).joinToString("") { it + "\n" })
+    }
+
+    override suspend fun commands(pcId: String): dev.orbit.shared.PhoneCommandList? {
+        if (pcId != DESK || DemoMode.offline) return null
+        return dev.orbit.shared.PhoneCommandList(demoCommands.map { (c, _, _) ->
+            val last = demoRuns.values.filter { it.command == c.id }.maxByOrNull { it.started }?.let(::demoState)
+            c.copy(running = last?.state == dev.orbit.shared.RunCommands.RUNNING,
+                last = last?.let { dev.orbit.shared.PhoneRun(it.id, it.state, it.exit, it.ms, it.startedAt, mine = true) })
+        })
+    }
+
+    override suspend fun commandRun(pcId: String, commandId: String): dev.orbit.shared.CommandRun? {
+        if (pcId != DESK) return null
+        val (c, exit, lines) = demoCommands.firstOrNull { it.first.id == commandId } ?: return null
+        delay(250)
+        val r = DemoRun("demo" + System.nanoTime().toString(16), c.id, c.name, System.currentTimeMillis(), lines, exit)
+        demoRuns[r.id] = r
+        return demoState(r)
+    }
+
+    override suspend fun commandState(pcId: String, runId: String): dev.orbit.shared.CommandRun? = demoRuns[runId]?.let(::demoState)
+
+    override suspend fun commandStop(pcId: String, runId: String): Boolean {
+        val r = demoRuns[runId] ?: return false
+        if (r.stopped == 0L) r.stopped = System.currentTimeMillis()
+        return true
+    }
+
     override suspend fun scene(sceneId: String): ActionOutcome {
         delay(700)
         val sc = scenes.firstOrNull { it.id == sceneId } ?: return ActionOutcome(false, "Scene not found")

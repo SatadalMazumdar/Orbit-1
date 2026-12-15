@@ -115,4 +115,45 @@ class QuickTest {
         assertFalse(Quick.describe(q, listOf(laptop), emptyList()).available)
         assertFalse(Quick.describe(q, listOf(pc.copy(online = false)), emptyList()).available)
     }
+
+    // ---- saved commands (PROTOCOL 57) ----
+
+    private val deploy = PhoneCommand("d3pl0y", "Deploy the site", "globe")
+    private val disk = PhoneCommand("fr33", "Free disk space", oneTap = true, last = PhoneRun("r1", RunCommands.DONE, ms = 400))
+    private val cmds = mapOf("a1" to listOf(deploy, disk))
+
+    @Test fun savedCommandRoundTrip() {
+        val q = QuickAction.SavedCommand("acc:pc:7", "d3pl0y")
+        assertEquals("cmd:d3pl0y:acc:pc:7", q.id)
+        assertEquals(q, Quick.parse(q.id))
+        // an id is the PC's own kind of id and nothing else: no text, path or argument can ride in one
+        listOf("cmd:", "cmd:d3pl0y", "cmd:d3pl0y:", "cmd::a1", "cmd:rm -rf:a1", "cmd:../x:a1", "cmd:AB12:a1", "cmd:abc:a1", "cmd:" + "a".repeat(17) + ":a1")
+            .forEach { assertNull(Quick.parse(it), it) }
+    }
+
+    @Test fun savedCommandAsksForAHoldUnlessMarkedSafe() {
+        val held = Quick.describe(QuickAction.SavedCommand("a1", "d3pl0y"), devices, emptyList(), cmds)
+        assertEquals(listOf("Deploy the site", "Desk PC"), listOf(held.title, held.subtitle))
+        assertTrue(held.hold && held.available && !held.destructive && !held.undoable && !held.needsUi)
+        assertEquals(R.drawable.ic_globe, held.iconRes)
+        val tap = Quick.describe(QuickAction.SavedCommand("a1", "fr33"), devices, emptyList(), cmds)
+        assertFalse(tap.hold)
+        assertEquals(R.drawable.ic_terminal, tap.iconRes)
+    }
+
+    @Test fun savedCommandSaysWhyItCannotRun() {
+        fun info(pc: String, id: String, all: Map<String, List<PhoneCommand>> = cmds) = Quick.describe(QuickAction.SavedCommand(pc, id), devices, emptyList(), all)
+        // not heard of (yet): held, not available, and no guess about what it is
+        val unknown = info("a2", "d3pl0y")
+        assertEquals(listOf("Command", "Laptop"), listOf(unknown.title, unknown.subtitle))
+        assertTrue(unknown.hold && !unknown.available)
+        assertEquals("Not on Desk PC any more", info("a1", "g0ne").subtitle)
+        assertFalse(info("a1", "g0ne").available)
+        assertEquals("Media PC · offline", info("a3", "d3pl0y", mapOf("a3" to listOf(deploy))).subtitle)
+        assertFalse(info("a3", "d3pl0y", mapOf("a3" to listOf(deploy))).available)
+        assertEquals("Removed device", info("zz", "d3pl0y").subtitle)
+        val running = info("a1", "d3pl0y", mapOf("a1" to listOf(deploy.copy(running = true))))
+        assertEquals("Desk PC · running", running.subtitle)
+        assertFalse(running.available) // one run at a time: the PC would refuse a second
+    }
 }

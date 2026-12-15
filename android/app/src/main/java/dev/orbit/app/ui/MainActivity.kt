@@ -114,6 +114,14 @@ class MainActivity : FragmentActivity() {
             vm.openDevice.value = ROUTE_NOTE + path
             i.removeExtra(EXTRA_NOTE)
         }
+        // A saved command's key on the launcher's deck (PROTOCOL 57): its sheet on Home, with its run and output.
+        i.getStringExtra(EXTRA_COMMAND)?.let { id ->
+            (dev.orbit.shared.Quick.parse(id) as? QuickAction.SavedCommand)?.let { q ->
+                vm.openDevice.value = null
+                dev.orbit.app.data.PcCommands.get(this).show(q.pcId, q.commandId)
+            }
+            i.removeExtra(EXTRA_COMMAND)
+        }
         if (i.getStringExtra(EXTRA_TAB) == "Settings") vm.openDevice.value = ROUTE_SETTINGS
         if (i.getStringExtra(EXTRA_TAB) == TAB_CONTROL) vm.openDevice.value = ROUTE_CONTROL
     }
@@ -128,6 +136,8 @@ class MainActivity : FragmentActivity() {
         internal const val ROUTE_CONTROL = "\u0000control"
         /** The agent inbox, on message `pcId/msgId` when one follows ("" = the list). */
         const val EXTRA_AGENT = "agentMsg"
+        /** A saved command's Quick id (`cmd:<commandId>:<pcId>`): Home with that command's sheet open. */
+        const val EXTRA_COMMAND = "savedCommand"
         internal const val ROUTE_AGENT = "\u0000agent:"
         /** Open this note of the vault (its path, e.g. `Checklists/Pack for the trip.md`): [openNoteIntent]. */
         const val EXTRA_NOTE = "notePath"
@@ -298,6 +308,13 @@ private fun OrbitRoot(vm: MainViewModel) {
         when {
             q is QuickAction.SendClipboard -> vm.sendClipboard(context.getSystemService(ClipboardManager::class.java)?.primaryClip, alsoToast = alsoToast)
             q is QuickAction.OnDevice && Actions.isScreen(q.action) -> state.device(q.deviceId)?.let { run(it, q.action) }
+            // A saved command (PROTOCOL 57) runs in its sheet, where it can be watched and stopped.
+            q is QuickAction.SavedCommand -> {
+                val name = Quick.describe(q, state.devices, state.scenes).name
+                withAuth(AppLock.needsQuickAuth(context, settings, q, state.scenes), "Run $name?") {
+                    dev.orbit.app.data.PcCommands.get(context).startAndShow(q.pcId, q.commandId)
+                }
+            }
             else -> {
                 val name = Quick.describe(q, state.devices, state.scenes).name
                 withAuth(AppLock.needsQuickAuth(context, settings, q, state.scenes), "$name?") { vm.runQuick(q, delaySec, alsoToast = alsoToast) }
