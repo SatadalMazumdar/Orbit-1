@@ -396,8 +396,9 @@ private fun Launcher(
                 )
             }
 
+            // Above the app list (zIndex 1 while it is open), which can be what opened it.
             AnimatedVisibility(
-                settings, enter = if (reduced) fadeIn(tween(Motion.reducedMs)) else slideInHorizontally(spring(Motion.smoothDamping, Motion.smoothStiffness)) { it / 4 } + fadeIn(),
+                settings, modifier = Modifier.zIndex(2f), enter = if (reduced) fadeIn(tween(Motion.reducedMs)) else slideInHorizontally(spring(Motion.smoothDamping, Motion.smoothStiffness)) { it / 4 } + fadeIn(),
                 exit = if (reduced) fadeOut(tween(Motion.reducedMs)) else slideOutHorizontally { it / 4 } + fadeOut(),
             ) {
                 SettingsPage(
@@ -407,7 +408,7 @@ private fun Launcher(
                 )
             }
 
-            AnimatedVisibility(resting, enter = fadeIn(tween(if (reduced) Motion.reducedMs else 900)), exit = fadeOut(tween(if (reduced) Motion.reducedMs else 220))) {
+            AnimatedVisibility(resting, modifier = Modifier.zIndex(3f), enter = fadeIn(tween(if (reduced) Motion.reducedMs else 900)), exit = fadeOut(tween(if (reduced) Motion.reducedMs else 220))) {
                 Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } }) {
                     RestingClock(prefs.clock, line) { lastTouch.longValue = SystemClock.uptimeMillis() }
                 }
