@@ -170,3 +170,37 @@ func TestApprovePerm(t *testing.T) {
 		t.Errorf("full pc + approve always allowed: %s", got)
 	}
 }
+
+// run_saved (starting the commands saved on this PC) is off for every device until the person allows it: new ones,
+// and ones paired before it existed whatever else they may do. Allowing it doesn't change a device's trust level.
+func TestRunSavedPerm(t *testing.T) {
+	old := map[string]Decision{PermPower: Allow, PermCommands: Allow, PermScreenControl: Allow}
+	for _, kind := range []string{"phone", "tablet", "pc", "laptop", "server"} {
+		if d := DefaultPerms(kind)[PermRunSaved]; d != Deny {
+			t.Errorf("%s: a new one gets %s", kind, d)
+		}
+		if d := FillPerms(old, kind)[PermRunSaved]; d != Deny {
+			t.Errorf("%s: one paired earlier gets %s", kind, d)
+		}
+		for _, level := range []string{TrustFull, TrustControl} {
+			perms := TrustPerms(level, kind)
+			if perms[PermRunSaved] != Deny {
+				t.Errorf("%s %s: %s", kind, level, perms[PermRunSaved])
+			}
+			for _, d := range []Decision{Allow, Ask} {
+				perms[PermRunSaved] = d
+				if got := TrustOf(perms, kind); got != level {
+					t.Errorf("%s %s with run_saved %s: %s", kind, level, d, got)
+				}
+			}
+		}
+	}
+	if d := FillPerms(map[string]Decision{PermPower: Ask}, "phone")[PermRunSaved]; d != Ask {
+		t.Errorf("a device that asks for everything: %s", d)
+	}
+	ask := TrustPerms(TrustAsk, "phone")
+	ask[PermRunSaved] = Allow
+	if got := TrustOf(ask, "phone"); got != TrustCustom {
+		t.Errorf("ask with run_saved allowed: %s", got)
+	}
+}

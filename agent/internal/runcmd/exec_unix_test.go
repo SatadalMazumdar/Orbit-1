@@ -84,7 +84,7 @@ func TestRealFolder(t *testing.T) {
 	}
 	c.Dir = "/no/such/folder/here"
 	m3, r3 := realRun(t, c)
-	if got := waitEnd(t, m3, r3.ID); got.State != Failed || got.Error == "" {
+	if got := waitEnd(t, m3, r3.ID); got.State != Failed || got.Error == "" || strings.Contains(got.Error, "such/folder") {
 		t.Errorf("a folder that isn't there: %+v", got)
 	}
 }

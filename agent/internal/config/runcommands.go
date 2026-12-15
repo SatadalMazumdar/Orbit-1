@@ -21,7 +21,7 @@ type RunCommands struct {
 }
 
 // SavedCommand is one saved command. Text is handed to Shell as it is, as one argument; nothing a phone sends is ever
-// added to it. Phones: a phone holding the "commands" permission may start it. OneTap: the phone runs it on a tap
+// added to it. Phones: a phone holding the "run_saved" permission may start it. OneTap: the phone runs it on a tap
 // (otherwise it asks for a hold first). Several: more than one run of it may go at a time.
 type SavedCommand struct {
 	ID         string `json:"id"`

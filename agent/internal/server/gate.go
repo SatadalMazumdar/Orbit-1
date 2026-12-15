@@ -371,7 +371,8 @@ var permNames = map[string]string{auth.PermPower: "power controls", auth.PermMed
 	auth.PermMic:      "using its microphone here", // PROTOCOL 29
 	auth.PermListen:   "listening to this PC",
 	auth.PermApprove:  "approving what AI agents ask to run", // PROTOCOL 19.5
-	auth.PermHome:     "Home (smart devices and cameras)"}    // PROTOCOL 54
+	auth.PermHome:     "Home (smart devices and cameras)",    // PROTOCOL 54
+	auth.PermRunSaved: "running saved commands"}     // PROTOCOL 57
 
 func permMessage(p *auth.Peer, perm string) string {
 	return p.Name + " isn't allowed " + nonEmpty(permNames[perm], perm) + " on this PC"

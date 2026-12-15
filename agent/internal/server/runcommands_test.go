@@ -63,6 +63,7 @@ func newRunEnv(t *testing.T) *runEnv {
 	runShells = func() []string { return []string{config.ShellSh} }
 	t.Cleanup(func() { runShells = oldShells })
 	re.phone = re.pair(t, "android-1", "phone", "100.64.1.9")
+	re.setPerm("android-1", auth.PermRunSaved, auth.Allow) // off until the person allows it (TestPhoneRunNeedsThePermission)
 	return re
 }
 
@@ -349,33 +350,49 @@ func TestPhoneRunNeedsThePermission(t *testing.T) {
 	re := newRunEnv(t)
 	re.turnOn()
 	id := re.save(backupJSON)
-	re.setPerm("android-1", auth.PermCommands, auth.Deny)
+	re.setPerm("android-1", auth.PermRunSaved, auth.Deny)
 	if w := re.asPhone("POST", "/api/run/commands/"+id); w.Code != 403 || !strings.Contains(errorOf(t, w), "isn't allowed running saved commands") {
 		t.Errorf("deny: %d %s", w.Code, w.Body)
 	}
 	if w := re.asPhone("GET", "/api/run/commands"); w.Code != 403 {
 		t.Errorf("deny, the list: %d", w.Code)
 	}
-	// a newly paired phone asks: nothing runs until someone at the PC says yes
+	// a newly paired phone may not, not even one that may run shortcuts' commands or is on the trusted home network
 	re.cfg.Update(func(c *config.Config) error {
 		for i := range c.Devices {
 			if c.Devices[i].ID == "android-1" {
 				c.Devices[i].Perms = auth.DefaultPerms("phone")
+				c.Devices[i].Perms[auth.PermCommands] = auth.Allow
 			}
 		}
 		c.LAN.Full = true
 		return nil
 	})
 	var asked []string
-	answer := false
+	answer := true
 	auth.Consent = func(name, perm, detail string) (bool, bool) {
 		asked = append(asked, name+"|"+perm+"|"+detail)
 		return answer, false
 	}
+	for _, w := range []*httptest.ResponseRecorder{
+		re.asPhone("POST", "/api/run/commands/"+id), re.asPhone("GET", "/api/run/commands"),
+		re.viaReq(viaLAN, "POST", "/api/run/commands/"+id, lanPhone, re.phone, ""),
+		re.viaReq(viaLAN, "GET", "/api/run/commands", lanPhone, re.phone, ""),
+	} {
+		if w.Code != 403 {
+			t.Errorf("a newly paired phone: %d %s", w.Code, w.Body)
+		}
+	}
+	if len(asked) != 0 || re.count() != 0 {
+		t.Errorf("a newly paired phone: asked %q, %d commands ran", asked, re.count())
+	}
+	// "Ask each time": nothing runs until someone at the PC says yes
+	re.setPerm("android-1", auth.PermRunSaved, auth.Ask)
+	answer = false
 	if w := re.asPhone("POST", "/api/run/commands/"+id); w.Code != 403 || re.count() != 0 {
 		t.Errorf("ask, answered no: %d %s", w.Code, w.Body)
 	}
-	if len(asked) != 1 || asked[0] != "Dev android-1|commands|Run “Backup”" {
+	if len(asked) != 1 || asked[0] != "Dev android-1|run_saved|Run “Backup”" {
 		t.Errorf("the question: %q", asked)
 	}
 	if w := re.asPhone("GET", "/api/run/commands"); w.Code != 200 || !strings.Contains(w.Body.String(), `"ask":true`) {
@@ -392,8 +409,25 @@ func TestPhoneRunNeedsThePermission(t *testing.T) {
 	if w := lan(); w.Code != 200 || re.count() != 1 {
 		t.Errorf("ask, answered yes: %d %s", w.Code, w.Body)
 	}
-	if re.cfg.Get().Devices[1].Perms[auth.PermCommands] != auth.Ask {
+	if re.cfg.Get().Devices[1].Perms[auth.PermRunSaved] != auth.Ask {
 		t.Error("a yes without “always” changed the permission")
+	}
+	// the phone is denied, or Orbit paused, while the question is on the screen: the yes comes too late
+	for what, change := range map[string]func(){
+		"denied": func() { re.setPerm("android-1", auth.PermRunSaved, auth.Deny) },
+		"paused": func() { re.req("PUT", "/api/pause", local, testKey, `{"hours":1}`) },
+	} {
+		runs, _ := re.proc(0)
+		runs.Kill() // the first run: so that only the change can refuse
+		waitFor(t, "the run to end", func() bool { return re.srv.runs().Running() == 0 })
+		plain := auth.Consent
+		auth.Consent = func(name, perm, detail string) (bool, bool) { change(); return true, false }
+		if w := re.asPhone("POST", "/api/run/commands/"+id); w.Code != 403 && w.Code != 503 || re.count() != 1 {
+			t.Errorf("%s while asking: %d %s", what, w.Code, w.Body)
+		}
+		auth.Consent = plain
+		re.setPerm("android-1", auth.PermRunSaved, auth.Ask)
+		re.req("DELETE", "/api/pause", local, testKey, "")
 	}
 	// a paired PC, whatever its permissions
 	if w := re.req("POST", "/api/run/commands/"+id, tsPeer, testKey, ""); w.Code != 403 || !strings.Contains(errorOf(t, w), "only paired phones") {
@@ -406,7 +440,7 @@ func TestPhoneRunNeedsThePermission(t *testing.T) {
 	if w := re.req("POST", "/api/run/commands/"+id, "100.64.1.77:5000", "nope", ""); w.Code != 401 {
 		t.Errorf("unpaired: %d", w.Code)
 	}
-	re.setPerm("android-1", auth.PermCommands, auth.Allow)
+	re.setPerm("android-1", auth.PermRunSaved, auth.Allow)
 	re.req("PUT", "/api/pause", local, testKey, `{"hours":1}`)
 	if w := re.asPhone("POST", "/api/run/commands/"+id); w.Code != 503 {
 		t.Errorf("while Orbit is paused: %d %s", w.Code, w.Body)
@@ -455,11 +489,11 @@ func TestPhoneRunLifecycle(t *testing.T) {
 	waitFor(t, "the card to go", func() bool { return len(re.srv.Cards()) == 0 })
 	// Stop: the phone that started it, and a phone allowed to start it; not one that is only asked about
 	run2 := runOf(t, re.asPhone("POST", "/api/run/commands/"+id))
-	re.setPerm("android-2", auth.PermCommands, auth.Ask)
+	re.setPerm("android-2", auth.PermRunSaved, auth.Ask)
 	if w := re.req("POST", "/api/run/runs/"+run2.ID+"/stop", "100.64.1.10:5000", other, ""); w.Code != 404 {
 		t.Errorf("a phone on ask stopped another's run: %d", w.Code)
 	}
-	re.setPerm("android-2", auth.PermCommands, auth.Allow)
+	re.setPerm("android-2", auth.PermRunSaved, auth.Allow)
 	if w := re.req("POST", "/api/run/runs/"+run2.ID+"/stop", "100.64.1.10:5000", other, ""); w.Code != 200 {
 		t.Errorf("an allowed phone couldn't stop it: %d %s", w.Code, w.Body)
 	}
@@ -488,7 +522,7 @@ func TestRunsStopWhenTheyMayNoLongerRun(t *testing.T) {
 		"the feature turned off": func(re *runEnv, id string) {
 			re.req("PUT", "/api/savedcommands/on", local, testKey, `{"on":false}`)
 		},
-		"the phone denied": func(re *runEnv, id string) { re.setPerm("android-1", auth.PermCommands, auth.Deny) },
+		"the phone denied": func(re *runEnv, id string) { re.setPerm("android-1", auth.PermRunSaved, auth.Deny) },
 		"the phone unpaired": func(re *runEnv, id string) {
 			re.cfg.Update(func(c *config.Config) error {
 				c.Devices = c.Devices[:1]
@@ -520,7 +554,7 @@ func TestRunsStopWhenTheyMayNoLongerRun(t *testing.T) {
 	if run.By != "Desk" || len(re.srv.Cards()) != 0 {
 		t.Errorf("test run: %+v, cards %d", run, len(re.srv.Cards()))
 	}
-	re.setPerm("android-1", auth.PermCommands, auth.Deny)
+	re.setPerm("android-1", auth.PermRunSaved, auth.Deny)
 	p, _ := re.proc(0)
 	select {
 	case <-p.killed:

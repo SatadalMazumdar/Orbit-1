@@ -29,7 +29,7 @@ import (
 //   - A paired phone may ask for the list (names, icons, last result: never the text), start a command by its id, read
 //     the run it started and stop a run. It sends nothing else: no text, no arguments, no folder, no environment.
 //   - A start needs all of: the feature on (off until the person turns it on here), the command's own "Phones can run
-//     this" switch, and the phone's "commands" permission as it is saved here (deny refuses, ask shows this PC's
+//     this" switch, and the phone's own "run_saved" permission as it is saved here (deny refuses, ask shows this PC's
 //     consent prompt naming the command, allow runs). "Everything on the home network" never turns an ask into an
 //     allow for this.
 //
@@ -53,7 +53,7 @@ func init() {
 		s.mux.Handle("GET "+runLocalPath+"/runs/{run}", s.localOnly(s.savedRun))
 		s.mux.Handle("POST "+runLocalPath+"/runs/{run}/stop", s.localOnly(s.savedStop))
 
-		s.mux.Handle("GET "+runDevicePath+"/commands", s.devSoft(auth.PermCommands, s.phoneCommands))
+		s.mux.Handle("GET "+runDevicePath+"/commands", s.devSoft(auth.PermRunSaved, s.phoneCommands))
 		s.mux.Handle("POST "+runDevicePath+"/commands/{id}", s.dev("", s.phoneRun)) // its permission is checked inside: the prompt names the command
 		s.mux.Handle("GET "+runDevicePath+"/runs/{run}", s.dev("", s.phoneRunState))
 		s.mux.Handle("POST "+runDevicePath+"/runs/{run}/stop", s.dev("", s.phoneStop))
@@ -111,7 +111,7 @@ func (s *Server) runCommandsConfig(old, new config.Config) {
 	gone := map[string]bool{}
 	for _, od := range old.Devices {
 		nd, ok := new.Device(od.ID)
-		if !ok || nd.TokenHash != od.TokenHash || nd.Perms[auth.PermCommands] == auth.Deny {
+		if !ok || nd.TokenHash != od.TokenHash || nd.Perms[auth.PermRunSaved] == auth.Deny {
 			gone[od.ID] = true
 		}
 	}
@@ -174,7 +174,7 @@ func (s *Server) savedListNow() savedList {
 		if d.Agent() {
 			continue
 		}
-		switch d.Perms[auth.PermCommands] {
+		switch d.Perms[auth.PermRunSaved] {
 		case auth.Allow:
 			out.Allowed = append(out.Allowed, d.Name)
 		case auth.Ask:
@@ -499,7 +499,7 @@ type phoneRun struct {
 	Mine      bool   `json:"mine,omitempty"` // this phone started it: it may read its output
 }
 
-// runPeer checks who is asking on a phone route: phones only (a PC has its own keyboard), and their "commands"
+// runPeer checks who is asking on a phone route: phones only (a PC has its own keyboard), and their "run_saved"
 // permission as it is saved here, which "Everything on the home network" doesn't raise. It writes the refusal.
 func (s *Server) runPeer(w http.ResponseWriter, r *http.Request) (*auth.Peer, auth.Decision, bool) {
 	p := peerOf(r)
@@ -511,9 +511,9 @@ func (s *Server) runPeer(w http.ResponseWriter, r *http.Request) (*auth.Peer, au
 		return nil, auth.Deny, false
 	}
 	d, found := s.cfg.Get().Device(p.DeviceID)
-	saved := d.Perms[auth.PermCommands]
+	saved := d.Perms[auth.PermRunSaved]
 	if !found || saved != auth.Allow && saved != auth.Ask {
-		writeErr(w, http.StatusForbidden, permMessage(p, auth.PermCommands))
+		writeErr(w, http.StatusForbidden, permMessage(p, auth.PermRunSaved))
 		return nil, auth.Deny, false
 	}
 	return p, saved, true
@@ -558,13 +558,21 @@ func (s *Server) phoneRun(w http.ResponseWriter, r *http.Request) {
 	}
 	if perm == auth.Ask {
 		asker := *p // the saved decision, not one the home network raised
-		asker.Perms = map[string]auth.Decision{auth.PermCommands: auth.Ask}
-		if !s.allowed(&asker, auth.PermCommands, "Run “"+cleanLabel(c.Name, 60)+"”") {
+		asker.Perms = map[string]auth.Decision{auth.PermRunSaved: auth.Ask}
+		if !s.allowed(&asker, auth.PermRunSaved, "Run “"+cleanLabel(c.Name, 60)+"”") {
 			logf("commands: “%s” (%s) asked for by %s: refused at this PC", c.Name, c.ID, p.Name)
 			writeErr(w, http.StatusForbidden, "It wasn't allowed on "+s.cfg.Name()+".")
 			return
 		}
-		// the list may have changed while this PC was asking
+		// what is allowed may have changed while this PC was asking: the phone unpaired or denied, Orbit paused …
+		if p, _, allowed = s.runPeer(w, r); !allowed {
+			return
+		}
+		if s.paused() {
+			s.refusePaused(w)
+			return
+		}
+		// … and so may the list
 		if c, found = s.cfg.Get().RunCommands.Command(c.ID); !found || !c.Phones || !s.featureOn("commands") {
 			writeErr(w, http.StatusNotFound, "that command isn't on "+s.cfg.Name()+" any more")
 			return

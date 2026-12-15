@@ -20,11 +20,12 @@ const (
 	PermRelay         = "relay"
 	PermScreenView    = "screen_view"
 	PermScreenControl = "screen_control"
-	PermCommands      = "commands" // run a saved command with its output sent back (PROTOCOL 28.1)
-	PermMic           = "mic"      // a phone's microphone into this PC's virtual cable (PROTOCOL 29.1)
-	PermListen        = "listen"   // what this PC plays, on a phone (PROTOCOL 29.1)
-	PermApprove       = "approve"  // answer an AI agent's request to run a tool, such as "Allow once" (PROTOCOL 19.5)
-	PermHome          = "home"     // Home: smart devices, cameras and their clips (PROTOCOL 54)
+	PermCommands      = "commands"  // run a saved command with its output sent back (PROTOCOL 28.1)
+	PermMic           = "mic"       // a phone's microphone into this PC's virtual cable (PROTOCOL 29.1)
+	PermListen        = "listen"    // what this PC plays, on a phone (PROTOCOL 29.1)
+	PermApprove       = "approve"   // answer an AI agent's request to run a tool, such as "Allow once" (PROTOCOL 19.5)
+	PermHome          = "home"      // Home: smart devices, cameras and their clips (PROTOCOL 54)
+	PermRunSaved      = "run_saved" // a phone starts a command saved on this PC's Commands page (PROTOCOL 57)
 )
 
 // Decision is a permission value.
