@@ -53,7 +53,7 @@ class DeckTest {
 
     private fun input(locked: Boolean = false, agents: List<AgentItem>? = listOf(question("m1")), auth: (QuickAction) -> Boolean = { false }) = DeckInput(
         devices = devices, scenes = listOf(night), pins = pins, locked = locked, needsAuth = auth, iconName = { "ic_$it" },
-        agents = agents, homes = listOf(desk.id to home), now = now,
+        agents = agents, homes = listOf(desk.id to home), accent = 0xFF60A5FA to 0xFF2563EB, now = now,
     )
 
     @Test fun offAndUnpairedSayOnlyThat() {
@@ -129,7 +129,7 @@ class DeckTest {
             "v", "state", "message", "locked", "devices", "online", "total", "names", "shortcuts", "id", "title", "subtitle", "icon",
             "destructive", "hold", "undoable", "available", "needsOrbit", "media", "device", "kind", "artist", "app", "playing",
             "positionMs", "durationMs", "at", "canPrev", "canNext", "art", "volumes", "level", "muted", "home", "pc", "name", "line",
-            "on", "brightness", "scenes", "agents", "agent", "body", "options", "allowText", "urgent", "expiresAt", "agentsWaiting",
+            "on", "brightness", "scenes", "agents", "agent", "body", "options", "allowText", "urgent", "expiresAt", "agentsWaiting", "accentDark", "accentLight",
         ))
         Regex("\"id\":\"([^\"]*)\"").findAll(json).forEach { assertTrue(Deck.isHandle(it.groupValues[1]), it.value) }
     }

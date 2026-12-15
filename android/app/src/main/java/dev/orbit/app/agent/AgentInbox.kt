@@ -110,6 +110,10 @@ class AgentInbox private constructor(private val app: Context) {
     /** Answers an open question on the PC that owns it. Null = done, else why not. */
     suspend fun answer(item: AgentItem, answer: String): String? {
         AgentMsgs.answerProblem(item.msg, answer)?.let { return it }
+        if (dev.orbit.app.BuildConfig.DEBUG && repo.demo != null) { // src/debug DemoMode: the demo PC "takes" the answer
+            put(item.pcId, item.msg.copy(state = AgentMsg.ANSWERED, answer = answer.trim(), answeredBy = "this phone"))
+            return null
+        }
         return when (val r = repo.callAgentById(item.pcId, TIMEOUT) { agentAnswer(item.msg.id, answer.trim()) }) {
             is ApiResult.Ok -> { put(item.pcId, r.value); cancelNotification(item); null }
             is ApiResult.Err -> {

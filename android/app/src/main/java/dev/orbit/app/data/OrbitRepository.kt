@@ -140,6 +140,9 @@ class OrbitRepository private constructor(private val app: Context) {
         /** Phone-link controls on a demo phone (PHONE-LINK 3). */
         suspend fun phoneAction(deviceId: String, req: dev.orbit.shared.ActionRequest): ActionOutcome =
             action(deviceId, req.action, 0, req.value)
+        /** A demo PC's Home (PROTOCOL 54); null = it has none, ask the PC. */
+        suspend fun home(pcId: String): dev.orbit.shared.HomeView? = null
+        suspend fun homeControl(pcId: String, deviceId: String, cmd: dev.orbit.shared.HomeCommand): dev.orbit.shared.HomeDeviceState? = null
     }
 
     @Volatile var demo: Demo? = null

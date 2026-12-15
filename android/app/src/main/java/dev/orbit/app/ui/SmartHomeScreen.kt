@@ -70,26 +70,26 @@ internal class SmartHomeModel(private val repo: OrbitRepository, val pcId: Strin
     var loading by mutableStateOf(true); private set
     private var fetching: Job? = null
 
-    private suspend fun api(timeout: Int = 8000): OrbitApi? = repo.agentClient(pcId, timeout)
+    private val calls = dev.orbit.app.data.HomeCalls(repo, pcId)
+    private suspend fun api(timeout: Int = 8000): OrbitApi? = calls.api(timeout)
 
     fun refresh(withClips: Boolean = true) {
         if (fetching?.isActive == true) return
         fetching = scope.launch {
-            val api = api() ?: run { problem = "Not paired with this PC"; loading = false; return@launch }
-            when (val r = api.homeState()) {
+            when (val r = calls.state() ?: run { problem = "Not paired with this PC"; loading = false; return@launch }) {
                 is ApiResult.Ok -> { view = r.value; problem = r.value.error?.takeIf { it.isNotBlank() } }
-                is ApiResult.Err -> problem = explain(r)
+                is ApiResult.Err -> problem = dev.orbit.app.data.HomeCalls.explain(r, view?.pc)
             }
-            if (withClips && view != null) (api.homeClips() as? ApiResult.Ok)?.let { clips = it.value.clips }
+            if (withClips && view != null) (api()?.homeClips() as? ApiResult.Ok)?.let { clips = it.value.clips }
             loading = false
         }
     }
 
     fun control(d: HomeDevice, cmd: HomeCommand) {
         // Shown at once; the PC's answer (or the next refresh) puts the real state back.
-        view = view?.let { v -> v.copy(devices = v.devices.map { if (it.id == d.id) optimistic(it, cmd) else it }) }
+        view = view?.let { v -> v.copy(devices = v.devices.map { if (it.id == d.id) dev.orbit.app.data.HomeCalls.optimistic(it, cmd) else it }) }
         scope.launch {
-            val r = api(15_000)?.homeControl(d.id, cmd) ?: return@launch
+            val r = calls.control(d.id, cmd) ?: return@launch
             when (r) {
                 is ApiResult.Ok -> {
                     note = null
@@ -101,10 +101,7 @@ internal class SmartHomeModel(private val repo: OrbitRepository, val pcId: Strin
     }
 
     fun runScene(id: String, name: String) = scope.launch {
-        when (val r = api(30_000)?.homeScene(id) ?: return@launch) {
-            is ApiResult.Ok -> note = if (r.value.ok) null else "$name: ${r.value.message ?: "${r.value.done} of ${r.value.total} done"}"
-            is ApiResult.Err -> note = "$name: ${r.message}"
-        }
+        note = dev.orbit.app.data.HomeCalls.sceneProblem(calls.scene(id) ?: return@launch)?.let { "$name: $it" }
     }
 
     fun arm(c: HomeCamera, on: Boolean) {
@@ -125,19 +122,6 @@ internal class SmartHomeModel(private val repo: OrbitRepository, val pcId: Strin
     }
 
     fun cameraName(id: String): String = view?.cameras?.firstOrNull { it.id == id }?.name ?: "Camera"
-
-    private fun optimistic(d: HomeDevice, cmd: HomeCommand): HomeDevice {
-        val s = d.state ?: return d
-        return d.copy(state = s.copy(on = cmd.on ?: s.on, brightness = cmd.brightness ?: s.brightness, temp = cmd.temp ?: s.temp,
-            position = cmd.position ?: s.position, locked = cmd.locked ?: s.locked, target = cmd.target ?: s.target))
-    }
-
-    private fun explain(r: ApiResult.Err): String = when {
-        r.code == 0 -> "${view?.pc?.ifEmpty { null } ?: "The PC"} isn't reachable right now"
-        r.code == 404 -> "This PC's Orbit has no Home yet: update it"
-        r.code == 409 -> "Home is starting on the PC"
-        else -> r.message.ifBlank { "The PC refused (${r.code})" }
-    }
 }
 
 /**

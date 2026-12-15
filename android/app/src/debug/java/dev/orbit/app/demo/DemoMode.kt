@@ -372,6 +372,31 @@ private class DemoBackend(private val ctx: Context) : OrbitRepository.Demo {
         return ActionOutcome(true, if (delaySec > 0 && laterText != null) laterText.format(d.name, delayText) else nowText.format(d.name))
     }
 
+    // Home (PROTOCOL 54) of the Desk PC, for the Home screen and the launcher's deck.
+    private val homeDevices = java.util.concurrent.ConcurrentHashMap(mapOf(
+        "lamp" to dev.orbit.shared.HomeDeviceState(online = true, on = true, brightness = 60),
+        "strip" to dev.orbit.shared.HomeDeviceState(online = true, on = false, brightness = 35),
+        "heater" to dev.orbit.shared.HomeDeviceState(online = true, on = false, power = 0.0),
+        "fan" to dev.orbit.shared.HomeDeviceState(online = true, on = true),
+    ))
+
+    override suspend fun home(pcId: String): dev.orbit.shared.HomeView? {
+        if (pcId != DESK || DemoMode.offline) return null
+        fun d(id: String, name: String, kind: String) = dev.orbit.shared.HomeDevice(id, name, kind = kind, state = homeDevices[id])
+        return dev.orbit.shared.HomeView(on = true, running = true, pc = "Desk PC", devices = listOf(
+            d("lamp", "Desk lamp", dev.orbit.shared.SmartHome.LIGHT), d("strip", "Shelf strip", dev.orbit.shared.SmartHome.LIGHT),
+            d("heater", "Heater", dev.orbit.shared.SmartHome.PLUG), d("fan", "Fan", dev.orbit.shared.SmartHome.FAN),
+        ), scenes = listOf(dev.orbit.shared.HomeScene("movie", "Movie night"), dev.orbit.shared.HomeScene("focus", "Focus"), dev.orbit.shared.HomeScene("away", "Everything off")))
+    }
+
+    override suspend fun homeControl(pcId: String, deviceId: String, cmd: dev.orbit.shared.HomeCommand): dev.orbit.shared.HomeDeviceState? {
+        val s = homeDevices[deviceId] ?: return null
+        delay(300)
+        val next = s.copy(on = cmd.on ?: if (cmd.brightness != null) true else s.on, brightness = cmd.brightness ?: s.brightness)
+        homeDevices[deviceId] = next
+        return next
+    }
+
     override suspend fun scene(sceneId: String): ActionOutcome {
         delay(700)
         val sc = scenes.firstOrNull { it.id == sceneId } ?: return ActionOutcome(false, "Scene not found")

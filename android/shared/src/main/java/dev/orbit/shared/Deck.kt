@@ -133,6 +133,9 @@ data class DeckSnapshot(
     val agents: List<DeckAgent> = emptyList(),
     /** Open questions in all, also the ones not listed (over the cap, or [locked]). */
     val agentsWaiting: Int = 0,
+    /** The accent the user picked in Orbit, as ARGB for a dark and a light surface; null = the tokens' own. */
+    val accentDark: Long? = null,
+    val accentLight: Long? = null,
 ) {
     val ok: Boolean get() = state == Deck.OK
 }
@@ -272,6 +275,8 @@ data class DeckInput(
     val agents: List<AgentItem>? = emptyList(),
     /** Each PC's Home that answered, by PC id; empty = Home is off, not allowed or not there. */
     val homes: List<Pair<String, HomeView>> = emptyList(),
+    /** Orbit's accent (dark, light) when it isn't the tokens' own. */
+    val accent: Pair<Long, Long>? = null,
     val now: Instant = Instant.now(),
 )
 
@@ -287,14 +292,15 @@ object DeckBuild {
 
     fun snapshot(i: DeckInput): DeckSnapshot {
         if (i.off) return DeckSnapshot(state = Deck.OFF, message = "${OrbitOff.MESSAGE}.")
-        if (!i.paired) return DeckSnapshot(state = Deck.UNPAIRED, message = "Orbit isn't set up yet.")
+        val (dark, light) = i.accent?.let { it.first to it.second } ?: (null to null)
+        if (!i.paired) return DeckSnapshot(state = Deck.UNPAIRED, message = "Orbit isn't set up yet.", accentDark = dark, accentLight = light)
         val shown = Devices.countable(i.devices)
         val online = shown.filter { it.online }
         val devices = DeckDevices(online.size, shown.size, online.filter { !it.isSelf }.take(Deck.MAX_NAMES).map { Deck.clip(it.name, 40) })
         val pcs = i.devices.filter { it.agent && !it.isAccessory }
         if (pcs.none { it.online }) {
             val one = pcs.singleOrNull()?.name?.takeIf { it.isNotBlank() }
-            return DeckSnapshot(state = Deck.UNREACHABLE, devices = devices, locked = i.locked,
+            return DeckSnapshot(state = Deck.UNREACHABLE, devices = devices, locked = i.locked, accentDark = dark, accentLight = light,
                 message = if (one != null) "${Deck.clip(one, 40)} isn't in reach." else "None of your PCs is in reach.")
         }
         val waiting = i.agents?.let { AgentMsgs.waiting(it, i.now) }.orEmpty()
@@ -305,7 +311,7 @@ object DeckBuild {
             volumes = volumes(i.devices),
             home = if (i.locked) null else home(i.homes),
             agents = if (i.locked) emptyList() else waiting.take(Deck.MAX_AGENTS).map(::agent),
-            agentsWaiting = waiting.size,
+            agentsWaiting = waiting.size, accentDark = dark, accentLight = light,
         )
     }
 

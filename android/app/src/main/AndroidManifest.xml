@@ -105,6 +105,17 @@
          background), BLUETOOTH_ADMIN and FOREGROUND_SERVICE_CONNECTED_DEVICE (Bluetooth data transport, parked). No
          QUERY_ALL_PACKAGES: the <queries> below list exactly what Orbit looks for. -->
 
+    <!-- The deck link (PROTOCOL 55): Orbit Launcher, a separate app, draws its deck from this app and sends deck
+         presses back through deck.DeckProvider. Signature level: Android gives it only to apps signed with the key
+         this app is signed with, so nothing else on the phone can read the deck or press on it. Orbit Launcher's
+         manifest declares it with this same definition, so either app may be installed first. (Orbit itself
+         doesn't ask for it: it only guards its own provider and activity with it.) -->
+    <permission
+        android:name="dev.orbit.permission.DECK"
+        android:label="Use Orbit's deck"
+        android:description="@string/deck_permission_description"
+        android:protectionLevel="signature" />
+
     <!-- tablets without a SIM still install -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
@@ -526,6 +537,30 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".tel.SmsSentReceiver" android:exported="false" />
+
+        <!-- The deck link (PROTOCOL 55): the deck snapshot and deck presses for Orbit Launcher. Exported, but only
+             to apps signed with Orbit's key (the signature permission, and the provider checks the caller's
+             signature itself). It answers `call` only and never hands out a token, host or address. -->
+        <provider
+            android:name=".deck.DeckProvider"
+            android:authorities="dev.orbit.deck"
+            android:exported="true"
+            android:permission="dev.orbit.permission.DECK" />
+        <!-- The deck link: finishes in Orbit what the launcher may not (app-lock check, the clipboard, an agent's
+             question in words). No window; takes only a handle from the deck snapshot. Same signature permission. -->
+        <activity
+            android:name=".deck.DeckFinishActivity"
+            android:exported="true"
+            android:permission="dev.orbit.permission.DECK"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:noHistory="true"
+            android:theme="@style/Theme.Orbit.Translucent">
+            <intent-filter>
+                <action android:name="dev.orbit.deck.FINISH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <!-- received files on Android 8-9 (Android 10+ uses MediaStore Downloads/Orbit) -->
         <provider
