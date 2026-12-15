@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -27,6 +28,7 @@ import (
 	"orbit/internal/platform"
 	"orbit/internal/powersave"
 	"orbit/internal/registry"
+	"orbit/internal/runcmd"
 	"orbit/internal/sharemouse"
 	"orbit/internal/tailscale"
 	"orbit/internal/wol"
@@ -53,6 +55,8 @@ type Options struct {
 	Port     int // the port actually served (boot JSON, Host check, pairing)
 	DryRun   bool
 	Demo     bool
+	// RunCommand starts a saved command (PROTOCOL 57); nil = runcmd.Start, the real thing (tests give a pretend one).
+	RunCommand func(c config.SavedCommand, out io.Writer) (runcmd.Proc, error)
 
 	OnShow       func()            // toast "open Orbit" (and the named pipe's "show", wired in main)
 	OnQuit       func()            // unused by the HTTP API since PROTOCOL 19 (quit comes over the named pipe)
