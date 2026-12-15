@@ -696,6 +696,42 @@ use them through the PC, from anywhere.
 - GitHub build: install a new version's APK from the release page over the app (Android checks it is signed with the
   same key). Google Play build: Play updates it. Neither updates itself
 
+## Orbit Launcher (Android, optional)
+
+A second Android app, installed next to Orbit: a home screen with Orbit's controls one swipe away. It has no
+network permission and keeps nothing about your PCs; the Orbit app on the same phone gives it the deck and does
+the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same release (the same signing key).
+
+- **Home**: a large clock, the date, and one line from Orbit (an agent's question, what is playing, who is online, or
+  what to do when Orbit is missing, off or unpaired). Up to five pinned apps. Text and icons follow the wallpaper
+  (dark text on a light one). The Home button always returns here; Back never leaves the home screen. A pull down
+  opens the notification shade; a long press opens the launcher's settings [Phone]
+- **All apps**: pull up from anywhere on Home, or tap Apps. Search ranks as you type (start of the name, start of a
+  word, then letters in order; apps you open most come first among equals) and the keyboard's Go opens the first
+  result. A letter strip jumps through the list. Long press an app: Pin to home, App info, Uninstall. Work-profile
+  apps are listed and marked. The list follows installs, updates and removals by itself [Phone]
+- **Deck** (the second page): **Agents** (open questions with their answers; a question that takes words opens in
+  Orbit), **Shortcuts** (your Quick pins and the PCs' multi-step shortcuts as keys), **Now playing** (previous,
+  play or pause, next, progress, volume; the card takes its tint from the cover) and **Home** (lights, plugs,
+  switches and fans with a switch and brightness, and scenes). A section with nothing to show is left out [Phone]
+- **Keys that can't slip**: a shortcut that can't be undone (hibernate, sign out) runs only after a hold, with a ring
+  that fills; a tap says "Hold to run". Shut down and restart run on the tap and show Undo for five seconds. The key
+  itself says what came of the press. A shortcut that needs a choice, or that Orbit's lock covers, opens Orbit to
+  finish [Phone]
+- **Use this device as a deck** (launcher settings): for a phone or tablet on a stand. The deck is the first page and
+  fills the screen (no status or navigation bar), the screen stays on while the device charges, and after a quiet
+  minute it rests on a dim clock with Orbit's one line; any touch wakes it. On a wide screen the sections stand side
+  by side in two or three columns [Phone]
+- **Settings**: make it the home app, deck mode, which deck sections show and in what order, the pinned apps and their
+  order, 12 or 24 hour clock [Phone]
+- With Orbit's app lock on, the deck shows shortcuts, media and volume; agents' questions (counted, not shown) and
+  Home open in Orbit. With Orbit off, the deck says so and presses nothing
+- Animations follow Android's "Remove animations"; every control has a name for the screen reader and is at least
+  48 dp to touch
+- Permissions: the deck link (granted only to an app signed like Orbit), pulling down the notification shade, and
+  asking Android to uninstall an app you chose. No internet, no "all installed apps" permission (it lists apps
+  through Android's launcher service)
+
 ## Desktop app
 
 - **Windows**: one `Orbit.exe` installs per user (no admin except one firewall rule, one UAC prompt); tray icon and

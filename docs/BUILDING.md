@@ -9,7 +9,7 @@ Every app builds with one command from the repository root, into `dist/`:
 | `./build.sh ios-sim` | `Orbit-iOS-simulator.zip` | macOS | Xcode 16+ |
 | `./build.sh windows` | `Orbit.exe`, `Orbit-arm64.exe` (+ the Mac files) | Linux, WSL, macOS | Go, `go-winres`; on Linux `genisoimage`, `unzip` |
 | `./build.sh windows-store` | `Orbit-<ver>-x64.msix`, `-arm64.msix`, `Orbit-<ver>.msixbundle` (Microsoft Store, unsigned; no self-install) | WSL, Windows (Git Bash) | Go, `go-winres`, Windows SDK (`makeappx`, `makepri`); see [WINDOWS-STORE.md](WINDOWS-STORE.md) |
-| `./build.sh android` | `Orbit-phone.apk` (GitHub build; `Orbit-phone-unsigned.apk` without a key) | any | JDK 17, Android SDK |
+| `./build.sh android` | `Orbit-phone.apk` (GitHub build) and `Orbit-launcher.apk` (Orbit Launcher), signed with one key; `Orbit-phone-unsigned.apk` and `Orbit-launcher-unsigned.apk` without a key | any | JDK 17, Android SDK |
 | `./build.sh android-play` | `Orbit-phone-play.aab` (Google Play bundle) | any | JDK 17, Android SDK |
 | `./build.sh linux` | `orbit_<ver>_amd64.deb`, `_arm64.deb` (+ AppImages with `APPIMAGETOOL`) for Ubuntu 22.04/24.04 | Linux, WSL | Go, `dpkg-deb`; see [packaging/linux/README.md](../packaging/linux/README.md) |
 | `./build.sh` (= `release`) | everything except iOS, `windows-store`, `android-play` and `linux`, plus `SHA256SUMS`, `LICENSE` and `THIRD_PARTY_NOTICES.md` | Linux, WSL | all of the above |
@@ -21,6 +21,10 @@ GitHub releases, installed by hand) and `play` (`:app:bundlePlayRelease`, the Go
 itself: a new version comes from the release page or from Google Play. Release signing comes from `ORBIT_KEYSTORE`,
 `ORBIT_KEYSTORE_PASSWORD`, `ORBIT_KEY_ALIAS`, `ORBIT_KEY_PASSWORD` (or `ORBIT_PLAY_*` for a separate Play upload
 key), the matching Gradle properties, or `~/.orbit-signing/keystore.properties`; without one the release is unsigned.
+
+Orbit Launcher (`android/launcher`, `:launcher:assembleRelease`) is a second app built by the same `./build.sh android`
+with the same version and the same key (`orbitSigning` in `android/build.gradle.kts`). It must be signed like the
+Orbit app it is installed next to: the deck link between them (PROTOCOL.md 56) is open only to that signature.
 
 ## Quick start
 
@@ -143,7 +147,7 @@ echo 5.0.0 > VERSION                           # and the same number in ios/proj
 ./build.sh                                     # Linux/WSL with the Android keystore: dist/ has every file + SHA256SUMS
 git tag -a v5.0.0 -m "Orbit 5.0.0" && git push origin v5.0.0
 gh release create v5.0.0 dist/Orbit.exe dist/Orbit-arm64.exe dist/Orbit-mac.zip dist/Orbit.dmg \
-  dist/Orbit-phone.apk dist/SHA256SUMS dist/LICENSE dist/THIRD_PARTY_NOTICES.md --title "Orbit 5.0.0" --notes-file NOTES.md  # NOTES.md: that version's section of CHANGELOG.md
+  dist/Orbit-phone.apk dist/Orbit-launcher.apk dist/SHA256SUMS dist/LICENSE dist/THIRD_PARTY_NOTICES.md --title "Orbit 5.0.0" --notes-file NOTES.md  # NOTES.md: that version's section of CHANGELOG.md
 ```
 
 Publishing the release starts *Apple builds*, which attaches the iPhone app (and, with Mac signing secrets, a signed

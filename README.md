@@ -174,6 +174,9 @@ loopback and your Tailscale addresses ([docs/WINDOWS-STORE.md](docs/WINDOWS-STOR
 - **GitHub**: install `Orbit-phone.apk` (allow "Install unknown apps" for your browser). To update, install the new
   APK over the app; Android only accepts it when it is signed with the same key.
 - **Google Play**: install *Orbit* from Play. Play updates it.
+- **Orbit Launcher** (optional): install `Orbit-launcher.apk` from the same release for a home screen with Orbit's
+  controls one swipe away. It works with the GitHub build of Orbit (both are signed with the same key) and has no
+  internet access of its own.
 
 Both builds share one app id (`dev.orbit`), so a phone has one or the other. To switch, uninstall first.
 Neither build contains Google's libraries: the QR scanner is Orbit's own, and location comes from Android's own
@@ -428,7 +431,7 @@ or name (from the Tailscale app) and the pairing code. On Android, **Type a code
 ```sh
 ./build.sh windows    # Orbit.exe + Orbit-arm64.exe   (Linux, WSL or macOS; needs Go)
 ./build.sh linux      # .deb packages (+ AppImage)
-./build.sh android    # Orbit-phone.apk               (JDK 17 + Android SDK)
+./build.sh android    # Orbit-phone.apk + Orbit-launcher.apk (JDK 17 + Android SDK)
 ./build.sh mac        # Orbit.dmg
 ./build.sh help       # every target
 ```

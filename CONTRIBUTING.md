@@ -34,7 +34,7 @@ targets. Prerequisites and details per platform: [docs/BUILDING.md](docs/BUILDIN
 | Microsoft Store (MSIX) | `./build.sh windows-store` | + Windows SDK; see [docs/WINDOWS-STORE.md](docs/WINDOWS-STORE.md) |
 | macOS (`Orbit.dmg`, `Orbit-mac.zip`) | `./build.sh mac` | Go; on Linux also `genisoimage`, `unzip` |
 | Linux (`.deb`, AppImage) | `./build.sh linux` | Go, `dpkg-deb`; see [packaging/linux/README.md](packaging/linux/README.md) |
-| Android (`Orbit-phone.apk`, GitHub flavor) | `./build.sh android` | JDK 17, Android SDK |
+| Android (`Orbit-phone.apk`, GitHub flavor, and `Orbit-launcher.apk`) | `./build.sh android` | JDK 17, Android SDK |
 | Android (Play bundle) | `./build.sh android-play` | JDK 17, Android SDK |
 | iPhone | `./build.sh ios` or `ios-sim` | a Mac with Xcode 16+ |
 
@@ -116,6 +116,8 @@ change the identifiers that would collide with the official app:
 | What | Where |
 |---|---|
 | Android `applicationId` `dev.orbit` | `android/app/build.gradle.kts` |
+| Orbit Launcher `applicationId` `dev.orbit.launcher` | `android/launcher/build.gradle.kts` |
+| The deck link between the two: package `dev.orbit`, authority `dev.orbit.deck`, permission `dev.orbit.permission.DECK` | `android/shared/.../Deck.kt` and both `AndroidManifest.xml` (a test compares them) |
 | Windows AppUserModelID `Orbit` | `agent/internal/platform/shell.go` (`AppID`), `toast_windows.go` |
 | Store package identity | `ORBIT_MSIX_*` (above) |
 | macOS bundle id `dev.orbit.mac` | `agent/cmd/orbit-release/macapp.go` |

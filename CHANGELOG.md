@@ -10,6 +10,11 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
 
 ### What you will notice
 
+- **Orbit Launcher (Android, optional).** A new home screen app next to Orbit. Home is a clock, one line from Orbit
+  and your pinned apps; all apps come up with a pull and a search. One swipe away is a deck: agents' questions,
+  your shortcuts as keys, what is playing and your Home devices. A phone or tablet on a stand can use it as a
+  full-screen deck that rests on a clock. The launcher itself has no internet access: it shows what the Orbit app
+  on the same phone gives it. Install `Orbit-launcher.apk` from the same release as `Orbit-phone.apk`.
 - **Control screen as an agent monitor.** One line on top says who needs you; a card per AI agent shows its
   step and plan; the screen's edges glow and a short sound plays per alert level (done, your turn, caution,
   urgent) until you tap. The clock with seconds fits its column, and tall displays get their own arrangement.

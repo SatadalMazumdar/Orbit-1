@@ -143,6 +143,7 @@ Not distributed with Orbit, so covered by the GPL-3.0 System Library exception; 
 | npm, dashboard (`agent/web/ui`) | 89 lockfile entries (64 installed + 25 other-platform optional binaries not installed on Linux); **3 shipped** in the built bundle | MIT 70, MPL-2.0 12, Apache-2.0 5, ISC 1, BSD-3-Clause 1 | OK (shipped part is MIT only) |
 | npm, demo tooling (`demo/rec`) | 3 | Apache-2.0 2, MIT 1 | OK, not shipped |
 | Android release runtime classpath | 151 artifacts (24 declared directly) | Apache-2.0 149 (`camera-core` also carries libyuv, BSD-3-Clause), BSD-3-Clause 2 | OK (the proprietary Google libraries of item 1 were removed in 5.0.0) |
+| Orbit Launcher release runtime classpath | 121 artifacts, 8 of them not in the phone app (2 declared directly) | Apache-2.0 119, BSD-3-Clause 2 | OK |
 | iOS | 0 third-party packages | none | OK |
 | Vendored code | 1 (go-webview2, incl. go-ole-derived `guid.go`) | MIT | OK |
 | Fonts / icons | Geist font, Lucide icons | OFL-1.1, ISC (Feather-derived icons MIT) | OK |
@@ -448,6 +449,24 @@ dependencies are not in release builds and are not listed. Licenses are the POM 
 
 Build-only (not in the APK): Android Gradle Plugin 8.13.2, Kotlin 2.2.21 compiler and the Compose / serialization
 compiler plugins, Gradle 8.13 and the committed `gradle-wrapper.jar` / `gradlew` scripts: all Apache-2.0.
+
+### Orbit Launcher (`:launcher`)
+
+Resolved `releaseRuntimeClasspath` of `:launcher` (includes `:shared` and `:ui`): 121 artifacts, all Apache-2.0
+except the two BSD-3-Clause ones the app also has. 113 of them are in the table above at the same versions. The
+launcher adds these eight; it uses none of the app's camera, QR, WebView or location libraries, and its
+`checkFreeDependencies` task fails the build on a closed library, as the app's does.
+
+| Artifact | Resolved version | License | Direct / transitive | Notes |
+|---|---|---|---|---|
+| `androidx.graphics:graphics-shapes` | 1.0.1 | Apache-2.0 | direct | the play / pause button changes shape (`deck/NowPlaying.kt`) |
+| `androidx.graphics:graphics-shapes-android` | 1.0.1 | Apache-2.0 | transitive |  |
+| `androidx.palette:palette-ktx` | 1.0.0 | Apache-2.0 | direct | the Now playing card takes its tint from the cover |
+| `androidx.palette:palette` | 1.0.0 | Apache-2.0 | transitive |  |
+| `androidx.legacy:legacy-support-core-utils` | 1.0.0 | Apache-2.0 | transitive | pulled in by palette 1.0.0; unused code is removed by R8 |
+| `androidx.documentfile:documentfile` | 1.0.0 | Apache-2.0 | transitive | as above |
+| `androidx.localbroadcastmanager:localbroadcastmanager` | 1.0.0 | Apache-2.0 | transitive | as above |
+| `androidx.print:print` | 1.0.0 | Apache-2.0 | transitive | as above |
 
 ## iOS
 
