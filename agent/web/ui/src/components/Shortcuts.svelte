@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
-  // Shortcuts on Home: large tiles (icon, name, device) in a 2–4 column grid. One tap runs; destructive ones need a
+  // Shortcuts on Home: large tiles (icon, name, device) in a 2–4 column grid, or compact chips (the look's style). One tap runs; destructive ones need a
   // hold; 1–9 on the keyboard run the first nine (App.svelte, which focuses `.sc .chip` for hold ones), arrows move
   // between tiles, the context menu (right-click, Menu key, Shift+F10) removes one. Empty: suggestions to pin.
   import { flip } from 'svelte/animate';
@@ -14,6 +14,7 @@
   import { byId } from '../lib/store.svelte';
   import { openDevice, openSheet, reduced } from '../lib/ui.svelte';
 
+  let { style = 'grid' }: { style?: string } = $props(); // grid: large tiles; chips: one compact row that wraps (Home's Focus, Console and Rings)
   const list = $derived(shortcutList());
   const sugg = $derived(list.length ? [] : suggestions());
   const icon = (id: string, fallback: string) => (status[id] === 'ok' ? 'check' : status[id] === 'err' ? 'close' : fallback);
@@ -63,7 +64,7 @@
   {#if i < 9}<kbd aria-hidden="true">{i + 1}</kbd>{/if}
 {/snippet}
 
-<section class="sc" aria-labelledby="sc-h">
+<section class="sc s-{style}" aria-labelledby="sc-h">
   <div class="hd">
     <h2 id="sc-h" class="label">Shortcuts</h2>
     {#if list.length}<button type="button" class="btn sm ghost press" onclick={() => openSheet('shortcuts')}><Icon name="edit" size={14} />Edit</button>{/if}
@@ -111,7 +112,7 @@
 </section>
 
 <style>
-  .sc { margin-top: 2px; }
+  .sc { min-width: 0; }
   .gw { container-type: inline-size; }
   .hd { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin-bottom: 6px; }
   .hd h2 { font-size: var(--fs-meta); }
@@ -131,8 +132,10 @@
   .grid :global(.sct:focus-visible) { outline: 2px solid var(--live); outline-offset: 2px; border-radius: var(--r-card); }
   .ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--raised); color: var(--text); flex: none; }
   .tx { display: grid; min-width: 0; flex: 1; line-height: 1.25; }
-  .tx b { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .tx small { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* a long name or device takes a second line rather than losing its end */
+  .tx b, .tx small { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .tx b { font-weight: 600; }
+  .tx small { font-size: var(--fs-meta); color: var(--muted); }
   kbd { position: absolute; top: 5px; right: 6px; display: none; min-width: 16px; padding: 0 4px; line-height: 15px; font-size: 10px; }
   .grid:focus-within kbd { display: inline-block; }
   .grid :global(.sct.ok .ic) { color: var(--live); background: color-mix(in srgb, var(--live) 16%, var(--raised)); }
@@ -144,6 +147,14 @@
   .grid .add { border-style: dashed; background: transparent; color: var(--muted); }
   .grid .add:hover { background: var(--surface); color: var(--text); }
   .add .ic { background: transparent; color: inherit; box-shadow: inset 0 0 0 1px var(--line); }
+
+  /* Chips: one line a tile, as many across as fit */
+  .s-chips .grid { grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: 6px; }
+  .s-chips .grid :global(.sct) { min-height: 44px; padding: 6px 10px 6px 6px; gap: 8px; border-radius: 12px; }
+  .s-chips .ic { width: 30px; height: 30px; border-radius: 9px; }
+  .s-chips .ic :global(.icon) { width: 16px; height: 16px; }
+  .s-chips .tx b { font-size: 13px; }
+  .s-chips .tx small { font-size: 11px; }
 
   .empty { display: grid; gap: 12px; justify-items: start; padding: 14px; border-radius: var(--r-card); border: 1px dashed var(--line); color: var(--muted); font-size: 13px; }
   .empty p b { display: block; color: var(--text); font-size: var(--fs-label); font-weight: 600; margin-bottom: 2px; }

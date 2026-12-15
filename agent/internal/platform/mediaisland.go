@@ -65,6 +65,7 @@ type MediaIslandHost struct {
 	Prefs    func(p IslandPrefs)                 // the island's own settings changed one (On is ignored)
 	Off      func()                              // settings: Turn off (island.media off)
 	Shortcut func(id string) error               // a shortcut on the island was clicked (runs it; blocks while it runs)
+	Listen   func(act string)                    // the Listen and Record group (islandlisten.go): a Listen* act
 	Card     func(cardID, buttonID string)       // a card's button was clicked; buttonID "" = the card was dismissed (×)
 	Handoff  func(deviceID string)               // menu: the item's Handoff (Play on this PC / Play on <phone>)
 	// SendFiles: files were dropped on a device's circle (Windows, islanddrop_windows.go): send them there (absolute
@@ -90,6 +91,7 @@ type IslandPrefs struct {
 	Batteries     bool          // the battery ring (island.batteryRing): one ring per device's battery on the island's right
 	FloatSc       bool          // the shortcuts float in their own pill left of the open island (island.floatShortcuts)
 	FloatSt       bool          // what is on floats in a status pill right of the island (island.floatStatus; islandstatus.go)
+	Listen        bool          // Listen / Record right of the shortcuts, with them on or off (island.listenButtons)
 	// Look is the island's look on both platforms (islanddesign.go; docs/SYNC.md 2f): its shape at rest, the
 	// player's layout, the shortcuts' style, background, outline, corners and accent.
 	Look IslandLook
@@ -102,7 +104,7 @@ type IslandPrefs struct {
 // DefaultIslandPrefs are config.Island's defaults (used until the agent sets them).
 var DefaultIslandPrefs = IslandPrefs{On: true, HideAfter: 10 * time.Second, Bar: true, Reveal: true, PopUp: true, Shortcuts: true,
 	Opening: DefaultOpening, Side: DefaultSide, Width: DefaultIslandWidth, Mini: true, Batteries: true, FloatSc: true,
-	FloatSt: true, Look: DefaultIslandLook}
+	FloatSt: true, Listen: true, Look: DefaultIslandLook}
 
 // Island layouts (island.layout, docs/SYNC.md 2e): how the Windows island was built before 5.0 — minimal, compact
 // or classic. 5.0 reads a stored one as the nearest look (IslandLookOfDesign) and still writes it, for an older
@@ -298,6 +300,33 @@ const (
 	answerLines = 6    // an answer card shows at most this many lines
 	answerKeep  = 2000 // runes of an answer considered for them
 )
+
+// cardBtnLabel is a card button's label as shown: whole up to cardBtnRunes, so an answer can be read on the button.
+func cardBtnLabel(b IslandButton) string { return CleanDisplay(b.Label, cardBtnRunes) }
+
+// cardBtnRunes is the most of a button's label shown (a row of its own holds about this many).
+const cardBtnRunes = 60
+
+// flowButtons lays a card's buttons out left to right in rows avail wide, gap apart, each as wide as it wants
+// (one wider than a row takes the row): each button's x (from the row's left), width and row, and the rows used.
+// Nothing shrinks, so every label stays readable; a long answer takes a row of its own.
+func flowButtons(want []int32, avail, gap int32) (xs, ws []int32, row []int, rows int) {
+	xs, ws, row = make([]int32, len(want)), make([]int32, len(want)), make([]int, len(want))
+	x := int32(0)
+	for i, w := range want {
+		w = min(w, max(avail, 0))
+		if x > 0 && x+w > avail {
+			rows++
+			x = 0
+		}
+		xs[i], ws[i], row[i] = x, w, rows
+		x += w + gap
+	}
+	if len(want) > 0 {
+		rows++
+	}
+	return xs, ws, row, rows
+}
 
 // answerText is an answer card's text on one line (paragraphs run on).
 func answerText(c IslandCard) string { return CleanDisplay(c.Text, answerKeep) }
@@ -793,15 +822,22 @@ const (
 )
 
 // islandRow splits Home's shortcuts into the row's buttons and the rest behind ⋯ (nil when they all fit). on:
-// prefs.Shortcuts; off or no shortcuts → no row.
+// prefs.Shortcuts; off or no shortcuts → no row. One row of islandRowMax (the Mac's island).
 func islandRow(list []IslandShortcut, on bool) (row, more []IslandShortcut) {
+	return islandRows(list, on, 1)
+}
+
+// islandRows is islandRow over rows rows of islandRowMax buttons each (the Windows island has two): the buttons in
+// order, the first islandRowMax in the first row; ⋯ only once every row is full, as the last row's last button.
+func islandRows(list []IslandShortcut, on bool, rows int) (row, more []IslandShortcut) {
+	n := islandRowMax * max(rows, 1)
 	switch {
 	case !on || len(list) == 0:
 		return nil, nil
-	case len(list) <= islandRowMax:
+	case len(list) <= n:
 		return list, nil
 	}
-	return list[:islandRowMax-1], list[islandRowMax-1:]
+	return list[:n-1], list[n-1:]
 }
 
 // islandRowXs are the left edges of n round buttons of size sz, gap apart, from x0.

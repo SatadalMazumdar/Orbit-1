@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -132,6 +133,28 @@ func (s *Server) homeCondition(typ string) bool {
 		return someone == (typ == config.CondSomeoneHome)
 	}
 	return false
+}
+
+// awaySince is when the last of your phones left home, while every paired phone that reported is away (what the
+// nobody_home condition sees); zero while one of them is home or none reported since this PC started.
+func (s *Server) awaySince() time.Time {
+	st := s.rulesSt()
+	st.mu.Lock()
+	home := maps.Clone(st.home)
+	st.mu.Unlock()
+	var since time.Time
+	for id, h := range home {
+		if !s.pairedPhone(id) {
+			continue
+		}
+		if h.Home {
+			return time.Time{}
+		}
+		if h.Since.After(since) {
+			since = h.Since
+		}
+	}
+	return since
 }
 
 // runHomeAction runs one Home action of a rule.

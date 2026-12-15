@@ -7,7 +7,7 @@
   import { callAct, extra, now } from '../lib/store.svelte';
   import type { Call } from '../lib/types';
 
-  let { call }: { call: Call & { endedAt?: number } } = $props();
+  let { call, bare = false }: { call: Call & { endedAt?: number }; bare?: boolean } = $props(); // bare: inside Home's glance panel, which is its surface
 
   const who = $derived(call.name || call.number || 'Unknown caller');
   const since = $derived(Date.parse(call.since || ''));
@@ -21,7 +21,7 @@
   );
 </script>
 
-<section class="call s-{state}" aria-label={`Call with ${who}`} aria-live="polite">
+<section class="call s-{state}" class:bare aria-label={`Call with ${who}`} aria-live="polite">
   <div class="av" class:sweep={state === 'answering'}>
     <span>{initialOf(who)}</span>
   </div>
@@ -48,6 +48,10 @@
     display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 10px 10px 12px; border-radius: var(--r-island);
     background: var(--raised); border: 1px solid var(--line); box-shadow: 0 12px 30px -16px #000;
   }
+  .call.bare { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .bare .av { width: 52px; height: 52px; font-size: 20px; background: var(--raised); }
+  .bare .tx b { font-size: var(--fs-title); letter-spacing: -.01em; white-space: normal; overflow-wrap: anywhere; }
+  .bare .tx small { font-size: var(--fs-body); }
   .s-ringing { border-color: color-mix(in srgb, var(--live) 45%, var(--line)); }
   .s-ended { opacity: .75; }
   .av { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--surface); font-weight: 600; flex: none; }

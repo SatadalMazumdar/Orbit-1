@@ -696,6 +696,7 @@ func (v *voiceState) dictShown() {
 		v.s.pushIslandStatus()
 	} else {
 		v.s.pushTimerPill()
+		islandListenSet(v.listenNow()) // the island's Listen button (meeting_keys.go)
 	}
 	v.dictPanelShow()
 }

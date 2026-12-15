@@ -5,13 +5,19 @@
 import { describe, expect, test } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { ANCHOR_CAT, ANCHOR_FEAT, CATS, PARTS, TRIMMED, WIN_ONLY, catOff, featureAnchors, featurePage, heirs, hereOf, homeOf, itemOff, keyShown, movedAnchors, offAnchors, offPlace, pageFeature, pagePlan, pageParts,
+import { ANCHOR_CAT, ANCHOR_FEAT, CATS, PARTS, WIN_ONLY, catOff, featureAnchors, featurePage, heirs, hereOf, homeOf, itemOff, keyShown, movedAnchors, offAnchors, offPlace, pageFeature, pageMarks, pagePlan, pageParts,
   partSwitches, placeOf, searchPages, searchSettings, sectionGone, sectionPage, settingsItems, switchAnchors, type SettingsHost, type SettingsItem } from '../src/lib/settings';
 import { partsOf, shownHere, shownOf } from '../src/lib/featuregroups';
 import { FEATURES, FEATURE_ICON, FEATURE_UI, featuresHere } from '../src/lib/features';
 import { FIRST, HIDE, markRows, type RowEl } from '../src/lib/pagerows';
 import { CLAUDE_KEY_ACTIONS } from '../src/lib/claudekeys';
 import { DICT_ROLES } from '../src/lib/dictate';
+import { createRawSnippet } from 'svelte';
+import { render } from 'svelte/server';
+import IslandLook from '../src/components/IslandLook.svelte';
+import { choicesOf, lookCache } from '../src/lib/islandlook';
+import { islandOf } from '../src/lib/sync';
+import served from './islandlook.fixture.json';
 
 const WIN: SettingsHost = { mac: false, Here: 'This PC', login: 'Start with Windows', hello: 'Windows Hello' };
 const MAC: SettingsHost = { mac: true, Here: 'This Mac', login: 'Open at Login', hello: 'Touch ID' };
@@ -104,14 +110,14 @@ describe('deep links land', () => {
     return [...out].sort();
   };
   test('the callers are the ones checked here', () => {
-    expect(callers()).toEqual(['conn', 'features', 'island', 'lock', 'modules', 'n-gaming-auto', 'pair', 'paired', 'pause', 'perms', 'privacy', 'screen-view', 'voice-claude', 'voice-meeting']);
+    expect(callers()).toEqual(['conn', 'features', 'hm-devices', 'island', 'lock', 'modules', 'n-gaming-auto', 'pair', 'paired', 'pause', 'perms', 'privacy', 'screen-view', 'voice-claude', 'voice-meeting']);
   });
   // Where each lands now that a feature's settings are on its page (lib/settings.ts placeOf): an old section that's
   // gone opens the feature page that took its rows, or the Features list when they went to several.
   test('each opens where its setting is now', () => {
     const lands = Object.fromEntries(callers().map((to) => [to, placeOf(to, win, here).page]));
     expect(lands).toEqual({
-      conn: 'conn', features: 'features', island: 'feature:island', lock: 'lock', modules: 'features', 'n-gaming-auto': 'feature:agents', pair: 'pair',
+      conn: 'conn', features: 'features', 'hm-devices': 'feature:home', island: 'feature:island', lock: 'lock', modules: 'features', 'n-gaming-auto': 'feature:agents', pair: 'pair',
       paired: 'paired', pause: 'privacy', perms: 'perms', privacy: 'privacy', 'screen-view': 'feature:screen', 'voice-claude': 'feature:voice', 'voice-meeting': 'feature:meetings',
     });
   });
@@ -148,6 +154,7 @@ describe('an earlier build’s view choice', () => {
 // A small stand-in for the DOM: enough for markRows.
 class El implements RowEl {
   attrs = new Map<string, string>();
+  textContent?: string | null;
   children: El[];
   classList: { contains(c: string): boolean };
   constructor(public tagName: string, public id: string, cls: string, kids: El[] = [], attrs: Record<string, string> = {}) {
@@ -382,6 +389,25 @@ describe.each([['Windows', WIN, win], ['Mac', MAC, mac], ['Linux', LINUX, linux]
   test('a section renders no part whose rows all moved', () => {
     for (const c of CATS) for (const k of pageParts(c.id, items, here)) expect(PARTS.find((p) => p.key === k)!.feats.some((x) => !x || !here.has(x)), `${c.id}: ${k}`).toBe(true);
   });
+  // The real hiding code (lib/settings.ts pageMarks, as Settings.svelte runs it, then markRows) over each page's rows as
+  // its parts render them (a group per part, a part's own switch above it), with every feature on: every setting whose
+  // page it is shows, and the other features' rows of a part the page shares hide.
+  test('with every feature on, each page shows its own settings and hides only other pages’ rows', () => {
+    const os = host.os || (host.mac ? 'darwin' : 'windows'), none = new Set<string>();
+    const wrong: string[] = [];
+    for (const pg of pages) {
+      const groups = pagePlan(pg, items, here).flatMap((k) => k.startsWith('sw:')
+        ? (FEATURE_UI[k.slice(3)]?.master ? [] : [group([row(`part-${k.slice(3)}`)])]) // a part with a master row draws that row instead
+        : [group([...partIds(k)].filter((a) => items.some((i) => i.anchor === a)).map((a) => row(a)))]);
+      const m = pageMarks(pg, items, here, none, os);
+      markRows(page(groups), m.off, m.keep, m.title);
+      for (const g of groups) for (const r of g.children) {
+        const a = r.id.slice(2), mine = items.some((i) => i.anchor === a && homeOf(i, here) === pg);
+        if (r.hidden === mine) wrong.push(`${pg}: ${a} ${mine ? 'hidden on its own page' : 'shown, but it belongs on another page'}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
   test('every old section id, alias and row anchor still opens, on a page that exists here', () => {
     const exists = (pg: string) => pg === 'features' || pages.includes(pg);
     for (const c of CATS) expect(exists(placeOf(c.id, items, here).page), c.id).toBe(true);
@@ -460,12 +486,16 @@ describe('one switch per page', () => {
 // Files and photos 2, Find my devices 1, Media 2, Mouse and keyboard 7, Screens 4, Voice 39, Automations 3, Island 17,
 // AI agents 16, Meetings 18; the rest as now. 5.1 took out Focus (2), Leaving (3), Extensions (1) and the island's order
 // and timer rows; Notifications gained Do Not Disturb's block (4 rows); AI agents gained reading phone notifications
-// and Usage (2 rows); Notes gained "Keep checklists for" (1 row). 5.2 added Coding mode (32 rows) and Home (10 rows).
+// and Usage (2 rows); Notes gained "Keep checklists for" (1 row). 5.2 added Coding mode (32 rows) and Home (10 rows);
+// the control screen gained its theme, idle clock and layout file (General, 3 rows). 5.1 had left out 18 rows (the
+// island's look and timing, one agents row, five voice and three meeting rows); they are back (Island 9, AI agents 1,
+// Voice 5, Meetings 3). The control screen then moved to a page of its own in This PC with its look,
+// alerts, blocks and takeover (18 rows).
 const COUNTS = {
-  features: 18, general: 3, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
+  features: 18, general: 3, control: 18, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
   'feature:clipboard': 3, 'feature:files': 3, 'feature:notifications': 11, 'feature:find': 3, 'feature:media': 2, 'feature:remote': 8,
-  'feature:screen': 5, 'feature:voice': 36, 'feature:automation': 5, 'feature:calls': 1, 'feature:island': 7, 'feature:quick-search': 2,
-  'feature:notes': 4, 'feature:meetings': 15, 'feature:agents': 18,
+  'feature:screen': 5, 'feature:voice': 41, 'feature:automation': 5, 'feature:calls': 1, 'feature:island': 16, 'feature:quick-search': 2,
+  'feature:notes': 4, 'feature:meetings': 18, 'feature:agents': 19,
   'feature:downloads': 1, 'feature:coding': 33, 'feature:home': 13,
 };
 describe('feature pages: what moved (Windows)', () => {
@@ -484,13 +514,14 @@ describe('feature pages: what moved (Windows)', () => {
     expect(left).toEqual({
       general: 'name type login', look: 'theme colour', privacy: 'privacy-mode privacy-auto pause', lock: 'lock', perms: 'perms-os perms-devices',
       pair: 'pair agents agents-lan', paired: 'paired paired hidden', conn: 'c-lan c-ts c-bt c-full c-trust',
+      control: 'control control-display control-open control-startup control-preview control-theme control-accent control-clock control-density control-blocks control-portrait control-idle control-takeover control-alerts control-sound control-edge control-film control-layout',
       about: 'version guide setup keys log licences privacy-page',
     });
   });
-  // How many settings each page shows (Windows), rows left out (TRIMMED) not counted; a part's own switch row counts
-  // on its feature's page. A change here is a product decision: update docs/FEATURES.md with it.
+  // How many settings each page shows (Windows); a part's own switch row counts on its feature's page. A change here is
+  // a product decision: update docs/FEATURES.md with it.
   test('settings per page: the same total as per section, regrouped', () => {
-    const shown = (i: SettingsItem) => !!i.anchor && !TRIMMED.has(i.anchor);
+    const shown = (i: SettingsItem) => !!i.anchor;
     const per = (pg: string) => {
       const f = pageFeature(pg);
       if (f) return anchorsOf(win.filter((i) => shown(i) && !!i.feat && partsOf(f).includes(i.feat))).length;
@@ -510,6 +541,7 @@ describe('feature pages: what moved (Windows)', () => {
     expect(pageParts('feature:find', win, here)).toEqual(['leftHome']); // a phone that left home: the left-behind alerts
     expect(pageParts('conn', win, here)).toEqual(['connections']);
     expect(pageParts('general', win, here)).toEqual(['general']);
+    expect(pageParts('control', win, here)).toEqual(['ControlScreenSettings']);
   });
   test('every feature here has a page with a name and an icon', () => {
     for (const f of shownHere('windows')) expect(f.icon, f.id).not.toBe('other');
@@ -535,7 +567,7 @@ describe('feature pages: what moved (Windows)', () => {
     expect(at('rules triggers')).toEqual(['feature:automation: triggers']);
     const all = new Set(searchPages('', win, here));
     expect(all.size).toBe(0);
-    for (const i of win) if (!TRIMMED.has(i.anchor || '')) expect(searchPages(i.label, win, here).some((h) => h.page === homeOf(i, here) && h.items.includes(i)), i.label).toBe(true);
+    for (const i of win) expect(searchPages(i.label, win, here).some((h) => h.page === homeOf(i, here) && h.items.includes(i)), i.label).toBe(true);
   });
 });
 
@@ -652,36 +684,114 @@ describe('a feature of several parts', () => {
   });
 });
 
-// ---- rows left out (lib/settings.ts TRIMMED): hidden everywhere, their values still honoured ----
-describe('rows left out', () => {
-  const masters = new Set(Object.values(FEATURE_UI).map((u) => u.master).filter(Boolean));
-  test('each is in the index, rendered somewhere, and none is a feature’s or a part’s own switch', () => {
-    const ids = pageIds();
-    for (const a of TRIMMED) {
-      expect(win.some((i) => i.anchor === a), a).toBe(true);
-      expect(ids.has(a), a).toBe(true);
-      expect(masters.has(a), a).toBe(false);
-      expect(a.startsWith('part-') || a.startsWith('feature-'), a).toBe(false);
-      for (const f of shownHere('windows')) expect(switchAnchors(f.id, here), `${a} on ${f.id}`).not.toContain(a);
-    }
-  });
-  test('the ones the plan kept stay: capability switches, consent and the commands’ speech model', () => {
-    for (const a of ['i-media', 'i-look', 'i-place', 'i-share', 'i-snooze', 'i-shortcuts', 'i-calls', 'i-orders', 'i-timer', 'n-bypass', 'n-pace', 'n-gaming',
-      'n-gaming-auto', 'n-quiet-priority', 'voice-fallback-on', 'voice-model', 'voice-record-ask', 'voice-language', 'voice-dictate-language'])
-      expect(TRIMMED.has(a), a).toBe(false);
-  });
-  test('search doesn’t find them', () => {
-    for (const a of TRIMMED) {
-      const label = win.find((i) => i.anchor === a)!.label;
-      expect(searchSettings(label, win).flatMap((h) => h.items.map((i) => i.anchor)), a).not.toContain(a);
-    }
-  });
-  test('a deep link to one still opens its page', () => {
-    for (const a of TRIMMED) expect(placeOf(a, win, here).page, a).not.toBe('');
-  });
+// ---- nothing hides a row but pageMarks: the page's own rows show (5.1 hid the island's look with a list of rows
+// "left out"; these run the page's real hiding code over its rows, so a row hidden by mistake fails here) ----
+describe('rows that follow another row', () => {
   test('a row after one that has no anchor of its own isn’t hidden with it', () => {
     const voice = readFileSync(join(src, 'components/VoiceSettings.svelte'), 'utf8');
     expect(voice).toMatch(/data-anchor="voice-claude-engine"><span class="grow"><small>Natural voice downloaded/);
     expect(voice).toMatch(/<div class="row" data-anchor="voice-claude"><Icon name="shield" \/>/);
+  });
+});
+
+// The Island page as it renders, with the island on: IslandLook's real markup (server-rendered with the agent's look
+// choices, test/islandlook.fixture.json), between the island part's own rows and its screen-share row, as
+// Settings.svelte lays them out (checked against its source below). The page's real hiding code runs over it.
+const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+// html: what svelte/server renders, as the little DOM markRows needs (tags, id, class, data-anchor, text)
+function parseHTML(html: string): El[] {
+  const top = new El('ROOT', '', ''), stack: { el: El; text: string[] }[] = [{ el: top, text: [] }];
+  const attr = (a: string, n: string) => new RegExp(`\\s${n}="([^"]*)"`).exec(a)?.[1] ?? '';
+  for (const m of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(\/?)([a-zA-Z][\w:-]*)((?:\s+[^\s=>\/]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g)) {
+    if (m[5] !== undefined) { for (const s of stack) s.text.push(m[5]); continue; }
+    const [, close, tag, attrs, self] = m;
+    if (close) {
+      const done = stack.pop()!;
+      Object.assign(done.el, { textContent: done.text.join('') });
+      if (done.el.tagName !== tag.toUpperCase()) throw new Error(`</${tag}> closes <${done.el.tagName}>`);
+      continue;
+    }
+    const anchor = attr(attrs, 'data-anchor');
+    const el = new El(tag.toUpperCase(), attr(attrs, 'id'), attr(attrs, 'class'), [], anchor ? { 'data-anchor': anchor } : {});
+    stack[stack.length - 1].el.children.push(el);
+    if (!self && !VOID.has(tag.toLowerCase())) stack.push({ el, text: [] });
+  }
+  if (stack.length !== 1) throw new Error('unclosed tags');
+  return top.children;
+}
+const ringRow = createRawSnippet(() => ({ render: () => '<div class="row" id="s-i-batt"><span class="grow">Battery ring</span></div>' })); // Settings.svelte ringRow
+function islandLook(mac: boolean): El[] {
+  lookCache.choices = choicesOf(served);
+  try {
+    const isl = islandOf({ island: { media: true } } as any);
+    return parseHTML(render(IslandLook, { props: { isl, mac, win: !mac, set: () => {}, ring: mac ? undefined : ringRow } }).body);
+  } finally { lookCache.choices = null; }
+}
+function islandPage(mac: boolean) {
+  const own = (n: number) => Array.from({ length: n }, () => row('', [], { 'data-anchor': 'i-media' }));
+  return page([
+    group([...own(2), row('i-hide'), row('i-snooze')]), // the island: Include this PC and Pop up on new songs (i-media is the page's switch), Hide after, Snooze
+    ...islandLook(mac),
+    h3('i-place'), group([row(), row()]), // Placement
+    h3(), group([row('i-calls')]), // Cards
+    h3(), group([row('i-share')]), // Screen shares (Privacy's row, on the island's page)
+  ]);
+}
+const all = (e: El): El[] => [e, ...e.children.flatMap(all)];
+const rowsOf = (p: El) => all(p).filter((e) => e.classList.contains('row') || e.tagName === 'H3');
+describe('the Island page, rendered', () => {
+  test('Settings lays out the island’s part and its screen-share row as this test does', () => {
+    expect([...idsIn(snippetBody('island'), 'island')]).toEqual(['i-media', 'i-hide', 'i-snooze', 'i-batt', 'i-place', 'i-calls']);
+    expect(snippetBody('island')).toContain('<IslandLook {isl} mac={host.mac} win={host.win} set={setIsland} ring={host.win ? ringRow : undefined} />');
+    expect([...idsIn(snippetBody('islandShare'), 'islandShare')]).toEqual(['i-share']);
+    expect(pagePlan('feature:island', win, here)).toEqual(['island', 'islandShare']);
+  });
+  test.each([['Windows', WIN, win], ['Mac', MAC, mac]] as const)('on %s, with the island on, every row of it shows', (_, host, items) => {
+    const p = islandPage(host.mac), ids = all(p).map((e) => e.id).filter(Boolean).map((x) => x.slice(2));
+    // what IslandLook rendered: its look rows (a Mac has no status, listen or battery rows)
+    expect(ids).toEqual(expect.arrayContaining(['i-look', 'i-rest', 'i-player', 'i-shortcuts', 'i-answers', 'i-width', 'i-colour']));
+    expect(['i-status', 'i-listen', 'i-batt'].filter((a) => ids.includes(a))).toEqual(host.mac ? [] : ['i-status', 'i-listen', 'i-batt']);
+    const m = pageMarks('feature:island', items, here, new Set(), host.mac ? 'darwin' : 'windows');
+    markRows(p, m.off, m.keep, m.title);
+    const hidden = rowsOf(p).filter((e) => e.hidden).map((e) => e.id || (e.textContent || '').trim().slice(0, 40));
+    expect(hidden).toEqual([]);
+    for (const a of anchorsOf(items.filter((i) => i.feat === 'island'))) if (a !== 'i-media') expect(ids, a).toContain(a); // every island row of the index is on it
+    expect(rowsOf(p).map((e) => (e.textContent || '').trim())).toEqual(expect.arrayContaining([expect.stringMatching(/^Show the time/), expect.stringMatching(/^How it opens/),
+      expect.stringMatching(/^Accent/), expect.stringMatching(/^Corners/)])); // rows of no anchor of their own, under the look's headings
+  });
+  test('the island turned off hides all of it (the check above can fail)', () => {
+    const p = islandPage(false), m = pageMarks('feature:island', win, here, new Set(['island']), 'windows');
+    markRows(p, m.off, m.keep, m.title);
+    expect(rowsOf(p).filter((e) => !e.hidden).map((e) => e.id || (e.textContent || '').trim().slice(0, 30))).toEqual([]);
+  });
+  test('How it opens stays with At rest, not with the battery ring drawn above it', () => {
+    const p = islandPage(false);
+    markRows(p, new Set(['i-batt']));
+    const opens = rowsOf(p).find((e) => (e.textContent || '').trim().startsWith('How it opens'))!;
+    expect([opens.hidden, rowsOf(p).find((e) => e.id === 's-i-batt')!.hidden]).toEqual([false, true]);
+  });
+});
+
+// Settings hides rows only through pageMarks: no second list of rows to hide in the page.
+describe('one place hides rows', () => {
+  test('Settings hands markRows what pageMarks says, and nothing else', () => {
+    expect([...settingsSrc.matchAll(/markRows\(([^)]*)\)/g)].map((m) => m[1])).toEqual(['pb, m.off, m.keep, m.title']);
+    expect(settingsSrc).toContain('const m = pageMarks(shown, items, here, offNow(), host.os);');
+    for (const f of renderTree()) if (!f.endsWith('Settings.svelte')) expect(readFileSync(f, 'utf8'), f).not.toMatch(/from '[./]*lib\/pagerows'|data-hide/);
+  });
+  // A row drawn only on Windows is in WIN_ONLY, so a Mac's and Linux's search don't offer it; its markup says "win",
+  // not "not a Mac" (Linux isn't Windows either).
+  test('a row drawn only on Windows is one of WIN_ONLY, and only Windows draws it', () => {
+    const bad: string[] = [];
+    for (const f of renderTree()) {
+      const text = readFileSync(f, 'utf8'), name = f.split('/src/')[1];
+      for (const m of text.matchAll(/s-([a-z][a-z0-9-]*)["']/g)) {
+        const conds = ifsAt(text, m.index!).filter((x) => !x.inElse).map((x) => x.c.trim());
+        const winOnly = conds.some((c) => /^(host\.)?win$/.test(c)), notMac = conds.some((c) => /^!(host\.)?mac$/.test(c));
+        if (winOnly && !WIN_ONLY.has(m[1])) bad.push(`${name}: s-${m[1]} is drawn on Windows only but isn’t in WIN_ONLY`);
+        if (notMac && WIN_ONLY.has(m[1])) bad.push(`${name}: s-${m[1]} is in WIN_ONLY but drawn on Linux too ({#if !mac})`);
+      }
+    }
+    expect(bad).toEqual([]);
   });
 });

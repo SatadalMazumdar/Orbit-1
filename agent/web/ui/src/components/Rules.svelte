@@ -7,7 +7,7 @@
   // conditions and steps.
   import { away, watchAway } from '../lib/away.svelte'; // 5.1: "I leave home" needs Tailscale
   import { NEEDS_TS, awayTrigger } from '../lib/homefirst';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { slide } from 'svelte/transition';
   import Icon from './Icon.svelte';
   import Sheet from './Sheet.svelte';
@@ -21,7 +21,7 @@
   import { host } from '../lib/session.svelte';
   import { devices, extra, now, selfId } from '../lib/store.svelte';
   import type { Scene } from '../lib/types';
-  import { reduced, toast } from '../lib/ui.svelte';
+  import { reduced, toast, ui } from '../lib/ui.svelte';
 
   let list = $state<Rule[] | null>(null), runs = $state<RuleRun[]>([]), draft = $state<Rule | null>(null), busy = $state(false), err = $state('');
   const ms = (n: number) => (reduced() ? 0 : n);
@@ -49,12 +49,22 @@
 
   async function loadRuns() { try { runs = (await api('/api/rules/log')).runs || []; } catch { /* keep the last list */ } }
   onMount(() => {
-    api('/api/rules').then((r) => (list = r.rules || [])).catch((e) => { err = (e as Error).message; list = []; });
+    api('/api/rules').then((r) => { list = r.rules || []; openArg(); }).catch((e) => { err = (e as Error).message; list = []; });
     api('/api/scenes?local=1').then((r) => (scenes = r.scenes || [])).catch(() => { /* none to offer */ });
     loadRuns();
     const t = setInterval(loadRuns, 15000);
     return () => clearInterval(t);
   });
+
+  // Opened on one rule (Home's Routines card: ui.sheetArg = its id): edit it, in view.
+  let edForm = $state<HTMLFormElement | null>(null);
+  async function openArg() {
+    const r = ui.sheetArg && list?.find((x) => x.id === ui.sheetArg);
+    if (!r) return;
+    edit(r);
+    await tick();
+    edForm?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+  }
 
   async function saveAll(next: Rule[], msg: string): Promise<Rule[] | null> {
     busy = true;
@@ -148,7 +158,7 @@
     <button type="button" class="btn sm press new" disabled={!list || full} onclick={() => edit(null)}><Icon name="plus" size={14} />New trigger…</button>
 
     {#if draft}
-      <form class="group ed" onsubmit={(e) => { e.preventDefault(); save(); }} transition:slide={{ duration: ms(220) }}>
+      <form class="group ed" bind:this={edForm} onsubmit={(e) => { e.preventDefault(); save(); }} transition:slide={{ duration: ms(220) }}>
         <div class="row"><input class="input" bind:value={draft.name} maxlength="64" placeholder="Name, e.g. When I leave home" aria-label="Trigger name" /></div>
         <div class="row">
           <span class="lbl">When</span>

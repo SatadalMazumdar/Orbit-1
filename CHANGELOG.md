@@ -10,6 +10,17 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
 
 ### What you will notice
 
+- **Control screen as an agent monitor.** One line on top says who needs you; a card per AI agent shows its
+  step and plan; the screen's edges glow and a short sound plays per alert level (done, your turn, caution,
+  urgent) until you tap. The clock with seconds fits its column, and tall displays get their own arrangement.
+- **Control screen settings.** Its own page in Settings (This PC), with a preview, 13 themes, five clock faces,
+  size, block order for wide and tall displays, and Try it for each alert.
+- **Home on the computer, redesigned.** A glance that says what matters now, devices by kind, four looks
+  (Overview, Focus, Console, Rings) and Customise Home.
+- **Lights with white and colour.** Bulbs say whether they have white, colour or both, with a White / Colour switch
+  and warmth for white.
+- **Island settings are back.** The island's look and timing rows, and a few voice, meeting and agent rows that had
+  gone missing from Settings, show again.
 - **Smart devices (Tuya / Smart Life).** Link your Smart Life account through a free Tuya IoT cloud project once,
   and Orbit lists your lights, plugs, switches and sensors. It switches them on your home network first (local
   protocol 3.1 to 3.5) and through Tuya's cloud only when a device can't be reached. Lights get brightness,
@@ -39,6 +50,10 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
 - **Coming up.** Your phone shows when a routine is about to run, such as "Sleep Desk PC in 4:12" under the PC,
   counting down each second, and the routines page on the PC lists what's coming. A routine that waits for the PC to
   be left alone moves its time when you use the PC.
+- **Routines on Home.** A Routines card on the dashboard and the phone's Home screen shows which routines ran in the
+  last day, what set each one off ("Pixel 8 left home") and how long ago, marks one that didn't finish with what went
+  wrong, says "Away since 18:04" while all your phones are away from home, and lists what runs next. Tap a routine
+  to open it.
 - **Screens off when you walk away.** While Coding mode is on, Orbit can turn your monitors off once the camera
   at your desk has seen nobody for 5 minutes, and back on when you come back. Off until you turn it on.
 - **Find my devices** on Android. A device's page (or search) opens a list of where your PCs, other phones and

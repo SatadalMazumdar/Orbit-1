@@ -375,6 +375,7 @@ const (
 	tkChip                  // a settings chip
 	tkShortcut              // a shortcut, or ⋯
 	tkCardBtn               // a card's button: a pill with its label (filled with the accent when primary)
+	tkListen                // the Listen and Record group's button (mediaisland_listen_windows.go)
 )
 
 // mw is the window-thread-only state.
@@ -413,8 +414,10 @@ var mw struct {
 	sideC, sideOut, comp pillCanvas
 	final                *pillCanvas // what goes on screen: &out, or &comp with the floating shortcuts
 	offX, offY           int32
-	row, more            []IslandShortcut // the row's buttons and the ones behind ⋯ (islandRow)
+	row, more            []IslandShortcut // the rows' buttons and the ones behind ⋯ (islandRows)
 	sc                   shortcutUI
+	listen               IslandListen // the Listen and Record group (SetIslandListen)
+	lc                   listenClicks // a click on Listen waiting to see whether a second makes it a double click
 	out                  pillCanvas // the frame on its shadow (what goes on screen), shM device px around the card
 	shM                  int32
 	targets              []miTarget
@@ -591,7 +594,8 @@ func mediaRefresh() {
 	}
 	mw.shortcuts = currentIslandShortcuts()
 	mw.batts = currentIslandBatteries()
-	mw.row, mw.more = islandRow(mw.shortcuts, prefs.Shortcuts)
+	mw.row, mw.more = islandRows(mw.shortcuts, prefs.Shortcuts, islandRowsWin)
+	mw.listen = currentIslandListen()
 	voice, hasVoice, rest := splitVoice(cards)
 	// with the status pill, the controls its icons open leave the list (islandstatus_windows.go)
 	mw.cards = mediaStatusFeed(rest, voice, hasVoice, phase, prefs)
@@ -684,7 +688,7 @@ func mediaOpenW() int32 {
 	if cardsWide(mw.cards) {
 		w = max(w, mWideW)
 	}
-	if cardsAnswer(mw.cards) {
+	if cardsAnswer(mw.cards) || len(mw.cards) > 0 && cardRoomy(mw.cards[0]) {
 		w = max(w, mAnswerW)
 	}
 	return w
@@ -1398,51 +1402,58 @@ func mediaCompactLayout(W, H int32) (art rect, text rect) {
 	return art, text
 }
 
-// mediaRowOn: the card has the shortcut row.
-func mediaRowOn() bool { return len(mw.row) > 0 }
+// mediaRowOn: the card has the shortcuts area (Home's shortcuts, the Listen and Record group, or both).
+func mediaRowOn() bool { return len(mw.row) > 0 || len(mediaListenSlots()) > 0 }
 
 // mediaOn: the open card has its media part — something to show, or no island card above it but a quiet one (the
 // idle text).
 func mediaOn() bool { return mw.item != nil || !cardsWaiting(mw.cards) }
 
-// mediaRowLayout lays the shortcut row out at y and returns its caption's rect (empty: no row, or tiles, whose
-// caption goes in the text column: mediaPlayerDraw).
+// mediaRowLayout lays the shortcuts area out at y (mediaisland_listen_windows.go: two rows and the Listen and Record
+// group at the right end) and returns its caption's rect, between the shortcuts and the group (empty: no area, or
+// tiles, whose caption goes in the text column: mediaPlayerDraw).
 func mediaRowLayout(W, y int32) (caption rect) {
 	if !mediaRowOn() {
 		return rect{}
 	}
 	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
 	pad := s(12)
-	sz, gap := s(mScBtn), s(mScGap)
+	sz, gap, gy, sep := s(mScBtn), s(mScGap), s(mScRowGap), s(mListenSep)
 	tiles := mediaTilesOn()
+	cols := int32(mediaScCols())
+	g := int32(0) // the group's column
+	if len(mediaListenSlots()) > 0 {
+		g = 1
+	}
 	tw, th, ty := sz, sz, y
-	n := len(mw.row)
-	if len(mw.more) > 0 {
-		n++
+	if tiles { // as wide as names want, narrower when six (and the group) share the row
+		gap, gy, sep = s(4), s(scTileRowGap), s(8)
+		room := W - 2*pad - max(cols-1, 0)*gap - g*sep
+		tw, th, ty = min(s(scTileW), room/max(cols+g, 1)), s(scTileH), y+s(2)
 	}
-	if tiles { // as wide as names want, narrower when six share the row
-		gap = s(4)
-		tw, th, ty = min(s(scTileW), (W-2*pad-int32(n-1)*gap)/int32(max(n, 1))), s(scTileH), y+s(2)
+	hy := s(4)
+	if mediaScRows() > 1 {
+		hy = gy / 2
 	}
-	xs := islandRowXs(n, pad, tw, gap)
-	for i, x := range xs {
-		r := rect{x, ty, x + tw, ty + th}
-		t := miTarget{r: r, hit: grow(r, gap/2, s(4)), kind: tkShortcut, act: actMore, icon: mglyphMore, tile: tiles}
-		if i < len(mw.row) {
-			sc := mw.row[i]
-			t.act, t.icon, t.text = actSc+sc.ID, islandGlyph(sc.Icon), scLabel(sc)
-		}
-		mw.targets = append(mw.targets, t)
-	}
+	gx0 := W - pad - tw
+	mediaScGrid(pad, ty, tw, th, gap, gy, gx0, hy, false, tiles)
 	if tiles {
 		return rect{}
 	}
-	return rect{xs[n-1] + sz + s(12), y - s(2), W - pad, y + sz + s(2)}
+	left, right := pad, W-pad
+	if cols > 0 {
+		left = pad + cols*(sz+gap) - gap + s(12)
+	}
+	if g > 0 {
+		right = gx0 - s(12)
+	}
+	rows := int32(mediaScRows())
+	return rect{left, y - s(2), right, y + rows*sz + (rows-1)*gy + s(2)}
 }
 
 // mediaCardH is an island card's section height (logical px): its lines, and its buttons when it has any.
 func mediaCardH(c IslandCard) int32 {
-	if cardAnswer(c) {
+	if cardAnswer(c) || cardRoomy(c) {
 		return mediaAnswerH(c)
 	}
 	if cardSlim(c) {
@@ -1471,7 +1482,7 @@ func mediaCardH(c IslandCard) int32 {
 func mediaCardSection(px []uint32, W int32, lk islandLook, now time.Time) []label {
 	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
 	c := mw.cards[0]
-	if cardAnswer(c) {
+	if cardAnswer(c) || cardRoomy(c) {
 		return mediaAnswerSection(px, W, lk, now)
 	}
 	if cardSlim(c) {
@@ -1959,10 +1970,16 @@ func mediaCaption(now time.Time, r rect, hoverAct string, lk islandLook) []label
 	}
 	list := append(append([]IslandShortcut(nil), mw.row...), mw.more...)
 	title, sub, look := mw.sc.caption(now, list, hover)
+	if t, sb, ok := mediaListenHover(hoverAct); ok {
+		title, sub, look = t, sb, scIdle
+	}
 	if title == "" {
-		if hoverAct == actMore {
+		switch slots := mediaListenSlots(); {
+		case hoverAct == actMore:
 			title, sub = strconv.Itoa(len(mw.more))+" more", "Click to pick one"
-		} else {
+		case len(mw.row) == 0 && len(slots) > 0: // the group alone: what its first button does
+			title, sub = mw.listen.caption(slots[0])
+		default:
 			return []label{{mfSmall, lk.quiet, "Shortcuts", r, dtText}}
 		}
 	}
@@ -2089,6 +2106,9 @@ func mediaClick(t miTarget) {
 		return
 	}
 	switch {
+	case strings.HasPrefix(t.act, actListen):
+		mediaListenClick(host, strings.TrimPrefix(t.act, actListen))
+		return
 	case strings.HasPrefix(t.act, actSc):
 		mediaShortcutClick(host, strings.TrimPrefix(t.act, actSc))
 		return
@@ -2577,6 +2597,8 @@ func mediaProc(hwnd, msg, wp, lp uintptr) uintptr {
 		switch {
 		case wp == idPoll:
 			mediaPoll()
+		case wp == idListen: // a click on Listen had no second one: dictation
+			mediaListenDue()
 		case mw.animating || mw.swipeAnim != 0: // the backstop (mediaFrame): only when the display's frames stopped
 			if frameOverdue(time.Now(), mw.frameAt) {
 				mediaSync.handled() // a frame message that will never arrive blocks every later one
@@ -2619,6 +2641,8 @@ func mediaProc(hwnd, msg, wp, lp uintptr) uintptr {
 			procKillTimer.Call(hwnd, idPoll)
 			mw.pollMs = 0
 		}
+		procKillTimer.Call(hwnd, idListen)
+		mw.lc = listenClicks{}
 		mw.dragging, mw.swiping = false, false
 		mi.Lock()
 		if mi.hwnd == hwnd {
@@ -2672,9 +2696,61 @@ func mediaAnswerH(c IslandCard) int32 {
 	n := max(int32(len(answerLayout(c, pxAt(mediaOpenW(), mw.dpi)))), 1)
 	h := mAnswerTop + n*mAnswerLine + mAnswerBot
 	if len(c.Buttons) > 0 {
-		h += mAnswerBtnY + mCardBtn
+		_, _, _, rows := answerButtons(c, pxAt(mediaOpenW(), mw.dpi))
+		h += mAnswerBtnY + int32(rows)*mCardBtn + int32(rows-1)*mCardBtnGap
 	}
 	return h
+}
+
+// mCardBtnGap is between two rows of a card's buttons (logical px).
+const mCardBtnGap = 8
+
+// answerButtons lays an answer-style card's buttons out in a card W device px wide: x from the text's left,
+// width, row, and the rows used (flowButtons: whole labels, a new row when one is full).
+func answerButtons(c IslandCard, W int32) (xs, ws []int32, row []int, rows int) {
+	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
+	want := make([]int32, len(c.Buttons))
+	for i, b := range c.Buttons {
+		want[i] = max(mediaTextWidth(mfChip, cardBtnLabel(b))+2*s(16), s(64))
+	}
+	return flowButtons(want, W-2*s(mAnswerPad), s(8))
+}
+
+// cardRoomy: a card with buttons whose title, text or buttons don't fit its one-line layout (an agent's question
+// with its answers, say). It shows like an answer instead: the text wrapped over as many lines as it needs (up to
+// answerLines), the buttons whole, in rows. Cards with a countdown, progress, steps or a secret keep their layout.
+func cardRoomy(c IslandCard) bool {
+	if len(c.Buttons) == 0 || cardAnswer(c) || cardWide(c) || c.Secret || !c.Ends.IsZero() {
+		return false
+	}
+	if _, prog := cardProgress(c); prog {
+		return false
+	}
+	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
+	W := pxAt(mediaStyle().openW(mw.prefs.Width, false), mw.dpi)
+	gap, total := s(8), int32(0)
+	for _, b := range c.Buttons {
+		w := max(mediaTextWidth(mfChip, cardBtnLabel(b))+2*s(16), s(64))
+		total += w + gap
+		if mediaTextWidth(mfChip, cardBtnLabel(b)) > mediaTextWidth(mfChip, CleanDisplay(b.Label, 24)) {
+			return true // a label the one-line layout cuts short
+		}
+	}
+	total -= gap
+	textW := W - s(108) // the card layout: icon column at the left, × column at the right
+	if mediaSlim() {
+		if ws, inline := slimCardButtons(c, W); inline {
+			textW = W - s(56) - s(12) - s(12)
+			for _, w := range ws {
+				textW -= w + s(6)
+			}
+		} else {
+			textW = W - s(68)
+		}
+	} else if total > W-s(62)-s(14) { // the buttons start under the text
+		return true
+	}
+	return mediaTextWidth(mfTitle, cardTitle(c)) > textW || mediaTextWidth(mfSub, cardText(c, true)) > textW
 }
 
 // mediaAnswerSection draws an answer card: a small tinted round with the card's icon, the title, Note at the right
@@ -2690,8 +2766,12 @@ func mediaAnswerSection(px []uint32, W int32, lk islandLook, now time.Time) []la
 	ty := s(10) // the title row's top
 	th := s(28)
 	ic := rect{pad - s(2), ty + (th-d)/2, pad - s(2) + d, ty + (th-d)/2 + d}
-	mw.fillRound(px, ic, float64(d)/2, mix(mid, lk.accent, 0.24), false)
-	labels = append(labels, label{mfIcon, legibleOn(lk.accent, lk.fg, 3, mix(mid, lk.accent, 0.24)), islandGlyph(cardIcon(c)), ic, dtText | dtCenter})
+	icAcc := lk.accent
+	if !cardAnswer(c) { // a roomy card keeps its own colour (an urgent question's)
+		icAcc = cardAccent(c, mw.dark, lk.accent)
+	}
+	mw.fillRound(px, ic, float64(d)/2, mix(mid, icAcc, 0.24), false)
+	labels = append(labels, label{mfIcon, legibleOn(icAcc, lk.fg, 3, mix(mid, icAcc, 0.24)), islandGlyph(cardIcon(c)), ic, dtText | dtCenter})
 	right := W - pad
 	if more := cardMore(mw.cards); more != "" {
 		w := mediaTextWidth(mfSmall, more) + s(12)
@@ -2735,17 +2815,12 @@ func mediaAnswerSection(px []uint32, W int32, lk islandLook, now time.Time) []la
 	}
 	if len(c.Buttons) > 0 {
 		by := y + s(mAnswerBtnY)
-		want := make([]int32, len(c.Buttons))
+		xs, ws, row, _ := answerButtons(c, W)
 		for i, b := range c.Buttons {
-			want[i] = max(mediaTextWidth(mfChip, CleanDisplay(b.Label, 24))+2*s(16), s(64))
-		}
-		ws := fitButtons(want, W-2*pad, s(8), s(56))
-		x := pad
-		for i, b := range c.Buttons {
-			r := rect{x, by, x + ws[i], by + s(mCardBtn)}
+			ry := by + int32(row[i])*(s(mCardBtn)+s(mCardBtnGap))
+			r := rect{pad + xs[i], ry, pad + xs[i] + ws[i], ry + s(mCardBtn)}
 			mw.targets = append(mw.targets, miTarget{r: r, hit: grow(r, s(4), s(3)), act: actCardBtn + b.ID,
-				text: CleanDisplay(b.Label, 24), sel: b.Primary, kind: tkCardBtn, card: c.ID})
-			x += ws[i] + s(8)
+				text: cardBtnLabel(b), sel: b.Primary, kind: tkCardBtn, card: c.ID})
 		}
 	}
 	if mediaOn() { // the media part follows: a hairline between the two

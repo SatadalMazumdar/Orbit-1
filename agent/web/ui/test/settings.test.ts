@@ -2,7 +2,10 @@
 // Settings categories, deep links and search (lib/settings.ts).
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { CATS, DEFAULT_CAT, GROUPS, catOf, groupLabel, hereOf, labelled, lanPCCode, placeOf, reflowText, searchSettings, sectionGone, settingsItems, trustedWith, withoutNetwork } from '../src/lib/settings';
+import * as settings from '../src/lib/settings';
+import { CATS, DEFAULT_CAT, GROUPS, WIN_ONLY, catOf, catOff, featurePage, groupLabel, hereOf, homeOf, labelled, lanPCCode, pageMarks, placeOf, reflowText, searchPages, searchSettings, sectionGone,
+  settingsItems, trustedWith, withoutNetwork, type SettingsHost, type SettingsItem } from '../src/lib/settings';
+import { featuresPage, sidebar } from '../src/lib/featuregroups';
 
 const win = settingsItems({ mac: false, Here: 'This PC', login: 'Start with Windows', hello: 'Windows Hello' });
 const mac = settingsItems({ mac: true, Here: 'This Mac', login: 'Open at Login', hello: 'Touch ID' });
@@ -32,7 +35,7 @@ describe('the sidebar', () => {
     expect(sidebar(H)).toEqual([
       ['', ['Features']],
       ['Devices', ['Add a phone or PC', 'Paired devices', 'Connections']],
-      ['This PC', ['General', 'Appearance', 'Privacy mode & pause', 'Lock Orbit', 'Permissions']],
+      ['This PC', ['General', 'Control screen', 'Appearance', 'Privacy mode & pause', 'Lock Orbit', 'Permissions']],
       ['', ['About']],
     ]);
   });
@@ -176,5 +179,91 @@ describe('PC pairing code for the home network', () => {
     expect(lanPCCode('ABCD EFGH OOII LLLL')).toBe('ABCDEFGH00111111');
     expect(lanPCCode('ABCD-EFGH')).toBe('');
     expect(lanPCCode('ABCD-EFGH-JKMN-PQRU')).toBe('');
+  });
+});
+
+// ---- nothing out of reach (the island's look was hidden in 5.1 by a list of rows "left out"; this guards it) ----
+// On each computer, with every feature on: every setting of the index is on exactly one page, a page the sidebar or
+// the Features list opens; that page doesn't hide it (pageMarks: the only thing Settings hides rows with); search
+// finds it by its own name, on that page; and a link to it opens that page at the row. Nothing here names a category,
+// so a setting moving to another page keeps these true.
+const HOSTS: [string, SettingsHost & { os: string }][] = [
+  ['Windows', { mac: false, Here: 'This PC', login: 'Start with Windows', hello: 'Windows Hello', os: 'windows' }],
+  ['Mac', { mac: true, Here: 'This Mac', login: 'Open at Login', hello: 'Touch ID', os: 'darwin' }],
+  ['Linux', { mac: false, Here: 'This PC', login: 'Start at login', hello: '', os: 'linux' }],
+];
+describe.each(HOSTS)('every setting can be reached on %s, with every feature on', (_, host) => {
+  const items = settingsItems(host), here = hereOf(host), none = new Set<string>();
+  const rows = items.filter((i) => i.anchor);
+  const name = (i: SettingsItem) => `${i.anchor} (${i.label})`;
+  // the pages one click away: the sidebar's sections and features, and the Features list's cards
+  const sidebarPages = new Set([...CATS.filter((c) => !sectionGone(c.id, items, here) && !catOff(c.id, items, none)).map((c) => c.id),
+    ...sidebar(host.os, none).flatMap((g) => g.features.map((f) => featurePage(f.id)))]);
+  const featureList = new Set(featuresPage(host.os, none).on.flatMap((g) => g.features.map((f) => featurePage(f.id))));
+  test('each is on one page, which the sidebar or the Features list opens', () => {
+    expect(rows.length).toBeGreaterThan(150);
+    expect(rows.filter((i) => !sidebarPages.has(homeOf(i, here)) && !featureList.has(homeOf(i, here))).map(name)).toEqual([]);
+    for (const a of new Set(rows.map((i) => i.anchor))) expect(new Set(rows.filter((i) => i.anchor === a).map((i) => homeOf(i, here))).size, a).toBe(1);
+  });
+  test('its page doesn’t hide it', () => {
+    const hidden = rows.filter((i) => {
+      const m = pageMarks(homeOf(i, here), items, here, none, host.os);
+      return m.off.has(i.anchor!) || (m.keep !== null && !m.keep.has(i.anchor!));
+    });
+    expect(hidden.map(name)).toEqual([]);
+  });
+  test('search finds it by its own name, on its page', () => {
+    const missed = items.filter((i) => !searchSettings(i.label, items).some((h) => h.items.includes(i))
+      || !searchPages(i.label, items, here).some((h) => h.page === homeOf(i, here) && h.items.includes(i)));
+    expect(missed.map((i) => i.anchor || i.label)).toEqual([]);
+  });
+  test('a link to it opens its page, at the row', () => {
+    for (const i of rows) {
+      const a = i.anchor!;
+      // a row whose anchor is also its section's id (lock, pair, paired) opens the section at its top
+      expect(placeOf(a, items, here), a).toEqual({ page: homeOf(i, here), anchor: CATS.some((c) => c.id === a) ? '' : a });
+    }
+  });
+});
+
+// The island's own settings, by the words people use: on its page, shown there and found by search.
+describe('the island’s look and behaviour', () => {
+  const WANT: [string, string][] = [['island colour', 'i-colour'], ['accent', 'i-colour'], ['width', 'i-width'], ['hide after', 'i-hide'], ['battery ring', 'i-batt'],
+    ['at rest', 'i-rest'], ['show the time', 'i-rest'], ['player', 'i-player'], ['status on the right', 'i-status'], ['listen and record', 'i-listen'],
+    ['answers stay', 'i-answers'], ['island look', 'i-look'], ['shortcuts on the island', 'i-shortcuts'], ['position', 'i-place'], ['snooze', 'i-snooze'], ['call island', 'i-calls']];
+  test.each(HOSTS.filter(([, h]) => h.os !== 'linux'))('on %s', (_, host) => {
+    const items = settingsItems(host), here = hereOf(host), m = pageMarks('feature:island', items, here, new Set(), host.os);
+    for (const [q, a] of WANT) {
+      const found = searchPages(q, items, here).find((h) => h.page === 'feature:island')?.items.map((i) => i.anchor) || [];
+      if (host.os === 'darwin' && WIN_ONLY.has(a)) { expect(found, `${q} on a Mac`).not.toContain(a); continue; } // the Mac island has no such row
+      expect(found, q).toContain(a);
+      expect(m.off.has(a) || !m.keep!.has(a), `${a} hidden`).toBe(false);
+      expect(placeOf(a, items, here), a).toEqual({ page: 'feature:island', anchor: a });
+    }
+  });
+});
+
+// Nothing is left out on purpose: the only rows a computer's index leaves out are the ones it can't have (Windows-only
+// rows on a Mac and on Linux: their markup draws them only on Windows). A change to this list is a deliberate one.
+describe('no hidden rows', () => {
+  test('there is no list of rows left out', () => {
+    expect(Object.keys(settings).filter((k) => /TRIM|LEFT_?OUT|HIDDEN|OMIT/i.test(k))).toEqual([]);
+  });
+  test('the Windows-only rows, exactly', () => {
+    expect([...WIN_ONLY].sort()).toEqual(['control', 'control-accent', 'control-alerts', 'control-blocks', 'control-clock', 'control-density', 'control-display', 'control-edge',
+      'control-film', 'control-idle', 'control-layout', 'control-open', 'control-portrait', 'control-preview', 'control-sound', 'control-startup',
+      'control-takeover', 'control-theme',
+      'i-batt', 'i-listen', 'i-status', 'n-gaming-auto', 'screen-admin', 'voice-claude-distro', 'voice-claude-where', 'voice-claude-wsldir',
+      'voice-dictate', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-copy', 'voice-dictate-hold', 'voice-dictate-language',
+      'voice-dictate-pointer', 'voice-dictate-speech', 'voice-dictate-toggle', 'voice-dictate-words', 'voice-record-shots']);
+  });
+  test('a Mac and Linux list every row but those (the Features page lists each computer’s own features)', () => {
+    const own = (a?: string) => !!a && !a.startsWith('feature-') && !a.startsWith('part-');
+    const win = settingsItems(HOSTS[0][1]).map((i) => i.anchor).filter(own);
+    for (const [n, h] of HOSTS.slice(1)) {
+      const anchors = settingsItems(h).map((i) => i.anchor).filter(own);
+      expect(win.filter((a) => !anchors.includes(a)).sort(), n).toEqual([...WIN_ONLY].sort());
+      expect(anchors.filter((a) => !win.includes(a)), n).toEqual([]);
+    }
   });
 });

@@ -1,12 +1,16 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
   // The dashboard shell: session gates (reopen / lock), then Home and the device view — one column in the tray
-  // flyout (the primary surface, ≤ 440 px), two columns from 820 px — plus sheets, palette, notifications, toast.
+  // flyout (the primary surface, ≤ 440 px), two columns from 820 px (up to 1640 px across: Home fills a wide window)
+  // — plus sheets, palette, notifications, toast.
   import { onMount } from 'svelte';
+  import Customise from './components/homepage/Customise.svelte'; // Customise Home (lib/homelook.ts)
   import DeviceView from './components/DeviceView.svelte';
   import Gate from './components/Gate.svelte';
   import Home from './components/Home.svelte';
   import Launcher from './components/Launcher.svelte'; // the quick launcher window (PROTOCOL 23.4)
+  import ControlScreen from './components/control/ControlScreen.svelte'; // the control screen window (PROTOCOL 55)
+  import CtlOff from './components/control/CtlOff.svelte'; // … dark while the PC is idle
   import LeftBehind from './components/LeftBehind.svelte'; // PROTOCOL 32
   import LockScreen from './components/LockScreen.svelte';
   import MiniPlayer from './components/MiniPlayer.svelte';
@@ -36,7 +40,7 @@
   import { go, shortcutList } from './lib/shortcuts.svelte';
   import { byId, conn, devices, extra, live, loadDevices, mods, selfId, startLive, stopLive } from './lib/store.svelte';
   import { applyTheme, sysAccent, themeOf, watchSystemAccent } from './lib/theme.svelte'; // PROTOCOL 34
-  import { closeDevice, closeSheet, guide, markDone, openDevice, openGuide, openPalette, openSheet, runUndo, setOnboarded, ui } from './lib/ui.svelte';
+  import { closeCustomise, closeDevice, closeSheet, guide, markDone, openDevice, openGuide, openPalette, openSheet, runUndo, setOnboarded, ui } from './lib/ui.svelte';
   import { featureOn } from './lib/features.svelte'; // Settings → Features
   import { isMeetingPath, meetingsHere } from './lib/meetings'; // the Meetings page (PROTOCOL 49.9)
   import { host } from './lib/session.svelte';
@@ -71,7 +75,7 @@
     if (session.view !== 'app') { stopLive(); return; }
     startLive();
     loadAgentMsgs(); // the Agent inbox and its badge (docs/NOTES.md 6)
-    if (session.popout || session.launcher) return; // a pop-out window shows its viewer only; the launcher its search
+    if (session.popout || session.launcher || session.control) return; // a pop-out window shows its viewer only; the launcher its search; the control screen its page
     checkIntent();
     // setup done is the PC's (boot JSON "onboarded"), so a window or browser that didn't run it doesn't show it again
     const here = !!load(K.onboarded, 0), setup = setupState(session.boot?.onboarded, here);
@@ -92,7 +96,7 @@
   // Guide (lib/guide.ts): the slideshow opens by itself on its "New in" slides once after an update — never on first
   // run (Onboarding records the version), never over a sheet, the palette or the screen viewer (it waits until they close).
   $effect(() => {
-    if (session.view !== 'app' || session.popout || session.launcher || !guide.onboarded || ui.sheet || ui.palette || ui.notifs) return;
+    if (session.view !== 'app' || session.popout || session.launcher || session.control || !guide.onboarded || ui.sheet || ui.palette || ui.notifs) return;
     const t = setTimeout(() => {
       const cur = session.boot?.version, prev = load(KG.seenVersion, '');
       if (!shouldShowWhatsNew({ current: cur, lastSeen: prev, onboarded: guide.onboarded, busy: !!ui.sheet || ui.palette || ui.notifs })) return;
@@ -110,7 +114,7 @@
   // Home's shortcuts go to this PC's agent for the island (SYNC 2b), once devices and scenes are in, when they change.
   let sentShortcuts = '';
   $effect(() => {
-    if (session.view !== 'app' || session.popout || session.launcher || !conn.loaded || !extra.scenes) return;
+    if (session.view !== 'app' || session.popout || session.launcher || session.control || !conn.loaded || !extra.scenes) return;
     const items = shortcutList().map((s) => ({ id: s.id, label: s.label, icon: s.icon, sub: s.sub, hold: s.hold }));
     const j = JSON.stringify(items);
     if (j === sentShortcuts) return;
@@ -119,6 +123,14 @@
   });
   // a device that disappears (unpaired, hidden) closes its view
   $effect(() => { if (ui.device && session.view === 'app' && devices().length && !byId(ui.device)) ui.device = ''; });
+
+  // The control screen (PROTOCOL 55) stays open for days: when its session is gone, the agent loads it again at a fresh
+  // launch URL (POST /api/app/control/window {op:"reset"} needs no session), after a pause so a broken agent isn't hammered.
+  $effect(() => {
+    if (!session.control || session.view !== 'dead') return;
+    const t = setTimeout(() => post('/api/app/control/window', { op: 'reset' }, { raw: true }).catch(() => {}), 5000);
+    return () => clearTimeout(t);
+  });
 
   // A pop-out window (POST /api/app/popout, Windows): it opens with its viewer, and closing the viewer closes it.
   let popShown = false;
@@ -133,7 +145,7 @@
   // The tray / toasts / Jump List leave an "open" intent for this window (PROTOCOL 19.7, 23).
   let intentBusy = false;
   async function checkIntent() {
-    if (session.view !== 'app' || session.popout || session.launcher || intentBusy) return;
+    if (session.view !== 'app' || session.popout || session.launcher || session.control || intentBusy) return;
     intentBusy = true;
     try {
       const r = await post('/api/app/intent', {}, { timeout: 4000, raw: true });
@@ -168,7 +180,7 @@
   };
 
   function onKey(e: KeyboardEvent) {
-    if (session.launcher || session.view !== 'app' || e.defaultPrevented || ui.sheet === 'screen' || ui.sheet === 'mirror' || ui.sheet === 'appwin') return;
+    if (session.launcher || session.control || session.view !== 'app' || e.defaultPrevented || ui.sheet === 'screen' || ui.sheet === 'mirror' || ui.sheet === 'appwin') return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       ui.paletteInit = '';
@@ -184,6 +196,7 @@
       if (ui.notifs) { ui.notifs = false; return; }
       if (agents.inbox) { agents.inbox = false; return; }
       if (ui.sheet && ui.sheet !== 'onboarding') { closeSheet(); return; }
+      if (ui.customise) { closeCustomise(); return; }
       if (ui.device && !ui.wide) { closeDevice(); return; }
       if (ui.device) ui.device = '';
       return;
@@ -219,11 +232,11 @@
     tiles[j].scrollIntoView({ block: 'nearest' });
   }
 
-  $effect(() => { void sysAccent.color; applyTheme(themeOf(live.config)); }); // Settings → Appearance
+  $effect(() => { void sysAccent.color; const t = themeOf(live.config); applyTheme(session.control ? { ...t, mode: 'dark' } : t); }); // Settings → Appearance; the control screen is always dark
   // Only once signed in: before the launch token is traded this would 401 and end the session ("Reopen Orbit").
   $effect(() => { if (session.view === 'app') return watchSystemAccent(); });
   onMount(() => {
-    if (!session.launcher) watchIdle(); // the launcher: hidden most of the time, its idle would relock every window
+    if (!session.launcher && !session.control) watchIdle(); // the launcher: hidden most of the time, its idle would relock every window; the control screen: always on, untouched for hours
     const mq = matchMedia('(min-width: 820px)');
     const wide = () => { ui.wide = mq.matches; };
     wide();
@@ -239,24 +252,30 @@
 
 <svelte:window onkeydown={onKey} />
 
+{#if session.control}<CtlOff />{/if}
 {#if lnch}
   <Launcher />
+{:else if session.control && session.view === 'app'}
+  <ControlScreen />
 {:else if session.view === 'dead'}
   <Gate />
 {:else if session.view === 'lock'}
   <LockScreen />
 {:else if session.view === 'app'}
   <div class="app" class:wide={ui.wide} class:dev={!!ui.device}>
-    <main class="col home" data-home hidden={!ui.wide && !!ui.device} inert={(!ui.wide && !!ui.device) || overlay}>
+    <main class="col home" data-home hidden={!ui.wide && (!!ui.device || ui.customise)} inert={(!ui.wide && (!!ui.device || ui.customise)) || overlay}>
       <Home />
     </main>
-    {#if dev}
+    {#if ui.customise}
+      <!-- Customise Home stands in the device panel's place: Home beside it is the preview -->
+      <aside class="col side" inert={overlay}><Customise /></aside>
+    {:else if dev}
       <aside class="col side" inert={overlay}>
         {#key ui.wide ? '' : dev.id}<DeviceView d={dev} />{/key}
       </aside>
     {/if}
   </div>
-  {#if !ui.sheet && (ui.wide || !ui.device)}<MiniPlayer />{/if}
+  {#if !ui.sheet && (ui.wide || (!ui.device && !ui.customise))}<MiniPlayer />{/if}
   {#if pill}<TourPill />{/if}
   {#if ui.sheet === 'settings'}<Settings />
   {:else if ui.sheet === 'shortcuts'}<ShortcutsEditor />
@@ -299,7 +318,7 @@
   .app { min-height: 100vh; }
   .col { padding: 0 var(--pad) 96px; min-width: 0; }
   .home { max-width: 760px; margin: 0 auto; }
-  .wide { display: grid; grid-template-columns: minmax(380px, 1fr) minmax(340px, 420px); gap: 8px; max-width: 1240px; margin: 0 auto; }
+  .wide { display: grid; grid-template-columns: minmax(380px, 1fr) minmax(340px, 420px); gap: 8px; max-width: 1640px; margin: 0 auto; }
   .wide .home { max-width: none; width: 100%; margin: 0; }
   .wide .side { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; border-left: 1px solid var(--line); padding-bottom: 32px; }
   .app:not(.wide) .side { max-width: 560px; margin: 0 auto; }

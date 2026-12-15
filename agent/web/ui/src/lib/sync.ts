@@ -39,6 +39,7 @@ export function islandOf(cfg: Config): Island {
     batteryRingAt: i.batteryRingAt === 'island' ? 'island' : 'taskbar', // the taskbar by default (4.9)
     floatShortcuts: i.floatShortcuts !== false,
     floatStatus: i.floatStatus !== false,
+    listenButtons: i.listenButtons !== false,
     answerStay: i.answerStay === 'closed' ? 'closed' : 'read', // an older agent: as long as they take to read
     // the look's choices (SYNC 2f); an older agent has none: 5.0's defaults
     rest: pick(i.rest, ['notch', 'pill', 'line', 'hidden'], 'notch'),

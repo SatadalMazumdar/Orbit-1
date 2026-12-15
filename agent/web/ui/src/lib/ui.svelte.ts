@@ -25,6 +25,7 @@ export const ui = $state({
   paletteInit: '',
   notifs: false,
   wide: false, // ≥ 820 px: two columns
+  customise: false, // Customise Home is open, in the device panel's place (lib/homelook.ts)
 });
 
 export const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -87,9 +88,12 @@ export async function morph(change: () => void, shared = '') {
   vt.finished.catch(() => {}).finally(clear);
 }
 
-export const openDevice = (id: string) => morph(() => { ui.device = id; }, ui.wide ? '' : id);
+export const openDevice = (id: string) => morph(() => { ui.device = id; ui.customise = false; }, ui.wide ? '' : id); // a device takes the panel Customise Home stood in
 export const closeDevice = () => { const id = ui.device; return morph(() => { ui.device = ''; }, ui.wide ? '' : id); };
 export const openSheet = (s: Sheet, arg = '') => morph(() => { ui.sheet = s; ui.sheetArg = arg; });
+// Customise Home: a panel beside the page (over it in a narrow window), so every change shows at once
+export const openCustomise = () => morph(() => { ui.sheet = ''; ui.sheetArg = ''; ui.customise = true; });
+export const closeCustomise = () => morph(() => { ui.customise = false; });
 export const closeSheet = () => morph(() => { ui.sheet = ''; ui.sheetArg = ''; });
 
 // easing: a motion token's CSS easing (linear() spring) for WAAPI, which can't read var().

@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import {
   bytesText, cleanCommand, clipApi, clipUrl, clipWhen, commandText, deviceLine, driveLine, groupDevices, hexToHsv, hsvToHex, isHevc, kindIcon, kindLabel,
   motionText, numIn, ptzBody, REC_LIMITS, regionLabel, sceneProblem, secsText, snapshotName, sortClips, stepText, streamText, validLocalKey,
-  inverterLines, sourceLabel, switchable, haWords,
+  inverterLines, sourceLabel, switchable, haWords, quickGroups,
   type Clip, type HomeDevice,
 } from '../src/lib/home';
 
@@ -23,6 +23,11 @@ describe('devices', () => {
     expect(kindLabel('toaster')).toBe('Other devices');
     expect(kindIcon('light')).toBe('sun');
     expect(kindIcon('toaster')).toBe('other');
+  });
+  test('the header popover leaves out hidden devices', () => {
+    const g = quickGroups([lamp, { ...plug, hidden: true }, door]);
+    expect(g.map((x) => x.kind)).toEqual(['light', 'sensor']);
+    expect(quickGroups([{ ...lamp, hidden: true }])).toEqual([]);
   });
   test('the second line', () => {
     expect(deviceLine(lamp)).toBe('On · 80%');

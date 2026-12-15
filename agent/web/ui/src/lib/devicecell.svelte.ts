@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// One device as Home shows it, whatever the style (a card, a table row, a ring, a pill): its ring, the one meta
+// line, its one primary action and the file drop. The drawing is each component's; what it says and does is here,
+// once. Call deviceCell() while a component sets up (it holds $derived state).
+import { away } from './away.svelte'; // 5.1: a phone not at home while away is off
+import { batteryState, own } from './core';
+import { ACT, FIND_HUB_URL, actLabel, canSend, hostLabel, isAcc, isFindHub, isSelf, kindIcon, leftBehind, metaLine, nameOf, pendingText, primaryOf, spotMap } from './devices';
+import { NOT_HOME, NOT_HOME_WHY, notAtHome } from './homefirst';
+import { ringOf } from './ring';
+import { host as thisHost } from './session.svelte';
+import { byId, extra, media, now, openUrl, ringOfAction, run, selfId, sendDropTo } from './store.svelte';
+import type { Device } from './types';
+
+export function deviceCell(get: () => Device) {
+  const d = $derived(get());
+  const self = $derived(isSelf(d, selfId()));
+  const acc = $derived(isAcc(d));
+  const fh = $derived(isFindHub(d)); // a Find Hub tag: static ring, "Find" opens Find Hub on the web
+  const ring = $derived(ringOf(d));
+  const rs = $derived(ringOfAction(d.id));
+  const bat = $derived(batteryState(d.battery));
+  const pend = $derived(d.online ? pendingText(d, now()) : '');
+  const host = $derived(acc ? byId(d.parentId || '') : undefined);
+  const lost = $derived(acc ? leftBehind(d, now(), host) : null);
+  const spot = $derived(acc ? spotMap(d) : ''); // where it dropped: a left-behind alert (phones) or just a map (PCs)
+  const notHome = $derived(notAtHome(d, away.on)); // "Not at home", actions off with why (no Tailscale here)
+  const base = $derived(pend || lost?.text || (notHome ? NOT_HOME : metaLine(d, now(), hostLabel(host, selfId(), thisHost.here))));
+  const primary = $derived(primaryOf(d, selfId()));
+  const ringing = $derived(!!own(extra.ringing, d.id));
+  const shown = $derived(primary === 'ring' && ringing ? 'ring_stop' : primary);
+  const playing = $derived(d.media?.state === 'playing');
+  const sendable = $derived(canSend(d, selfId()));
+  let drop = $state(false);
+  const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types || [])].includes('Files');
+
+  return {
+    get d() { return d; },
+    get name() { return nameOf(d); },
+    get icon() { return kindIcon(d); },
+    get self() { return self; },
+    get acc() { return acc; },
+    get findHub() { return fh; },
+    get ring() { return ring; },
+    get state() { return rs; }, // the ring's action state: busy / done / failed
+    get bat() { return bat; },
+    get off() { return !ring.online && !fh; },
+    /** the meta line: a pending power action, "Left behind 2 h ago", "Not at home", else where and how it is connected */
+    get base() { return base; },
+    /** the meta line with the battery in front, for the small styles that have no corner for it */
+    get meta() { return acc && bat && !lost ? `${bat.lv}%${ring.charging ? ' · charging' : ''} · ${base}` : base; },
+    /** where and how it is connected, whatever else is going on ("Home · 18 ms", "Seen 3 h ago", "With Pixel 8") */
+    get where() { return metaLine(d, now(), hostLabel(host, selfId(), thisHost.here)); },
+    /** what it plays right now: "Hey Jude · The Beatles", '' when nothing plays */
+    get playing() { const m = d.media; return playing && m && (m.title || m.app) ? [m.title || m.app, m.artist].filter(Boolean).join(' · ') : ''; },
+    get warn() { return !!pend || !!lost; },
+    get pending() { return !!pend; },
+    get lost() { return !!lost; },
+    get spot() { return spot; },
+    get notHome() { return notHome; },
+    get notHomeWhy() { return NOT_HOME_WHY; },
+    /** the one primary action: '' when there is none */
+    get action() { return shown; },
+    get actionLabel() { return shown === 'play_pause' ? (playing ? 'Pause' : 'Play') : shown === 'ring_stop' ? 'Stop' : actLabel(d, shown); },
+    get actionIcon() { return shown === 'play_pause' ? (playing ? 'pause' : 'play') : fh ? 'radar' : acc ? (ringing ? 'stop' : 'bell') : ACT[shown]?.[1] || 'other'; },
+    get ringing() { return ringing; },
+    get busy() { return rs === 'busy'; },
+    get actionOff() { return (rs === 'busy' && shown !== 'ring_stop') || notHome; },
+    /** for screen readers: "Pixel 8, online, battery 81%, Home · 34 ms" */
+    get label() { return `${nameOf(d)}${self ? `, ${thisHost.here}` : ''}, ${ring.label}${base ? `, ${base}` : ''}`; },
+    get here() { return thisHost.here; },
+    tap(ev?: Event) {
+      ev?.stopPropagation();
+      if (shown === 'play_pause') return media(d, 'play_pause'); // the media session, on PCs and phones alike
+      if (shown === 'find') return openUrl(FIND_HUB_URL); // Orbit can't ring these; Google's Find Hub can
+      if (shown) run(d, shown);
+    },
+    showSpot(ev?: Event) { ev?.stopPropagation(); if (spot) openUrl(spot); },
+    // files dropped on a phone or PC are sent to it (PROTOCOL 43)
+    get drop() { return drop; },
+    get sendable() { return sendable; },
+    over(e: DragEvent) {
+      if (!sendable || !hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = 'copy';
+      drop = true;
+    },
+    leave() { drop = false; },
+    dropped(e: DragEvent) {
+      drop = false;
+      if (!sendable || !hasFiles(e)) return;
+      e.preventDefault();
+      sendDropTo(d, e.dataTransfer ?? null);
+    },
+  };
+}
+export type DeviceCell = ReturnType<typeof deviceCell>;

@@ -9,10 +9,12 @@
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import HomeCameraView from './HomeCameraView.svelte';
+  import HomeDeviceControl from './HomeDeviceControl.svelte';
+  import HomeLight from './HomeLight.svelte';
   import {
     CATEGORIES, DRIVE_DAYS, REC_KEYS, REC_LIMITS, SCREEN_MIN, addCamera, addDevice, armCamera, bytesText, cleanCommand, clipUrl, clipWhen, commandText,
     controlDevice, deleteCamera, deleteClip, deleteDevice, deviceLine, discoverCameras, driveLine, driveSignin, driveSignout, getClips, getHome, groupDevices,
-    hexToHsv, hsvToHex, isHevc, kindIcon, motionText, numIn, putCamera, putDevice, putHomeSettings, putScenes, putTuya, regionLabel, runScene, sceneProblem,
+    isHevc, kindIcon, motionText, numIn, putCamera, putDevice, putHomeSettings, putScenes, putTuya, regionLabel, runScene, sceneProblem,
     secsText, sortClips, stepText, streamText, syncTuya, validLocalKey, switchable, inverterLines, haWords,
     discoverHue, linkHue, syncHue, forgetHue, putHA, syncHA,
     type Clip, type Command, type FoundBridge, type FoundCamera, type HomeDevice, type HomeScene, type HomeView, type Recording,
@@ -265,17 +267,11 @@
         {@const s = d.state}
         <div class="row col" class:off={!!d.hidden || (s && !s.online)}>
           <Icon name={kindIcon(d.kind)} /><span class="grow">{d.name}{#if d.hidden}<small class="badge">Hidden</small>{/if}<small>{deviceLine(d)}</small></span>
-          {#if d.kind === 'scene' && !d.readOnly}
-            <button type="button" class="btn sm press" disabled={!s?.online && !!s} onclick={() => control(d, { on: true })}><Icon name="play" size={14} />Run</button>
-          {:else if d.kind === 'lock' && s && typeof s.locked === 'boolean'}
-            <button type="button" class="btn sm press" disabled={!s.online} onclick={() => control(d, { locked: !s.locked })}><Icon name="lock" size={14} />{s.locked ? 'Unlock' : 'Lock'}</button>
-          {:else if d.readOnly}
-            <!-- shown, not switched -->
-          {:else if d.kind === 'sensor'}
+          {#if d.kind === 'sensor' && !d.readOnly}
             <label class="inl"><small>Armed</small><button type="button" class="switch" role="switch" aria-checked={d.armed !== false} aria-label={`${d.name} armed`} disabled={busy}
               onclick={() => run(() => putDevice(d.id, { armed: d.armed === false }), d.armed === false ? `${d.name} armed` : `${d.name} not armed`)}></button></label>
-          {:else if s && typeof s.on === 'boolean'}
-            <button type="button" class="switch" role="switch" aria-checked={!!s.on} aria-label={d.name} disabled={!s.online} onclick={() => control(d, { on: !s.on })}></button>
+          {:else}
+            <HomeDeviceControl {d} oncontrol={control} />
           {/if}
           <button type="button" class="ib sm press" aria-label={`Edit ${d.name}`} onclick={() => (editDev?.id === d.id ? (editDev = null) : openDev(d))}><Icon name="edit" size={15} /></button>
           {#if d.kind === 'inverter' && s?.inverter}
@@ -293,17 +289,7 @@
               {#if s.mode}<small>{haWords(s.mode)}</small>{/if}</label></div>
           {/if}
           {#if s?.online && s.on && !d.readOnly && d.kind !== 'scene' && d.kind !== 'cover' && (d.kind === 'light' || typeof s.brightness === 'number' || typeof s.temp === 'number' || s.color)}
-            <div class="full ctl">
-              {#if typeof s.brightness === 'number'}
-                <label><small>Brightness</small><input type="range" min="1" max="100" value={s.brightness} aria-label={`${d.name} brightness`} onchange={(e) => control(d, { brightness: Number(e.currentTarget.value) })} /><small class="u">{Math.round(s.brightness)}%</small></label>
-              {/if}
-              {#if typeof s.temp === 'number'}
-                <label><small>Warm</small><input type="range" min="0" max="100" value={s.temp} aria-label={`${d.name} colour temperature`} onchange={(e) => control(d, { temp: Number(e.currentTarget.value) })} /><small>Cool</small></label>
-              {/if}
-              {#if s.color}
-                <label><small>Colour</small><input type="color" value={hsvToHex(s.color)} aria-label={`${d.name} colour`} onchange={(e) => { const c = hexToHsv(e.currentTarget.value); if (c) control(d, { color: c }); }} /></label>
-              {/if}
-            </div>
+            <HomeLight {d} oncontrol={control} />
           {/if}
           {#if editDev?.id === d.id}
             {@const e = editDev}
@@ -673,7 +659,6 @@
   .ctl { display: grid; gap: 4px; }
   .ctl label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
   .ctl input[type='range'] { flex: 1; max-width: 280px; }
-  .ctl input[type='color'] { width: 40px; height: 28px; padding: 0; border: none; background: none; }
   .inv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 4px 0; padding-inline-start: 50px; font-size: 13px; }
   .inv dt { color: var(--muted); }
   .inv dd { margin: 0; }

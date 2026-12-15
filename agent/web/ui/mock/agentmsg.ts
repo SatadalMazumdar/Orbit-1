@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Mock of agent messages (docs/NOTES.md 6) for `npm run dev`: an inbox with a report, an open question, an urgent
-// alert and some history, the dashboard's endpoints, and POST /api/dev/agentmsg {kind: question|urgent|alert|report}
+// alert and some history, the dashboard's endpoints, and POST /api/dev/agentmsg {kind: question|urgent|alert|report|four|text|call, session?, now?}
 // — a new message "from an agent" two seconds later (the palette's "Mock: …" commands). Never built.
 import type { ServerResponse } from 'node:http';
 
 type Msg = {
+  session?: string; // the live session it came from (the control screen's card)
   id: string; kind: 'alert' | 'question' | 'report'; agent: string; title: string; body?: string; level?: string; options?: string[]; allowText?: boolean; urgent?: boolean; call?: string; callReason?: string;
   state: string; answer?: string; answeredBy?: string; answeredAt?: string; expires?: string; note?: string; device: string; created: string; read: boolean;
 };
@@ -48,11 +49,11 @@ export function agentMock(publish: (type: string, data?: unknown) => void) {
   const expire = () => { for (const m of list) if (m.state === 'open' && m.expires && Date.parse(m.expires) <= Date.now()) m.state = 'expired'; };
   const json = (res: ServerResponse, code: number, x: unknown) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(x)); return true; };
 
-  function incoming(kind: string) {
-    const base = { id: id(), device: 'Desk PC', created: new Date().toISOString(), read: false };
+  function incoming(kind: string, session = '') {
+    const base = { id: id(), device: 'Desk PC', created: new Date().toISOString(), read: false, ...(session ? { session } : {}) };
     if (kind === 'call' || kind === 'priority') { // escalate the newest open question (or a new one) into a call
       let t = sorted().find((x) => x.kind === 'question' && x.state === 'open' && !x.call);
-      if (!t) { t = { ...base, kind: 'question', agent: 'Claude Code', title: 'Can I restart the server now?', options: ['Restart', 'Wait'], allowText: true, state: 'open', expires: new Date(Date.now() + 10 * 60000).toISOString() }; list.push(t); }
+      if (!t || session) { t = { ...base, kind: 'question', agent: 'Claude Code', title: 'Can I restart the server now?', options: ['Restart', 'Wait'], allowText: true, state: 'open', expires: new Date(Date.now() + 10 * 60000).toISOString() }; list.push(t); }
       Object.assign(t, { call: kind, urgent: true, callReason: kind === 'priority' ? 'Production is down and you didn’t answer for 2 minutes.' : 'You didn’t answer for 5 minutes and I can’t go on without this.' });
       publish('agentmsg', t);
       return;
@@ -60,6 +61,9 @@ export function agentMock(publish: (type: string, data?: unknown) => void) {
     const m: Msg = kind === 'urgent' ? { ...base, kind: 'question', agent: 'Claude Code', title: 'I need you: the migration is half done', body: 'The schema migration stopped at step **4 of 9** and the app is in maintenance mode.\n\nShould I roll back or keep going?', level: 'error', urgent: true, options: ['Roll back', 'Keep going'], allowText: true, state: 'open', expires: new Date(Date.now() + 10 * 60000).toISOString() }
       : kind === 'alert' ? { ...base, kind: 'alert', agent: 'Codex', title: 'Tests are green again', body: 'All **330** tests pass on `notes-vault`.', level: 'success', state: 'done' }
       : kind === 'report' ? { ...base, kind: 'report', agent: 'Claude Code', title: 'Refactor finished', body: REPORT, level: 'success', state: 'done', note: 'Projects/Reading.md' }
+      // four answers, and one that only takes typed text (the control screen's takeover shows both)
+      : kind === 'four' ? { ...base, kind: 'question', agent: 'Claude Code', title: 'Which release channel should 4.2 go to first?', body: 'The build is signed and every check passed. **Beta** reaches about 40 people; **Stable** everyone.', options: ['Beta', 'Stable', 'Internal only', 'Hold it'], state: 'open', expires: new Date(Date.now() + 9 * 60000).toISOString() }
+      : kind === 'text' ? { ...base, kind: 'question', agent: 'Codex', title: 'What should the new settings page be called?', body: 'It holds the control screen, the island and the hotkeys.', options: [], allowText: true, state: 'open', expires: new Date(Date.now() + 5 * 60000).toISOString() }
       : { ...base, kind: 'question', agent: 'Claude Code', title: 'Should I also update the Android app?', body: 'The vault API gained `/import`. The phone could offer **Import** too — about an hour of work.', options: ['Yes, do it', 'Not now'], allowText: true, state: 'open', expires: new Date(Date.now() + 75000).toISOString() };
     list.push(m);
     publish('agentmsg', m);
@@ -115,7 +119,7 @@ export function agentMock(publish: (type: string, data?: unknown) => void) {
       if (method === 'DELETE') { link = { connected: false }; publish('agentlink', link); }
       return json(res, 200, link);
     }
-    if (p === '/api/dev/agentmsg' && method === 'POST') { setTimeout(() => incoming(String(b?.kind || 'question')), 2000); return json(res, 200, { ok: true }); }
+    if (p === '/api/dev/agentmsg' && method === 'POST') { setTimeout(() => incoming(String(b?.kind || 'question'), typeof b?.session === 'string' ? b.session : ''), b?.now ? 0 : 2000); return json(res, 200, { ok: true }); }
     if (p === '/api/agent/settings') {
       if (method === 'PUT') { if (typeof b?.calls === 'boolean') settings.calls = b.calls; if (typeof b?.priority === 'boolean') settings.priority = b.priority; if (typeof b?.bypass === 'boolean') settings.bypass = b.bypass; if (b?.pace === 'rarely' || b?.pace === 'normal' || b?.pace === 'often') settings.pace = b.pace; if (b?.questions === 'auto' || b?.questions === 'orbit') settings.questions = b.questions; if (!settings.calls) settings.priority = false;
         if (b?.quiet && typeof b.quiet === 'object') settings.quiet = { hours: b.quiet.hours === true, from: b.quiet.from || '22:00', to: b.quiet.to || '07:00', ...(b.quiet.until ? { until: b.quiet.until } : {}) };

@@ -225,5 +225,8 @@ func (i Island) BatteryRingPlace() string {
 	return RingTaskbar // the default since 4.9 (migrateRingTaskbar)
 }
 
+// ListenButtonsOn: the island has its Listen / Record buttons (the default; independent of the shortcuts).
+func (i Island) ListenButtonsOn() bool { return i.ListenButtons == nil || *i.ListenButtons }
+
 // FloatShortcutsOn: the shortcuts float in their own pill beside the open island (the default).
 func (i Island) FloatShortcutsOn() bool { return i.FloatShortcuts == nil || *i.FloatShortcuts }

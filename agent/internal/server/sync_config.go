@@ -49,6 +49,7 @@ type islandPut struct {
 	BatteryRingAt  *string         `json:"batteryRingAt"`  // where it shows: island | taskbar (config.RingPlaces)
 	FloatShortcuts *bool           `json:"floatShortcuts"` // the shortcuts in their own pill beside the island
 	FloatStatus    *bool           `json:"floatStatus"`    // what is on in its own pill right of the island
+	ListenButtons  *bool           `json:"listenButtons"`  // Listen / Record on the island (with a meeting's Pause, Stop)
 	AnswerStay     *string         `json:"answerStay"`     // how long Claude's answers stay (config.AnswerStays)
 
 	snooze, clearSnooze bool
@@ -227,6 +228,10 @@ func (p *islandPut) apply(c *config.Island) {
 	if p.FloatStatus != nil {
 		on := *p.FloatStatus
 		c.FloatStatus = &on
+	}
+	if p.ListenButtons != nil {
+		on := *p.ListenButtons
+		c.ListenButtons = &on
 	}
 	if p.AnswerStay != nil {
 		c.AnswerStay = *p.AnswerStay

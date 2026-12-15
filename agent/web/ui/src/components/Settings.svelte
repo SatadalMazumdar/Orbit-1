@@ -19,6 +19,7 @@
   import Sheet from './Sheet.svelte';
   import DevFlowSettings from './DevFlowSettings.svelte'; // --- developer flow (PROTOCOL 28) ---
   import CodingSettings from './CodingSettings.svelte'; // Coding mode (PROTOCOL 53)
+  import ControlScreenSettings from './ControlScreenSettings.svelte'; // the control screen (PROTOCOL 55)
   import HomeSettings from './HomeSettings.svelte'; // Home: smart devices and cameras (PROTOCOL 54)
   import VoiceSettings from './VoiceSettings.svelte'; // voice commands (PROTOCOL 49)
   import ClipSettings from './ClipSettings.svelte'; // PROTOCOL 27
@@ -47,7 +48,7 @@
   import { answerHome } from '../lib/away.svelte';
   import type { Config, Device, Paired } from '../lib/types';
   import { PALETTES, applyTheme, paletteColor, sysAccent, themeOf, type ThemeMode } from '../lib/theme.svelte'; // PROTOCOL 34
-  import { ANCHOR_FEAT, CATS, DEFAULT_CAT, GROUPS, TRIMMED, catOff, groupLabel, featureAnchors, featurePage, hereOf, homeOf, itemOff, keyShown, labelled, movedAnchors, offAnchors, offPlace, lanPCCode, pageFeature, pagePlan, placeOf, reflowText, searchPages, sectionGone, settingsItems, switchAnchors, trustedWith, withoutNetwork, type SettingsItem } from '../lib/settings';
+  import { CATS, DEFAULT_CAT, GROUPS, catOff, groupLabel, featurePage, hereOf, homeOf, itemOff, keyShown, labelled, offPlace, lanPCCode, pageFeature, pageMarks, pagePlan, placeOf, reflowText, searchPages, sectionGone, settingsItems, trustedWith, withoutNetwork, type SettingsItem } from '../lib/settings';
   import { MAX_POPUP_APPS, popupsOf, type Popups } from '../lib/popups'; // PROTOCOL 33
   import LauncherOpens from './LauncherOpens.svelte'; // the shortcut opens voice (PROTOCOL 49.20)
   import { meetingOf } from '../lib/calendar'; // meeting reminders (PROTOCOL 25.1)
@@ -374,13 +375,8 @@
   function applyNow() {
     const pb = pane?.querySelector<HTMLElement>('.pb');
     if (!pb) return;
-    const f = pageFeature(shown);
-    const hide = offAnchors(items, offNow());
-    const keep = f ? new Set([...featureAnchors(items, f), ...switchAnchors(f, here), ...Object.keys(ANCHOR_FEAT).filter((a) => feature?.parts.includes(ANCHOR_FEAT[a]))]) : null;
-    for (const a of movedAnchors(items, here)) if (!keep?.has(a)) hide.add(a); // other features' rows (and headings)
-    if (f) for (const a of switchAnchors(f, here)) hide.delete(a); // a part's switch shows while it's off
-    for (const a of TRIMMED) hide.add(a); // rows left out (lib/settings.ts TRIMMED)
-    markRows(pb, hide, keep, f ? feature?.name : '');
+    const m = pageMarks(shown, items, here, offNow(), host.os); // the only rows that hide (lib/settings.ts)
+    markRows(pb, m.off, m.keep, m.title);
   }
   $effect(() => { if (pane) applyNow(); }); // again when the page or what's off changes
   // rows come and go with their settings (a switch shows its details, a page loads its rows): mark them before they paint
@@ -617,6 +613,7 @@
 {#snippet part(k: string)}
   {#if k === 'general'}{@render general()}
   {:else if k === 'quickSearch'}{@render quickSearch()}
+  {:else if k === 'ControlScreenSettings'}<ControlScreenSettings /><!-- the control screen (PROTOCOL 55) -->
   {:else if k === 'look'}{@render look()}
   {:else if k === 'privacy'}{@render privacy()}
   {:else if k === 'islandShare'}{@render islandShare()}
@@ -1044,7 +1041,7 @@
     </div>
   {/snippet}
   {#if isl.media}<!-- the island's look (SYNC 2f), on Windows and the Mac -->
-    <IslandLook {isl} mac={host.mac} set={setIsland} ring={host.win ? ringRow : undefined} />
+    <IslandLook {isl} mac={host.mac} win={host.win} set={setIsland} ring={host.win ? ringRow : undefined} />
   {:else if host.win}
     <h3 class="label" transition:slide={{ duration: ms(200) }}>Look</h3>
     <div class="group" transition:slide={{ duration: ms(200) }}>{@render ringRow()}</div>

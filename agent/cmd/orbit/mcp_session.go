@@ -59,6 +59,18 @@ func (s *mcpServer) trackDue(event string, now time.Time) bool {
 	return true
 }
 
+// withSession puts this session's id on a message for Orbit (POST /api/x/v1/agent/messages), so the message is
+// listed with the session it came from; nothing before the session told Orbit about itself.
+func (s *mcpServer) withSession(body map[string]any) {
+	t := &s.tracked
+	t.mu.Lock()
+	id := t.id
+	t.mu.Unlock()
+	if id != "" {
+		body["session"] = id
+	}
+}
+
 // trackEnd says the session ended (stdin closed); only if it ever said it started.
 func (s *mcpServer) trackEnd() {
 	t := &s.tracked

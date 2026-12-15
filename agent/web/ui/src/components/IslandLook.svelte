@@ -5,15 +5,15 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import { api } from '../lib/api';
-  import { ACCENT_RE, choicesOf, lookOf, lookPatch, openScene, restScene, shapePath, withChoice, type Look, type LookChoices, type LookKey, type Scene } from '../lib/islandlook';
+  import { ACCENT_RE, choicesOf, lookCache, lookOf, lookPatch, openScene, restScene, shapePath, withChoice, type Look, type LookChoices, type LookKey, type Scene } from '../lib/islandlook';
   import { OPENINGS, WIDTHS } from '../lib/sync';
   import { PALETTES } from '../lib/theme.svelte';
   import { toast } from '../lib/ui.svelte';
   import type { Island } from '../lib/types';
 
-  let { isl, mac, set, ring }: { isl: Island; mac: boolean; set: (patch: Record<string, unknown>, msg?: string) => void; ring?: Snippet } = $props();
+  let { isl, mac, win, set, ring }: { isl: Island; mac: boolean; win: boolean; set: (patch: Record<string, unknown>, msg?: string) => void; ring?: Snippet } = $props();
 
-  let choices = $state<LookChoices | null>(null);
+  let choices = $state<LookChoices | null>(lookCache.choices); // the last served, at once (lib/islandlook.ts)
   let failed = $state(false);
   let trying = $state(false);
   let dark = $state(true);
@@ -24,7 +24,7 @@
     const sync = () => (dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : mq.matches);
     sync();
     mq.addEventListener('change', sync);
-    api('/api/island/look').then((r) => ((choices = choicesOf(r)), (failed = !choices)), () => (failed = true));
+    api('/api/island/look').then((r) => ((choices = lookCache.choices = choicesOf(r)), (failed = !choices)), () => (failed = !choices));
     return () => mq.removeEventListener('change', sync);
   });
 
@@ -137,7 +137,7 @@
     <div class="row"><span class="grow">Show the date<small>{#if !isl.showTime}Turn on “Show the time” first.{:else if mac}The date shows on the other side of the notch (before the time on other displays).{:else}The date shows before the time, as your PC writes it.{/if}</small></span>
       <button type="button" class="switch" role="switch" aria-checked={isl.showDate} aria-label="Show the date" disabled={!isl.showTime} onclick={() => set({ showDate: !isl.showDate }, isl.showDate ? 'Date off the island' : 'Date on the island')}></button></div>
     {@render ring?.()}
-    <div class="row"><span class="grow">How it opens<small>How the island grows open and folds closed. Swell is the default.</small></span>
+    <div class="row" data-anchor="i-rest"><span class="grow">How it opens<small>How the island grows open and folds closed. Swell is the default.</small></span>
       <div class="seg" role="radiogroup" aria-label="How it opens">
         {#each OPENINGS as k (k)}
           {@const l = k[0].toUpperCase() + k.slice(1)}
@@ -156,9 +156,13 @@
       {@render choiceRow('tiles', 'Shortcut style', mac ? 'Tiles are on Windows only for now.' : '',
         c.shortcutStyle.map((o) => ({ id: o.id === 'tiles', name: o.name, desc: o.desc, scene: open(withChoice({ ...look, shortcutsAt: 'in' }, 'tiles', o.id === 'tiles')) })))}
     {/if}
-    {#if !mac}<!-- the status pill: Windows only (platform.IslandStatusSupported) -->
-    <div class="row" id="s-i-status"><span class="grow">Status on the right<small>{#if mac}On Windows only; on a Mac it stays in the island.{:else}Closed, dots in the bar show what Orbit is doing; open, icons beside it hold their controls. Off, they show in the island.{/if}</small></span>
+    {#if win}<!-- the status pill: Windows only (platform.IslandStatusSupported; lib/settings.ts WIN_ONLY) -->
+    <div class="row" id="s-i-status"><span class="grow">Status on the right<small>Closed, dots in the bar show what Orbit is doing; open, icons beside it hold their controls. Off, they show in the island.</small></span>
       <button type="button" class="switch" role="switch" aria-checked={isl.floatStatus} aria-label="Status on the right" onclick={() => set({ floatStatus: !isl.floatStatus }, isl.floatStatus ? 'Status in the island' : 'Status on the right')}></button></div>
+    {/if}
+    {#if win}<!-- Listen / Record: Windows only (platform/mediaisland_listen_windows.go; lib/settings.ts WIN_ONLY) -->
+    <div class="row" id="s-i-listen"><span class="grow">Listen and record<small>Right of the shortcuts: one click dictates, a double click records the meeting. During a meeting, Pause and Stop show there.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={isl.listenButtons} aria-label="Listen and record" onclick={() => set({ listenButtons: !isl.listenButtons }, isl.listenButtons ? 'Listen and record hidden' : 'Listen and record on the island')}></button></div>
     {/if}
     <div class="row" id="s-i-answers"><span class="grow">Answers stay<small>How long Claude’s answers stay on the island. Pointing at one holds it; clicking it keeps it.</small></span>
       <div class="seg" role="radiogroup" aria-label="Answers stay">

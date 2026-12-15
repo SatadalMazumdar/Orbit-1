@@ -113,3 +113,24 @@ func TestAnswerLines(t *testing.T) {
 		t.Fatalf("text %q", answerText(c))
 	}
 }
+
+// Card buttons flow into rows, whole: none shrinks, a full row starts the next, one wider than a row takes it.
+func TestFlowButtons(t *testing.T) {
+	xs, ws, row, rows := flowButtons([]int32{100, 120, 90, 500, 60}, 300, 8)
+	if !slices.Equal(ws, []int32{100, 120, 90, 300, 60}) {
+		t.Fatalf("widths %v", ws)
+	}
+	if !slices.Equal(row, []int{0, 0, 1, 2, 3}) || rows != 4 {
+		t.Fatalf("rows %v (%d)", row, rows)
+	}
+	if !slices.Equal(xs, []int32{0, 108, 0, 0, 0}) {
+		t.Fatalf("xs %v", xs)
+	}
+	if _, _, _, n := flowButtons(nil, 300, 8); n != 0 {
+		t.Fatalf("no buttons: %d rows", n)
+	}
+	long := IslandButton{Label: strings.Repeat("a", 40)}
+	if got := []rune(cardBtnLabel(long)); len(got) < 40 {
+		t.Fatalf("label cut to %d runes", len(got))
+	}
+}

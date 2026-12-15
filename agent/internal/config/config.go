@@ -105,6 +105,9 @@ type Config struct {
 	// HomeOn: the feature "home" (Settings → Features, PROTOCOL 54), off until turned on. Its settings, devices and
 	// cameras live in <DataDir>/Home (internal/home), its secrets sealed beside them, not here.
 	HomeOn bool `json:"homeOn,omitempty"`
+	// ControlScreen: a full-screen page of controls on a second (small) display (PROTOCOL 55, controlscreen.go).
+	// Never synced.
+	ControlScreen ControlScreen `json:"controlScreen,omitzero"`
 }
 
 // Privacy is privacy mode and the pause (PROTOCOL 48). Privacy mode keeps personal content off this PC's screen and
@@ -309,6 +312,7 @@ type Island struct {
 	BatteryRingAt  string `json:"batteryRingAt,omitempty"`  // where it shows: "island" | "taskbar" (RingPlaces); "" = taskbar
 	FloatShortcuts *bool  `json:"floatShortcuts,omitempty"` // the shortcuts float in their own pill left of the open island; nil = on
 	FloatStatus    *bool  `json:"floatStatus,omitempty"`    // what is on (voice, a meeting, Claude) in a pill right of the island; nil = on
+	ListenButtons  *bool  `json:"listenButtons,omitempty"`  // Listen / Record (and a meeting's Pause, Stop) right of the shortcuts, even with them off; nil = on
 	AnswerStay     string `json:"answerStay,omitempty"`     // how long Claude's answers stay: "read" | "closed" (AnswerStays); "" = read
 	// --- 5.0: the look as separate choices (docs/SYNC.md 2f); unset = the design's (fix fills them in) ---
 	Rest          string `json:"rest,omitempty"`          // notch | pill | line (Rests; Hidden is bar off)
@@ -980,6 +984,7 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 	set(c.dropRetired(), func() {})     // features removed in 5.1
 	set(c.Agents.Questions != "" && c.Agents.Questions != QuestionsOrbit, func() { c.Agents.Questions = "" })
 	set(c.fixCoding(), func() {})
+	set(c.ControlScreen.fix(), func() {}) // PROTOCOL 55
 	set(c.AdbPath != "" && !adb.ValidConfigPath(c.AdbPath, runtime.GOOS), func() { c.AdbPath = "" })
 	for id, ep := range c.Adb {
 		set(id == "" || len(id) > maxDeviceIDLen || !adb.ValidSerial(ep), func() { delete(c.Adb, id) })
@@ -1128,9 +1133,11 @@ func (c Config) clone() Config {
 		l := *c.AgentLink
 		out.AgentLink = &l
 	}
-	out.RemoteAgents = slices.Clone(c.RemoteAgents) // PROTOCOL 46
+	out.RemoteAgents = slices.Clone(c.RemoteAgents)           // PROTOCOL 46
+	out.ControlScreen.Layout = c.ControlScreen.Layout.clone() // PROTOCOL 55.2
 	out.Island.TimerPill = cloneBool(c.Island.TimerPill)
 	out.Island.BatteryRing, out.Island.FloatShortcuts = cloneBool(c.Island.BatteryRing), cloneBool(c.Island.FloatShortcuts)
+	out.Island.ListenButtons = cloneBool(c.Island.ListenButtons)
 	out.Island.FloatStatus = cloneBool(c.Island.FloatStatus)
 	// PROTOCOL 49: the lists are edited in Update (a learned phrase replaces an older one)
 	out.Voice.Aliases, out.Voice.Off = slices.Clone(c.Voice.Aliases), slices.Clone(c.Voice.Off)

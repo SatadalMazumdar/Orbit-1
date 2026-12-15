@@ -360,9 +360,10 @@
   .lnk { all: unset; cursor: pointer; color: var(--live); font-weight: 500; }
   .lnk:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
   .nhd { opacity: .45; }
-  .dv { display: grid; gap: 14px; padding-bottom: 24px; view-transition-name: vt-card; }
+  .dv { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-bottom: 24px; view-transition-name: vt-card; }
   .top { display: flex; align-items: center; gap: 6px; padding: 12px 0 0; }
-  h2 { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* a long name takes a second line rather than widening the panel or losing its end */
+  h2 { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; line-height: 1.25; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; overflow-wrap: anywhere; }
   .badge { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--raised); padding: 1px 6px; border-radius: 999px; }
   .hero { display: grid; justify-items: center; gap: 8px; padding: 6px 0 4px; text-align: center; }
   .hr { view-transition-name: vt-ring; display: grid; }

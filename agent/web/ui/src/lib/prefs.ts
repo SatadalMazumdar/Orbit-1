@@ -5,6 +5,7 @@ import { dict } from './core';
 
 export const K = {
   shortcuts: 'orbit.shortcuts', prefs: 'orbit.prefs', nSeen: 'orbit.nSeen', onboarded: 'orbit.onboarded',
+  home: 'orbit.home', // Home's look and sections (lib/homelook.ts)
 };
 
 // Guide (Tour / Quick start / What's new, lib/guide.ts): the corner launcher dismissed, the last version whose

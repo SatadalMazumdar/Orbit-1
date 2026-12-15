@@ -49,6 +49,7 @@ const (
 	hookStepText    = 120              // characters of one step's line
 	hookStepBytes   = 4 << 10          // bytes of a session's steps at most (the oldest go first)
 	hookStopTwice   = 30 * time.Second // a second "finished" of the same session this soon (Codex's notify and Stop hook): not shown again
+	hookPlanMax     = 200              // plan items counted at most (a longer plan is scaled to this)
 
 	// The answers of a permission question (the hook maps them to its decision; cmd/orbit/hook.go).
 	PermAllow    = "Allow once"
@@ -59,17 +60,37 @@ const (
 
 // AgentSession is one agent session Orbit has heard of through hooks or MCP.
 type AgentSession struct {
-	ID      string      `json:"id"`               // orbit-mcp:<the agent's session id>
-	Agent   string      `json:"agent"`            // "Claude Code", "Codex"…
-	Project string      `json:"project"`          // the folder's name (never the full path)
-	State   string      `json:"state"`            // idle | working | needs | done
-	Detail  string      `json:"detail,omitempty"` // what it needs, or its last words (one line)
-	Source  string      `json:"source"`           // hook | mcp
-	Started time.Time   `json:"started"`
-	Updated time.Time   `json:"updated"`
-	Steps   []AgentStep `json:"steps,omitempty"` // what it did lately, oldest first (hookMaxSteps, hookStepBytes)
-	PID     int         `json:"-"`               // the agent's process on this PC (Coding mode; never sent anywhere)
-	asked   time.Time   // the last permission question
+	ID       string         `json:"id"`               // orbit-mcp:<the agent's session id>
+	Agent    string         `json:"agent"`            // "Claude Code", "Codex"…
+	Project  string         `json:"project"`          // the folder's name (never the full path)
+	State    string         `json:"state"`            // idle | working | needs | done
+	Detail   string         `json:"detail,omitempty"` // what it needs, or its last words (one line)
+	Source   string         `json:"source"`           // hook | mcp
+	Started  time.Time      `json:"started"`
+	Updated  time.Time      `json:"updated"`
+	Since    time.Time      `json:"since"`              // when State became what it is
+	Progress *AgentProgress `json:"progress,omitempty"` // the agent's own plan, as its last plan tool wrote it
+	Steps    []AgentStep    `json:"steps,omitempty"`    // what it did lately, oldest first (hookMaxSteps, hookStepBytes)
+	PID      int            `json:"-"`                  // the agent's process on this PC (Coding mode; never sent anywhere)
+	asked    time.Time      // the last permission question
+}
+
+// AgentProgress is how far a session's plan is: Done of Total items finished (Total 1 to hookPlanMax). Only what
+// the hook read from the agent's plan tool (TodoWrite, update_plan; hookEvent done / total), never guessed.
+type AgentProgress struct {
+	Done  int `json:"done"`
+	Total int `json:"total"`
+}
+
+// planOf is the progress a tool_done event tells, nil for none or nonsense.
+func planOf(done, total int) *AgentProgress {
+	if total <= 0 || done < 0 || done > total {
+		return nil
+	}
+	if total > hookPlanMax {
+		done, total = done*hookPlanMax/total, hookPlanMax
+	}
+	return &AgentProgress{Done: done, Total: total}
 }
 
 // AgentStep is one thing a session did: a tool that ran, or what the user asked. Only the one line the hook sent
@@ -173,6 +194,8 @@ type hookEvent struct {
 	Rules    []string `json:"rules"`    // what "Allow for this session" adds ("Bash(npm run:*)"); none: not offered
 	Wait     int      `json:"wait"`     // seconds the question may stay open at most (0 = Orbit decides)
 	PID      int      `json:"pid"`      // the agent's process (the hook's or Orbit mcp's parent): Coding mode only
+	Done     int      `json:"done"`     // tool_done: of the agent's plan (its plan tool ran), the items finished…
+	Total    int      `json:"total"`    // … of this many (0: not a plan tool; the progress stays)
 }
 
 // hookAnswer is what the endpoint answers.
@@ -236,14 +259,18 @@ func (s *Server) linkAgentHook(w http.ResponseWriter, r *http.Request) {
 		}
 		switch in.Event {
 		case "start":
-			ss.State, ss.Detail = "idle", ""
+			ss.State, ss.Detail, ss.Progress = "idle", "", nil
 		case "prompt", "working", "tool_done":
 			ss.State, ss.Detail = "working", ""
 			switch in.Event {
-			case "prompt":
+			case "prompt": // a new task: the last one's plan is done with
 				ss.addStep(AgentStep{At: now, Kind: "prompt", Text: platform.CleanDisplay(in.Text, hookStepText)})
+				ss.Progress = nil
 			case "tool_done":
 				ss.addStep(AgentStep{At: now, Kind: "tool", Tool: platform.CleanDisplay(cmpOrStr(in.Tool, "a tool"), 80), Text: platform.CleanDisplay(in.Summary, hookStepText)})
+				if p := planOf(in.Done, in.Total); p != nil {
+					ss.Progress = p
+				}
 			}
 		case "permission":
 			ss.State, ss.Detail, ss.asked = "needs", platform.CleanDisplay(in.Tool+": "+in.Summary, 100), now
@@ -334,6 +361,9 @@ func (s *Server) hookTouch(key, agent, project, source string, now time.Time, f 
 		ss.Source = "hook"
 	}
 	f(ss)
+	if ss.State != prev.State || ss.Since.IsZero() {
+		ss.Since = now
+	}
 	out := *ss
 	for len(l.sessions) > hookMaxSessions { // the oldest finished or idle one goes; only then the oldest at work
 		var oldest *AgentSession
@@ -395,9 +425,10 @@ func (s *Server) hookForget(key string) {
 	}
 }
 
-// hookAnswered moves a session on once its permission question has an answer (any device).
+// hookAnswered moves a session on once its permission question has an answer (any device). Other questions with a
+// session (an agent's own, through MCP) don't: that agent says itself when it works again.
 func (s *Server) hookAnswered(m AgentMsg) {
-	if m.Session == "" || m.Answer == PermTerminal {
+	if m.Session == "" || m.Tool == "" || m.Answer == PermTerminal {
 		return
 	}
 	l := &s.amsg.live
@@ -407,7 +438,8 @@ func (s *Server) hookAnswered(m AgentMsg) {
 		l.mu.Unlock()
 		return
 	}
-	ss.State, ss.Detail, ss.Updated = "working", "", s.now()
+	now := s.now()
+	ss.State, ss.Detail, ss.Updated, ss.Since = "working", "", now, now
 	list := s.hookListLocked()
 	l.mu.Unlock()
 	s.publishSessions(list)

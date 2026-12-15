@@ -15,11 +15,14 @@ import dev.orbit.shared.Features
 
 /**
  * Home (PROTOCOL 54) of one paired PC: its smart devices, scenes, cameras, clips and routines, all through that PC.
- * Opened from the PC's page, or from a camera alert ([EXTRA_CAMERA]: that camera's live view opens at once). Behind
+ * Opened from the PC's page, from a camera alert ([EXTRA_CAMERA]: that camera's live view opens at once) or from a
+ * routine on the app's Home screen ([EXTRA_ROUTINE]: the routines are shown and that one opens). Behind
  * Lock Orbit like the rest of the app; with Home turned off in Features it opens nothing.
  */
 class SmartHomeActivity : FragmentActivity() {
-    private var target by mutableStateOf<Pair<String, String?>?>(null)
+    private var target by mutableStateOf<Target?>(null)
+
+    private data class Target(val pc: String, val camera: String?, val routine: String?)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -29,7 +32,7 @@ class SmartHomeActivity : FragmentActivity() {
             OrbitTheme {
                 SystemBarIcons(window)
                 LockGate {
-                    target?.let { (pc, camera) -> key(pc, camera) { SmartHomeScreen(pc, camera, onBack = ::finish) } }
+                    target?.let { t -> key(t) { SmartHomeScreen(t.pc, t.camera, onBack = ::finish, openRoutine = t.routine) } }
                 }
             }
         }
@@ -46,17 +49,18 @@ class SmartHomeActivity : FragmentActivity() {
             finish()
             return false
         }
-        target = pc to i.getStringExtra(EXTRA_CAMERA)?.takeIf { it.isNotEmpty() }
+        target = Target(pc, i.getStringExtra(EXTRA_CAMERA)?.takeIf { it.isNotEmpty() }, i.getStringExtra(EXTRA_ROUTINE)?.takeIf { it.isNotEmpty() })
         return true
     }
 
     companion object {
         private const val EXTRA_PC = "deviceId"
         private const val EXTRA_CAMERA = "camera"
+        private const val EXTRA_ROUTINE = "routine"
 
-        /** Home of the paired PC [pcId]; with [camera], that camera's live view on top. */
-        fun intent(context: Context, pcId: String, camera: String? = null): Intent =
-            Intent(context, SmartHomeActivity::class.java).putExtra(EXTRA_PC, pcId).putExtra(EXTRA_CAMERA, camera)
+        /** Home of the paired PC [pcId]; with [camera], that camera's live view on top; with [routine] (a rule id), that routine open. */
+        fun intent(context: Context, pcId: String, camera: String? = null, routine: String? = null): Intent =
+            Intent(context, SmartHomeActivity::class.java).putExtra(EXTRA_PC, pcId).putExtra(EXTRA_CAMERA, camera).putExtra(EXTRA_ROUTINE, routine)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 }

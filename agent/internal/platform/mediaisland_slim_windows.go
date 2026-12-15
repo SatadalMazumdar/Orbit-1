@@ -102,6 +102,9 @@ func mediaTarget(c *pillCanvas, px []uint32, t miTarget, hot bool, lk islandLook
 		case scFailed:
 			bg, fg, glyph = lk.bad, 0xFFFFFF, mglyphFail
 		}
+	case tkListen: // the Listen and Record group (mediaisland_listen_windows.go)
+		font = mfIconBig
+		bg, fg = listenColors(strings.TrimPrefix(t.act, actListen), t.side, t.tile, hot, lk)
 	}
 	if mw.busy == t.act {
 		bg, fg = mix(bg, lk.body0, 0.5), mix(fg, lk.body0, 0.45)
@@ -211,7 +214,7 @@ func slimCardButtons(c IslandCard, W int32) ([]int32, bool) {
 // cardSlim: the card shows in the slim layout's one-line section (cards with progress keep their own).
 func cardSlim(c IslandCard) bool {
 	_, prog := cardProgress(c)
-	return mediaSlim() && !prog && !cardWide(c) && !cardAnswer(c)
+	return mediaSlim() && !prog && !cardWide(c) && !cardAnswer(c) && !cardRoomy(c)
 }
 
 // mediaSlimCardSection lays out and draws the first island card in a slim layout: a round icon, the title and
@@ -288,19 +291,25 @@ func mediaSlimCardSection(px []uint32, W int32, lk islandLook, now time.Time) []
 }
 
 // mediaFloatLayout lays the floating shortcuts out: a pill beside the open island (mw.sideR, relative to the card's
-// corner), level with its first row, with Home's shortcuts and ⋯ as targets (round icons, or tiles).
+// corner), level with its first row, with Home's shortcuts and ⋯ in up to two rows and the Listen and Record group
+// as a column at its right end (round icons, or tiles; mediaisland_listen_windows.go).
 func mediaFloatLayout(W, H int32) {
 	s := func(v int32) int32 { return pxAt(v, mw.dpi) }
-	n := len(mw.row)
-	if len(mw.more) > 0 {
-		n++
-	}
+	cols, rows := int32(mediaScCols()), int32(mediaScRows())
 	tiles := mediaTilesOn()
 	btn, bh, pad, gap := s(mFloatBtn), s(mFloatBtn), s(mFloatPad), s(mFloatGap)
 	if tiles {
 		btn, bh, pad = s(scFloatTileW), s(scFloatTileH), s(6)
 	}
-	sw, sh := 2*pad+int32(n)*btn+int32(n-1)*gap, bh+2*pad
+	cw := cols*btn + max(cols-1, 0)*gap // the shortcuts' columns
+	switch { // … and the group's column after them
+	case len(mediaListenSlots()) == 0:
+	case cols > 0:
+		cw += s(mListenSep) + btn
+	default:
+		cw = btn
+	}
+	sw, sh := 2*pad+cw, 2*pad+rows*bh+(rows-1)*gap
 	band := min(H, max(s(min(mediaPlayerH(), 64)), sh))
 	top := (band - sh) / 2
 	if !mediaTop() {
@@ -311,16 +320,11 @@ func mediaFloatLayout(W, H int32) {
 		left = W + s(mFloatSep)
 	}
 	mw.sideR = rect{left, top, left + sw, top + sh}
-	for i := range n {
-		x := left + pad + int32(i)*(btn+gap)
-		r := rect{x, top + pad, x + btn, top + pad + bh}
-		t := miTarget{r: r, hit: grow(r, gap/2, pad), kind: tkShortcut, act: actMore, icon: mglyphMore, side: true, tile: tiles}
-		if i < len(mw.row) {
-			sc := mw.row[i]
-			t.act, t.icon, t.text = actSc+sc.ID, islandGlyph(sc.Icon), scLabel(sc)
-		}
-		mw.targets = append(mw.targets, t)
+	hy := pad
+	if rows > 1 {
+		hy = gap / 2
 	}
+	mediaScGrid(left+pad, top+pad, btn, bh, gap, gap, left+sw-pad-btn, hy, true, tiles)
 }
 
 // mediaSideLeft: the floating shortcuts go left of the island (need device px), unless its monitor's edge is too
@@ -348,7 +352,7 @@ func mediaSideRender(lk islandLook, now time.Time, ca float64) {
 		return
 	}
 	px := c.begin()
-	rad := float64(sh) / 2
+	rad := float64(min(sh, 2*pxAt(mFloatPad, mw.dpi)+pxAt(mFloatBtn, mw.dpi))) / 2 // a row's capsule ends, two rows or one
 	if mediaTilesOn() { // tiles sit in a rounded box, not a capsule
 		rad = s(scTileRad + 6)
 	}

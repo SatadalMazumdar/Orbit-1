@@ -5,6 +5,9 @@ package server
 import (
 	"errors"
 	"net/http"
+
+	"orbit/internal/platform"
+	"orbit/internal/voice"
 )
 
 // The meeting shortcuts (PROTOCOL 49.10): a global shortcut for each, off until picked in Settings (shell.go,
@@ -18,6 +21,10 @@ import (
 //     a button: a stray key press never throws a recording away.
 //
 // Each press says on the island what it did, or why it couldn't.
+//
+// The island's Listen and Record group (platform/islandlisten.go, Windows) does the same from the open island: a
+// click on Listen starts a hands-free dictation (or stops the one being spoken, and types it), a double click is the
+// recording shortcut; while a meeting is on, Pause (Resume) and Stop are its controls card's.
 //
 //	POST /api/voice/meeting/toggle (local) {record?} → GET /api/voice (409 {error} when it couldn't; the island says so too)
 
@@ -121,4 +128,49 @@ func (s *Server) voiceMeetingToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.voiceView())
+}
+
+// islandListen is a button of the island's Listen and Record group (platform.MediaIslandHost.Listen).
+func (s *Server) islandListen(act string) {
+	v := s.voice()
+	var err error
+	switch act {
+	case platform.ListenDictate: // as the hands-free shortcut: a press starts it, the next stops it and types
+		if r := v.dict.spoken(); r != nil {
+			r.finish(true)
+		} else {
+			v.dictStart(dictToggle, dictClock())
+		}
+	case platform.ListenRecord:
+		v.recToggle() // says on the island what it did, or why it couldn't
+	case platform.ListenPause, platform.ListenResume:
+		err = v.meetHold(act == platform.ListenPause)
+	case platform.ListenStop:
+		r := v.meetNow()
+		if r == nil {
+			break
+		}
+		text := meetKeyEnded
+		if r.rec.now() == recOn {
+			text = recKeySaved
+		}
+		if v.meetStop("") {
+			v.meetCard(text, "")
+		}
+	}
+	if err != nil {
+		v.meetCard(err.Error(), "bad")
+	}
+	islandListenSet(v.listenNow())
+}
+
+// listenNow is what the island's Listen and Record group shows: Listen while voice can listen here (lit while a
+// dictation is spoken), Pause (Resume) and Stop while a meeting is on.
+func (v *voiceState) listenNow() platform.IslandListen {
+	l := platform.IslandListen{On: voiceSupported() && voice.Installed(voiceDir()) && !v.s.paused(),
+		Dict: v.dict.spoken() != nil}
+	if r := v.meetNow(); r != nil {
+		l.Meeting, l.Rec, l.Paused = true, r.rec.now() == recOn, r.held()
+	}
+	return l
 }

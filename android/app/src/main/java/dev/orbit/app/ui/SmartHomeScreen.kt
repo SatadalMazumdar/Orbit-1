@@ -140,9 +140,12 @@ internal class SmartHomeModel(private val repo: OrbitRepository, val pcId: Strin
     }
 }
 
-/** The Home screen of the PC [pcId]; [openCamera] opens that camera's live view once the state has it (an alert). */
+/**
+ * The Home screen of the PC [pcId]; [openCamera] opens that camera's live view once the state has it (an alert),
+ * [openRoutine] that routine (a rule id, from the app's Home screen).
+ */
 @Composable
-internal fun SmartHomeScreen(pcId: String, openCamera: String?, onBack: () -> Unit) {
+internal fun SmartHomeScreen(pcId: String, openCamera: String?, onBack: () -> Unit, openRoutine: String? = null) {
     val c = Orbit.colors
     val context = LocalContext.current
     val repo = remember { OrbitRepository.get(context) }
@@ -214,7 +217,7 @@ internal fun SmartHomeScreen(pcId: String, openCamera: String?, onBack: () -> Un
                             }
                         }
                     }
-                    SmartHomeRoutines(m)
+                    SmartHomeRoutines(m, openRoutine)
                     if (v.devices.isEmpty() && v.cameras.isEmpty() && m.problem == null) {
                         Text("Nothing in Home yet: add devices and cameras in Orbit on $pcName.", style = MaterialTheme.typography.bodyMedium,
                             color = c.muted, modifier = Modifier.padding(4.dp))

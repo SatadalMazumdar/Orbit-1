@@ -2100,7 +2100,12 @@ the rest, this PC's own power actions last (like scenes):
   read; when the PC's rules or scenes changed before the save, 409 (load and retry). Older PCs answer 403 "only
   available on this PC".
 - `GET /api/rules/log` (same as GET) → `{"runs":[{"time","ruleId","name","trigger":"Pixel 8 left home","ok","message":"done" | "1 of 3 done · <first error>"}]}`,
-  newest first, the last 20, in memory only.
+  newest first, the last 20, in memory only. After v5.2 it also carries `"awaySince":"<RFC 3339>"` while every paired
+  phone that sent a `home_state` (26.2) since the PC started is away (what `nobody_home` sees): the latest of their
+  `since`. Absent while one is home or none reported. The dashboard's Home card shows it as "Away since 18:04".
+  It also carries `"routines":<n>`, how many routines are on (the phone's Home block shows itself only when there are
+  some). Unlike GET /api/rules, this read never asks the PC's user: a device whose scenes permission is "ask" gets 403
+  (a phone's Home screen reads it in the background).
 
 **Once per occurrence**: home and accessory events are keyed by (rule, phone, state, since/at); `active_on` by the
 moment of input; `time` by (rule, window start) — inside the window the conditions are checked every 5 s until they
@@ -6936,7 +6941,7 @@ key negotiation, HMAC-SHA256 frames) or 3.5 (6699 frames, AES-GCM). When the dev
 address, asleep, behind a gateway) the cloud is used (`/v1.0/iot-03/devices/{id}/status` and `/commands`). A command
 `{on, toggle, brightness 0–100, temp 0–100, color {h 0–360, s, v 0–100}, mode, values {code: value}}` is mapped to
 the device's own data points by code (`switch_led`, `bright_value_v2`, `temp_value_v2`, `colour_data_v2`, …) with
-the ranges from its model. States are read every 30 s (local) or 5 min (cloud). Battery sensors are cloud only and
+the ranges from its model (lights: 54.11). States are read every 30 s (local) or 5 min (cloud). Battery sensors are cloud only and
 are polled every 20 s only while a sensor is armed or a routine has a `sensor` trigger.
 
 ### 54.3 Cameras
@@ -7077,8 +7082,8 @@ Settings → Apps until removed there). **State:** every 5 s while Home runs, `G
 requests per bridge). `bri` 1–254 ↔ brightness 0–100; `ct` in the light's mired range (153–500 by default) ↔ temp
 0 (warm)–100 (cool); `hue` 0–65535 / `sat` 0–254 ↔ colour; unreachable lights are offline. **Control:** a command's
 on, toggle, brightness, temp and colour become `PUT /lights/<id>/state` or `PUT /groups/<id>/action`; a scene
-device takes `{on: true}` only (`PUT /groups/<group>/action {"scene": id}`). Modes, values, position, lock and
-target are refused (400).
+device takes `{on: true}` only (`PUT /groups/<group>/action {"scene": id}`). `mode` takes `white` or `colour`
+(54.11); other modes, values, position, lock and target are refused (400).
 
 ### 54.9 Home Assistant
 
@@ -7136,3 +7141,217 @@ from the cloud every 60 s while Home runs, every 15 s while an enabled routine h
 | `inverter` | `device` "" or an inverter; `kind` `on_battery` (a power cut: mains → battery) · `on_mains` (power back) · `battery_below` with `percent` 5–95 (default 30; fires when the level crosses below it) |
 
 GET `/api/home` and `/api/home/state` serve the device with its `inverter` state; phones show the readouts.
+
+### 54.11 Lights: white, colour or both
+
+Many bulbs carry two sets of LEDs and two modes: **white** (the white LEDs; brightness and warmth) and **colour**
+(the colour LEDs; hue, saturation and brightness). Others have only one. A light's state (GET `/api/home`,
+`/api/home/state`, the answer to `…/control`) gains `light {dim?, white?, temp?, colour?, kelvinMin?, kelvinMax?}`
+(absent for anything that isn't a light; each member only when true or known): `white` it has a white mode, `temp`
+its warmth can be set, `colour` it has a colour mode, `kelvinMin`/`kelvinMax` its white range when the light says.
+`mode` is then `white` or `colour` for the mode it is in (a light with one mode always says that one), or the
+device's own word for others (Tuya `scene`, `music`). `brightness` is the brightness of the LEDs that are lit: in
+colour mode the colour's `v`. Fields are only added; older phones ignore `light`.
+
+- **Tuya:** from the thing model. Colour with `colour_data_v2` / `colour_data`, white with `bright_value(_v2)` or
+  `temp_value(_v2)`, warmth with `temp_value(_v2)`; when `work_mode` lists its values, a mode missing there is
+  missing. A light added by hand (no model) gets the standard light data points it reports: 20 `switch_led`, 21
+  `work_mode`, 22 `bright_value_v2` (10–1000), 23 `temp_value_v2` (0–1000), 24 `colour_data_v2`, or the older 1–5
+  (`bright_value` 25–255, `temp_value` 0–255, `colour_data`). Colour is read as the cloud sends it (JSON `{h, s, v}`,
+  `s`/`v` 0–1000, or 0–255 for `colour_data`) or as the bulb does on the home network (hex `hhhhssssvvvv`, or
+  `rrggbb0hhhssvv` for `colour_data`), and is sent on the home network as hex unless the bulb itself reported JSON.
+- **Hue:** `ct` in the light's state or capabilities → white with warmth; `hue`/`xy` → colour; a dimmable light
+  without either → white. `colormode` `ct` → white, `hs`/`xy` → colour. Kelvin from the mired range. Rooms and
+  zones the same from their last action.
+- **Home Assistant:** `supported_color_modes`: `hs`, `xy`, `rgb`, `rgbw`, `rgbww` → colour; `color_temp` → white
+  with warmth (kelvin range from `min/max_color_temp_kelvin`); `white` or `brightness` → white. `color_mode`
+  `color_temp`, `white`, `brightness` → white, a colour one → colour.
+
+**Commands.** `mode: "white" | "colour"` puts a light in that mode (Tuya `work_mode`; Hue and Home Assistant have no
+mode to set, so white sends the current warmth as `ct` / `color_temp_kelvin`, or `white` for a Home Assistant white
+channel, and colour the current colour); a mode the light lacks is refused (400). `temp` puts it in white mode and
+`color` in colour mode (both at once, or either with the other mode, is refused). `brightness` alone goes to the
+mode the light is in: on Tuya `bright_value(_v2)` in white mode and the `v` of `colour_data(_v2)` (keeping its hue
+and saturation) in colour mode; with `color`, it is that colour's `v`.
+
+The dashboard shows a light with both a White / Colour switch (`aria-pressed`), White with brightness and a
+warm-to-cool warmth slider, Colour with the colour and brightness; a white-only light never shows a colour, a
+colour-only one never a warmth. Its line says the mode: "On · 70% · warm white", "On · 45% · colour".
+
+## 55. Control screen (after v5.2, Windows)
+
+A full-screen page on a display the user picks, usually a small second monitor: a monitor for the AI agents (who
+needs you, what each one does, 55.3) with alerts on the display's edges and in sound (55.4), and the controls one tap
+away, so the Orbit window and the island needn't be touched. Settings → This PC → Control screen (a page of its own;
+old links to `control`, `control-theme`… land on it; not listed on a Mac): the display, Open now / Close, and "Open when
+Orbit starts" (config `controlScreen {enabled, monitor, label}`; `monitor` is Windows' device name `\\.\DISPLAYn`,
+`label` its size when picked). Not synced. Agent: `server/controlscreen.go`, `platform/controlscreen_windows.go`;
+page: `web/ui/src/components/control/`.
+
+The window is a WebView2 window like the pop-out (20.6): its own thread, the Orbit window's profile and navigation
+guards. Borderless (`WS_POPUP`) over the display's whole rectangle, topmost, no taskbar button and not in Alt+Tab
+(`WS_EX_TOOLWINDOW`), and never activated (`WS_EX_NOACTIVATE`, `WM_MOUSEACTIVATE` → `MA_NOACTIVATE`): a tap leaves the
+keyboard with the app in front. When its display goes it hides (it never moves onto another display) and comes back
+with it (`WM_DISPLAYCHANGE`, `WM_DPICHANGED`, and a check every 10 s while hidden). macOS and Linux: not yet
+(`supported` false).
+
+The page is the dashboard at `/#launch=<token>&control=1` (`Server.ControlURL`); after the boot the fragment keeps
+`#control=1`. Its session is like the quick launcher's (23.4): at most one, it starts unlocked while the Orbit window
+is unlocked and follows its unlock, its expiry slides with use, and a browser-session cookie. It doesn't watch idle
+(App.svelte). When its session is gone it asks for a fresh launch URL itself after 5 s (`/window` `op: "reset"`).
+Dark unless its layout's theme is a light one (55.2).
+
+```
+GET  /api/app/control (local) → {supported, open, enabled, monitor, label, present, displays:[{id,x,y,w,h,primary}], dictating,
+     layout?, film, agents, try?}   (layout: 55.2; absent while it's the default one. film: something is full screen
+     on this PC, as Gaming mode's auto switch sees it. agents: 55.3. try: 55.4)
+PUT  /api/app/control (local) {enabled?, monitor?, label?, layout?} → the same; enabled true opens it now too (400
+     without a display); a new monitor moves an open one there; layout: a whole layout to keep (400 {error} naming the
+     field, and nothing saved, when it isn't valid), or null for the default one again; left out: unchanged
+POST /api/app/control {op:"open", monitor?, label?} → {ok}; 400 without a display, 501 without WebView2
+POST /api/app/control/window {op:"close"} | {op:"reset"} → {ok}   (no session needed: this PC, the dashboard origin,
+     this OS user; it only closes or reloads this PC's own window)
+GET /api/app/control/window → {off}   (same gate): off once the PC has had no input for 5 min (the idle relock's
+     wait). The page goes black over everything, lock screen included; with the app lock on, the control session locks
+     and stays locked, not following the Orbit window's unlock, until its own PIN. A tap wakes it (30 s grace).
+POST /api/app/control {op:"shortcut", id} → {ok}: Home's shortcut as the island runs it (RunHomeShortcut); a screen
+     or an app opens in the Orbit window
+POST /api/app/control {op:"dictate"} → {ok, dictating}: a hands-free dictation (49.18, as the toggle shortcut's first
+     press) typed into the app in front, or the stop of the one being spoken; 409 with the reason it can't start
+POST /api/app/control {op:"try", level} → {ok}: the open screen plays that level's alert once (55.4); level one of
+     done, turn, caution, urgent (400 otherwise)
+```
+
+`open`, `shortcut` and `dictate` need an unlocked session (423 locked, 401 none).
+
+What the page shows, each part only when it has something: Home's shortcuts (in Home's order; hold ones need a hold),
+Listen (dictation) and Record (`POST /api/voice/meeting/toggle {record:true}`; while a meeting is on its time,
+Pause/Resume and Stop), now playing (art, previous / play-pause / next), this PC (Coding mode, Do Not Disturb, Lock PC
+with a hold), Home's switchable devices (feature `home`, one on/off tile each), phones (battery, Ring / Stop, Find) and
+the 4 latest notifications. A clock top left; the corner button top right closes it after a 1 s hold; Esc closes it
+when the page has the keyboard.
+
+### 55.2 Layout
+
+How the control screen looks and what is on it is one JSON object, config `controlScreen.layout` (absent: the
+default below). Settings → Control screen sets each field (a drawing shows the result on a wide and a tall display),
+and exports and imports it as a file (`orbit-control-layout.json`) for everything else. The dashboard checks it
+(`web/ui/src/lib/controllayout.ts` `checkLayout`) and the agent holds it to the same rules
+(`config/controllayout.go` `ControlLayout.Valid`); a stored one that isn't valid is dropped when the config loads.
+The open screen picks a change up on its next poll (within 2 s).
+
+| Field | What it is | Limits |
+|---|---|---|
+| `version` | the layout's version: 2 (55.2.1) | 1 or 2; absent: 1 |
+| `name` | the layout's name, for the user | text, at most 64 characters (UTF-16 units), no control characters |
+| `theme` | a built-in theme; `orbit` follows the Orbit window's own theme and accent; each also brings its type, clock face, background and how tiles are drawn | `orbit`, `graphite`, `midnight`, `aurora`, `ember`, `violet`, `forest`, `glass`, `terminal`, `dots`, `flip`, `night`, `paper` (light) |
+| `colors` | single colours over the theme | keys `bg`, `surface`, `text`, `muted`, `accent`, `accentText`; values `#rrggbb` |
+| `glow` | the page takes the colour of the art that plays | true / false |
+| `density` | how large everything is drawn | `compact`, `comfortable`, `roomy` |
+| `columns` | left to right: `{width, blocks}` | 1 to 4 columns; `width` a number from 1 to 100, the column's share of the display; `blocks` at least one |
+| `portrait` | a display taller than wide: the blocks top to bottom; empty: arranged by itself (the clock, the agents, status, media, voice, shortcuts, home, volume, phones, notifications, of those the columns hold) | blocks, each once at most |
+| `idle.after` | seconds without a touch or the pointer until only the clock shows | whole seconds, 0 (never) to 86400 |
+| `takeover.calls` | a phone call takes the whole screen, where it can be answered | true / false |
+| `takeover.agents` | an AI agent's question takes the whole screen, where it can be answered | true / false |
+| `takeover.notifications` | a new notification takes the whole screen for `takeover.seconds` (a tap puts it away; not in Do Not Disturb or Gaming mode) | true / false |
+| `takeover.seconds` | how long a new notification stays | whole seconds, 3 to 60 |
+| `clock.seconds` | the clock shows seconds | true / false |
+| `clock.hour12` | a 12-hour clock; null as this PC's region has it | true / false / null |
+| `clock.style` | the clock's face; `theme`: the theme's own | `theme`, `digital`, `thin`, `mono`, `dots` (dot matrix), `flip` |
+| `alerts.edge.done` … `.urgent` | the edge light for that level (55.4) | true / false |
+| `alerts.edge.size` | how wide the edge light is | `thin`, `medium`, `wide` |
+| `alerts.sound.done` … `.urgent` | the sound for that level | true / false |
+| `alerts.sound.set` | the sounds | `mallet`, `arcade`, `glass` |
+| `alerts.sound.volume` | their volume | whole number 0 to 100 |
+| `alerts.film` | film mode: only urgent sounds, the edges dimmer; `auto` while something is full screen (`film`) | `auto`, `on`, `off` |
+
+Blocks, each on the screen once at most: `agents` (the AI agents, 55.3), `clock` (the time and the date), `status` (what is switched on now: Do Not
+Disturb, Coding mode, the next routine), `media` (what is playing, its art and Previous / Play / Next), `volume`
+(this PC's volume), `shortcuts` (Home's shortcuts, Do Not Disturb, Coding mode and Lock PC), `home` (the home's
+lights, plugs and switches), `voice` (Listen and Record), `phones` (the phones' batteries, Ring and Find),
+`notifications` (the latest notifications). `shortcuts` and `home` in one column share one grid of tiles, where the
+first of them stands.
+
+A file may leave a field out (it takes the default) and may hold keys this version doesn't know (ignored; the
+exported file has notes under keys that start with `_`); a field that is there and wrong is refused with its name
+(`columns[1].blocks[2]: one of clock, status, …`). The agent stores what it was sent, so the dashboard sends a
+whole layout (`normLayout`). When the screen rests on the clock (agents that work or wait show as a row of dots under
+it), the pointer moving over it or a tap brings the
+whole layout back; a call, an agent's question or a new notification that `takeover` lets in shows on the whole
+screen, and goes back when it's answered or (a notification) after `takeover.seconds`.
+
+The default:
+
+```json
+{
+  "version": 2, "name": "", "theme": "orbit", "colors": {}, "glow": true, "density": "comfortable",
+  "columns": [
+    {"width": 46, "blocks": ["agents", "media"]},
+    {"width": 34, "blocks": ["shortcuts", "home"]},
+    {"width": 20, "blocks": ["voice", "volume", "phones", "notifications"]}
+  ],
+  "portrait": [],
+  "idle": {"after": 60},
+  "takeover": {"calls": true, "agents": true, "notifications": true, "seconds": 8},
+  "clock": {"seconds": false, "hour12": null, "style": "theme"},
+  "alerts": {
+    "edge": {"done": true, "turn": true, "caution": true, "urgent": true, "size": "medium"},
+    "sound": {"done": true, "turn": true, "caution": true, "urgent": true, "set": "mallet", "volume": 40},
+    "film": "auto"
+  }
+}
+```
+
+The screen never scrolls and never cuts a block in the middle: what a column (or the tall page) can't hold gives way
+whole, the notifications first (also when they have no room for even one), then the phones, the tiles, the volume, status, voice, media, the clock, the agents
+last (`web/ui/src/lib/controlfit.ts`). Tiles that don't all fit show a page at a time with a "More" tile; the clock
+sizes itself to the room it has, seconds included (`CtlClock.svelte`). `web/ui/test/control/overflow.matrix.mjs`
+checks this over every display size, theme, clock face and 0 to 9 agents on the mock.
+
+#### 55.2.1 Layout versions
+
+Version 1 (5.2, no `version`) had no agents. When a stored or imported layout is version 1: one whose columns are
+exactly version 1's default (`[clock, status, media, volume] 20 / [shortcuts, home] 36 / [voice, phones,
+notifications] 21`) takes today's default columns and keeps everything else (theme, colours, rest, takeover, clock);
+any other gets `agents` at the top of its first column, unless a column has it already. Fields version 1 didn't have
+take their defaults. Both sides migrate the same way (`migrateLayout`, `config.migrateControlLayout`, the shared
+cases in `web/ui/test/controllayout.fixture.json`); what is saved again is version 2.
+
+### 55.3 Agents
+
+`agents` in GET /api/app/control: `{sessions, hush, until?, dnd}`. `sessions` are the agents' sessions as "Running
+now" lists them (53, `GET /api/agent/sessions`), at most 40, each `{id, agent, project, state, detail, source,
+started, updated, since, step?, progress?, muted?, also?}`: `since` when the state began, `step` the last step
+("Bash · npm run build", "You: …"), `progress` `{done, total}` from the agent's own plan (Claude Code's TodoWrite,
+Codex's update_plan, read by the hook: `hook_agents.go` `planProgress`), `muted` the agent or its machine is muted,
+`also` the MCP sessions of the same agent and folder it stands for. Messages from MCP carry `session`
+(`<agent>:<session id>`) so a question lands on its card. `hush` is why agents are quiet now (`off`, `gaming`,
+`game`, `paused`, `quiet`; `until` when that ends), `dnd` whether Do Not Disturb is on.
+
+The block shows one card per session: working (a turning ring, the step, the plan's "3 of 7" bar or a calm sweep),
+your turn, caution, done, idle; one card large, two or three side by side, up to six in a grid that keeps each card
+where it was, more than that with the finished ones folded into "+N more". A card too small for the bar draws the
+plan as a line along its lower edge. On a tall display the cards are rows as wide as the display, and the block asks
+for a row for each of up to six agents before any other block keeps its place (`agentsLeast`); where there still isn't
+room for all, the ones that need you keep their cards and the others are counted. A card that waits for an answer opens the
+question where it can be answered (the takeover's path). No agents: one quiet line. The line on top of the screen
+says who needs you most ("Claude Code in orbit needs you"), and a tap there opens the oldest question.
+
+### 55.4 Alerts
+
+Four levels, each with its colour, icon and rhythm (`web/ui/src/lib/controlalert.ts`):
+
+| Level | From | Edge light | Pulses and sounds at (s after it began) |
+|---|---|---|---|
+| `done` | an agent finished; an alert or report with good news | one slow glow, then a mark on the card | once |
+| `turn` | a question waits for the answer or a permission | glows, then stays lit softly | 0, 60, 180 |
+| `caution` | an agent stopped on an error; a warning alert or report | glows, then stays lit softly | 0, 45, 90, 135, 180 |
+| `urgent` | a phone rings (its sound is the PC's own call chime: no second sound); an agent calls (`call_me`) or sends an urgent question or alert | a slow throb, at most one pulse a second (WCAG 2.3.1) | 0, 30, 90 (each a little louder), then every 60 |
+
+A tap anywhere on the screen acknowledges what shows: the light goes and the sounds stop until something new comes.
+The edge light animates opacity only; with reduced motion it fades in once and stays. Sounds are made on the page
+(Web Audio, no files), under 1.2 s each, peak below full scale; WebView2 starts with
+`--autoplay-policy=no-user-gesture-required` so they play without a click first (`webview_guard_windows.go`). Nothing
+sounds or lights from a muted agent; while agents are quiet (`hush`) only a call Orbit let through does; in Do Not
+Disturb and in film mode only urgent sounds and the edges are dimmer. Settings' "Try it" (POST op `try`) plays a level
+once on the open screen, whatever those say: `try` in the view is `{level, n}`, and the screen plays when `n` changes.

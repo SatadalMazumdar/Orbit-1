@@ -50,7 +50,7 @@ func init() {
 	extraRoutes = append(extraRoutes, func(s *Server) {
 		s.mux.Handle("GET /api/rules", s.dev(auth.PermScenes, s.getRules))
 		s.mux.Handle("PUT /api/rules", s.dev(auth.PermScenes, s.putRules))
-		s.mux.Handle("GET /api/rules/log", s.dev(auth.PermScenes, s.getRulesLog))
+		s.mux.Handle("GET /api/rules/log", s.devQuiet(auth.PermScenes, s.getRulesLog)) // read by phones in the background: never asks
 	})
 }
 
@@ -159,7 +159,18 @@ func (s *Server) getRulesLog(w http.ResponseWriter, r *http.Request) {
 	if runs == nil {
 		runs = []model.RuleRun{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"runs": runs})
+	on := 0
+	for _, rl := range s.cfg.Get().Rules {
+		if rl.Enabled {
+			on++
+		}
+	}
+	// routines: how many are on (the phone's Home block shows itself only when there are some)
+	out := map[string]any{"runs": runs, "routines": on}
+	if t := s.awaySince(); !t.IsZero() { // the dashboard's Home card: "Away since 18:04"
+		out["awaySince"] = t.UTC()
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // ---- validation ----------------------------------------------------------------------------------------
