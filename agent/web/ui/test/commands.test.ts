@@ -146,16 +146,16 @@ describe('how a run reads', () => {
     expect(runLine(run(), NOW)).toBe('Worked in 2 s · 3 min ago · from Pixel 8');
     expect(runLine(run({ by: 'Desk PC' }), NOW, 'Desk PC')).toBe('Worked in 2 s · 3 min ago');
     expect(runLine(run({ state: 'failed', exit: 3, ms: 400 }), NOW)).toBe('Failed, exit 3 in 0.4 s · 3 min ago · from Pixel 8');
-    expect(runLine(run({ state: 'timeout', exit: -1, ms: 60000 }), NOW)).toBe('Ran out of time after 1 min 0 s · 3 min ago · from Pixel 8');
+    expect(runLine(run({ state: 'timeout', exit: -1, ms: 60000 }), NOW)).toBe('Ran out of time after 1 min · 3 min ago · from Pixel 8');
     expect(runLine(run({ state: 'stopped', exit: -1, ms: 12000 }), NOW)).toBe('Stopped after 12 s · 3 min ago · from Pixel 8');
     expect(runLine(run({ state: 'failed', exit: -1, error: 'WSL isn’t installed on this PC', ms: 0 }), NOW)).toBe('Couldn’t start: WSL isn’t installed on this PC · 3 min ago · from Pixel 8');
-    expect(runLine(run({ state: 'running', ms: 0 }), NOW)).toBe('Running for 3 min 0 s · from Pixel 8');
+    expect(runLine(run({ state: 'running', ms: 0 }), NOW)).toBe('Running for 3 min · from Pixel 8');
   });
   test('words, tones and times', () => {
     expect(['running', 'done', 'failed', 'timeout', 'stopped'].map((s) => runTone(run({ state: s as Run['state'] })))).toEqual(['live', 'ok', 'bad', 'warn', 'warn']);
     expect(runTone(null)).toBe('none');
     expect(runWord(run({ state: 'failed', exit: -1 }))).toBe('Failed');
-    expect([40, 2300, 61000, 3723000].map(tookText)).toEqual(['0.1 s', '2 s', '1 min 1 s', '1 h 2 min']);
+    expect([40, 2300, 60000, 61000, 3600000, 3723000].map(tookText)).toEqual(['0.1 s', '2 s', '1 min', '1 min 1 s', '1 h', '1 h 2 min']);
     expect(agoText('2026-12-16T10:02:50Z', NOW)).toBe('just now');
     expect(agoText('2026-12-16T07:00:00Z', NOW)).toBe('3 h ago');
     expect(agoText('2026-12-13T10:00:00Z', NOW)).toBe('3 d ago');

@@ -72,7 +72,7 @@ export function demo() {
   const permNames = ['power', 'media', 'ring', 'wake', 'notify', 'clipboard', 'files', 'telephony', 'location', 'scenes', 'relay', 'screen_view', 'screen_control', 'commands', 'mic', 'listen', 'approve', 'home', 'run_saved'];
   const all = (v: string) => Object.fromEntries(permNames.map((p) => [p, ['screen_view', 'screen_control', 'commands', 'mic', 'listen'].includes(p) ? 'ask' : p === 'run_saved' && v !== 'ask' ? 'deny' : v]));
   const paired = [
-    { id: 'android-3f2a9c71d0e4b5a6', name: 'Pixel 8', kind: 'phone', os: 'android', agent: false, perms: { ...all('allow'), relay: 'deny' }, pairedAt: ago(47 * 864e5), lastSeen: ago(40000) },
+    { id: 'android-3f2a9c71d0e4b5a6', name: 'Pixel 8', kind: 'phone', os: 'android', agent: false, perms: { ...all('allow'), relay: 'deny', run_saved: 'allow' }, pairedAt: ago(47 * 864e5), lastSeen: ago(40000) },
     { id: '5e6f7a8b9c0d1e2f', name: 'Laptop', kind: 'laptop', os: 'windows', agent: true, mutual: true, perms: all('allow'), pairedAt: ago(112 * 864e5), lastSeen: ago(4000) },
     { id: 'android-9b1c4e7f20a35d68', name: 'Pixel', kind: 'phone', os: 'android', agent: false, perms: { ...all('allow'), telephony: 'ask', files: 'ask', location: 'deny', relay: 'deny' }, pairedAt: ago(9 * 864e5), lastSeen: ago(3 * 3600e3) },
   ];

@@ -418,5 +418,5 @@
   .body { border-top: 1px solid var(--line); padding: 0 14px 12px; display: grid; gap: 12px; }
   .body .paste { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); min-height: 60px; }
   .body .paste:focus { border-color: color-mix(in srgb, var(--live) 60%, var(--line)); }
-  @media (max-width: 620px) { .f2 { grid-template-columns: 1fr; } .ph span { display: none; } .meta { flex-wrap: wrap; } .pill { white-space: normal; flex: 0 1 auto; } }
+  @media (max-width: 620px) { .f2 { grid-template-columns: 1fr; } .ph span { display: none; } .meta { flex-wrap: wrap; } .pill { white-space: normal; flex: 0 1 auto; align-items: flex-start; } .pill i { margin-top: 5px; } }
 </style>
