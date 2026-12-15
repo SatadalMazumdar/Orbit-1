@@ -799,6 +799,10 @@ Every route checks its permission; local session bypasses.
   before 5.1.1 gets the default for its kind when the config loads (a device whose every permission is `ask` gets
   `ask`). A plain question still needs only `notify`. Refused: 403 `{"error":"<name> isn't allowed approving what
   AI agents ask to run on this PC"}`; `ask` holds the request up to 30 s while this PC asks.
+- `run_saved` (after v5.2): starting a command from this PC's *Commands* page (section 57). Default: **deny** for every
+  device, also one paired before it existed and whatever `commands` says there (only a device whose every permission is
+  `ask` gets `ask`). It means nothing for PCs, which are refused anyway. "Everything on the home network" (20.8) never
+  raises it, and `allow` or `ask` here doesn't change the device's trust level.
 - A consent prompt covers one request: a second request with a different detail (another action, command or port)
   gets its own prompt, also while the first is still open. A device has at most 3 prompts waiting (shown or queued);
   a request past that is refused at once.
@@ -7472,3 +7476,92 @@ page for an agent's question.
   shortcut) has `hold: true`. The launcher runs it only after a 600 ms hold; a tap says "Hold to run".
 - **Undo**: shutdown and restart are `undoable`: sent with the delay, and the key offers Undo for `undoMs`.
 - Shortcuts that need a choice or a typed value have `needsOrbit: true` from the start.
+
+## 57. Commands saved on a PC, run from a phone (after v5.2)
+
+A person saves commands on the PC's own dashboard (Settings → Commands); a paired phone they allowed starts one by its
+id. Not the same as section 28.1: those are `config.json`'s `commands`, programs with arguments behind shortcuts.
+Package `internal/runcmd` (how a shell is started, the output, the runs), routes in `runcommands.go`, config key
+`runCommands` `{on, warned, list}`.
+
+### 57.1 Rules
+
+- **A command is only ever defined on the PC, in its own window.** No device token, paired PC, agent token, MCP tool,
+  hook or web page can create, read, change, order or delete one, or switch the feature on. The list isn't synced.
+- **A phone sends an id and nothing else.** The body, query and headers of a start are not read. A command has no
+  parameters; there is no way to pass one.
+- **Three things are off until the person turns them on:** the feature `commands` (Settings → Features; the first time
+  it is turned on the dashboard says what it means), the phone's `run_saved` permission (19.5, deny by default), and
+  the command's own *Phones can run this*.
+- `run_saved` = `ask`: the PC asks on its screen before each run, naming the command. After a yes everything is checked
+  again: the permission, Orbit paused, the feature, the command.
+- **A phone never gets a command's text, shell or folder**, not in the list, a refusal or an error. What a command
+  *prints* goes to the phone that started it, and a command can print parts of itself (`set -x`, a PowerShell error).
+- *Test run* at the PC works with the feature off too.
+- The PC logs who started which command (name and id), how it ended and how long it took. Never its text or output.
+- Orbit paused or off refuses a start (503). Turning the feature off stops every run; denying or
+  unpairing a phone stops its runs; deleting a command, or taking it from the phones, stops that command's.
+
+### 57.2 This PC's dashboard (loopback with the window's session; everyone else 401 or 403)
+
+| Route | Does |
+|---|---|
+| `GET /api/savedcommands` | `{on, warned, commands[], shells[], os, maxText, maxName, maxCount, maxTimeout, allowed[], asking[]}`; `allowed` and `asking` are the names of the phones with `run_saved` allow and ask |
+| `GET /api/savedcommands/shells` | `{shells[], distros[{name, default}]}`: asks `wsl.exe` which distributions there are |
+| `PUT /api/savedcommands/on` `{on, understood}` | the feature's switch; 409 the first time without `understood` |
+| `POST /api/savedcommands` | adds one (`at`: its place) → the list |
+| `PUT` / `DELETE /api/savedcommands/{id}` | changes or deletes one → the list |
+| `PUT /api/savedcommands/order` `{ids}` | their order |
+| `POST /api/savedcommands/{id}/run` | *Test run* → a run |
+| `GET /api/savedcommands/runs/{run}`, `POST …/stop` | a run with its output; stops it |
+
+A command: `{id, name (≤ 40 characters), icon, text (≤ 8000 bytes), shell, distro, dir, timeoutSec, phones, oneTap,
+several}`; at most 40. `phones`, `oneTap` and `several` are off in a new one.
+
+### 57.3 Paired phones (feature on, `run_saved` not deny; a PC gets 403)
+
+| Route | Answer |
+|---|---|
+| `GET /api/run/commands` | `{commands: [{id, name, icon, oneTap, running, last: {id, state, exit, ms, startedAt, mine}}], ask}`: only those marked for phones |
+| `POST /api/run/commands/{id}` | a run. 404: not there, or not for phones (they look the same); 409: already running; 429: too many running; 403: not allowed, or the person at the PC said no |
+| `GET /api/run/runs/{run}` | the run with its output so far: only for the phone that started it, else 404 |
+| `POST /api/run/runs/{run}/stop` | stops it: the phone that started it, or one whose `run_saved` is allow |
+
+A run: `{id, command, name, state, exit, startedAt, ms, by, output, cut, error}`, `state` = `running`, `done` (exit 0),
+`failed`, `timeout` or `stopped`.
+
+### 57.4 How one runs
+
+As the signed-in user, never elevated, without a window, standard input empty. The text is one argument, never put
+inside another string:
+
+| `shell` | Started as |
+|---|---|
+| `powershell`, `pwsh` | `-NoLogo -NoProfile -NonInteractive -Command <text>` |
+| `cmd` | the command line `cmd.exe /d /s /c "<text>"`; one line only |
+| `wsl` | `wsl.exe [-d <distro>] --cd <folder or ~> --exec /bin/bash -lc <text>` |
+| `sh` (Linux, macOS) | `sh -c <text>` |
+
+- Output: standard output and error together, at most 64 KB (`cut` = there was more), terminal codes removed. The last
+  5 runs of each command are kept in memory only, until Orbit quits.
+- One run of a command at a time unless it allows several; at most 4 saved commands run at once on a PC.
+- Time limit 60 s unless set, at most 1 hour. At the limit, and on Stop, the command is ended with everything it
+  started: a job object on Windows, a process group elsewhere.
+- **What can outlive that.** On Linux, macOS and in WSL, a process that leaves its session or group (`setsid`, a
+  daemon); with WSL Orbit ends `wsl.exe`, and Linux ends what is attached to it. What a command left in the background
+  when it *ended by itself* stays, as after a terminal. A command still running when Orbit quits keeps running, with
+  no time limit any more.
+- While a phone's command runs, the PC's island shows "Running <name>" "for <phone>" with **Stop**.
+
+### 57.5 On the phone
+
+- Home's **Commands** block shows each PC's commands with how the last run ended, and only when a PC offers some. A
+  layout stored before this has it after Shortcuts. A run opens in a sheet with its output and Stop.
+- A command needs a hold unless the PC marked it *Safe to run with one tap*. The app lock's "Also for power actions & screen
+  control" covers commands.
+- Shortcut id `cmd:<command id>:<PC id>`, for Home, widgets, tiles and app shortcuts. Between starts the phone keeps
+  each PC's ids, names, icons and one-tap marks, outside backups; no results and no output.
+- The deck link (56) adds two optional fields to a shortcut: `run` (a run's state) and `exit`. The launcher never gets
+  output or a PC's command id; a press on one that runs opens it in Orbit.
+
+Not in this version: the iPhone app, parameters, and a saved command as a step of a routine.

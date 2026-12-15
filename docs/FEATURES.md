@@ -501,6 +501,22 @@ use them through the PC, from anywhere.
 - Camera passwords, device keys, the Tuya secret, Hue usernames, the Home Assistant token and the Google sign-in in the
   system's secret store; never logged [PC]
 
+## Commands from your phone
+
+Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57).
+
+- Save commands or short scripts on the PC (Settings → Commands): paste one, Orbit suggests a name and where it runs;
+  icon, folder, time limit, order, duplicate, Test run with its output [PC]
+- Runs in PowerShell, PowerShell 7, Command Prompt or a WSL distribution you pick on Windows, in `sh` on Linux and
+  macOS; as you, without a window, without admin rights [PC]
+- Run them from Home on the phone, with the result, the output (up to 64 KB) and Stop; pin them as shortcuts, widgets,
+  tiles and keys on Orbit Launcher [Android]
+- Commands are written on the PC only. A phone picks one by name: it can't see its text, change it or add anything to
+  it. Each phone needs "Run saved commands" (off for every device until you allow it, or ask each time) and each
+  command its own "Phones can run this" switch [All]
+- A hold before it runs, unless you mark the command safe for one tap; a time limit (1 minute, up to 1 hour) that ends
+  the command and what it started; the PC's island shows what a phone runs, with Stop [All]
+
 ## AI agents
 
 - `orbit mcp`: an MCP server for Claude Code, Codex and other local agents. Tools: `notify`, `island`, `alert`,
