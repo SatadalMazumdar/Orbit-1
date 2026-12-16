@@ -99,6 +99,21 @@ func TestListenerDiedIsBoundAgain(t *testing.T) {
 	waitListen(t, "second bind", func() bool { return f.count("100.64.0.9:17800") == 2 && l.bound(ts) })
 }
 
+// The loopback listener dying under Orbit (Windows aborts every socket when its network stack resets) is bound
+// again too: the dashboard and the island live on it. It used to stay gone until Orbit was restarted.
+func TestListenerLoopbackDiedIsBoundAgain(t *testing.T) {
+	f := &fakeListen{}
+	l := newTestListeners(t, f)
+	lo := netip.MustParseAddr("127.0.0.1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go l.follow(ctx, func() []netip.Addr { return nil })
+	waitListen(t, "loopback", func() bool { return l.bound(lo) })
+
+	f.last("127.0.0.1:17800").Close()
+	waitListen(t, "loopback bound again", func() bool { return f.count("127.0.0.1:17800") == 2 && l.bound(lo) })
+}
+
 // A listener that is still open but takes no connections is replaced; a healthy one is left alone.
 func TestListenerHeal(t *testing.T) {
 	f := &fakeListen{}

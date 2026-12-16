@@ -351,7 +351,7 @@ func (s *Server) syncLAN(c config.Config) {
 			continue
 		}
 		bound = append(bound, ip)
-		go srv.Serve(tls.NewListener(limit.listener(ln), srv.TLSConfig))
+		go s.serveLAN(srv, ip, tls.NewListener(limit.listener(ln), srv.TLSConfig))
 	}
 	if len(bound) == 0 {
 		s.alt.lanErr = "port " + strconv.Itoa(c.LAN.Port) + " is busy"
@@ -368,6 +368,26 @@ func (s *Server) syncLAN(c config.Config) {
 		go s.discovery(pc, c.LAN.Port)
 	}
 	logf("home network: serving TLS on %v port %d", bound, c.LAN.Port)
+}
+
+// serveLAN serves the home network on one address. When the listener dies under it (Windows aborts every socket
+// when its network stack resets) while it is still the one in use, the transport is stopped and bound again, as a
+// Tailscale listener is (listen.go): a phone at home must never need Orbit restarted to get back in.
+func (s *Server) serveLAN(srv *http.Server, ip netip.Addr, ln net.Listener) {
+	err := srv.Serve(ln)
+	if errors.Is(err, http.ErrServerClosed) {
+		return
+	}
+	s.alt.mu.Lock()
+	current := s.alt.lan == srv && !s.alt.closed
+	if current {
+		s.stopLAN()
+	}
+	s.alt.mu.Unlock()
+	if current {
+		logf("home network: stopped on %s (%v), binding again", ip, err)
+		s.kickAlt()
+	}
 }
 
 // lanAskFirst is the transport's error while lanAuto waits for the user to allow it through the firewall.

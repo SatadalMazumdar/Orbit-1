@@ -125,6 +125,11 @@ func (l *listenerSet) sync(want []netip.Addr) {
 		}
 	}
 	var add []netip.Addr
+	if lo := netip.MustParseAddr("127.0.0.1"); l.lns[lo] == nil {
+		// Loopback died under accept (Windows aborts every socket when its network stack resets): the dashboard
+		// and the island live on it, so it comes back like a Tailscale address.
+		add = append(add, lo)
+	}
 	for ip := range keep {
 		if l.lns[ip] == nil {
 			add = append(add, ip)
