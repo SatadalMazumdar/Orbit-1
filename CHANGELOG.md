@@ -90,6 +90,13 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
 - **Dictation: Show at the pointer.** While you speak and while it writes, small dots follow the mouse pointer instead
   of showing on the island. Windows; off by default.
 
+### Fixed
+
+- **Gaming mode no longer switches on during a call or a meeting.** Any full-screen window counted as a game, so a
+  full-screen Teams or Meet call, a video or an F11 window turned gaming mode on and off every few seconds, and
+  meetings could not be recorded. Now a call or a meeting on keeps it off, and the automatic switch waits: it comes on
+  after a minute of full screen and goes off after 30 seconds without. Switching it on by hand is still at once.
+
 ### Privacy
 
 - Camera passwords, device keys, the Tuya secret, Hue and Home Assistant sign-ins and the Google sign-in are kept in

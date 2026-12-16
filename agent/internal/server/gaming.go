@@ -7,6 +7,7 @@ import (
 	"errors"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"orbit/internal/config"
@@ -31,10 +32,19 @@ import (
 //     (only Orbit's own process; nothing is done to the game or any other program).
 //
 // gameStep notices the changes: on every config change and every gameTick (a hand-set time running out, a game
-// starting or closing). Phone calls, messages, priority calls, the phones' actions and screen control are untouched.
+// starting or closing). The automatic switch follows the full-screen signal only once it has held: on after
+// gameAutoOn of full screen without a break, off after gameAutoOff without it, so a video, a slide show or an app
+// going full screen for a moment doesn't flip gaming mode on and off. By hand it is at once. Phone calls, messages, priority calls, the phones' actions and screen control are untouched.
 
 // gameTick is how often a full-screen game and the end of a hand-set time are looked for (a variable for tests).
 var gameTick = 10 * time.Second
+
+// gameAutoOn: how long something must be full screen before the automatic switch turns gaming mode on; gameAutoOff:
+// how long it must be gone before it turns it off again (variables for tests).
+var (
+	gameAutoOn  = time.Minute
+	gameAutoOff = 30 * time.Second
+)
 
 // gameMeetText is what the island says when gaming mode refuses or doesn't offer a meeting; gameMeetEnded when it
 // stopped one.
@@ -58,6 +68,45 @@ type gameState struct {
 	on   bool // gaming mode was on
 	hand bool // … switched on by hand
 	said bool // the island said that meetings are off, this time gaming mode is on
+
+	// The automatic switch (gameAutoStep): auto is what it says now, flip when the full-screen signal first
+	// disagreed with it (zero: it agrees). inCall: a call app holds the microphone (callStep keeps it), so a
+	// full-screen call isn't taken for a game. Atomics, so that gamingNow takes no lock: it is called with meet.mu held.
+	auto   atomic.Bool
+	flip   time.Time
+	inCall atomic.Bool
+}
+
+// gameAutoStep moves the automatic switch on at now: full is the full-screen signal; off (the auto switch is off, or
+// a call or a meeting is on) turns it off at once. Called with g.mu held.
+func (g *gameState) gameAutoStep(now time.Time, full, off bool) {
+	if off {
+		g.auto.Store(false)
+		g.flip = time.Time{}
+		return
+	}
+	if full == g.auto.Load() {
+		g.flip = time.Time{}
+		return
+	}
+	if g.flip.IsZero() || g.flip.After(now) {
+		g.flip = now
+	}
+	hold := gameAutoOff
+	if full {
+		hold = gameAutoOn
+	}
+	if now.Sub(g.flip) >= hold {
+		g.auto.Store(full)
+		g.flip = time.Time{}
+	}
+}
+
+// gameAuto: the automatic switch says a game runs (held long enough, and no call is on). The auto setting itself is
+// the caller's to check.
+func (s *Server) gameAuto() bool {
+	g := s.game()
+	return g.auto.Load() && !g.inCall.Load()
 }
 
 var gameOf sync.Map // *Server → *gameState
@@ -92,8 +141,14 @@ func (s *Server) gameStep() {
 	now := s.opt.Now()
 	p := s.cfg.Get().Agents
 	hand := p.Gaming.On(now)
-	on := s.gamingNow(p, now)
 	g := s.game()
+	v := s.voice()
+	full := p.Gaming.Auto && s.opt.GameRunning != nil && s.opt.GameRunning()
+	busy := !p.Gaming.Auto || g.inCall.Load() || v.meetOn() // a full-screen call or meeting is not a game
+	g.mu.Lock()
+	g.gameAutoStep(now, full, busy)
+	g.mu.Unlock()
+	on := s.gamingNow(p, now)
 	g.mu.Lock()
 	wasOn, wasHand := g.on, g.hand
 	g.on, g.hand = on, hand
@@ -104,7 +159,6 @@ func (s *Server) gameStep() {
 	if on == wasOn && hand == wasHand {
 		return
 	}
-	v := s.voice()
 	if hand && !wasHand && v.meetStop("") { // on by hand: the meeting ends the normal way (saved, notes written)
 		logf("gaming mode: the meeting was stopped")
 		s.gameSay(gameMeetEnded, true)

@@ -334,6 +334,7 @@ func TestAgentGamingMode(t *testing.T) {
 	q.now = time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)
 	game := false
 	q.srv.opt.GameRunning = func() bool { return game }
+	gameAutoInstant(t)
 	q.settings(`{"gaming":{"auto":true}}`)
 	q.shown()
 	if m, _ := q.post(`{"kind":"alert","agent":"Codex","title":"Look"}`); m.Quiet {
@@ -341,6 +342,7 @@ func TestAgentGamingMode(t *testing.T) {
 	}
 	q.shown()
 	game = true
+	q.srv.gameStep()
 	m, raw := q.post(`{"kind":"question","agent":"Codex","title":"Roll back prod?","options":["Yes","No"],"timeout":7200}`)
 	if got := q.shown(); !m.Quiet || got != nothingShown || !strings.Contains(raw, `"until"`) {
 		t.Fatalf("question while gaming: %s %s", got, raw)
@@ -362,6 +364,7 @@ func TestAgentGamingMode(t *testing.T) {
 	}
 	// by hand: on for 2 hours, then off again
 	game = false
+	q.srv.gameStep()
 	b := q.settings(`{"gaming":{"on":true,"hours":2}}`)
 	if !strings.Contains(b, `"gamingNow":true`) || !strings.Contains(b, `"until":"2026-11-14T12:00:00Z"`) {
 		t.Fatalf("gaming by hand: %s", b)
@@ -442,6 +445,7 @@ func TestGamingShortcut(t *testing.T) {
 	q.now = time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)
 	game := false
 	q.srv.opt.GameRunning = func() bool { return game }
+	gameAutoInstant(t)
 	if p := actionPerm(model.ActGamingOn); p != auth.PermPower || actionPerm(model.ActGamingOff) != auth.PermPower {
 		t.Fatalf("gaming needs %q", p)
 	}
@@ -472,10 +476,12 @@ func TestGamingShortcut(t *testing.T) {
 	// a full-screen game with the auto switch: on, without an end time
 	q.settings(`{"gaming":{"auto":true}}`)
 	game = true
+	q.srv.gameStep()
 	if st := status(); !st.Gaming || st.GamingUntil != nil {
 		t.Fatalf("on for a game: %+v", st)
 	}
 	game = false
+	q.srv.gameStep()
 	// the island's shortcut: on, then off again
 	for i, want := range []bool{true, false} {
 		if err := q.srv.RunHomeShortcut("gaming"); err != nil {
@@ -523,6 +529,7 @@ func TestAgentQuietReason(t *testing.T) {
 	tok := connectAgent(t, e)
 	running := false
 	e.srv.opt.GameRunning = func() bool { return running }
+	gameAutoInstant(t)
 	later := e.srv.opt.Now().Add(time.Hour).UTC()
 	for _, c := range []struct {
 		set  func(c *config.Config)
@@ -537,6 +544,7 @@ func TestAgentQuietReason(t *testing.T) {
 			t.Fatal(err)
 		}
 		running = c.game
+		e.srv.gameStep()
 		w := e.xreq("POST", "/api/x/v1/notify", tok, `{"title":"Done"}`)
 		var a struct {
 			Quiet  bool

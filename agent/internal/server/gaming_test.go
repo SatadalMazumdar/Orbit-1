@@ -25,6 +25,7 @@ type gameFakes struct {
 
 func newGameFakes(t *testing.T, e *env) *gameFakes {
 	f := &gameFakes{}
+	gameAutoInstant(t)
 	oldViews, oldTrim, oldEvery := gameFreeViews, gameTrim, devicesEvery
 	t.Cleanup(func() { gameFreeViews, gameTrim, devicesEvery = oldViews, oldTrim, oldEvery })
 	devicesEvery = time.Hour // the device feed doesn't publish the config changes after the test
@@ -33,6 +34,14 @@ func newGameFakes(t *testing.T, e *env) *gameFakes {
 	e.srv.opt.GameRunning = f.game.Load
 	e.cfg.Update(func(c *config.Config) error { c.Agents.Gaming.Auto = true; return nil })
 	return f
+}
+
+// gameAutoInstant lets the automatic switch follow the full-screen signal at the next gameStep (no hold), for the
+// tests that aren't about the hold.
+func gameAutoInstant(t *testing.T) {
+	oldOn, oldOff := gameAutoOn, gameAutoOff
+	t.Cleanup(func() { gameAutoOn, gameAutoOff = oldOn, oldOff })
+	gameAutoOn, gameAutoOff = 0, 0
 }
 
 // gameHand switches gaming mode on or off by hand, as Settings does, and lets gameStep see it.
@@ -105,9 +114,9 @@ func TestGamingNoMeetings(t *testing.T) {
 	}
 }
 
-// A meeting that is on when a full-screen game turns gaming mode on is left alone (and keeps the voice it needs),
-// while no new one starts; the launcher's hotkey doesn't answer in it. Switched on by hand, gaming mode ends a meeting
-// the normal way: a recording is saved, and the island says why.
+// A meeting that is on keeps a full-screen window from turning gaming mode on (a full-screen call is not a game), so
+// the meeting and the voice it needs carry on. Switched on by hand, gaming mode ends a meeting the normal way: a
+// recording is saved, and the island says why.
 func TestGamingRunningMeeting(t *testing.T) {
 	re := newRecEnv(t)
 	f := newGameFakes(t, re.env)
@@ -118,19 +127,19 @@ func TestGamingRunningMeeting(t *testing.T) {
 	r := re.v.meetNow()
 	meetSpeak(r, 1, 0.5)
 
-	f.game.Store(true) // a game starts
+	f.game.Store(true) // something goes full screen
 	re.srv.gameStep()
+	if re.srv.gameOn() {
+		t.Fatal("full screen during a meeting turned gaming mode on")
+	}
 	if re.v.meetNow() != r || !r.rec.recording() {
-		t.Fatal("a game starting stopped the meeting")
+		t.Fatal("full screen stopped the meeting")
 	}
 	if re.v.gameRest() {
 		t.Fatal("voice rests while the meeting needs it")
 	}
 	if c := re.conv(0); c != nil && !c.Alive() {
 		t.Fatal("Claude Code ended while the meeting may ask it")
-	}
-	if re.srv.LauncherHotkey() {
-		t.Fatal("the launcher's hotkey answered in gaming mode")
 	}
 	if err := re.v.meetStart(); err != nil || re.v.meetNow() != r { // one is on: nothing happens
 		t.Fatalf("start again: %v", err)
@@ -302,4 +311,129 @@ func TestGamingRestart(t *testing.T) {
 	}
 	gameHand(t, ge.env, false)
 	ge.wait(t, "gaming mode ended", 1, 1, 1)
+}
+
+// gameClock steps the server's clock for the automatic switch's hold, running gameStep every gameTick as
+// watchGaming does.
+type gameClock struct {
+	e   *env
+	now atomic.Pointer[time.Time]
+}
+
+func newGameClock(t *testing.T, e *env) *gameClock {
+	c := &gameClock{e: e}
+	t0 := time.Date(2026, 12, 16, 17, 0, 0, 0, time.UTC)
+	c.now.Store(&t0)
+	old := e.srv.opt.Now
+	t.Cleanup(func() { e.srv.opt.Now = old })
+	e.srv.opt.Now = func() time.Time { return *c.now.Load() }
+	return c
+}
+
+// run moves the clock on by d, a gameTick at a time, with full screen or not; it says whether gaming mode was on at
+// every step (all) and at any step (any).
+func (c *gameClock) run(f *gameFakes, d time.Duration, full bool) (all, any bool) {
+	f.game.Store(full)
+	all = true
+	for end := c.now.Load().Add(d); c.now.Load().Before(end); {
+		n := c.now.Load().Add(gameTick)
+		c.now.Store(&n)
+		c.e.srv.gameStep()
+		on := c.e.srv.gameOn()
+		all, any = all && on, any || on
+	}
+	return all, any
+}
+
+// The automatic switch holds: something full screen on and off (a video, a call window, F11) never flips gaming
+// mode; it turns on only after a minute of full screen without a break, and off only after 30 s without. By hand it
+// is at once.
+func TestGamingAutoHold(t *testing.T) {
+	me := newMeetEnv(t, nil)
+	f := newGameFakes(t, me.env)
+	gameAutoOn, gameAutoOff = time.Minute, 30*time.Second
+	c := newGameClock(t, me.env)
+
+	for range 10 { // flapping: 50 s on, 20 s off
+		if _, any := c.run(f, 50*time.Second, true); any {
+			t.Fatal("50 s of full screen turned gaming mode on")
+		}
+		if _, any := c.run(f, 20*time.Second, false); any {
+			t.Fatal("on while nothing was full screen")
+		}
+	}
+	if _, any := c.run(f, 50*time.Second, true); any {
+		t.Fatal("on too early")
+	}
+	c.run(f, 20*time.Second, true) // 70 s in a row: a minute since it was first seen
+	if !me.srv.gameOn() {
+		t.Fatal("a minute of full screen didn't turn gaming mode on")
+	}
+	for range 10 { // short breaks (a game's loading screen, alt-tab) don't turn it off
+		if all, _ := c.run(f, 20*time.Second, false); !all {
+			t.Fatal("a 20 s break turned gaming mode off")
+		}
+		if all, _ := c.run(f, 30*time.Second, true); !all {
+			t.Fatal("off while full screen")
+		}
+	}
+	if _, any := c.run(f, 40*time.Second, false); !any || me.srv.gameOn() {
+		t.Fatal("40 s without full screen didn't turn it off")
+	}
+
+	gameHand(t, me.env, true) // by hand: at once
+	if !me.srv.gameOn() {
+		t.Fatal("by hand isn't at once")
+	}
+	gameHand(t, me.env, false)
+	if me.srv.gameOn() {
+		t.Fatal("off by hand isn't at once")
+	}
+}
+
+// A call or a meeting on keeps the automatic switch off however long something is full screen (a full-screen Teams
+// or Meet call is not a game), and the call is offered as usual; it turns it off at once when it starts during a
+// game. By hand gaming mode still comes on.
+func TestGamingAutoNotInCall(t *testing.T) {
+	me := newMeetEnv(t, nil)
+	f := newGameFakes(t, me.env)
+	gameAutoOn, gameAutoOff = time.Minute, 30*time.Second
+	c := newGameClock(t, me.env)
+	me.cfg.Update(func(cf *config.Config) error { cf.Voice.Meeting.SetAuto(config.MeetAutoAsk); return nil })
+
+	cc := newCallClock(me)
+	cc.hold(20*time.Second, "Teams") // a call is on …
+	if _, ok := me.card(callCardID); !ok {
+		t.Fatal("the call wasn't offered")
+	}
+	if _, any := c.run(f, 5*time.Minute, true); any { // … in full screen
+		t.Fatal("a full-screen call turned gaming mode on")
+	}
+	cc.hold(40 * time.Second) // the call ended
+	if c.run(f, 2*time.Minute, true); !me.srv.gameOn() {
+		t.Fatal("a game after the call didn't turn gaming mode on")
+	}
+	cc.hold(20*time.Second, "Teams") // a call during a game: gaming mode is off at once
+	if me.srv.gameOn() {
+		t.Fatal("gaming mode stayed on during a call")
+	}
+	if _, any := c.run(f, time.Minute, true); any {
+		t.Fatal("on again during the call")
+	}
+	cc.hold(40 * time.Second) // the call ended: the game must hold a minute again
+	if me.srv.gameOn() {
+		t.Fatal("on at once after the call")
+	}
+
+	if err := me.v.meetStart(); err != nil { // a meeting is on (started before the game was full screen)
+		t.Fatal(err)
+	}
+	me.srv.gameStep()
+	if _, any := c.run(f, 5*time.Minute, true); any || !me.v.meetOn() {
+		t.Fatal("full screen during a meeting turned gaming mode on")
+	}
+	gameHand(t, me.env, true) // by hand it still comes on, and ends the meeting
+	if !me.srv.gameOn() || me.v.meetOn() {
+		t.Fatal("by hand during a meeting")
+	}
 }

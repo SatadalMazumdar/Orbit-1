@@ -62,7 +62,7 @@ func (s *Server) agentHushWhy(agentName, extName string, now time.Time) (hushed 
 	if p.Gaming.On(now) {
 		return true, "Gaming mode until " + untilText(*p.Gaming.Until, now), hushGaming, *p.Gaming.Until
 	}
-	if p.Gaming.Auto && s.opt.GameRunning != nil && s.opt.GameRunning() {
+	if p.Gaming.Auto && s.gameAuto() {
 		return true, "The user is playing a game (gaming mode)", hushGame, now.Add(gameRecheck) // looked at again then
 	}
 	if !p.Quiet.Active(now) {
@@ -113,9 +113,10 @@ func (s *Server) agentSeen(agentName, extName string, p config.AgentPrefs) strin
 // gameRecheck: how often a quiet time from a running game is looked at again.
 const gameRecheck = time.Minute
 
-// gamingNow: gaming mode is on right now (by hand, or a full-screen game while the auto switch is on).
+// gamingNow: gaming mode is on right now (by hand, or a full-screen game while the auto switch is on: held long
+// enough and no call or meeting on, gaming.go's gameAutoStep). It takes no lock (callers hold meet.mu).
 func (s *Server) gamingNow(p config.AgentPrefs, now time.Time) bool {
-	return p.Gaming.On(now) || p.Gaming.Auto && s.opt.GameRunning != nil && s.opt.GameRunning()
+	return p.Gaming.On(now) || p.Gaming.Auto && s.gameAuto()
 }
 
 // gamingHours is how long gaming mode lasts when it is switched on without a time: Settings' "Turn on for 3 hours",

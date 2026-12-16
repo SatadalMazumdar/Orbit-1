@@ -296,14 +296,18 @@ agents may show things:
   the one that passes agent messages on to them.
 - **Gaming mode**: by hand ("On for 3 h", at most 12 h; Turn off ends it) or by itself while a full-screen game or
   app runs on this PC ("Gaming mode during full-screen games", Windows: `SHQueryUserNotificationState` busy or
-  Direct3D full screen; looked at again every minute). Hushed like a quiet time; only a priority call rings.
+  Direct3D full screen). The automatic switch holds: it comes on only once something has been full screen for a
+  minute without a break and goes off once nothing has been for 30 s (`gameAutoOn`, `gameAutoOff`), so a video, a
+  slide show or an F11 window doesn't flip it on and off; by hand it is at once. It never counts while a call is on
+  (a call app holds the microphone) or a meeting is: a full-screen Teams or Meet call is not a game, and a call
+  starting during a game turns it off at once. Hushed like a quiet time; only a priority call rings.
   It also makes Orbit as small as it can be while you play (`agent/internal/server/gaming.go`; looked at on every
   config change and every 10 s): **meetings are off** (the call detector offers and starts none; the meeting
   shortcuts, the quick launcher's hotkey, "Orbit, start meeting", Settings and `POST /api/voice/meeting…` start none,
   409 "Gaming mode: meetings are off"; the island says so once). A meeting that is on when gaming mode is switched on
   **by hand** stops the normal way (a recording is saved and its notes written; the island says "Gaming mode: meeting
-  ended"); one that is on when **a full-screen game** turns it on is left alone, so a game starting never throws away
-  a recording, and runs until it ends as usual. **Voice rests**: the listener stops, so the speech models (light and
+  ended"); a meeting on keeps the automatic switch off, so a game starting never throws away a recording, and the
+  meeting runs until it ends as usual. **Voice rests**: the listener stops, so the speech models (light and
   the heavy one) and the voice detector are unloaded and the microphone is let go; Claude Code (Ask Claude) and the
   natural voice end, so voice commands, Ask Claude by voice and reading aloud are off (Settings → Voice commands says
   "Off in gaming mode"). A meeting left alone keeps them until it ends. The hidden tray flyout and quick launcher
