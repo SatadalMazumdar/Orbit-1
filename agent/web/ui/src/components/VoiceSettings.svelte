@@ -7,10 +7,10 @@
   import Icon from './Icon.svelte';
   import { master, onPage } from '../lib/features.svelte'; // on its feature's page, the page's top switch is this row's
   import { answerMeeting, claudeLine, CONSENT_MAX, COST, getMics, getVoice, hotkeyHint, installModel, installNatural,
-    installVoice, INSTRUCTIONS_MAX, KEEP_DAYS, learnVoice, mb, meetLine, NATURAL_RAM, naturalLine, promptIntent, putVoice, quoted, rateLabel,
+    installVoice, INSTRUCTIONS_MAX, KEEP_DAYS, learnVoice, LISTEN, listenHint, listenOf, mb, meetLine, NATURAL_RAM, naturalLine, promptIntent, putVoice, quoted, rateLabel,
     pauseMeeting, recordHint, recordLine, recordMeeting, sampleVoice, sayVoice, setMeeting, SHOTS, shotsHint, SPEAK_RATE, SYNC_WARNING, systemVoice,
     modelCost, modelState, statusLine, uninstallModel, uninstallNatural, uninstallVoice, type Mic, type Sample, type SpeakEngine, type SpeechModel,
-    type SpeechModelView, type VoiceLanguage, type MeetShots, type VoicePatch, type VoiceSettings } from '../lib/voice';
+    type SpeechModelView, type VoiceLanguage, type VoiceListen, type MeetShots, type VoicePatch, type VoiceSettings } from '../lib/voice';
   import HoldButton from './HoldButton.svelte';
   import VoiceSetup from './VoiceSetup.svelte';
   import { removeVoice } from '../lib/voicesetup';
@@ -21,6 +21,7 @@
   import { api } from '../lib/api';
   import { MEET_KEY_LABEL, meetKeyHint, meetKeysOf, setMeetKey, type MeetKeyAction } from '../lib/meetkeys';
   import ClaudeKeys from './ClaudeKeys.svelte'; // the Ask Claude shortcuts (PROTOCOL 49.16)
+  import { claudeKeysOf } from '../lib/claudekeys';
   import DictationSettings from './DictationSettings.svelte'; // Dictation (PROTOCOL 49.18)
   import FallbackSettings from './FallbackSettings.svelte'; // what Orbit doesn't know, to Claude (PROTOCOL 49.20)
   import MeetModels from './MeetModels.svelte'; // meetings' own models (PROTOCOL 49.20)
@@ -302,6 +303,9 @@
 
   // The meeting shortcuts (PROTOCOL 49.10): global shortcuts, off until one is picked.
   let shell = $state<any>(null);
+  // Listening (PROTOCOL 49.22): Live, or On demand, which needs a shortcut that listens
+  const listen = $derived(listenOf(v));
+  const listenLine = $derived(v ? listenHint(v, !!claudeKeysOf(shell).claude?.key) : { text: '', tone: '' as const });
   const meetKeys = $derived(meetKeysOf(shell));
   async function pickMeetKey(a: MeetKeyAction, key: string) {
     try {
@@ -405,12 +409,18 @@
         {#each LANGUAGES as l (l.id)}<option value={l.id}>{l.label}</option>{/each}
       </select></div>
 
-    <div class="row" id="s-voice-mid"><Icon name="mic" /><span class="grow">Commands in the middle of speech<small>“Orbit, pause” also works while you’re dictating or talking. Uses a little more processor while someone is speaking.</small></span>
+    <div class="row" id="s-voice-listen"><Icon name="mic" /><span class="grow">Listening<small class:err={listenLine.tone === 'err'}>{listenLine.text}</small></span>
+      <select class="input field" aria-label="Listening" value={listen} disabled={busy}
+        onchange={(e) => { const l = (e.currentTarget as HTMLSelectElement).value as VoiceListen; save({ listen: l }, l === 'demand' ? 'Voice listens only when you press a shortcut' : 'Voice listens for “Orbit, …”'); }}>
+        {#each LISTEN as l (l.id)}<option value={l.id}>{l.label}</option>{/each}
+      </select></div>
+
+    <div class="row" id="s-voice-mid"><Icon name="mic" /><span class="grow">Commands in the middle of speech<small>“Orbit, pause” also works while you’re dictating or talking. Uses a little more processor while someone is speaking.{#if listen === 'demand'}{' '}On demand, only during a meeting.{/if}</small></span>
       <button type="button" class="switch" role="switch" aria-checked={v.mid} aria-label="Commands in the middle of speech" disabled={busy}
         onclick={() => v && save({ mid: !v.mid })}></button></div>
 
     <div class="row" id="s-voice-train"><Icon name="sparkles" /><span class="grow">Teach Orbit your voice
-      <small>Say a few short sentences so Orbit learns how it hears you say “Orbit”.{#if v.aliases.length}{' '}It also listens for:{/if}</small>
+      <small>Say a few short sentences so Orbit learns how it hears you say “Orbit”.{#if listen === 'demand'}{' '}On demand, “Orbit” is listened for only during a meeting.{/if}{#if v.aliases.length}{' '}It also listens for:{/if}</small>
       {#if v.aliases.length}<span class="chips">{#each v.aliases as a (a)}<button type="button" class="chip" title="Forget" onclick={() => forget(a)}>“{a}” <Icon name="close" size={12} /></button>{/each}</span>{/if}
       </span>
       {#if !training}<button type="button" class="btn sm press" disabled={busy || !v.mic || !v.status.installed} title={!v.status.installed ? 'Download the speech model first' : ''} onclick={train}>{samples.length ? 'Again' : 'Start'}</button>{/if}

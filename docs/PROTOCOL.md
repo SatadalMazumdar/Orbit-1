@@ -4172,7 +4172,7 @@ written.
 ### 49.2 Listening
 
 Config `voice` = `{enabled, mic, micName, aliases[], allowSleep, mid, off[], custom[], model, language, meeting{auto, autoOff, hotkeyOff,
-instructions, record, askOff, consent, keepDays}, dictation}` (`model`: 49.1; `language`: 49.15; `dictation`: 49.18; `launcher`, `fallback`, `meeting.claudeModel`, `meeting.speech`, `dictation.clean`: 49.20; `meeting`: 49.8 and 49.9, both switches on while unset,
+instructions, record, askOff, consent, keepDays}, dictation}` (`model`: 49.1; `language`: 49.15; `dictation`: 49.18; `launcher`, `fallback`, `meeting.claudeModel`, `meeting.speech`, `dictation.clean`: 49.20; `listen`: 49.22; `meeting`: 49.8 and 49.9, both switches on while unset,
 `auto` ask, recording off). All of `voice` is off in a fresh config, and so are asking Claude, meetings and recording. `mic` is a WASAPI capture endpoint
 id (on a Mac a Core Audio device's, recorded through an Audio Queue) and is required to turn voice on: only that microphone is captured (16 kHz mono PCM16, `audio.StartCapture`). A
 missing microphone is retried every 5 s; Orbit never falls back to the default device, so earbuds or a headset that
@@ -4249,7 +4249,7 @@ recorded.
 | Method | Path | |
 |---|---|---|
 | GET | `/api/voice` | config + `status` {supported, installed, installing, progress, listening, micMissing, error, last} + `commands` + `prompts` + `downloadBytes` + `model` (an id of 49.1's catalogue, chosen) + `models` [{id, name, kind, line, licence, downloadBytes, memoryBytes, installed, installing, progress?, error?, chosen, loaded, note?}] + `heavy` {installed, installing, progress?, error?, downloadBytes, loaded, note?} (`heavy`'s entry, for older dashboards) |
-| PUT | `/api/voice` | `{enabled?, mic?, micName?, allowSleep?, mid?, off?, aliases?, model?, meeting?}`; 400 without a microphone, for an unknown one, off Windows and macOS, or for a model not in the catalogue |
+| PUT | `/api/voice` | `{enabled?, mic?, micName?, allowSleep?, mid?, off?, aliases?, model?, meeting?, listen?}` (`listen`: 49.22); 400 without a microphone, for an unknown one, off Windows and macOS, or for a model not in the catalogue |
 | POST / DELETE | `/api/voice/install` | download (202, progress in status) / delete the models (turns voice off) |
 | POST / DELETE | `/api/voice/setup` | `{step?}`: one-click setup (202, steps in GET's `setup`) / remove voice: off, runtime and every model deleted (49.1) |
 | POST | `/api/voice/sample` | one training sentence → `{heard[], intent}` (the model's readings, the best first) |
@@ -5480,7 +5480,8 @@ Ctrl+Alt+Shift (C, J, L, N, S, T, U, V), none of PowerToys' Win+Ctrl+Shift ones 
   gets to it); one under way longer stays what it is. A press while it waits or while the question is said takes it
   back (the question is dropped, nothing is asked, the card goes); a press while an answer is written stops it
   ("Stopped"), as "Orbit, stop" does. A press also stops an answer being read aloud. It goes through the listener
-  (`voice.Session.AskKey`, on the listener's goroutine), so it works only while it listens; why not shows on the voice
+  (`voice.Session.AskKey`, on the listener's goroutine), so it works only while it listens (with `listen` On demand it
+  opens the microphone itself instead: 49.22); why not shows on the voice
   pill in red: "Orbit is paused", "Turn on voice commands first", "Turn on Ask Claude first", "Voice commands are
   paused: resume them first", "Gaming mode: voice commands are off", "Ask again once voice training is done", "The
   microphone isn’t connected", "Voice commands aren’t listening yet". During a meeting the question goes to the
@@ -6080,6 +6081,35 @@ the same by use; Claude's `calls`, `waitHours`, `avgWaitSec`, `cancelled`, `fail
 
 **Orbit's MCP:** the read-only tool `usage` (`days` 1–400, default 30; `by` `day` / `week` / `total`, default
 `total`) returns that JSON.
+
+### 49.22 Listening: Live or On demand
+
+Config `voice.listen`: `""` (absent) **Live**, the default and what every older config means: while voice is on the
+listener runs all the time and waits for "Orbit, …" (49.2). `"demand"` **On demand**: voice stays on (`enabled`
+true) but nothing waits for the wake word and the microphone isn't held; it is opened only when something asks for it,
+and let go after. Any other value is read as Live (`config.Voice.fix`). Settings → Voice commands → *Listening*:
+*Live* ("Always listening for “Orbit, …”") or *On demand* ("Only listens when you press a shortcut"). The API names
+them `live` and `demand`: `GET /api/voice` `listen` (always one of the two), `PUT /api/voice {listen}` (400 for
+anything else). The mode isn't part of what restarts the listener (`Voice.Key`); switching it pokes the listener's loop,
+which starts or stops it.
+
+On demand, what still listens and how:
+
+| What | Microphone |
+|---|---|
+| The quick launcher's shortcut set to Voice, and the launcher's microphone button (49.20) | opened for the sentence, as with voice commands off |
+| The Ask Claude shortcut (49.16) | opened for one question, with the launcher shortcut's listening (`keyListen`): the island shows "Listening…" and the words; the question ends at a pause of about 0.6 s, after nothing said for 6 s, or at 24 s; it goes to Ask Claude as a spoken one does. A press while it listens takes it back (nothing asked, nothing left on the island), a press while an answer is written stops it ("Stopped"), and a press stops an answer read aloud |
+| A follow-up after Claude's answer to a spoken question (`voice.claude.followUp`, 49.7; never after a typed one) | opened for the follow-up window (8 s after the answer was read): a sentence said in it is the next question, no wake word or press. Nothing shows until words come; a window that hears nothing ends silently. Any shortcut pressed meanwhile (the launcher's, Ask Claude's, a Dictation one) ends it at once and gets the microphone |
+| Dictation (49.18) | as before: opened for the dictation |
+| A meeting (49.8), started by hand or for a call (`meeting.auto`) | the listener runs while it's on, as Live: the meeting hears "Me" from it, and "Orbit, …" (answer that, stop, a command) works during it; the Ask Claude shortcut goes through it as in 49.16. It stops with the meeting |
+
+Not On demand: "Orbit, …" outside a meeting, and "Orbit, stop" said over an answer read aloud (press the Ask Claude
+shortcut instead). The island's voice controls card and its "Listening for “Orbit”" status pill don't show (49.12, 49.19); a
+pause from the API still holds the Ask Claude shortcut back ("Voice commands are paused: resume them first"). `status.listening` is true only while the
+listener runs (a meeting); the dashboard's line says "On demand: <microphone> is used only when you press a shortcut".
+With On demand and neither the launcher's shortcut set to Voice nor an Ask Claude shortcut picked (with Ask Claude
+on), *Listening* says in red that no shortcut listens yet and where to set one. The phone apps show no voice state and
+are unchanged.
 
 ## 50. Phones confirm a ring and a clipboard (v5.0)
 

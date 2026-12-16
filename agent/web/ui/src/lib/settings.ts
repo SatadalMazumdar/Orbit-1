@@ -209,6 +209,7 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'integrations', label: 'Teach Orbit your voice', anchor: 'voice-train', words: 'train learn voice pronunciation accent', feat: 'voice' },
     { cat: 'integrations', label: 'Speech model', anchor: 'voice-model', words: 'speech model light heavy parakeet whisper accurate accuracy download transcription recognition memory', feat: 'voice' },
     { cat: 'integrations', label: 'Languages you speak to Claude', anchor: 'voice-language', words: 'language languages hindi english hinglish mixed devanagari multilingual speech whisper claude question', feat: 'claude' },
+    { cat: 'integrations', label: 'Listening: Live or On demand', anchor: 'voice-listen', words: 'voice listen listening live on demand always wake word microphone mic shortcut push to talk privacy', feat: 'voice' },
     { cat: 'integrations', label: 'Commands in the middle of speech', anchor: 'voice-mid', words: 'voice middle speech dictating dictation talking call wake word anywhere', feat: 'voice' },
     { cat: 'integrations', label: 'Your voice commands', anchor: 'voice-own', words: 'own phrase phrases custom add remember', feat: 'voice' },
     { cat: 'integrations', label: 'Dictation', anchor: 'voice-dictate', words: 'dictation dictate type typing speech to text', feat: 'dictation' },

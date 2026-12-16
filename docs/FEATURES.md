@@ -92,6 +92,10 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   off). When Orbit isn't sure it asks "Did you mean…?" once (answer "yes" or "no", or click) and remembers. *Teach
   Orbit your voice* learns how it hears you say "Orbit". Each command can be turned off. Open the island for
   **Pause** (the microphone is let go until you resume or Orbit restarts; the pill says "Voice paused") and **Turn off**.
+  **Listening** (Settings → Voice commands): *Live* (the default) always listens for "Orbit, …"; *On demand* never
+  holds the microphone and listens only when you ask: the quick search shortcut set to *Voice*, the Ask Claude shortcut
+  (one question), the few seconds after Claude's answer for a follow-up, Dictation, and meetings (which listen for
+  "Orbit, …" while they're on). The row says when no shortcut listens yet.
   Plain sentences work too, delays included: "Orbit, lock the desk in
   10 minutes" (sleep on this PC only with *Allow sleep by voice*; never shut down, restart or sign out by voice).
   **Ask Claude** (off by default, needs Claude Code): "Orbit, ask Claude what's the weather in Paris tomorrow?" sends

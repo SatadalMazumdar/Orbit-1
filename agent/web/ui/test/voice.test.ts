@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { claudeLine, getVoice, hotkeyHint, installModel, KEEP_DAYS, meetLine, modelCost, modelState, naturalLine, promptIntent, putVoice, quoted, rateLabel, recordLine,
+import { claudeLine, getVoice, LISTEN, listenHint, listenOf, hotkeyHint, installModel, KEEP_DAYS, meetLine, modelCost, modelState, naturalLine, promptIntent, putVoice, quoted, rateLabel, recordLine,
   RECORD_HINT, recordHint, recordMeeting, setMeeting, SHOTS, shotsHint, statusLine, systemVoice, uninstallModel,
   type SpeechModelView, type VoiceSettings } from '../src/lib/voice';
 
@@ -39,6 +39,19 @@ describe('voice', () => {
     expect(statusLine(base({ enabled: true, micName: 'Desk mic' }, { micMissing: true })).tone).toBe('err');
     expect(statusLine(base({ enabled: true }, { gaming: true })).text).toBe('Off in gaming mode. Orbit listens again when it ends.');
     expect(statusLine(base()).text).toBe('Off');
+  });
+  it('listens Live or On demand (PROTOCOL 49.22)', () => {
+    expect(LISTEN.map((l) => l.id)).toEqual(['live', 'demand']);
+    expect(listenOf(base())).toBe('live'); // an older Orbit leaves it out
+    expect(listenOf(base({ listen: 'demand' }))).toBe('demand');
+    expect(listenHint(base(), false)).toEqual({ text: 'Always listening for “Orbit, …”.', tone: '' });
+    const demand = base({ enabled: true, listen: 'demand', micName: 'Desk mic' });
+    expect(listenHint(demand, false).tone).toBe('err'); // no shortcut listens
+    expect(listenHint(demand, true).tone).toBe('err'); // the Ask Claude shortcut needs Ask Claude on
+    expect(listenHint({ ...demand, claude: { ...demand.claude, enabled: true } }, true)).toEqual({ text: 'Only listens when you press a shortcut.', tone: '' });
+    expect(listenHint({ ...demand, launcher: 'voice' }, false).tone).toBe('');
+    expect(statusLine(demand)).toEqual({ text: 'On demand: Desk mic is used only when you press a shortcut', tone: 'ok' });
+    expect(statusLine({ ...demand, status: { ...demand.status, listening: true } }).text).toBe('Listening on Desk mic'); // a meeting
   });
   it('says whether Claude Code is there', () => {
     const c = base().claude;

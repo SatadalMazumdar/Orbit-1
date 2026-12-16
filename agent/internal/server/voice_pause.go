@@ -330,10 +330,11 @@ func (v *voiceState) controls() {
 	v.s.pushIslandStatus() // the status pill's icons follow (island_status.go)
 }
 
-// voiceListens: voice commands are on and can listen here (or are paused).
+// voiceListens: voice commands are on and listen for "Orbit" here all the time (or are paused); not On demand
+// (PROTOCOL 49.22), where nothing waits for the word.
 func (v *voiceState) voiceListens() bool {
 	c := v.s.cfg.Get().Voice
-	return c.Enabled && voiceSupported() && voice.Installed(voiceDir()) && !v.gameRest()
+	return c.Enabled && c.Live() && voiceSupported() && voice.Installed(voiceDir()) && !v.gameRest()
 }
 
 // voiceControls is voice commands' card: Pause or Resume, and Turn off.

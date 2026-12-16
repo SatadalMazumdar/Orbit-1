@@ -15,6 +15,10 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
   Prompt, WSL or `sh`. Off until you turn it on. Commands are written on the PC only: a phone picks one from the list
   and can't see its text, change it or add to it. Each phone also needs the new **Run saved commands** permission,
   which every device starts without. Pin commands as shortcuts, widgets, tiles or keys on Orbit Launcher.
+- **Voice can listen only when you ask (Windows and Mac).** Settings → Voice commands → *Listening*: *Live*, as before,
+  always listens for "Orbit, …"; *On demand* leaves the microphone alone until you press a shortcut: Quick search's
+  shortcut set to *Voice*, or the Ask Claude shortcut, which now opens the microphone for your question by itself. A
+  follow-up after Claude's answer, Dictation and meetings work as before.
 - **The permission for shortcuts' commands has a new name.** What was called "Run saved commands" (the commands of
   your shortcuts, and busy apps in Coding mode) is now "Shortcut commands & busy apps". Your choices for it stay.
 - **Orbit Launcher (Android, optional).** A new home screen app next to Orbit. Home is a clock, one line from Orbit
