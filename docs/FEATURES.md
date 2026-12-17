@@ -5,7 +5,7 @@ dashboard and an HTTP API on TCP port 17800; the Android app (and the experiment
 Devices talk directly over the home network; with Tailscale (optional, "Away from home") also when one isn't home.
 There is no Orbit server.
 
-Tags: **PC** = desktop agent and dashboard · **Phone** = Android app · **All** = every client. Platform limits are
+Tags: **PC** = desktop agent and dashboard · **Phone** = Android app · **iPhone** = iPhone app · **All** = every client. Platform limits are
 listed per platform below; the details for macOS are in [MAC-FEATURES.md](MAC-FEATURES.md).
 
 ## Platforms
@@ -16,7 +16,7 @@ listed per platform below; the details for macOS are in [MAC-FEATURES.md](MAC-FE
 | Android 8+ | Supported | GitHub APK (updated by hand) or Google Play build (Play updates it) |
 | Ubuntu 22.04 / 24.04 (amd64, arm64) | Supported | `.deb` or AppImage; see [LINUX.md](LINUX.md) and the [Linux feature matrix](#linux-feature-matrix) |
 | macOS 14+ | Limited | Untested on real hardware; no walk-away lock, no Bluetooth link, several features missing ([MAC.md](MAC.md), [MAC-FEATURES.md](MAC-FEATURES.md)) |
-| iPhone (iOS 17+) | Experimental | Works only while open: Home with the six looks and Customise, device list, battery, actions, media player and volume, scenes, send text / links, receive clipboard / links / alerts / ring, AI agent questions. Not in the App Store |
+| iPhone (iOS 17+) | Experimental | Mostly while open: Home with the six looks and Customise, device list, battery, actions, media player and volume, scenes, send text / links / files, clipboard sync, PC screen, remote control, commands, Home (smart devices), calendar, screenshots, phone microphone, Notes, Meetings, AI agent questions. While closed: push (rings, questions, files), widgets, Shortcuts (battery, Focus). See [iPhone app](#iphone-app). Not in the App Store |
 
 Wear OS was dropped; a watch paired over Bluetooth is listed like any other accessory.
 
@@ -182,7 +182,7 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   time (24 hours of reading at most), never the waiting; stopped before the end, what it read is kept, and the next Read
   again with the same model goes on from there ("Continuing: 118 of 341 already read"). A meeting that isn't recorded
   keeps nothing.
-- **Dictation (Windows, off by default; Settings → Voice → Dictation).** Hold a shortcut, speak, and let go: the words
+- **Dictation (Windows and Mac, off by default; Settings → Voice → Dictation).** Hold a shortcut, speak, and let go: the words
   are typed into the app you're in, as Wispr Flow does, offline and free. Or press the hands-free shortcut once to start
   and again to stop. The island stays as it is: a microphone beside it says you're dictating (a pencil while it
   writes); a click on it shows everything you said so far, with **Stop** and **Cancel** hands-free. Press again while
@@ -194,7 +194,8 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   0.3 s types nothing, nor does Win+Ctrl+D or another shortcut that starts with the same keys; at most 5 minutes at a
   time. Text is typed only once Ctrl, Win, Alt and Shift are let go; where it can't be typed (an administrator window, the
   lock screen) the island shows it for 30 s with **Copy**. Nothing leaves the PC; the sound isn't kept and the text isn't
-  saved or logged. If Wispr Flow uses the same keys, both react. Not on the Mac yet. *Copy it too* (off by default)
+  saved or logged. If Wispr Flow uses the same keys, both react. On a Mac the shortcuts are Fn (🌐), Control+Option or
+  Control+Option+Command, and reading them and typing need Accessibility (docs/MAC-FEATURES.md). *Copy it too* (off by default)
   also puts what was typed on the PC's clipboard, marked private: never synced to other devices or kept in the clipboard
   history. *Show at the pointer* (off by default) shows the dots beside the mouse pointer instead of on the island while
   you speak and while it writes; clicks go through them.
@@ -585,7 +586,7 @@ Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57
 - Presence: whether you are at the PC, from input and your phone's Wi-Fi and Bluetooth reach [PC]
 - iPhone push (Labs, preview, off by default): questions while you're away and calls go to a paired iPhone through
   a push relay, end-to-end encrypted ([PROTOCOL 44](PROTOCOL.md), [spikes/IOS-PUSH.md](spikes/IOS-PUSH.md)). The
-  iPhone side isn't built yet [PC]
+  iPhone side is built (`ios/Orbit/Push`, `ios/OrbitPush`; Settings → Features → Notifications while closed) [PC]
 - Run and watch saved commands on another PC [PC]
 
 ## Dashboard and everyday use
@@ -719,6 +720,45 @@ Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57
 - GitHub build: install a new version's APK from the release page over the app (Android checks it is signed with the
   same key). Google Play build: Play updates it. Neither updates itself
 
+## iPhone app
+
+Experimental (iOS 17+, `ios/`). iOS runs an app only while it is open, except through push, widgets, the share
+sheet and Shortcuts; so most of this works while Orbit is open, and the rest says so. Each is a switch in Settings →
+Features (those that need an iOS permission start off).
+
+- Devices, battery, actions, media and volume, scenes, Send (text, links, files), Files, Notes, Meetings, AI agents'
+  questions, the PC's screen, the phone as a PC microphone, Turn Orbit off, widgets and the share sheet [iPhone]
+- Clipboard sync (opt-in): what you copy goes to your devices when you come back to Orbit and while it is open; what
+  they copy lands on the iPhone's clipboard while it is open (no tap, never sent back, password managers' secrets
+  skipped). "Allow Paste" each time unless Settings → Orbit → Paste from Other Apps is Allow ([PROTOCOL 15](PROTOCOL.md)) [iPhone]
+- Remote control: a PC's page → Remote, a trackpad and keyboard without the picture (a 1 fps keep-alive stream
+  the iPhone throws away keeps the session) [iPhone]
+- Commands: a PC's page → Commands when that PC saved some for phones; one tap for those marked safe, a confirm for
+  the others, the output and Stop ([PROTOCOL 57](PROTOCOL.md)) [iPhone]
+- Home: a PC's page → Home, its smart devices by kind with switches, brightness, covers, locks and thermostats, its
+  scenes, and its cameras with Arm and a still picture ([PROTOCOL 54](PROTOCOL.md)) [iPhone]
+- Calendar (opt-in, EventKit): the next 24 h of events go to the PCs' island while Orbit is open (on a change and
+  every 15 min); turning it off makes the PCs forget them ([PROTOCOL 25.1](PROTOCOL.md)) [iPhone]
+- Battery alerts: a notification when one of your devices drops to 15 % while Orbit is open; the Shortcuts action
+  "Report battery to my PCs" for a Battery Level or Charger automation keeps the PCs up to date while it is closed [iPhone]
+- Do Not Disturb sync, one way: a Focus filter (Settings → Focus → Add Filter → Orbit) sends `dnd_sync` when that
+  Focus turns on and off ([SYNC.md 3](SYNC.md)) [iPhone]
+- Screenshots to a PC (opt-in, Full Access to Photos): new screenshots go to the chosen PC when you come back to
+  Orbit and while it is open (`POST /api/phone/screenshot`); Share → Orbit sends any by hand [iPhone]
+- Find my iPhone with Orbit closed: with Notifications while closed on, a PC's ring arrives as a time-sensitive push
+  with the ringtone, again 10 and 20 s later; opening Orbit or Stop ends it. It can't ring through the silent switch
+  or a Focus that silences Orbit (Critical Alerts needs an entitlement from Apple) [iPhone]
+- The iPhone's camera in a PC's camera window: when the PC's dashboard asks (`media_link` with a ticket) and Orbit is
+  open, the iPhone asks first (Allow / Don't allow), then streams H.264 (portrait 720×1280, 30 fps) until Stop, the
+  PC's stop or leaving Orbit; Switch flips front and back, the PC's torch works on the back camera. Not a webcam
+  apps on the PC can pick ([PROTOCOL 29](PROTOCOL.md)) [iPhone]
+
+Not on the iPhone, because iOS doesn't let an app do it: mirroring other apps' notifications to the PCs, calls and
+texts, letting a PC see or control the iPhone's screen (phone screen, shared mouse onto the phone), sending the
+clipboard or screenshots while Orbit is closed, left-behind alerts for earbuds (iOS doesn't tell apps when a
+Bluetooth audio device disconnects, and CoreBluetooth state restoration only covers Bluetooth LE devices an app
+connected to itself), switching Do Not Disturb from a PC, and the camera or microphone while Orbit is closed.
+
 ## Orbit Launcher (Android, optional)
 
 A second Android app, installed next to Orbit: a home screen with Orbit's controls one swipe away. It has no
@@ -849,26 +889,26 @@ SMS and calls through the dashboard, smart triggers) work the same on every PC a
 | Ring headphones / speakers on this PC | No | Windows-only audio routing |
 | Bluetooth accessories with battery | Works | BlueZ (battery where BlueZ reports it) |
 | Walk-away lock | Works | BlueZ connection state |
-| Bluetooth link (RFCOMM) | No | Windows only (and parked on Android) |
+| Bluetooth link (RFCOMM) | Works | BlueZ profile (RegisterProfile, RFCOMM channel 23), bonded and encrypted links only; unpaired devices refused |
 | Notifications from the phone | Works | org.freedesktop.Notifications, with action buttons where the desktop supports them |
 | Reply to phone notifications | Partial | In the dashboard's notification centre; the desktop notification has no reply box |
-| Do Not Disturb sync | No | Orbit can't read or set the desktop's Do Not Disturb on Linux |
-| Incoming call popup / island | Partial | A critical notification with buttons; no call popup or island |
-| Clipboard sync | Partial | Text and PNG images both ways (wl-clipboard on Wayland, xclip/xsel on X11; on GNOME Wayland through XWayland; images need xclip or wl-clipboard, not xsel); no copying files between PCs during a screen session |
+| Do Not Disturb sync | Partial | GNOME/Ubuntu (gsettings show-banners), Cinnamon, Xfce read and set; KDE Plasma through Notifications Inhibit (a DND set in Plasma itself is read but can't be ended from Orbit); other desktops no |
+| Incoming call popup / island | Partial | A critical notification with buttons; no call popup or island (needs a native window: X11 override-redirect, Wayland layer-shell; not built) |
+| Clipboard sync | Partial | Text and PNG images both ways (wl-clipboard on Wayland, xclip/xsel on X11; on GNOME Wayland through XWayland; images and files need xclip or wl-clipboard, not xsel); files copied in a file manager (text/uri-list) go between PCs during a screen session |
 | Received files | Works | `~/Downloads/Orbit`, saved without the executable bit, origin in an xattr (no Mark of the Web on Linux) |
 | PC screenshots to the phone | Partial | GNOME and KDE Spectacle screenshots in `~/Pictures/Screenshots`; no clipboard screenshots |
 | Screen view and control of this PC | Partial | Wayland: xdg-desktop-portal ScreenCast + RemoteDesktop (desktop's consent dialog; on 22.04 every session unless the uinput rule is on), frames via GStreamer/PipeWire. X11: ffmpeg x11grab + xdotool. uinput fallback types US layout only. No H.264 stream or single-window sharing |
 | Viewing another PC from Linux | Works | The dashboard's viewer, in the browser app window |
 | Remote mic, phone as microphone, Play on this phone, Play on PC speakers | No | Windows only (VB-CABLE, WASAPI) |
-| Laptop location | No | Not implemented on Linux |
+| Laptop location | Partial | GeoClue2; follows the desktop's Location Services switch; needs a Wi-Fi geolocation provider without GPS |
 | Consent dialogs | Works | zenity or kdialog; else a notification with Allow / Deny; else denied |
 | Screen-shared banner | Partial | A persistent notification with Stop |
 | Tray icon | Partial | StatusNotifierItem (KDE, Ubuntu GNOME with the AppIndicator extension); plain GNOME has none |
 | Dashboard window | Partial | A Chromium-family browser's app window, else the default browser; no compact flyout |
 | Island and media island | No | Windows and macOS only |
-| Quick search hotkey, global hotkey | No | Windows and macOS only |
-| System accent colour | No | Not read on Linux |
-| App lock | Partial | PIN only (no biometric unlock) |
+| Quick search hotkey, global hotkey | Partial | Quick search: X11 key grab; Wayland GlobalShortcuts portal (KDE Plasma 6, GNOME 48+). Opens the Orbit window's search (no launcher window). Other global hotkeys: no |
+| System accent colour | Works | xdg-desktop-portal org.freedesktop.appearance accent-color (GNOME 47+, Plasma 6; none on older desktops) |
+| App lock | Works | PIN; or fingerprint (fprintd) with the user's password through polkit as fallback (`.deb` ships the polkit action) |
 | Secrets | Works | Secret Service keyring (GNOME Keyring, KWallet); a 0600 file without one |
 | Start at login | Works | systemd user service |
 | Firewall | Partial | Setup reads whether ufw is on and can add the tailscale0 rule (pkexec); nothing for the home-network port |

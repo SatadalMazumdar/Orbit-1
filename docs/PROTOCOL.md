@@ -326,7 +326,7 @@ Envelope `Msg`:
    If `to` is an accessory id → re-target to its parent (`to` = parentId, `body.target` = accessory id) and continue.
 4. Unless the request carries `X-Orbit-Hop: 1`: forward to every other **online** agent (`POST /api/msg`, same body,
    `X-Orbit-Hop: 1`, 3 s timeout, in parallel, errors ignored). If `to` is one specific agent, forward only to it.
-   A message that waits less than its type's time in this agent's inboxes (22.2: the Mac media island's presses)
+   A message that waits less than its type's time in this agent's inboxes (22.2: the media islands' presses)
    is forwarded with `X-Orbit-TTL: <seconds>`, and waits that long in the next agent's inboxes. An agent honours
    `X-Orbit-TTL` only with `X-Orbit-Hop: 1`, only to shorten the time, and an older agent ignores it.
 
@@ -653,6 +653,11 @@ viewer → `429`, info `{"enabled":false,"monitors":[]}`. When the dashboard is 
 - **Walk-away lock** (agent, opt-in): config `"walkAwayLock":{"enabled":false,"btName":"<phone BT name>","graceSec":60}`;
   when that Bluetooth device (paired to this PC) has been disconnected for `graceSec` after being connected, run `lock`.
   Settings picks the phone from paired BT devices.
+  Optional `"minRssi": -75` (dBm, −110…−30; 0/absent = off; Windows only, `platform.BLERSSI`): each check (every 10 s)
+  also listens to BLE advertisements for 4 s; when the device is heard, it counts as present only at `minRssi` or
+  stronger (median of the scan), so walking away locks while the link still holds, and a BLE device that advertises
+  without staying connected (watch, tag) arms it too. Not heard: the connection alone decides. Not in the dashboard
+  yet (config / `PUT /api/config` only).
 
 ## 17. Contacts & recent calls (v1.5)
 
@@ -1152,6 +1157,13 @@ trusted adapter's subnet). Client sends
   defaultController` (`powerState`, `addressAsString`); off → "radio_off" with "System Settings → Bluetooth".
   macOS asks for Bluetooth the first time. Each channel is bridged to a pipe (writes of at most the channel's MTU),
   so the HTTP side is the same code as Windows'.
+- **Linux (5.1)**: the same service UUID, name, limits and handshake through BlueZ: Orbit exports an
+  `org.bluez.Profile1` object on a system bus connection of its own and registers it with
+  `ProfileManager1.RegisterProfile` (role server, RFCOMM channel 23, `RequireAuthentication` true,
+  `RequireAuthorization` false; BlueZ publishes the SDP record). Each link arrives as `NewConnection` with the RFCOMM
+  socket, used directly as the connection; a device whose `Device1.Paired` is false is refused at once
+  (`bluetooth: refused a link from an unpaired device …`). The radio is the first `Adapter1` (`Powered`, `Address`);
+  closing the listener (or Orbit exiting) unregisters the profile.
 - Phone side: only the bonded device at the agent's stored Bluetooth address (from the pairing QR's `bt`, or
   `connect.bt.addr` of a status answered over Tailscale or the pinned home-network channel) is ever sent a token;
   there is no search among bonded computers (an unauthenticated `/api/ping` id proves nothing). The app's loopback
@@ -1472,10 +1484,11 @@ Microsoft Store or Google Play. Agents no longer serve or fetch `/api/update`, a
   the *other* phone through a PC. Callers: the local session or a paired phone (paired PCs get 403); the target must be a
   phone paired with this PC, with `media` in its report (409 otherwise; `volume` and `output_picker` work without).
   The agent-relay variant (target = this PC or another agent) stays local-only. `media_control` messages expire from an
-  inbox after 2 min (like `ring`), except presses from the media island on a Mac: those expire from this PC's inbox
-  for the phone after 10 s, so a press the island has already given up on can't fire later; a copy forwarded to
-  another agent carries the 10 s with it (`X-Orbit-TTL`, 10). Presses from the dashboard and the Windows island keep
-  2 min. The Mac island sends `play` or `pause` (what its button shows); the Windows island sends `play_pause`.
+  inbox after 2 min (like `ring`), except presses from the media island on a Mac or Windows PC: those expire from
+  this PC's inbox for the phone after 10 s, so a press the island has already given up on can't fire later; a copy
+  forwarded to another agent carries the 10 s with it (`X-Orbit-TTL`, 10). Presses from the dashboard keep 2 min.
+  Both islands send `play` or `pause` (what their button shows); `play_pause` is still accepted (older Windows
+  islands send it).
   `POST /api/msg` with `media_control` needs perm media.
 - Volume: PC unchanged (`volume_up/down/set`). Phone: `media_control` `{"action":"volume","value":0..100}` sets
   STREAM_MUSIC.

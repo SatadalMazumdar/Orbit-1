@@ -327,6 +327,7 @@ func (s *Server) checkWalkAway(ctx context.Context) {
 			return // unknown is not "gone"
 		}
 	}
+	devs = s.walkAwayDistance(ctx, cfg, devs)
 	s.pw.mu.Lock()
 	lock := s.pw.walk.step(cfg, devs, s.opt.Now())
 	s.pw.mu.Unlock()
@@ -341,6 +342,33 @@ func (s *Server) checkWalkAway(ctx context.Context) {
 	if err := s.opt.Exec.Do(model.ActLock, 0); err != nil {
 		logf("walk-away lock: %v", err)
 	}
+}
+
+// walkAwayScan is how long each walk-away check listens to BLE advertisements when MinRSSI is set.
+const walkAwayScan = 4 * time.Second
+
+// walkAwayDistance applies MinRSSI: it listens to BLE advertisements for walkAwayScan and, for the picked device
+// when it was heard, sets Connected to "heard at least MinRSSI strong" (median of the scan). Not heard, no BLE
+// radio, or MinRSSI 0: devs is returned as is, and the connection alone decides.
+func (s *Server) walkAwayDistance(ctx context.Context, cfg config.WalkAway, devs []platform.BTDevice) []platform.BTDevice {
+	if cfg.MinRSSI >= 0 || !cfg.Enabled || s.opt.BLERSSI == nil {
+		return devs
+	}
+	i := slices.IndexFunc(devs, func(d platform.BTDevice) bool { return strings.EqualFold(d.Name, strings.TrimSpace(cfg.BtName)) })
+	if i < 0 {
+		return devs
+	}
+	r, err := s.opt.BLERSSI(ctx, walkAwayScan)
+	if err != nil {
+		return devs
+	}
+	m, ok := platform.RSSIMedian(r[platform.BTAddrKey(devs[i].ID)])
+	if !ok {
+		return devs
+	}
+	out := slices.Clone(devs)
+	out[i].Connected = m >= cfg.MinRSSI
+	return out
 }
 
 // watch runs the charge limit and walk-away loops until ctx ends.

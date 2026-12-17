@@ -118,7 +118,7 @@ struct FeaturesSection: View {
     @ObservedObject private var push = PushCenter.shared
     @State private var tick = 0
     static let list: [Features.Feature] =
-        Features.parse(Bundle.main.url(forResource: "features", withExtension: "json").flatMap { try? Data(contentsOf: $0) })
+        Features.list(Bundle.main.url(forResource: "features", withExtension: "json").flatMap { try? Data(contentsOf: $0) })
 
     var body: some View {
         Section {
@@ -181,9 +181,13 @@ struct FeaturePageView: View {
                 } footer: {
                     Text(feature.line)
                 }
-                Section {
-                    Text(Features.isOn(feature.id) ? FeaturePageText.nothingToSet : FeaturePageText.turnOn)
-                        .foregroundStyle(.secondary)
+                if Features.isOn(feature.id) && FeatureExtras.ids.contains(feature.id) {
+                    FeatureExtras(id: feature.id) // Parity/FeatureExtras.swift
+                } else {
+                    Section {
+                        Text(Features.isOn(feature.id) ? FeaturePageText.nothingToSet : FeaturePageText.turnOn)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
         }

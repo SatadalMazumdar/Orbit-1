@@ -153,6 +153,39 @@ While the mouse is on another device the pointer here stays where it was (Waylan
 it). A touchpad finger that is down when the mouse leaves keeps working here until it lifts: the touchpad is taken
 at the next touch.
 
+## 6c. Desktop integration
+
+What Orbit reads from and does on the desktop, and what each needs (agent/internal/platform/*_linux.go):
+
+- **Do Not Disturb sync.** GNOME and Ubuntu: the top bar's Do Not Disturb switch (gsettings
+  `org.gnome.desktop.notifications show-banners`), read and set. Cinnamon: `org.cinnamon.desktop.notifications
+  display-notifications`. Xfce: xfconf `xfce4-notifyd /do-not-disturb`. KDE Plasma: Orbit turns Do Not Disturb on
+  by inhibiting notifications (`org.freedesktop.Notifications.Inhibit`) and off by ending its own inhibition; one you
+  set in Plasma itself is read but only Plasma can end it. Other desktops: not synced.
+- **System accent colour** (Settings → Appearance → Theme "System"): from xdg-desktop-portal's
+  `org.freedesktop.appearance accent-color` (GNOME 47+, Plasma 6). Older desktops have none; Orbit's own accent is
+  used.
+- **Laptop location**: GeoClue2 (`geoclue-2.0`, installed on Ubuntu). It follows Settings → Privacy → Location
+  Services: off means no location. GeoClue needs a Wi-Fi geolocation provider to place a PC without GPS; without one
+  nearby phones still place it.
+- **App lock unlock**: with the app lock's "Windows Hello" mode Orbit asks for an enrolled fingerprint (`fprintd`;
+  enrol one in Settings → Users) and shows a notification "Touch the fingerprint reader". With no enrolled finger,
+  or when the reader fails, the desktop's password dialog asks for your own password (polkit action
+  `dev.orbit.unlock`, installed by the `.deb`; the AppImage has no password fallback). The PIN always works.
+- **Quick search hotkey**: on X11 Orbit grabs the key itself (Alt+Space, else Ctrl+Alt+Space, Super+Shift+K,
+  Ctrl+Shift+Space when the window manager or another app has it). On Wayland it asks the desktop through the
+  GlobalShortcuts portal (KDE Plasma 6, GNOME 48+): the desktop shows a dialog the first time, where you can pick
+  another key; change it later in the desktop's keyboard shortcut settings. Older Wayland desktops have no global
+  shortcut for apps: bind a custom shortcut to `orbit` yourself (it brings up the running Orbit's window). The hotkey opens the Orbit window with its
+  search; there is no separate launcher window on Linux.
+- **Bluetooth link** (PROTOCOL 20.2): through BlueZ, RFCOMM channel 23, bonded and encrypted links only. Pair the
+  phone in Settings → Bluetooth first; links from devices that aren't paired are refused.
+- **Copying files during a screen session**: files copied in Files, Dolphin, Thunar or Nemo (`text/uri-list` on
+  the clipboard) go to the other PC, and files copied there can be pasted here. Needs `xclip` or `wl-clipboard`.
+- **Island and call popup**: not on Linux. Incoming calls show as a notification with Answer / Decline. A native
+  island would need its own window toolkit (X11 override-redirect window; on Wayland the layer-shell protocol,
+  which GNOME doesn't offer); it isn't planned for now.
+
 ## 7. AppImage
 
 For distributions without dpkg, `Orbit-<version>-x86_64.AppImage` (or `-aarch64`) is the same agent:
@@ -214,6 +247,13 @@ Copied images (PROTOCOL 41) go as `image/png` and need `xclip` or `wl-clipboard`
 **Screen view shows nothing, or the portal dialog never appears.** Install `xdg-desktop-portal` and your desktop's
 backend (`xdg-desktop-portal-gnome` or `-kde`) and `gstreamer1.0-pipewire`, then log out and in. Delete
 `~/.local/share/orbit/screen-portal.json` if you denied the dialog once. On X11 install `ffmpeg` and `xdotool`.
+
+**Quick search hotkey does nothing.** In the dashboard's Settings the shortcut shows what Orbit got. On Wayland the
+desktop must offer the GlobalShortcuts portal (`xdg-desktop-portal` 1.18+ with `xdg-desktop-portal-kde`, or
+`xdg-desktop-portal-gnome` 48+); if you dismissed its dialog, turn the hotkey off and on again in Orbit.
+
+**Do Not Disturb doesn't follow the phone.** Only GNOME, Cinnamon, Xfce and KDE Plasma are supported; the log shows
+`sync:` lines for each change.
 
 **Remote typing types the wrong characters.** Through uinput (step 6) Orbit can only send US-layout keys. The
 RemoteDesktop portal doesn't have that limit.

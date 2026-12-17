@@ -37,6 +37,7 @@ const (
 	presenceIdleOnly    = 10 * time.Minute // without a benchmark or phone data: at the PC until this much idle
 	presenceDeskMax     = 30 * time.Minute // phone at the desk but no input this long: probably left on the desk
 	presenceMinTol      = 5.0              // dB: the narrowest band around the benchmark
+	presenceBLETol      = 12.0             // dB: a phone's BLE advertisements this much weaker than at the desk mean away
 	presenceCalSamples  = 20
 	presenceProbeSample = 3
 	presenceCalWait     = 45 * time.Second
@@ -51,8 +52,9 @@ type deskPrint struct {
 	Min  int       `json:"min"`
 	Max  int       `json:"max"`
 	N    int       `json:"n"`
-	AP   string    `json:"ap,omitempty"` // the access point it was on ("" = Android hid it)
-	BT   bool      `json:"bt"`           // the phone reached this PC over Bluetooth
+	AP   string    `json:"ap,omitempty"`  // the access point it was on ("" = Android hid it)
+	BT   bool      `json:"bt"`            // the phone reached this PC over Bluetooth
+	BLE  *float64  `json:"ble,omitempty"` // median RSSI (dBm) of the phone's BLE advertisements as this PC heard them; nil = none heard
 	At   time.Time `json:"at"`
 }
 
@@ -70,7 +72,7 @@ func newDeskPrint(r probeReport, at time.Time) *deskPrint {
 	if len(vals) < 3 {
 		return nil
 	}
-	d := &deskPrint{N: len(vals), AP: r.AP, BT: r.BT != nil && *r.BT, At: at, Min: 0, Max: -127}
+	d := &deskPrint{N: len(vals), AP: r.AP, BT: r.BT != nil && *r.BT, BLE: r.ble, At: at, Min: 0, Max: -127}
 	for _, v := range vals {
 		d.Mean += v
 		d.Min, d.Max = min(d.Min, int(v)), max(d.Max, int(v))
@@ -88,7 +90,8 @@ type phoneReading struct {
 	Wifi   bool
 	Dbm    float64
 	AP     string
-	BT     *bool // nil: not checked (inbox poll) or the PC has no Bluetooth address
+	BT     *bool    // nil: not checked (inbox poll) or the PC has no Bluetooth address
+	BLE    *float64 // median RSSI of the phone's BLE advertisements this PC heard during the probe; nil = none
 	Screen bool
 	At     time.Time
 	Probe  bool
@@ -102,6 +105,8 @@ type probeReport struct {
 	BT     *bool  `json:"bt"`
 	BTWhy  string `json:"btWhy,omitempty"` // the phone's reason when BT is nil or false ("not bonded", the connect error…)
 	Screen bool   `json:"screen"`
+
+	ble *float64 // this PC's own BLE reading of the phone during the probe (not from the phone)
 }
 
 // btText is how a report's Bluetooth answer reads in the log and on the calibration card.
@@ -120,7 +125,7 @@ func (r probeReport) btText() string {
 }
 
 func (r probeReport) reading(now time.Time) phoneReading {
-	out := phoneReading{AP: r.AP, BT: r.BT, Screen: r.Screen, At: now, Probe: true}
+	out := phoneReading{AP: r.AP, BT: r.BT, BLE: r.ble, Screen: r.Screen, At: now, Probe: true}
 	var sum float64
 	n := 0
 	for _, v := range r.Dbm {
@@ -163,6 +168,8 @@ type PresencePhone struct {
 	DeskDbm  *float64 `json:"deskDbm,omitempty"`
 	DeskTol  float64  `json:"deskTol,omitempty"`
 	BT       *bool    `json:"bt,omitempty"`
+	BLE      *float64 `json:"ble,omitempty"`     // dBm of its BLE advertisements as this PC hears them
+	DeskBLE  *float64 `json:"deskBle,omitempty"` // the same at the desk benchmark
 	ScreenOn bool     `json:"screenOn"`
 	Probed   bool     `json:"probed"`
 }
@@ -245,16 +252,44 @@ func (s *Server) probe(ctx context.Context, id string, n int, wait time.Duration
 		unlock()
 	}()
 	cfg := s.cfg.Get()
+	ble := s.bleOf(ctx, id, time.Duration(n+1)*time.Second)
 	s.sendFor(s.newMsg(MsgPresenceProbe, id, map[string]any{"id": pid, "pc": cfg.ID, "pcName": cfg.Name, "samples": n}), wait)
 	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
 	case r := <-ch:
+		r.ble = <-ble
 		return r, true
 	case <-t.C:
 	case <-ctx.Done():
 	}
 	return probeReport{}, false
+}
+
+// bleOf listens to BLE advertisements for d, in the background, and sends the median RSSI of those from phone
+// id's Bluetooth address (nil: no address known, none heard, or no BLE radio). docs/PRESENCE.md 1.
+func (s *Server) bleOf(ctx context.Context, id string, d time.Duration) <-chan *float64 {
+	out := make(chan *float64, 1)
+	key := ""
+	for _, dev := range s.cfg.Get().Devices {
+		if dev.ID == id {
+			key = platform.BTAddrKey(dev.BtAddr)
+		}
+	}
+	if key == "" || s.opt.BLERSSI == nil {
+		out <- nil
+		return out
+	}
+	go func() {
+		r, err := s.opt.BLERSSI(ctx, d)
+		if m, ok := platform.RSSIMedian(r[key]); err == nil && ok {
+			v := float64(m)
+			out <- &v
+			return
+		}
+		out <- nil
+	}()
+	return out
 }
 
 // postPresenceReport: POST /api/presence/report (a paired phone) → the answer to a probe.
@@ -333,7 +368,12 @@ func (s *Server) calibrate(ctx context.Context) (map[string]any, error) {
 		unlock()
 		saved[x.id] = map[string]any{"name": x.name, "dbm": math.Round(d.Mean*10) / 10, "band": math.Round(d.tolerance()*10) / 10,
 			"min": d.Min, "max": d.Max, "bluetooth": d.BT, "samples": d.N}
-		lines = append(lines, fmt.Sprintf("%s: %.0f dBm ±%.0f · %s", x.name, d.Mean, d.tolerance(), x.r.btText()))
+		line := fmt.Sprintf("%s: %.0f dBm ±%.0f · %s", x.name, d.Mean, d.tolerance(), x.r.btText())
+		if d.BLE != nil {
+			saved[x.id].(map[string]any)["ble"] = *d.BLE
+			line += fmt.Sprintf(" · BLE %.0f dBm", *d.BLE)
+		}
+		lines = append(lines, line)
 	}
 	card := platform.IslandCard{ID: presenceCardID, Kind: "info", Icon: "phone", Until: s.now().Add(10 * time.Second)}
 	if len(saved) == 0 {
@@ -408,10 +448,10 @@ func decidePresence(idle time.Duration, ph *phoneReading, desk *deskPrint, now t
 	}
 	if ph != nil {
 		out.Phone = &PresencePhone{AgeSec: int(now.Sub(ph.At) / time.Second), Wifi: ph.Wifi, Dbm: math.Round(ph.Dbm*10) / 10,
-			BT: ph.BT, ScreenOn: ph.Screen, Probed: ph.Probe}
+			BT: ph.BT, BLE: ph.BLE, ScreenOn: ph.Screen, Probed: ph.Probe}
 		if desk != nil {
 			m := math.Round(desk.Mean*10) / 10
-			out.Phone.DeskDbm, out.Phone.DeskTol = &m, math.Round(desk.tolerance()*10)/10
+			out.Phone.DeskDbm, out.Phone.DeskTol, out.Phone.DeskBLE = &m, math.Round(desk.tolerance()*10)/10, desk.BLE
 		}
 	}
 	away := func(why string) Presence {
@@ -442,6 +482,9 @@ func decidePresence(idle time.Duration, ph *phoneReading, desk *deskPrint, now t
 		return away("Phone is on another Wi-Fi access point than at the desk")
 	case desk.BT && ph.BT != nil && !*ph.BT:
 		return away("Phone can't reach this PC over Bluetooth (it could at the desk)")
+	case desk.BLE != nil && ph.BLE != nil && *ph.BLE < *desk.BLE-presenceBLETol:
+		return away(fmt.Sprintf("Phone's Bluetooth signal %.0f dBm is %.0f dB weaker than next to the PC (%.0f dBm)",
+			*ph.BLE, *desk.BLE-*ph.BLE, *desk.BLE))
 	}
 	if diff := ph.Dbm - desk.Mean; math.Abs(diff) > desk.tolerance() {
 		dir := "weaker"

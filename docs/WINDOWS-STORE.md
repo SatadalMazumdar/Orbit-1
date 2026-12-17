@@ -127,6 +127,7 @@ from 17800, and *warn* when no rule is found. There is no *Fix* button.
 | **A. Manifest rule (chosen)** | No elevation ever; added and removed with the package; survives Store updates. Cost: no tailnet-address or interface scope (above), port fixed at 17800/17801. |
 | B. No manifest rule, in-app UAC + `netsh` as the direct build does | Technically works from a full-trust package (`ShellExecute runas netsh.exe` runs outside the package). But the rule's `program=` path is under `C:\Program Files\WindowsApps\<Name>_<version>_<arch>__<hash>\`, which changes with **every Store update**, so the rule goes stale and the user is asked for admin rights again after each update — or the rule must drop `program=` and allow any process on that port. It also adds the only elevation in an otherwise elevation-free Store app; Store policy 10.2.8 requires consent and supported methods for changing Windows settings, and certification is likely to question an app that asks for admin rights. Not used. |
 | C. Both | The worst of both. Not used. |
+| D. Optional Store helper adds a port Block rule | Keeps A, and an elevated helper the user installs on purpose adds a *Block* rule for every remote address **outside** the tailnet on TCP 17800 (block wins over the manifest's allow). No `program=`, so it never goes stale. Designed, not built: see [Optional Store helper](#optional-store-helper-designed-not-built). |
 
 ## Updates
 
@@ -153,7 +154,8 @@ Packaged desktop apps run with package identity, and Windows redirects some of t
   path with every update).
 - **Send to entries**: not created. New files under `%APPDATA%` (`…\SendTo`) are redirected into the package's
   private folder, where Explorer never sees them, and MSIX has no "Send to" declaration (only COM
-  context-menu handlers). The tray's *Send clipboard to…* still works.
+  context-menu handlers). The tray's *Send clipboard to…* still works. The optional Store helper (below) would add
+  the entries from outside the package.
 - **Data** (`%LOCALAPPDATA%\Orbit`): new files go to the package's private copy and are deleted with the package
   (Windows 10 1903+); an existing file from a direct-download install is read and updated in place.
 - **Settings → Startup** shows *Orbit* (the StartupTask), not a Run-key entry.
@@ -163,6 +165,45 @@ Packaged desktop apps run with package identity, and Windows redirects some of t
 Don't. Both use port 17800 and the same per-user pipe, so the second one only shows the first. Remove the direct
 download first (*Settings → Apps → Orbit → Uninstall*, or `Orbit.exe uninstall`), then install from the Store. The
 direct download's firewall rule `Orbit` is removed by its uninstall; the Store package brings its own.
+
+## Optional Store helper (designed, not built)
+
+The Store build lacks three things the direct download has, all for the same reason: each needs a write outside
+the package that a packaged app can't make (or can't make without elevation that goes stale with every update):
+
+| Missing in the Store build | Why | Where |
+|---|---|---|
+| Admin mode for screen sharing (elevated screen helper, PROTOCOL 48.4) | Needs a SYSTEM scheduled task and a copy of the exe under `%ProgramFiles%`; the helper only talks to the Orbit.exe *path* recorded at setup, and the packaged exe's path changes with every Store update | `platform/screenadmin_other.go` (`store` tag) |
+| Explorer's *Send to* entries | `%APPDATA%\Microsoft\Windows\SendTo` writes are redirected into the package | above |
+| Firewall rule limited to Tailscale | MSIX rules have no remote-address attribute | [Firewall](#firewall) |
+
+**Approach: one optional, separately downloaded helper the user runs once, elevated.** It is the direct-download
+`Orbit.exe` (same signed binary, nothing new to trust) started as `Orbit.exe store-helper install` from a
+*Settings → Screen → Admin mode → Get the helper* link in the Store build; `store-helper uninstall` (and the Store
+app's own uninstall notice) remove it. Run elevated and unpackaged, it:
+
+1. **Screen helper**: does exactly what `screen-admin install` does today (copy to `%ProgramFiles%\Orbit Screen
+   Helper`, the SYSTEM task, the admin password), but records the client as `pkg:<PackageFamilyName>` instead of
+   an exe path. The helper's client check (`screenadmin_windows.go`, `client process … image`) then compares
+   `GetPackageFamilyName` of the connecting process instead of its image path: the family name is fixed by the
+   Store signing identity and survives updates, and only Microsoft-signed packages of that publisher can carry
+   it. The admin password stays the real gate, as now. The Store build then needs the *client* half of
+   `screenadmin_windows.go` (`StartScreenAdmin`, `DialScreenAdmin`, the pipe-owner check) under the `store` tag,
+   with the install half still compiled out.
+2. **Send to**: writes `Orbit.lnk` into the real `SendTo` folder, targeting the execution alias
+   `%LOCALAPPDATA%\Microsoft\WindowsApps\orbit.exe send` (stable across updates, like the Jump List).
+3. **Firewall**: adds one Block rule, `Orbit (Store) outside Tailscale`: inbound TCP 17800, any program, remote
+   addresses `0.0.0.0-100.63.255.255, 100.128.0.0-255.255.255.255, ::-fd7a:115c:a1df:ffff:ffff:ffff:ffff:ffff,
+   fd7a:115c:a1e1::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff` (the complement of `100.64.0.0/10` and
+   `fd7a:115c:a1e0::/48`; loopback isn't filtered). Block beats the manifest's Allow, so 17800 ends up as narrow
+   as the direct build's rule, and with no `program=` the rule never goes stale. 17801 (home network) stays as the
+   manifest declares it.
+
+Why it isn't built yet: it touches the security boundary of admin mode (the client check), needs a Store package
+to test the family-name check and the Block rule against the manifest rule, and the helper download has to be
+signed and published next to the Store listing. None of it changes the Store package itself, so certification
+(policy 10.2.8, no elevation inside the Store app) is unaffected: the elevation happens in the separately
+downloaded direct build, at the user's request.
 
 ## Release signing keys in CI (direct download)
 

@@ -138,35 +138,47 @@ func xwSetupRequest(authName string, authData []byte) []byte {
 
 // xwSetupReply reads the server's answer to the setup and returns the first screen's root window.
 func xwSetupReply(r io.Reader) (root uint32, err error) {
+	st, err := xwSetupReplyFull(r)
+	return st.root, err
+}
+
+// xwSetup is what Orbit keeps of the setup answer.
+type xwSetup struct {
+	root           uint32
+	minKey, maxKey byte // the keycode range (hotkey_linux.go)
+}
+
+// xwSetupReplyFull reads the setup answer: the first screen's root window and the keycode range.
+func xwSetupReplyFull(r io.Reader) (st xwSetup, err error) {
 	var h [8]byte
 	if _, err := io.ReadFull(r, h[:]); err != nil {
-		return 0, fmt.Errorf("X11 setup: %w", err)
+		return st, fmt.Errorf("X11 setup: %w", err)
 	}
 	extra := make([]byte, int(le.Uint16(h[6:]))*4)
 	if _, err := io.ReadFull(r, extra); err != nil {
-		return 0, fmt.Errorf("X11 setup: %w", err)
+		return st, fmt.Errorf("X11 setup: %w", err)
 	}
 	switch h[0] {
 	case 0: // failed: h[1] is the reason's length
 		reason := extra[:min(int(h[1]), len(extra))]
-		return 0, fmt.Errorf("the display refused Orbit: %s", strings.TrimSpace(string(reason)))
+		return st, fmt.Errorf("the display refused Orbit: %s", strings.TrimSpace(string(reason)))
 	case 2:
-		return 0, errors.New("the display asks for an authentication Orbit doesn't do")
+		return st, errors.New("the display asks for an authentication Orbit doesn't do")
 	case 1:
 	default:
-		return 0, fmt.Errorf("X11 setup: unexpected answer %d", h[0])
+		return st, fmt.Errorf("X11 setup: unexpected answer %d", h[0])
 	}
 	if len(extra) < 32 {
-		return 0, errors.New("X11 setup: short answer")
+		return st, errors.New("X11 setup: short answer")
 	}
 	vendor := int(le.Uint16(extra[16:]))
 	screens := int(extra[20])
 	formats := int(extra[21])
 	off := 32 + vendor + pad4(vendor) + 8*formats
 	if screens < 1 || off+4 > len(extra) {
-		return 0, errors.New("X11 setup: no screen")
+		return st, errors.New("X11 setup: no screen")
 	}
-	return le.Uint32(extra[off:]), nil
+	return xwSetup{root: le.Uint32(extra[off:]), minKey: extra[26], maxKey: extra[27]}, nil
 }
 
 // Request encoders.
@@ -257,8 +269,9 @@ type xwConn struct {
 	c     net.Conn
 	seq   uint16
 	root  uint32
-	fixes byte // XFIXES' major opcode once it is set up; 0 = none
-	tried bool // XFIXES was looked for
+	keys  [2]byte // min and max keycode
+	fixes byte    // XFIXES' major opcode once it is set up; 0 = none
+	tried bool    // XFIXES was looked for
 	wait  time.Duration
 }
 
@@ -268,12 +281,12 @@ func xwHandshake(c net.Conn, authName string, authData []byte, wait time.Duratio
 	if _, err := c.Write(xwSetupRequest(authName, authData)); err != nil {
 		return nil, fmt.Errorf("X11 setup: %w", err)
 	}
-	root, err := xwSetupReply(c)
+	st, err := xwSetupReplyFull(c)
 	if err != nil {
 		return nil, err
 	}
 	c.SetDeadline(time.Time{})
-	return &xwConn{c: c, root: root, wait: wait}, nil
+	return &xwConn{c: c, root: st.root, keys: [2]byte{st.minKey, st.maxKey}, wait: wait}, nil
 }
 
 func (x *xwConn) Close() error { return x.c.Close() }
