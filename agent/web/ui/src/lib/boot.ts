@@ -5,7 +5,7 @@
 import { safeDecode } from './core';
 import { appWinRef } from '../screen/appwin';
 
-export interface Boot { id: string; port?: number; version?: string; os?: string; lock?: string; mustChangePin?: boolean; onboarded?: boolean }
+export interface Boot { id: string; port?: number; version?: string; os?: string; lock?: string; mustChangePin?: boolean; onboarded?: boolean; setupBar?: unknown }
 
 // readBoot: the base64 JSON in <meta name="orbit-boot">; null when missing ("__ORBIT_BOOT__" not replaced, i.e. not
 // served by the agent to this PC) or malformed.

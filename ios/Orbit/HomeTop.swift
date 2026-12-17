@@ -304,6 +304,7 @@ struct HomeDeviceRow: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(HomeGlance.describe(d))
+            .accessibilityValue(store.isPaired(d) ? SetupFile.count(of: d)?.text ?? "" : "")
             .accessibilityHint("Opens \(d.name)")
             if let primary {
                 Button { cb.act(d, primary) } label: {

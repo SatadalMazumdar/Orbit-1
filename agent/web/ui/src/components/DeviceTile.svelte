@@ -20,6 +20,7 @@
     <span class="txt">
       <span class="nm"><span class="name">{c.name}</span>{#if c.self}<span class="badge">{c.here}</span>{/if}</span>
       <span class="meta" class:warn={c.warn}>{#if c.pending}<Icon name="timer" size={12} />{/if}{c.meta}</span>
+      {#if c.feats}<span class="fc">{c.feats}</span>{/if}
     </span>
     {#if c.bat && !c.acc}
       <span class="lv tone-{c.ring.tone}">{#if c.ring.charging}<Icon name="wake" size={11} stroke={2.4} />{/if}{c.bat.lv}%</span>
@@ -59,6 +60,7 @@
   .badge { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--raised); padding: 1px 6px; border-radius: 999px; flex: none; }
   .meta { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: var(--fs-meta); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
   .meta.warn { color: var(--warn); }
+  .fc { font-size: var(--fs-meta); color: var(--faint); font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .lv { position: absolute; top: 2px; right: 0; display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-meta); font-weight: 500; color: var(--muted); }
   .lv.tone-live { color: var(--live); }
   .lv.tone-warn { color: var(--warn); }

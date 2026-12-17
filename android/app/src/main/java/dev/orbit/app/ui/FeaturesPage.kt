@@ -45,7 +45,7 @@ import dev.orbit.shared.ShownFeature
 // per part, each part's settings under its switch while it's on. Off hides the part's settings, its Home blocks and
 // its Quick search results; its settings are kept for when it comes back.
 
-private fun featuresJson(context: Context): String? =
+internal fun featuresJson(context: Context): String? =
     runCatching { context.assets.open("features.json").bufferedReader().use { it.readText() } }.getOrNull()
 
 /** features.json's Android half, read once (an app asset). */
@@ -120,7 +120,7 @@ fun switchShown(f: ShownFeature, off: Set<String>, on: Boolean, set: (String, Bo
 fun pageOf(f: ShownFeature): String = if (f.several) SettingsCats.shownPage(f.id) else SettingsCats.page(f.parts.first())
 
 /** A shown feature's icon: its first part's page icon. */
-private fun iconOf(f: ShownFeature): Int? = SettingsCats.cat(SettingsCats.page(f.parts.first()))?.icon
+internal fun iconOf(f: ShownFeature): Int? = SettingsCats.cat(SettingsCats.page(f.parts.first()))?.icon
 
 /**
  * The page's groups and rows: icon, name, what you get, the switch, an arrow. The switch turns the shown feature on or

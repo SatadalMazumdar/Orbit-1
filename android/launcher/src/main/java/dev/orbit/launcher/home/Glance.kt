@@ -16,7 +16,10 @@ enum class OrbitLink {
     /** Orbit is signed with another key than this launcher: Android won't let them talk. */
     Stranger,
     /** Orbit speaks a newer deck than this launcher reads. */
-    Newer,
+    Newer;
+
+    /** Orbit is on this device, so it can be opened, whether or not the two can talk. */
+    val installed: Boolean get() = this != Unknown && this != Missing
 }
 
 /** What a tap on the line does. */

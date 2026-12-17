@@ -29,6 +29,7 @@
           <span>{c.base}</span>
         </span>
         {#if c.playing}<span class="play"><Icon name="music" size={12} /><span>{c.playing}</span></span>{/if}
+        {#if c.feats}<span class="fc">{c.feats}</span>{/if}
       </span>
     </button>
     {#if c.action}
@@ -72,6 +73,7 @@
   .play { display: flex; align-items: center; gap: 5px; font-size: var(--fs-meta); color: var(--muted); min-width: 0; }
   .play :global(.icon) { color: var(--live); flex: none; }
   .play span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .fc { font-size: var(--fs-meta); color: var(--faint); font-variant-numeric: tabular-nums; }
   .off .name { color: var(--muted); }
   .act {
     display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 11px; flex: none;

@@ -19,6 +19,11 @@ struct SettingsView: View {
     @AppStorage(HomeLayout.key) private var homeLayout = ""
     /// The feature whose page is open (Settings → Features → its row).
     @State private var openFeature: String?
+    /// A feature page to open at once (Set up Orbit's "Set up"), or nil.
+    let startFeature: String?
+    @State private var started = false
+
+    init(startFeature: String? = nil) { self.startFeature = startFeature }
 
     var body: some View {
         NavigationStack {
@@ -100,6 +105,11 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showPermissions) { PermissionsView(firstRun: false) }
+            .onAppear {
+                guard !started else { return }
+                started = true
+                if let f = startFeature { openFeature = f }
+            }
             .sheet(isPresented: $showCustomise) { HomeCustomise() }
         }
     }

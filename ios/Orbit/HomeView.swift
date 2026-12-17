@@ -18,6 +18,13 @@ struct HomeView: View {
     @AppStorage(HomeLayout.key) private var layoutJSON = ""
     /// Meetings seen by the Meetings screen (Home doesn't ask a PC for the vault).
     @AppStorage(Meetings.seenKey) private var meetingsSeen = 0
+    /// Set up Orbit (SetupBar): done for good, put off with Later, the decisions, and where it is (nil: the first
+    /// feature not decided yet). Reopened from the count, it shows even after Done.
+    @AppStorage(SetupTour.doneKey) private var setupDone = false
+    @AppStorage(SetupTour.laterKey) private var setupLater = false
+    @AppStorage(SetupTour.decidedKey) private var setupDecided = ""
+    @State private var setupReopened = false
+    @State private var setupIndex: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The opening motion plays once per app start, not on every return to Home.
@@ -170,6 +177,7 @@ struct HomeView: View {
                                needs: attention.count, needsBelow: shown.first == .needs, play: play,
                                onStatus: statusTarget(shown, hero: hero, noPCs: noPCs, loading: loading).map { b -> () -> Void in { cb.scrollTo(b) } },
                                onNeeds: { cb.scrollTo(.needs) })
+                    setup(noPCs: noPCs)
                     urgent(noPCs: noPCs)
                     ForEach(Array(rows.enumerated()), id: \.element) { i, row in
                         Group {
@@ -266,6 +274,33 @@ struct HomeView: View {
     }
 
     // MARK: under the greeting
+
+    /// Set up Orbit right under the greeting once a PC is paired, else this iPhone's "N of M features on", which
+    /// opens it again at the first feature not decided yet.
+    @ViewBuilder private func setup(noPCs: Bool) -> some View {
+        let steps = SetupFile.steps
+        if !steps.isEmpty && !noPCs && !store.orbitOff {
+            if SetupTour.shows(welcomeDone: store.welcomeDone, paired: !noPCs, orbitOff: store.orbitOff, done: setupDone,
+                               later: setupLater, reopened: setupReopened) {
+                let first = SetupTour.firstUndecided(steps, decided: SetupTour.decode(setupDecided)) ?? steps.count
+                SetupBar(steps: steps,
+                         index: Binding(get: { min(setupIndex ?? first, steps.count) }, set: { setupIndex = $0 }),
+                         later: { setupLater = true; setupReopened = false; setupIndex = nil },
+                         done: { setupDone = true; setupReopened = false; setupIndex = nil })
+                    .padding(.horizontal, 16)
+                    .padding(.top, 16)
+                    .transition(.opacity)
+            } else {
+                SetupCountChip {
+                    setupIndex = SetupTour.firstUndecided(steps, decided: SetupTour.decode(setupDecided)) ?? steps.count
+                    setupLater = false
+                    setupReopened = true
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+            }
+        }
+    }
 
     /// What can't wait: the pairing card without a PC, PCs that forgot this iPhone, a connection problem, what your
     /// devices sent.

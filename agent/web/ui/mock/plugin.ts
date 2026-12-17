@@ -23,6 +23,10 @@ const islandLook = JSON.parse(readFileSync(new URL('../test/islandlook.fixture.j
 export function orbitMock(): Plugin {
   const st = demo();
   // ORBIT_MOCK_PHONE_OFF=1: the second phone turned Orbit off (PROTOCOL 11.1): offline, Off, nothing to ring
+  // Home's "Set up Orbit" bar (docs/ONBOARDING.md 5): ORBIT_MOCK_BAR=new (setup done, the bar from the start), half
+  // (five features decided), later (put away: the count chip), done (finished). Unset: first-run setup, then the bar.
+  const mb = process.env.ORBIT_MOCK_BAR || '';
+  if (mb) Object.assign(st.config as Record<string, unknown>, { onboarded: true, ...(mb === 'new' ? {} : { setupBar: mb === 'done' ? { done: true } : mb === 'later' ? { later: true, seen: ['find', 'clipboard'] } : { seen: ['find', 'clipboard', 'files', 'notifications', 'calls'] } }) });
   if (process.env.ORBIT_MOCK_PHONE_OFF === '1') for (const d of st.devices as any[]) if (d.id === 'android-9b1c4e7f20a35d68') Object.assign(d, { online: false, off: true, battery: undefined, actions: [] });
   const subs = new Set<ServerResponse>();
   const send = (res: ServerResponse, type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -136,7 +140,7 @@ export function orbitMock(): Plugin {
     transformIndexHtml(html) {
       // ORBIT_MOCK_OS words the page for that host (darwin, linux); setup done is the PC's, like the agent's boot JSON
       const boot = Buffer.from(JSON.stringify({ id: st.selfId, port: 17800, version: '3.0.0-dev', os: process.env.ORBIT_MOCK_OS || undefined,
-        onboarded: st.config.onboarded === true || undefined })).toString('base64');
+        onboarded: st.config.onboarded === true || undefined, setupBar: (st.config as Record<string, unknown>).setupBar })).toString('base64');
       // the dev server injects <style> tags: drop the CSP meta here only (the build keeps it)
       return html.replace('__ORBIT_BOOT__', boot).replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '');
     },

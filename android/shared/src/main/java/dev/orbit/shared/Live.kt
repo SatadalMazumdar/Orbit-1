@@ -108,6 +108,8 @@ data class LiveConfig(
     val modules: Map<String, Boolean> = emptyMap(),
     /** The features off on that PC (PROTOCOL 48.5 `offFeatures`); null = an older PC that doesn't say. */
     val offFeatures: Set<String>? = null,
+    /** The features on on that PC (`onFeatures`): with [offFeatures], every feature it has; null = it doesn't say. */
+    val onFeatures: Set<String>? = null,
 ) {
     companion object {
         /**
@@ -129,6 +131,7 @@ data class LiveConfig(
                 modules = mods?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.booleanOrNull?.let { k to it } }
                     ?.toMap().orEmpty(),
                 offFeatures = offFeatures(o),
+                onFeatures = (o["onFeatures"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.toSet(),
             )
         }
     }

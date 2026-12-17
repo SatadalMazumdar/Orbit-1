@@ -28,6 +28,7 @@ export interface Device {
   volume?: { level: number; muted?: boolean }; keepAwake?: boolean; pending?: { action: string; at: string };
   gaming?: boolean; gamingUntil?: string; // gaming mode (PROTOCOL 18.1): gamingUntil = on by hand until then, absent = a full-screen game
   codingMode?: CodingStatus; // Coding mode (PROTOCOL 53): only while the feature is on there
+  features?: { on: string[]; off: string[] }; // a PC's feature switches (PROTOCOL 48.5): absent from a phone or an older PC
   upcoming?: Upcoming[]; // routines about to run on that PC, soonest first (PROTOCOL 26.6)
   // v3 (docs/V3-API.md 3)
   caps?: string[]; trust?: Trust; primary?: string;

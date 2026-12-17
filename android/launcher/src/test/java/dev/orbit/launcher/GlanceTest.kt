@@ -21,6 +21,10 @@ class GlanceTest {
     private val ask = DeckAgent("fedcba9876543210", agent = "Claude", title = "Deploy to production?")
     private fun line(s: DeckSnapshot?, link: OrbitLink = OrbitLink.Ready) = Glance.line(link, s)
 
+    @Test fun orbitCanBeOpenedWheneverItIsInstalled() {
+        assertEquals(listOf(OrbitLink.Ready, OrbitLink.Old, OrbitLink.Stranger, OrbitLink.Newer), OrbitLink.entries.filter { it.installed })
+    }
+
     @Test fun whatStandsInTheWayComesWithItsOneButton() {
         assertEquals(listOf("Orbit isn't installed.", "Get Orbit"), line(null, OrbitLink.Missing).let { listOf(it.text, it.button) })
         assertEquals(GlanceTap.GetOrbit, line(null, OrbitLink.Missing).tap)

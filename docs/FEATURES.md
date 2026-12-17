@@ -725,7 +725,8 @@ the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same relea
 - **Home**: a large clock, the date, and one line from Orbit (an agent's question, what is playing, who is online, or
   what to do when Orbit is missing, off or unpaired). A row of six apps: the ones you pinned (up to six), and in
   the places left, the apps you are most likely to open next. Text and icons follow the wallpaper (dark text on a
-  light one). The Home button always returns here; Back never leaves the home screen. A pull down
+  light one). A round Orbit button beside Apps opens the Orbit
+  app, as do the deck's top line and launcher settings. The Home button always returns here; Back never leaves the home screen. A pull down
   opens the notification shade; a long press opens the launcher's settings [Phone]
 - **All apps**: pull up from anywhere on Home, or tap Apps. Search ranks as you type (start of the name, start of a
   word, then letters in order; among equals the app you are more likely to open comes first) and the keyboard's Go
@@ -737,9 +738,24 @@ the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same relea
   what usually follows the app you just left, and an app installed in the last two days that you haven't opened
   yet. They change only when you come back to the home screen, each icon keeps its place while it still belongs,
   and two apps with nearly the same score don't swap. Long press a suggestion: Pin to home, Don't suggest this app,
-  App info. Per app the launcher keeps a few fading counters, never a list of what you did when; an uninstalled app
-  is forgotten, and "Clear suggestion history" forgets everything. Suggestions can be turned off, and then nothing
-  about what you open is kept [Phone]
+  App info. Per app the launcher keeps a few fading counters, and for Routines a count of opens per app and hour of
+  the last 60 days (with whether you were walking or had headphones on); no count is
+  older than 60 days, and an app you haven't opened for 60 days is forgotten. An uninstalled app is forgotten, and "Clear suggestion history" forgets everything. Suggestions can be
+  turned off, and then nothing about what you open is kept [Phone]
+- **Routines**: above the six, a quiet row for the moment you are in, with its name and up to five apps: **Study
+  time**, **Work**, **Freelance** (each with days and hours you set, which may run past midnight, such as a night
+  shift; Study and Freelance also learn hours you often use their apps), **On the move** (while you walk: the motion
+  sensor is read for about two seconds when the launcher comes on screen, never in the background) and **Headphones
+  on** (audio going to wired, USB or Bluetooth headphones; a Bluetooth speaker can look the same). Walking wins,
+  then a scheduled moment, then headphones. On a window too short for the row, its apps lead the six. The apps: the ones you pick, then those you open in that moment and
+  Orbit's own list of study, work, music, maps and similar apps; Study, Work and Freelance never fill up with games,
+  social apps or video. Tap the name: Not now (hidden until the moment's stretch ends; three times in the same hour
+  and it stays quiet then, which settings can reset), Change apps, Routine settings. Long press an app: Pin to home,
+  Not in this moment, Don't suggest this app, App info. Optional: mark the Wi-Fi of your places (Home, Work, Study
+  place); once every kind that counts for Work is marked, Work shows only there; the launcher keeps a salted hash of how the
+  network is set up, never its name or location. "Keep work out of free time" moves work apps down in the six
+  outside Work. "Learn from all app use" (off until you turn it on; Android asks for usage access) also counts apps
+  opened elsewhere. Short questions on first start (skippable) set it up. Everything stays on the phone [Phone]
 - **Notifications for suggestions** (off until you turn it on; Android asks for notification access): an app with a
   notification waiting moves up among the six and its icon gets a small dot, on home and in the app list. The boost
   halves every hour. The launcher looks only at which app a notification is from, when it came and whether it is
@@ -758,17 +774,19 @@ the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same relea
   minute it rests on a dim clock with Orbit's one line; any touch wakes it. On a wide screen the sections stand side
   by side in two or three columns [Phone]
 - **Settings**: make it the home app, deck mode, which deck sections show and in what order, the pinned apps and their
-  order, suggestions (on or off, notifications, the apps kept out of them, clear the history), 12 or 24 hour clock
-  [Phone]
+  order, suggestions (on or off, notifications, the apps kept out of them, clear the history), Routines (each
+  moment, its days, hours and apps, places, learn from all app use, what Orbit has learned, set up again), 12 or 24
+  hour clock [Phone]
 - With Orbit's app lock on, the deck shows shortcuts, media and volume; agents' questions (counted, not shown) and
   Home open in Orbit. With Orbit off, the deck says so and presses nothing
 - Animations follow Android's "Remove animations"; every control has a name for the screen reader and is at least
   48 dp to touch
-- Permissions: the deck link (granted only to an app signed like Orbit), pulling down the notification shade, and
-  asking Android to uninstall an app you chose. One special access, only if you turn on notifications for
-  suggestions: Android's notification access. No internet, no usage access, no "all installed apps" permission (it
-  lists apps through Android's launcher service). Nothing about what you open or which apps notify you goes to the
-  Orbit app, to your PCs or into a backup
+- Permissions: the deck link (granted only to an app signed like Orbit), pulling down the notification shade,
+  asking Android to uninstall an app you chose, and network state (to tell a Wi-Fi you marked as a place; no prompt).
+  Two special accesses, each only if you turn it on: Android's notification access (notifications for suggestions)
+  and usage access ("Learn from all app use"). No internet, no location, no activity recognition, no "all installed
+  apps" permission (it lists apps through Android's launcher service), no background service for Routines. Nothing
+  about what you open or which apps notify you goes to the Orbit app, to your PCs or into a backup
 
 ## Desktop app
 

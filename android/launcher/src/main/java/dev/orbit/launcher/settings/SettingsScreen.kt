@@ -45,12 +45,13 @@ import dev.orbit.ui.Orbit
 
 /**
  * The launcher's few settings, on one page: home app, deck mode, the deck's sections and their order, the pinned
- * apps, suggestions, the clock. Nothing here leaves the device.
+ * apps, suggestions and Routines (a page of their own, [onRoutines]), the clock. Nothing here leaves the device.
  */
 @Composable
 fun SettingsPage(
     prefs: LauncherPrefs, store: PrefsStore, favourites: List<AppEntry>, hidden: List<AppEntry>, notesGranted: Boolean, isHome: Boolean,
     accentFromOrbit: Boolean, version: String, onSetHome: () -> Unit, onNotes: (Boolean) -> Unit, onCleared: () -> Unit, onBack: () -> Unit,
+    onRoutines: () -> Unit = {}, onClear: () -> Unit = { store.clearHistory() }, orbitMissing: Boolean = false, onOrbit: () -> Unit = {},
 ) {
     val c = Orbit.colors
     val haptics = rememberHaptics()
@@ -64,6 +65,10 @@ fun SettingsPage(
 
             SettingRow("Home app", if (isHome) "Orbit Launcher is your home screen." else "Another app is your home screen.", onClick = if (isHome) null else onSetHome) {
                 if (!isHome) QuietButton("Set as home app", onSetHome)
+            }
+            Hairline(Modifier.padding(horizontal = 20.dp))
+            SettingRow("Orbit app", if (orbitMissing) "Not on this device. Opens its download page in your browser." else "Pairing, your PCs and everything else live there.", onClick = onOrbit) {
+                QuietButton(if (orbitMissing) "Get Orbit" else "Open Orbit", onOrbit)
             }
             Hairline(Modifier.padding(horizontal = 20.dp))
             SettingRow(
@@ -102,7 +107,7 @@ fun SettingsPage(
             Label("Suggestions")
             SettingRow(
                 "Suggest apps",
-                "The free places on home and the top of the app list show the apps you are most likely to open next, worked out from what you open here, and when. Off keeps nothing of what you open.",
+                "The free places on home and the top of the app list show the apps you are most likely to open next, worked out from what you open here, and when (counted by hour, for 60 days at most). Off keeps nothing of what you open.",
                 onClick = { haptics.confirm(); store.setSuggest(!prefs.suggest) }, toggled = prefs.suggest,
             ) { OrbitSwitch(prefs.suggest) }
             if (prefs.suggest) {
@@ -119,8 +124,12 @@ fun SettingsPage(
                     onClick = { haptics.confirm(); onNotes(!notes) }, toggled = notes,
                 ) { OrbitSwitch(notes) }
                 Hairline(Modifier.padding(horizontal = 20.dp))
-                SettingRow("Clear suggestion history", "Forget what was opened and when. Suggestions start again from nothing.") {
-                    QuietButton("Clear", { haptics.confirm(); store.clearHistory(); onCleared() })
+                SettingRow("Routines", "Room on home for the apps of the moment you are in: study, work, freelance, on the move, headphones on.", onClick = onRoutines) {
+                    IconButton48(R.drawable.ic_chevron_right, "Open Routines", onRoutines)
+                }
+                Hairline(Modifier.padding(horizontal = 20.dp))
+                SettingRow("Clear suggestion history", "Forget what was opened and when, and every Not now. Suggestions start again from nothing.") {
+                    QuietButton("Clear", { haptics.confirm(); onClear(); onCleared() })
                 }
                 if (hidden.isNotEmpty()) {
                     Text("Not suggested", style = MaterialTheme.typography.labelLarge, color = c.muted, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 2.dp))

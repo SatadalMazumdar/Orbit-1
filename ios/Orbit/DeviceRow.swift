@@ -82,6 +82,8 @@ struct DeviceRow: View {
         if store.isPaired(device) && store.home.preferred(device.id) { parts.append("Home network") }
         // PROTOCOL 53: "Coding mode · until 09:00" while it's on (or paused).
         if device.isOnline, let line = device.codingMode?.line(), !line.isEmpty { parts.append(line) }
+        // Set up Orbit: the PC's own count, when it tells this iPhone.
+        if store.isPaired(device), let c = SetupFile.count(of: device) { parts.append(c.text) }
         return parts.joined(separator: " · ")
     }
 

@@ -136,14 +136,15 @@ No separate Play declaration form, but it falls under the User Data policy and n
 In-app disclosure: "The notifications that appear on this phone (app name, title and text) and what's playing in
 media apps."
 
-### Orbit Launcher's notification access (a separate app, `dev.orbit.launcher`)
+### Orbit Launcher's notification and usage access (a separate app, `dev.orbit.launcher`)
 
-Orbit Launcher is a second app with its own listing, if it goes to Play. Its declaration for the same special access:
+Orbit Launcher is a second app with its own listing, if it goes to Play. Its declaration for these special accesses:
 
 | Access | Why | Notes |
 |---|---|---|
 | Notification access (`NotificationListenerService`, `.apps.NotesListener`) | "Use notifications for suggestions": an app with a notification waiting moves up among the launcher's six suggested apps and its icon gets a dot | Off by default. The user turns the switch on in Launcher settings, which opens Android's notification access page. The launcher reads the posting package, the post time, and whether a notification is ongoing or silent; never a title, text, person, picture or action. Kept in memory only, one count and time per app; nothing is stored. The app has no `INTERNET` permission, so nothing can leave the device. On Android 12 and later it declares `disabled_filter_types` "ongoing\|silent", so those are not delivered to it at all. With the switch off the service unbinds itself. `LauncherManifestTest` fails if the listener's code starts to read content or write to storage |
-| Usage access (`PACKAGE_USAGE_STATS`) | Not used | Suggestions count only what is opened from the launcher itself. The manifest test forbids this permission |
+| Usage access (`PACKAGE_USAGE_STATS`) | Routines, "Learn from all app use": apps opened outside the launcher (from a notification, another app) also count towards the apps home suggests for a moment (study, work, on the move…) | Off by default. The user turns the switch on in Routines settings (or the last setup page), which opens Android's usage access page; the launcher never asks at runtime. Read only while the launcher comes on screen, off the main thread, with `UsageStatsManager.queryEvents` since the last read: which app came to the front, and when. Folded into counts per app and hour on the device, 60 days at most, in the app's own storage, excluded from backup. Switch off or access taken back: nothing is read. The app has no `INTERNET` permission, so nothing can leave the device. Usage access is a core part of the suggestion feature and is not used for anything else |
+| `ACCESS_NETWORK_STATE` | Routines: "Use this Wi-Fi as Home / Work / Study place" | Normal permission, no prompt. Read only while the launcher is on screen: how the Wi-Fi network is set up (gateway, address range, DHCP server, search domains, DNS servers), kept only as a salted SHA-256 hash. No Wi-Fi name, no location permission, nothing sent anywhere |
 
 ## Accessibility service ("Control from your PC", `control.ControlService`)
 
