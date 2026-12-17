@@ -85,7 +85,7 @@ func Classify(f Features, hint string) string {
 	return best
 }
 
-// MoodTracker smooths Classify over time: a mood is taken after 6 s of music, and changes only when another has
+// MoodTracker smooths Classify over time: a mood is taken after 4 s of music, and changes only when another has
 // won three readings in a row (Update is called every 2 s), so one loud bar doesn't flip the theme.
 type MoodTracker struct {
 	cur    string
@@ -96,7 +96,7 @@ type MoodTracker struct {
 // moodStreak readings in a row change the mood; moodFirst seconds of music give the first one.
 const (
 	moodStreak = 3
-	moodFirst  = 6.0
+	moodFirst  = 4.0
 )
 
 // Update takes a reading and returns the mood now ("" until enough music was heard).
