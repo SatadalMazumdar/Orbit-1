@@ -26,6 +26,7 @@ class LauncherManifestTest {
                 "android.permission.REQUEST_DELETE_PACKAGES",  // Android's own uninstall question, from an app's menu
                 "android.permission.ACCESS_NETWORK_STATE",     // Routines: which marked Wi-Fi this is, as a salted hash (normal, no prompt)
                 "android.permission.PACKAGE_USAGE_STATS",      // Routines: "Learn from all app use", off until the user gives usage access
+                "android.permission.READ_CALENDAR",            // home's next meeting, asked for only from a tap on its line
             ),
             asked,
         )

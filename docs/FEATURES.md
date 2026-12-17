@@ -769,16 +769,37 @@ A second Android app, installed next to Orbit: a home screen with Orbit's contro
 network permission and keeps nothing about your PCs; the Orbit app on the same phone gives it the deck and does
 the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same release (the same signing key).
 
-- **Home**: a large clock, the date, and one line from Orbit (an agent's question, what is playing, who is online, or
-  what to do when Orbit is missing, off or unpaired). A row of six apps: the ones you pinned (up to six), and in
-  the places left, the apps you are most likely to open next. Text and icons follow the wallpaper (dark text on a
-  light one). A round Orbit button beside Apps opens the Orbit
-  app, as do the deck's top line and launcher settings. The Home button always returns here; Back never leaves the home screen. A pull down
+- **Home**: on top a large, light clock and the date; under them the **next meeting** (just one: the one on now,
+  "until 10:30", or the next in the coming day and a half, "in 12 min" within the hour; all-day and declined events
+  don't count) and one quiet **agents line**: where agents are at work (the PCs in Coding mode), and the one thing to
+  look at, in the accent: a question waiting, else a new report; a tap opens it in Orbit (several questions: the
+  deck). Then Orbit's own line only when it matters: what is playing, or what to do when Orbit is missing, off,
+  unpaired or out of reach. The lower half is for the thumb: **Needs you** (only when something does) in one card:
+  the agents' questions with Answer, what Orbit's own "Needs you" says (a power action about to run, something left
+  behind, a low battery) and the apps with a notification waiting (with notifications for suggestions on); then a
+  row of six apps: the ones you pinned (up to six), and in the places left, the apps you are most likely to open next;
+  then the dock: Orbit, All apps and the search bar, from the thumb's corner. Text and icons follow the wallpaper
+  (dark text on a light one). The Home button always returns here; Back never leaves the home screen. A pull down
   opens the notification shade; a long press opens the launcher's settings [Phone]
-- **All apps**: pull up from anywhere on Home, or tap Apps. Search ranks as you type (start of the name, start of a
+- **Right or left hand** (launcher settings, right until you choose): the dock reads Orbit, All apps, search bar from
+  the thumb's corner and mirrors for the other hand; the search bar's own button sits at its thumb end, the app
+  drawer's buttons and letter strip and the glance page lean to that side. Every target is at least 48 dp, most 56
+  [Phone]
+- **Search**: the search bar on home opens all apps with the keyboard up; typing looks through the apps on the phone
+  first, best match next to the field, and after them one row sends the words on: to **Google** (the Google app's
+  search, else google.com), the **phone's assistant** (Android's assistant, the same as a long press on Home; words go
+  to Google), or an **assistant app** you pick: Claude, ChatGPT, Gemini, Perplexity, Copilot, DeepSeek, Grok or Le
+  Chat once installed (the words open a new chat in it; not installed, its website). The search bar's own button
+  opens that target straight away. Launcher settings, Search, picks it; Google until you do [Phone]
+- **At a glance** (swipe sideways from home): Orbit's own "At a glance" numbers as four tiles (devices online, the
+  lowest battery, what needs you, unread agent messages), what plays, who is online and where Coding mode is on, in
+  the lower half; a tile opens Orbit. With an older Orbit it shows what the deck link carries [Phone]
+- **All apps**: pull up from anywhere on Home, or tap All apps. As a **list** or a **grid** (4 columns on a phone, 5
+  from 400 dp wide, more on a tablet, names under the icons): launcher settings, or the button beside the search
+  field. The search field is at the foot, above the keyboard. Search ranks as you type (start of the name, start of a
   word, then letters in order; among equals the app you are more likely to open comes first) and the keyboard's Go
-  opens the first result. Until you type, the list starts with the six suggested apps. A letter strip jumps through
-  the list. Long press an app: Pin to home, App info, Uninstall. Work-profile
+  opens the first result (no app: the search target). Until you type, the apps start with the six suggested apps. A
+  letter strip jumps through them. Long press an app: Pin to home, App info, Uninstall. Work-profile
   apps are listed and marked. The list follows installs, updates and removals by itself [Phone]
 - **Suggested apps**: six apps, worked out on the phone from what you open in the launcher: how often and how lately
   (a launch counts half after a week), what you usually open at this time of day on a weekday or at the weekend,
@@ -820,7 +841,8 @@ the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same relea
   fills the screen (no status or navigation bar), the screen stays on while the device charges, and after a quiet
   minute it rests on a dim clock with Orbit's one line; any touch wakes it. On a wide screen the sections stand side
   by side in two or three columns [Phone]
-- **Settings**: make it the home app, deck mode, which deck sections show and in what order, the pinned apps and their
+- **Settings**: make it the home app, deck mode, right or left hand, where search goes, the app drawer as a list or a
+  grid, the next meeting (on or off), which deck sections show and in what order, the pinned apps and their
   order, suggestions (on or off, notifications, the apps kept out of them, clear the history), Routines (each
   moment, its days, hours and apps, places, learn from all app use, what Orbit has learned, set up again), 12 or 24
   hour clock [Phone]
@@ -829,7 +851,9 @@ the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same relea
 - Animations follow Android's "Remove animations"; every control has a name for the screen reader and is at least
   48 dp to touch
 - Permissions: the deck link (granted only to an app signed like Orbit), pulling down the notification shade,
-  asking Android to uninstall an app you chose, and network state (to tell a Wi-Fi you marked as a place; no prompt).
+  asking Android to uninstall an app you chose, network state (to tell a Wi-Fi you marked as a place; no prompt),
+  and the calendar (home's next meeting; asked only when you tap the meeting line, read only while home is on screen,
+  nothing kept).
   Two special accesses, each only if you turn it on: Android's notification access (notifications for suggestions)
   and usage access ("Learn from all app use"). No internet, no location, no activity recognition, no "all installed
   apps" permission (it lists apps through Android's launcher service), no background service for Routines. Nothing

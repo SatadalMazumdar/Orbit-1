@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.orbit.launcher.settings
 
+import dev.orbit.launcher.apps.DrawerMode
 import dev.orbit.launcher.apps.History
+import dev.orbit.launcher.home.Hand
+import dev.orbit.launcher.home.SearchTarget
 import dev.orbit.launcher.routine.RoutineSettings
 
 /** The deck's sections; [id] is what is stored. */
@@ -49,6 +52,14 @@ data class LauncherPrefs(
     val routine: RoutineSettings = RoutineSettings(),
     /** Random, made on this device, never shown: what a Wi-Fi network's id is hashed with ([dev.orbit.launcher.routine.PlaceId]). Empty until first needed. */
     val placeSalt: String = "",
+    /** The hand the phone is held in: home's buttons, the drawer's controls and the letter strip go on its side. */
+    val hand: Hand = Hand.Right,
+    /** Where the search bar sends what isn't an app here: Google, the phone's assistant or an assistant app. */
+    val search: SearchTarget = SearchTarget.Google,
+    /** The app drawer as a list or a grid. */
+    val drawer: DrawerMode = DrawerMode.List,
+    /** "Show my next meeting" under the clock (read from the phone's calendar once READ_CALENDAR is given). */
+    val meeting: Boolean = true,
     /** Read from storage (false = these are still the defaults of a cold start). */
     val loaded: Boolean = false,
 ) {

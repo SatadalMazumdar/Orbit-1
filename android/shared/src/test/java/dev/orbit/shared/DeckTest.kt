@@ -130,6 +130,8 @@ class DeckTest {
             "destructive", "hold", "undoable", "available", "needsOrbit", "run", "exit", "media", "device", "kind", "artist", "app", "playing",
             "positionMs", "durationMs", "at", "canPrev", "canNext", "art", "volumes", "level", "muted", "home", "pc", "name", "line",
             "on", "brightness", "scenes", "agents", "agent", "body", "options", "allowText", "urgent", "expiresAt", "agentsWaiting", "accentDark", "accentLight",
+            // after v5.2: the launcher's home and glance page (names, counts, handles and words only)
+            "glance", "lowestName", "lowestLevel", "needs", "unread", "reports", "reportsUnread", "working", "text",
         ))
         Regex("\"id\":\"([^\"]*)\"").findAll(json).forEach { assertTrue(Deck.isHandle(it.groupValues[1]), it.value) }
     }
@@ -290,5 +292,45 @@ class DeckTest {
         assertEquals("" to null, old.shortcuts[0].run to old.shortcuts[0].exit)
         val newer = Deck.snapshot("""{"v":1,"state":"ok","shortcuts":[{"id":"0123456789abcdef","title":"Deploy","run":"failed","exit":3,"later":"x"}]}""")!!
         assertEquals(RunCommands.FAILED to 3, newer.shortcuts[0].run to newer.shortcuts[0].exit)
+    }
+
+    // ---- After v5.2: the launcher's home and glance page ----
+
+    private fun report(id: String, read: Boolean = false) =
+        AgentItem(desk.id, "Desk PC", AgentMsg(id, AgentMsg.REPORT, "Codex", "Tests pass", level = "success", created = "2026-12-16T09:58:00Z", read = read, device = "desk.tail1234.ts.net"))
+
+    @Test fun unreadReportsCrossAsHandlesAndLeadBack() {
+        val items = listOf(question("m1"), report("r1"), report("r2", read = true))
+        val s = DeckBuild.snapshot(input(agents = items))
+        assertEquals(1, s.reportsUnread)
+        val r = s.reports.single()
+        assertEquals(listOf("Codex", "Desk PC", "Tests pass", "success"), listOf(r.agent, r.pc, r.title, r.level))
+        assertEquals("${desk.id}/r1", DeckBuild.report(r.id, items)?.key)
+        assertNull(DeckBuild.report(s.agents.single().id, items)) // a question isn't a report
+        // the app lock counts them and shows none
+        val locked = DeckBuild.snapshot(input(locked = true, agents = items))
+        assertTrue(locked.reports.isEmpty())
+        assertEquals(1, locked.reportsUnread)
+        // capped
+        assertEquals(Deck.MAX_REPORTS, DeckBuild.snapshot(input(agents = (1..9).map { report("r$it") })).reports.size)
+    }
+
+    @Test fun workingPcsAreTheOnlineOnesInCodingMode() {
+        val coding = desk.copy(codingMode = CodingMode(on = true))
+        val s = DeckBuild.snapshot(input().copy(devices = listOf(coding, laptop.copy(codingMode = CodingMode(on = true)), self, buds)))
+        assertEquals(listOf("Desk PC"), s.working) // the laptop is offline
+        assertTrue(DeckBuild.snapshot(input()).working.isEmpty())
+    }
+
+    @Test fun glanceAndNeedsAreClippedAndCapped() {
+        val g = DeckGlance(online = 2, total = 3, lowestName = "B".repeat(90), lowestLevel = 140, needs = 2, unread = 1)
+        val s = DeckBuild.snapshot(input().copy(glance = g, needs = (1..9).map { DeckNeed("battery", "x".repeat(200)) }))
+        assertEquals(100, s.glance?.lowestLevel)
+        assertTrue(s.glance!!.lowestName.length <= 40)
+        assertEquals(Deck.MAX_NEEDS, s.needs.size)
+        assertTrue(s.needs.all { it.text.length <= 80 })
+        // and an older launcher still reads the snapshot
+        assertEquals(s.copy(glance = null, reports = emptyList(), reportsUnread = 0, working = emptyList(), needs = emptyList()).agents, Deck.snapshot(Deck.encode(s))!!.agents)
+        assertNull(DeckBuild.snapshot(input().copy(off = true)).glance)
     }
 }

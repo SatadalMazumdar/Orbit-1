@@ -72,6 +72,8 @@ object Deck {
     const val MAX_AGENTS = 6
     const val MAX_OPTIONS = 6
     const val MAX_NAMES = 8
+    const val MAX_REPORTS = 3
+    const val MAX_NEEDS = 4
     const val TEXT = 80
     const val BODY = 400
     /** Album art is at most [MediaControl.ART_MAX_BYTES] as a base64 data URI; only the first media item carries it. */
@@ -136,9 +138,41 @@ data class DeckSnapshot(
     /** The accent the user picked in Orbit, as ARGB for a dark and a light surface; null = the tokens' own. */
     val accentDark: Long? = null,
     val accentLight: Long? = null,
+    // ---- After v5.2 (added fields; an older launcher ignores them, an older Orbit leaves them empty) ----
+    /** Orbit's "At a glance" numbers, as its own Home counts them; null from an older Orbit or while not [ok]. */
+    val glance: DeckGlance? = null,
+    /** Agents' reports not read yet, newest first (none while [locked]; [reportsUnread] still counts them). */
+    val reports: List<DeckReport> = emptyList(),
+    val reportsUnread: Int = 0,
+    /** The PCs whose agents are at work (Coding mode on), by name. */
+    val working: List<String> = emptyList(),
+    /** What else needs the user, as Orbit's "Needs you" says it (a power action about to run, left behind, low battery). */
+    val needs: List<DeckNeed> = emptyList(),
 ) {
     val ok: Boolean get() = state == Deck.OK
 }
+
+/**
+ * "At a glance": [online] of [total] devices (no accessories, not this phone), the lowest battery among the devices
+ * that are here ([lowestName] at [lowestLevel]), what [needs] the user and the [unread] agent messages.
+ */
+@Serializable
+data class DeckGlance(
+    val online: Int = 0,
+    val total: Int = 0,
+    val lowestName: String = "",
+    val lowestLevel: Int? = null,
+    val needs: Int = 0,
+    val unread: Int = 0,
+)
+
+/** An agent's report the user hasn't read. [level]: info | success | warn | error. */
+@Serializable
+data class DeckReport(val id: String, val agent: String = "", val pc: String = "", val title: String = "", val level: String = "")
+
+/** One line of "Needs you" that isn't an agent's question. [kind]: pending | left | battery. */
+@Serializable
+data class DeckNeed(val kind: String, val text: String)
 
 /** Who is online: counts over PCs and phones (not accessories), and the names of the online ones. */
 @Serializable
@@ -286,6 +320,9 @@ data class DeckInput(
     val commands: Map<String, List<PhoneCommand>> = emptyMap(),
     /** Orbit's accent (dark, light) when it isn't the tokens' own. */
     val accent: Pair<Long, Long>? = null,
+    /** "At a glance" and the rest of "Needs you", worked out by the app's own Home rules. */
+    val glance: DeckGlance? = null,
+    val needs: List<DeckNeed> = emptyList(),
     val now: Instant = Instant.now(),
 )
 
@@ -313,6 +350,7 @@ object DeckBuild {
                 message = if (one != null) "${Deck.clip(one, 40)} isn't in reach." else "None of your PCs is in reach.")
         }
         val waiting = i.agents?.let { AgentMsgs.waiting(it, i.now) }.orEmpty()
+        val reports = i.agents.orEmpty().filter { it.msg.kind == AgentMsg.REPORT && !it.msg.read }
         return DeckSnapshot(
             state = Deck.OK, locked = i.locked, devices = devices,
             shortcuts = shortcuts(i),
@@ -321,8 +359,23 @@ object DeckBuild {
             home = if (i.locked) null else home(i.homes),
             agents = if (i.locked) emptyList() else waiting.take(Deck.MAX_AGENTS).map(::agent),
             agentsWaiting = waiting.size, accentDark = dark, accentLight = light,
+            glance = i.glance?.let { g -> g.copy(lowestName = Deck.clip(g.lowestName, 40), lowestLevel = g.lowestLevel?.coerceIn(0, 100)) },
+            reports = if (i.locked) emptyList() else reports.take(Deck.MAX_REPORTS).map(::report),
+            reportsUnread = reports.size,
+            working = working(i.devices),
+            needs = i.needs.take(Deck.MAX_NEEDS).map { DeckNeed(Deck.clip(it.kind, 16), Deck.clip(it.text, 80)) },
         )
     }
+
+    /** The PCs in Coding mode (agents at work there) that are online, by name. */
+    fun working(devices: List<Device>): List<String> =
+        devices.filter { it.agent && it.online && !it.hidden && !it.isAccessory && it.codingMode?.on == true }
+            .take(Deck.MAX_NAMES).map { Deck.clip(it.name, 40) }
+
+    private fun report(a: AgentItem): DeckReport = DeckReport(
+        id = Deck.handle(K_AGENT, a.key), agent = Deck.clip(a.msg.agent, 40), pc = Deck.clip(a.pcName, 40),
+        title = Deck.clip(a.msg.title, 120), level = Deck.clip(a.msg.level, 16),
+    )
 
     private fun shortcuts(i: DeckInput): List<DeckShortcut> = i.pins.take(Deck.MAX_SHORTCUTS).map { q ->
         val info = Quick.describe(q, i.devices, i.scenes, i.commands)
@@ -405,6 +458,10 @@ object DeckBuild {
     /** An open question by its handle. */
     fun agent(handle: String, items: List<AgentItem>, now: Instant = Instant.now()): AgentItem? =
         AgentMsgs.waiting(items, now).firstOrNull { Deck.handle(K_AGENT, it.key) == handle }
+
+    /** An unread report by its handle. */
+    fun report(handle: String, items: List<AgentItem>): AgentItem? =
+        items.firstOrNull { it.msg.kind == AgentMsg.REPORT && Deck.handle(K_AGENT, it.key) == handle }
 
     /** The answer [index] stands for: the option in full, as its PC wants it. */
     fun answer(item: AgentItem, index: Int?): String? = index?.let { item.msg.options.getOrNull(it) }
