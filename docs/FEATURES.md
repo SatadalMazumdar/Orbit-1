@@ -873,7 +873,8 @@ the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same relea
 
 ## Linux feature matrix
 
-What the Ubuntu agent does, from `agent/internal/platform/*_linux.go`, `agent/internal/audio/audio_linux.go` and
+What the Ubuntu agent does, from `agent/internal/platform/*_linux.go`, `agent/internal/audio/*_linux.go`,
+`agent/internal/voice/sherpa_linux.go` and
 `linuxSkip` in `agent/internal/server/actions.go`. **Works** · **Partial** (works with a limit) · **No** (not
 supported on Linux). Features that live in the dashboard or on the phone (pairing, scenes, Notes, MCP,
 SMS and calls through the dashboard, smart triggers) work the same on every PC and aren't repeated here.
@@ -887,10 +888,10 @@ SMS and calls through the dashboard, smart triggers) work the same on every PC a
 | Power saver | Partial | Needs power-profiles-daemon ("power-saver" profile); hidden without it |
 | Battery, network, Wake-on-LAN info | Works | UPower and NetworkManager, else `/sys` and `/proc` |
 | Volume, mute, playback device switching | Works | `wpctl` (PipeWire) or `pactl` (PulseAudio) |
-| Audio devices sheet (default microphone) | No | Not implemented on Linux |
+| Audio devices sheet (default microphone) | Works | `wpctl set-default` on PipeWire, `pactl` on PulseAudio; a sound card's outputs and inputs grouped, a Bluetooth headset by its address |
 | Media control and now playing | Works | MPRIS (Spotify, browsers, VLC, Rhythmbox…) |
 | Ring this PC | Works | Alert sound through `pw-play` / `paplay` plus a notification |
-| Ring headphones / speakers on this PC | No | Windows-only audio routing |
+| Ring headphones / speakers on this PC | Works | The find tone on that device only (`pacat --device`, or `pw-cat --target` with PipeWire 1.2+); the default output and volume stay as they are |
 | Bluetooth accessories with battery | Works | BlueZ (battery where BlueZ reports it) |
 | Walk-away lock | Works | BlueZ connection state |
 | Bluetooth link (RFCOMM) | Works | BlueZ profile (RegisterProfile, RFCOMM channel 23), bonded and encrypted links only; unpaired devices refused |
@@ -903,7 +904,10 @@ SMS and calls through the dashboard, smart triggers) work the same on every PC a
 | PC screenshots to the phone | Partial | GNOME and KDE Spectacle screenshots in `~/Pictures/Screenshots`; no clipboard screenshots |
 | Screen view and control of this PC | Partial | Wayland: xdg-desktop-portal ScreenCast + RemoteDesktop (desktop's consent dialog; on 22.04 every session unless the uinput rule is on), frames via GStreamer/PipeWire. X11: ffmpeg x11grab + xdotool. uinput fallback types US layout only. No H.264 stream or single-window sharing |
 | Viewing another PC from Linux | Works | The dashboard's viewer, in the browser app window |
-| Remote mic, phone as microphone, Play on this phone, Play on PC speakers | No | Windows only (VB-CABLE, WASAPI) |
+| Remote mic, phone as microphone, Play on this phone, Play on PC speakers | Works | Orbit makes its own "Orbit Mic" (a null sink and a remapped source, `pactl load-module`, also on pipewire-pulse) and makes it the default microphone while in use; the PC's sound from the default output's monitor; streams through `pacat`/`parec` (`pulseaudio-utils`) |
+| Voice commands | Works | sherpa-onnx's C API and ONNX Runtime ship in the `.deb` (amd64 and arm64, `/usr/lib/orbit/sherpa-onnx`); the speech models download on first use as on Windows and macOS |
+| Dictation | Partial | Hold and toggle shortcuts Ctrl+Super and Ctrl+Shift+Super read from the keyboards (evdev; needs the optional keyboard rule or the `input` group), on Wayland and X11. Ctrl+Space is Windows only. Typing: `xdotool` on X11, `wtype` on wlroots desktops, else uinput with US-layout keys only |
+| Meetings (listening to the call) | Works | The microphone plus what the PC plays (the default output's monitor) |
 | Laptop location | Partial | GeoClue2; follows the desktop's Location Services switch; needs a Wi-Fi geolocation provider without GPS |
 | Consent dialogs | Works | zenity or kdialog; else a notification with Allow / Deny; else denied |
 | Screen-shared banner | Partial | A persistent notification with Stop |

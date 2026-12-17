@@ -9,7 +9,7 @@ VERSION=4.7.0 ./build.sh linux        # dashboard (when npm exists) + dist/orbit
 packaging/linux/build-deb.sh dist amd64   # just one package, using the dashboard already built in agent/web/static
 ```
 
-Needs Go and `dpkg-deb` (any Linux or WSL; no root, no fakeroot). ImageMagick (`convert`) adds the smaller icon
+Needs Go, `dpkg-deb` and `curl` (any Linux or WSL; no root, no fakeroot). ImageMagick (`convert`) adds the smaller icon
 sizes; without it the package ships the 256x256 icon only. Environment: `VERSION` (a `-` becomes `~` in the
 Debian version, so `4.7.0-beta` sorts before `4.7.0`), `SOURCE_DATE_EPOCH`, `ORBIT_URL` (Homepage), `MAINTAINER`
 (the default `Orbit contributors <orbit@localhost>` is a placeholder: forks and distributors set their own). The
@@ -31,10 +31,13 @@ Orbit doesn't update itself: apt updates the package from a new `.deb`, an AppIm
 | `/usr/share/applications/orbit-dial.desktop` | hidden `tel:` handler: `orbit dial %u` places the call on the phone |
 | `/usr/share/icons/hicolor/*/apps/orbit.png` | icon |
 | `/usr/share/orbit/60-orbit-uinput.rules` | optional udev rule, not active (below) |
+| `/usr/share/orbit/61-orbit-dictation-keys.rules` | optional udev rule for Dictation's shortcuts (read access to the keyboards), not active ([docs/LINUX.md](../../docs/LINUX.md) step 6c) |
+| `/usr/lib/orbit/sherpa-onnx/` | the speech runtime of Voice and Dictation: `libsherpa-onnx-c-api.so` and `libonnxruntime.so` from sherpa-onnx 2.0.3's release (`linux-x64-shared-lib`, `linux-aarch64-shared-cpu-lib`), fetched by `sherpa-onnx.sh` at build time (cached in `~/.cache/orbit-build`) and checked by SHA-256 |
 | `/usr/share/doc/orbit/` | `copyright` (DEP-5, GPL-3+), `THIRD_PARTY_NOTICES.md`, `changelog.Debian.gz` |
 
-Depends only on `xdg-utils`. Recommends the portals, GStreamer + PipeWire, clipboard tools (`wl-clipboard`,
-`xclip`), `pipewire-pulse | pulseaudio-utils`, `wireplumber`, `zenity` and the AppIndicator extension (tray icon
+Depends only on `xdg-utils` and `libstdc++6` (ONNX Runtime). Recommends the portals, GStreamer + PipeWire, clipboard
+tools (`wl-clipboard`, `xclip`), `pipewire-pulse | pulseaudio`, `pulseaudio-utils` (`pactl`, `pacat`), `pipewire-bin`
+(`pw-dump`, `pw-cat`), `wireplumber`, `zenity` and the AppIndicator extension (tray icon
 on GNOME); suggests `tailscale`, `ffmpeg`, `xdotool`, `power-profiles-daemon`.
 
 ## Firewall (ufw)

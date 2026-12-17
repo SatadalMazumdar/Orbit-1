@@ -15,6 +15,8 @@
 # No self-update either: a new version is a new download.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../sherpa-onnx.sh
+. "$here/../sherpa-onnx.sh"
 DIST="${1:-$here/../../../dist}"
 [ $# -gt 0 ] && shift
 ARCHES=("$@")
@@ -45,6 +47,8 @@ for arch in "${ARCHES[@]}"; do
   GOOS=linux GOARCH=$arch CGO_ENABLED=0 "$GO" build -trimpath -buildvcs=false \
     -ldflags "-w -X main.version=$VERSION" \
     -o "$app/usr/bin/orbit" ./cmd/orbit
+  # The speech runtime, where the agent looks for it next to usr/bin (voice.PackagedRuntime).
+  sherpa_onnx_libs "$arch" "$app/usr/lib/orbit/sherpa-onnx"
   install -m 0755 "$here/AppRun" "$app/AppRun"
   install -m 0644 "$here/../orbit.desktop" "$app/orbit.desktop"
   install -m 0644 "$here/../orbit.desktop" "$app/usr/share/applications/orbit.desktop"

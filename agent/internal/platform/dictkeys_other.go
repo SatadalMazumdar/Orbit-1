@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//go:build !windows && !darwin
+//go:build !windows && !darwin && !linux
 
 package platform
 
-// Dictation's shortcuts and typing (dictkeys.go) are on Windows and the Mac (dictkeys_darwin.go) only: Linux has no
-// one way to watch keys or type into other apps across X11 and Wayland.
+// Dictation's shortcuts and typing (dictkeys.go) are on Windows, the Mac (dictkeys_darwin.go) and Linux
+// (dictkeys_linux.go) only.
 
 var DictKeys []DictKey
 

@@ -107,8 +107,11 @@ var (
 var dictSuggest = map[string]string{dictHold: "ctrl+win", dictToggle: "ctrl+space"}
 
 func dictSuggestions() map[string]string {
-	if goos == "darwin" {
+	switch goos {
+	case "darwin":
 		return platform.MacDictSuggest
+	case "linux": // no Ctrl+Space on Linux (platform/dictkeys_linux.go)
+		return map[string]string{dictHold: "ctrl+win", dictToggle: "ctrl+shift+win"}
 	}
 	return dictSuggest
 }

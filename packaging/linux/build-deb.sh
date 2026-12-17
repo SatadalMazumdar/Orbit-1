@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Builds <dist>/orbit_<version>_<arch>.deb for Ubuntu 22.04/24.04 (and Debian): the agent cross-built here with
-# CGO_ENABLED=0 (static, so the package depends on almost nothing), its systemd user unit, menu entries, icon and the
-# optional uinput udev rule. See packaging/linux/README.md for what's inside.
+# CGO_ENABLED=0 (static, so the package depends on almost nothing), its systemd user unit, menu entries, icon, the
+# optional udev rules (uinput, keyboards for Dictation) and the speech runtime of Voice and Dictation (sherpa-onnx.sh). See packaging/linux/README.md for what's inside.
 #
 #   packaging/linux/build-deb.sh [dist] [amd64] [arm64]     (defaults: ../../dist, both arches)
 #
@@ -34,7 +34,9 @@ case "$DEBVERSION" in
   [0-9]*) ;;
   *) echo "VERSION must start with a digit (got '$VERSION')" >&2; exit 1 ;;
 esac
-for tool in dpkg-deb gzip md5sum; do
+# shellcheck source=sherpa-onnx.sh
+. "$here/sherpa-onnx.sh"
+for tool in dpkg-deb gzip md5sum curl tar; do
   command -v "$tool" >/dev/null || { echo "$tool not found (apt install dpkg coreutils gzip)" >&2; exit 1; }
 done
 
@@ -79,8 +81,8 @@ Version: $DEBVERSION
 Architecture: $1
 Maintainer: $MAINTAINER
 Installed-Size: $2
-Depends: xdg-utils
-Recommends: xdg-desktop-portal, xdg-desktop-portal-gnome | xdg-desktop-portal-kde | xdg-desktop-portal-gtk, gstreamer1.0-tools, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, wl-clipboard, xclip, pipewire-pulse | pulseaudio-utils, wireplumber, zenity, gnome-shell-extension-appindicator
+Depends: xdg-utils, libstdc++6
+Recommends: xdg-desktop-portal, xdg-desktop-portal-gnome | xdg-desktop-portal-kde | xdg-desktop-portal-gtk, gstreamer1.0-tools, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, wl-clipboard, xclip, pipewire-pulse | pulseaudio, pulseaudio-utils, pipewire-bin, wireplumber, zenity, gnome-shell-extension-appindicator
 Suggests: tailscale, ffmpeg, xdotool, power-profiles-daemon, geoclue-2.0, fprintd
 Section: net
 Priority: optional
@@ -118,8 +120,10 @@ for arch in "${ARCHES[@]}"; do
   done
   # The app lock's password unlock (auth_self; applock_linux.go).
   cp "$here/dev.orbit.policy" "$root/usr/share/polkit-1/actions/"
-  # Optional, not active: users copy it to /etc/udev/rules.d (see the file).
-  cp "$here/60-orbit-uinput.rules" "$root/usr/share/orbit/"
+  # Optional, not active: users copy them to /etc/udev/rules.d (see the files).
+  cp "$here/60-orbit-uinput.rules" "$here/61-orbit-dictation-keys.rules" "$root/usr/share/orbit/"
+  # The speech runtime (Voice, Dictation, meetings): sherpa-onnx's C API and ONNX Runtime for this arch.
+  sherpa_onnx_libs "$arch" "$root/usr/lib/orbit/sherpa-onnx"
   sub "$here/copyright" >"$root/usr/share/doc/orbit/copyright"
   # The licences of what the binary contains (MIT, BSD, Apache-2.0, ISC, OFL-1.1 ask for it to go with it). The GPL
   # itself is /usr/share/common-licenses/GPL-3 on Debian and Ubuntu, so no second copy here.
