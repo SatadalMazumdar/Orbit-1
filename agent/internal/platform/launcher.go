@@ -11,7 +11,8 @@ package platform
 // window's.
 //
 // Per OS: launcher_windows.go (+ the hotkey thread in hotkey_windows.go), launcher_darwin.go (+ Carbon hot keys in
-// app_darwin.go), launcher_other.go (stubs: no launcher on Linux, which is not a supported platform).
+// app_darwin.go), launcher_linux.go (the hotkey only, hotkey_linux.go: OpenLauncher is false and the Orbit
+// window's palette opens instead), launcher_other.go (stubs).
 //
 //	LauncherKeys []LauncherKey                     // this OS's hotkey presets, in fallback order (first = default)
 //	SetLauncherHotkey(id string, onPress func()) (name string, err error)
