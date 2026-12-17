@@ -143,9 +143,6 @@ data class RoutineSettings(
     fun on(moment: Moment): Boolean = of(moment).on
     fun with(moment: Moment, change: (MomentSetting) -> MomentSetting): RoutineSettings = copy(moments = moments + (moment to change(of(moment))))
 
-    /** The marked networks that count for Work. Empty: Work goes by its hours alone. */
-    val workNetworks: Set<String> get() = places.filter { it.kind in workPlaces }.map { it.id }.toSet()
-
     companion object {
         val DEFAULT_MOMENTS: Map<Moment, MomentSetting> = Moment.entries.associateWith { m -> MomentSetting(on = !m.scheduled, schedule = Presets.default(m)) }
     }

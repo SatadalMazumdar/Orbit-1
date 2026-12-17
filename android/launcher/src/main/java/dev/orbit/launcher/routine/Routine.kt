@@ -39,8 +39,8 @@ data class Shown(val moment: Moment, val apps: List<String>, val scores: Map<Str
  * same input always gives the same answer.
  *
  * A moment is on when the person turned it on and its condition holds: walking ([Moment.Move]), headphones
- * ([Moment.Listen]), or its hours ([Schedule], plus learned hours for Study and Freelance; Work also needs a marked
- * network when there are any). Move wins, then a scheduled moment, then Listen. Of two scheduled moments at once, the
+ * ([Moment.Listen]), or its hours ([Schedule], plus learned hours for Study and Freelance; Work also looks
+ * at the marked networks, [atPlace]). Move wins, then a scheduled moment, then Listen. Of two scheduled moments at once, the
  * one whose apps were opened more within an hour of now (on any day of the log) wins; a tie goes Work, Study,
  * Freelance. A moment with no apps to show is passed over.
  *
@@ -75,10 +75,10 @@ object Routine {
 
     fun today(now: LocalDateTime): Long = now.toLocalDate().toEpochDay()
 
-    /** The apps that are [moment]'s by Orbit's list or the person's picks (not merely by category). */
+    /** The apps whose opening tells of [moment]: Orbit's list without the everyday ones ([Catalogue.telling]), and the person's picks. */
     fun ownApps(moment: Moment, input: RoutineInput): Set<String> {
         val picks = input.settings.of(moment).picks.toSet()
-        return input.apps.filter { Catalogue.listed(moment, it.pkg) || it.key in picks }.map { it.key }.toSet() - input.settings.of(moment).removed.toSet()
+        return input.apps.filter { Catalogue.telling(moment, it.pkg) || it.key in picks }.map { it.key }.toSet() - input.settings.of(moment).removed.toSet()
     }
 
     /**
@@ -99,11 +99,16 @@ object Routine {
     fun covers(moment: Moment, date: LocalDate, hour: Int, settings: RoutineSettings, learned: Set<Int>): Boolean =
         settings.of(moment).schedule.covers(date.dayOfWeek, hour) || hour in learned
 
-    /** Work needs one of the networks that count for it, when any are marked. */
+    /**
+     * Whether where the phone is fits [moment]. Only Work asks. On a marked network its kind decides. Anywhere else,
+     * the hours alone decide until a network of every kind that counts for Work is marked: someone who marked only
+     * Home still sees Work at an office Orbit doesn't know. After that, Work is for those networks only.
+     */
     fun atPlace(moment: Moment, input: RoutineInput): Boolean {
         if (moment != Moment.Work) return true
-        val nets = input.settings.workNetworks
-        return nets.isEmpty() || input.place in nets
+        val s = input.settings
+        s.places.firstOrNull { it.id == input.place }?.let { return it.kind in s.workPlaces }
+        return s.workPlaces.isEmpty() || !s.workPlaces.all { kind -> s.places.any { it.kind == kind } }
     }
 
     /** Whether [moment] is on and its condition holds now. */
@@ -273,7 +278,7 @@ object Routine {
         if (!s.keepWorkOut || !s.on(Moment.Work) || inWindow(Moment.Work, input)) return emptySet()
         val keep = shown?.apps.orEmpty().toSet()
         val picks = s.of(Moment.Work).picks.toSet()
-        return input.apps.filter { (Catalogue.listed(Moment.Work, it.pkg) || it.key in picks) && it.key !in keep }.map { it.key }.toSet()
+        return input.apps.filter { (Catalogue.telling(Moment.Work, it.pkg) || it.key in picks) && it.key !in keep }.map { it.key }.toSet()
     }
 
     /** The shown moment's scores on the six's scale (0–1), for [Suggest.Input.moment]. Picks count fully. */

@@ -122,16 +122,37 @@ class RoutineTest {
         val home = Place("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", PlaceKind.Home, "Home")
         val cafe = Place("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", PlaceKind.Study, "Library")
         val s = settings(Moment.Work) { it.copy(places = listOf(home, cafe)) }
-        assertEquals(setOf(home.id), s.workNetworks)
         assertEquals(Moment.Work, Routine.decide(input(s = s, place = home.id))?.moment)
         assertNull(Routine.decide(input(s = s, place = cafe.id)))
-        assertNull(Routine.decide(input(s = s, place = null)))
+        // only Home is marked: an office Orbit doesn't know still shows Work in its hours
+        assertEquals(Moment.Work, Routine.decide(input(s = s, place = null))?.moment)
+        assertEquals(Moment.Work, Routine.decide(input(s = s, place = "ffffffffffffffff"))?.moment)
+        // Home and Work are both marked: only there
+        val office = Place("eeeeeeeeeeeeeeee", PlaceKind.Work, "Work")
+        val all = s.copy(places = s.places + office)
+        assertEquals(Moment.Work, Routine.decide(input(s = all, place = office.id))?.moment)
+        assertNull(Routine.decide(input(s = all, place = null)))
         // the person says the library counts for work too
         val both = s.copy(workPlaces = setOf(PlaceKind.Home, PlaceKind.Study))
         assertEquals(Moment.Work, Routine.decide(input(s = both, place = cafe.id))?.moment)
         // no marked place counts for Work: hours alone
         val none = s.copy(workPlaces = setOf(PlaceKind.Work))
         assertEquals(Moment.Work, Routine.decide(input(s = none, place = null))?.moment)
+    }
+
+    /** Mail, documents and notes are opened all day by everyone: they make no hour a study or freelance hour, and aren't work to keep out. */
+    @Test fun everydayAppsTellNothing() {
+        val mail = RoutineApp("com.google.android.gm/.Main#0", "com.google.android.gm")
+        val nine = monday10.withHour(21)
+        var log = ActivityLog()
+        for (d in 1L..20L) log = log.open(mail, nine.minusDays(d)).open(keep, nine.minusDays(d))
+        val s = settings(Moment.Study, Moment.Freelance)
+        val i = input(nine, s, log).copy(apps = apps + mail)
+        assertEquals(emptySet(), Routine.learnedHours(Moment.Freelance, i))
+        assertEquals(emptySet(), Routine.learnedHours(Moment.Study, i))
+        assertFalse(mail.key in Routine.damped(i.copy(settings = settings(Moment.Work)), null))
+        // picked for the moment, it does
+        assertEquals(setOf(21), Routine.learnedHours(Moment.Freelance, i.copy(settings = s.with(Moment.Freelance) { it.copy(picks = listOf(mail.key)) })))
     }
 
     @Test fun learnedHoursForStudy() {
@@ -328,5 +349,11 @@ class RoutineTest {
         val many = "v 1\n" + (1..20).joinToString("\n") { "pick work k$it" }
         assertEquals(RoutineCodec.MAX_PICKS, RoutineCodec.decode(many).of(Moment.Work).picks.size)
         assertEquals(MomentSetting(on = true, schedule = Schedule(Schedule.EVERY_DAY, 0, 0)), RoutineSettings().of(Moment.Move))
+    }
+
+    @Test fun withoutRoomForItsRowAMomentsAppsLeadTheSix() {
+        fun free(pinned: List<String>, suggested: List<String>, moment: List<String>) = dev.orbit.launcher.home.freePlaces(pinned, suggested, moment) { it }
+        assertEquals(listOf("m1", "m2", "s1"), free(listOf("p"), listOf("s1", "m2"), listOf("p", "m1", "m2")))
+        assertEquals(listOf("s1", "s2"), free(listOf("p1", "p2", "p3", "p4"), listOf("s1", "s2", "s3"), emptyList()))
     }
 }

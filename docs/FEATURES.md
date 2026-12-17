@@ -725,7 +725,8 @@ the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same relea
 - **Home**: a large clock, the date, and one line from Orbit (an agent's question, what is playing, who is online, or
   what to do when Orbit is missing, off or unpaired). A row of six apps: the ones you pinned (up to six), and in
   the places left, the apps you are most likely to open next. Text and icons follow the wallpaper (dark text on a
-  light one). The Home button always returns here; Back never leaves the home screen. A pull down
+  light one). A round Orbit button beside Apps opens the Orbit
+  app, as do the deck's top line and launcher settings. The Home button always returns here; Back never leaves the home screen. A pull down
   opens the notification shade; a long press opens the launcher's settings [Phone]
 - **All apps**: pull up from anywhere on Home, or tap Apps. Search ranks as you type (start of the name, start of a
   word, then letters in order; among equals the app you are more likely to open comes first) and the keyboard's Go
@@ -738,20 +739,20 @@ the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same relea
   yet. They change only when you come back to the home screen, each icon keeps its place while it still belongs,
   and two apps with nearly the same score don't swap. Long press a suggestion: Pin to home, Don't suggest this app,
   App info. Per app the launcher keeps a few fading counters, and for Routines a count of opens per app and hour of
-  the last 60 days (with whether you were walking or had headphones on); nothing older than 60 days is kept or
-  used. An uninstalled app is forgotten, and "Clear suggestion history" forgets everything. Suggestions can be
+  the last 60 days (with whether you were walking or had headphones on); no count is
+  older than 60 days, and an app you haven't opened for 60 days is forgotten. An uninstalled app is forgotten, and "Clear suggestion history" forgets everything. Suggestions can be
   turned off, and then nothing about what you open is kept [Phone]
 - **Routines**: above the six, a quiet row for the moment you are in, with its name and up to five apps: **Study
   time**, **Work**, **Freelance** (each with days and hours you set, which may run past midnight, such as a night
   shift; Study and Freelance also learn hours you often use their apps), **On the move** (while you walk: the motion
   sensor is read for about two seconds when the launcher comes on screen, never in the background) and **Headphones
   on** (audio going to wired, USB or Bluetooth headphones; a Bluetooth speaker can look the same). Walking wins,
-  then a scheduled moment, then headphones. The apps: the ones you pick, then those you open in that moment and
+  then a scheduled moment, then headphones. On a window too short for the row, its apps lead the six. The apps: the ones you pick, then those you open in that moment and
   Orbit's own list of study, work, music, maps and similar apps; Study, Work and Freelance never fill up with games,
   social apps or video. Tap the name: Not now (hidden until the moment's stretch ends; three times in the same hour
   and it stays quiet then, which settings can reset), Change apps, Routine settings. Long press an app: Pin to home,
   Not in this moment, Don't suggest this app, App info. Optional: mark the Wi-Fi of your places (Home, Work, Study
-  place), and Work then shows only on the ones that count for it; the launcher keeps a salted hash of how the
+  place); once every kind that counts for Work is marked, Work shows only there; the launcher keeps a salted hash of how the
   network is set up, never its name or location. "Keep work out of free time" moves work apps down in the six
   outside Work. "Learn from all app use" (off until you turn it on; Android asks for usage access) also counts apps
   opened elsewhere. Short questions on first start (skippable) set it up. Everything stays on the phone [Phone]

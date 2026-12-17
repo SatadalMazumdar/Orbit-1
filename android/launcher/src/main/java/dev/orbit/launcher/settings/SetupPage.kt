@@ -67,6 +67,7 @@ fun SetupPage(onWifi: Boolean, onDone: (SetupAnswers, PlaceKind?) -> Unit, onSki
     val haptics = rememberHaptics()
     var step by rememberSaveable { mutableIntStateOf(0) }
     var chosen by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var none by rememberSaveable { mutableStateOf(false) } // "None of these" was tapped: nothing is ticked before an answer
     var presets by rememberSaveable { mutableStateOf(mapOf<String, String>()) }
     var move by rememberSaveable { mutableStateOf(true) }
     var listen by rememberSaveable { mutableStateOf(true) }
@@ -92,9 +93,10 @@ fun SetupPage(onWifi: Boolean, onDone: (SetupAnswers, PlaceKind?) -> Unit, onSki
                         Gap(h = 16.dp)
                         Moment.SCHEDULED.forEach { m ->
                             val on = m.id in chosen
-                            Choice(m.title, on, multi = true) { haptics.confirm(); chosen = if (on) chosen - m.id else chosen + m.id }
+                            val label = when (m) { Moment.Study -> "Studying"; Moment.Work -> "Working"; else -> "Freelancing" }
+                            Choice(label, on, multi = true) { haptics.confirm(); none = false; chosen = if (on) chosen - m.id else chosen + m.id }
                         }
-                        Choice("None of these", chosen.isEmpty(), multi = false) { haptics.confirm(); chosen = emptyList() }
+                        Choice("None of these", none, multi = false) { haptics.confirm(); none = true; chosen = emptyList() }
                         Gap(h = 16.dp)
                         Text(ROUTINE_PRIVACY, style = MaterialTheme.typography.bodyMedium, color = c.faint)
                     }
@@ -119,7 +121,7 @@ fun SetupPage(onWifi: Boolean, onDone: (SetupAnswers, PlaceKind?) -> Unit, onSki
                         if (onWifi) {
                             Gap(h = 12.dp)
                             Text("Use this Wi-Fi as…", style = MaterialTheme.typography.titleMedium, color = c.text)
-                            Text("Optional. Work then shows only on networks you mark. Orbit keeps a scrambled code of how the network is set up, not its name; two networks set up alike can look the same.",
+                            Text("Optional. Work then shows on your home and work Wi-Fi: mark this one here, and the other in Launcher settings when you are there. Orbit keeps a scrambled code of how the network is set up, not its name; two networks set up alike can look the same.",
                                 style = MaterialTheme.typography.bodySmall, color = c.muted)
                             Gap(h = 8.dp)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

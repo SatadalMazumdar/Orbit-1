@@ -46,8 +46,7 @@ data class AppNotes(val count: Int, val newest: Long, val quiet: Boolean)
  *  - new ([W_NEW]): installed in the last two days and never opened, fading over those two days;
  *  - moment ([W_MOMENT]): its score in the moment home shows now (Routines), so search and the six agree with it.
  * An app in [Input.damped] (work apps outside work, "Keep work out of free time") keeps [DAMP] of its first four
- * parts; a waiting notification still lifts it fully. Nothing older than [KEEP] (60 days) counts, and it is dropped at
- * the next launch. Apps below [MIN_SCORE] aren't suggested at all, so with no history there is nothing rather than noise.
+ * parts; a waiting notification still lifts it fully. An app not opened for [KEEP] (60 days) is forgotten. Apps below [MIN_SCORE] aren't suggested at all, so with no history there is nothing rather than noise.
  */
 object Suggest {
     const val SIZE = 6
@@ -58,7 +57,7 @@ object Suggest {
     const val NOTE_HALF = 60.0
     const val NEW_FOR = 2 * DAY
     const val FOLLOW_WINDOW = 60L
-    /** What is older than this (minutes) is ignored when reading and dropped when writing: "the last 60 days". */
+    /** An app last opened, or a sequence last seen, longer ago than this (minutes) is ignored when reading and dropped when writing. */
     const val KEEP = 60 * DAY
 
     const val W_LAUNCH = 1.0

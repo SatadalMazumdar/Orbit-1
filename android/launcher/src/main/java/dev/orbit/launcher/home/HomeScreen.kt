@@ -111,14 +111,15 @@ fun onWallpaper(style: TextStyle): TextStyle {
  * left, the apps you are most likely to open next ([suggested]; a faint line parts the two). An app in [dots]
  * (packages) has a notification waiting. Everything else is one gesture away: up for all apps, sideways for the deck,
  * a long press for settings. Above the six, while a routine's moment is on, its row ([MomentRow]): left out, or
- * without its labels, where the window is too short to hold it beside a calm clock.
+ * without its labels, where the window is too short to hold it beside a calm clock. [onOrbit] opens the Orbit app; null
+ * while it isn't installed, and then its button isn't there.
  */
 @Composable
 fun HomePage(
     clock: ClockStyle, line: GlanceLine, favourites: List<AppEntry>, suggested: List<AppEntry>, dots: Set<String>, showHomeHint: Boolean,
     onGlance: () -> Unit, onLaunch: (AppEntry) -> Unit, onPin: (AppEntry) -> Unit, onHide: (AppEntry) -> Unit, onInfo: (AppEntry) -> Unit, onApps: () -> Unit, onSettings: () -> Unit,
     onSetHome: () -> Unit, onDismissHint: () -> Unit, modifier: Modifier = Modifier,
-    moment: MomentOnHome? = null, momentActions: MomentActions? = null,
+    moment: MomentOnHome? = null, momentActions: MomentActions? = null, onOrbit: (() -> Unit)? = null,
 ) {
     val c = Orbit.colors
     val context = LocalContext.current
@@ -133,7 +134,7 @@ fun HomePage(
         val wide = maxWidth > maxHeight
         val tall = maxHeight
         // The clock is as large as the window lets it be, and no larger than is calm.
-        val clockSize = (minOf(maxWidth.value * 0.25f, maxHeight.value * if (wide) 0.30f else 0.16f)).coerceIn(56f, 132f)
+        val clockSize = (minOf(maxWidth.value * 0.25f, maxHeight.value * if (tall < 400.dp) 0.24f else if (wide) 0.30f else 0.16f)).coerceIn(56f, 132f)
         Column(Modifier.fillMaxSize().padding(horizontal = if (wide) 48.dp else 28.dp)) {
             Spacer(Modifier.weight(if (wide) 0.5f else 0.9f))
             Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.clearAndSetSemantics { contentDescription = "$time $half, ${dateText(now)}"; heading() }) {
@@ -146,15 +147,19 @@ fun HomePage(
             }
             Text(dateText(now), style = onWallpaper(MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal)), color = c.muted,
                 modifier = Modifier.padding(start = 3.dp).clearAndSetSemantics { })
-            Gap(h = 22.dp)
+            Gap(h = if (tall < 400.dp) 8.dp else 22.dp)
             GlanceRow(line, onGlance)
             Spacer(Modifier.weight(if (wide) 0.6f else 2.2f))
-            if (showHomeHint) {
-                Row(Modifier.fillMaxWidth().widthIn(max = 520.dp).glass(RoundedCornerShape(20.dp)).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Make Orbit Launcher your home screen?", style = MaterialTheme.typography.bodyMedium, color = c.text, modifier = Modifier.weight(1f))
-                    QuietButton("Not now", onDismissHint, color = c.muted)
-                    Gap(w = 6.dp)
-                    QuietButton("Set as home app", onSetHome)
+            // Left out where the window is too short for it (a phone on its side); settings offers the same.
+            if (showHomeHint && tall >= 400.dp) {
+                Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 6.dp)) {
+                    Text("Make Orbit Launcher your home screen?", style = MaterialTheme.typography.bodyMedium, color = c.text, modifier = Modifier.padding(end = 10.dp))
+                    Gap(h = 8.dp)
+                    Row(Modifier.align(Alignment.End)) {
+                        QuietButton("Not now", onDismissHint, color = c.muted)
+                        Gap(w = 6.dp)
+                        QuietButton("Set as home app", onSetHome)
+                    }
                 }
                 Gap(h = 14.dp)
             }
@@ -177,9 +182,11 @@ fun HomePage(
                     Gap(h = 6.dp)
                 }
             }
-            if (favourites.isNotEmpty() || suggested.isNotEmpty()) {
-                val cells = remember(favourites, suggested) { favourites.map { it to true } + suggested.map { it to false } }
-                val firstSuggested = if (favourites.isEmpty()) null else suggested.firstOrNull()?.key
+            // No room for the moment row: its apps lead the free places of the six instead.
+            val free = remember(favourites, suggested, moment, momentFits) { freePlaces(favourites, suggested, if (momentFits) emptyList() else moment?.apps.orEmpty()) { it.key } }
+            if (favourites.isNotEmpty() || free.isNotEmpty()) {
+                val cells = remember(favourites, free) { favourites.map { it to true } + free.map { it to false } }
+                val firstSuggested = if (favourites.isEmpty()) null else free.firstOrNull()?.key
                 BoxWithConstraints(Modifier.fillMaxWidth().widthIn(max = 520.dp)) {
                     val cell = if (wide) 76.dp else maxWidth / PrefsCodec.MAX_FAVOURITES
                     LazyRow(userScrollEnabled = false, modifier = Modifier.fillMaxWidth()) {
@@ -192,19 +199,35 @@ fun HomePage(
                 Gap(h = 14.dp)
             }
             // The way to every app: tap it, or pull up from anywhere on this page.
-            Row(
-                Modifier.fillMaxWidth().widthIn(max = 520.dp).height(52.dp).pressable(onClick = onApps).glass(RoundedCornerShape(999.dp))
-                    .padding(horizontal = 18.dp).semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "All apps and search" },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Glyph(R.drawable.ic_search, c.muted, 18.dp)
-                Gap(w = 12.dp)
-                Text("Apps", style = MaterialTheme.typography.bodyLarge, color = c.muted, modifier = Modifier.weight(1f))
-                Box(Modifier.size(28.dp, 4.dp).clip(CircleShape).background(c.faint.copy(alpha = 0.55f)))
+            // Beside it, Orbit itself.
+            Row(Modifier.widthIn(max = 520.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).height(52.dp).pressable(onClick = onApps).glass(RoundedCornerShape(999.dp))
+                        .padding(horizontal = 18.dp).semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "All apps and search" },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Glyph(R.drawable.ic_search, c.muted, 18.dp)
+                    Gap(w = 12.dp)
+                    Text("Apps", style = MaterialTheme.typography.bodyLarge, color = c.muted, modifier = Modifier.weight(1f))
+                    Box(Modifier.size(28.dp, 4.dp).clip(CircleShape).background(c.faint.copy(alpha = 0.55f)))
+                }
+                if (onOrbit != null) {
+                    Gap(w = 10.dp)
+                    Box(
+                        Modifier.size(52.dp).pressable(onClick = onOrbit).glass(CircleShape).semantics { role = Role.Button; contentDescription = "Open Orbit" },
+                        contentAlignment = Alignment.Center,
+                    ) { Glyph(R.drawable.ic_orbit, c.text, 22.dp) }
+                }
             }
             Gap(h = 18.dp)
         }
     }
+}
+
+/** What fills the six after the [pinned] apps: [moment]'s apps first (empty while they have a row of their own), then the [suggested]. */
+internal fun <T> freePlaces(pinned: List<T>, suggested: List<T>, moment: List<T>, key: (T) -> String): List<T> {
+    val taken = pinned.map(key).toSet()
+    return (moment + suggested).distinctBy(key).filter { key(it) !in taken }.take((PrefsCodec.MAX_FAVOURITES - pinned.size).coerceAtLeast(0))
 }
 
 /**

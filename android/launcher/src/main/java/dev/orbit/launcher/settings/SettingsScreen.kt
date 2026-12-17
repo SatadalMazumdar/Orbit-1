@@ -51,7 +51,7 @@ import dev.orbit.ui.Orbit
 fun SettingsPage(
     prefs: LauncherPrefs, store: PrefsStore, favourites: List<AppEntry>, hidden: List<AppEntry>, notesGranted: Boolean, isHome: Boolean,
     accentFromOrbit: Boolean, version: String, onSetHome: () -> Unit, onNotes: (Boolean) -> Unit, onCleared: () -> Unit, onBack: () -> Unit,
-    onRoutines: () -> Unit = {}, onClear: () -> Unit = { store.clearHistory() },
+    onRoutines: () -> Unit = {}, onClear: () -> Unit = { store.clearHistory() }, orbitMissing: Boolean = false, onOrbit: () -> Unit = {},
 ) {
     val c = Orbit.colors
     val haptics = rememberHaptics()
@@ -65,6 +65,10 @@ fun SettingsPage(
 
             SettingRow("Home app", if (isHome) "Orbit Launcher is your home screen." else "Another app is your home screen.", onClick = if (isHome) null else onSetHome) {
                 if (!isHome) QuietButton("Set as home app", onSetHome)
+            }
+            Hairline(Modifier.padding(horizontal = 20.dp))
+            SettingRow("Orbit app", if (orbitMissing) "Not on this device. Opens its download page in your browser." else "Pairing, your PCs and everything else live there.", onClick = onOrbit) {
+                QuietButton(if (orbitMissing) "Get Orbit" else "Open Orbit", onOrbit)
             }
             Hairline(Modifier.padding(horizontal = 20.dp))
             SettingRow(

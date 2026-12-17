@@ -124,6 +124,9 @@ data class UseEvent(val pkg: String, val cls: String, val at: Long, val front: B
  * was in front, which the launcher counted itself, unless it happened before the log began ([began], ms; 0: no log).
  */
 object UsageFold {
+    /** How much before the new events to read as well, to know what was in front when they start. */
+    const val LOOK_BACK_MS = 3_600_000L
+
     fun opens(events: List<UseEvent>, keys: Map<String, String>, launchers: Map<String, String>, self: String, after: Long, began: Long): List<Pair<Long, String>> {
         val out = ArrayList<Pair<Long, String>>()
         var previous: String? = null

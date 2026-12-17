@@ -68,7 +68,8 @@ class Sensing private constructor(private val app: Context) {
     fun checkWalking() {
         if (listening) return
         if (verdictAt > 0 && SystemClock.elapsedRealtime() - verdictAt < VERDICT_MS) return
-        _moving.value = false
+        // While the new look runs, a recent verdict stands, so the row doesn't flip away and back for someone still walking.
+        if (verdictAt == 0L || SystemClock.elapsedRealtime() - verdictAt > STALE_MS) _moving.value = false
         val sensor = sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
         times = LongArray(MAX_SAMPLES); values = FloatArray(MAX_SAMPLES); count = 0
         listening = runCatching { sensors.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME, handler) }.getOrDefault(false)
@@ -119,6 +120,7 @@ class Sensing private constructor(private val app: Context) {
 
     companion object {
         const val VERDICT_MS = 3 * 60_000L
+        const val STALE_MS = 10 * 60_000L
         const val SAMPLE_MS = 2_500L
         private const val MAX_SAMPLES = 400
 

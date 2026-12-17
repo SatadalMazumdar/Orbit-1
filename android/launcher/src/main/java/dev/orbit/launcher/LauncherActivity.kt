@@ -102,6 +102,7 @@ import dev.orbit.launcher.settings.SetupPage
 import dev.orbit.launcher.settings.markPlace
 import dev.orbit.launcher.home.MomentActions
 import dev.orbit.launcher.home.MomentOnHome
+import dev.orbit.launcher.home.OrbitLink
 import dev.orbit.launcher.routine.Moment
 import dev.orbit.launcher.routine.Routine
 import dev.orbit.launcher.routine.RoutineApp
@@ -203,7 +204,12 @@ class LauncherActivity : ComponentActivity() {
         if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    /** The home role says it. Before Android 10: what the home intent resolves to, which can name this app while another is home. */
     private fun holdsHome(): Boolean {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val roles = getSystemService(RoleManager::class.java)
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)) return roles.isRoleHeld(RoleManager.ROLE_HOME)
+        }
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         return packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == packageName
     }
@@ -272,6 +278,8 @@ private fun Launcher(
         val listState = rememberLazyListState()
         val searchFocus = remember { FocusRequester() }
         val lastTouch = remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
+        /** The last real touch; [lastTouch] also moves with the Home button. */
+        val touchedAt = remember { mutableLongStateOf(0L) }
         var resting by remember { mutableStateOf(false) }
         val line = Glance.line(deck.link, deck.snapshot)
         val byKey = remember(apps) { apps.associateBy { it.key } }
@@ -323,7 +331,7 @@ private fun Launcher(
         }
         // The walking verdict came after the row was drawn: it may change the row once, and only while nothing was touched.
         LaunchedEffect(moving) {
-            if (sensed < 0 || !prefs.suggest || moving == movingUsed || movedOnce || lastTouch.longValue > resumedAt) return@LaunchedEffect
+            if (sensed < 0 || !prefs.suggest || moving == movingUsed || movedOnce || touchedAt.longValue > resumedAt) return@LaunchedEffect
             movedOnce = true
             movingUsed = moving
             moment = Routine.decide(routineInput(), moment)
@@ -335,7 +343,9 @@ private fun Launcher(
             val st = routines.state.value
             val from = maxOf(st.importedTo, now - dev.orbit.launcher.routine.Activity.KEEP_DAYS * 86_400_000L)
             if (now - from < 60_000L) return@LaunchedEffect
-            val events = UsageAccess.events(context, from, now)
+            // Read from a little earlier than what is new: the fold has to see that the launcher was in front just
+            // before an open, or it would count again what the launcher counted itself.
+            val events = UsageAccess.events(context, from - UsageFold.LOOK_BACK_MS, now)
             val personal = apps.filter { !it.work }
             val keys = personal.groupBy { it.packageName }.mapValues { it.value.first().key }
             val launchers = personal.mapNotNull { a -> repo.component(a.key)?.className?.let { it to a.key } }.toMap()
@@ -450,7 +460,7 @@ private fun Launcher(
         BoxWithConstraints(
             Modifier.fillMaxSize()
                 // Written on every touch and read only by the resting timer below, so a moving finger recomposes nothing.
-                .pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); lastTouch.longValue = SystemClock.uptimeMillis() } } }
+                .pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); SystemClock.uptimeMillis().let { lastTouch.longValue = it; touchedAt.longValue = it } } } }
                 // The wallpaper stays visible; a veil of the theme's background keeps type readable on it. Thin on
                 // home, thicker under the deck's controls, nearly solid under the app list.
                 .drawBehind {
@@ -471,7 +481,8 @@ private fun Launcher(
             HorizontalPager(
                 pager, userScrollEnabled = !settings, beyondViewportPageCount = 1,
                 flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = if (reduced) tween(Motion.reducedMs) else spring(Motion.smoothDamping, Motion.smoothStiffness)),
-                modifier = Modifier.fillMaxSize().graphicsLayer {
+                // Under a full page (settings, Routines, setup) the screen reader doesn't find what is covered.
+                modifier = Modifier.fillMaxSize().then(if (settings || routinesOpen || setupOpen) Modifier.clearAndSetSemantics { } else Modifier).graphicsLayer {
                     // the pages sink away as the app list comes up
                     val d = drawer.value.coerceIn(0f, 1f)
                     alpha = 1f - (d * 1.5f).coerceAtMost(1f)
@@ -495,7 +506,7 @@ private fun Launcher(
                         onPin = ::pin, onHide = ::hide, onInfo = { repo.openInfo(it.key) },
                         onApps = { scope.launch { settleDrawer(true) } }, onSettings = { settings = true },
                         onSetHome = onSetHome, onDismissHint = store::dismissHomeHint,
-                        moment = momentOnHome, momentActions = momentActions,
+                        moment = momentOnHome, momentActions = momentActions, onOrbit = if (deck.link.installed) ({ client.openOrbit(context) }) else null,
                         modifier = Modifier.draggable(
                             pull, Orientation.Vertical, onDragStarted = { pulled = 0f },
                             onDragStopped = { v ->
@@ -577,6 +588,7 @@ private fun Launcher(
                     version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() },
                     onSetHome = onSetHome, onBack = { settings = false },
                     onRoutines = { openRoutines(null) }, onClear = { store.clearHistory(); routines.clear(); moment = null },
+                    orbitMissing = deck.link == OrbitLink.Missing, onOrbit = { if (deck.link == OrbitLink.Missing) client.getOrbit(context) else client.openOrbit(context) },
                 )
             }
 

@@ -168,6 +168,8 @@ class ActivityTest {
         assertEquals(listOf(300L, 500L), UsageFold.opens(events, keys, launchers, self, after = 210, began = 150).map { it.first })
         // the order Android gives them in doesn't matter
         assertEquals(UsageFold.opens(events, keys, launchers, self, 0, 150), UsageFold.opens(events.reversed(), keys, launchers, self, 0, 150))
+        // an import starts where the last one ended, right after the launcher came to the front: the look back shows it was there
+        assertEquals(emptyList(), UsageFold.opens(listOf(UseEvent(self, "L", 900, true), UseEvent("com.a", "x", 1000, true)), keys, launchers, self, after = 950, began = 1))
         assertEquals("com.a", UsageFold.keyPackage("com.a/.Main#0"))
     }
 }

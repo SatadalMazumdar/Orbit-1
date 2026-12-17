@@ -114,7 +114,7 @@ fun RoutinesPage(
         }
 
         Label("Places")
-        Text("Mark the Wi-Fi networks of your places. When any count for Work, Work shows only on them. Orbit keeps a scrambled code of how a network is set up, never its name or where it is; two networks set up alike can look the same.",
+        Text("Mark the Wi-Fi networks of your places. Once one of each kind that counts for Work is marked, Work shows only there; until then its hours decide anywhere else. Orbit keeps a scrambled code of how a network is set up, never its name or where it is; two networks set up alike can look the same.",
             style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         val here = s.places.firstOrNull { it.id == place }
         when {
@@ -274,13 +274,14 @@ private fun MomentPage(
         if (chosen.isNotEmpty()) {
             Label("Orbit adds")
             chosen.mapNotNull { byKey[it] }.forEach { app ->
-                AppLine(app) { QuietButton("Not here", { change { it.copy(removed = (it.removed + app.key).distinct().takeLast(RoutineCodec.MAX_REMOVED)) } }, color = c.muted) }
+                AppLine(app, pill = true) { QuietButton("Not here", { change { it.copy(removed = (it.removed + app.key).distinct().takeLast(RoutineCodec.MAX_REMOVED)) } },
+                    Modifier.semantics { contentDescription = "Keep ${app.label} out of ${m.short}" }, color = c.muted) }
             }
         }
         val removed = ms.removed.mapNotNull { byKey[it] }
         if (removed.isNotEmpty()) {
             Label("Kept out of ${m.short}")
-            removed.forEach { app -> AppLine(app) { QuietButton("Restore", { change { it.copy(removed = it.removed - app.key) } }) } }
+            removed.forEach { app -> AppLine(app, pill = true) { QuietButton("Restore", { change { it.copy(removed = it.removed - app.key) } }, Modifier.semantics { contentDescription = "Restore ${app.label}" }) } }
         }
     }
 }
@@ -319,8 +320,8 @@ private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> U
 }
 
 @Composable
-private fun AppLine(app: AppEntry, end: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun AppLine(app: AppEntry, pill: Boolean = false, end: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = if (pill) 20.dp else 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         AppIcon(app.key, 36.dp)
         Gap(w = 14.dp)
         Text(app.label, style = MaterialTheme.typography.titleMedium, color = Orbit.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

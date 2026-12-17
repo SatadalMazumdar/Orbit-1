@@ -25,7 +25,7 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
   and your pinned apps; all apps come up with a pull and a search. One swipe away is a deck: agents' questions,
   your shortcuts as keys, what is playing and your Home devices. A phone or tablet on a stand can use it as a
   full-screen deck that rests on a clock. The launcher itself has no internet access: it shows what the Orbit app
-  on the same phone gives it. Install `Orbit-launcher.apk` from the same release as `Orbit-phone.apk`.
+  on the same phone gives it, and a button on Home, the deck and in settings opens Orbit. Install `Orbit-launcher.apk` from the same release as `Orbit-phone.apk`.
 - **Orbit Launcher suggests your next app.** The home row holds six apps: your pinned ones, then the apps you are
   most likely to open next, from what you open, at what time of day, and what usually follows what. The app list
   starts with the same six. Turn on "Use notifications for suggestions" and an app with a notification waiting
@@ -111,7 +111,7 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
   address you typed. Finding a Hue bridge asks Signify's discovery service only when you tick that box.
 - Orbit Launcher now holds network state (to recognise a Wi-Fi you marked, kept only as a salted hash, never its
   name) and can use usage access if you turn on "Learn from all app use". It still has no internet permission and no
-  location permission, and its suggestion history now keeps nothing older than 60 days.
+  location permission, and it now forgets an app you haven't opened for 60 days.
 
 ## 5.2.0
 

@@ -92,7 +92,7 @@ object Catalogue {
         }
     }
 
-    /** In the catalogue's own list for [moment] (not only by category): what learned hours and "Keep work out of free time" go by. */
+    /** In the catalogue's own list for [moment] (not only by category): see [telling] for what learned hours and "Keep work out of free time" go by. */
     fun listed(moment: Moment, pkg: String): Boolean = when (moment) {
         Moment.Study -> pkg in STUDY || pkg in NOTES
         Moment.Work -> pkg in WORK
@@ -100,6 +100,19 @@ object Catalogue {
         Moment.Move -> pkg in MUSIC || pkg in PODCASTS || pkg in FITNESS || pkg in MAPS
         Moment.Listen -> pkg in MUSIC || pkg in PODCASTS
     }
+
+    /**
+     * Work apps that most people also use outside work. They are recommended like the others, but opening them says
+     * nothing about which moment it is: they make no learned hours and aren't damped outside Work.
+     */
+    val EVERYDAY = setOf(
+        "com.google.android.gm", "com.google.android.calendar", "com.google.android.apps.docs", "com.google.android.apps.docs.editors.docs",
+        "com.google.android.apps.docs.editors.sheets", "com.google.android.apps.docs.editors.slides", "com.google.android.apps.tachyon",
+        "com.microsoft.skydrive", "com.azure.authenticator", "com.paypal.android.p2pmobile", "com.transferwise.android", "com.adobe.reader", "com.dropbox.android",
+    )
+
+    /** Listed for [moment] and telling of it: not an [EVERYDAY] app, nor a notes app. */
+    fun telling(moment: Moment, pkg: String): Boolean = listed(moment, pkg) && pkg !in EVERYDAY && pkg !in NOTES
 
     /** Games, social apps and video: kept out of Study, Work and Freelance unless picked. */
     fun distraction(pkg: String, category: Int): Boolean =
