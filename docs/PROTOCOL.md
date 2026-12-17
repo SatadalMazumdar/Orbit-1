@@ -675,9 +675,49 @@ viewer → `429`, info `{"enabled":false,"monitors":[]}`. When the dashboard is 
   Recents (missed in red), all contacts A–Z; each row → Call (PC/phone audio, as in section 14) and Message.
   SMS threads show contact names from this cache.
 
-## 18. Power saver button (v1.5)
+## 18. Orbit power saver
 
-Actions `power_saver_on` / `power_saver_off` on agents; `Status.powerSaver` bool → Device `powerSaver`.
+Orbit's own low-resource mode. Whatever Orbit does, it does with the least: the voice model is unloaded, the clock has
+no seconds, nothing animates, scans run less often. It changes nothing in the system's own power settings: the
+system power plan (18.0 below) is Coding mode's only (53).
+
+**Migration (6.x):** the old Power saver button switched the system's power plan. `power_saver_on` / `power_saver_off`
+now switch Orbit power saver; Coding mode is the only thing that still switches the system's power saver.
+
+- Actions `orbit_saver_on` / `orbit_saver_off`, on every agent (all platforms, also in demo and dry-run). The old ids
+  `power_saver_on` / `power_saver_off` stay listed and do the same (scenes, Smart triggers and phones that know only
+  them keep working). Messages: "Orbit power saver on for <name>" / "… off …".
+- Status: `orbitSaver` (bool, only while on) and `orbitSaverWhy` (`"hand"` or `"battery"`); `powerSaver` mirrors
+  `orbitSaver` for older clients. Device carries the same fields (registry merge).
+- State: `orbit-saver.json` in the config dir (`{on, since, why, autoBelow}`; removed when all zero). Survives restarts.
+- Battery rule (Settings → Orbit power saver, off by default): `autoBelow` N (10..80 %, 0 off). On battery at or below
+  N it turns on once (`why: "battery"`); on the charger it turns off, only if the battery turned it on. Turned off by
+  hand below N, it stays off until the next charge. Turning it on by hand makes it `hand` (the charger leaves it on).
+- What it does while on:
+  - Voice: the speech and wake-word models unload; wake word, voice commands and dictation pause. Voice status
+    `saver: true`, shown as "Paused by Orbit power saver".
+  - Meetings and recordings keep recording sound (a level check, no model, finds speech) but nothing reads it: the
+    transcript, Claude's notes and the screenshots wait. The meeting goes in `orbit-saver-queue.json` (data dir,
+    `[{kind: "meeting", key: <folder>, title, at, tries}]`); when the mode turns off (or 1 min after start when off)
+    each is read again from its sound (49.x "Read again") and written up, at most 3 tries each. Meeting screenshots
+    are taken 6 times less often; Claude doesn't answer meeting questions.
+  - Screenshots to the phone (`pcshots`) stop; media cover art isn't fetched (`art` is left out).
+  - Scans run less often: discovery ×4, battery ×5, Bluetooth ×4, walk-away ×3, Coding mode's power hogs ×3,
+    location ×2.
+  - Windows: hidden dashboard windows give back their memory (gaming mode's free), a minimised WebView2 is suspended.
+  - Island: chip `{id: "saver", icon: "eco", words: "Orbit power saver is on"}`; tray: an "Orbit power saver" check.
+  - Dashboard (and Control screen): no seconds on clocks (one tick a minute), reduced motion forced, no blur, polls 4
+    times slower, media visualizer and cover art off.
+- Phones: a PC's `orbitSaver` makes the phone go easy too (refresh 4 times less often, no moving animations). The phone
+  has its own Orbit power saver switch (Settings → General), optionally on with Android's Battery Saver. The phone's
+  toggle sends `orbit_saver_on/off` when the PC lists them, else the old ids.
+- Local API: `GET /api/saver` → `{on, why, since, autoBelow, hasBattery, waiting: [{kind, key, title, at, tries}],
+  scans: [{id, every, saver}]}` (seconds); `PUT /api/saver {on?, autoBelow?}` → the same. Home shortcut `saver`
+  toggles it. CLI: `orbit saver on | off | toggle | status`. Quick search: "power saver", "eco", "save power".
+
+### 18.0 System power saver (Coding mode only)
+
+No action switches this any more: Coding mode (53) uses it through the agent's PowerSaver. What it does:
 - On: remember current scheme GUID, overlay (power mode) and energy-saver values in `%APPDATA%\Orbit\powersave.json`;
   then `PowerSetActiveScheme(Power saver a1841308-3541-4fab-bc81-f71556f20b4a)` if that plan exists (else keep the
   current plan); `PowerSetActiveOverlayScheme(Best power efficiency 961cc777-2547-4f9d-8174-7d86181b8a7a)`;
@@ -695,7 +735,7 @@ Actions `power_saver_on` / `power_saver_off` on agents; `Status.powerSaver` bool
   administrator privileges` prompt installs it and runs the change, only if the Mac had input in the last 2 minutes
   (else the action fails: "needs a one-time approval on the Mac"). The failed part is named "Low Power Mode". No
   power mode or energy saver parts. Hibernate stays off the list: macOS owns `hibernatemode`.
-- Clients: toggle on PC panels (dashboard, phone device sheet), available as a scene step.
+- Clients: Coding mode's "System power saver" setting (53); no toggle of its own.
 
 ### 18.1 Gaming mode as an action
 
@@ -6938,8 +6978,8 @@ minutes of them, or `""` = not enough yet, savings 0) and `idleHours`. The savin
   `coding` (Home's shortcuts and the island's row run it by that id: off when on, else on with no end); this PC's
   power hogs with Throttle, Kill (hold), Ignore and Always ignore, and Keep · Always keep · Kill now during a
   countdown, Restart it after a kill. Quick search: Turn on / Turn off Coding mode, Coding mode for 2 hours, "coding
-  3h" for any time, Coding mode settings. Plain sentences typed in Quick search or spoken (49.11): "coding mode on", "eco", "save power",
-  "coding 2h", "coding until 9", "coding off". Scene steps and Smart trigger actions with a duration.
+  3h" for any time, Coding mode settings. Plain sentences typed in Quick search or spoken (49.11): "coding mode on",
+  "coding 2h", "coding until 9", "coding off" ("eco" and "save power" are Orbit power saver's now, 18). Scene steps and Smart trigger actions with a duration.
 - **Tray** (Windows, macOS): "Coding mode" (checked while on; on with no end or off) and "Coding mode for 2 hours",
   shown only while the feature is on.
 - **Android**: a Coding mode chip on the PC's page with the same durations and its state under it ("On · auto", "On · until 09:00", "Off · auto" while the schedule may turn it on, "Paused", "Off"), a Quick Settings tile (the main PC, or

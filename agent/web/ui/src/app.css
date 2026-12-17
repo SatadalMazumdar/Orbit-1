@@ -124,6 +124,14 @@ select.input { appearance: none; padding-right: 28px; background-image: none; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 120ms !important; }
 }
 
+/* Orbit power saver (PROTOCOL 18, lib/saver.svelte.ts): no motion, no transitions, no blur, no smooth scrolling. */
+:root[data-saver] *, :root[data-saver] *::before, :root[data-saver] *::after {
+  animation: none !important; transition: none !important; scroll-behavior: auto !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+}
+:root[data-saver] { --dur-snappy: 0ms; --dur-smooth: 0ms; --dur-bouncy: 0ms; --press-scale: 1; }
+:root[data-saver]::view-transition-group(*), :root[data-saver]::view-transition-old(*), :root[data-saver]::view-transition-new(*) { animation: none !important; }
+
 /* Loops (charging orbit, sweep, equalizer) stop while the window is hidden: idle CPU ~0. */
 :root[data-vis='hidden'] *, :root[data-vis='hidden'] *::before, :root[data-vis='hidden'] *::after { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) {

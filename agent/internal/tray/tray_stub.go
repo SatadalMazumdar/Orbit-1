@@ -20,6 +20,7 @@ func SetSearchKey(string)      {}
 func SetRing([]byte, string)   {}
 func SetOff(bool)              {}
 func SetCoding(bool, bool)     {}
+func SetSaver(bool)            {}
 func Quit() {
 	select {
 	case <-quit:

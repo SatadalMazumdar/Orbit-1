@@ -6,13 +6,14 @@
   import { onMount } from 'svelte';
   import Icon from '../Icon.svelte';
   import { fmtMs, mediaPos, safeArt } from '../../lib/core';
+  import { saver } from '../../lib/saver.svelte'; // Orbit power saver (PROTOCOL 18)
   import { nameOf } from '../../lib/devices';
   import { media, now, players } from '../../lib/store.svelte';
 
   const d = $derived(players()[0]);
   const m = $derived(d?.media || {});
   const playing = $derived(m.state === 'playing');
-  const art = $derived(safeArt(m.art));
+  const art = $derived(saver.on ? '' : safeArt(m.art)); // Orbit power saver: no cover art
   let tick = $state(now());
   onMount(() => { const i = setInterval(() => (tick = now()), 1000); return () => clearInterval(i); });
   const dur = $derived(Number(m.durationMs) > 0 ? Number(m.durationMs) : 0);

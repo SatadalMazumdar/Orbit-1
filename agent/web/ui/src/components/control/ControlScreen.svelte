@@ -56,6 +56,8 @@
   import { comingUp } from '../../lib/rules';
   import { byId, live, now, players, selfId } from '../../lib/store.svelte';
   import { reduced } from '../../lib/ui.svelte';
+  import { saver } from '../../lib/saver.svelte'; // Orbit power saver: a still clock, changed once a minute
+  import { noSeconds, tickMs } from '../../lib/saver';
   import type { Call } from '../../lib/types';
 
   let t = $state(new Date());
@@ -63,13 +65,16 @@
   onMount(() => {
     const stop = watchControl();
     loadPrivacy(); // Privacy mode hides what notifications and agents say (the stream keeps it fresh)
-    const i = setInterval(() => (t = new Date()), 1000);
+    // the clock's tick, on the second (on the minute while Orbit power saver is on: the face shows no seconds then)
+    let i = 0;
+    const step = () => { t = new Date(); const ms = tickMs(saver.on); i = window.setTimeout(step, ms - (Date.now() % ms) + 5); };
+    step();
     // a display that is turned while the screen is open: the arrangement follows at once
     const mq = matchMedia('(max-aspect-ratio: 1/1)');
     const turn = () => (portrait = mq.matches);
     turn();
     mq.addEventListener('change', turn);
-    return () => { clearInterval(i); stop(); mq.removeEventListener('change', turn); };
+    return () => { clearTimeout(i); stop(); mq.removeEventListener('change', turn); };
   });
 
   let vw = $state(globalThis.innerWidth || 0), vh = $state(globalThis.innerHeight || 0);
@@ -87,7 +92,7 @@
   const face = $derived(clockFace(layout));
   const has = (b: Block) => hasBlock(layout, b, portrait);
 
-  const fmt = $derived(new Intl.DateTimeFormat([], clockOptions(layout.clock)));
+  const fmt = $derived(new Intl.DateTimeFormat([], noSeconds(clockOptions(layout.clock), saver.on)));
   const clock = $derived(clockParts(fmt.formatToParts(t)));
   // the small clock on top never carries the seconds: they would only move the line about
   const small = $derived(clockParts(new Intl.DateTimeFormat([], clockOptions({ ...layout.clock, seconds: false })).formatToParts(t)));

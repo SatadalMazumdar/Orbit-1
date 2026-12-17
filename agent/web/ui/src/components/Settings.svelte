@@ -20,6 +20,8 @@
   import DevFlowSettings from './DevFlowSettings.svelte'; // --- developer flow (PROTOCOL 28) ---
   import CodingSettings from './CodingSettings.svelte'; // Coding mode (PROTOCOL 53)
   import ControlScreenSettings from './ControlScreenSettings.svelte'; // the control screen (PROTOCOL 55)
+  import SaverSettings from './SaverSettings.svelte'; // Orbit power saver (PROTOCOL 18)
+  import { saver as saverState } from '../lib/saver.svelte';
   import HomeSettings from './HomeSettings.svelte'; // Home: smart devices and cameras (PROTOCOL 54)
   import CommandsSettings from './CommandsSettings.svelte'; // Commands: saved commands a phone can run (PROTOCOL 57)
   import VoiceSettings from './VoiceSettings.svelte'; // voice commands (PROTOCOL 49)
@@ -457,6 +459,7 @@
   function navVal(id: string) { // the narrow list shows a few current values, like a phone's settings
     if (id === 'paired') return !pairedState.list ? '' : pairedState.list.length ? String(pairedState.list.length) : 'None';
     if (id === 'privacy') return !priv.v ? '' : priv.v.off ? 'Orbit is off' : priv.v.paused ? 'Paused' : priv.v.on ? 'On' : 'Off';
+    if (id === 'saver') return saverState.on ? 'On' : 'Off';
     if (id === 'lock') return !cfg ? '' : lockMode === 'pin' ? 'PIN' : lockMode === 'hello' ? host.helloShort : 'Off';
     if (id === 'look') return th.mode === 'system' ? 'System' : th.mode === 'dark' ? 'Dark' : 'Light';
     if (id === 'about') return session.boot?.version || '';
@@ -618,6 +621,7 @@
   {:else if k === 'look'}{@render look()}
   {:else if k === 'privacy'}{@render privacy()}
   {:else if k === 'islandShare'}{@render islandShare()}
+  {:else if k === 'SaverSettings'}<SaverSettings /><!-- Orbit power saver (PROTOCOL 18) -->
   {:else if k === 'lock'}{@render lock()}
   {:else if k === 'PermsSettings'}<PermsSettings />
   {:else if k === 'pair'}{@render pair()}

@@ -21,8 +21,8 @@ import (
 	"orbit/internal/auth"
 	"orbit/internal/config"
 	"orbit/internal/model"
+	"orbit/internal/orbitsaver"
 	"orbit/internal/platform"
-	"orbit/internal/powersave"
 )
 
 var logf = log.Printf
@@ -35,7 +35,7 @@ var Builtins = []string{model.ActShutdown, model.ActRestart, model.ActSleep, mod
 	model.ActLogoff, model.ActScreenOff, model.ActCancel, model.ActMute, model.ActVolumeDown, model.ActVolumeUp,
 	model.ActPlayPause, model.ActNext, model.ActPrevious, model.ActPauseMedia, model.ActRing, model.ActRingStop,
 	model.ActKeepAwake, model.ActAllowSleep, model.ActVolumeSet, model.ActMuteOn, model.ActMuteOff,
-	model.ActSaverOn, model.ActSaverOff, model.ActGamingOn, model.ActGamingOff, model.ActCodingOn, model.ActCodingOff}
+	model.ActOrbitSaverOn, model.ActOrbitSaverOff, model.ActSaverOn, model.ActSaverOff, model.ActGamingOn, model.ActGamingOff, model.ActCodingOn, model.ActCodingOff}
 
 // deferred actions take the session, power or display away: answer first, act 300 ms later.
 var deferred = map[string]bool{model.ActShutdown: true, model.ActRestart: true, model.ActSleep: true,
@@ -45,28 +45,23 @@ const actDelay = 300 * time.Millisecond
 
 // macBuiltins are the built-ins platform.Do and the server run on a Mac (actions_darwin.go): no hibernate (macOS
 // decides when to hibernate itself: pmset hibernatemode belongs to the system, and there is no "hibernate now").
-// Power saver is Low Power Mode (powersave_darwin.go), listed only when the Mac has it (macSkip).
+// Orbit power saver (both ids) is Orbit's own: every Mac has it.
 var macBuiltins = map[string]bool{model.ActShutdown: true, model.ActRestart: true, model.ActSleep: true,
 	model.ActLock: true, model.ActLogoff: true, model.ActScreenOff: true, model.ActCancel: true, model.ActMute: true,
 	model.ActVolumeDown: true, model.ActVolumeUp: true, model.ActPlayPause: true, model.ActNext: true,
 	model.ActPrevious: true, model.ActPauseMedia: true, model.ActRing: true, model.ActRingStop: true,
 	model.ActKeepAwake: true, model.ActAllowSleep: true, model.ActVolumeSet: true, model.ActMuteOn: true,
 	model.ActMuteOff: true, model.ActGamingOn: true, model.ActGamingOff: true, model.ActCodingOn: true, model.ActCodingOff: true,
-	model.ActSaverOn: true, model.ActSaverOff: true}
+	model.ActSaverOn: true, model.ActSaverOff: true, model.ActOrbitSaverOn: true, model.ActOrbitSaverOff: true}
 
-// macSkip are the Mac built-ins a Mac may lack: power saver needs Low Power Mode (macOS 12+ on a laptop, later on a
-// desktop; read once from pmset).
-var macSkip = map[string]func() bool{
-	model.ActSaverOn:  powersave.Available,
-	model.ActSaverOff: powersave.Available,
-}
+// macSkip are the Mac built-ins a Mac may lack (none now: power saver was Low Power Mode, which only Coding mode
+// switches since Orbit power saver took its place).
+var macSkip = map[string]func() bool{}
 
-// linuxSkip are the built-ins a Linux machine may lack: hibernate (logind says whether it can), and power saver
-// (power-profiles-daemon). Everything else runs through logind, the desktop and the sound server (actions_linux.go).
+// linuxSkip are the built-ins a Linux machine may lack: hibernate (logind says whether it can). Everything else runs
+// through logind, the desktop and the sound server (actions_linux.go).
 var linuxSkip = map[string]func() bool{
 	model.ActHibernate: platform.HibernateAvailable,
-	model.ActSaverOn:   powersave.Available,
-	model.ActSaverOff:  powersave.Available,
 }
 
 // SupportedActions lists what this machine can run: every built-in on Windows (hibernate only when available),
@@ -179,6 +174,13 @@ func (s *Server) runLocal(req model.ActionRequest) (res model.ActionResult, then
 	}
 	res = model.ActionResult{OK: true, Action: req.Action, Message: actionMessage(req, s.cfg.Name(), label, delay)}
 	switch {
+	case isSaverAction(req.Action): // Orbit power saver (PROTOCOL 18), Orbit's own: demo and dry-run too
+		msg, err := s.setOrbitSaver(saverActionOn(req.Action), orbitsaver.WhyHand)
+		if err != nil {
+			return res, nil, &apiError{http.StatusInternalServerError, err.Error()}
+		}
+		res.Message = msg
+		return res, nil, nil
 	case req.Action == model.ActGamingOn || req.Action == model.ActGamingOff: // only Orbit's own setting: demo and dry-run too
 		if err := s.setGaming(req.Action == model.ActGamingOn); err != nil {
 			return res, nil, &apiError{http.StatusInternalServerError, err.Error()}
@@ -227,13 +229,6 @@ func (s *Server) runLocal(req model.ActionRequest) (res model.ActionResult, then
 		if err := s.setKeepAwake(req.Action == model.ActKeepAwake); err != nil {
 			return res, nil, execError(err)
 		}
-		return res, nil, nil
-	case req.Action == model.ActSaverOn || req.Action == model.ActSaverOff:
-		msg, err := s.setPowerSaver(req.Action == model.ActSaverOn)
-		if err != nil {
-			return res, nil, execError(err)
-		}
-		res.Message = msg
 		return res, nil, nil
 	case req.Action == model.ActVolumeSet || req.Action == model.ActMuteOn || req.Action == model.ActMuteOff:
 		if err := s.applyVolume(req); err != nil {
@@ -471,34 +466,36 @@ func (s *Server) forward(w http.ResponseWriter, ctx context.Context, dev model.D
 }
 
 var phrases = map[string][2]string{ // [now, later]; %[1]s = device name, %[2]s = delay
-	model.ActShutdown:   {"%[1]s is shutting down", "%[1]s will shut down in %[2]s"},
-	model.ActRestart:    {"%[1]s is restarting", "%[1]s will restart in %[2]s"},
-	model.ActSleep:      {"%[1]s is going to sleep", "%[1]s will sleep in %[2]s"},
-	model.ActHibernate:  {"%[1]s is hibernating", "%[1]s will hibernate in %[2]s"},
-	model.ActLock:       {"%[1]s is locked", "%[1]s will lock in %[2]s"},
-	model.ActLogoff:     {"Signing out of %[1]s", "Signing out of %[1]s in %[2]s"},
-	model.ActScreenOff:  {"Screen off on %[1]s"},
-	model.ActCancel:     {"Cancelled shutdown on %[1]s"},
-	model.ActMute:       {"Toggled mute on %[1]s"},
-	model.ActVolumeDown: {"Volume down on %[1]s"},
-	model.ActVolumeUp:   {"Volume up on %[1]s"},
-	model.ActPlayPause:  {"Play/pause on %[1]s"},
-	model.ActNext:       {"Next track on %[1]s"},
-	model.ActPrevious:   {"Previous track on %[1]s"},
-	model.ActPauseMedia: {"Paused media on %[1]s"},
-	model.ActRing:       {"Ringing %[1]s"},
-	model.ActRingStop:   {"Stopped ringing %[1]s"},
-	model.ActWake:       {"Wake signal sent to %[1]s"},
-	model.ActKeepAwake:  {"%[1]s will stay awake"},
-	model.ActAllowSleep: {"%[1]s may sleep again"},
-	model.ActMuteOn:     {"Muted %[1]s"},
-	model.ActMuteOff:    {"Unmuted %[1]s"},
-	model.ActSaverOn:    {"Power saver on for %[1]s"},
-	model.ActSaverOff:   {"Power saver off for %[1]s"},
-	model.ActGamingOn:   {"%[1]s is in gaming mode for 3 hours"},
-	model.ActGamingOff:  {"Gaming mode off for %[1]s"},
-	model.ActCodingOn:   {"Coding mode on for %[1]s"},
-	model.ActCodingOff:  {"Coding mode off for %[1]s"},
+	model.ActShutdown:      {"%[1]s is shutting down", "%[1]s will shut down in %[2]s"},
+	model.ActRestart:       {"%[1]s is restarting", "%[1]s will restart in %[2]s"},
+	model.ActSleep:         {"%[1]s is going to sleep", "%[1]s will sleep in %[2]s"},
+	model.ActHibernate:     {"%[1]s is hibernating", "%[1]s will hibernate in %[2]s"},
+	model.ActLock:          {"%[1]s is locked", "%[1]s will lock in %[2]s"},
+	model.ActLogoff:        {"Signing out of %[1]s", "Signing out of %[1]s in %[2]s"},
+	model.ActScreenOff:     {"Screen off on %[1]s"},
+	model.ActCancel:        {"Cancelled shutdown on %[1]s"},
+	model.ActMute:          {"Toggled mute on %[1]s"},
+	model.ActVolumeDown:    {"Volume down on %[1]s"},
+	model.ActVolumeUp:      {"Volume up on %[1]s"},
+	model.ActPlayPause:     {"Play/pause on %[1]s"},
+	model.ActNext:          {"Next track on %[1]s"},
+	model.ActPrevious:      {"Previous track on %[1]s"},
+	model.ActPauseMedia:    {"Paused media on %[1]s"},
+	model.ActRing:          {"Ringing %[1]s"},
+	model.ActRingStop:      {"Stopped ringing %[1]s"},
+	model.ActWake:          {"Wake signal sent to %[1]s"},
+	model.ActKeepAwake:     {"%[1]s will stay awake"},
+	model.ActAllowSleep:    {"%[1]s may sleep again"},
+	model.ActMuteOn:        {"Muted %[1]s"},
+	model.ActMuteOff:       {"Unmuted %[1]s"},
+	model.ActSaverOn:       {"Orbit power saver on for %[1]s"},
+	model.ActSaverOff:      {"Orbit power saver off for %[1]s"},
+	model.ActOrbitSaverOn:  {"Orbit power saver on for %[1]s"},
+	model.ActOrbitSaverOff: {"Orbit power saver off for %[1]s"},
+	model.ActGamingOn:      {"%[1]s is in gaming mode for 3 hours"},
+	model.ActGamingOff:     {"Gaming mode off for %[1]s"},
+	model.ActCodingOn:      {"Coding mode on for %[1]s"},
+	model.ActCodingOff:     {"Coding mode off for %[1]s"},
 }
 
 // nouns name a pending action in "Cancelled … on Desk PC".

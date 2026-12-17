@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // UI state shared by components: which surface is open, the toast (with Undo), and navigation with View
 // Transitions (tile → device view shared element; crossfade with reduced motion).
+import { saver } from './saver.svelte'; // Orbit power saver forces reduced motion
 import { tick } from 'svelte';
 import { api } from './api';
 import { guideArg, normMarks, type GuideAt, type Mark } from './guide';
@@ -28,7 +29,8 @@ export const ui = $state({
   customise: false, // Customise Home is open, in the device panel's place (lib/homelook.ts)
 });
 
-export const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// reduced: no motion (the system asks for less, or Orbit power saver is on: lib/saver.svelte.ts).
+export const reduced = () => saver.on || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 // ---- toast + undo ----
 export interface Toast { id: number; msg: string; error: boolean; undo?: { until: number; run: () => Promise<string | void> | void } }

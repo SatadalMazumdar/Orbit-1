@@ -1047,6 +1047,7 @@ var islandGlyphs = map[string]rune{
 	"puzzle":  0xEA86, // integrations
 	"package": 0xE7B8,
 	"record":  0xE7C8, // a meeting being recorded (the timer pill draws its own solid dot)
+	"eco":     0xE83F, // Orbit power saver (Segoe has no sprout: its battery)
 }
 
 const islandGlyphDefault = 0xE945 // a lightning bolt: an icon the island doesn't know
@@ -1085,7 +1086,7 @@ var islandSymbols = map[string]string{
 	"ethernet": "network", "cellular": "antenna.radiowaves.left.and.right", "radar": "dot.radiowaves.left.and.right",
 	"calendar": "calendar", "video": "video.fill", "info": "info.circle.fill", "alert": "exclamationmark.triangle.fill",
 	"focus": "moon.circle.fill", "puzzle": "puzzlepiece.fill", "package": "shippingbox.fill",
-	"record": "record.circle.fill",
+	"record": "record.circle.fill", "eco": "leaf.arrow.triangle.circlepath",
 }
 
 const islandSymbolDefault = "bolt.fill"

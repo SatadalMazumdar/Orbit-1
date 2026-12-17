@@ -194,3 +194,6 @@ func pretty(s string) string {
 	}
 	return string(unicode.ToUpper(r)) + s[size:]
 }
+
+// ArtSkip as NowPlaying's artKey: read no art at all (Orbit power saver, PROTOCOL 18).
+const ArtSkip = "\x00skip"

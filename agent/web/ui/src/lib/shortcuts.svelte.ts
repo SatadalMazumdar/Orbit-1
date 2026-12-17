@@ -6,6 +6,7 @@
 import { dict, own } from './core';
 import { FIND_HUB_URL, acts, describePin, gamingText, nameOf, pinSuggestions } from './devices';
 import { codingText } from './coding'; // Coding mode (PROTOCOL 53)
+import { saverHere, saverOf, saverText } from './saver'; // Orbit power saver (PROTOCOL 18)
 import { DESTRUCTIVE_STEPS, sceneUndoable } from './scenes';
 import { BUILTIN, K, MAX_SHORTCUTS, SHORTCUTS_DEFAULT, codeShortcut, load, normShortcuts, parseShortcut, pref, save, setPref, type DevRef } from './prefs';
 import { actState, byId, clipAll, conn, devices, extra, findPhone, live, lockAll, media, mods, openUrl, run, runScene, selfId, sendClip } from './store.svelte';
@@ -29,6 +30,7 @@ const BUILT: Record<string, { label: string; icon: string; run: () => unknown }>
   privacy: { label: 'Privacy mode', icon: 'hide', run: togglePrivacy },
   gaming: { label: 'Gaming mode', icon: 'gamepad', run: () => toggleGaming() }, // PROTOCOL 18.1
   coding: { label: 'Coding mode', icon: 'leaf', run: () => toggleCoding() }, // PROTOCOL 53
+  saver: { label: 'Orbit power saver', icon: 'eco', run: () => toggleSaver() }, // PROTOCOL 18
 };
 
 export const order = $state({ ids: normShortcuts(load(K.shortcuts, SHORTCUTS_DEFAULT)) });
@@ -46,6 +48,7 @@ const builtSub = (id: string, devs: Device[]) => {
   if (id === 'privacy') return priv.v?.on ? 'On · tap to turn off' : 'Off';
   if (id === 'gaming') return gamingText(byId(selfId())) || 'Off';
   if (id === 'coding') { const d = byId(selfId()); return codingText(d?.codingMode, codingHere(d)) || 'Off'; }
+  if (id === 'saver') return saverText(byId(selfId()));
   return id === 'lockall' ? 'Every PC' : 'To every device';
 };
 const sceneSub = (s: Scene, devs: Device[]) => {
@@ -98,6 +101,13 @@ async function runPin(r: DevRef): Promise<boolean> {
   const x = a === 'ring' ? (own(extra.ringing, d.id) ? 'ring_stop' : 'ring') : a === 'keep_awake' ? (d.keepAwake ? 'keep_awake_off' : 'keep_awake_on') : a;
   await run(d, x, {}, { toast: true });
   return actState(d.id, x) !== 'failed';
+}
+
+// toggleSaver: Orbit power saver on this PC (PROTOCOL 18), on when off and off when on.
+export function toggleSaver() {
+  const d = byId(selfId());
+  if (!d || !saverHere(d)) return;
+  return run(d, saverOf(d) ? 'orbit_saver_off' : 'orbit_saver_on', {}, { toast: true });
 }
 
 // toggleGaming: gaming mode on this PC (PROTOCOL 18.1) by the actions a phone sends: off when it was switched on by
@@ -153,7 +163,7 @@ export function setOrder(ids: string[]) {
   save(K.shortcuts, order.ids);
 }
 // Privacy mode and gaming mode only where the agent has them (an older Orbit answers no /api/privacy, lists no gaming_on).
-export const builtins = () => BUILTIN.filter((id) => (id !== 'privacy' || !!priv.v) && (id !== 'gaming' || !!gamingText(byId(selfId()))) && (id !== 'coding' || codingHere(byId(selfId()))) && !offOf(live.config).has(shortcutFeature(id)))
+export const builtins = () => BUILTIN.filter((id) => (id !== 'privacy' || !!priv.v) && (id !== 'gaming' || !!gamingText(byId(selfId()))) && (id !== 'coding' || codingHere(byId(selfId()))) && (id !== 'saver' || saverHere(byId(selfId()))) && !offOf(live.config).has(shortcutFeature(id)))
   .map((id) => ({ id, ...BUILT[id] }));
 export const isPinned = (id: string) => order.ids.includes(id);
 export function pin(id: string, label = '', quiet = false): boolean {

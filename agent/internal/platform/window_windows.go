@@ -191,6 +191,7 @@ type webWindow struct {
 	taskbar        taskbarButton    // overlay badge + thumbnail toolbar (taskbar_windows.go)
 	full           *fullState       // borderless over the whole monitor (screen viewer)
 	app            bool             // sized and titled for one shared window (screen viewer)
+	saverHid       bool             // the page is paused while minimised (Orbit power saver, websaver_windows.go)
 }
 
 // fullState is what full mode replaced.
@@ -520,7 +521,11 @@ func wndProc(hwnd, msg, wp, lp uintptr) uintptr {
 	case wmSize:
 		if w != nil && w.c != nil {
 			w.c.Resize()
+			w.saverViewsStep(hwnd)
 		}
+		return 0
+	case wmSaverViews:
+		w.saverViewsStep(hwnd)
 		return 0
 	case wmMove, wmMoving:
 		if w != nil && w.c != nil {

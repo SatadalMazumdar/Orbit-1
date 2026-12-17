@@ -3,6 +3,8 @@
 // to polling GET /api/devices every 10 s while the stream is down (reconnect back-off 1 → 2 → 5 → 10 s).
 // Actions are optimistic: a tap records a pending action at once (ring sweep), the stream's `action` events (or
 // the HTTP answer from older agents) settle it, and shutdown/restart get an Undo until `undoUntil`.
+import { saver } from './saver.svelte'; // Orbit power saver (PROTOCOL 18)
+import { slowMs } from './saver';
 import { api, enc, post, type ApiError } from './api';
 import { sendDrop, sendFileList } from './transfers.svelte'; // PROTOCOL 43
 import { hexId, own, playingList } from './core';
@@ -144,7 +146,7 @@ function startPolls() {
   clearTimeout(pollT);
   const tickPoll = async () => {
     await loadDevices();
-    if (conn.mode !== 'stream' && document.visibilityState === 'visible') pollT = window.setTimeout(tickPoll, POLL_MS);
+    if (conn.mode !== 'stream' && document.visibilityState === 'visible') pollT = window.setTimeout(tickPoll, slowMs(POLL_MS, saver.on)); // Orbit power saver: SLOW times less often
   };
   tickPoll();
   pollCalls();
@@ -194,6 +196,10 @@ function optimistic(d: Device, a: string, extraBody: Record<string, unknown>) {
   if (a === 'keep_awake_on' || a === 'keep_awake_off') override(d.id, { keepAwake: a === 'keep_awake_on' });
   else if (a === 'gaming_on') override(d.id, { gaming: true, gamingUntil: new Date(Date.now() + 3 * 3600e3).toISOString() }); // PROTOCOL 18.1
   else if (a === 'gaming_off') override(d.id, { gaming: false, gamingUntil: undefined });
+  else if (a === 'orbit_saver_on' || a === 'orbit_saver_off' || a === 'power_saver_on' || a === 'power_saver_off') { // PROTOCOL 18
+    const on = a.endsWith('_on');
+    override(d.id, { orbitSaver: on, powerSaver: on, orbitSaverWhy: on ? 'hand' : undefined });
+  }
   else if ((a === 'coding_on' || a === 'coding_off') && d.codingMode) // PROTOCOL 53: the agent's status follows within a second
     override(d.id, { codingMode: { ...d.codingMode, on: a === 'coding_on', source: a === 'coding_on' ? 'manual' : '', until: a === 'coding_on' && Number(extraBody.value) > 0 ? new Date(Date.now() + Number(extraBody.value) * 60e3).toISOString() : undefined, pausedUntil: undefined, pausedBy: undefined } });
   else if (a === 'mute_on' || a === 'mute_off') override(d.id, { volume: { level: d.volume?.level ?? 0, muted: a === 'mute_on' } });

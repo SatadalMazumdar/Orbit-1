@@ -145,7 +145,7 @@ Geist not available in Glance → system font, sizes 12/13/15 sp.
 Principles: one tap for the common thing, two for anything else; no hunting in menus; state visible at a glance.
 
 - **Home = action surface.** Top: "Quick" row of big buttons the user pins (default: Find my phone, Lock all PCs,
-  Goodnight scene, Power saver, Send clipboard). Then device cards; each card shows status + its 3 most-used actions
+  Goodnight scene, Orbit power saver, Send clipboard). Then device cards; each card shows status + its 3 most-used actions
   inline (learned from usage counts, editable via long-press/right-click "Pin action").
 - **Command palette** (dashboard: Ctrl+K or just start typing; phone: search bar on top): fuzzy search over devices,
   actions ("lock laptop", "shutdown pc in 30"), scenes, contacts ("call mom"), settings. Enter runs it.

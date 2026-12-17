@@ -14,7 +14,8 @@ import java.util.Locale
  *  - `scene:<sceneId>`         run a scene (same prefix as [Scenes.ACTION_PREFIX])
  *  - `clip`                    send this phone's clipboard to every device
  *  - `cmd:<commandId>:<pcId>`  run a command saved on that PC (PROTOCOL 57; the id only, never its text)
- * [Actions.POWER_SAVER] is a client-side toggle: it becomes `power_saver_on` / `power_saver_off` per target;
+ * [Actions.POWER_SAVER] is a client-side toggle: Orbit power saver (PROTOCOL 18), sent per target as `orbit_saver_on` /
+ * `orbit_saver_off`, or the old `power_saver_on` / `power_saver_off` to a PC that doesn't list the new ids;
  * [Actions.GAMING] the same with `gaming_on` / `gaming_off` (PROTOCOL 18.1), [Actions.CODING] with `coding_on` /
  * `coding_off` (PROTOCOL 53; on = until turned off).
  */
@@ -117,15 +118,31 @@ object Quick {
         }
     }
 
-    /** Online agents (not accessories) that offer [action] ([Actions.POWER_SAVER]: the on action). */
-    fun pcsFor(action: String, devices: List<Device>): List<Device> {
-        val wire = if (action == Actions.POWER_SAVER) Actions.POWER_SAVER_ON else action
-        return devices.filter { it.agent && it.online && !it.isAccessory && !it.hidden && wire in it.actions }
-    }
+    /** Online agents (not accessories) that offer [action] ([Actions.POWER_SAVER]: Orbit power saver, either id). */
+    fun pcsFor(action: String, devices: List<Device>): List<Device> =
+        devices.filter { it.agent && it.online && !it.isAccessory && !it.hidden && offers(it, action) }
 
-    /** Power saver toggle: off when every target is known to be on, else on. */
+    private fun offers(d: Device, action: String): Boolean =
+        if (action == Actions.POWER_SAVER) saverOffered(d) else action in d.actions
+
+    /** Orbit power saver there (PROTOCOL 18): the new ids, or the old ones a 6.x agent maps to it. */
+    fun saverOffered(d: Device): Boolean = Actions.ORBIT_SAVER_ON in d.actions || Actions.POWER_SAVER_ON in d.actions
+
+    /** Orbit power saver is on there: `orbitSaver`, or `powerSaver` from an agent that doesn't send it. */
+    fun saverOn(d: Device): Boolean = d.orbitSaver ?: (d.powerSaver == true)
+
+    /** Orbit power saver toggle: off when every target is known to be on, else on (the old ids: see [saverWire]). */
     fun saverAction(targets: List<Device>): String =
-        if (targets.isNotEmpty() && targets.all { it.powerSaver == true }) Actions.POWER_SAVER_OFF else Actions.POWER_SAVER_ON
+        if (targets.isNotEmpty() && targets.all { saverOn(it) }) Actions.POWER_SAVER_OFF else Actions.POWER_SAVER_ON
+
+    /** The id [d] takes for [action] (from [saverAction]): the new one when it lists it, else the old one. */
+    fun saverWire(d: Device, action: String): String {
+        val on = action == Actions.POWER_SAVER_ON
+        return when {
+            Actions.ORBIT_SAVER_ON in d.actions -> if (on) Actions.ORBIT_SAVER_ON else Actions.ORBIT_SAVER_OFF
+            else -> if (on) Actions.POWER_SAVER_ON else Actions.POWER_SAVER_OFF
+        }
+    }
 
     /**
      * Gaming mode toggle (PROTOCOL 18.1): off when it was switched on by hand, else on (for its usual 3 hours, also
@@ -160,7 +177,7 @@ object Quick {
     /** Whether [d] can run [action] now (wake: when offline with wake info; toggles: their on action). */
     fun canRun(d: Device, action: String): Boolean = Features.ofAction(action).let { it == null || Features.isOn(it) } && when (action) {
         Actions.WAKE -> d.canWake && !d.online
-        Actions.POWER_SAVER -> d.online && Actions.POWER_SAVER_ON in d.actions
+        Actions.POWER_SAVER -> d.online && saverOffered(d)
         Actions.GAMING -> d.online && Actions.GAMING_ON in d.actions
         Actions.CODING -> d.online && Coding.offered(d)
         Actions.TOUCHPAD -> d.online && Actions.SCREEN in d.actions
@@ -173,7 +190,7 @@ object Quick {
             val d = devices.firstOrNull { it.id == q.deviceId }
             when {
                 d == null -> emptyList()
-                q.action == Actions.POWER_SAVER -> listOf(d.id to saverAction(listOf(d)))
+                q.action == Actions.POWER_SAVER -> listOf(d.id to saverWire(d, saverAction(listOf(d))))
                 q.action == Actions.GAMING -> listOf(d.id to gamingAction(d))
                 q.action == Actions.CODING -> listOf(d.id to codingAction(d))
                 else -> listOf(d.id to q.action)
@@ -181,8 +198,8 @@ object Quick {
         }
         is QuickAction.AllPcs -> {
             val pcs = pcsFor(q.action, devices)
-            val wire = if (q.action == Actions.POWER_SAVER) saverAction(pcs) else q.action
-            pcs.map { it.id to wire }
+            if (q.action == Actions.POWER_SAVER) saverAction(pcs).let { a -> pcs.map { it.id to saverWire(it, a) } }
+            else pcs.map { it.id to q.action }
         }
         else -> emptyList()
     }
@@ -222,7 +239,7 @@ object Quick {
             val pcs = pcsFor(q.action, devices)
             val info = Actions.info(q.action)
             val title = when (q.action) {
-                Actions.POWER_SAVER -> "Power saver"
+                Actions.POWER_SAVER -> "Orbit power saver"
                 Actions.SCREEN_OFF -> "Screens off"
                 else -> "${info.label} all PCs"
             }
@@ -239,7 +256,7 @@ object Quick {
             val info = Actions.info(q.action, d?.customActions.orEmpty())
             val sub = when {
                 d == null -> "Removed device"
-                q.action == Actions.POWER_SAVER && d.powerSaver == true -> "${d.name} · on"
+                q.action == Actions.POWER_SAVER && saverOn(d) -> "${d.name} · on"
                 q.action == Actions.GAMING -> gamingSubtitle(d)
                 q.action == Actions.CODING -> codingSubtitle(d)
                 else -> d.name
@@ -255,7 +272,7 @@ object Quick {
         scenes.firstOrNull { Fuzzy.normalize(it.label).replace(" ", "") in setOf("goodnight", "night", "bedtime", "nighty") }
 
     /**
-     * Default Quick row (DESIGN v2): Ring PC · Lock all PCs · Goodnight · Power saver · Send clipboard. On the phone
+     * Default Quick row (DESIGN v2): Ring PC · Lock all PCs · Goodnight · Orbit power saver · Send clipboard. On the phone
      * itself "Find my phone" makes no sense, so it rings the main PC instead. Missing pieces are left out.
      */
     fun defaults(scenes: List<Scene>, mainPc: String?): List<String> = listOfNotNull(
@@ -288,8 +305,7 @@ object Quick {
     fun candidates(devices: List<Device>, scenes: List<Scene>): List<Pair<String, List<QuickAction>>> {
         val pcs = devices.filter { it.agent && !it.isAccessory }
         val general = listOf<QuickAction>(QuickAction.SendClipboard) + ALL_ACTIONS.filter { a ->
-            val wire = if (a == Actions.POWER_SAVER) Actions.POWER_SAVER_ON else a
-            a == Actions.LOCK || pcs.any { wire in it.actions }
+            a == Actions.LOCK || pcs.any { offers(it, a) }
         }.map { QuickAction.AllPcs(it) }
         val out = mutableListOf("General" to general)
         if (scenes.isNotEmpty()) out += "Multi-step" to scenes.map { QuickAction.RunScene(it.id) }
@@ -315,7 +331,7 @@ object Quick {
                 else -> a in ids
             }
         }
-        val saver = if (Actions.POWER_SAVER_ON in ids) listOf(Actions.POWER_SAVER) else emptyList()
+        val saver = if (saverOffered(d)) listOf(Actions.POWER_SAVER) else emptyList()
         val gaming = if (Actions.GAMING_ON in ids) listOf(Actions.GAMING) else emptyList()
         val coding = if (Coding.offered(d)) listOf(Actions.CODING) else emptyList()
         return builtIn + saver + gaming + coding + d.actions.filter { Actions.isCustom(it) }

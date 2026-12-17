@@ -11,7 +11,7 @@ import dev.orbit.shared.Features
 
 /** One block; [ids] = the index items whose rows it can draw (before [SettingsCats.elsewhere] hides some). */
 enum class Block(vararg ids: String) {
-    GENERAL("name", "report", "wifi-name", "background", "battery-opt", "post-notifs", "widget"),
+    GENERAL("name", "report", "wifi-name", "background", "battery-opt", "post-notifs", "widget", "orbit-saver", "orbit-saver-follow"),
     LOOK("theme", "reduce-motion", "home-look"),
     LOCK("lock", "lock-actions"),
     PAIR("scan", "phone-code", "add-device"),

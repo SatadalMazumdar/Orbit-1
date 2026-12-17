@@ -105,7 +105,10 @@ type meetRun struct {
 	done   sync.WaitGroup // the clock and the worker
 	wake   chan struct{}
 	rec    *meetRec // recording it (voice_record.go); nil: it isn't
-	hold   meetHold // paused from the island (voice_pause.go)
+	// lean: started while Orbit power saver was on (orbitsaver.go): no speech model, no reading, no Claude; only the
+	// sound is recorded (its own microphone capture, leanMic), read and written up once the mode is off
+	lean bool
+	hold meetHold // paused from the island (voice_pause.go)
 
 	// the microphone: fed on the listener's goroutine (meetMic)
 	micMu  sync.Mutex
@@ -175,9 +178,20 @@ func (v *voiceState) meetBeginRec(call string, record bool) error {
 		m.mu.Unlock()
 		return errGaming
 	}
+	lean := v.s.saverOn() // Orbit power saver: the sound is recorded, nothing is read (orbitsaver.go)
+	if lean && !c.Voice.Meeting.Record && !record {
+		m.mu.Unlock()
+		return errSaverMeet
+	}
 	m.busy = true
 	m.mu.Unlock()
-	r, err := v.meetOpen(c.Voice)
+	var r *meetRun
+	var err error
+	if lean {
+		r = v.meetOpenLean()
+	} else {
+		r, err = v.meetOpen(c.Voice)
+	}
 	m.mu.Lock()
 	m.busy = false
 	if err == nil {
@@ -200,6 +214,10 @@ func (v *voiceState) meetBeginRec(call string, record bool) error {
 	r.done.Add(2)
 	go r.clock(ctx)
 	go r.work(ctx)
+	if r.lean {
+		r.done.Add(1)
+		go r.leanMic(ctx)
+	}
 	v.s.pushTimerPill()
 	if call != "" {
 		logf("voice: meeting started by itself: a %s call (the %s model)", call, r.model)
@@ -209,8 +227,13 @@ func (v *voiceState) meetBeginRec(call string, record bool) error {
 	if r.why != "" {
 		logf("voice: %s", r.why)
 	}
+	if r.lean {
+		logf("voice: Orbit power saver: the meeting's sound only, read after the mode ends")
+	}
 	v.recOffer(r)
-	v.meetSessBegin(r) // its Claude session (meet_session.go)
+	if !r.lean {
+		v.meetSessBegin(r) // its Claude session (meet_session.go)
+	}
 	return nil
 }
 
@@ -266,7 +289,9 @@ func (v *voiceState) meetStop(why string) bool {
 	if r.heavy != nil {
 		v.meetSpeechClose(r)
 	}
-	v.release()
+	if !r.lean { // a lean one loaded no model (orbitsaver.go)
+		v.release()
+	}
 	if r.call != "" {
 		v.s.HideCard(callCardID)
 	}
@@ -331,6 +356,9 @@ func (r *meetRun) queue(s voice.Stretch) {
 func (v *voiceState) meetMic(pos, n int) *meetRun {
 	r := v.meetNow()
 	if r == nil {
+		return nil
+	}
+	if r.lean { // it has its own microphone capture (leanMic)
 		return nil
 	}
 	r.micMu.Lock()
@@ -399,7 +427,10 @@ func (r *meetRun) clock(ctx context.Context) {
 			st.Stop()
 		}
 	}()
-	if st != nil {
+	switch {
+	case st != nil && r.lean: // only where speech was last heard, for the quiet stop (orbitsaver.go)
+		them = &voice.Cutter{VAD: &levelVAD{}, Who: voice.Them}
+	case st != nil:
 		if vad, err := r.eng.Detector(); err == nil {
 			defer vad.Close()
 			them = &voice.Cutter{VAD: vad, Who: voice.Them, Out: r.queue}
@@ -506,6 +537,9 @@ func (q *meetSound) take(n int) ([]float32, bool) {
 // work reads the stretches in order with the meeting's model into the transcript.
 func (r *meetRun) work(ctx context.Context) {
 	defer r.done.Done()
+	if r.lean { // nothing is read while Orbit power saver is on (orbitsaver.go)
+		return
+	}
 	read := speechCounted(r.eng, config.SpeechLight, useMeeting).Transcribe
 	if r.heavy != nil { // the listener's commands go first (voice_heavy.go)
 		h := speechCounted(r.heavy, r.model, useMeeting)
@@ -551,6 +585,8 @@ func (v *voiceState) meetAnswer() error {
 	switch {
 	case r == nil:
 		err = errors.New("Start a meeting first")
+	case r.lean:
+		err = errors.New("Orbit power saver: Claude reads this meeting once the mode is off")
 	case !v.claudeOn():
 		err = errors.New("Turn on “Ask Claude” in Settings")
 	case r.empty():
@@ -569,7 +605,7 @@ func (v *voiceState) meetAnswer() error {
 // since its last turn, and the answer is silent.
 func (v *voiceState) meetQuestion(q string) *claudeRun {
 	r := v.meetNow()
-	if r == nil {
+	if r == nil || r.lean {
 		return &claudeRun{q: q}
 	}
 	return &claudeRun{q: q, silent: true, meeting: true, conv: func() (claudeConv, error) { return v.meetSessFor(r) },

@@ -42,8 +42,11 @@
   import { applyTheme, sysAccent, themeOf, watchSystemAccent } from './lib/theme.svelte'; // PROTOCOL 34
   import { closeCustomise, closeDevice, closeSheet, guide, markDone, openDevice, openGuide, openPalette, openSheet, runUndo, setOnboarded, ui } from './lib/ui.svelte';
   import { featureOn } from './lib/features.svelte'; // Settings → Features
+  import { applySaver } from './lib/saver.svelte'; // Orbit power saver (PROTOCOL 18)
+  import { saverOf } from './lib/saver';
   import { isMeetingPath, meetingsHere } from './lib/meetings'; // the Meetings page (PROTOCOL 49.9)
   import { host } from './lib/session.svelte';
+  $effect(() => applySaver(saverOf(byId(selfId())))); // this PC's Orbit power saver: the dashboard goes easy too
 
   const dev = $derived(ui.device ? byId(ui.device) : ui.wide ? devices().find((d) => isSelf(d, selfId())) : undefined);
   const overlay = $derived(!!ui.sheet || ui.palette || ui.notifs || agents.inbox || agents.queue.length > 0);
