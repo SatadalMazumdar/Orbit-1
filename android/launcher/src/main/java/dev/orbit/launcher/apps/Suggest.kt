@@ -43,8 +43,11 @@ data class AppNotes(val count: Int, val newest: Long, val quiet: Boolean)
  *    smoothed so that two or three launches don't make a habit; fades over a month;
  *  - sequence ([W_FOLLOW]): how often it followed the app opened last, while that was within the hour;
  *  - notifications ([W_NOTE]): it has a notification that alerts, waiting now; halves every hour it waits;
- *  - new ([W_NEW]): installed in the last two days and never opened, fading over those two days.
- * Apps below [MIN_SCORE] aren't suggested at all, so with no history there is nothing rather than noise.
+ *  - new ([W_NEW]): installed in the last two days and never opened, fading over those two days;
+ *  - moment ([W_MOMENT]): its score in the moment home shows now (Routines), so search and the six agree with it.
+ * An app in [Input.damped] (work apps outside work, "Keep work out of free time") keeps [DAMP] of its first four
+ * parts; a waiting notification still lifts it fully. Nothing older than [KEEP] (60 days) counts, and it is dropped at
+ * the next launch. Apps below [MIN_SCORE] aren't suggested at all, so with no history there is nothing rather than noise.
  */
 object Suggest {
     const val SIZE = 6
@@ -55,12 +58,17 @@ object Suggest {
     const val NOTE_HALF = 60.0
     const val NEW_FOR = 2 * DAY
     const val FOLLOW_WINDOW = 60L
+    /** What is older than this (minutes) is ignored when reading and dropped when writing: "the last 60 days". */
+    const val KEEP = 60 * DAY
 
     const val W_LAUNCH = 1.0
     const val W_HABIT = 1.2
     const val W_FOLLOW = 0.8
     const val W_NOTE = 1.5
     const val W_NEW = 0.35
+    const val W_MOMENT = 0.6
+    /** What a damped app keeps of its launches, habit, sequence and newness. */
+    const val DAMP = 0.35
 
     /** Launches it takes for the launch part to reach about two thirds of its weight. */
     const val LAUNCH_SOFT = 4.0
@@ -101,7 +109,20 @@ object Suggest {
                 .take(MAX_FOLLOWERS).associate { it.key to it.value }
             follows = follows + (from to kept)
         }
-        return bound(History(history.apps + (key to app), follows, key, now), now)
+        return bound(recent(History(history.apps + (key to app), follows, key, now), now), now)
+    }
+
+    /** [history] without apps last opened, and sequences last seen, more than [KEEP] before [now]. */
+    fun recent(history: History, now: Long): History {
+        fun old(at: Long) = now - at > KEEP
+        if (history.apps.values.none { old(it.at) } && history.follows.values.none { to -> to.values.any { old(it.at) } }) return history
+        val apps = history.apps.filterValues { !old(it.at) }
+        return History(
+            apps = apps,
+            follows = history.follows.filterKeys { it in apps }.mapValues { (_, to) -> to.filter { (k, f) -> k in apps && !old(f.at) } }.filterValues { it.isNotEmpty() },
+            lastKey = history.lastKey?.takeIf { it in apps },
+            lastAt = if (history.lastKey in apps) history.lastAt else 0,
+        )
     }
 
     /** At most [MAX_APPS] apps: the ones opened least and longest ago go first, with what followed them. */
@@ -138,12 +159,16 @@ object Suggest {
         val hidden: Set<String> = emptySet(),
         /** The launcher's own package: never suggested. */
         val self: String = "",
+        /** Per key, 0–1: the app's score in the moment shown on home ([dev.orbit.launcher.routine.Routine.boost]). */
+        val moment: Map<String, Double> = emptyMap(),
+        /** Keys damped by "Keep work out of free time". */
+        val damped: Set<String> = emptySet(),
     )
 
     /** The score of every app that may be suggested ([Input.apps] that are not hidden and not the launcher). Only installed apps are in [Input.apps]. */
     fun scores(input: Input): Map<String, Double> {
-        val h = input.history
         val now = input.now
+        val h = recent(input.history, now)
         val slotTotal = h.apps.values.sumOf { fade(it.slots[input.slot] ?: 0.0, now - it.at, HABIT_HALF) }
         val after = if (h.lastKey != null && now - h.lastAt in 0..FOLLOW_WINDOW) h.follows[h.lastKey].orEmpty() else emptyMap()
         val afterTotal = after.values.sumOf { fade(it.weight, now - it.at, FOLLOW_HALF) }
@@ -160,6 +185,8 @@ object Suggest {
                 if (app.installed > 0 && age in 0 until NEW_FOR.toLong()) score += W_NEW * (1.0 - age / NEW_FOR)
             }
             after[app.key]?.let { score += W_FOLLOW * fade(it.weight, now - it.at, FOLLOW_HALF) / (afterTotal + FOLLOW_PRIOR) }
+            if (app.key in input.damped) score *= DAMP
+            input.moment[app.key]?.let { score += W_MOMENT * it.coerceIn(0.0, 1.0) }
             val notes = input.notes[app.pkg]
             if (notes != null && !notes.quiet && notes.count > 0) {
                 score += W_NOTE * fade(1.0, now - notes.newest, NOTE_HALF) * (1.0 + 0.1 * min(notes.count - 1, 3)) / 1.3

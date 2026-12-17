@@ -2,6 +2,7 @@
 package dev.orbit.launcher.settings
 
 import dev.orbit.launcher.apps.History
+import dev.orbit.launcher.routine.RoutineSettings
 
 /** The deck's sections; [id] is what is stored. */
 enum class DeckSection(val id: String, val label: String) {
@@ -44,6 +45,10 @@ data class LauncherPrefs(
     val hidden: List<String> = emptyList(),
     /** What the suggestions are worked out from ([dev.orbit.launcher.apps.Suggest]). */
     val history: History = History(),
+    /** Routines: the moments, their hours and apps, the marked places ([dev.orbit.launcher.routine.Routine]). The activity log is in its own file. */
+    val routine: RoutineSettings = RoutineSettings(),
+    /** Random, made on this device, never shown: what a Wi-Fi network's id is hashed with ([dev.orbit.launcher.routine.PlaceId]). Empty until first needed. */
+    val placeSalt: String = "",
     /** Read from storage (false = these are still the defaults of a cold start). */
     val loaded: Boolean = false,
 ) {

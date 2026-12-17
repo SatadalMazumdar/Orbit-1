@@ -110,13 +110,15 @@ fun onWallpaper(style: TextStyle): TextStyle {
  * Home: the time, the date, one line from Orbit, and a row of six apps: the ones you pinned first, then, in the places
  * left, the apps you are most likely to open next ([suggested]; a faint line parts the two). An app in [dots]
  * (packages) has a notification waiting. Everything else is one gesture away: up for all apps, sideways for the deck,
- * a long press for settings.
+ * a long press for settings. Above the six, while a routine's moment is on, its row ([MomentRow]): left out, or
+ * without its labels, where the window is too short to hold it beside a calm clock.
  */
 @Composable
 fun HomePage(
     clock: ClockStyle, line: GlanceLine, favourites: List<AppEntry>, suggested: List<AppEntry>, dots: Set<String>, showHomeHint: Boolean,
     onGlance: () -> Unit, onLaunch: (AppEntry) -> Unit, onPin: (AppEntry) -> Unit, onHide: (AppEntry) -> Unit, onInfo: (AppEntry) -> Unit, onApps: () -> Unit, onSettings: () -> Unit,
     onSetHome: () -> Unit, onDismissHint: () -> Unit, modifier: Modifier = Modifier,
+    moment: MomentOnHome? = null, momentActions: MomentActions? = null,
 ) {
     val c = Orbit.colors
     val context = LocalContext.current
@@ -129,6 +131,7 @@ fun HomePage(
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         val wide = maxWidth > maxHeight
+        val tall = maxHeight
         // The clock is as large as the window lets it be, and no larger than is calm.
         val clockSize = (minOf(maxWidth.value * 0.25f, maxHeight.value * if (wide) 0.30f else 0.16f)).coerceIn(56f, 132f)
         Column(Modifier.fillMaxSize().padding(horizontal = if (wide) 48.dp else 28.dp)) {
@@ -154,6 +157,25 @@ fun HomePage(
                     QuietButton("Set as home app", onSetHome)
                 }
                 Gap(h = 14.dp)
+            }
+            // The moment row: dropped before the clock is squeezed, its labels first.
+            val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+            val momentFits = tall >= (if (wide) 400.dp else 460.dp) * fontScale.coerceAtLeast(1f)
+            val labels = !wide && tall >= 640.dp && fontScale <= 1.3f
+            val reduced = Orbit.reducedMotion
+            androidx.compose.animation.AnimatedVisibility(
+                moment != null && momentActions != null && momentFits,
+                enter = fadeIn(androidx.compose.animation.core.tween(if (reduced) dev.orbit.shared.ui.Motion.reducedMs else 260)),
+                exit = fadeOut(androidx.compose.animation.core.tween(if (reduced) dev.orbit.shared.ui.Motion.reducedMs else 180)),
+            ) {
+                // Holds the last moment while it fades away.
+                val last = remember { mutableStateOf(moment) }
+                if (moment != null) last.value = moment
+                val m = last.value
+                if (m != null && momentActions != null) Column {
+                    MomentRow(m, labels, wide, momentActions)
+                    Gap(h = 6.dp)
+                }
             }
             if (favourites.isNotEmpty() || suggested.isNotEmpty()) {
                 val cells = remember(favourites, suggested) { favourites.map { it to true } + suggested.map { it to false } }

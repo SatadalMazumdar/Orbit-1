@@ -97,6 +97,21 @@ import dev.orbit.launcher.settings.PrefsStore
 import dev.orbit.launcher.apps.NoteSignals
 import dev.orbit.launcher.apps.Suggest
 import dev.orbit.launcher.settings.SettingsPage
+import dev.orbit.launcher.settings.RoutinesPage
+import dev.orbit.launcher.settings.SetupPage
+import dev.orbit.launcher.settings.markPlace
+import dev.orbit.launcher.home.MomentActions
+import dev.orbit.launcher.home.MomentOnHome
+import dev.orbit.launcher.routine.Moment
+import dev.orbit.launcher.routine.Routine
+import dev.orbit.launcher.routine.RoutineApp
+import dev.orbit.launcher.routine.RoutineInput
+import dev.orbit.launcher.routine.RoutineStore
+import dev.orbit.launcher.routine.Sensing
+import dev.orbit.launcher.routine.Setup
+import dev.orbit.launcher.routine.Shown
+import dev.orbit.launcher.routine.UsageAccess
+import dev.orbit.launcher.routine.UsageFold
 import dev.orbit.shared.ui.Motion
 import dev.orbit.ui.DarkColors
 import dev.orbit.ui.LightColors
@@ -125,6 +140,7 @@ class LauncherActivity : ComponentActivity() {
     /** Counts the times the launcher came back on screen: the suggestions are worked out then, and hold until the next. */
     private var shown by mutableIntStateOf(0)
     private var notesGranted by mutableStateOf(false)
+    private var usageGranted by mutableStateOf(false)
     private val askForHome = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { isHome = holdsHome() }
     private val power = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -138,7 +154,7 @@ class LauncherActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         setContent {
             Launcher(
-                homePressed = homePressed, isHome = isHome, charging = charging, shown = shown, notesGranted = notesGranted, onSetHome = ::askToBeHome,
+                homePressed = homePressed, isHome = isHome, charging = charging, shown = shown, notesGranted = notesGranted, usageGranted = usageGranted, onSetHome = ::askToBeHome,
                 onWindow = { deckMode, keepOn -> applyWindow(deckMode, keepOn) }, window = window,
             )
         }
@@ -155,7 +171,14 @@ class LauncherActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         notesGranted = NoteSignals.granted(this)
+        usageGranted = UsageAccess.granted(this)
         shown++
+    }
+
+    override fun onPause() {
+        // Routines look at the motion sensor only while the launcher is on screen.
+        Sensing.get(this).stop()
+        super.onPause()
     }
 
     override fun onStop() {
@@ -210,7 +233,7 @@ private enum class Page { Home, Deck }
 
 @Composable
 private fun Launcher(
-    homePressed: MutableSharedFlow<Unit>, isHome: Boolean, charging: Boolean, shown: Int, notesGranted: Boolean, onSetHome: () -> Unit,
+    homePressed: MutableSharedFlow<Unit>, isHome: Boolean, charging: Boolean, shown: Int, notesGranted: Boolean, usageGranted: Boolean, onSetHome: () -> Unit,
     onWindow: (deckMode: Boolean, keepOn: Boolean) -> Unit, window: android.view.Window,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -242,6 +265,9 @@ private fun Launcher(
         val drawer = remember { Animatable(0f) } // all apps: 0 closed … 1 open
         val drawerOpen by remember { derivedStateOf { drawer.value > 0.001f } }
         var settings by rememberSaveable { mutableStateOf(false) }
+        var routinesOpen by rememberSaveable { mutableStateOf(false) }
+        var routinesFocus by rememberSaveable { mutableStateOf<String?>(null) }
+        var setupAgain by rememberSaveable { mutableStateOf(false) }
         var query by rememberSaveable { mutableStateOf("") }
         val listState = rememberLazyListState()
         val searchFocus = remember { FocusRequester() }
@@ -259,18 +285,83 @@ private fun Launcher(
         val notesOn = prefs.suggest && prefs.suggestNotes && notesGranted
         var six by remember { mutableStateOf(emptyList<String>()) }
         var scores by remember { mutableStateOf(emptyMap<String, Double>()) }
-        LaunchedEffect(shown, prefs.loaded, appsLoaded, apps, prefs.suggest, prefs.hidden, notesOn, listening, prefs.history.apps.isEmpty()) {
+
+        // Routines: what the phone noticed as the launcher came on screen (headphones, the Wi-Fi network, walking: the
+        // last arrives some 2.5 s later), and the moment home makes room for, held like the six.
+        val routines = remember { RoutineStore.get(context) }
+        val sensing = remember { Sensing.get(context) }
+        val activity by routines.state.collectAsStateWithLifecycle()
+        val moving by sensing.moving.collectAsStateWithLifecycle()
+        val routine = prefs.routine
+        var headphones by remember { mutableStateOf(false) }
+        var place by remember { mutableStateOf<String?>(null) }
+        var sensed by remember { mutableIntStateOf(-1) }
+        var resumedAt by remember { mutableLongStateOf(0L) }
+        var moment by remember { mutableStateOf<Shown?>(null) }
+        var movingUsed by remember { mutableStateOf(false) }
+        var movedOnce by remember { mutableStateOf(false) }
+        LaunchedEffect(prefs.loaded, prefs.placeSalt) { if (prefs.loaded && prefs.placeSalt.isEmpty()) store.ensurePlaceSalt() }
+        LaunchedEffect(shown, prefs.loaded, prefs.suggest, prefs.deckMode, routine.on(Moment.Move), prefs.placeSalt) {
+            if (!prefs.loaded) return@LaunchedEffect
+            resumedAt = SystemClock.uptimeMillis()
+            if (prefs.suggest && routine.on(Moment.Move) && !prefs.deckMode) sensing.checkWalking() else sensing.forget()
+            headphones = prefs.suggest && sensing.headphones()
+            place = if (prefs.suggest) sensing.place(prefs.placeSalt) else null
+            sensed = shown
+        }
+        fun routineInput() = RoutineInput(
+            now = java.time.LocalDateTime.now(), settings = routine, apps = apps.map { RoutineApp(it.key, it.packageName, it.category) },
+            log = activity.log, quiet = activity.quiet, moving = moving && routine.on(Moment.Move), headphones = headphones, place = place,
+            hidden = prefs.hidden.toSet(), pinned = prefs.favourites.toSet(), self = context.packageName,
+        )
+        LaunchedEffect(sensed, appsLoaded, apps, activity.loaded, activity.quiet, prefs.suggest, routine, prefs.hidden, prefs.favourites) {
+            if (sensed < 0 || !appsLoaded || !activity.loaded) return@LaunchedEffect
+            if (!prefs.suggest) { moment = null; return@LaunchedEffect }
+            movingUsed = moving
+            movedOnce = false
+            moment = Routine.decide(routineInput(), moment)
+        }
+        // The walking verdict came after the row was drawn: it may change the row once, and only while nothing was touched.
+        LaunchedEffect(moving) {
+            if (sensed < 0 || !prefs.suggest || moving == movingUsed || movedOnce || lastTouch.longValue > resumedAt) return@LaunchedEffect
+            movedOnce = true
+            movingUsed = moving
+            moment = Routine.decide(routineInput(), moment)
+        }
+        // "Learn from all app use": what Android saw opened since the last look, read off the main thread.
+        LaunchedEffect(shown, activity.loaded, appsLoaded, prefs.suggest, routine.learnAll, usageGranted) {
+            if (!activity.loaded || !appsLoaded || !prefs.suggest || !routine.learnAll || !usageGranted) return@LaunchedEffect
+            val now = System.currentTimeMillis()
+            val st = routines.state.value
+            val from = maxOf(st.importedTo, now - dev.orbit.launcher.routine.Activity.KEEP_DAYS * 86_400_000L)
+            if (now - from < 60_000L) return@LaunchedEffect
+            val events = UsageAccess.events(context, from, now)
+            val personal = apps.filter { !it.work }
+            val keys = personal.groupBy { it.packageName }.mapValues { it.value.first().key }
+            val launchers = personal.mapNotNull { a -> repo.component(a.key)?.className?.let { it to a.key } }.toMap()
+            val zone = java.time.ZoneId.systemDefault()
+            val began = if (st.log.began == 0L) 0L
+                else java.time.LocalDate.ofEpochDay(Math.floorDiv(st.log.began, 1440L)).atStartOfDay(zone).toInstant().toEpochMilli() + Math.floorMod(st.log.began, 1440L) * 60_000L
+            val opens = UsageFold.opens(events, keys, launchers, context.packageName, from, began)
+                .map { (at, key) -> java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(at), zone) to key }
+            routines.imported(opens, now)
+        }
+
+        LaunchedEffect(shown, prefs.loaded, appsLoaded, apps, prefs.suggest, prefs.hidden, notesOn, listening, prefs.history.apps.isEmpty(), moment) {
             if (!prefs.loaded || !appsLoaded) return@LaunchedEffect
             if (!prefs.suggest) { six = emptyList(); scores = emptyMap(); return@LaunchedEffect }
             val input = Suggest.Input(
                 now = System.currentTimeMillis() / 60_000L, slot = Suggest.slot(java.time.LocalDateTime.now()),
                 apps = apps.map { Suggest.Candidate(it.key, it.packageName, it.installed / 60_000L) }, history = prefs.history,
                 notes = if (notesOn) notes else emptyMap(), hidden = prefs.hidden.toSet(), self = context.packageName,
+                moment = Routine.boost(moment, routine), damped = Routine.damped(routineInput(), moment),
             )
             scores = Suggest.scores(input)
-            six = Suggest.top(scores, six)
+            // An app in the moment row isn't repeated in the six.
+            six = Suggest.top(scores - moment?.apps.orEmpty().toSet(), six)
         }
-        LaunchedEffect(apps, appsLoaded) { if (appsLoaded && apps.isNotEmpty()) store.pruneHistory(byKey.keys) }
+        LaunchedEffect(apps, appsLoaded) { if (appsLoaded && apps.isNotEmpty()) { store.pruneHistory(byKey.keys); routines.prune(byKey.keys) } }
+        val momentOnHome = remember(moment, byKey) { moment?.let { m -> MomentOnHome(m.moment, m.apps.mapNotNull { byKey[it] }).takeIf { it.apps.isNotEmpty() } } }
         val suggested = remember(six, byKey) { six.mapNotNull { byKey[it] } }
         val homeSuggested = remember(suggested, prefs.favourites) {
             suggested.filter { it.key !in prefs.favourites }.take((PrefsCodec.MAX_FAVOURITES - favourites.size).coerceAtLeast(0))
@@ -281,9 +372,13 @@ private fun Launcher(
         suspend fun settleDrawer(open: Boolean, velocity: Float = 0f) {
             drawer.animateTo(if (open) 1f else 0f, if (reduced) tween(Motion.reducedMs) else spring(Motion.smoothDamping, Motion.smoothStiffness), velocity)
         }
-        fun launch(app: AppEntry) {
+        fun launch(app: AppEntry, from: Moment? = null) {
             if (repo.launch(app.key)) {
                 store.recordLaunch(app.key)
+                if (prefs.suggest) {
+                    routines.record(app.key, moving && routine.on(Moment.Move), headphones)
+                    if (from != null) routines.quiet { Routine.openedFromRow(it, from, java.time.LocalDateTime.now()) }
+                }
                 scope.launch { delay(400); drawer.snapTo(0f) } // closed by the time Home brings the launcher back
             } else Toast.makeText(context, "${app.label} couldn't be opened.", Toast.LENGTH_SHORT).show()
         }
@@ -297,10 +392,35 @@ private fun Launcher(
             Toast.makeText(context, "${app.label} won't be suggested. Launcher settings can bring it back.", Toast.LENGTH_LONG).show()
         }
 
+        // Routines' first questions: once by themselves (also after an update), not on a deck, and only while
+        // suggestions are on; again from Routines settings. Skipped the first time, Study, Work and Freelance stay off.
+        val setupOpen = prefs.loaded && prefs.suggest && ((!routine.setupDone && !prefs.deckMode) || setupAgain)
+        fun skipSetup() { if (setupAgain) setupAgain = false else store.setRoutine(Setup::skip) }
+        fun openRoutines(m: Moment?) { routinesFocus = m?.id; routinesOpen = true }
+        val momentActions = MomentActions(
+            onLaunch = { app -> launch(app, moment?.moment) }, onPin = ::pin,
+            onNotIn = { app ->
+                val m = moment?.moment ?: return@MomentActions
+                store.setRoutine { it.with(m) { s -> s.copy(picks = s.picks - app.key, removed = (s.removed + app.key).distinct()) } }
+                moment = moment?.let { it.copy(apps = it.apps - app.key) }?.takeIf { it.apps.isNotEmpty() }
+            },
+            onHide = ::hide, onInfo = { repo.openInfo(it.key) },
+            onNotNow = {
+                val m = moment?.moment
+                if (m != null) {
+                    val input = routineInput()
+                    routines.quiet { q -> Routine.notNow(input.copy(quiet = q), m) }
+                    moment = null
+                }
+            },
+            onChange = { openRoutines(moment?.moment) }, onSettings = { openRoutines(null) },
+        )
+
         LaunchedEffect(prefs.deckMode) { pager.scrollToPage(0) }
         LaunchedEffect(Unit) {
             homePressed.collect {
                 settings = false
+                routinesOpen = false
                 resting = false
                 lastTouch.longValue = SystemClock.uptimeMillis()
                 launch { settleDrawer(false) }
@@ -313,6 +433,8 @@ private fun Launcher(
         // Back never leaves the home screen: it closes what is open, then returns to the first page.
         BackHandler {
             when {
+                setupOpen -> skipSetup()
+                routinesOpen -> routinesOpen = false
                 settings -> settings = false
                 drawerOpen -> scope.launch { settleDrawer(false) }
                 pager.currentPage != 0 -> scope.launch { pager.animateScrollToPage(0) }
@@ -369,10 +491,11 @@ private fun Launcher(
                                 GlanceTap.None -> Unit
                             }
                         },
-                        onLaunch = ::launch,
+                        onLaunch = { launch(it) },
                         onPin = ::pin, onHide = ::hide, onInfo = { repo.openInfo(it.key) },
                         onApps = { scope.launch { settleDrawer(true) } }, onSettings = { settings = true },
                         onSetHome = onSetHome, onDismissHint = store::dismissHomeHint,
+                        moment = momentOnHome, momentActions = momentActions,
                         modifier = Modifier.draggable(
                             pull, Orientation.Vertical, onDragStarted = { pulled = 0f },
                             onDragStopped = { v ->
@@ -428,7 +551,7 @@ private fun Launcher(
                 }
                 AppsPage(
                     apps = apps, suggested = suggested, scores = scores, dots = dots, favourites = prefs.favourites, query = query, onQuery = { query = it }, listState = listState,
-                    onLaunch = ::launch, onPin = ::pin, onHide = ::hide, onInfo = { repo.openInfo(it.key) }, onUninstall = { repo.uninstall(context, it.key) },
+                    onLaunch = { launch(it) }, onPin = ::pin, onHide = ::hide, onInfo = { repo.openInfo(it.key) }, onUninstall = { repo.uninstall(context, it.key) },
                     onSettings = { settings = true }, focus = searchFocus,
                     modifier = Modifier.zIndex(if (drawerOpen) 1f else -1f).then(if (drawerOpen) Modifier else Modifier.clearAndSetSemantics { })
                         .nestedScroll(handOver).graphicsLayer {
@@ -453,6 +576,33 @@ private fun Launcher(
                     onCleared = { Toast.makeText(context, "Suggestion history cleared.", Toast.LENGTH_SHORT).show() },
                     version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() },
                     onSetHome = onSetHome, onBack = { settings = false },
+                    onRoutines = { openRoutines(null) }, onClear = { store.clearHistory(); routines.clear(); moment = null },
+                )
+            }
+
+            AnimatedVisibility(
+                routinesOpen, modifier = Modifier.zIndex(2.5f), enter = if (reduced) fadeIn(tween(Motion.reducedMs)) else slideInHorizontally(spring(Motion.smoothDamping, Motion.smoothStiffness)) { it / 4 } + fadeIn(),
+                exit = if (reduced) fadeOut(tween(Motion.reducedMs)) else slideOutHorizontally { it / 4 } + fadeOut(),
+            ) {
+                RoutinesPage(
+                    prefs = prefs, store = store, routines = routines, activity = activity, apps = apps, place = place, usageGranted = usageGranted,
+                    focus = Moment.of(routinesFocus), onUsageAccess = { UsageAccess.open(context) },
+                    onSetupAgain = { setupAgain = true; routinesOpen = false; settings = false },
+                    onCleared = { moment = null; Toast.makeText(context, "Suggestion history cleared.", Toast.LENGTH_SHORT).show() },
+                    onBack = { routinesOpen = false },
+                )
+            }
+
+            AnimatedVisibility(setupOpen, modifier = Modifier.zIndex(2.8f), enter = fadeIn(tween(if (reduced) Motion.reducedMs else 220)), exit = fadeOut(tween(if (reduced) Motion.reducedMs else 180))) {
+                SetupPage(
+                    onWifi = place != null,
+                    onDone = { answers, kind ->
+                        val here = place
+                        store.setRoutine { r -> Setup.answer(r, answers).let { if (here != null && kind != null) markPlace(it, here, kind) else it } }
+                        setupAgain = false
+                        if (answers.learnAll && !usageGranted) UsageAccess.open(context)
+                    },
+                    onSkip = ::skipSetup,
                 )
             }
 
