@@ -187,7 +187,7 @@ func windowClosed() {
 	cocoa.Send(mac.web, "stopLoading")
 	cocoa.Send(w, "setDelegate:", ID(0))
 	mac.window, mac.web, mac.waiting, mac.normal = 0, 0, false, nil
-	if len(appMacByID) == 0 { // phone app windows keep Orbit a regular app (appwin_darwin.go)
+	if len(appMacByID) == 0 && popMac.window == 0 { // phone app windows (appwin_darwin.go) and the pop-out keep Orbit a regular app
 		cocoa.SetPolicy(cocoa.PolicyAccessory)
 	}
 	cocoa.Async(func() { cocoa.Release(w) }) // not inside its own delegate callback

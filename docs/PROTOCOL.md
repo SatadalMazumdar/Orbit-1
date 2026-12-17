@@ -1292,7 +1292,8 @@ trusted adapter's subnet). Client sends
 
 ### 20.6 Video stream, one window, input pipe (v3.4)
 PC-to-PC control at up to 60 fps: H.264 from the GPU's encoder, one app window instead of the whole screen, and input
-that never waits for a round trip. Windows agents only; phones and Macs keep using 20.5.
+that never waits for a round trip. Windows and macOS agents (macOS: ScreenCaptureKit and VideoToolbox, the same
+records); phones keep using 20.5.
 
 **Capabilities.** `GET /api/screen/info` adds `"video":["h264"]` (stream formats besides tiles; absent = none),
 `"windows":true` (one window can be shared) and `"pipe":true` (input pipe below). A viewer uses each only when listed.
@@ -1300,7 +1301,8 @@ that never waits for a round trip. Windows agents only; phones and Macs keep usi
 **Windows.** `GET /api/screen/windows?session=…` (any open session of the caller, view or control) →
 `{"windows":[{"id":"1a2b3c","title":"orbit — T3 Code","app":"T3 Code","icon":"data:image/png;base64,…"|"",
 "w":1600,"h":1000,"min":false}]}` — the windows Alt+Tab shows (visible, not cloaked, not tool windows, not
-Orbit's own), front to back, ≤ 64. `id` = HWND in hex; `w`/`h` = visible frame in physical pixels; `app` = the
+Orbit's own), front to back, ≤ 64 (macOS: the apps' normal windows on screen; minimised ones and other Spaces' aren't
+listed). `id` = HWND in hex (macOS: the CGWindowID); `w`/`h` = visible frame in physical pixels; `app` = the
 exe's product name, else its file name; `icon` = 32 × 32 PNG.
 
 **Stream.** `GET /api/screen/stream?session=…&fmt=h264` with optional

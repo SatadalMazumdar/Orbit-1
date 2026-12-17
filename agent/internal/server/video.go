@@ -49,8 +49,8 @@ var (
 	videoRefine = 100 * time.Millisecond
 )
 
-// VideoScreen is the capture side of the video stream and window sharing; platformScreen implements it on Windows,
-// tests replace it.
+// VideoScreen is the capture side of the video stream and window sharing; platformScreen implements it on Windows
+// and macOS, tests replace it.
 type VideoScreen interface {
 	VideoOK() bool
 	OpenDuplicator(m platform.Monitor) (platform.Duplicator, error)
@@ -65,7 +65,7 @@ type VideoScreen interface {
 	Cursor(prev uintptr) platform.Cursor
 }
 
-func (platformScreen) VideoOK() bool { return runtime.GOOS == "windows" }
+func (platformScreen) VideoOK() bool { return runtime.GOOS == "windows" || runtime.GOOS == "darwin" }
 func (platformScreen) OpenDuplicator(m platform.Monitor) (platform.Duplicator, error) {
 	return platform.OpenDuplicator(m)
 }
