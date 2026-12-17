@@ -13,6 +13,7 @@ import java.util.Locale
  *  - `all:<action>`            the action on every online PC that offers it ("Lock all PCs")
  *  - `scene:<sceneId>`         run a scene (same prefix as [Scenes.ACTION_PREFIX])
  *  - `clip`                    send this phone's clipboard to every device
+ *  - `cmd:<commandId>:<pcId>`  run a command saved on that PC (PROTOCOL 57; the id only, never its text)
  * [Actions.POWER_SAVER] is a client-side toggle: it becomes `power_saver_on` / `power_saver_off` per target;
  * [Actions.GAMING] the same with `gaming_on` / `gaming_off` (PROTOCOL 18.1), [Actions.CODING] with `coding_on` /
  * `coding_off` (PROTOCOL 53; on = until turned off).
@@ -34,6 +35,11 @@ sealed interface QuickAction {
 
     data object SendClipboard : QuickAction {
         override val id: String get() = Quick.CLIP
+    }
+
+    /** A command the person saved on PC [pcId]. All this phone holds is its id, name and icon. */
+    data class SavedCommand(val pcId: String, val commandId: String) : QuickAction {
+        override val id: String get() = "${Quick.CMD}$commandId:$pcId"
     }
 }
 
@@ -65,6 +71,7 @@ object Quick {
     const val DEV = "dev:"
     const val ALL = "all:"
     const val CLIP = "clip"
+    const val CMD = "cmd:"
     /** The Quick widget shows this many pins. */
     const val WIDGET_PINS = 4
     const val MAX_PINS = 9
@@ -85,6 +92,12 @@ object Quick {
             id == CLIP -> QuickAction.SendClipboard
             id.startsWith(ALL) -> id.removePrefix(ALL).takeIf { it.isNotBlank() && ':' !in it }?.let { QuickAction.AllPcs(it) }
             id.startsWith(Scenes.ACTION_PREFIX) -> Scenes.idOf(id).takeIf { it.isNotBlank() }?.let { QuickAction.RunScene(it) }
+            id.startsWith(CMD) -> {
+                val rest = id.removePrefix(CMD)
+                val i = rest.indexOf(':')
+                if (i <= 0 || i == rest.length - 1 || !RunCommands.validId(rest.substring(0, i))) null
+                else QuickAction.SavedCommand(rest.substring(i + 1), rest.substring(0, i))
+            }
             id.startsWith(DEV) -> {
                 val rest = id.removePrefix(DEV)
                 // custom actions are "custom:<id>": the action may itself contain one ':'.
@@ -174,7 +187,28 @@ object Quick {
         else -> emptyList()
     }
 
-    fun describe(q: QuickAction, devices: List<Device>, scenes: List<Scene>): QuickInfo = when (q) {
+    /**
+     * [commands]: each PC's saved commands as last heard (PC id → list); the app's own copy unless a test gives one.
+     */
+    fun describe(
+        q: QuickAction, devices: List<Device>, scenes: List<Scene>, commands: Map<String, List<PhoneCommand>> = RunCommands.known,
+    ): QuickInfo = when (q) {
+        is QuickAction.SavedCommand -> {
+            val d = devices.firstOrNull { it.id == q.pcId }
+            val cmd = commands[q.pcId]?.firstOrNull { it.id == q.commandId }
+            val sub = when {
+                d == null -> "Removed device"
+                !d.online -> "${d.name} · offline"
+                cmd == null -> if (commands.containsKey(q.pcId)) "Not on ${d.name} any more" else d.name
+                RunCommands.running(cmd) -> "${d.name} · running"
+                else -> d.name
+            }
+            // A command this phone hasn't heard of yet asks for the hold, like one not marked safe for one tap. It can
+            // still be tried, and so can one last heard running: that may have ended since, or may run twice at once.
+            // The PC decides, and says why not.
+            QuickInfo(q, cmd?.name?.ifBlank { null } ?: "Command", sub, RunCommands.iconRes(cmd?.icon), destructive = false,
+                hold = cmd?.oneTap != true, undoable = false, available = d != null && d.online && (cmd != null || !commands.containsKey(q.pcId)))
+        }
         is QuickAction.SendClipboard ->
             QuickInfo(q, "Send clipboard", "To all devices", R.drawable.ic_clipboard, destructive = false, hold = false,
                 undoable = false, available = true, needsUi = true)
@@ -259,6 +293,10 @@ object Quick {
         }.map { QuickAction.AllPcs(it) }
         val out = mutableListOf("General" to general)
         if (scenes.isNotEmpty()) out += "Multi-step" to scenes.map { QuickAction.RunScene(it.id) }
+        devices.filter { it.agent && !it.hidden }.forEach { d ->
+            val cmds = RunCommands.known[d.id].orEmpty()
+            if (cmds.isNotEmpty()) out += "Commands on ${d.name}" to cmds.map { QuickAction.SavedCommand(d.id, it.id) }
+        }
         devices.filter { !it.hidden && !it.isSelf }.forEach { d ->
             val ids = deviceActions(d)
             if (ids.isNotEmpty()) out += d.name to ids.map { QuickAction.OnDevice(d.id, it) }

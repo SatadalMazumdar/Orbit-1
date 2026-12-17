@@ -27,6 +27,8 @@ What you control:
 
 - **Everything risky is off until you turn it on**: screen view and control, admin mode, voice, meetings, the
   phone's notifications for agents.
+- **Commands a phone can run are written at the PC.** *Commands* is off by default. Only the PC's own window can add or
+  change a command; a phone you allowed starts one by its id and can't see its text or add anything to it.
 - **Screen sharing is never silent.** Every session is confirmed on the PC, a banner shows while it runs, and a
   phone listening to the PC's sound shows on the PC too.
 - **Orbit never updates itself.** Nothing new runs on your devices until you install it.
@@ -107,6 +109,10 @@ Especially interesting:
   PCs use their mouse here* on; keys or clipboard text leaving over anything but that pinned link, the phone's adb
   link or the phone's own control stream, or reaching a log (screen frames from a phone included); the hooks staying in after the mouse came back or after Ctrl+Alt+Esc, or keys or buttons
   left held on a device the mouse left; this PC's mouse crossing while it is locked or on the secure desktop;
+- commands saved on a PC (PROTOCOL 57): anything but the PC's own window (a phone, another PC, an agent's token, MCP, a
+  web page) reading a command's text or making, changing or switching on one; a phone starting one without
+  `run_saved`, or one not marked for phones; anything a phone sends becoming part of what runs; output reaching
+  another device or the log;
 - a local, unprivileged process abusing Orbit (named pipe, D-Bus, toast activation, loopback API, files it opens)
   to do something the user didn't ask for;
 - Orbit changing the system in a way that isn't listed in [docs/TRANSPARENCY.md](docs/TRANSPARENCY.md) or isn't
@@ -126,6 +132,12 @@ readable by any app with photo access.
 **A phone that may approve agents.** A paired phone keeps the permission *Approve what AI agents ask to run* by
 default, so whoever holds it unlocked can approve an agent's command. On Android the phone must be unlocked before
 it can answer. Set the permission to ask-first for a phone you don't trust that far.
+
+**A phone that may run saved commands.** With *Commands* on and *Run saved commands* set to Allow for a phone, whoever
+holds that phone unlocked can start the commands you marked for phones, as you, and read what they print. Use *Ask*,
+leave the one-tap mark off and turn on the phone's app lock for a phone you don't trust that far, and don't let a
+command print secrets. A time limit ends a command and what it started, but a process that detaches itself on Linux,
+macOS or in WSL can outlive it, and so does a command still running when Orbit quits.
 
 **Shared PCs and the phone's screen over Wireless debugging.** While *Phone screen* over Wireless debugging is in use, Orbit's own adb server
 (`127.0.0.1:15037`) answers any program on the PC, including another user's, and adb has no way to tell them apart.

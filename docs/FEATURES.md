@@ -92,6 +92,10 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   off). When Orbit isn't sure it asks "Did you mean…?" once (answer "yes" or "no", or click) and remembers. *Teach
   Orbit your voice* learns how it hears you say "Orbit". Each command can be turned off. Open the island for
   **Pause** (the microphone is let go until you resume or Orbit restarts; the pill says "Voice paused") and **Turn off**.
+  **Listening** (Settings → Voice commands): *Live* (the default) always listens for "Orbit, …"; *On demand* never
+  holds the microphone and listens only when you ask: the quick search shortcut set to *Voice*, the Ask Claude shortcut
+  (one question), the few seconds after Claude's answer for a follow-up, Dictation, and meetings (which listen for
+  "Orbit, …" while they're on). The row says when no shortcut listens yet.
   Plain sentences work too, delays included: "Orbit, lock the desk in
   10 minutes" (sleep on this PC only with *Allow sleep by voice*; never shut down, restart or sign out by voice).
   **Ask Claude** (off by default, needs Claude Code): "Orbit, ask Claude what's the weather in Paris tomorrow?" sends
@@ -501,6 +505,22 @@ use them through the PC, from anywhere.
 - Camera passwords, device keys, the Tuya secret, Hue usernames, the Home Assistant token and the Google sign-in in the
   system's secret store; never logged [PC]
 
+## Commands from your phone
+
+Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57).
+
+- Save commands or short scripts on the PC (Settings → Commands): paste one, Orbit suggests a name and where it runs;
+  icon, folder, time limit, order, duplicate, Test run with its output [PC]
+- Runs in PowerShell, PowerShell 7, Command Prompt or a WSL distribution you pick on Windows, in `sh` on Linux and
+  macOS; as you, without a window, without admin rights [PC]
+- Run them from Home on the phone, with the result, the output (up to 64 KB) and Stop; pin them as shortcuts, widgets,
+  tiles and keys on Orbit Launcher [Android]
+- Commands are written on the PC only. A phone picks one by name: it can't see its text, change it or add anything to
+  it. Each phone needs "Run saved commands" (off for every device until you allow it, or ask each time) and each
+  command its own "Phones can run this" switch [All]
+- A hold before it runs, unless you mark the command safe for one tap; a time limit (1 minute, up to 1 hour) that ends
+  the command and what it started; the PC's island shows what a phone runs, with Stop [All]
+
 ## AI agents
 
 - `orbit mcp`: an MCP server for Claude Code, Codex and other local agents. Tools: `notify`, `island`, `alert`,
@@ -695,6 +715,60 @@ use them through the PC, from anywhere.
 - A prominent disclosure before location, notification access, SMS and calls
 - GitHub build: install a new version's APK from the release page over the app (Android checks it is signed with the
   same key). Google Play build: Play updates it. Neither updates itself
+
+## Orbit Launcher (Android, optional)
+
+A second Android app, installed next to Orbit: a home screen with Orbit's controls one swipe away. It has no
+network permission and keeps nothing about your PCs; the Orbit app on the same phone gives it the deck and does
+the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same release (the same signing key).
+
+- **Home**: a large clock, the date, and one line from Orbit (an agent's question, what is playing, who is online, or
+  what to do when Orbit is missing, off or unpaired). A row of six apps: the ones you pinned (up to six), and in
+  the places left, the apps you are most likely to open next. Text and icons follow the wallpaper (dark text on a
+  light one). The Home button always returns here; Back never leaves the home screen. A pull down
+  opens the notification shade; a long press opens the launcher's settings [Phone]
+- **All apps**: pull up from anywhere on Home, or tap Apps. Search ranks as you type (start of the name, start of a
+  word, then letters in order; among equals the app you are more likely to open comes first) and the keyboard's Go
+  opens the first result. Until you type, the list starts with the six suggested apps. A letter strip jumps through
+  the list. Long press an app: Pin to home, App info, Uninstall. Work-profile
+  apps are listed and marked. The list follows installs, updates and removals by itself [Phone]
+- **Suggested apps**: six apps, worked out on the phone from what you open in the launcher: how often and how lately
+  (a launch counts half after a week), what you usually open at this time of day on a weekday or at the weekend,
+  what usually follows the app you just left, and an app installed in the last two days that you haven't opened
+  yet. They change only when you come back to the home screen, each icon keeps its place while it still belongs,
+  and two apps with nearly the same score don't swap. Long press a suggestion: Pin to home, Don't suggest this app,
+  App info. Per app the launcher keeps a few fading counters, never a list of what you did when; an uninstalled app
+  is forgotten, and "Clear suggestion history" forgets everything. Suggestions can be turned off, and then nothing
+  about what you open is kept [Phone]
+- **Notifications for suggestions** (off until you turn it on; Android asks for notification access): an app with a
+  notification waiting moves up among the six and its icon gets a small dot, on home and in the app list. The boost
+  halves every hour. The launcher looks only at which app a notification is from, when it came and whether it is
+  ongoing or silent (music, downloads and services don't count); it never reads a title, a text or a name, keeps
+  this in memory only and, having no internet permission, can't send it anywhere [Phone]
+- **Deck** (the second page): **Agents** (open questions with their answers; a question that takes words opens in
+  Orbit), **Shortcuts** (your Quick pins and the PCs' multi-step shortcuts as keys), **Now playing** (previous,
+  play or pause, next, progress, volume; the card takes its tint from the cover) and **Home** (lights, plugs,
+  switches and fans with a switch and brightness, and scenes). A section with nothing to show is left out [Phone]
+- **Keys that can't slip**: a shortcut that can't be undone (hibernate, sign out) runs only after a hold, with a ring
+  that fills; a tap says "Hold to run". Shut down and restart run on the tap and show Undo for five seconds. The key
+  itself says what came of the press. A shortcut that needs a choice, or that Orbit's lock covers, opens Orbit to
+  finish [Phone]
+- **Use this device as a deck** (launcher settings): for a phone or tablet on a stand. The deck is the first page and
+  fills the screen (no status or navigation bar), the screen stays on while the device charges, and after a quiet
+  minute it rests on a dim clock with Orbit's one line; any touch wakes it. On a wide screen the sections stand side
+  by side in two or three columns [Phone]
+- **Settings**: make it the home app, deck mode, which deck sections show and in what order, the pinned apps and their
+  order, suggestions (on or off, notifications, the apps kept out of them, clear the history), 12 or 24 hour clock
+  [Phone]
+- With Orbit's app lock on, the deck shows shortcuts, media and volume; agents' questions (counted, not shown) and
+  Home open in Orbit. With Orbit off, the deck says so and presses nothing
+- Animations follow Android's "Remove animations"; every control has a name for the screen reader and is at least
+  48 dp to touch
+- Permissions: the deck link (granted only to an app signed like Orbit), pulling down the notification shade, and
+  asking Android to uninstall an app you chose. One special access, only if you turn on notifications for
+  suggestions: Android's notification access. No internet, no usage access, no "all installed apps" permission (it
+  lists apps through Android's launcher service). Nothing about what you open or which apps notify you goes to the
+  Orbit app, to your PCs or into a backup
 
 ## Desktop app
 

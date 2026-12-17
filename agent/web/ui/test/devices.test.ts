@@ -127,6 +127,11 @@ describe('trust levels', () => {
     expect(trustOf({ perms: { ...trustPerms('full', names), screen_view: 'allow' } })).toBe('full'); // "always allow" given
     expect(trustOf({ perms: { ...trustPerms('full', names), files: 'ask' } })).toBe('custom');
     expect(trustOf({ perms: {} })).toBe('custom');
+    const run = [...names, 'run_saved']; // given on its own: off at every level but ask, and it never changes the level
+    expect(trustPerms('full', run).run_saved).toBe('deny');
+    expect(trustPerms('control', run).run_saved).toBe('deny');
+    expect(trustOf({ perms: { ...trustPerms('full', run), run_saved: 'allow' } })).toBe('full');
+    expect(trustOf({ perms: { ...trustPerms('ask', run), run_saved: 'allow' } })).toBe('custom');
   });
 });
 

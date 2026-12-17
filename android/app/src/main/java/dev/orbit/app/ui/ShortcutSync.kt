@@ -33,6 +33,7 @@ object ShortcutSync {
 
     private fun icon(q: QuickAction): Int = when {
         q is QuickAction.SendClipboard -> R.drawable.shortcut_clipboard
+        q is QuickAction.SavedCommand -> R.drawable.shortcut_terminal
         q is QuickAction.RunScene -> R.drawable.shortcut_sleep
         q is QuickAction.OnDevice && q.action == Actions.RING -> R.drawable.shortcut_ring
         q is QuickAction.OnDevice && q.action == Actions.SLEEP -> R.drawable.shortcut_sleep

@@ -209,6 +209,7 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'integrations', label: 'Teach Orbit your voice', anchor: 'voice-train', words: 'train learn voice pronunciation accent', feat: 'voice' },
     { cat: 'integrations', label: 'Speech model', anchor: 'voice-model', words: 'speech model light heavy parakeet whisper accurate accuracy download transcription recognition memory', feat: 'voice' },
     { cat: 'integrations', label: 'Languages you speak to Claude', anchor: 'voice-language', words: 'language languages hindi english hinglish mixed devanagari multilingual speech whisper claude question', feat: 'claude' },
+    { cat: 'integrations', label: 'Listening: Live or On demand', anchor: 'voice-listen', words: 'voice listen listening live on demand always wake word microphone mic shortcut push to talk privacy', feat: 'voice' },
     { cat: 'integrations', label: 'Commands in the middle of speech', anchor: 'voice-mid', words: 'voice middle speech dictating dictation talking call wake word anywhere', feat: 'voice' },
     { cat: 'integrations', label: 'Your voice commands', anchor: 'voice-own', words: 'own phrase phrases custom add remember', feat: 'voice' },
     { cat: 'integrations', label: 'Dictation', anchor: 'voice-dictate', words: 'dictation dictate type typing speech to text', feat: 'dictation' },
@@ -312,6 +313,11 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'integrations', label: 'Clips folder', anchor: 'hm-folder', words: 'home clips folder google drive desktop save where recordings camera', feat: 'home' },
     { cat: 'integrations', label: 'Google Drive backup', anchor: 'hm-drive', words: 'home google drive backup upload clips cloud oauth client sign in', feat: 'home' },
     { cat: 'integrations', label: 'Screen off while coding', anchor: 'hm-screenoff', words: 'home screen off coding mode camera nobody there minutes', feat: 'home' },
+    // Commands (PROTOCOL 57, components/CommandsSettings.svelte): saved commands a phone can run; every row on its page
+    { cat: 'integrations', label: 'Commands', anchor: 'cmd-on', words: 'commands command run saved script scripts terminal shell remote execute phone', feat: 'commands' },
+    { cat: 'integrations', label: 'New command', anchor: 'cmd-new', words: 'commands command paste add new save script terminal shell wsl powershell command prompt cmd bash linux run', feat: 'commands' },
+    { cat: 'integrations', label: 'Your commands', anchor: 'cmd-list', words: 'commands command saved list run test try output script terminal wsl powershell cmd folder time limit timeout edit delete duplicate order', feat: 'commands' },
+    { cat: 'integrations', label: 'Who can run commands', anchor: 'cmd-phones', words: 'commands command run phones phone allow permission who script terminal', feat: 'commands' },
     { cat: 'labs', label: 'iPhone push', anchor: 'labs-iospush', words: 'ios iphone apns push relay notifications', feat: 'agents' },
     { cat: 'about', label: 'Version', anchor: 'version', words: 'update updates version which' },
     { cat: 'about', label: 'Tour and what’s new', anchor: 'guide', words: 'tour quick start changelog help' },
@@ -496,6 +502,7 @@ export const PARTS: SettingsPart[] = [
   { cat: 'integrations', key: 'DevFlowSettings', feats: ['downloads'] },
   { cat: 'integrations', key: 'CodingSettings', feats: ['coding'] },
   { cat: 'integrations', key: 'HomeSettings', feats: ['home'] },
+  { cat: 'integrations', key: 'CommandsSettings', feats: ['commands'] },
   { cat: 'labs', key: 'labs', feats: ['agents'] },
   { cat: 'about', key: 'about', feats: [''] },
 ];

@@ -192,6 +192,9 @@ func (v *voiceState) meetBeginRec(call string, record bool) error {
 	if err != nil {
 		return err
 	}
+	if !c.Voice.Live() { // On demand: the listener starts for the meeting's microphone (PROTOCOL 49.22)
+		voicePoke(v.changed)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r.ctx, r.cancel = ctx, cancel
 	r.done.Add(2)

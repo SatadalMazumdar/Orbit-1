@@ -14,4 +14,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Orbit"
-include(":shared", ":app")
+include(":shared", ":ui", ":app", ":launcher")

@@ -19,7 +19,7 @@ const sorted = (s: Set<string>) => [...s].sort();
 const win = (id: string) => shownById('windows', id)!;
 // a fresh install (server/features.go and config defaults): most parts on; voice, Ask Claude, dictation, the downloads
 // watcher, other computers' screens, the shared mouse, Screenshots to devices, calls and phone notifications off
-const fresh = set('voice', 'dictation', 'claude', 'downloads', 'screen', 'sharemouse', 'pc-shots', 'calls', 'notifications', 'home'); // Home is off until turned on, like the agent's default
+const fresh = set('voice', 'dictation', 'claude', 'downloads', 'screen', 'sharemouse', 'pc-shots', 'calls', 'notifications', 'home', 'commands'); // Home and Commands are off until turned on, like the agent's default
 
 describe('the shared table', () => {
   test('every part is in exactly one shown feature, and every shown feature is in exactly one group', () => {
@@ -45,7 +45,7 @@ describe('the shared table', () => {
       remote: 'Mouse and keyboard', screen: 'Screens', voice: 'Voice', automation: 'Automations', agents: 'AI agents', calls: 'Calls and texts', island: 'Island' });
     expect(Object.fromEntries(FEATURE_GROUPS.map((g) => [g.id, g.features]))).toEqual({
       everyday: ['clipboard', 'files', 'find', 'media'], phone: ['notifications', 'calls', 'phone-mic'], screens: ['screen', 'remote'],
-      desk: ['island', 'quick-search', 'automation'], notes: ['notes'], voice: ['voice', 'meetings'], dev: ['agents', 'downloads', 'coding'], home: ['home'],
+      desk: ['island', 'quick-search', 'automation'], notes: ['notes'], voice: ['voice', 'meetings'], dev: ['agents', 'downloads', 'coding', 'commands'], home: ['home'],
     });
   });
   test('groups: unique ids, in the dashboard’s order, plain words', () => {
@@ -127,7 +127,8 @@ describe('a shown feature’s state and switch', () => {
   test('Voice sets up part by part; the others switch at once', () => {
     expect(setsUp(win('voice'))).toBe(true);
     expect(shownChanges(win('voice'), fresh, true)).toEqual([]);
-    for (const f of shownHere('windows').filter((x) => x.id !== 'voice')) expect(setsUp(f), f.id).toBe(false);
+    for (const f of shownHere('windows').filter((x) => x.id !== 'voice' && x.id !== 'commands')) expect(setsUp(f), f.id).toBe(false);
+    expect(setsUp(win('commands'))).toBe(true); // Commands asks first: its page says what turning it on means
     expect(shownChanges(win('voice'), set(), false)).toEqual([{ id: 'voice', on: false }, { id: 'dictation', on: false }, { id: 'claude', on: false }]);
   });
   test('notes carry over from the main parts, once each', () => {
@@ -149,7 +150,7 @@ describe('the groups a computer shows', () => {
   test('Windows: its shown features only, in each group’s order, no group empty', () => {
     expect(ids(groupsHere('windows'))).toEqual({
       everyday: ['clipboard', 'files', 'find', 'media'], phone: ['notifications', 'calls'], screens: ['screen', 'remote'],
-      desk: ['island', 'quick-search', 'automation'], notes: ['notes'], voice: ['voice', 'meetings'], dev: ['agents', 'downloads', 'coding'], home: ['home'],
+      desk: ['island', 'quick-search', 'automation'], notes: ['notes'], voice: ['voice', 'meetings'], dev: ['agents', 'downloads', 'coding', 'commands'], home: ['home'],
     });
   });
   test('Linux drops what it doesn’t have, and a group left empty', () => {
@@ -168,7 +169,7 @@ describe('the Features page', () => {
   });
   test('a fresh install, nothing picked: many on', () => {
     const p = featuresPage('windows', fresh);
-    expect(ids(p.add)).toEqual({ phone: ['notifications', 'calls'], voice: ['voice'], dev: ['downloads'], home: ['home'] });
+    expect(ids(p.add)).toEqual({ phone: ['notifications', 'calls'], voice: ['voice'], dev: ['downloads', 'commands'], home: ['home'] });
     expect(ids(p.on).screens).toEqual(['screen', 'remote']);
   });
   test('a shown feature partly on is on; everything on: nothing to add', () => {
@@ -218,7 +219,7 @@ describe('setup: what to use Orbit for', () => {
     expect(QUICK_PICKS.map((p) => p.label)).toEqual(['Just the basics', 'Everything', 'I’m a developer']);
     expect(sorted(pickOf(qp('basics'), 'windows'))).toEqual(['alerts', 'clip-history', 'clipboard', 'files', 'find', 'screenshots', 'sync']);
     expect(pickOf(qp('all'), 'windows').size).toBe(winIds.length);
-    expect(sorted(pickOf(qp('dev'), 'windows'))).toEqual(['agents', 'alerts', 'clip-history', 'clipboard', 'coding', 'downloads', 'files', 'find', 'quick-search', 'screenshots', 'sync']);
+    expect(sorted(pickOf(qp('dev'), 'windows'))).toEqual(['agents', 'alerts', 'clip-history', 'clipboard', 'coding', 'commands', 'downloads', 'files', 'find', 'quick-search', 'screenshots', 'sync']);
     expect(pickOf(qp('dev'), 'linux').has('quick-search')).toBe(false); // Linux has no Quick search
   });
   test('the first run starts on Everyday; run again starts from what’s on now', () => {
@@ -260,7 +261,7 @@ describe('setup: what to use Orbit for', () => {
     const r = setupChanges('windows', fresh, start, pickOf(qp('all'), 'windows'), true);
     expect(r.changes.every((c) => c.on)).toBe(true);
     expect(r.changes.map((c) => c.id)).toEqual(['notifications', 'sharemouse', 'screen', 'calls', 'downloads', 'home']);
-    expect(r.later).toEqual(['pc-shots', 'voice', 'dictation', 'claude']);
+    expect(r.later).toEqual(['pc-shots', 'voice', 'dictation', 'claude', 'commands']);
     for (const id of r.later) expect(FEATURE_UI[id].setup, id).toBeTruthy();
   });
   test('run again, nothing touched: nothing changes, even what the pick doesn’t cover', () => {

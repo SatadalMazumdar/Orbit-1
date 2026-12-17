@@ -27,6 +27,8 @@ enum class HomeBlock(val id: String, val label: String, val styles: List<String>
     Devices("devices", "Devices", listOf(HomeStyle.LIST, HomeStyle.CARDS, HomeStyle.RINGS, HomeStyle.BATTERIES, HomeStyle.LINE)),
     /** What the PCs' routines did lately, home / away and the next one (RoutineLog); near the devices in every look. */
     Routines("routines", "Routines", listOf(HomeStyle.CARD)),
+    /** The commands saved on the PCs that this phone may run (PROTOCOL 57); right after the shortcuts in every look. */
+    Commands("commands", "Commands", listOf(HomeStyle.CARD)),
     Agents("agents", "Agents", listOf(HomeStyle.CARD)),
     Notes("notes", "Notes", listOf(HomeStyle.CARD));
 
@@ -90,7 +92,7 @@ enum class HomeLook(
         "overview", "Overview", "Status, actions, every device", HomeSurface.Filled, 16, compact = false, board = false,
         listOf(
             b(HomeBlock.Header, HomeStyle.TITLE), b(HomeBlock.Summary, HomeStyle.TILES), b(HomeBlock.Needs, HomeStyle.CARDS),
-            b(HomeBlock.Pc, HomeStyle.CARD), b(HomeBlock.Shortcuts, HomeStyle.GRID), b(HomeBlock.Devices, HomeStyle.LIST),
+            b(HomeBlock.Pc, HomeStyle.CARD), b(HomeBlock.Shortcuts, HomeStyle.GRID), b(HomeBlock.Commands, HomeStyle.CARD), b(HomeBlock.Devices, HomeStyle.LIST),
             b(HomeBlock.Routines, HomeStyle.CARD), b(HomeBlock.Agents, HomeStyle.CARD), b(HomeBlock.Notes, HomeStyle.CARD),
         ),
     ),
@@ -98,7 +100,7 @@ enum class HomeLook(
         "focus", "Focus", "Only what needs you and your PC", HomeSurface.Filled, 24, compact = false, board = false,
         listOf(
             b(HomeBlock.Header, HomeStyle.GREETING), b(HomeBlock.Needs, HomeStyle.CARDS), b(HomeBlock.Pc, HomeStyle.CARD),
-            b(HomeBlock.Shortcuts, HomeStyle.CHIPS), b(HomeBlock.Devices, HomeStyle.LINE),
+            b(HomeBlock.Shortcuts, HomeStyle.CHIPS), b(HomeBlock.Commands, HomeStyle.CARD), b(HomeBlock.Devices, HomeStyle.LINE),
             b(HomeBlock.Routines, HomeStyle.CARD), b(HomeBlock.Summary, HomeStyle.ROW, on = false), b(HomeBlock.Agents, HomeStyle.CARD, on = false),
             b(HomeBlock.Notes, HomeStyle.CARD, on = false),
         ),
@@ -108,7 +110,7 @@ enum class HomeLook(
         listOf(
             b(HomeBlock.Header, HomeStyle.TITLE), b(HomeBlock.Summary, HomeStyle.TILES), b(HomeBlock.Needs, HomeStyle.CARDS),
             b(HomeBlock.Pc, HomeStyle.CARD), b(HomeBlock.Agents, HomeStyle.CARD), b(HomeBlock.Notes, HomeStyle.CARD),
-            b(HomeBlock.Shortcuts, HomeStyle.GRID), b(HomeBlock.Devices, HomeStyle.CARDS),
+            b(HomeBlock.Shortcuts, HomeStyle.GRID), b(HomeBlock.Commands, HomeStyle.CARD), b(HomeBlock.Devices, HomeStyle.CARDS),
             b(HomeBlock.Routines, HomeStyle.CARD),
         ),
     ),
@@ -117,7 +119,7 @@ enum class HomeLook(
         listOf(
             b(HomeBlock.Header, HomeStyle.COMPACT), b(HomeBlock.Summary, HomeStyle.ROW), b(HomeBlock.Needs, HomeStyle.CARDS),
             b(HomeBlock.Pc, HomeStyle.COMPACT), b(HomeBlock.Devices, HomeStyle.LIST), b(HomeBlock.Routines, HomeStyle.CARD),
-            b(HomeBlock.Shortcuts, HomeStyle.LIST),
+            b(HomeBlock.Shortcuts, HomeStyle.LIST), b(HomeBlock.Commands, HomeStyle.CARD),
             b(HomeBlock.Agents, HomeStyle.CARD), b(HomeBlock.Notes, HomeStyle.CARD),
         ),
     ),
@@ -125,7 +127,7 @@ enum class HomeLook(
         "rings", "Rings", "Your devices around Orbit", HomeSurface.Filled, 20, compact = false, board = false,
         listOf(
             b(HomeBlock.Header, HomeStyle.COMPACT), b(HomeBlock.Devices, HomeStyle.RINGS), b(HomeBlock.Needs, HomeStyle.CARDS),
-            b(HomeBlock.Routines, HomeStyle.CARD), b(HomeBlock.Pc, HomeStyle.COMPACT), b(HomeBlock.Shortcuts, HomeStyle.CHIPS),
+            b(HomeBlock.Routines, HomeStyle.CARD), b(HomeBlock.Pc, HomeStyle.COMPACT), b(HomeBlock.Shortcuts, HomeStyle.CHIPS), b(HomeBlock.Commands, HomeStyle.CARD),
             b(HomeBlock.Summary, HomeStyle.ROW, on = false), b(HomeBlock.Agents, HomeStyle.CARD, on = false),
             b(HomeBlock.Notes, HomeStyle.CARD, on = false),
         ),
@@ -134,7 +136,7 @@ enum class HomeLook(
         "cards", "Cards", "A card per device, as before", HomeSurface.Filled, 12, compact = false, board = false,
         listOf(
             b(HomeBlock.Header, HomeStyle.GREETING), b(HomeBlock.Devices, HomeStyle.CARDS), b(HomeBlock.Needs, HomeStyle.CARDS),
-            b(HomeBlock.Routines, HomeStyle.CARD), b(HomeBlock.Pc, HomeStyle.CARD), b(HomeBlock.Shortcuts, HomeStyle.CHIPS), b(HomeBlock.Agents, HomeStyle.CARD),
+            b(HomeBlock.Routines, HomeStyle.CARD), b(HomeBlock.Pc, HomeStyle.CARD), b(HomeBlock.Shortcuts, HomeStyle.CHIPS), b(HomeBlock.Commands, HomeStyle.CARD), b(HomeBlock.Agents, HomeStyle.CARD),
             b(HomeBlock.Notes, HomeStyle.CARD), b(HomeBlock.Summary, HomeStyle.TILES, on = false),
         ),
     );

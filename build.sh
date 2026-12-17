@@ -3,7 +3,7 @@
 # One entry point for every Orbit build. `./build.sh help` lists the targets.
 #
 # `./build.sh release` (also the default with no target) builds everything into dist/: Orbit.exe (+ arm64),
-# Orbit-mac.zip + Orbit.dmg, Orbit-phone.apk, SHA256SUMS, LICENSE and THIRD_PARTY_NOTICES.md. Optional Authenticode signing of the
+# Orbit-mac.zip + Orbit.dmg, Orbit-phone.apk, Orbit-launcher.apk, SHA256SUMS, LICENSE and THIRD_PARTY_NOTICES.md. Optional Authenticode signing of the
 # exes: see agent/build.sh (ORBIT_SIGN_CERT/ORBIT_SIGN_PASS). Orbit doesn't update itself: users install each new
 # version from the release page (or the Microsoft Store / Google Play). The iPhone app (ios/) builds on a Mac or in
 # GitHub Actions (.github/workflows/apple.yml), never in `release`.
@@ -28,7 +28,8 @@ targets (output in dist/):
              unsigned (the Store signs them). Built with -tags store: no self-installer.
              Needs makeappx (Windows SDK; from WSL the Windows one is used). Partner Center identity from
              ORBIT_MSIX_IDENTITY, ORBIT_MSIX_PUBLISHER, ORBIT_MSIX_PUBLISHER_NAME (docs/WINDOWS-STORE.md).
-  android    Orbit-phone.apk, the GitHub build. Needs the Android SDK / Android Studio.
+  android    Orbit-phone.apk, the GitHub build, and Orbit-launcher.apk (Orbit Launcher, the optional
+             home screen), signed with the same key. Needs the Android SDK / Android Studio.
   android-play
              Orbit-phone-play.aab, the Google Play bundle. Never part of `release`.
   linux      orbit_<version>_amd64.deb + orbit_<version>_arm64.deb for Ubuntu 22.04/24.04, and
@@ -47,8 +48,9 @@ options:
 
   Android release signing comes from the environment (ORBIT_KEYSTORE, ORBIT_KEYSTORE_PASSWORD, ORBIT_KEY_ALIAS,
   ORBIT_KEY_PASSWORD; ORBIT_PLAY_* for a separate Play upload key), Gradle properties or
-  ~/.orbit-signing/keystore.properties (android/app/build.gradle.kts). Without a key, `android` and `android-play`
-  build unsigned (dist/Orbit-phone-unsigned.apk; the .aab unsigned) and `release` stops.
+  ~/.orbit-signing/keystore.properties (android/build.gradle.kts). Without a key, `android` and `android-play`
+  build unsigned (dist/Orbit-phone-unsigned.apk and dist/Orbit-launcher-unsigned.apk; the .aab unsigned) and
+  `release` stops.
 USAGE
 }
 
@@ -120,20 +122,25 @@ build_linux() {
   cat dist/SHA256SUMS-linux
 }
 
+# The phone app and Orbit Launcher, one Gradle run and one key: the launcher reads its deck from the app only when
+# both carry the same signature (docs/PROTOCOL.md 56), so they are never signed apart.
 build_android() {
-  (cd android && ./gradlew -q -PorbitVersion="$VERSION" :app:assembleGithubRelease)
-  local out=android/app/build/outputs/apk/github/release
-  rm -f dist/Orbit-phone-unsigned.apk
-  if [ -f "$out/app-github-release.apk" ]; then
-    cp "$out/app-github-release.apk" dist/Orbit-phone.apk
-    ls -lh dist/Orbit-phone.apk
+  (cd android && ./gradlew -q -PorbitVersion="$VERSION" :app:assembleGithubRelease :launcher:assembleRelease)
+  local app=android/app/build/outputs/apk/github/release/app-github-release
+  local launcher=android/launcher/build/outputs/apk/release/launcher-release
+  rm -f dist/Orbit-phone-unsigned.apk dist/Orbit-launcher-unsigned.apk
+  if [ -f "$app.apk" ] && [ -f "$launcher.apk" ]; then
+    cp "$app.apk" dist/Orbit-phone.apk
+    cp "$launcher.apk" dist/Orbit-launcher.apk
+    ls -lh dist/Orbit-phone.apk dist/Orbit-launcher.apk
   elif [ "$target" = release ]; then
     echo "no Android release key: set ORBIT_KEYSTORE… or ~/.orbit-signing/keystore.properties (./build.sh help)" >&2
     exit 1
   else
-    cp "$out/app-github-release-unsigned.apk" dist/Orbit-phone-unsigned.apk
-    echo "unsigned (no release key): sign it before installing or publishing" >&2
-    ls -lh dist/Orbit-phone-unsigned.apk
+    cp "$app-unsigned.apk" dist/Orbit-phone-unsigned.apk
+    cp "$launcher-unsigned.apk" dist/Orbit-launcher-unsigned.apk
+    echo "unsigned (no release key): sign both with one key before installing or publishing" >&2
+    ls -lh dist/Orbit-phone-unsigned.apk dist/Orbit-launcher-unsigned.apk
   fi
 }
 
@@ -162,6 +169,6 @@ esac
 build_android
 copy_notices
 # Published hashes of everything in the release (docs/TRANSPARENCY.md: how to verify a download).
-(cd dist && sha256sum Orbit.exe Orbit-arm64.exe Orbit-mac.zip Orbit.dmg Orbit-phone.apk >SHA256SUMS)
+(cd dist && sha256sum Orbit.exe Orbit-arm64.exe Orbit-mac.zip Orbit.dmg Orbit-phone.apk Orbit-launcher.apk >SHA256SUMS)
 ls -lh dist
 cat dist/SHA256SUMS

@@ -631,6 +631,33 @@ class OrbitApi(
             OrbitJson.decodeFromString(HomeSceneResult.serializer(), readCapped(conn.inputStream, MAX_BODY))
         }
 
+    // --- Saved commands (PROTOCOL 57): a phone names a command by its id; no text, argument or folder is ever sent ---
+
+    /** GET /api/run/commands: the commands that PC lets phones run. 403 while Commands is off there or this phone isn't allowed. */
+    suspend fun runCommands(): ApiResult<PhoneCommandList> =
+        exchange("GET", RunCommands.LIST, readTimeoutMs = 10_000, write = null) { conn -> decodeVault<PhoneCommandList>(conn) }
+
+    /**
+     * POST /api/run/commands/{id} with no body: starts it and answers with the run at once. A PC that asks first
+     * answers only after its person chose, so this waits up to [RunCommands.START_TIMEOUT_MS]. Never sent twice.
+     */
+    suspend fun runCommand(id: String): ApiResult<CommandRun> {
+        if (!RunCommands.validId(id)) return ApiResult.Err(400, "Not a command id")
+        return exchange("POST", RunCommands.runPath(id), readTimeoutMs = RunCommands.START_TIMEOUT_MS, replayable = false, idempotent = false, write = jsonBody("{}")) { conn ->
+            OrbitJson.decodeFromString(CommandRun.serializer(), readCapped(conn.inputStream, MAX_BODY))
+        }
+    }
+
+    /** GET /api/run/runs/{run}: a run this phone started, with what it printed so far. */
+    suspend fun commandRun(runId: String): ApiResult<CommandRun> =
+        exchange("GET", RunCommands.statePath(runId), readTimeoutMs = 10_000, write = null) { conn ->
+            OrbitJson.decodeFromString(CommandRun.serializer(), readCapped(conn.inputStream, MAX_BODY))
+        }
+
+    /** POST /api/run/runs/{run}/stop: ends the run and everything it started. */
+    suspend fun stopCommandRun(runId: String): ApiResult<Unit> =
+        request("POST", RunCommands.stopPath(runId), "{}", auth = true, idempotent = true) { }
+
     suspend fun homeArm(id: String, on: Boolean): ApiResult<Unit> =
         request("POST", SmartHome.armPath(id), """{"on":$on}""", auth = true, idempotent = true) { }
 

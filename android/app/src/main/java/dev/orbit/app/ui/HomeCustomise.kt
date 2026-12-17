@@ -522,7 +522,7 @@ private fun DrawScope.drawSection(
                 4 * rowH
             }
         }
-        HomeBlock.Agents, HomeBlock.Notes, HomeBlock.Routines -> {
+        HomeBlock.Agents, HomeBlock.Notes, HomeBlock.Routines, HomeBlock.Commands -> {
             panel(m, y, w, 2 * rowH, r)
             repeat(2) { k -> bar(m + 4 * u, y + rowH * k + rowH / 2 - 1.2f * u, w * 0.6f, 2.5f * u, if (k == 0) ink.text else ink.muted) }
             2 * rowH

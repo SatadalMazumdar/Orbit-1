@@ -21,7 +21,8 @@ import (
 //
 //   - Ask Claude: waits for a question as if "Orbit, ask Claude" had just been said (voice.Session.AskKey, on the
 //     listener's goroutine); a press while it waits or the question is said takes it back; a press while an answer
-//     is written stops it.
+//     is written stops it. With voice listening On demand (PROTOCOL 49.22) and no listener running, a press opens the
+//     microphone for one question instead (voice_key.go's listening, keyForAsk).
 //   - Chat: opens the chat in the Orbit window, as the island's Reply does.
 //   - New conversation: as the chat's New conversation.
 //   - Continue in a terminal: the running conversation (the meeting's while one is on), as the chat's Open in terminal.
@@ -97,6 +98,9 @@ func (s *Server) claudeKey(action string) error {
 // askKey is a press of the Ask Claude shortcut: an answer being written stops; else the listener waits for a question
 // (or takes the wait back).
 func (v *voiceState) askKey() error {
+	if v.askOnDemand() {
+		return v.askKeyDemand()
+	}
 	if !v.keys.waiting.Load() && v.claudeBusy() {
 		v.claudeStop()
 		v.meetCard(claudeKeyStopped, "")
@@ -139,6 +143,53 @@ func (v *voiceState) askKeyWhyNot() error {
 		return errClaudeKeyNoMic
 	case !st.Listening:
 		return errors.New("Voice commands aren’t listening yet")
+	}
+	return nil
+}
+
+// askOnDemand: a press opens the microphone itself (PROTOCOL 49.22): voice listens on demand and the listener isn't
+// running (it does during a meeting, and then takes the press as it does when voice listens all the time).
+func (v *voiceState) askOnDemand() bool {
+	return !v.s.cfg.Get().Voice.Live() && !v.status().Listening
+}
+
+// askKeyDemand is a press of the Ask Claude shortcut with voice listening on demand: a press while the question is
+// awaited or said takes it back; while an answer is written it stops it; else the microphone is opened for one question
+// (as the launcher's shortcut opens it for one sentence: voice_key.go).
+func (v *voiceState) askKeyDemand() error {
+	if v.keyEndKind(keyForAsk) {
+		return nil
+	}
+	if v.claudeBusy() {
+		v.claudeStop()
+		v.meetCard(claudeKeyStopped, "")
+		return nil
+	}
+	if err := v.askDemandWhyNot(); err != nil {
+		return err
+	}
+	v.talkStop() // a question asked now replaces the last answer, also while it's read aloud
+	if _, why := v.keyStartFor(keyForAsk); why != "" {
+		return errors.New(why)
+	}
+	return nil
+}
+
+// askDemandWhyNot is why the microphone can't be opened for a question now (nil: it can).
+func (v *voiceState) askDemandWhyNot() error {
+	c := v.s.cfg.Get().Voice
+	switch {
+	case v.s.paused():
+		return errors.New(v.s.pausedWord())
+	case !c.Enabled:
+		return errors.New("Turn on voice commands first")
+	case !c.Claude.Enabled:
+		return errClaudeKeyOff
+	case v.voiceHeld():
+		return errVoiceHeld
+	}
+	if why := v.keyWhyNot(); why != "" {
+		return errors.New(why)
 	}
 	return nil
 }

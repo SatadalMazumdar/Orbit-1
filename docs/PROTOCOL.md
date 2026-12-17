@@ -799,6 +799,10 @@ Every route checks its permission; local session bypasses.
   before 5.1.1 gets the default for its kind when the config loads (a device whose every permission is `ask` gets
   `ask`). A plain question still needs only `notify`. Refused: 403 `{"error":"<name> isn't allowed approving what
   AI agents ask to run on this PC"}`; `ask` holds the request up to 30 s while this PC asks.
+- `run_saved` (after v5.2): starting a command from this PC's *Commands* page (section 57). Default: **deny** for every
+  device, also one paired before it existed and whatever `commands` says there (only a device whose every permission is
+  `ask` gets `ask`). It means nothing for PCs, which are refused anyway. "Everything on the home network" (20.8) never
+  raises it, and `allow` or `ask` here doesn't change the device's trust level.
 - A consent prompt covers one request: a second request with a different detail (another action, command or port)
   gets its own prompt, also while the first is still open. A device has at most 3 prompts waiting (shown or queued);
   a request past that is refused at once.
@@ -4168,7 +4172,7 @@ written.
 ### 49.2 Listening
 
 Config `voice` = `{enabled, mic, micName, aliases[], allowSleep, mid, off[], custom[], model, language, meeting{auto, autoOff, hotkeyOff,
-instructions, record, askOff, consent, keepDays}, dictation}` (`model`: 49.1; `language`: 49.15; `dictation`: 49.18; `launcher`, `fallback`, `meeting.claudeModel`, `meeting.speech`, `dictation.clean`: 49.20; `meeting`: 49.8 and 49.9, both switches on while unset,
+instructions, record, askOff, consent, keepDays}, dictation}` (`model`: 49.1; `language`: 49.15; `dictation`: 49.18; `launcher`, `fallback`, `meeting.claudeModel`, `meeting.speech`, `dictation.clean`: 49.20; `listen`: 49.22; `meeting`: 49.8 and 49.9, both switches on while unset,
 `auto` ask, recording off). All of `voice` is off in a fresh config, and so are asking Claude, meetings and recording. `mic` is a WASAPI capture endpoint
 id (on a Mac a Core Audio device's, recorded through an Audio Queue) and is required to turn voice on: only that microphone is captured (16 kHz mono PCM16, `audio.StartCapture`). A
 missing microphone is retried every 5 s; Orbit never falls back to the default device, so earbuds or a headset that
@@ -4245,7 +4249,7 @@ recorded.
 | Method | Path | |
 |---|---|---|
 | GET | `/api/voice` | config + `status` {supported, installed, installing, progress, listening, micMissing, error, last} + `commands` + `prompts` + `downloadBytes` + `model` (an id of 49.1's catalogue, chosen) + `models` [{id, name, kind, line, licence, downloadBytes, memoryBytes, installed, installing, progress?, error?, chosen, loaded, note?}] + `heavy` {installed, installing, progress?, error?, downloadBytes, loaded, note?} (`heavy`'s entry, for older dashboards) |
-| PUT | `/api/voice` | `{enabled?, mic?, micName?, allowSleep?, mid?, off?, aliases?, model?, meeting?}`; 400 without a microphone, for an unknown one, off Windows and macOS, or for a model not in the catalogue |
+| PUT | `/api/voice` | `{enabled?, mic?, micName?, allowSleep?, mid?, off?, aliases?, model?, meeting?, listen?}` (`listen`: 49.22); 400 without a microphone, for an unknown one, off Windows and macOS, or for a model not in the catalogue |
 | POST / DELETE | `/api/voice/install` | download (202, progress in status) / delete the models (turns voice off) |
 | POST / DELETE | `/api/voice/setup` | `{step?}`: one-click setup (202, steps in GET's `setup`) / remove voice: off, runtime and every model deleted (49.1) |
 | POST | `/api/voice/sample` | one training sentence → `{heard[], intent}` (the model's readings, the best first) |
@@ -5476,7 +5480,8 @@ Ctrl+Alt+Shift (C, J, L, N, S, T, U, V), none of PowerToys' Win+Ctrl+Shift ones 
   gets to it); one under way longer stays what it is. A press while it waits or while the question is said takes it
   back (the question is dropped, nothing is asked, the card goes); a press while an answer is written stops it
   ("Stopped"), as "Orbit, stop" does. A press also stops an answer being read aloud. It goes through the listener
-  (`voice.Session.AskKey`, on the listener's goroutine), so it works only while it listens; why not shows on the voice
+  (`voice.Session.AskKey`, on the listener's goroutine), so it works only while it listens (with `listen` On demand it
+  opens the microphone itself instead: 49.22); why not shows on the voice
   pill in red: "Orbit is paused", "Turn on voice commands first", "Turn on Ask Claude first", "Voice commands are
   paused: resume them first", "Gaming mode: voice commands are off", "Ask again once voice training is done", "The
   microphone isn’t connected", "Voice commands aren’t listening yet". During a meeting the question goes to the
@@ -6076,6 +6081,35 @@ the same by use; Claude's `calls`, `waitHours`, `avgWaitSec`, `cancelled`, `fail
 
 **Orbit's MCP:** the read-only tool `usage` (`days` 1–400, default 30; `by` `day` / `week` / `total`, default
 `total`) returns that JSON.
+
+### 49.22 Listening: Live or On demand
+
+Config `voice.listen`: `""` (absent) **Live**, the default and what every older config means: while voice is on the
+listener runs all the time and waits for "Orbit, …" (49.2). `"demand"` **On demand**: voice stays on (`enabled`
+true) but nothing waits for the wake word and the microphone isn't held; it is opened only when something asks for it,
+and let go after. Any other value is read as Live (`config.Voice.fix`). Settings → Voice commands → *Listening*:
+*Live* ("Always listening for “Orbit, …”") or *On demand* ("Only listens when you press a shortcut"). The API names
+them `live` and `demand`: `GET /api/voice` `listen` (always one of the two), `PUT /api/voice {listen}` (400 for
+anything else). The mode isn't part of what restarts the listener (`Voice.Key`); switching it pokes the listener's loop,
+which starts or stops it.
+
+On demand, what still listens and how:
+
+| What | Microphone |
+|---|---|
+| The quick launcher's shortcut set to Voice, and the launcher's microphone button (49.20) | opened for the sentence, as with voice commands off |
+| The Ask Claude shortcut (49.16) | opened for one question, with the launcher shortcut's listening (`keyListen`): the island shows "Listening…" and the words; the question ends at a pause of about 0.6 s, after nothing said for 6 s, or at 24 s; it goes to Ask Claude as a spoken one does. A press while it listens takes it back (nothing asked, nothing left on the island), a press while an answer is written stops it ("Stopped"), and a press stops an answer read aloud |
+| A follow-up after Claude's answer to a spoken question (`voice.claude.followUp`, 49.7; never after a typed one) | opened for the follow-up window (8 s after the answer was read): a sentence said in it is the next question, no wake word or press. Nothing shows until words come; a window that hears nothing ends silently. Any shortcut pressed meanwhile (the launcher's, Ask Claude's, a Dictation one) ends it at once and gets the microphone |
+| Dictation (49.18) | as before: opened for the dictation |
+| A meeting (49.8), started by hand or for a call (`meeting.auto`) | the listener runs while it's on, as Live: the meeting hears "Me" from it, and "Orbit, …" (answer that, stop, a command) works during it; the Ask Claude shortcut goes through it as in 49.16. It stops with the meeting |
+
+Not On demand: "Orbit, …" outside a meeting, and "Orbit, stop" said over an answer read aloud (press the Ask Claude
+shortcut instead). The island's voice controls card and its "Listening for “Orbit”" status pill don't show (49.12, 49.19); a
+pause from the API still holds the Ask Claude shortcut back ("Voice commands are paused: resume them first"). `status.listening` is true only while the
+listener runs (a meeting); the dashboard's line says "On demand: <microphone> is used only when you press a shortcut".
+With On demand and neither the launcher's shortcut set to Voice nor an Ask Claude shortcut picked (with Ask Claude
+on), *Listening* says in red that no shortcut listens yet and where to set one. The phone apps show no voice state and
+are unchanged.
 
 ## 50. Phones confirm a ring and a clipboard (v5.0)
 
@@ -7355,3 +7389,209 @@ The edge light animates opacity only; with reduced motion it fades in once and s
 sounds or lights from a muted agent; while agents are quiet (`hush`) only a call Orbit let through does; in Do Not
 Disturb and in film mode only urgent sounds and the edges are dimmer. Settings' "Try it" (POST op `try`) plays a level
 once on the open screen, whatever those say: `try` in the view is `{level, n}`, and the screen plays when `n` changes.
+
+## 56. The deck link: Orbit Launcher reads its deck from the Orbit app (after v5.2, Android)
+
+Orbit Launcher (`android/launcher`, `dev.orbit.launcher`) is a second Android app: a home screen whose second page
+is a deck of Orbit controls. It has no network permission and stores nothing about a PC. Everything on its deck
+comes from the Orbit app on the same phone, and every press goes back to the Orbit app, which talks to the PCs as
+it always does. This section is that on-device link. Nothing in it goes over a network.
+
+### 56.1 The door
+
+The Orbit app has a content provider, `dev.orbit.app.deck.DeckProvider`, authority `dev.orbit.deck`. It is exported
+and guarded twice:
+
+- by the permission `dev.orbit.permission.DECK`, `protectionLevel="signature"`. Both apps declare it with the same
+  definition, so the order they are installed in does not matter, and Android gives it only to an app signed with
+  the same key as the app that defined it;
+- by a check in the provider on every call: `PackageManager.checkSignatures(own uid, calling uid)` must be
+  `SIGNATURE_MATCH` (the Orbit app itself is let through). A call from anything else throws `SecurityException`.
+
+The provider serves no rows: `query`, `insert`, `update`, `delete` and `getType` do nothing. It answers
+`ContentResolver.call` only. Each call carries and returns one JSON string in the bundle key `json`.
+
+| Method | In | Out | Does |
+|---|---|---|---|
+| `state` | – | snapshot | the deck as it is now |
+| `run` | action | result | one press |
+| `watch` | – | – | "a deck is on screen": the Orbit app keeps the snapshot live for 90 s; the launcher renews every 40 s |
+| `unwatch` | – | – | the deck left the screen: live updates stop |
+
+While watched, the Orbit app calls `notifyChange` on `content://dev.orbit.deck/state` whenever the snapshot differs
+from the last one it announced, and the launcher reads `state` again. The launcher holds an unstable provider client
+while it is on screen, so Android does not freeze the Orbit app's process under it, and lets go when it leaves. A
+watch that is not renewed ends by itself: a launcher that died costs the Orbit app nothing after 90 s.
+
+### 56.2 Versions
+
+Every snapshot, action and result has `v` (now `1`). A side reads what is written at `1..its own version` and
+ignores fields it doesn't know. The launcher shows "Update Orbit Launcher" for a newer snapshot and "Update Orbit"
+when the provider is missing or answers nothing; the provider refuses an action written at a version it doesn't
+know. A change that old readers can ignore adds a field; anything else raises `v`.
+
+### 56.3 The snapshot
+
+```json
+{ "v": 1, "state": "ok", "message": "", "locked": false,
+  "devices": { "online": 3, "total": 4, "names": ["Desk PC", "Laptop"] },
+  "shortcuts": [ { "id": "9f2c…", "title": "Lock", "subtitle": "Laptop", "icon": "ic_lock",
+                   "destructive": false, "hold": false, "undoable": false, "available": true, "needsOrbit": false } ],
+  "media": [ { "id": "…", "device": "Desk PC", "kind": "pc", "title": "…", "artist": "…", "app": "…", "playing": true,
+               "positionMs": 128000, "durationMs": 243000, "at": 1790000000000, "canPrev": true, "canNext": true,
+               "art": "data:image/jpeg;base64,…" } ],
+  "volumes": [ { "id": "…", "device": "Desk PC", "level": 42, "muted": false } ],
+  "home": { "pc": "Desk PC", "devices": [ { "id": "…", "name": "Desk lamp", "kind": "light", "line": "On · 60%",
+            "online": true, "on": true, "brightness": 60 } ], "scenes": [ { "id": "…", "name": "Movie night" } ],
+            "message": null },
+  "agents": [ { "id": "…", "agent": "Claude Code", "pc": "Desk PC", "title": "Deploy?", "body": "",
+                "options": ["Yes", "No"], "allowText": false, "urgent": false, "expiresAt": 1790000000000 } ],
+  "agentsWaiting": 1, "accentDark": null, "accentLight": null }
+```
+
+`state` is `ok`, or why there is no deck: `unpaired` (no PC paired), `off` (Orbit is switched off, section 49) or
+`unreachable`; `message` then says it in one sentence. Shortcuts are the Quick pins followed by the PCs' multi-step
+shortcuts that are not pinned. `home` is the Home of section 54 cut to what a deck switches (lights, plugs, switches,
+fans, scenes). The lists are capped (12 shortcuts, 4 players, 4 volumes, 24 Home devices, 12 Home scenes, 6
+questions with 6 options each, 8 names) and texts are cut (titles 80 characters, bodies 400, art 36 000), so a
+snapshot stays far below what one Binder transaction carries.
+
+**What never crosses.** A snapshot holds names, states and handles. It holds no pairing token, no host name, no
+address, no port, no certificate pin and no device or scene id. Every `id` is a handle: the first 16 hex characters
+of SHA-256 over the kind and the real id. A handle means something only to the Orbit app, and only for what the
+current state still offers. `DeckTest.nothingThatReachesAPcCrossesTheBoundary` builds a snapshot from a state full
+of such values and fails if any of them appears in the JSON.
+
+### 56.4 Actions and results
+
+```json
+{ "v": 1, "type": "quick", "id": "9f2c…", "arg": "", "value": null, "on": null, "ids": [] }
+{ "v": 1, "ok": true, "message": "Laptop is locked", "needsOrbit": false, "undo": [], "undoMs": 0 }
+```
+
+| `type` | Fields | Does |
+|---|---|---|
+| `quick` | `id` | runs that shortcut, as the Quick widget would |
+| `undo` | `ids` | cancels the delayed shutdown or restart a result offered |
+| `media` | `id`, `arg` = `play_pause` \| `next` \| `previous` | that player's transport |
+| `volume` | `id`, `value` 0..100 | that PC's volume |
+| `home_device` | `id`, `on` and / or `value` 1..100 | switches or dims a Home device |
+| `home_scene` | `id` | runs a Home scene |
+| `agent_answer` | `id`, `value` = the option's index | answers a question with one of its options |
+| `agent_dismiss` | `id` | removes the question from this phone |
+| `refresh` | – | asks the PCs again now |
+
+The provider accepts only a known type, a readable version, ids that have the shape of a handle, `arg` of at most 64
+characters and `value` in 0..100; a `run` body over 2 000 characters is refused. It then looks each handle up among
+what it would put in a snapshot now. A handle that is not there does nothing ("This shortcut is gone."). So a
+launcher can press only what it was shown, and cannot name a device, an action or a path of its own.
+
+A result with `undo` handles means a shutdown or restart was sent with the usual delay (section 16); `undo` with
+those handles within `undoMs` cancels it. `needsOrbit: true` means nothing was done and the Orbit app must finish
+the press in its own window: the launcher starts the activity for the action `dev.orbit.deck.FINISH` in package
+`dev.orbit` with the handle in the extra `id`. That activity (`DeckFinishActivity`) is guarded by the same signature
+permission, resolves the handle and hands over to the screen that already handles it: the Quick confirmation
+(`QuickActivity`, with its app lock check and its "which device" and hold steps) for a shortcut, the question's own
+page for an agent's question.
+
+### 56.5 Orbit off, the app lock, hold and Undo
+
+- **Orbit off** (section 49): the snapshot is `state: "off"` with no lists, every `run` answers "Orbit is off", and
+  `watch` starts nothing. `DeckProvider` is in the list `OrbitOffDriftTest` checks.
+- **App lock**: a launcher cannot tell whether Orbit was unlocked lately, so with the lock on the snapshot has
+  `locked: true`, lists no questions (only `agentsWaiting`) and no Home, and their actions answer `needsOrbit`. A
+  shortcut the lock covers ("Also for power actions") is marked `needsOrbit` and is finished in Orbit after the
+  unlock. Media and volume stay, as on the Quick widget and the media notification.
+- **Hold**: a shortcut that is destructive and cannot be undone (sign out, hibernate, a destructive multi-step
+  shortcut) has `hold: true`. The launcher runs it only after a 600 ms hold; a tap says "Hold to run".
+- **Undo**: shutdown and restart are `undoable`: sent with the delay, and the key offers Undo for `undoMs`.
+- Shortcuts that need a choice or a typed value have `needsOrbit: true` from the start.
+
+## 57. Commands saved on a PC, run from a phone (after v5.2)
+
+A person saves commands on the PC's own dashboard (Settings → Commands); a paired phone they allowed starts one by its
+id. Not the same as section 28.1: those are `config.json`'s `commands`, programs with arguments behind shortcuts.
+Package `internal/runcmd` (how a shell is started, the output, the runs), routes in `runcommands.go`, config key
+`runCommands` `{on, warned, list}`.
+
+### 57.1 Rules
+
+- **A command is only ever defined on the PC, in its own window.** No device token, paired PC, agent token, MCP tool,
+  hook or web page can create, read, change, order or delete one, or switch the feature on. The list isn't synced.
+- **A phone sends an id and nothing else.** The body, query and headers of a start are not read. A command has no
+  parameters; there is no way to pass one.
+- **Three things are off until the person turns them on:** the feature `commands` (Settings → Features; the first time
+  it is turned on the dashboard says what it means), the phone's `run_saved` permission (19.5, deny by default), and
+  the command's own *Phones can run this*.
+- `run_saved` = `ask`: the PC asks on its screen before each run, naming the command. After a yes everything is checked
+  again: the permission, Orbit paused, the feature, the command.
+- **A phone never gets a command's text, shell or folder**, not in the list, a refusal or an error. What a command
+  *prints* goes to the phone that started it, and a command can print parts of itself (`set -x`, a PowerShell error).
+- *Test run* at the PC works with the feature off too.
+- The PC logs who started which command (name and id), how it ended and how long it took. Never its text or output.
+- Orbit paused or off refuses a start (503). Turning the feature off stops every run; denying or
+  unpairing a phone stops its runs; deleting a command, or taking it from the phones, stops that command's.
+
+### 57.2 This PC's dashboard (loopback with the window's session; everyone else 401 or 403)
+
+| Route | Does |
+|---|---|
+| `GET /api/savedcommands` | `{on, warned, commands[], shells[], os, maxText, maxName, maxCount, maxTimeout, allowed[], asking[]}`; `allowed` and `asking` are the names of the phones with `run_saved` allow and ask |
+| `GET /api/savedcommands/shells` | `{shells[], distros[{name, default}]}`: asks `wsl.exe` which distributions there are |
+| `PUT /api/savedcommands/on` `{on, understood}` | the feature's switch; 409 the first time without `understood` |
+| `POST /api/savedcommands` | adds one (`at`: its place) → the list |
+| `PUT` / `DELETE /api/savedcommands/{id}` | changes or deletes one → the list |
+| `PUT /api/savedcommands/order` `{ids}` | their order |
+| `POST /api/savedcommands/{id}/run` | *Test run* → a run |
+| `GET /api/savedcommands/runs/{run}`, `POST …/stop` | a run with its output; stops it |
+
+A command: `{id, name (≤ 40 characters), icon, text (≤ 8000 bytes), shell, distro, dir, timeoutSec, phones, oneTap,
+several}`; at most 40. `phones`, `oneTap` and `several` are off in a new one.
+
+### 57.3 Paired phones (feature on, `run_saved` not deny; a PC gets 403)
+
+| Route | Answer |
+|---|---|
+| `GET /api/run/commands` | `{commands: [{id, name, icon, oneTap, running, last: {id, state, exit, ms, startedAt, mine}}], ask}`: only those marked for phones |
+| `POST /api/run/commands/{id}` | a run. 404: not there, or not for phones (they look the same); 409: already running; 429: too many running; 403: not allowed, or the person at the PC said no |
+| `GET /api/run/runs/{run}` | the run with its output so far: only for the phone that started it, else 404 |
+| `POST /api/run/runs/{run}/stop` | stops it: the phone that started it, or one whose `run_saved` is allow |
+
+A run: `{id, command, name, state, exit, startedAt, ms, by, output, cut, error}`, `state` = `running`, `done` (exit 0),
+`failed`, `timeout` or `stopped`.
+
+### 57.4 How one runs
+
+As the signed-in user, never elevated, without a window, standard input empty. The text is one argument, never put
+inside another string:
+
+| `shell` | Started as |
+|---|---|
+| `powershell`, `pwsh` | `-NoLogo -NoProfile -NonInteractive -Command <text>` |
+| `cmd` | the command line `cmd.exe /d /s /c "<text>"`; one line only |
+| `wsl` | `wsl.exe [-d <distro>] --cd <folder or ~> --exec /bin/bash -lc <text>` |
+| `sh` (Linux, macOS) | `sh -c <text>` |
+
+- Output: standard output and error together, at most 64 KB (`cut` = there was more), terminal codes removed. The last
+  5 runs of each command are kept in memory only, until Orbit quits.
+- One run of a command at a time unless it allows several; at most 4 saved commands run at once on a PC.
+- Time limit 60 s unless set, at most 1 hour. At the limit, and on Stop, the command is ended with everything it
+  started: a job object on Windows, a process group elsewhere.
+- **What can outlive that.** On Linux, macOS and in WSL, a process that leaves its session or group (`setsid`, a
+  daemon); with WSL Orbit ends `wsl.exe`, and Linux ends what is attached to it. What a command left in the background
+  when it *ended by itself* stays, as after a terminal. A command still running when Orbit quits keeps running, with
+  no time limit any more.
+- While a phone's command runs, the PC's island shows "Running <name>" "for <phone>" with **Stop**.
+
+### 57.5 On the phone
+
+- Home's **Commands** block shows each PC's commands with how the last run ended, and only when a PC offers some. A
+  layout stored before this has it after Shortcuts. A run opens in a sheet with its output and Stop.
+- A command needs a hold unless the PC marked it *Safe to run with one tap*. The app lock's "Also for power actions & screen
+  control" covers commands.
+- Shortcut id `cmd:<command id>:<PC id>`, for Home, widgets, tiles and app shortcuts. Between starts the phone keeps
+  each PC's ids, names, icons and one-tap marks, outside backups; no results and no output.
+- The deck link (56) adds two optional fields to a shortcut: `run` (a run's state) and `exit`. The launcher never gets
+  output or a PC's command id; a press on one that runs opens it in Orbit.
+
+Not in this version: the iPhone app, parameters, and a saved command as a step of a routine.

@@ -571,6 +571,7 @@ func (v *voiceState) claudeDone(r *claudeRun, answer string, took time.Duration)
 	spoken := v.talkLeft(r)
 	if spoken == nil {
 		v.claudeListen(r.gen, answer, stay, follow)
+		v.followDemand(r, follow)
 		return
 	}
 	// still being read: no "Listening…" yet (the microphone would hear the voice); the card waits for it, and its
@@ -588,6 +589,7 @@ func (v *voiceState) claudeDone(r *claudeRun, answer string, took time.Duration)
 		c.mu.Unlock()
 		if same {
 			v.claudeListen(r.gen, answer, stay, follow)
+			v.followDemand(r, follow)
 		}
 	}()
 }
@@ -608,6 +610,16 @@ func (v *voiceState) claudeListen(gen int, answer string, stay time.Duration, fo
 	c.mu.Unlock()
 	v.claudeCard(gen, answer, false, "", follow)
 	v.claudeLater(min(claudeRecheck, stay), func() { v.claudeTick(gen) })
+}
+
+// followDemand listens for a follow-up to r's answer when nothing else does (PROTOCOL 49.22): with voice listening on
+// demand the microphone is opened for the follow-up window only, after a spoken question only (a typed one never opens
+// it); a shortcut pressed meanwhile takes it over.
+func (v *voiceState) followDemand(r *claudeRun, follow bool) {
+	if !follow || !r.voice || v.s.cfg.Get().Voice.Live() || v.status().Listening || v.meetOn() {
+		return // the listener hears it (claudeFollowing)
+	}
+	v.keyStartFor(keyForFollow)
 }
 
 // claudeTick moves a done answer's clock on: "Listening…" goes when the follow-up window closes, the card goes when

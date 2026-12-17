@@ -67,6 +67,11 @@ var features = []feature{
 	// PROTOCOL 54: off until turned on (it talks to cameras and smart devices on the home network)
 	{id: "home", get: func(c config.Config) bool { return c.HomeOn }, set: func(c *config.Config, on bool) { c.HomeOn = on },
 		paths: []string{"/api/home"}},
+	// PROTOCOL 57: off until turned on, and the first time only after the person read what it means (savedOn). Its
+	// path is the phones' one: this PC's own dashboard edits and tests commands while it is off.
+	{id: "commands", get: func(c config.Config) bool { return c.RunCommands.On },
+		set:   func(c *config.Config, on bool) { c.RunCommands.On = on && c.RunCommands.Warned },
+		paths: []string{runDevicePath}},
 }
 
 var errNoShell = errors.New("not supported on this machine")

@@ -114,7 +114,19 @@ type Voice struct {
 	Launcher string `json:"launcher,omitempty"`
 	// Fallback: what Orbit doesn't know goes to Claude Code (PROTOCOL 49.20); off by default
 	Fallback VoiceFallback `json:"fallback,omitzero"`
+	// Listen is how voice listens (PROTOCOL 49.22): ListenLive ("", always listening for "Orbit, …") or ListenDemand
+	// (only when a shortcut, a meeting or an answer's follow-up asks for it)
+	Listen string `json:"listen,omitempty"`
 }
+
+// How voice listens (Voice.Listen, PROTOCOL 49.22).
+const (
+	ListenLive   = ""       // always listening for "Orbit, …" (the default)
+	ListenDemand = "demand" // the microphone is opened only when a shortcut, a meeting or a follow-up asks for it
+)
+
+// Live: voice listens for "Orbit, …" all the time it's on (the default); false: only on demand.
+func (v Voice) Live() bool { return v.Listen != ListenDemand }
 
 // VoiceDictation is Dictation's settings (PROTOCOL 49.18): off, and each shortcut unset, until picked. Works with voice
 // commands off; uses Voice's microphone and speech model, and its languages unless Language says otherwise.
@@ -477,6 +489,9 @@ func (v *Voice) fix() (changed bool) {
 	}
 	if d := v.Meeting.KeepDays; d != 0 && !slices.Contains(MeetKeepDays, d) {
 		v.Meeting.KeepDays, changed = 0, true
+	}
+	if v.Listen != ListenLive && v.Listen != ListenDemand {
+		v.Listen, changed = ListenLive, true
 	}
 	if v.fixUses() { // PROTOCOL 49.20 (voice_uses.go)
 		changed = true

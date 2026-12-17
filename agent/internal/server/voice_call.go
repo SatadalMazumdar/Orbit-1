@@ -168,6 +168,7 @@ func (v *voiceState) callLoop(ctx context.Context) {
 			v.meet.mu.Lock()
 			asked := v.meet.call.ask != nil
 			v.meet.call = callWatch{}
+			v.s.game().inCall.Store(false)
 			v.meet.mu.Unlock()
 			if asked {
 				v.s.HideCard(callCardID)
@@ -197,10 +198,12 @@ func callHolders(users []audio.MicUser) []string {
 func (v *voiceState) callStep(now time.Time, apps []string) {
 	m := &v.meet
 	r := v.meetNow()
-	paused, gaming := v.s.paused(), v.s.gameOn()
+	paused := v.s.paused()
 	m.mu.Lock()
 	m.call.see(now, apps)
 	fresh, on := m.call.fresh(), m.call.inCall()
+	v.s.game().inCall.Store(on) // a call on: a full-screen window is the call, not a game (gaming.go)
+	gaming := v.s.gameOn()      // takes no lock
 	ask := m.call.ask
 	if ask != nil && (!now.Before(ask.until) || r != nil || paused || gaming) { // over: in time, a meeting is on, paused, gaming
 		m.call.ask = nil

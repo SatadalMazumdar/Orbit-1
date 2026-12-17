@@ -45,9 +45,18 @@ import (
 
 const (
 	keyMode    = "launcher"      // the dictRun's mode: listening for the launcher's shortcut
+	keyAskMode = "ask"           // … for a question for Claude, the microphone opened on demand (PROTOCOL 49.22)
 	keyQuiet   = 6 * voice.Rate  // nothing said this long after the press: it ends
 	keyLongest = 15 * voice.Rate // a sentence is cut here
+	keyAskMost = 24 * voice.Rate // … a question here (a little under keyWatchdog, which would end it first)
 	keyHeard   = "Listening…"
+)
+
+// What a listening is for (keyRun.kind).
+const (
+	keyForLauncher = iota // the launcher's shortcut or its microphone button
+	keyForAsk             // the Ask Claude shortcut while nothing else listens (On demand, PROTOCOL 49.22)
+	keyForFollow          // a follow-up question after Claude's answer while nothing else listens (the same)
 )
 
 // keyWatchdog ends listening when the audio stops coming (a variable for tests).
@@ -71,6 +80,7 @@ type keyAct struct{ cancel context.CancelFunc }
 // keyRun is one listening, from the press to the sentence's end.
 type keyRun struct {
 	id   int
+	kind int           // keyForLauncher, keyForAsk or keyForFollow
 	d    *dictRun      // its audio, as Dictation's (the listener's tap, or the microphone)
 	done chan struct{} // closed once it's over: listened, and acted on what was said
 	mu   sync.Mutex
@@ -94,6 +104,7 @@ func (s *Server) keySupported() bool { return voiceSupported() && keyLauncher(s)
 // voice, a press while the launcher is hidden starts listening first, and the launcher opens to show it.
 func (s *Server) LauncherVoice() bool {
 	v := s.voice()
+	v.keyYield() // a follow-up's listening lets the microphone go: the press is the launcher's (PROTOCOL 49.22)
 	if v.keyStop() {
 		hideLauncher()
 		return true
@@ -142,6 +153,40 @@ func (v *voiceState) keyEnd(id int) {
 	}
 }
 
+// keyEndKind ends the listening going on if it is for kind; false: none was.
+func (v *voiceState) keyEndKind(kind int) bool {
+	v.key.mu.Lock()
+	r := v.key.run
+	if r == nil || r.kind != kind {
+		v.key.mu.Unlock()
+		return false
+	}
+	v.key.run = nil
+	v.key.mu.Unlock()
+	r.d.finish(false)
+	return true
+}
+
+// keyYield ends a follow-up's listening at once (PROTOCOL 49.22), so a shortcut pressed meanwhile gets the microphone:
+// the launcher's, Ask Claude's or a Dictation's. false: none was going on.
+func (v *voiceState) keyYield() bool {
+	v.key.mu.Lock()
+	r := v.key.run
+	if r == nil || r.kind != keyForFollow {
+		v.key.mu.Unlock()
+		return false
+	}
+	v.key.run = nil
+	v.key.mu.Unlock()
+	r.d.finish(false)
+	v.dict.mu.Lock()
+	if v.dict.run == r.d {
+		v.dict.run = nil
+	}
+	v.dict.mu.Unlock()
+	return true
+}
+
 // keyWhyNot is why listening can't start now ("" when it can).
 func (v *voiceState) keyWhyNot() string {
 	c := v.s.cfg.Get().Voice
@@ -166,12 +211,23 @@ func (v *voiceState) keyWhyNot() string {
 }
 
 // keyStart starts listening for one sentence: its run's id, or 0 and why not (the island says it).
-func (v *voiceState) keyStart() (int, string) {
+func (v *voiceState) keyStart() (int, string) { return v.keyStartFor(keyForLauncher) }
+
+// keyStartFor starts listening for one sentence for kind: its run's id, or 0 and why not (for the launcher the island
+// says it; the callers of the others say it, or nothing).
+func (v *voiceState) keyStartFor(kind int) (int, string) {
 	if why := v.keyWhyNot(); why != "" {
-		v.keySay(why, "bad")
+		if kind == keyForLauncher {
+			v.keySay(why, "bad")
+		}
 		return 0, why
 	}
-	d := &dictRun{mode: keyMode, at: dictClock(), end: make(chan bool, 1), wake: make(chan struct{}, 1)}
+	v.keyYield()
+	mode := keyMode
+	if kind != keyForLauncher {
+		mode = keyAskMode
+	}
+	d := &dictRun{mode: mode, at: dictClock(), end: make(chan bool, 1), wake: make(chan struct{}, 1)}
 	v.dict.mu.Lock()
 	if v.dict.run != nil { // a dictation, or listening already
 		v.dict.mu.Unlock()
@@ -181,7 +237,7 @@ func (v *voiceState) keyStart() (int, string) {
 	v.dict.mu.Unlock()
 	v.key.mu.Lock()
 	v.key.runs++
-	r := &keyRun{id: v.key.runs, d: d, done: make(chan struct{})}
+	r := &keyRun{id: v.key.runs, kind: kind, d: d, done: make(chan struct{})}
 	v.key.run = r
 	v.key.mu.Unlock()
 	go v.keyGo(r)
@@ -191,6 +247,9 @@ func (v *voiceState) keyStart() (int, string) {
 // keyGo listens for r's sentence, then acts on it.
 func (v *voiceState) keyGo(r *keyRun) {
 	defer close(r.done)
+	if r.kind == keyForAsk {
+		v.claudeWarm() // as when "ask Claude" is heard: Claude gets ready while the question is said
+	}
 	text, end := v.keyListen(r)
 	v.dict.mu.Lock()
 	if v.dict.run == r.d {
@@ -202,6 +261,10 @@ func (v *voiceState) keyGo(r *keyRun) {
 		v.key.run = nil
 	}
 	v.key.mu.Unlock()
+	if r.kind != keyForLauncher { // a question for Claude (On demand, PROTOCOL 49.22)
+		v.keyAsked(r, text, end)
+		return
+	}
 	switch {
 	case end == keyCancel:
 		v.s.HideCard(voiceCardID)
@@ -216,10 +279,41 @@ func (v *voiceState) keyGo(r *keyRun) {
 	}
 }
 
+// keyAsked ends a listening for a question: what was said goes to Ask Claude. A follow-up that heard nothing ends
+// without a word (the answer's card says when its window closes).
+func (v *voiceState) keyAsked(r *keyRun, text string, end int) {
+	r.mu.Lock()
+	shown := r.text != ""
+	r.mu.Unlock()
+	switch {
+	case end == keyCancel, end == keyFailed:
+		if end == keyCancel && (r.kind == keyForAsk || shown) {
+			v.s.HideCard(voiceCardID)
+		}
+	case end == keyNothing || !voice.HasWords(text):
+		if r.kind == keyForAsk {
+			v.keySay(dictNothing, "")
+		} else if shown {
+			v.s.HideCard(voiceCardID)
+		}
+	default:
+		v.claudeAsk(strings.TrimSpace(text))
+	}
+}
+
 // keyListen listens to r until a sentence was said (keySaid, with its text) or it ends otherwise.
 func (v *voiceState) keyListen(r *keyRun) (string, int) {
 	c := v.s.cfg.Get().Voice
-	v.keyShow(r, "")
+	quiet, longest := keyQuiet, keyLongest
+	switch r.kind {
+	case keyForAsk:
+		longest = keyAskMost
+	case keyForFollow: // the follow-up window, and the answer's card says "Listening…" already
+		quiet, longest = int(claudeFollowFor/time.Second)*voice.Rate, keyAskMost
+	}
+	if r.kind != keyForFollow {
+		v.keyShow(r, "")
+	}
 	// the audio first, so nothing said while the models load is lost: the listener's, else the microphone's own
 	var micDone <-chan struct{}
 	if v.status().Listening {
@@ -261,7 +355,11 @@ func (v *voiceState) keyListen(r *keyRun) (string, int) {
 		return "", keyFailed
 	}
 	defer vad.Close()
-	d := &voice.Dictation{Engine: eng, VAD: vad, Final: v.heavyFinal(), Live: func(t string) { v.keyShow(r, t) }}
+	d := &voice.Dictation{Engine: eng, VAD: vad, Final: v.heavyFinal(), Live: func(t string) {
+		if t != "" || r.kind != keyForFollow {
+			v.keyShow(r, t)
+		}
+	}}
 	d.Engine, d.Final = speechCounted(eng, config.SpeechLight, useShortcut), speechUse(d.Final, useShortcut) // usage.go
 	watchdog := time.NewTimer(keyWatchdog)
 	defer watchdog.Stop()
@@ -272,9 +370,9 @@ func (v *voiceState) keyListen(r *keyRun) (string, int) {
 			d.Feed(p)
 		}
 		switch {
-		case d.Said() || n >= keyLongest:
+		case d.Said() || n >= longest:
 			return true, keySaid
-		case n >= keyQuiet && !d.Speaking() && d.So() == "":
+		case n >= quiet && !d.Speaking() && d.So() == "":
 			return true, keyNothing
 		}
 		return false, 0
@@ -489,7 +587,7 @@ func (s *Server) keyNowView() keyNow {
 	v.key.mu.Lock()
 	r := v.key.run
 	v.key.mu.Unlock()
-	if r != nil {
+	if r != nil && r.kind == keyForLauncher { // a question for Claude (PROTOCOL 49.22) isn't the launcher's
 		r.mu.Lock()
 		n.Run, n.Listening, n.Text = r.id, true, r.text
 		r.mu.Unlock()

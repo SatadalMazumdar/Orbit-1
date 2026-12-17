@@ -74,8 +74,10 @@ export interface VoiceSettings {
   language: VoiceLanguage; hindi: { models: SpeechModel[]; voice: string };
   custom: VoiceCustom[]; targets: VoiceTarget[]; claude: VoiceClaude; meeting: VoiceMeeting;
   status: VoiceStatus; commands: VoiceCommand[]; prompts: string[]; downloadBytes: number;
+  listen?: VoiceListen; // how it listens (PROTOCOL 49.22); an older Orbit leaves it out: live
+  launcher?: string; // what the quick launcher's shortcut opens: 'voice', else (left out) the search box (49.20)
 }
-export type VoicePatch = Partial<Pick<VoiceSettings, 'enabled' | 'mic' | 'micName' | 'allowSleep' | 'mid' | 'off' | 'aliases' | 'model' | 'language'>>
+export type VoicePatch = Partial<Pick<VoiceSettings, 'enabled' | 'mic' | 'micName' | 'allowSleep' | 'mid' | 'off' | 'aliases' | 'model' | 'language' | 'listen'>>
   & { custom?: { phrase: string; target: string }[]; claude?: Partial<Pick<VoiceClaude, 'enabled' | 'dir' | 'followUp' | 'model' | 'speak' | 'speakVoice' | 'speakRate' | 'speakEngine' | 'naturalVoice' | 'where' | 'distro' | 'wslDir' | 'mcpAsk'>>;
     meeting?: Partial<Pick<VoiceMeeting, 'auto' | 'autoMode' | 'hotkey' | 'record' | 'ask' | 'consent' | 'keepDays' | 'instructions' | 'shots' | 'catch' | 'readers'>> };
 export interface Mic { id: string; name: string }
@@ -140,6 +142,22 @@ export function promptIntent(prompt: string, commands: VoiceCommand[]): string {
 }
 
 // statusLine is the one line under the switch.
+// How voice listens (PROTOCOL 49.22): for "Orbit, …" all the time, or only when a shortcut asks.
+export type VoiceListen = 'live' | 'demand';
+export const LISTEN: { id: VoiceListen; label: string; line: string }[] = [
+  { id: 'live', label: 'Live', line: 'Always listening for “Orbit, …”' },
+  { id: 'demand', label: 'On demand', line: 'Only listens when you press a shortcut' },
+];
+export const listenOf = (v: VoiceSettings | null): VoiceListen => (v?.listen === 'demand' ? 'demand' : 'live');
+
+// listenHint is the line under "Listening": the choice's sentence and, On demand with no shortcut that listens (the
+// quick launcher's set to voice, the Ask Claude shortcut), what to set up.
+export function listenHint(v: VoiceSettings, askKey: boolean): { text: string; tone: '' | 'err' } {
+  const mode = listenOf(v), line = LISTEN.find((l) => l.id === mode)!.line + '.';
+  if (mode === 'live' || v.launcher === 'voice' || (askKey && v.claude.enabled)) return { text: line, tone: '' };
+  return { text: `${line} No shortcut listens yet: set Quick search’s shortcut to open Voice (Settings → This PC → Quick search), or pick an Ask Claude shortcut below.`, tone: 'err' };
+}
+
 export function statusLine(v: VoiceSettings | null): { text: string; tone: '' | 'ok' | 'err' } {
   if (!v) return { text: '', tone: '' };
   const s = v.status;
@@ -150,6 +168,7 @@ export function statusLine(v: VoiceSettings | null): { text: string; tone: '' | 
   if (s.gaming) return { text: 'Off in gaming mode. Orbit listens again when it ends.', tone: '' };
   if (s.micMissing) return { text: `${v.micName || 'The microphone'} isn’t connected. Orbit listens again when it is.`, tone: 'err' };
   if (s.listening) return { text: `Listening on ${v.micName || 'the microphone'}`, tone: 'ok' };
+  if (listenOf(v) === 'demand') return { text: `On demand: ${v.micName || 'the microphone'} is used only when you press a shortcut`, tone: 'ok' };
   return { text: 'Starting…', tone: '' };
 }
 

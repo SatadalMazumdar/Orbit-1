@@ -81,6 +81,8 @@
     { "id": "home", "name": "Home", "line": "Smart lights and plugs, cameras that record when something moves, and routines for them.",
       "on": ["win", "mac", "linux", "android"],
       "android": { "line": "Your smart devices and cameras at home, through your PC, from anywhere." } },
+    { "id": "commands", "name": "Commands", "line": "Save commands on this computer and run them from your phone.",
+      "on": ["win", "mac", "linux"] },
     { "id": "other-notifications", "name": "Other devices’ notifications", "line": "Notifications from your other phones, shown on this phone.",
       "on": ["android"] },
     { "id": "phone-mic", "name": "Phone mic and camera", "line": "Use this phone’s microphone, camera or speaker with your PC.",
@@ -130,7 +132,8 @@
     { "id": "agents", "parts": ["agents"], "main": ["agents"] },
     { "id": "downloads", "parts": ["downloads"], "main": ["downloads"] },
     { "id": "coding", "parts": ["coding"], "main": ["coding"] },
-    { "id": "home", "parts": ["home"], "main": ["home"] }
+    { "id": "home", "parts": ["home"], "main": ["home"] },
+    { "id": "commands", "parts": ["commands"], "main": [] }
   ],
   "featureGroups": [
     { "id": "everyday", "name": "Everyday", "line": "Copy on one device and paste on another, send files, find a lost phone.",
@@ -144,8 +147,8 @@
     { "id": "notes", "name": "Notes", "line": "Your notes, files and lists, the same on all your devices.", "features": ["notes"] },
     { "id": "voice", "name": "Voice and meetings", "line": "Talk to Orbit, type by speaking, and get help in meetings.",
       "features": ["voice", "meetings"], "android": { "name": "Meetings" } },
-    { "id": "dev", "name": "For developers", "line": "AI agents’ questions and calls on your phone, and Orbit’s MCP tools.",
-      "features": ["agents", "downloads", "coding"] },
+    { "id": "dev", "name": "For developers", "line": "AI agents’ questions and calls on your phone, Orbit’s MCP tools, and your own commands.",
+      "features": ["agents", "downloads", "coding", "commands"] },
     { "id": "home", "name": "Home", "line": "Smart lights and plugs, cameras and routines for them.", "features": ["home"] }
   ]
 }

@@ -1,0 +1,471 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.orbit.launcher
+
+import android.annotation.SuppressLint
+import android.app.role.RoleManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.orbit.launcher.apps.AppEntry
+import dev.orbit.launcher.apps.AppRepo
+import dev.orbit.launcher.apps.AppsPage
+import dev.orbit.launcher.deck.DeckClient
+import dev.orbit.launcher.deck.DeckPage
+import dev.orbit.launcher.deck.RestingClock
+import dev.orbit.launcher.home.Glance
+import dev.orbit.launcher.home.GlanceTap
+import dev.orbit.launcher.home.HomePage
+import dev.orbit.launcher.settings.PrefsCodec
+import dev.orbit.launcher.settings.PrefsStore
+import dev.orbit.launcher.apps.NoteSignals
+import dev.orbit.launcher.apps.Suggest
+import dev.orbit.launcher.settings.SettingsPage
+import dev.orbit.shared.ui.Motion
+import dev.orbit.ui.DarkColors
+import dev.orbit.ui.LightColors
+import dev.orbit.ui.Orbit
+import dev.orbit.ui.OrbitThemeBase
+import dev.orbit.ui.SystemBarIcons
+import androidx.compose.ui.zIndex
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+/**
+ * Orbit Launcher's one screen, and the phone's home: the wallpaper shows through, Home returns to the first page
+ * and Back never leaves. Pages side by side (home and the deck; the deck first in deck mode), all apps in a sheet
+ * that follows the finger up from the home page, settings on top. While it is on screen it keeps Orbit's deck live
+ * ([DeckClient]); off screen nothing of it runs.
+ */
+class LauncherActivity : ComponentActivity() {
+    private val homePressed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private var isHome by mutableStateOf(true)
+    private var charging by mutableStateOf(false)
+    /** Counts the times the launcher came back on screen: the suggestions are worked out then, and hold until the next. */
+    private var shown by mutableIntStateOf(0)
+    private var notesGranted by mutableStateOf(false)
+    private val askForHome = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { isHome = holdsHome() }
+    private val power = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            charging = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+        setContent {
+            Launcher(
+                homePressed = homePressed, isHome = isHome, charging = charging, shown = shown, notesGranted = notesGranted, onSetHome = ::askToBeHome,
+                onWindow = { deckMode, keepOn -> applyWindow(deckMode, keepOn) }, window = window,
+            )
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        isHome = holdsHome()
+        AppRepo.get(this).start()
+        DeckClient.get(this).start()
+        ContextCompat.registerReceiver(this, power, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        notesGranted = NoteSignals.granted(this)
+        shown++
+    }
+
+    override fun onStop() {
+        DeckClient.get(this).stop()
+        runCatching { unregisterReceiver(power) }
+        super.onStop()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // The Home button (or gesture): back to the first page, whatever was open.
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) homePressed.tryEmit(Unit)
+    }
+
+    /** Deck mode fills the screen (bars come back with a swipe from the edge); the screen stays on only on a charger. */
+    private fun applyWindow(deckMode: Boolean, keepOn: Boolean) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        if (deckMode) {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        } else bars.show(WindowInsetsCompat.Type.systemBars())
+        if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun holdsHome(): Boolean {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == packageName
+    }
+
+    /** Android's own question ("Set Orbit Launcher as your home app?"), or its home-app page where that isn't offered. */
+    private fun askToBeHome() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roles = getSystemService(RoleManager::class.java)
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME) && !roles.isRoleHeld(RoleManager.ROLE_HOME)) {
+                if (runCatching { askForHome.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME)) }.isSuccess) return
+            }
+        }
+        runCatching { startActivity(AppRepo.homeSettings()) }
+    }
+}
+
+/** A pull down on the home page opens the notification shade, as on any launcher (needs EXPAND_STATUS_BAR). */
+@SuppressLint("WrongConstant", "PrivateApi") // the status bar service has no public name or method for this
+private fun expandNotifications(context: Context) {
+    runCatching {
+        val service = context.getSystemService("statusbar")
+        Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(service)
+    }
+}
+
+private enum class Page { Home, Deck }
+
+@Composable
+private fun Launcher(
+    homePressed: MutableSharedFlow<Unit>, isHome: Boolean, charging: Boolean, shown: Int, notesGranted: Boolean, onSetHome: () -> Unit,
+    onWindow: (deckMode: Boolean, keepOn: Boolean) -> Unit, window: android.view.Window,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val store = remember { PrefsStore.get(context) }
+    val repo = remember { AppRepo.get(context) }
+    val client = remember { DeckClient.get(context) }
+    val prefs by store.prefs.collectAsStateWithLifecycle()
+    val deck by client.state.collectAsStateWithLifecycle()
+    val apps by repo.apps.collectAsStateWithLifecycle()
+    val light = dev.orbit.launcher.ui.rememberLightWallpaper()
+    // Colours follow the wallpaper (dark text on a light one); the accent is the one picked in Orbit.
+    val accent = deck.snapshot?.let { if (light) it.accentLight else it.accentDark }
+    val colors = remember(light, accent) {
+        (if (light) LightColors else DarkColors).let { base -> if (accent != null) base.copy(live = androidx.compose.ui.graphics.Color(accent)) else base }
+    }
+
+    LaunchedEffect(prefs.deckMode, charging, prefs.loaded) { if (prefs.loaded) onWindow(prefs.deckMode, prefs.deckMode && charging) }
+
+    OrbitThemeBase(colors) {
+        SystemBarIcons(window)
+        val c = Orbit.colors
+        val reduced = Orbit.reducedMotion
+        val scope = rememberCoroutineScope()
+        val focusManager = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        val pages = if (prefs.deckMode) listOf(Page.Deck, Page.Home) else listOf(Page.Home, Page.Deck)
+        val deckIndex = pages.indexOf(Page.Deck)
+        val pager = rememberPagerState { pages.size }
+        val drawer = remember { Animatable(0f) } // all apps: 0 closed … 1 open
+        val drawerOpen by remember { derivedStateOf { drawer.value > 0.001f } }
+        var settings by rememberSaveable { mutableStateOf(false) }
+        var query by rememberSaveable { mutableStateOf("") }
+        val listState = rememberLazyListState()
+        val searchFocus = remember { FocusRequester() }
+        val lastTouch = remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
+        var resting by remember { mutableStateOf(false) }
+        val line = Glance.line(deck.link, deck.snapshot)
+        val byKey = remember(apps) { apps.associateBy { it.key } }
+        val favourites = remember(prefs.favourites, byKey) { PrefsCodec.present(prefs.favourites, byKey.keys).mapNotNull { byKey[it] } }
+
+        // Suggestions. Worked out when the launcher comes on screen (and when a setting that decides them changes),
+        // then held: a launch or a notification while you are looking doesn't move an icon under your finger.
+        val appsLoaded by repo.loaded.collectAsStateWithLifecycle()
+        val notes by NoteSignals.notes.collectAsStateWithLifecycle()
+        val listening by NoteSignals.connects.collectAsStateWithLifecycle()
+        val notesOn = prefs.suggest && prefs.suggestNotes && notesGranted
+        var six by remember { mutableStateOf(emptyList<String>()) }
+        var scores by remember { mutableStateOf(emptyMap<String, Double>()) }
+        LaunchedEffect(shown, prefs.loaded, appsLoaded, apps, prefs.suggest, prefs.hidden, notesOn, listening, prefs.history.apps.isEmpty()) {
+            if (!prefs.loaded || !appsLoaded) return@LaunchedEffect
+            if (!prefs.suggest) { six = emptyList(); scores = emptyMap(); return@LaunchedEffect }
+            val input = Suggest.Input(
+                now = System.currentTimeMillis() / 60_000L, slot = Suggest.slot(java.time.LocalDateTime.now()),
+                apps = apps.map { Suggest.Candidate(it.key, it.packageName, it.installed / 60_000L) }, history = prefs.history,
+                notes = if (notesOn) notes else emptyMap(), hidden = prefs.hidden.toSet(), self = context.packageName,
+            )
+            scores = Suggest.scores(input)
+            six = Suggest.top(scores, six)
+        }
+        LaunchedEffect(apps, appsLoaded) { if (appsLoaded && apps.isNotEmpty()) store.pruneHistory(byKey.keys) }
+        val suggested = remember(six, byKey) { six.mapNotNull { byKey[it] } }
+        val homeSuggested = remember(suggested, prefs.favourites) {
+            suggested.filter { it.key !in prefs.favourites }.take((PrefsCodec.MAX_FAVOURITES - favourites.size).coerceAtLeast(0))
+        }
+        val dots = remember(notes, notesOn) { if (notesOn) notes.filterValues { !it.quiet && it.count > 0 }.keys else emptySet() }
+        val hiddenApps = remember(prefs.hidden, byKey) { prefs.hidden.mapNotNull { byKey[it] } }
+
+        suspend fun settleDrawer(open: Boolean, velocity: Float = 0f) {
+            drawer.animateTo(if (open) 1f else 0f, if (reduced) tween(Motion.reducedMs) else spring(Motion.smoothDamping, Motion.smoothStiffness), velocity)
+        }
+        fun launch(app: AppEntry) {
+            if (repo.launch(app.key)) {
+                store.recordLaunch(app.key)
+                scope.launch { delay(400); drawer.snapTo(0f) } // closed by the time Home brings the launcher back
+            } else Toast.makeText(context, "${app.label} couldn't be opened.", Toast.LENGTH_SHORT).show()
+        }
+        fun pin(app: AppEntry) {
+            val next = PrefsCodec.toggleFavourite(prefs.favourites, app.key)
+            if (next == null) Toast.makeText(context, "Home holds ${PrefsCodec.MAX_FAVOURITES} apps. Unpin one first.", Toast.LENGTH_SHORT).show()
+            else store.setFavourites(next)
+        }
+        fun hide(app: AppEntry) {
+            store.setHidden(prefs.hidden + app.key)
+            Toast.makeText(context, "${app.label} won't be suggested. Launcher settings can bring it back.", Toast.LENGTH_LONG).show()
+        }
+
+        LaunchedEffect(prefs.deckMode) { pager.scrollToPage(0) }
+        LaunchedEffect(Unit) {
+            homePressed.collect {
+                settings = false
+                resting = false
+                lastTouch.longValue = SystemClock.uptimeMillis()
+                launch { settleDrawer(false) }
+                if (reduced) pager.scrollToPage(0) else pager.animateScrollToPage(0)
+            }
+        }
+        LaunchedEffect(drawerOpen) {
+            if (!drawerOpen) { query = ""; focusManager.clearFocus(); keyboard?.hide(); listState.scrollToItem(0) }
+        }
+        // Back never leaves the home screen: it closes what is open, then returns to the first page.
+        BackHandler {
+            when {
+                settings -> settings = false
+                drawerOpen -> scope.launch { settleDrawer(false) }
+                pager.currentPage != 0 -> scope.launch { pager.animateScrollToPage(0) }
+            }
+        }
+        // A deck on a stand rests on a clock after a quiet minute; any touch wakes it.
+        val onDeck = pager.currentPage == deckIndex && !settings && !drawerOpen
+        LaunchedEffect(prefs.deckMode, onDeck) {
+            resting = false
+            if (prefs.deckMode && onDeck) snapshotFlow { lastTouch.longValue }.collectLatest { resting = false; delay(REST_AFTER_MS); resting = true }
+        }
+
+        BoxWithConstraints(
+            Modifier.fillMaxSize()
+                // Written on every touch and read only by the resting timer below, so a moving finger recomposes nothing.
+                .pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); lastTouch.longValue = SystemClock.uptimeMillis() } } }
+                // The wallpaper stays visible; a veil of the theme's background keeps type readable on it. Thin on
+                // home, thicker under the deck's controls, nearly solid under the app list.
+                .drawBehind {
+                    val pos = pager.currentPage + pager.currentPageOffsetFraction
+                    val deckness = (1f - abs(pos - deckIndex)).coerceIn(0f, 1f)
+                    val veil = HOME_VEIL + (DECK_VEIL - HOME_VEIL) * deckness
+                    drawRect(c.bg.copy(alpha = veil + (APPS_VEIL - veil) * drawer.value.coerceIn(0f, 1f)))
+                },
+        ) {
+            if (!prefs.loaded) return@BoxWithConstraints
+            val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+            val shadePull = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
+            var pulled by remember { mutableStateOf(0f) }
+            val pull = rememberDraggableState { dy ->
+                pulled += dy
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { drawer.snapTo((drawer.value - dy / heightPx).coerceIn(0f, 1f)) }
+            }
+            HorizontalPager(
+                pager, userScrollEnabled = !settings, beyondViewportPageCount = 1,
+                flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = if (reduced) tween(Motion.reducedMs) else spring(Motion.smoothDamping, Motion.smoothStiffness)),
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    // the pages sink away as the app list comes up
+                    val d = drawer.value.coerceIn(0f, 1f)
+                    alpha = 1f - (d * 1.5f).coerceAtMost(1f)
+                    translationY = -d * 48.dp.toPx()
+                    scaleX = 1f - d * 0.04f
+                    scaleY = 1f - d * 0.04f
+                },
+            ) { index ->
+                when (pages[index]) {
+                    Page.Home -> HomePage(
+                        clock = prefs.clock, line = line, favourites = favourites, suggested = homeSuggested, dots = dots, showHomeHint = !isHome && !prefs.homeHintDismissed,
+                        onGlance = {
+                            when (line.tap) {
+                                GlanceTap.OpenDeck -> scope.launch { pager.animateScrollToPage(deckIndex) }
+                                GlanceTap.OpenOrbit -> client.openOrbit(context)
+                                GlanceTap.GetOrbit -> client.getOrbit(context)
+                                GlanceTap.None -> Unit
+                            }
+                        },
+                        onLaunch = ::launch,
+                        onPin = ::pin, onHide = ::hide, onInfo = { repo.openInfo(it.key) },
+                        onApps = { scope.launch { settleDrawer(true) } }, onSettings = { settings = true },
+                        onSetHome = onSetHome, onDismissHint = store::dismissHomeHint,
+                        modifier = Modifier.draggable(
+                            pull, Orientation.Vertical, onDragStarted = { pulled = 0f },
+                            onDragStopped = { v ->
+                                // A flick decides by its speed. Without one, a pull of an eighth of the screen is meant.
+                                val open = when {
+                                    v < -900f -> true
+                                    v > 900f -> false
+                                    else -> drawer.value > 0.12f
+                                }
+                                // A pull down with nothing to close is the notification shade.
+                                if (drawer.value == 0f && pulled > shadePull) expandNotifications(context)
+                                settleDrawer(open, -v / heightPx)
+                            },
+                        ),
+                    )
+                    Page.Deck -> DeckPage(deck, prefs.shownSections, client, onSettings = { settings = true })
+                }
+            }
+
+            // Which page this is: two quiet marks at the foot.
+            Row(
+                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 5.dp)
+                    .graphicsLayer { alpha = 1f - (drawer.value * 3f).coerceIn(0f, 1f) }.clearAndSetSemantics { },
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                pages.indices.forEach { i ->
+                    Box(Modifier.height(4.dp).width(if (pager.currentPage == i) 14.dp else 4.dp).clip(CircleShape).background(if (pager.currentPage == i) c.muted else c.faint.copy(alpha = 0.5f)))
+                }
+            }
+
+            // The app list is composed from the start and kept: the first pull up only has to move it. Closed, it lies
+            // unseen under the pages, where no touch and no screen reader reaches it.
+            run {
+                // The list hands a downward pull at its top to the sheet, so the same finger that scrolls it closes it.
+                val handOver = remember(heightPx) {
+                    object : NestedScrollConnection {
+                        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                            if (source != NestedScrollSource.UserInput || drawer.value >= 1f) return Offset.Zero
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) { drawer.snapTo((drawer.value - available.y / heightPx).coerceIn(0f, 1f)) }
+                            return Offset(0f, available.y)
+                        }
+                        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                            if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) { drawer.snapTo((drawer.value - available.y / heightPx).coerceIn(0f, 1f)) }
+                            return Offset(0f, available.y)
+                        }
+                        override suspend fun onPreFling(available: Velocity): Velocity {
+                            if (drawer.value >= 1f) return Velocity.Zero
+                            settleDrawer(open = available.y < 900f && drawer.value > 0.88f, velocity = -available.y / heightPx)
+                            return available
+                        }
+                    }
+                }
+                AppsPage(
+                    apps = apps, suggested = suggested, scores = scores, dots = dots, favourites = prefs.favourites, query = query, onQuery = { query = it }, listState = listState,
+                    onLaunch = ::launch, onPin = ::pin, onHide = ::hide, onInfo = { repo.openInfo(it.key) }, onUninstall = { repo.uninstall(context, it.key) },
+                    onSettings = { settings = true }, focus = searchFocus,
+                    modifier = Modifier.zIndex(if (drawerOpen) 1f else -1f).then(if (drawerOpen) Modifier else Modifier.clearAndSetSemantics { })
+                        .nestedScroll(handOver).graphicsLayer {
+                        val d = drawer.value.coerceIn(0f, 1f)
+                        translationY = (1f - d) * heightPx * 0.55f
+                        alpha = ((d - 0.15f) / 0.6f).coerceIn(0f, 1f)
+                    },
+                )
+            }
+
+            // Above the app list (zIndex 1 while it is open), which can be what opened it.
+            AnimatedVisibility(
+                settings, modifier = Modifier.zIndex(2f), enter = if (reduced) fadeIn(tween(Motion.reducedMs)) else slideInHorizontally(spring(Motion.smoothDamping, Motion.smoothStiffness)) { it / 4 } + fadeIn(),
+                exit = if (reduced) fadeOut(tween(Motion.reducedMs)) else slideOutHorizontally { it / 4 } + fadeOut(),
+            ) {
+                SettingsPage(
+                    prefs = prefs, store = store, favourites = favourites, hidden = hiddenApps, notesGranted = notesGranted, isHome = isHome, accentFromOrbit = accent != null,
+                    onNotes = { on ->
+                        store.setSuggestNotes(on)
+                        if (on) { if (notesGranted) NoteSignals.rebind(context) else NoteSignals.openAccess(context) }
+                    },
+                    onCleared = { Toast.makeText(context, "Suggestion history cleared.", Toast.LENGTH_SHORT).show() },
+                    version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() },
+                    onSetHome = onSetHome, onBack = { settings = false },
+                )
+            }
+
+            AnimatedVisibility(resting, modifier = Modifier.zIndex(3f), enter = fadeIn(tween(if (reduced) Motion.reducedMs else 900)), exit = fadeOut(tween(if (reduced) Motion.reducedMs else 220))) {
+                Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } }) {
+                    RestingClock(prefs.clock, line) { lastTouch.longValue = SystemClock.uptimeMillis() }
+                }
+            }
+        }
+    }
+}
+
+private const val REST_AFTER_MS = 60_000L
+private const val HOME_VEIL = 0.24f
+private const val DECK_VEIL = 0.80f
+private const val APPS_VEIL = 0.93f

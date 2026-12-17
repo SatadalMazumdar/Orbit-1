@@ -42,7 +42,7 @@ describe('permissions', () => {
     expect(phone.find((r) => r.name === 'commands')!.other).toBe(false);
     expect(phone.slice(-other.length).map((r) => r.name)).toEqual(other);
     const pc = permRows(ALL, {}, { pc: true });
-    expect(pc.filter((r) => r.other).map((r) => r.name)).toEqual(['mic', 'listen']);
+    expect(pc.filter((r) => r.other).map((r) => r.name)).toEqual(['mic', 'listen', 'run_saved']);
     expect(pc).toHaveLength(ALL.length);
   });
   test('summary and decisions', () => {

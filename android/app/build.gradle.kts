@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -8,31 +6,11 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Release signing, never from the repo (no keystore or password is checked in). First match wins:
-//   1. environment: ORBIT_KEYSTORE (path), ORBIT_KEYSTORE_PASSWORD, ORBIT_KEY_ALIAS, ORBIT_KEY_PASSWORD
-//   2. Gradle properties (-P or ~/.gradle/gradle.properties): orbitKeystore, orbitKeystorePassword, orbitKeyAlias,
-//      orbitKeyPassword
-//   3. ~/.orbit-signing/keystore.properties (storeFile, storePassword, keyAlias, keyPassword), outside the repo
-// The Play bundle may use its own upload key: ORBIT_PLAY_KEYSTORE… / orbitPlayKeystore… (same names with PLAY / Play),
-// else the same key as the GitHub build. Without a complete key the release builds unsigned (sign it later, e.g.
-// apksigner / jarsigner); build.sh refuses to publish an unsigned GitHub APK.
-fun signingValues(prefix: String, propPrefix: String): Map<String, String?> {
-    fun pick(env: String, prop: String) = System.getenv(env)?.takeIf { it.isNotBlank() } ?: (findProperty(prop) as String?)?.takeIf { it.isNotBlank() }
-    return mapOf(
-        "storeFile" to pick("${prefix}KEYSTORE", "${propPrefix}Keystore"),
-        "storePassword" to pick("${prefix}KEYSTORE_PASSWORD", "${propPrefix}KeystorePassword"),
-        "keyAlias" to pick("${prefix}KEY_ALIAS", "${propPrefix}KeyAlias"),
-        "keyPassword" to pick("${prefix}KEY_PASSWORD", "${propPrefix}KeyPassword"),
-    )
-}
-val homeSigning: Map<String, String?> = Properties().run {
-    val f = File(System.getProperty("user.home"), ".orbit-signing/keystore.properties")
-    if (f.isFile) f.inputStream().use { load(it) }
-    listOf("storeFile", "storePassword", "keyAlias", "keyPassword").associateWith { getProperty(it) }
-}
-fun Map<String, String?>.complete() = values.all { !it.isNullOrBlank() } && file(this["storeFile"]!!).isFile
-val githubSigning = listOf(signingValues("ORBIT_", "orbit"), homeSigning).firstOrNull { it.complete() }
-val playSigning = signingValues("ORBIT_PLAY_", "orbitPlay").takeIf { it.complete() } ?: githubSigning
+// Release signing: the key lookup is the root build's (../build.gradle.kts, `orbitSigning`), shared with :launcher.
+@Suppress("UNCHECKED_CAST")
+val orbitSigning = rootProject.extra["orbitSigning"] as (Project, Boolean) -> Map<String, String?>?
+val githubSigning = orbitSigning(project, false)
+val playSigning = orbitSigning(project, true)
 
 android {
     namespace = "dev.orbit.app"
@@ -125,46 +103,13 @@ androidComponents {
     onVariants { it.sources.assets?.addGeneratedSourceDirectory(licenceAssets, LicenceAssets::out) }
 }
 
-// Free software only: Orbit is GPL-3.0-or-later, so Google's closed-source Play services, ML Kit and Firebase client
-// libraries (and the logging stack they bring) must never be compiled into the APK. Each variant's build fails when
-// anything from those groups is on its runtime classpath, however it got there (docs/DEPENDENCY_LICENSES.md item 1).
-abstract class FreeDependencies : DefaultTask() {
-    @get:Input abstract val modules: ListProperty<String>
-
-    @TaskAction fun check() {
-        val closed = listOf("com.google.android.gms", "com.google.mlkit", "com.google.android.odml", "com.google.firebase",
-            "com.google.android.datatransport")
-        val found = modules.get().filter { m -> closed.any { m.startsWith("$it:") } }
-        if (found.isNotEmpty()) throw GradleException(
-            "Closed-source Google libraries on the runtime classpath: ${found.joinToString()}. Orbit ships only free " +
-                "software; see docs/DEPENDENCY_LICENSES.md (item 1) for why and for the free replacements.",
-        )
-    }
-}
-androidComponents {
-    onVariants { v ->
-        val name = v.name.replaceFirstChar { it.uppercase() }
-        val check = tasks.register<FreeDependencies>("check${name}FreeDependencies") {
-            modules.set(v.runtimeConfiguration.incoming.resolutionResult.rootComponent.map { root ->
-                val seen = mutableSetOf<String>()
-                fun walk(c: org.gradle.api.artifacts.result.ResolvedComponentResult) {
-                    c.dependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>().forEach { d ->
-                        val id = d.selected.moduleVersion?.let { "${it.group}:${it.name}:${it.version}" } ?: return@forEach
-                        if (seen.add(id)) walk(d.selected)
-                    }
-                }
-                walk(root)
-                seen.sorted()
-            })
-        }
-        tasks.matching { it.name == "pre${name}Build" }.configureEach { dependsOn(check) }
-    }
-}
+// Free software only: the root build checks every variant's runtime classpath (check<Variant>FreeDependencies).
 
 kotlin { jvmToolchain(17) }
 
 dependencies {
     implementation(project(":shared"))
+    implementation(project(":ui"))
     implementation(libs.core.ktx)
     implementation(libs.activity.compose)
     implementation(platform(libs.compose.bom))

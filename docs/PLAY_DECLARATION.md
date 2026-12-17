@@ -136,6 +136,15 @@ No separate Play declaration form, but it falls under the User Data policy and n
 In-app disclosure: "The notifications that appear on this phone (app name, title and text) and what's playing in
 media apps."
 
+### Orbit Launcher's notification access (a separate app, `dev.orbit.launcher`)
+
+Orbit Launcher is a second app with its own listing, if it goes to Play. Its declaration for the same special access:
+
+| Access | Why | Notes |
+|---|---|---|
+| Notification access (`NotificationListenerService`, `.apps.NotesListener`) | "Use notifications for suggestions": an app with a notification waiting moves up among the launcher's six suggested apps and its icon gets a dot | Off by default. The user turns the switch on in Launcher settings, which opens Android's notification access page. The launcher reads the posting package, the post time, and whether a notification is ongoing or silent; never a title, text, person, picture or action. Kept in memory only, one count and time per app; nothing is stored. The app has no `INTERNET` permission, so nothing can leave the device. On Android 12 and later it declares `disabled_filter_types` "ongoing\|silent", so those are not delivered to it at all. With the switch off the service unbinds itself. `LauncherManifestTest` fails if the listener's code starts to read content or write to storage |
+| Usage access (`PACKAGE_USAGE_STATS`) | Not used | Suggestions count only what is opened from the launcher itself. The manifest test forbids this permission |
+
 ## Accessibility service ("Control from your PC", `control.ControlService`)
 
 Play's Accessibility API policy: an app that isn't an accessibility tool (`isAccessibilityTool="false"`) may use the
@@ -186,6 +195,7 @@ permission is denied (check `NotificationManager.canUseFullScreenIntent()` handl
 | `REQUEST_COMPANION_RUN_IN_BACKGROUND`, `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` | Bluetooth tags picked in the system's Companion Device dialog (left-behind, last seen); Orbit never scans | |
 | `BLUETOOTH_CONNECT` | Battery of connected earbuds, ringing a tag, a "within Bluetooth range" check for a paired PC | Asked when the user adds a Bluetooth device or tag, or turns on left-behind alerts; not part of Calls & SMS. No data transport over Bluetooth |
 | `SYSTEM_ALERT_WINDOW` | Shared mouse and keyboard: while the user's own PC's mouse is on the phone, a small mouse pointer is drawn where it is (Android draws none for it); never focusable or touchable, gone when the mouse leaves | Never requested in the app: the user's PC grants it over adb (Wireless debugging, which the user turned on and paired) with `appops set`. Nothing is read through it |
+| `dev.orbit.permission.DECK` (Orbit's own, `signature`) | Guards the provider Orbit Launcher reads its deck from (shortcuts, what is playing, Home, agents' questions). Android grants it only to an app signed with Orbit's key, and the provider checks the caller's signature again | Not a platform permission and never asked for; no other app can hold it. Orbit Launcher is a separate app with its own listing, if it goes to Play |
 | `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`, `VIBRATE`, `POST_NOTIFICATIONS` | Restart the background connection; ring with the screen off (≤ 30 s); notifications | Normal |
 
 ## Data safety form (notes for the maintainer)

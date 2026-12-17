@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Deck tiles name their icon ("ic_lock") in Orbit's snapshot, and the launcher looks it up by that name
+     (ui/Parts.kt iconByName), so the resource shrinker must keep the shared icon set. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@drawable/ic_*" />

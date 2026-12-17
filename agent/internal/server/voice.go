@@ -35,7 +35,7 @@ import (
 //
 //	GET    /api/voice            (local) settings, status, commands, training prompts, claude {…, found, version}
 //	PUT    /api/voice            (local) {enabled?, mic?, micName?, allowSleep?, mid?, model?, off?, aliases?, custom?,
-//	                                     claude?, meeting?}
+//	                                     claude?, meeting?, listen?}
 //	POST   /api/voice/install    (local) download the models (once; progress in GET's status)
 //	DELETE /api/voice/install    (local) delete it (turns voice off)
 //	POST   /api/voice/sample     (local) {prompt, mic?} → records one training sentence → {heard, intent}
@@ -231,7 +231,7 @@ func (s *Server) startVoice(ctx context.Context) {
 	}
 	v := s.voice()
 	s.cfg.Watch(func(old, new config.Config) {
-		if old.Voice.Key() != new.Voice.Key() || old.Privacy.Off != new.Privacy.Off { // off: the microphone is let go
+		if old.Voice.Key() != new.Voice.Key() || old.Voice.Live() != new.Voice.Live() || old.Privacy.Off != new.Privacy.Off { // off: the microphone is let go
 			voicePoke(v.changed)
 		}
 		if !new.Voice.Enabled && old.Voice.Enabled { // a meeting needs the listener (PROTOCOL 49.8)
@@ -274,6 +274,8 @@ func (v *voiceState) manage(ctx context.Context) {
 		rest := v.gameRest() // gaming mode: nothing listens or stays loaded (gaming.go)
 		switch {
 		case key != "" && (rest || !voice.Installed(voiceDir()) || v.micHeld() || v.s.isOff()): // paused (voice_pause.go) or Orbit off (PROTOCOL 48.2): the microphone is let go
+			key = ""
+		case key != "" && !c.Live() && !v.meetOn(): // On demand (PROTOCOL 49.22): nothing listens for "Orbit" but a meeting
 			key = ""
 		case key != "" && c.Heavy() && heavyInstalled(c.Speech()): // the chosen model was installed: the listener loads it
 			key += "\x00installed"
@@ -720,6 +722,8 @@ type voiceView struct {
 	// what questions are said in (en | hi-en), and what Hindi and English needs here (49.15)
 	Language string    `json:"language"`
 	Hindi    hindiView `json:"hindi"`
+	// how voice listens (PROTOCOL 49.22): live (always for "Orbit, …") | demand (only when a shortcut asks)
+	Listen string `json:"listen"`
 }
 
 // voiceClaudeView is asking Claude's settings, and whether Claude Code is installed (PROTOCOL 49.7).
@@ -783,7 +787,15 @@ func (s *Server) voiceView() voiceView {
 	return voiceView{Voice: c, Aliases: c.Aliases, Off: c.Off, Custom: c.Custom, Mid: c.MidOn(), Model: c.Speech(), Models: models, Heavy: heavyOf(models),
 		Language: c.Lang(), Hindi: s.voice().hindiView(),
 		Targets: ts, Status: s.voice().status(), Commands: voice.Commands, Prompts: voice.Prompts, Download: voice.DownloadSize(), Claude: cl,
-		Meeting: s.voice().meetView(), Setup: s.voice().setupView()}
+		Meeting: s.voice().meetView(), Setup: s.voice().setupView(), Listen: listenName(c)}
+}
+
+// listenName is how voice listens as the API says it (PROTOCOL 49.22).
+func listenName(c config.Voice) string {
+	if c.Live() {
+		return "live"
+	}
+	return "demand"
 }
 
 func (s *Server) getVoice(w http.ResponseWriter, r *http.Request) {
@@ -833,11 +845,17 @@ type voicePut struct {
 	} `json:"meeting"` // listening to a meeting (PROTOCOL 49.8)
 	// what questions are said in: en | hi-en (PROTOCOL 49.15)
 	Language *string `json:"language"`
+	// how voice listens: live | demand (PROTOCOL 49.22)
+	Listen *string `json:"listen"`
 }
 
 func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 	var in voicePut
 	if !decode(w, r, &in) {
+		return
+	}
+	if in.Listen != nil && *in.Listen != "live" && *in.Listen != "demand" {
+		writeErr(w, http.StatusBadRequest, `listen must be "live" or "demand"`)
 		return
 	}
 	if in.Mic != nil && *in.Mic != "" && !audioEndpoint(*in.Mic, "capture") {
@@ -1074,6 +1092,12 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 		if in.Mid != nil {
 			on := *in.Mid
 			v.Mid = &on
+		}
+		if in.Listen != nil {
+			v.Listen = config.ListenLive
+			if *in.Listen == "demand" {
+				v.Listen = config.ListenDemand
+			}
 		}
 		if in.Off != nil {
 			var off []string

@@ -281,6 +281,9 @@ func (v *voiceState) dictCancel() {
 // dictKey is what a shortcut did (platform.WatchDictKeys' goroutine, in order).
 func (v *voiceState) dictKey(role string, ev platform.DictEvent) {
 	now := dictClock()
+	if ev == platform.DictDown {
+		v.keyYield() // a follow-up's listening lets the microphone go (PROTOCOL 49.22)
+	}
 	r := v.dict.spoken()
 	switch {
 	case ev == platform.DictDown && r == nil:
@@ -832,7 +835,11 @@ func (v *voiceState) dictStatus() *platform.IslandStatus {
 	defer v.dict.mu.Unlock()
 	switch {
 	case v.dict.run != nil && !v.dict.run.ended.Load():
-		return &platform.IslandStatus{ID: dictStatusID, Icon: "mic", Accent: "live", Live: true, Words: dictTitle, Panel: true,
+		w := dictTitle
+		if v.dict.run.mode == keyAskMode { // a question for Claude, the microphone opened on demand (PROTOCOL 49.22)
+			w = keyHeard
+		}
+		return &platform.IslandStatus{ID: dictStatusID, Icon: "mic", Accent: "live", Live: true, Words: w, Panel: true,
 			Sign: platform.SignHear}
 	case len(v.dict.q) > 0:
 		return &platform.IslandStatus{ID: dictStatusID, Icon: "edit", Accent: "live", Words: dictWriting, Panel: true,

@@ -10,6 +10,27 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
 
 ### What you will notice
 
+- **Run your PC's commands from your phone (Android).** Save a command or script on the PC in Settings → Commands,
+  then start it from your phone, see whether it worked and read what it printed. It runs in PowerShell, Command
+  Prompt, WSL or `sh`. Off until you turn it on. Commands are written on the PC only: a phone picks one from the list
+  and can't see its text, change it or add to it. Each phone also needs the new **Run saved commands** permission,
+  which every device starts without. Pin commands as shortcuts, widgets, tiles or keys on Orbit Launcher.
+- **Voice can listen only when you ask (Windows and Mac).** Settings → Voice commands → *Listening*: *Live*, as before,
+  always listens for "Orbit, …"; *On demand* leaves the microphone alone until you press a shortcut: Quick search's
+  shortcut set to *Voice*, or the Ask Claude shortcut, which now opens the microphone for your question by itself. A
+  follow-up after Claude's answer, Dictation and meetings work as before.
+- **The permission for shortcuts' commands has a new name.** What was called "Run saved commands" (the commands of
+  your shortcuts, and busy apps in Coding mode) is now "Shortcut commands & busy apps". Your choices for it stay.
+- **Orbit Launcher (Android, optional).** A new home screen app next to Orbit. Home is a clock, one line from Orbit
+  and your pinned apps; all apps come up with a pull and a search. One swipe away is a deck: agents' questions,
+  your shortcuts as keys, what is playing and your Home devices. A phone or tablet on a stand can use it as a
+  full-screen deck that rests on a clock. The launcher itself has no internet access: it shows what the Orbit app
+  on the same phone gives it. Install `Orbit-launcher.apk` from the same release as `Orbit-phone.apk`.
+- **Orbit Launcher suggests your next app.** The home row holds six apps: your pinned ones, then the apps you are
+  most likely to open next, from what you open, at what time of day, and what usually follows what. The app list
+  starts with the same six. Turn on "Use notifications for suggestions" and an app with a notification waiting
+  moves up and gets a dot. It is all worked out on the phone and stays there: the launcher can't go online, reads
+  no notification's content, and "Clear suggestion history" forgets everything.
 - **Control screen as an agent monitor.** One line on top says who needs you; a card per AI agent shows its
   step and plan; the screen's edges glow and a short sound plays per alert level (done, your turn, caution,
   urgent) until you tap. The clock with seconds fits its column, and tall displays get their own arrangement.
@@ -68,6 +89,13 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
   so it isn't synced or kept in the clipboard history. Off by default.
 - **Dictation: Show at the pointer.** While you speak and while it writes, small dots follow the mouse pointer instead
   of showing on the island. Windows; off by default.
+
+### Fixed
+
+- **Gaming mode no longer switches on during a call or a meeting.** Any full-screen window counted as a game, so a
+  full-screen Teams or Meet call, a video or an F11 window turned gaming mode on and off every few seconds, and
+  meetings could not be recorded. Now a call or a meeting on keeps it off, and the automatic switch waits: it comes on
+  after a minute of full screen and goes off after 30 seconds without. Switching it on by hand is still at once.
 
 ### Privacy
 
