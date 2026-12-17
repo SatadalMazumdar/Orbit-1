@@ -7,6 +7,7 @@ import WidgetKit
 /// bar, the bridge that shares the paired PCs with the widgets and the share extension, and the quick actions.
 struct AppExtras: ViewModifier {
     @EnvironmentObject var store: Store
+    @ObservedObject private var camera = CameraCenter.shared
     @ObservedObject private var router = QuickActionRouter.shared
     @State private var sheet: ExtraSheet?
 
@@ -23,6 +24,10 @@ struct AppExtras: ViewModifier {
                 case .send:
                     SendView()
                 }
+            }
+            // A PC's camera viewer asks for this iPhone's camera (Parity/CameraCenter.swift).
+            .fullScreenCover(isPresented: Binding(get: { camera.shown }, set: { if !$0 { camera.ask = nil; camera.error = nil } })) {
+                CameraLinkView()
             }
             .onAppear { WidgetBridge.update(store) }
             .onChange(of: store.agents) { _, _ in WidgetBridge.update(store) }

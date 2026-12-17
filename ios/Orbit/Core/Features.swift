@@ -21,6 +21,8 @@ enum Features {
         let id: String
         let isNew: Bool
         let hides: String
+        /// Off until the person turns it on (it needs an iOS permission or asks iOS for something each time).
+        var startsOff = false
     }
 
     /// The iPhone's table; CoreTests fail when features.json and this disagree.
@@ -34,20 +36,64 @@ enum Features {
         Row(id: "agents", isNew: true, hides: "Agents on Home and AI agents' questions"),
         Row(id: "phone-mic", isNew: true, hides: "Phone microphone on a PC's page"),
         Row(id: "push", isNew: false, hides: "Notifications while closed (PushCenter.on)"),
+        // Android parity (docs/FEATURES.md, iPhone). Their words wait in `ownWords` until features.json lists "ios".
+        Row(id: "clipboard", isNew: true, hides: "Clipboard sync while Orbit is open (Send still pastes by hand)", startsOff: true),
+        Row(id: "remote", isNew: true, hides: "Remote on a PC's page"),
+        Row(id: "commands", isNew: true, hides: "Commands on a PC's page"),
+        Row(id: "home", isNew: true, hides: "Home on a PC's page"),
+        Row(id: "calendar", isNew: true, hides: "This iPhone's calendar on your PCs", startsOff: true),
+        Row(id: "alerts", isNew: true, hides: "Low battery alerts; the battery shortcut reports nothing"),
+        Row(id: "sync", isNew: true, hides: "The Focus filter sends nothing"),
+        Row(id: "screenshots", isNew: true, hides: "New screenshots to a PC", startsOff: true),
+    ]
+
+    /// The iPhone's words for features whose features.json entry doesn't list "ios" yet (that file belongs to the
+    /// dashboard and is changed there). Once it does, the file's words are used and these are ignored.
+    static let ownWords: [Feature] = [
+        Feature(id: "clipboard", name: "Clipboard sync",
+                line: "Copy on this iPhone and paste on your PCs, and the other way round, while Orbit is open."),
+        Feature(id: "remote", name: "Remote control", line: "Use this iPhone as a trackpad and keyboard for your PCs."),
+        Feature(id: "commands", name: "Commands", line: "Run the commands you saved on your PCs from this iPhone."),
+        Feature(id: "home", name: "Home", line: "Your smart devices and cameras at home, through your PC, from anywhere."),
+        Feature(id: "calendar", name: "Calendar", line: "This iPhone’s next meetings on your PCs, with a Join button."),
+        Feature(id: "alerts", name: "Battery alerts",
+                line: "Hear when a battery runs low, and tell your PCs this iPhone’s battery from Shortcuts."),
+        Feature(id: "sync", name: "Do Not Disturb sync", line: "A Focus on this iPhone turns on Do Not Disturb on your PCs."),
+        Feature(id: "screenshots", name: "Screenshots to your PCs",
+                line: "Screenshots you take on this iPhone go to a PC while Orbit is open."),
     ]
 
     static let offKey = "features.off"
+    /// The switches that start off and were turned on.
+    static let onKey = "features.on"
 
     /// The new switches that are off (OrbitOff.store: the App Group's defaults).
     static var off: Set<String> { Set(OrbitOff.store.stringArray(forKey: offKey) ?? []) }
+    static var turnedOn: Set<String> { Set(OrbitOff.store.stringArray(forKey: onKey) ?? []) }
 
-    static func isOn(_ id: String) -> Bool { !off.contains(id) }
+    static func startsOff(_ id: String) -> Bool { rows.contains { $0.id == id && $0.startsOff } }
+
+    static func isOn(_ id: String) -> Bool { startsOff(id) ? turnedOn.contains(id) : !off.contains(id) }
 
     static func set(_ id: String, on: Bool) {
         guard rows.contains(where: { $0.id == id && $0.isNew }) else { return }
+        if startsOff(id) {
+            var s = turnedOn
+            if on { s.insert(id) } else { s.remove(id) }
+            OrbitOff.store.set(Array(s).sorted(), forKey: onKey)
+            return
+        }
         var s = off
         if on { s.remove(id) } else { s.insert(id) }
         OrbitOff.store.set(Array(s).sorted(), forKey: offKey)
+    }
+
+    /// The iPhone's features: the file's (`parse`), then those it doesn't list for the iPhone yet, in `rows` order.
+    static func list(_ data: Data?) -> [Feature] {
+        let file = parse(data)
+        guard !file.isEmpty else { return [] }
+        let have = Set(file.map(\.id))
+        return file + rows.filter { !have.contains($0.id) }.compactMap { r in ownWords.first { $0.id == r.id } }
     }
 
     /// The feature a PC action belongs to, or nil (power, volume…).

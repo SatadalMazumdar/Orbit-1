@@ -5,7 +5,7 @@ dashboard and an HTTP API on TCP port 17800; the Android app (and the experiment
 Devices talk directly over the home network; with Tailscale (optional, "Away from home") also when one isn't home.
 There is no Orbit server.
 
-Tags: **PC** = desktop agent and dashboard · **Phone** = Android app · **All** = every client. Platform limits are
+Tags: **PC** = desktop agent and dashboard · **Phone** = Android app · **iPhone** = iPhone app · **All** = every client. Platform limits are
 listed per platform below; the details for macOS are in [MAC-FEATURES.md](MAC-FEATURES.md).
 
 ## Platforms
@@ -16,7 +16,7 @@ listed per platform below; the details for macOS are in [MAC-FEATURES.md](MAC-FE
 | Android 8+ | Supported | GitHub APK (updated by hand) or Google Play build (Play updates it) |
 | Ubuntu 22.04 / 24.04 (amd64, arm64) | Supported | `.deb` or AppImage; see [LINUX.md](LINUX.md) and the [Linux feature matrix](#linux-feature-matrix) |
 | macOS 14+ | Limited | Untested on real hardware; no walk-away lock, no Bluetooth link, several features missing ([MAC.md](MAC.md), [MAC-FEATURES.md](MAC-FEATURES.md)) |
-| iPhone (iOS 17+) | Experimental | Works only while open: Home with the six looks and Customise, device list, battery, actions, media player and volume, scenes, send text / links, receive clipboard / links / alerts / ring, AI agent questions. Not in the App Store |
+| iPhone (iOS 17+) | Experimental | Mostly while open: Home with the six looks and Customise, device list, battery, actions, media player and volume, scenes, send text / links / files, clipboard sync, PC screen, remote control, commands, Home (smart devices), calendar, screenshots, phone microphone, Notes, Meetings, AI agent questions. While closed: push (rings, questions, files), widgets, Shortcuts (battery, Focus). See [iPhone app](#iphone-app). Not in the App Store |
 
 Wear OS was dropped; a watch paired over Bluetooth is listed like any other accessory.
 
@@ -582,7 +582,7 @@ Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57
 - Presence: whether you are at the PC, from input and your phone's Wi-Fi and Bluetooth reach [PC]
 - iPhone push (Labs, preview, off by default): questions while you're away and calls go to a paired iPhone through
   a push relay, end-to-end encrypted ([PROTOCOL 44](PROTOCOL.md), [spikes/IOS-PUSH.md](spikes/IOS-PUSH.md)). The
-  iPhone side isn't built yet [PC]
+  iPhone side is built (`ios/Orbit/Push`, `ios/OrbitPush`; Settings → Features → Notifications while closed) [PC]
 - Run and watch saved commands on another PC [PC]
 
 ## Dashboard and everyday use
@@ -715,6 +715,45 @@ Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57
 - A prominent disclosure before location, notification access, SMS and calls
 - GitHub build: install a new version's APK from the release page over the app (Android checks it is signed with the
   same key). Google Play build: Play updates it. Neither updates itself
+
+## iPhone app
+
+Experimental (iOS 17+, `ios/`). iOS runs an app only while it is open, except through push, widgets, the share
+sheet and Shortcuts; so most of this works while Orbit is open, and the rest says so. Each is a switch in Settings →
+Features (those that need an iOS permission start off).
+
+- Devices, battery, actions, media and volume, scenes, Send (text, links, files), Files, Notes, Meetings, AI agents'
+  questions, the PC's screen, the phone as a PC microphone, Turn Orbit off, widgets and the share sheet [iPhone]
+- Clipboard sync (opt-in): what you copy goes to your devices when you come back to Orbit and while it is open; what
+  they copy lands on the iPhone's clipboard while it is open (no tap, never sent back, password managers' secrets
+  skipped). "Allow Paste" each time unless Settings → Orbit → Paste from Other Apps is Allow ([PROTOCOL 15](PROTOCOL.md)) [iPhone]
+- Remote control: a PC's page → Remote, a trackpad and keyboard without the picture (a 1 fps keep-alive stream
+  the iPhone throws away keeps the session) [iPhone]
+- Commands: a PC's page → Commands when that PC saved some for phones; one tap for those marked safe, a confirm for
+  the others, the output and Stop ([PROTOCOL 57](PROTOCOL.md)) [iPhone]
+- Home: a PC's page → Home, its smart devices by kind with switches, brightness, covers, locks and thermostats, its
+  scenes, and its cameras with Arm and a still picture ([PROTOCOL 54](PROTOCOL.md)) [iPhone]
+- Calendar (opt-in, EventKit): the next 24 h of events go to the PCs' island while Orbit is open (on a change and
+  every 15 min); turning it off makes the PCs forget them ([PROTOCOL 25.1](PROTOCOL.md)) [iPhone]
+- Battery alerts: a notification when one of your devices drops to 15 % while Orbit is open; the Shortcuts action
+  "Report battery to my PCs" for a Battery Level or Charger automation keeps the PCs up to date while it is closed [iPhone]
+- Do Not Disturb sync, one way: a Focus filter (Settings → Focus → Add Filter → Orbit) sends `dnd_sync` when that
+  Focus turns on and off ([SYNC.md 3](SYNC.md)) [iPhone]
+- Screenshots to a PC (opt-in, Full Access to Photos): new screenshots go to the chosen PC when you come back to
+  Orbit and while it is open (`POST /api/phone/screenshot`); Share → Orbit sends any by hand [iPhone]
+- Find my iPhone with Orbit closed: with Notifications while closed on, a PC's ring arrives as a time-sensitive push
+  with the ringtone, again 10 and 20 s later; opening Orbit or Stop ends it. It can't ring through the silent switch
+  or a Focus that silences Orbit (Critical Alerts needs an entitlement from Apple) [iPhone]
+- The iPhone's camera in a PC's camera window: when the PC's dashboard asks (`media_link` with a ticket) and Orbit is
+  open, the iPhone asks first (Allow / Don't allow), then streams H.264 (portrait 720×1280, 30 fps) until Stop, the
+  PC's stop or leaving Orbit; Switch flips front and back, the PC's torch works on the back camera. Not a webcam
+  apps on the PC can pick ([PROTOCOL 29](PROTOCOL.md)) [iPhone]
+
+Not on the iPhone, because iOS doesn't let an app do it: mirroring other apps' notifications to the PCs, calls and
+texts, letting a PC see or control the iPhone's screen (phone screen, shared mouse onto the phone), sending the
+clipboard or screenshots while Orbit is closed, left-behind alerts for earbuds (iOS doesn't tell apps when a
+Bluetooth audio device disconnects, and CoreBluetooth state restoration only covers Bluetooth LE devices an app
+connected to itself), switching Do Not Disturb from a PC, and the camera or microphone while Orbit is closed.
 
 ## Orbit Launcher (Android, optional)
 
