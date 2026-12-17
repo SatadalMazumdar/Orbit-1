@@ -39,6 +39,9 @@ var callApps = map[string]string{
 	"whatsapp": "WhatsApp", "whatsapp.root": "WhatsApp", "skype": "Skype", "telegram": "Telegram", "signal": "Signal",
 	"chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "brave": "Brave", "arc": "Arc", "opera": "Opera",
 	"vivaldi": "Vivaldi",
+	// macOS executables (a window's or a process's program name, lower case)
+	"zoom.us": "Zoom", "microsoft teams": "Teams", "microsoft teams (work or school)": "Teams",
+	"google chrome": "Chrome", "microsoft edge": "Edge", "brave browser": "Brave",
 }
 
 // callIgnore are programs that never make a call, whatever else is said here: dictation and voice typing (they hold

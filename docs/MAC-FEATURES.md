@@ -66,7 +66,19 @@ don't depend on the computer and work the same with a Mac.
 - ✅ Incoming calls: in the island's card, on every display while ringing, with Answer on phone / Decline / Hang up (the call stays on the phone, as on Windows)
 
 ## Screen view & control
-- ⚠️ See / control the Mac from a phone or PC: asks for Screen Recording and Accessibility; uses an API Apple retired in the macOS 15 SDK (may show a recurring macOS alert; future macOS may break it)
+- ⚠️ See / control the Mac from a phone or PC: asks for Screen Recording and Accessibility. Capture is ScreenCaptureKit
+  (frames only when the screen changes; the JPEG tiles of PROTOCOL 20.5 fall back to the retired Quartz capture only
+  when ScreenCaptureKit can't start). Built and vetted, not yet run on a real Mac
+- ⚠️ H.264 video stream to a PC viewer (PROTOCOL 20.6, up to 60 fps, adaptive bitrate): built, not yet run on a real
+  Mac. VideoToolbox's hardware encoder with low-latency rate control, else Apple's software encoder (the encoder runs
+  in CI on macOS); BT.709, the same records as Windows. The pointer is the viewer's own: its position follows the
+  Mac's, its shape is always the arrow (macOS has no public API for another app's cursor)
+- ⚠️ Share one window (PROTOCOL 20.6): built, not yet run on a real Mac. The apps' windows on screen with their icons;
+  like Windows, the window's display is captured and cut to the window's frame (a window in front of it shows).
+  Focus and "fit to the viewer" go through Accessibility. Minimised windows and windows on another Space aren't listed;
+  no Windows-key grab (no such key to keep from macOS)
+- ⚠️ Pop-out viewer window (another PC's screen in a window of its own): built, not yet run on a real Mac. Full screen
+  through the page or the window's green button
 - ✅ Use the Mac to view/control another computer (window grows to ~85 %), consent dialog, "Screen shared · Stop" banner, control switch
 - ⚠️ Remote (phone as trackpad/keyboard for the Mac): needs Accessibility
 - ⚠️ Remote mic (virtual cable) in either direction: built, not yet tried on a real Mac. Sending the Mac's mic asks
@@ -92,8 +104,11 @@ don't depend on the computer and work the same with a Mac.
   goes on with the microphone alone
 - ⚠️ A call starts a meeting (Ask / Start by itself): built, not yet tried on a real Mac; macOS 14.2 or newer (Core
   Audio tells which apps record). On 14.0–14.1 calls aren't noticed: start the meeting by hand
-- ⚠️ Recording meetings: audio, transcript and Claude's notes as on Windows, built, not yet tried on a real Mac. No
-  screenshots of the meeting window on a Mac (not built)
+- ⚠️ Recording meetings: audio, transcript and Claude's notes as on Windows, built, not yet tried on a real Mac
+- ⚠️ Screenshots of the meeting window (or the whole screen, Settings): built, not yet run on a real Mac.
+  ScreenCaptureKit's SCScreenshotManager draws the window on its own (never what's in front of it, never while it's
+  minimised); needs Screen & System Audio Recording. Zoom (`zoom.us`), Teams, Chrome, Edge, Brave and the other call
+  apps are known by their Mac program names
 
 ## Phone ↔ PC media links
 - ⚠️ A phone's screen on the Mac (over adb): the same code as Windows, with adb from Homebrew or the Android SDK;

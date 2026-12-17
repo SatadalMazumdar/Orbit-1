@@ -289,7 +289,7 @@ func appMacClosed(w ID) {
 	cocoa.Send(w, "setDelegate:", ID(0))
 	cocoa.Send(w, "saveFrameUsingName:", cocoa.String(appMacName(a.device, a.pkg)))
 	cocoa.Send(w, "setFrameAutosaveName:", cocoa.String("")) // the name is free for the app's next window
-	if mac.window == 0 && len(appMacByID) == 0 {
+	if mac.window == 0 && popMac.window == 0 && len(appMacByID) == 0 {
 		cocoa.SetPolicy(cocoa.PolicyAccessory)
 	}
 	cocoa.Async(func() { cocoa.Release(w) }) // not inside its own delegate callback
