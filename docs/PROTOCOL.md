@@ -7670,3 +7670,165 @@ inside another string:
   output or a PC's command id; a press on one that runs opens it in Orbit.
 
 Not in this version: the iPhone app, parameters, and a saved command as a step of a routine.
+
+## 58. The music screen and the desktop clock (after v5.2, Windows, off by default)
+
+While this PC plays music: the words as they are sung, bars that move with the sound, and a theme for the song's
+mood, on the control screen (55) and on a clock drawn on the desktop itself. Settings → Control screen → Music screen
+and Desktop clock (`MusicSettings.svelte`). Config `music {enabled, captions, speech, startLiveCaptions, mood,
+control}` and `deskClock {enabled, monitor, place, size, seconds, hour12, noMusic}`; not synced. Agent:
+`server/music.go`, `internal/music` (analysis, mood, captions; pure Go), `platform/captions_windows.go`,
+`platform/deskclock*.go`; page: `components/control/CtlMusic.svelte`, `lib/music.ts`, `lib/music.svelte.ts`.
+
+What it never does: keep or send what it hears. The audio is looked at in 43 ms windows and dropped; the captions'
+last four lines (and, for repeats, the last 40 lines of the track as words) live in memory until the music stops or
+the track changes; nothing goes to the log but the player's name when a run starts; nothing leaves the PC.
+
+### 58.1 When it runs
+
+With `music.enabled`, a watcher reads now playing (20) every 2 s. A player in the `playing` state starts a run:
+the system audio (`audio.StartLoopback`, 48 kHz stereo) into the analyser and the caption reader. Paused or stopped
+for 8 s, the run ends and everything it held is dropped. macOS and Linux: `supported` false (the captions are read
+through Windows' UI Automation).
+
+```
+GET  /api/app/music (local) → {supported, enabled, captions: auto|off, speech: auto|off, startLiveCaptions, mood:
+     auto|calm|sad|upbeat|energetic, control: on|off, liveCaptions {installed, running}, speechInstalled, state}
+PUT  /api/app/music (local) {enabled?, captions?, speech?, startLiveCaptions?, mood?, control?} → the same; 400 with
+     what's wrong (and nothing saved) for a bad value; enabled true off Windows: 400
+POST /api/app/music (local) {op:"livecaptions"} → {ok}: opens Windows Live Captions, minimised; 409 without it
+GET  /api/app/music/stream (local) → Server-Sent Events, at most 8 streams:
+     event f {b:[16 × 0..255], l, p, beat?}   a visualizer frame, ~30 a second while music plays
+     event s state                            when it changes (and first, on connect)
+```
+
+`state`: `{playing, title?, artist?, app?, art?, mood?, guess?, tempo?, source?, approx?, lines, roles?, control?}`:
+`mood` the one shown (the user's pick, else `guess`), `tempo` in BPM, `source` where the captions come from
+(`livecaptions`, `browser`, `orbit`; absent: none), `approx` they are Orbit's own model's, `lines` (58.3), `roles` a
+role list per screen (58.5), `control` the control screen's.
+
+### 58.2 Captions: where they come from
+
+Tried in this order, four times a second:
+
+1. **Windows Live Captions** (Windows 11 22H2 and later, `LiveCaptions.exe`): the name of the element whose
+   AutomationId is `CaptionsTextBlock` in the `LiveCaptionsDesktopWindow` window. The window lives in its own
+   z-order band: `FindWindow` doesn't return it, `EnumWindows` does. Minimised it still captions and its text still
+   updates, so Orbit can open it minimised (`startLiveCaptions`, or Settings' Open button) and keep it out of the way.
+2. **Chrome's or Edge's Live Caption bubble**: a `Chrome_WidgetWin_1` window of `chrome.exe` / `msedge.exe` whose
+   UI Automation name contains "Live Caption"; the longest text in it. Best effort: found by its English name.
+3. **Orbit's own light speech model** (49, the one voice commands use; only when it's installed and `speech` isn't
+   `off`), after 4 s without either: its own loopback capture read in 3 s pieces into a rolling 40-word text.
+   Approximate on music: the lines say so (`approx`, and `approximate` in each line's `why`), and the screens
+   print "≈ Orbit's speech model (approximate)". When a real source comes back, the model is let go.
+
+One goroutine owns the UI Automation objects (CUIAutomation, multithreaded apartment) for the process's life.
+
+### 58.3 Lines, and which are featured
+
+The source's text is read again and again as it scrolls and revises itself. `music.Captions` aligns each reading with
+the words it holds (the longest common subsequence of lower-case letters and digits, over the last 48 words): a word
+the source kept keeps its `id`; a new or revised word gets a new one and `d`, the ms after this reading it appears
+(half a beat at the track's tempo, 90 to 260 ms; 170 without one), so a burst of words is revealed one by one. A
+line closes at the end of a sentence (`.`, `!`, `?`, `…`), a line break in the source that isn't its last line, 10
+words, or 1.5 s without a new word; a closed line never changes (a revision of one of its words is dropped). A line:
+`{id, words:[{id, t, d?}], featured, why?, done}`.
+
+Each line is then **featured** (drawn big, word by word, bouncing with the beat) or **plain** (a subtitle, shown
+whole). The decision (`music.Decide`) is a few rules over the line's words and the music at that moment (the
+analyser's `Cue`: loudness, the beat's pulse, the rise over the quietest moment of the last 3 s, tempo), not a model:
+cheap, predictable, and testable over lyric sequences (`internal/music/captions_test.go`).
+
+| Rule (`why`) | When | Points |
+|---|---|---|
+| `hook` | the line was heard before in this track (75% of its words shared with an earlier line of at least 2 words): its second time and every time after | featured, always |
+| `chant` | at least 2 words, 60% of them vocables (oh, ooh, ah, la, na, yeah, hey, whoa, da, ay, eh, uh, mm, ho, yo…) | +2 |
+| `drop` | the music jumped up as the line came: rise ≥ 0.25 | +2 |
+| `punchy` | 4 words or fewer, over loud music (≥ 0.5) or a beat (pulse ≥ 0.5) | +1 |
+| `exclaim` | an exclamation mark | +1 |
+| `emotion` | a strong feeling word (love, heart, cry, forever, never, alive, free, fire, tonight, soul, dream, pain…) over music that isn't quiet (≥ 0.35) | +1 |
+| `loud` | very loud music (≥ 0.75) and 8 words or fewer | +1 |
+| `long` | more than 12 words: it reads as a subtitle | −2 |
+
+A line that isn't a hook is featured at 2 points, or at 3 while one of the last two lines was featured without being
+a hook, so a loud chorus of short lines doesn't animate every line. While a line is still open it is featured early
+when its first three words or more start a line heard before (the hook coming back).
+
+### 58.4 Mood
+
+The analyser (`music.Analyzer`): a 2048-sample Hann window every 1600 samples (30 frames a second), a radix-2 FFT,
+16 log-spaced bands from 40 Hz to 16 kHz (each band's loudest bin in dBFS, against a reference that follows the
+loudest band and falls 6 dB a second, over 45 dB; fast up, slower down), loudness (RMS, −60..0 dBFS), and the beat
+(spectral flux above the mean plus 1.5 standard deviations of the last second, at most one every 300 ms). The last
+8 s give the features: tempo (the autocorrelation of the flux over 60 to 180 BPM, a slow peak whose double is nearly
+as strong doubled), how periodic the beat is, mean loudness, how much it moves, brightness (the spectral centroid,
+0..6 kHz), the share below 150 Hz, onsets a second.
+
+Four moods, each a weighted sum of those (`music.Scores`) plus words of the title, artist and app that lean one way
+(+0.35 each, at most +0.7: "remix", "edm", "bass", "club" → energetic; "dance", "party", "funk" → upbeat; "lofi",
+"chill", "piano", "ambient" → calm; "sad", "cry", "lonely", "slowed" → sad):
+
+| Mood | Leans on | Theme (control screen and desktop clock alike) |
+|---|---|---|
+| `calm` | no strong beat, slow, soft, bright | deep teal, mint and ice accents; words drift in, barely any bounce, light type |
+| `sad` (Melancholy) | slow, quiet, dark (low brightness) | ink blue, periwinkle; words drift in, light type |
+| `upbeat` | a steady mid-tempo beat (peak at 112 BPM), not bass-heavy | plum, coral and gold; words pop, bounce on the beat, bold |
+| `energetic` | fast, loud, bright, heavy bass, many onsets | near black, magenta and cyan; words pop, the line pulses on every beat, heaviest type |
+
+The first mood comes after 4 s of music; it changes only when another wins three readings in a row (one every 2 s).
+A new track starts over. `music.mood` other than `auto` is used instead (the guess still shows in Settings). Themes
+cross-fade over 1.5 s.
+
+### 58.5 Screens and roles
+
+The screens that show the music, in order: the control screen (when it's open and `music.control` isn't `off`), then
+the desktop clock's displays left to right (not the control screen's). Their roles (`music.Roles`): one screen shows
+everything; two: the first the captions and what's playing, the second the visualizer; three: captions, visualizer,
+now playing; a fourth and more the visualizer too.
+
+The control screen's music mode (`CtlMusic`) takes the whole screen while music plays and the state gives it roles,
+nobody has tapped it for 20 s, and no takeover (55.2) is on: captions (the current line featured or plain, the one
+before it dimmed above), the bars (a canvas of 32 bars, the bass in the middle, drawn on the animation frame from the
+stream's latest frame; nothing re-renders 30 times a second), now playing (art, title, artist, mood and tempo), and
+the art's colours washed behind. A tap gives the controls back for 20 s. Reduced motion: no pops, no bounce.
+
+### 58.6 The desktop clock
+
+For a PC without a spare screen: the desk clock on the desktop, behind every window and above the wallpaper,
+drawn by Orbit itself: no WebView. GDI into small DIBs (one per region: clock, now playing, captions, bars; the
+anti-aliased shapes of the islands' pill engine) blitted onto a child window; the background is a plain GDI fill, so
+a 4K desktop needs no 4K back buffer.
+
+```
+GET /api/app/deskclock (local) → {supported, enabled, monitor, place, size, seconds, hour12, music, displays,
+    status {shown, windows, monitors, layer, animated, paused?, paints, rebuilds, error?}}
+PUT /api/app/deskclock (local) {enabled?, monitor?, place?, size?, seconds?, hour12?, music?} → the same
+    monitor: "" the main display, "all", or a display's device name; place: full, top-left, top-right (default),
+    bottom-left, bottom-right; size: small (18% of the display's width), medium (24%), large (32%), at least 280 px;
+    hour12: null as the region has it; music: the music mode on the desktop (needs music.enabled)
+```
+
+Where it goes: Orbit sends Progman `0x052C` (wParam 0xD, lParam 1; then 0, 0), which makes Explorer split a WorkerW
+off behind the icons, and looks at the windows (`pickDeskLayer`, unit-tested on both shapes):
+
+- **Windows 11 24H2 and later**: Progman holds `SHELLDLL_DefView` (the icons) and a `WorkerW` (the wallpaper) as
+  children. The clock's windows become children of Progman, placed right below the icons, layered at full opacity
+  (Progman's children are drawn only layered there). Checked on 26H2: Progman's children front to back read
+  `SHELLDLL_DefView`, the clock, `WorkerW`.
+- **Before**: the top-level WorkerW that holds `SHELLDLL_DefView`, then the next top-level WorkerW behind it, which
+  is the wallpaper's: the clock goes in that one.
+
+The windows are `WS_CHILD`, tool windows that are never activated and let the mouse through (`HTTRANSPARENT`), one
+per display (`all`), placed from the display's rectangle mapped into the parent. A hidden top-level host window on
+the same thread hears Explorer restart (`TaskbarCreated`) and display changes (`WM_DISPLAYCHANGE`, `WM_DPICHANGED`)
+and finds the desktop again 1.5 s later; every 5 s (2 s while animating) it checks that its parent still exists and
+still holds its windows, else it builds them again (`rebuilds`).
+
+Power: clock only, it draws once a minute (a second with `seconds`), on a timer aimed at the next minute, and nothing
+in between. The music mode draws at 30 frames a second only while music plays, and rests (`paused`) while every
+window of it is covered by a window in front (visible, not minimised or cloaked, containing it), while the window in
+front fills its display (`fullscreen`), or while battery saver is on (`saver`); clock ticks continue. Measured on the
+test PC (26H2, Ryzen laptop, three displays) in a test process: clock only, 0.00% of a core over 10 s and +1.5 MB
+private memory; the corner panel with music at 30 fps, about 4% of a core and +13 MB (Go heap included); the whole
+1920 × 1080 desktop with music, about 11% of a core and +21 MB. A covered or full-screen desktop costs nothing more
+than the clock.

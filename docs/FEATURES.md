@@ -650,13 +650,26 @@ Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57
   takes the whole screen, where it can be answered, and each can be turned off. Everything lives in one layout file:
   Export, edit, Import; Reset goes back to the default, and the open screen updates by itself. Hold its corner button
   for a second to close it. On a Mac and Linux (and Windows too) "Show it in this window" turns the Orbit window into
-  it, full screen. Its page shows 21 settings (PROTOCOL 55, 55.2 to 55.5) [PC]
+  it, full screen. Its page shows 21 settings (PROTOCOL 55, 55.2 to 55.5), and on Windows 15 more for the music screen and the desktop clock (58) [PC]
 - Desk clock: the control screen as a clock for a small display, an old tablet or a cheap 3.5" to 7" panel (Settings →
   Control screen → Desk clock; a display under 800 × 480 has it either way, down to 320 × 240, standing or square).
   The clock fills the screen edge to edge in the theme and face you picked; around it, only what fits: the date, your
   next calendar event, what's playing (tap to play or pause), a dot per busy agent, the phones' batteries. It dims to
   a soft red in its night hours (10 pm to 7 am unless you change them) and rests on the time alone while the PC is
   idle. A tap brings the controls where they fit, else one row: previous, play, next, volume and close [PC]
+- Music screen (Windows, off by default): while music plays, the words as they're sung (read from Windows Live
+  Captions, else Chrome's or Edge's Live Caption, else Orbit's own light speech model, marked approximate), bars that
+  move with the sound, and a theme for the mood: Calm, Melancholy, Upbeat or Energetic, guessed from the tempo, the
+  beat, how loud and bright it is and the title, or picked by you. Each caption line is either featured (the hook
+  from its second time, chants, drops, short punchy lines: big, revealed word by word, bouncing on the beat) or a
+  plain subtitle, so not everything animates. It takes over the control screen while nobody touches it; with more
+  screens each takes a part: captions, bars, what's playing. Captions are shown, never saved or sent (Settings →
+  Control screen → Music screen; PROTOCOL 58) [PC]
+- Desktop clock (Windows, off by default): for one screen, the clock on the desktop itself, behind every window and
+  above the wallpaper, in a corner or over the whole desktop, on one display or all of them; with the music screen
+  on, what's playing, the captions and the bars too. Drawn by Orbit (no web view): once a minute when it's only the
+  clock, and it rests while windows cover it, a game or film is full screen, or battery saver is on. It comes back by
+  itself after Explorer restarts or displays change (Settings → Control screen → Desktop clock; PROTOCOL 58.6) [PC]
 - Turn Orbit off: Settings → Privacy mode & pause → "Until I turn it on", the tray or menu bar, or Quick search. Like
   a pause with no end: nothing reaches or leaves the PC, the microphone is free, AI agents' messages wait in the
   inbox. It stays off after a restart. The dashboard and Quick search keep working, with "Orbit is off" and a Turn
