@@ -2,6 +2,7 @@
 // The control screen's view of the agent (PROTOCOL 55): one GET /api/app/control every 2 s while the page shows,
 // shared by the screen (its layout: a change saved in Settings shows within two seconds, no reload) and Listen (is
 // a dictation on). The layout is replaced only when it changed, so nothing redraws for an identical one.
+import { every } from './saver.svelte'; // Orbit power saver (PROTOCOL 18)
 import { getControl, type ControlView } from './control';
 import { defaultLayout, normLayout, type Layout } from './controllayout';
 
@@ -9,7 +10,7 @@ export const POLL_MS = 2000;
 
 export const ctl = $state({ view: null as ControlView | null, layout: defaultLayout() as Layout, dictating: false });
 
-let users = 0, timer = 0, last = '', seq = 0;
+let users = 0, timer = () => {}, last = '', seq = 0;
 
 export async function loadControl() {
   const n = ++seq;
@@ -32,13 +33,13 @@ const visible = () => { if (document.visibilityState === 'visible') loadControl(
 export function watchControl(): () => void {
   if (users++ === 0) {
     loadControl();
-    timer = window.setInterval(visible, POLL_MS);
+    timer = every(visible, POLL_MS); // Orbit power saver: SLOW times less often
     document.addEventListener('visibilitychange', visible);
   }
   let done = false;
   return () => {
     if (done) return;
     done = true;
-    if (--users === 0) { clearInterval(timer); document.removeEventListener('visibilitychange', visible); }
+    if (--users === 0) { timer(); document.removeEventListener('visibilitychange', visible); }
   };
 }

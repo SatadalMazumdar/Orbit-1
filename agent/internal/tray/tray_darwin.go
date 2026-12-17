@@ -37,6 +37,8 @@ var (
 	codingFor   ID
 	codingShown bool // last SetCoding
 	codingOn    bool
+	saverItem   ID   // "Orbit Power Saver" (checked while on, PROTOCOL 18)
+	saverOn     bool // last SetSaver
 	autoItem    ID
 	scenes      ID // the "Scenes" submenu
 	sendMenu    ID // the "Send Clipboard To" submenu (PROTOCOL 27.3)
@@ -193,6 +195,12 @@ func build() {
 		codingItem, codingFor = ci, cf
 		mu.Unlock()
 	}
+	if h.OnSaver != nil {
+		si := add(menu, "Orbit Power Saver", "", h.OnSaver)
+		mu.Lock()
+		saverItem = si
+		mu.Unlock()
+	}
 	sep(menu)
 	if h.OnPower != nil {
 		mu.Lock()
@@ -233,6 +241,9 @@ func build() {
 		cocoa.Send(powerItem, "setTitle:", cocoa.String(powerLabel(offNow)))
 	}
 	applyCoding(codingItem, codingFor, codingShown, codingOn)
+	if saverItem != 0 {
+		cocoa.Send(saverItem, "setState:", onOff(saverOn))
+	}
 	cocoa.Send(btn, "setToolTip:", cocoa.String(orDefault(tip)))
 	q := quitting
 	mu.Unlock()
@@ -481,4 +492,15 @@ func applyCoding(ci, cf ID, shown, on bool) {
 	cocoa.Send(ci, "setHidden:", !shown)
 	cocoa.Send(cf, "setHidden:", !shown)
 	cocoa.Send(ci, "setState:", onOff(on))
+}
+
+// SetSaver checks "Orbit Power Saver" while it is on; may be called before or after the item exists.
+func SetSaver(on bool) {
+	mu.Lock()
+	saverOn = on
+	r, si := ready, saverItem
+	mu.Unlock()
+	if r && si != 0 {
+		cocoa.Async(func() { cocoa.Send(si, "setState:", onOff(on)) })
+	}
 }

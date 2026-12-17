@@ -51,6 +51,8 @@ Commands:
   notify [--title T] <text>      tell your phones (through the running Orbit)
   coding on [--for 2h|--until 09:00] | off | status | dry-run
                                  Coding mode on this PC (through the running Orbit); dry-run changes nothing
+  saver on | off | toggle | status
+                                 Orbit power saver on this PC (through the running Orbit)
   done -- <command> [args…]      run a command here, then tell your phones it finished
   send --device <id> [--text <text>] [<file>…]
                                  send files or text to a paired device (what "Send to" entries run)
@@ -107,6 +109,9 @@ func run(args []string) int {
 		}
 		if cmd == "coding" { // its own verbs and flags (coding.go, PROTOCOL 53)
 			return runCoding(rest[1:])
+		}
+		if cmd == "saver" { // Orbit power saver: on | off | toggle | status (saver.go, PROTOCOL 18)
+			return runSaver(rest[1:])
 		}
 		if err := flagSet(cmd, &f, true).Parse(rest[1:]); err != nil {
 			return parseExit(err)
@@ -357,6 +362,9 @@ func servePipe(show, quit func(), task func(name string)) (stop func(), err erro
 			return resp
 		}
 		if resp, ok := codingPipe(cmd); ok { // "coding …" from `Orbit.exe coding` (coding.go)
+			return resp
+		}
+		if resp, ok := saverPipe(cmd); ok { // "saver …" from `Orbit.exe saver` (saver.go)
 			return resp
 		}
 		if name, isTask := strings.CutPrefix(cmd, "task "); isTask {

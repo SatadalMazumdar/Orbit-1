@@ -145,6 +145,7 @@ func onReady(h Handler) {
 	coding2h := systray.AddMenuItem("Coding mode for 2 hours", "")
 	coding.Hide()
 	coding2h.Hide()
+	saver := addSaver(h)
 	systray.AddSeparator()
 	power := systray.AddMenuItem(powerLabel(offNow), "Orbit stops syncing and showing anything until you turn it on")
 	if h.OnPower == nil {
@@ -209,6 +210,8 @@ func onReady(h Handler) {
 				call(h.OnCoding)
 			case <-coding2h.ClickedCh:
 				call(h.OnCodingFor)
+			case <-saver:
+				call(h.OnSaver)
 			case <-find.ClickedCh:
 				call(h.OnFindPhone)
 			case <-sendClip.ClickedCh:

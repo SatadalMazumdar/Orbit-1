@@ -35,12 +35,12 @@ describe('the sidebar', () => {
     expect(sidebar(H)).toEqual([
       ['', ['Features']],
       ['Devices', ['Add a phone or PC', 'Paired devices', 'Connections']],
-      ['This PC', ['General', 'Control screen', 'Appearance', 'Privacy mode & pause', 'Lock Orbit', 'Permissions']],
+      ['This PC', ['General', 'Control screen', 'Appearance', 'Privacy mode & pause', 'Orbit power saver', 'Lock Orbit', 'Permissions']],
       ['', ['About']],
     ]);
   });
   test('a Mac says This Mac', () => {
-    expect(sidebar(M)[2]).toEqual(['This Mac', ['General', 'Appearance', 'Privacy mode & pause', 'Lock Orbit', 'Permissions']]);
+    expect(sidebar(M)[2]).toEqual(['This Mac', ['General', 'Appearance', 'Privacy mode & pause', 'Orbit power saver', 'Lock Orbit', 'Permissions']]);
     expect(sidebar(M).map(([g]) => g)).not.toContain('More');
   });
   test('Linux: the island’s section still has rows there, so More holds it', () => {

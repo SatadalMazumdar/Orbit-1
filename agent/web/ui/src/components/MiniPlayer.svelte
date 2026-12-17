@@ -3,6 +3,7 @@
   // Floating mini player: what's playing (playing devices first). Tap → the full player (shared element morph).
   import Icon from './Icon.svelte';
   import { safeArt } from '../lib/core';
+  import { saver } from '../lib/saver.svelte'; // Orbit power saver (PROTOCOL 18)
   import { nameOf } from '../lib/devices';
   import { media, players } from '../lib/store.svelte';
   import { openSheet } from '../lib/ui.svelte';
@@ -11,7 +12,7 @@
   const d = $derived(list[0]);
   const m = $derived(d?.media || {});
   const playing = $derived(m.state === 'playing');
-  const art = $derived(safeArt(m.art));
+  const art = $derived(saver.on ? '' : safeArt(m.art)); // Orbit power saver: no cover art
 </script>
 
 {#if d && (m.title || m.app)}

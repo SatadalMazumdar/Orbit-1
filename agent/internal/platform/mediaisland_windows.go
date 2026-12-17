@@ -200,7 +200,7 @@ var mi struct {
 	holdPos time.Time // a drop's position wins over the agent's until then (it is being saved)
 	m       mediaMachine
 	done    []pressDone // finished controls (their pending press, docs/wayfinder/island-smoothness/SPEC.md 3.3)
-	scDone  []scDone // finished shortcuts
+	scDone  []scDone    // finished shortcuts
 }
 
 // scDone is a shortcut that finished (err "" = it worked).
@@ -418,7 +418,7 @@ var mw struct {
 	sc                   shortcutUI
 	listen               IslandListen // the Listen and Record group (SetIslandListen)
 	lc                   listenClicks // a click on Listen waiting to see whether a second makes it a double click
-	out                  pillCanvas // the frame on its shadow (what goes on screen), shM device px around the card
+	out                  pillCanvas   // the frame on its shadow (what goes on screen), shM device px around the card
 	shM                  int32
 	targets              []miTarget
 	hover                int // target under the mouse, -1 = none

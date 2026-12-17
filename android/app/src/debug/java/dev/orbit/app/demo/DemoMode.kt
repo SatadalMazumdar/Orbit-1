@@ -109,8 +109,10 @@ private val PHRASES = mapOf(
     Actions.KEEP_AWAKE_OFF to ("%s may sleep again" to null),
     Actions.MUTE_ON to ("Muted %s" to null),
     Actions.MUTE_OFF to ("Unmuted %s" to null),
-    Actions.POWER_SAVER_ON to ("Power saver on for %s" to null),
-    Actions.POWER_SAVER_OFF to ("Power saver off for %s" to null),
+    Actions.POWER_SAVER_ON to ("Orbit power saver on for %s" to null),
+    Actions.POWER_SAVER_OFF to ("Orbit power saver off for %s" to null),
+    Actions.ORBIT_SAVER_ON to ("Orbit power saver on for %s" to null),
+    Actions.ORBIT_SAVER_OFF to ("Orbit power saver off for %s" to null),
 )
 
 object DemoMode {
@@ -291,9 +293,9 @@ private class DemoBackend(private val ctx: Context) : OrbitRepository.Demo {
                 primary = if (playing) Actions.PLAY_PAUSE else Actions.LOCK).takeIf { s.isPaired(DESK) },
             Device(LAPTOP, "Laptop", Kinds.LAPTOP, "windows", "agent", agent = true, online = true, lastSeen = now, host = "100.64.101.9",
                 port = DEFAULT_PORT, battery = Battery(64, charging = false), network = NetInfo("wifi", "Home-5G", 82, "192.168.1.34", "100.64.101.9", 14),
-                wake = WakeInfo("28:00:00:00:22:90", "192.168.1.255"), actions = PC_ACTIONS + Actions.POWER_SAVER_ON + Actions.POWER_SAVER_OFF,
+                wake = WakeInfo("28:00:00:00:22:90", "192.168.1.255"), actions = PC_ACTIONS + Actions.ORBIT_SAVER_ON + Actions.ORBIT_SAVER_OFF,
                 updatedAt = now, pending = pending[LAPTOP], keepAwake = keepAwake[LAPTOP] ?: false, volume = volume[LAPTOP],
-                powerSaver = saver[LAPTOP] ?: false, caps = PC_CAPS - "remote", trust = "control",
+                orbitSaver = saver[LAPTOP] ?: false, powerSaver = saver[LAPTOP] ?: false, caps = PC_CAPS - "remote", trust = "control",
                 primary = Actions.LOCK).takeIf { s.isPaired(LAPTOP) && !laptopAsleep && !DemoMode.onePc },
             Device(LAPTOP, "Laptop", Kinds.LAPTOP, "windows", "agent", agent = true, online = false, lastSeen = ago(600), host = "100.64.101.9",
                 port = DEFAULT_PORT, battery = Battery(64), wake = WakeInfo("28:00:00:00:22:90", "192.168.1.255"), caps = listOf("wake"),
@@ -364,7 +366,8 @@ private class DemoBackend(private val ctx: Context) : OrbitRepository.Demo {
             }
             Actions.MUTE_ON, Actions.MUTE_OFF -> volume[deviceId] = (volume[deviceId] ?: Volume()).copy(muted = action == Actions.MUTE_ON)
             Actions.KEEP_AWAKE_ON, Actions.KEEP_AWAKE_OFF -> keepAwake[deviceId] = action == Actions.KEEP_AWAKE_ON
-            Actions.POWER_SAVER_ON, Actions.POWER_SAVER_OFF -> saver[deviceId] = action == Actions.POWER_SAVER_ON
+            Actions.POWER_SAVER_ON, Actions.POWER_SAVER_OFF, Actions.ORBIT_SAVER_ON, Actions.ORBIT_SAVER_OFF ->
+                saver[deviceId] = action == Actions.POWER_SAVER_ON || action == Actions.ORBIT_SAVER_ON
         }
         if (Actions.isCustom(action)) return ActionOutcome(true, "Started ${Actions.info(action, d.customActions).label} on ${d.name}")
         val (nowText, laterText) = PHRASES[action] ?: return ActionOutcome(true, "${Actions.info(action).label}: sent")

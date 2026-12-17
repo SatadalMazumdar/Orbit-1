@@ -11,9 +11,9 @@ func TestSafeToDelete(t *testing.T) {
 		`C:\Users\you\AppData\Local\Programs\Orbit`: true,
 		`C:\Users\you\AppData\Roaming\Orbit`:        true,
 		`C:\Users\you\AppData\Local\Orbit\`:         true,
-		`C:\Orbit`:                                   false,
-		`Programs\Orbit`:                             false,
-		`Orbit`:                                      false,
+		`C:\Orbit`:                                  false,
+		`Programs\Orbit`:                            false,
+		`Orbit`:                                     false,
 		`C:\Users\you\AppData\Local`:                false,
 	} {
 		if got := safeToDelete(dir); got != want {

@@ -97,12 +97,16 @@ type Status struct {
 	Pending       *Pending       `json:"pending,omitempty"`  // a delayed action is scheduled (PROTOCOL 16)
 	Upcoming      []Upcoming     `json:"upcoming,omitempty"` // routines about to run here, soonest first (PROTOCOL 26.6)
 	KeepAwake     bool           `json:"keepAwake,omitempty"`
-	PowerSaver    bool           `json:"powerSaver,omitempty"` // power saver button is on (PROTOCOL 18)
-	Volume        *Volume        `json:"volume,omitempty"`     // default render endpoint (Windows)
-	Connect       *Connect       `json:"connect,omitempty"`    // home network / Bluetooth transports (PROTOCOL 20.3)
-	Media         *Media         `json:"media,omitempty"`      // the current Windows media session (PROTOCOL 22.1)
-	DNDState                     // Do Not Disturb: dnd, dndSettable, dndFollowing (docs/SYNC.md 4)
-	Time          time.Time      `json:"time"`
+	// Orbit power saver is on (PROTOCOL 18): Orbit's own low-resource mode. powerSaver says the same for phones and
+	// PCs from before it (it was the system power plan's switch until Orbit power saver took its place).
+	OrbitSaver    bool      `json:"orbitSaver,omitempty"`
+	OrbitSaverWhy string    `json:"orbitSaverWhy,omitempty"` // "hand" | "battery" (on by the battery rule) while on
+	PowerSaver    bool      `json:"powerSaver,omitempty"`
+	Volume        *Volume   `json:"volume,omitempty"`  // default render endpoint (Windows)
+	Connect       *Connect  `json:"connect,omitempty"` // home network / Bluetooth transports (PROTOCOL 20.3)
+	Media         *Media    `json:"media,omitempty"`   // the current Windows media session (PROTOCOL 22.1)
+	DNDState                // Do Not Disturb: dnd, dndSettable, dndFollowing (docs/SYNC.md 4)
+	Time          time.Time `json:"time"`
 
 	// gaming mode is on (PROTOCOL 18.1); gamingUntil: switched on by hand until then (absent while on: a full-screen game)
 	Gaming      bool       `json:"gaming,omitempty"`
@@ -330,7 +334,9 @@ type Device struct {
 	Pending       *Pending       `json:"pending,omitempty"`  // agents: copied from Status
 	Upcoming      []Upcoming     `json:"upcoming,omitempty"` // agents: copied from Status (PROTOCOL 26.6)
 	KeepAwake     bool           `json:"keepAwake,omitempty"`
-	PowerSaver    bool           `json:"powerSaver,omitempty"`
+	PowerSaver    bool           `json:"powerSaver,omitempty"` // = orbitSaver, for older clients (PROTOCOL 18)
+	OrbitSaver    bool           `json:"orbitSaver,omitempty"` // agents: from Status (PROTOCOL 18)
+	OrbitSaverWhy string         `json:"orbitSaverWhy,omitempty"`
 	Gaming        bool           `json:"gaming,omitempty"` // PROTOCOL 18.1
 	GamingUntil   *time.Time     `json:"gamingUntil,omitempty"`
 	CodingMode    *CodingStatus  `json:"codingMode,omitempty"` // agents: from Status (PROTOCOL 53)
@@ -442,39 +448,41 @@ type WolRequest struct {
 
 // Built-in action ids (PROTOCOL 4.1). Custom actions are "custom:<id>". "wake" is client-side.
 const (
-	ActShutdown   = "shutdown"
-	ActRestart    = "restart"
-	ActSleep      = "sleep"
-	ActHibernate  = "hibernate"
-	ActLock       = "lock"
-	ActLogoff     = "logoff"
-	ActScreenOff  = "screen_off"
-	ActCancel     = "cancel"
-	ActMute       = "mute"
-	ActVolumeDown = "volume_down"
-	ActVolumeUp   = "volume_up"
-	ActPlayPause  = "play_pause"
-	ActNext       = "next"
-	ActPrevious   = "previous"
-	ActPauseMedia = "pause_media"
-	ActRing       = "ring"
-	ActRingStop   = "ring_stop"
-	ActWake       = "wake"
-	ActCall       = "call"   // phones with telephony; client-side: open the dialer
-	ActSMS        = "sms"    // phones with telephony; client-side: open messages
-	ActScreen     = "screen" // agents with config "screen": client-side, opens the screen viewer (PROTOCOL 15)
-	ActKeepAwake  = "keep_awake_on"
-	ActAllowSleep = "keep_awake_off"
-	ActVolumeSet  = "volume_set" // ActionRequest.Value 0..100
-	ActMuteOn     = "mute_on"
-	ActMuteOff    = "mute_off"
-	ActSaverOn    = "power_saver_on" // PROTOCOL 18
-	ActSaverOff   = "power_saver_off"
-	ActGamingOn   = "gaming_on" // PROTOCOL 18.1: gaming mode for its usual 3 hours
-	ActGamingOff  = "gaming_off"
-	ActCodingOn   = "coding_on" // PROTOCOL 53: Coding mode; value = minutes, until = "HH:MM", neither = no end
-	ActCodingOff  = "coding_off"
-	CustomPrefix  = "custom:"
+	ActShutdown      = "shutdown"
+	ActRestart       = "restart"
+	ActSleep         = "sleep"
+	ActHibernate     = "hibernate"
+	ActLock          = "lock"
+	ActLogoff        = "logoff"
+	ActScreenOff     = "screen_off"
+	ActCancel        = "cancel"
+	ActMute          = "mute"
+	ActVolumeDown    = "volume_down"
+	ActVolumeUp      = "volume_up"
+	ActPlayPause     = "play_pause"
+	ActNext          = "next"
+	ActPrevious      = "previous"
+	ActPauseMedia    = "pause_media"
+	ActRing          = "ring"
+	ActRingStop      = "ring_stop"
+	ActWake          = "wake"
+	ActCall          = "call"   // phones with telephony; client-side: open the dialer
+	ActSMS           = "sms"    // phones with telephony; client-side: open messages
+	ActScreen        = "screen" // agents with config "screen": client-side, opens the screen viewer (PROTOCOL 15)
+	ActKeepAwake     = "keep_awake_on"
+	ActAllowSleep    = "keep_awake_off"
+	ActVolumeSet     = "volume_set" // ActionRequest.Value 0..100
+	ActMuteOn        = "mute_on"
+	ActMuteOff       = "mute_off"
+	ActSaverOn       = "power_saver_on" // PROTOCOL 18: older phones' and PCs' id for Orbit power saver (ActOrbitSaverOn)
+	ActSaverOff      = "power_saver_off"
+	ActOrbitSaverOn  = "orbit_saver_on" // PROTOCOL 18: Orbit power saver, Orbit's own low-resource mode
+	ActOrbitSaverOff = "orbit_saver_off"
+	ActGamingOn      = "gaming_on" // PROTOCOL 18.1: gaming mode for its usual 3 hours
+	ActGamingOff     = "gaming_off"
+	ActCodingOn      = "coding_on" // PROTOCOL 53: Coding mode; value = minutes, until = "HH:MM", neither = no end
+	ActCodingOff     = "coding_off"
+	CustomPrefix     = "custom:"
 )
 
 // Delayable actions honour ActionRequest.DelaySec; shutdown/restart through shutdown.exe /t, the others on an

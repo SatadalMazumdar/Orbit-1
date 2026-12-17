@@ -17,11 +17,11 @@ func TestDateParts(t *testing.T) {
 		want string
 	}{
 		// Windows' long date formats
-		{"dddd, MMMM d, yyyy", false, "Tue, Dec 8"}, // en-US
-		{"dd MMMM yyyy", false, "Tue 8 Dec"},        // en-GB: no weekday, so it goes in front
+		{"dddd, MMMM d, yyyy", false, "Tue, Dec 8"},  // en-US
+		{"dd MMMM yyyy", false, "Tue 8 Dec"},         // en-GB: no weekday, so it goes in front
 		{"dddd, d. MMMM yyyy", false, "Tue, 8. Dec"}, // de-DE
 		{"dddd d MMMM yyyy", false, "Tue 8 Dec"},     // fr-FR
-		{"yyyy'年'M'月'd'日'", false, "Tue 12月8日"},     // ja-JP: the year and its 年 go
+		{"yyyy'年'M'月'd'日'", false, "Tue 12月8日"},      // ja-JP: the year and its 年 go
 		{"d' de 'MMMM' de 'yyyy", false, "Tue 8 de Dec"},
 		{"yyyy. MMMM d., dddd", false, "Dec 8., Tue"}, // hu-HU
 		{"gg yyyy/M/d", false, "Tue 12/8"},

@@ -50,7 +50,8 @@ export function setPref(k: string, v: unknown) {
 // 'privacy' turns Privacy mode on or off on this PC (lib/privacy.svelte.ts; the island runs it by the same id).
 // 'gaming' turns gaming mode on (3 hours) or off on this PC (PROTOCOL 18.1; the island runs it by the same id).
 // 'coding' turns Coding mode on (until turned off) or off on this PC (PROTOCOL 53; shown only while the feature is on).
-export const BUILTIN = ['find', 'lockall', 'clip', 'focus', 'privacy', 'gaming', 'coding'] as const;
+// 'saver' turns Orbit power saver on or off on this PC (PROTOCOL 18; the island runs it by the same id).
+export const BUILTIN = ['find', 'lockall', 'clip', 'focus', 'privacy', 'gaming', 'coding', 'saver'] as const;
 export const SHORTCUTS_DEFAULT = ['find', 'lockall', 'coding'];
 export const MAX_SHORTCUTS = 12;
 // One-tap device actions a shortcut can hold. keep_awake and ring toggle with the device's state.

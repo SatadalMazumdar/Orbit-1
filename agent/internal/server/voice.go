@@ -119,6 +119,7 @@ type voiceStatus struct {
 	Listening  bool         `json:"listening"`
 	MicMissing bool         `json:"micMissing,omitempty"` // the chosen microphone isn't connected
 	Gaming     bool         `json:"gaming,omitempty"`     // off for gaming mode until it ends (gaming.go)
+	Saver      bool         `json:"saver,omitempty"`      // paused by Orbit power saver until it's off (orbitsaver.go)
 	Paused     bool         `json:"paused,omitempty"`     // paused from the island until resumed or a restart (voice_pause.go)
 	Error      string       `json:"error,omitempty"`
 	Last       *voiceHeard  `json:"last,omitempty"`
@@ -175,11 +176,12 @@ func voicePoke(ch chan struct{}) {
 }
 
 func (v *voiceState) status() voiceStatus {
-	rest := v.gameRest()
+	rest, saver := v.gameRest(), v.saverRest()
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	st := v.st
 	st.Gaming = rest
+	st.Saver = saver && !rest
 	st.Supported = voice.Supported()
 	if !st.Installing {
 		st.Installed = voice.Installed(voiceDir())
@@ -271,7 +273,7 @@ func (v *voiceState) manage(ctx context.Context) {
 	for {
 		c := v.s.cfg.Get().Voice
 		key := c.Key()
-		rest := v.gameRest() // gaming mode: nothing listens or stays loaded (gaming.go)
+		rest := v.rests() // gaming mode or Orbit power saver: nothing listens or stays loaded (gaming.go, orbitsaver.go)
 		switch {
 		case key != "" && (rest || !voice.Installed(voiceDir()) || v.micHeld() || v.s.isOff()): // paused (voice_pause.go) or Orbit off (PROTOCOL 48.2): the microphone is let go
 			key = ""

@@ -72,8 +72,11 @@ func (v *voiceState) statusNow() []platform.IslandStatus {
 		list = append(list, platform.IslandStatus{ID: "claude", Icon: "message", Accent: "live", Live: true, Words: doing,
 			Card: claudeCardID, Sign: platform.SignThink})
 	}
-	if c := v.catchStatus(); c != nil { // reading what a meeting's reader skipped, after it (voice_catchup.go): last
+	if c := v.catchStatus(); c != nil { // reading what a meeting's reader skipped, after it (voice_catchup.go)
 		list = append(list, *c)
+	}
+	if sv := v.s.saverStatus(); sv != nil { // Orbit power saver's sprout (orbitsaver.go): last
+		list = append(list, *sv)
 	}
 	return list
 }

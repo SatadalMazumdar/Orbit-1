@@ -12,6 +12,7 @@ export interface VoiceStatus {
   supported: boolean; installed: boolean; installing: boolean; progress?: number; listening: boolean;
   micMissing?: boolean; error?: string; last?: VoiceHeard; recent?: VoiceHeard[];
   gaming?: boolean; // off for gaming mode until it ends
+  saver?: boolean; // paused by Orbit power saver until it's off (PROTOCOL 18)
 }
 export interface VoiceCustom { phrase: string; target: string; label?: string; learned?: boolean }
 export interface VoiceTarget { id: string; label: string }
@@ -166,6 +167,7 @@ export function statusLine(v: VoiceSettings | null): { text: string; tone: '' | 
   if (!s.installed) return { text: `Needs a one-time ${mb(v.downloadBytes)} download. Recognition then runs offline.`, tone: '' };
   if (!v.enabled) return { text: 'Off', tone: '' };
   if (s.gaming) return { text: 'Off in gaming mode. Orbit listens again when it ends.', tone: '' };
+  if (s.saver) return { text: 'Paused by Orbit power saver. Orbit listens again when it’s off.', tone: '' }; // PROTOCOL 18
   if (s.micMissing) return { text: `${v.micName || 'The microphone'} isn’t connected. Orbit listens again when it is.`, tone: 'err' };
   if (s.listening) return { text: `Listening on ${v.micName || 'the microphone'}`, tone: 'ok' };
   if (listenOf(v) === 'demand') return { text: `On demand: ${v.micName || 'the microphone'} is used only when you press a shortcut`, tone: 'ok' };

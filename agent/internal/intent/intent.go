@@ -77,7 +77,7 @@ func Parse(text string, c Ctx) *Command {
 		return cmd
 	}
 	s := strings.Join(polite(durations(numbers(w0))), " ")
-	for _, f := range []func(string, string, Ctx) *Command{dnd, meeting, scene, coding, device} {
+	for _, f := range []func(string, string, Ctx) *Command{dnd, meeting, scene, coding, saver, device} {
 		if cmd := f(s, text, c); cmd != nil {
 			return cmd
 		}
@@ -210,18 +210,56 @@ func scene(s, _ string, c Ctx) *Command {
 
 // ---- Coding mode --------------------------------------------------------------------------------------------
 
-// Coding mode on this PC (PROTOCOL 53): "coding mode on", "eco", "save power", "coding 2h", "coding until 9",
-// "coding off". Only when this PC has it (the feature is on).
+// Coding mode on this PC (PROTOCOL 53): "coding mode on", "coding 2h", "coding until 9", "coding off". Only when this
+// PC has it (the feature is on). "eco" and "save power" are Orbit power saver's now (saver).
 var (
-	codingHead  = `(?:(?:turn|switch) on |start |enable |enter |go into |activate )?(?:the )?(?:coding|eco)(?: mode)?(?: on)?`
-	reCodingOn  = []*regexp.Regexp{re(`^` + codingHead + `$`), re(`^(?:turn|switch) (?:the )?(?:coding|eco)(?: mode)? on$`), re(`^save (?:power|energy)$`)}
+	codingHead  = `(?:(?:turn|switch) on |start |enable |enter |go into |activate )?(?:the )?coding(?: mode)?(?: on)?`
+	reCodingOn  = []*regexp.Regexp{re(`^` + codingHead + `$`), re(`^(?:turn|switch) (?:the )?coding(?: mode)? on$`)}
 	reCodingFor = re(`^` + codingHead + `(?: for)? #d(\d+)$`)
 	reCodingTil = re(`^` + codingHead + ` (?:until|till|til) (\d{1,2})(?: (\d{2}))?(?: ?(am|pm|oclock))?$`)
 	reCodingOff = []*regexp.Regexp{
-		re(`^(?:(?:turn|switch) off|stop|end|disable|exit|leave|quit) (?:the )?(?:coding|eco)(?: mode)?$`),
-		re(`^(?:(?:turn|switch) )?(?:the )?(?:coding|eco)(?: mode)? off$`),
+		re(`^(?:(?:turn|switch) off|stop|end|disable|exit|leave|quit) (?:the )?coding(?: mode)?$`),
+		re(`^(?:(?:turn|switch) )?(?:the )?coding(?: mode)? off$`),
 	}
 )
+
+// ---- Orbit power saver ---------------------------------------------------------------------------------------
+
+// Orbit power saver on this PC (PROTOCOL 18): "power saver on", "orbit power saver", "eco", "eco mode off",
+// "save power", "battery saver off". Every PC that lists orbit_saver_on (or, older, power_saver_on) has it.
+var (
+	saverWord  = `(?:(?:orbit )?(?:power|battery|energy) saver(?: mode)?|orbit saver|eco(?: mode)?)`
+	reSaverOn  = []*regexp.Regexp{re(`^(?:(?:turn|switch) on |start |enable |enter |go into |activate )?(?:the )?` + saverWord + `(?: on)?$`), re(`^(?:turn|switch) (?:the )?` + saverWord + ` on$`), re(`^save (?:power|energy|battery)$`)}
+	reSaverOff = []*regexp.Regexp{
+		re(`^(?:(?:turn|switch) off|stop|end|disable|exit|leave|quit) (?:the )?` + saverWord + `$`),
+		re(`^(?:(?:turn|switch) )?(?:the )?` + saverWord + ` off$`),
+	}
+)
+
+func saver(s, _ string, c Ctx) *Command {
+	self, ok := c.self()
+	if !ok {
+		return nil
+	}
+	on, off := "orbit_saver_on", "orbit_saver_off"
+	if !self.can(on) {
+		if !self.can("power_saver_on") { // an older Orbit: the same switch by its old id
+			return nil
+		}
+		on, off = "power_saver_on", "power_saver_off"
+	}
+	for _, r := range reSaverOff {
+		if r.MatchString(s) {
+			return &Command{Kind: KindAction, Action: off, Device: self.ID, Text: "Orbit power saver off"}
+		}
+	}
+	for _, r := range reSaverOn {
+		if r.MatchString(s) {
+			return &Command{Kind: KindAction, Action: on, Device: self.ID, Text: "Orbit power saver on"}
+		}
+	}
+	return nil
+}
 
 func coding(s, _ string, c Ctx) *Command {
 	self, ok := c.self()

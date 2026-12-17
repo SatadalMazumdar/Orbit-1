@@ -207,8 +207,8 @@
 
   <h3 class="label">What it changes</h3>
   <div class="group">
-    <div class="row" id="s-cm-saver"><Icon name="battery" /><span class="grow">Power saver<small>{mac ? 'Low Power Mode. ' : ''}Back as it was when Coding mode ends.</small></span>
-      <button type="button" class="switch" role="switch" aria-checked={c.profile.powerSaver} aria-label="Power saver" disabled={busy} onclick={() => flip('profile.powerSaver', c.profile.powerSaver, 'Power saver')}></button></div>
+    <div class="row" id="s-cm-saver"><Icon name="battery" /><span class="grow">System power saver<small>{mac ? 'Low Power Mode. ' : 'The power plan and energy saver. '}Back as it was when Coding mode ends.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={c.profile.powerSaver} aria-label="System power saver" disabled={busy} onclick={() => flip('profile.powerSaver', c.profile.powerSaver, 'Power saver')}></button></div>
     <div class="row" id="s-cm-awake"><Icon name="coffee" /><span class="grow">Keep the PC awake<small>So agents keep running. The screen can still turn off.</small></span>
       <button type="button" class="switch" role="switch" aria-checked={c.profile.keepAwake} aria-label="Keep the PC awake" disabled={busy} onclick={() => flip('profile.keepAwake', c.profile.keepAwake, 'Keep awake')}></button></div>
     <div class="row" id="s-cm-screen"><Icon name="screen_off" /><span class="grow">Screen off after<small>0 leaves the screen as it is. {limitText('screenOffAfterMinutes')} min.</small></span>

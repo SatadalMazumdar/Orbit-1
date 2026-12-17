@@ -41,8 +41,16 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   screen off [All]
 - Undo instead of "Are you sure?": shutdown and restart wait with Undo; sign out and hibernate need press-and-hold [All]
 - Keep awake on / off [All]
-- Power saver on / off: switches the power plan and restores your exact previous settings; on a Mac it is Low Power
-  Mode (one administrator prompt the first time, then never again; only on Macs that have Low Power Mode) [PC]
+- Orbit power saver: Orbit's own low-resource mode. The voice model unloads and voice commands pause; meetings and
+  recordings still record their sound and are written up once the mode is off (the wait survives restarts); no
+  seconds on clocks, no animations or blur, slower polls and scans, no cover art, no screenshots to the phone. A
+  leaf chip on Home and the island while on; Settings → Orbit power saver lists what it pauses, one line each. Also
+  from Home's and the island's shortcut, Quick search ("power saver", "eco", "save power"), the tray, the phone's
+  shortcut and tile, scene steps, Smart triggers and `Orbit.exe saver on|off|toggle|status`. Optional: on by itself
+  on battery below a level you choose (off by default), off again on the charger. Phones go easy while it is on,
+  and have their own switch that can follow Android's Battery Saver ([PROTOCOL.md](PROTOCOL.md) 18) [All]
+- The system's power saver (power plan, energy saver; Low Power Mode on a Mac) is Coding mode's only now: it is no
+  longer a button of its own [PC]
 - Gaming mode on / off as a shortcut: Home's shortcuts and the island's row, the quick launcher, a PC's pin in the
   phone's Shortcuts; on for 3 hours, it shows until when (or that a game turned it on) [All]
 - Custom commands, defined only in the PC's local `config.json`, never sent over the network; they run visibly [PC]
@@ -56,7 +64,7 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   are back or the cheap hours start; windows may cross midnight), by hand only, or off. By hand always wins: on with
   no end, for 30 min, 1 or 2 hours, until a time, or off until the schedule's next turn [PC]
 - Coding mode from anywhere: Home's status chip and shortcut, the island's shortcut, the tray, Quick search ("coding
-  2h", "eco", "save power"), scene steps and Smart triggers, `Orbit.exe coding on|off|status|dry-run`; on phones
+  2h", "coding off"), scene steps and Smart triggers, `Orbit.exe coding on|off|status|dry-run`; on phones
   a chip on the PC's page, a Quick Settings tile, the PowerPad widget and the PC card's status [All]
 - Settings → Coding mode, the feature's page (33 settings): Test for 5 minutes (then everything comes back),
   Preview changes (what turning it on would change, changing nothing), Recent activity, Reset to defaults [PC]
@@ -885,7 +893,7 @@ SMS and calls through the dashboard, smart triggers) work the same on every PC a
 | Hibernate | Partial | Shown only when logind reports the PC can hibernate (Ubuntu disables it by default) |
 | Lock, screen off | Works | logind session lock, the desktop's ScreenSaver as fallback |
 | Keep awake | Works | logind inhibitor |
-| Power saver | Partial | Needs power-profiles-daemon ("power-saver" profile); hidden without it |
+| Orbit power saver | Works | Orbit's own mode; Coding mode's system power saver needs power-profiles-daemon ("power-saver" profile) |
 | Battery, network, Wake-on-LAN info | Works | UPower and NetworkManager, else `/sys` and `/proc` |
 | Volume, mute, playback device switching | Works | `wpctl` (PipeWire) or `pactl` (PulseAudio) |
 | Audio devices sheet (default microphone) | Works | `wpctl set-default` on PipeWire, `pactl` on PulseAudio; a sound card's outputs and inputs grouped, a Bluetooth headset by its address |

@@ -113,6 +113,7 @@ func runGUI(f flags) int {
 	}, func() bool { return showCalls(srv) }, shellOpt)
 	srv.OnOrbitOff(tray.SetOff)            // "Turn Orbit off" / "Turn Orbit on" in the tray (PROTOCOL 48.2)
 	srv.OnCodingTray(tray.SetCoding)       // "Coding mode" in the tray while the feature is on (PROTOCOL 53)
+	srv.OnSaverTray(tray.SetSaver)         // "Orbit power saver"'s check in the tray (PROTOCOL 18)
 	platform.OnToast = srv.ToastAction     // call toast buttons (Answer/Decline) and "open Orbit" clicks
 	platform.OnToastReply = srv.ToastReply // a phone notification's reply typed into its toast (PROTOCOL 47)
 	sendServer.Store(srv)                  // "send" on the named pipe, "Send to" entries (send.go, sendto.go)
@@ -192,9 +193,16 @@ func runGUI(f flags) int {
 		OnPower:         func() { go srv.TogglePower() }, // PROTOCOL 48.2
 		OnCoding:        codingTray(func() error { return srv.ToggleCoding() }),
 		OnCodingFor:     codingTray(func() error { return srv.CodingFor(120) }),
-		OnScene:         func(id string) { runTrayScene(srv, reg, id) },
-		OnClipboard:     func() { sendClipboard(srv) },
-		OnSendTo:        func(id string) { sendClipboardTo(srv, id) }, // "Send clipboard to…" (PROTOCOL 27.3)
+		OnSaver: func() { // Orbit power saver (PROTOCOL 18)
+			go func() {
+				if _, err := srv.SaverCommand("toggle"); err != nil {
+					log.Printf("tray: Orbit power saver: %v", err)
+				}
+			}()
+		},
+		OnScene:     func(id string) { runTrayScene(srv, reg, id) },
+		OnClipboard: func() { sendClipboard(srv) },
+		OnSendTo:    func(id string) { sendClipboardTo(srv, id) }, // "Send clipboard to…" (PROTOCOL 27.3)
 		OnOpenShots: func() { // macOS menu bar (PROTOCOL 31.3)
 			if err := srv.OpenShotsFolder(); err != nil {
 				log.Printf("screenshots: open folder: %v", err)

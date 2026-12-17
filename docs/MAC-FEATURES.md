@@ -25,7 +25,7 @@ don't depend on the computer and work the same with a Mac.
 - ⚠️ Sign out: macOS shows its own "quit apps" flow
 - ❌ Hibernate: macOS decides when to hibernate itself (`pmset hibernatemode` belongs to the system and changes how
   sleep works, there is no "hibernate now"); Orbit leaves it alone and Hibernate isn't offered
-- ⚠️ Power saver = Low Power Mode (`pmset lowpowermode`, or `powermode` on Macs with High Power Mode), built, not yet
+- ⚠️ Coding mode's system power saver = Low Power Mode (Orbit power saver, Orbit's own mode, works on every Mac) (`pmset lowpowermode`, or `powermode` on Macs with High Power Mode), built, not yet
   tried on a real Mac. Only on Macs that have it (read from `pmset -g custom`; listed only then). It needs root: the
   first time, macOS's own administrator prompt installs `/etc/sudoers.d/orbit-power`, a rule that lets your user run
   exactly `/usr/bin/pmset -a|-b|-c|-u lowpowermode|powermode 0|1|2` without a password (checked with `visudo`

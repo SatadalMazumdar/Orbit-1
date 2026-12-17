@@ -37,7 +37,7 @@ fun SystemBarIcons(window: android.view.Window) = dev.orbit.ui.SystemBarIcons(wi
 
 /**
  * Dark-first theme from the generated tokens. [dark] null = Appearance setting (system by default). Reduced motion
- * follows the system animator scale (observed live) or Orbit's own Appearance switch.
+ * follows the system animator scale (observed live), Orbit's own Appearance switch or Orbit power saver.
  */
 @Composable
 fun OrbitTheme(dark: Boolean? = null, content: @Composable () -> Unit) {
@@ -45,6 +45,7 @@ fun OrbitTheme(dark: Boolean? = null, content: @Composable () -> Unit) {
     val prefs = remember { UiPrefs.get(context) }
     val theme by prefs.theme.collectAsStateWithLifecycle()
     val reduceOwn by prefs.reduceMotion.collectAsStateWithLifecycle()
+    val saver by dev.orbit.shared.PhoneSaver.on.collectAsStateWithLifecycle() // Orbit power saver: no moving animations
     val layout by prefs.homeLayout.collectAsStateWithLifecycle()
     val system = isSystemInDarkTheme()
     val isDark = dark ?: when (theme) {
@@ -59,5 +60,5 @@ fun OrbitTheme(dark: Boolean? = null, content: @Composable () -> Unit) {
         val base = if (isDark) DarkColors else LightColors
         if (accent == HomeAccent.Mint) base else base.copy(live = Color(if (isDark) accent.dark else accent.light))
     }
-    dev.orbit.ui.OrbitThemeBase(c, reduceOwn, content)
+    dev.orbit.ui.OrbitThemeBase(c, reduceOwn || saver, content)
 }

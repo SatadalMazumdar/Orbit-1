@@ -107,7 +107,7 @@ func NowPlaying(artKey string) (*MediaInfo, error) {
 	if info.App == "" {
 		info.App = mprisApp(p.bus)
 	}
-	if info.Key() != artKey && meta.ArtURL != "" {
+	if artKey != ArtSkip && info.Key() != artKey && meta.ArtURL != "" {
 		info.ArtRead = true
 		if raw, err := readArt(meta.ArtURL); err == nil {
 			if art, err := ArtDataURI(raw); err == nil {

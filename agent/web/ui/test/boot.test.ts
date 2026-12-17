@@ -58,10 +58,10 @@ test('lastInput: input in another Orbit window (a pop-out) keeps this one from r
 });
 
 test('shortcut ids: known ids only, no duplicates, at most MAX_SHORTCUTS (device ids: test/shortcuts.test.ts)', () => {
-  expect(normShortcuts(['find', 'find', 'scene:s1', 'saver', 'act:x:y', 3, null, 'clip'])).toEqual(['find', 'scene:s1', 'clip']);
+  expect(normShortcuts(['find', 'find', 'scene:s1', 'saver', 'act:x:y', 3, null, 'clip'])).toEqual(['find', 'scene:s1', 'saver', 'clip']);
   expect(normShortcuts(Array.from({ length: 20 }, (_, i) => `scene:${i}`))).toHaveLength(MAX_SHORTCUTS);
   expect(normShortcuts('nope')).toEqual([]);
-  expect(BUILTIN).not.toContain('saver'); // power saver is parked
+  expect(BUILTIN).toContain('saver'); // Orbit power saver (PROTOCOL 18)
 });
 
 test('scenes: undoable only when every destructive step is a delayed shutdown/restart', () => {

@@ -139,7 +139,7 @@ object Commands {
         put(Actions.CANCEL, "cancel", "abort", "cancel shutdown", "stop shutdown")
         put(Actions.SCREEN, "screen", "view screen", "show screen", "remote", "control")
         put(Actions.TOUCHPAD, "touchpad", "trackpad", "mouse")
-        put(Actions.POWER_SAVER, "power saver", "battery saver", "saver", "eco mode")
+        put(Actions.POWER_SAVER, "power saver", "orbit power saver", "battery saver", "saver", "eco mode", "eco", "save power")
         put(Actions.KEEP_AWAKE_ON, "keep awake", "stay awake", "caffeine")
     }
     private val OTHER_VERBS: Map<String, Verb> = mapOf(

@@ -96,7 +96,11 @@ func (s *Server) nowPlaying() *model.Media {
 		return cur
 	}
 	key := m.artKey
-	if m.art == "" && m.artMiss > 0 && m.artMiss <= artRetries && now.Sub(m.artAt) >= artRetry {
+	saver := s.saverOn()
+	switch {
+	case saver:
+		key = platform.ArtSkip // Orbit power saver: no cover art is read (orbitsaver.go)
+	case m.art == "" && m.artMiss > 0 && m.artMiss <= artRetries && now.Sub(m.artAt) >= artRetry:
 		key = "" // no art yet for this track (or reading it failed): read it again, a few times
 	}
 	m.mu.Unlock()
@@ -115,7 +119,7 @@ func (s *Server) nowPlaying() *model.Media {
 			}
 		}
 		art := ""
-		if m.artKey == info.Key() {
+		if m.artKey == info.Key() && !saver {
 			art = m.art
 		}
 		m.mu.Unlock()
