@@ -155,7 +155,7 @@ func (s *Server) StartMusic() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.desk = c.DeskClock.Enabled && !c.DeskClock.NoMusic && c.Music.Enabled
-	want := c.Music.Enabled && musicSupported()
+	want := c.Music.Enabled && musicSupported() && !s.opt.Demo // the demo's player plays nothing to hear
 	switch {
 	case want && h.watch == nil:
 		h.watch, h.watched = make(chan struct{}), make(chan struct{})

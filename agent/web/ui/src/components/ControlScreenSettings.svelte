@@ -12,6 +12,7 @@
   // picks it up within two seconds.
   import { onMount } from 'svelte';
   import ControlPreview from './ControlPreview.svelte';
+  import MusicSettings from './MusicSettings.svelte';
   import Icon from './Icon.svelte';
   import { closeControl, displayName, getControl, openControl, pickDefault, putControl, sizeLabel, tryControl, type ControlView } from '../lib/control';
   import {
@@ -156,6 +157,8 @@
       </span>
     </div>
   </div>
+
+  <MusicSettings />
 
   <h3 class="label">Look</h3>
   <div class="group">

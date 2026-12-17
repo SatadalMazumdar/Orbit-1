@@ -57,7 +57,8 @@ export const groupLabel = (id: string, h: { Here: string }) => (id === 'pc' ? h.
 // Settings only Windows has: their rows are drawn only there (the agent supports them on Windows only, or the markup
 // says host.win), so a Mac's and Linux's index leave them out and search doesn't offer them. Nothing else is left out of
 // any computer's index (test/settings.test.ts pins this list; test/pagerows.test.ts checks the markup's Windows-only rows).
-export const WIN_ONLY = new Set(['control-display', 'control-open', 'control-startup', 'n-gaming-auto', 'i-status', 'i-listen', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
+export const WIN_ONLY = new Set(['control-display', 'control-open', 'control-startup', 'music', 'music-on', 'music-captions', 'music-lc', 'music-lc-auto',
+  'music-speech', 'music-mood', 'music-control', 'deskclock', 'deskclock-on', 'deskclock-place', 'deskclock-size', 'deskclock-display', 'deskclock-seconds', 'deskclock-music', 'n-gaming-auto', 'i-status', 'i-listen', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
   'voice-claude-wsldir', 'voice-record-shots']);
 
 export function settingsItems(h: SettingsHost): SettingsItem[] {
@@ -98,6 +99,22 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'control', label: 'Control screen preview', anchor: 'control-preview', words: 'control screen preview look layout picture' },
     { cat: 'control', label: 'Desk clock', anchor: 'control-desk', words: 'desk clock bedside alarm clock small screen display panel big time clock only old tablet phone 3.5 5 7 inch' },
     { cat: 'control', label: 'Desk clock dims at night', anchor: 'control-night', words: 'desk clock night dim red bedroom hours sleep' },
+    // the music screen and the desktop clock (PROTOCOL 58, MusicSettings.svelte): Windows only
+    { cat: 'control', label: 'Music screen', anchor: 'music', words: 'music screen songs lyrics captions visualizer bars spectrum equalizer mood theme party' },
+    { cat: 'control', label: 'Music screen on or off', anchor: 'music-on', words: 'music screen on off songs lyrics captions visualizer' },
+    { cat: 'control', label: 'Music captions', anchor: 'music-captions', words: 'music captions lyrics subtitles words sung karaoke live captions' },
+    { cat: 'control', label: 'Windows Live Captions', anchor: 'music-lc', words: 'live captions windows win ctrl l subtitles accessibility' },
+    { cat: 'control', label: 'Open Live Captions when music starts', anchor: 'music-lc-auto', words: 'live captions open start automatic minimised music' },
+    { cat: 'control', label: 'Orbit’s speech model for music captions', anchor: 'music-speech', words: 'speech model voice approximate captions lyrics fallback whisper' },
+    { cat: 'control', label: 'Music mood theme', anchor: 'music-mood', words: 'mood theme calm sad melancholy upbeat pop energetic edm party colours' },
+    { cat: 'control', label: 'Music takes over the control screen', anchor: 'music-control', words: 'music take over control screen roles screens captions bars now playing' },
+    { cat: 'control', label: 'Desktop clock', anchor: 'deskclock', words: 'desktop clock widget wallpaper desktop behind windows single screen one monitor' },
+    { cat: 'control', label: 'Show the clock on the desktop', anchor: 'deskclock-on', words: 'desktop clock widget wallpaper show on desktop behind windows' },
+    { cat: 'control', label: 'Desktop clock place', anchor: 'deskclock-place', words: 'desktop clock corner top left right bottom whole desktop full' },
+    { cat: 'control', label: 'Desktop clock size', anchor: 'deskclock-size', words: 'desktop clock size small medium large' },
+    { cat: 'control', label: 'Desktop clock display', anchor: 'deskclock-display', words: 'desktop clock display monitor every all main' },
+    { cat: 'control', label: 'Desktop clock seconds', anchor: 'deskclock-seconds', words: 'desktop clock seconds' },
+    { cat: 'control', label: 'Music on the desktop', anchor: 'deskclock-music', words: 'desktop clock music captions bars now playing' },
     { cat: 'control', label: 'Control screen theme', anchor: 'control-theme', words: 'control screen theme colours colors look graphite midnight aurora ember violet forest glass terminal dot matrix flip night paper' },
     { cat: 'control', label: 'Control screen accent colour', anchor: 'control-accent', words: 'control screen accent colour color highlight' },
     { cat: 'control', label: 'Control screen clock', anchor: 'control-clock', words: 'control screen clock style seconds 12 24 hour digital thin mono dot matrix flip time' },

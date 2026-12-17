@@ -24,6 +24,10 @@
   // plays, the agents' dots and the batteries around it as they fit, dimmed to the Night theme's red in its night
   // hours. A tap brings the controls for idle.after seconds where they fit, else a row of the few that matter. In
   // the Orbit window itself (a Mac or Linux PC: session.deskHere) closing it comes back to the dashboard.
+  //
+  // The music mode (PROTOCOL 58.5, CtlMusic, lib/music.ts): while this PC plays music and the music screen gives
+  // this screen roles, captions, the visualizer and what plays take it over, in the mood's theme. A tap gives the
+  // controls back for MUSIC_AWAY_S; a takeover (a call, a question) still comes first.
   import { onMount, untrack } from 'svelte';
   import CtlAgents from './CtlAgents.svelte';
   import CtlClock from './CtlClock.svelte';
@@ -32,6 +36,7 @@
   import CtlEdge from './CtlEdge.svelte';
   import CtlIdle from './CtlIdle.svelte';
   import CtlMedia from './CtlMedia.svelte';
+  import CtlMusic from './CtlMusic.svelte';
   import CtlNotifs from './CtlNotifs.svelte';
   import CtlPhones from './CtlPhones.svelte';
   import CtlStatus from './CtlStatus.svelte';
@@ -56,12 +61,15 @@
   import { comingUp } from '../../lib/rules';
   import { byId, live, now, players, selfId } from '../../lib/store.svelte';
   import { reduced } from '../../lib/ui.svelte';
+  import { MUSIC_AWAY_S } from '../../lib/music';
+  import { music, watchMusic } from '../../lib/music.svelte';
   import type { Call } from '../../lib/types';
 
   let t = $state(new Date());
   let portrait = $state(false);
   onMount(() => {
     const stop = watchControl();
+    const stopMusic = watchMusic();
     loadPrivacy(); // Privacy mode hides what notifications and agents say (the stream keeps it fresh)
     const i = setInterval(() => (t = new Date()), 1000);
     // a display that is turned while the screen is open: the arrangement follows at once
@@ -69,7 +77,7 @@
     const turn = () => (portrait = mq.matches);
     turn();
     mq.addEventListener('change', turn);
-    return () => { clearInterval(i); stop(); mq.removeEventListener('change', turn); };
+    return () => { clearInterval(i); stop(); stopMusic(); mq.removeEventListener('change', turn); };
   });
 
   let vw = $state(globalThis.innerWidth || 0), vh = $state(globalThis.innerHeight || 0);
@@ -129,6 +137,8 @@
   let wokeAt = $state(0), miniUntil = $state(0);
   const desk = $derived(deskOn && !taken && (!fits || !wokeAt || resting(layout.idle.after || AWAKE_S, lastTouch, nowMs, false)));
   const mini = $derived(desk && nowMs < miniUntil);
+  // the music mode: music plays, this screen has roles, nothing takes the screen over, no tap for MUSIC_AWAY_S
+  const musicOn = $derived(music.state.playing && !!music.state.control?.length && !taken && resting(MUSIC_AWAY_S, lastTouch, nowMs, false));
   function deskWake(e: PointerEvent) {
     if (!fits) { miniUntil = mini ? 0 : Date.now() + MINI_MS; t = new Date(); return; } // a second tap puts the row away
     wokeAt = lastTouch = Date.now();
@@ -241,6 +251,7 @@
   {#if rest || guard}
     <button type="button" class="veil" tabindex="-1" aria-label="Show the controls" onpointerup={veilUp} onclick={veilUp}></button>
   {/if}
+  {#if musicOn}<CtlMusic reduced={reduced()} onaway={() => (lastTouch = Date.now())} />{/if}
   <CtlTakeover {layout} now={nowMs} bind:taken />
   <CtlEdge edge={mon.edge} dim={mon.dim} size={layout.alerts.edge.size} {light} />
 </main>
