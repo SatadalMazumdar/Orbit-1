@@ -146,6 +146,7 @@ func newEnv(t *testing.T, mod func(*Options, *registry.Options)) *env {
 		FilesDir: t.TempDir(), DownloadsDir: t.TempDir(), PowerSaver: &fakeSaver{},
 		BTRadio: func() platform.BTRadio { return platform.BTRadio{Present: true, On: true, Addr: "AA:BB:CC:DD:EE:00"} },
 		Sleep:   func(time.Duration) { e.sleeps++ },
+		BLERSSI: func(context.Context, time.Duration) (map[string][]int, error) { return nil, platform.ErrUnsupported },
 		WOL: func(mac, b string) ([]string, error) {
 			e.woken = append(e.woken, mac+"@"+b)
 			return []string{"255.255.255.255"}, nil

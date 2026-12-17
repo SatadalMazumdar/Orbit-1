@@ -653,6 +653,11 @@ viewer → `429`, info `{"enabled":false,"monitors":[]}`. When the dashboard is 
 - **Walk-away lock** (agent, opt-in): config `"walkAwayLock":{"enabled":false,"btName":"<phone BT name>","graceSec":60}`;
   when that Bluetooth device (paired to this PC) has been disconnected for `graceSec` after being connected, run `lock`.
   Settings picks the phone from paired BT devices.
+  Optional `"minRssi": -75` (dBm, −110…−30; 0/absent = off; Windows only, `platform.BLERSSI`): each check (every 10 s)
+  also listens to BLE advertisements for 4 s; when the device is heard, it counts as present only at `minRssi` or
+  stronger (median of the scan), so walking away locks while the link still holds, and a BLE device that advertises
+  without staying connected (watch, tag) arms it too. Not heard: the connection alone decides. Not in the dashboard
+  yet (config / `PUT /api/config` only).
 
 ## 17. Contacts & recent calls (v1.5)
 

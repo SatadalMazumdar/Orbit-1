@@ -461,6 +461,16 @@ Sent by `POST /api/devices/{id}/dnd {"on":bool}` (local session) to a paired pho
   exact mechanism (registry value / API) in docs/TRANSPARENCY.md. If Windows offers no safe way to *set* DND on a
   given build, the PC still *sends* its DND changes and, on receive, only suppresses Orbit's own toasts + shows
   "Phone is in Do Not Disturb" — say so in the settings row instead of pretending.
+  As built (`platform/dnd_windows.go`), switching tries two routes, the first that answers wins (rechecked each
+  minute until one does): (1) the shell's `QuietHoursSettings` COM server (what the bell and Settings use, Windows
+  10 and 11 including 24H2+'s Do not disturb toggle; checked on 26H2 build 26300); (2) Windows 11's documented
+  `Windows.UI.Shell.FocusSessionManager`: on = start a focus session (DND comes on with it when Settings → System →
+  Focus → *Turn on do not disturb* is on; Orbit checks it did and ends the session again if not), off = end the
+  focus session (an error when DND is on for another reason). Reading: a running focus session, else the
+  COM profile + QUNS_QUIET_TIME, else (no COM server) the shell's active profile from WNF
+  `WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED` (read only; it also counts automatic rules such as gaming, so it
+  isn't used while the COM profile reads), else QUNS_QUIET_TIME. Neither route: `dndSettable` false, the fallback
+  above. Probe a machine with `ORBIT_PROBE=1 … -test.run TestDNDProbe -test.v`.
 - Dashboard + phone show each device's DND state (`dnd` on the Device, V3-API).
 
 As built: flat fields on `Status`, phone `Report` (also phone-link phones, same `POST /api/report`) and `Device`:
