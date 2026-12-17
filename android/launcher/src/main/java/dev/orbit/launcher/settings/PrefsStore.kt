@@ -8,7 +8,10 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.orbit.launcher.apps.DrawerMode
 import dev.orbit.launcher.apps.History
+import dev.orbit.launcher.home.Hand
+import dev.orbit.launcher.home.SearchTarget
 import dev.orbit.launcher.apps.HistoryCodec
 import dev.orbit.launcher.apps.Suggest
 import dev.orbit.launcher.routine.RoutineCodec
@@ -44,6 +47,10 @@ class PrefsStore private constructor(private val app: Context) {
                 history = HistoryCodec.decode(p[HISTORY], p[USAGE]),
                 routine = RoutineCodec.decode(p[ROUTINE]),
                 placeSalt = p[PLACE_SALT].orEmpty(),
+                hand = Hand.of(p[HAND]),
+                search = SearchTarget.of(p[SEARCH]),
+                drawer = DrawerMode.of(p[DRAWER]),
+                meeting = p[MEETING] ?: true,
                 loaded = true,
             )
         }
@@ -58,6 +65,10 @@ class PrefsStore private constructor(private val app: Context) {
     fun setFavourites(list: List<String>) = write { it[FAVOURITES] = PrefsCodec.favourites(list.take(PrefsCodec.MAX_FAVOURITES)) }
     fun setClock(style: ClockStyle) = write { it[CLOCK] = style.id }
     fun dismissHomeHint() = write { it[HOME_HINT] = true }
+    fun setHand(hand: Hand) = write { it[HAND] = hand.id }
+    fun setSearch(target: SearchTarget) = write { it[SEARCH] = target.id }
+    fun setDrawer(mode: DrawerMode) = write { it[DRAWER] = mode.id }
+    fun setMeeting(on: Boolean) = write { it[MEETING] = on }
 
     fun setSuggest(on: Boolean) = write { it[SUGGEST] = on }
     fun setSuggestNotes(on: Boolean) = write { it[SUGGEST_NOTES] = on }
@@ -110,6 +121,10 @@ class PrefsStore private constructor(private val app: Context) {
         private val HISTORY = stringPreferencesKey("history")
         private val ROUTINE = stringPreferencesKey("routine")
         private val PLACE_SALT = stringPreferencesKey("place_salt")
+        private val HAND = stringPreferencesKey("hand")
+        private val SEARCH = stringPreferencesKey("search")
+        private val DRAWER = stringPreferencesKey("drawer")
+        private val MEETING = booleanPreferencesKey("meeting")
 
         @Volatile private var instance: PrefsStore? = null
         fun get(context: Context): PrefsStore = instance ?: synchronized(this) {

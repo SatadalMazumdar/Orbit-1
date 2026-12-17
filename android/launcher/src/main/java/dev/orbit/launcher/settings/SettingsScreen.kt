@@ -30,6 +30,12 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.orbit.launcher.apps.AppEntry
+import dev.orbit.launcher.apps.DrawerMode
+import dev.orbit.launcher.home.Hand
+import dev.orbit.launcher.home.SearchTarget
+import dev.orbit.launcher.home.SearchTargets
+import dev.orbit.launcher.ui.Glyph
+import androidx.compose.foundation.layout.heightIn
 import dev.orbit.launcher.ui.AppIcon
 import dev.orbit.launcher.ui.Gap
 import dev.orbit.launcher.ui.Hairline
@@ -52,6 +58,7 @@ fun SettingsPage(
     prefs: LauncherPrefs, store: PrefsStore, favourites: List<AppEntry>, hidden: List<AppEntry>, notesGranted: Boolean, isHome: Boolean,
     accentFromOrbit: Boolean, version: String, onSetHome: () -> Unit, onNotes: (Boolean) -> Unit, onCleared: () -> Unit, onBack: () -> Unit,
     onRoutines: () -> Unit = {}, onClear: () -> Unit = { store.clearHistory() }, orbitMissing: Boolean = false, onOrbit: () -> Unit = {},
+    assistants: List<AppEntry> = emptyList(), calendarGranted: Boolean = false, onMeeting: (Boolean) -> Unit = { store.setMeeting(it) },
 ) {
     val c = Orbit.colors
     val haptics = rememberHaptics()
@@ -76,6 +83,52 @@ fun SettingsPage(
                 "For a phone or tablet on a stand: the deck comes first and fills the screen, the screen stays on while it charges, and after a quiet minute it rests on a clock.",
                 onClick = { haptics.confirm(); store.setDeckMode(!prefs.deckMode) }, toggled = prefs.deckMode,
             ) { OrbitSwitch(prefs.deckMode) }
+
+            Label("Hand")
+            Choices(Hand.entries.map { it.label to (prefs.hand == it) }) { i -> haptics.confirm(); store.setHand(Hand.entries[i]) }
+            Text("Home's buttons, the search bar, the app drawer's buttons and its letter strip sit on this side, in reach of your thumb.",
+                style = MaterialTheme.typography.bodySmall, color = c.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+
+            Label("Search")
+            Text("Typing in the search bar looks through your apps first. The search bar's own button, and the row after the apps, go to:",
+                style = MaterialTheme.typography.bodyMedium, color = c.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            val targets = buildList {
+                add(Triple<SearchTarget, String, AppEntry?>(SearchTarget.Google, "Google", null))
+                add(Triple<SearchTarget, String, AppEntry?>(SearchTarget.Assistant, "The phone's assistant", null))
+                assistants.forEach { add(Triple<SearchTarget, String, AppEntry?>(SearchTarget.App(it.packageName), SearchTargets.known(it.packageName)?.name ?: it.label, it)) }
+                (prefs.search as? SearchTarget.App)?.takeIf { t -> assistants.none { it.packageName == t.pkg } }?.let {
+                    add(Triple<SearchTarget, String, AppEntry?>(it, (SearchTargets.known(it.pkg)?.name ?: "This app") + " (not installed: opens its website)", null))
+                }
+            }
+            targets.forEach { (t, name, app) ->
+                val on = prefs.search == t
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).pressable { haptics.confirm(); store.setSearch(t) }.padding(horizontal = 20.dp)
+                        .semantics(mergeDescendants = true) { role = Role.RadioButton; selected = on },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (app != null) AppIcon(app.key, 32.dp) else Glyph(if (t == SearchTarget.Google) R.drawable.ic_globe else R.drawable.ic_sparkles, c.muted, 20.dp, Modifier.padding(6.dp))
+                    Gap(w = 14.dp)
+                    Text(name, style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1, modifier = Modifier.weight(1f))
+                    if (on) Glyph(R.drawable.ic_check, c.text, 20.dp)
+                }
+            }
+            if (assistants.isEmpty()) Text("Claude, ChatGPT, Gemini, Perplexity or Copilot show up here once installed.",
+                style = MaterialTheme.typography.bodySmall, color = c.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+
+            Label("App drawer")
+            Choices(DrawerMode.entries.map { it.label to (prefs.drawer == it) }) { i -> haptics.confirm(); store.setDrawer(DrawerMode.entries[i]) }
+
+            Label("Next meeting")
+            SettingRow(
+                "Show my next meeting",
+                when {
+                    !prefs.meeting -> "Off."
+                    calendarGranted -> "Under the clock: the meeting on now, or the next one in the coming day and a half. Read from this phone's calendar while home is on screen; nothing is kept or sent."
+                    else -> "Under the clock. Tap the line on home to let Orbit Launcher read this phone's calendar; nothing is kept or sent."
+                },
+                onClick = { haptics.confirm(); onMeeting(!prefs.meeting) }, toggled = prefs.meeting,
+            ) { OrbitSwitch(prefs.meeting) }
 
             Label("Deck sections")
             prefs.sections.forEachIndexed { i, s ->
@@ -164,6 +217,20 @@ fun SettingsPage(
 
             Label("About")
             SettingRow("Orbit Launcher $version", "It can't go online: it has no internet permission. What it shows of your PCs comes from the Orbit app on this device, and these settings stay here.")
+        }
+    }
+}
+
+/** A row of pills, one of them chosen. */
+@Composable
+private fun Choices(options: List<Pair<String, Boolean>>, onPick: (Int) -> Unit) {
+    val c = Orbit.colors
+    Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEachIndexed { i, (label, on) ->
+            Box(
+                Modifier.pressable { onPick(i) }.clip(RoundedCornerShape(999.dp)).background(if (on) c.accent else c.raised)
+                    .padding(horizontal = 16.dp, vertical = 14.dp).semantics { role = Role.RadioButton; selected = on },
+            ) { Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) c.accentText else c.text) }
         }
     }
 }

@@ -7477,8 +7477,19 @@ know. A change that old readers can ignore adds a field; anything else raises `v
             "message": null },
   "agents": [ { "id": "…", "agent": "Claude Code", "pc": "Desk PC", "title": "Deploy?", "body": "",
                 "options": ["Yes", "No"], "allowText": false, "urgent": false, "expiresAt": 1790000000000 } ],
-  "agentsWaiting": 1, "accentDark": null, "accentLight": null }
+  "agentsWaiting": 1, "accentDark": null, "accentLight": null,
+  "glance": { "online": 3, "total": 4, "lowestName": "Buds", "lowestLevel": 12, "needs": 2, "unread": 5 },
+  "reports": [ { "id": "…", "agent": "Codex", "pc": "Desk PC", "title": "Tests pass", "level": "success" } ],
+  "reportsUnread": 1, "working": ["Desk PC"],
+  "needs": [ { "kind": "battery", "text": "Buds is at 12%" } ] }
 ```
+
+After v5.2 the snapshot also carries what the launcher's home and glance page show (added fields, so `v` stays 1: an
+older launcher ignores them, an older Orbit leaves them out): `glance` is Orbit Home's "At a glance" (devices online
+of total without accessories or this phone, the lowest battery, what needs the user, unread agent messages);
+`reports` the agents' unread reports, newest first (at most 3; none while `locked`, `reportsUnread` still counts
+them; a report's handle opens it in Orbit through the same `dev.orbit.deck.FINISH`); `working` the online PCs in
+Coding mode; `needs` the rest of Orbit Home's "Needs you" in its own words (`pending`, `left`, `battery`; at most 4).
 
 `state` is `ok`, or why there is no deck: `unpaired` (no PC paired), `off` (Orbit is switched off, section 49) or
 `unreachable`; `message` then says it in one sentence. Shortcuts are the Quick pins followed by the PCs' multi-step
