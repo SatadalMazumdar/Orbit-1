@@ -1152,6 +1152,13 @@ trusted adapter's subnet). Client sends
   defaultController` (`powerState`, `addressAsString`); off → "radio_off" with "System Settings → Bluetooth".
   macOS asks for Bluetooth the first time. Each channel is bridged to a pipe (writes of at most the channel's MTU),
   so the HTTP side is the same code as Windows'.
+- **Linux (5.1)**: the same service UUID, name, limits and handshake through BlueZ: Orbit exports an
+  `org.bluez.Profile1` object on a system bus connection of its own and registers it with
+  `ProfileManager1.RegisterProfile` (role server, RFCOMM channel 23, `RequireAuthentication` true,
+  `RequireAuthorization` false; BlueZ publishes the SDP record). Each link arrives as `NewConnection` with the RFCOMM
+  socket, used directly as the connection; a device whose `Device1.Paired` is false is refused at once
+  (`bluetooth: refused a link from an unpaired device …`). The radio is the first `Adapter1` (`Powered`, `Address`);
+  closing the listener (or Orbit exiting) unregisters the profile.
 - Phone side: only the bonded device at the agent's stored Bluetooth address (from the pairing QR's `bt`, or
   `connect.bt.addr` of a status answered over Tailscale or the pinned home-network channel) is ever sent a token;
   there is no search among bonded computers (an unauthenticated `/api/ping` id proves nothing). The app's loopback
