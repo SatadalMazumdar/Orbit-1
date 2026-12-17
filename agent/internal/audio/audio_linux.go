@@ -6,8 +6,9 @@ package audio
 
 // Linux audio: the default output's volume and mute, and the list of outputs to switch between, through the sound
 // server's command-line tools — wpctl (PipeWire's WirePlumber) when PipeWire runs, else pactl (PulseAudio, or
-// PipeWire's pulse server). A remote microphone and capturing the PC's sound for a phone stay
-// Windows features.
+// PipeWire's pulse server). The devices for the dashboard and their defaults (Groups, SetDefault), ringing an
+// accessory, a remote microphone through Orbit's own virtual mic (VirtualMic) and capturing what the PC plays go
+// through the same server (stream_linux.go, cablemic_linux.go).
 
 import (
 	"context"
@@ -20,25 +21,129 @@ import (
 	"time"
 )
 
-var errUnsupported = errors.New("audio: not supported on Linux")
-
 // ErrUnknownEndpoint: an endpoint id that isn't one of this PC's active endpoints.
 var ErrUnknownEndpoint = errors.New("audio: unknown endpoint")
 
-func Groups() ([]Group, error)   { return nil, nil }
-func SetDefault(id string) error { return errUnsupported }
+// nodes lists the sound server's sinks and sources: from pw-dump when PipeWire answers (its object ids are what
+// wpctl takes), else from pactl (PulseAudio, or PipeWire without its own tools).
+func nodes() ([]linNode, error) {
+	if have("pw-dump") {
+		if out, err := run("pw-dump"); err == nil {
+			if ns, err := parsePwDump([]byte(out)); err == nil && len(ns) > 0 {
+				return ns, nil
+			}
+		}
+	}
+	if !have("pactl") {
+		return nil, errNoTool
+	}
+	info, err := run("pactl", "info")
+	if err != nil {
+		return nil, err
+	}
+	sinks, err := run("pactl", "list", "sinks")
+	if err != nil {
+		return nil, err
+	}
+	sources, err := run("pactl", "list", "sources")
+	if err != nil {
+		return nil, err
+	}
+	return append(parsePactlNodes(sinks, true, parsePactlDefault(info, "Default Sink")),
+		parsePactlNodes(sources, false, parsePactlDefault(info, "Default Source"))...), nil
+}
 
-func VirtualMic() (id, name string)                              { return "", "" }
-func MicName() string                                            { return "" }
-func StartCapture(id string, onPCM func([]byte)) (Stream, error) { return nil, errUnsupported }
-func StartPlayback(id string) (Player, error)                    { return nil, errUnsupported }
-func UseCableMic(renderID string) (release func())               { return func() {} }
-func InitCableMic(file string)                                   {}
-func FlushCableMic()                                             {}
+// node finds endpoint id (Groups' "out:<sink>" / "in:<source>") among the shown nodes.
+func node(id string) (linNode, error) {
+	flow, name, ok := macEndpoint(id)
+	if !ok {
+		return linNode{}, ErrUnknownEndpoint
+	}
+	ns, err := nodes()
+	if err != nil {
+		return linNode{}, err
+	}
+	for _, n := range ns {
+		if n.Name == name && n.Out == (flow == "render") && !n.Monitor {
+			return n, nil
+		}
+	}
+	return linNode{}, ErrUnknownEndpoint
+}
 
-func Renders() []Render                          { return nil }
-func Ring(key, id string, d time.Duration) error { return errUnsupported }
-func StopRing(key string) bool                   { return false }
+// Groups lists the playback and recording devices grouped like Windows' physical devices (linGroups).
+func Groups() ([]Group, error) {
+	ns, err := nodes()
+	if err != nil {
+		if errors.Is(err, errNoTool) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return linGroups(ns), nil
+}
+
+// SetDefault makes endpoint id (one of Groups) the default playback device or the default microphone: wpctl on
+// PipeWire, pactl otherwise (which also moves the streams playing now, as PulseAudio doesn't).
+func SetDefault(id string) error {
+	n, err := node(id)
+	if err != nil {
+		return err
+	}
+	if !linShown(n) {
+		return ErrUnknownEndpoint
+	}
+	if n.ID > 0 && useWpctl() {
+		_, err := run("wpctl", "set-default", strconv.Itoa(n.ID))
+		return err
+	}
+	if !have("pactl") {
+		return errNoTool
+	}
+	if !n.Out {
+		_, err := run("pactl", "set-default-source", n.Name)
+		return err
+	}
+	return SetOutput(n.Name)
+}
+
+// MicName is the name of the microphone StartCapture("") records (the default source).
+func MicName() string {
+	ns, err := nodes()
+	if err != nil {
+		return ""
+	}
+	for _, n := range ns {
+		if !n.Out && n.Default {
+			return cmpOr(n.Desc, n.Name)
+		}
+	}
+	return ""
+}
+
+// Renders lists the playback devices a ring could use, with the Bluetooth address of a Bluetooth one.
+func Renders() []Render {
+	ns, err := nodes()
+	if err != nil {
+		return nil
+	}
+	return linRenders(ns)
+}
+
+// HasOutput reports whether there is a default playback device (a real one, not PipeWire's or PulseAudio's
+// dummy output).
+func HasOutput() bool {
+	ns, err := nodes()
+	if err != nil {
+		return false
+	}
+	for _, n := range ns {
+		if n.Out && n.Default && n.Name != "auto_null" {
+			return true
+		}
+	}
+	return false
+}
 
 // run runs a sound tool with LANG=C (pactl's labels are translated otherwise) and a timeout.
 func run(name string, args ...string) (string, error) {

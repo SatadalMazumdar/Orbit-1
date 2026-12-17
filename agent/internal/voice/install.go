@@ -26,8 +26,9 @@ import (
 // answers (PROTOCOL 49.7) and the bigger speech models of the catalogue (Models, PROTOCOL 49.1) are downloads of their
 // own, only on the user's request; they share the runtime.
 //
-//	runtime: sherpa-onnx 2.0.3 for Windows x64, or for the Mac's processor (Apache-2.0), with ONNX Runtime (MIT): two
-//	         DLLs or dylibs, the build with speech generation (one runtime for listening and speaking; runtimes.go)
+//	runtime: sherpa-onnx 2.0.3 for Windows x64, the Mac's or Linux's processor (Apache-2.0), with ONNX Runtime (MIT):
+//	         two DLLs, dylibs or .so files, the build with speech generation (one runtime for listening and speaking;
+//	         runtimes.go). The Linux packages carry it (PackagedRuntime): nothing to download there
 //	speech:  NVIDIA Parakeet TDT-CTC 110M, English, 8-bit (CC-BY-4.0), sherpa-onnx's export, ~130 MB unpacked
 //	vad:     Silero VAD v5 (MIT), 2 MB
 //	natural: Supertonic 3, 8-bit (model OpenRAIL-M, code MIT; Supertone Inc.), sherpa-onnx's export, ten voices,
@@ -245,7 +246,11 @@ type Paths struct {
 // PathsIn are the engine's files under dir (the voice folder).
 func PathsIn(dir string) Paths {
 	sp := filepath.Join(dir, speechPkg.name)
-	return Paths{Runtime: filepath.Join(dir, runtimePkg.name), Model: filepath.Join(sp, speechModel),
+	rt := filepath.Join(dir, runtimePkg.name)
+	if PackagedRuntime != "" {
+		rt = PackagedRuntime
+	}
+	return Paths{Runtime: rt, Model: filepath.Join(sp, speechModel),
 		Tokens: filepath.Join(sp, speechVocab), VAD: filepath.Join(dir, vadPkg.name, vadPkg.file),
 		Natural: filepath.Join(dir, naturalPkg.name)}
 }
@@ -272,6 +277,9 @@ func installed(dir string, list []pkg) bool {
 }
 
 func has(dir string, p pkg) bool {
+	if p.name == runtimePkg.name && PackagedRuntime != "" {
+		return true // it came with the package
+	}
 	_, err := os.Stat(filepath.Join(dir, p.name, okMark))
 	return err == nil
 }
@@ -290,6 +298,9 @@ func NaturalDownloadSize(dir string) int64 {
 func size(list []pkg) int64 {
 	var n int64
 	for _, p := range list {
+		if p.name == runtimePkg.name && PackagedRuntime != "" {
+			continue // it came with the package: nothing to fetch
+		}
 		n += p.size
 	}
 	return n
@@ -328,8 +339,8 @@ func install(ctx context.Context, dir string, client *http.Client, list []pkg, p
 	var base int64
 	for _, p := range list {
 		dest := filepath.Join(dir, p.name)
-		if _, err := os.Stat(filepath.Join(dest, okMark)); err == nil {
-			base += p.size
+		if has(dir, p) {
+			base += size([]pkg{p})
 			continue
 		}
 		b := base

@@ -29,7 +29,8 @@ import (
 //
 //	DictKeys []DictKey                                    // this OS's presets (nil: none here)
 //	WatchDictKeys(keys map[string]string, on func(role string, ev DictEvent)) (stop func(), errs map[string]error)
-//	TypeText(text string) error                           // types text into the window in front (dicttype_windows.go)
+//	TypeText(text string) error                           // types text into the window in front (dicttype_windows.go,
+//	                                                      // dictkeys_linux.go)
 //	ModifiersDown() bool                                  // Shift, Ctrl, Alt or Win is physically down
 
 // DictEvent is what happened to a watched shortcut.
@@ -166,6 +167,9 @@ type dictWatcher struct {
 	watches map[string]*dictWatch // by role (set before watching starts, never changed)
 	out     chan dictOut
 	poke    chan struct{} // a press: start reading the keys
+	// others, when set, tells whether a key not in own is down (Linux reads evdev key codes, not virtual keys);
+	// nil = dictOthers over the virtual keys
+	others func(own []uint16) bool
 }
 
 type dictOut struct {
@@ -200,7 +204,10 @@ func (d *dictWatcher) polling() bool {
 func (d *dictWatcher) pollAll(pressed func(uint16) bool) (downs []string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	others := func(own []uint16) bool { return dictOthers(pressed, own) }
+	others := d.others
+	if others == nil {
+		others = func(own []uint16) bool { return dictOthers(pressed, own) }
+	}
 	for role, w := range d.watches {
 		if !w.polling() {
 			continue

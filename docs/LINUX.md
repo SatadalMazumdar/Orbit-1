@@ -35,8 +35,10 @@ does not start Orbit for anyone and needs no root at run time.
 
 The recommended packages (installed by default by apt) are what Orbit uses for each feature: the desktop portals,
 GStreamer with PipeWire (screen view), `wl-clipboard` and `xclip` (clipboard), `pipewire-pulse` or
-`pulseaudio-utils` and `wireplumber` (volume and outputs), `zenity` (dialogs) and the AppIndicator extension (tray
-icon on GNOME). Optional: `ffmpeg` and `xdotool` (screen view and control on X11), `power-profiles-daemon` (power
+`pulseaudio-utils`, `pipewire-bin` and `wireplumber` (volume, audio devices, ringing an accessory, Orbit's virtual
+microphone, a meeting's call audio), `zenity` (dialogs) and the AppIndicator extension (tray icon on GNOME). The
+package also carries the speech runtime of Voice commands and Dictation (sherpa-onnx and ONNX Runtime, in
+`/usr/lib/orbit/sherpa-onnx`); the speech models download when you first turn Voice on. Optional: `ffmpeg` and `xdotool` (screen view and control on X11), `power-profiles-daemon` (power
 saver).
 
 ## 3. Start Orbit at login
@@ -153,6 +155,28 @@ While the mouse is on another device the pointer here stays where it was (Waylan
 it). A touchpad finger that is down when the mouse leaves keeps working here until it lifts: the touchpad is taken
 at the next touch.
 
+## 6c. Optional: the keyboard rule (Dictation's shortcuts)
+
+Dictation's *hold to dictate* and *toggle* shortcuts (Ctrl+Super, Ctrl+Shift+Super) are read from the keyboards
+themselves (`/dev/input/event*`), so they work the same on Wayland and X11 whichever app is in front. Reading them
+needs access that Ubuntu gives only to root and the `input` group. Orbit only looks at whether its shortcut's keys
+are down, and never logs or stores a key, but the access itself lets any program you run read every key you type.
+Turn it on only if you use Dictation's shortcuts:
+
+```sh
+sudo cp /usr/share/orbit/61-orbit-dictation-keys.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=input
+```
+
+(or `sudo usermod -aG input $USER`, then log out and in). To turn it off, delete the copy and run the two `udevadm`
+commands again.
+
+Dictation types what you said into the window in front: with `xdotool` on X11 (any character, your keyboard layout),
+with `wtype` on Sway, Hyprland and other wlroots desktops, else through the uinput rule above (step 6), which sends a
+US layout's keys only. GNOME and KDE on Wayland have no typing tool for other apps, so there dictation needs the
+uinput rule and types US-layout characters. With the uinput rule on, Orbit also sends one unused key while Super is
+held, so letting go of the shortcut doesn't open the desktop's overview.
+
 ## 7. AppImage
 
 For distributions without dpkg, `Orbit-<version>-x86_64.AppImage` (or `-aarch64`) is the same agent:
@@ -220,6 +244,14 @@ RemoteDesktop portal doesn't have that limit.
 
 **Volume or output switching does nothing.** Orbit uses `wpctl` (PipeWire) or `pactl` (PulseAudio); install
 `wireplumber` or `pulseaudio-utils`.
+
+**No "Orbit Mic" for a remote mic or the phone's microphone, or no sound from a ring, a meeting or the phone.**
+Orbit makes its virtual microphone with `pactl` and carries audio with `pacat` / `parec`: install
+`pulseaudio-utils` (it works with PipeWire's `pipewire-pulse` too). Orbit Mic disappears when the sound server
+restarts; Orbit makes it again the next time it's needed.
+
+**Dictation's shortcut does nothing.** Settings says when Orbit can't read the keyboards: turn on the keyboard rule
+(step 6c). If the words don't appear, install `xdotool` (X11) or turn on the uinput rule (step 6).
 
 **Power saver is missing.** It needs `power-profiles-daemon`. Hibernate shows only when logind says the PC can
 hibernate (Ubuntu disables it by default).
