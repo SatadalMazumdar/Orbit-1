@@ -438,6 +438,14 @@ final class Store: ObservableObject {
         lastError = errors.isEmpty ? nil : errors.joined(separator: "\n")
         save()
         applyAutoClip()
+        // A PC's camera viewer (PROTOCOL 29.4): only from a paired PC.
+        let paired = Set(agents.map(\.id))
+        for m in inbox.takeMediaLinks() {
+            if let a = CameraLink.ask(m, pairedPCs: paired, now: now) {
+                CameraCenter.shared.store = self
+                CameraCenter.shared.handle(a)
+            }
+        }
     }
 
     private func currentReport() -> Report {

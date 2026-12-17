@@ -240,4 +240,44 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(r.saved, "a.png")
         XCTAssertEqual(t.sent.first?.value(forHTTPHeaderField: "X-Orbit-Name"), "Screenshot%201.png")
     }
+
+    // MARK: Camera (PROTOCOL 29)
+
+    func testCameraAskOnlyFromAPairedPCWithATicket() {
+        let now = Date()
+        func m(_ from: String, _ body: MsgBody, age: TimeInterval = 0) -> Msg {
+            Msg(id: IDs.hex(8), type: "media_link", from: from, fromName: "Desk", to: "ios-1", time: IDs.iso(now.addingTimeInterval(-age)), body: body)
+        }
+        let start = MsgBody(kind: "camera", op: "start", ticket: "t1", facing: "front")
+        XCTAssertEqual(CameraLink.ask(m("pc", start), pairedPCs: ["pc"], now: now)?.ticket, "t1")
+        XCTAssertEqual(CameraLink.ask(m("pc", start), pairedPCs: ["pc"], now: now)?.facing, "front")
+        XCTAssertNil(CameraLink.ask(m("other", start), pairedPCs: ["pc"], now: now), "not a paired PC")
+        XCTAssertNil(CameraLink.ask(m("pc", start, age: 300), pairedPCs: ["pc"], now: now), "too old")
+        XCTAssertNil(CameraLink.ask(m("pc", MsgBody(kind: "camera", op: "start")), pairedPCs: ["pc"], now: now), "no ticket")
+        XCTAssertNil(CameraLink.ask(m("pc", MsgBody(kind: "mic", op: "start", ticket: "t")), pairedPCs: ["pc"], now: now))
+        XCTAssertEqual(CameraLink.ask(m("pc", MsgBody(kind: "camera", on: true, op: "torch")), pairedPCs: ["pc"], now: now)?.torch, true)
+
+        var inbox = InboxState()
+        inbox.apply([m("pc", start)], now: now)
+        XCTAssertEqual(inbox.takeMediaLinks().count, 1)
+        XCTAssertTrue(inbox.takeMediaLinks().isEmpty)
+    }
+
+    func testCameraRecordsParseAsTheViewerReadsThem() throws {
+        let sps = Data([0x67, 0x42, 0xe0, 0x1f, 0xaa]), pps = Data([0x68, 0xce])
+        let avcc = Data([0, 0, 0, 2, 0x65, 0x88, 0, 0, 0, 1, 0x06])
+        let au = try XCTUnwrap(CameraLink.annexB(avcc, parameterSets: [sps, pps]))
+        XCTAssertEqual([UInt8](au), [0, 0, 0, 1, 0x67, 0x42, 0xe0, 0x1f, 0xaa, 0, 0, 0, 1, 0x68, 0xce, 0, 0, 0, 1, 0x65, 0x88, 0, 0, 0, 1, 0x06])
+        XCTAssertNil(CameraLink.annexB(Data([0, 0, 0, 9, 1])), "a length past the end")
+        XCTAssertEqual(CameraLink.codec(sps: sps), "avc1.42e01f")
+
+        let cfg = CameraConfig(codec: "avc1.42e01f", w: 1280, h: 720, fps: 30, kbps: 2500, encoder: "VideoToolbox", hw: true,
+                               facing: "back", torch: false, rotation: 90, torchAvailable: true)
+        let stream = CameraLink.config(cfg) + CameraLink.frame(key: true, captureMs: 1234, au) + CameraLink.keepAlive
+        let recs = try VideoParser().feed(stream)
+        XCTAssertEqual(recs.count, 3)
+        if case .config(let c) = recs[0] { XCTAssertEqual(c.w, 1280) } else { XCTFail("config first") }
+        XCTAssertEqual(recs[1], .frame(key: true, captureMs: 1234, data: [UInt8](au)))
+        XCTAssertEqual(recs[2], .keepAlive)
+    }
 }

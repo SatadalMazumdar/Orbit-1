@@ -79,6 +79,11 @@ struct InboxState: Equatable {
                 ringUntil = now.addingTimeInterval(Self.ringFor)
                 ringMsg = m
                 ringAt = now
+            case "media_link":
+                // The PC's camera viewer asks for this iPhone's camera (CameraLink); Store checks the PC is paired.
+                guard Features.isOn("phone-mic"), !OrbitOff.isOff else { continue }
+                mediaLinks.append(m)
+                if mediaLinks.count > 8 { mediaLinks.removeFirst(mediaLinks.count - 8) }
             case "ring_stop":
                 guard b.target == nil else { continue }
                 stopRinging()
@@ -86,6 +91,14 @@ struct InboxState: Equatable {
                 continue
             }
         }
+    }
+
+    /// `media_link` messages not yet handled (CameraLink); Store takes them.
+    private(set) var mediaLinks: [Msg] = []
+
+    mutating func takeMediaLinks() -> [Msg] {
+        defer { mediaLinks = [] }
+        return mediaLinks
     }
 
     /// The automatic clip to put on the clipboard, once.

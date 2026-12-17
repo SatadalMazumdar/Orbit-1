@@ -10,6 +10,8 @@ import FoundationNetworking
 
 struct PhoneLinkRequest: Codable {
     var kind: String
+    /// The PC's ticket from `media_link` (PROTOCOL 29.4): the person at the PC asked for this link.
+    var ticket: String? = nil
 }
 
 /// `POST /api/phone/link` reply: a single-use stream id (30 s) and the PCM format.

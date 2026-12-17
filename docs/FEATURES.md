@@ -744,13 +744,16 @@ Features (those that need an iOS permission start off).
 - Find my iPhone with Orbit closed: with Notifications while closed on, a PC's ring arrives as a time-sensitive push
   with the ringtone, again 10 and 20 s later; opening Orbit or Stop ends it. It can't ring through the silent switch
   or a Focus that silences Orbit (Critical Alerts needs an entitlement from Apple) [iPhone]
+- The iPhone's camera in a PC's camera window: when the PC's dashboard asks (`media_link` with a ticket) and Orbit is
+  open, the iPhone asks first (Allow / Don't allow), then streams H.264 (portrait 720×1280, 30 fps) until Stop, the
+  PC's stop or leaving Orbit; Switch flips front and back, the PC's torch works on the back camera. Not a webcam
+  apps on the PC can pick ([PROTOCOL 29](PROTOCOL.md)) [iPhone]
 
 Not on the iPhone, because iOS doesn't let an app do it: mirroring other apps' notifications to the PCs, calls and
 texts, letting a PC see or control the iPhone's screen (phone screen, shared mouse onto the phone), sending the
 clipboard or screenshots while Orbit is closed, left-behind alerts for earbuds (iOS doesn't tell apps when a
 Bluetooth audio device disconnects, and CoreBluetooth state restoration only covers Bluetooth LE devices an app
-connected to itself), switching Do Not Disturb from a PC, and the phone's camera as a webcam (also not yet built
-on the iPhone: the PC's camera viewer, [PROTOCOL 29](PROTOCOL.md)).
+connected to itself), switching Do Not Disturb from a PC, and the camera or microphone while Orbit is closed.
 
 ## Orbit Launcher (Android, optional)
 
