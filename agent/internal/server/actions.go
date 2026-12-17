@@ -44,13 +44,22 @@ var deferred = map[string]bool{model.ActShutdown: true, model.ActRestart: true, 
 const actDelay = 300 * time.Millisecond
 
 // macBuiltins are the built-ins platform.Do and the server run on a Mac (actions_darwin.go): no hibernate (macOS
-// decides that itself) and no power saver (Low Power Mode needs admin rights).
+// decides when to hibernate itself: pmset hibernatemode belongs to the system, and there is no "hibernate now").
+// Power saver is Low Power Mode (powersave_darwin.go), listed only when the Mac has it (macSkip).
 var macBuiltins = map[string]bool{model.ActShutdown: true, model.ActRestart: true, model.ActSleep: true,
 	model.ActLock: true, model.ActLogoff: true, model.ActScreenOff: true, model.ActCancel: true, model.ActMute: true,
 	model.ActVolumeDown: true, model.ActVolumeUp: true, model.ActPlayPause: true, model.ActNext: true,
 	model.ActPrevious: true, model.ActPauseMedia: true, model.ActRing: true, model.ActRingStop: true,
 	model.ActKeepAwake: true, model.ActAllowSleep: true, model.ActVolumeSet: true, model.ActMuteOn: true,
-	model.ActMuteOff: true, model.ActGamingOn: true, model.ActGamingOff: true, model.ActCodingOn: true, model.ActCodingOff: true}
+	model.ActMuteOff: true, model.ActGamingOn: true, model.ActGamingOff: true, model.ActCodingOn: true, model.ActCodingOff: true,
+	model.ActSaverOn: true, model.ActSaverOff: true}
+
+// macSkip are the Mac built-ins a Mac may lack: power saver needs Low Power Mode (macOS 12+ on a laptop, later on a
+// desktop; read once from pmset).
+var macSkip = map[string]func() bool{
+	model.ActSaverOn:  powersave.Available,
+	model.ActSaverOff: powersave.Available,
+}
 
 // linuxSkip are the built-ins a Linux machine may lack: hibernate (logind says whether it can), and power saver
 // (power-profiles-daemon). Everything else runs through logind, the desktop and the sound server (actions_linux.go).
@@ -61,7 +70,7 @@ var linuxSkip = map[string]func() bool{
 }
 
 // SupportedActions lists what this machine can run: every built-in on Windows (hibernate only when available),
-// macBuiltins on a Mac, the built-ins a Linux machine supports (linuxSkip), none elsewhere unless demo/dry-run,
+// macBuiltins on a Mac (macSkip), the built-ins a Linux machine supports (linuxSkip), none elsewhere unless demo/dry-run,
 // "screen" on Windows, Macs and Linux when screen control is on (config "screen" and labs.screen, docs/V3-API.md 5),
 // plus custom:<id> per configured command.
 func SupportedActions(cfg config.Config, demo, dryRun bool) []string {
@@ -76,7 +85,7 @@ func SupportedActions(cfg config.Config, demo, dryRun bool) []string {
 		}
 	case goos == "darwin":
 		for _, a := range Builtins {
-			if macBuiltins[a] {
+			if ok := macSkip[a]; macBuiltins[a] && (ok == nil || ok()) {
 				out = append(out, a)
 			}
 		}

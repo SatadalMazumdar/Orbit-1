@@ -681,6 +681,15 @@ Actions `power_saver_on` / `power_saver_off` on agents; `Status.powerSaver` bool
   if present, on the active scheme, then re-apply the scheme.
 - Off: restore exactly the remembered values (delete the file). Survives restarts (state read from the file).
 - No admin required (per-user power APIs); if a step fails, apply the rest and report which parts failed in `message`.
+- **macOS**: Low Power Mode (`powersave_darwin.go`, `lowpower.go`). Listed (`power_saver_on/off` in `actions`) only
+  when `pmset -g custom` has `lowpowermode` (or `powermode` on Macs with High Power Mode: 0 automatic, 1 low, 2 high).
+  On: the value per power source is saved in `powersave.json` as `scheme` (`"lowpowermode b=0 c=1"`), then
+  `pmset -a <key> 1`; Off: each source back to its saved value (sources already there are left alone). Writing needs
+  root: `sudo -n /usr/bin/pmset …` through `/etc/sudoers.d/orbit-power` (only `pmset -a|-b|-c|-u
+  lowpowermode|powermode 0|1|2` for the user, `visudo`-checked); when the rule is missing, one `osascript … with
+  administrator privileges` prompt installs it and runs the change, only if the Mac had input in the last 2 minutes
+  (else the action fails: "needs a one-time approval on the Mac"). The failed part is named "Low Power Mode". No
+  power mode or energy saver parts. Hibernate stays off the list: macOS owns `hibernatemode`.
 - Clients: toggle on PC panels (dashboard, phone device sheet), available as a scene step.
 
 ### 18.1 Gaming mode as an action
@@ -6584,8 +6593,8 @@ nothing and answers `busy`. Neither side logs or stores lines, keys, text, clipb
 A low-power profile for a PC that mostly runs AI agents while nobody sits at it: power saver, the system kept awake
 with the screen off, CPU boost off and the CPU capped, Windows' efficiency mode for busy apps. A schedule turns it on
 and off by itself; a watchdog finds processes burning power and, in auto mode only, throttles, warns and then closes
-them. Feature `coding` (Settings → Features, group "For developers"), **off by default**; Windows and macOS (the Mac
-only keeps the system awake and turns the screen off). Linux has none: no actions, routes answer `403 module off`.
+them. Feature `coding` (Settings → Features, group "For developers"), **off by default**; Windows and macOS (on the
+Mac everything but CPU boost, the CPU cap and the GPU limit, 53.4). Linux has none: no actions, routes answer `403 module off`.
 Turning the feature off ends the mode (everything restored) and takes its cards and questions away. Agent:
 `internal/codingmode` (the logic, the power plan and process calls), `internal/server/coding.go` (loop, watchdog
 cards, routes, log, Status), `coding_agents.go` (agents' pids, MCP routes, admin helper, tray, CLI). No Home Assistant
@@ -6746,14 +6755,21 @@ gone are forgotten); else everything is restored as above. Each run is logged wi
 
 **Dry run** (`codingmode.Plan`): the same list of steps with `status: planned` or `skipped`, changing nothing.
 
-**macOS**: keep awake (`caffeinate -s`) and the screen off after `screenOffAfterMinutes` without input
-(`pmset displaysleepnow`, once per idle stretch); every other step is `skipped` with `code: unsupported` ("Windows
-only").
+**macOS** (`codingmode/sys_darwin.go`, `ps.go`): `power-saver` is Low Power Mode (18); keep awake
+(`caffeinate -s`) and the screen off after `screenOffAfterMinutes` without input (`pmset displaysleepnow`, once per
+idle stretch: macOS has no per-user screen timeout to write and restore); `efficiency` is macOS's background policy,
+`setpriority(PRIO_DARWIN_PROCESS, pid, PRIO_DARWIN_BG)` (what `taskpolicy -b -p` sets: background QoS, CPU and I/O
+throttled, efficiency cores on Apple silicon), saved as `oldPriorityClass` 1 when the process had it already, else 0
+and taken away on leaving; only this user's processes, never one whose program is under `/System`, `/usr/libexec`,
+`/usr/sbin`, `/sbin` or `/Library/Apple` (counted as the system's). `Defaults()` adds Mac names to `apps` and
+`protect` (`codingmode.MacApps`, `MacProtect`). `cpu-boost` and `cpu-max` are `skipped` with `code: unsupported`
+("Windows only"): macOS has no such settings. No helper or admin prompt besides Low Power Mode's (18).
 
 ### 53.5 The watchdog
 
-Runs while the feature is on and `watchdog.enabled`, whether Coding mode is on or not (Windows; the Mac has no
-process sampling). Every 60 s: this session's processes (Toolhelp; `GetProcessTimes` for CPU and creation time; the
+Runs while the feature is on and `watchdog.enabled`, whether Coding mode is on or not (Windows and macOS; on a Mac
+`ps` with start times from `kern.proc`, the CPU limit only: GPU per process needs root there; the app in front from
+`lsappinfo`; closing is SIGTERM, then SIGKILL; *Restart it* reopens the `.app`). Every 60 s: this session's processes (Toolhelp; `GetProcessTimes` for CPU and creation time; the
 token's user for the owner) and GPU per pid (PDH `\GPU Engine(*)\Utilization Percentage`, summed over engines). CPU %
 = processor time since the last sample ÷ wall time ÷ logical processors. A process is over a limit while a sample is
 at or above `cpuPercent` or `gpuPercent`; it is a **hog** after `sustainedMinutes` over without a break. A process

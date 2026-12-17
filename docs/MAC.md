@@ -64,7 +64,8 @@ A Developer ID signed build keeps them.
 - **Bluetooth accessory battery.** No public API for battery levels of other accessories.
 - **A microphone without a driver.** macOS has no virtual microphone built in, and Orbit ships no driver: the
   phone's mic and a remote mic play into BlackHole (or another virtual cable) you install yourself.
-- **Hibernate, power saver.** Not macOS concepts an app can switch without admin rights.
+- **Hibernate.** macOS decides when to hibernate (`hibernatemode` is the system's, and there's no "hibernate now").
+  Power saver is Low Power Mode, after one administrator prompt (MAC-FEATURES.md).
 - **Noticing a call before macOS 14.2.** Only 14.2 and newer tell which apps record from a microphone; before that a
   meeting is started by hand ("Orbit, start meeting").
 

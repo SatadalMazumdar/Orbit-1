@@ -11,12 +11,28 @@ import (
 var (
 	criticalNames = []string{"System", "Registry", "Idle", "Memory Compression", "smss", "csrss", "wininit", "winlogon",
 		"lsass", "lsaiso", "services", "svchost", "dwm", "explorer", "fontdrvhost", "audiodg", "sihost", "ctfmon", "conhost",
-		"LogonUI", "userinit", "StartMenuExperienceHost", "ShellExperienceHost", "SearchHost", "TextInputHost", "WUDFHost"}
+		"LogonUI", "userinit", "StartMenuExperienceHost", "ShellExperienceHost", "SearchHost", "TextInputHost", "WUDFHost",
+		// macOS (most of its own processes run as root or from /System and count as the system's already, sys_darwin.go)
+		"kernel_task", "launchd", "WindowServer", "loginwindow", "Dock", "Finder", "SystemUIServer", "ControlCenter",
+		"NotificationCenter", "WindowManager", "Spotlight", "cfprefsd", "distnoted", "coreaudiod", "UserEventAgent",
+		"universalaccessd", "TextInputMenuAgent", "pboard", "lsd", "trustd", "secd", "usernoted", "sharingd", "mds*",
+		"corespotlightd", "coreservicesd", "tccd", "AirPlayUIAgent"}
 	securityNames = []string{"MsMpEng", "NisSrv", "SecurityHealthService", "SecurityHealthSystray", "MpDefenderCoreService",
 		"MpCmdRun", "MsSense", "SenseIR", "SenseCncProxy", "smartscreen", "avp", "avpui", "ekrn", "egui", "bdagent",
 		"bdservicehost", "vsserv", "mcshield", "mfemms", "ccSvcHst", "NortonSecurity", "AvastSvc", "AvastUI", "AVGSvc",
-		"MBAMService", "mbam", "CSFalconService", "SentinelAgent", "SentinelServiceHost", "SophosHealth", "savservice", "WRSA"}
+		"MBAMService", "mbam", "CSFalconService", "SentinelAgent", "SentinelServiceHost", "SophosHealth", "savservice", "WRSA",
+		// macOS
+		"XProtect*", "MRT", "com.apple.MRTAgent", "falcond", "com.crowdstrike*", "Little Snitch*", "LuLu", "BlockBlock*",
+		"RTProtectionDaemon", "Malwarebytes*", "SophosScanD", "SophosAntiVirus", "SentinelOne*", "sentineld*"}
+
+	// osName names the system in the never-kill reasons ("part of Windows"); a Mac says macOS (sys_darwin.go).
+	osName = "Windows"
 )
+
+// isOrbitName: Orbit's program (Orbit.exe on Windows, Orbit in the Mac app).
+func isOrbitName(name string) bool {
+	return strings.EqualFold(name, "Orbit.exe") || strings.EqualFold(name, "Orbit")
+}
 
 // Guard is what the never-kill rules look at besides the process: Orbit's pid, the foreground window's process
 // and the processes typed into lately.
@@ -28,19 +44,19 @@ type Guard struct {
 
 // NeverKill says why p must not be killed ("" = it may be). soft reasons (the foreground app, typed into lately,
 // the ignore and never-kill lists) stop the watchdog only: the user may still kill it with a confirmed tap. The hard
-// ones (Orbit, another user's or a service's process, Windows' own, security software) stop everyone.
+// ones (Orbit, another user's or a service's process, the system's own, security software) stop everyone.
 func NeverKill(p Proc, cfg Config, g Guard) (reason string, soft bool) {
 	switch {
-	case p.PID == g.Self || strings.EqualFold(p.Name, "Orbit.exe"):
+	case p.PID == g.Self || isOrbitName(p.Name):
 		return "Orbit itself", false
 	case p.Owner == OwnerSystem:
-		return "a Windows service", false
+		return "a " + osName + " service", false
 	case p.Owner == OwnerOther:
 		return "another user's program", false
 	case p.Owner == OwnerUnknown:
 		return "its owner can't be read", false
 	case MatchAny(criticalNames, p.Name):
-		return "part of Windows", false
+		return "part of " + osName, false
 	case MatchAny(securityNames, p.Name):
 		return "security software", false
 	case p.PID == g.Foreground && p.PID != 0:

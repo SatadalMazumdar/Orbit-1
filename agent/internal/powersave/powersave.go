@@ -31,9 +31,10 @@ const (
 	ESAlways = 100
 )
 
-// Parts named in failure messages.
+// Parts named in failure messages (a Mac names its plan "Low Power Mode", powersave_darwin.go).
+var PartPlan = "power plan"
+
 const (
-	PartPlan        = "power plan"
 	PartMode        = "power mode"
 	PartEnergySaver = "energy saver"
 )
@@ -143,9 +144,12 @@ func (s *Saver) On() (failed []string, err error) {
 			return nil, fmt.Errorf("couldn't save the current power settings: %w", err)
 		}
 	}
-	changed := apply(st, &f)
+	changed, why := apply(st, &f)
 	if !changed && !found {
 		os.Remove(s.path()) // nothing was changed: nothing to restore
+		if why != nil {
+			return f, fmt.Errorf("couldn't change any power setting: %w", why)
+		}
 		return f, errors.New("couldn't change any power setting")
 	}
 	return f, nil
@@ -185,8 +189,9 @@ func capture(f *failures) State {
 	return st
 }
 
-// apply sets the saver values for everything st captured; it reports whether anything was changed.
-func apply(st State, f *failures) (changed bool) {
+// apply sets the saver values for everything st captured; it reports whether anything was changed, and why the plan
+// couldn't be switched (the Mac's Low Power Mode says what to do, powersave_darwin.go).
+func apply(st State, f *failures) (changed bool, planErr error) {
 	plan := st.ESScheme
 	if plan == "" {
 		plan = st.Scheme
@@ -194,6 +199,7 @@ func apply(st State, f *failures) (changed bool) {
 	if plan != "" && plan != st.Scheme {
 		if err := sys.setActiveScheme(plan); err != nil {
 			f.add(PartPlan)
+			planErr = err
 		} else {
 			changed = true
 		}
@@ -226,7 +232,7 @@ func apply(st State, f *failures) (changed bool) {
 			changed = true
 		}
 	}
-	return changed
+	return changed, planErr
 }
 
 // Off restores exactly the saved values and deletes the state file. Off when already off does nothing.

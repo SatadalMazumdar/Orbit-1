@@ -18,8 +18,30 @@ don't depend on the computer and work the same with a Mac.
 - ✅ Sleep, Screen off, Keep awake, Cancel timer, sleep/shutdown timers
 - ⚠️ Lock: exact after you allow Accessibility once; until then it turns the display off (locks only if your Mac asks for the password immediately)
 - ⚠️ Sign out: macOS shows its own "quit apps" flow
-- ❌ Hibernate (no app-level hibernate on macOS)
-- ❌ Power saver (Low Power Mode needs admin rights)
+- ❌ Hibernate: macOS decides when to hibernate itself (`pmset hibernatemode` belongs to the system and changes how
+  sleep works, there is no "hibernate now"); Orbit leaves it alone and Hibernate isn't offered
+- ⚠️ Power saver = Low Power Mode (`pmset lowpowermode`, or `powermode` on Macs with High Power Mode), built, not yet
+  tried on a real Mac. Only on Macs that have it (read from `pmset -g custom`; listed only then). It needs root: the
+  first time, macOS's own administrator prompt installs `/etc/sudoers.d/orbit-power`, a rule that lets your user run
+  exactly `/usr/bin/pmset -a|-b|-c|-u lowpowermode|powermode 0|1|2` without a password (checked with `visudo`
+  before it's put in place), and makes the change; afterwards no prompt. The prompt only shows while someone uses the
+  Mac (input in the last 2 minutes): from a phone or Coding mode's schedule with nobody there it fails and says to
+  turn it on once on the Mac. The value per power source (battery, charger, UPS) is saved in `powersave.json` and put
+  back exactly, also after a crash or restart. Remove the rule with `sudo rm /etc/sudoers.d/orbit-power`
+- ⚠️ Coding mode (built, not yet tried on a real Mac): Low Power Mode as its power saver; keep awake
+  (`caffeinate -s`) and the screen off after the set minutes; **efficiency mode** = macOS's background policy
+  (`setpriority(PRIO_DARWIN_PROCESS, PRIO_DARWIN_BG)`, what `taskpolicy -b -p` sets: background QoS, CPU and disk
+  throttled, efficiency cores on Apple silicon) for your own browsers, chat and sync apps, taken away again when the
+  mode ends; never terminals, shells, editors, runtimes or agents (Mac names are added to the default lists: an
+  existing setup gets them with *Reset to defaults*); the **power hog watchdog** and auto-kill from `ps` every
+  minute, CPU only; **sleep at night** (`pmset sleepnow`). Closing a hog sends SIGTERM, then SIGKILL after the grace
+  time; *Restart it* reopens the app bundle only
+- ❌ Coding mode's CPU boost and CPU cap: macOS has no per-user processor settings (Low Power Mode is what lowers the
+  clocks). GPU per program: only `powermetrics`, which needs root every time, so the watchdog's GPU limit isn't used.
+  App Nap itself can't be forced on another app (the background policy is the closest)
+- ❌ Control screen and its admin (login window) mode: the control screen isn't on macOS yet; an admin mode would need
+  a privileged helper that captures and drives the login window, which macOS only allows a signed LaunchDaemon with
+  Screen Recording rights. The sudoers rule above is deliberately limited to `pmset`, so it can't do that
 - ✅ Custom commands, Wake-on-LAN sending, wake routing, learned MACs
 - ⚠️ Waking a Mac by Wake-on-LAN: only with "Wake for network access" on, reliable mainly on Ethernet/desktops
 - ✅ Menu bar Lock / Sleep, "Lock all PCs"
