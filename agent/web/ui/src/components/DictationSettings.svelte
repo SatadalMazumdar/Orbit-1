@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
   // Settings → Voice → Dictation (PROTOCOL 49.18, lib/dictate.ts): the switch, the two shortcut pickers with a
-  // one-click suggestion under each, the speech model, the language, Claude's cleanup and Your words. Not shown where this Orbit has no Dictation (only Windows now).
+  // one-click suggestion under each, the speech model, the language, Claude's cleanup and Your words. Not shown where this Orbit has no Dictation (Windows and the Mac).
   import { onDestroy, onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { master, onPage } from '../lib/features.svelte'; // on its feature's page, the page's top switch is this row's

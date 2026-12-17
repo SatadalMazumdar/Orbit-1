@@ -1963,8 +1963,8 @@ func mediaPos(it *MediaIslandItem, now time.Time) int64 {
 // ---- the pending press -------------------------------------------------------------------------------------
 
 // A pending press (GLOSSARY.md) is a press of ⏮, ⏯ or ⏭ that the island already shows but the device hasn't
-// confirmed yet (docs/wayfinder/island-smoothness/SPEC.md 3.3). pressModel is its pure state; the Mac island is
-// its only user (the Windows island keeps its spinner and toggle):
+// confirmed yet (docs/wayfinder/island-smoothness/SPEC.md 3.3). pressModel is its pure state; the Mac and Windows
+// islands both use it (Windows since its parity port: no more spinner and toggle):
 //
 //	feed(now, item)        // every reading of what plays
 //	press(now, button)     // a click on ⏮ ⏯ ⏭ (or a middle click: ⏯); returns the commands to start now

@@ -31,7 +31,7 @@ func dateSetup(d testLook, dpi uint32, dark, ring bool) (W, H int32) {
 	p.Look, p.ShowTime, p.ShowDate, p.Batteries, p.Bar = d.Look, true, true, ring, true
 	mw.dpi, mw.sysDark, mw.anim, mw.fontDPI, mw.prefs = dpi, dark, true, 0, p
 	mediaApplyTheme()
-	mw.item, mw.hover, mw.busy, mw.err, mw.cards, mw.mini, mw.batts = nil, -1, "", "", nil, nil, nil
+	mw.item, mw.hover, mw.pending, mw.err, mw.cards, mw.mini, mw.batts = nil, -1, pressModel{}, "", nil, nil, nil
 	if ring {
 		mw.batts = []IslandBattery{{ID: "p", Name: "Pixel", Level: 80}}
 	}

@@ -43,10 +43,12 @@ const (
 )
 
 // ErrTypeIsland: the island is in front, and Orbit never types into it. ErrTypeAdmin: the window in front runs as
-// administrator and Orbit doesn't, so Windows drops what Orbit types there.
+// administrator and Orbit doesn't, so Windows drops what Orbit types there. ErrDictAccess: macOS hasn't allowed Orbit
+// Accessibility, which reading the shortcut's keys and typing both need (a Mac).
 var (
 	ErrTypeIsland = errors.New("the island is in front")
 	ErrTypeAdmin  = errors.New("the window in front runs as administrator")
+	ErrDictAccess = errors.New("macOS hasn't allowed Orbit Accessibility")
 )
 
 // DictKey is a Dictation shortcut preset.
@@ -167,8 +169,8 @@ type dictWatcher struct {
 	watches map[string]*dictWatch // by role (set before watching starts, never changed)
 	out     chan dictOut
 	poke    chan struct{} // a press: start reading the keys
-	// others, when set, tells whether a key not in own is down (Linux reads evdev key codes, not virtual keys);
-	// nil = dictOthers over the virtual keys
+	// others, when set, tells whether a key not in own is down (Linux reads evdev key codes, not virtual keys; a
+	// Mac's tap knows); nil = dictOthers over pollAll's pressed virtual keys
 	others func(own []uint16) bool
 }
 

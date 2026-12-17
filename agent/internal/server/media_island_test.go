@@ -149,8 +149,8 @@ func TestMediaIslandControl(t *testing.T) {
 	}
 }
 
-// A press from the Mac island sits in a phone's inbox for 10 s, so one that snapped back can't fire later; the
-// Windows island's and the dashboard's keep 2 minutes (SPEC 3.3, PROTOCOL 22.2).
+// A press from the Mac or Windows island sits in a phone's inbox for 10 s, so one that snapped back can't fire later;
+// the dashboard's keep 2 minutes (SPEC 3.3, PROTOCOL 22.2).
 func TestMediaIslandPhoneExpiry(t *testing.T) {
 	defer func(g string) { goos = g }(goos)
 	e := newEnv(t, nil)
@@ -174,9 +174,9 @@ func TestMediaIslandPhoneExpiry(t *testing.T) {
 	if n := queued(11 * time.Second); n != 0 {
 		t.Fatalf("a Mac press 11 s on: %d queued, want 0", n)
 	}
-	press("windows", model.MediaPlayPause)
-	if n := queued(time.Minute); n != 1 {
-		t.Fatalf("a Windows press a minute on: %d queued, want 1", n)
+	press("windows", model.MediaPlay)
+	if n := queued(11 * time.Second); n != 0 {
+		t.Fatalf("a Windows press 11 s on: %d queued, want 0", n)
 	}
 	goos = "darwin" // the dashboard on a Mac
 	if w := e.req("POST", "/api/devices/ph1/media", local, "session", `{"action":"next"}`); w.Code != 200 {

@@ -3,14 +3,14 @@
 package platform
 
 // OSPerms reports the macOS privacy permissions Orbit uses: Accessibility (exact Lock, controlling this Mac from
-// another device), Screen Recording (viewing this Mac's screen, screenshots), Notifications, Automation of System
+// another device, Dictation's shortcuts and typing), Screen Recording (viewing this Mac's screen, screenshots), Notifications, Automation of System
 // Events (shut down, restart, log out), Bluetooth (the link to your phone, the accessories list), Microphone (voice
 // commands, meetings, a remote mic) and, from macOS 15, Local Network (which
 // macOS doesn't let Orbit read). Checking never shows a prompt. A permission the running macOS doesn't have
 // (Screen Recording before 10.15) counts as granted.
 func OSPerms() []OSPerm {
 	loadLockFns()
-	ax := OSPerm{ID: "accessibility", Label: "Accessibility", Why: "Lock this Mac exactly and control it from your other devices",
+	ax := OSPerm{ID: "accessibility", Label: "Accessibility", Why: "Lock this Mac exactly, control it from your other devices, and dictate into any app",
 		Granted: lockFns.axTrusted == nil || lockFns.axTrusted()}
 	if !ax.Granted && lockFns.asked {
 		ax.Why = reopenHint

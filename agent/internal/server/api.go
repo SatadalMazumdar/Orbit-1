@@ -326,6 +326,9 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		case wa.GraceSec < config.MinGraceSec || wa.GraceSec > config.MaxGraceSec:
 			writeErr(w, http.StatusBadRequest, "graceSec must be between 10 and 3600")
 			return
+		case wa.MinRSSI != 0 && (wa.MinRSSI < -110 || wa.MinRSSI > -30):
+			writeErr(w, http.StatusBadRequest, "minRssi must be 0 (off) or between -110 and -30 dBm")
+			return
 		}
 	}
 	if in.Name != nil {

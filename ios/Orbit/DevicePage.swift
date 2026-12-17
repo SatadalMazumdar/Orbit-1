@@ -34,6 +34,28 @@ struct DevicePage: View {
                                 Label("Screen", systemImage: "display")
                             }
                         }
+                        if Features.isOn("remote") {
+                            NavigationLink {
+                                PCScreenView(device: d, remote: true)
+                            } label: {
+                                Label("Remote", systemImage: "rectangle.and.hand.point.up.left")
+                            }
+                        }
+                        // Commands and Home: only when the PC has them on (its features, PROTOCOL 48.5).
+                        if Features.isOn("commands") && RunCommands.offered(d.features) {
+                            NavigationLink {
+                                CommandsView(device: d)
+                            } label: {
+                                Label("Commands", systemImage: "terminal")
+                            }
+                        }
+                        if Features.isOn("home") && SmartHome.offered(d.features) {
+                            NavigationLink {
+                                SmartHomeView(device: d)
+                            } label: {
+                                Label("Home", systemImage: "house")
+                            }
+                        }
                         if Features.isOn("phone-mic") {
                             NavigationLink {
                                 PhoneMicView(device: d)
