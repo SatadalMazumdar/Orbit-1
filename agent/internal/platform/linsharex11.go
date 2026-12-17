@@ -270,8 +270,8 @@ type xwConn struct {
 	seq   uint16
 	root  uint32
 	keys  [2]byte // min and max keycode
-	fixes byte // XFIXES' major opcode once it is set up; 0 = none
-	tried bool // XFIXES was looked for
+	fixes byte    // XFIXES' major opcode once it is set up; 0 = none
+	tried bool    // XFIXES was looked for
 	wait  time.Duration
 }
 

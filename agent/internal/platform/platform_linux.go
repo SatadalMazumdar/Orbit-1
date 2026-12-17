@@ -38,7 +38,6 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
-
 )
 
 // toolWait bounds every system tool Orbit runs and waits for.

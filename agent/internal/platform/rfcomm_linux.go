@@ -50,11 +50,11 @@ const (
 var errRFCOMMClosed = errors.New("bluetooth: listener closed")
 
 type bzListener struct {
-	conn   *dbus.Conn
-	local  BTAddr
-	conns  chan net.Conn
-	done   chan struct{}
-	once   sync.Once
+	conn  *dbus.Conn
+	local BTAddr
+	conns chan net.Conn
+	done  chan struct{}
+	once  sync.Once
 }
 
 // bzProfile is the exported org.bluez.Profile1.

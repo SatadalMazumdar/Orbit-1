@@ -72,8 +72,8 @@ func dndBackend() string {
 		}
 	case "":
 		// Another desktop on GNOME's notification schema (Budgie, Pantheon) honours show-banners too.
-		if have("gsettings") {
-			if _, ok := gsettingsBool(must(tool(2*time.Second, "gsettings", "get", "org.gnome.desktop.notifications", "show-banners"))); ok && os.Getenv("XDG_CURRENT_DESKTOP") != "" {
+		if os.Getenv("XDG_CURRENT_DESKTOP") != "" && have("gsettings") {
+			if _, ok := gsettingsBool(must(tool(2*time.Second, "gsettings", "get", "org.gnome.desktop.notifications", "show-banners"))); ok {
 				return "gnome"
 			}
 		}
