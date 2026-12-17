@@ -194,7 +194,7 @@ pinned.
 
 ## npm: dashboard (`agent/web/ui`)
 
-Every package is a `devDependency`: the dashboard is compiled by Vite into `agent/web/static`, which is committed and
+Every package is a `devDependency`: the dashboard is compiled by Vite into `agent/web/static` (build output, not committed), which is
 embedded in the agent binary. **Only what the compiled bundle contains is shipped**: the Svelte runtime and the two
 helpers it imports (`clsx`, `esm-env`), all MIT. Everything else is a compiler, bundler, type checker or test runner
 that runs on the developer's machine and is not distributed, so its license only matters for building (MPL-2.0

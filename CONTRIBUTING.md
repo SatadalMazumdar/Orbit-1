@@ -17,7 +17,7 @@ so the iPhone app can stay in Apple's App Store and TestFlight.
 | Folder | What |
 |---|---|
 | `agent/` | The desktop agent (Go): Windows, macOS and Linux. `cmd/orbit` is the app, `internal/` the packages, `internal/platform` the per-OS code (`*_windows.go`, `*_darwin.go`, `*_linux.go`) |
-| `agent/web/ui/` | The dashboard (Svelte + TypeScript, built with Vite into `agent/web/static/`, which is committed and embedded in the binary) |
+| `agent/web/ui/` | The dashboard (Svelte + TypeScript, built with Vite into `agent/web/static/`, which is build output (not committed) embedded in the binary) |
 | `android/` | The Android app (Kotlin, Jetpack Compose): `app/` and the `shared/` library |
 | `ios/` | The experimental iPhone app (SwiftUI, XcodeGen) |
 | `packaging/` | Linux `.deb` / AppImage, the Microsoft Store MSIX and the sandboxed Mac App Store / TestFlight build |
@@ -38,8 +38,8 @@ targets. Prerequisites and details per platform: [docs/BUILDING.md](docs/BUILDIN
 | Android (Play bundle) | `./build.sh android-play` | JDK 17, Android SDK |
 | iPhone | `./build.sh ios` or `ios-sim` | a Mac with Xcode 16+ |
 
-The dashboard: `cd agent/web/ui && npm ci && npm run build` writes `agent/web/static/`; commit the result with your
-UI change. `npm run dev` serves it with mock data.
+The dashboard: `cd agent/web/ui && npm ci && npm run build` writes `agent/web/static/` (git-ignored; `build.sh`
+builds it for you). Without it the agent still compiles and shows a "dashboard missing" page. `npm run dev` serves it with mock data.
 
 To try the agent with demo data and without touching your machine (WSL, CI, any OS):
 `cd agent && go run ./cmd/orbit --headless --demo --dry-run --config /tmp/orbit-demo/config.json` (the `Procfile`

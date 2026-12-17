@@ -87,14 +87,11 @@ build_ios() {
   ./ios/build.sh "${args[@]}" -o dist
 }
 
-# Dashboard (Svelte, agent/web/ui) into agent/web/static, which is committed: without Node the last build is used.
+# Dashboard (Svelte, agent/web/ui) into agent/web/static (build output, not committed): Node is required.
 # agent/build.sh does the same for Windows/Mac.
 build_dashboard() {
-  if command -v npm >/dev/null; then
-    (cd agent/web/ui && npm ci --silent --no-audit --no-fund && npm run build --silent)
-  else
-    echo "npm not found: using the committed dashboard in agent/web/static"
-  fi
+  command -v npm >/dev/null || { echo "npm not found: Node.js is needed to build the dashboard (agent/web/ui)" >&2; exit 1; }
+  (cd agent/web/ui && npm ci --silent --no-audit --no-fund && npm run build --silent)
 }
 
 # Orbit's licence and the third-party notices go with the binaries (the release page carries them; the apps and

@@ -33,6 +33,14 @@ jobs:
         with:
           go-version-file: agent/go.mod
           cache-dependency-path: agent/go.sum
+      # agent/web/static is build output (git-ignored): build the dashboard the agent embeds and its tests serve
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: agent/web/ui/package-lock.json
+      - run: npm ci --no-audit --no-fund && npm run build
+        working-directory: agent/web/ui
       - run: go test ./...
 
   # A recorded meeting's screenshots end to end on a real Windows desktop (PROTOCOL 49.9): real windows titled like
@@ -52,6 +60,14 @@ jobs:
         with:
           go-version-file: agent/go.mod
           cache-dependency-path: agent/go.sum
+      # agent/web/static is build output (git-ignored): build the dashboard the agent embeds and its tests serve
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: agent/web/ui/package-lock.json
+      - run: npm ci --no-audit --no-fund && npm run build
+        working-directory: agent/web/ui
       - run: go test ./internal/server -v -run "TestShotsE2E|TestMeetWindow|TestRecordShots|TestRecShot|TestShotsNotes"
         env:
           ORBIT_WINDOW_TESTS: "1"
