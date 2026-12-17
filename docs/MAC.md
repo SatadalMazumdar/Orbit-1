@@ -50,6 +50,7 @@ pane of System Settings); nothing waits for them. Otherwise macOS asks the first
 | Screen Recording | first screen view, first *Play on <phone>* (the Mac's sound), first meeting | Screen view; the Mac's sound on the phone; the others' side of a meeting |
 | Microphone | first remote mic from this Mac, *Set up voice* (or voice commands turned on) | Remote mic from this Mac; voice commands and meetings hear nothing |
 | Location | first location request (laptops, config `location`) | Location in Find |
+| Full Disk Access | never asked: add Orbit in System Settings with + (setup's row opens the pane) | Reading Focus for Do Not Disturb sync |
 | Local Network (macOS 15+) | first home-network connection, Wake-on-LAN or phone screen over Wi-Fi | Those; Tailscale still works |
 | Keychain | first pairing secret | (asks only for ad-hoc builds after an update) |
 | Touch ID | app lock set to "Touch ID" | PIN is used instead |
@@ -59,9 +60,13 @@ A Developer ID signed build keeps them.
 
 ## What the Mac can't do (and why)
 
-- **Reading or switching Focus / Do Not Disturb.** No public API. When your other devices go quiet, Orbit only
-  silences its own notifications here (like Windows, which can read but not switch it).
-- **Bluetooth accessory battery.** No public API for battery levels of other accessories.
+- **Focus / Do Not Disturb without help.** No public API. Orbit reads the Focus you turn on by hand from
+  `~/Library/DoNotDisturb/DB/Assertions.json` (needs Full Disk Access; a scheduled Focus isn't recorded there) and
+  switches it only through two shortcuts you make once in the Shortcuts app: **Orbit Focus On** (*Set Focus* → Do
+  Not Disturb, On, until turned off) and **Orbit Focus Off** (*Set Focus* → Do Not Disturb, Off). Without them
+  Orbit only silences its own notifications here when your other devices go quiet.
+- **Bluetooth accessory battery from an API.** None is public: Orbit reads what macOS shows (`ioreg`,
+  `system_profiler`), so a device macOS shows no battery for has none.
 - **A microphone without a driver.** macOS has no virtual microphone built in, and Orbit ships no driver: the
   phone's mic and a remote mic play into BlackHole (or another virtual cable) you install yourself.
 - **Hibernate, power saver.** Not macOS concepts an app can switch without admin rights.

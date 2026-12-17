@@ -51,7 +51,7 @@
     return ls.length && ls.every((l) => l === ls[0]) ? ls[0] : null;
   });
   const OS_ICON: Record<string, string> = { screen: 'monitor', accessibility: 'pointer', mic: 'mic', notifications: 'bell',
-    automation: 'power', bluetooth: 'bluetooth', localnet: 'wifi' };
+    automation: 'power', bluetooth: 'bluetooth', localnet: 'wifi', fulldisk: 'moon' };
   onMount(() => {
     if (ui.sheetArg === 'perms') done();
     loadOS();

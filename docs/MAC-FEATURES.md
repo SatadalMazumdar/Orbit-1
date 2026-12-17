@@ -8,8 +8,13 @@ don't depend on the computer and work the same with a Mac.
 - ✅ One list of all devices (computers, phones, tablets, Bluetooth devices), online/offline, last seen, "4 of 6 online"
 - ✅ Home groups Charging / Online / Offline, skeletons, empty state, compact popover layout, keyboard ↑/↓
 - ✅ Mac battery ("Charging · 64%", "Full", charge-limit "Unplug — 80%"); "AC" on desktops
-- ⚠️ Network line: Wi-Fi name is blank on macOS 14.4+ (Apple hides it); type, IP, latency work
-- ⚠️ Bluetooth devices paired to the Mac: name, kind, connected, last used — no battery (no public API)
+- ⚠️ Network line: type, IP, latency work. On macOS 14.4+ the Wi-Fi name comes from CoreWLAN once Location is
+  allowed (Orbit asks for it for the laptop's location); without Location it stays blank (Apple hides it). Built,
+  not yet tried on a real Mac
+- ⚠️ Bluetooth devices paired to the Mac: name, kind, connected, last used, and the battery of a connected one as
+  macOS shows it (`ioreg` BatteryPercent for Magic Keyboard / Mouse / Trackpad, `system_profiler` for AirPods and
+  Beats: the lower bud). No public API, so read from those tools at most once a minute; a device macOS shows no
+  battery for has none. Built, not yet tried on a real Mac
 - ✅ Computers find each other over Tailscale, "Other on tailnet", add by address, rename/hide, edit this Mac's name/type
 - ✅ Pending timers on cards, learned/pinned actions, key-mismatch notes
 
@@ -51,8 +56,15 @@ don't depend on the computer and work the same with a Mac.
 
 ## Notifications
 - ✅ Phone notifications as Mac notifications + dashboard notification centre (groups, unread, copy code, dismiss → dismissed on phone)
-- ⚠️ Reply to phone notifications and press their buttons: in the dashboard's notification centre only; the Mac notification has no reply box (a click opens the notification centre)
-- ⚠️ Do Not Disturb sync: the Mac can't read or switch Focus (no public API) — it only silences Orbit's own notifications when your other devices go quiet, and never reports its own Focus
+- ⚠️ Reply to phone notifications and press their buttons: in the dashboard's notification centre, or in the Mac
+  notification (Reply, then Send: a UNTextInputNotificationAction, routed like a Windows toast's reply box). Built,
+  not yet tried on a real Mac
+- ⚠️ Do Not Disturb sync (no public API for Focus; built, not yet tried on a real Mac): Orbit reads the Focus you
+  turn on by hand from `~/Library/DoNotDisturb/DB/Assertions.json`, which needs Full Disk Access (setup's
+  permission list has the row; a scheduled Focus isn't seen). To let your other devices switch it, make two
+  shortcuts in the Shortcuts app, each with one *Set Focus* action: **Orbit Focus On** (Do Not Disturb, On, until
+  turned off) and **Orbit Focus Off** (Do Not Disturb, Off); Orbit runs them with `shortcuts run`. Without them it
+  only silences its own notifications when your other devices go quiet
 
 ## Clipboard, links & files
 - ✅ Two-way clipboard sync (skips password-manager clips), "Send clipboard to phones"
@@ -60,6 +72,8 @@ don't depend on the computer and work the same with a Mac.
   the pasteboard as `public.png` and into the clipboard history with a thumbnail (unverified on a Mac: built from the
   same pasteboard calls as the screenshot Copy)
 - ✅ Send files (drag onto a card, file picker), received files in ~/Downloads/Orbit with quarantine, links never auto-open
+- ⚠️ Files copied between PCs in a screen session (PROTOCOL 20.7): Finder's Copy (file URLs on the pasteboard) goes
+  to the other PC, and files from it paste in Finder with ⌘V. Built, not yet tried on a real Mac
 
 ## SMS & calls
 - ✅ Read and reply to SMS, contacts, dial from the palette, tel: links (the island asks before dialling)
@@ -69,6 +83,9 @@ don't depend on the computer and work the same with a Mac.
 - ⚠️ See / control the Mac from a phone or PC: asks for Screen Recording and Accessibility; uses an API Apple retired in the macOS 15 SDK (may show a recurring macOS alert; future macOS may break it)
 - ✅ Use the Mac to view/control another computer (window grows to ~85 %), consent dialog, "Screen shared · Stop" banner, control switch
 - ⚠️ Remote (phone as trackpad/keyboard for the Mac): needs Accessibility
+- ⚠️ Privacy mode turns on by itself while a meeting app or browser shares this screen (PROTOCOL 48): their sharing
+  bars are found by window title (CGWindowList), which macOS shows only with Screen & System Audio Recording.
+  Built, not yet tried on a real Mac
 - ⚠️ Remote mic (virtual cable) in either direction: built, not yet tried on a real Mac. Sending the Mac's mic asks
   for Microphone; receiving needs a virtual cable you install yourself (BlackHole, free, GPL-3.0; VB-CABLE for Mac
   or Loopback work too), made the default microphone while it plays. Orbit never installs a driver
@@ -104,6 +121,8 @@ don't depend on the computer and work the same with a Mac.
   screen); the phone's sound plays on the default output through Audio Queue
 
 ## Day-to-day UX
+- ⚠️ Gaming mode's automatic switch: on while the frontmost app is a game (Games category in its Info.plist, or in
+  a Steam library) with a window covering a display. Built, not yet tried on a real Mac
 - ✅ Quick row, scenes (incl. Goodnight), command palette (⌘K), Undo, hold-to-confirm, inline feedback, shortcuts, onboarding, light/dark, reduced motion
 - ✅ Setup's first page lists every macOS permission Orbit uses with its state and a button (macOS's prompt, or the
   right System Settings pane); Local Network can't be read by apps, so it says so

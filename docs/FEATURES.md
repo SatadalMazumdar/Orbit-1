@@ -279,7 +279,8 @@ Each link runs only while you use it, with a notification and Stop on the phone.
   left-behind, Find) and the apps you allow still pop up. Allow an app from the list or Settings [PC/Phone]
 - Copy text or a one-time code; dismiss on the PC dismisses it on the phone [PC]
 - Reply to a message notification (WhatsApp, Telegram, Signal, Messages…) and press its buttons (Mark as read,
-  Archive…) from the notification centre, or reply right in the Windows toast; the phone does it. Never for banking
+  Archive…) from the notification centre, or reply right in the Windows toast or the Mac notification (its Reply
+  action); the phone does it. Never for banking
   or security apps or a notification with a hidden code; the phone's *Replies from PCs* switches it off [PC/Phone]
 - Excluded apps, ongoing and system notifications are never sent; one-time codes are hidden unless you allow them
   [Phone]
@@ -308,7 +309,8 @@ Each link runs only while you use it, with a notification and Stop on the phone.
 - Received files go to `Downloads/Orbit`; files over 25 MB wait for Save on the phone; received files are marked as
   downloaded from the internet (Windows, macOS) [PC/Phone]
 - Links never open by themselves: the notification offers Open [PC/Phone]
-- While viewing another Windows PC, files and images copied on one paste on the other [PC, Windows]
+- While viewing another Windows PC or Mac, files and images copied on one paste on the other (Finder's Copy and
+  ⌘V on a Mac) [PC, Windows, Mac]
 - Screenshots: a phone's new screenshots go to a PC (opt-in); a PC's screenshots reach the phone [PC/Phone]
 - **Your phone's photos on the PC**: a Photos view per paired Android phone in the dashboard — photos and videos by
   day (All / Camera / Screenshots / Videos), full size, save the original to `Downloads/Orbit`, drag one out, delete
@@ -577,7 +579,8 @@ Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57
   island card and the phone's call screen never overflow [All]
 - Quiet hours (set them to your sleep schedule), Pause and muted agents: agents' messages wait in the inbox and
   nothing shows or rings, on any device; one card tells you how many came in when the quiet time ends [PC]
-- Gaming mode: by hand for a few hours, or by itself during full-screen games (Windows). Agents stay quiet and only
+- Gaming mode: by hand for a few hours, or by itself during full-screen games (Windows; on a Mac, an app of the
+  Games category or from Steam covering a display). Agents stay quiet and only
   a call rings your phone; "Priority calls get through quiet time" off = nothing rings [PC]
 - Presence: whether you are at the PC, from input and your phone's Wi-Fi and Bluetooth reach [PC]
 - iPhone push (Labs, preview, off by default): questions while you're away and calls go to a paired iPhone through
