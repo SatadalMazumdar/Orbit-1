@@ -887,12 +887,12 @@ SMS and calls through the dashboard, smart triggers) work the same on every PC a
 | Ring headphones / speakers on this PC | Works | The find tone on that device only (`pacat --device`, or `pw-cat --target` with PipeWire 1.2+); the default output and volume stay as they are |
 | Bluetooth accessories with battery | Works | BlueZ (battery where BlueZ reports it) |
 | Walk-away lock | Works | BlueZ connection state |
-| Bluetooth link (RFCOMM) | No | Windows only (and parked on Android) |
+| Bluetooth link (RFCOMM) | Works | BlueZ profile (RegisterProfile, RFCOMM channel 23), bonded and encrypted links only; unpaired devices refused |
 | Notifications from the phone | Works | org.freedesktop.Notifications, with action buttons where the desktop supports them |
 | Reply to phone notifications | Partial | In the dashboard's notification centre; the desktop notification has no reply box |
-| Do Not Disturb sync | No | Orbit can't read or set the desktop's Do Not Disturb on Linux |
-| Incoming call popup / island | Partial | A critical notification with buttons; no call popup or island |
-| Clipboard sync | Partial | Text and PNG images both ways (wl-clipboard on Wayland, xclip/xsel on X11; on GNOME Wayland through XWayland; images need xclip or wl-clipboard, not xsel); no copying files between PCs during a screen session |
+| Do Not Disturb sync | Partial | GNOME/Ubuntu (gsettings show-banners), Cinnamon, Xfce read and set; KDE Plasma through Notifications Inhibit (a DND set in Plasma itself is read but can't be ended from Orbit); other desktops no |
+| Incoming call popup / island | Partial | A critical notification with buttons; no call popup or island (needs a native window: X11 override-redirect, Wayland layer-shell; not built) |
+| Clipboard sync | Partial | Text and PNG images both ways (wl-clipboard on Wayland, xclip/xsel on X11; on GNOME Wayland through XWayland; images and files need xclip or wl-clipboard, not xsel); files copied in a file manager (text/uri-list) go between PCs during a screen session |
 | Received files | Works | `~/Downloads/Orbit`, saved without the executable bit, origin in an xattr (no Mark of the Web on Linux) |
 | PC screenshots to the phone | Partial | GNOME and KDE Spectacle screenshots in `~/Pictures/Screenshots`; no clipboard screenshots |
 | Screen view and control of this PC | Partial | Wayland: xdg-desktop-portal ScreenCast + RemoteDesktop (desktop's consent dialog; on 22.04 every session unless the uinput rule is on), frames via GStreamer/PipeWire. X11: ffmpeg x11grab + xdotool. uinput fallback types US layout only. No H.264 stream or single-window sharing |
@@ -901,15 +901,15 @@ SMS and calls through the dashboard, smart triggers) work the same on every PC a
 | Voice commands | Works | sherpa-onnx's C API and ONNX Runtime ship in the `.deb` (amd64 and arm64, `/usr/lib/orbit/sherpa-onnx`); the speech models download on first use as on Windows and macOS |
 | Dictation | Partial | Hold and toggle shortcuts Ctrl+Super and Ctrl+Shift+Super read from the keyboards (evdev; needs the optional keyboard rule or the `input` group), on Wayland and X11. Ctrl+Space is Windows only. Typing: `xdotool` on X11, `wtype` on wlroots desktops, else uinput with US-layout keys only |
 | Meetings (listening to the call) | Works | The microphone plus what the PC plays (the default output's monitor) |
-| Laptop location | No | Not implemented on Linux |
+| Laptop location | Partial | GeoClue2; follows the desktop's Location Services switch; needs a Wi-Fi geolocation provider without GPS |
 | Consent dialogs | Works | zenity or kdialog; else a notification with Allow / Deny; else denied |
 | Screen-shared banner | Partial | A persistent notification with Stop |
 | Tray icon | Partial | StatusNotifierItem (KDE, Ubuntu GNOME with the AppIndicator extension); plain GNOME has none |
 | Dashboard window | Partial | A Chromium-family browser's app window, else the default browser; no compact flyout |
 | Island and media island | No | Windows and macOS only |
-| Quick search hotkey, global hotkey | No | Windows and macOS only |
-| System accent colour | No | Not read on Linux |
-| App lock | Partial | PIN only (no biometric unlock) |
+| Quick search hotkey, global hotkey | Partial | Quick search: X11 key grab; Wayland GlobalShortcuts portal (KDE Plasma 6, GNOME 48+). Opens the Orbit window's search (no launcher window). Other global hotkeys: no |
+| System accent colour | Works | xdg-desktop-portal org.freedesktop.appearance accent-color (GNOME 47+, Plasma 6; none on older desktops) |
+| App lock | Works | PIN; or fingerprint (fprintd) with the user's password through polkit as fallback (`.deb` ships the polkit action) |
 | Secrets | Works | Secret Service keyring (GNOME Keyring, KWallet); a 0600 file without one |
 | Start at login | Works | systemd user service |
 | Firewall | Partial | Setup reads whether ufw is on and can add the tailscale0 rule (pkexec); nothing for the home-network port |

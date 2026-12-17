@@ -83,7 +83,7 @@ Maintainer: $MAINTAINER
 Installed-Size: $2
 Depends: xdg-utils, libstdc++6
 Recommends: xdg-desktop-portal, xdg-desktop-portal-gnome | xdg-desktop-portal-kde | xdg-desktop-portal-gtk, gstreamer1.0-tools, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, wl-clipboard, xclip, pipewire-pulse | pulseaudio, pulseaudio-utils, pipewire-bin, wireplumber, zenity, gnome-shell-extension-appindicator
-Suggests: tailscale, ffmpeg, xdotool, power-profiles-daemon
+Suggests: tailscale, ffmpeg, xdotool, power-profiles-daemon, geoclue-2.0, fprintd
 Section: net
 Priority: optional
 Homepage: $ORBIT_URL
@@ -105,7 +105,7 @@ for arch in "${ARCHES[@]}"; do
   root="$work/root-$arch"
   rm -rf "$root"
   mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/lib/systemd/user" "$root/usr/share/applications" \
-    "$root/usr/share/orbit" "$root/usr/share/doc/orbit" "$root/usr/share/icons/hicolor"
+    "$root/usr/share/orbit" "$root/usr/share/doc/orbit" "$root/usr/share/icons/hicolor" "$root/usr/share/polkit-1/actions"
 
   # Same flags as the Windows and Mac builds (agent/build.sh says why each is there).
   GOOS=linux GOARCH=$arch CGO_ENABLED=0 "$GO" build -trimpath -buildvcs=false \
@@ -118,6 +118,8 @@ for arch in "${ARCHES[@]}"; do
     mkdir -p "$root/usr/share/icons/hicolor/$(basename "$d")/apps"
     cp "$d/orbit.png" "$root/usr/share/icons/hicolor/$(basename "$d")/apps/orbit.png"
   done
+  # The app lock's password unlock (auth_self; applock_linux.go).
+  cp "$here/dev.orbit.policy" "$root/usr/share/polkit-1/actions/"
   # Optional, not active: users copy them to /etc/udev/rules.d (see the files).
   cp "$here/60-orbit-uinput.rules" "$here/61-orbit-dictation-keys.rules" "$root/usr/share/orbit/"
   # The speech runtime (Voice, Dictation, meetings): sherpa-onnx's C API and ONNX Runtime for this arch.
