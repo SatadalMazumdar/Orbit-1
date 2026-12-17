@@ -312,7 +312,7 @@ func countNames(ps []Proc) string {
 
 // isOrbit: Orbit itself, by pid or program name.
 func (e *Engine) isOrbit(p Proc) bool {
-	return p.PID == e.Self || strings.EqualFold(p.Name, "Orbit.exe")
+	return p.PID == e.Self || isOrbitName(p.Name)
 }
 
 // targets are the running processes efficiency mode is for and that aren't throttled already: listed apps of this

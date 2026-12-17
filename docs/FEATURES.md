@@ -41,7 +41,8 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   screen off [All]
 - Undo instead of "Are you sure?": shutdown and restart wait with Undo; sign out and hibernate need press-and-hold [All]
 - Keep awake on / off [All]
-- Power saver on / off: switches the power plan and restores your exact previous settings [PC]
+- Power saver on / off: switches the power plan and restores your exact previous settings; on a Mac it is Low Power
+  Mode (one administrator prompt the first time, then never again; only on Macs that have Low Power Mode) [PC]
 - Gaming mode on / off as a shortcut: Home's shortcuts and the island's row, the quick launcher, a PC's pin in the
   phone's Shortcuts; on for 3 hours, it shows until when (or that a game turned it on) [All]
 - Custom commands, defined only in the PC's local `config.json`, never sent over the network; they run visibly [PC]
@@ -59,7 +60,7 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   a chip on the PC's page, a Quick Settings tile, the PowerPad widget and the PC card's status [All]
 - Settings → Coding mode, the feature's page (33 settings): Test for 5 minutes (then everything comes back),
   Preview changes (what turning it on would change, changing nothing), Recent activity, Reset to defaults [PC]
-- Power hog watchdog (Coding mode, Windows): a program over 25 % CPU or GPU for 10 min while you're away gets a card
+- Power hog watchdog (Coding mode, Windows and Mac; the Mac watches the CPU only): a program over 25 % CPU or GPU for 10 min while you're away gets a card
   and a question on your phones: Throttle, Kill (asks again), Ignore, Always ignore. Home lists this PC's busiest
   programs with estimated watts. Windows' own processes, services, security software and Orbit are never ended [PC]
 - Auto-kill (Coding mode on by its auto schedule, you away): throttle first, then a 2-minute countdown on the island
@@ -72,7 +73,10 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   fixed watts; watts and today's cost at your cheap and normal rates on the status chip [PC]
 - Power meter savings: a 30-day and 24-hour chart of the units used, the part in Coding mode and the estimated saving,
   with this month's saving and where it's heading; measured against what the PC draws left alone, or watts you set [PC]
-- Coding mode on a Mac: keeps the Mac awake and turns the screen off; the other parts are Windows only [PC]
+- Coding mode on a Mac: Low Power Mode (power saver), the Mac kept awake with the screen off, macOS's background
+  policy for browsers, chat and sync apps (never terminals, editors, runtimes or agents), the power hog watchdog and
+  auto-kill (CPU only), and sleep at night. CPU boost and the CPU cap are Windows only: macOS has no such settings,
+  Low Power Mode is what lowers the clocks ([MAC-FEATURES.md](MAC-FEATURES.md)) [PC]
 - Wake-on-LAN: sent by a device on the same LAN (your phone on home Wi-Fi, or any other PC running Orbit); PC MACs
   are learned automatically [All]
 - "Lock all PCs"; tray Lock and Sleep [PC/Phone]

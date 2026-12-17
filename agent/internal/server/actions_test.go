@@ -15,8 +15,9 @@ import (
 func init() { goos = "freebsd" }
 
 func TestSupportedActionsMac(t *testing.T) {
-	defer func(g string) { goos = g }(goos)
+	defer func(g string, s map[string]func() bool) { goos, macSkip = g, s }(goos, macSkip)
 	goos = "darwin"
+	macSkip = map[string]func() bool{model.ActSaverOn: func() bool { return false }, model.ActSaverOff: func() bool { return false }}
 	cfg := config.Config{Commands: []config.Command{{ID: "x", Run: "/Applications/Calculator.app"}}}
 	got := SupportedActions(cfg, false, false)
 	for _, a := range []string{model.ActShutdown, model.ActRestart, model.ActSleep, model.ActLock, model.ActLogoff,
@@ -29,7 +30,7 @@ func TestSupportedActionsMac(t *testing.T) {
 	}
 	for _, a := range []string{model.ActHibernate, model.ActSaverOn, model.ActSaverOff, model.ActScreen} {
 		if slices.Contains(got, a) {
-			t.Errorf("%s listed on a Mac", a)
+			t.Errorf("%s listed on a Mac without Low Power Mode", a)
 		}
 	}
 	// display order follows Builtins
@@ -41,6 +42,12 @@ func TestSupportedActionsMac(t *testing.T) {
 	}
 	if !slices.Equal(order, got[:len(order)]) {
 		t.Errorf("order %v, want %v", got, order)
+	}
+	// power saver: Low Power Mode, when the Mac has it
+	macSkip = map[string]func() bool{model.ActSaverOn: func() bool { return true }, model.ActSaverOff: func() bool { return true }}
+	got = SupportedActions(config.Config{}, false, false)
+	if !slices.Contains(got, model.ActSaverOn) || !slices.Contains(got, model.ActSaverOff) || slices.Contains(got, model.ActHibernate) {
+		t.Errorf("a Mac with Low Power Mode lists %v", got)
 	}
 	goos = "freebsd"
 	if got := SupportedActions(config.Config{}, false, false); len(got) != 0 {
