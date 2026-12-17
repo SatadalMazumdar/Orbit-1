@@ -4,6 +4,7 @@
 // a dictation on). The layout is replaced only when it changed, so nothing redraws for an identical one.
 import { getControl, type ControlView } from './control';
 import { defaultLayout, normLayout, type Layout } from './controllayout';
+import { session } from './session.svelte';
 
 export const POLL_MS = 2000;
 
@@ -41,4 +42,18 @@ export function watchControl(): () => void {
     done = true;
     if (--users === 0) { clearInterval(timer); document.removeEventListener('visibilitychange', visible); }
   };
+}
+
+// openDeskHere: the control page (as the desk clock where the layout or the display says so) in this dashboard
+// window, full screen where the browser allows it: how a Mac or a Linux PC, which have no control screen window,
+// show it (PROTOCOL 55.5). Called from a click (the browser allows full screen only then). leaveDeskHere comes back.
+export function openDeskHere() {
+  session.deskHere = true;
+  session.control = true;
+  document.documentElement.requestFullscreen?.().catch(() => {});
+}
+export function leaveDeskHere() {
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  session.deskHere = false;
+  session.control = false;
 }

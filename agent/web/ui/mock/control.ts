@@ -75,6 +75,11 @@ export function controlMock(publish: (type: string, data?: unknown) => void, add
     }
     const r = mon.handle(p, m, b);
     if (r !== undefined) return json(res, 200, r);
+    if (p === '/api/calendar' && m === 'GET') { // the desk clock's next event: one 25 minutes from now
+      const start = new Date(Date.now() + 25 * 60000), end = new Date(start.getTime() + 30 * 60000);
+      const next = { id: 'mock-cal', title: 'Design review', start: start.toISOString(), end: end.toISOString(), url: 'https://meet.google.com/abc-defg-hij', busy: true };
+      return json(res, 200, { events: [next], next });
+    }
     if (p === '/api/app/control/window') return json(res, 200, m === 'GET' ? { off: false } : { ok: true });
     if (p === '/api/mock/notify' && m === 'POST') {
       const s = SAMPLES[seq % SAMPLES.length];
