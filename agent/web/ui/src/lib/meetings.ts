@@ -4,6 +4,7 @@
 // It is there only where meetings are (Windows, Mac) and while the Meetings feature is on. The data stays in Orbit
 // Notes (Meetings/ and its database); this is another way in. Pure, so tests can run it: test/meetings.test.ts.
 import { api } from './api';
+import { featureIds } from './features';
 import { leftWords, readingOne, type Reading } from './meetnotes';
 import { meetAuto } from './meetauto';
 import type { VoiceMeeting } from './voice';
@@ -50,8 +51,9 @@ export const getMeetings = (limit = 300) => api<unknown>(`/api/voice/meeting/lis
 export const getMeeting = (id: string) => api<unknown>(`/api/voice/meeting/list?id=${encodeURIComponent(id)}`)
   .then((r) => meetingListOf(r).meetings[0] ?? null);
 
-// meetingsHere: the page exists on this computer (Windows or a Mac, with Meetings on in Features).
-export const meetingsHere = (os: string, on: boolean) => on && os !== 'linux';
+// meetingsHere: the page exists on this computer (a computer that has Meetings in lib/shared/features.json, with
+// Meetings on in Features).
+export const meetingsHere = (os: string, on: boolean) => on && featureIds(os).has('meetings');
 
 // ---- words ---------------------------------------------------------------------------------------------------------
 

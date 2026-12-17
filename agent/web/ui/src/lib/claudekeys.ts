@@ -90,10 +90,10 @@ export interface ClaudeRowsCtx {
 }
 export interface ClaudeRow { label: string; icon: string; words: string; act: 'key' | 'stop' | 'copy' | 'where'; action?: ClaudeKeyAction; to?: '' | 'wsl' }
 
-// claudeRows: the palette's Ask Claude rows (the chat row, "Ask Claude chat", is there already). None on Linux, no
-// terminal off Windows, the place only where WSL is.
+// claudeRows: the palette's Ask Claude rows (the chat row, "Ask Claude chat", is there already); the palette drops
+// them where Ask Claude isn't (lib/shared/features.json). No terminal off Windows: the agent opens one only there
+// (server/voice_claude_chat.go claudeTerminal answers 409 elsewhere). The place only where WSL is.
 export function claudeRows(c: ClaudeRowsCtx): ClaudeRow[] {
-  if (c.os === 'linux') return [];
   const rows: ClaudeRow[] = [
     { label: 'Ask Claude by voice', icon: 'mic', words: 'ask claude voice listen question speak talk say', act: 'key', action: 'claude' },
     { label: 'New Claude conversation', icon: 'plus', words: 'claude new conversation chat fresh start over reset', act: 'key', action: 'claudeNew' },

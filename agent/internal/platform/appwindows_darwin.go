@@ -13,7 +13,7 @@ import (
 // sharing detection (sharedetect_darwin.go). Bounds, layer and owner are always there; a window's title only with
 // Screen & System Audio Recording (macOS 10.15+ leaves kCGWindowName out otherwise). Orbit's own windows are left out.
 
-type macWindow struct {
+type macAppWindow struct {
 	pid         int
 	layer       int
 	w, h        float64 // size in points
@@ -59,7 +59,7 @@ func macDisplaySizes() [][2]float64 {
 }
 
 // macWindows lists the on-screen windows front to back; false when the list can't be read. Call inside cocoa.Pool.
-func macWindows() ([]macWindow, bool) {
+func macWindows() ([]macAppWindow, bool) {
 	loadMacWindows()
 	if macWinList == nil {
 		return nil, false
@@ -80,9 +80,9 @@ func macWindows() ([]macWindow, bool) {
 	ownerK, nameK := key("kCGWindowOwnerName"), key("kCGWindowName")
 	num := func(d, k ID) float64 { return cocoa.Get[float64](cocoa.Send(d, "objectForKey:", k), "doubleValue") }
 	me := os.Getpid()
-	var out []macWindow
+	var out []macAppWindow
 	for _, d := range cocoa.Items(arr) {
-		w := macWindow{pid: int(num(d, pidK)), layer: int(num(d, layerK)),
+		w := macAppWindow{pid: int(num(d, pidK)), layer: int(num(d, layerK)),
 			owner: cocoa.GoString(cocoa.Send(d, "objectForKey:", ownerK)), name: cocoa.GoString(cocoa.Send(d, "objectForKey:", nameK))}
 		if w.pid == me || w.pid == 0 {
 			continue

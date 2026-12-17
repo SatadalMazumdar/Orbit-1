@@ -36,7 +36,7 @@ enum Features {
         Row(id: "agents", isNew: true, hides: "Agents on Home and AI agents' questions"),
         Row(id: "phone-mic", isNew: true, hides: "Phone microphone on a PC's page"),
         Row(id: "push", isNew: false, hides: "Notifications while closed (PushCenter.on)"),
-        // Android parity (docs/FEATURES.md, iPhone). Their words wait in `ownWords` until features.json lists "ios".
+        // Android parity (docs/FEATURES.md, iPhone). features.json lists "ios" for these; `ownWords` stays as the fallback.
         Row(id: "clipboard", isNew: true, hides: "Clipboard sync while Orbit is open (Send still pastes by hand)", startsOff: true),
         Row(id: "remote", isNew: true, hides: "Remote on a PC's page"),
         Row(id: "commands", isNew: true, hides: "Commands on a PC's page"),
@@ -47,8 +47,9 @@ enum Features {
         Row(id: "screenshots", isNew: true, hides: "New screenshots to a PC", startsOff: true),
     ]
 
-    /// The iPhone's words for features whose features.json entry doesn't list "ios" yet (that file belongs to the
-    /// dashboard and is changed there). Once it does, the file's words are used and these are ignored.
+    /// The iPhone's words for features whose features.json entry doesn't list "ios" (that file belongs to the
+    /// dashboard and is changed there). It lists all of these now, so the file's words are used and these are only a
+    /// fallback for an older file (OrbitOffTests checks they match).
     static let ownWords: [Feature] = [
         Feature(id: "clipboard", name: "Clipboard sync",
                 line: "Copy on this iPhone and paste on your PCs, and the other way round, while Orbit is open."),

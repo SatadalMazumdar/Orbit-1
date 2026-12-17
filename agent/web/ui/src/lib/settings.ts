@@ -59,8 +59,7 @@ export const groupLabel = (id: string, h: { Here: string }) => (id === 'pc' ? h.
 // any computer's index (test/settings.test.ts pins this list; test/pagerows.test.ts checks the markup's Windows-only rows).
 export const WIN_ONLY = new Set(['control', 'control-display', 'control-open', 'control-startup', 'control-theme', 'control-idle', 'control-layout',
   'control-preview', 'control-accent', 'control-clock', 'control-density', 'control-blocks', 'control-portrait', 'control-takeover', 'control-alerts', 'control-sound', 'control-edge', 'control-film', 'n-gaming-auto', 'i-status', 'i-listen', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
-  'voice-claude-wsldir', 'voice-record-shots', 'voice-dictate', 'voice-dictate-hold', 'voice-dictate-toggle', 'voice-dictate-speech',
-  'voice-dictate-language', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-copy', 'voice-dictate-pointer', 'voice-dictate-words']);
+  'voice-claude-wsldir', 'voice-record-shots']);
 
 export function settingsItems(h: SettingsHost): SettingsItem[] {
   const all = allItems(h);

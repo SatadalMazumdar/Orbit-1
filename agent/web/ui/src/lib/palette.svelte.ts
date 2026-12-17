@@ -19,7 +19,7 @@ import { host } from './session.svelte';
 import { callAct, defaultPhone, devices, extra, live, loadDevices, media, mods, openLatestShot, run, runScene, selfId, sendClip, takeShot } from './store.svelte';
 import { dndPaused, toggleDND } from './dnd.svelte'; // Do Not Disturb for an hour
 import { loadPrivacy, pause, priv, resume, togglePrivacy, turnOff, turnOn } from './privacy.svelte';
-import { offOf, palFeature } from './features'; // Settings → Features (PROTOCOL 48.5) // Privacy mode and Pause Orbit
+import { featureIds, offOf, palFeature } from './features'; // Settings → Features (PROTOCOL 48.5) // Privacy mode and Pause Orbit
 import { PAUSE_HOURS, hoursLabel, pausedText } from './privacy';
 import { codingHere, toggleGaming } from './shortcuts.svelte'; // gaming mode (PROTOCOL 18.1), Coding mode (53)
 import { actionBody, durLabel, parseDuration } from './coding'; // Coding mode (PROTOCOL 53)
@@ -89,7 +89,7 @@ export class PaletteState {
 
   // The settings and screens the palette finds ("pair", "permissions", "triggers"…), opened by the host.
   settings = $derived.by(() => {
-    const open = this.h.sheet, self = devices().find((d) => d.id === selfId()), off = offOf(live.config);
+    const open = this.h.sheet, self = devices().find((d) => d.id === selfId()), off = offOf(live.config), here = featureIds(host.os);
     // Turn Orbit off: during a meeting the agent asks first, and Settings shows the question (Pause row)
     const offAsk = async () => { if (!(await turnOff()) && priv.ask) open('settings', 'pause'); };
     return [
@@ -100,13 +100,13 @@ export class PaletteState {
       { label: 'Calls and notifications settings', icon: 'bell', words: 'modules calls notifications remote enable pop ups', run: () => open('settings', 'modules') },
       { label: 'Lock Orbit', icon: 'lock', words: 'lock orbit app lock pin hello touch id password', run: () => open('settings', 'lock') },
       { label: 'Edit shortcuts', icon: 'edit', words: 'shortcuts scenes quick buttons pin', run: () => open('shortcuts') },
-      // the Meetings page (PROTOCOL 49.9), where meetings exist
-      ...(host.os !== 'linux' ? [{ feat: 'meetings', label: 'Meetings', icon: 'users', words: 'meetings meeting notes transcript recordings calls minutes summary', run: () => open('meetings') }] : []),
+      // the Meetings page (PROTOCOL 49.9), where meetings exist (the filter below: lib/shared/features.json)
+      { feat: 'meetings', label: 'Meetings', icon: 'users', words: 'meetings meeting notes transcript recordings calls minutes summary', run: () => open('meetings') },
       { feat: 'notes', label: 'Notes', icon: 'note', words: 'notes vault notebook obsidian markdown files share database databases inbox journal', run: () => open('notes') }, // docs/NOTES.md
       { feat: 'notes', label: 'Checklists', icon: 'list_checks', words: 'checklists checklist steps to do todo tick ai agent notes', run: () => open('notes') }, // docs/NOTES.md 8: Home lists them
       ...this.checklists.map((c) => ({ feat: 'notes', label: c.title || c.path, icon: 'list_checks', words: `checklist ${c.title || ''} ${c.checklist ? progressText(c.checklist) : ''}`, run: () => open('notes', c.path) })),
-      // the Ask Claude chat (PROTOCOL 49.14), where voice and Ask Claude exist
-      ...(host.os !== 'linux' ? [{ feat: 'claude', label: 'Ask Claude chat', icon: 'message', words: 'claude chat conversation reply continue session ask resume terminal', run: () => open('claude') }] : []),
+      // the Ask Claude chat (PROTOCOL 49.14), where Ask Claude exists (the filter below)
+      { feat: 'claude', label: 'Ask Claude chat', icon: 'message', words: 'claude chat conversation reply continue session ask resume terminal', run: () => open('claude') },
       ...claudePalRows().map((r) => ({ ...r, feat: 'claude' })), // the Ask Claude shortcuts' actions (PROTOCOL 49.16): the island shows what happened
       { feat: 'agents', label: 'Agent inbox', icon: 'sparkles', words: 'agent agents inbox messages questions reports alerts ask claude codex ai answer', run: () => { agents.inbox = true; } }, // docs/NOTES.md 6
       ...(import.meta.env?.DEV ? [ // dev mock only (mock/agentmsg.ts): a new message arrives a moment later
@@ -132,16 +132,14 @@ export class PaletteState {
       // Coding mode on this PC (PROTOCOL 53), where the agent has it: on (until turned off), off, for a while ("coding 3h")
       ...(self && codingHere(self) ? this.codingRows(self, open) : []),
       // a meeting (PROTOCOL 49.8): the answer, or why there's none, shows on the island
-      ...(host.os !== 'linux' ? [{ feat: 'meetings', label: 'Answer that', icon: 'message', words: 'meeting answer reply suggest what should i say help me answer claude', run: () => post('/api/voice/meeting/answer').catch(() => {}) }] : []),
+      { feat: 'meetings', label: 'Answer that', icon: 'message', words: 'meeting answer reply suggest what should i say help me answer claude', run: () => post('/api/voice/meeting/answer').catch(() => {}) },
       // the meeting shortcuts' actions (PROTOCOL 49.10): the island shows what happened
-      ...(host.os !== 'linux' ? [
-        { feat: 'meetings', label: 'Start or end listening to a meeting', icon: 'mic', words: 'meeting start stop end listen listening follow transcript', run: () => toggleMeet(false).catch(() => {}) },
-        { feat: 'meetings', label: 'Start or stop recording the meeting', icon: 'film', words: 'meeting record recording start stop save notetaker', run: () => toggleMeet(true).catch(() => {}) },
-      ] : []),
+      { feat: 'meetings', label: 'Start or end listening to a meeting', icon: 'mic', words: 'meeting start stop end listen listening follow transcript', run: () => toggleMeet(false).catch(() => {}) },
+      { feat: 'meetings', label: 'Start or stop recording the meeting', icon: 'film', words: 'meeting record recording start stop save notetaker', run: () => toggleMeet(true).catch(() => {}) },
       { feat: 'automation', label: 'Smart triggers', icon: 'sparkles', words: 'triggers rules automation automate when leave home battery bedtime', run: () => open('rules') }, // PROTOCOL 26
       { label: 'Refresh devices', icon: 'refresh', words: 'refresh reload rescan', run: () => loadDevices(true) },
       { label: 'Features', icon: 'toggle', words: 'features turn on off enable disable switch', run: () => open('settings', 'features') }, // PROTOCOL 48.5
-    ].filter((r: { feat?: string }) => !r.feat || !off.has(r.feat)); // Settings → Features: nothing of a feature that is off
+    ].filter((r: { feat?: string }) => !r.feat || (here.has(r.feat) && !off.has(r.feat))); // nothing of a feature this computer doesn't have (lib/shared/features.json) or that is off (Settings → Features)
   });
   phone = $derived(mods().calls ? defaultPhone() : null);
 
@@ -193,8 +191,8 @@ export class PaletteState {
   saidNow = $derived(this.said && this.said.q === this.q.trim() ? this.said : null);
   saidRows: PalItem[] = $derived(saidItems(this.saidNow, this.ctx, {
     remote: mods().screen && mods().remote, shots: mods().screen,
-    meet: host.os !== 'linux' ? (record) => toggleMeet(record) : null,
-    answer: host.os !== 'linux' ? () => post('/api/voice/meeting/answer').catch(() => {}) : null,
+    meet: featureIds(host.os).has('meetings') ? (record) => toggleMeet(record) : null,
+    answer: featureIds(host.os).has('meetings') ? () => post('/api/voice/meeting/answer').catch(() => {}) : null,
     ask: (text) => post('/api/intent/ask', { text }).catch((e) => toast((e as Error).message, { error: true })),
   }));
   hint = $derived(delayHint(this.q) || saidHint(this.saidNow));

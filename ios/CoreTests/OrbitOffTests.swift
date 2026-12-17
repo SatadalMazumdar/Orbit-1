@@ -87,8 +87,15 @@ final class OrbitOffTests: XCTestCase {
         let file = Set(Features.parse(try featuresFile()).map(\.id))
         XCTAssertTrue(file.isSubset(of: Set(Features.rows.map(\.id))))
         for w in Features.ownWords { XCTAssertEqual(Features.problems(w), [], w.id) }
+        // The file lists the iPhone for every feature with its own words now, in the same words (the fallback agrees).
+        let parsed = Features.parse(try featuresFile())
+        for w in Features.ownWords {
+            let f = parsed.first { $0.id == w.id }
+            XCTAssertEqual(f?.name, w.name, w.id)
+            XCTAssertEqual(f?.line, w.line, w.id)
+        }
         for f in list { XCTAssertEqual(Features.problems(f), [], f.id) }
-        XCTAssertEqual(list.first { $0.id == "phone-mic" }?.name, "Phone microphone")
+        XCTAssertEqual(list.first { $0.id == "phone-mic" }?.name, "Phone microphone and camera")
     }
 
     func testTheWordsRules() {

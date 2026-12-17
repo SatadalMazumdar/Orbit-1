@@ -549,7 +549,9 @@ describe('feature pages: what moved (Windows)', () => {
   });
   test('Linux keeps the rows of features it doesn’t have where they were', () => {
     const lh = hereOf(LINUX);
-    expect(lh.has('island') || lh.has('voice')).toBe(false);
+    expect(lh.has('island') || lh.has('coding')).toBe(false);
+    expect(['voice', 'dictation', 'meetings', 'claude', 'quick-search'].filter((id) => !lh.has(id))).toEqual([]); // and has what it has
+    expect(linux.map((i) => i.anchor)).toContain('voice-dictate'); // Dictation's rows are in Linux's search too
     expect(sectionGone('island', linux, lh)).toBe(false);
     expect(sectionGone('integrations', linux, lh)).toBe(false);
     expect(placeOf('island', linux, lh).page).toBe('island');

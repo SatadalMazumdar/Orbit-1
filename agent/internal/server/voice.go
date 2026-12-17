@@ -112,7 +112,7 @@ func init() {
 // ---- state ------------------------------------------------------------------------------------------------
 
 type voiceStatus struct {
-	Supported  bool         `json:"supported"` // Windows and macOS
+	Supported  bool         `json:"supported"` // Windows, macOS and Linux (voice.Supported)
 	Installed  bool         `json:"installed"`
 	Installing bool         `json:"installing"`
 	Progress   float64      `json:"progress,omitempty"` // 0..1 while installing
@@ -1073,7 +1073,7 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 			}
 			claudeWhereSet(&v.Claude, cl.Where, cl.Distro, cl.WSLDir)
 			if cl.Enabled != nil && *cl.Enabled && !voice.Supported() { // only turning it on (other fields are kept)
-				bad = "asking Claude needs Windows or a Mac"
+				bad = "asking Claude needs Windows, a Mac or Linux"
 				return errors.New(bad)
 			}
 		}
@@ -1125,7 +1125,7 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 			return errors.New(bad)
 		}
 		if v.Enabled && !voice.Supported() {
-			bad = "voice commands need Windows or a Mac"
+			bad = "voice commands need Windows, a Mac or Linux"
 			return errors.New(bad)
 		}
 		c.Voice = v
@@ -1145,7 +1145,7 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 func (s *Server) installVoice(w http.ResponseWriter, r *http.Request) {
 	v := s.voice()
 	if !voice.Supported() {
-		writeErr(w, http.StatusBadRequest, "voice commands need Windows or a Mac")
+		writeErr(w, http.StatusBadRequest, "voice commands need Windows, a Mac or Linux")
 		return
 	}
 	v.mu.Lock()

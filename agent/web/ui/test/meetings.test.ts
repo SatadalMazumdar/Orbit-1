@@ -102,15 +102,13 @@ describe('now', () => {
 });
 
 describe('where it is', () => {
-  it('only on Windows and Mac, and only while Meetings is on', () => {
+  it('on Windows, a Mac and Linux, and only while Meetings is on', () => {
     expect(meetingsHere('windows', true)).toBe(true);
     expect(meetingsHere('darwin', true)).toBe(true);
-    expect(meetingsHere('linux', true)).toBe(false);
-    expect(meetingsHere('windows', false)).toBe(false);
+    expect(meetingsHere('linux', true)).toBe(true);
+    for (const os of ['windows', 'darwin', 'linux']) expect(meetingsHere(os, false), os).toBe(false);
     const f = FEATURES.find((x) => x.id === 'meetings')!;
-    expect(f.on).toContain('win');
-    expect(f.on).toContain('mac');
-    expect(f.on).not.toContain('linux');
+    expect(f.on).toEqual(expect.arrayContaining(['win', 'mac', 'linux']));
   });
   it('finds the meeting an open points at', () => {
     const list = [m({ id: 'a', note: 'Meetings/a.md', folder: 'Meetings/a' }), m({ id: 'b', recorded: false, note: 'Meetings/b.md' })];

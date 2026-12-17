@@ -979,7 +979,7 @@ func dictModsUp() bool {
 
 // dictView is Dictation's settings and what they need here.
 type dictView struct {
-	Supported  bool               `json:"supported"` // this OS has Dictation (Windows, a Mac)
+	Supported  bool               `json:"supported"` // this OS has Dictation (Windows, a Mac, Linux: dictKeys)
 	On         bool               `json:"on"`
 	Hold       string             `json:"hold"`   // the preset id ("" = none)
 	Toggle     string             `json:"toggle"` // the same
@@ -1068,7 +1068,7 @@ func (s *Server) putDictation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.dictView().Supported {
-		writeErr(w, http.StatusBadRequest, "Dictation needs Windows or a Mac")
+		writeErr(w, http.StatusBadRequest, "Dictation needs Windows, a Mac or Linux")
 		return
 	}
 	for _, id := range []*string{in.Hold, in.Toggle} {

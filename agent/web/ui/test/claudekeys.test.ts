@@ -72,7 +72,7 @@ describe('claudekeys', () => {
     const mac = labels({ ...base, os: 'darwin', here: 'this Mac' });
     expect(mac).not.toContain('Continue the Claude conversation in a terminal');
     expect(mac).not.toContain('Claude Code runs in WSL');
-    expect(claudeRows({ ...base, os: 'linux' })).toEqual([]);
+    expect(labels({ ...base, os: 'linux' })).toEqual(mac); // Linux: as a Mac (no terminal, no WSL)
     expect(labels(base)).not.toContain('Ask Claude chat'); // the palette has it already
     for (const r of claudeRows(base)) if (r.act === 'key') expect(CLAUDE_KEY_ACTIONS).toContain(r.action);
   });
