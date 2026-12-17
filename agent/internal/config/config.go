@@ -111,6 +111,10 @@ type Config struct {
 	// ControlScreen: a full-screen page of controls on a second (small) display (PROTOCOL 55, controlscreen.go).
 	// Never synced.
 	ControlScreen ControlScreen `json:"controlScreen,omitzero"`
+	// Music: captions, a visualizer and mood themes while music plays (PROTOCOL 58, music.go). Never synced.
+	Music Music `json:"music,omitzero"`
+	// DeskClock: the desk clock on the desktop behind the windows (PROTOCOL 58.6, music.go). Never synced.
+	DeskClock DeskClock `json:"deskClock,omitzero"`
 	// RunCommands: commands saved on this PC that an allowed phone can start by id (PROTOCOL 57, runcommands.go).
 	// Written only by this PC's own dashboard. Never synced.
 	RunCommands RunCommands `json:"runCommands,omitzero"`
@@ -994,6 +998,8 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 	set(c.Agents.Questions != "" && c.Agents.Questions != QuestionsOrbit, func() { c.Agents.Questions = "" })
 	set(c.fixCoding(), func() {})
 	set(c.ControlScreen.fix(), func() {}) // PROTOCOL 55
+	set(c.Music.fix(), func() {})         // PROTOCOL 58
+	set(c.DeskClock.fix(), func() {})     // PROTOCOL 58.6
 	set(c.RunCommands.fix(), func() {})   // PROTOCOL 57
 	set(c.AdbPath != "" && !adb.ValidConfigPath(c.AdbPath, runtime.GOOS), func() { c.AdbPath = "" })
 	for id, ep := range c.Adb {
@@ -1146,6 +1152,7 @@ func (c Config) clone() Config {
 	}
 	out.RemoteAgents = slices.Clone(c.RemoteAgents)           // PROTOCOL 46
 	out.ControlScreen.Layout = c.ControlScreen.Layout.clone() // PROTOCOL 55.2
+	out.DeskClock.Hour12 = cloneBool(c.DeskClock.Hour12)      // PROTOCOL 58.6
 	out.Island.TimerPill = cloneBool(c.Island.TimerPill)
 	out.Island.BatteryRing, out.Island.FloatShortcuts = cloneBool(c.Island.BatteryRing), cloneBool(c.Island.FloatShortcuts)
 	out.Island.ListenButtons = cloneBool(c.Island.ListenButtons)
