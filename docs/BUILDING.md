@@ -124,15 +124,26 @@ Download a build from the run's **Artifacts**.
 
 ### Signing in GitHub Actions
 
-Unsigned until you add these in *Settings → Secrets and variables → Actions*. Each group switches on by itself.
+Two workflows build releases: `.github/workflows/release.yml` (Windows, Android, Linux .deb, snap, plus the
+reproducible unsigned Mac zip/dmg) and `.github/workflows/apple.yml` (signed Mac app, iPhone app). Both run on a
+published release (`vX.Y.Z`) and by hand (*Actions → Run workflow*). Everything is unsigned until you add these in
+*Settings → Secrets and variables → Actions*; each group switches on by itself, and a fork without them still builds.
+Pull requests never get them (no `pull_request` trigger in `release.yml`; `apple.yml` on a pull request gets none).
 
-| Secret | What |
-|---|---|
-| `MAC_CERT_P12` | Developer ID Application certificate + key, exported from Keychain Access as `.p12`, then `base64 -i cert.p12 \| pbcopy` |
-| `MAC_CERT_PASSWORD` | the `.p12` export password |
-| `ASC_KEY_P8` | App Store Connect API key (*Users and Access → Integrations → Keys*), the `.p8` file's text; notarizes the Mac app and signs the iPhone app |
-| `ASC_KEY_ID`, `ASC_ISSUER_ID` | that key's id and issuer id |
-| `ORBIT_IOS_TEAM_ID` | your team id: turns on iPhone signing |
+| Secret | What | Create |
+|---|---|---|
+| `ORBIT_SIGN_CERT_BASE64` | Windows Authenticode code-signing certificate + key (`.pfx`) | `base64 -w0 orbit.pfx` |
+| `ORBIT_SIGN_PASS` | the `.pfx` password | |
+| `ORBIT_KEYSTORE_BASE64` | Android release keystore: signs `Orbit-phone.apk` and `Orbit-launcher.apk` (one key for both) | `base64 -w0 orbit-release.jks` |
+| `ORBIT_KEYSTORE_PASSWORD`, `ORBIT_KEY_ALIAS`, `ORBIT_KEY_PASSWORD` | that keystore's password, key alias, key password | |
+| `ORBIT_PLAY_KEYSTORE_BASE64` | optional Play upload keystore for `Orbit-phone-play.aab` (else the release key signs it) | `base64 -w0 orbit-play-upload.jks` |
+| `ORBIT_PLAY_KEYSTORE_PASSWORD`, `ORBIT_PLAY_KEY_ALIAS`, `ORBIT_PLAY_KEY_PASSWORD` | the upload keystore's password, alias, key password | |
+| `SNAPCRAFT_STORE_CREDENTIALS` | Snap Store login: turns on snap publishing | `snapcraft export-login --snaps=orbit --acls=package_access,package_push,package_update,package_release creds.txt` |
+| `MAC_CERT_P12` | Developer ID Application certificate + key, exported from Keychain Access as `.p12` | `base64 -i cert.p12 \| pbcopy` |
+| `MAC_CERT_PASSWORD` | the `.p12` export password | |
+| `ASC_KEY_P8` | App Store Connect API key (*Users and Access → Integrations → Keys*), the `.p8` file's text; notarizes the Mac app and signs the iPhone app | paste the file |
+| `ASC_KEY_ID`, `ASC_ISSUER_ID` | that key's id and issuer id | |
+| `ORBIT_IOS_TEAM_ID` | your team id: turns on iPhone signing | |
 
 | Variable | What |
 |---|---|
@@ -140,18 +151,41 @@ Unsigned until you add these in *Settings → Secrets and variables → Actions*
 | `ORBIT_IOS_EXPORT` | `development` (default), `release-testing` or `app-store-connect` |
 | `ORBIT_IOS_UPLOAD` | `1`: with `app-store-connect`, upload to TestFlight |
 
+`gh secret set NAME < file` sets one from a file without it passing through the clipboard (`base64 -w0 orbit.pfx |
+gh secret set ORBIT_SIGN_CERT_BASE64`). Delete the local base64 copies afterwards.
+
+One-time setup:
+
+- **Windows certificate.** An OV or EV code-signing certificate from a CA, exported with its key as `.pfx`
+  (`openssl pkcs12 -export -in cert.pem -inkey key.pem -out orbit.pfx`). EV keys on a hardware token or a cloud HSM
+  can't be exported: those need signtool with the vendor's tooling instead of `osslsigncode`. The timestamp server is
+  `ORBIT_SIGN_TIMESTAMP` (default DigiCert's).
+- **Android key.** `keytool -genkeypair -v -keystore orbit-release.jks -keyalg RSA -keysize 4096 -validity 10000
+  -alias orbit` (CONTRIBUTING.md). Keep an offline backup: a new key can't update installed apps. For Google Play,
+  enrol in Play App Signing and register a separate upload key (`orbit-play-upload.jks`, same command) under *Play
+  Console → Test and release → App integrity*; upload the `orbit-android-play` artifact's `.aab` by hand.
+- **Snap.** `snapcraft register orbit` (or your fork's name, also in `snap/snapcraft.yaml`), then ask for classic
+  confinement on the [Snapcraft forum](https://forum.snapcraft.io/c/store-requests/19) ("classic confinement request
+  for orbit": input injection, host tools, systemd user unit). Uploads wait for manual review until it's granted.
+  Channels: manual run → `edge`, pre-release → `beta`, release → `candidate`; promote to `stable` after trying it:
+  `snapcraft release orbit <revision> stable`.
+- **Apple notarization.** A Developer ID Application certificate (*Certificates, IDs & Profiles*, needs the paid
+  Apple Developer Program) and an App Store Connect API key with the Developer role; the workflow stores the
+  notarytool profile itself (`agent/mac/sign.sh`).
+
 ## Releasing (maintainer)
 
 ```sh
 echo 5.0.0 > VERSION                           # and the same number in ios/project.yml (for builds straight from Xcode); commit
-./build.sh                                     # Linux/WSL with the Android keystore: dist/ has every file + SHA256SUMS
 git tag -a v5.0.0 -m "Orbit 5.0.0" && git push origin v5.0.0
-gh release create v5.0.0 dist/Orbit.exe dist/Orbit-arm64.exe dist/Orbit-mac.zip dist/Orbit.dmg \
-  dist/Orbit-phone.apk dist/Orbit-launcher.apk dist/SHA256SUMS dist/LICENSE dist/THIRD_PARTY_NOTICES.md --title "Orbit 5.0.0" --notes-file NOTES.md  # NOTES.md: that version's section of CHANGELOG.md
+gh release create v5.0.0 --title "Orbit 5.0.0" --notes-file NOTES.md   # NOTES.md: that version's section of CHANGELOG.md
 ```
 
-Publishing the release starts *Apple builds*, which attaches the iPhone app (and, with Mac signing secrets, a signed
-`Orbit-mac-signed.zip` / `Orbit-signed.dmg` beside the reproducible unsigned ones).
+Publishing the release starts *Release builds*, which attaches `Orbit.exe`, `Orbit-arm64.exe`, `Orbit-mac.zip`,
+`Orbit.dmg`, `Orbit-phone.apk`, `Orbit-launcher.apk`, the `.deb`s and `.snap`s, `SHA256SUMS`, `LICENSE` and
+`THIRD_PARTY_NOTICES.md` (unsigned builds get `-unsigned` APK names), and publishes the snap; and *Apple builds*,
+which attaches the iPhone app and, with Mac signing secrets, a signed `Orbit-mac-signed.zip` / `Orbit-signed.dmg`
+beside the reproducible unsigned ones. `./build.sh` still builds the same files locally into `dist/`.
 
 ## Publishing to Homebrew and winget
 

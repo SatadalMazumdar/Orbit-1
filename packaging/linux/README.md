@@ -6,7 +6,7 @@ Packages for Ubuntu 22.04 / 24.04 LTS (and Debian), amd64 and arm64. End-user do
 
 ```sh
 VERSION=4.7.0 ./build.sh linux        # dashboard (when npm exists) + dist/orbit_4.7.0_{amd64,arm64}.deb + dist/SHA256SUMS-linux
-packaging/linux/build-deb.sh dist amd64   # just one package, using the committed dashboard
+packaging/linux/build-deb.sh dist amd64   # just one package, using the dashboard already built in agent/web/static
 ```
 
 Needs Go and `dpkg-deb` (any Linux or WSL; no root, no fakeroot). ImageMagick (`convert`) adds the smaller icon
