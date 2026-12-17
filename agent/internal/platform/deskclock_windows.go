@@ -393,8 +393,17 @@ func dkHealthy() bool {
 	return true
 }
 
+// dkSnap runs on the window thread when asked (the probe's snapshots).
+var dkSnap func()
+
+// dkNoPause keeps the animation running whatever covers it (the probe's measurements).
+var dkNoPause bool
+
 // dkPausedWhy is why the animation should rest: battery saver, a full-screen app, or every window covered.
 func dkPausedWhy() string {
+	if dkNoPause {
+		return ""
+	}
 	var ps systemPowerStatus
 	if r, _, _ := procGetSystemPowerStatus.Call(uintptr(unsafe.Pointer(&ps))); r != 0 && ps.SystemStatusFlag == 1 {
 		return "saver"
@@ -450,6 +459,10 @@ func dkCoveredBy(tops []uintptr, fg uintptr, w *dkWin) string {
 func dkHostProc(hwnd, msg, wp, lp uintptr) uintptr {
 	switch {
 	case msg == dkWmUpdate:
+		if wp == 2 && dkSnap != nil { // the probe's snapshot, on this thread
+			dkSnap()
+			return 0
+		}
 		if wp == 1 { // the options changed: the windows may go elsewhere
 			dkBuild(hwnd)
 			return 0
