@@ -41,8 +41,9 @@ describe('the shared list', () => {
     expect(platformOf('windows')).toBe('win');
     expect(featuresHere('windows').length).toBe(FEATURES.filter((f) => f.on.includes('win')).length);
     expect(featuresHere('linux').map((f) => f.id)).not.toContain('island');
-    expect(featuresHere('linux').map((f) => f.id)).not.toContain('quick-search');
-    expect(featuresHere('darwin').map((f) => f.id)).not.toContain('dictation');
+    expect(featuresHere('linux').map((f) => f.id)).not.toContain('coding');
+    for (const os of ['windows', 'darwin', 'linux']) // voice, dictation, meetings, Ask Claude and Quick search on every desktop
+      for (const id of ['voice', 'dictation', 'meetings', 'claude', 'quick-search']) expect(featuresHere(os).map((f) => f.id), `${os} ${id}`).toContain(id);
     for (const os of ['windows', 'darwin', 'linux']) expect(featuresHere(os).map((f) => f.id), os).not.toContain('push'); // the phones' own
   });
   // One file for every device (PROTOCOL 48.5): the phones' ids keep their meaning, the PC uses the same id for the
@@ -56,7 +57,7 @@ describe('the shared list', () => {
       'quick-search', 'downloads']) expect(phones(id), id).toEqual([]);
     // Meetings (MEET): the phones read the meetings a PC recorded (their own switch, a read-only screen).
     expect(phones('meetings')).toEqual(['android', 'ios']);
-    expect(FEATURES.find((f) => f.id === 'meetings')!.on.filter((p) => !['android', 'ios'].includes(p))).toEqual(['win', 'mac']);
+    expect(FEATURES.find((f) => f.id === 'meetings')!.on.filter((p) => !['android', 'ios'].includes(p))).toEqual(['win', 'mac', 'linux']);
     expect(phones('push')).toEqual(['ios']);
     expect(phones('other-notifications')).toEqual(['android']);
   });

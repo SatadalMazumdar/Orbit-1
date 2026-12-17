@@ -416,7 +416,7 @@ func (s *Server) installModel(w http.ResponseWriter, r *http.Request) {
 		s.installVoice(w, r)
 		return
 	case !heavySupported():
-		writeErr(w, http.StatusBadRequest, "the speech models need Windows or a Mac")
+		writeErr(w, http.StatusBadRequest, "the speech models need Windows, a Mac or Linux")
 		return
 	}
 	v := s.voice()

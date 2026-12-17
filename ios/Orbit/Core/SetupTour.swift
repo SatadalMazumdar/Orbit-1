@@ -43,7 +43,8 @@ enum SetupTour {
     static let symbols: [String: String] = [
         "files": "paperplane", "find": "bell.and.waves.left.and.right", "media": "play.circle",
         "notifications": "bell.badge", "phone-mic": "mic", "screen": "display", "notes": "note.text",
-        "meetings": "person.2", "agents": "sparkles",
+        "meetings": "person.2", "agents": "sparkles", "clipboard": "doc.on.clipboard",
+        "remote": "rectangle.and.hand.point.up.left", "automation": "calendar", "commands": "terminal", "home": "house",
     ]
 
     private struct Words: Codable { var name: String?; var line: String? }

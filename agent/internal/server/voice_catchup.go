@@ -1293,7 +1293,7 @@ func (s *Server) voiceMeetingAgain(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "That recording isn't there, or its sound was deleted")
 		return
 	case !meetSupported():
-		writeErr(w, http.StatusBadRequest, "Reading a recording needs Windows or a Mac")
+		writeErr(w, http.StatusBadRequest, "Reading a recording needs Windows, a Mac or Linux")
 		return
 	}
 	if err := v.catchAgain(dir); err != nil {

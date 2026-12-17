@@ -81,9 +81,9 @@ describe('the shown features a computer has', () => {
     });
     expect(shownHere('windows').flatMap((f) => f.parts).sort()).toEqual([...winIds].sort());
   });
-  test('a Mac has no dictation, Linux no voice at all', () => {
-    expect(shownById('darwin', 'voice')!.parts).toEqual(['voice', 'claude']);
-    expect(shownById('linux', 'voice')).toBeUndefined();
+  test('a Mac and Linux have voice, dictation and Ask Claude, as Windows does', () => {
+    expect(shownById('darwin', 'voice')!.parts).toEqual(['voice', 'dictation', 'claude']);
+    expect(shownById('linux', 'voice')!.parts).toEqual(['voice', 'dictation', 'claude']);
   });
   test('words: the feature’s own, a computer’s where it has them, a single part’s when it has none', () => {
     expect(win('media').line).toMatch(/others pause/);
@@ -153,10 +153,15 @@ describe('the groups a computer shows', () => {
       desk: ['island', 'quick-search', 'automation'], notes: ['notes'], voice: ['voice', 'meetings'], dev: ['agents', 'downloads', 'coding', 'commands'], home: ['home'],
     });
   });
-  test('Linux drops what it doesn’t have, and a group left empty', () => {
+  test('Linux drops what it doesn’t have', () => {
     const l = ids(groupsHere('linux'));
-    expect(Object.keys(l)).toEqual(['everyday', 'phone', 'screens', 'desk', 'notes', 'dev', 'home']); // no voice on Linux
-    expect(l.desk).toEqual(['automation']);
+    expect(Object.keys(l)).toEqual(['everyday', 'phone', 'screens', 'desk', 'notes', 'voice', 'dev', 'home']);
+    expect(l.desk).toEqual(['quick-search', 'automation']); // no island on Linux
+    expect(l.voice).toEqual(['voice', 'meetings']);
+    expect(l.dev).toEqual(['agents', 'downloads', 'commands']); // no Coding mode on Linux
+  });
+  test('no group is shown empty', () => {
+    for (const os of ['windows', 'darwin', 'linux']) for (const g of groupsHere(os)) expect(g.features.length, `${os} ${g.id}`).toBeGreaterThan(0);
   });
 });
 
@@ -220,7 +225,8 @@ describe('setup: what to use Orbit for', () => {
     expect(sorted(pickOf(qp('basics'), 'windows'))).toEqual(['alerts', 'clip-history', 'clipboard', 'files', 'find', 'screenshots', 'sync']);
     expect(pickOf(qp('all'), 'windows').size).toBe(winIds.length);
     expect(sorted(pickOf(qp('dev'), 'windows'))).toEqual(['agents', 'alerts', 'clip-history', 'clipboard', 'coding', 'commands', 'downloads', 'files', 'find', 'quick-search', 'screenshots', 'sync']);
-    expect(pickOf(qp('dev'), 'linux').has('quick-search')).toBe(false); // Linux has no Quick search
+    expect(pickOf(qp('dev'), 'linux').has('quick-search')).toBe(true); // Linux has Quick search (the Orbit window's search)
+    expect(pickOf(qp('dev'), 'linux').has('coding')).toBe(false); // Linux has no Coding mode
   });
   test('the first run starts on Everyday; run again starts from what’s on now', () => {
     expect(sorted(startChoice('windows', new Set(), true))).toEqual(sorted(pickOf(qp('basics'), 'windows')));

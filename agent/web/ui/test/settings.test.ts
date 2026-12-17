@@ -254,8 +254,7 @@ describe('no hidden rows', () => {
       'control-film', 'control-idle', 'control-layout', 'control-open', 'control-portrait', 'control-preview', 'control-sound', 'control-startup',
       'control-takeover', 'control-theme',
       'i-batt', 'i-listen', 'i-status', 'n-gaming-auto', 'screen-admin', 'voice-claude-distro', 'voice-claude-where', 'voice-claude-wsldir',
-      'voice-dictate', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-copy', 'voice-dictate-hold', 'voice-dictate-language',
-      'voice-dictate-pointer', 'voice-dictate-speech', 'voice-dictate-toggle', 'voice-dictate-words', 'voice-record-shots']);
+      'voice-record-shots']);
   });
   test('a Mac and Linux list every row but those (the Features page lists each computer’s own features)', () => {
     const own = (a?: string) => !!a && !a.startsWith('feature-') && !a.startsWith('part-');

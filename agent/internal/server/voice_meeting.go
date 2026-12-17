@@ -70,7 +70,7 @@ func (v *voiceState) meetPillNow() *platform.IslandMini {
 	return meetPill
 }
 
-var errMeetWindows = errors.New("listening to a meeting needs Windows or a Mac")
+var errMeetWindows = errors.New("listening to a meeting needs Windows, a Mac or Linux")
 
 // meetMine comes before the owner's own instructions (config voice.meeting.instructions) with a recorded meeting's
 // notes (a meeting's session has them in its skill: meet_skill.go).
