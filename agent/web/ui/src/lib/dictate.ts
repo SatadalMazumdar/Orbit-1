@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Dictation (Settings → Voice → Dictation, PROTOCOL 49.18): hold a shortcut, speak, and the words are typed into the
-// app in front; or press one to start and again to stop. Off, each shortcut unset, until picked; Windows only for
-// now. dictOf, dictHint and dictLine are pure — tested in test/dictate.test.ts.
+// app in front; or press one to start and again to stop. Off, each shortcut unset, until picked; Windows and the
+// Mac. dictOf, dictHint and dictLine are pure — tested in test/dictate.test.ts.
 import { api } from './api';
 import { mb } from './voice';
 

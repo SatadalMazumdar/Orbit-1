@@ -182,7 +182,7 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   time (24 hours of reading at most), never the waiting; stopped before the end, what it read is kept, and the next Read
   again with the same model goes on from there ("Continuing: 118 of 341 already read"). A meeting that isn't recorded
   keeps nothing.
-- **Dictation (Windows, off by default; Settings → Voice → Dictation).** Hold a shortcut, speak, and let go: the words
+- **Dictation (Windows and Mac, off by default; Settings → Voice → Dictation).** Hold a shortcut, speak, and let go: the words
   are typed into the app you're in, as Wispr Flow does, offline and free. Or press the hands-free shortcut once to start
   and again to stop. The island stays as it is: a microphone beside it says you're dictating (a pencil while it
   writes); a click on it shows everything you said so far, with **Stop** and **Cancel** hands-free. Press again while
@@ -194,7 +194,8 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   0.3 s types nothing, nor does Win+Ctrl+D or another shortcut that starts with the same keys; at most 5 minutes at a
   time. Text is typed only once Ctrl, Win, Alt and Shift are let go; where it can't be typed (an administrator window, the
   lock screen) the island shows it for 30 s with **Copy**. Nothing leaves the PC; the sound isn't kept and the text isn't
-  saved or logged. If Wispr Flow uses the same keys, both react. Not on the Mac yet. *Copy it too* (off by default)
+  saved or logged. If Wispr Flow uses the same keys, both react. On a Mac the shortcuts are Fn (🌐), Control+Option or
+  Control+Option+Command, and reading them and typing need Accessibility (docs/MAC-FEATURES.md). *Copy it too* (off by default)
   also puts what was typed on the PC's clipboard, marked private: never synced to other devices or kept in the clipboard
   history. *Show at the pointer* (off by default) shows the dots beside the mouse pointer instead of on the island while
   you speak and while it writes; clicks go through them.
