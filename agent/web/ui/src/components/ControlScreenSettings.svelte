@@ -6,8 +6,10 @@
   // and the sound per level, with a "Try it" that plays on the open screen), which blocks show in what order (wide
   // and tall displays), when it rests and what takes it over, and the whole layout as a file to export, edit and
   // import. Where the agent can't open the screen (GET /api/app/control "supported" false: no WebView2, not
-  // Windows) the first rows say so; the layout can still be set. Every change is saved whole (PUT layout) and the
-  // open screen picks it up within two seconds.
+  // Windows) the first rows say so; the layout can still be set. Every computer can show it in its own Orbit window
+  // (full screen where it can: a Mac's or Linux's way to have it), and the desk clock (55.5) turns it into a clock
+  // for a small display, dimmed in its night hours. Every change is saved whole (PUT layout) and the open screen
+  // picks it up within two seconds.
   import { onMount } from 'svelte';
   import ControlPreview from './ControlPreview.svelte';
   import Icon from './Icon.svelte';
@@ -18,7 +20,8 @@
     toggleBlock, type Block, type Layout, type Level,
   } from '../lib/controllayout';
   import { LEVEL_COLORS, LEVEL_ICONS } from '../lib/controlalert';
-  import { toast } from '../lib/ui.svelte';
+  import { openDeskHere } from '../lib/control.svelte';
+  import { closeSheet, toast } from '../lib/ui.svelte';
 
   let v = $state<ControlView | null>(null), pick = $state(''), busy = $state(false), loaded = $state(false);
   async function load() {
@@ -100,6 +103,12 @@
     setTimeout(() => URL.revokeObjectURL(u), 30000);
     toast(`Layout saved · ${a.download}`);
   }
+  // the desk clock (55.5): on or off, and its night hours (the same hour twice: never)
+  const setDesk = (d: Partial<Layout['desk']>) => save({ ...layout, desk: { ...layout.desk, ...d } });
+  const hour = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const nightOff = $derived(layout.desk.night.from === layout.desk.night.to);
+  // show it here: Settings closes and this window becomes the control screen (full screen where it can)
+  function showHere() { closeSheet(); openDeskHere(); }
   const resetLayout = () => { fileErr = ''; draft = null; step(() => putControl({ layout: null }), 'The control screen has its first layout again'); };
 </script>
 
@@ -109,7 +118,7 @@
     {#if !v}
       <div class="row" id="s-control-display"><Icon name="monitor" /><span class="grow">Can’t reach the control screen<small>Orbit didn’t answer. Try again in a moment.</small></span></div>
     {:else if !can}
-      <div class="row" id="s-control-display"><Icon name="monitor" /><span class="grow">This computer can’t open the control screen<small>It needs Windows with Microsoft Edge WebView2 installed. You can still set up its layout below; it shows on a PC that can open it once you import the file there.</small></span></div>
+      <div class="row" id="s-control-display"><Icon name="monitor" /><span class="grow">No window of its own here<small>A control screen on a display you pick needs Windows with Microsoft Edge WebView2. Here it shows in this window instead, full screen.</small></span></div>
     {:else}
       <div class="row" id="s-control-display"><Icon name="monitor" /><label class="grow" for="ctl-pick">Display<small>A monitor for your AI agents and everything one tap away, full screen on a small second display: who needs you, shortcuts, music, your home, phones and notifications. Hold its close button for a second to close it.</small></label>
         <select id="ctl-pick" class="input" value={pick} disabled={busy || !v.displays.length} onchange={(e) => choose(e.currentTarget.value)}>
@@ -126,7 +135,26 @@
         <button type="button" class="switch" role="switch" aria-checked={v.enabled} aria-label="Open the control screen when Orbit starts" disabled={busy || (!v.enabled && !chosen)}
           onclick={() => setStartup(!v!.enabled)}></button></div>
     {/if}
+    <div class="row" id="s-control-here"><Icon name="expand" /><span class="grow">Show it in this window<small>Full screen in this Orbit window, for a laptop or a spare screen. Esc or a hold on its close button brings you back.</small></span>
+      <button type="button" class="btn press" onclick={showHere}>Show here</button></div>
     <div class="pvrow" id="s-control-preview"><ControlPreview {layout} /></div>
+  </div>
+
+  <h3 class="label">Desk clock</h3>
+  <div class="group">
+    <div class="row" id="s-control-desk"><Icon name="clock" /><span class="grow">Desk clock<small>The clock fills the screen, with the date, your next event, what’s playing and your agents around it. A tap brings the controls. A display under 800 × 480 shows it either way.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={layout.desk.on} aria-label="Desk clock" disabled={busy} onclick={() => setDesk({ on: !layout.desk.on })}></button></div>
+    <div class="row wrap" id="s-control-night"><Icon name="moon" /><span class="grow">Dim at night<small>{nightOff ? 'Never dims.' : 'The desk clock turns a dim red, as the Night theme.'} The same hour twice: never.</small></span>
+      <span class="hours">
+        <select class="input" aria-label="Dim from" value={String(layout.desk.night.from)} disabled={busy} onchange={(e) => setDesk({ night: { ...layout.desk.night, from: Number(e.currentTarget.value) } })}>
+          {#each Array.from({ length: 24 }, (_, i) => i) as h (h)}<option value={String(h)}>{hour(h)}</option>{/each}
+        </select>
+        <span class="to">to</span>
+        <select class="input" aria-label="Dim until" value={String(layout.desk.night.to)} disabled={busy} onchange={(e) => setDesk({ night: { ...layout.desk.night, to: Number(e.currentTarget.value) } })}>
+          {#each Array.from({ length: 24 }, (_, i) => i) as h (h)}<option value={String(h)}>{hour(h)}</option>{/each}
+        </select>
+      </span>
+    </div>
   </div>
 
   <h3 class="label">Look</h3>
@@ -275,6 +303,8 @@
 
 <style>
   .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .hours { display: flex; align-items: center; gap: 6px; }
+  .hours .to { color: var(--muted); }
   .row.col { display: grid; gap: 10px; } /* a column flex row that wraps (.st .row) grows its lines very tall */
   .row.wrap { flex-wrap: wrap; }
   .pvrow { border-top: 1px solid var(--line); }

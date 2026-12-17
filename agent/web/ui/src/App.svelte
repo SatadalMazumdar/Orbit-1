@@ -127,7 +127,7 @@
   // The control screen (PROTOCOL 55) stays open for days: when its session is gone, the agent loads it again at a fresh
   // launch URL (POST /api/app/control/window {op:"reset"} needs no session), after a pause so a broken agent isn't hammered.
   $effect(() => {
-    if (!session.control || session.view !== 'dead') return;
+    if (!session.control || session.deskHere || session.view !== 'dead') return;
     const t = setTimeout(() => post('/api/app/control/window', { op: 'reset' }, { raw: true }).catch(() => {}), 5000);
     return () => clearTimeout(t);
   });

@@ -84,7 +84,12 @@ export interface Layout {
   takeover: { calls: boolean; agents: boolean; notifications: boolean; seconds: number }; // what takes the whole screen; seconds: how long a notification stays
   clock: { seconds: boolean; hour12: boolean | null; style: ClockStyle }; // hour12 null: as this PC's region has it
   alerts: Alerts;
+  desk: Desk; // the desk clock (lib/controldesk.ts): the clock is the screen, the controls a tap away
 }
+// Desk: on, the clock fills the screen with a few quiet lines around it (a display under 800 × 480 shows it either
+// way); night: the hours it dims to the Night theme's dim red, from (inclusive) to (exclusive), whole hours 0 to 23;
+// the same hour twice never dims.
+export interface Desk { on: boolean; night: { from: number; to: number } }
 
 export const MAX_COLUMNS = 4, MAX_NAME = 64, MAX_IDLE = 86400, MIN_STAY = 3, MAX_STAY = 60;
 
@@ -154,6 +159,7 @@ export const defaultLayout = (): Layout => ({
   takeover: { calls: true, agents: true, notifications: true, seconds: 8 },
   clock: { seconds: false, hour12: null, style: 'theme' },
   alerts: defaultAlerts(),
+  desk: { on: false, night: { from: 22, to: 7 } },
 });
 // The columns of the first layout (version 1's default): a stored layout that still has them moves to today's.
 export const V1_COLUMNS: Column[] = [
@@ -307,6 +313,20 @@ export function checkLayout(raw: unknown): { layout: Layout; error: '' } | { lay
       out.alerts.film = f as FilmMode;
     }
   }
+  if (v.desk !== undefined) {
+    if (!isObj(v.desk)) return bad('desk: an object');
+    if (v.desk.on !== undefined) { if (typeof v.desk.on !== 'boolean') return bad('desk.on: true or false'); out.desk.on = v.desk.on; }
+    const n = v.desk.night;
+    if (n !== undefined) {
+      if (!isObj(n)) return bad('desk.night: an object');
+      for (const k of ['from', 'to'] as const) {
+        const h = n[k];
+        if (h === undefined) continue;
+        if (typeof h !== 'number' || !Number.isInteger(h) || h < 0 || h > 23) return bad(`desk.night.${k}: a whole hour from 0 to 23`);
+        out.desk.night[k] = h;
+      }
+    }
+  }
   return { layout: out, error: '' };
 }
 export const THEME_IDS = THEMES.map((t) => t.id);
@@ -334,6 +354,7 @@ export function exportLayout(l: Layout): string {
     _idle: 'after: seconds without a touch or the pointer until only the clock shows. 0: never.',
     _takeover: `What takes the whole screen. seconds: how long a new notification stays (${MIN_STAY} to ${MAX_STAY}).`,
     _clock: `style: ${oneOf(CLOCK_STYLES)}`,
+    _desk: 'on: the clock fills the screen, with the date, the next event, what plays and the agents around it; a tap shows the controls. A display under 800 × 480 shows it either way. night: the hours (0 to 23, from up to to) it dims to a dim red; the same hour twice: never.',
     _alerts: `The light around the edges and the sound, per level (${oneOf(LEVELS)}). edge.size: ${oneOf(EDGE_SIZES)}. sound.set: ${oneOf(SOUND_SETS)}; sound.volume: 0 to 100. film (only urgent makes a sound, dimmer edges): ${oneOf(FILM_MODES)}.`,
     ...l,
   }, null, 2)}\n`;

@@ -7243,13 +7243,13 @@ The dashboard shows a light with both a White / Colour switch (`aria-pressed`), 
 warm-to-cool warmth slider, Colour with the colour and brightness; a white-only light never shows a colour, a
 colour-only one never a warmth. Its line says the mode: "On · 70% · warm white", "On · 45% · colour".
 
-## 55. Control screen (after v5.2, Windows)
+## 55. Control screen (after v5.2; its own window: Windows)
 
 A full-screen page on a display the user picks, usually a small second monitor: a monitor for the AI agents (who
 needs you, what each one does, 55.3) with alerts on the display's edges and in sound (55.4), and the controls one tap
 away, so the Orbit window and the island needn't be touched. Settings → This PC → Control screen (a page of its own;
-old links to `control`, `control-theme`… land on it; not listed on a Mac): the display, Open now / Close, and "Open when
-Orbit starts" (config `controlScreen {enabled, monitor, label}`; `monitor` is Windows' device name `\\.\DISPLAYn`,
+old links to `control`, `control-theme`… land on it): the display, Open now / Close, and "Open when Orbit starts" (Windows
+only; config `controlScreen {enabled, monitor, label}`; `monitor` is Windows' device name `\\.\DISPLAYn`,
 `label` its size when picked). Not synced. Agent: `server/controlscreen.go`, `platform/controlscreen_windows.go`;
 page: `web/ui/src/components/control/`.
 
@@ -7257,8 +7257,9 @@ The window is a WebView2 window like the pop-out (20.6): its own thread, the Orb
 guards. Borderless (`WS_POPUP`) over the display's whole rectangle, topmost, no taskbar button and not in Alt+Tab
 (`WS_EX_TOOLWINDOW`), and never activated (`WS_EX_NOACTIVATE`, `WM_MOUSEACTIVATE` → `MA_NOACTIVATE`): a tap leaves the
 keyboard with the app in front. When its display goes it hides (it never moves onto another display) and comes back
-with it (`WM_DISPLAYCHANGE`, `WM_DPICHANGED`, and a check every 10 s while hidden). macOS and Linux: not yet
-(`supported` false).
+with it (`WM_DISPLAYCHANGE`, `WM_DPICHANGED`, and a check every 10 s while hidden). macOS and Linux have no window of
+their own (`supported` false): there, and on Windows too, "Show it in this window" turns the Orbit window itself into
+the control page, full screen where the web view allows it (55.5).
 
 The page is the dashboard at `/#launch=<token>&control=1` (`Server.ControlURL`); after the boot the fragment keeps
 `#control=1`. Its session is like the quick launcher's (23.4): at most one, it starts unlocked while the Orbit window
@@ -7329,6 +7330,8 @@ The open screen picks a change up on its next poll (within 2 s).
 | `alerts.sound.set` | the sounds | `mallet`, `arcade`, `glass` |
 | `alerts.sound.volume` | their volume | whole number 0 to 100 |
 | `alerts.film` | film mode: only urgent sounds, the edges dimmer; `auto` while something is full screen (`film`) | `auto`, `on`, `off` |
+| `desk.on` | the desk clock (55.5): the clock is the screen, the controls a tap away | true / false |
+| `desk.night.from`, `.to` | the desk clock's night hours (dim red), from up to to, across midnight when from > to; the same hour twice: never | whole hours 0 to 23 |
 
 Blocks, each on the screen once at most: `agents` (the AI agents, 55.3), `clock` (the time and the date), `status` (what is switched on now: Do Not
 Disturb, Coding mode, the next routine), `media` (what is playing, its art and Previous / Play / Next), `volume`
@@ -7363,9 +7366,13 @@ The default:
     "edge": {"done": true, "turn": true, "caution": true, "urgent": true, "size": "medium"},
     "sound": {"done": true, "turn": true, "caution": true, "urgent": true, "set": "mallet", "volume": 40},
     "film": "auto"
-  }
+  },
+  "desk": {"on": false, "night": {"from": 22, "to": 7}}
 }
 ```
+
+`desk` came after version 2 without a new version: a layout without it takes the default, and an older Orbit ignores
+it.
 
 The screen never scrolls and never cuts a block in the middle: what a column (or the tall page) can't hold gives way
 whole, the notifications first (also when they have no room for even one), then the phones, the tiles, the volume, status, voice, media, the clock, the agents
@@ -7420,6 +7427,43 @@ The edge light animates opacity only; with reduced motion it fades in once and s
 sounds or lights from a muted agent; while agents are quiet (`hush`) only a call Orbit let through does; in Do Not
 Disturb and in film mode only urgent sounds and the edges are dimmer. Settings' "Try it" (POST op `try`) plays a level
 once on the open screen, whatever those say: `try` in the view is `{level, n}`, and the screen plays when `n` changes.
+
+### 55.5 Desk clock
+
+The control screen as a clock for a small display: an old phone or tablet on a stand, or a cheap 3.5" to 7" USB or
+HDMI panel (480 × 320, 800 × 480, 1024 × 600, square 480 × 480 or 720 × 720). It is on when the layout's `desk.on` is,
+and always on a display too small for the controls: under 800 × 480 lying or 480 × 800 standing (a square one is short
+either way) (`web/ui/src/lib/controldesk.ts` `fullFits`). The page: `components/control/CtlDesk.svelte`.
+
+The clock, in the layout's face and theme, takes the screen edge to edge: at least half its height lying, a third
+standing or square (where its width limits it first). Around it, as they fit, and dropped whole in this order when
+they don't (`deskPlan`): the phones' batteries (a low one first), the next calendar event ("Standup in 12 min",
+"Standup at 16:30", "Standup now"; feature `calendar`, `GET /api/calendar` `next` once a minute; within 12 hours;
+"Busy" in Privacy mode), what plays (a tap plays or pauses), a dot per agent with the headline of the line on top
+(dots alone on a row under 560 px), the date. Lying, the chips share one row; standing, each has its own. Quiet text
+is never under 13 px. Nothing is cut and nothing scrolls.
+
+A tap on the clock wakes it. A display that holds the controls shows them for `idle.after` seconds (60 when that is 0),
+then the clock again; a smaller one shows one row for 8 s: Previous / Play / Next while something plays, this PC's
+volume −/+ and the close button (a 1 s hold); a second tap puts the row away. Takeovers and the alerts' edge light and
+sound (55.4) work as on the full screen. In the night hours (`desk.night`, default 22 to 7) it takes the Night theme's
+colours, dimmer, and the art's glow goes. When the PC is idle (`/window` `off`) the desk clock doesn't go black: it
+rests on the time and the date alone in dim red over everything, lock screen included (nothing else shows: the
+session may be locked under it); a tap wakes it as before.
+
+**In the Orbit window.** Settings → Control screen → "Show it in this window" turns the Orbit window into the control
+page (the desk clock where the layout or the window's size says so), full screen through the Fullscreen API where
+the web view allows it (a browser app window on Linux does; on a Mac the window's own full-screen button). This is
+how a Mac or a Linux PC show it, with the dashboard's own session (no control session, no launch URL); Esc or the
+close button comes back to the dashboard. Settings lists the page on every computer; only the display, Open and
+"Open when Orbit starts" rows are Windows only.
+
+**Not yet: another device.** Opening the desk clock on an old phone or tablet over the network is not built. Every
+route it reads (`/api/app/control`, the event stream, media, devices) is `localOnly`: the dashboard is served only to
+this PC's own browser, behind the launch link and the loopback peer check (19.4). A paired device would need a new
+read-only, scoped session (a pairing-issued token limited to the desk clock's view, with its own revocation in Paired
+devices), and the Orbit app a screen that renders it. That is a change to the auth model, left for its own
+proposal.
 
 ## 56. The deck link: Orbit Launcher reads its deck from the Orbit app (after v5.2, Android)
 
