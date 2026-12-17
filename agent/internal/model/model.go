@@ -110,6 +110,17 @@ type Status struct {
 
 	// Coding mode (feature "coding", PROTOCOL 53): absent while the feature is off here
 	CodingMode *CodingStatus `json:"codingMode,omitempty"`
+
+	// Features: the features on and off on this PC (PROTOCOL 48.5), so other devices can say "9 of 14 features on";
+	// absent from an older PC
+	Features *FeatureState `json:"features,omitempty"`
+}
+
+// FeatureState is a PC's feature switches (PROTOCOL 48.5): the ids on and off there, in the shared list's order; with
+// both a device knows which features that PC has at all.
+type FeatureState struct {
+	On  []string `json:"on"`
+	Off []string `json:"off"`
 }
 
 // CodingStatus is Coding mode on a PC (PROTOCOL 53): on or off, who decided (auto | manual | test | pause, "" = off
@@ -323,6 +334,7 @@ type Device struct {
 	Gaming        bool           `json:"gaming,omitempty"` // PROTOCOL 18.1
 	GamingUntil   *time.Time     `json:"gamingUntil,omitempty"`
 	CodingMode    *CodingStatus  `json:"codingMode,omitempty"` // agents: from Status (PROTOCOL 53)
+	Features      *FeatureState  `json:"features,omitempty"`   // agents: from Status (PROTOCOL 48.5)
 	Volume        *Volume        `json:"volume,omitempty"`
 	Media         *Media         `json:"media,omitempty"`   // agents: from Status; phones: from their report (PROTOCOL 22.1)
 	Via           string         `json:"via,omitempty"`     // phones: transport of their last report, "lan" | "bt" (PROTOCOL 20.3)

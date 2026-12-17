@@ -77,6 +77,10 @@ class HomeCallbacks(
     val meetings: () -> Unit = {},
     /** Turn Orbit off (asks first): the bar's power button. */
     val turnOff: () -> Unit = {},
+    /** Settings → Features, at a feature's page when given (a SettingsCats id), else the list. */
+    val features: (String?) -> Unit = {},
+    /** The Features page's switch (rememberFeatureSetter), for Set up Orbit; null = no bar. */
+    val featureSet: ((String, Boolean) -> Unit)? = null,
 )
 
 fun meta(d: Device, state: OrbitState): String {

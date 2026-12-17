@@ -136,6 +136,7 @@ struct Device: Codable, Hashable, Identifiable {
     var volume: Volume?
     var media: Media?
     var codingMode: CodingMode? // PROTOCOL 53: agents only, while their Coding mode feature is on
+    var features: PCFeatures? // PROTOCOL 48.5: agents only, the PC's switches on and off (absent from older PCs)
 
     var isOnline: Bool { online ?? false }
     var isAccessory: Bool { parentId != nil || source == "accessory" }

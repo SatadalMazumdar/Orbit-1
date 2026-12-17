@@ -353,6 +353,7 @@ struct PcCard: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(HomeGlance.describe(d))
+            .accessibilityValue(store.isPaired(d) ? SetupFile.count(of: d)?.text ?? "" : "")
             .accessibilityHint("Opens \(d.name)")
             if count > 0 {
                 let perRow = typeSize.isAccessibilitySize ? 2 : count
@@ -449,6 +450,7 @@ struct PcRow: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(HomeGlance.describe(d))
+            .accessibilityValue(store.isPaired(d) ? SetupFile.count(of: d)?.text ?? "" : "")
             .accessibilityHint("Opens \(d.name)")
             ForEach(actions, id: \.self) { a in
                 let label = Actions.label(a, custom: d.customActions)

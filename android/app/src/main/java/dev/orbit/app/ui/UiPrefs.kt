@@ -43,6 +43,10 @@ class UiPrefs private constructor(private val prefs: SharedPreferences) {
     fun setFlag(key: String) = prefs.edit { putBoolean(key, true) }
     fun clearFlag(key: String) = prefs.edit { remove(key) }
 
+    /** A stored set of ids (Set up Orbit's decided features); empty when never saved. */
+    fun ids(key: String): Set<String> = prefs.getStringSet(key, null)?.toSet().orEmpty()
+    fun setIds(key: String, ids: Set<String>) = prefs.edit { putStringSet(key, HashSet(ids)) }
+
     /** The app version the guide last showed "New in" for (onboarding records it too); "" = never recorded. */
     fun seenVersion(): String = prefs.getString(SEEN_VERSION, "") ?: ""
     fun setSeenVersion(v: String) { if (v.isNotBlank()) prefs.edit { putString(SEEN_VERSION, v) } }

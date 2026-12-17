@@ -112,6 +112,10 @@ func (r *Registry) loadDemo() {
 			Wake:      []model.WakeInfo{{MAC: "F4:6B:8C:12:34:56", Broadcast: "192.168.1.255", Iface: "Wi-Fi"}},
 			UptimeSec: 2*86400 + 3*3600, Actions: demoActions, Volume: &model.Volume{Level: 25, Muted: true},
 			KeepAwake: true, Time: ago(4 * time.Second),
+			// its feature switches (PROTOCOL 48.5): Home says "18 of … features on" on its tile
+			Features: &model.FeatureState{On: []string{"calls", "notifications", "remote", "phone-screen", "clipboard", "clip-history",
+				"screenshots", "files", "find", "island", "alerts", "sync", "automation", "calendar", "notes", "meetings", "agents", "quick-search"},
+				Off: []string{"screen", "sharemouse", "pc-shots", "voice", "dictation", "claude", "downloads", "coding", "home", "commands"}},
 			Media: &model.Media{App: "Microsoft Edge", Title: "Lo-fi beats to code to", Artist: "Chillhop Music", State: model.MediaPaused,
 				PositionMs: 1_312_000, DurationMs: 3_600_000, At: ago(4 * time.Second), CanPrev: true, CanNext: true, CanSeek: true,
 				Art: demoArt()[0], Output: "Speakers (Realtek(R) Audio)"},

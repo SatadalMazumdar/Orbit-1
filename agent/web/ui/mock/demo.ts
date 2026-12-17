@@ -27,6 +27,9 @@ export function demo() {
     { id: '5e6f7a8b9c0d1e2f', name: 'Laptop', kind: 'laptop', os: 'windows', source: 'agent', agent: true, online: true, host: '100.64.100.42',
       battery: { level: 64, charging: true, plugged: true }, network: { type: 'wifi', ssid: 'Home', signal: 82, latencyMs: 18 },
       wake: { mac: 'F4:6B:8C:12:34:56', broadcast: '192.168.1.255' }, actions: [...PC_ACTS, 'wake'], volume: { level: 25, muted: true }, keepAwake: true,
+      // its feature switches (GET /api/status "features", PROTOCOL 48.5): Home says "… of … features on" on its tile
+      features: { on: ['calls', 'notifications', 'remote', 'phone-screen', 'clipboard', 'clip-history', 'screenshots', 'files', 'find', 'island', 'alerts', 'sync', 'automation', 'calendar', 'notes', 'meetings', 'agents', 'quick-search'],
+        off: ['screen', 'sharemouse', 'pc-shots', 'voice', 'dictation', 'claude', 'downloads', 'coding', 'home', 'commands'] },
       media: { app: 'Microsoft Edge', title: 'Lo-fi beats to code to', artist: 'Chillhop Music', state: 'paused', positionMs: 1312000, durationMs: 3600000,
         at: ago(4000), canPrev: true, canNext: true, canSeek: true, art: ART1, output: 'Speakers (Realtek(R) Audio)' } },
     { id: 'acc:bt:B8F6531A2B3C', name: 'JBL Flip 6', kind: 'speaker', source: 'accessory', parentId: '5e6f7a8b9c0d1e2f', online: false, connected: false,

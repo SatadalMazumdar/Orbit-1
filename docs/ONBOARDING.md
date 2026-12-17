@@ -144,12 +144,46 @@ Before → after (a new person with one PC, not counting permission prompts): 5 
 the Tailscale page, Scan QR, Pair, Next on the test, Open Orbit) → 2 pages and 3 taps (Scan, Pair, then Open Orbit;
 page 1 moves on by itself).
 
+**Set up Orbit on Home** (`ui/SetupBar.kt`). After first run, the first time Home opens it shows a card under the
+greeting (not a dialog): **Set up Orbit**, one shown feature at a time in the Features page's group order (the same
+`Features.groups` table): icon, name, its line, **3 of 14** and a progress line. Its buttons: **Turn on** (the
+Features page's switch, `rememberFeatureSetter`); **Set up** instead when turning on asks for something
+(`FeatureTable.SETUP`: Calls and texts, Phone notifications, Calendar), which runs that disclosure and Android's prompt
+right on Home; **Keep it** when the feature is already on; **I don’t want it** (turns it off if on); **Later** (hides
+the card) and a back arrow. Each answer counts as a step and moves to the next undecided feature. After the last one:
+**Finishing up Orbit** (about a second), then **Orbit is set up** and **Done**, which closes the card for good. At the
+bottom, small: “Orbit has no cloud. Your information stays on your devices and travels only between them — Orbit
+doesn’t send it anywhere or store it anywhere else.” Kept in the `orbit_ui` prefs: `setup_bar_decided` (the shown
+features answered), `setup_bar_later`, `setup_bar_done`.
+
+Under it Home always shows this phone's **10 of 14 features on**; a tap reopens the card at the first undecided
+feature, or opens Settings → Features when every one is answered. Each PC's line on Home (Main PC, the device list)
+ends with that PC's **· 20 of 24 features on**, counted from the `onFeatures` / `offFeatures` of its live `config`
+event (`Features.pcCount`: a shown feature counts when the PC has any of its parts, and is on while any of them is).
+A PC that hasn't sent both lists shows no count. GET /api/features answers only on the PC itself (`localOnly`), so
+the phone doesn't call it.
+
 ### iPhone
 
 Still two screens, same order as before (the permissions page first, then Home's welcome card with **Connect to your
 PC**). The permissions page no longer lists Tailscale as something Orbit needs: “What Orbit can use” (push and the
 microphone rows), “Asked when needed” (Camera; Local Network, now “to reach your PCs over your home Wi-Fi”) and
 “Optional”: **Away from home** (On / Off, how to add Tailscale, **Get Tailscale**).
+
+Then, once a PC is paired, the first time Home opens it shows **Set up Orbit**: a card at the top of Home, not a
+sheet (ios/Orbit/SetupBar.swift, the steps in ios/Orbit/Core/SetupTour.swift). It steps through every feature this
+iPhone has, one at a time: the shared file's shown features with an iPhone part, in the groups' order (Files and
+photos, Find my devices, Media, Notifications, Phone microphone, Screens, Orbit Notes, Meetings, AI agents), each
+with its symbol, name, line and “3 of 9”. **Turn on** flips its switch (Phone microphone also asks for the microphone
+then); Notifications says **Set up** and opens its page in Settings (relay address and the notifications permission),
+and counts as on when you come back with it on. **I don’t want it** turns it off; one that is already on offers
+**Keep it**. **Later** hides the card; back goes to the previous feature. After the last one, “Finishing up Orbit”,
+then **Done** closes it for good (`setupTour.done` in UserDefaults; the decisions are `setupTour.decided`, Later is
+`setupTour.later`). Its footer: “Orbit has no cloud. Your information stays on your devices and travels only between
+them — Orbit doesn’t send it anywhere or store it anywhere else.” While it is closed Home shows “N of M features on”
+for this iPhone under the greeting; tapping it reopens the card at the first feature not decided yet. Each paired
+PC's row adds that PC's own count from the `features` on and off in its device entry (PROTOCOL 48.5); a PC that
+doesn't send them shows none (GET /api/features answers only on the PC itself, so the iPhone doesn't call it).
 
 After first run nothing asks for a permission by itself. A feature opened without its permission shows one
 dismissible notice whose button opens the Permissions page at that row (Home: “Allow Nearby devices to show earbud
@@ -158,3 +192,29 @@ turning on a module (Calls & SMS, Notifications), *Show Wi-Fi name*, the calenda
 starting the microphone link, adding a Bluetooth device, **Scan QR** (the camera, when missing; refused: “Scanning
 needs the camera. Or pair with Enter address and code.”), a PC asking for the camera, *Play on PC speakers* (Android's
 screen-capture consent, every time) and picking a Bluetooth tag (Android's companion-device chooser).
+
+## 5. Set up Orbit on Home (dashboard, `homepage/SetupBar.svelte`)
+
+Once setup is finished, Home shows **Set up Orbit** at its top: a bar in the page, not a dialog. It walks every shown
+feature this PC has (`shownHere`, in the groups' order, `lib/setupbar.ts barSteps`), one at a time: its icon, name,
+line and "3 of 14", over a progress line. **Turn on** is the Features page's switch (`switchShown`); a feature that
+sets up first says **Set up** and opens its page, and that counts as handled. A feature already on shows **On** with
+**Keep it**. **I don’t want it** turns it off when it's on and moves on. A back arrow goes one step back; **Later**
+puts the bar away. After the last feature, **Finishing up Orbit** fills the line (at once with reduced motion), then
+says how many features are on, and **Done** closes the bar for good. At its bottom, small: “Orbit has no cloud. Your
+information stays on your devices and travels only between them — Orbit doesn’t send it anywhere or store it anywhere
+else.”
+
+While the bar is closed Home shows this PC's **10 of 14 features on**; clicking it opens the bar again at the first
+feature not decided yet, or Settings → Features once every one is. Another PC's card (Cards and Groups looks; the
+others in its screen-reader label) ends with that PC's count, from the `features` its status sends (below); a phone
+doesn't send one, so its card shows none.
+
+The PC keeps the bar's state in config, so it survives restarts and every window follows it:
+`"setupBar":{"done"?:bool,"later"?:bool,"seen"?:[shown feature ids]}` (`seen`: the features already decided; at most 64,
+ids of lowercase letters, digits and "-"). The dashboard reads it with `GET /api/config` and writes the whole object
+with `PUT /api/config {"setupBar":{…}}` (this PC's dashboard only). A PC set up before the bar existed shows it once too.
+
+Other devices' counts: `GET /api/status` (and so each PC's entry in the device list and the `devices` event) carries
+`"features":{"on":[ids],"off":[ids]}`, the PC's switches in the shared list's order; absent from an older PC. A count is
+the shown features that PC has (any of their parts in either list), on while any of their parts is in `on`.

@@ -98,6 +98,9 @@ type Config struct {
 	// Onboarded: setup (the dashboard's first-run pages) was finished on this PC. Kept here, not in the browser, so
 	// every Orbit window and browser on this PC knows (boot JSON "onboarded", PUT /api/config).
 	Onboarded bool `json:"onboarded,omitempty"`
+	// SetupBar: Home's "Set up Orbit" bar after setup (docs/ONBOARDING.md 5), kept here so it survives restarts and
+	// every window and browser on this PC follows it (GET and PUT /api/config "setupBar"). Never synced.
+	SetupBar SetupBar `json:"setupBar,omitzero"`
 	// CodingOn: the feature "coding" (Settings → Features), off until turned on. CodingMode is its settings
 	// (internal/codingmode; validated on every load and save, each bad value back to its default).
 	CodingOn   bool              `json:"codingOn,omitempty"`
@@ -1189,3 +1192,16 @@ func RandomHex(n int) string {
 	}
 	return hex.EncodeToString(b)
 }
+
+// SetupBar is Home's "Set up Orbit" bar (docs/ONBOARDING.md 5). Done: finished with Done, it never opens by itself
+// again (Home's count chip still opens it). Later: put away with Later, until the chip opens it. Seen: the shown
+// features (lib/shared/features.json "shownFeatures") already decided there, so it resumes at the first one that
+// isn't (at most MaxSetupSeen).
+type SetupBar struct {
+	Done  bool     `json:"done,omitempty"`
+	Later bool     `json:"later,omitempty"`
+	Seen  []string `json:"seen,omitempty"`
+}
+
+// MaxSetupSeen caps SetupBar.Seen.
+const MaxSetupSeen = 64
