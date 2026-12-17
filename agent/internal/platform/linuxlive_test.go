@@ -359,7 +359,7 @@ type fakeObjects struct{}
 
 func (fakeObjects) GetManagedObjects() (map[dbus.ObjectPath]map[string]map[string]dbus.Variant, *dbus.Error) {
 	return map[dbus.ObjectPath]map[string]map[string]dbus.Variant{
-		"/org/bluez/hci0": {"org.bluez.Adapter1": {"Address": dbus.MakeVariant("00:1a:7d:da:71:13"), "Powered": dbus.MakeVariant(true)}},
+		"/org/bluez/hci0": {"org.bluez.Adapter1": {"Address": dbus.MakeVariant("00:11:22:33:44:55"), "Powered": dbus.MakeVariant(true)}},
 		"/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": {"org.bluez.Device1": {"Address": dbus.MakeVariant("AA:BB:CC:DD:EE:01"),
 			"Paired": dbus.MakeVariant(true), "Name": dbus.MakeVariant("Pixel"), "Icon": dbus.MakeVariant("phone")}},
 	}, nil
@@ -381,7 +381,7 @@ func TestLiveBluezRFCOMM(t *testing.T) {
 	}
 	serve(t, srv, bluezDest, "/org/bluez", "org.bluez.ProfileManager1", b)
 
-	if r := BluetoothRadio(); !r.Present || !r.On || r.Addr != "00:1A:7D:DA:71:13" {
+	if r := BluetoothRadio(); !r.Present || !r.On || r.Addr != "00:11:22:33:44:55" {
 		t.Fatalf("radio %+v", r)
 	}
 	if ph, err := BondedPhones(context.Background()); err != nil || len(ph) != 1 || ph[0].Name != "Pixel" {
@@ -416,7 +416,7 @@ func TestLiveBluezRFCOMM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RemoteAddr().String() != "AA:BB:CC:DD:EE:01" || ln.Addr().String() != "00:1A:7D:DA:71:13" {
+	if c.RemoteAddr().String() != "AA:BB:CC:DD:EE:01" || ln.Addr().String() != "00:11:22:33:44:55" {
 		t.Fatalf("addrs %v %v", c.RemoteAddr(), ln.Addr())
 	}
 	unix.Write(peer, []byte("GET /api/ping HTTP/1.1\r\n"))
