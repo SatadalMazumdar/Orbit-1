@@ -326,7 +326,7 @@ Envelope `Msg`:
    If `to` is an accessory id → re-target to its parent (`to` = parentId, `body.target` = accessory id) and continue.
 4. Unless the request carries `X-Orbit-Hop: 1`: forward to every other **online** agent (`POST /api/msg`, same body,
    `X-Orbit-Hop: 1`, 3 s timeout, in parallel, errors ignored). If `to` is one specific agent, forward only to it.
-   A message that waits less than its type's time in this agent's inboxes (22.2: the Mac media island's presses)
+   A message that waits less than its type's time in this agent's inboxes (22.2: the media islands' presses)
    is forwarded with `X-Orbit-TTL: <seconds>`, and waits that long in the next agent's inboxes. An agent honours
    `X-Orbit-TTL` only with `X-Orbit-Hop: 1`, only to shorten the time, and an older agent ignores it.
 
@@ -1477,10 +1477,11 @@ Microsoft Store or Google Play. Agents no longer serve or fetch `/api/update`, a
   the *other* phone through a PC. Callers: the local session or a paired phone (paired PCs get 403); the target must be a
   phone paired with this PC, with `media` in its report (409 otherwise; `volume` and `output_picker` work without).
   The agent-relay variant (target = this PC or another agent) stays local-only. `media_control` messages expire from an
-  inbox after 2 min (like `ring`), except presses from the media island on a Mac: those expire from this PC's inbox
-  for the phone after 10 s, so a press the island has already given up on can't fire later; a copy forwarded to
-  another agent carries the 10 s with it (`X-Orbit-TTL`, 10). Presses from the dashboard and the Windows island keep
-  2 min. The Mac island sends `play` or `pause` (what its button shows); the Windows island sends `play_pause`.
+  inbox after 2 min (like `ring`), except presses from the media island on a Mac or Windows PC: those expire from
+  this PC's inbox for the phone after 10 s, so a press the island has already given up on can't fire later; a copy
+  forwarded to another agent carries the 10 s with it (`X-Orbit-TTL`, 10). Presses from the dashboard keep 2 min.
+  Both islands send `play` or `pause` (what their button shows); `play_pause` is still accepted (older Windows
+  islands send it).
   `POST /api/msg` with `media_control` needs perm media.
 - Volume: PC unchanged (`volume_up/down/set`). Phone: `media_control` `{"action":"volume","value":0..100}` sets
   STREAM_MUSIC.

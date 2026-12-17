@@ -129,6 +129,13 @@ stays out of its way (as before). On the Mac calls show in the card ("The Mac Is
 Quick use: a click on the art or title opens that device in the dashboard; a middle-click anywhere on the island
 plays / pauses; the mouse wheel does nothing. Every button answers within at least 32 px.
 
+Controls (Windows and Mac): ⏮ ⏯ ⏭ show at once as a *pending press* (`pressModel`, `mediaisland.go`): ⏯ sends
+`play` or `pause` (what it shows) and flips its icon on the click, ⏮ / ⏭ hold the progress line at 0 until the new
+track arrives, and a device's presses go out in order. If the command fails the island snaps back and shows the
+error; if nothing confirms it within 2 s (this PC's players) or 6 s (a phone or another PC) it shows the real state.
+No spinner. Presses to a phone expire from its inbox after 10 s (PROTOCOL 22.2). Before the Windows parity port the
+Windows island sent `play_pause` and showed a dimmed button until the command returned.
+
 Look (with the background *Follows the music*; the other choices in 2f): the card is tinted with the album art's dominant colour (computed once per cover; dark or light with the
 system theme, so text stays readable; grey covers stay neutral), with a hairline edge, a soft shadow on Windows, and
 the progress line, the playing bar and selected chips in that colour.
@@ -150,8 +157,10 @@ are installed (docs/TRANSPARENCY.md).
 
 ### The Mac Island (notch design)
 
-Since the island-smoothness work (`docs/wayfinder/island-smoothness/SPEC.md`). Mac only; the Windows island
-above is unchanged. Logic in `platform/islandmac.go` and `platform/mediaisland.go` (tested on every OS), drawing
+Since the island-smoothness work (`docs/wayfinder/island-smoothness/SPEC.md`). The notch shape, the wings, every
+display and the event-driven hover area are Mac only: Windows has no notch and keeps its bar, dragging, 50 ms edge
+poll, 200 ms rest and 700 ms stay (SPEC 6: maximised windows keep their tabs at that edge). Ported to Windows: the
+opening styles (`island.opening`, `winMotions` in `islanddesign.go`) and the pending press controls (above). Logic in `platform/islandmac.go` and `platform/mediaisland.go` (tested on every OS), drawing
 in `mediaisland_darwin.go`, `callisland_darwin.go` and `pill_darwin.go`.
 
 - **Every display.** Each display has the island at its top centre: the notch on a display with one, an invisible
@@ -461,16 +470,6 @@ Sent by `POST /api/devices/{id}/dnd {"on":bool}` (local session) to a paired pho
   exact mechanism (registry value / API) in docs/TRANSPARENCY.md. If Windows offers no safe way to *set* DND on a
   given build, the PC still *sends* its DND changes and, on receive, only suppresses Orbit's own toasts + shows
   "Phone is in Do Not Disturb" — say so in the settings row instead of pretending.
-  As built (`platform/dnd_windows.go`), switching tries two routes, the first that answers wins (rechecked each
-  minute until one does): (1) the shell's `QuietHoursSettings` COM server (what the bell and Settings use, Windows
-  10 and 11 including 24H2+'s Do not disturb toggle; checked on 26H2 build 26300); (2) Windows 11's documented
-  `Windows.UI.Shell.FocusSessionManager`: on = start a focus session (DND comes on with it when Settings → System →
-  Focus → *Turn on do not disturb* is on; Orbit checks it did and ends the session again if not), off = end the
-  focus session (an error when DND is on for another reason). Reading: a running focus session, else the
-  COM profile + QUNS_QUIET_TIME, else (no COM server) the shell's active profile from WNF
-  `WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED` (read only; it also counts automatic rules such as gaming, so it
-  isn't used while the COM profile reads), else QUNS_QUIET_TIME. Neither route: `dndSettable` false, the fallback
-  above. Probe a machine with `ORBIT_PROBE=1 … -test.run TestDNDProbe -test.v`.
 - Dashboard + phone show each device's DND state (`dnd` on the Device, V3-API).
 
 As built: flat fields on `Status`, phone `Report` (also phone-link phones, same `POST /api/report`) and `Device`:
@@ -487,7 +486,15 @@ notification centre's bell call. Read: `UserSelectedProfile` other than `Microso
 or `SHQueryUserNotificationState` = `QUNS_QUIET_TIME` (documented; automatic rules). Set: `UserSelectedProfile` =
 `.PriorityOnly` (on) / `.Unrestricted` (off), read back to confirm. Publishing the WNF state
 `WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED` is ignored by Windows 11's shell (tested on 26300) and the CloudStore
-blob doesn't apply live, so neither is used. `settable` = the server answered (a failure is retried after a minute,
-since Orbit may start before the shell). Where it is missing: no `"dnd"` cap; on a received `dnd_sync` the PC
+blob doesn't apply live, so neither is used to switch. Where that server is missing, Orbit falls back to Windows
+11's documented `Windows.UI.Shell.FocusSessionManager` (22H2+): on = start a focus session (DND comes on with it
+when Settings → System → Focus → *Turn on do not disturb* is on, the default; Orbit checks it did and ends the
+session again if not), off = end it (an error when DND is on for another reason). Reading then also counts a
+running focus session, and without the COM server it uses the shell's *active* profile read from that WNF state
+(`NtQueryWnfStateData`, read only; it counts automatic rules such as gaming or a full-screen app, so it isn't used
+while the COM profile reads). The COM route is checked on Windows 11 26H2 (build 26300), where it still drives the
+Do not disturb toggle. Probe a machine with `ORBIT_PROBE=1 … -test.run TestDNDProbe -test.v`. `settable` = a
+route answered (a failure is retried after a minute, since Orbit may start before the shell). Where neither is
+there: no `"dnd"` cap; on a received `dnd_sync` the PC
 follows by silencing Orbit's own toasts and shows "Do Not Disturb · following <device>"; the Settings row says
 "Windows can't switch Do Not Disturb automatically on this PC".
