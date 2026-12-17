@@ -560,11 +560,14 @@ func (c Config) Device(id string) (Device, bool) {
 }
 
 // WalkAway locks this PC when the Bluetooth device named BtName (paired here) has been disconnected for
-// GraceSec after being connected.
+// GraceSec after being connected. With MinRSSI (dBm, e.g. -75; 0 = off) distance counts too: while the device's
+// BLE advertisements are heard weaker than MinRSSI it counts as gone even if still connected, and heard at least
+// that strong it counts as present even when not connected (docs/PROTOCOL.md 16).
 type WalkAway struct {
 	Enabled  bool   `json:"enabled"`
 	BtName   string `json:"btName"`
 	GraceSec int    `json:"graceSec"`
+	MinRSSI  int    `json:"minRssi,omitempty"`
 }
 
 // Grace is GraceSec as a duration, defaulting to 60 s.

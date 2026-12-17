@@ -200,7 +200,7 @@ func TestRenderMediaIslandFrames(t *testing.T) {
 					mediaApplyTheme()
 					mw.batts = batts
 					ensureMediaFonts()
-					mw.item, mw.hover, mw.busy, mw.err = f.item, f.hover, "", ""
+					mw.item, mw.hover, mw.pending, mw.err = f.item, f.hover, pressModel{}, ""
 					mediaSetArt("")
 					if f.item != nil {
 						mediaSetArt(f.item.Art)

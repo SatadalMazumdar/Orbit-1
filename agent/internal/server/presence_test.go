@@ -21,6 +21,8 @@ func TestDecidePresence(t *testing.T) {
 	at := func(dbm float64, ap string, bt *bool) *phoneReading {
 		return &phoneReading{Wifi: true, Dbm: dbm, AP: ap, BT: bt, At: now, Probe: true}
 	}
+	bleDesk := &deskPrint{Mean: -45, SD: 1, N: 20, AP: "aa", BT: true, BLE: new(-58.0), At: now}
+	ble := func(p *phoneReading, dbm float64) *phoneReading { p.BLE = &dbm; return p }
 	for _, c := range []struct {
 		name string
 		idle time.Duration
@@ -41,6 +43,9 @@ func TestDecidePresence(t *testing.T) {
 		{"no benchmark, short idle", 5 * time.Minute, at(-45, "aa", nil), nil, true, "no desk benchmark"},
 		{"no benchmark, long idle", 15 * time.Minute, at(-45, "aa", nil), nil, false, "no desk benchmark"},
 		{"phone silent", 5 * time.Minute, nil, desk, true, "didn't answer"},
+		{"BLE near the desk reading", 5 * time.Minute, ble(at(-46, "aa", &yes), -60), bleDesk, true, "matches"},
+		{"BLE much weaker", 5 * time.Minute, ble(at(-46, "aa", &yes), -80), bleDesk, false, "Bluetooth signal -80 dBm is 22 dB weaker"},
+		{"BLE not heard now", 5 * time.Minute, at(-46, "aa", &yes), bleDesk, true, "matches"},
 	} {
 		got := decidePresence(c.idle, c.ph, c.desk, now)
 		if got.AtPC != c.atPC || !strings.Contains(got.Reason, c.in) {

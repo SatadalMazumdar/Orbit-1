@@ -302,6 +302,51 @@ func TestWalkAway(t *testing.T) {
 	}
 }
 
+func TestWalkAwayDistance(t *testing.T) {
+	cfg := config.WalkAway{Enabled: true, BtName: "Pixel 8", GraceSec: 60, MinRSSI: -70}
+	near := []platform.BTDevice{{ID: "bt:A0B1C2D3E4F5", Name: "Pixel 8", Connected: true}}
+	var heard map[string][]int
+	var bleErr error
+	now := pt0
+	e := newEnv(t, func(o *Options, _ *registry.Options) {
+		o.Now = func() time.Time { return now }
+		o.Bluetooth = func(context.Context) ([]platform.BTDevice, error) { return near, nil }
+		o.BLERSSI = func(context.Context, time.Duration) (map[string][]int, error) { return heard, bleErr }
+	})
+	e.cfg.Update(func(c *config.Config) error { c.WalkAwayLock = cfg; return nil })
+	got := func(m map[string][]int, err error) bool {
+		heard, bleErr = m, err
+		return e.srv.walkAwayDistance(context.Background(), cfg, near)[0].Connected
+	}
+	if !got(map[string][]int{"A0B1C2D3E4F5": {-60, -62, -90}}, nil) {
+		t.Fatal("near (median -62) counted as gone")
+	}
+	if got(map[string][]int{"A0B1C2D3E4F5": {-80, -82, -60}}, nil) {
+		t.Fatal("far (median -80) counted as present")
+	}
+	if !got(map[string][]int{"FFFFFFFFFFFF": {-90}}, nil) || !got(nil, platform.ErrUnsupported) {
+		t.Fatal("not heard / no radio must leave the connection to decide")
+	}
+	off := cfg
+	off.MinRSSI = 0
+	heard, bleErr = map[string][]int{"A0B1C2D3E4F5": {-100}}, nil
+	if !e.srv.walkAwayDistance(context.Background(), off, near)[0].Connected {
+		t.Fatal("minRssi 0 must not use distance")
+	}
+
+	// connected but far for the grace period locks
+	heard = map[string][]int{"A0B1C2D3E4F5": {-60}}
+	e.srv.checkWalkAway(context.Background())
+	heard, now = map[string][]int{"A0B1C2D3E4F5": {-85}}, pt0.Add(2*time.Minute)
+	e.srv.checkWalkAway(context.Background())
+	if got := e.exec.got(); !slices.Equal(got, []string{"lock/0"}) {
+		t.Fatalf("walk-away calls %v", got)
+	}
+	if c := e.req("PUT", "/api/config", local, testKey, `{"walkAwayLock":{"enabled":true,"btName":"Pixel 8","minRssi":-20}}`).Code; c != 400 {
+		t.Fatalf("minRssi -20 → %d", c)
+	}
+}
+
 func TestConfigChargeAndWalkAway(t *testing.T) {
 	e := newEnv(t, nil)
 	put := func(body string) int { return e.req("PUT", "/api/config", local, testKey, body).Code }

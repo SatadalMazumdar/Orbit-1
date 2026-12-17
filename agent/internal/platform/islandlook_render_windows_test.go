@@ -107,7 +107,7 @@ func lookRender(s lookShot) *pillCanvas {
 	p.Bar = s.look.Rest != RestHidden
 	mw.dpi, mw.sysDark, mw.anim, mw.fontDPI, mw.prefs = s.dpi, s.dark, true, 0, p
 	mediaApplyTheme()
-	mw.item, mw.hover, mw.busy, mw.err, mw.cards, mw.mini, mw.voice, mw.batts = nil, -1, "", "", s.cards, s.mini, s.voice, nil
+	mw.item, mw.hover, mw.pending, mw.err, mw.cards, mw.mini, mw.voice, mw.batts = nil, -1, pressModel{}, "", s.cards, s.mini, s.voice, nil
 	if s.song {
 		mw.item = &MediaIslandItem{DeviceID: "ph1", Device: "Pixel 8 Pro", App: "Spotify", Title: lookLongTitle, Artist: lookLongArtist,
 			Playing: true, PositionMs: 3_735_000, DurationMs: 4_812_000, At: testLongAt, CanPrev: true, CanNext: true, Start: 1}
