@@ -96,8 +96,8 @@ type Note struct {
 	// Args: clicking the toast body calls OnToast(Args) ("orbit:…" only). Buttons call OnToast with theirs.
 	Args    string
 	Buttons []NoteButton
-	// Reply: a text box with a Send button (Windows toasts; other systems leave it out and a click opens the
-	// dashboard). Send calls OnToastReply(Reply.Args, the typed text).
+	// Reply: a text box with a Send button (Windows toasts, Mac notifications' Reply action; other systems leave it
+	// out and a click opens the dashboard). Send calls OnToastReply(Reply.Args, the typed text).
 	Reply *NoteReply
 }
 

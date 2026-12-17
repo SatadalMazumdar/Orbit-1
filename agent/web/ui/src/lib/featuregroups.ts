@@ -218,7 +218,7 @@ export const ROW_FEATURES: Record<string, string[]> = {
   accessibility: ['', 'remote', 'screen', 'sharemouse'],
   screen: ['', 'screen', 'pc-shots', 'meetings'],
   notifications: ['', 'calls', 'notifications', 'alerts', 'find'],
-  automation: [''], bluetooth: [''], localnet: [''],
+  automation: [''], bluetooth: [''], localnet: [''], fulldisk: ['sync'],
   mic: ['', 'voice', 'dictation', 'meetings', 'claude'],
 };
 

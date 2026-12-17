@@ -183,6 +183,9 @@ func TestVaultSyncBetweenPCs(t *testing.T) {
 	va, _ := a.srv.vaultOpen()
 	vb, _ := b.srv.vaultOpen()
 	vb.Write("From B.md", "hello from b", "")
+	// newest wins by the millisecond: on a fast machine A's seed and this write can share one, and the tie then goes
+	// by hash (either way)
+	time.Sleep(5 * time.Millisecond)
 	vb.Write("Welcome.md", "b's welcome", "")
 	if !a.srv.vaultPull(context.Background(), va, devB) {
 		t.Fatalf("nothing pulled: %+v", a.srv.vaultSyncStatus())
