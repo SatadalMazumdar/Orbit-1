@@ -109,6 +109,15 @@ don't depend on the computer and work the same with a Mac.
   ScreenCaptureKit's SCScreenshotManager draws the window on its own (never what's in front of it, never while it's
   minimised); needs Screen & System Audio Recording. Zoom (`zoom.us`), Teams, Chrome, Edge, Brave and the other call
   apps are known by their Mac program names
+- ⚠️ Dictation (Settings → Voice → Dictation): built, compiled and vetted, not yet tried on a real Mac. The same
+  pipeline as Windows (the microphone and speech model of voice commands, stacking, Claude's cleanup, Your words,
+  Copy). The shortcuts are modifier keys alone, read by a listen-only event tap that never swallows or changes a key:
+  Fn (🌐) (suggested for holding; set System Settings → Keyboard → "Press 🌐 key to" to "Do Nothing", or macOS acts
+  on it too), Control+Option (suggested for hands-free) or Control+Option+Command. Text is typed into the app in
+  front as Unicode keyboard events once Shift, Control, Option and Command are let go. Both need Accessibility (the
+  permission Lock asks for; setup's permissions page lists it): without it Settings says so beside the shortcut, the
+  text shows with **Copy**, and the shortcuts start working once macOS allows it (a restart of Orbit may be needed).
+  Not on the Mac: *Show at the pointer*
 
 ## Phone ↔ PC media links
 - ⚠️ A phone's screen on the Mac (over adb): the same code as Windows, with adb from Homebrew or the Android SDK;

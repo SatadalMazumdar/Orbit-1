@@ -91,6 +91,8 @@ type Options struct {
 	Ringer         AccessoryRinger                                        // rings this PC's audio accessories (default: audio package)
 	OSPerms        func() []platform.OSPerm                               // macOS / Windows privacy permissions; default platform.OSPerms
 	OpenOSPerm     func(id string) error                                  // their System Settings pane; default platform.OpenOSPerm
+	// BLE advertisement RSSI (presence, walk-away distance); default platform.BLERSSI
+	BLERSSI func(ctx context.Context, d time.Duration) (map[string][]int, error)
 
 	// Security v2 (PROTOCOL 19), injectable for tests.
 	WhoIs        func(ctx context.Context, ip netip.Addr) (*auth.Identity, error) // default: tailscale whois
@@ -249,6 +251,9 @@ func New(opt Options) *Server {
 	}
 	if opt.Bluetooth == nil {
 		opt.Bluetooth = platform.PairedBluetooth
+	}
+	if opt.BLERSSI == nil {
+		opt.BLERSSI = platform.BLERSSI
 	}
 	if opt.Ringer == nil {
 		opt.Ringer = audioRinger{}

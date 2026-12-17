@@ -277,6 +277,18 @@ struct MsgBody: Codable, Hashable {
     // `ack` (PROTOCOL 50): what it confirms ("ring" or "clipboard") and the id of that message.
     var of: String?
     var id: String?
+    // Automatic clipboard sync (PROTOCOL 15): sent without a tap, and the hex SHA-256 of the text (echo suppression).
+    var auto: Bool?
+    var hash: String?
+    // `dnd_sync` (docs/SYNC.md 3) and `calendar_sync` (PROTOCOL 25.1): the switch, the device and when.
+    var on: Bool?
+    var device: String?
+    var at: String?
+    var events: [CalEvent]?
+    // `media_link` (PROTOCOL 29.4): what a PC asks of this iPhone.
+    var op: String?
+    var ticket: String?
+    var facing: String?
 }
 
 /// A message envelope (PROTOCOL 10). The agent sets `from`/`fromName` itself for messages a device posts.

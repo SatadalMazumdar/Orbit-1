@@ -79,9 +79,14 @@ final class OrbitOffTests: XCTestCase {
     }
 
     func testEveryIPhoneFeatureHasARowAndFits() throws {
-        let list = Features.parse(try featuresFile())
+        let list = Features.list(try featuresFile())
         XCTAssertFalse(list.isEmpty)
         XCTAssertEqual(Set(list.map(\.id)), Set(Features.rows.map(\.id)), "features.json and Features.rows disagree")
+        XCTAssertEqual(list.count, Features.rows.count, "each feature once")
+        // Every feature the file lists for the iPhone has a row, and the iPhone's own words are only for the others.
+        let file = Set(Features.parse(try featuresFile()).map(\.id))
+        XCTAssertTrue(file.isSubset(of: Set(Features.rows.map(\.id))))
+        for w in Features.ownWords { XCTAssertEqual(Features.problems(w), [], w.id) }
         for f in list { XCTAssertEqual(Features.problems(f), [], f.id) }
         XCTAssertEqual(list.first { $0.id == "phone-mic" }?.name, "Phone microphone")
     }

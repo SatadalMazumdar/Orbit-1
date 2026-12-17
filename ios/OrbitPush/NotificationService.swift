@@ -21,6 +21,10 @@ final class NotificationService: UNNotificationServiceExtension {
         info["o"] = request.content.userInfo["o"]
         info["t"] = request.content.userInfo["t"]
         c.userInfo = info
+        if m.k == "ring" {
+            PushNotification.scheduleRingRepeats(m, like: c) { [weak self] in self?.finish() }
+            return
+        }
         guard let p = PushContent.of(m), let category = PushNotification.category(p) else {
             finish()
             return

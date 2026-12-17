@@ -42,10 +42,12 @@ const (
 )
 
 // ErrTypeIsland: the island is in front, and Orbit never types into it. ErrTypeAdmin: the window in front runs as
-// administrator and Orbit doesn't, so Windows drops what Orbit types there.
+// administrator and Orbit doesn't, so Windows drops what Orbit types there. ErrDictAccess: macOS hasn't allowed Orbit
+// Accessibility, which reading the shortcut's keys and typing both need (a Mac).
 var (
 	ErrTypeIsland = errors.New("the island is in front")
 	ErrTypeAdmin  = errors.New("the window in front runs as administrator")
+	ErrDictAccess = errors.New("macOS hasn't allowed Orbit Accessibility")
 )
 
 // DictKey is a Dictation shortcut preset.
@@ -165,7 +167,8 @@ type dictWatcher struct {
 	mu      sync.Mutex
 	watches map[string]*dictWatch // by role (set before watching starts, never changed)
 	out     chan dictOut
-	poke    chan struct{} // a press: start reading the keys
+	poke    chan struct{}           // a press: start reading the keys
+	others  func(own []uint16) bool // whether a key not in own is down (nil: dictOthers with pollAll's pressed; a Mac's tap knows)
 }
 
 type dictOut struct {
@@ -200,7 +203,10 @@ func (d *dictWatcher) polling() bool {
 func (d *dictWatcher) pollAll(pressed func(uint16) bool) (downs []string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	others := func(own []uint16) bool { return dictOthers(pressed, own) }
+	others := d.others
+	if others == nil {
+		others = func(own []uint16) bool { return dictOthers(pressed, own) }
+	}
 	for role, w := range d.watches {
 		if !w.polling() {
 			continue

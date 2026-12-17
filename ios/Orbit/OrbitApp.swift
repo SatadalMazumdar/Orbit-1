@@ -27,9 +27,11 @@ struct OrbitApp: App {
                     // Turn Orbit off: the loop doesn't run; turning on starts it again (the task's id changes).
                     guard phase == .active, !store.orbitOff else { return }
                     PushCenter.shared.store = store
+                    PushNotification.clearRingRepeats() // Orbit is open: it rings itself from here (RingView)
                     await PushCenter.shared.sync(force: false) // iPhone push, when turned on (Push/PushCenter.swift)
                     while !Task.isCancelled {
                         await store.refresh()
+                        await PhoneSyncCenter.shared.tick(store) // clipboard, calendar, screenshots, battery alerts
                         try? await Task.sleep(nanoseconds: 10_000_000_000)
                     }
                 }

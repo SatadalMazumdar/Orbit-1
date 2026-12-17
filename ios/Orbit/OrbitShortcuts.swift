@@ -10,5 +10,7 @@ struct OrbitShortcuts: AppShortcutsProvider {
                     shortTitle: "Mute a PC", systemImageName: "speaker.slash.fill")
         AppShortcut(intent: RunSceneIntent(), phrases: ["Run a scene with \(.applicationName)"],
                     shortTitle: "Run a scene", systemImageName: "sparkles")
+        AppShortcut(intent: ReportBatteryIntent(), phrases: ["Report battery with \(.applicationName)"],
+                    shortTitle: "Report battery", systemImageName: "battery.75percent")
     }
 }

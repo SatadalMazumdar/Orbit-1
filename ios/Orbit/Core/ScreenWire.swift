@@ -226,6 +226,10 @@ struct ScreenQuality: Equatable {
     ]
 
     static func named(_ id: String?) -> ScreenQuality { all.first { $0.id == id } ?? all[1] }
+
+    /// Remote control without the picture (PROTOCOL 15 "Touchpad"): the PC takes input only while a stream is open,
+    /// so the smallest one it allows keeps the session alive and the iPhone throws its frames away.
+    static let keepAlive = ScreenQuality(id: "remote", label: "Remote", fps: 1, scale: 0.2, q: 30)
 }
 
 /// H.264 quality (PROTOCOL 20.6 fps / kbps / auto / scale). scale 0 = chosen from the phone's screen (autoScale).

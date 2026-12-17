@@ -6,6 +6,8 @@ import SwiftUI
 /// first. Over the H.264 stream when the PC sends one (Windows), else the basic picture stream (Mac).
 struct PCScreenView: View {
     let device: Device
+    /// Remote control: the trackpad and keyboard without the picture (Features → Remote control).
+    var remote = false
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -13,9 +15,10 @@ struct PCScreenView: View {
     @State private var keyboard = false
     @State private var help = !UserDefaults.standard.bool(forKey: "screenHelpSeen")
 
-    init(device: Device) {
+    init(device: Device, remote: Bool = false) {
         self.device = device
-        _model = StateObject(wrappedValue: ScreenModel(device: device))
+        self.remote = remote
+        _model = StateObject(wrappedValue: ScreenModel(device: device, remote: remote))
     }
 
     var body: some View {
@@ -108,7 +111,9 @@ struct PCScreenView: View {
                             }
                         }
                     }
-                    if model.video {
+                    if model.remote {
+                        EmptyView()
+                    } else if model.video {
                         Picker("Quality", selection: Binding(get: { model.presetId }, set: { model.pickPreset($0) })) {
                             ForEach(VideoPreset.all, id: \.id) { Text($0.label).tag($0.id) }
                         }
@@ -132,8 +137,10 @@ struct PCScreenView: View {
     private var bottomBar: some View {
         HStack(spacing: 0) {
             BarButton(icon: "keyboard", label: "Keyboard", on: keyboard) { keyboard.toggle() }
-            BarButton(icon: model.trackpad ? "rectangle.and.hand.point.up.left" : "hand.tap", label: model.trackpad ? "Trackpad" : "Touch",
-                      on: false) { model.setTrackpad(!model.trackpad) }
+            if !model.remote {
+                BarButton(icon: model.trackpad ? "rectangle.and.hand.point.up.left" : "hand.tap", label: model.trackpad ? "Trackpad" : "Touch",
+                          on: false) { model.setTrackpad(!model.trackpad) }
+            }
             // The system Paste button reads the clipboard without a prompt, only when tapped.
             PasteButton(payloadType: String.self) { strings in
                 Task { @MainActor in model.paste(strings.joined(separator: "\n")) }
@@ -142,7 +149,9 @@ struct PCScreenView: View {
             .buttonBorderShape(.capsule)
             .tint(.gray)
             .frame(maxWidth: .infinity)
-            BarButton(icon: "arrow.up.left.and.arrow.down.right", label: "Fit", on: false) { model.fit() }
+            if !model.remote {
+                BarButton(icon: "arrow.up.left.and.arrow.down.right", label: "Fit", on: false) { model.fit() }
+            }
         }
         .padding(.vertical, 6)
         .foregroundStyle(.white)

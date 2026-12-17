@@ -26,6 +26,39 @@ enum PushNotification {
         return true
     }
 
+    static let ringRepeatPrefix = "orbit.ring."
+    /// Seconds after the first ring that the ringtone sounds again.
+    static let ringRepeats: [TimeInterval] = [10, 20]
+
+    /// Find my iPhone while Orbit is closed: iOS plays a notification's sound once, so the ringtone sounds again 10
+    /// and 20 s later (time-sensitive, like the first), about as long as a ring on Android. Opening Orbit or Stop
+    /// takes back what hasn't sounded (clearRingRepeats). `done` runs once iOS has them.
+    static func scheduleRingRepeats(_ m: PushMessage, like c: UNNotificationContent, done: @escaping () -> Void) {
+        let center = UNUserNotificationCenter.current()
+        let group = DispatchGroup()
+        for (i, after) in ringRepeats.enumerated() {
+            guard let r = c.mutableCopy() as? UNMutableNotificationContent else { continue }
+            r.userInfo = [:] // a tap on a repeat only opens Orbit, which reads the ring from the PC
+            r.threadIdentifier = m.pc
+            let req = UNNotificationRequest(identifier: "\(ringRepeatPrefix)\(m.id).\(i)", content: r,
+                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: after, repeats: false))
+            group.enter()
+            center.add(req) { _ in group.leave() }
+        }
+        group.notify(queue: .main, execute: done)
+    }
+
+    /// Takes back the ring's repeats, those waiting and those shown.
+    static func clearRingRepeats() {
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { reqs in
+            center.removePendingNotificationRequests(withIdentifiers: reqs.map(\.identifier).filter { $0.hasPrefix(ringRepeatPrefix) })
+        }
+        center.getDeliveredNotifications { list in
+            center.removeDeliveredNotifications(withIdentifiers: list.map(\.request.identifier).filter { $0.hasPrefix(ringRepeatPrefix) })
+        }
+    }
+
     static let textAction = "text"
     static let optionPrefix = "o:"
 

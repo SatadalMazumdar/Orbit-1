@@ -95,6 +95,14 @@ final class ScreenCanvasView: UIView, UIGestureRecognizerDelegate {
         layoutPicture()
     }
 
+    /// Remote control: no picture, an outlined pad the shape of the PC's screen with the pointer on it.
+    func showPad() {
+        imageLayer.contents = nil
+        content.layer.borderWidth = 1
+        content.layer.borderColor = UIColor.white.withAlphaComponent(0.25).cgColor
+        content.layer.cornerRadius = 8
+    }
+
     /// Back to still images (MJPEG, which has the PC's pointer in it).
     func showImages() {
         videoLayer?.removeFromSuperlayer()

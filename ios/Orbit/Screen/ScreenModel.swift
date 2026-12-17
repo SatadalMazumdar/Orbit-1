@@ -81,10 +81,13 @@ final class StreamPipe: @unchecked Sendable {
     private let sender: InputSender
     private let post: (StreamEvent) -> Void
     private var shownOnce = false
+    /// Remote control: the keep-alive stream's pictures are read and thrown away, never decoded.
+    private let discard: Bool
 
-    init(renderer: H264Renderer?, sender: InputSender, post: @escaping (StreamEvent) -> Void) {
+    init(renderer: H264Renderer?, sender: InputSender, discard: Bool = false, post: @escaping (StreamEvent) -> Void) {
         self.renderer = renderer
         self.sender = sender
+        self.discard = discard
         self.post = post
         video = renderer == nil ? nil : VideoParser()
         mjpeg = renderer == nil ? MjpegParser() : nil
@@ -110,6 +113,8 @@ final class StreamPipe: @unchecked Sendable {
                     case .keepAlive: break
                     }
                 }
+            } else if let mjpeg, discard {
+                _ = try mjpeg.feed(data)
             } else if let mjpeg {
                 // Only the newest part of a chunk is worth decoding.
                 if let last = try mjpeg.feed(data).last, let img = UIImage(data: last)?.preparingForDisplay()?.cgImage {
@@ -150,6 +155,8 @@ final class ScreenModel: ObservableObject {
 
     let deviceId: String
     let name: String
+    /// Remote control (trackpad and keyboard, no picture): Features → Remote control, not Screen sharing.
+    let remote: Bool
     private let defaults = UserDefaults.standard
     private var client: AgentClient?
     private var from = "iPhone"
@@ -173,22 +180,35 @@ final class ScreenModel: ObservableObject {
     /// Which stream events belong to: a stopped stream's last events are dropped.
     private var streamGen = 0
 
-    init(device: Device) {
+    init(device: Device, remote: Bool = false) {
         deviceId = device.id
         name = device.name
-        trackpad = !UserDefaults.standard.bool(forKey: "screenTouch")
+        self.remote = remote
+        trackpad = remote || !UserDefaults.standard.bool(forKey: "screenTouch")
         presetId = UserDefaults.standard.string(forKey: "screenPreset") ?? "auto"
         qualityId = UserDefaults.standard.string(forKey: "screenQuality") ?? "medium"
     }
 
     var isLive: Bool { phase == .live }
-    var qualityLabel: String { video ? VideoPreset.named(presetId).label : ScreenQuality.named(qualityId).label }
+    var qualityLabel: String {
+        if remote { return ScreenQuality.keepAlive.label }
+        return video ? VideoPreset.named(presetId).label : ScreenQuality.named(qualityId).label
+    }
 
     func attach(_ c: ScreenCanvasView) {
         canvas = c
         c.trackpad = trackpad
         c.onInput = { [weak self] prefix, wrapped in self?.input(prefix, wrapped) }
         if video, let renderer { c.showVideo(renderer.layer) }
+        if remote { padPicture() }
+    }
+
+    /// Remote control: the pad stands for the PC's screen (its shape), with the pointer where it is there.
+    private func padPicture() {
+        let m = monitors.first { $0.index == monitor }
+        canvas?.showPad()
+        canvas?.setPicture(w: m?.width ?? 1920, h: m?.height ?? 1080)
+        waitingForPicture = false
     }
 
     // MARK: lifecycle
@@ -280,7 +300,7 @@ final class ScreenModel: ObservableObject {
         guard running, phase == .live, reader == nil, let client, let session, let sender else { return }
         retry?.cancel()
         waitingForPicture = true
-        let useVideo = (info?.h264 ?? false) && !noVideo && !admin
+        let useVideo = !remote && (info?.h264 ?? false) && !noVideo && !admin
         video = useVideo
         let path: String, accept: String, idle: TimeInterval
         var r: H264Renderer?
@@ -297,7 +317,9 @@ final class ScreenModel: ObservableObject {
             idle = 12 // a keep-alive comes every 2 s
         } else {
             canvas?.showImages()
-            path = ScreenPaths.mjpeg(session: session, quality: ScreenQuality.named(qualityId), monitor: monitor)
+            path = ScreenPaths.mjpeg(session: session, quality: remote ? ScreenQuality.keepAlive : ScreenQuality.named(qualityId),
+                                     monitor: monitor)
+            if remote { padPicture() }
             accept = "multipart/x-mixed-replace"
             idle = 120 // unchanged frames are skipped
         }
@@ -311,7 +333,7 @@ final class ScreenModel: ObservableObject {
         }
         streamGen += 1
         let gen = streamGen
-        let pipe = StreamPipe(renderer: r, sender: sender) { [weak self] e in
+        let pipe = StreamPipe(renderer: r, sender: sender, discard: remote) { [weak self] e in
             Task { @MainActor in self?.handle(e, gen: gen) }
         }
         reader = StreamReader(request: req, pin: client.pin, idle: idle, onData: { pipe.feed($0) }, onEnd: { [weak self] end in
@@ -464,6 +486,7 @@ final class ScreenModel: ObservableObject {
     }
 
     func setTrackpad(_ on: Bool) {
+        guard !remote else { return } // remote control has no picture to touch
         trackpad = on
         canvas?.trackpad = on
         show(on ? "Trackpad: drag to move the pointer, tap to click" : "Touch: tap where you want to click")
