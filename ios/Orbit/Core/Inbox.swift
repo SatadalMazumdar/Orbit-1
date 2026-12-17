@@ -30,6 +30,8 @@ struct InboxState: Equatable {
     /// Files PCs sent (newest last); the app fetches them (TransferCenter), so they aren't in `received`.
     private(set) var files: [IncomingShare] = []
     private var seen: [String] = []
+    /// The newest automatic clip not yet put on the clipboard (ClipSync); Store takes it.
+    private(set) var autoClip: AutoClip?
 
     static let keep = 20
     static let ringFor: TimeInterval = 30
@@ -45,6 +47,11 @@ struct InboxState: Equatable {
             switch m.type {
             case "clipboard":
                 guard let t = b.text, !t.isEmpty else { continue }
+                // Clipboard sync on: a device's automatic clip goes on the clipboard by itself (no item, no toast).
+                if b.auto == true, b.sensitive != true, Features.isOn("clipboard"), !OrbitOff.isOff {
+                    autoClip = AutoClip(text: t, hash: b.hash, msg: m, arrived: now)
+                    continue
+                }
                 add(Received(id: m.id, kind: .clipboard, from: from, title: "Clipboard", text: t, sensitive: b.sensitive ?? false, time: time,
                              source: m, arrived: now))
             case "share":
@@ -79,6 +86,12 @@ struct InboxState: Equatable {
                 continue
             }
         }
+    }
+
+    /// The automatic clip to put on the clipboard, once.
+    mutating func takeAutoClip() -> AutoClip? {
+        defer { autoClip = nil }
+        return autoClip
     }
 
     mutating func stopRinging() {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import CryptoKit
 import Foundation
 import Security
 import SwiftUI
@@ -436,6 +437,7 @@ final class Store: ObservableObject {
         agentItems = items.sorted { (IDs.parseDate($0.msg.created) ?? .distantPast) > (IDs.parseDate($1.msg.created) ?? .distantPast) }
         lastError = errors.isEmpty ? nil : errors.joined(separator: "\n")
         save()
+        applyAutoClip()
     }
 
     private func currentReport() -> Report {
@@ -581,7 +583,58 @@ final class Store: ObservableObject {
 
     func discard(_ r: Received) { inbox.remove(r.id) }
 
-    func stopRinging() { inbox.stopRinging() }
+    // MARK: clipboard sync (Core/ClipSync.swift, PROTOCOL 15)
+
+    private var clip = ClipSync(lastChange: UserDefaults.standard.object(forKey: "clipChange") as? Int)
+
+    /// Clipboard sync while Orbit is open: when the clipboard changed since Orbit last looked (copied in another app,
+    /// or here), its text goes to your devices. iOS shows "Allow Paste" unless Settings → Orbit → Paste from Other Apps
+    /// is Allow; reading the change count and the types never asks.
+    func checkClipboard() {
+        guard Features.isOn("clipboard"), !OrbitOff.isOff, !agents.isEmpty else { return }
+        let pb = UIPasteboard.general
+        let changed = clip.changed(pb.changeCount)
+        defaults.set(pb.changeCount, forKey: "clipChange")
+        guard changed, pb.hasStrings, !pb.types.contains(ClipSync.concealedType) else { return }
+        guard let text = pb.string else { return }
+        let hash = Self.sha256(text)
+        guard clip.shouldSend(text, hash: hash, types: pb.types) else { return }
+        let m = ClipSync.message(text, hash: hash, from: phoneId, now: Date())
+        Task { _ = await postToPCs(m) }
+    }
+
+    /// A device's automatic clip: on the clipboard at once, never sent back, confirmed to the PC (PROTOCOL 50).
+    private func applyAutoClip() {
+        guard let a = inbox.takeAutoClip() else { return }
+        UIPasteboard.general.string = a.text
+        let pb = UIPasteboard.general
+        clip.received(hash: a.hash ?? Self.sha256(a.text), changeCount: pb.changeCount)
+        defaults.set(pb.changeCount, forKey: "clipChange")
+        sendAck(a.msg, at: a.arrived)
+    }
+
+    static func sha256(_ s: String) -> String {
+        SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Posts a message of this iPhone's to every device through the first paired PC that takes it (it passes it on).
+    /// Quiet: no toast; false when none took it.
+    func postToPCs(_ m: Msg) async -> Bool {
+        for a in agents where !health.needsPair.contains(a.id) {
+            do {
+                try await client(a).post(m)
+                return true
+            } catch {
+                if let e = error as? APIError, e.status != nil { return false } // refused there: not around it
+            }
+        }
+        return false
+    }
+
+    func stopRinging() {
+        inbox.stopRinging()
+        PushNotification.clearRingRepeats() // a ring pushed while Orbit was closed: its repeats stop too
+    }
 
     /// RingView: the ring sound has started. The PC that rang learns it (PROTOCOL 50), once.
     func rang() {

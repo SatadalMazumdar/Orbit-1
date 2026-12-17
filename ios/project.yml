@@ -68,6 +68,9 @@ targets:
         # The app group the widgets and the share extension read the paired PCs from (Shared/AppGroup.swift).
         OrbitAppGroup: group.$(ORBIT_BUNDLE_ID)
         NSMicrophoneUsageDescription: Orbit sends your voice to a PC only while you use this iPhone as its microphone.
+        # Settings → Features → Calendar and Screenshots to your PCs (Orbit/Parity/PhoneSyncCenter.swift); both off by default.
+        NSCalendarsFullAccessUsageDescription: Orbit sends your next 24 hours of meetings to your own PCs, so they can remind you and offer Join.
+        NSPhotoLibraryUsageDescription: Orbit sends new screenshots you take to the PC you chose, only while Screenshots to your PCs is on.
         # iPhone push (Orbit/Push): the keychain group the app shares with the OrbitPush extension. It exists only
         # in a build signed with Orbit/Push.entitlements (see docs/spikes/IOS-PUSH.md, "Building with push").
         OrbitKeychainGroup: $(AppIdentifierPrefix)dev.orbit.shared
