@@ -629,7 +629,7 @@ Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57
   opens the feature page that took its rows, or the Features list when they went to several. On Linux the features it
   doesn't have (island, voice, dictation, meetings, Ask Claude, Quick search) have no page, and their rows stay where
   they were [PC]
-- Control screen (Windows): Settings → This PC → Control screen puts Orbit full screen on a display you pick, usually
+- Control screen (its own window: Windows): Settings → This PC → Control screen puts Orbit full screen on a display you pick, usually
   a small second monitor that stays on all day, as a monitor for your AI agents. The line on top says who needs you
   ("Claude Code in orbit needs you"; a tap opens the question). Each running agent has a card: working with its last
   step and its plan's "3 of 7", your turn, caution, done or idle, and how long; one large card, two or three side by
@@ -643,13 +643,20 @@ Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57
   and plugs as tiles that fill the display (a "More" tile when they don't all fit), Listen and Record, the volume,
   phones' batteries with Ring and Find, and the latest notifications (in Privacy mode without their text). It sizes
   itself to the display, from 800 × 480 up, portrait and a 2560 × 720 strip too, and never cuts or scrolls: what
-  doesn't fit gives way whole, the agents last. Thirteen themes (Orbit's own colours, Graphite, Midnight, Aurora,
+  doesn't fit gives way whole, the agents last; a smaller display gets the desk clock. Thirteen themes (Orbit's own colours, Graphite, Midnight, Aurora,
   Ember, Violet, Forest, Glass, Terminal, Dot matrix, Flip, Night, the light Paper), an accent, five clock faces with
   or without seconds, three sizes; the blocks and their order for a wide and a tall display; after a while untouched
   it shows only the clock, with a dot per busy agent. A phone call, an AI agent's question or a new notification
   takes the whole screen, where it can be answered, and each can be turned off. Everything lives in one layout file:
   Export, edit, Import; Reset goes back to the default, and the open screen updates by itself. Hold its corner button
-  for a second to close it. Its page shows 18 settings (PROTOCOL 55, 55.2 to 55.4) [PC]
+  for a second to close it. On a Mac and Linux (and Windows too) "Show it in this window" turns the Orbit window into
+  it, full screen. Its page shows 21 settings (PROTOCOL 55, 55.2 to 55.5) [PC]
+- Desk clock: the control screen as a clock for a small display, an old tablet or a cheap 3.5" to 7" panel (Settings →
+  Control screen → Desk clock; a display under 800 × 480 has it either way, down to 320 × 240, standing or square).
+  The clock fills the screen edge to edge in the theme and face you picked; around it, only what fits: the date, your
+  next calendar event, what's playing (tap to play or pause), a dot per busy agent, the phones' batteries. It dims to
+  a soft red in its night hours (10 pm to 7 am unless you change them) and rests on the time alone while the PC is
+  idle. A tap brings the controls where they fit, else one row: previous, play, next, volume and close [PC]
 - Turn Orbit off: Settings → Privacy mode & pause → "Until I turn it on", the tray or menu bar, or Quick search. Like
   a pause with no end: nothing reaches or leaves the PC, the microphone is free, AI agents' messages wait in the
   inbox. It stays off after a restart. The dashboard and Quick search keep working, with "Orbit is off" and a Turn

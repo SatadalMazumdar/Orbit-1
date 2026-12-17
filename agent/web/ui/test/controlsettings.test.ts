@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The control screen's page in Settings (lib/settings.ts, ControlScreenSettings.svelte): listed in "This PC" on
-// Windows, found by the words people use for it, old deep links land on it, every row it indexes is drawn, and a Mac
-// (no control screen) doesn't list it.
+// every computer, found by the words people use for it, old deep links land on it, every row it indexes is drawn, and a
+// Mac and Linux (no window of its own) list it without the rows of that window: they show it in their Orbit window and
+// as the desk clock (PROTOCOL 55.5).
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { CATS, WIN_ONLY, hereOf, placeOf, searchPages, sectionGone, settingsItems, type SettingsHost } from '../src/lib/settings';
@@ -22,9 +23,10 @@ describe('the control screen page', () => {
   test('draws every row it indexes, each with its id', () => {
     expect(rows.length).toBeGreaterThanOrEqual(18);
     for (const a of rows) expect(page, a).toContain(`id="s-${a}"`);
-    for (const a of rows) expect(WIN_ONLY.has(a), a).toBe(true);
+    // only the window of its own on a display you pick is Windows only
+    expect(rows.filter((a) => WIN_ONLY.has(a))).toEqual(['control-display', 'control-open', 'control-startup']);
   });
-  test.each(['control screen', 'second monitor', 'agent monitor', 'edge light', 'small screen', 'kiosk', 'alert sound', 'portrait', 'dot matrix', 'film mode'])(
+  test.each(['control screen', 'second monitor', 'agent monitor', 'edge light', 'small screen', 'kiosk', 'alert sound', 'portrait', 'dot matrix', 'film mode', 'desk clock', 'bedside'])(
     'search “%s” leads to it', (q) => {
       const hits = searchPages(q, win, here);
       expect(hits.length, q).toBeGreaterThan(0);
@@ -35,9 +37,10 @@ describe('the control screen page', () => {
     for (const a of ['control-display', 'control-open', 'control-startup', 'control-theme', 'control-idle', 'control-layout', 'control-alerts', 'control-edge'])
       expect(placeOf(a, win, here), a).toEqual({ page: 'control', anchor: a });
   });
-  test('a Mac has no control screen: the page isn’t listed and search finds no row of it', () => {
-    expect(mac.some((i) => i.cat === 'control')).toBe(false);
-    expect(sectionGone('control', mac, macHere)).toBe(true);
-    expect(searchPages('edge light', mac, macHere).flatMap((h) => h.items).some((i) => i.anchor?.startsWith('control'))).toBe(false);
+  test('a Mac lists it without the rows of a window of its own, and finds the desk clock', () => {
+    expect(sectionGone('control', mac, macHere)).toBe(false);
+    expect(mac.filter((i) => i.cat === 'control').map((i) => i.anchor)).toEqual(rows.filter((a) => !WIN_ONLY.has(a)));
+    expect(searchPages('desk clock', mac, macHere)[0].page).toBe('control');
+    expect(searchPages('second monitor', mac, macHere).flatMap((h) => h.items).some((i) => i.anchor === 'control-display')).toBe(false);
   });
 });

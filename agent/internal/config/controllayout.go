@@ -34,6 +34,7 @@ type ControlLayout struct {
 	Takeover ControlLayoutTakeover `json:"takeover"`
 	Clock    ControlLayoutClock    `json:"clock"`
 	Alerts   ControlAlerts         `json:"alerts"`
+	Desk     ControlLayoutDesk     `json:"desk"`
 
 	bad error // what was wrong when it was read (UnmarshalJSON); Valid reports it first
 }
@@ -63,6 +64,20 @@ type ControlLayoutClock struct {
 	Seconds bool   `json:"seconds"`
 	Hour12  *bool  `json:"hour12"`
 	Style   string `json:"style"`
+}
+
+// ControlLayoutDesk is the desk clock (controldesk.ts): On, the clock fills the screen with a few quiet lines
+// around it (a display under 800 × 480 shows it either way). Night is the hours it dims, From (inclusive) to To
+// (exclusive), whole hours 0 to 23; the same hour twice never dims.
+type ControlLayoutDesk struct {
+	On    bool             `json:"on"`
+	Night ControlDeskNight `json:"night"`
+}
+
+// ControlDeskNight: the desk clock's night hours.
+type ControlDeskNight struct {
+	From int `json:"from"`
+	To   int `json:"to"`
 }
 
 // ControlAlerts is how the screen alerts, per level (done, turn, caution, urgent): the light around the display's
@@ -133,6 +148,7 @@ func DefaultControlLayout() ControlLayout {
 			Sound: ControlAlertSound{Done: true, Turn: true, Caution: true, Urgent: true, Set: "mallet", Volume: 40},
 			Film:  "auto",
 		},
+		Desk: ControlLayoutDesk{Night: ControlDeskNight{From: 22, To: 7}},
 	}
 }
 
@@ -223,7 +239,18 @@ func (l *ControlLayout) Valid() error {
 	if v := l.Alerts.Sound.Volume; v < 0 || v > 100 {
 		return bad("alerts.sound.volume: a whole number from 0 to 100")
 	}
-	return oneOf("alerts.film", ControlFilmModes, l.Alerts.Film)
+	if err := oneOf("alerts.film", ControlFilmModes, l.Alerts.Film); err != nil {
+		return err
+	}
+	for _, h := range []struct {
+		k string
+		v int
+	}{{"from", l.Desk.Night.From}, {"to", l.Desk.Night.To}} {
+		if h.v < 0 || h.v > 23 {
+			return bad("desk.night.%s: a whole hour from 0 to 23", h.k)
+		}
+	}
+	return nil
 }
 
 // errControlVersion is a "version" that isn't a whole number from 1.

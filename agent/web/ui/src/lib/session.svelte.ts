@@ -30,6 +30,7 @@ export const session = $state({
   popout: null as Popout | null, // a pop-out window: only this viewer (boot.ts popoutOf)
   launcher: launcherOf(globalThis.location?.hash ?? ''), // the quick launcher window (the global hotkey): only the search box (boot.ts launcherOf); set again at boot
   control: controlOf(globalThis.location?.hash ?? ''), // the control screen window (PROTOCOL 55): only the control page (boot.ts controlOf); set again at boot
+  deskHere: false, // the control page shown in this dashboard window itself (the desk clock on a Mac or Linux PC, PROTOCOL 55.5): closing it comes back here
 });
 
 let lastAct = Date.now(), hiddenAt = 0;

@@ -57,8 +57,7 @@ export const groupLabel = (id: string, h: { Here: string }) => (id === 'pc' ? h.
 // Settings only Windows has: their rows are drawn only there (the agent supports them on Windows only, or the markup
 // says host.win), so a Mac's and Linux's index leave them out and search doesn't offer them. Nothing else is left out of
 // any computer's index (test/settings.test.ts pins this list; test/pagerows.test.ts checks the markup's Windows-only rows).
-export const WIN_ONLY = new Set(['control', 'control-display', 'control-open', 'control-startup', 'control-theme', 'control-idle', 'control-layout',
-  'control-preview', 'control-accent', 'control-clock', 'control-density', 'control-blocks', 'control-portrait', 'control-takeover', 'control-alerts', 'control-sound', 'control-edge', 'control-film', 'n-gaming-auto', 'i-status', 'i-listen', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
+export const WIN_ONLY = new Set(['control-display', 'control-open', 'control-startup', 'n-gaming-auto', 'i-status', 'i-listen', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
   'voice-claude-wsldir', 'voice-record-shots']);
 
 export function settingsItems(h: SettingsHost): SettingsItem[] {
@@ -89,12 +88,16 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'general', label: h.login, anchor: 'login', words: 'autostart startup boot login' },
     { cat: 'general', label: 'Quick search', anchor: 'quick', words: 'hotkey shortcut launcher global keyboard', feat: 'quick-search' },
     { cat: 'general', label: 'What the quick search shortcut opens', anchor: 'quick-opens', words: 'voice listen speak microphone mic sentence launcher shortcut search box', feat: 'quick-search' },
-    // the control screen (PROTOCOL 55, ControlScreenSettings.svelte): its own page; Windows only (WIN_ONLY)
+    // the control screen (PROTOCOL 55, ControlScreenSettings.svelte): its own page. Its own window on a display you pick is
+    // Windows only (WIN_ONLY); every computer shows it in its Orbit window and as the desk clock (55.5)
     { cat: 'control', label: 'Control screen', anchor: 'control', words: 'control screen second monitor display small screen side screen dashboard panel kiosk stream deck agent monitor' },
     { cat: 'control', label: 'Control screen display', anchor: 'control-display', words: 'control screen monitor display pick second small side' },
     { cat: 'control', label: 'Open the control screen', anchor: 'control-open', words: 'control screen open now close' },
     { cat: 'control', label: 'Open the control screen when Orbit starts', anchor: 'control-startup', words: 'control screen startup start boot login always' },
+    { cat: 'control', label: 'Show the control screen in this window', anchor: 'control-here', words: 'control screen desk clock this window full screen here mac linux laptop old tablet' },
     { cat: 'control', label: 'Control screen preview', anchor: 'control-preview', words: 'control screen preview look layout picture' },
+    { cat: 'control', label: 'Desk clock', anchor: 'control-desk', words: 'desk clock bedside alarm clock small screen display panel big time clock only old tablet phone 3.5 5 7 inch' },
+    { cat: 'control', label: 'Desk clock dims at night', anchor: 'control-night', words: 'desk clock night dim red bedroom hours sleep' },
     { cat: 'control', label: 'Control screen theme', anchor: 'control-theme', words: 'control screen theme colours colors look graphite midnight aurora ember violet forest glass terminal dot matrix flip night paper' },
     { cat: 'control', label: 'Control screen accent colour', anchor: 'control-accent', words: 'control screen accent colour color highlight' },
     { cat: 'control', label: 'Control screen clock', anchor: 'control-clock', words: 'control screen clock style seconds 12 24 hour digital thin mono dot matrix flip time' },
@@ -401,8 +404,7 @@ export function sectionGone(cat: string, items: SettingsItem[], here: Set<string
   if (ROWS_ONLY.has(cat) && !its.length) return true;
   return cat !== 'features' && its.length > 0 && its.every((i) => homeOf(i, here) !== cat);
 }
-// ROWS_ONLY: sections that are there only through their rows: a computer without any (a Mac has no control screen,
-// WIN_ONLY) doesn't list them.
+// ROWS_ONLY: sections that are there only through their rows: a computer without any doesn't list them.
 export const ROWS_ONLY = new Set(['control']);
 // heirs: the feature pages a section's settings went to (shown features' ids), in index order.
 export const heirs = (cat: string, items: SettingsItem[], here: Set<string>) =>
