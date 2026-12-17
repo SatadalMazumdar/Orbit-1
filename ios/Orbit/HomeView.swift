@@ -292,7 +292,7 @@ struct HomeView: View {
                     .transition(.opacity)
             } else {
                 SetupCountChip {
-                    setupIndex = SetupTour.firstUndecided(steps, decided: SetupTour.decode(setupDecided)) ?? 0
+                    setupIndex = SetupTour.firstUndecided(steps, decided: SetupTour.decode(setupDecided)) ?? steps.count
                     setupLater = false
                     setupReopened = true
                 }

@@ -12,7 +12,11 @@ enum SetupFile {
     /// A part's switch: push is PushCenter's, the others Features'.
     @MainActor static func partOn(_ id: String) -> Bool { id == "push" ? PushCenter.shared.on : Features.isOn(id) }
 
-    @MainActor static func count() -> SetupCount { SetupTour.count(steps, partOn: partOn) }
+    /// The parts on now, read on the main actor so Core's checks get a plain (nonisolated) closure.
+    @MainActor static func onParts() -> Set<String> { Set(steps.flatMap(\.parts).filter { partOn($0) }) }
+    @MainActor static func isOn(_ s: SetupTour.Step) -> Bool { let on = onParts(); return SetupTour.isOn(s, partOn: { on.contains($0) }) }
+
+    @MainActor static func count() -> SetupCount { let on = onParts(); return SetupTour.count(steps, partOn: { on.contains($0) }) }
 
     /// A paired PC's own count, from its device entry (PROTOCOL 48.5); nil from a PC that doesn't send it.
     static func count(of d: Device) -> SetupCount? {
@@ -108,12 +112,12 @@ struct SetupBar: View {
             // Back from "Set up": the step counts as on once its switch is on; otherwise it stays to decide.
             guard page == nil, index < steps.count else { return }
             let s = steps[index]
-            if s.kind == .setup && SetupTour.isOn(s, partOn: SetupFile.partOn) { decide(s, "on") }
+            if s.kind == .setup && SetupFile.isOn(s) { decide(s, "on") }
         }
     }
 
     @ViewBuilder private func stepView(_ s: SetupTour.Step) -> some View {
-        let on = SetupTour.isOn(s, partOn: SetupFile.partOn)
+        let on = SetupFile.isOn(s)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: s.symbol)
