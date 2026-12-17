@@ -68,6 +68,7 @@ target="${target:-release}"
 mkdir -p dist
 
 build_mac() {
+  build_dashboard
   GO="$GO" ./agent/mac/build.sh dist
   if [ $sign = 1 ]; then
     [ "$(uname -s)" = Darwin ] || { echo "--sign for mac runs on a Mac (codesign + notarytool)" >&2; exit 1; }
@@ -88,7 +89,7 @@ build_ios() {
 }
 
 # Dashboard (Svelte, agent/web/ui) into agent/web/static (build output, not committed): Node is required.
-# agent/build.sh does the same for Windows/Mac.
+# agent/build.sh does the same for `windows` (and the Mac files it builds alongside).
 build_dashboard() {
   command -v npm >/dev/null || { echo "npm not found: Node.js is needed to build the dashboard (agent/web/ui)" >&2; exit 1; }
   (cd agent/web/ui && npm ci --silent --no-audit --no-fund && npm run build --silent)
