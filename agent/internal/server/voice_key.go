@@ -198,6 +198,8 @@ func (v *voiceState) keyWhyNot() string {
 		return v.s.pausedWord()
 	case v.gameRest():
 		return "Gaming mode: voice is off"
+	case v.saverRest():
+		return saverVoiceText
 	case training:
 		return "Try again once voice training is done"
 	case c.Mic == "":

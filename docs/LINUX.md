@@ -293,7 +293,7 @@ restarts; Orbit makes it again the next time it's needed.
 **Dictation's shortcut does nothing.** Settings says when Orbit can't read the keyboards: turn on the keyboard rule
 (step 6d). If the words don't appear, install `xdotool` (X11) or turn on the uinput rule (step 6).
 
-**Power saver is missing.** It needs `power-profiles-daemon`. Hibernate shows only when logind says the PC can
+**Coding mode's system power saver is missing.** It needs `power-profiles-daemon`. Orbit power saver works without it. Hibernate shows only when logind says the PC can
 hibernate (Ubuntu disables it by default).
 
 **Pairings for other PCs are lost after a reboot, or Orbit warns about the keyring.** Orbit keeps its secret key in

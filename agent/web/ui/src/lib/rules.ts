@@ -81,6 +81,7 @@ export const ACTIONS: [ActionType, string][] = [
 export const ACC_KINDS: [string, string][] = [['', 'Any accessory'], ['earbuds', 'Earbuds'], ['headphones', 'Headphones'], ['speaker', 'Speaker'], ['watch', 'Watch']];
 export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // device actions a rule may run (no client-side or confirm-only ones)
+// power_saver_on/off: Orbit power saver's old ids, offered as orbit_saver_on/off (PROTOCOL 18; one row, not two)
 const SKIP = new Set(['screen', 'call', 'sms', 'cancel', 'ring_stop', 'power_saver_on', 'power_saver_off', 'wake']);
 const PC_ACTS = ['lock', 'sleep', 'screen_off', 'shutdown', 'restart', 'hibernate', 'logoff', 'pause_media', 'mute_on', 'mute_off', 'keep_awake_on', 'keep_awake_off'];
 

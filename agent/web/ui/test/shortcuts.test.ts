@@ -48,7 +48,7 @@ describe('ids', () => {
   test('malformed or unknown ids are rejected', () => {
     for (const bad of ['act:z1:volume_set', 'act:z1:send_file', 'act:z1:screen', 'act:z1', 'act::lock', 'act:z1:lock:x', 'act:a:b:lock', 'screen:', 'screen:a:b',
       'act:%E0%A4%A:lock', 'act:a%3ab:lock', 'app:z1:', 'app:z1:!!', `app:z1:${encApp(' x')}`, `app:z1:${encApp('x'.repeat(101))}`, 'act:z1:custom:', 'act:z1:constructor',
-      'app', 'saver', '', `screen:${'x'.repeat(500)}`, null, 3, {}]) expect(parseShortcut(bad)).toBeNull();
+      'app', '', `screen:${'x'.repeat(500)}`, null, 3, {}]) expect(parseShortcut(bad)).toBeNull();
   });
 
   test('normShortcuts keeps device ids, drops duplicates and junk, caps at MAX_SHORTCUTS', () => {

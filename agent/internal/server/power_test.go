@@ -395,31 +395,29 @@ func (f *fakeSaver) Off() ([]string, error) {
 	return f.failed, f.err
 }
 
-func TestPowerSaverAction(t *testing.T) {
+// The old power saver ids (PROTOCOL 18) switch Orbit power saver now, never the system's power plan (only Coding mode
+// does that): phones and PCs from before keep working, and powerSaver mirrors orbitSaver for them.
+func TestPowerSaverActionIsOrbitSaver(t *testing.T) {
 	defer func(g string) { goos = g }(goos)
 	goos = "windows"
-	ps := &fakeSaver{failed: []string{"power mode"}}
+	ps := &fakeSaver{}
 	e := newEnv(t, func(o *Options, _ *registry.Options) { o.PowerSaver = ps })
 	w := e.req("POST", "/api/action", tsPeer, testKey, `{"action":"power_saver_on"}`)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Power saver on for Desk — couldn't change: power mode") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Orbit power saver on for Desk") {
 		t.Fatalf("on: %d %s", w.Code, w.Body)
 	}
-	if !e.reg.SelfStatus().PowerSaver {
-		t.Fatal("status powerSaver")
+	if st := e.reg.SelfStatus(); !st.PowerSaver || !st.OrbitSaver || st.OrbitSaverWhy != "hand" {
+		t.Fatalf("status %+v", st)
 	}
-	if d, _ := e.reg.Device("self1"); !d.PowerSaver || !slices.Contains(d.Actions, "power_saver_off") {
+	if d, _ := e.reg.Device("self1"); !d.PowerSaver || !d.OrbitSaver ||
+		!slices.Contains(d.Actions, "power_saver_off") || !slices.Contains(d.Actions, "orbit_saver_off") {
 		t.Fatalf("device row: %+v", d)
 	}
-	ps.failed = nil
-	w = e.req("POST", "/api/action", tsPeer, testKey, `{"action":"power_saver_off"}`)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"Power saver off for Desk"`) || e.reg.SelfStatus().PowerSaver {
+	w = e.req("POST", "/api/action", tsPeer, testKey, `{"action":"orbit_saver_off"}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"Orbit power saver off for Desk"`) || e.reg.SelfStatus().PowerSaver {
 		t.Fatalf("off: %d %s", w.Code, w.Body)
 	}
-	ps.err = errors.New("couldn't change any power setting")
-	if w = e.req("POST", "/api/action", tsPeer, testKey, `{"action":"power_saver_on"}`); w.Code != 500 {
-		t.Fatalf("total failure: %d %s", w.Code, w.Body)
-	}
-	if !slices.Equal(ps.calls, []bool{true, false, true}) {
-		t.Fatalf("calls %v", ps.calls)
+	if len(ps.calls) != 0 {
+		t.Fatalf("the system's power saver was switched: %v", ps.calls)
 	}
 }

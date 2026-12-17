@@ -41,6 +41,7 @@ var voiceVerbs = map[string][]string{
 	model.ActRing: {"ring", "find"}, model.ActRingStop: {"stop ringing"}, model.ActWake: {"wake", "wake up", "turn on"},
 	model.ActFind: {"find", "ring"}, model.ActKeepAwake: {"keep awake"}, model.ActAllowSleep: {"allow sleep"},
 	model.ActSaverOn: {"power saver on", "battery saver on"}, model.ActSaverOff: {"power saver off", "battery saver off"},
+	model.ActOrbitSaverOn: {"power saver on", "eco on"}, model.ActOrbitSaverOff: {"power saver off", "eco off"},
 }
 
 // voiceTargets is everything an open command can run.

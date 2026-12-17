@@ -92,6 +92,20 @@ import dev.orbit.launcher.deck.RestingClock
 import dev.orbit.launcher.home.Glance
 import dev.orbit.launcher.home.GlanceTap
 import dev.orbit.launcher.home.HomePage
+import dev.orbit.launcher.home.HomeExtras
+import dev.orbit.launcher.home.GlancePage
+import dev.orbit.launcher.home.Agents
+import dev.orbit.launcher.home.AgentsTap
+import dev.orbit.launcher.home.CalendarEvent
+import dev.orbit.launcher.home.PhoneCalendar
+import dev.orbit.launcher.home.SearchOpener
+import dev.orbit.launcher.home.SearchTarget
+import dev.orbit.launcher.home.SearchTargets
+import dev.orbit.launcher.apps.DrawerExtras
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import dev.orbit.launcher.settings.PrefsCodec
 import dev.orbit.launcher.settings.PrefsStore
 import dev.orbit.launcher.apps.NoteSignals
@@ -235,7 +249,7 @@ private fun expandNotifications(context: Context) {
     }
 }
 
-private enum class Page { Home, Deck }
+private enum class Page { Home, Glance, Deck }
 
 @Composable
 private fun Launcher(
@@ -265,8 +279,10 @@ private fun Launcher(
         val scope = rememberCoroutineScope()
         val focusManager = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
-        val pages = if (prefs.deckMode) listOf(Page.Deck, Page.Home) else listOf(Page.Home, Page.Deck)
+        // Beside home, the glance page, then the deck; a deck on a stand puts the deck first.
+        val pages = if (prefs.deckMode) listOf(Page.Deck, Page.Home, Page.Glance) else listOf(Page.Home, Page.Glance, Page.Deck)
         val deckIndex = pages.indexOf(Page.Deck)
+        val glanceIndex = pages.indexOf(Page.Glance)
         val pager = rememberPagerState { pages.size }
         val drawer = remember { Animatable(0f) } // all apps: 0 closed … 1 open
         val drawerOpen by remember { derivedStateOf { drawer.value > 0.001f } }
@@ -282,6 +298,8 @@ private fun Launcher(
         val touchedAt = remember { mutableLongStateOf(0L) }
         var resting by remember { mutableStateOf(false) }
         val line = Glance.line(deck.link, deck.snapshot)
+        val homeLine = Glance.home(deck.link, deck.snapshot)
+        val gridState = rememberLazyGridState()
         val byKey = remember(apps) { apps.associateBy { it.key } }
         val favourites = remember(prefs.favourites, byKey) { PrefsCodec.present(prefs.favourites, byKey.keys).mapNotNull { byKey[it] } }
 
@@ -377,7 +395,40 @@ private fun Launcher(
             suggested.filter { it.key !in prefs.favourites }.take((PrefsCodec.MAX_FAVOURITES - favourites.size).coerceAtLeast(0))
         }
         val dots = remember(notes, notesOn) { if (notesOn) notes.filterValues { !it.quiet && it.count > 0 }.keys else emptySet() }
+        // "Needs you": the agents' questions and Orbit's other needs, and the apps with a notification, newest first.
+        val agentsLine = remember(deck) { Agents.line(deck.link, deck.snapshot) }
+        val notified = remember(notes, notesOn) {
+            if (notesOn) notes.filterValues { !it.quiet && it.count > 0 }.entries.sortedByDescending { it.value.newest }.map { it.key }.filter { it != context.packageName } else emptyList()
+        }
+        val needs = remember(deck, notified, byKey) { Agents.needs(deck.link, deck.snapshot, notified.filter { p -> apps.any { it.packageName == p && !it.work } }) }
+        val needApps = remember(needs, apps) { needs?.apps.orEmpty().mapNotNull { p -> apps.firstOrNull { it.packageName == p && !it.work } } }
         val hiddenApps = remember(prefs.hidden, byKey) { prefs.hidden.mapNotNull { byKey[it] } }
+
+        // The next meeting: the phone's calendar, read when home comes on screen and every few minutes while it stays,
+        // only once READ_CALENDAR is given (asked for only from a tap on the meeting line).
+        var calendarGranted by remember { mutableStateOf(PhoneCalendar.granted(context)) }
+        var events by remember { mutableStateOf(emptyList<CalendarEvent>()) }
+        val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+            calendarGranted = ok
+            if (!ok) Toast.makeText(context, "Without the calendar the meeting line stays off. Launcher settings can turn it off for good.", Toast.LENGTH_LONG).show()
+        }
+        LaunchedEffect(shown) { calendarGranted = PhoneCalendar.granted(context) }
+        LaunchedEffect(shown, prefs.meeting, calendarGranted) {
+            if (!prefs.meeting || !calendarGranted) { events = emptyList(); return@LaunchedEffect }
+            while (true) {
+                events = withContext(Dispatchers.IO) { PhoneCalendar.events(context) }
+                delay(5 * 60_000L)
+            }
+        }
+
+        // Search: apps first; then Google, the phone's assistant or the assistant app picked in settings.
+        val packages = remember(apps) { apps.map { it.packageName }.toSet() }
+        val byPackage = remember(apps) { apps.filter { !it.work }.associateBy { it.packageName } }
+        val assistants = remember(byPackage) { SearchTargets.installed(byPackage.keys).mapNotNull { byPackage[it.pkg] } }
+        fun searchWeb(query: String) {
+            if (SearchOpener.open(context, prefs.search, query, packages)) scope.launch { delay(400); drawer.snapTo(0f) }
+            else Toast.makeText(context, "Nothing on this phone could open that search.", Toast.LENGTH_SHORT).show()
+        }
 
         suspend fun settleDrawer(open: Boolean, velocity: Float = 0f) {
             drawer.animateTo(if (open) 1f else 0f, if (reduced) tween(Motion.reducedMs) else spring(Motion.smoothDamping, Motion.smoothStiffness), velocity)
@@ -438,7 +489,7 @@ private fun Launcher(
             }
         }
         LaunchedEffect(drawerOpen) {
-            if (!drawerOpen) { query = ""; focusManager.clearFocus(); keyboard?.hide(); listState.scrollToItem(0) }
+            if (!drawerOpen) { query = ""; focusManager.clearFocus(); keyboard?.hide(); listState.scrollToItem(0); gridState.scrollToItem(0) }
         }
         // Back never leaves the home screen: it closes what is open, then returns to the first page.
         BackHandler {
@@ -466,7 +517,8 @@ private fun Launcher(
                 .drawBehind {
                     val pos = pager.currentPage + pager.currentPageOffsetFraction
                     val deckness = (1f - abs(pos - deckIndex)).coerceIn(0f, 1f)
-                    val veil = HOME_VEIL + (DECK_VEIL - HOME_VEIL) * deckness
+                    val glanceness = (1f - abs(pos - glanceIndex)).coerceIn(0f, 1f)
+                    val veil = HOME_VEIL + (DECK_VEIL - HOME_VEIL) * deckness + (GLANCE_VEIL - HOME_VEIL) * glanceness
                     drawRect(c.bg.copy(alpha = veil + (APPS_VEIL - veil) * drawer.value.coerceIn(0f, 1f)))
                 },
         ) {
@@ -493,7 +545,7 @@ private fun Launcher(
             ) { index ->
                 when (pages[index]) {
                     Page.Home -> HomePage(
-                        clock = prefs.clock, line = line, favourites = favourites, suggested = homeSuggested, dots = dots, showHomeHint = !isHome && !prefs.homeHintDismissed,
+                        clock = prefs.clock, line = homeLine, favourites = favourites, suggested = homeSuggested, dots = dots, showHomeHint = !isHome && !prefs.homeHintDismissed,
                         onGlance = {
                             when (line.tap) {
                                 GlanceTap.OpenDeck -> scope.launch { pager.animateScrollToPage(deckIndex) }
@@ -507,6 +559,31 @@ private fun Launcher(
                         onApps = { scope.launch { settleDrawer(true) } }, onSettings = { settings = true },
                         onSetHome = onSetHome, onDismissHint = store::dismissHomeHint,
                         moment = momentOnHome, momentActions = momentActions, onOrbit = if (deck.link.installed) ({ client.openOrbit(context) }) else null,
+                        extras = HomeExtras(
+                            hand = prefs.hand,
+                            events = if (calendarGranted) events else null, meetingOn = prefs.meeting,
+                            onMeeting = { e -> if (calendarGranted) PhoneCalendar.open(context, e) else askCalendar.launch(android.Manifest.permission.READ_CALENDAR) },
+                            agents = agentsLine,
+                            onAgents = { tap ->
+                                when (tap) {
+                                    is AgentsTap.Open -> client.openOrbit(context, tap.handle)
+                                    AgentsTap.Deck -> scope.launch { pager.animateScrollToPage(deckIndex) }
+                                    AgentsTap.Orbit -> client.openOrbit(context)
+                                }
+                            },
+                            needs = needs, needApps = needApps, onNeedsOrbit = { client.openOrbit(context) },
+                            searchName = SearchTargets.name(prefs.search) { byPackage[it]?.label },
+                            searchApp = (prefs.search as? SearchTarget.App)?.let { byPackage[it.pkg] },
+                            searchIsAssistant = prefs.search !is SearchTarget.Google,
+                            onSearch = {
+                                scope.launch {
+                                    searchFocus.requestFocus()
+                                    keyboard?.show()
+                                    settleDrawer(true)
+                                }
+                            },
+                            onSearchTarget = { searchWeb("") },
+                        ),
                         modifier = Modifier.draggable(
                             pull, Orientation.Vertical, onDragStarted = { pulled = 0f },
                             onDragStopped = { v ->
@@ -523,6 +600,7 @@ private fun Launcher(
                         ),
                     )
                     Page.Deck -> DeckPage(deck, prefs.shownSections, client, onSettings = { settings = true })
+                    Page.Glance -> GlancePage(deck.link, deck.snapshot, prefs.hand, onOrbit = { client.openOrbit(context) }, onGetOrbit = { client.getOrbit(context) })
                 }
             }
 
@@ -563,7 +641,11 @@ private fun Launcher(
                 AppsPage(
                     apps = apps, suggested = suggested, scores = scores, dots = dots, favourites = prefs.favourites, query = query, onQuery = { query = it }, listState = listState,
                     onLaunch = { launch(it) }, onPin = ::pin, onHide = ::hide, onInfo = { repo.openInfo(it.key) }, onUninstall = { repo.uninstall(context, it.key) },
-                    onSettings = { settings = true }, focus = searchFocus,
+                    onSettings = { settings = true }, focus = searchFocus, gridState = gridState,
+                    extras = DrawerExtras(
+                        mode = prefs.drawer, onMode = store::setDrawer, hand = prefs.hand,
+                        searchAction = { q -> SearchTargets.action(prefs.search, q) { byPackage[it]?.label } }, onSearchTarget = ::searchWeb,
+                    ),
                     modifier = Modifier.zIndex(if (drawerOpen) 1f else -1f).then(if (drawerOpen) Modifier else Modifier.clearAndSetSemantics { })
                         .nestedScroll(handOver).graphicsLayer {
                         val d = drawer.value.coerceIn(0f, 1f)
@@ -589,6 +671,7 @@ private fun Launcher(
                     onSetHome = onSetHome, onBack = { settings = false },
                     onRoutines = { openRoutines(null) }, onClear = { store.clearHistory(); routines.clear(); moment = null },
                     orbitMissing = deck.link == OrbitLink.Missing, onOrbit = { if (deck.link == OrbitLink.Missing) client.getOrbit(context) else client.openOrbit(context) },
+                    assistants = assistants, calendarGranted = calendarGranted,
                 )
             }
 
@@ -630,4 +713,5 @@ private fun Launcher(
 private const val REST_AFTER_MS = 60_000L
 private const val HOME_VEIL = 0.24f
 private const val DECK_VEIL = 0.80f
+private const val GLANCE_VEIL = 0.62f
 private const val APPS_VEIL = 0.93f

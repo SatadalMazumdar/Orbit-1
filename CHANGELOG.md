@@ -10,6 +10,18 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
 
 ### What you will notice
 
+- **Orbit power saver (all PCs and Android).** One switch makes Orbit use as little as it can: the voice model
+  unloads and voice commands pause ("Paused by Orbit power saver"), clocks lose their seconds, nothing animates or
+  blurs, polls and scans slow down, cover art and screenshots to the phone stop. Meetings and recordings still record
+  their sound; the transcript, Claude's notes and screenshots wait until the mode is off, also across a restart. A
+  leaf chip on Home and the island shows it is on; Settings → Orbit power saver lists what it pauses. It can turn on
+  by itself on battery below a level you pick (off by default) and off on the charger. Phones go easy while a PC has
+  it on, and have their own switch that can follow Android's Battery Saver. Same places as Power saver before: Home
+  and island shortcuts, Quick search ("power saver", "eco", "save power"), tray, phone shortcut and tile, scenes,
+  Smart triggers, `Orbit.exe saver on|off|toggle|status`.
+- **Moving on from Power saver:** the Power saver button no longer switches the system's power plan. Its actions
+  (`power_saver_on` / `power_saver_off`, in your scenes and Smart triggers) now switch Orbit power saver; Coding mode
+  is the only thing that still switches the system's power saver.
 - **Run your PC's commands from your phone (Android).** Save a command or script on the PC in Settings → Commands,
   then start it from your phone, see whether it worked and read what it printed. It runs in PowerShell, Command
   Prompt, WSL or `sh`. Off until you turn it on. Commands are written on the PC only: a phone picks one from the list

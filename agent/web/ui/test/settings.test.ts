@@ -35,12 +35,12 @@ describe('the sidebar', () => {
     expect(sidebar(H)).toEqual([
       ['', ['Features']],
       ['Devices', ['Add a phone or PC', 'Paired devices', 'Connections']],
-      ['This PC', ['General', 'Control screen', 'Appearance', 'Privacy mode & pause', 'Lock Orbit', 'Permissions']],
+      ['This PC', ['General', 'Control screen', 'Appearance', 'Privacy mode & pause', 'Orbit power saver', 'Lock Orbit', 'Permissions']],
       ['', ['About']],
     ]);
   });
   test('a Mac says This Mac', () => {
-    expect(sidebar(M)[2]).toEqual(['This Mac', ['General', 'Appearance', 'Privacy mode & pause', 'Lock Orbit', 'Permissions']]);
+    expect(sidebar(M)[2]).toEqual(['This Mac', ['General', 'Control screen', 'Appearance', 'Privacy mode & pause', 'Orbit power saver', 'Lock Orbit', 'Permissions']]);
     expect(sidebar(M).map(([g]) => g)).not.toContain('More');
   });
   test('Linux: the island’s section still has rows there, so More holds it', () => {
@@ -250,10 +250,10 @@ describe('no hidden rows', () => {
     expect(Object.keys(settings).filter((k) => /TRIM|LEFT_?OUT|HIDDEN|OMIT/i.test(k))).toEqual([]);
   });
   test('the Windows-only rows, exactly', () => {
-    expect([...WIN_ONLY].sort()).toEqual(['control', 'control-accent', 'control-alerts', 'control-blocks', 'control-clock', 'control-density', 'control-display', 'control-edge',
-      'control-film', 'control-idle', 'control-layout', 'control-open', 'control-portrait', 'control-preview', 'control-sound', 'control-startup',
-      'control-takeover', 'control-theme',
-      'i-batt', 'i-listen', 'i-status', 'n-gaming-auto', 'screen-admin', 'voice-claude-distro', 'voice-claude-where', 'voice-claude-wsldir',
+    expect([...WIN_ONLY].sort()).toEqual(['control-display', 'control-open', 'control-startup',
+      'deskclock', 'deskclock-display', 'deskclock-music', 'deskclock-on', 'deskclock-place', 'deskclock-seconds', 'deskclock-size',
+      'i-batt', 'i-listen', 'i-status', 'music', 'music-captions', 'music-control', 'music-lc', 'music-lc-auto', 'music-mood', 'music-on',
+      'music-speech', 'n-gaming-auto', 'screen-admin', 'voice-claude-distro', 'voice-claude-where', 'voice-claude-wsldir',
       'voice-record-shots']);
   });
   test('a Mac and Linux list every row but those (the Features page lists each computer’s own features)', () => {

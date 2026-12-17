@@ -13,6 +13,9 @@ import dev.orbit.app.data.PcCommands
 import dev.orbit.app.lock.AppLock
 import dev.orbit.app.service.OrbitPower
 import dev.orbit.app.ui.HomeAccent
+import dev.orbit.app.ui.HomeGlance
+import dev.orbit.shared.AgentMsgs
+import dev.orbit.shared.DeckGlance
 import dev.orbit.app.ui.UiPrefs
 import dev.orbit.shared.Actions
 import dev.orbit.shared.ApiResult
@@ -79,6 +82,13 @@ internal object DeckHost {
         val saved = s.agents.flatMap { a -> commands[a.id].orEmpty().map { QuickAction.SavedCommand(a.id, it.id) } }
         val pins = (pinned + st.scenes.map { QuickAction.RunScene(it.id) } + saved).distinctBy { it.id }
         val accent = UiPrefs.get(ctx).homeLayout.value.accent.takeIf { it != HomeAccent.Mint }?.let { it.dark to it.light }
+        // "At a glance" and "Needs you" by Home's own rules, so the launcher and Orbit never disagree.
+        val inbox = if (Features.isOn(Features.AGENTS)) AgentInbox.get(ctx).state.value.items else emptyList()
+        val waiting = dev.orbit.shared.AgentMsgs.waiting(inbox)
+        val leftBehind = st.visible.filter { HomeGlance.isLeftBehind(it, st.selfId, s) }.map { it.id }.toSet()
+        val attention = HomeGlance.attention(st.visible, st.selfId, waiting, leftBehind)
+        val g = HomeGlance.glance(st.visible, st.selfId, attention.size, AgentMsgs.unread(inbox))
+        val glance = DeckGlance(g.online, g.count, g.lowest?.name.orEmpty(), g.lowestLevel, g.needs, g.unread)
         val input = DeckInput(
             off = false, paired = s.agents.isNotEmpty(), locked = locked,
             devices = if (Features.isOn(Features.MEDIA)) st.devices else st.devices.map { it.copy(media = null) },
@@ -89,6 +99,8 @@ internal object DeckHost {
             homes = if (Features.isOn(Features.HOME)) homes.value else emptyList(),
             commands = commands,
             accent = accent,
+            glance = glance,
+            needs = HomeGlance.deckNeeds(attention) { dev.orbit.shared.Format.clock(it) },
         )
         return Now(input, pins)
     }
@@ -280,7 +292,8 @@ internal object DeckHost {
     suspend fun finish(ctx: Context, handle: String): Pair<String?, String?> {
         val n = now(ctx)
         val quick = DeckBuild.pin(handle, n.pins)?.id
-        val agent = if (quick == null) DeckBuild.agent(handle, AgentInbox.get(ctx).state.value.items)?.key else null
+        val items = AgentInbox.get(ctx).state.value.items
+        val agent = if (quick == null) (DeckBuild.agent(handle, items) ?: DeckBuild.report(handle, items))?.key else null
         return quick to agent
     }
 

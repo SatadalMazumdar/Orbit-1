@@ -98,7 +98,7 @@ describe('Quick search and Home shortcuts', () => {
   });
   test('shortcutFeature, the same as the agent’s (server/home_shortcuts.go)', () => {
     expect(Object.fromEntries(BUILTIN.map((b) => [b, shortcutFeature(b)]))).toEqual({
-      find: 'find', lockall: '', clip: '', focus: '', privacy: '', gaming: 'agents', coding: 'coding',
+      find: 'find', lockall: '', clip: '', focus: '', privacy: '', gaming: 'agents', coding: 'coding', saver: '',
     });
     expect(shortcutFeature('act:pixel:ring')).toBe('find');
     expect(shortcutFeature('act:pc:lock')).toBe('');

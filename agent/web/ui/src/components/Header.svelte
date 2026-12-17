@@ -17,6 +17,7 @@
   import { featureOn } from '../lib/features.svelte';
   import { meetingsHere } from '../lib/meetings'; // the Meetings page (PROTOCOL 49.9)
   import { CODING_FOR, actionBody, codingChip } from '../lib/coding'; // Coding mode (PROTOCOL 53)
+  import { saverOf } from '../lib/saver'; // Orbit power saver (PROTOCOL 18): a small sprout chip while it's on
 
   onMount(() => { loadPrivacy(); });
 
@@ -90,6 +91,9 @@
   <button type="button" class="chip press" bind:this={codeBtn} onclick={() => (codeMenu = !codeMenu)} aria-haspopup="menu" aria-expanded={codeMenu} title="Coding mode"><Icon name="leaf" size={13} />{coding}</button>
   {#if codeMenu && codeBtn}<Menu anchor={codeBtn} items={codeItems} onclose={() => (codeMenu = false)} />{/if}
 {/if}
+{#if saverOf(self)}
+  <button type="button" class="chip press saver" onclick={() => openSheet('settings', 'saver')} title="Orbit power saver: what it pauses"><Icon name="eco" size={13} />Orbit power saver{self?.orbitSaverWhy === 'battery' ? ' · low battery' : ''}</button>
+{/if}
 {#if conn.error && conn.mode !== 'stream'}
   <p class="banner" role="status"><Icon name="wifi_off" size={14} />{conn.error}</p>
 {/if}
@@ -123,5 +127,6 @@
   .link:hover { text-decoration: underline; }
   .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; margin: 0 0 8px; border-radius: 999px; font-size: 12px; color: var(--muted); background: var(--surface); }
   .chip:hover { color: var(--text); }
+  .chip.saver :global(svg) { color: var(--ok); }
   .banner { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 8px; border-radius: 12px; font-size: 13px; color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--surface)); }
 </style>

@@ -25,6 +25,7 @@ import (
 	"orbit/internal/codingmode"
 	"orbit/internal/config"
 	"orbit/internal/model"
+	"orbit/internal/orbitsaver"
 	"orbit/internal/platform"
 	"orbit/internal/powersave"
 	"orbit/internal/registry"
@@ -84,7 +85,9 @@ type Options struct {
 	VerifyUser     func(message string) (bool, error)                     // Windows Hello; default platform.VerifyUser
 	Volume         VolumeControl                                          // default playback device (default: audio package)
 	KeepAwake      func(on bool) error                                    // default platform.SetKeepAwake
-	PowerSaver     PowerSaver                                             // power saver button (default: powersave, ConfigDir)
+	PowerSaver     PowerSaver                                             // the system's power saver, Coding mode's (default: powersave, ConfigDir)
+	Saver          *orbitsaver.Store                                      // Orbit power saver (default: ConfigDir\orbit-saver.json; in memory in tests and demo)
+	SaverQueue     *orbitsaver.Queue                                      // its deferral queue (default: DataDir\orbit-saver-queue.json; in memory in tests and demo)
 	Coding         *codingmode.Engine                                     // Coding mode (default: this PC's, coding-state.json)
 	Battery        func() *model.Battery                                  // charge limit; default platform.Battery
 	Bluetooth      func(ctx context.Context) ([]platform.BTDevice, error) // walk-away lock; default platform.PairedBluetooth
@@ -246,6 +249,19 @@ func New(opt Options) *Server {
 	if opt.PowerSaver == nil {
 		opt.PowerSaver = &powersave.Saver{}
 	}
+	if opt.Saver == nil { // PROTOCOL 18
+		if opt.Demo || testing.Testing() {
+			opt.Saver = orbitsaver.Open("", false)
+		} else {
+			opt.Saver = orbitsaver.Open(orbitsaver.DefaultPath(platform.ConfigDir()), true)
+		}
+	}
+	if opt.SaverQueue == nil {
+		opt.SaverQueue = &orbitsaver.Queue{}
+		if !opt.Demo && !testing.Testing() {
+			opt.SaverQueue.Path = orbitsaver.DefaultQueuePath(platform.DataDir())
+		}
+	}
 	if opt.Battery == nil {
 		opt.Battery = platform.Battery
 	}
@@ -352,6 +368,7 @@ func New(opt Options) *Server {
 	}
 	s.static = http.FileServerFS(sub)
 	s.routes()
+	s.opt.Saver.Watch(s.saverChanged) // Orbit power saver: what it stops or lets come back (orbitsaver.go)
 	return s
 }
 
@@ -610,6 +627,7 @@ func (s *Server) Start(addr string) error {
 		s.usageStart(ctx)         // what Orbit spends, counted: PROTOCOL 49.21 (usage.go)
 		s.startVoice(ctx)         // voice commands, PROTOCOL 49 (voice.go)
 		go s.watchGaming(ctx)     // what gaming mode turns off (gaming.go)
+		go s.saverDrainLater(ctx) // what Orbit power saver left for later, once it's off (orbitsaver.go)
 		go s.watchCoding(ctx)     // Coding mode and its watchdog, PROTOCOL 53 (coding.go)
 		go s.watchMeter(ctx)      // Coding mode's power meter (coding_meter.go)
 		go s.watchHome(ctx)       // Home: smart devices and cameras, PROTOCOL 54 (home.go)

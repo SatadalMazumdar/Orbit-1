@@ -675,9 +675,49 @@ viewer → `429`, info `{"enabled":false,"monitors":[]}`. When the dashboard is 
   Recents (missed in red), all contacts A–Z; each row → Call (PC/phone audio, as in section 14) and Message.
   SMS threads show contact names from this cache.
 
-## 18. Power saver button (v1.5)
+## 18. Orbit power saver
 
-Actions `power_saver_on` / `power_saver_off` on agents; `Status.powerSaver` bool → Device `powerSaver`.
+Orbit's own low-resource mode. Whatever Orbit does, it does with the least: the voice model is unloaded, the clock has
+no seconds, nothing animates, scans run less often. It changes nothing in the system's own power settings: the
+system power plan (18.0 below) is Coding mode's only (53).
+
+**Migration (6.x):** the old Power saver button switched the system's power plan. `power_saver_on` / `power_saver_off`
+now switch Orbit power saver; Coding mode is the only thing that still switches the system's power saver.
+
+- Actions `orbit_saver_on` / `orbit_saver_off`, on every agent (all platforms, also in demo and dry-run). The old ids
+  `power_saver_on` / `power_saver_off` stay listed and do the same (scenes, Smart triggers and phones that know only
+  them keep working). Messages: "Orbit power saver on for <name>" / "… off …".
+- Status: `orbitSaver` (bool, only while on) and `orbitSaverWhy` (`"hand"` or `"battery"`); `powerSaver` mirrors
+  `orbitSaver` for older clients. Device carries the same fields (registry merge).
+- State: `orbit-saver.json` in the config dir (`{on, since, why, autoBelow}`; removed when all zero). Survives restarts.
+- Battery rule (Settings → Orbit power saver, off by default): `autoBelow` N (10..80 %, 0 off). On battery at or below
+  N it turns on once (`why: "battery"`); on the charger it turns off, only if the battery turned it on. Turned off by
+  hand below N, it stays off until the next charge. Turning it on by hand makes it `hand` (the charger leaves it on).
+- What it does while on:
+  - Voice: the speech and wake-word models unload; wake word, voice commands and dictation pause. Voice status
+    `saver: true`, shown as "Paused by Orbit power saver".
+  - Meetings and recordings keep recording sound (a level check, no model, finds speech) but nothing reads it: the
+    transcript, Claude's notes and the screenshots wait. The meeting goes in `orbit-saver-queue.json` (data dir,
+    `[{kind: "meeting", key: <folder>, title, at, tries}]`); when the mode turns off (or 1 min after start when off)
+    each is read again from its sound (49.x "Read again") and written up, at most 3 tries each. Meeting screenshots
+    are taken 6 times less often; Claude doesn't answer meeting questions.
+  - Screenshots to the phone (`pcshots`) stop; media cover art isn't fetched (`art` is left out).
+  - Scans run less often: discovery ×4, battery ×5, Bluetooth ×4, walk-away ×3, Coding mode's power hogs ×3,
+    location ×2.
+  - Windows: hidden dashboard windows give back their memory (gaming mode's free), a minimised WebView2 is suspended.
+  - Island: chip `{id: "saver", icon: "eco", words: "Orbit power saver is on"}`; tray: an "Orbit power saver" check.
+  - Dashboard (and Control screen): no seconds on clocks (one tick a minute), reduced motion forced, no blur, polls 4
+    times slower, media visualizer and cover art off.
+- Phones: a PC's `orbitSaver` makes the phone go easy too (refresh 4 times less often, no moving animations). The phone
+  has its own Orbit power saver switch (Settings → General), optionally on with Android's Battery Saver. The phone's
+  toggle sends `orbit_saver_on/off` when the PC lists them, else the old ids.
+- Local API: `GET /api/saver` → `{on, why, since, autoBelow, hasBattery, waiting: [{kind, key, title, at, tries}],
+  scans: [{id, every, saver}]}` (seconds); `PUT /api/saver {on?, autoBelow?}` → the same. Home shortcut `saver`
+  toggles it. CLI: `orbit saver on | off | toggle | status`. Quick search: "power saver", "eco", "save power".
+
+### 18.0 System power saver (Coding mode only)
+
+No action switches this any more: Coding mode (53) uses it through the agent's PowerSaver. What it does:
 - On: remember current scheme GUID, overlay (power mode) and energy-saver values in `%APPDATA%\Orbit\powersave.json`;
   then `PowerSetActiveScheme(Power saver a1841308-3541-4fab-bc81-f71556f20b4a)` if that plan exists (else keep the
   current plan); `PowerSetActiveOverlayScheme(Best power efficiency 961cc777-2547-4f9d-8174-7d86181b8a7a)`;
@@ -695,7 +735,7 @@ Actions `power_saver_on` / `power_saver_off` on agents; `Status.powerSaver` bool
   administrator privileges` prompt installs it and runs the change, only if the Mac had input in the last 2 minutes
   (else the action fails: "needs a one-time approval on the Mac"). The failed part is named "Low Power Mode". No
   power mode or energy saver parts. Hibernate stays off the list: macOS owns `hibernatemode`.
-- Clients: toggle on PC panels (dashboard, phone device sheet), available as a scene step.
+- Clients: Coding mode's "System power saver" setting (53); no toggle of its own.
 
 ### 18.1 Gaming mode as an action
 
@@ -6938,8 +6978,8 @@ minutes of them, or `""` = not enough yet, savings 0) and `idleHours`. The savin
   `coding` (Home's shortcuts and the island's row run it by that id: off when on, else on with no end); this PC's
   power hogs with Throttle, Kill (hold), Ignore and Always ignore, and Keep · Always keep · Kill now during a
   countdown, Restart it after a kill. Quick search: Turn on / Turn off Coding mode, Coding mode for 2 hours, "coding
-  3h" for any time, Coding mode settings. Plain sentences typed in Quick search or spoken (49.11): "coding mode on", "eco", "save power",
-  "coding 2h", "coding until 9", "coding off". Scene steps and Smart trigger actions with a duration.
+  3h" for any time, Coding mode settings. Plain sentences typed in Quick search or spoken (49.11): "coding mode on",
+  "coding 2h", "coding until 9", "coding off" ("eco" and "save power" are Orbit power saver's now, 18). Scene steps and Smart trigger actions with a duration.
 - **Tray** (Windows, macOS): "Coding mode" (checked while on; on with no end or off) and "Coding mode for 2 hours",
   shown only while the feature is on.
 - **Android**: a Coding mode chip on the PC's page with the same durations and its state under it ("On · auto", "On · until 09:00", "Off · auto" while the schedule may turn it on, "Paused", "Off"), a Quick Settings tile (the main PC, or
@@ -7243,13 +7283,13 @@ The dashboard shows a light with both a White / Colour switch (`aria-pressed`), 
 warm-to-cool warmth slider, Colour with the colour and brightness; a white-only light never shows a colour, a
 colour-only one never a warmth. Its line says the mode: "On · 70% · warm white", "On · 45% · colour".
 
-## 55. Control screen (after v5.2, Windows)
+## 55. Control screen (after v5.2; its own window: Windows)
 
 A full-screen page on a display the user picks, usually a small second monitor: a monitor for the AI agents (who
 needs you, what each one does, 55.3) with alerts on the display's edges and in sound (55.4), and the controls one tap
 away, so the Orbit window and the island needn't be touched. Settings → This PC → Control screen (a page of its own;
-old links to `control`, `control-theme`… land on it; not listed on a Mac): the display, Open now / Close, and "Open when
-Orbit starts" (config `controlScreen {enabled, monitor, label}`; `monitor` is Windows' device name `\\.\DISPLAYn`,
+old links to `control`, `control-theme`… land on it): the display, Open now / Close, and "Open when Orbit starts" (Windows
+only; config `controlScreen {enabled, monitor, label}`; `monitor` is Windows' device name `\\.\DISPLAYn`,
 `label` its size when picked). Not synced. Agent: `server/controlscreen.go`, `platform/controlscreen_windows.go`;
 page: `web/ui/src/components/control/`.
 
@@ -7257,8 +7297,9 @@ The window is a WebView2 window like the pop-out (20.6): its own thread, the Orb
 guards. Borderless (`WS_POPUP`) over the display's whole rectangle, topmost, no taskbar button and not in Alt+Tab
 (`WS_EX_TOOLWINDOW`), and never activated (`WS_EX_NOACTIVATE`, `WM_MOUSEACTIVATE` → `MA_NOACTIVATE`): a tap leaves the
 keyboard with the app in front. When its display goes it hides (it never moves onto another display) and comes back
-with it (`WM_DISPLAYCHANGE`, `WM_DPICHANGED`, and a check every 10 s while hidden). macOS and Linux: not yet
-(`supported` false).
+with it (`WM_DISPLAYCHANGE`, `WM_DPICHANGED`, and a check every 10 s while hidden). macOS and Linux have no window of
+their own (`supported` false): there, and on Windows too, "Show it in this window" turns the Orbit window itself into
+the control page, full screen where the web view allows it (55.5).
 
 The page is the dashboard at `/#launch=<token>&control=1` (`Server.ControlURL`); after the boot the fragment keeps
 `#control=1`. Its session is like the quick launcher's (23.4): at most one, it starts unlocked while the Orbit window
@@ -7329,6 +7370,8 @@ The open screen picks a change up on its next poll (within 2 s).
 | `alerts.sound.set` | the sounds | `mallet`, `arcade`, `glass` |
 | `alerts.sound.volume` | their volume | whole number 0 to 100 |
 | `alerts.film` | film mode: only urgent sounds, the edges dimmer; `auto` while something is full screen (`film`) | `auto`, `on`, `off` |
+| `desk.on` | the desk clock (55.5): the clock is the screen, the controls a tap away | true / false |
+| `desk.night.from`, `.to` | the desk clock's night hours (dim red), from up to to, across midnight when from > to; the same hour twice: never | whole hours 0 to 23 |
 
 Blocks, each on the screen once at most: `agents` (the AI agents, 55.3), `clock` (the time and the date), `status` (what is switched on now: Do Not
 Disturb, Coding mode, the next routine), `media` (what is playing, its art and Previous / Play / Next), `volume`
@@ -7363,9 +7406,13 @@ The default:
     "edge": {"done": true, "turn": true, "caution": true, "urgent": true, "size": "medium"},
     "sound": {"done": true, "turn": true, "caution": true, "urgent": true, "set": "mallet", "volume": 40},
     "film": "auto"
-  }
+  },
+  "desk": {"on": false, "night": {"from": 22, "to": 7}}
 }
 ```
+
+`desk` came after version 2 without a new version: a layout without it takes the default, and an older Orbit ignores
+it.
 
 The screen never scrolls and never cuts a block in the middle: what a column (or the tall page) can't hold gives way
 whole, the notifications first (also when they have no room for even one), then the phones, the tiles, the volume, status, voice, media, the clock, the agents
@@ -7420,6 +7467,43 @@ The edge light animates opacity only; with reduced motion it fades in once and s
 sounds or lights from a muted agent; while agents are quiet (`hush`) only a call Orbit let through does; in Do Not
 Disturb and in film mode only urgent sounds and the edges are dimmer. Settings' "Try it" (POST op `try`) plays a level
 once on the open screen, whatever those say: `try` in the view is `{level, n}`, and the screen plays when `n` changes.
+
+### 55.5 Desk clock
+
+The control screen as a clock for a small display: an old phone or tablet on a stand, or a cheap 3.5" to 7" USB or
+HDMI panel (480 × 320, 800 × 480, 1024 × 600, square 480 × 480 or 720 × 720). It is on when the layout's `desk.on` is,
+and always on a display too small for the controls: under 800 × 480 lying or 480 × 800 standing (a square one is short
+either way) (`web/ui/src/lib/controldesk.ts` `fullFits`). The page: `components/control/CtlDesk.svelte`.
+
+The clock, in the layout's face and theme, takes the screen edge to edge: at least half its height lying, a third
+standing or square (where its width limits it first). Around it, as they fit, and dropped whole in this order when
+they don't (`deskPlan`): the phones' batteries (a low one first), the next calendar event ("Standup in 12 min",
+"Standup at 16:30", "Standup now"; feature `calendar`, `GET /api/calendar` `next` once a minute; within 12 hours;
+"Busy" in Privacy mode), what plays (a tap plays or pauses), a dot per agent with the headline of the line on top
+(dots alone on a row under 560 px), the date. Lying, the chips share one row; standing, each has its own. Quiet text
+is never under 13 px. Nothing is cut and nothing scrolls.
+
+A tap on the clock wakes it. A display that holds the controls shows them for `idle.after` seconds (60 when that is 0),
+then the clock again; a smaller one shows one row for 8 s: Previous / Play / Next while something plays, this PC's
+volume −/+ and the close button (a 1 s hold); a second tap puts the row away. Takeovers and the alerts' edge light and
+sound (55.4) work as on the full screen. In the night hours (`desk.night`, default 22 to 7) it takes the Night theme's
+colours, dimmer, and the art's glow goes. When the PC is idle (`/window` `off`) the desk clock doesn't go black: it
+rests on the time and the date alone in dim red over everything, lock screen included (nothing else shows: the
+session may be locked under it); a tap wakes it as before.
+
+**In the Orbit window.** Settings → Control screen → "Show it in this window" turns the Orbit window into the control
+page (the desk clock where the layout or the window's size says so), full screen through the Fullscreen API where
+the web view allows it (a browser app window on Linux does; on a Mac the window's own full-screen button). This is
+how a Mac or a Linux PC show it, with the dashboard's own session (no control session, no launch URL); Esc or the
+close button comes back to the dashboard. Settings lists the page on every computer; only the display, Open and
+"Open when Orbit starts" rows are Windows only.
+
+**Not yet: another device.** Opening the desk clock on an old phone or tablet over the network is not built. Every
+route it reads (`/api/app/control`, the event stream, media, devices) is `localOnly`: the dashboard is served only to
+this PC's own browser, behind the launch link and the loopback peer check (19.4). A paired device would need a new
+read-only, scoped session (a pairing-issued token limited to the desk clock's view, with its own revocation in Paired
+devices), and the Orbit app a screen that renders it. That is a change to the auth model, left for its own
+proposal.
 
 ## 56. The deck link: Orbit Launcher reads its deck from the Orbit app (after v5.2, Android)
 
@@ -7477,8 +7561,19 @@ know. A change that old readers can ignore adds a field; anything else raises `v
             "message": null },
   "agents": [ { "id": "…", "agent": "Claude Code", "pc": "Desk PC", "title": "Deploy?", "body": "",
                 "options": ["Yes", "No"], "allowText": false, "urgent": false, "expiresAt": 1790000000000 } ],
-  "agentsWaiting": 1, "accentDark": null, "accentLight": null }
+  "agentsWaiting": 1, "accentDark": null, "accentLight": null,
+  "glance": { "online": 3, "total": 4, "lowestName": "Buds", "lowestLevel": 12, "needs": 2, "unread": 5 },
+  "reports": [ { "id": "…", "agent": "Codex", "pc": "Desk PC", "title": "Tests pass", "level": "success" } ],
+  "reportsUnread": 1, "working": ["Desk PC"],
+  "needs": [ { "kind": "battery", "text": "Buds is at 12%" } ] }
 ```
+
+After v5.2 the snapshot also carries what the launcher's home and glance page show (added fields, so `v` stays 1: an
+older launcher ignores them, an older Orbit leaves them out): `glance` is Orbit Home's "At a glance" (devices online
+of total without accessories or this phone, the lowest battery, what needs the user, unread agent messages);
+`reports` the agents' unread reports, newest first (at most 3; none while `locked`, `reportsUnread` still counts
+them; a report's handle opens it in Orbit through the same `dev.orbit.deck.FINISH`); `working` the online PCs in
+Coding mode; `needs` the rest of Orbit Home's "Needs you" in its own words (`pending`, `left`, `battery`; at most 4).
 
 `state` is `ok`, or why there is no deck: `unpaired` (no PC paired), `off` (Orbit is switched off, section 49) or
 `unreachable`; `message` then says it in one sentence. Shortcuts are the Quick pins followed by the PCs' multi-step
@@ -7626,3 +7721,165 @@ inside another string:
   output or a PC's command id; a press on one that runs opens it in Orbit.
 
 Not in this version: the iPhone app, parameters, and a saved command as a step of a routine.
+
+## 58. The music screen and the desktop clock (after v5.2, Windows, off by default)
+
+While this PC plays music: the words as they are sung, bars that move with the sound, and a theme for the song's
+mood, on the control screen (55) and on a clock drawn on the desktop itself. Settings → Control screen → Music screen
+and Desktop clock (`MusicSettings.svelte`). Config `music {enabled, captions, speech, startLiveCaptions, mood,
+control}` and `deskClock {enabled, monitor, place, size, seconds, hour12, noMusic}`; not synced. Agent:
+`server/music.go`, `internal/music` (analysis, mood, captions; pure Go), `platform/captions_windows.go`,
+`platform/deskclock*.go`; page: `components/control/CtlMusic.svelte`, `lib/music.ts`, `lib/music.svelte.ts`.
+
+What it never does: keep or send what it hears. The audio is looked at in 43 ms windows and dropped; the captions'
+last four lines (and, for repeats, the last 40 lines of the track as words) live in memory until the music stops or
+the track changes; nothing goes to the log but the player's name when a run starts; nothing leaves the PC.
+
+### 58.1 When it runs
+
+With `music.enabled`, a watcher reads now playing (20) every 2 s. A player in the `playing` state starts a run:
+the system audio (`audio.StartLoopback`, 48 kHz stereo) into the analyser and the caption reader. Paused or stopped
+for 8 s, the run ends and everything it held is dropped. macOS and Linux: `supported` false (the captions are read
+through Windows' UI Automation).
+
+```
+GET  /api/app/music (local) → {supported, enabled, captions: auto|off, speech: auto|off, startLiveCaptions, mood:
+     auto|calm|sad|upbeat|energetic, control: on|off, liveCaptions {installed, running}, speechInstalled, state}
+PUT  /api/app/music (local) {enabled?, captions?, speech?, startLiveCaptions?, mood?, control?} → the same; 400 with
+     what's wrong (and nothing saved) for a bad value; enabled true off Windows: 400
+POST /api/app/music (local) {op:"livecaptions"} → {ok}: opens Windows Live Captions, minimised; 409 without it
+GET  /api/app/music/stream (local) → Server-Sent Events, at most 8 streams:
+     event f {b:[16 × 0..255], l, p, beat?}   a visualizer frame, ~30 a second while music plays
+     event s state                            when it changes (and first, on connect)
+```
+
+`state`: `{playing, title?, artist?, app?, art?, mood?, guess?, tempo?, source?, approx?, lines, roles?, control?}`:
+`mood` the one shown (the user's pick, else `guess`), `tempo` in BPM, `source` where the captions come from
+(`livecaptions`, `browser`, `orbit`; absent: none), `approx` they are Orbit's own model's, `lines` (58.3), `roles` a
+role list per screen (58.5), `control` the control screen's.
+
+### 58.2 Captions: where they come from
+
+Tried in this order, four times a second:
+
+1. **Windows Live Captions** (Windows 11 22H2 and later, `LiveCaptions.exe`): the name of the element whose
+   AutomationId is `CaptionsTextBlock` in the `LiveCaptionsDesktopWindow` window. The window lives in its own
+   z-order band: `FindWindow` doesn't return it, `EnumWindows` does. Minimised it still captions and its text still
+   updates, so Orbit can open it minimised (`startLiveCaptions`, or Settings' Open button) and keep it out of the way.
+2. **Chrome's or Edge's Live Caption bubble**: a `Chrome_WidgetWin_1` window of `chrome.exe` / `msedge.exe` whose
+   UI Automation name contains "Live Caption"; the longest text in it. Best effort: found by its English name.
+3. **Orbit's own light speech model** (49, the one voice commands use; only when it's installed and `speech` isn't
+   `off`), after 4 s without either: its own loopback capture read in 3 s pieces into a rolling 40-word text.
+   Approximate on music: the lines say so (`approx`, and `approximate` in each line's `why`), and the screens
+   print "≈ Orbit's speech model (approximate)". When a real source comes back, the model is let go.
+
+One goroutine owns the UI Automation objects (CUIAutomation, multithreaded apartment) for the process's life.
+
+### 58.3 Lines, and which are featured
+
+The source's text is read again and again as it scrolls and revises itself. `music.Captions` aligns each reading with
+the words it holds (the longest common subsequence of lower-case letters and digits, over the last 48 words): a word
+the source kept keeps its `id`; a new or revised word gets a new one and `d`, the ms after this reading it appears
+(half a beat at the track's tempo, 90 to 260 ms; 170 without one), so a burst of words is revealed one by one. A
+line closes at the end of a sentence (`.`, `!`, `?`, `…`), a line break in the source that isn't its last line, 10
+words, or 1.5 s without a new word; a closed line never changes (a revision of one of its words is dropped). A line:
+`{id, words:[{id, t, d?}], featured, why?, done}`.
+
+Each line is then **featured** (drawn big, word by word, bouncing with the beat) or **plain** (a subtitle, shown
+whole). The decision (`music.Decide`) is a few rules over the line's words and the music at that moment (the
+analyser's `Cue`: loudness, the beat's pulse, the rise over the quietest moment of the last 3 s, tempo), not a model:
+cheap, predictable, and testable over lyric sequences (`internal/music/captions_test.go`).
+
+| Rule (`why`) | When | Points |
+|---|---|---|
+| `hook` | the line was heard before in this track (75% of its words shared with an earlier line of at least 2 words): its second time and every time after | featured, always |
+| `chant` | at least 2 words, 60% of them vocables (oh, ooh, ah, la, na, yeah, hey, whoa, da, ay, eh, uh, mm, ho, yo…) | +2 |
+| `drop` | the music jumped up as the line came: rise ≥ 0.25 | +2 |
+| `punchy` | 4 words or fewer, over loud music (≥ 0.5) or a beat (pulse ≥ 0.5) | +1 |
+| `exclaim` | an exclamation mark | +1 |
+| `emotion` | a strong feeling word (love, heart, cry, forever, never, alive, free, fire, tonight, soul, dream, pain…) over music that isn't quiet (≥ 0.35) | +1 |
+| `loud` | very loud music (≥ 0.75) and 8 words or fewer | +1 |
+| `long` | more than 12 words: it reads as a subtitle | −2 |
+
+A line that isn't a hook is featured at 2 points, or at 3 while one of the last two lines was featured without being
+a hook, so a loud chorus of short lines doesn't animate every line. While a line is still open it is featured early
+when its first three words or more start a line heard before (the hook coming back).
+
+### 58.4 Mood
+
+The analyser (`music.Analyzer`): a 2048-sample Hann window every 1600 samples (30 frames a second), a radix-2 FFT,
+16 log-spaced bands from 40 Hz to 16 kHz (each band's loudest bin in dBFS, against a reference that follows the
+loudest band and falls 6 dB a second, over 45 dB; fast up, slower down), loudness (RMS, −60..0 dBFS), and the beat
+(spectral flux above the mean plus 1.5 standard deviations of the last second, at most one every 300 ms). The last
+8 s give the features: tempo (the autocorrelation of the flux over 60 to 180 BPM, a slow peak whose double is nearly
+as strong doubled), how periodic the beat is, mean loudness, how much it moves, brightness (the spectral centroid,
+0..6 kHz), the share below 150 Hz, onsets a second.
+
+Four moods, each a weighted sum of those (`music.Scores`) plus words of the title, artist and app that lean one way
+(+0.35 each, at most +0.7: "remix", "edm", "bass", "club" → energetic; "dance", "party", "funk" → upbeat; "lofi",
+"chill", "piano", "ambient" → calm; "sad", "cry", "lonely", "slowed" → sad):
+
+| Mood | Leans on | Theme (control screen and desktop clock alike) |
+|---|---|---|
+| `calm` | no strong beat, slow, soft, bright | deep teal, mint and ice accents; words drift in, barely any bounce, light type |
+| `sad` (Melancholy) | slow, quiet, dark (low brightness) | ink blue, periwinkle; words drift in, light type |
+| `upbeat` | a steady mid-tempo beat (peak at 112 BPM), not bass-heavy | plum, coral and gold; words pop, bounce on the beat, bold |
+| `energetic` | fast, loud, bright, heavy bass, many onsets | near black, magenta and cyan; words pop, the line pulses on every beat, heaviest type |
+
+The first mood comes after 4 s of music; it changes only when another wins three readings in a row (one every 2 s).
+A new track starts over. `music.mood` other than `auto` is used instead (the guess still shows in Settings). Themes
+cross-fade over 1.5 s.
+
+### 58.5 Screens and roles
+
+The screens that show the music, in order: the control screen (when it's open and `music.control` isn't `off`), then
+the desktop clock's displays left to right (not the control screen's). Their roles (`music.Roles`): one screen shows
+everything; two: the first the captions and what's playing, the second the visualizer; three: captions, visualizer,
+now playing; a fourth and more the visualizer too.
+
+The control screen's music mode (`CtlMusic`) takes the whole screen while music plays and the state gives it roles,
+nobody has tapped it for 20 s, and no takeover (55.2) is on: captions (the current line featured or plain, the one
+before it dimmed above), the bars (a canvas of 32 bars, the bass in the middle, drawn on the animation frame from the
+stream's latest frame; nothing re-renders 30 times a second), now playing (art, title, artist, mood and tempo), and
+the art's colours washed behind. A tap gives the controls back for 20 s. Reduced motion: no pops, no bounce.
+
+### 58.6 The desktop clock
+
+For a PC without a spare screen: the desk clock on the desktop, behind every window and above the wallpaper,
+drawn by Orbit itself: no WebView. GDI into small DIBs (one per region: clock, now playing, captions, bars; the
+anti-aliased shapes of the islands' pill engine) blitted onto a child window; the background is a plain GDI fill, so
+a 4K desktop needs no 4K back buffer.
+
+```
+GET /api/app/deskclock (local) → {supported, enabled, monitor, place, size, seconds, hour12, music, displays,
+    status {shown, windows, monitors, layer, animated, paused?, paints, rebuilds, error?}}
+PUT /api/app/deskclock (local) {enabled?, monitor?, place?, size?, seconds?, hour12?, music?} → the same
+    monitor: "" the main display, "all", or a display's device name; place: full, top-left, top-right (default),
+    bottom-left, bottom-right; size: small (18% of the display's width), medium (24%), large (32%), at least 280 px;
+    hour12: null as the region has it; music: the music mode on the desktop (needs music.enabled)
+```
+
+Where it goes: Orbit sends Progman `0x052C` (wParam 0xD, lParam 1; then 0, 0), which makes Explorer split a WorkerW
+off behind the icons, and looks at the windows (`pickDeskLayer`, unit-tested on both shapes):
+
+- **Windows 11 24H2 and later**: Progman holds `SHELLDLL_DefView` (the icons) and a `WorkerW` (the wallpaper) as
+  children. The clock's windows become children of Progman, placed right below the icons, layered at full opacity
+  (Progman's children are drawn only layered there). Checked on 26H2: Progman's children front to back read
+  `SHELLDLL_DefView`, the clock, `WorkerW`.
+- **Before**: the top-level WorkerW that holds `SHELLDLL_DefView`, then the next top-level WorkerW behind it, which
+  is the wallpaper's: the clock goes in that one.
+
+The windows are `WS_CHILD`, tool windows that are never activated and let the mouse through (`HTTRANSPARENT`), one
+per display (`all`), placed from the display's rectangle mapped into the parent. A hidden top-level host window on
+the same thread hears Explorer restart (`TaskbarCreated`) and display changes (`WM_DISPLAYCHANGE`, `WM_DPICHANGED`)
+and finds the desktop again 1.5 s later; every 5 s (2 s while animating) it checks that its parent still exists and
+still holds its windows, else it builds them again (`rebuilds`).
+
+Power: clock only, it draws once a minute (a second with `seconds`), on a timer aimed at the next minute, and nothing
+in between. The music mode draws at 30 frames a second only while music plays, and rests (`paused`) while every
+window of it is covered by a window in front (visible, not minimised or cloaked, containing it), while the window in
+front fills its display (`fullscreen`), or while battery saver is on (`saver`); clock ticks continue. Measured on the
+test PC (26H2, Ryzen laptop, three displays) in a test process: clock only, 0.00% of a core over 10 s and +1.5 MB
+private memory; the corner panel with music at 30 fps, about 4% of a core and +13 MB (Go heap included); the whole
+1920 × 1080 desktop with music, about 11% of a core and +21 MB. A covered or full-screen desktop costs nothing more
+than the clock.

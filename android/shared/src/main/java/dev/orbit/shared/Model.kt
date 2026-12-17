@@ -99,7 +99,11 @@ data class Status(
     val keepAwake: Boolean? = null,
     val volume: Volume? = null,
     // --- v1.5 (PROTOCOL 18) ---
+    /** Older agents: the system's power saver. 6.x agents send it equal to [orbitSaver]. */
     val powerSaver: Boolean? = null,
+    /** PROTOCOL 18: Orbit power saver is on there; [orbitSaverWhy] "hand" or "battery" (it turned on by itself). */
+    val orbitSaver: Boolean? = null,
+    val orbitSaverWhy: String? = null,
     // --- PROTOCOL 18.1 ---
     /** Gaming mode is on; [gamingUntil] (RFC3339) = switched on by hand until then, null while on = a full-screen game. */
     val gaming: Boolean? = null,
@@ -250,7 +254,11 @@ data class Device(
     val keepAwake: Boolean? = null,
     val volume: Volume? = null,
     // --- v1.5 (PROTOCOL 18) ---
+    /** Older agents: the system's power saver. 6.x agents send it equal to [orbitSaver]. */
     val powerSaver: Boolean? = null,
+    /** PROTOCOL 18: Orbit power saver is on there; [orbitSaverWhy] "hand" or "battery" (it turned on by itself). */
+    val orbitSaver: Boolean? = null,
+    val orbitSaverWhy: String? = null,
     // --- PROTOCOL 18.1 ---
     /** Gaming mode is on; [gamingUntil] (RFC3339) = switched on by hand until then, null while on = a full-screen game. */
     val gaming: Boolean? = null,

@@ -170,6 +170,8 @@ object SettingsCats {
         item("battery-opt", GENERAL, "Battery", "optimisation optimization unrestricted doze"),
         item("post-notifs", GENERAL, "Notifications", "allow post rings"),
         item("widget", GENERAL, "Widget devices", "widget home screen order"),
+        item("orbit-saver", GENERAL, "Orbit power saver", "eco save power battery energy low power refresh animations"),
+        item("orbit-saver-follow", GENERAL, "With Battery Saver", "android battery saver power saver eco automatic"),
         item("theme", LOOK, "Theme", "dark light system mode"),
         item("reduce-motion", LOOK, "Reduce motion", "animations"),
         item("home-look", LOOK, "Home look", "home screen layout customise customize sections order accent colour color overview focus board console rings cards greeting"),

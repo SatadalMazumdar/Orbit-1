@@ -575,8 +575,16 @@ class OrbitRepository private constructor(private val app: Context) {
             // report this phone's own status, so it runs less often.
             val paired = settings.snapshot().agents.map { it.id }
             val allLive = paired.isNotEmpty() && _live.value.containsAll(paired)
-            delay(if (allLive) maxOf(intervalMs, LIVE_REFRESH_MS) else intervalMs)
+            // Orbit power saver (PROTOCOL 18): this phone's switch, Battery Saver, or a PC's: refresh less often
+            delay(dev.orbit.shared.PhoneSaver.refreshMs(if (allLive) maxOf(intervalMs, LIVE_REFRESH_MS) else intervalMs, saverNow()))
         }
+    }
+
+    /** Works out Orbit power saver on this phone again (PhoneSaver) from its switches and the PCs' state. */
+    fun saverNow(): Boolean {
+        val prefs = dev.orbit.app.ui.UiPrefs.get(app)
+        val pm = app.getSystemService(android.os.PowerManager::class.java)
+        return dev.orbit.shared.PhoneSaver.update(prefs.saver.value, prefs.saverFollow.value, pm?.isPowerSaveMode == true, _state.value.devices)
     }
 
     /**

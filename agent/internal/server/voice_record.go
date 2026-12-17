@@ -218,6 +218,9 @@ func (v *voiceState) recStart(r *meetRun) error {
 	m.startShots(v, r)
 	v.s.pushTimerPill()
 	logf("voice: recording the meeting")
+	if r.lean { // queued now, so a crash or a restart during the meeting still gets it read (orbitsaver.go)
+		v.s.saverQueueMeeting(m.dir, r.start)
+	}
 	return nil
 }
 
@@ -371,6 +374,11 @@ func (v *voiceState) recFinish(r *meetRun, end int, lines []voice.Line) int {
 	m.mu.Unlock()
 	if len(errs) > 0 {
 		logf("voice: recording: %s", strings.Join(errs, "; "))
+	}
+	if r.lean { // only the sound: read and written up once Orbit power saver is off (orbitsaver.go)
+		logf("voice: meeting recorded while Orbit power saver is on: %d screenshots, read after the mode ends", len(rec.shots))
+		v.s.saverMeetingDone()
+		return -1
 	}
 	for _, l := range lines {
 		if l.To > rec.from {

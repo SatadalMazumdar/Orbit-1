@@ -55,7 +55,7 @@ object Parked {
     const val BT_DATA_TRANSPORT = false
     /** "Unplug <device> at N %" charge-limit reminders (PROTOCOL 16). */
     const val CHARGE_LIMIT = false
-    /** Windows power-saver plan switching from the phone (PROTOCOL 18). */
+    /** Windows power-saver plan switching from the phone (PROTOCOL 18): unused, the phone switches Orbit power saver now. */
     const val POWER_SAVER = false
     /** Pushing the call log ("recents") after every call (PROTOCOL 17); contact lookup for dialing stays. */
     const val RECENTS_PUSH = false

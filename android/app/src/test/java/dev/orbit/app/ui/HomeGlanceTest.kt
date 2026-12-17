@@ -86,6 +86,18 @@ class HomeGlanceTest {
         assertTrue(HomeGlance.attention(listOf(self, pc("r", "R")), self.id, emptyList(), emptySet()).isEmpty())
     }
 
+    @Test fun theLaunchersNeedsAreHomesCardsButTheQuestions() {
+        val q = AgentItem("r", "R", AgentMsg("1", kind = AgentMsg.QUESTION, title = "Deploy?", state = AgentMsg.OPEN))
+        val shutting = pc("r", "R").copy(pending = PendingAction(Actions.SHUTDOWN, "2026-11-28T22:00:00Z"))
+        val buds = Device("acc:buds", "Buds", "earbuds", parentId = self.id, online = false)
+        val watch = Device("watch", "Watch", "watch", online = true, battery = Battery(9))
+        val items = HomeGlance.attention(listOf(self, shutting, buds, watch), self.id, listOf(q), setOf(buds.id))
+        val needs = HomeGlance.deckNeeds(items) { "23:00" }
+        assertEquals(listOf("pending", "left", "battery"), needs.map { it.kind })
+        assertEquals(listOf("R: shutting down at 23:00", "Buds left behind?", "Watch is at 9%"), needs.map { it.text })
+        assertEquals("R: shutting down", HomeGlance.deckNeeds(HomeGlance.attention(listOf(pc("r", "R").copy(pending = PendingAction(Actions.SHUTDOWN))), self.id, emptyList(), emptySet())) { "x" }.single().text)
+    }
+
     @Test fun aPendingActionOnAnOfflinePcIsNotShown() {
         val gone = pc("r", "R", online = false).copy(pending = PendingAction(Actions.SHUTDOWN))
         assertTrue(HomeGlance.attention(listOf(gone), self.id, emptyList(), emptySet()).isEmpty())

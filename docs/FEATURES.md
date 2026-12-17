@@ -41,8 +41,16 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   screen off [All]
 - Undo instead of "Are you sure?": shutdown and restart wait with Undo; sign out and hibernate need press-and-hold [All]
 - Keep awake on / off [All]
-- Power saver on / off: switches the power plan and restores your exact previous settings; on a Mac it is Low Power
-  Mode (one administrator prompt the first time, then never again; only on Macs that have Low Power Mode) [PC]
+- Orbit power saver: Orbit's own low-resource mode. The voice model unloads and voice commands pause; meetings and
+  recordings still record their sound and are written up once the mode is off (the wait survives restarts); no
+  seconds on clocks, no animations or blur, slower polls and scans, no cover art, no screenshots to the phone. A
+  leaf chip on Home and the island while on; Settings → Orbit power saver lists what it pauses, one line each. Also
+  from Home's and the island's shortcut, Quick search ("power saver", "eco", "save power"), the tray, the phone's
+  shortcut and tile, scene steps, Smart triggers and `Orbit.exe saver on|off|toggle|status`. Optional: on by itself
+  on battery below a level you choose (off by default), off again on the charger. Phones go easy while it is on,
+  and have their own switch that can follow Android's Battery Saver ([PROTOCOL.md](PROTOCOL.md) 18) [All]
+- The system's power saver (power plan, energy saver; Low Power Mode on a Mac) is Coding mode's only now: it is no
+  longer a button of its own [PC]
 - Gaming mode on / off as a shortcut: Home's shortcuts and the island's row, the quick launcher, a PC's pin in the
   phone's Shortcuts; on for 3 hours, it shows until when (or that a game turned it on) [All]
 - Custom commands, defined only in the PC's local `config.json`, never sent over the network; they run visibly [PC]
@@ -56,7 +64,7 @@ Wear OS was dropped; a watch paired over Bluetooth is listed like any other acce
   are back or the cheap hours start; windows may cross midnight), by hand only, or off. By hand always wins: on with
   no end, for 30 min, 1 or 2 hours, until a time, or off until the schedule's next turn [PC]
 - Coding mode from anywhere: Home's status chip and shortcut, the island's shortcut, the tray, Quick search ("coding
-  2h", "eco", "save power"), scene steps and Smart triggers, `Orbit.exe coding on|off|status|dry-run`; on phones
+  2h", "coding off"), scene steps and Smart triggers, `Orbit.exe coding on|off|status|dry-run`; on phones
   a chip on the PC's page, a Quick Settings tile, the PowerPad widget and the PC card's status [All]
 - Settings → Coding mode, the feature's page (33 settings): Test for 5 minutes (then everything comes back),
   Preview changes (what turning it on would change, changing nothing), Recent activity, Reset to defaults [PC]
@@ -629,7 +637,7 @@ Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57
   opens the feature page that took its rows, or the Features list when they went to several. On Linux the features it
   doesn't have (island, voice, dictation, meetings, Ask Claude, Quick search) have no page, and their rows stay where
   they were [PC]
-- Control screen (Windows): Settings → This PC → Control screen puts Orbit full screen on a display you pick, usually
+- Control screen (its own window: Windows): Settings → This PC → Control screen puts Orbit full screen on a display you pick, usually
   a small second monitor that stays on all day, as a monitor for your AI agents. The line on top says who needs you
   ("Claude Code in orbit needs you"; a tap opens the question). Each running agent has a card: working with its last
   step and its plan's "3 of 7", your turn, caution, done or idle, and how long; one large card, two or three side by
@@ -643,13 +651,33 @@ Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57
   and plugs as tiles that fill the display (a "More" tile when they don't all fit), Listen and Record, the volume,
   phones' batteries with Ring and Find, and the latest notifications (in Privacy mode without their text). It sizes
   itself to the display, from 800 × 480 up, portrait and a 2560 × 720 strip too, and never cuts or scrolls: what
-  doesn't fit gives way whole, the agents last. Thirteen themes (Orbit's own colours, Graphite, Midnight, Aurora,
+  doesn't fit gives way whole, the agents last; a smaller display gets the desk clock. Thirteen themes (Orbit's own colours, Graphite, Midnight, Aurora,
   Ember, Violet, Forest, Glass, Terminal, Dot matrix, Flip, Night, the light Paper), an accent, five clock faces with
   or without seconds, three sizes; the blocks and their order for a wide and a tall display; after a while untouched
   it shows only the clock, with a dot per busy agent. A phone call, an AI agent's question or a new notification
   takes the whole screen, where it can be answered, and each can be turned off. Everything lives in one layout file:
   Export, edit, Import; Reset goes back to the default, and the open screen updates by itself. Hold its corner button
-  for a second to close it. Its page shows 18 settings (PROTOCOL 55, 55.2 to 55.4) [PC]
+  for a second to close it. On a Mac and Linux (and Windows too) "Show it in this window" turns the Orbit window into
+  it, full screen. Its page shows 21 settings (PROTOCOL 55, 55.2 to 55.5), and on Windows 15 more for the music screen and the desktop clock (58) [PC]
+- Desk clock: the control screen as a clock for a small display, an old tablet or a cheap 3.5" to 7" panel (Settings →
+  Control screen → Desk clock; a display under 800 × 480 has it either way, down to 320 × 240, standing or square).
+  The clock fills the screen edge to edge in the theme and face you picked; around it, only what fits: the date, your
+  next calendar event, what's playing (tap to play or pause), a dot per busy agent, the phones' batteries. It dims to
+  a soft red in its night hours (10 pm to 7 am unless you change them) and rests on the time alone while the PC is
+  idle. A tap brings the controls where they fit, else one row: previous, play, next, volume and close [PC]
+- Music screen (Windows, off by default): while music plays, the words as they're sung (read from Windows Live
+  Captions, else Chrome's or Edge's Live Caption, else Orbit's own light speech model, marked approximate), bars that
+  move with the sound, and a theme for the mood: Calm, Melancholy, Upbeat or Energetic, guessed from the tempo, the
+  beat, how loud and bright it is and the title, or picked by you. Each caption line is either featured (the hook
+  from its second time, chants, drops, short punchy lines: big, revealed word by word, bouncing on the beat) or a
+  plain subtitle, so not everything animates. It takes over the control screen while nobody touches it; with more
+  screens each takes a part: captions, bars, what's playing. Captions are shown, never saved or sent (Settings →
+  Control screen → Music screen; PROTOCOL 58) [PC]
+- Desktop clock (Windows, off by default): for one screen, the clock on the desktop itself, behind every window and
+  above the wallpaper, in a corner or over the whole desktop, on one display or all of them; with the music screen
+  on, what's playing, the captions and the bars too. Drawn by Orbit (no web view): once a minute when it's only the
+  clock, and it rests while windows cover it, a game or film is full screen, or battery saver is on. It comes back by
+  itself after Explorer restarts or displays change (Settings → Control screen → Desktop clock; PROTOCOL 58.6) [PC]
 - Turn Orbit off: Settings → Privacy mode & pause → "Until I turn it on", the tray or menu bar, or Quick search. Like
   a pause with no end: nothing reaches or leaves the PC, the microphone is free, AI agents' messages wait in the
   inbox. It stays off after a restart. The dashboard and Quick search keep working, with "Orbit is off" and a Turn
@@ -769,16 +797,37 @@ A second Android app, installed next to Orbit: a home screen with Orbit's contro
 network permission and keeps nothing about your PCs; the Orbit app on the same phone gives it the deck and does
 the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same release (the same signing key).
 
-- **Home**: a large clock, the date, and one line from Orbit (an agent's question, what is playing, who is online, or
-  what to do when Orbit is missing, off or unpaired). A row of six apps: the ones you pinned (up to six), and in
-  the places left, the apps you are most likely to open next. Text and icons follow the wallpaper (dark text on a
-  light one). A round Orbit button beside Apps opens the Orbit
-  app, as do the deck's top line and launcher settings. The Home button always returns here; Back never leaves the home screen. A pull down
+- **Home**: on top a large, light clock and the date; under them the **next meeting** (just one: the one on now,
+  "until 10:30", or the next in the coming day and a half, "in 12 min" within the hour; all-day and declined events
+  don't count) and one quiet **agents line**: where agents are at work (the PCs in Coding mode), and the one thing to
+  look at, in the accent: a question waiting, else a new report; a tap opens it in Orbit (several questions: the
+  deck). Then Orbit's own line only when it matters: what is playing, or what to do when Orbit is missing, off,
+  unpaired or out of reach. The lower half is for the thumb: **Needs you** (only when something does) in one card:
+  the agents' questions with Answer, what Orbit's own "Needs you" says (a power action about to run, something left
+  behind, a low battery) and the apps with a notification waiting (with notifications for suggestions on); then a
+  row of six apps: the ones you pinned (up to six), and in the places left, the apps you are most likely to open next;
+  then the dock: Orbit, All apps and the search bar, from the thumb's corner. Text and icons follow the wallpaper
+  (dark text on a light one). The Home button always returns here; Back never leaves the home screen. A pull down
   opens the notification shade; a long press opens the launcher's settings [Phone]
-- **All apps**: pull up from anywhere on Home, or tap Apps. Search ranks as you type (start of the name, start of a
+- **Right or left hand** (launcher settings, right until you choose): the dock reads Orbit, All apps, search bar from
+  the thumb's corner and mirrors for the other hand; the search bar's own button sits at its thumb end, the app
+  drawer's buttons and letter strip and the glance page lean to that side. Every target is at least 48 dp, most 56
+  [Phone]
+- **Search**: the search bar on home opens all apps with the keyboard up; typing looks through the apps on the phone
+  first, best match next to the field, and after them one row sends the words on: to **Google** (the Google app's
+  search, else google.com), the **phone's assistant** (Android's assistant, the same as a long press on Home; words go
+  to Google), or an **assistant app** you pick: Claude, ChatGPT, Gemini, Perplexity, Copilot, DeepSeek, Grok or Le
+  Chat once installed (the words open a new chat in it; not installed, its website). The search bar's own button
+  opens that target straight away. Launcher settings, Search, picks it; Google until you do [Phone]
+- **At a glance** (swipe sideways from home): Orbit's own "At a glance" numbers as four tiles (devices online, the
+  lowest battery, what needs you, unread agent messages), what plays, who is online and where Coding mode is on, in
+  the lower half; a tile opens Orbit. With an older Orbit it shows what the deck link carries [Phone]
+- **All apps**: pull up from anywhere on Home, or tap All apps. As a **list** or a **grid** (4 columns on a phone, 5
+  from 400 dp wide, more on a tablet, names under the icons): launcher settings, or the button beside the search
+  field. The search field is at the foot, above the keyboard. Search ranks as you type (start of the name, start of a
   word, then letters in order; among equals the app you are more likely to open comes first) and the keyboard's Go
-  opens the first result. Until you type, the list starts with the six suggested apps. A letter strip jumps through
-  the list. Long press an app: Pin to home, App info, Uninstall. Work-profile
+  opens the first result (no app: the search target). Until you type, the apps start with the six suggested apps. A
+  letter strip jumps through them. Long press an app: Pin to home, App info, Uninstall. Work-profile
   apps are listed and marked. The list follows installs, updates and removals by itself [Phone]
 - **Suggested apps**: six apps, worked out on the phone from what you open in the launcher: how often and how lately
   (a launch counts half after a week), what you usually open at this time of day on a weekday or at the weekend,
@@ -820,7 +869,8 @@ the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same relea
   fills the screen (no status or navigation bar), the screen stays on while the device charges, and after a quiet
   minute it rests on a dim clock with Orbit's one line; any touch wakes it. On a wide screen the sections stand side
   by side in two or three columns [Phone]
-- **Settings**: make it the home app, deck mode, which deck sections show and in what order, the pinned apps and their
+- **Settings**: make it the home app, deck mode, right or left hand, where search goes, the app drawer as a list or a
+  grid, the next meeting (on or off), which deck sections show and in what order, the pinned apps and their
   order, suggestions (on or off, notifications, the apps kept out of them, clear the history), Routines (each
   moment, its days, hours and apps, places, learn from all app use, what Orbit has learned, set up again), 12 or 24
   hour clock [Phone]
@@ -829,7 +879,9 @@ the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same relea
 - Animations follow Android's "Remove animations"; every control has a name for the screen reader and is at least
   48 dp to touch
 - Permissions: the deck link (granted only to an app signed like Orbit), pulling down the notification shade,
-  asking Android to uninstall an app you chose, and network state (to tell a Wi-Fi you marked as a place; no prompt).
+  asking Android to uninstall an app you chose, network state (to tell a Wi-Fi you marked as a place; no prompt),
+  and the calendar (home's next meeting; asked only when you tap the meeting line, read only while home is on screen,
+  nothing kept).
   Two special accesses, each only if you turn it on: Android's notification access (notifications for suggestions)
   and usage access ("Learn from all app use"). No internet, no location, no activity recognition, no "all installed
   apps" permission (it lists apps through Android's launcher service), no background service for Routines. Nothing
@@ -885,7 +937,7 @@ SMS and calls through the dashboard, smart triggers) work the same on every PC a
 | Hibernate | Partial | Shown only when logind reports the PC can hibernate (Ubuntu disables it by default) |
 | Lock, screen off | Works | logind session lock, the desktop's ScreenSaver as fallback |
 | Keep awake | Works | logind inhibitor |
-| Power saver | Partial | Needs power-profiles-daemon ("power-saver" profile); hidden without it |
+| Orbit power saver | Works | Orbit's own mode; Coding mode's system power saver needs power-profiles-daemon ("power-saver" profile) |
 | Battery, network, Wake-on-LAN info | Works | UPower and NetworkManager, else `/sys` and `/proc` |
 | Volume, mute, playback device switching | Works | `wpctl` (PipeWire) or `pactl` (PulseAudio) |
 | Audio devices sheet (default microphone) | Works | `wpctl set-default` on PipeWire, `pactl` on PulseAudio; a sound card's outputs and inputs grouped, a Bluetooth headset by its address |
