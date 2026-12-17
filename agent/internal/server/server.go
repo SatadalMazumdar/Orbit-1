@@ -726,7 +726,12 @@ func (s *Server) indexPage(w http.ResponseWriter, r *http.Request) {
 			Lock    string `json:"lock,omitempty"`
 			Change  bool   `json:"mustChangePin,omitempty"` // a PIN shorter than 6 digits must be replaced
 			Setup   bool   `json:"onboarded,omitempty"`     // setup was finished on this PC (in any window or browser)
+			// Home's "Set up Orbit" bar (docs/ONBOARDING.md 5), so it shows at Home's first paint, not after a request
+			Bar *config.SetupBar `json:"setupBar,omitempty"`
 		}{ID: cfg.ID, Port: s.opt.Port, Version: s.opt.Version, OS: goos, Setup: cfg.Onboarded}
+		if sb := cfg.SetupBar; sb.Done || sb.Later || len(sb.Seen) > 0 {
+			b.Bar = &sb
+		}
 		if s.opt.Demo {
 			b.OS = "windows"
 		}

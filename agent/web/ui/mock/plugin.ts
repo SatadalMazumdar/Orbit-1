@@ -140,7 +140,7 @@ export function orbitMock(): Plugin {
     transformIndexHtml(html) {
       // ORBIT_MOCK_OS words the page for that host (darwin, linux); setup done is the PC's, like the agent's boot JSON
       const boot = Buffer.from(JSON.stringify({ id: st.selfId, port: 17800, version: '3.0.0-dev', os: process.env.ORBIT_MOCK_OS || undefined,
-        onboarded: st.config.onboarded === true || undefined })).toString('base64');
+        onboarded: st.config.onboarded === true || undefined, setupBar: (st.config as Record<string, unknown>).setupBar })).toString('base64');
       // the dev server injects <style> tags: drop the CSP meta here only (the build keeps it)
       return html.replace('__ORBIT_BOOT__', boot).replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '');
     },

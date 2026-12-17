@@ -127,7 +127,7 @@
   {/if}
   {#if barOn}
     <SetupBar {steps} />
-  {:else if guide.onboarded && count.of > 0}
+  {:else if guide.onboarded && bar.loaded && count.of > 0}<!-- not before the bar's state is read: no chip in its place for a moment -->
     <p class="fc"><button type="button" class="chip press" onclick={chip} title={firstOpen(steps, bar.state.seen) < steps.length ? 'Set up Orbit' : 'Settings → Features'}><Icon name="toggle" size={14} /><span>{countLine(count)}</span><Icon name="chevron_right" size={14} /></button></p>
   {/if}
   <!-- each card goes with its feature (Settings → Features, lib/features.ts FEATURE_UI) -->

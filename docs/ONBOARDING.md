@@ -212,8 +212,9 @@ doesn't send one, so its card shows none.
 
 The PC keeps the bar's state in config, so it survives restarts and every window follows it:
 `"setupBar":{"done"?:bool,"later"?:bool,"seen"?:[shown feature ids]}` (`seen`: the features already decided; at most 64,
-ids of lowercase letters, digits and "-"). The dashboard reads it with `GET /api/config` and writes the whole object
-with `PUT /api/config {"setupBar":{…}}` (this PC's dashboard only). A PC set up before the bar existed shows it once too.
+ids of lowercase letters, digits and "-"). The page's boot JSON carries it as `"setupBar"` (absent while nothing is set), so the bar shows at Home's first paint; the
+dashboard also reads `GET /api/config` and writes the whole object
+with `PUT /api/config {"setupBar":{…}}` (this PC's dashboard only), never before the stored state was read. A PC set up before the bar existed shows it once too.
 
 Other devices' counts: `GET /api/status` (and so each PC's entry in the device list and the `devices` event) carries
 `"features":{"on":[ids],"off":[ids]}`, the PC's switches in the shared list's order; absent from an older PC. A count is
