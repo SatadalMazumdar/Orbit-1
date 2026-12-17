@@ -39,12 +39,12 @@ type Cue struct {
 }
 
 const (
-	capKeep      = 48                     // source words tracked
-	lineMax      = 10                     // words before a line is cut
-	linesKept    = 4                      // lines Captions returns
-	histKept     = 40                     // closed lines remembered for repeats
+	capKeep      = 48                      // source words tracked
+	lineMax      = 10                      // words before a line is cut
+	linesKept    = 4                       // lines Captions returns
+	histKept     = 40                      // closed lines remembered for repeats
 	linePause    = 1500 * time.Millisecond // no new word for this long closes the line
-	revealMin    = 90                     // ms between revealed words, at least
+	revealMin    = 90                      // ms between revealed words, at least
 	revealMax    = 260
 	revealNoBeat = 170
 )

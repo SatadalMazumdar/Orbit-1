@@ -32,7 +32,7 @@ func ValidMood(m string) bool {
 // hint is the track's title, artist and app joined (lower case words that lean one way: "remix", "lofi", "sad").
 func Scores(f Features, hint string) map[string]float64 {
 	tempo := f.Tempo
-	fast := clamp01((tempo - 100) / 40)  // 100 → 0, 140 → 1
+	fast := clamp01((tempo - 100) / 40)   // 100 → 0, 140 → 1
 	mid := 1 - clamp01(abs(tempo-112)/30) // peaks at 112 BPM
 	slow := clamp01((105 - tempo) / 35)   // 105 → 0, 70 → 1
 	if tempo == 0 {

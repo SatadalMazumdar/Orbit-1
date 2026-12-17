@@ -13,14 +13,14 @@ import (
 // The last 8 s of flux, loudness, brightness and bass are kept as numbers (never the audio) for Features.
 
 const (
-	Rate      = 48000 // the analyzer's input rate (what audio.StartLoopback delivers)
-	FPS       = 30    // frames a second
-	NumBands  = 16    // spectrum bands in a frame
-	frameSize = 2048
-	hop       = Rate / FPS
-	history   = 8 * FPS // frames of features kept
-	silentDB  = -70.0   // below this RMS the music counts as silent
-	minBeatGap = 9      // frames between beats at most 200 BPM
+	Rate       = 48000 // the analyzer's input rate (what audio.StartLoopback delivers)
+	FPS        = 30    // frames a second
+	NumBands   = 16    // spectrum bands in a frame
+	frameSize  = 2048
+	hop        = Rate / FPS
+	history    = 8 * FPS // frames of features kept
+	silentDB   = -70.0   // below this RMS the music counts as silent
+	minBeatGap = 9       // frames between beats at most 200 BPM
 )
 
 // Frame is one step of the visualizer.
@@ -45,19 +45,19 @@ type Features struct {
 
 // Analyzer is not safe for concurrent use.
 type Analyzer struct {
-	spec    *spectrum
-	edges   []int
-	buf     []float32 // samples not yet a full window
-	since   int       // samples since the last frame
-	levels  [NumBands]float64
-	shown   [NumBands]float64
-	ref     float64 // the gain's reference (dBFS of the loudest band lately)
-	prevLog []float64
-	flux    ring
-	level   ring
-	bright  ring
-	bass    ring
-	beat    ring // 1 where a beat was
+	spec     *spectrum
+	edges    []int
+	buf      []float32 // samples not yet a full window
+	since    int       // samples since the last frame
+	levels   [NumBands]float64
+	shown    [NumBands]float64
+	ref      float64 // the gain's reference (dBFS of the loudest band lately)
+	prevLog  []float64
+	flux     ring
+	level    ring
+	bright   ring
+	bass     ring
+	beat     ring // 1 where a beat was
 	lastBeat int
 	frames   int
 	pulse    float64
