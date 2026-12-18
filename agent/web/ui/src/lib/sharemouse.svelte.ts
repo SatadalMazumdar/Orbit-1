@@ -96,8 +96,8 @@ export function setSound(id: string, on: boolean) {
   put({ sound: devices.filter((d) => d.sound).map((d) => d.id) });
 }
 
-// setOption: "clipboard" or "accept".
-export function setOption(k: 'clipboard' | 'accept', v: boolean) {
+// setOption: "clipboard", "accept" or "bright".
+export function setOption(k: 'clipboard' | 'accept' | 'bright', v: boolean) {
   if (!sm.share) return;
   sm.share = { ...sm.share, [k]: v };
   put({ [k]: v });

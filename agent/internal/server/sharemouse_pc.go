@@ -785,7 +785,7 @@ func (s *Server) shareIn(w http.ResponseWriter, r *http.Request) {
 	}
 	lg := logicalSize(mons, size)
 	ds, dsc := deskSays(mons)
-	in.write(shareLine{T: "hello", V: shareHelloDrag, W: size.W, H: size.H, LW: lg.W, LH: lg.H, DS: ds, DSc: dsc, Consent: consent})
+	in.write(shareLine{T: "hello", V: shareHelloBright, W: size.W, H: size.H, LW: lg.W, LH: lg.H, DS: ds, DSc: dsc, Consent: consent})
 	if m, ok := s.shareSpotLine(p.DeviceID); ok { // where that PC lies here, as a person arranged it
 		in.write(m)
 	}
@@ -938,6 +938,10 @@ func (in *shareInSession) handle(m shareLine) bool {
 				logf("sharemouse: %s's %q (%d key(s) here)", in.p.Name, m.G, len(evs))
 			}
 			in.inject(nil, evs)
+		}
+	case "bright": // that PC's brightness keys, for the screen its mouse is on here (sharebright.go)
+		if in.entered.Load() {
+			s.brightQueue(m.N, in.p.Name)
 		}
 	case "leave":
 		in.leave(m.Drag)

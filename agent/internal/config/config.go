@@ -138,6 +138,9 @@ type ShareMouse struct {
 	// Sound: the PCs whose sound plays on this one while they are online (server/pcsound.go). Each mutes its own
 	// speakers meanwhile.
 	Sound []string `json:"sound,omitempty"`
+	// BrightOff: the brightness keys only ever dim this PC's built-in screen, as without Orbit. Off (the default):
+	// they act on the screen the pointer is on (server/sharebright.go).
+	BrightOff bool `json:"brightOff,omitempty"`
 }
 
 // ShareSpot is where another PC's desktop lies beside this one's: its origin (the top left of its primary display)

@@ -402,6 +402,9 @@
     <div class="row" id="s-share-clip"><Icon name="clipboard" /><span class="grow">Copy and paste across devices
       <small>Copy on one device and paste on the one the mouse is on. Between two PCs this carries files too, and a file dragged from a Mac to the side of its screen goes on to the PC there.</small></span>
       <button type="button" class="switch" role="switch" aria-checked={share.clipboard} aria-label="Copy and paste across devices" onclick={() => setOption('clipboard', !share.clipboard)}></button></div>
+    <div class="row" id="s-share-bright"><Icon name="sun" /><span class="grow">Brightness keys follow the pointer
+      <small>A Mac’s brightness keys change the screen the pointer is on: an external monitor, or the screen of the PC the mouse went to. A monitor whose cable carries no brightness commands is dimmed in software.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={share.bright} aria-label="Brightness keys follow the pointer" onclick={() => setOption('bright', !share.bright)}></button></div>
     {#each share.devices.filter((d) => d.kind === 'pc') as d (d.id)}
       <div class="row" id={`s-share-sound-${d.id}`}><Icon name="speaker" /><span class="grow">Play {d.name}’s sound on {host.here}
         <small>{soundLine(d, host.here)}</small></span>

@@ -230,7 +230,7 @@ func TestShareDragTake(t *testing.T) {
 	paths := []string{"/stage/a.txt"}
 
 	c := dialIn(t, ts.URL)
-	if hello := c.next(t); hello.V != shareHelloDrag {
+	if hello := c.next(t); hello.V < shareHelloDrag {
 		t.Fatalf("hello %+v", hello)
 	}
 	if f.srv.shareDragTake(peer, paths) {

@@ -423,6 +423,9 @@ type smView struct {
 	Devices   []shareDeviceJSON    `json:"devices"`
 	Now       string               `json:"now"`
 	Arrange   bool                 `json:"arrange,omitempty"` // this PC's own screens can be dragged too (PUT "screens")
+	// Bright: brightness keys act on the screen the pointer is on (sharebright.go): this PC's own, and those of
+	// another PC whose mouse is here.
+	Bright bool `json:"bright"`
 }
 
 func (s *Server) shareCan() bool { return s.opt.Demo || s.smState().host.Supported() }
@@ -434,6 +437,7 @@ func (s *Server) smView() smView {
 	cfg := s.cfg.Get()
 	v := smView{Can: s.shareCan(), On: cfg.ShareMouse.On, Clipboard: cfg.ShareMouse.Clipboard, Accept: cfg.ShareMouse.Accept,
 		Back: s.shareBackKey(), How: platform.ShareHowEdge, Needs: []platform.ShareNeed{}, Screens: []shareScreenJSON{}, Devices: []shareDeviceJSON{}}
+	v.Bright = !cfg.ShareMouse.BrightOff
 	if !v.Can {
 		return v
 	}
@@ -523,6 +527,7 @@ func (s *Server) putShareMouse(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Clipboard *bool               `json:"clipboard"`
 		Accept    *bool               `json:"accept"`
+		Bright    *bool               `json:"bright"`
 		Places    *[]sharemouse.Place `json:"places"`
 		Spots     *[]shareSpotJSON    `json:"spots"`
 		Screens   *[]sharePointAt     `json:"screens"`
@@ -607,6 +612,9 @@ func (s *Server) putShareMouse(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Accept != nil {
 			c.ShareMouse.Accept = *in.Accept
+		}
+		if in.Bright != nil {
+			c.ShareMouse.BrightOff = !*in.Bright
 		}
 		if in.Sound != nil {
 			c.ShareMouse.Sound = s.pcSoundCheck(*in.Sound)

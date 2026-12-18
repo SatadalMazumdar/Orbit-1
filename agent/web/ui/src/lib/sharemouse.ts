@@ -35,6 +35,7 @@ export interface Share {
   can: boolean; on: boolean; clipboard: boolean; accept: boolean; back: string; how: How; needs: ShareNeed[];
   screens: Screen[]; devices: ShareDevice[]; now: string;
   arrange?: boolean; // this PC's own screens can be dragged too (PUT "screens")
+  bright: boolean; // brightness keys act on the screen the pointer is on: this PC's own keys, and another PC's whose mouse is here
 }
 export interface PlaceOf extends Place { id: string }
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -94,7 +95,7 @@ export function normShare(v: unknown): Share {
       : n.action === 'open' ? [{ id: n.id, text: n.text, action: 'open' }] : []);
   const can = o.can === true;
   return {
-    can, on: o.on === true, clipboard: o.clipboard !== false, accept: o.accept !== false,
+    can, on: o.on === true, clipboard: o.clipboard !== false, accept: o.accept !== false, bright: o.bright !== false,
     back: typeof o.back === 'string' && o.back ? o.back : BACK_KEY, how: o.how === 'keys' ? 'keys' : 'edge', needs: can ? needs : [],
     screens, devices, now: typeof o.now === 'string' ? o.now : '',
     ...(can && o.arrange === true && screens.length > 1 ? { arrange: true } : {}),
