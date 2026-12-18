@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//go:build !windows
+//go:build !windows && !darwin
 
 package platform
 
-// ClipboardFiles is Windows only for now (PROTOCOL 20.7).
+// ClipboardFiles is Windows and macOS only for now (PROTOCOL 20.7).
 func ClipboardFiles() ([]string, error) { return nil, ErrUnsupported }
 
-// SetClipboardFiles is Windows only for now.
+// SetClipboardFiles is Windows and macOS only for now.
 func SetClipboardFiles(paths []string) error { return ErrUnsupported }
