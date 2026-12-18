@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"orbit/internal/model"
 	"orbit/internal/platform"
 )
 
@@ -83,6 +84,9 @@ func (s *Server) shareWokeLook(id string) {
 		delete(w.look, id)
 		w.mu.Unlock()
 	}()
+	if s.reg == nil {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), wokeLookFor)
 	defer cancel()
 	t := time.NewTicker(wokeLook)
@@ -136,4 +140,12 @@ func (s *Server) shareWokeHeard(from string) {
 		return
 	}
 	logf("wake: %s woke this PC: its screen is on and somebody counts as here", from)
+}
+
+// shareDevice is the registry's device id, or false when there is no registry (tests, demo).
+func (s *Server) shareDevice(id string) (model.Device, bool) {
+	if s.reg == nil {
+		return model.Device{}, false
+	}
+	return s.reg.Device(id)
 }

@@ -817,7 +817,8 @@ func Memory(c Config) *Store {
 		c.Island = defaults().Island
 		c.Island.newLook()
 	}
-	if sm := c.ShareMouse; !sm.On && !sm.Clipboard && !sm.Accept && sm.Places == nil && sm.Spots == nil && sm.Sound == nil {
+	if sm := c.ShareMouse; !sm.On && !sm.Clipboard && !sm.Accept && sm.Places == nil && sm.Spots == nil && sm.Sound == nil &&
+		!sm.BrightOff && sm.Dim == nil {
 		c.ShareMouse = defaults().ShareMouse
 	}
 	c.fillDefaults(false)

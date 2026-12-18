@@ -58,6 +58,7 @@ func init() {
 type errShareBig struct {
 	total int64
 	n     int
+	limit int64 // what a crossing carries: in all, or for one file when one is bigger
 }
 
 func (e errShareBig) Error() string {
@@ -104,7 +105,7 @@ func (s *Server) shareFilesOut(dev model.Device) (files bool) {
 		logf("sharemouse: the copied files stay here: %v", err)
 		s.notify(platform.Note{Title: "Too much to paste on " + dev.Name, Silent: true,
 			Text: fmt.Sprintf("You copied %s. Copy and paste between PCs carries up to %s. Drag the files across instead.",
-				humanSize(big.total), humanSize(shareFilesAuto))})
+				humanSize(big.total), humanSize(big.limit))})
 	case err != nil:
 		done(false)
 		logf("sharemouse: the copied files didn't reach %s: %v", dev.Name, err)
@@ -153,11 +154,11 @@ func (s *Server) shareFilesSend(ctx context.Context, dev model.Device, paths []s
 	case len(files) == 0 && len(dirs) == 0:
 		return 0, 0, nil, errors.New("there is no file in what was copied")
 	case total > limit:
-		return 0, 0, nil, errShareBig{total, len(files)}
+		return 0, 0, nil, errShareBig{total: total, n: len(files), limit: limit}
 	}
 	for _, f := range files {
 		if f.Size > each {
-			return 0, 0, nil, errShareBig{total, len(files)}
+			return 0, 0, nil, errShareBig{total: f.Size, n: 1, limit: each}
 		}
 	}
 	batch := config.RandomHex(8)

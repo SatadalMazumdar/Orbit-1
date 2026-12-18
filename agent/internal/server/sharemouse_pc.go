@@ -960,7 +960,7 @@ func (in *shareInSession) handle(m shareLine) bool {
 		}
 	case "clipget":
 		reply := shareLine{T: "clip", N: m.N}
-		if dev, known := s.reg.Device(in.p.DeviceID); known && shareHasFiles() {
+		if dev, known := s.shareDevice(in.p.DeviceID); known && shareHasFiles() {
 			go s.shareFilesOut(dev) // files copied here follow the mouse back (sharefiles.go)
 		} else if s.clipAllowed(in.p.DeviceID, false) && !s.opt.Demo {
 			if text, sensitive, err := s.opt.Desktop.ClipboardSnapshot(); err == nil && !sensitive && text != "" && len(text) <= maxClipboard {
@@ -1131,7 +1131,7 @@ func (in *shareInSession) leave(back bool) {
 		out.probe.Close()
 	}
 	if goBack {
-		if dev, known := in.s.reg.Device(in.p.DeviceID); known {
+		if dev, known := in.s.shareDevice(in.p.DeviceID); known {
 			go in.s.shareDragOut(dev, out.paths)
 		}
 	} else if back {

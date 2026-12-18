@@ -138,7 +138,7 @@ func (s *Server) shareDragOut(dev model.Device, paths []string) {
 	case errors.As(err, &big):
 		logf("sharemouse: the dragged files stay here: %v", err)
 		s.notify(platform.Note{Title: "Too much to drag to " + dev.Name, Silent: true,
-			Text: fmt.Sprintf("That is %s. A drag between PCs carries up to %s.", humanSize(big.total), humanSize(shareDragMax))})
+			Text: fmt.Sprintf("That is %s. A drag between PCs carries up to %s.", humanSize(big.total), humanSize(big.limit))})
 	case err != nil:
 		logf("sharemouse: the dragged files didn't reach %s: %v", dev.Name, err)
 		s.notify(platform.Note{Title: "The files didn't reach " + dev.Name, Silent: true,
