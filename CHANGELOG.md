@@ -120,6 +120,10 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
 
 ### Fixed
 
+- **Security: a paired device could write outside the screen clipboard's folder.** A device with screen control
+  could name a staging folder like `../../.ssh` and drop a new file there. The folder name must now be the one the
+  sending PC makes. Other checks from code scanning: bounded number parsing, unbiased window ids, a Secure session
+  cookie over TLS, and every user-given file name confined to its folder.
 - **Gaming mode no longer switches on during a call or a meeting.** Any full-screen window counted as a game, so a
   full-screen Teams or Meet call, a video or an F11 window turned gaming mode on and off every few seconds, and
   meetings could not be recorded. Now a call or a meeting on keeps it off, and the automatic switch waits: it comes on
