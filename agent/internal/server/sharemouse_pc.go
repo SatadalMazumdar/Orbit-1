@@ -960,10 +960,11 @@ func (in *shareInSession) handle(m shareLine) bool {
 		}
 	case "clipget":
 		reply := shareLine{T: "clip", N: m.N}
-		if dev, known := s.shareDevice(in.p.DeviceID); known && shareHasFiles() {
-			go s.shareFilesOut(dev) // files copied here follow the mouse back (sharefiles.go)
-		} else if s.clipAllowed(in.p.DeviceID, false) && !s.opt.Demo {
-			if text, sensitive, err := s.opt.Desktop.ClipboardSnapshot(); err == nil && !sensitive && text != "" && len(text) <= maxClipboard {
+		// Nothing of this clipboard, text or files, goes to a PC not allowed it.
+		if s.clipAllowed(in.p.DeviceID, false) && !s.opt.Demo {
+			if dev, known := s.shareDevice(in.p.DeviceID); known && shareHasFiles() {
+				go s.shareFilesOut(dev) // files copied here follow the mouse back (sharefiles.go)
+			} else if text, sensitive, err := s.opt.Desktop.ClipboardSnapshot(); err == nil && !sensitive && text != "" && len(text) <= maxClipboard {
 				reply.Text = &text
 			}
 		}

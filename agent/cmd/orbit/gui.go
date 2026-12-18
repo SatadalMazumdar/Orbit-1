@@ -40,7 +40,7 @@ func runGUI(f flags) int {
 		}
 		f.background = true
 	}
-	if !f.portable && !f.demo {
+	if !f.portable && !f.demo && !f.keepalive { // the keep-running job never offers to install or move Orbit
 		flow := installFlow
 		switch runtime.GOOS {
 		case "darwin":
