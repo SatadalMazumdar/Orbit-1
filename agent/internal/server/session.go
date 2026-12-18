@@ -176,7 +176,7 @@ func (s *Server) postSession(w http.ResponseWriter, r *http.Request) {
 		maxAge = 0 // a browser-session cookie: its server expiry slides (checkSession), the web view's life bounds it
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: tok, Path: "/", MaxAge: maxAge,
-		HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "locked": locked, "lock": cfg.Lock.Mode})
 }
 
