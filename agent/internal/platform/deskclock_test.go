@@ -9,53 +9,6 @@ import (
 	"orbit/internal/music"
 )
 
-func TestPickDeskLayer24H2(t *testing.T) {
-	tops := []deskWindow{
-		{hwnd: 1, class: "Chrome_WidgetWin_1"},
-		{hwnd: 2, class: "Shell_TrayWnd"},
-		{hwnd: 3, class: "Progman", children: []deskWindow{{hwnd: 4, class: "SHELLDLL_DefView"}, {hwnd: 5, class: "WorkerW"}}},
-	}
-	got, ok := pickDeskLayer(tops)
-	if !ok || got.parent != 3 || got.below != 4 || got.layer != "progman" {
-		t.Fatalf("24H2: %+v %v", got, ok)
-	}
-}
-
-func TestPickDeskLayerClassic(t *testing.T) {
-	tops := []deskWindow{
-		{hwnd: 1, class: "Notepad"},
-		{hwnd: 7, class: "WorkerW"}, // an empty one in front: not it
-		{hwnd: 8, class: "WorkerW", children: []deskWindow{{hwnd: 9, class: "SHELLDLL_DefView"}}},
-		{hwnd: 10, class: "Button"},
-		{hwnd: 11, class: "WorkerW"}, // the wallpaper's, behind the icons
-		{hwnd: 12, class: "Progman"},
-	}
-	got, ok := pickDeskLayer(tops)
-	if !ok || got.parent != 11 || got.below != 0 || got.layer != "workerw" {
-		t.Fatalf("classic: %+v %v", got, ok)
-	}
-}
-
-func TestPickDeskLayerIconsStillInProgman(t *testing.T) {
-	// classic Windows before the split: Progman holds the icons, a WorkerW behind it takes the clock
-	tops := []deskWindow{
-		{hwnd: 3, class: "Progman", children: []deskWindow{{hwnd: 4, class: "SHELLDLL_DefView"}}},
-		{hwnd: 5, class: "WorkerW"},
-	}
-	if got, ok := pickDeskLayer(tops); !ok || got.parent != 5 {
-		t.Fatalf("%+v %v", got, ok)
-	}
-}
-
-func TestPickDeskLayerNone(t *testing.T) {
-	if _, ok := pickDeskLayer([]deskWindow{{hwnd: 1, class: "Notepad"}, {hwnd: 3, class: "Progman"}}); ok {
-		t.Fatal("found a layer without the icons' window")
-	}
-	if _, ok := pickDeskLayer(nil); ok {
-		t.Fatal("found a layer in nothing")
-	}
-}
-
 func TestDeskRect(t *testing.T) {
 	d := ControlDisplay{ID: `\\.\DISPLAY2`, X: -1920, Y: 0, W: 1920, H: 1080}
 	if x, y, w, h := deskRect(d, "full", ""); x != -1920 || y != 0 || w != 1920 || h != 1080 {
@@ -200,23 +153,5 @@ func TestWrapWords(t *testing.T) {
 	}
 	if capEase(0) != 0 || capEase(1) != 1 || capEase(2) != 1 || capEase(0.5) <= 0.5 {
 		t.Fatal("capEase")
-	}
-}
-
-func TestDeskAboveWallpaper(t *testing.T) {
-	kids := func(cs ...deskWindow) []deskWindow { return cs }
-	icons, wall := deskWindow{hwnd: 1, class: "SHELLDLL_DefView"}, deskWindow{hwnd: 2, class: "WorkerW"}
-	a, b := deskWindow{hwnd: 10, class: "OrbitDeskClock"}, deskWindow{hwnd: 11, class: "OrbitDeskClock"}
-	if !deskAboveWallpaper(kids(icons, a, b, wall), []uintptr{10, 11}) {
-		t.Fatal("clock in front of the wallpaper is fine")
-	}
-	if deskAboveWallpaper(kids(icons, wall, a, b), []uintptr{10, 11}) {
-		t.Fatal("wallpaper in front of the clock must be fixed")
-	}
-	if deskAboveWallpaper(kids(icons, a, wall, b), []uintptr{10, 11}) {
-		t.Fatal("one window behind the wallpaper must be fixed")
-	}
-	if !deskAboveWallpaper(kids(icons, a), []uintptr{10}) {
-		t.Fatal("no wallpaper WorkerW: nothing to fix")
 	}
 }

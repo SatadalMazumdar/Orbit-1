@@ -19,8 +19,8 @@ import (
 )
 
 // The desktop clock's windows (deskclock.go, PROTOCOL 58.6). One thread owns a hidden top-level host window (it
-// hears Explorer restart: "TaskbarCreated", and display changes) and one child window per display, parented into the
-// desktop layer pickDeskLayer finds. Each child is drawn region by region (clock, now playing, captions, bars), each
+// hears Explorer restart: "TaskbarCreated", and display changes) and one window per display, top-level at the bottom of the
+// windows (above the wallpaper and the icons, like Rainmeter's "On desktop"; in front while the desktop is). Each child is drawn region by region (clock, now playing, captions, bars), each
 // region into its own small DIB (pillCanvas) blitted onto the window: the background is a plain GDI fill, so a
 // 4K desktop doesn't need a 4K back buffer. Clock only, a region is drawn once a minute; the music mode runs a 33 ms
 // timer, only while music plays and the window can be seen.
@@ -39,6 +39,7 @@ const (
 	dkWmDisplay  = 0x007E
 	dkWmDpi      = 0x02E0
 	dkWmMouseAct = 0x0021
+	dkWmPosing   = 0x0046      // WM_WINDOWPOSCHANGING
 	dkHtTransp   = ^uintptr(0) // HTTRANSPARENT (-1)
 
 	dkWsPopup     = 0x80000000
@@ -56,7 +57,9 @@ const (
 	dkSwpShow       = 0x0040
 	dkSwpNoSize     = 0x0001
 	dkSwpNoMove     = 0x0002
-	dkSmtoNormal    = 0
+	dkSwpNoZOrder   = 0x0004
+	dkHwndBottom    = 1
+	dkEvForeground  = 0x0003 // EVENT_SYSTEM_FOREGROUND
 
 	dkTimerClock   = 1
 	dkTimerAnim    = 2
@@ -67,23 +70,21 @@ const (
 	dkThemeFade  = 1500 * time.Millisecond
 	dkCheckAnim  = 2 * time.Second        // coverage, battery saver and the desktop's health while animating
 	dkCheckIdle  = 5 * time.Second        // the desktop's health otherwise
-	dkSpawnEvery = time.Minute            // 0x052C at most this often
-	dkSpawnMsg   = 0x052C                 // Progman: split a WorkerW off behind the icons
 	dkFadeFor    = 320 * time.Millisecond // a caption word fades and rises in
 	dkGlideFor   = 450 * time.Millisecond // a new caption line glides up
 	dkMaxSeenIDs = 400
 )
 
 var (
-	dkSetParent          = user32.NewProc("SetParent")
 	dkGetParent          = user32.NewProc("GetParent")
 	dkFindWindowEx       = user32.NewProc("FindWindowExW")
-	dkMapWindowPoints    = user32.NewProc("MapWindowPoints")
 	dkGetForeground      = user32.NewProc("GetForegroundWindow")
 	dkSetWindowRgn       = user32.NewProc("SetWindowRgn")
 	dkCreateRoundRectRgn = gdi32.NewProc("CreateRoundRectRgn")
 	dkKillTimer          = user32.NewProc("KillTimer")
 	dkIsWindow           = user32.NewProc("IsWindow")
+	dkSetWinEventHook    = user32.NewProc("SetWinEventHook")
+	dkUnhookWinEvent     = user32.NewProc("UnhookWinEvent")
 	dkIsIconic           = user32.NewProc("IsIconic")
 )
 
@@ -114,21 +115,21 @@ var dk struct {
 	music   *DeskMusic
 	stat    DeskClockStat
 	// window thread only
-	wins      []*dkWin
-	target    deskTarget
-	tbCreated uintptr
-	spawned   time.Time // 0x052C last sent to Progman
-	animating bool
-	paused    string
-	mood      string
-	themeFrom deskTheme
-	themeTo   deskTheme
-	themeAt   time.Time
-	seen      map[int]time.Time
-	capLine   int       // the current caption line's id
-	capAt     time.Time // when it became the current one
-	hour12    bool
-	hour12At  time.Time
+	wins         []*dkWin
+	target       deskTarget
+	tbCreated    uintptr
+	desktopFront bool // the desktop is the foreground window (Win+D): the clock is in front, not at the bottom
+	animating    bool
+	paused       string
+	mood         string
+	themeFrom    deskTheme
+	themeTo      deskTheme
+	themeAt      time.Time
+	seen         map[int]time.Time
+	capLine      int       // the current caption line's id
+	capAt        time.Time // when it became the current one
+	hour12       bool
+	hour12At     time.Time
 }
 
 // DeskClockSupported: this PC can show the desktop clock.
@@ -231,8 +232,12 @@ func dkThread() {
 	dk.Unlock()
 	dk.seen = map[int]time.Time{}
 	dk.themeFrom, dk.themeTo = themeFor(""), themeFor("")
+	hook, _, _ := dkSetWinEventHook.Call(dkEvForeground, dkEvForeground, 0, dkForegroundCB(), 0, 0, 0) // out of context
 	dkBuild(host)
 	messageLoop()
+	if hook != 0 {
+		dkUnhookWinEvent.Call(hook)
+	}
 	dkDestroyWins()
 }
 
@@ -242,51 +247,12 @@ func dkFail(why string) {
 	dk.Unlock()
 }
 
-// dkDesktop lists the top-level windows with the children of Progman and WorkerW, for pickDeskLayer.
-func dkDesktop() []deskWindow {
-	tops, _ := topWindows()
-	out := make([]deskWindow, 0, len(tops))
-	for _, h := range tops {
-		w := deskWindow{hwnd: h, class: windowClass(h)}
-		if w.class == "Progman" || w.class == "WorkerW" {
-			var c uintptr
-			for i := 0; i < 64; i++ {
-				c, _, _ = dkFindWindowEx.Call(h, c, 0, 0)
-				if c == 0 {
-					break
-				}
-				w.children = append(w.children, deskWindow{hwnd: c, class: windowClass(c)})
-			}
-		}
-		out = append(out, w)
-	}
-	return out
-}
-
-// dkBuild finds the desktop layer and makes a window on each display the options name.
+// dkBuild makes a window on each display the options name: top-level, at the bottom of the windows, above the
+// wallpaper and the icons (as Rainmeter's "On desktop" skins). Nothing of Explorer's is touched, so a wallpaper
+// change, Explorer redrawing or another wallpaper app can't hide it.
 func dkBuild(host uintptr) {
 	dkDestroyWins()
-	progman, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(wstr("Progman"))), 0)
-	if progman == 0 {
-		dkFail("The desktop isn't there (Explorer isn't running)")
-		dkSchedule(host, dkTimerCheck, dkCheckIdle)
-		return
-	}
-	// 0x052C makes Explorer redraw the wallpaper (a stutter, and Windows picks the accent colour again when it
-	// follows the wallpaper): sent only when the layer isn't there yet, and at most once a minute
-	t, ok := pickDeskLayer(dkDesktop())
-	if !ok && time.Since(dk.spawned) >= dkSpawnEvery {
-		dk.spawned = time.Now()
-		var res uintptr
-		procSendMessageTimeoutW.Call(progman, dkSpawnMsg, 0xD, 0x1, dkSmtoNormal, 1000, uintptr(unsafe.Pointer(&res)))
-		procSendMessageTimeoutW.Call(progman, dkSpawnMsg, 0, 0, dkSmtoNormal, 1000, uintptr(unsafe.Pointer(&res)))
-		t, ok = pickDeskLayer(dkDesktop())
-	}
-	if !ok {
-		dkFail("Couldn't find the desktop's wallpaper layer")
-		dkSchedule(host, dkTimerCheck, dkCheckIdle)
-		return
-	}
+	t := deskTarget{layer: "bottom"}
 	dk.target = t
 	dk.Lock()
 	o := dk.opts
@@ -315,24 +281,18 @@ func dkBuild(host uintptr) {
 
 func dkCreate(m ControlDisplay, o DeskClockOptions, t deskTarget) *dkWin {
 	x, y, w, h := deskRect(m, o.Place, o.Size)
-	ex := uintptr(dkWsExTool | dkWsExNoAct | dkWsExTransp)
-	if t.layer == "progman" {
-		ex |= dkWsExLayered // children of Progman are drawn only when layered (24H2's desktop)
-	}
+	ex := uintptr(dkWsExTool | dkWsExNoAct | dkWsExTransp | dkWsExLayered) // layered + transparent: clicks go through
 	hwnd, _, _ := procCreateWindowExW.Call(ex, uintptr(unsafe.Pointer(wstr(dkClass))), 0, dkWsPopup,
 		uintptr(x), uintptr(y), uintptr(w), uintptr(h), 0, 0, uintptr(moduleHandle()), 0)
 	if hwnd == 0 {
 		return nil
 	}
-	if t.layer == "progman" {
-		procSetLayeredWindowAttributes.Call(hwnd, 0, 255, dkLwaAlpha)
+	procSetLayeredWindowAttributes.Call(hwnd, 0, 255, dkLwaAlpha)
+	after := uintptr(dkHwndBottom)
+	if dk.desktopFront {
+		after = 0
 	}
-	procSetWindowLongPtrW.Call(hwnd, dkGwlStyle, dkWsChild|dkWsVisible|dkWsClipSibs)
-	dkSetParent.Call(hwnd, t.parent)
-	pts := [2]point{{int32(x), int32(y)}, {int32(x + w), int32(y + h)}}
-	dkMapWindowPoints.Call(0, t.parent, uintptr(unsafe.Pointer(&pts[0])), 2)
-	after := t.below // just below the icons; 0 (HWND_TOP) in an empty WorkerW
-	procSetWindowPos.Call(hwnd, after, uintptr(pts[0].X), uintptr(pts[0].Y), uintptr(w), uintptr(h), dkSwpNoActivate|dkSwpShow)
+	procSetWindowPos.Call(hwnd, after, uintptr(x), uintptr(y), uintptr(w), uintptr(h), dkSwpNoActivate|dkSwpShow)
 	win := &dkWin{hwnd: hwnd, mon: m, x: x, y: y, w: w, h: h, corner: o.Place != "full" && o.Place != "",
 		fonts: map[[2]int]uintptr{}, bgShown: 0x01000000}
 	if win.corner {
@@ -392,14 +352,11 @@ func dkPlan(host uintptr) {
 
 // dkHealthy: the windows are still in the desktop layer (Explorer restarts take it away).
 func dkHealthy() bool {
-	if dk.target.parent == 0 {
-		return false
-	}
-	if r, _, _ := dkIsWindow.Call(dk.target.parent); r == 0 {
+	if dk.target.layer == "" {
 		return false
 	}
 	for _, w := range dk.wins {
-		if p, _, _ := dkGetParent.Call(w.hwnd); p != dk.target.parent {
+		if r, _, _ := dkIsWindow.Call(w.hwnd); r == 0 {
 			return false
 		}
 	}
@@ -407,32 +364,30 @@ func dkHealthy() bool {
 	return true
 }
 
-// dkRestack puts the clock's windows back just below the icons when the wallpaper's WorkerW came in front of them
-// (Progman's layer only: in a WorkerW of its own nothing else is in front).
+// dkRestack keeps the clock's windows at the bottom of the windows, or in front while the desktop itself is
+// in front (Win+D, Show desktop), so they show there too.
 func dkRestack() {
-	if dk.target.layer != "progman" || dk.target.below == 0 || len(dk.wins) == 0 {
-		return
-	}
-	var kids []deskWindow
-	for _, w := range dkDesktop() {
-		if w.hwnd == dk.target.parent {
-			kids = w.children
-		}
-	}
-	mine := make([]uintptr, 0, len(dk.wins))
-	for _, w := range dk.wins {
-		mine = append(mine, w.hwnd)
-	}
-	if deskAboveWallpaper(kids, mine) {
-		return
+	after := uintptr(dkHwndBottom)
+	if dk.desktopFront {
+		after = 0 // HWND_TOP
 	}
 	for _, w := range dk.wins {
-		procSetWindowPos.Call(w.hwnd, dk.target.below, 0, 0, 0, 0, dkSwpNoActivate|dkSwpNoMove|dkSwpNoSize)
+		procSetWindowPos.Call(w.hwnd, after, 0, 0, 0, 0, dkSwpNoActivate|dkSwpNoMove|dkSwpNoSize)
 	}
-	dk.Lock()
-	dk.stat.Restacks++
-	dk.Unlock()
 }
+
+// dkForeground follows the foreground window: the desktop in front (Win+D) brings the clock up with it.
+func dkForeground(hook, event, hwnd uintptr, obj, child int32, thread, at uint32) uintptr {
+	c := windowClass(hwnd)
+	front := c == "WorkerW" || c == "Progman"
+	if front != dk.desktopFront {
+		dk.desktopFront = front
+		dkRestack()
+	}
+	return 0
+}
+
+var dkForegroundCB = sync.OnceValue(func() uintptr { return windows.NewCallback(dkForeground) })
 
 // dkSnap runs on the window thread when asked (the probe's snapshots).
 var dkSnap func()
@@ -474,8 +429,8 @@ func dkCoveredBy(tops []uintptr, fg uintptr, w *dkWin) string {
 	mon := rect{int32(w.mon.X), int32(w.mon.Y), int32(w.mon.X + w.mon.W), int32(w.mon.Y + w.mon.H)}
 	for _, h := range tops {
 		c := windowClass(h)
-		if c == "Progman" || c == "WorkerW" {
-			break // the desktop: nothing behind it covers us
+		if c == "Progman" || c == "WorkerW" || c == dkClass {
+			break // the desktop or the clock itself: nothing behind it covers us
 		}
 		if v, _, _ := procIsWindowVisible.Call(h); v == 0 {
 			continue
@@ -567,6 +522,12 @@ func dkProc(hwnd, msg, wp, lp uintptr) uintptr {
 		return dkHtTransp
 	case dkWmMouseAct:
 		return 3 // MA_NOACTIVATE
+	case dkWmPosing: // stays at the bottom whatever raises it (a click on the desktop, Explorer)
+		if wp := *(**windowPos)(unsafe.Pointer(&lp)); wp != nil && !dk.desktopFront {
+			wp.insertAfter = dkHwndBottom
+			wp.flags &^= dkSwpNoZOrder
+		}
+		return 0
 	case dkWmErase:
 		return 1
 	case dkWmPaint:
@@ -997,4 +958,11 @@ func fillBox(px []uint32, w, h, x0, y0, x1, y1 int, col uint32) {
 			row[i] = col
 		}
 	}
+}
+
+// windowPos is WINDOWPOS.
+type windowPos struct {
+	hwnd, insertAfter uintptr
+	x, y, cx, cy      int32
+	flags             uint32
 }

@@ -56,82 +56,14 @@ type DeskClockStat struct {
 	Paused   string   `json:"paused,omitempty"` // why the animation is paused: covered, fullscreen, saver
 	Paints   uint64   `json:"paints"`           // frames drawn since it opened
 	Rebuilds int      `json:"rebuilds"`         // times it found the desktop again (Explorer restarted, displays changed)
-	Restacks int      `json:"restacks"`         // times the wallpaper came in front and the clock was put back above it
 	Error    string   `json:"error,omitempty"`  // why it isn't on the desktop
 }
 
 // ---- where on the desktop -----------------------------------------------------------------------------------
 
-// deskWindow is a top-level window as the desktop lookup sees it.
-type deskWindow struct {
-	hwnd     uintptr
-	class    string
-	children []deskWindow // only for Progman and WorkerW: their direct children, front to back
-}
-
-// deskTarget is where the clock's windows go: parent, and the sibling to put them just below (0: at the bottom).
+// deskTarget is how the clock's windows are placed ("bottom": top-level, at the bottom of the windows).
 type deskTarget struct {
-	parent, below uintptr
-	layer         string
-}
-
-// pickDeskLayer finds the desktop layer among the top-level windows (front to back) after Progman was sent 0x052C
-// (which splits a WorkerW off behind the icons, as wallpaper apps do):
-//   - Windows 11 24H2 and later: Progman holds SHELLDLL_DefView (the icons) and a WorkerW (the wallpaper) as
-//     children; the clock goes in Progman just below the icons, so above the wallpaper.
-//   - before: a top-level WorkerW holds SHELLDLL_DefView, and the next top-level WorkerW behind it is the
-//     wallpaper's; the clock goes in that one.
-//
-// ok is false when neither shape is there (Explorer isn't running, or another shell).
-func pickDeskLayer(tops []deskWindow) (t deskTarget, ok bool) {
-	for _, w := range tops {
-		if w.class != "Progman" {
-			continue
-		}
-		var defView, worker uintptr
-		for _, c := range w.children {
-			switch c.class {
-			case "SHELLDLL_DefView":
-				defView = c.hwnd
-			case "WorkerW":
-				worker = c.hwnd
-			}
-		}
-		if defView != 0 && worker != 0 {
-			return deskTarget{parent: w.hwnd, below: defView, layer: "progman"}, true
-		}
-	}
-	for i, w := range tops {
-		if !strings.EqualFold(w.class, "WorkerW") && w.class != "Progman" {
-			continue
-		}
-		if !slices.ContainsFunc(w.children, func(c deskWindow) bool { return c.class == "SHELLDLL_DefView" }) {
-			continue
-		}
-		for _, next := range tops[i+1:] {
-			if next.class == "WorkerW" {
-				return deskTarget{parent: next.hwnd, layer: "workerw"}, true
-			}
-		}
-	}
-	return deskTarget{}, false
-}
-
-// deskAboveWallpaper: in Progman's children (front to back), each of the clock's windows comes before the
-// wallpaper's WorkerW. Explorer (or a wallpaper app) can bring that WorkerW forward when the wallpaper changes, which
-// leaves the clock drawn but hidden behind it.
-func deskAboveWallpaper(children []deskWindow, mine []uintptr) bool {
-	left := len(mine)
-	for _, c := range children {
-		if slices.Contains(mine, c.hwnd) {
-			left--
-			continue
-		}
-		if c.class == "WorkerW" {
-			return left == 0
-		}
-	}
-	return true
+	layer string
 }
 
 // deskRect is where the clock goes on a display with rectangle d (virtual-screen pixels): all of it, or a corner
