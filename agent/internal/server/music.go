@@ -50,7 +50,7 @@ var (
 	musicDeskSupport  = platform.DeskClockSupported
 	musicWatchEvery   = 2 * time.Second
 	musicStopAfter    = 8 * time.Second // paused or stopped this long ends the run
-	musicCaptionEvery = 250 * time.Millisecond
+	musicCaptionEvery = 120 * time.Millisecond
 	musicSpeechChunk  = 3 * time.Second
 	musicSpeechAfter  = 4 * time.Second // no caption source this long: Orbit's own model starts
 	musicMoodEvery    = 2 * time.Second
@@ -249,7 +249,7 @@ func (s *Server) musicTrack(np *model.Media) {
 func (s *Server) musicBegin(np *model.Media) {
 	h := s.musicHub()
 	c := s.cfg.Get().Music
-	if c.StartLiveCaptions && c.Captions != "off" && musicLCInstalled() && !musicLCRunning() {
+	if c.StartLiveCaptions && c.Captions != "off" && c.Captions != "browser" && musicLCInstalled() && !musicLCRunning() {
 		if err := musicStartLC(true); err != nil {
 			logf("music: couldn't open Live Captions: %v", err)
 		}
@@ -358,6 +358,17 @@ func (s *Server) musicMood(f music.Features) {
 
 // musicCaption reads the caption source four times a second into lines; with no source for a while it reads the
 // audio with Orbit's own model instead (when it's installed and allowed).
+// captionPrefer is the source ReadCaptions takes for the Captions setting: "" any (a browser's first).
+func captionPrefer(v string) string {
+	switch v {
+	case "browser":
+		return "browser"
+	case "windows":
+		return "livecaptions"
+	}
+	return ""
+}
+
 func (s *Server) musicCaption(r *musicRun, c config.Music) {
 	defer r.done.Done()
 	h := s.musicHub()
@@ -385,7 +396,7 @@ func (s *Server) musicCaption(r *musicRun, c config.Music) {
 		cue := r.cue
 		r.cueM.Unlock()
 		now := time.Now()
-		text, source, err := musicCaptions()
+		text, source, err := musicCaptions(captionPrefer(c.Captions))
 		changed := false
 		switch {
 		case err == nil:
@@ -635,7 +646,7 @@ func (s *Server) putMusic(w http.ResponseWriter, r *http.Request) {
 			m.Enabled = *in.Enabled
 		}
 		if in.Captions != nil {
-			if m.Captions, err = pick(in.Captions, func(v string) bool { return v == "off" }, "auto"); err != nil {
+			if m.Captions, err = pick(in.Captions, func(v string) bool { return v == "off" || v == "browser" || v == "windows" }, "auto"); err != nil {
 				return errors.New("captions: auto or off")
 			}
 		}

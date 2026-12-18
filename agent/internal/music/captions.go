@@ -47,6 +47,7 @@ const (
 	revealMin    = 90                      // ms between revealed words, at least
 	revealMax    = 260
 	revealNoBeat = 170
+	revealAll    = 450 // ms: every word of one update is showing by then
 )
 
 type token struct {
@@ -141,7 +142,6 @@ func (c *Captions) Update(text string, now time.Time, cue Cue) bool {
 	if firstOpen < len(toks) {
 		lastClosed = max(lastClosed, firstOpen)
 	}
-	step := revealStep(cue.Tempo)
 	var out []tracked
 	fresh := 0
 	for j, t := range toks {
@@ -163,6 +163,11 @@ func (c *Captions) Update(text string, now time.Time, cue Cue) bool {
 	}
 	changed := fresh > 0 || len(out) != len(c.words)
 	c.words = out
+	// the new words are revealed one by one, but all of them within revealAll: a big chunk never lags the song
+	step := revealStep(cue.Tempo)
+	if fresh > 0 {
+		step = min(step, revealAll/fresh)
+	}
 	if open == nil {
 		return changed
 	}

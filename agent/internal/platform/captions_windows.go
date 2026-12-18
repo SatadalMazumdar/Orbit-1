@@ -135,13 +135,14 @@ func TuckLiveCaptions() {
 	}
 }
 
-// ReadCaptions is the caption text showing now and where it came from ("livecaptions" or "browser").
-// ErrNoCaptions when none shows.
-func ReadCaptions() (text, source string, err error) {
+// ReadCaptions is the caption text showing now and where it came from ("browser" or "livecaptions").
+// prefer: "" (a browser's Live Caption first, then Windows Live Captions), "browser" or "livecaptions" (only that
+// one). A source that is open but shows no words gives way to the next. ErrNoCaptions when none shows.
+func ReadCaptions(prefer string) (text, source string, err error) {
 	r := capReader()
 	reply := make(chan capReply, 1)
 	select {
-	case r.req <- reply:
+	case r.req <- capReq{prefer: prefer, reply: reply}:
 	case <-time.After(2 * time.Second):
 		return "", "", errors.New("captions: the reader is busy")
 	}
@@ -158,12 +159,22 @@ type capReply struct {
 	err          error
 }
 
-type captionReader struct {
-	req chan chan capReply
+type capReq struct {
+	prefer string
+	reply  chan capReply
 }
 
+type captionReader struct {
+	req     chan capReq
+	bubble  uintptr   // the browser's Live Caption window last found
+	scanned time.Time // when the windows were last searched for one
+}
+
+// browserRescan is how often the windows are searched again for a browser's Live Caption bubble when none is known.
+const browserRescan = 1500 * time.Millisecond
+
 var capReader = sync.OnceValue(func() *captionReader {
-	r := &captionReader{req: make(chan chan capReply)}
+	r := &captionReader{req: make(chan capReq)}
 	go r.run()
 	return r
 })
@@ -172,33 +183,73 @@ var capReader = sync.OnceValue(func() *captionReader {
 func (r *captionReader) run() {
 	runtime.LockOSThread()
 	if err := windows.CoInitializeEx(0, windows.COINIT_MULTITHREADED); err != nil && err != syscall_S_FALSE {
-		for reply := range r.req {
-			reply <- capReply{err: err}
+		for q := range r.req {
+			q.reply <- capReply{err: err}
 		}
 		return
 	}
 	uia, err := coCreate(&clsidCUIAutomation, &iidIUIAutomation)
 	if err != nil || uia == nil {
-		for reply := range r.req {
-			reply <- capReply{err: errors.Join(errors.New("UI Automation"), err)}
+		for q := range r.req {
+			q.reply <- capReply{err: errors.Join(errors.New("UI Automation"), err)}
 		}
 		return
 	}
 	idCond, _ := uiaStringCondition(uia, uiaAutomationID, liveCaptionsText)
 	textCond, _ := uiaIntCondition(uia, uiaControlType, uiaTextControl)
-	for reply := range r.req {
+	browser := func() capReply {
+		h := r.browserWindow(uia)
+		if h == 0 || textCond == nil {
+			return capReply{err: ErrNoCaptions}
+		}
+		text, err := uiaLongestText(uia, h, textCond)
+		if err != nil {
+			r.bubble = 0 // closed or changed: search again
+		}
+		return capReply{text: text, source: "browser", err: err}
+	}
+	windows := func() capReply {
+		h := liveCaptionsWindow()
+		if h == 0 || idCond == nil {
+			return capReply{err: ErrNoCaptions}
+		}
+		text, err := uiaFindName(uia, h, idCond)
+		return capReply{text: text, source: "livecaptions", err: err}
+	}
+	for q := range r.req {
 		var rep capReply
-		if h := liveCaptionsWindow(); h != 0 && idCond != nil {
-			rep.source = "livecaptions"
-			rep.text, rep.err = uiaFindName(uia, h, idCond)
-		} else if h := browserCaptionWindow(uia); h != 0 && textCond != nil {
-			rep.source = "browser"
-			rep.text, rep.err = uiaLongestText(uia, h, textCond)
-		} else {
+		switch q.prefer {
+		case "browser":
+			rep = browser()
+		case "livecaptions":
+			rep = windows()
+		default:
+			if rep = browser(); rep.err != nil || strings.TrimSpace(rep.text) == "" {
+				rep = windows()
+			}
+		}
+		if rep.err == nil && strings.TrimSpace(rep.text) == "" {
 			rep.err = ErrNoCaptions
 		}
-		reply <- rep
+		q.reply <- rep
 	}
+}
+
+// browserWindow is the browser's Live Caption window, kept between reads; the windows are searched again at most
+// every browserRescan while none is known.
+func (r *captionReader) browserWindow(uia unsafe.Pointer) uintptr {
+	if r.bubble != 0 {
+		if ok, _, _ := procIsWindow.Call(r.bubble); ok != 0 {
+			return r.bubble
+		}
+		r.bubble = 0
+	}
+	if time.Since(r.scanned) < browserRescan {
+		return 0
+	}
+	r.scanned = time.Now()
+	r.bubble = browserCaptionWindow(uia)
+	return r.bubble
 }
 
 const syscall_S_FALSE = windows.Errno(1)
@@ -281,7 +332,7 @@ func uiaLongestText(uia unsafe.Pointer, hwnd uintptr, cond unsafe.Pointer) (stri
 		if int32(comCall(arr, slotArrGetElement, uintptr(i), uintptr(unsafe.Pointer(&e)))) < 0 || e == nil {
 			continue
 		}
-		if s := uiaName(e); len(s) > len(best) {
+		if s := uiaName(e); len(s) > len(best) && !bubbleChrome(s) {
 			best = s
 		}
 		comCall(e, 2)
@@ -290,6 +341,12 @@ func uiaLongestText(uia unsafe.Pointer, hwnd uintptr, cond unsafe.Pointer) (stri
 		return "", ErrNoCaptions
 	}
 	return best, nil
+}
+
+// bubbleChrome: a label of the bubble itself (its "Live Caption" title, a language), not caption words.
+func bubbleChrome(s string) bool {
+	l := strings.ToLower(strings.TrimSpace(s))
+	return len(l) < 40 && (strings.Contains(l, "live caption") || !strings.Contains(l, " "))
 }
 
 // browserCaptionWindow is a Chrome or Edge window showing the Live Caption bubble (0 none): a Chrome_WidgetWin_1

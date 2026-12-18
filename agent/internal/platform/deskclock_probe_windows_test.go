@@ -244,7 +244,7 @@ func TestCaptionsProbe(t *testing.T) {
 	end := time.Now().Add(12 * time.Second)
 	last := ""
 	for time.Now().Before(end) {
-		text, src, err := ReadCaptions()
+		text, src, err := ReadCaptions("")
 		if err == nil && text != last {
 			last = text
 			caps.Update(text, time.Now(), music.Cue{Level: 0.5})

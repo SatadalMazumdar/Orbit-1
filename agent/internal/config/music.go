@@ -8,8 +8,8 @@ import "slices"
 // the control screen and the desktop clock. Off until turned on. Never synced.
 type Music struct {
 	Enabled bool `json:"enabled,omitempty"`
-	// Captions: "" (auto: Windows Live Captions, else a browser's live caption, else Orbit's own speech model) or
-	// "off". Speech "off" leaves Orbit's own model out of that chain.
+	// Captions: "" (auto: a browser's Live Caption, else Windows Live Captions, else Orbit's own speech model),
+	// "browser" or "windows" (only that source, then Orbit's own model), or "off". Speech "off" leaves Orbit's own model out of that chain.
 	Captions string `json:"captions,omitempty"`
 	Speech   string `json:"speech,omitempty"`
 	// StartLiveCaptions: Orbit opens Windows Live Captions when music starts (minimised) if it isn't open.
@@ -24,7 +24,7 @@ type Music struct {
 var MusicMoods = []string{"calm", "sad", "upbeat", "energetic"}
 
 func (m *Music) fix() (changed bool) {
-	if m.Captions != "" && m.Captions != "off" {
+	if m.Captions != "" && !slices.Contains([]string{"off", "browser", "windows"}, m.Captions) {
 		m.Captions, changed = "", true
 	}
 	if m.Speech != "" && m.Speech != "off" {

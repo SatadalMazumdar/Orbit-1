@@ -27,4 +27,4 @@ func StartLiveCaptions(tuck bool) error { return ErrUnsupported }
 func TuckLiveCaptions() {}
 
 // ReadCaptions is the caption text showing now.
-func ReadCaptions() (text, source string, err error) { return "", "", ErrNoCaptions }
+func ReadCaptions(prefer string) (text, source string, err error) { return "", "", ErrNoCaptions }

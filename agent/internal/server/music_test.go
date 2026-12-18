@@ -74,7 +74,7 @@ func withFakeMusic(t *testing.T) *fakeMusic {
 		}()
 		return st, nil
 	}
-	musicCaptions = func() (string, string, error) {
+	musicCaptions = func(string) (string, string, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		if len(f.captions) == 0 {
