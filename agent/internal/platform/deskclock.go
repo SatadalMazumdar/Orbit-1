@@ -251,3 +251,59 @@ func deskLayout(w, h int, corner, playing bool, roles []string) []deskBox {
 	}
 	return out
 }
+
+// captionPair is what the captions region shows: the current line (the last with words) and the one before it (the
+// last with words before that), nil when there is none.
+func captionPair(lines []music.Line) (cur, prev *music.Line) {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if len(lines[i].Words) == 0 {
+			continue
+		}
+		if cur == nil {
+			cur = &lines[i]
+		} else {
+			prev = &lines[i]
+			break
+		}
+	}
+	return cur, prev
+}
+
+// wrapWords breaks words of the given widths into rows no wider than maxW (a gap between words), greedily; a word
+// wider than maxW gets a row of its own. Each row is [first, end) word indices.
+func wrapWords(widths []int, gap, maxW int) [][2]int {
+	var rows [][2]int
+	start, w := 0, 0
+	for i, ww := range widths {
+		if i > start && w+gap+ww > maxW {
+			rows = append(rows, [2]int{start, i})
+			start, w = i, 0
+		}
+		if i > start {
+			w += gap
+		}
+		w += ww
+	}
+	if len(widths) > start {
+		rows = append(rows, [2]int{start, len(widths)})
+	}
+	return rows
+}
+
+// rowWidth is the width of words [a, b) laid out on one row.
+func rowWidth(widths []int, gap int, r [2]int) int {
+	w := 0
+	for i := r[0]; i < r[1]; i++ {
+		if i > r[0] {
+			w += gap
+		}
+		w += widths[i]
+	}
+	return w
+}
+
+// capEase is a cubic ease-out of k (the caption glide and fade) (0..1, clamped): fast at first, settling softly.
+func capEase(k float64) float64 {
+	k = max(0, min(1, k))
+	return 1 - (1-k)*(1-k)*(1-k)
+}

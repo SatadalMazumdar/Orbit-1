@@ -14,6 +14,7 @@ import { commandsMock } from './commands.ts'; // Commands (PROTOCOL 57)
 import { homeMock } from './home.ts'; // Home: smart devices and cameras (PROTOCOL 54)
 import { homePageMock } from './homepage.ts'; // the window's first page: routines, device scenes for screenshots
 import { controlMock } from './control.ts'; // the control screen (PROTOCOL 55), its takeovers and resting clock
+import { musicMock } from './music.ts'; // the music screen's stream (PROTOCOL 58): ORBIT_MOCK_MUSIC=upbeat …
 import { MOCK_QR, connections, demo, scene, setupMock, type Dev } from './demo.ts';
 import { readFileSync } from 'node:fs';
 const featuresData = JSON.parse(readFileSync(new URL('../src/lib/shared/features.json', import.meta.url), 'utf8')); // Settings → Features
@@ -99,6 +100,7 @@ export function orbitMock(): Plugin {
   if (process.env.ORBIT_MOCK_COMMANDS === 'new') featOff.add('commands'); // never turned on
   const cmdm = commandsMock(() => !featOff.has('commands'), (on) => { if (on) featOff.delete('commands'); else featOff.add('commands'); publish('config', { offFeatures: [...featOff] }); }); // Commands (PROTOCOL 57)
   const home = homeMock(() => publish('home', { changed: true })); // Home (PROTOCOL 54); ORBIT_MOCK_OFF=home turns it off
+  const musm = musicMock(process.env.ORBIT_MOCK_MUSIC); // the music screen (PROTOCOL 58), off unless set
   const ctlm = controlMock(publish, (n) => { st.notifs = [n, ...st.notifs]; }, { devices: () => st.devices, changed: () => pubDevices() }, (b) => am('/api/dev/agentmsg', 'POST', b, { setHeader() {}, end() {} } as never)); // the control screen (PROTOCOL 55)
   const sharem = shareMock(publish, () => !featOff.has('sharemouse'), ctrlm.phoneShare); // its switch is the feature's (ORBIT_MOCK_OFF=sharemouse: off)
   const voiceMock: Record<string, any> = {
@@ -156,6 +158,7 @@ export function orbitMock(): Plugin {
           req.on('close', () => { subs.delete(res); clearInterval(ka); });
           return;
         }
+        if (musm(p, res)) return; // the music screen's stream (PROTOCOL 58)
         if (p === '/api/vault/upload' || p === '/api/vault/import') { await vm(p, m, url, {}, req, res); return; } // raw bytes, not JSON
         const b = m === 'GET' || m === 'DELETE' ? {} : await body(req);
         if (await vm(p, m, url, b, req, res)) return; // Orbit Notes

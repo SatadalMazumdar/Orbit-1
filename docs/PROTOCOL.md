@@ -7838,17 +7838,24 @@ everything; two: the first the captions and what's playing, the second the visua
 now playing; a fourth and more the visualizer too.
 
 The control screen's music mode (`CtlMusic`) takes the whole screen while music plays and the state gives it roles,
-nobody has tapped it for 20 s, and no takeover (55.2) is on: captions (the current line featured or plain, the one
-before it dimmed above), the bars (a canvas of 32 bars, the bass in the middle, drawn on the animation frame from the
-stream's latest frame; nothing re-renders 30 times a second), now playing (art, title, artist, mood and tempo), and
-the art's colours washed behind. A tap gives the controls back for 20 s. Reduced motion: no pops, no bounce.
+nobody has tapped it for 20 s, and no takeover (55.2) is on: captions as a lyrics view (the current line large and
+bold, the two before it smaller and dimmed above, the stack gliding up as a line comes; each word fades and rises in,
+a featured line's by its delay, laid out from the start so nothing moves; a featured line a size up, its words running
+into the mood's accent, with a soft glow and a breath on the beat), the bars (a canvas of 32 bars, the bass in the
+middle, faint along the bottom behind the words, drawn on the animation frame from the stream's latest frame; nothing
+re-renders 30 times a second), now playing (art, title, artist, mood; before any caption, centered and large), and
+the art's colours washed behind. A tap gives the controls back for 20 s. Reduced motion or Orbit power saver: no word
+or line motion, no pulse, and the bars only where they are the screen's one role, a few times a second.
 
 ### 58.6 The desktop clock
 
 For a PC without a spare screen: the desk clock on the desktop, behind every window and above the wallpaper,
 drawn by Orbit itself: no WebView. GDI into small DIBs (one per region: clock, now playing, captions, bars; the
 anti-aliased shapes of the islands' pill engine) blitted onto a child window; the background is a plain GDI fill, so
-a 4K desktop needs no 4K back buffer.
+a 4K desktop needs no 4K back buffer. The captions region reads like the control screen's lyrics view: the current
+line big and bold (at most two rows, a size down until it fits), the line before it smaller and dimmed above; a new
+line glides up, words fade and rise in, a featured line is bigger, runs into the accent with a soft halo and a glow
+bar, and lifts on the beat.
 
 ```
 GET /api/app/deskclock (local) → {supported, enabled, monitor, place, size, seconds, hour12, music, displays,

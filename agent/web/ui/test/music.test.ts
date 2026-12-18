@@ -3,7 +3,7 @@
 // native ones), word-by-word reveal of featured lines (plain lines show whole), and the mirrored bars.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MOODS, MOOD_THEMES, bars, currentLines, featuredSize, moodTheme, moodVars, noteSeen, revealed, shows, type Line } from '../src/lib/music';
+import { MOODS, MOOD_THEMES, bars, currentLines, easeBars, moodTheme, moodVars, noteSeen, recentLines, revealed, shows, visibleWords, type Line } from '../src/lib/music';
 
 const line = (id: number, words: string[], featured: boolean, delays: number[] = []): Line =>
   ({ id, featured, done: false, words: words.map((t, i) => ({ id: id * 100 + i, t, d: delays[i] })) });
@@ -70,10 +70,22 @@ describe('captions', () => {
     noteSeen(seen, [line(2, ['c'], true)], 200, 1);
     expect([...seen.keys()]).toEqual([200]);
   });
-  it('shorter featured lines are bigger', () => {
-    expect(featuredSize(2)).toBeGreaterThan(featuredSize(5));
-    expect(featuredSize(5)).toBeGreaterThan(featuredSize(8));
-    expect(featuredSize(14)).toBeGreaterThan(0);
+  it('the lyrics view: the current line and up to two before it, oldest first; lines without words skipped', () => {
+    const ls = [1, 2, 3, 4].map((i) => line(i, ['w' + i], false));
+    const r = recentLines([...ls, line(5, [], false)]);
+    expect(r.cur?.id).toBe(4);
+    expect(r.past.map((l) => l.id)).toEqual([2, 3]);
+    expect(recentLines([ls[0]]).past).toEqual([]);
+    expect(recentLines([])).toEqual({ cur: null, past: [] });
+    expect(recentLines(ls, 3).past.map((l) => l.id)).toEqual([1, 2, 3]);
+  });
+  it('visible words: a featured line as revealed, a plain one whole, everything at once with less motion', () => {
+    const f = line(1, ['hold', 'on', 'tonight'], true, [0, 150, 300]);
+    const seen = new Map<number, number>();
+    noteSeen(seen, [f], 0);
+    expect([...visibleWords(f, seen, 160, false)]).toEqual([100, 101]);
+    expect(visibleWords(f, seen, 0, true).size).toBe(3);
+    expect(visibleWords(line(2, ['a', 'b'], false, [0, 400]), seen, 0, false).size).toBe(2);
   });
 });
 
@@ -95,5 +107,14 @@ describe('bars', () => {
   });
   it('no frame: flat', () => {
     expect(bars(null, 1)).toEqual(Array(32).fill(0));
+  });
+});
+
+describe('easeBars', () => {
+  it('rises fast and falls slowly', () => {
+    const [up] = easeBars([0], [1]), [down] = easeBars([1], [0]);
+    expect(up).toBeGreaterThan(0.5);
+    expect(down).toBeGreaterThan(0.5);
+    expect(easeBars([], [0.4])[0]).toBeCloseTo(0.24);
   });
 });

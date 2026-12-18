@@ -108,12 +108,18 @@ export function noteSeen(seen: Map<number, number>, lines: Line[], now: number, 
   if (seen.size > keep) for (const id of [...seen.keys()]) if (!live.has(id)) seen.delete(id);
 }
 
-// How big a featured line is drawn: shorter lines bigger, in em of the caption area's unit.
-export function featuredSize(words: number): number {
-  if (words <= 3) return 7;
-  if (words <= 6) return 5.4;
-  if (words <= 9) return 4.2;
-  return 3.4;
+// The lyrics view's lines: the current one (the last with words) and up to `past` before it, oldest first, dimmed and
+// smaller above it. Lines keep their ids, so the page can glide them up as a new one comes.
+export function recentLines(lines: Line[], past = 2): { cur: Line | null; past: Line[] } {
+  const withWords = lines.filter((l) => l.words.length > 0);
+  const cur = withWords.at(-1) || null;
+  return { cur, past: cur ? withWords.slice(Math.max(0, withWords.length - 1 - past), -1) : [] };
+}
+
+// The words of the current line to draw visible now: a featured line's as revealed (the others' are laid out but
+// hidden, so revealing never moves the text); a plain line's all at once; every word with less motion.
+export function visibleWords(line: Line, seen: Map<number, number>, now: number, still: boolean): Set<number> {
+  return new Set((still ? line.words : revealed(line, seen, now)).map((w) => w.id));
 }
 
 export const SOURCE_NAMES: Record<string, string> = { livecaptions: 'Live Captions', browser: 'Browser live caption', orbit: 'Orbit’s speech model (approximate)' };
@@ -130,4 +136,9 @@ export function bars(f: Frame | null, bounce: number): number[] {
     out.push(Math.min(1, ((f.b[k] || 0) / 255) * lift));
   }
   return out;
+}
+
+// Eases the bars toward a new frame: quick up, slower down, so they move like a meter instead of flickering.
+export function easeBars(prev: number[], next: number[], up = 0.6, down = 0.18): number[] {
+  return next.map((v, i) => { const p = prev[i] ?? 0; return p + (v - p) * (v > p ? up : down); });
 }
