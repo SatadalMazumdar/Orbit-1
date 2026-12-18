@@ -257,6 +257,7 @@ func (l *pcLink) connect(ctx context.Context) bool {
 		l.setState("ask")
 	}
 	logf("sharemouse: linked to %s", l.dev.Name)
+	l.s.shareWokeTell(l) // this PC woke it a moment ago: its screen comes on (sharewoke.go)
 	wctx, wcancel := context.WithCancel(ctx)
 	defer wcancel()
 	go l.writer(wctx, pw, out)
@@ -785,7 +786,7 @@ func (s *Server) shareIn(w http.ResponseWriter, r *http.Request) {
 	}
 	lg := logicalSize(mons, size)
 	ds, dsc := deskSays(mons)
-	in.write(shareLine{T: "hello", V: shareHelloBright, W: size.W, H: size.H, LW: lg.W, LH: lg.H, DS: ds, DSc: dsc, Consent: consent})
+	in.write(shareLine{T: "hello", V: shareHelloWoke, W: size.W, H: size.H, LW: lg.W, LH: lg.H, DS: ds, DSc: dsc, Consent: consent})
 	if m, ok := s.shareSpotLine(p.DeviceID); ok { // where that PC lies here, as a person arranged it
 		in.write(m)
 	}
@@ -943,6 +944,8 @@ func (in *shareInSession) handle(m shareLine) bool {
 		if in.entered.Load() {
 			s.brightQueue(m.N, in.p.Name)
 		}
+	case "woke": // that PC sent the packet that woke this one (sharewoke.go)
+		s.shareWokeHeard(in.p.Name)
 	case "leave":
 		in.leave(m.Drag)
 	case "spot":
