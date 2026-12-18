@@ -15,6 +15,7 @@ import { homeMock } from './home.ts'; // Home: smart devices and cameras (PROTOC
 import { homePageMock } from './homepage.ts'; // the window's first page: routines, device scenes for screenshots
 import { controlMock } from './control.ts'; // the control screen (PROTOCOL 55), its takeovers and resting clock
 import { musicMock } from './music.ts'; // the music screen's stream (PROTOCOL 58): ORBIT_MOCK_MUSIC=upbeat …
+import { musicSettingsMock } from './musicsettings.ts'; // the Music screen settings and the desktop clock (PROTOCOL 58)
 import { MOCK_QR, connections, demo, scene, setupMock, type Dev } from './demo.ts';
 import { readFileSync } from 'node:fs';
 const featuresData = JSON.parse(readFileSync(new URL('../src/lib/shared/features.json', import.meta.url), 'utf8')); // Settings → Features
@@ -102,6 +103,7 @@ export function orbitMock(): Plugin {
   const home = homeMock(() => publish('home', { changed: true })); // Home (PROTOCOL 54); ORBIT_MOCK_OFF=home turns it off
   const musm = musicMock(process.env.ORBIT_MOCK_MUSIC); // the music screen (PROTOCOL 58), off unless set
   const ctlm = controlMock(publish, (n) => { st.notifs = [n, ...st.notifs]; }, { devices: () => st.devices, changed: () => pubDevices() }, (b) => am('/api/dev/agentmsg', 'POST', b, { setHeader() {}, end() {} } as never)); // the control screen (PROTOCOL 55)
+  const musset = musicSettingsMock(); // ORBIT_MOCK_MUSIC_SET=chrome|windows|none|off
   const sharem = shareMock(publish, () => !featOff.has('sharemouse'), ctrlm.phoneShare); // its switch is the feature's (ORBIT_MOCK_OFF=sharemouse: off)
   const voiceMock: Record<string, any> = {
     enabled: true, mic: 'mic1', micName: 'Headset microphone', aliases: [], mid: true, model: 'light', downloadBytes: 0, prompts: [], commands: [],
@@ -163,6 +165,7 @@ export function orbitMock(): Plugin {
         const b = m === 'GET' || m === 'DELETE' ? {} : await body(req);
         if (await vm(p, m, url, b, req, res)) return; // Orbit Notes
         if (am(p, m, b, res)) return; // agent messages
+        if (musset(p, m, b, res)) return; // the music screen settings and the desktop clock (PROTOCOL 58)
         if (ctlm(p, m, b, res)) return; // the control screen (PROTOCOL 55); POST /api/mock/notify, /api/mock/media
         if (p.startsWith('/api/voice/meeting') && featOff.has('meetings')) return json(res, 403, { error: 'module off' }); // Settings → Features
         if (meetm(p, m, url, b, res)) return; // the Meetings page (PROTOCOL 49.9)

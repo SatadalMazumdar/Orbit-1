@@ -36,12 +36,18 @@ func TestCaptionsKeepIDsAsTextGrows(t *testing.T) {
 
 func TestCaptionsRevealDelays(t *testing.T) {
 	var c Captions
-	c.Update("one two three four", t0, Cue{Tempo: 120}) // half a beat = 250 ms
+	c.Update("one two three four", t0, Cue{Tempo: 120}) // half a beat = 250 ms, but all 4 within revealAll
 	l := c.Lines()[0]
+	step := min(250, revealAll/4)
 	for i, w := range l.Words {
-		if w.Delay != i*250 {
-			t.Fatalf("word %d delay %d, want %d", i, w.Delay, i*250)
+		if w.Delay != i*step {
+			t.Fatalf("word %d delay %d, want %d", i, w.Delay, i*step)
 		}
+	}
+	c.Reset()
+	c.Update("one two", t0, Cue{Tempo: 120}) // few words: the beat's step
+	if d := c.Lines()[0].Words[1].Delay; d != 225 && d != 250 {
+		t.Fatalf("two words at 120 BPM: delay %d", d)
 	}
 	c.Reset()
 	c.Update("one two", t0, Cue{})
