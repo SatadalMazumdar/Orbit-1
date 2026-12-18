@@ -14,11 +14,14 @@
   // saver (`reduced`): no lights moving, no breathing, and the bars only a few times a second. A tap gives the
   // controls back until the screen rests again.
   import { onMount } from 'svelte';
+  import HoldButton from '../HoldButton.svelte';
+  import Icon from '../Icon.svelte';
+  import { LONG_PRESS_MS } from '../../lib/control';
   import { MOOD_NAMES, bars, easeBars, moodTheme, moodVars, shows, type Mood } from '../../lib/music';
   import { frame, music } from '../../lib/music.svelte';
   import { safeArt } from '../../lib/core';
 
-  let { reduced = false, onaway }: { reduced?: boolean; onaway?: () => void } = $props();
+  let { reduced = false, onaway, onclose }: { reduced?: boolean; onaway?: () => void; onclose?: () => void } = $props();
 
   const st = $derived(music.state);
   const roles = $derived(shows(st.control));
@@ -104,6 +107,8 @@
   style:--m-bg={vars['--m-bg']} style:--m-panel={vars['--m-panel']} style:--m-text={vars['--m-text']} style:--m-muted={vars['--m-muted']}
   style:--m-a={vars['--m-a']} style:--m-b={vars['--m-b']} style:--m-weight={vars['--m-weight']} style:--bounce={theme.bounce}
   class:only-bars={onlyBars} class:hero>
+  <!-- held for a second, as on the control screen: the music covers its own close button -->
+  {#if onclose}<span class="x" onpointerup={(e) => e.stopPropagation()} role="presentation"><HoldButton cls="corner slim" label="close the control screen" ms={LONG_PRESS_MS} onconfirm={onclose}><Icon name="close" /></HoldButton></span>{/if}
   {#if art}<img class="wash" src={art} alt="" draggable="false" />{/if}
   <div class="light l1" aria-hidden="true"></div>
   <div class="light l2" aria-hidden="true"></div>
@@ -124,6 +129,8 @@
 </div>
 
 <style>
+  .x { position: absolute; top: 1.6vh; right: 1.6vh; z-index: 5; opacity: 0.55; transition: opacity 0.2s ease; }
+  .x:hover, .x:focus-within { opacity: 1; }
   .music {
     position: absolute; inset: 0; z-index: 30; display: grid; grid-template-rows: auto 1fr; gap: 2vh; padding: 6vh 6vw 0;
     background: var(--m-bg); color: var(--m-text); overflow: hidden; isolation: isolate;

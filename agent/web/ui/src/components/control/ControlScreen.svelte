@@ -256,7 +256,7 @@
   {#if rest || guard}
     <button type="button" class="veil" tabindex="-1" aria-label="Show the controls" onpointerup={veilUp} onclick={veilUp}></button>
   {/if}
-  {#if musicOn}<CtlMusic reduced={reduced()} onaway={() => (lastTouch = Date.now())} />{/if}
+  {#if musicOn}<CtlMusic reduced={reduced()} onaway={() => (lastTouch = Date.now())} onclose={close} />{/if}
   <CtlTakeover {layout} now={nowMs} bind:taken />
   <CtlEdge edge={mon.edge} dim={mon.dim} size={layout.alerts.edge.size} {light} />
 </main>
