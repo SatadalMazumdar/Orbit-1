@@ -7866,21 +7866,19 @@ PUT /api/app/deskclock (local) {enabled?, monitor?, place?, size?, seconds?, hou
     hour12: null as the region has it; music: the music mode on the desktop (needs music.enabled)
 ```
 
-Where it goes: Orbit sends Progman `0x052C` (wParam 0xD, lParam 1; then 0, 0), which makes Explorer split a WorkerW
-off behind the icons, and looks at the windows (`pickDeskLayer`, unit-tested on both shapes):
+Where it goes: one top-level window per display (`all`), kept at the bottom of the windows: right above the desktop,
+so above the wallpaper and the icons, as Rainmeter's "On desktop" skins (`layer` "bottom"). Layered at full opacity,
+`WS_EX_TRANSPARENT`, tool windows that are never activated and let the mouse through (`HTTRANSPARENT`). Anything that
+would raise one (`WM_WINDOWPOSCHANGING`) puts it back at `HWND_BOTTOM`. While the desktop itself is the foreground
+window (Win+D, Show desktop: a `WorkerW` or Progman in front, heard through `EVENT_SYSTEM_FOREGROUND`) the windows
+come to the top so they show over it, and go back to the bottom with the next window. Nothing of Explorer's is
+touched: earlier versions sent Progman `0x052C` and went inside its desktop layer, where a wallpaper change could
+bring the wallpaper's `WorkerW` in front of the clock, and each `0x052C` made Explorer redraw the wallpaper (a stutter,
+and a new accent colour when Windows picks it from the wallpaper).
 
-- **Windows 11 24H2 and later**: Progman holds `SHELLDLL_DefView` (the icons) and a `WorkerW` (the wallpaper) as
-  children. The clock's windows become children of Progman, placed right below the icons, layered at full opacity
-  (Progman's children are drawn only layered there). Checked on 26H2: Progman's children front to back read
-  `SHELLDLL_DefView`, the clock, `WorkerW`.
-- **Before**: the top-level WorkerW that holds `SHELLDLL_DefView`, then the next top-level WorkerW behind it, which
-  is the wallpaper's: the clock goes in that one.
-
-The windows are `WS_CHILD`, tool windows that are never activated and let the mouse through (`HTTRANSPARENT`), one
-per display (`all`), placed from the display's rectangle mapped into the parent. A hidden top-level host window on
-the same thread hears Explorer restart (`TaskbarCreated`) and display changes (`WM_DISPLAYCHANGE`, `WM_DPICHANGED`)
-and finds the desktop again 1.5 s later; every 5 s (2 s while animating) it checks that its parent still exists and
-still holds its windows, else it builds them again (`rebuilds`).
+A hidden top-level host window on the same thread hears Explorer restart (`TaskbarCreated`) and display changes
+(`WM_DISPLAYCHANGE`, `WM_DPICHANGED`) and builds the windows again 1.5 s later; every 5 s (2 s while animating) it
+checks they still exist, else it builds them again (`rebuilds`), and puts them back at the bottom.
 
 Power: clock only, it draws once a minute (a second with `seconds`), on a timer aimed at the next minute, and nothing
 in between. The music mode draws at 30 frames a second only while music plays, and rests (`paused`) while every
