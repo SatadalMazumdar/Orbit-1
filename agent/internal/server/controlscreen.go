@@ -183,6 +183,7 @@ func (s *Server) postControlWindow(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad desk")
 		return
 	}
+	logf("control: the page asks to %s it (desk %q)", in.Op, in.Desk)
 	switch {
 	case in.Op == "close" && in.Desk != "":
 		s.closeDeskClock()

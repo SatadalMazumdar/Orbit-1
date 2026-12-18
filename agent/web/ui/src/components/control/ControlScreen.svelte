@@ -143,7 +143,8 @@
   const desk = $derived(deskOn && !taken && (!fits || !wokeAt || resting(layout.idle.after || AWAKE_S, lastTouch, nowMs, false)));
   const mini = $derived(desk && nowMs < miniUntil);
   // the music mode: music plays, this screen has roles, nothing takes the screen over, no tap for MUSIC_AWAY_S
-  const musicOn = $derived(music.state.playing && !!music.state.control?.length && !taken && resting(MUSIC_AWAY_S, lastTouch, nowMs, false));
+  // not on the desktop clock (58.6): there the wallpaper shows through and the music would sit over the controls
+  const musicOn = $derived(!session.desk && music.state.playing && !!music.state.control?.length && !taken && resting(MUSIC_AWAY_S, lastTouch, nowMs, false));
   function deskWake(e: PointerEvent) {
     if (!fits) { miniUntil = mini ? 0 : Date.now() + MINI_MS; t = new Date(); return; } // a second tap puts the row away
     wokeAt = lastTouch = Date.now();
@@ -161,7 +162,8 @@
   function touch(e: Event) {
     if (e.type === 'pointerdown') { unlockSound(); seen(Date.now(), ctx); }
     // the tap that wakes the screen only wakes it: the veil stays until that tap is over
-    if (rest && e.type === 'pointerdown') { guard = true; clearTimeout(guardT); guardT = window.setTimeout(() => (guard = false), 900); }
+    // (a hold on a button, the close one, is that button's: it must not be covered while held)
+    if (rest && e.type === 'pointerdown' && !(e.target as Element | null)?.closest?.('.hold')) { guard = true; clearTimeout(guardT); guardT = window.setTimeout(() => (guard = false), 900); }
     const n = Date.now();
     if (e.type === 'pointermove') {
       // a pointer that only lies on the screen doesn't keep it awake (the browser sends a move when what is under
@@ -256,7 +258,7 @@
   {#if rest || guard}
     <button type="button" class="veil" tabindex="-1" aria-label="Show the controls" onpointerup={veilUp} onclick={veilUp}></button>
   {/if}
-  {#if musicOn}<CtlMusic reduced={reduced()} onaway={() => (lastTouch = Date.now())} onclose={close} />{/if}
+  {#if musicOn}<CtlMusic reduced={reduced()} onaway={() => (lastTouch = Date.now())} />{/if}
   <CtlTakeover {layout} now={nowMs} bind:taken />
   <CtlEdge edge={mon.edge} dim={mon.dim} size={layout.alerts.edge.size} {light} />
 </main>
@@ -294,8 +296,6 @@
   }
   .ctl.ondesk.light { text-shadow: 0 0.05em 0.3em color-mix(in srgb, #fff 60%, transparent); }
   .ctl.ondesk .back { display: none; }
-  .ctl.ondesk :global(.music) { background: transparent; }
-  .ctl.ondesk :global(.music .tint) { display: none; }
 
   /* ---- what lies behind (the theme's look) ---- */
   .back { position: absolute; inset: 0; pointer-events: none; }

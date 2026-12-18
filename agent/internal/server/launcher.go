@@ -71,6 +71,7 @@ func (s *Server) LauncherURL() string { return s.newLaunch(launch{launcher: true
 func (s *Server) launcherGate(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !onThisPC(r) {
+			logf("launcher: %s %s refused: not from this PC", r.Method, r.URL.Path)
 			writeErr(w, http.StatusForbidden, "only available on this PC")
 			return
 		}
@@ -78,6 +79,7 @@ func (s *Server) launcherGate(h http.HandlerFunc) http.Handler {
 		case sessionOK, sessionLocked:
 		default:
 			if !s.dashboardHost(r) || !s.sameOrigin(r) {
+				logf("launcher: %s %s refused: not the dashboard's origin (host %q, origin %q)", r.Method, r.URL.Path, r.Host, r.Header.Get("Origin"))
 				writeErr(w, http.StatusForbidden, "only available in the Orbit window on this PC")
 				return
 			}
