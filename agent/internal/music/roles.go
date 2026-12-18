@@ -2,11 +2,9 @@
 
 package music
 
-// Roles on the screens while music plays (PROTOCOL 58.5): with one screen it shows everything; with two the first
-// shows the captions and what's playing, the second the visualizer; with three each has one: captions, visualizer,
-// now playing; a fourth and more show the visualizer too.
+// Roles on the screens while music plays (PROTOCOL 58.5): with one screen it shows everything; with two or more the
+// first shows what's playing, the others the visualizer.
 const (
-	RoleCaptions   = "captions"
 	RoleVisualizer = "visualizer"
 	RoleNowPlaying = "nowplaying"
 )
@@ -19,15 +17,10 @@ func Roles(n int) [][]string {
 	case n <= 0:
 		return nil
 	case n == 1:
-		out[0] = []string{RoleCaptions, RoleVisualizer, RoleNowPlaying}
-	case n == 2:
-		out[0] = []string{RoleCaptions, RoleNowPlaying}
-		out[1] = []string{RoleVisualizer}
+		out[0] = []string{RoleVisualizer, RoleNowPlaying}
 	default:
-		out[0] = []string{RoleCaptions}
-		out[1] = []string{RoleVisualizer}
-		out[2] = []string{RoleNowPlaying}
-		for i := 3; i < n; i++ {
+		out[0] = []string{RoleNowPlaying}
+		for i := 1; i < n; i++ {
 			out[i] = []string{RoleVisualizer}
 		}
 	}

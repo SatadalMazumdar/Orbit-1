@@ -490,9 +490,10 @@ describe('one switch per page', () => {
 // the control screen gained its theme, idle clock and layout file (General, 3 rows). 5.1 had left out 18 rows (the
 // island's look and timing, one agents row, five voice and three meeting rows); they are back (Island 9, AI agents 1,
 // Voice 5, Meetings 3). The control screen then moved to a page of its own in This PC with its look,
-// alerts, blocks and takeover (18 rows), and gained the desk clock, its night and "in this window" (3 rows).
+// alerts, blocks and takeover (18 rows), and gained the desk clock, its night and "in this window" (3 rows). The music
+// screen's captions left it (4 rows: the source, Live Captions' status and its auto start, the speech model backup).
 const COUNTS = {
-  features: 19, general: 3, control: 36, look: 2, privacy: 3, saver: 4, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
+  features: 19, general: 3, control: 30, look: 2, privacy: 3, saver: 4, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
   'feature:clipboard': 3, 'feature:files': 3, 'feature:notifications': 11, 'feature:find': 3, 'feature:media': 2, 'feature:remote': 8,
   'feature:screen': 5, 'feature:voice': 42, 'feature:automation': 5, 'feature:calls': 1, 'feature:island': 16, 'feature:quick-search': 2,
   'feature:notes': 4, 'feature:meetings': 18, 'feature:agents': 19,
@@ -514,7 +515,7 @@ describe('feature pages: what moved (Windows)', () => {
     expect(left).toEqual({
       general: 'name type login', look: 'theme colour', privacy: 'privacy-mode privacy-auto pause', saver: 'saver saver-auto saver-list saver-waiting', lock: 'lock', perms: 'perms-os perms-devices',
       pair: 'pair agents agents-lan', paired: 'paired paired hidden', conn: 'c-lan c-ts c-bt c-full c-trust',
-      control: 'control control-display control-open control-startup control-here control-preview control-desk control-night music music-on music-captions music-lc music-lc-auto music-speech music-mood music-control deskclock deskclock-on deskclock-place deskclock-size deskclock-display deskclock-seconds deskclock-music control-theme control-accent control-clock control-density control-blocks control-portrait control-idle control-takeover control-alerts control-sound control-edge control-film control-layout',
+      control: 'control control-display control-open control-startup control-here control-preview control-desk control-night music music-on music-mood music-control deskclock deskclock-on deskclock-place deskclock-size deskclock-display control-theme control-accent control-clock control-density control-blocks control-portrait control-idle control-takeover control-alerts control-sound control-edge control-film control-layout',
       about: 'version guide setup keys log licences privacy-page',
     });
   });

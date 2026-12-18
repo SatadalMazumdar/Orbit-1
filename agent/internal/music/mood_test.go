@@ -73,14 +73,14 @@ func TestValidMood(t *testing.T) {
 }
 
 func TestRoles(t *testing.T) {
-	if r := Roles(1); len(r) != 1 || len(r[0]) != 3 {
+	if r := Roles(1); len(r) != 1 || len(r[0]) != 2 {
 		t.Fatalf("one screen: %v", r)
 	}
-	if r := Roles(2); r[0][0] != RoleCaptions || r[1][0] != RoleVisualizer {
+	if r := Roles(2); r[0][0] != RoleNowPlaying || r[1][0] != RoleVisualizer {
 		t.Fatalf("two: %v", r)
 	}
 	r := Roles(4)
-	if r[0][0] != RoleCaptions || r[1][0] != RoleVisualizer || r[2][0] != RoleNowPlaying || r[3][0] != RoleVisualizer {
+	if r[0][0] != RoleNowPlaying || r[1][0] != RoleVisualizer || r[2][0] != RoleVisualizer || r[3][0] != RoleVisualizer {
 		t.Fatalf("four: %v", r)
 	}
 	if Roles(0) != nil {

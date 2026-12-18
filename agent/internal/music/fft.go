@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package music turns what the PC plays into what the music screen draws (PROTOCOL 58): a few spectrum bands about
-// 30 times a second, the beat, a tempo estimate and a mood, and live captions as words that keep their identity while
-// the caption source revises them. Nothing here keeps audio or text beyond the few seconds it looks at.
+// 30 times a second, the beat, a tempo estimate and a mood. Nothing here keeps audio beyond the few seconds it looks at.
 package music
 
 import (

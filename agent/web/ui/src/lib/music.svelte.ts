@@ -2,8 +2,9 @@
 // The music screen's live stream (GET /api/app/music/stream, PROTOCOL 58): the state is reactive; the frames (~30 a
 // second) are kept outside Svelte's reactivity so only the canvas that reads them on its animation frame does work.
 import type { Frame, MusicState } from './music';
+import { session } from './session.svelte';
 
-export const music = $state<{ state: MusicState; connected: boolean }>({ state: { playing: false, lines: [] }, connected: false });
+export const music = $state<{ state: MusicState; connected: boolean }>({ state: { playing: false }, connected: false });
 export const frame: { last: Frame | null; at: number } = { last: null, at: 0 };
 
 let es: EventSource | null = null, users = 0, retry = 0;
@@ -22,6 +23,7 @@ function open() {
 
 // watchMusic opens the stream while someone uses it; the returned function lets go.
 export function watchMusic(): () => void {
+  if (session.desk) return () => {}; // the desktop clock shows no music (and keeps no stream open: see store.svelte.ts)
   if (users++ === 0 && typeof EventSource !== 'undefined') open();
   return () => {
     if (--users > 0) return;
@@ -29,6 +31,6 @@ export function watchMusic(): () => void {
     es?.close();
     es = null;
     music.connected = false;
-    music.state = { playing: false, lines: [] };
+    music.state = { playing: false };
   };
 }

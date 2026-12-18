@@ -129,9 +129,11 @@
 
   // The control screen (PROTOCOL 55) stays open for days: when its session is gone, the agent loads it again at a fresh
   // launch URL (POST /api/app/control/window {op:"reset"} needs no session), after a pause so a broken agent isn't hammered.
+  // The desktop clock's page (PROTOCOL 58.6) names its display, so only that window loads again.
   $effect(() => {
     if (!session.control || session.deskHere || session.view !== 'dead') return;
-    const t = setTimeout(() => post('/api/app/control/window', { op: 'reset' }, { raw: true }).catch(() => {}), 5000);
+    const body = session.desk ? { op: 'reset', desk: session.desk } : { op: 'reset' };
+    const t = setTimeout(() => post('/api/app/control/window', body, { raw: true }).catch(() => {}), 5000);
     return () => clearTimeout(t);
   });
 
@@ -255,7 +257,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-{#if session.control}<CtlOff />{/if}
+{#if session.control && !session.desk}<CtlOff />{/if}<!-- the desktop clock never goes black: the wallpaper shows through it -->
 {#if lnch}
   <Launcher />
 {:else if session.control && session.view === 'app'}

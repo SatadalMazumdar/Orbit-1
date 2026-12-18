@@ -26,7 +26,7 @@
   // the Orbit window itself (a Mac or Linux PC: session.deskHere) closing it comes back to the dashboard.
   //
   // The music mode (PROTOCOL 58.5, CtlMusic, lib/music.ts): while this PC plays music and the music screen gives
-  // this screen roles, captions, the visualizer and what plays take it over, in the mood's theme. A tap gives the
+  // this screen roles, the visualizer and what plays take it over, in the mood's theme. A tap gives the
   // controls back for MUSIC_AWAY_S; a takeover (a call, a question) still comes first.
   import { onMount, untrack } from 'svelte';
   import CtlAgents from './CtlAgents.svelte';
@@ -143,7 +143,8 @@
   const desk = $derived(deskOn && !taken && (!fits || !wokeAt || resting(layout.idle.after || AWAKE_S, lastTouch, nowMs, false)));
   const mini = $derived(desk && nowMs < miniUntil);
   // the music mode: music plays, this screen has roles, nothing takes the screen over, no tap for MUSIC_AWAY_S
-  const musicOn = $derived(music.state.playing && !!music.state.control?.length && !taken && resting(MUSIC_AWAY_S, lastTouch, nowMs, false));
+  // not on the desktop clock (58.6): there the wallpaper shows through and the music would sit over the controls
+  const musicOn = $derived(!session.desk && music.state.playing && !!music.state.control?.length && !taken && resting(MUSIC_AWAY_S, lastTouch, nowMs, false));
   function deskWake(e: PointerEvent) {
     if (!fits) { miniUntil = mini ? 0 : Date.now() + MINI_MS; t = new Date(); return; } // a second tap puts the row away
     wokeAt = lastTouch = Date.now();
@@ -161,7 +162,8 @@
   function touch(e: Event) {
     if (e.type === 'pointerdown') { unlockSound(); seen(Date.now(), ctx); }
     // the tap that wakes the screen only wakes it: the veil stays until that tap is over
-    if (rest && e.type === 'pointerdown') { guard = true; clearTimeout(guardT); guardT = window.setTimeout(() => (guard = false), 900); }
+    // (a hold on a button, the close one, is that button's: it must not be covered while held)
+    if (rest && e.type === 'pointerdown' && !(e.target as Element | null)?.closest?.('.hold')) { guard = true; clearTimeout(guardT); guardT = window.setTimeout(() => (guard = false), 900); }
     const n = Date.now();
     if (e.type === 'pointermove') {
       // a pointer that only lies on the screen doesn't keep it awake (the browser sends a move when what is under
@@ -180,7 +182,7 @@
 
   // the desk clock's agents: the same dots, and only the headline (a chip has a line's width at most)
   const deskAgents = $derived(restAgents && { dots: restAgents.dots, text: att.level === 'quiet' ? att.sub || 'All quiet' : att.text });
-  const close = () => { if (session.deskHere) leaveDeskHere(); else closeControl().catch(() => {}); };
+  const close = () => { if (session.deskHere) leaveDeskHere(); else closeControl(session.desk).catch(() => {}); };
   function key(e: KeyboardEvent) { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close(); } }
   // what gives way first when a column is too short (lib/controlfit.ts)
   const give = (b: Block | 'deck') => GIVE[b];
@@ -213,7 +215,7 @@
   {/if}
 {/snippet}
 
-<main class="ctl look-{theme.look.back} tile-{theme.look.tile} corner-{theme.look.corner} font-{theme.look.font}" class:light class:rest class:portrait class:film
+<main class="ctl look-{theme.look.back} tile-{theme.look.tile} corner-{theme.look.corner} font-{theme.look.font}" class:ondesk={!!session.desk} class:light class:rest class:portrait class:film
   aria-label="Control screen" style:--dens={densityScale(layout.density)}
   style:--bg={vars['--bg']} style:--surface={vars['--surface']} style:--raised={vars['--raised']} style:--raised-hover={vars['--raised-hover']}
   style:--line={vars['--line']} style:--text={vars['--text']} style:--muted={vars['--muted']} style:--faint={vars['--faint']}
@@ -281,6 +283,19 @@
     --wash: color-mix(in srgb, var(--text) 7%, transparent);
     --shade: color-mix(in srgb, #3b2a1a 24%, transparent);
   }
+
+  /* on the desktop (the desktop clock, PROTOCOL 58.6): see-through, the wallpaper behind; tiles are tinted glass and
+     the words carry a soft shadow so they read on any wallpaper */
+  .ctl.ondesk {
+    background: transparent;
+    --tile: color-mix(in srgb, #000 38%, transparent);
+    --wash: color-mix(in srgb, #000 40%, transparent);
+    --edge: inset 0 0 0 1px color-mix(in srgb, #fff 12%, transparent);
+    --muted: color-mix(in srgb, var(--text) 88%, transparent);
+    text-shadow: 0 0.05em 0.2em color-mix(in srgb, #000 70%, transparent), 0 0 1.2em color-mix(in srgb, #000 35%, transparent);
+  }
+  .ctl.ondesk.light { text-shadow: 0 0.05em 0.3em color-mix(in srgb, #fff 60%, transparent); }
+  .ctl.ondesk .back { display: none; }
 
   /* ---- what lies behind (the theme's look) ---- */
   .back { position: absolute; inset: 0; pointer-events: none; }
