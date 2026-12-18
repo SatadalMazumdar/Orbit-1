@@ -12,3 +12,9 @@ func ScreenBrightOwn() bool { return true }
 
 // ScreenBrightStep: no screen's brightness is reached here yet.
 func ScreenBrightStep(steps int) (BrightResult, error) { return BrightResult{}, ErrUnsupported }
+
+// ScreenDimRestore: no screen is dimmed in software here.
+func ScreenDimRestore(levels map[string]float64) {}
+
+// ShowBright: no bar is drawn here.
+func ShowBright(res BrightResult) {}

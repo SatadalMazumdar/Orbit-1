@@ -15,12 +15,20 @@ package platform
 //   - "panel": a built-in screen's backlight.
 //   - "soft": no backlight to reach, so the picture is made darker (the display's transfer table). The panel keeps
 //     glowing as before; it is what the eye asked for all the same.
+//
+// A monitor keeps its own backlight setting. A picture made darker is this process's doing and ends with it, so
+// the caller keeps those levels (BrightResult.Key) and hands them back at the next start: ScreenDimRestore.
 
 // BrightResult is what ScreenBrightStep did.
 type BrightResult struct {
 	Screen string  // the screen's name ("BenQ GW2490"; "" unknown)
 	Level  float64 // where it is now, 0..1
 	How    string  // BrightDDC | BrightPanel | BrightSoft
+	// Key names an external screen the same way after a restart and on another port ("" built-in, or unknown).
+	// A screen dimmed in software is remembered under it: see ScreenDimRestore.
+	Key string
+	// at: the screen as this system knows it (a Mac's display id, Windows' monitor handle), for ShowBright.
+	at uintptr
 }
 
 const (

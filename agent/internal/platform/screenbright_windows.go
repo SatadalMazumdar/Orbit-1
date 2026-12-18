@@ -53,6 +53,9 @@ func WatchBrightKeys(take func(up bool) bool) (stop func(), err error) { return 
 // ScreenBrightOwn: see WatchBrightKeys.
 func ScreenBrightOwn() bool { return true }
 
+// ScreenDimRestore: a monitor keeps its own backlight setting, and no picture is dimmed in software here.
+func ScreenDimRestore(levels map[string]float64) {}
+
 // ScreenBrightStep moves the monitor under the pointer by steps sixteenths of its range.
 func ScreenBrightStep(steps int) (BrightResult, error) {
 	if dxva2.Load() != nil || procGetVCPFeature.Find() != nil || procSetVCPFeature.Find() != nil {
@@ -95,12 +98,22 @@ func ScreenBrightStep(steps int) (BrightResult, error) {
 		winBright.screens[mon] = sc
 	}
 	v := brightDDCStep(sc.cur, sc.max, steps)
-	if r, _, e := procSetVCPFeature.Call(h, vcpBrightness, uintptr(v)); r == 0 {
+	// A monitor busy with the last command drops one now and then ("an error occurred while transmitting data to
+	// the device on the I2C bus"): it takes it a moment later.
+	var set uintptr
+	var e error
+	for i := 0; i < 4 && set == 0; i++ {
+		if i > 0 {
+			time.Sleep(60 * time.Millisecond)
+		}
+		set, _, e = procSetVCPFeature.Call(h, vcpBrightness, uintptr(v))
+	}
+	if set == 0 {
 		delete(winBright.screens, mon)
 		return BrightResult{}, e
 	}
 	sc.cur, sc.at = v, time.Now()
-	return BrightResult{Screen: winMonitorName(mon), Level: float64(v) / float64(sc.max), How: BrightDDC}, nil
+	return BrightResult{Screen: winMonitorName(mon), Level: float64(v) / float64(sc.max), How: BrightDDC, at: mon}, nil
 }
 
 // winMonitorName is the monitor's own name behind display monitor mon ("LG ULTRAGEAR"), "" when Windows has none.

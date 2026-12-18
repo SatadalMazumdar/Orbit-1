@@ -237,6 +237,7 @@ func macDDCSet(av uintptr, code byte, v int) bool {
 // macBrightScreen is what is known of one external display.
 type macBrightScreen struct {
 	name    string
+	key     string    // macBrightKey
 	how     string    // BrightDDC | BrightSoft ("" not looked at yet)
 	looked  time.Time // when the monitor was last asked whether it answers
 	cur     int       // ddc: its value, of max
@@ -249,7 +250,47 @@ type macBrightScreen struct {
 var macBright struct {
 	mu      sync.Mutex // one change at a time (the monitor's wire takes one talker)
 	screens map[uint32]*macBrightScreen
-	watch   sync.Once
+	// saved: the level each screen dimmed in software is to have, by key. A screen that shows up with one (at
+	// the start, plugged in again, under a new display id) is dimmed to it by the watch.
+	saved map[string]float64
+	watch sync.Once
+}
+
+// macBrightKey names display id by what its monitor says of itself, which outlives a restart, another port and
+// macOS's display ids.
+func macBrightKey(id uint32) string {
+	return fmt.Sprintf("%x-%x-%x", sb.vendor(id), sb.model(id), sb.serial(id))
+}
+
+// ScreenDimRestore: levels (BrightResult.Key → 0..1) are what the screens dimmed in software are to have from now
+// on. Those connected are set to them at once, those that show up later when they do, and a dimmed screen that is
+// not among them goes back to full. A monitor that answers brightness commands by now is left alone.
+func ScreenDimRestore(levels map[string]float64) {
+	if loadBright() != nil {
+		return
+	}
+	macBright.mu.Lock()
+	macBright.saved = map[string]float64{}
+	for k, v := range levels {
+		if v > 0 && v < 1 {
+			macBright.saved[k] = max(v, brightSoftMin)
+		}
+	}
+	for id, sc := range macBright.screens {
+		if sc.how != BrightSoft || sc.base[0] == nil {
+			continue
+		}
+		lv, ok := macBright.saved[sc.key]
+		if !ok {
+			lv = 1
+		}
+		if lv != sc.level {
+			sc.level = lv
+			macApplyTable(id, sc)
+		}
+	}
+	macBright.mu.Unlock()
+	macBright.watch.Do(func() { go macBrightWatch() })
 }
 
 // brightDDCAgain: a monitor that didn't answer is asked again after this long (another cable, a switch in its menu).
@@ -283,21 +324,25 @@ func macBrightStep(id uint32, steps int) (BrightResult, error) {
 		if e := sb.dsSet(id, float32(lv)); e != 0 {
 			return BrightResult{}, fmt.Errorf("the built-in screen's brightness can't be set (%d)", e)
 		}
-		return BrightResult{Screen: brightName(id), Level: lv, How: BrightPanel}, nil
+		return BrightResult{Screen: brightName(id), Level: lv, How: BrightPanel, at: uintptr(id)}, nil
 	}
 	if macBright.screens == nil {
 		macBright.screens = map[uint32]*macBrightScreen{}
 	}
 	sc := macBright.screens[id]
 	if sc == nil {
-		sc = &macBrightScreen{name: brightName(id), level: 1}
+		sc = &macBrightScreen{key: macBrightKey(id), level: 1}
 		macBright.screens[id] = sc
+	}
+	if sc.name == "" {
+		sc.name = brightName(id)
 	}
 	if sc.how == "" || (sc.how == BrightSoft && sc.level >= 1 && time.Since(sc.looked) > brightDDCAgain) {
 		sc.looked, sc.how = time.Now(), BrightSoft
 		if av := macAVService(id); av != 0 {
 			if cur, max, ok := macDDCGet(av, vcpBrightness); ok {
 				sc.how, sc.cur, sc.max = BrightDDC, cur, max
+				delete(macBright.saved, sc.key)
 			}
 			cg.cfRelease(av)
 		}
@@ -311,7 +356,7 @@ func macBrightStep(id uint32, steps int) (BrightResult, error) {
 		}
 		if ok {
 			sc.cur = v
-			return BrightResult{Screen: sc.name, Level: float64(v) / float64(sc.max), How: BrightDDC}, nil
+			return BrightResult{Screen: sc.name, Level: float64(v) / float64(sc.max), How: BrightDDC, Key: sc.key, at: uintptr(id)}, nil
 		}
 		sc.how, sc.looked = BrightSoft, time.Now() // it stopped answering: the picture is dimmed instead
 	}
@@ -326,8 +371,16 @@ func macBrightStep(id uint32, steps int) (BrightResult, error) {
 	if !macApplyTable(id, sc) {
 		return BrightResult{}, errors.New("this screen's colours can't be set")
 	}
+	if macBright.saved == nil {
+		macBright.saved = map[string]float64{}
+	}
+	if sc.level < 1 {
+		macBright.saved[sc.key] = sc.level
+	} else {
+		delete(macBright.saved, sc.key)
+	}
 	macBright.watch.Do(func() { go macBrightWatch() })
-	return BrightResult{Screen: sc.name, Level: sc.level, How: BrightSoft}, nil
+	return BrightResult{Screen: sc.name, Level: sc.level, How: BrightSoft, Key: sc.key, at: uintptr(id)}, nil
 }
 
 func macReadTable(id uint32) (t [3][]float32, ok bool) {
@@ -357,26 +410,84 @@ func macApplyTable(id uint32, sc *macBrightScreen) bool {
 	return true
 }
 
-// macBrightWatch puts a dimmed screen's table back when macOS drew the screen anew with its own (a colour profile
-// loaded, Night Shift turning, the display woken): the table found then is the new one to scale.
+// macBrightWatch looks at the screens now and every few seconds from then on.
 func macBrightWatch() {
-	for range time.Tick(3 * time.Second) {
+	for {
 		macBright.mu.Lock()
-		for id, sc := range macBright.screens {
-			if sc.how != BrightSoft || sc.level >= 1 || sc.base[0] == nil {
-				continue
-			}
-			now, ok := macReadTable(id)
-			if !ok || len(now[0]) != len(sc.base[0]) {
-				continue // the display is gone, or changed: the next key press starts over
-			}
-			if last := now[0][len(now[0])-1]; last > sc.applied+0.01 { // brighter than it was left: macOS's own again
-				sc.base = now
-				macApplyTable(id, sc)
-			}
-		}
+		macBrightLook()
 		macBright.mu.Unlock()
+		time.Sleep(3 * time.Second)
 	}
+}
+
+// macBrightLook (under macBright.mu) does two things:
+//
+//   - It puts a dimmed screen's table back when macOS drew the screen anew with its own (a colour profile loaded,
+//     Night Shift turning, the display woken): the table found then is the new one to scale.
+//   - It dims a screen that has a level saved and hasn't been looked at since it showed up.
+func macBrightLook() {
+	for id, sc := range macBright.screens {
+		if sc.how != BrightSoft || sc.level >= 1 || sc.base[0] == nil {
+			continue
+		}
+		now, ok := macReadTable(id)
+		if !ok || len(now[0]) != len(sc.base[0]) {
+			continue // the display is gone, or changed: the next key press starts over
+		}
+		if last := now[0][len(now[0])-1]; last > sc.applied+0.01 { // brighter than it was left: macOS's own again
+			sc.base = now
+			macApplyTable(id, sc)
+		}
+	}
+	if len(macBright.saved) == 0 {
+		return
+	}
+	var ids [16]uint32
+	var n uint32
+	if cg.activeList(uint32(len(ids)), &ids[0], &n) != 0 {
+		return
+	}
+	for _, id := range ids[:n] {
+		if sb.isBuiltin(id) != 0 || macBright.screens[id] != nil {
+			continue
+		}
+		key := macBrightKey(id)
+		if lv, ok := macBright.saved[key]; ok {
+			macBrightAgain(id, key, lv)
+		}
+	}
+}
+
+// macBrightAgain dims display id, new to this process, to the level saved for it. The monitor is asked first
+// whether it answers brightness commands by now (another cable since): then its own backlight is what the keys
+// change, and the picture stays as it is.
+func macBrightAgain(id uint32, key string, level float64) {
+	sc := &macBrightScreen{key: key, how: BrightSoft, looked: time.Now(), level: level}
+	if av := macAVService(id); av != 0 {
+		if cur, max, ok := macDDCGet(av, vcpBrightness); ok {
+			sc.how, sc.cur, sc.max, sc.level = BrightDDC, cur, max, 1
+		}
+		cg.cfRelease(av)
+	}
+	if macBright.screens == nil {
+		macBright.screens = map[uint32]*macBrightScreen{}
+	}
+	if sc.how == BrightDDC {
+		delete(macBright.saved, key)
+		macBright.screens[id] = sc
+		log.Printf("brightness: screen %s answers brightness commands now: its saved dimming (%d%%) is dropped", key, int(level*100+0.5))
+		return
+	}
+	base, ok := macReadTable(id)
+	if !ok {
+		return // not drawn yet: the next look tries again
+	}
+	sc.base = base
+	if !macApplyTable(id, sc) {
+		return
+	}
+	macBright.screens[id] = sc
+	log.Printf("brightness: screen %s is dimmed in software to %d%% again, as it was left", key, int(level*100+0.5))
 }
 
 // ---- the keys ------------------------------------------------------------------------------------------------------

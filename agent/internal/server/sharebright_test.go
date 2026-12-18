@@ -163,3 +163,97 @@ func TestBrightKeysFollowThePointer(t *testing.T) {
 		t.Fatalf("a screen changed for a PC that doesn't understand: %v", got)
 	}
 }
+
+// A screen dimmed in software is remembered: its level is written once after a burst of presses, handed back at
+// the next start, forgotten at full, and no picture stays darkened with the switch off.
+func TestBrightDimIsRemembered(t *testing.T) {
+	oStep, oOwn, oDim, oAfter, oWatch := brightStep, brightOwn, brightDim, brightSaveAfter, brightWatch
+	t.Cleanup(func() { brightStep, brightOwn, brightDim, brightSaveAfter, brightWatch = oStep, oOwn, oDim, oAfter, oWatch })
+	brightWatch = func(func(bool) bool) (func(), error) { return func() {}, nil }
+	brightSaveAfter = 60 * time.Millisecond
+	brightOwn = func() bool { return false }
+	var mu sync.Mutex
+	level, how := 1.0, platform.BrightSoft
+	var restored []map[string]float64
+	brightStep = func(n int) (platform.BrightResult, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		level = min(max(level+float64(n)/16, 0.15), 1)
+		return platform.BrightResult{Screen: "Monitor", Level: level, How: how, Key: "1-2-3"}, nil
+	}
+	brightDim = func(l map[string]float64) {
+		mu.Lock()
+		defer mu.Unlock()
+		restored = append(restored, l)
+	}
+	nRestored := func() int { mu.Lock(); defer mu.Unlock(); return len(restored) }
+
+	a := newShareFeat(t, &fakeScreen{})
+	var writes atomic.Int32
+	a.cfg.Watch(func(_, _ config.Config) { writes.Add(1) })
+	saved := func() (float64, bool) { v, ok := a.cfg.Get().ShareMouse.Dim["1-2-3"]; return v, ok }
+
+	// Three presses in a burst: one write, with where the screen ended.
+	for range 3 {
+		a.srv.brightKey(false)
+		time.Sleep(10 * time.Millisecond)
+	}
+	waitUntil(t, func() bool { v, ok := saved(); return ok && v == 1-3.0/16 })
+	waitUntil(t, func() bool { return writes.Load() >= 1 }) // the watchers run after the value is in
+	time.Sleep(2 * brightSaveAfter)
+	if n := writes.Load(); n != 1 {
+		t.Fatalf("a burst of presses wrote the config %d times, want once", n)
+	}
+
+	// The next start hands the level back; with the switch off it doesn't.
+	ctx, cancel := context.WithCancel(context.Background())
+	go a.srv.watchBrightKeys(ctx)
+	waitUntil(t, func() bool { return nRestored() == 1 })
+	mu.Lock()
+	if got := restored[0]["1-2-3"]; got != 1-3.0/16 {
+		t.Fatalf("the start handed back %v, want %v", got, 1-3.0/16)
+	}
+	mu.Unlock()
+
+	// The switch turned off: every picture back to full. On again: dimmed as saved.
+	a.cfg.Update(func(c *config.Config) error { c.ShareMouse.BrightOff = true; return nil })
+	waitUntil(t, func() bool { return nRestored() == 2 })
+	a.cfg.Update(func(c *config.Config) error { c.ShareMouse.BrightOff = false; return nil })
+	waitUntil(t, func() bool { return nRestored() == 3 })
+	mu.Lock()
+	if len(restored[1]) != 0 || restored[2]["1-2-3"] != 1-3.0/16 {
+		t.Fatalf("the switch handed the platform %v then %v", restored[1], restored[2])
+	}
+	mu.Unlock()
+	cancel()
+
+	// Back at full: forgotten.
+	for range 3 {
+		a.srv.brightKey(true)
+	}
+	waitUntil(t, func() bool { _, ok := saved(); return !ok })
+
+	// Dimmed again, then the monitor's own backlight answers: forgotten too.
+	a.srv.brightKey(false)
+	waitUntil(t, func() bool { _, ok := saved(); return ok })
+	mu.Lock()
+	how = platform.BrightDDC
+	mu.Unlock()
+	a.srv.brightKey(false)
+	waitUntil(t, func() bool { _, ok := saved(); return !ok })
+
+	// A start with the switch off hands nothing back.
+	a.cfg.Update(func(c *config.Config) error {
+		c.ShareMouse.BrightOff, c.ShareMouse.Dim = true, map[string]float64{"1-2-3": 0.5}
+		return nil
+	})
+	waitUntil(t, func() bool { return nRestored() == 4 }) // the first start's watch: the switch went off
+	n := nRestored()
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	go a.srv.watchBrightKeys(ctx2)
+	time.Sleep(80 * time.Millisecond)
+	if nRestored() != n {
+		t.Fatal("a start with the switch off dimmed a screen")
+	}
+}

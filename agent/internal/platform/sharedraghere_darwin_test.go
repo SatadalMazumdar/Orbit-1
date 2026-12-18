@@ -5,8 +5,11 @@
 package platform
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -135,5 +138,106 @@ func TestBrightKeysByHand(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if ups.Load() != 1 || downs.Load() != 2 {
 		t.Fatalf("the watch saw %d up and %d down, want 1 and 2", ups.Load(), downs.Load())
+	}
+}
+
+// Every external screen is dimmed to a saved level the way a start does it, and goes back to full when the level
+// is taken away.
+func TestScreenDimRestoreByHand(t *testing.T) {
+	if !byHand {
+		t.Skip("changes this Mac's screens: ORBIT_DRAG_BY_HAND=1 runs it")
+	}
+	if err := loadBright(); err != nil {
+		t.Fatal(err)
+	}
+	var ids [16]uint32
+	var n uint32
+	if e := cg.activeList(uint32(len(ids)), &ids[0], &n); e != 0 || n == 0 {
+		t.Fatalf("no displays (%d)", e)
+	}
+	last := func(id uint32) float32 {
+		tb, ok := macReadTable(id)
+		if !ok {
+			t.Fatalf("display %d: its table can't be read", id)
+		}
+		return tb[0][len(tb[0])-1]
+	}
+	levels, before := map[string]float64{}, map[uint32]float32{}
+	for _, id := range ids[:n] {
+		if sb.isBuiltin(id) == 0 {
+			levels[macBrightKey(id)], before[id] = 0.5, last(id)
+		}
+	}
+	if len(levels) == 0 {
+		t.Skip("no external screen")
+	}
+	ScreenDimRestore(levels)
+	time.Sleep(1500 * time.Millisecond)
+	for id, was := range before {
+		macBright.mu.Lock()
+		sc := macBright.screens[id]
+		macBright.mu.Unlock()
+		if sc != nil && sc.how == BrightDDC {
+			t.Logf("display %d answers brightness commands: left alone", id)
+			continue
+		}
+		if got := last(id); got < was*0.45 || got > was*0.55 {
+			t.Errorf("display %d: the table ends at %.3f after the restore, want half of %.3f", id, got, was)
+		}
+	}
+	ScreenDimRestore(nil)
+	for id, was := range before {
+		if got := last(id); got < was*0.98 {
+			t.Errorf("display %d: the table ends at %.3f with the level gone, want %.3f again", id, got, was)
+		} else {
+			t.Logf("display %d: half, then back to %.3f", id, got)
+		}
+	}
+}
+
+// The brightness bar shows on every screen at a level, and goes away by itself. ORBIT_BAR_SHOT names a folder for
+// a picture of each screen with the bar on it.
+func TestBrightBarByHand(t *testing.T) {
+	if !byHand {
+		t.Skip("draws on this Mac's screens: ORBIT_DRAG_BY_HAND=1 runs it")
+	}
+	if err := loadBright(); err != nil {
+		t.Fatal(err)
+	}
+	var ids [16]uint32
+	var n uint32
+	if e := cg.activeList(uint32(len(ids)), &ids[0], &n); e != 0 || n == 0 {
+		t.Fatalf("no displays (%d)", e)
+	}
+	visible := func() (v bool, r cocoa.Rect) {
+		cocoa.Main(func() {
+			if p := brightBarMac.panel; p != 0 {
+				v = cocoa.Get[bool](p, "isVisible") && cocoa.Get[float64](p, "alphaValue") > 0.5
+				r = cocoa.Get[cocoa.Rect](p, "frame")
+			}
+		})
+		return v, r
+	}
+	for i, id := range ids[:n] {
+		for _, lv := range []float64{0.15, 1, 0.69} {
+			ShowBright(BrightResult{Level: lv, at: uintptr(id)})
+			time.Sleep(250 * time.Millisecond)
+		}
+		v, r := visible()
+		if !v {
+			t.Fatalf("display %d: the bar isn't showing", id)
+		}
+		b := cg.bounds(id)
+		t.Logf("display %d (%.0f×%.0f at %.0f,%.0f): the bar is at %+v", id, b.W, b.H, b.X, b.Y, r)
+		if dir := os.Getenv("ORBIT_BAR_SHOT"); dir != "" {
+			out, err := exec.Command("screencapture", "-x", "-D", strconv.Itoa(i+1), filepath.Join(dir, fmt.Sprintf("bar-%d.png", id))).CombinedOutput()
+			if err != nil {
+				t.Logf("no picture of display %d: %v %s", id, err, out)
+			}
+		}
+	}
+	time.Sleep(brightBarShown + 1500*time.Millisecond)
+	if v, _ := visible(); v {
+		t.Fatal("the bar stayed")
 	}
 }

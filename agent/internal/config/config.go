@@ -141,6 +141,9 @@ type ShareMouse struct {
 	// BrightOff: the brightness keys only ever dim this PC's built-in screen, as without Orbit. Off (the default):
 	// they act on the screen the pointer is on (server/sharebright.go).
 	BrightOff bool `json:"brightOff,omitempty"`
+	// Dim: the screens whose picture Orbit makes darker because their backlight can't be reached, and how far
+	// (platform.BrightResult.Key → 0..1). Such dimming ends with the process, so it is put back at the start.
+	Dim map[string]float64 `json:"dim,omitempty"`
 }
 
 // ShareSpot is where another PC's desktop lies beside this one's: its origin (the top left of its primary display)
@@ -1128,6 +1131,7 @@ func (c Config) clone() Config {
 	out.ShareMouse.Places = slices.Clone(c.ShareMouse.Places)
 	out.ShareMouse.Spots = slices.Clone(c.ShareMouse.Spots)
 	out.ShareMouse.Sound = slices.Clone(c.ShareMouse.Sound)
+	out.ShareMouse.Dim = maps.Clone(c.ShareMouse.Dim)
 	if c.Island.SnoozeUntil != nil {
 		u := *c.Island.SnoozeUntil
 		out.Island.SnoozeUntil = &u

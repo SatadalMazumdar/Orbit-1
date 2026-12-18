@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"orbit/internal/config"
 	"orbit/internal/platform"
 	"orbit/internal/sharemouse"
 )
@@ -25,7 +26,12 @@ import (
 // The switch (ShareMouse.BrightOff) counts on both PCs: with it off the PC with the keys leaves them alone, and a PC
 // the mouse is on changes no screen for another's keys.
 //
-// Presses come faster than a monitor answers, so they are added up and one change at a time is made.
+// Presses come faster than a monitor answers, so they are added up and one change at a time is made. Each change
+// shows a bar with the new level on the screen that changed (platform.ShowBright), on the PC that screen is on.
+//
+// A monitor keeps its backlight setting. A screen that can only be dimmed in software forgets it when Orbit ends,
+// so its level is kept in the config (ShareMouse.Dim) and handed back to the platform at the start. With the
+// switch off no picture stays darkened: the keys couldn't brighten it again.
 
 // shareHelloBright: "hello" v from this version on: "bright" is understood.
 const shareHelloBright = 4
@@ -38,6 +44,10 @@ var (
 	brightWatch = platform.WatchBrightKeys
 	brightOwn   = platform.ScreenBrightOwn
 	brightStep  = platform.ScreenBrightStep
+	brightDim   = platform.ScreenDimRestore
+	brightShow  = platform.ShowBright
+	// brightSaveAfter: a level is written to the config this long after the last press (a held key writes once).
+	brightSaveAfter = 1500 * time.Millisecond
 )
 
 type brightState struct {
@@ -46,7 +56,9 @@ type brightState struct {
 	running bool
 	said    string // the last line logged, and when
 	saidAt  time.Time
-	noted   map[string]bool // screens the person was told are dimmed in software
+	noted   map[string]bool    // screens the person was told are dimmed in software
+	dim     map[string]float64 // levels not written to the config yet (1: no longer dimmed)
+	dimSave *time.Timer
 }
 
 var brightStates sync.Map // *Server → *brightState
@@ -58,6 +70,21 @@ func (s *Server) brightSt() *brightState {
 
 // watchBrightKeys watches this PC's brightness keys for as long as ctx lives.
 func (s *Server) watchBrightKeys(ctx context.Context) {
+	if !s.opt.Demo {
+		if c := s.cfg.Get().ShareMouse; !c.BrightOff && len(c.Dim) > 0 {
+			brightDim(c.Dim)
+		}
+		s.cfg.Watch(func(old, new config.Config) {
+			if old.ShareMouse.BrightOff == new.ShareMouse.BrightOff {
+				return
+			}
+			dim := new.ShareMouse.Dim
+			if new.ShareMouse.BrightOff {
+				dim = nil
+			}
+			go brightDim(dim) // it waits for a monitor that is being talked to
+		})
+	}
 	stop, err := brightWatch(s.brightKey)
 	if err != nil {
 		if !errors.Is(err, platform.ErrUnsupported) {
@@ -67,6 +94,7 @@ func (s *Server) watchBrightKeys(ctx context.Context) {
 	}
 	<-ctx.Done()
 	stop()
+	s.brightSave(s.brightSt())
 }
 
 // brightKey is asked at every press of a brightness key (on the hook's thread: it never blocks): true takes the
@@ -128,6 +156,68 @@ func (s *Server) brightRun(b *brightState, from string) {
 		b.mu.Unlock()
 		res, err := brightStep(n)
 		s.brightSay(b, res, err, from)
+		if err == nil {
+			brightShow(res)
+			s.brightRemember(b, res)
+		}
+	}
+}
+
+// brightRemember keeps a screen's software dimming for the next start, and forgets it once the screen is back at
+// full or its own backlight answers.
+func (s *Server) brightRemember(b *brightState, res platform.BrightResult) {
+	if res.Key == "" {
+		return
+	}
+	lv := 1.0
+	if res.How == platform.BrightSoft && res.Level < 1 {
+		lv = res.Level
+	}
+	b.mu.Lock()
+	if b.dim == nil {
+		b.dim = map[string]float64{}
+	}
+	b.dim[res.Key] = lv
+	if b.dimSave == nil {
+		b.dimSave = time.AfterFunc(brightSaveAfter, func() { s.brightSave(b) })
+	} else {
+		b.dimSave.Reset(brightSaveAfter)
+	}
+	b.mu.Unlock()
+}
+
+// brightSave writes the levels brightRemember collected, when they differ from what the config holds.
+func (s *Server) brightSave(b *brightState) {
+	b.mu.Lock()
+	dim := b.dim
+	b.dim = nil
+	b.mu.Unlock()
+	have := s.cfg.Get().ShareMouse.Dim
+	changed := false
+	for k, v := range dim {
+		old, ok := have[k]
+		changed = changed || (v >= 1 && ok) || (v < 1 && (!ok || old != v))
+	}
+	if !changed {
+		return
+	}
+	if _, err := s.cfg.Update(func(c *config.Config) error {
+		for k, v := range dim {
+			if v >= 1 {
+				delete(c.ShareMouse.Dim, k)
+				continue
+			}
+			if c.ShareMouse.Dim == nil {
+				c.ShareMouse.Dim = map[string]float64{}
+			}
+			c.ShareMouse.Dim[k] = v
+		}
+		if len(c.ShareMouse.Dim) == 0 {
+			c.ShareMouse.Dim = nil
+		}
+		return nil
+	}); err != nil {
+		logf("brightness: the dimming couldn't be saved for the next start: %v", err)
 	}
 }
 
