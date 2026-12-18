@@ -28,7 +28,7 @@ type Frame struct {
 	Bands [NumBands]uint8 // 0..255, low to high
 	Level float64         // loudness 0..1 (RMS on a -60..0 dBFS scale)
 	Beat  bool            // a beat starts in this frame
-	Pulse float64         // 1 on a beat, decaying to 0 (what the captions and art bounce with)
+	Pulse float64         // 1 on a beat, decaying to 0 (what the art bounces with)
 }
 
 // Features describes the last few seconds of music (what the mood is guessed from).
@@ -322,25 +322,4 @@ func (r *ring) stats(k int) (mean, sd float64) {
 		sd += d * d
 	}
 	return mean, math.Sqrt(sd / float64(k))
-}
-
-// Cue is the music right now, for the captions: the last frame's loudness and pulse, the rise over the quietest
-// moment of the last 3 s, and the tempo.
-func (a *Analyzer) Cue() Cue {
-	c := Cue{Pulse: a.pulse}
-	if a.level.n == 0 {
-		return c
-	}
-	c.Level = max(a.level.at(a.level.n-1), 0)
-	low := 1.0
-	for i := max(0, a.level.n-3*FPS); i < a.level.n; i++ {
-		if l := a.level.at(i); l >= 0 {
-			low = min(low, l)
-		}
-	}
-	if low < 1 {
-		c.Rise = max(0, c.Level-low)
-	}
-	c.Tempo, _ = a.tempo()
-	return c
 }

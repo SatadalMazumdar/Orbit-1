@@ -111,7 +111,7 @@ type Config struct {
 	// ControlScreen: a full-screen page of controls on a second (small) display (PROTOCOL 55, controlscreen.go).
 	// Never synced.
 	ControlScreen ControlScreen `json:"controlScreen,omitzero"`
-	// Music: captions, a visualizer and mood themes while music plays (PROTOCOL 58, music.go). Never synced.
+	// Music: a visualizer, what's playing and mood themes while music plays (PROTOCOL 58, music.go). Never synced.
 	Music Music `json:"music,omitzero"`
 	// DeskClock: the desk clock on the desktop behind the windows (PROTOCOL 58.6, music.go). Never synced.
 	DeskClock DeskClock `json:"deskClock,omitzero"`

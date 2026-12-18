@@ -3,7 +3,6 @@
 package platform
 
 import (
-	"slices"
 	"testing"
 
 	"orbit/internal/music"
@@ -52,8 +51,7 @@ func TestDeskMonitors(t *testing.T) {
 }
 
 func TestDeskLayoutInside(t *testing.T) {
-	roleSets := [][]string{nil, {music.RoleCaptions}, {music.RoleVisualizer}, {music.RoleNowPlaying},
-		{music.RoleCaptions, music.RoleNowPlaying}, {music.RoleCaptions, music.RoleVisualizer, music.RoleNowPlaying}}
+	roleSets := [][]string{nil, {music.RoleVisualizer}, {music.RoleNowPlaying}, {music.RoleVisualizer, music.RoleNowPlaying}}
 	for _, size := range [][2]int{{1920, 1080}, {3840, 2160}, {1080, 1920}, {460, 193}} {
 		for _, corner := range []bool{false, true} {
 			for _, playing := range []bool{false, true} {
@@ -86,10 +84,10 @@ func TestDeskLayoutRoles(t *testing.T) {
 		}
 		return m
 	}
-	if k := kinds(deskLayout(1920, 1080, false, true, []string{music.RoleVisualizer})); !k["bars"] || k["captions"] || k["nowplaying"] {
+	if k := kinds(deskLayout(1920, 1080, false, true, []string{music.RoleVisualizer})); !k["bars"] || k["nowplaying"] {
 		t.Fatalf("visualizer only: %v", k)
 	}
-	if k := kinds(deskLayout(1920, 1080, false, true, nil)); !k["bars"] || !k["captions"] || !k["nowplaying"] {
+	if k := kinds(deskLayout(1920, 1080, false, true, nil)); !k["bars"] || !k["nowplaying"] {
 		t.Fatalf("one screen: %v", k)
 	}
 	if k := kinds(deskLayout(1920, 1080, false, false, nil)); len(k) != 1 || !k["clock"] {
@@ -115,43 +113,5 @@ func TestThemes(t *testing.T) {
 	}
 	if themeFor("unknown").bg != themeFor("").bg {
 		t.Fatal("unknown mood")
-	}
-}
-
-func TestCaptionPair(t *testing.T) {
-	w := func(s string) []music.Word { return []music.Word{{ID: len(s), Text: s}} }
-	ls := []music.Line{{ID: 1, Words: w("a")}, {ID: 2, Words: w("bb")}, {ID: 3}}
-	cur, prev := captionPair(ls)
-	if cur == nil || prev == nil || cur.ID != 2 || prev.ID != 1 {
-		t.Fatalf("got %v %v", cur, prev)
-	}
-	if cur, prev := captionPair(ls[:1]); cur.ID != 1 || prev != nil {
-		t.Fatal("one line")
-	}
-	if cur, _ := captionPair(nil); cur != nil {
-		t.Fatal("none")
-	}
-}
-
-func TestWrapWords(t *testing.T) {
-	ws := []int{40, 30, 50, 20, 60}
-	rows := wrapWords(ws, 10, 100)
-	want := [][2]int{{0, 2}, {2, 4}, {4, 5}}
-	if !slices.Equal(rows, want) {
-		t.Fatalf("rows %v, want %v", rows, want)
-	}
-	for _, r := range rows {
-		if rowWidth(ws, 10, r) > 100 {
-			t.Fatalf("row %v too wide", r)
-		}
-	}
-	if rows := wrapWords([]int{300, 10}, 10, 100); !slices.Equal(rows, [][2]int{{0, 1}, {1, 2}}) {
-		t.Fatalf("a long word: %v", rows)
-	}
-	if len(wrapWords(nil, 10, 100)) != 0 {
-		t.Fatal("no words")
-	}
-	if capEase(0) != 0 || capEase(1) != 1 || capEase(2) != 1 || capEase(0.5) <= 0.5 {
-		t.Fatal("capEase")
 	}
 }

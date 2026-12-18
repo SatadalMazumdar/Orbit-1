@@ -27,10 +27,9 @@ Settings, pairings, logs, clipboard history, Orbit Notes, meeting recordings and
 device they belong to. Logs leave out message text, phone numbers and tokens; on a PC with voice on, they do note
 the commands and questions you say to Orbit.
 
-The music screen (Windows, off until you turn it on) listens to what your PC plays and reads the captions Windows
-Live Captions or your browser already shows, to put the words, bars and a mood on your screens. It shows them and
-keeps nothing: the sound is looked at a fraction of a second at a time, the last few caption lines stay in memory
-only while the song plays, nothing is written to disk or the log, and nothing leaves the PC.
+The music screen (Windows, off until you turn it on) listens to what your PC plays, to put moving bars and a mood on
+your screens. It keeps nothing: the sound is looked at a fraction of a second at a time, nothing is written to disk
+or the log, and nothing leaves the PC.
 
 On iPhone, the app shares your paired PCs, the last device list and a copy of each PC's pairing token with its own
 widgets and share extension, on that iPhone only, so they can reach your PCs while the app is closed. Files your PCs

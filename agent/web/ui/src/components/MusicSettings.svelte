@@ -1,12 +1,12 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
   // Settings → Control screen: the music screen and the desktop clock (PROTOCOL 58, Windows, both off by default).
-  // The music screen: while music plays, captions (Windows Live Captions, a browser's live caption, or Orbit's own
-  // speech model, marked approximate), a visualizer and a theme for the mood (guessed, or the user's). The desktop
+  // The music screen: while music plays, an equalizer, what's playing and a theme for the mood (guessed, or the
+  // user's). The desktop
   // clock: the desk clock drawn natively on the desktop behind the windows, for a PC without a spare screen.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
-  import { BROWSER_CAPTION_URL, CAPTIONS, CAPTION_NAMES, MOODS, MOOD_HELP, MOOD_NAMES, MOOD_THEMES, PLACES, PLACE_NAMES, SIZES, SIZE_NAMES, SOURCE_NAMES, getDesk, getMusic, putDesk, putMusic, startLiveCaptions, type DeskView, type MusicView } from '../lib/music';
+  import { MOODS, MOOD_HELP, MOOD_NAMES, MOOD_THEMES, PLACES, PLACE_NAMES, SIZES, SIZE_NAMES, getDesk, getMusic, putDesk, putMusic, type DeskView, type MusicView } from '../lib/music';
   import { toast } from '../lib/ui.svelte';
 
   let mv = $state<MusicView | null>(null), dv = $state<DeskView | null>(null), busy = $state(false);
@@ -24,29 +24,11 @@
   }
   const setMusic = (p: Parameters<typeof putMusic>[0], msg = '') => step(() => putMusic(p), msg);
   const setDesk = (p: Parameters<typeof putDesk>[0], msg = '') => step(() => putDesk(p), msg);
-  // the music screen's live status: what captions now, else how to turn a source on
-  let more = $state(false);
-  const CAPTION_HELP: Record<string, string> = {
-    auto: 'Chrome or Edge first, then Windows.', browser: 'Only Live Caption in Chrome or Edge.',
-    windows: 'Only Windows Live Captions.', off: 'Only the bars and the mood colours.',
-  };
-  const src = $derived(mv?.state.source || '');
+  // the music screen's live status: what plays now
+  const playing = $derived(!!mv?.state.playing);
   const guess = $derived(mv?.state.guess ? MOOD_NAMES[mv.state.guess as keyof typeof MOOD_NAMES] || mv.state.guess : '');
-  const wantsBrowser = $derived(!!mv && !src && (mv.captions === 'auto' || mv.captions === 'browser'));
-  const wantsWindows = $derived(!!mv && !src && (mv.captions === 'auto' || mv.captions === 'windows') && mv.liveCaptions.installed && !mv.liveCaptions.running);
-  const nowTitle = $derived.by(() => {
-    const st = mv?.state, where = st?.playing ? 'Now playing' : 'Waiting for music';
-    if (mv?.captions === 'off') return `${where} · Captions off`;
-    return src ? `${where} · Captions from ${SOURCE_NAMES[src] || src}` : `${where} · No captions yet`;
-  });
-  const nowSub = $derived(mv?.state.playing && mv.state.title ? [mv.state.title, mv.state.artist].filter(Boolean).join(' · ') : 'Play something to see it here.');
-  const hint = $derived.by(() => {
-    if (!mv || src || mv.captions === 'off') return '';
-    if (mv.captions !== 'windows') return mv.captions === 'auto' && wantsWindows ? 'Turn on Live Caption in Chrome or Edge, or open Windows Live Captions.' : 'Turn on Live Caption in Chrome or Edge.';
-    if (!mv.liveCaptions.installed) return 'Windows Live Captions needs Windows 11 22H2 or later.';
-    return mv.liveCaptions.running ? 'Windows Live Captions is open: play something with words.' : 'Open Windows Live Captions to caption it.';
-  });
-  const copyAddress = () => navigator.clipboard.writeText(BROWSER_CAPTION_URL).then(() => toast('Copied. Paste it in Chrome or Edge’s address bar.'), () => toast('Couldn’t copy. Type it in the address bar.', { error: true }));
+  const nowTitle = $derived(playing ? `Now playing${mv?.state.app ? ` in ${mv.state.app}` : ''}` : 'Waiting for music');
+  const nowSub = $derived(playing && mv?.state.title ? [mv.state.title, mv.state.artist].filter(Boolean).join(' · ') : 'Play something to see it here.');
   const deskState = $derived.by(() => {
     const s = dv?.status;
     if (!s?.shown) return 'Off';
@@ -62,39 +44,14 @@
   <h3 class="label" id="s-music">Music screen</h3>
   <div class="group">
     <div class="row" id="s-music-on"><Icon name="music" /><span class="grow">Music screen<small>{mv.supported
-      ? 'Words, bars and mood colours while music plays.' : 'Needs Windows.'}</small></span>
+      ? 'An equalizer, the cover and the mood’s colours while music plays.' : 'Needs Windows.'}</small></span>
       <button type="button" class="switch" role="switch" aria-checked={mv.enabled} aria-label="Music screen" disabled={busy || !mv.supported}
         onclick={() => setMusic({ enabled: !mv!.enabled }, mv!.enabled ? 'Music screen off' : 'Music screen on')}></button></div>
     {#if mv.enabled}
-      <div class="row now" id="s-music-lc" class:live={!!src}>
+      <div class="row now" class:live={playing}>
         <span class="dot" aria-hidden="true"></span>
-        <span class="grow">{nowTitle}<small>{hint || nowSub}</small>
-          {#if wantsBrowser || wantsWindows}
-            <span class="acts">
-              {#if wantsBrowser}<button type="button" class="addr press" title="Copy the address, then paste it in Chrome or Edge" onclick={copyAddress}><span class="mono">{BROWSER_CAPTION_URL}</span><Icon name="copy" size={14} /></button>{/if}
-              {#if wantsWindows}<button type="button" class="btn sm press" disabled={busy} onclick={() => step(startLiveCaptions, 'Windows Live Captions opened, minimised')}>Open Windows Live Captions</button>{/if}
-            </span>
-          {/if}
-        </span>
+        <span class="grow">{nowTitle}<small>{nowSub}</small></span>
       </div>
-      <div class="row col" id="s-music-captions"><span class="grow">Captions<button type="button" class="info" aria-label="About captions" title="About captions" aria-expanded={more} onclick={() => (more = !more)}><Icon name="info" size={15} /></button><small>{CAPTION_HELP[mv.captions] || ''}</small>
-          {#if more}<small class="more">Big, animated lines are the hook, chants and drops; the rest show as subtitles. Captions are shown, never saved or sent.</small>{/if}</span>
-        <div class="seg" role="radiogroup" aria-label="Captions from">
-          {#each CAPTIONS as c (c)}
-            <button type="button" role="radio" aria-checked={mv.captions === c} disabled={busy} title={c === 'auto' ? 'Auto (Chrome first)' : undefined} onclick={() => setMusic({ captions: c })}>{CAPTION_NAMES[c]}</button>
-          {/each}
-        </div></div>
-      {#if mv.captions !== 'off'}
-        {#if mv.captions !== 'browser'}
-          <div class="row" id="s-music-lc-auto"><span class="grow">Open Windows Live Captions when music starts<small>{mv.liveCaptions.installed ? 'Minimised, out of the way.' : 'Needs Windows 11 22H2 or later.'}</small></span>
-            <button type="button" class="switch" role="switch" aria-checked={mv.startLiveCaptions} aria-label="Open Windows Live Captions when music starts" disabled={busy || !mv.liveCaptions.installed}
-              onclick={() => setMusic({ startLiveCaptions: !mv!.startLiveCaptions })}></button></div>
-        {/if}
-        <div class="row" id="s-music-speech"><span class="grow">Orbit’s speech model as backup<small>{mv.speechInstalled
-          ? 'When nothing else captions. Approximate, and marked so.' : 'Set up voice commands first (Settings → Voice).'}</small></span>
-          <button type="button" class="switch" role="switch" aria-checked={mv.speech === 'auto'} aria-label="Orbit’s speech model as backup" disabled={busy}
-            onclick={() => setMusic({ speech: mv!.speech === 'auto' ? 'off' : 'auto' })}></button></div>
-      {/if}
       <div class="row col" id="s-music-mood"><span class="grow">Mood<small>{mv.mood === 'auto'
         ? `Guessed from the music${guess ? `: ${guess} now` : ''}` : MOOD_HELP[mv.mood]}.</small></span>
         <div class="moods" role="radiogroup" aria-label="Mood">
@@ -152,18 +109,6 @@
   .now.live .dot { background: var(--live); box-shadow: 0 0 0 4px color-mix(in srgb, var(--live) 22%, transparent); }
   .now { background: color-mix(in srgb, var(--raised) 45%, transparent); }
   .now.live { background: color-mix(in srgb, var(--live) 7%, transparent); }
-  .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .addr {
-    display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border-radius: 9px;
-    background: var(--bg); border: 1px solid var(--line); color: var(--muted); max-width: 100%;
-  }
-  .addr .mono { color: var(--text); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .addr:hover { color: var(--text); background: var(--raised); }
-  .btn.sm { min-height: 32px; padding: 0 12px; font-size: 13px; border-radius: 9px; }
-  .more { margin-top: 4px; }
-  .seg { justify-self: start; }
-  .info { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: -3px 0 -3px 4px; vertical-align: middle; border-radius: 50%; color: var(--muted); }
-  .info:hover, .info[aria-expanded='true'] { color: var(--text); background: var(--raised); }
   /* mood: a swatch per mood, as the control screen's theme picker */
   .moods { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
   .md { display: grid; gap: 5px; padding: 4px; border-radius: 12px; text-align: left; min-width: 0; }

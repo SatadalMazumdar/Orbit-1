@@ -12,7 +12,7 @@ import (
 // The desktop clock (PROTOCOL 58.6): the desk clock drawn on the desktop itself, behind every window and above the
 // wallpaper, for a PC without a spare screen. Native (deskclock_windows.go: GDI into a DIB, no WebView): it paints
 // once a minute (a second with seconds on) and nothing in between; while music plays and the music mode is on, it
-// draws what's playing, the captions and the bars about 30 times a second, and stops that while it's covered, a
+// draws what's playing and the bars about 30 times a second, and stops that while it's covered, a
 // full-screen app is in front, or battery saver is on.
 
 // DeskClockOptions is how the desktop clock shows.
@@ -22,7 +22,7 @@ type DeskClockOptions struct {
 	Size    string // a corner's size: small, medium, large
 	Seconds bool   // the clock shows seconds (it then paints every second)
 	Hour12  *bool  // nil: as this PC's region has it
-	Music   bool   // the music mode: what's playing, captions and bars while music plays
+	Music   bool   // the music mode: what's playing and bars while music plays
 }
 
 // Places and sizes the desktop clock takes.
@@ -39,8 +39,6 @@ func ValidDeskSize(s string) bool  { return slices.Contains(DeskSizes, s) }
 type DeskMusic struct {
 	Title, Artist string
 	Mood          string // music.Calm …; "" not known yet
-	Lines         []music.Line
-	Approx        bool // the captions come from Orbit's own speech model
 	Bands         [music.NumBands]uint8
 	Pulse         float64
 	Roles         map[string][]string // a display's device name → its roles (music.Roles); absent: all
@@ -137,7 +135,7 @@ func lerpTheme(a, b deskTheme, k float64) deskTheme {
 
 // deskBox is a region of a desktop clock window (window pixels).
 type deskBox struct {
-	kind       string // clock, nowplaying, captions, bars
+	kind       string // clock, nowplaying, bars
 	X, Y, W, H int
 	align      string // left or center
 	compact    bool   // a corner panel's: one line, no extras
@@ -145,9 +143,8 @@ type deskBox struct {
 
 // deskLayout places the regions of a w×h window. Clock only: the clock fills it (a corner) or sits in the middle
 // (the whole desktop). Music, on the whole desktop, by the display's roles (none given: all of them): a small clock
-// top left, then now playing; the captions in the middle; the bars across the bottom; a display with one role gives
-// it most of the screen. A corner panel with music: the clock and now playing on top, a caption line, then a row of
-// bars.
+// top left, then now playing; the bars across the middle; a display with one role gives it most of the screen. A
+// corner panel with music: the clock and now playing on top, then a row of bars.
 func deskLayout(w, h int, corner, playing bool, roles []string) []deskBox {
 	pct := func(v int, p float64) int { return int(float64(v) * p) }
 	if corner {
@@ -157,8 +154,7 @@ func deskLayout(w, h int, corner, playing bool, roles []string) []deskBox {
 		return []deskBox{
 			{kind: "clock", X: pct(w, 0.06), Y: pct(h, 0.06), W: pct(w, 0.4), H: pct(h, 0.26), align: "left", compact: true},
 			{kind: "nowplaying", X: pct(w, 0.46), Y: pct(h, 0.06), W: pct(w, 0.5), H: pct(h, 0.26), align: "left", compact: true},
-			{kind: "captions", X: pct(w, 0.04), Y: pct(h, 0.36), W: pct(w, 0.92), H: pct(h, 0.3), compact: true},
-			{kind: "bars", X: pct(w, 0.06), Y: pct(h, 0.7), W: pct(w, 0.88), H: pct(h, 0.24), compact: true},
+			{kind: "bars", X: pct(w, 0.06), Y: pct(h, 0.4), W: pct(w, 0.88), H: pct(h, 0.54), compact: true},
 		}
 	}
 	if !playing {
@@ -169,7 +165,7 @@ func deskLayout(w, h int, corner, playing bool, roles []string) []deskBox {
 		has[r] = true
 	}
 	if len(has) == 0 {
-		has = map[string]bool{music.RoleCaptions: true, music.RoleVisualizer: true, music.RoleNowPlaying: true}
+		has = map[string]bool{music.RoleVisualizer: true, music.RoleNowPlaying: true}
 	}
 	m := max(pct(h, 0.04), 16)
 	out := []deskBox{{kind: "clock", X: m, Y: m, W: pct(w, 0.28), H: pct(h, 0.09), align: "left", compact: true}}
@@ -178,82 +174,9 @@ func deskLayout(w, h int, corner, playing bool, roles []string) []deskBox {
 		out = append(out, deskBox{kind: "nowplaying", X: pct(w, 0.08), Y: pct(h, 0.32), W: pct(w, 0.84), H: pct(h, 0.3), align: "center"})
 	case len(has) == 1 && has[music.RoleVisualizer]:
 		out = append(out, deskBox{kind: "bars", X: pct(w, 0.06), Y: pct(h, 0.22), W: pct(w, 0.88), H: pct(h, 0.62)})
-	case len(has) == 1 && has[music.RoleCaptions]:
-		out = append(out, deskBox{kind: "captions", X: pct(w, 0.05), Y: pct(h, 0.22), W: pct(w, 0.9), H: pct(h, 0.56)})
 	default:
-		if has[music.RoleNowPlaying] {
-			out = append(out, deskBox{kind: "nowplaying", X: m, Y: m + pct(h, 0.1), W: pct(w, 0.5), H: pct(h, 0.09), align: "left"})
-		}
-		capY, capH := pct(h, 0.3), pct(h, 0.36)
-		if !has[music.RoleVisualizer] {
-			capY, capH = pct(h, 0.3), pct(h, 0.5)
-		}
-		if has[music.RoleCaptions] {
-			out = append(out, deskBox{kind: "captions", X: pct(w, 0.05), Y: capY, W: pct(w, 0.9), H: capH})
-		}
-		if has[music.RoleVisualizer] {
-			y := pct(h, 0.7)
-			if !has[music.RoleCaptions] {
-				y = pct(h, 0.35)
-			}
-			out = append(out, deskBox{kind: "bars", X: pct(w, 0.08), Y: y, W: pct(w, 0.84), H: pct(h, 0.24)})
-		}
+		out = append(out, deskBox{kind: "nowplaying", X: m, Y: m + pct(h, 0.1), W: pct(w, 0.5), H: pct(h, 0.09), align: "left"},
+			deskBox{kind: "bars", X: pct(w, 0.08), Y: pct(h, 0.32), W: pct(w, 0.84), H: pct(h, 0.56)})
 	}
 	return out
-}
-
-// captionPair is what the captions region shows: the current line (the last with words) and the one before it (the
-// last with words before that), nil when there is none.
-func captionPair(lines []music.Line) (cur, prev *music.Line) {
-	for i := len(lines) - 1; i >= 0; i-- {
-		if len(lines[i].Words) == 0 {
-			continue
-		}
-		if cur == nil {
-			cur = &lines[i]
-		} else {
-			prev = &lines[i]
-			break
-		}
-	}
-	return cur, prev
-}
-
-// wrapWords breaks words of the given widths into rows no wider than maxW (a gap between words), greedily; a word
-// wider than maxW gets a row of its own. Each row is [first, end) word indices.
-func wrapWords(widths []int, gap, maxW int) [][2]int {
-	var rows [][2]int
-	start, w := 0, 0
-	for i, ww := range widths {
-		if i > start && w+gap+ww > maxW {
-			rows = append(rows, [2]int{start, i})
-			start, w = i, 0
-		}
-		if i > start {
-			w += gap
-		}
-		w += ww
-	}
-	if len(widths) > start {
-		rows = append(rows, [2]int{start, len(widths)})
-	}
-	return rows
-}
-
-// rowWidth is the width of words [a, b) laid out on one row.
-func rowWidth(widths []int, gap int, r [2]int) int {
-	w := 0
-	for i := r[0]; i < r[1]; i++ {
-		if i > r[0] {
-			w += gap
-		}
-		w += widths[i]
-	}
-	return w
-}
-
-// capEase is a cubic ease-out of k (the caption glide and fade) (0..1, clamped): fast at first, settling softly.
-func capEase(k float64) float64 {
-	k = max(0, min(1, k))
-	return 1 - (1-k)*(1-k)*(1-k)
 }

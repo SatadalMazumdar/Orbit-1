@@ -252,8 +252,8 @@ describe('no hidden rows', () => {
   test('the Windows-only rows, exactly', () => {
     expect([...WIN_ONLY].sort()).toEqual(['control-display', 'control-open', 'control-startup',
       'deskclock', 'deskclock-display', 'deskclock-music', 'deskclock-on', 'deskclock-place', 'deskclock-seconds', 'deskclock-size',
-      'i-batt', 'i-listen', 'i-status', 'music', 'music-captions', 'music-control', 'music-lc', 'music-lc-auto', 'music-mood', 'music-on',
-      'music-speech', 'n-gaming-auto', 'screen-admin', 'voice-claude-distro', 'voice-claude-where', 'voice-claude-wsldir',
+      'i-batt', 'i-listen', 'i-status', 'music', 'music-control', 'music-mood', 'music-on',
+      'n-gaming-auto', 'screen-admin', 'voice-claude-distro', 'voice-claude-where', 'voice-claude-wsldir',
       'voice-record-shots']);
   });
   test('a Mac and Linux list every row but those (the Features page lists each computer’s own features)', () => {

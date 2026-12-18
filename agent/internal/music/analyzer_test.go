@@ -184,17 +184,3 @@ func TestSyntheticMoods(t *testing.T) {
 		}
 	}
 }
-
-func TestCueRise(t *testing.T) {
-	// 3 s quiet then loud: the rise shows right after the jump
-	a, _ := feed(4, func(t float64) float64 {
-		amp := 0.01
-		if t > 3 {
-			amp = 0.7
-		}
-		return amp * math.Sin(2*math.Pi*300*t)
-	})
-	if c := a.Cue(); c.Rise < 0.25 {
-		t.Fatalf("rise %.2f after a jump (%+v)", c.Rise, c)
-	}
-}

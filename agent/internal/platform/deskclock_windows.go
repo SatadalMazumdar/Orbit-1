@@ -20,7 +20,7 @@ import (
 
 // The desktop clock's windows (deskclock.go, PROTOCOL 58.6). One thread owns a hidden top-level host window (it
 // hears Explorer restart: "TaskbarCreated", and display changes) and one window per display, top-level at the bottom of the
-// windows (above the wallpaper and the icons, like Rainmeter's "On desktop"; in front while the desktop is). Each child is drawn region by region (clock, now playing, captions, bars), each
+// windows (above the wallpaper and the icons, like Rainmeter's "On desktop"; in front while the desktop is). Each child is drawn region by region (clock, now playing, bars), each
 // region into its own small DIB (pillCanvas) blitted onto the window: the background is a plain GDI fill, so a
 // 4K desktop doesn't need a 4K back buffer. Clock only, a region is drawn once a minute; the music mode runs a 33 ms
 // timer, only while music plays and the window can be seen.
@@ -66,13 +66,10 @@ const (
 	dkTimerCheck   = 3
 	dkTimerRebuild = 4
 
-	dkFrame      = 33 * time.Millisecond
-	dkThemeFade  = 1500 * time.Millisecond
-	dkCheckAnim  = 2 * time.Second        // coverage, battery saver and the desktop's health while animating
-	dkCheckIdle  = 5 * time.Second        // the desktop's health otherwise
-	dkFadeFor    = 320 * time.Millisecond // a caption word fades and rises in
-	dkGlideFor   = 450 * time.Millisecond // a new caption line glides up
-	dkMaxSeenIDs = 400
+	dkFrame     = 33 * time.Millisecond
+	dkThemeFade = 1500 * time.Millisecond
+	dkCheckAnim = 2 * time.Second // coverage, battery saver and the desktop's health while animating
+	dkCheckIdle = 5 * time.Second // the desktop's health otherwise
 )
 
 var (
@@ -90,7 +87,7 @@ var (
 
 // dkRegion is one part of a window, drawn into its own buffer.
 type dkRegion struct {
-	kind string // clock, nowplaying, captions, bars
+	kind string // clock, nowplaying, bars
 	r    deskBox
 	c    pillCanvas
 }
@@ -125,9 +122,6 @@ var dk struct {
 	themeFrom    deskTheme
 	themeTo      deskTheme
 	themeAt      time.Time
-	seen         map[int]time.Time
-	capLine      int       // the current caption line's id
-	capAt        time.Time // when it became the current one
 	hour12       bool
 	hour12At     time.Time
 }
@@ -184,7 +178,6 @@ func SetDeskMusic(m *DeskMusic) {
 	was := dk.music != nil
 	if m != nil {
 		cp := *m
-		cp.Lines = append([]music.Line(nil), m.Lines...)
 		dk.music = &cp
 	} else {
 		dk.music = nil
@@ -230,7 +223,6 @@ func dkThread() {
 	dk.Lock()
 	dk.host = host
 	dk.Unlock()
-	dk.seen = map[int]time.Time{}
 	dk.themeFrom, dk.themeTo = themeFor(""), themeFor("")
 	hook, _, _ := dkSetWinEventHook.Call(dkEvForeground, dkEvForeground, 0, dkForegroundCB(), 0, 0, 0) // out of context
 	dkBuild(host)
@@ -646,9 +638,6 @@ func dkPaint(w *dkWin, full bool) {
 		procDeleteObject.Call(br)
 		w.bgShown = th.bg
 	}
-	if m != nil {
-		dkSeen(m, now)
-	}
 	for _, rg := range w.regions {
 		if !rg.c.ensure(int32(rg.r.W), int32(rg.r.H)) {
 			continue
@@ -662,33 +651,11 @@ func dkPaint(w *dkWin, full bool) {
 			dkDrawClock(w, rg, th, o, now)
 		case "nowplaying":
 			dkDrawNowPlaying(w, rg, th, m)
-		case "captions":
-			dkDrawCaptions(w, rg, px, th, m, now)
 		case "bars":
 			dkDrawBars(rg, px, th, m)
 		}
 		procGdiFlush.Call()
 		procBitBlt.Call(dc, uintptr(rg.r.X), uintptr(rg.r.Y), uintptr(rg.r.W), uintptr(rg.r.H), rg.c.mem, 0, 0, 0x00CC0020) // SRCCOPY
-	}
-}
-
-// dkSeen notes when each caption word first came, for the reveal.
-func dkSeen(m *DeskMusic, now time.Time) {
-	live := map[int]bool{}
-	for _, l := range m.Lines {
-		for _, wd := range l.Words {
-			live[wd.ID] = true
-			if _, ok := dk.seen[wd.ID]; !ok {
-				dk.seen[wd.ID] = now
-			}
-		}
-	}
-	if len(dk.seen) > dkMaxSeenIDs {
-		for id := range dk.seen {
-			if !live[id] {
-				delete(dk.seen, id)
-			}
-		}
 	}
 }
 
@@ -766,151 +733,12 @@ func dkDrawNowPlaying(w *dkWin, rg *dkRegion, th deskTheme, m *DeskMusic) {
 	dkText(rg, w.font(int(float64(H)*0.3), 400), th.accent, m.Artist, 0, tH+tH/3, W, H-tH-tH/3, flags)
 }
 
-// dkDrawCaptions lays the captions out like a lyrics view: the current line big and bold (wrapped onto at most two
-// rows, centered), the line before it smaller and dimmed above. A new line glides in from below while the one before
-// it slides up and dims; each word fades and rises in as it comes (a featured line's by its delay, a plain line's as
-// it arrives). A featured line is bigger, runs from the text colour into the accent across its words, has a soft
-// halo and a glow bar under what is revealed, and lifts on the beat. The corner panel's region shows one line.
-func dkDrawCaptions(w *dkWin, rg *dkRegion, px []uint32, th deskTheme, m *DeskMusic, now time.Time) {
-	if m == nil {
-		return
-	}
-	cur, prev := captionPair(m.Lines)
-	if cur == nil {
-		return
-	}
-	if cur.ID != dk.capLine {
-		dk.capLine, dk.capAt = cur.ID, now
-	}
-	glide := capEase(float64(now.Sub(dk.capAt)) / float64(dkGlideFor)) // 0 as the line comes, 1 settled
-	W, H := rg.r.W, rg.r.H
-	compact := rg.r.compact
-	if compact {
-		prev = nil
-	}
-	// sizes: the current line's row, the previous line's (smaller), at most two rows of the current one
-	rowH := max(int(float64(H)*0.2), 12)
-	if cur.Featured {
-		rowH = max(int(float64(H)*0.25), 12)
-	}
-	if compact {
-		rowH = max(int(float64(H)*0.42), 11)
-	}
-	weight := 700
-	if cur.Featured {
-		weight = max(th.weight, 760)
-	}
-	maxRows := 2
-	var f uintptr
-	var widths []int
-	var gap int
-	var rows [][2]int
-	for {
-		f = w.font(rowH, weight)
-		gap = dkTextWidth(rg.c.mem, f, " ")
-		widths = widths[:0]
-		for _, wd := range cur.Words {
-			widths = append(widths, dkTextWidth(rg.c.mem, f, wd.Text))
-		}
-		rows = wrapWords(widths, gap, W*92/100)
-		if len(rows) <= maxRows || rowH <= 12 {
-			break
-		}
-		rowH = max(rowH*88/100, 12) // too long: a size down until it fits
-	}
-	lineH := rowH * 6 / 5
-	blockH := lineH * len(rows)
-	// the current block sits with its bottom at 78% of the region (centered in the corner panel's), rising as it comes
-	bottom := H * 78 / 100
-	if compact {
-		bottom = (H + blockH) / 2
-	}
-	rise := int((1 - glide) * float64(lineH) * 0.6)
-	bounce := 0
-	if cur.Featured {
-		bounce = int(m.Pulse * th.bounce * float64(rowH) * 0.08)
-	}
-	top := bottom - blockH + rise - bounce
-	if prev != nil {
-		ph := max(rowH*11/20, 11)
-		pf := w.font(ph, 600)
-		// the previous line: slides from where the current one was up to its place, dimming as it goes
-		py := top - ph*3/2 - int((1-glide)*float64(ph))
-		col := mix(th.text, mix(th.bg, th.muted, 0.8), glide)
-		dkText(rg, pf, col, lineString(prev.Words), 0, max(py, 0), W, ph*3/2, dkDtLine|dkDtCenter)
-	}
-	// the words: each fades and rises in from when it appears
-	n := len(cur.Words)
-	shownW := 0
-	for ri, r := range rows {
-		x := (W - rowWidth(widths, gap, r)) / 2
-		y := top + ri*lineH
-		for i := r[0]; i < r[1]; i++ {
-			wd := cur.Words[i]
-			at, ok := dk.seen[wd.ID]
-			if !ok {
-				break
-			}
-			appear := at
-			if cur.Featured {
-				appear = at.Add(time.Duration(wd.Delay) * time.Millisecond)
-			}
-			if now.Before(appear) {
-				break
-			}
-			k := capEase(float64(now.Sub(appear)) / float64(dkFadeFor))
-			col := th.text
-			if cur.Featured && n > 1 {
-				col = mix(th.text, th.accent, 0.6*float64(i)/float64(n-1))
-			}
-			wy := y + int((1-k)*float64(rowH)*0.25)
-			if cur.Featured && !compact { // a soft halo: the word in a faint accent, a little around it
-				halo := mix(th.bg, th.accent, 0.22*k)
-				d := max(rowH/24, 1)
-				for _, o := range [4][2]int{{-d, 0}, {d, 0}, {0, -d}, {0, d}} {
-					dkText(rg, f, halo, wd.Text, x+o[0], wy+o[1], widths[i]+gap, lineH, dkDtSingle|dkDtNoPrefix)
-				}
-			}
-			dkText(rg, f, mix(th.bg, col, k), wd.Text, x, wy, widths[i]+gap, lineH, dkDtSingle|dkDtNoPrefix)
-			if ri == len(rows)-1 {
-				shownW = x + widths[i] - (W-rowWidth(widths, gap, r))/2
-			}
-			x += widths[i] + gap
-		}
-	}
-	// featured: a glow bar under the last row, as wide as what is revealed of it
-	if cur.Featured && !compact && shownW > 0 {
-		last := rows[len(rows)-1]
-		x0 := (W - rowWidth(widths, gap, last)) / 2
-		gy := float64(top + blockH + rowH/8)
-		rg.c.fillBar(px, float64(x0), float64(x0+shownW), gy, max(float64(rowH)/16, 3), mix(th.bg, th.accent, 0.45+0.35*m.Pulse))
-	}
-	dkApprox(w, rg, th, m)
-}
-
-func dkApprox(w *dkWin, rg *dkRegion, th deskTheme, m *DeskMusic) {
-	if !m.Approx || rg.r.compact {
-		return
-	}
-	h := max(rg.r.H/14, 11)
-	dkText(rg, w.font(h, 500), th.muted, "≈ approximate (Orbit's speech model)", 0, rg.r.H-h*3/2, rg.r.W-h, h*3/2, dkDtLine|dkDtRight)
-}
-
 func sum(v []int) int {
 	s := 0
 	for _, x := range v {
 		s += x
 	}
 	return s
-}
-
-// lineString is a plain line's text: its words as they came, no reveal.
-func lineString(ws []music.Word) string {
-	parts := make([]string, len(ws))
-	for i, w := range ws {
-		parts[i] = w.Text
-	}
-	return strings.Join(parts, " ")
 }
 
 // dkDrawBars draws the spectrum as segmented bars, the bass in the middle, mirrored out to the trebles.

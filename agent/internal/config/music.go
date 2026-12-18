@@ -4,16 +4,11 @@ package config
 
 import "slices"
 
-// Music is the music screen (PROTOCOL 58, Windows): while music plays, captions, a visualizer and a mood theme on
-// the control screen and the desktop clock. Off until turned on. Never synced.
+// Music is the music screen (PROTOCOL 58, Windows): while music plays, a visualizer, what's playing and a mood theme
+// on the control screen and the desktop clock. Off until turned on. Never synced. Older configs' captions, speech
+// and startLiveCaptions keys (the captions this screen once had) are ignored.
 type Music struct {
 	Enabled bool `json:"enabled,omitempty"`
-	// Captions: "" (auto: a browser's Live Caption, else Windows Live Captions, else Orbit's own speech model),
-	// "browser" or "windows" (only that source, then Orbit's own model), or "off". Speech "off" leaves Orbit's own model out of that chain.
-	Captions string `json:"captions,omitempty"`
-	Speech   string `json:"speech,omitempty"`
-	// StartLiveCaptions: Orbit opens Windows Live Captions when music starts (minimised) if it isn't open.
-	StartLiveCaptions bool `json:"startLiveCaptions,omitempty"`
 	// Mood: "" (guessed from the music) or one of calm, sad, upbeat, energetic (the user's choice).
 	Mood string `json:"mood,omitempty"`
 	// Control: "" the control screen's music mode takes over while music plays; "off" it doesn't.
@@ -24,12 +19,6 @@ type Music struct {
 var MusicMoods = []string{"calm", "sad", "upbeat", "energetic"}
 
 func (m *Music) fix() (changed bool) {
-	if m.Captions != "" && !slices.Contains([]string{"off", "browser", "windows"}, m.Captions) {
-		m.Captions, changed = "", true
-	}
-	if m.Speech != "" && m.Speech != "off" {
-		m.Speech, changed = "", true
-	}
 	if m.Control != "" && m.Control != "off" {
 		m.Control, changed = "", true
 	}

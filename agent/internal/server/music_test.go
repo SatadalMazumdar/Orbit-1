@@ -26,12 +26,9 @@ type musicFakeStream struct {
 func (f *musicFakeStream) Stop()                 { f.once.Do(func() { close(f.done) }) }
 func (f *musicFakeStream) Done() <-chan struct{} { return f.done }
 
-// fakeMusic stands in for the loopback (a 128 BPM kick, fed as fast as it's taken), the caption source and the
-// desktop clock.
+// fakeMusic stands in for the loopback (a 128 BPM kick, fed as fast as it's taken) and the desktop clock.
 type fakeMusic struct {
 	mu       sync.Mutex
-	captions []string // what the source shows, one per read (the last repeats)
-	reads    int
 	desk     *platform.DeskClockOptions
 	deskHid  int
 	deskSeen int
@@ -40,13 +37,11 @@ type fakeMusic struct {
 func withFakeMusic(t *testing.T) *fakeMusic {
 	t.Helper()
 	f := &fakeMusic{}
-	lb, rc, su, sl, li, lr, ds, dh, dst, dm, dsu, we, ce, me, mn := musicLoopback, musicCaptions, musicSupported, musicStartLC,
-		musicLCInstalled, musicLCRunning, musicDeskShow, musicDeskHide, musicDeskStatus, musicDeskMusic, musicDeskSupport,
-		musicWatchEvery, musicCaptionEvery, musicMoodEvery, mediaNow
+	lb, su, ds, dh, dst, dm, dsu, we, me, mn := musicLoopback, musicSupported, musicDeskShow, musicDeskHide,
+		musicDeskStatus, musicDeskMusic, musicDeskSupport, musicWatchEvery, musicMoodEvery, mediaNow
 	t.Cleanup(func() {
-		musicLoopback, musicCaptions, musicSupported, musicStartLC, musicLCInstalled, musicLCRunning, musicDeskShow,
-			musicDeskHide, musicDeskStatus, musicDeskMusic, musicDeskSupport, musicWatchEvery, musicCaptionEvery,
-			musicMoodEvery, mediaNow = lb, rc, su, sl, li, lr, ds, dh, dst, dm, dsu, we, ce, me, mn
+		musicLoopback, musicSupported, musicDeskShow, musicDeskHide, musicDeskStatus, musicDeskMusic, musicDeskSupport,
+			musicWatchEvery, musicMoodEvery, mediaNow = lb, su, ds, dh, dst, dm, dsu, we, me, mn
 	})
 	musicLoopback = func(on func([]byte)) (audio.Stream, error) {
 		st := &musicFakeStream{done: make(chan struct{})}
@@ -74,20 +69,7 @@ func withFakeMusic(t *testing.T) *fakeMusic {
 		}()
 		return st, nil
 	}
-	musicCaptions = func(string) (string, string, error) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		if len(f.captions) == 0 {
-			return "", "", platform.ErrNoCaptions
-		}
-		i := min(f.reads, len(f.captions)-1)
-		f.reads++
-		return f.captions[i], "livecaptions", nil
-	}
 	musicSupported = func() bool { return true }
-	musicStartLC = func(bool) error { return nil }
-	musicLCInstalled = func() bool { return true }
-	musicLCRunning = func() bool { return true }
 	musicDeskSupport = func() bool { return true }
 	musicDeskShow = func(o platform.DeskClockOptions) { f.mu.Lock(); f.desk = &o; f.mu.Unlock() }
 	musicDeskHide = func() { f.mu.Lock(); f.deskHid++; f.mu.Unlock() }
@@ -101,7 +83,7 @@ func withFakeMusic(t *testing.T) *fakeMusic {
 			f.mu.Unlock()
 		}
 	}
-	musicWatchEvery, musicCaptionEvery, musicMoodEvery = 20*time.Millisecond, 10*time.Millisecond, 50*time.Millisecond
+	musicWatchEvery, musicMoodEvery = 20*time.Millisecond, 50*time.Millisecond
 	mediaNow = func(string) (*platform.MediaInfo, error) {
 		return &platform.MediaInfo{App: "Spotify", Title: "Strobe", Artist: "deadmau5", State: "playing"}, nil
 	}
@@ -122,27 +104,28 @@ func TestMusicRoutes(t *testing.T) {
 	withFakeMusic(t)
 	e := newEnv(t, func(*Options, *registry.Options) {})
 	v := musicViewOf(t, e.req("GET", "/api/app/music", local, testKey, "").Body.String())
-	if !v.Supported || v.Enabled || v.Mood != "auto" || v.Captions != "auto" || v.Control != "on" || v.State.Lines == nil {
+	if !v.Supported || v.Enabled || v.Mood != "auto" || v.Control != "on" {
 		t.Fatalf("defaults: %+v", v)
 	}
-	for _, bad := range []string{`{"mood":"happy"}`, `{"captions":"on"}`, `{"speech":"maybe"}`, `{"control":"yes"}`} {
+	for _, bad := range []string{`{"mood":"happy"}`, `{"control":"yes"}`} {
 		if w := e.req("PUT", "/api/app/music", local, testKey, bad); w.Code != 400 {
 			t.Errorf("%s: %d", bad, w.Code)
 		}
 	}
-	w := e.req("PUT", "/api/app/music", local, testKey, `{"mood":"sad","captions":"off","startLiveCaptions":true}`)
-	if v = musicViewOf(t, w.Body.String()); w.Code != 200 || v.Mood != "sad" || v.Captions != "off" || !v.StartLiveCaptions {
+	w := e.req("PUT", "/api/app/music", local, testKey, `{"mood":"sad","control":"off"}`)
+	if v = musicViewOf(t, w.Body.String()); w.Code != 200 || v.Mood != "sad" || v.Control != "off" {
 		t.Fatalf("put: %d %+v", w.Code, v)
 	}
-	w = e.req("PUT", "/api/app/music", local, testKey, `{"mood":"auto","captions":"auto"}`)
-	if c := e.cfg.Get().Music; w.Code != 200 || c.Mood != "" || c.Captions != "" {
+	w = e.req("PUT", "/api/app/music", local, testKey, `{"mood":"auto","control":"on"}`)
+	if c := e.cfg.Get().Music; w.Code != 200 || c.Mood != "" || c.Control != "" {
 		t.Fatalf("auto: %d %+v", w.Code, c)
 	}
-	if w := e.req("POST", "/api/app/music", local, testKey, `{"op":"livecaptions"}`); w.Code != 200 {
-		t.Fatalf("livecaptions: %d %s", w.Code, w.Body)
+	// the captions this screen once had are gone: their op and their settings' keys are ignored
+	if w := e.req("POST", "/api/app/music", local, testKey, `{"op":"livecaptions"}`); w.Code == 200 {
+		t.Fatalf("livecaptions op still there: %d", w.Code)
 	}
-	if w := e.req("POST", "/api/app/music", local, testKey, `{"op":"nope"}`); w.Code != 400 {
-		t.Fatalf("bad op: %d", w.Code)
+	if w := e.req("PUT", "/api/app/music", local, testKey, `{"captions":"off","speech":"off"}`); w.Code != 200 {
+		t.Fatalf("old keys: %d %s", w.Code, w.Body)
 	}
 	// not from another device
 	if w := e.req("GET", "/api/app/music", "100.64.1.2:1234", testKey, ""); w.Code != 403 {
@@ -186,8 +169,6 @@ func TestDeskClockRoutes(t *testing.T) {
 func TestMusicRun(t *testing.T) {
 	withFakeControl(t)
 	f := withFakeMusic(t)
-	f.captions = []string{"we will", "we will run away together.", "we will run away together. under the lights.",
-		"we will run away together. under the lights. we will run away together."}
 	e := newEnv(t, func(*Options, *registry.Options) {})
 	t.Cleanup(e.srv.musicStopped)
 	e.req("PUT", "/api/app/deskclock", local, testKey, `{"enabled":true,"monitor":"all"}`)
@@ -205,24 +186,20 @@ func TestMusicRun(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		v = musicViewOf(t, e.req("GET", "/api/app/music", local, testKey, "").Body.String())
-		if v.State.Mood != "" && len(v.State.Lines) >= 3 {
+		if v.State.Mood != "" && len(v.State.Roles) > 0 {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	st := v.State
-	if !st.Playing || st.Title != "Strobe" || st.Source != "livecaptions" || st.Approx {
+	if !st.Playing || st.Title != "Strobe" {
 		t.Fatalf("state %+v", st)
 	}
 	if st.Mood != music.Energetic {
 		t.Errorf("mood %q (tempo %v), want energetic", st.Mood, st.Tempo)
 	}
-	last := st.Lines[len(st.Lines)-1]
-	if len(st.Lines) < 3 || !last.Featured || len(last.Why) == 0 || last.Why[0] != music.WhyHook {
-		t.Errorf("lines %+v: the repeated line should be featured as the hook", st.Lines)
-	}
-	// roles: no control screen open, two desktop displays: left gets the captions
-	if r := st.Roles[`\\.\DISPLAY1`]; len(r) == 0 || r[0] != music.RoleCaptions {
+	// roles: no control screen open, two desktop displays: left gets what's playing, right the visualizer
+	if r := st.Roles[`\\.\DISPLAY1`]; len(r) == 0 || r[0] != music.RoleNowPlaying {
 		t.Errorf("roles %v", st.Roles)
 	}
 	f.mu.Lock()
@@ -237,7 +214,7 @@ func TestMusicRun(t *testing.T) {
 	if !strings.Contains(body, "event: f\ndata: {\"b\":[") || !strings.Contains(body, "event: s\n") {
 		t.Errorf("stream: %.300s", body)
 	}
-	// turning it off ends the run and forgets the captions
+	// turning it off ends the run and forgets what played
 	e.req("PUT", "/api/app/music", local, testKey, `{"enabled":false}`)
 	deadline = time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -246,7 +223,7 @@ func TestMusicRun(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if v.State.Playing || len(v.State.Lines) != 0 {
+	if v.State.Playing || v.State.Title != "" {
 		t.Fatalf("after off: %+v", v.State)
 	}
 }

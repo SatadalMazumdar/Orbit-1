@@ -21,9 +21,9 @@ import (
 )
 
 // Probes for the music screen on real hardware (PROTOCOL 58). They show the desktop clock on this PC's desktop,
-// measure what it costs and save screenshots of its corner into ORBIT_SHOT_DIR; and read live captions. Run with
+// measure what it costs and save screenshots of its corner into ORBIT_SHOT_DIR. Run with
 //
-//	ORBIT_PROBE=1 ORBIT_SHOT_DIR=C:\tmp orbit-probe.test.exe -test.run 'TestDeskClockProbe|TestCaptionsProbe' -test.v
+//	ORBIT_PROBE=1 ORBIT_SHOT_DIR=C:\tmp orbit-probe.test.exe -test.run TestDeskClockProbe -test.v
 
 type procMem struct {
 	cb                                                                  uint32
@@ -158,10 +158,6 @@ func TestDeskClockProbe(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	var stop chan struct{}
 	var start time.Time
-	words := func(base int) []music.Word {
-		return []music.Word{{ID: base + 1, Text: "We"}, {ID: base + 2, Text: "will", Delay: 200}, {ID: base + 3, Text: "run", Delay: 400},
-			{ID: base + 4, Text: "away", Delay: 600}, {ID: base + 5, Text: "together", Delay: 800}}
-	}
 	roles := map[string][]string{}
 	feed := func() {
 		tk := time.NewTicker(33 * time.Millisecond)
@@ -179,10 +175,7 @@ func TestDeskClockProbe(t *testing.T) {
 				b[k] = uint8(max(0, min(255, v*255)))
 			}
 			pulse := math.Exp(-math.Mod(el, 0.469) * 8)
-			base := int(el/3) * 10 // a new featured line every 3 s, revealed word by word
-			SetDeskMusic(&DeskMusic{Title: "Run Away Together", Artist: "Probe Band", Mood: music.Energetic, Bands: b, Pulse: pulse, Roles: roles,
-				Lines: []music.Line{{ID: 1, Words: []music.Word{{ID: 2, Text: "Under"}, {ID: 3, Text: "the"}, {ID: 4, Text: "city"}, {ID: 5, Text: "lights"}}, Done: true},
-					{ID: 100 + base, Words: words(1000 + base), Featured: true, Why: []string{"hook"}}}})
+			SetDeskMusic(&DeskMusic{Title: "Run Away Together", Artist: "Probe Band", Mood: music.Energetic, Bands: b, Pulse: pulse, Roles: roles})
 		}
 	}
 	stop, start = make(chan struct{}), time.Now()
@@ -233,38 +226,4 @@ func TestDeskClockProbe(t *testing.T) {
 	if DeskClockShown() {
 		t.Fatal("still shown after HideDeskClock")
 	}
-}
-
-func TestCaptionsProbe(t *testing.T) {
-	if os.Getenv("ORBIT_PROBE") != "1" {
-		t.Skip("set ORBIT_PROBE=1 to probe this machine")
-	}
-	t.Logf("Live Captions installed=%v running=%v", LiveCaptionsInstalled(), LiveCaptionsRunning())
-	var caps music.Captions
-	end := time.Now().Add(12 * time.Second)
-	last := ""
-	for time.Now().Before(end) {
-		text, src, err := ReadCaptions("")
-		if err == nil && text != last {
-			last = text
-			caps.Update(text, time.Now(), music.Cue{Level: 0.5})
-			ls := caps.Lines()
-			l := ls[len(ls)-1]
-			t.Logf("[%s] %q → line %d featured=%v why=%v", src, tail(text, 60), l.ID, l.Featured, l.Why)
-		} else if err != nil && err != ErrNoCaptions {
-			t.Logf("read: %v", err)
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	for _, l := range caps.Lines() {
-		t.Logf("line %d done=%v featured=%v why=%v: %s", l.ID, l.Done, l.Featured, l.Why, fmt.Sprint(l.Words))
-	}
-}
-
-func tail(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return "…" + string(r[len(r)-n:])
 }

@@ -4,19 +4,17 @@
   // (lib/music.ts MOOD_THEMES, cross-faded), with the roles this screen has (server: music.Roles; the desktop clock
   // takes the others).
   //
-  // Captions are a lyrics view: the current line large and bold, the two before it smaller and dimmed above, the
-  // whole stack gliding up as a line comes (or the current one wraps). The current line's words rise in as they are
-  // revealed: a featured line's by each word's delay (laid out from the start, only hidden, so nothing moves), a
-  // plain line's as they arrive. A featured line is a little bigger, tinted toward the mood's accent with a soft glow,
-  // and breathes with the beat. Before any caption: what plays, calmly (art, title, artist, the mood).
+  // Both roles: what plays across the top (the cover large, breathing with the beat, the title, the artist, the mood
+  // and tempo), and under it a large equalizer: 32 bars (bass in the middle) in the mood's colours, each with a cap
+  // that falls slowly after a peak, reflected faintly on the floor. Behind it all the cover's colours, blurred, and
+  // two soft lights in the mood's colours that move as the mood does (drift, sway, bounce, pulse) and swell on the
+  // beat. Now playing alone: the cover and title in the middle. The visualizer alone: the bars fill the screen.
   //
-  // The visualizer is a canvas of 32 bars (bass in the middle) drawn on the animation frame from the stream's latest
-  // frame, faint along the bottom behind the lyrics (the lyrics sit above it). Reduced motion or Orbit power saver
-  // (`reduced`): no word or line motion, no pulse, and the bars are drawn only where they are the screen's one role,
-  // a few times a second. A tap gives the controls back until the screen rests again.
+  // The bars are a canvas drawn on the animation frame from the stream's latest frame. Reduced motion or Orbit power
+  // saver (`reduced`): no lights moving, no breathing, and the bars only a few times a second. A tap gives the
+  // controls back until the screen rests again.
   import { onMount } from 'svelte';
-  import { fade } from 'svelte/transition';
-  import { MOOD_NAMES, SOURCE_NAMES, bars, easeBars, moodTheme, moodVars, noteSeen, recentLines, shows, visibleWords, type Mood } from '../../lib/music';
+  import { MOOD_NAMES, bars, easeBars, moodTheme, moodVars, shows, type Mood } from '../../lib/music';
   import { frame, music } from '../../lib/music.svelte';
   import { safeArt } from '../../lib/core';
 
@@ -27,43 +25,20 @@
   const theme = $derived(moodTheme(st.mood));
   const vars = $derived(moodVars(st.mood));
   const art = $derived(safeArt(st.art || ''));
-  const seen = new Map<number, number>();
-  let t = $state(performance.now());
-  $effect(() => noteSeen(seen, st.lines, performance.now()));
-  const view = $derived(recentLines(st.lines));
-  const cur = $derived(view.cur);
-  const onIds = $derived(cur ? visibleWords(cur, seen, t, reduced) : new Set<number>());
-  const pending = $derived(!!cur && onIds.size < cur.words.length);
-  const shown = $derived(cur ? [...view.past, cur] : []);
-  const onlyBars = $derived(roles.visualizer && !roles.captions && !roles.nowplaying);
-  // the calm now-playing state: no caption yet, or now playing is all this screen shows
-  const hero = $derived((roles.captions && !cur) || (roles.nowplaying && !roles.captions && !roles.visualizer));
-  const drawBars = $derived(roles.visualizer && (!reduced || onlyBars));
+  const onlyBars = $derived(roles.visualizer && !roles.nowplaying);
+  const hero = $derived(roles.nowplaying && !roles.visualizer);
+  const moodLine = $derived([st.mood ? MOOD_NAMES[st.mood as Mood] || st.mood : '', st.tempo ? `${Math.round(st.tempo)} BPM` : ''].filter(Boolean).join(' · '));
 
-  let stack: HTMLElement | undefined = $state(), canvas: HTMLCanvasElement | undefined = $state();
-
-  // the glide: when the stack grows (a new line, or the current one wraps), it starts where it was and eases up
-  $effect(() => {
-    const el = stack;
-    if (!el) return;
-    let h = el.offsetHeight;
-    const ro = new ResizeObserver(() => {
-      const nh = el.offsetHeight, d = nh - h;
-      h = nh;
-      if (d > 1 && !reduced) el.animate([{ transform: `translateY(${d}px)` }, { transform: 'translateY(0)' }],
-        { duration: theme.motion === 'drift' ? 900 : 650, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', composite: 'add' });
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  });
+  let root: HTMLElement | undefined = $state(), canvas: HTMLCanvasElement | undefined = $state();
 
   // the canvas in device pixels, followed as it resizes
-  let w = 0, h = 0;
+  let w = 0, h = 0, dpr = 1;
   $effect(() => {
     const c = canvas;
     if (!c) return;
     const ro = new ResizeObserver(() => {
-      const r = c.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+      const r = c.getBoundingClientRect();
+      dpr = Math.min(2, devicePixelRatio || 1);
       w = c.width = Math.round(r.width * dpr);
       h = c.height = Math.round(r.height * dpr);
     });
@@ -72,167 +47,147 @@
   });
 
   onMount(() => {
-    let raf = 0, last = 0, v: number[] = [];
+    let raf = 0, last = 0, v: number[] = [], caps: number[] = [], pulse = 0;
     const draw = () => {
       raf = requestAnimationFrame(draw);
       const now = performance.now();
-      if (pending) t = now; // the reveal moves only while words wait
       const f = now - frame.at < 500 ? frame.last : null;
-      if (!reduced) stack?.style.setProperty('--pulse', String(f?.p || 0));
-      const ctx = drawBars ? canvas?.getContext('2d') : null;
+      if (!reduced) {
+        pulse = Math.max((f?.p || 0) * theme.bounce, pulse * 0.9); // a beat swells at once and settles
+        root?.style.setProperty('--pulse', pulse.toFixed(3));
+      }
+      const ctx = roles.visualizer ? canvas?.getContext('2d') : null;
       if (!ctx || !w || !h) return;
       if (reduced && now - last < 250) return; // a still screen: a few updates a second
       last = now;
       v = reduced ? bars(f, 0) : easeBars(v, bars(f, theme.bounce));
+      caps = v.map((x, i) => (reduced ? x : Math.max(x, (caps[i] ?? 0) - 0.008))); // a cap falls slowly after a peak
       ctx.clearRect(0, 0, w, h);
-      const n = v.length, slot = w / n, bw = Math.max(2, slot * 0.56), rad = Math.min(bw / 2, 8);
-      const g = ctx.createLinearGradient(0, h, 0, 0);
+      const n = v.length, slot = w / n, bw = Math.max(3, slot * 0.62), rad = Math.min(bw / 2, 10 * dpr);
+      const floor = Math.round(h * (onlyBars ? 0.8 : 0.76)), room = floor - 6 * dpr; // the bars stand on the floor; below it, the reflection
+      const g = ctx.createLinearGradient(0, floor, 0, floor - room);
       g.addColorStop(0, theme.a);
       g.addColorStop(1, theme.b);
-      ctx.fillStyle = g;
+      const rg = ctx.createLinearGradient(0, floor, 0, h);
+      rg.addColorStop(0, theme.a);
+      rg.addColorStop(1, 'transparent');
+      ctx.shadowColor = theme.a;
       for (let i = 0; i < n; i++) {
-        const bh = Math.max(rad * 2, v[i] * h * 0.94), x = i * slot + (slot - bw) / 2, y = h - bh;
-        ctx.globalAlpha = 0.3 + 0.7 * v[i];
+        const bh = Math.max(rad * 2, v[i] * room * 0.96), x = i * slot + (slot - bw) / 2;
+        ctx.globalAlpha = 0.55 + 0.45 * v[i];
+        ctx.shadowBlur = reduced ? 0 : 18 * dpr * v[i];
+        ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.roundRect(x, y, bw, bh, [rad, rad, 2, 2]);
+        ctx.roundRect(x, floor - bh, bw, bh, [rad, rad, 3 * dpr, 3 * dpr]);
         ctx.fill();
+        ctx.shadowBlur = 0;
+        // the cap: a thin line above the bar, where it last peaked
+        const cy = floor - Math.max(rad * 2, caps[i] * room * 0.96) - 7 * dpr;
+        ctx.globalAlpha = 0.35 + 0.6 * caps[i];
+        ctx.fillStyle = theme.b;
+        ctx.beginPath();
+        ctx.roundRect(x, cy, bw, Math.max(2, 3 * dpr), 2 * dpr);
+        ctx.fill();
+        // the reflection: the bar again below the floor, short and fading
+        ctx.globalAlpha = 0.18 * v[i] + 0.04;
+        ctx.fillStyle = rg;
+        ctx.fillRect(x, floor + 4 * dpr, bw, Math.min(bh * 0.4, h - floor - 4 * dpr));
       }
       ctx.globalAlpha = 1;
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
   });
-  const age = (i: number) => shown.length - 1 - i; // 0 the current line, 1 the one before, …
 </script>
 
-<div class="music m-{theme.motion}" class:reduced role="presentation" onpointerup={() => onaway?.()}
+<div class="music m-{theme.motion}" class:reduced role="presentation" onpointerup={() => onaway?.()} bind:this={root}
   style:--m-bg={vars['--m-bg']} style:--m-panel={vars['--m-panel']} style:--m-text={vars['--m-text']} style:--m-muted={vars['--m-muted']}
   style:--m-a={vars['--m-a']} style:--m-b={vars['--m-b']} style:--m-weight={vars['--m-weight']} style:--bounce={theme.bounce}
   class:only-bars={onlyBars} class:hero>
   {#if art}<img class="wash" src={art} alt="" draggable="false" />{/if}
+  <div class="light l1" aria-hidden="true"></div>
+  <div class="light l2" aria-hidden="true"></div>
   <div class="tint" aria-hidden="true"></div>
-  {#if roles.visualizer}<canvas class="viz" class:off={!drawBars} bind:this={canvas} aria-hidden="true"></canvas>{/if}
 
-  {#if hero}
-    <section class="np-hero">
+  {#if roles.nowplaying}
+    <section class="np">
       {#if art}<img class="art" src={art} alt="" draggable="false" />{:else}<div class="art blank" aria-hidden="true">♪</div>{/if}
       <div class="np-t">
+        {#if st.app}<small class="app">Now playing · {st.app}</small>{/if}
         <b>{st.title || 'Music'}</b>
         {#if st.artist}<span>{st.artist}</span>{/if}
-        {#if st.mood}<i class="mood">{MOOD_NAMES[st.mood as Mood] || st.mood}{st.tempo ? ` · ${Math.round(st.tempo)} BPM` : ''}</i>{/if}
+        {#if moodLine}<i class="mood">{moodLine}</i>{/if}
       </div>
-      {#if roles.captions}<p class="wait">{st.source ? 'The words appear here as they’re sung' : 'Listening…'}</p>{/if}
     </section>
-  {:else}
-    {#if roles.nowplaying}
-      <header class="np">
-        {#if art}<img class="art" src={art} alt="" draggable="false" />{/if}
-        <div class="np-t">
-          <b>{st.title || 'Music'}</b>
-          <span>{st.artist || ''}{#if st.mood}<i class="mood">{MOOD_NAMES[st.mood as Mood] || st.mood}</i>{/if}</span>
-        </div>
-      </header>
-    {/if}
-    {#if roles.captions && cur}
-      <section class="lyrics" aria-live="polite">
-        <div class="stack" bind:this={stack}>
-          {#each shown as l, i (l.id)}
-            <p class="line age{Math.min(age(i), 2)}" class:feat={l.featured} out:fade={{ duration: reduced ? 0 : 350 }}>
-              {#each l.words as w, j (w.id)}<span class="w" class:on={l !== cur || onIds.has(w.id)} style:--k={l.featured ? j / Math.max(1, l.words.length - 1) : null}>{w.t}</span>{' '}{/each}
-            </p>
-          {/each}
-        </div>
-        {#if st.approx}<small class="tag">≈ {SOURCE_NAMES.orbit}</small>{/if}
-      </section>
-    {/if}
   {/if}
+  {#if roles.visualizer}<canvas class="viz" bind:this={canvas} aria-hidden="true"></canvas>{/if}
 </div>
 
 <style>
   .music {
-    position: absolute; inset: 0; z-index: 30; display: grid; grid-template-rows: auto 1fr; padding: 3em 5em 0;
+    position: absolute; inset: 0; z-index: 30; display: grid; grid-template-rows: auto 1fr; gap: 2vh; padding: 6vh 6vw 0;
     background: var(--m-bg); color: var(--m-text); overflow: hidden; isolation: isolate;
     transition: background-color 1.5s ease, color 1.5s ease;
   }
-  .wash { position: absolute; inset: -20%; width: 140%; height: 140%; object-fit: cover; filter: blur(90px) saturate(1.3); opacity: 0.2; pointer-events: none; z-index: -2; }
-  /* the mood's light, low behind the text: a soft accent glow and a darkening toward the edges */
-  .tint {
-    position: absolute; inset: 0; z-index: -1; pointer-events: none;
-    background:
-      radial-gradient(70% 55% at 30% 62%, color-mix(in srgb, var(--m-a) 13%, transparent), transparent 70%),
-      radial-gradient(120% 90% at 50% 40%, transparent 55%, color-mix(in srgb, #000 45%, transparent));
+  .wash { position: absolute; inset: -20%; width: 140%; height: 140%; object-fit: cover; filter: blur(90px) saturate(1.4); opacity: 0.28; pointer-events: none; z-index: -3; }
+
+  /* the mood's two lights: soft glows in its colours, moving as the mood does and swelling on the beat */
+  .light {
+    position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; pointer-events: none; z-index: -2;
+    filter: blur(60px); opacity: calc(0.22 + var(--pulse, 0) * 0.18); transition: background 1.5s ease;
+    scale: calc(1 + var(--pulse, 0) * 0.08);
+  }
+  .l1 { left: -22vmax; top: -30vmax; background: radial-gradient(closest-side, color-mix(in srgb, var(--m-a) 70%, transparent), transparent); }
+  .l2 { right: -26vmax; bottom: -34vmax; background: radial-gradient(closest-side, color-mix(in srgb, var(--m-b) 60%, transparent), transparent); }
+  .m-drift .l1 { animation: drift1 26s ease-in-out infinite alternate; }
+  .m-drift .l2 { animation: drift2 32s ease-in-out infinite alternate; }
+  .m-sway .l1 { animation: drift1 14s ease-in-out infinite alternate; }
+  .m-sway .l2 { animation: drift2 17s ease-in-out infinite alternate; }
+  .m-bounce .l1 { animation: drift1 9s ease-in-out infinite alternate; }
+  .m-bounce .l2 { animation: drift2 11s ease-in-out infinite alternate; }
+  .m-pulse .l1 { animation: drift1 6s ease-in-out infinite alternate; }
+  .m-pulse .l2 { animation: drift2 7s ease-in-out infinite alternate; }
+  @keyframes drift1 { to { translate: 18vw 14vh; } }
+  @keyframes drift2 { to { translate: -16vw -12vh; } }
+  /* the edges darken, so the middle glows */
+  .tint { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(120% 95% at 50% 40%, transparent 50%, color-mix(in srgb, #000 50%, transparent)); }
+
+  /* now playing across the top: the cover large, the words beside it */
+  .np { display: flex; align-items: center; gap: 3.5vw; min-width: 0; }
+  .art {
+    flex: none; width: min(36vh, 26vw); height: min(36vh, 26vw); border-radius: min(3vh, 2.2vw); object-fit: cover;
+    box-shadow: 0 2.4em 5em color-mix(in srgb, #000 55%, transparent), 0 0 calc(2em + var(--pulse, 0) * 4em) color-mix(in srgb, var(--m-a) 30%, transparent),
+      0 0 0 1px color-mix(in srgb, var(--m-text) 8%, transparent);
+    scale: calc(1 + var(--pulse, 0) * 0.025);
+  }
+  .art.blank { display: grid; place-items: center; font-size: min(16vh, 11vw); color: var(--m-a); background: linear-gradient(135deg, var(--m-panel), color-mix(in srgb, var(--m-a) 28%, var(--m-panel))); }
+  .np-t { display: grid; gap: 0.5vh; min-width: 0; }
+  .app { font-size: min(2.1vh, 1.5vw); letter-spacing: 0.14em; text-transform: uppercase; color: var(--m-muted); }
+  .np-t b {
+    font-size: min(9vh, 6vw); line-height: 1.05; font-weight: max(700, var(--m-weight)); letter-spacing: -0.03em;
+    display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+  }
+  .np-t span { font-size: min(4.2vh, 3vw); color: var(--m-a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 1.5s ease; }
+  .mood {
+    justify-self: start; margin-top: 1.2vh; padding: 0.35em 0.9em; border-radius: 999px; font-style: normal; font-size: min(1.9vh, 1.4vw);
+    letter-spacing: 0.12em; text-transform: uppercase; color: var(--m-text); background: color-mix(in srgb, var(--m-a) 18%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m-a) 35%, transparent); transition: background 1.5s ease, box-shadow 1.5s ease;
   }
 
-  /* now playing, small, top left */
-  .np { display: flex; align-items: center; gap: 1em; min-width: 0; opacity: 0.9; }
-  .np .art { width: 3.6em; height: 3.6em; border-radius: 0.6em; object-fit: cover; box-shadow: 0 0.6em 1.6em color-mix(in srgb, #000 50%, transparent); }
-  .np .np-t { display: grid; gap: 0.15em; min-width: 0; }
-  .np b { font-size: 1.35em; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .np span { font-size: 1.05em; color: var(--m-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; gap: 0.8em; align-items: baseline; }
-  .mood { font-style: normal; font-size: 0.8em; color: var(--m-a); letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.85; transition: color 1.5s ease; }
+  /* the equalizer: the rest of the screen, standing on a floor with its reflection below */
+  .viz { width: calc(100% + 4vw); height: 100%; min-height: 0; margin: 0 -2vw; pointer-events: none; }
+  .only-bars { grid-template-rows: 1fr; padding-top: 10vh; }
 
-  /* the lyrics: a stack anchored above the bars, the current line at the bottom, older lines fading out at the top */
-  .lyrics {
-    position: relative; min-height: 0;
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22%); mask-image: linear-gradient(to bottom, transparent 0, #000 22%);
-  }
-  .stack { position: absolute; left: 0; right: 0; bottom: 34vh; display: flex; flex-direction: column; gap: 0.22em; max-width: 15.5em; font-size: min(7vh, 4.6vw); }
-  .line {
-    margin: 0; font-size: 1em; line-height: 1.12; letter-spacing: -0.022em; font-weight: 750; text-wrap: balance;
-    transform-origin: 0 50%; overflow-wrap: anywhere;
-    transition: font-size 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.6s ease, color 0.6s ease, filter 0.6s ease;
-  }
-  .line.age1 { font-size: 0.6em; font-weight: 650; opacity: 0.4; }
-  .line.age2 { font-size: 0.52em; font-weight: 600; opacity: 0.2; }
-  /* featured: a size up, the mood's accent running through it, a soft glow, a breath on the beat */
-  .line.age0.feat {
-    font-size: 1.2em; font-weight: max(760, var(--m-weight)); letter-spacing: -0.03em;
-    filter: drop-shadow(0 0 0.32em color-mix(in srgb, var(--m-a) 38%, transparent));
-    transform: scale(calc(1 + var(--pulse, 0) * var(--bounce) * 0.025));
-  }
-  /* the accent runs across the words (--k: 0 the first word, 1 the last) */
-  .line.feat .w { color: color-mix(in srgb, var(--m-a) calc(var(--k, 0) * 62%), var(--m-text)); transition: color 1.5s ease; }
-  .line.feat:not(.age0) .w { color: color-mix(in srgb, var(--m-a) 18%, var(--m-text)); }
-
-  .w { display: inline-block; opacity: 0; }
-  .w.on { opacity: 1; animation: rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
-  .m-drift .w.on { animation-duration: 0.8s; }
-  .m-bounce .feat .w.on, .m-pulse .feat .w.on { animation-timing-function: cubic-bezier(0.3, 1.4, 0.5, 1); }
-  @keyframes rise { from { opacity: 0; transform: translateY(0.32em); filter: blur(0.06em); } to { opacity: 1; transform: none; filter: none; } }
-
-  .tag { position: absolute; left: 0; bottom: 27vh; color: var(--m-muted); font-size: 0.9em; }
-
-  /* the bars: faint, along the bottom, behind the words */
-  .viz {
-    position: absolute; left: 4em; right: 4em; bottom: 0; width: calc(100% - 8em); height: 22vh; z-index: -1; opacity: 0.32; pointer-events: none;
-    -webkit-mask-image: linear-gradient(to top, #000 30%, transparent); mask-image: linear-gradient(to top, #000 30%, transparent);
-  }
-  .viz.off { display: none; }
-  .only-bars .viz { top: 15vh; bottom: 15vh; height: auto; opacity: 0.9; -webkit-mask-image: none; mask-image: none; }
-
-  /* the calm now-playing state */
+  /* now playing alone: the cover and words in the middle */
   .hero { grid-template-rows: 1fr; padding-bottom: 6vh; }
-  .np-hero { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 1.6em; min-width: 0; }
-  .np-hero .art {
-    width: min(16em, 34vh); height: min(16em, 34vh); border-radius: 1.1em; object-fit: cover;
-    box-shadow: 0 1.6em 4em color-mix(in srgb, #000 55%, transparent), 0 0 0 1px color-mix(in srgb, var(--m-text) 8%, transparent);
-    animation: breathe 6s ease-in-out infinite;
-  }
-  .np-hero .blank { display: grid; place-items: center; font-size: 5em; color: var(--m-a); background: linear-gradient(135deg, var(--m-panel), color-mix(in srgb, var(--m-a) 25%, var(--m-panel))); width: 3.2em; height: 3.2em; border-radius: 0.22em; }
-  .np-hero .np-t { display: grid; gap: 0.35em; min-width: 0; max-width: 100%; }
-  .np-hero b { font-size: 2.6em; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .np-hero span { font-size: 1.5em; color: var(--m-a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 1.5s ease; }
-  .np-hero .mood { color: var(--m-muted); font-size: 0.95em; margin-top: 0.4em; }
-  .wait { margin: 0; color: var(--m-muted); font-size: 1.05em; opacity: 0.7; }
-  @keyframes breathe { 50% { transform: scale(1.015); } }
+  .hero .np { flex-direction: column; justify-content: center; text-align: center; gap: 4vh; }
+  .hero .art { width: min(44vh, 40vw); height: min(44vh, 40vw); }
+  .hero .np-t { justify-items: center; max-width: 100%; }
+  .hero .mood { justify-self: center; }
 
   /* less motion: everything still */
-  .reduced .w.on, .reduced .np-hero .art { animation: none; }
-  .reduced .line { transition: none; }
-  .reduced .line.age0.feat { transform: none; }
+  .reduced .light { animation: none; }
   @media (prefers-reduced-motion: reduce) {
-    .w.on, .np-hero .art { animation: none; }
-    .line { transition: none; }
-    .line.age0.feat { transform: none; }
+    .light { animation: none; }
   }
 </style>

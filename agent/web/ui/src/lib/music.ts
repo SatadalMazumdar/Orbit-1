@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The music screen (PROTOCOL 58): while this PC plays music, captions, a visualizer and a mood theme. The agent does
-// the work (server/music.go, internal/music): 16 spectrum bands ~30 times a second, the beat, the mood, and caption
-// lines whose words keep their ids and carry a reveal delay, each line marked featured (big, animated) or plain (a
-// subtitle). This file is the pure part the control screen draws with; lib/music.svelte.ts holds the live stream.
-import { api, post } from './api';
+// The music screen (PROTOCOL 58): while this PC plays music, a visualizer, what's playing and a mood theme. The agent
+// does the work (server/music.go, internal/music): 16 spectrum bands ~30 times a second, the beat, the tempo and the
+// mood. This file is the pure part the control screen draws with; lib/music.svelte.ts holds the live stream.
+import { api } from './api';
 
 export const MOODS = ['calm', 'sad', 'upbeat', 'energetic'] as const;
 export type Mood = (typeof MOODS)[number];
@@ -18,29 +17,17 @@ export const MOOD_HELP: Record<Mood, string> = {
 // A tap on the music mode gives the controls back for this long (s).
 export const MUSIC_AWAY_S = 20;
 
-export const ROLES = ['captions', 'visualizer', 'nowplaying'] as const;
+export const ROLES = ['visualizer', 'nowplaying'] as const;
 export type Role = (typeof ROLES)[number];
 
-export interface Word { id: number; t: string; d?: number }
-export interface Line { id: number; words: Word[]; featured: boolean; why?: string[]; done: boolean }
 export interface MusicState {
   playing: boolean; title?: string; artist?: string; app?: string; art?: string;
-  mood?: string; guess?: string; tempo?: number; source?: string; approx?: boolean;
-  lines: Line[]; roles?: Record<string, Role[]>; control?: Role[];
+  mood?: string; guess?: string; tempo?: number; roles?: Record<string, Role[]>; control?: Role[];
 }
 export interface Frame { b: number[]; l: number; p: number; beat?: boolean }
 
-// Where captions come from (PUT /api/app/music captions): auto (Chrome's or Edge's Live Caption first, then Windows
-// Live Captions), only one of them, or none. Orbit's own speech model backs up any but off (speech).
-export const CAPTIONS = ['auto', 'browser', 'windows', 'off'] as const;
-export type Captions = (typeof CAPTIONS)[number];
-export const CAPTION_NAMES: Record<Captions, string> = { auto: 'Auto', browser: 'Chrome', windows: 'Windows', off: 'Off' };
-// Live Caption in Chrome or Edge: a web page can't open chrome:// addresses, so Settings shows it to copy.
-export const BROWSER_CAPTION_URL = 'chrome://settings/accessibility';
-
 export interface MusicView {
-  supported: boolean; enabled: boolean; captions: Captions; speech: 'auto' | 'off'; startLiveCaptions: boolean;
-  mood: 'auto' | Mood; control: 'on' | 'off'; liveCaptions: { installed: boolean; running: boolean }; speechInstalled: boolean; state: MusicState;
+  supported: boolean; enabled: boolean; mood: 'auto' | Mood; control: 'on' | 'off'; state: MusicState;
 }
 export interface DeskStat { shown: boolean; windows: number; monitors: string[]; layer?: string; animated: boolean; paused?: string; paints: number; rebuilds: number; error?: string }
 export interface DeskView {
@@ -49,9 +36,8 @@ export interface DeskView {
 }
 
 export const getMusic = () => api<MusicView>('/api/app/music');
-export const putMusic = (p: Partial<{ enabled: boolean; captions: string; speech: string; startLiveCaptions: boolean; mood: string; control: string }>) =>
+export const putMusic = (p: Partial<{ enabled: boolean; mood: string; control: string }>) =>
   api<MusicView>('/api/app/music', { method: 'PUT', body: p });
-export const startLiveCaptions = () => post('/api/app/music', { op: 'livecaptions' });
 export const getDesk = () => api<DeskView>('/api/app/deskclock');
 export const putDesk = (p: Partial<{ enabled: boolean; monitor: string; place: string; size: string; seconds: boolean; hour12: boolean | null; music: boolean }>) =>
   api<DeskView>('/api/app/deskclock', { method: 'PUT', body: p });
@@ -85,52 +71,8 @@ export function moodVars(m?: string): Record<string, string> {
 
 export function shows(roles: Role[] | undefined | null): Record<Role, boolean> {
   const all = !roles || roles.length === 0;
-  return { captions: all || roles!.includes('captions'), visualizer: all || roles!.includes('visualizer'), nowplaying: all || roles!.includes('nowplaying') };
+  return { visualizer: all || roles!.includes('visualizer'), nowplaying: all || roles!.includes('nowplaying') };
 }
-
-// ---- captions ----
-
-// The line to show big (the last one with words) and the one before it (dimmed).
-export function currentLines(lines: Line[]): { cur: Line | null; prev: Line | null } {
-  const withWords = lines.filter((l) => l.words.length > 0);
-  return { cur: withWords.at(-1) || null, prev: withWords.at(-2) || null };
-}
-
-// Words of a line revealed by now: a word shows `d` ms after it was first seen (seen: word id → ms). Plain lines show
-// every word at once (they're subtitles); featured lines reveal word by word.
-export function revealed(line: Line, seen: Map<number, number>, now: number): Word[] {
-  if (!line.featured) return line.words;
-  const out: Word[] = [];
-  for (const w of line.words) {
-    const at = seen.get(w.id);
-    if (at === undefined || now < at + (w.d || 0)) break;
-    out.push(w);
-  }
-  return out;
-}
-
-// Notes when each word was first seen; forgets ids no longer on screen once there are many.
-export function noteSeen(seen: Map<number, number>, lines: Line[], now: number, keep = 400): void {
-  const live = new Set<number>();
-  for (const l of lines) for (const w of l.words) { live.add(w.id); if (!seen.has(w.id)) seen.set(w.id, now); }
-  if (seen.size > keep) for (const id of [...seen.keys()]) if (!live.has(id)) seen.delete(id);
-}
-
-// The lyrics view's lines: the current one (the last with words) and up to `past` before it, oldest first, dimmed and
-// smaller above it. Lines keep their ids, so the page can glide them up as a new one comes.
-export function recentLines(lines: Line[], past = 2): { cur: Line | null; past: Line[] } {
-  const withWords = lines.filter((l) => l.words.length > 0);
-  const cur = withWords.at(-1) || null;
-  return { cur, past: cur ? withWords.slice(Math.max(0, withWords.length - 1 - past), -1) : [] };
-}
-
-// The words of the current line to draw visible now: a featured line's as revealed (the others' are laid out but
-// hidden, so revealing never moves the text); a plain line's all at once; every word with less motion.
-export function visibleWords(line: Line, seen: Map<number, number>, now: number, still: boolean): Set<number> {
-  return new Set((still ? line.words : revealed(line, seen, now)).map((w) => w.id));
-}
-
-export const SOURCE_NAMES: Record<string, string> = { livecaptions: 'Windows Live Captions', browser: 'Chrome Live Caption', orbit: 'Orbit’s speech model (approximate)' };
 
 // ---- the visualizer ----
 

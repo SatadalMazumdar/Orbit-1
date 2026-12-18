@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The music screen's drawing rules (lib/music.ts): roles per screen, the mood themes (matching the desktop clock's
-// native ones), word-by-word reveal of featured lines (plain lines show whole), and the mirrored bars.
+// native ones) and the mirrored bars.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MOODS, MOOD_THEMES, bars, currentLines, easeBars, moodTheme, moodVars, noteSeen, recentLines, revealed, shows, visibleWords, type Line } from '../src/lib/music';
-
-const line = (id: number, words: string[], featured: boolean, delays: number[] = []): Line =>
-  ({ id, featured, done: false, words: words.map((t, i) => ({ id: id * 100 + i, t, d: delays[i] })) });
+import { MOODS, MOOD_THEMES, ROLES, bars, easeBars, moodTheme, moodVars, shows } from '../src/lib/music';
 
 describe('shows', () => {
   it('no roles: everything; else only what was given', () => {
-    expect(shows(undefined)).toEqual({ captions: true, visualizer: true, nowplaying: true });
-    expect(shows([])).toEqual({ captions: true, visualizer: true, nowplaying: true });
-    expect(shows(['visualizer'])).toEqual({ captions: false, visualizer: true, nowplaying: false });
-    expect(shows(['captions', 'nowplaying'])).toEqual({ captions: true, visualizer: false, nowplaying: true });
+    expect(shows(undefined)).toEqual({ visualizer: true, nowplaying: true });
+    expect(shows([])).toEqual({ visualizer: true, nowplaying: true });
+    expect(shows(['visualizer'])).toEqual({ visualizer: true, nowplaying: false });
+    expect(shows(['nowplaying'])).toEqual({ visualizer: false, nowplaying: true });
+  });
+  it('the roles are the visualizer and what’s playing, as the agent names them (internal/music/roles.go)', () => {
+    const go = readFileSync(new URL('../../../internal/music/roles.go', import.meta.url), 'utf8');
+    expect([...go.matchAll(/Role\w+ += "(\w+)"/g)].map((m) => m[1]).sort()).toEqual([...ROLES].sort());
   });
 });
 
@@ -38,54 +39,6 @@ describe('mood themes', () => {
     expect(MOOD_THEMES.calm.bounce).toBeLessThan(MOOD_THEMES.upbeat.bounce);
     expect(MOOD_THEMES.energetic.bounce).toBe(1);
     expect(MOOD_THEMES.sad.motion).toBe('drift');
-  });
-});
-
-describe('captions', () => {
-  it('the current line is the last with words, the one before it dimmed', () => {
-    const a = line(1, ['under', 'the', 'lights'], false), b = line(2, ['we', 'will', 'run'], true), empty = line(3, [], false);
-    expect(currentLines([a, b, empty])).toEqual({ cur: b, prev: a });
-    expect(currentLines([])).toEqual({ cur: null, prev: null });
-  });
-  it('a featured line reveals word by word by each word’s delay', () => {
-    const l = line(1, ['we', 'will', 'run', 'away'], true, [0, 200, 400, 600]);
-    const seen = new Map<number, number>();
-    noteSeen(seen, [l], 1000);
-    expect(revealed(l, seen, 1000).map((w) => w.t)).toEqual(['we']);
-    expect(revealed(l, seen, 1250).map((w) => w.t)).toEqual(['we', 'will']);
-    expect(revealed(l, seen, 1700).map((w) => w.t)).toEqual(['we', 'will', 'run', 'away']);
-  });
-  it('a plain line shows whole at once', () => {
-    const l = line(1, ['and', 'the', 'night', 'goes', 'on'], false, [0, 170, 340, 510, 680]);
-    const seen = new Map<number, number>();
-    noteSeen(seen, [l], 0);
-    expect(revealed(l, seen, 0)).toHaveLength(5);
-  });
-  it('a word keeps the time it was first seen; ids gone are forgotten past the limit', () => {
-    const seen = new Map<number, number>();
-    const l = line(1, ['a', 'b'], true);
-    noteSeen(seen, [l], 10);
-    noteSeen(seen, [l], 99);
-    expect(seen.get(100)).toBe(10);
-    noteSeen(seen, [line(2, ['c'], true)], 200, 1);
-    expect([...seen.keys()]).toEqual([200]);
-  });
-  it('the lyrics view: the current line and up to two before it, oldest first; lines without words skipped', () => {
-    const ls = [1, 2, 3, 4].map((i) => line(i, ['w' + i], false));
-    const r = recentLines([...ls, line(5, [], false)]);
-    expect(r.cur?.id).toBe(4);
-    expect(r.past.map((l) => l.id)).toEqual([2, 3]);
-    expect(recentLines([ls[0]]).past).toEqual([]);
-    expect(recentLines([])).toEqual({ cur: null, past: [] });
-    expect(recentLines(ls, 3).past.map((l) => l.id)).toEqual([1, 2, 3]);
-  });
-  it('visible words: a featured line as revealed, a plain one whole, everything at once with less motion', () => {
-    const f = line(1, ['hold', 'on', 'tonight'], true, [0, 150, 300]);
-    const seen = new Map<number, number>();
-    noteSeen(seen, [f], 0);
-    expect([...visibleWords(f, seen, 160, false)]).toEqual([100, 101]);
-    expect(visibleWords(f, seen, 0, true).size).toBe(3);
-    expect(visibleWords(line(2, ['a', 'b'], false, [0, 400]), seen, 0, false).size).toBe(2);
   });
 });
 

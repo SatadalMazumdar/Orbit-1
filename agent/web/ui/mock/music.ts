@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Dev mock of the music screen's stream (PROTOCOL 58, GET /api/app/music/stream) for `npm run dev`, so the control
 // screen's music mode (CtlMusic) can be designed without Orbit.exe. Off unless ORBIT_MOCK_MUSIC is set:
-//   ORBIT_MOCK_MUSIC=upbeat         music plays in that mood (calm, sad, upbeat, energetic, or 1 for none yet)
-//   ORBIT_MOCK_MUSIC=calm,nolyrics  no captions: the now-playing state
-// Lines are made-up words (never a real song's), one every 2.6 s, every third one featured, revealed word by word
-// within 450 ms like the agent's; frames are a made-up spectrum with a beat at the track's tempo.
+//   ORBIT_MOCK_MUSIC=upbeat           music plays in that mood (calm, sad, upbeat, energetic, or 1 for none yet)
+//   ORBIT_MOCK_MUSIC=calm,noart       no cover art
+//   ORBIT_MOCK_MUSIC=sad,nowplaying   this screen's roles: nowplaying or visualizer alone (default: both)
+// Frames are a made-up spectrum with a beat at the track's tempo.
 import type { ServerResponse } from 'node:http';
 import { deflateSync } from 'node:zlib';
 
@@ -36,45 +36,18 @@ function artPng(): string {
 }
 const ART = artPng();
 
-const LYRICS: [string, boolean][] = [
-  ['Streetlights hum a song we used to know', false],
-  ['Every window glowing gold', false],
-  ['Hold on, hold on tonight', true],
-  ['We run until the morning finds us here', false],
-  ['Paper hearts on a rooftop wire', false],
-  ['Oh oh, we are the fire', true],
-];
-
 export function musicMock(spec: string | undefined) {
   if (!spec) return (_p: string, _res: ServerResponse) => false;
   const [mood0, ...flags] = spec.split(',');
   const mood = ['calm', 'sad', 'upbeat', 'energetic'].includes(mood0) ? mood0 : undefined;
-  const lyrics = !flags.includes('nolyrics');
   const tempo = mood === 'energetic' ? 128 : mood === 'upbeat' ? 112 : mood ? 76 : 100;
-  let nextId = 1, wordId = 1;
-  const lines: { id: number; words: { id: number; t: string; d?: number }[]; featured: boolean; done: boolean; why?: string[] }[] = [];
+  const control = flags.includes('nowplaying') ? ['nowplaying'] : flags.includes('visualizer') ? ['visualizer'] : ['visualizer', 'nowplaying'];
   const state = () => ({
     playing: true, title: 'Paper Hearts', artist: 'The Night Arcade', app: 'Spotify', art: flags.includes('noart') ? undefined : ART,
-    mood, guess: mood, tempo, source: lyrics ? 'livecaptions' : undefined, lines, control: ['captions', 'visualizer', 'nowplaying'],
+    mood, guess: mood, tempo, control,
   });
   const subs = new Set<ServerResponse>();
   const send = (res: ServerResponse, type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
-  let k = 0;
-  // a line comes in two updates, like the source's text growing: the first words, then the rest
-  const step = () => {
-    const [text, featured] = LYRICS[k % LYRICS.length];
-    const ws = text.split(' ');
-    const half = Math.ceil(ws.length / 2);
-    const add = (part: string[]) => part.map((t, i) => ({ id: wordId++, t, d: Math.round((i * 450) / Math.max(1, part.length)) }));
-    if (lines.length) lines[lines.length - 1].done = true;
-    const l = { id: nextId++, words: add(ws.slice(0, half)), featured, done: false, why: featured ? ['hook'] : undefined };
-    lines.push(l);
-    while (lines.length > 4) lines.shift();
-    for (const r of subs) send(r, 's', state());
-    setTimeout(() => { l.words = [...l.words, ...add(ws.slice(half))]; for (const r of subs) send(r, 's', state()); }, 900).unref();
-    k++;
-  };
-  if (lyrics) { step(); step(); step(); setInterval(step, 2600).unref(); }
   const t0 = Date.now();
   setInterval(() => {
     if (!subs.size) return;

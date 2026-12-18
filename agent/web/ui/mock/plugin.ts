@@ -103,7 +103,7 @@ export function orbitMock(): Plugin {
   const home = homeMock(() => publish('home', { changed: true })); // Home (PROTOCOL 54); ORBIT_MOCK_OFF=home turns it off
   const musm = musicMock(process.env.ORBIT_MOCK_MUSIC); // the music screen (PROTOCOL 58), off unless set
   const ctlm = controlMock(publish, (n) => { st.notifs = [n, ...st.notifs]; }, { devices: () => st.devices, changed: () => pubDevices() }, (b) => am('/api/dev/agentmsg', 'POST', b, { setHeader() {}, end() {} } as never)); // the control screen (PROTOCOL 55)
-  const musset = musicSettingsMock(); // ORBIT_MOCK_MUSIC_SET=chrome|windows|none|off
+  const musset = musicSettingsMock(); // ORBIT_MOCK_MUSIC_SET=playing|none|off
   const sharem = shareMock(publish, () => !featOff.has('sharemouse'), ctrlm.phoneShare); // its switch is the feature's (ORBIT_MOCK_OFF=sharemouse: off)
   const voiceMock: Record<string, any> = {
     enabled: true, mic: 'mic1', micName: 'Headset microphone', aliases: [], mid: true, model: 'light', downloadBytes: 0, prompts: [], commands: [],

@@ -3,7 +3,7 @@
 // second) are kept outside Svelte's reactivity so only the canvas that reads them on its animation frame does work.
 import type { Frame, MusicState } from './music';
 
-export const music = $state<{ state: MusicState; connected: boolean }>({ state: { playing: false, lines: [] }, connected: false });
+export const music = $state<{ state: MusicState; connected: boolean }>({ state: { playing: false }, connected: false });
 export const frame: { last: Frame | null; at: number } = { last: null, at: 0 };
 
 let es: EventSource | null = null, users = 0, retry = 0;
@@ -29,6 +29,6 @@ export function watchMusic(): () => void {
     es?.close();
     es = null;
     music.connected = false;
-    music.state = { playing: false, lines: [] };
+    music.state = { playing: false };
   };
 }

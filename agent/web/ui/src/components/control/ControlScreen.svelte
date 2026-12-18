@@ -26,7 +26,7 @@
   // the Orbit window itself (a Mac or Linux PC: session.deskHere) closing it comes back to the dashboard.
   //
   // The music mode (PROTOCOL 58.5, CtlMusic, lib/music.ts): while this PC plays music and the music screen gives
-  // this screen roles, captions, the visualizer and what plays take it over, in the mood's theme. A tap gives the
+  // this screen roles, the visualizer and what plays take it over, in the mood's theme. A tap gives the
   // controls back for MUSIC_AWAY_S; a takeover (a call, a question) still comes first.
   import { onMount, untrack } from 'svelte';
   import CtlAgents from './CtlAgents.svelte';

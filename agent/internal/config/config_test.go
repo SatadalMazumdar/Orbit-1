@@ -674,3 +674,16 @@ func TestKeepChecklists(t *testing.T) {
 		t.Errorf("until deleted from JSON: %v %d", err, c.Vault.KeepChecklists())
 	}
 }
+
+// The music screen once had captions: a config from then still loads, its captions keys ignored.
+func TestMusicOldCaptionKeys(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(p, []byte(`{"id":"0123456789abcdef","name":"Desk","music":{"enabled":true,"captions":"windows","speech":"off","startLiveCaptions":true,"mood":"sad"}}`), 0o600)
+	s, _, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := s.Get().Music; !m.Enabled || m.Mood != "sad" {
+		t.Fatalf("music %+v", m)
+	}
+}
