@@ -6,8 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
+	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,9 +40,9 @@ const ShareBack = "Ctrl+Alt+Esc"
 const (
 	shareTick       = time.Second            // the manager looks at config, devices and links this often
 	sharePollNear   = 10 * time.Millisecond  // the edge watcher, pointer near a stretch that leads to a device
-	sharePollFar    = 50 * time.Millisecond  // … elsewhere
+	sharePollFar    = 20 * time.Millisecond  // … elsewhere (a fast hand is seen before it reaches the side)
 	shareWatch      = 100 * time.Millisecond // the watchdog while the mouse is away
-	shareNear       = 64                     // "near": pixels from a stretch
+	shareNear       = 200                    // "near": pixels from a stretch
 	shareGuardEvery = 200 * time.Millisecond // the emergency guard
 	shareStuck      = time.Second            // events waiting this long untaken: the Go side is stuck
 	shareChordStuck = 700 * time.Millisecond // Ctrl+Alt+Esc pressed and the mouse not back yet: force it
@@ -71,6 +74,8 @@ type shareHost interface {
 	How() string                 // platform.ShareHowEdge | platform.ShareHowKeys
 	Needs() []platform.ShareNeed // what the person must allow first (sharemouse_needs.go)
 	Fix(id string) error         // opens the system page for one need
+	CanArrange() bool            // this PC's own screens can be moved from here (sharemouse_plane.go)
+	Arrange(at map[int]sharemouse.Point) error
 }
 
 type platformShareHost struct{ s *Server }
@@ -106,6 +111,14 @@ func (h platformShareHost) Needs() []platform.ShareNeed {
 	return platform.ShareNeeds()
 }
 func (h platformShareHost) Fix(id string) error { return platform.ShareFix(id) }
+func (h platformShareHost) CanArrange() bool    { return platform.CanArrangeMonitors() }
+func (h platformShareHost) Arrange(at map[int]sharemouse.Point) error {
+	m := map[int]image.Point{}
+	for i, p := range at {
+		m[i] = image.Pt(p.X, p.Y)
+	}
+	return platform.ArrangeMonitors(m)
+}
 
 // newShareHost makes the host; tests replace it.
 var newShareHost = func(s *Server) shareHost { return platformShareHost{s} }
@@ -118,6 +131,9 @@ type shareSink interface {
 	close()
 	setTile(sharemouse.Size)
 }
+
+// shareSaid is the last "where the mouse can go" line logged.
+var shareSaid atomic.Pointer[string]
 
 type shareState struct {
 	once  sync.Once
@@ -132,6 +148,8 @@ type shareState struct {
 	mu      sync.Mutex
 	links   map[string]shareSink       // device id → its link (open or opening)
 	sizes   map[string]sharemouse.Size // device id → its desktop / screen size as it last said
+	logical map[string]sharemouse.Size // PCs: that desktop in the PC's own units (points; zero: it didn't say)
+	desks   map[string]sharemouse.Desk // PCs: every display as it last said (sharemouse_plane.go)
 	states  map[string]string          // device id → the state its last link attempt left
 	current []sharemouse.Link          // what the edge watcher looks at
 	warm    map[string]func()          // device id → open its link ahead of a visit (phones)
@@ -152,6 +170,7 @@ func (s *Server) smState() *shareState {
 		st.f = &sharemouse.HookFilter{Q: st.q}
 		st.kick = make(chan struct{}, 1)
 		st.links, st.sizes, st.states = map[string]shareSink{}, map[string]sharemouse.Size{}, map[string]string{}
+		st.logical, st.desks = map[string]sharemouse.Size{}, map[string]sharemouse.Desk{}
 		st.warm, st.ins, st.tiles = map[string]func(){}, map[string]*shareInSession{}, map[string]sharemouse.Size{}
 		st.m = sharemouse.New(clockFunc(s.now), &shareSource{s: s, st: st}, func() (sharemouse.Point, error) {
 			return sharemouse.Park(s.shareScreens())
@@ -252,14 +271,52 @@ func (s *Server) shareDevices() []shareDevice {
 	return out
 }
 
-func (st *shareState) tile(d shareDevice) sharemouse.Size {
+// tile is d's tile on a screen of this PC with scale pixels to a logical unit. Another PC is drawn in its own
+// logical units (points on a Mac, 96 dpi on Windows), so a 1920 × 1080 monitor is the same size beside a Retina
+// display showing 1920 × 1080 as beside a plain one, and the mouse moves as fast there as here. A PC that didn't say
+// (an Orbit from before) is drawn pixel for pixel.
+func (st *shareState) tile(d shareDevice, scale float64) sharemouse.Size {
 	st.mu.Lock()
-	sz := st.sizes[d.dev.ID]
+	sz, lg := st.sizes[d.dev.ID], st.logical[d.dev.ID]
 	st.mu.Unlock()
 	if d.phone {
 		return sharemouse.PhoneTile(sz)
 	}
+	if lg.W >= 16 && lg.H >= 16 {
+		return sharemouse.PCTile(sharemouse.Size{W: int(math.Round(float64(lg.W) * scale)), H: int(math.Round(float64(lg.H) * scale))})
+	}
 	return sharemouse.PCTile(sz)
+}
+
+// shareTiles is every device's tile as places puts it: at the scale of the screen it sits on (the primary screen's
+// while it isn't placed).
+func (s *Server) shareTiles(devs []shareDevice, places []sharemouse.Place) map[string]sharemouse.Size {
+	st := s.smState()
+	scales, primary := map[int]float64{}, 1.0
+	if !s.opt.Demo {
+		mons, _ := st.host.Monitors()
+		for i, m := range mons {
+			scales[m.Index] = m.LogicalScale()
+			if m.Primary || i == 0 {
+				primary = m.LogicalScale()
+			}
+		}
+	}
+	on := map[string]int{}
+	for _, p := range places {
+		on[p.ID] = p.Screen
+	}
+	tiles := map[string]sharemouse.Size{}
+	for _, d := range devs {
+		scale := primary
+		if i, placed := on[d.dev.ID]; placed {
+			if v, ok := scales[i]; ok {
+				scale = v
+			}
+		}
+		tiles[d.dev.ID] = st.tile(d, scale)
+	}
+	return tiles
 }
 
 // deviceState is a device's state for the dashboard (PROTOCOL 51.2).
@@ -321,6 +378,18 @@ type sharePlaceJSON struct {
 	At     int    `json:"at"`
 }
 
+type shareRectJSON struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
+}
+
+type sharePointJSON struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+}
+
 type shareDeviceJSON struct {
 	ID    string          `json:"id"`
 	Name  string          `json:"name"`
@@ -331,6 +400,12 @@ type shareDeviceJSON struct {
 	Via   string          `json:"via,omitempty"` // phones: "app" | "adb" (PROTOCOL 52.2)
 	Why   string          `json:"why,omitempty"` // a phone in "setup": "app" | "adb", the way that needs setting up
 	Place *sharePlaceJSON `json:"place,omitempty"`
+	// Another PC lies on the plane instead of on one side (sharemouse_plane.go): Free says so, Displays are its
+	// displays from the top left of the box round them (this PC's pixels; Tile is that box) and Spot is where that
+	// top left lies on this PC's desktop (missing: not placed).
+	Free     bool            `json:"free,omitempty"`
+	Displays []shareRectJSON `json:"displays,omitempty"`
+	Spot     *sharePointJSON `json:"spot,omitempty"`
 }
 
 type smView struct {
@@ -344,6 +419,7 @@ type smView struct {
 	Screens   []shareScreenJSON    `json:"screens"`
 	Devices   []shareDeviceJSON    `json:"devices"`
 	Now       string               `json:"now"`
+	Arrange   bool                 `json:"arrange,omitempty"` // this PC's own screens can be dragged too (PUT "screens")
 }
 
 func (s *Server) shareCan() bool { return s.opt.Demo || s.smState().host.Supported() }
@@ -360,23 +436,22 @@ func (s *Server) smView() smView {
 	}
 	v.How, v.Needs = s.shareHow(), s.shareNeedsKnown()
 	screens := s.shareScreens()
+	v.Arrange = !s.opt.Demo && len(screens) > 1 && s.smState().host.CanArrange()
 	for _, sc := range screens {
 		v.Screens = append(v.Screens, shareScreenJSON{sc.Index, sc.X, sc.Y, sc.W, sc.H, sc.Primary})
 	}
 	st := s.smState()
 	devs := s.shareDevices()
-	tiles := map[string]sharemouse.Size{}
-	for _, d := range devs {
-		tiles[d.dev.ID] = st.tile(d)
-	}
 	stored := cfg.ShareMouse.Places
 	if s.opt.Demo && stored == nil {
 		stored = demoPlaces
 	}
-	places := map[string]sharemouse.Place{}
+	tiles := s.shareTiles(devs, toPlaces(stored))
+	places := map[string]sharemouse.Place{} // a PC has one only from before the plane, or from a client of then
 	for _, p := range sharemouse.Resolve(screens, toPlaces(stored), tiles) {
 		places[p.ID] = p
 	}
+	plane, scale := s.sharePlane(cfg, devs, screens), s.shareScale()
 	for _, d := range devs {
 		kind, os := "pc", strings.ToLower(d.dev.OS)
 		if d.phone {
@@ -392,6 +467,19 @@ func (s *Server) smView() smView {
 		}
 		if p, ok := places[d.dev.ID]; ok {
 			j.Place = &sharePlaceJSON{p.Screen, string(p.Edge), p.At}
+		}
+		if !d.phone {
+			rects := st.deskOf(d.dev.ID).On(sharemouse.Spot{}, scale)
+			if pc, ok := plane[d.dev.ID]; ok {
+				rects = pc.rects
+				b := sharemouse.Box(rects)
+				j.Spot = &sharePointJSON{b.X, b.Y}
+			}
+			b := sharemouse.Box(rects)
+			j.Free, j.Tile, j.Displays = true, shareSizeJSON{b.W, b.H}, []shareRectJSON{}
+			for _, r := range rects {
+				j.Displays = append(j.Displays, shareRectJSON{r.X - b.X, r.Y - b.Y, r.W, r.H})
+			}
 		}
 		v.Devices = append(v.Devices, j)
 	}
@@ -430,13 +518,49 @@ func (s *Server) putShareMouse(w http.ResponseWriter, r *http.Request) {
 		Clipboard *bool               `json:"clipboard"`
 		Accept    *bool               `json:"accept"`
 		Places    *[]sharemouse.Place `json:"places"`
+		Spots     *[]shareSpotJSON    `json:"spots"`
+		Screens   *[]sharePointAt     `json:"screens"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxSharePut)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		shareRefuse(w, sharemouse.CodeBad, "That arrangement couldn't be read.")
 		return
 	}
+	if in.Screens != nil { // this PC's own screens were dragged: nothing else comes with that
+		if err := s.shareMoveScreens(*in.Screens); err != nil {
+			var pe *sharemouse.PlaceError
+			if errors.As(err, &pe) {
+				shareRefuse(w, pe.Code, pe.Msg)
+			} else {
+				shareRefuse(w, sharemouse.CodeBad, err.Error())
+			}
+			return
+		}
+		s.shareKick()
+		s.sharePublish()
+		writeJSON(w, http.StatusOK, s.smView())
+		return
+	}
 	var places []config.SharePlace
+	var spots []config.ShareSpot
+	cfg := s.cfg.Get()
+	if in.Spots != nil {
+		if !s.shareCan() {
+			shareRefuse(w, sharemouse.CodeBad, "This PC can't share its mouse and keyboard yet.")
+			return
+		}
+		ok, err := s.shareCheckSpots(cfg, *in.Spots)
+		if err != nil {
+			var pe *sharemouse.PlaceError
+			if errors.As(err, &pe) {
+				shareRefuse(w, pe.Code, pe.Msg)
+			} else {
+				shareRefuse(w, sharemouse.CodeBad, err.Error())
+			}
+			return
+		}
+		spots = ok
+	}
 	if in.Places != nil {
 		if !s.shareCan() {
 			shareRefuse(w, sharemouse.CodeBad, "This PC can't share its mouse and keyboard yet.")
@@ -446,12 +570,16 @@ func (s *Server) putShareMouse(w http.ResponseWriter, r *http.Request) {
 			shareRefuse(w, sharemouse.CodeBad, "That arrangement couldn't be read.")
 			return
 		}
-		st := s.smState()
-		tiles, names := map[string]sharemouse.Size{}, map[string]string{}
-		for _, d := range s.shareDevices() {
-			tiles[d.dev.ID], names[d.dev.ID] = st.tile(d), d.dev.Name
+		devs, names, isPC := s.shareDevices(), map[string]string{}, map[string]bool{}
+		for _, d := range devs {
+			names[d.dev.ID], isPC[d.dev.ID] = d.dev.Name, !d.phone
 		}
-		ok, err := sharemouse.Check(s.shareScreens(), *in.Places, tiles, names)
+		list := slices.Clone(*in.Places)
+		if in.Spots != nil { // the PCs lie on the plane ("spots"): a side for one says nothing
+			list = slices.DeleteFunc(list, func(p sharemouse.Place) bool { return isPC[p.ID] })
+		}
+		tiles := s.shareTiles(devs, list)
+		ok, err := sharemouse.Check(s.shareScreens(), list, tiles, names)
 		if err != nil {
 			var pe *sharemouse.PlaceError
 			if errors.As(err, &pe) {
@@ -475,11 +603,26 @@ func (s *Server) putShareMouse(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Places != nil {
 			c.ShareMouse.Places = places
+			if in.Spots == nil { // a client from before the plane arranged everything by sides: those count
+				c.ShareMouse.Spots = nil
+			}
+		}
+		if in.Spots != nil {
+			c.ShareMouse.Spots = spots
+			c.ShareMouse.Places = slices.DeleteFunc(c.ShareMouse.Places, func(p config.SharePlace) bool {
+				_, has := spotOf(spots, p.ID)
+				return has
+			})
 		}
 		return nil
 	}); err != nil {
 		writeErr(w, http.StatusInternalServerError, "couldn't save settings: "+err.Error())
 		return
+	}
+	for _, sp := range spots { // the other PCs take what a person just arranged here
+		if old, had := spotOf(cfg.ShareMouse.Spots, sp.ID); !had || old != sp {
+			s.shareSpotTell(sp.ID)
+		}
 	}
 	if in.Accept != nil && !*in.Accept {
 		s.shareInEndAll() // the other PCs' mice leave at once
@@ -578,24 +721,51 @@ func (s *Server) shareReconcile(ctx context.Context, kicked bool) {
 	screens := s.shareScreens()
 	devs := s.shareDevices()
 	byID := map[string]shareDevice{}
-	tiles := map[string]sharemouse.Size{}
 	for _, d := range devs {
 		byID[d.dev.ID] = d
-		tiles[d.dev.ID] = st.tile(d)
 	}
-	links := sharemouse.Links(screens, toPlaces(cfg.ShareMouse.Places), tiles)
+	phones := phonePlaces(cfg.ShareMouse.Places, devs)
+	tiles := s.shareTiles(devs, phones)
+	links := sharemouse.Links(screens, phones, tiles)
 	var targets []sharemouse.Target
 	want := map[string]bool{}
 	warm := map[string]func(){}
+	// The PCs on the plane: a link for every stretch where a side of a screen and a side of a display meet. A placed
+	// PC keeps its connection even when nothing meets (it says its displays there, and takes the arrangement).
+	plane := s.sharePlane(cfg, devs, screens)
+	for _, d := range devs {
+		pc, placed := plane[d.dev.ID]
+		if !placed {
+			continue
+		}
+		want[d.dev.ID] = true
+		ls := sharemouse.WorldLinks(d.dev.ID, screens, pc.rects, links)
+		if len(ls) == 0 && d.dev.Online {
+			s.shareLink(ctx, d)
+		}
+		links = append(links, ls...)
+	}
+	said := fmt.Sprintf("%d placed", len(want)) // what the mouse can cross to now, logged when it changes
+	if len(links) == 0 {
+		said += ", no side of a screen meets one of theirs"
+	}
+	defer func() {
+		if last := shareSaid.Swap(&said); last == nil || *last != said {
+			logf("sharemouse: where the mouse can go: %s", said)
+		}
+	}()
 	for _, l := range links {
 		d := byID[l.ID]
 		want[l.ID] = true
 		if !d.phone && !d.dev.Online {
+			said += fmt.Sprintf("; %s: offline", l.ID)
 			continue // an offline PC: no link to try
 		}
 		sink := s.shareLink(ctx, d)
 		sink.setTile(l.Tile)
 		state := s.deviceState(d)
+		said += fmt.Sprintf("; %s: %s, through the %s side of the screen at (%d, %d) from %d to %d", l.ID, state,
+			l.Edge, l.Screen.X, l.Screen.Y, l.Span.From, l.Span.To)
 		if d.phone {
 			switch ph := sink.(type) {
 			case *phoneLink:
@@ -845,12 +1015,17 @@ func (s *Server) shareAway() bool {
 	return ph == sharemouse.Away
 }
 
-// shareSetSize records a device's desktop or screen size and lets the manager re-tile when it changed.
-func (s *Server) shareSetSize(id string, sz sharemouse.Size) {
+// shareSetSize records a device's desktop or screen size (and, for a PC that says it, that desktop in its own
+// logical units) and lets the manager re-tile when it changed.
+func (s *Server) shareSetSize(id string, sz sharemouse.Size, logical ...sharemouse.Size) {
+	var lg sharemouse.Size
+	if len(logical) > 0 && logical[0].W >= 16 && logical[0].H >= 16 && logical[0].W <= 65536 && logical[0].H <= 65536 {
+		lg = logical[0]
+	}
 	st := s.smState()
 	st.mu.Lock()
-	changed := st.sizes[id] != sz
-	st.sizes[id] = sz
+	changed := st.sizes[id] != sz || st.logical[id] != lg
+	st.sizes[id], st.logical[id] = sz, lg
 	st.mu.Unlock()
 	if changed {
 		s.shareKick()
@@ -932,6 +1107,22 @@ func clampShareText(t string) string {
 type osSink struct {
 	sharemouse.Sink
 	os string
+}
+
+// Gesture hands a trackpad gesture to a sink that takes them.
+func (o osSink) Gesture(g string, v float64) {
+	if gs, ok := o.Sink.(sharemouse.Gesturer); ok {
+		gs.Gesture(g, v)
+	}
+}
+
+// WheelFine hands smooth scrolling to a sink that takes it, and as plain wheel movement to one that doesn't.
+func (o osSink) WheelFine(dx, dy float64) {
+	if fw, ok := o.Sink.(sharemouse.FineWheeler); ok {
+		fw.WheelFine(dx, dy)
+		return
+	}
+	o.Sink.Wheel(dx, dy)
 }
 
 func (o osSink) Enter(pos sharemouse.FPoint) bool {

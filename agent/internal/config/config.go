@@ -127,13 +127,26 @@ type Privacy struct {
 
 // ShareMouse is "Shared mouse and keyboard" (PROTOCOL 51). On is the Features switch (default off); Clipboard: copy
 // and paste follows the mouse (default on); Accept: the owner's other PCs may use their mouse and keyboard here
-// (default on; they still need the screen-control permission). Places: where the devices sit around this PC's
-// screens (server/sharemouse.go checks them).
+// (default on; they still need the screen-control permission). Places: where the phones sit around this PC's
+// screens (server/sharemouse.go checks them). Spots: where the other PCs' desktops lie beside it.
 type ShareMouse struct {
 	On        bool         `json:"on,omitempty"`
 	Clipboard bool         `json:"clipboard"`
 	Accept    bool         `json:"accept"`
 	Places    []SharePlace `json:"places,omitempty"`
+	Spots     []ShareSpot  `json:"spots,omitempty"`
+}
+
+// ShareSpot is where another PC's desktop lies beside this one's: its origin (the top left of its primary display)
+// at X, Y of this PC's desktop, in this PC's own units (points on a Mac, 96 dpi on Windows). The other PC holds the
+// same with both signs turned; T (Unix milliseconds) is when a person last arranged it, on either PC, and the newer
+// one wins. Off: taken out of the arrangement (kept, so the older arrangement of the other PC doesn't bring it back).
+type ShareSpot struct {
+	ID  string  `json:"id"`
+	X   float64 `json:"x"`
+	Y   float64 `json:"y"`
+	T   int64   `json:"t,omitempty"`
+	Off bool    `json:"off,omitempty"`
 }
 
 // SharePlace is one placed device: on screen index Screen, side Edge (left | right | top | bottom), At pixels from
@@ -795,7 +808,7 @@ func Memory(c Config) *Store {
 		c.Island = defaults().Island
 		c.Island.newLook()
 	}
-	if sm := c.ShareMouse; !sm.On && !sm.Clipboard && !sm.Accept && sm.Places == nil {
+	if sm := c.ShareMouse; !sm.On && !sm.Clipboard && !sm.Accept && sm.Places == nil && sm.Spots == nil {
 		c.ShareMouse = defaults().ShareMouse
 	}
 	c.fillDefaults(false)
@@ -1107,6 +1120,7 @@ func (c Config) clone() Config {
 	out.Island.SnoozedDevices = slices.Clone(c.Island.SnoozedDevices)
 	out.PCShots.Targets = slices.Clone(c.PCShots.Targets)
 	out.ShareMouse.Places = slices.Clone(c.ShareMouse.Places)
+	out.ShareMouse.Spots = slices.Clone(c.ShareMouse.Spots)
 	if c.Island.SnoozeUntil != nil {
 		u := *c.Island.SnoozeUntil
 		out.Island.SnoozeUntil = &u

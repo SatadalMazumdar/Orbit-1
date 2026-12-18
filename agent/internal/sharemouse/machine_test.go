@@ -102,21 +102,30 @@ func (r *rig) away(t *testing.T) {
 	}
 }
 
-func TestPushCrossesAfter150ms(t *testing.T) {
+func TestPushCrossesAtOnce(t *testing.T) {
 	r := newRig("ready")
-	r.push(600, ms(130))
+	// One sample of 3 counts outward is under PushMin: still pushing.
+	r.m.Poll(Sample{Pos: Point{0, 600}, Raw: true, RawDX: -3})
 	if ph, _ := r.m.Where(); ph != Pushing {
-		t.Fatalf("at 130 ms: %v", ph)
+		t.Fatalf("after 3 counts: %v", ph)
 	}
-	r.push(600, ms(30))
+	// The next one makes 6: it crosses with no wait.
+	r.clock.add(ms(10))
+	r.m.Poll(Sample{Pos: Point{0, 600}, Raw: true, RawDX: -3})
 	if ph, _ := r.m.Where(); ph != Away {
-		t.Fatalf("at 160 ms: %v", ph)
+		t.Fatalf("after 6 counts: %v", ph)
 	}
 	if r.src.captured != 1 || r.sink.entered != 1 || r.src.park != (Point{2303, 1183}) {
 		t.Errorf("capture %d enter %d park %v", r.src.captured, r.sink.entered, r.src.park)
 	}
 	if r.sink.pos.X != 431 || r.sink.pos.Y < 359 || r.sink.pos.Y > 361 { // y 600 is 3/8 down the stretch
 		t.Errorf("entered at %v", r.sink.pos)
+	}
+	// A hand that arrives fast brings its push with it: the first sample at the side crosses.
+	r = newRig("ready")
+	r.m.Poll(Sample{Pos: Point{0, 600}, Raw: true, RawDX: -40})
+	if ph, _ := r.m.Where(); ph != Away {
+		t.Fatalf("a fast arrival: %v", ph)
 	}
 }
 
@@ -130,17 +139,26 @@ func TestPushNeedsRealPushing(t *testing.T) {
 	if ph, _ := r.m.Where(); ph == Away {
 		t.Fatal("crossed without pushing")
 	}
-	// Pushing that pauses for more than 100 ms starts the 150 ms again.
-	r.push(600, ms(100))
-	for range 12 {
-		r.m.Poll(Sample{Pos: Point{0, 600}, Raw: true})
+	// Moving along the side, or away from it, is not a push either.
+	for range 50 {
+		r.m.Poll(Sample{Pos: Point{0, 600}, Raw: true, RawDX: 4, RawDY: 9})
 		r.clock.add(ms(10))
 	}
-	r.push(600, ms(100))
+	if ph, _ := r.m.Where(); ph == Away {
+		t.Fatal("crossed while moving along the side")
+	}
+	// A push that pauses for more than 100 ms starts again: 3 counts, a pause, 3 counts don't add up.
+	r.m.Poll(Sample{Pos: Point{0, 600}, Raw: true, RawDX: -3})
+	for range 12 {
+		r.clock.add(ms(10))
+		r.m.Poll(Sample{Pos: Point{0, 600}, Raw: true})
+	}
+	r.m.Poll(Sample{Pos: Point{0, 600}, Raw: true, RawDX: -3})
 	if ph, _ := r.m.Where(); ph == Away {
 		t.Fatal("the pause didn't restart the push")
 	}
-	r.push(600, ms(60))
+	r.clock.add(ms(10))
+	r.m.Poll(Sample{Pos: Point{0, 600}, Raw: true, RawDX: -3})
 	if ph, _ := r.m.Where(); ph != Away {
 		t.Fatal("pushing again didn't cross")
 	}
@@ -148,12 +166,19 @@ func TestPushNeedsRealPushing(t *testing.T) {
 
 func TestPushWithoutRawInput(t *testing.T) {
 	r := newRig("ready")
-	for range 20 {
+	for range 5 {
+		r.m.Poll(Sample{Pos: Point{0, 600}})
+		r.clock.add(ms(10))
+	}
+	if ph, _ := r.m.Where(); ph != Pushing {
+		t.Fatalf("without raw input, 50 ms at the edge: %v", ph)
+	}
+	for range 5 {
 		r.m.Poll(Sample{Pos: Point{0, 600}})
 		r.clock.add(ms(10))
 	}
 	if ph, _ := r.m.Where(); ph != Away {
-		t.Fatal("without raw input, 150 ms at the edge crosses")
+		t.Fatal("without raw input, PushTime at the edge crosses")
 	}
 }
 
@@ -361,5 +386,64 @@ func TestWhereFromInsideAndOnChange(t *testing.T) {
 	}
 	if !slices.Equal(changes, []string{"pushing:", "away:phone", "home:"}) {
 		t.Fatalf("changes %v", changes)
+	}
+}
+
+// Just after arriving, a pixel or two backwards doesn't send the mouse home: the facing side holds until the pointer
+// went ArriveIn pixels in or ArriveGuard passed.
+func TestArrivalGuard(t *testing.T) {
+	r := newRig("ready")
+	r.away(t)
+	enter := r.sink.pos
+	r.m.Input([]Event{{Kind: EvMove, DX: 3}}, false) // the device is on the left: +x is back towards this PC
+	if ph, _ := r.m.Where(); ph != Away || r.sink.pos != enter {
+		t.Fatalf("bounced straight back: %v at %v", ph, r.sink.pos)
+	}
+	r.m.Input([]Event{{Kind: EvMove, DX: -ArriveIn}, {Kind: EvMove, DX: ArriveIn + 2}}, false)
+	if ph, _ := r.m.Where(); ph != Home {
+		t.Fatalf("didn't come back after going in: %v", ph)
+	}
+	r = newRig("ready")
+	r.away(t)
+	r.clock.add(ArriveGuard)
+	r.m.Input([]Event{{Kind: EvMove, DX: 1}}, false)
+	if ph, _ := r.m.Where(); ph != Home {
+		t.Fatalf("didn't come back after the guard time: %v", ph)
+	}
+}
+
+// A sink that takes smooth scrolling gets it as it comes; whole notches and other sinks get Wheel.
+func TestFineWheel(t *testing.T) {
+	r := newRig("ready")
+	fs := &fineSink{fakeSink: r.sink}
+	r.t.Sink = fs
+	r.m.SetTargets([]Target{r.t})
+	r.away(t)
+	r.m.Input([]Event{{Kind: EvWheel, WY: 0.3, Fine: true}, {Kind: EvWheel, WY: 1}}, false)
+	if len(fs.fine) != 1 || fs.fine[0][1] != 0.3 || len(r.sink.wheel) != 1 || r.sink.wheel[0][1] != 1 {
+		t.Fatalf("fine %v wheel %v", fs.fine, r.sink.wheel)
+	}
+}
+
+type fineSink struct {
+	*fakeSink
+	fine [][2]float64
+}
+
+func (f *fineSink) WheelFine(dx, dy float64) { f.fine = append(f.fine, [2]float64{dx, dy}) }
+
+// A pointer another PC's mouse left at the edge isn't a push: it must leave the edge first.
+func TestRearmAfterAnotherMouseLeft(t *testing.T) {
+	r := newRig("ready")
+	r.m.Rearm()
+	r.clock.add(Cooldown + ms(10))
+	r.push(600, ms(400))
+	if ph, _ := r.m.Where(); ph != Home {
+		t.Fatalf("crossed from where it was left: %v", ph)
+	}
+	r.m.Poll(Sample{Pos: Point{500, 600}}) // moved off the edge
+	r.push(600, ms(200))
+	if ph, _ := r.m.Where(); ph != Away {
+		t.Fatalf("didn't cross after leaving the edge and coming back: %v", ph)
 	}
 }
