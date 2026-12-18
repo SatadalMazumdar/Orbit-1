@@ -2,8 +2,8 @@
 <script lang="ts">
   // Settings → Control screen: the music screen and the desktop clock (PROTOCOL 58, Windows, both off by default).
   // The music screen: while music plays, an equalizer, what's playing and a theme for the mood (guessed, or the
-  // user's). The desktop
-  // clock: the desk clock drawn natively on the desktop behind the windows, for a PC without a spare screen.
+  // user's). The desktop clock: the control screen's page on the desktop behind the windows, for a PC without a
+  // spare screen.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { MOODS, MOOD_HELP, MOOD_NAMES, MOOD_THEMES, PLACES, PLACE_NAMES, SIZES, SIZE_NAMES, getDesk, getMusic, putDesk, putMusic, type DeskView, type MusicView } from '../lib/music';
@@ -34,8 +34,8 @@
     if (!s?.shown) return 'Off';
     if (s.error) return s.error;
     const where = s.windows === 1 ? 'On the desktop' : `On ${s.windows} displays`;
-    const why: Record<string, string> = { covered: 'resting: windows cover it', fullscreen: 'resting: something is full screen', saver: 'resting: battery saver' };
-    return `${where}, behind your windows${s.paused ? ` · ${why[s.paused] || s.paused}` : s.animated ? ' · music' : ''}`;
+    const why: Record<string, string> = { covered: 'resting: windows cover it', fullscreen: 'resting: something is full screen' };
+    return `${where}, behind your windows${s.paused ? ` · ${why[s.paused] || s.paused}` : ''}`;
   });
   const displayLabel = (d: DeskView['displays'][number], i: number) => `${d.primary ? 'Main display' : `Display ${i + 1}`} · ${d.w} × ${d.h}`;
 </script>
@@ -73,8 +73,8 @@
   <h3 class="label" id="s-deskclock">Desktop clock</h3>
   <div class="group">
     <div class="row" id="s-deskclock-on"><Icon name="clock" /><span class="grow">Show on the desktop<small>{dv.supported
-      ? `For one screen: the clock on your desktop, behind every window, above the wallpaper. Drawn by Orbit itself: once a minute, nothing in between. ${deskState}.`
-      : 'Needs Windows.'}</small></span>
+      ? `For one screen: the control screen on your desktop, behind every window, above the wallpaper. Its clock, desk clock and music are the control screen’s settings; it rests while windows cover it. ${deskState}.`
+      : 'Needs Windows with Microsoft Edge WebView2.'}</small></span>
       <button type="button" class="switch" role="switch" aria-checked={dv.enabled} aria-label="Show the clock on the desktop" disabled={busy || !dv.supported}
         onclick={() => setDesk({ enabled: !dv!.enabled }, dv!.enabled ? 'Desktop clock off' : 'Desktop clock on')}></button></div>
     {#if dv.enabled}
@@ -94,10 +94,6 @@
           {#if dv.displays.length > 1}<option value="all">Every display</option>{/if}
           {#each dv.displays as d, i (d.id)}{#if !d.primary}<option value={d.id}>{displayLabel(d, i)}</option>{/if}{/each}
         </select></div>
-      <div class="row" id="s-deskclock-seconds"><span class="grow">Seconds<small>It then draws every second instead of every minute.</small></span>
-        <button type="button" class="switch" role="switch" aria-checked={dv.seconds} aria-label="Seconds" disabled={busy} onclick={() => setDesk({ seconds: !dv!.seconds })}></button></div>
-      <div class="row" id="s-deskclock-music"><span class="grow">Music on the desktop<small>{mv?.enabled ? 'While music plays: what’s playing, the captions and the bars. It rests while windows cover it, a game or film is full screen, or battery saver is on.' : 'Turn on the music screen above first.'}</small></span>
-        <button type="button" class="switch" role="switch" aria-checked={dv.music} aria-label="Music on the desktop" disabled={busy} onclick={() => setDesk({ music: !dv!.music })}></button></div>
     {/if}
   </div>
 {/if}

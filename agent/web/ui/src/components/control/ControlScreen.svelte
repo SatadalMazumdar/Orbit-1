@@ -180,7 +180,7 @@
 
   // the desk clock's agents: the same dots, and only the headline (a chip has a line's width at most)
   const deskAgents = $derived(restAgents && { dots: restAgents.dots, text: att.level === 'quiet' ? att.sub || 'All quiet' : att.text });
-  const close = () => { if (session.deskHere) leaveDeskHere(); else closeControl().catch(() => {}); };
+  const close = () => { if (session.deskHere) leaveDeskHere(); else closeControl(session.desk).catch(() => {}); };
   function key(e: KeyboardEvent) { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close(); } }
   // what gives way first when a column is too short (lib/controlfit.ts)
   const give = (b: Block | 'deck') => GIVE[b];

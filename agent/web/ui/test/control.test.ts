@@ -3,7 +3,7 @@
 import { expect, test } from 'vitest';
 import { DECK, NOTIF_QUEUE, deckNeed, pageOf, WAKE_MS, arrivals, battLine, clockOptions, clockParts, closeBeside, darkNow, deckGrid, displayName, elapsed, flexible, isLight, optCols, pickDefault, pickTakeover, queueNotifs, restLine, restShift, shift, sizeLabel, type ControlDisplay } from '../src/lib/control';
 import { V1_COLUMNS, columnParts } from '../src/lib/controllayout';
-import { controlOf, launcherOf, popoutOf } from '../src/lib/boot';
+import { controlOf, deskHash, deskOf, launcherOf, popoutOf } from '../src/lib/boot';
 
 const main: ControlDisplay = { id: '\\\\.\\DISPLAY1', x: 0, y: 0, w: 2560, h: 1440, primary: true };
 const small: ControlDisplay = { id: '\\\\.\\DISPLAY2', x: 2560, y: 0, w: 1024, h: 600, primary: false };
@@ -17,6 +17,15 @@ test('controlOf: the control screen window, and nothing else', () => {
   expect(controlOf('')).toBe(false);
   expect(launcherOf('#launch=abc&control=1')).toBe(false);
   expect(popoutOf('#launch=abc&control=1')).toBeNull();
+});
+
+test('deskOf: the desktop clock window names its display, and keeps it after the boot', () => {
+  const h = '#launch=abc&control=1&desk=%5C%5C.%5CDISPLAY2';
+  expect(controlOf(h)).toBe(true);
+  expect(deskOf(h)).toBe('\\\\.\\DISPLAY2');
+  expect(deskOf('#launch=abc&control=1')).toBe('');
+  expect(deskHash('\\\\.\\DISPLAY2')).toBe('#control=1&desk=%5C%5C.%5CDISPLAY2');
+  expect(controlOf(deskHash('x')) && deskOf(deskHash('x'))).toBe('x');
 });
 
 test('display names and the default pick', () => {

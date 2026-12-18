@@ -11,8 +11,8 @@ export function musicSettingsMock() {
     state: scene === 'none' ? { playing: false } : { playing: true, title: 'Paper Hearts', artist: 'The Night Arcade', app: 'Spotify', mood: 'upbeat', guess: 'upbeat', tempo: 105 },
   };
   const dv = {
-    supported: true, enabled: false, monitor: '', place: 'bottom-right', size: 'medium', seconds: false, hour12: null, music: true,
-    displays: [{ id: '\\\\.\\DISPLAY1', x: 0, y: 0, w: 2560, h: 1440, primary: true }], status: { shown: false, windows: 0, monitors: [], animated: false, paints: 0, rebuilds: 0 },
+    supported: true, enabled: false, monitor: '', place: 'bottom-right', size: 'medium',
+    displays: [{ id: '\\\\.\\DISPLAY1', x: 0, y: 0, w: 2560, h: 1440, primary: true }], status: { shown: false, windows: 0, monitors: [], hidden: 0, rebuilds: 0 },
   };
   const json = (res: ServerResponse, v: unknown) => { res.statusCode = 200; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(v)); return true; };
   return function handle(p: string, m: string, b: any, res: ServerResponse): boolean {

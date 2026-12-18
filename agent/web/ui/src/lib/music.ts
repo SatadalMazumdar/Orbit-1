@@ -29,9 +29,10 @@ export interface Frame { b: number[]; l: number; p: number; beat?: boolean }
 export interface MusicView {
   supported: boolean; enabled: boolean; mood: 'auto' | Mood; control: 'on' | 'off'; state: MusicState;
 }
-export interface DeskStat { shown: boolean; windows: number; monitors: string[]; layer?: string; animated: boolean; paused?: string; paints: number; rebuilds: number; error?: string }
+// the desktop clock (PROTOCOL 58.6): the control page in a window on the desktop, one per display
+export interface DeskStat { shown: boolean; windows: number; monitors: string[]; layer?: string; hidden: number; paused?: string; rebuilds: number; error?: string }
 export interface DeskView {
-  supported: boolean; enabled: boolean; monitor: string; place: string; size: string; seconds: boolean; hour12: boolean | null; music: boolean;
+  supported: boolean; enabled: boolean; monitor: string; place: string; size: string;
   displays: { id: string; x: number; y: number; w: number; h: number; primary: boolean }[]; status: DeskStat;
 }
 
@@ -39,7 +40,7 @@ export const getMusic = () => api<MusicView>('/api/app/music');
 export const putMusic = (p: Partial<{ enabled: boolean; mood: string; control: string }>) =>
   api<MusicView>('/api/app/music', { method: 'PUT', body: p });
 export const getDesk = () => api<DeskView>('/api/app/deskclock');
-export const putDesk = (p: Partial<{ enabled: boolean; monitor: string; place: string; size: string; seconds: boolean; hour12: boolean | null; music: boolean }>) =>
+export const putDesk = (p: Partial<{ enabled: boolean; monitor: string; place: string; size: string }>) =>
   api<DeskView>('/api/app/deskclock', { method: 'PUT', body: p });
 
 export const PLACES = ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'full'] as const;
@@ -49,7 +50,7 @@ export const PLACE_NAMES: Record<string, string> = {
 export const SIZES = ['small', 'medium', 'large'] as const;
 export const SIZE_NAMES: Record<string, string> = { small: 'Small', medium: 'Medium', large: 'Large' };
 
-// ---- themes: one per mood (the same colours the desktop clock draws natively: platform/deskclock.go) ----
+// ---- themes: one per mood ----
 
 export interface MoodTheme { bg: string; panel: string; text: string; muted: string; a: string; b: string; bounce: number; weight: number; motion: 'drift' | 'sway' | 'bounce' | 'pulse' }
 export const MOOD_THEMES: Record<Mood | '', MoodTheme> = {

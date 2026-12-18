@@ -251,7 +251,7 @@ describe('no hidden rows', () => {
   });
   test('the Windows-only rows, exactly', () => {
     expect([...WIN_ONLY].sort()).toEqual(['control-display', 'control-open', 'control-startup',
-      'deskclock', 'deskclock-display', 'deskclock-music', 'deskclock-on', 'deskclock-place', 'deskclock-seconds', 'deskclock-size',
+      'deskclock', 'deskclock-display', 'deskclock-on', 'deskclock-place', 'deskclock-size',
       'i-batt', 'i-listen', 'i-status', 'music', 'music-control', 'music-mood', 'music-on',
       'n-gaming-auto', 'screen-admin', 'voice-claude-distro', 'voice-claude-where', 'voice-claude-wsldir',
       'voice-record-shots']);

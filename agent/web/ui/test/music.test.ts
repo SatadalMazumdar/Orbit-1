@@ -25,16 +25,6 @@ describe('mood themes', () => {
     expect(moodTheme(undefined)).toBe(MOOD_THEMES['']);
     expect(moodVars('energetic')['--m-a']).toBe('#ff2e88');
   });
-  it('the same colours as the desktop clock draws (platform/deskclock.go)', () => {
-    const go = readFileSync(new URL('../../../internal/platform/deskclock.go', import.meta.url), 'utf8');
-    for (const [m, t] of Object.entries({ calm: MOOD_THEMES.calm, sad: MOOD_THEMES.sad, upbeat: MOOD_THEMES.upbeat, energetic: MOOD_THEMES.energetic })) {
-      const name = { calm: 'music.Calm', sad: 'music.Sad', upbeat: 'music.Upbeat', energetic: 'music.Energetic' }[m]!;
-      const row = go.split('\n').find((l) => l.includes(`${name}:`))!;
-      expect(row, m).toContain(`bg: 0x${t.bg.slice(1).toUpperCase()}`);
-      expect(row, m).toContain(`accent: 0x${t.a.slice(1).toUpperCase()}`);
-      expect(row, m).toContain(`accent2: 0x${t.b.slice(1).toUpperCase()}`);
-    }
-  });
   it('calm and sad drift, the beat moods bounce harder', () => {
     expect(MOOD_THEMES.calm.bounce).toBeLessThan(MOOD_THEMES.upbeat.bounce);
     expect(MOOD_THEMES.energetic.bounce).toBe(1);

@@ -26,8 +26,7 @@ describe('the control screen page', () => {
     expect(rows.length).toBeGreaterThanOrEqual(18);
     for (const a of rows) expect(page, a).toContain(`id="s-${a}"`);
     // only the window of its own on a display you pick, the music screen and the desktop clock are Windows only
-    expect(rows.filter((a) => WIN_ONLY.has(a))).toEqual(['control-display', 'control-open', 'control-startup', 'music', 'music-on', 'music-mood', 'music-control', 'deskclock', 'deskclock-on', 'deskclock-place', 'deskclock-size', 'deskclock-display',
-      'deskclock-seconds', 'deskclock-music']);
+    expect(rows.filter((a) => WIN_ONLY.has(a))).toEqual(['control-display', 'control-open', 'control-startup', 'music', 'music-on', 'music-mood', 'music-control', 'deskclock', 'deskclock-on', 'deskclock-place', 'deskclock-size', 'deskclock-display']);
   });
   test.each(['control screen', 'second monitor', 'agent monitor', 'edge light', 'small screen', 'kiosk', 'alert sound', 'portrait', 'dot matrix', 'film mode', 'desk clock', 'bedside'])(
     'search “%s” leads to it', (q) => {

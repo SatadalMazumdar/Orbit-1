@@ -113,7 +113,7 @@ type Config struct {
 	ControlScreen ControlScreen `json:"controlScreen,omitzero"`
 	// Music: a visualizer, what's playing and mood themes while music plays (PROTOCOL 58, music.go). Never synced.
 	Music Music `json:"music,omitzero"`
-	// DeskClock: the desk clock on the desktop behind the windows (PROTOCOL 58.6, music.go). Never synced.
+	// DeskClock: the control screen's page on the desktop behind the windows (PROTOCOL 58.6, deskclock.go). Never synced.
 	DeskClock DeskClock `json:"deskClock,omitzero"`
 	// RunCommands: commands saved on this PC that an allowed phone can start by id (PROTOCOL 57, runcommands.go).
 	// Written only by this PC's own dashboard. Never synced.
@@ -1152,7 +1152,6 @@ func (c Config) clone() Config {
 	}
 	out.RemoteAgents = slices.Clone(c.RemoteAgents)           // PROTOCOL 46
 	out.ControlScreen.Layout = c.ControlScreen.Layout.clone() // PROTOCOL 55.2
-	out.DeskClock.Hour12 = cloneBool(c.DeskClock.Hour12)      // PROTOCOL 58.6
 	out.Island.TimerPill = cloneBool(c.Island.TimerPill)
 	out.Island.BatteryRing, out.Island.FloatShortcuts = cloneBool(c.Island.BatteryRing), cloneBool(c.Island.FloatShortcuts)
 	out.Island.ListenButtons = cloneBool(c.Island.ListenButtons)
