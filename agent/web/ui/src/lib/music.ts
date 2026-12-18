@@ -30,8 +30,16 @@ export interface MusicState {
 }
 export interface Frame { b: number[]; l: number; p: number; beat?: boolean }
 
+// Where captions come from (PUT /api/app/music captions): auto (Chrome's or Edge's Live Caption first, then Windows
+// Live Captions), only one of them, or none. Orbit's own speech model backs up any but off (speech).
+export const CAPTIONS = ['auto', 'browser', 'windows', 'off'] as const;
+export type Captions = (typeof CAPTIONS)[number];
+export const CAPTION_NAMES: Record<Captions, string> = { auto: 'Auto', browser: 'Chrome', windows: 'Windows', off: 'Off' };
+// Live Caption in Chrome or Edge: a web page can't open chrome:// addresses, so Settings shows it to copy.
+export const BROWSER_CAPTION_URL = 'chrome://settings/accessibility';
+
 export interface MusicView {
-  supported: boolean; enabled: boolean; captions: 'auto' | 'off'; speech: 'auto' | 'off'; startLiveCaptions: boolean;
+  supported: boolean; enabled: boolean; captions: Captions; speech: 'auto' | 'off'; startLiveCaptions: boolean;
   mood: 'auto' | Mood; control: 'on' | 'off'; liveCaptions: { installed: boolean; running: boolean }; speechInstalled: boolean; state: MusicState;
 }
 export interface DeskStat { shown: boolean; windows: number; monitors: string[]; layer?: string; animated: boolean; paused?: string; paints: number; rebuilds: number; error?: string }
@@ -116,7 +124,7 @@ export function featuredSize(words: number): number {
   return 3.4;
 }
 
-export const SOURCE_NAMES: Record<string, string> = { livecaptions: 'Live Captions', browser: 'Browser live caption', orbit: 'Orbit’s speech model (approximate)' };
+export const SOURCE_NAMES: Record<string, string> = { livecaptions: 'Windows Live Captions', browser: 'Chrome Live Caption', orbit: 'Orbit’s speech model (approximate)' };
 
 // ---- the visualizer ----
 
