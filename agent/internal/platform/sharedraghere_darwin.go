@@ -27,7 +27,7 @@ import (
 // Only a copy is offered: the files are this Mac's staged copies, and the originals are on the other PC.
 
 const (
-	shareHereHalf = 24.0                   // the panel reaches this far round the pointer, points
+	shareHereHalf = 64.0                    // the panel reaches this far round the pointer, points (a moving hand stays on it)
 	shareHereArm  = 1500 * time.Millisecond // the posted press has this long to reach the panel
 	shareHereKeep = 3 * time.Second         // the panel stays this long after the button came up
 )

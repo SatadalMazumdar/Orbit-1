@@ -1155,6 +1155,25 @@ func (o osSink) EnterDrag(pos sharemouse.FPoint) bool {
 	return true
 }
 
+// LeaveDrag is Leave with the left button coming home held on files it drags there, for a sink that sends them
+// after the mouse (sharemouse.DragBacker); any other is left with the button released there.
+func (o osSink) LeaveDrag(held []sharemouse.Key) {
+	if db, ok := o.Sink.(sharemouse.DragBacker); ok {
+		db.LeaveDrag(held)
+		return
+	}
+	o.Sink.Leave(held, 1)
+}
+
+// The machine asks a target's sink for these by type: a wrapper that lacks one hides it from the machine, and the
+// mouse then stays at the side with the files (as it did on the way home).
+var (
+	_ sharemouse.DragTaker   = osSink{}
+	_ sharemouse.DragBacker  = osSink{}
+	_ sharemouse.Gesturer    = osSink{}
+	_ sharemouse.FineWheeler = osSink{}
+)
+
 func (o osSink) Enter(pos sharemouse.FPoint) bool {
 	platform.ShareTargetOS(o.os)
 	if !o.Sink.Enter(pos) {

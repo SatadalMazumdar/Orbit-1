@@ -483,3 +483,69 @@ func TestShareDragHome(t *testing.T) {
 		t.Fatal("a drag that couldn't start said yes")
 	}
 }
+
+// The way back through the watcher's own targets: files dragged on the other PC against the side that leads home
+// bring the mouse home with the button held. That PC ends its drag with Esc and this one waits for the files.
+func TestShareDragComesHomeWithFiles(t *testing.T) {
+	fsB := &fakeScreen{}
+	useDragFakes(t, fsB)
+	pf := useProbeFakes(t)
+	h := &fakeShareHost{}
+	var bURL atomic.Pointer[string]
+	bURL.Store(new(string))
+	useShareHost(t, h, func() []model.Device {
+		host, port, _ := net.SplitHostPort(strings.TrimPrefix(*bURL.Load(), "http://"))
+		p, _ := strconv.Atoi(port)
+		return []model.Device{{ID: "lap1", Name: "Laptop", Kind: "laptop", OS: "windows", Source: "agent", Agent: true, Online: true, Host: host, Port: p}}
+	})
+	b := newShareFeat(t, fsB)
+	u := dragPeerServer(t, b, "lap1").URL
+	bURL.Store(&u)
+	a := newShareFeat(t, &fakeScreen{})
+	a.srv.opt.Client = http.DefaultClient
+	a.cfg.Update(func(c *config.Config) error {
+		c.ShareMouse.On = true
+		c.ShareMouse.Places = []config.SharePlace{{ID: "lap1", Screen: 0, Edge: "top", At: 200}}
+		return nil
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h.mu.Lock()
+	h.pos = sharemouse.Point{X: 800, Y: 600}
+	h.mu.Unlock()
+	go a.srv.watchShareMouse(ctx)
+	st := a.srv.smState()
+	waitUntil(t, func() bool {
+		a.srv.shareKick()
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		return st.running && len(st.current) == 1
+	})
+	waitUntil(t, func() bool { l, _ := st.links["lap1"].(*pcLink); return l != nil && l.state() == "ready" })
+
+	// The mouse goes over with no button held, the folder is pressed there and dragged down to the side.
+	h.mu.Lock()
+	h.pos = sharemouse.Point{X: 220, Y: 0}
+	h.mu.Unlock()
+	waitUntil(t, func() bool { ph, id := st.m.Where(); return ph == sharemouse.Away && id == "lap1" })
+	now := time.Now()
+	h.filter.Mouse(sharemouse.Event{Kind: sharemouse.EvMove, DY: -60}, false, now)
+	h.filter.Mouse(sharemouse.Event{Kind: sharemouse.EvButton, B: 1}, false, now)
+	h.filter.Mouse(sharemouse.Event{Kind: sharemouse.EvMove, DY: 200}, false, now)
+	waitUntil(t, func() bool { return pf.count() == 1 })
+	if ph, _ := st.m.Where(); ph != sharemouse.Away {
+		t.Fatal("came home with a held button nobody said drags files")
+	}
+	pf.last().Files <- []string{`C:\Users\me\New folder`}
+
+	// Told that the button drags files, pushing on through the side brings the mouse home.
+	waitUntil(t, func() bool {
+		h.filter.Mouse(sharemouse.Event{Kind: sharemouse.EvMove, DY: 20}, false, time.Now())
+		ph, _ := st.m.Where()
+		return ph == sharemouse.Home
+	})
+	waitUntil(t, func() bool { return slices.Contains(kinds(fsB.all()), "vk:27") })
+	if v, ok := shareDragBack.Load(a.srv); !ok || v.(shareBackWait).dev != "lap1" {
+		t.Fatalf("this PC doesn't wait for the files: %v", v)
+	}
+}

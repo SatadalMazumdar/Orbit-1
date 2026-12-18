@@ -141,7 +141,8 @@ func (s *Server) shareDragOut(dev model.Device, paths []string) {
 			Text: fmt.Sprintf("That is %s. A drag between PCs carries up to %s.", humanSize(big.total), humanSize(shareDragMax))})
 	case err != nil:
 		logf("sharemouse: the dragged files didn't reach %s: %v", dev.Name, err)
-		s.notify(platform.Note{Title: "The files didn't reach " + dev.Name, Text: shareFilesNames(pathNames(paths)), Silent: true})
+		s.notify(platform.Note{Title: "The files didn't reach " + dev.Name, Silent: true,
+			Text: fmt.Sprintf("%s (%v)", shareFilesNames(pathNames(paths)), err)})
 	default:
 		logf("sharemouse: %d dragged file(s) (%s: %s) reached %s after %s", n, humanSize(total), shareFilesNames(names), dev.Name,
 			time.Since(start).Round(time.Millisecond))
