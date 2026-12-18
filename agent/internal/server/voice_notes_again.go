@@ -247,7 +247,7 @@ func (v *voiceState) noNotesList() []noNotesView {
 // noNotesDir is the folder of the meeting without notes named id ("" = none such): only a folder directly in a
 // folder of recordings, never a path from outside.
 func (v *voiceState) noNotesDir(id string) string {
-	if id == "" || id != filepath.Base(id) || id == "." || id == ".." || strings.ContainsAny(id, `/\:`) {
+	if id = plainName(id); id == "" {
 		return ""
 	}
 	for _, base := range v.recBases() {

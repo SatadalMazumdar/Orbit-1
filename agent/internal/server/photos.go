@@ -669,7 +669,7 @@ func (s *Server) showSavedPhoto(w http.ResponseWriter, r *http.Request) {
 
 // savedPhotoPath is dir/name when name is a plain, safe file name of a regular file directly in dir.
 func savedPhotoPath(dir, name string) (string, bool) {
-	if name == "" || name != safeName(name) || name != filepath.Base(name) || strings.ContainsAny(name, `/\`) {
+	if name = plainName(name); name == "" || name != safeName(name) {
 		return "", false
 	}
 	p := filepath.Join(dir, name)

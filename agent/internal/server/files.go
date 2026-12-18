@@ -593,8 +593,21 @@ func cleanName(name string) string {
 	if first, _, _ := strings.Cut(name, "."); reservedNames[strings.ToUpper(strings.TrimRight(first, " "))] {
 		name = "_" + name
 	}
-	if name == "" {
+	if name == "" || !filepath.IsLocal(name) { // IsLocal: never a path, said in one place (and to code scanners)
 		return "file"
+	}
+	return name
+}
+
+// plainName is name when it is one plain file or folder name, directly in whatever folder it's joined to: no folder
+// part, not "." or "..", no drive ("" otherwise). Every name from a request goes through it (or cleanName) before
+// it becomes a path.
+func plainName(name string) string {
+	if name == "" || name == "." || name == ".." || name != filepath.Base(name) || strings.ContainsAny(name, `/\:`) {
+		return ""
+	}
+	if !filepath.IsLocal(name) {
+		return ""
 	}
 	return name
 }

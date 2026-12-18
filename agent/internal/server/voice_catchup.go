@@ -1261,7 +1261,7 @@ func recHasSound(dir string) bool {
 
 // recDirOf is Orbit's recording named id among the folders of recordings ("" = none such): never a path from outside.
 func (v *voiceState) recDirOf(id string) string {
-	if id == "" || id != filepath.Base(id) || id == "." || id == ".." || strings.ContainsAny(id, `/\:`) {
+	if id = plainName(id); id == "" {
 		return ""
 	}
 	for _, base := range v.recBases() {

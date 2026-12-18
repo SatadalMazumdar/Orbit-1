@@ -296,7 +296,12 @@ func CleanPath(p string) (string, error) {
 		}
 		segs[i] = s
 	}
-	return strings.Join(segs, "/"), nil
+	// the checks above already keep p inside the vault; filepath.IsLocal says so in one place (and to code scanners)
+	p = strings.Join(segs, "/")
+	if !filepath.IsLocal(p) {
+		return "", ErrBadPath
+	}
+	return p, nil
 }
 
 func isNote(p string) bool { return strings.EqualFold(path.Ext(p), ".md") }

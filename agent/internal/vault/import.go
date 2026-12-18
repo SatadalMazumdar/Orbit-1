@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -118,8 +119,8 @@ func (v *Vault) ImportZipBy(r io.ReaderAt, size int64, folder string, o Origin) 
 			continue
 		}
 		rel := ImportName(strings.TrimPrefix(f.Name, prefix))
-		if rel == "" {
-			continue // hidden, settings, resource forks: silently
+		if rel == "" || !filepath.IsLocal(rel) {
+			continue // hidden, settings, resource forks: silently (ImportName never gives a path out of folder)
 		}
 		if f.UncompressedSize64 > MaxFile {
 			res.Skipped = append(res.Skipped, Skipped{f.Name, "bigger than 512 MB"})

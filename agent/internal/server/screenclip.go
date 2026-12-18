@@ -244,7 +244,19 @@ func clipRel(rel string) (string, bool) {
 		}
 		parts[i] = cleanName(p)
 	}
-	return filepath.Join(parts...), true
+	if rel = filepath.Join(parts...); !filepath.IsLocal(rel) {
+		return "", false
+	}
+	return rel, true
+}
+
+// clipBatch is the batch's staging folder name: 16 hex digits (config.RandomHex(8) on the sending PC), never a
+// path ("" otherwise).
+func clipBatch(batch string) string {
+	if !validFileID(batch) {
+		return ""
+	}
+	return plainName(batch)
 }
 
 // clipFileIn: POST /api/screen/clip/file?session=&batch=&rel= — one pushed file into the batch's staging folder.
@@ -254,9 +266,9 @@ func (s *Server) clipFileIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	batch := q.Get("batch")
+	batch := clipBatch(q.Get("batch"))
 	rel, okRel := clipRel(q.Get("rel"))
-	if !validID(batch) || len(batch) != 16 || !okRel {
+	if batch == "" || !okRel {
 		writeErr(w, http.StatusBadRequest, "bad batch or path")
 		return
 	}

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 
+	"orbit/internal/config"
 	"orbit/internal/model"
 	"orbit/internal/registry"
 	"orbit/internal/tailscale"
@@ -31,6 +32,32 @@ func TestClipRel(t *testing.T) {
 	for _, bad := range []string{"", "../x", "a/../../x", "/abs", "a//b", "."} {
 		if _, ok := clipRel(bad); ok {
 			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+// A batch names a staging folder: 16 characters of "../" once reached outside %TEMP%\Orbit-clip (a paired device
+// with screen control could write e.g. ..\..\..\..\.ssh\authorized_keys).
+func TestClipBatch(t *testing.T) {
+	if b := config.RandomHex(8); clipBatch(b) != b {
+		t.Errorf("%q refused", b)
+	}
+	for _, bad := range []string{"", "../../../../.ssh", `..\..\..\..\.ssh`, "../../Roaming/ab", "0123456789ABCDEF", "0123456789abcde", "0123456789abcdef0"} {
+		if got := clipBatch(bad); got != "" {
+			t.Errorf("%q accepted as %q", bad, got)
+		}
+	}
+}
+
+func TestPlainName(t *testing.T) {
+	for _, ok := range []string{"a", "Meeting 2026-01-02", ".hidden", "a..b"} {
+		if plainName(ok) != ok {
+			t.Errorf("%q refused", ok)
+		}
+	}
+	for _, bad := range []string{"", ".", "..", "a/b", `a\b`, "../x", "/abs", "C:x", `C:\x`} {
+		if got := plainName(bad); got != "" {
+			t.Errorf("%q accepted as %q", bad, got)
 		}
 	}
 }
