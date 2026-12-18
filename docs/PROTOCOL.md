@@ -2983,15 +2983,9 @@ an event with a link, marked busy, or a work meeting; never all-day events. `age
   note from `deviceId`'s vault (`GET /api/vault/note?path=`, shown as a checklist when its front matter says so) when
   the notification is tapped; one that doesn't shows a plain alert. The tool answers with the path, how the user
   opens it and when it goes, and that `notes_read` shows the ticks (`- [x]`) and `notes_write` changes it.
-- **Questions and Forge**: `GET /api/x/v1/agent/config` (guard only, no token) → `{questions: "auto"|"orbit"}`, the
-  user's "Questions from AI agents" (config `agents.questions`, "" = auto; `PUT /api/agent/settings {questions}`).
-  `Orbit mcp` checks whether Forge is installed (Windows `%LOCALAPPDATA%\Programs\Forge` or `%APPDATA%\Forge`;
-  macOS `/Applications/Forge.app`, `~/Applications/Forge.app` or `~/Library/Application Support/Forge`; Linux
-  `~/.local/share/forge/bin/forge` or `forge` on PATH), at most every 30 s. Forge installed and `auto`: tools/list has
-  no `ask`, the instructions and the descriptions of `reach_me`, `call_me` and `get_answer` send questions to Forge's
-  `ask`, and `ask`, or `reach_me` with a `question`, answers a tool error: "Forge is installed: ask the user with
-  Forge's `ask` tool. Use Orbit's call_me only when Forge's ask says you may escalate, or for an emergency."
-  Everything else works as without Forge.
+- **Questions**: `GET /api/x/v1/agent/config` (guard only, no token) → `{questions: "auto"|"orbit"}` (config
+  `agents.questions`, `PUT /api/agent/settings {questions}`) is kept for older `Orbit mcp` builds. `Orbit mcp` no
+  longer reads it: `ask` is always listed and questions always come to Orbit.
 - **A call on a phone** (`agent_call`, docs/NOTES.md 6): an Android phone rings for 30 s at most, with the full-screen
   call, Orbit's own soft call tone (two quiet notes every 3 s, `res/raw/agent_call.ogg`; a priority call plays it on
   the alarm stream so Silent doesn't mute it, starting quietly and coming up over the first loops, at the user's alarm
@@ -3595,8 +3589,7 @@ message, so a later push replaces the shown one, but not linkable to the message
   without a `target`), `link` / `text` (Msg `share` kind `url` / `text`) or `file` (Msg `share` kind `file`, not the
   files of a folder send), `e` = 30 minutes later, ttl 30 minutes, collapse id from the Msg id. Broadcasts (`to: "*"`)
   and messages from other devices are never pushed. The Msg still waits in the phone's inbox.
-  With Forge installed (and "Questions from AI agents" on its default) agents ask through Forge, so an iPhone
-  gets Orbit's calls (`call_me`, `reach_me` while away) and only the questions that still come to Orbit. A call
+  A call
   is a priority call unless the agent or the user made it a normal one (40, docs/NOTES.md 6): `p: true` in the
   message, and the relay always sends calls as time-sensitive (or as a PushKit call), so the phone can ring through
   Focus for it.

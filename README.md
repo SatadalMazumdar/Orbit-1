@@ -292,10 +292,6 @@ agents, and gaming mode (by hand or during full-screen games) keep everything in
 call rings through, if you allow it. Calls are priority calls: they ring through Silent and Do Not Disturb, a few an
 hour at most.
 
-Orbit and Forge are separate apps. When Forge is installed on the same computer, agents ask you their questions
-through Forge's own `ask` tool, and Orbit keeps the notifications, reports, notes and calls. *Questions from AI
-agents: Always Orbit* keeps the questions in Orbit.
-
 Details: [docs/NOTES.md](docs/NOTES.md), [docs/PRESENCE.md](docs/PRESENCE.md). What changed in each release:
 [CHANGELOG.md](CHANGELOG.md).
 
@@ -320,7 +316,8 @@ Orbit can lock, shut down and, if you allow it, remotely control your devices, s
 
 More: [SECURITY.md](SECURITY.md) (the security model, known limits, how to report a vulnerability) ·
 [docs/TRANSPARENCY.md](docs/TRANSPARENCY.md) (everything Orbit changes on your PC, why, and how to undo it) ·
-[PRIVACY.md](PRIVACY.md) (what Orbit keeps, where, and every case where something leaves your devices).
+[PRIVACY.md](PRIVACY.md) (what Orbit keeps, where, and every case where something leaves your devices) ·
+[docs/DATA-DELETION.md](docs/DATA-DELETION.md) (how to delete it) · [TERMS.md](TERMS.md) (terms of use).
 
 Found a vulnerability? Report it privately as described in [SECURITY.md](SECURITY.md). Don't open a public issue.
 
@@ -438,7 +435,8 @@ or name (from the Tailscale app) and the pairing code. On Android, **Type a code
 
 Prerequisites, signing and releases: [docs/BUILDING.md](docs/BUILDING.md). How to run the tests, send changes and
 build a fork with your own signing key: [CONTRIBUTING.md](CONTRIBUTING.md). The wire protocol:
-[docs/PROTOCOL.md](docs/PROTOCOL.md).
+[docs/PROTOCOL.md](docs/PROTOCOL.md). Getting help: [SUPPORT.md](SUPPORT.md). How the project is run:
+[GOVERNANCE.md](GOVERNANCE.md).
 
 ## License
 

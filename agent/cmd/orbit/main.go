@@ -246,10 +246,11 @@ func newServer(f flags, cfg *config.Store, reg *registry.Registry, port int, onS
 			if callPopup != nil {
 				callPopup()
 			}
-		}})
+		}, AgentHooks: agentHooksIf(!f.demo && !f.dryRun)})
 	jobSrv.Store(srv) // notify / done over the pipe (jobs.go)
 	if !f.demo && !f.dryRun {
-		setCodingAdmin() // Coding mode's CPU settings with admin rights (coding.go)
+		setCodingAdmin()            // Coding mode's CPU settings with admin rights (coding.go)
+		go upgradeHooks(time.Now()) // Orbit's own agent hooks an older Orbit wrote, brought up to date (hook_setup.go)
 	}
 	return srv
 }

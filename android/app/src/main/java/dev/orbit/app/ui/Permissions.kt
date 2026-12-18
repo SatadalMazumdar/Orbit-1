@@ -328,6 +328,7 @@ internal class PermAsker(
         when (id) {
             "listener" -> gate.openNotificationAccess(declined) { prefs.setFlag("perm_asked:$id") }
             "control" -> gate.openControl(declined) { prefs.setFlag("perm_asked:$id") }
+            "battery" -> gate.openBattery(declined) { prefs.setFlag("perm_asked:$id") }
             else -> { prefs.setFlag("perm_asked:$id"); openSpecial(context, id) }
         }
     }
@@ -515,6 +516,9 @@ internal fun BasicsRows(vm: MainViewModel) {
         asker.noteResults()
         tick++
         permissionsChanged(context, vm)
+        // One guided flow: the battery exemption follows the notifications prompt, behind its "Before you allow" screen.
+        val battery = permissionEntries(context).firstOrNull { e -> e.id == PermFeatures.BATTERY }
+        if (battery != null && !battery.granted && PermFeatures.BATTERY in ids) asker.grant(battery) {}
     }
     Panel {
         entries.forEachIndexed { i, e ->

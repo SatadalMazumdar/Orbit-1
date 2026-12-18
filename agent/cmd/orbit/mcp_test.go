@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -43,6 +44,8 @@ type fakeOrbit struct {
 	quiet     map[string]any    // added to what notify, island and a posted agent message answer (quiet hours, muted)
 	notCalled map[string]any    // added to a posted call's answer: it didn't ring (agentcalls.go)
 	dnd       bool              // Do Not Disturb on the PC: notify and alerts answer "dnd"
+	presence  string            // POST /api/x/v1/agent/hook with tell answers this note (once)
+	wakes     []map[string]any  // GET /api/x/v1/agent/wake answers these in turn (then "none")
 }
 
 // withQuiet is out plus the quiet members, when the fake Orbit is quiet; f.mu is held.
@@ -53,10 +56,8 @@ func (f *fakeOrbit) withQuiet(out map[string]any) map[string]any {
 	return out
 }
 
-// TestMain: Forge counts as not installed unless a test says otherwise (it may be on this computer).
 func TestMain(m *testing.M) {
 	remoteAllowLoopback = true // remote_test.go runs Orbit behind 127.0.0.1
-	forgeInstalled = func() bool { return false }
 	os.Exit(m.Run())
 }
 
@@ -136,6 +137,22 @@ func (f *fakeOrbit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(200, f.withQuiet(out))
 	case strings.HasPrefix(r.URL.Path, "/api/x/v1/agent/messages"):
 		f.serveAgent(w, r, write)
+	case r.Method == "GET" && r.URL.Path == "/api/x/v1/agent/wake" && f.tokens[tok]:
+		if r.URL.Query().Get("pid") != "4242" || len(f.wakes) == 0 {
+			write(200, map[string]any{"state": "none"})
+			return
+		}
+		a := f.wakes[0]
+		f.wakes = f.wakes[1:]
+		write(200, a)
+	case r.Method == "POST" && r.URL.Path == "/api/x/v1/agent/hook" && f.tokens[tok]:
+		var ev map[string]any
+		json.NewDecoder(r.Body).Decode(&ev)
+		note := ""
+		if ev["tell"] == true {
+			note, f.presence = f.presence, ""
+		}
+		write(200, map[string]any{"shown": "none", "presence": note})
 	case r.Method == "GET" && r.URL.Path == "/api/x/v1/presence" && f.atPC != nil:
 		reason := "Phone signal -70 dBm is 25 dB weaker than next to the PC (-45 ±5 dBm); no keyboard or mouse input for 6m0s."
 		if *f.atPC {
@@ -527,5 +544,48 @@ func TestMCPConnectStaleLock(t *testing.T) {
 	}
 	if f.connects != 1 {
 		t.Errorf("connects %d", f.connects)
+	}
+}
+
+// Presence push through Orbit's own answers (agents whose hooks can't take context): the note follows a tool's
+// answer once; Claude Code with Orbit's hooks hears it from its hook instead.
+func TestMCPPresenceNote(t *testing.T) {
+	f, o := newFakeOrbit(t)
+	saveToken(t, o, "orbx_ok")
+	f.tokens["orbx_ok"] = true
+	f.presence = "Orbit: the user stepped away from their PC at 15:04."
+	hooked := mcpClaudeHooked
+	t.Cleanup(func() { mcpClaudeHooked = hooked })
+	mcpClaudeHooked = func() bool { return false }
+	s := newMCPServer(o, io.Discard)
+	s.client = "codex-mcp-client"
+	if got := s.presenceNote(context.Background()); got != "Orbit: the user stepped away from their PC at 15:04." {
+		t.Fatalf("note: %q", got)
+	}
+	if got := s.presenceNote(context.Background()); got != "" {
+		t.Fatalf("told twice: %q", got)
+	}
+	f.presence = "Orbit: the user is back at their PC."
+	mcpClaudeHooked = func() bool { return true }
+	s.client = "claude-code"
+	if got := s.presenceNote(context.Background()); got != "" {
+		t.Fatalf("Claude Code with hooks: %q", got)
+	}
+}
+
+// The Stop hook's wake: it waits while the question is open and returns what Claude is told once it's answered.
+func TestHookWake(t *testing.T) {
+	f, o := newFakeOrbit(t)
+	saveToken(t, o, "orbx_ok")
+	f.tokens["orbx_ok"] = true
+	f.wakes = []map[string]any{{"state": "open"}, {"state": "answered", "title": "Migrate?", "answer": "Yes, back up first", "by": "Pixel"}}
+	if got := hookWake(context.Background(), o, 4242); got != `Orbit: the user answered your question "Migrate?" on Pixel: Yes, back up first` {
+		t.Fatalf("wake: %q", got)
+	}
+	if got := hookWake(context.Background(), o, 4242); got != "" {
+		t.Fatalf("nothing to wait for: %q", got)
+	}
+	if got := hookWake(context.Background(), o, 1); got != "" {
+		t.Fatalf("another process: %q", got)
 	}
 }

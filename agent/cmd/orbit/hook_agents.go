@@ -210,6 +210,7 @@ func geminiEvent(b []byte) (hookPost, bool) {
 	case "AfterTool":
 		tool := field(raw, "tool_name")
 		ev.Event, ev.Tool, ev.Summary = "tool_done", toolLabel(tool), stepSummary("gemini", tool, objectField(raw, "tool_input"), cwd)
+		ev.hookName = "gemini:AfterTool"
 	case "Notification":
 		if field(raw, "notification_type") != "ToolPermission" {
 			return ev, false
@@ -292,6 +293,9 @@ func cursorEvent(b []byte) (hookPost, bool) {
 			in, _ = json.Marshal(map[string]string{"command": field(raw, "command")})
 		}
 		ev.Event, ev.Tool, ev.Summary = "tool_done", toolLabel(tool), stepSummary("cursor", tool, in, cwd)
+		if e := strings.ToLower(field(raw, "hook_event_name", "hookEventName")); e == "posttooluse" || e == "posttoolusefailure" {
+			ev.hookName = "cursor:postToolUse" // its additional_context reaches the agent after the tool result
+		}
 	case "stop":
 		ev.Event = "stop"
 		switch field(raw, "status") {
@@ -362,6 +366,7 @@ func copilotEvent(event string, b []byte) (hookPost, bool) {
 	case "posttooluse", "posttoolusefailure":
 		tool := field(raw, "toolName", "tool_name")
 		ev.Event, ev.Tool, ev.Summary = "tool_done", toolLabel(tool), stepSummary("copilot", tool, objectField(raw, "toolArgs", "tool_input"), cwd)
+		ev.hookName = "copilot:postToolUse"
 	case "notification":
 		ev.Event, ev.Text = "needs", platform.CleanDisplay(cmpOr(field(raw, "message"), field(raw, "title")), 200)
 		switch field(raw, "notification_type") {

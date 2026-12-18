@@ -48,12 +48,14 @@ Play permissions), [BUILDING.md](BUILDING.md) (TestFlight upload).
   https://github.com/pyANSH/Orbit" and set the website to the repository.
 - Play App Signing keeps Google's key, so the Play build and the GitHub APK can't update each other. Say so in the
   README's install section when the listing goes live.
-- Permission declarations: [PLAY_DECLARATION.md](PLAY_DECLARATION.md).
+- Permission declarations and Data safety: [PLAY_DECLARATION.md](PLAY_DECLARATION.md). Data deletion URL:
+  `https://github.com/pyANSH/Orbit/blob/main/docs/DATA-DELETION.md`.
 
 ## App Store and TestFlight
 
 - Allowed by the additional permission in [LICENSE-APPSTORE.md](../LICENSE-APPSTORE.md); keep Apple's standard
   licence agreement in App Store Connect.
+- App Privacy answers and the privacy manifest: [APP_PRIVACY.md](APP_PRIVACY.md).
 - Put the licence sentence and the source link at the end of the description and in TestFlight's beta app
   description; set the support URL to the repository's issues page.
 - "iPhone" only as "for iPhone". Don't show Apple hardware frames that suggest Apple made the app, and don't use

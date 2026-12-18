@@ -217,6 +217,28 @@ vault through the PC only when that machine's *Orbit Notes* switch is on (Settin
 on other machines); its messages land in the same Agent inbox, named by the machine. `files_put` there reads files of
 that machine, not the PC.
 
+### 5.1 Connecting agents at setup, and keeping their hooks current
+
+**First-run setup** (dashboard, page 1) lists the AI coding agents it finds on this PC that Orbit's hooks aren't in
+yet: Claude Code, Codex, Cursor, Gemini CLI and OpenCode, each found by its settings folder (`~/.claude`, `~/.codex`,
+`~/.cursor`, `~/.gemini`, `~/.config/opencode`) or its program on the PATH (`claude`, `codex`, `cursor-agent` or `cursor`, `gemini`, `opencode`). All are ticked; one **Yes, connect**
+(`POST /api/setup/agents {agents: [id]}`, this PC's dashboard only) runs the same code as `Orbit hook install <agent>
+--write`: Orbit's hooks are merged in and the old file is copied to `<file>.orbit-backup-<date-time>`. Continue and
+Later never write anything. `GET /api/setup/agents` → `{agents: [{id, name, connected}]}`. Under WSL nothing is
+offered (the agents there belong to the Linux side, which has its own Orbit). Copilot CLI is not offered: set it up
+with `hook install copilot --write`.
+
+**Outdated hooks** are updated when Orbit starts: for Claude Code, Codex, Cursor, Gemini CLI and Copilot CLI, a file
+that already holds an Orbit hook (`isOrbitHook`) gets Orbit's entries replaced with the current shape (for example
+Claude Code's `PostToolUse` turning from async to sync, which presence push needs), keeping the Orbit command found
+there. Nothing else in the file changes; a file without an Orbit hook is never touched; the old file is backed up as
+above and the log says which file changed. OpenCode's plugin is left as it is (it is Orbit's own file and has no
+older shape yet). docs/TRANSPARENCY.md lists it.
+
+**Allow for this session first:** when a session asks again for a tool it was allowed once (an Allow, not a rule),
+the question puts **Allow for this session** first and highlighted on the island and the phones; Allow once and Deny
+stay one tap away. Nothing is ever answered by itself.
+
 ## 6. Agent messages: alerts, questions, reports, "call me"
 
 Beyond `notify`, agents (through Orbit's MCP server, docs/PROTOCOL.md 40) can:
@@ -375,8 +397,6 @@ reason, priority (default true): calls with a new question or rings about an una
 a call that didn't ring answers "Not called: … Sent as a notification instead. Next call possible at …" with the
 id to wait on). The tool texts give agents the ladder: `notify` for news, `ask` when blocked and it can wait,
 `call_me` when it can't, priority only when waiting costs something real.
-When Forge is installed and "Questions from AI agents" is auto, `ask` is not listed and questions go through Forge's
-`ask` (docs/PROTOCOL.md 40).
 
 Settings: `GET/PUT /api/agent/settings` (dashboard) `{calls: bool, priority: bool, bypass: bool, pace: "rarely"|"normal"|"often", questions:
 "auto"|"orbit", quiet: {hours: bool, from: "22:00", to: "07:00", until?: RFC 3339}, muted: [name…], fullPage: bool,
@@ -389,6 +409,99 @@ while quiet), `gaming` `{auto, on, until?}`, `gamingNow` (by hand or a game runn
 wrote, newest first, at most 20: the names Settings offers to mute). Stored as config `agents` `{quiet, muted,
 gaming: {auto, until}, fullPage, quietPriorityOff, questions, readNotifications}` ("" = auto; `readNotifications`:
 AI agents may read phone notifications, off by default, docs/PROTOCOL.md 40).
+
+**One ring at a time (batching).** While one agent's call is ringing (it rang under 90 seconds ago and is still
+open), another agent's call doesn't ring on top of it: it waits (`queued: true`), stays in the inbox and shows on
+this PC only, and doesn't count against the call budget. The ringing call tells the phones how many wait behind it
+(`waiting` in `agent_call`; the call screen shows "2 more agents are waiting"). When it ends (answered, dismissed,
+expired) or has gone unanswered for 90 seconds, the oldest waiting call rings. A `call_me` on an earlier question
+waits the same way. Code: `agent/internal/server/agentbatch.go`.
+
+**Agents hear when the user steps away** (presence push; Settings → AI agents → *Tell agents when I step away*, on by
+default, config `agents.presencePushOff`). When this PC has had no input for 2 minutes, the next `tool_done` event of
+each session answers `presence` with a note for the agent ("the user stepped away from their PC at 14:02… group
+anything that can wait into one question"), and once more when the user is back. Each session hears each change
+once; a session that starts with the user at the PC hears nothing until they leave. The hook prints it where each
+agent reads text after a tool result, in a synchronous hook (the hook waits at most 2 s for Orbit):
+
+| Agent | Hook | Output |
+|---|---|---|
+| Claude Code | `PostToolUse` (sync, 5 s) | `hookSpecificOutput.additionalContext` |
+| Codex | `PostToolUse` (sync, 5 s; Codex asks to trust the changed hook in `/hooks`) | `hookSpecificOutput.additionalContext` |
+| Gemini CLI | `AfterTool` (all its hooks are sync) | `hookSpecificOutput.additionalContext` |
+| Cursor | `postToolUse` | `additional_context` |
+| Copilot CLI | `postToolUse` | `additionalContext` |
+| OpenCode, any other MCP agent | none documented | appended to the answer of the next Orbit MCP tool it calls |
+
+For the last row `Orbit mcp` sends a `working` event with `tell: true` after each tool and appends the note to the
+tool's answer (at most 1.5 s; never for Claude Code with Orbit's hooks, which hears it from its hook). Hooks installed
+by an older Orbit are brought to this shape when Orbit starts (5.1).
+
+### 6.1 Daily digest
+
+Once a day, at config `vault.digestAt` (`"HH:MM"` local time, default `08:00`; `"off"` = never), Orbit reads the
+reports that reached `Agents/Reports/` in the last 24 hours and sends one summary: *"Daily digest: 4 reports, 2 need
+you"*. It is saved as `Agents/Digests/<YYYY-MM-DD>.md` (props `type: digest`, `reports`, `needs_you`, tag
+`agent-digest`) and posted to the agent inbox as a report from *Orbit*, with an alert on every device; quiet hours,
+a pause and gaming mode keep it in the inbox like any report. It lists **Needs you** first, then **Done**, newest
+first, each with a link to the report, who wrote it and the report's first line of prose (at most 20 per group).
+
+A report needs you when its props say `needs_you: true`, or, without that prop, when its `status` is `warn`,
+`error`, `partial`, `failed` or `blocked`. Its time is its `created` prop (`2006-01-02T15:04` local, RFC 3339 or a
+date), else the file's modification time.
+
+Reports come from Orbit's own `report` tool and from anything that writes a Markdown file into `Agents/Reports/`:
+cloud routines (Claude, ChatGPT) that write through Google Drive into a vault stored there (section 7). The format
+and a prompt for such routines: [ROUTINES.md](ROUTINES.md).
+
+The note is written only if it isn't there yet: with several PCs on one vault, the first to write it sends it and
+the others see the note and stay quiet. A PC that was off at the digest time sends it when it starts. A day without
+reports sends nothing. Nothing runs while Orbit Notes is off. Code: `agent/internal/server/digest.go`.
+
+### 6.2 Calls: answering, context, fallback, ladder, wake
+
+**Answering.** The phone's call screen scrolls whole (who, why, the context card, the question, its details and
+every answer); a dock that never scrolls away holds **Decline** (red: dismisses the question), **Type** (an answer
+field, also next to the buttons), **Speak** (what was heard goes into the answer field to check and edit before it is
+sent; an answer it names is highlighted) and the leading answer. A question takes a typed answer unless the agent
+posts `allowText: false` (the MCP `ask` tool's `allow_text`). A typed answer to a permission question is a Deny that
+carries the user's words to the agent ("The user didn't allow this. They wrote …").
+
+**Context card.** A question carries `project` (the folder's name, never its path), `branch` (the hook, or Orbit
+mcp, reads `.git/HEAD` of the working folder; a worktree's `.git` file is followed; no git program runs), `app`
+(`T3 Code` when the agent's environment has `T3CODE_THREAD_ID` or `CLAUDE_CODE_ENTRYPOINT=t3-code`), and for a
+permission question `summary` (the agent's own description of the call) and `command` (the command line or file).
+The island card's title reads `Claude Code · api · feat/billing · T3 Code`; the call screen shows them in a card; a
+securely locked phone shows only the folder and the app. They go only to this PC's Orbit and the user's devices.
+
+**Fallback.** `ask` and `call_me` take `fallback`: what the agent does if nobody answers before the question expires
+("skip the migration and keep testing"). The call shows it under the time left; on expiry `get_answer` answers "No
+answer before the question expired; go ahead with your fallback: …". A permission question asked while the user is
+away gets the fallback "don't run it; carry on with what doesn't need it, and leave it for the user to decide", and
+its hook answers a Deny with it on expiry. At the PC there is none: the agent asks in its terminal, where the user is.
+
+**Escalation ladder** (Settings → AI agents → *How far agents go*; config `agents.ladder`, `{"": {...}, "<agent>":
+{...}}`). Per urgency — low (info and success alerts, reports), normal (questions, warn and error alerts), urgent
+(calls) — the highest step: `island` (this PC's island card only), `notify` (+ this PC's notification and the paired
+devices') or `ring` (+ a call rings the phones). An agent's own steps win over every agent's; nothing set = `ring`
+everywhere, Orbit's behaviour before the ladder. A call the ladder stops doesn't ring: the question stays open and the
+agent's answer says why. Quiet time, gaming mode and mutes still come first. There is no "another device" step: a
+ring already goes to every paired phone at once, and Orbit has no ring order to escalate along.
+
+**Wake.** Claude Code's `Stop` hook is `Orbit hook claude --wake` with `async` and `asyncRewake` (timeout 31 min).
+After posting `stop` it asks `GET /api/x/v1/agent/wake?pid=<Claude's process>&wait=25` (this PC's Orbit MCP token
+only) while a question Orbit mcp posted from the same Claude process is open (Orbit mcp sends its parent's pid with
+`ask` / `call_me`), for at most 30 minutes. When one is answered and Claude hasn't read the answer (no `get_answer`
+saw it), the hook prints "Orbit: the user answered your question "…" on Pixel: …" on stderr and exits 2: Claude Code
+wakes the idle session and shows it to Claude ("An asyncRewake hook that exits with code 2 wakes an idle session
+immediately", code.claude.com/docs/en/hooks). Each answer wakes once. A Claude Code without `asyncRewake` keeps the
+hook in the background and ignores the exit code.
+
+**T3 Code.** Sessions an agent runs in T3 Code are tagged (`app: "T3 Code"`, above). Not built: pairing Orbit with
+T3 as a remote client (its server API, a WebSocket RPC behind `orchestrationProtocol=2`, is internal and
+undocumented, and its documented MCP endpoint can't list or answer permission requests), and "Open in T3 Code" (T3's
+thread links, `t3code://threads/<environment>/<thread>`, need the environment id, which T3 doesn't give the agents it
+starts).
 
 ## 7. Google Drive
 

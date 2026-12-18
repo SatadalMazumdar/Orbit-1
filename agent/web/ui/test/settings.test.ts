@@ -74,7 +74,7 @@ describe('deep links', () => {
   });
   test('rows that moved still open where they live now', () => {
     for (const [to, cat] of [['i-share', 'privacy'], ['n-dir', 'notes'], ['n-sync', 'notes'], ['n-ai', 'ai'], ['n-link', 'ai'], ['n-remote', 'ai'],
-      ['n-questions', 'ai'], ['n-gaming', 'ai'], ['n-muted', 'ai'], ['n-quiet', 'ai'], ['screen-view', 'screen']]) expect(catOf(to, win), to).toBe(cat);
+      ['n-gaming', 'ai'], ['n-muted', 'ai'], ['n-quiet', 'ai'], ['screen-view', 'screen']]) expect(catOf(to, win), to).toBe(cat);
   });
   test('the new rows', () => {
     for (const [to, cat] of [['privacy', 'privacy'], ['privacy-mode', 'privacy'], ['privacy-auto', 'privacy'], ['pause', 'privacy'],

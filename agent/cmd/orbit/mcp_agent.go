@@ -4,7 +4,7 @@ package main
 
 // Agent message tools of `Orbit mcp` (docs/NOTES.md 6): an alert, a question the user answers from any
 // device, a completion report, and "call me" (the phones ring, a priority call unless asked otherwise). They use
-// /api/x/v1/agent/messages. When Forge is installed, questions go through Forge's `ask` instead (mcp_forge.go).
+// /api/x/v1/agent/messages.
 
 import (
 	"context"
@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -39,12 +41,13 @@ var mcpAgentTools = []map[string]any{
 			"devices": map[string]any{"type": "string", "enum": []string{"all", "here"}, "default": "all"}}, "title")},
 	{"name": "ask", "description": "Ask the user a question and wait for the answer. It shows as an urgent island card and notification on this computer (no window) and as a " +
 		"notification on their devices; they can answer from any of them. Give options for quick answers; free text is " +
-		"allowed when there are none (or with allow_text). Use when you're blocked on a decision only the user can make; for news, " +
+		"allowed too unless allow_text is false. Use when you're blocked on a decision only the user can make; for news, " +
 		"notify. If it can't wait and nobody answers, ring them with call_me (question_id).",
 		"inputSchema": schema(map[string]any{"question": str("The question itself, one short line under 80 characters (it is the bold title on the card and the call screen), e.g. \"Deploy billing to production now?\". Never put context here."), "details": str("Everything else, Markdown: the context, what each answer will do, what you recommend. Shown under the question."),
 			"options":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 6, "description": "Answer buttons."},
-			"allow_text":      map[string]any{"type": "boolean", "description": "Also allow a typed answer (always on without options)."},
-			"timeout_minutes": map[string]any{"type": "integer", "minimum": 1, "maximum": 1440, "default": 30}}, "question")},
+			"allow_text":      map[string]any{"type": "boolean", "description": "A typed answer next to the options (default true; false: only the options)."},
+			"timeout_minutes": map[string]any{"type": "integer", "minimum": 1, "maximum": 1440, "default": 30},
+			"fallback":        fallbackSchema}, "question")},
 	{"name": "get_answer", "description": "Check (and wait up to 4 minutes) for the answer to a question asked earlier with ask or call_me.",
 		"inputSchema": schema(map[string]any{"id": str("The question's id.")}, "id")},
 	{"name": "report", "description": "Send the user a completion report when you finish a substantial task: what was done, results, " +
@@ -59,6 +62,7 @@ var mcpAgentTools = []map[string]any{
 			"details":     str("Context for a new question, Markdown: what happened, what each answer does. Shown under the question."),
 			"options":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 6, "description": "Answer buttons for a new question."},
 			"reason":      str("Why it can't wait, one line under 100 characters (shown on the call screen)."),
+			"fallback":    fallbackSchema,
 			"priority": map[string]any{"type": "boolean", "default": true,
 				"description": "Ring through Silent / DND / Focus (the default): only when waiting costs something real (production down, data loss, money). false: a normal call that Silent keeps quiet."}}, "reason")},
 }
@@ -77,12 +81,13 @@ const callMeText = "Call the user: their phones show a full-screen incoming call
 	"lets it. Waits for the answer like ask."
 
 type agentMsg struct {
-	ID, Kind, Title, State, Answer, AnsweredBy, Note, Call string
-	Expires                                                time.Time
-	quietAnswer                                            // on the answer to a post: Orbit kept it quiet (inbox only), or Do Not Disturb did on that PC (DND)
+	ID, Kind, Title, State, Answer, AnsweredBy, Note, Call, Fallback string
+	Expires                                                          time.Time
+	quietAnswer                                                      // on the answer to a post: Orbit kept it quiet (inbox only), or Do Not Disturb did on that PC (DND)
 	// on the answer to a post: the call didn't ring: why, and when the next one may ("Next call possible at 14:32
 	// (in 7 min).")
 	NotCalled, NextCall string
+	Queued              bool // on the answer to a call: another agent's call is ringing; this one rings right after it
 }
 
 // notCalled is the answer when a call didn't ring but the message went out: "Not called: <why> Sent as a
@@ -105,6 +110,7 @@ const inInbox = "stored in the inbox"
 func (s *mcpServer) agentPost(ctx context.Context, tool string, body map[string]any) (agentMsg, error) {
 	body["agent"] = s.title("")
 	s.withSession(body)
+	s.withContext(body)
 	st, b, err := s.orbit.call(ctx, tool, http.MethodPost, "/api/x/v1/agent/messages", body)
 	var m agentMsg
 	switch {
@@ -146,7 +152,7 @@ func (s *mcpServer) waitAnswer(ctx context.Context, tool, id string) (string, er
 		case "dismissed":
 			return "The user dismissed the question without answering. Don't ask again right away; continue without it or stop.", nil
 		case "expired":
-			return "Nobody answered before the question expired.", nil
+			return expiredText(m), nil
 		}
 		if time.Now().After(until) {
 			return fmt.Sprintf("No answer yet (the question stays open until %s). Call get_answer with id %q to keep waiting. "+
@@ -192,6 +198,7 @@ func (s *mcpServer) ask(ctx context.Context, raw json.RawMessage) (text string, 
 		Options        []string `json:"options"`
 		AllowText      *bool    `json:"allow_text"`
 		TimeoutMinutes int      `json:"timeout_minutes"`
+		Fallback       string   `json:"fallback"`
 	}
 	if err := args(raw, &a); err != nil {
 		return "", false, err
@@ -206,6 +213,9 @@ func (s *mcpServer) ask(ctx context.Context, raw json.RawMessage) (text string, 
 	}
 	if a.AllowText != nil {
 		body["allowText"] = *a.AllowText
+	}
+	if f := strings.TrimSpace(a.Fallback); f != "" {
+		body["fallback"] = f
 	}
 	m, err := s.agentPost(ctx, "ask", body)
 	if err != nil {
@@ -265,6 +275,7 @@ type callArgs struct {
 	Options    []string `json:"options"`
 	Reason     string   `json:"reason"`
 	Priority   *bool    `json:"priority"`
+	Fallback   string   `json:"fallback"` // a new question: what the agent does when nobody answers
 }
 
 // callMe is the call_me tool; called false: the phones didn't ring (Orbit's limits, the quiet hours, a muted agent)
@@ -295,7 +306,11 @@ func (s *mcpServer) call(ctx context.Context, a callArgs, news bool) (text strin
 		if news {
 			body["news"] = true
 		}
+		if f := strings.TrimSpace(a.Fallback); f != "" && !news {
+			body["fallback"] = f
+		}
 		s.withSession(body)
+		s.withContext(body)
 		st, b, err = s.orbit.call(ctx, "call_me", http.MethodPost, "/api/x/v1/agent/messages", body)
 		if err == nil && st == http.StatusOK {
 			if err = json.Unmarshal(b, &posted); err == nil {
@@ -336,9 +351,41 @@ func (s *mcpServer) call(ctx context.Context, a callArgs, news bool) (text strin
 	if posted.Call == "priority" {
 		kind = "Priority call: the user's phones ring through Silent and Do Not Disturb"
 	}
+	if posted.Queued { // batching: one ring at a time
+		kind = "Another agent's call is ringing now: yours rings right after it"
+	}
 	ans, err := s.waitAnswer(ctx, "call_me", id)
 	if err != nil {
 		return "", false, err
 	}
 	return fmt.Sprintf("%s (question id %s). %s", kind, id, ans), true, nil
+}
+
+// withContext adds a question's context card: the folder's name (never its path), its git branch and the app the
+// agent runs in; on this PC also the agent's process, so its Stop hook can wake it with a late answer (agentwake.go).
+func (s *mcpServer) withContext(body map[string]any) {
+	if body["kind"] != "question" {
+		return
+	}
+	if s.orbit.remote == nil {
+		body["pid"] = os.Getppid()
+	}
+	if wd, err := os.Getwd(); err == nil {
+		body["project"], body["branch"] = filepath.Base(wd), gitBranch(wd)
+	}
+	if app := hookApp(os.Getenv); app != "" {
+		body["app"] = app
+	}
+}
+
+// fallbackSchema is ask's and call_me's fallback: what the agent does when nobody answers in time.
+var fallbackSchema = str("What you will do if nobody answers before the question expires, one line under 140 characters, e.g. " +
+	"\"skip the migration and keep testing\". Shown on the call; on expiry get_answer tells you to go ahead with it.")
+
+// expiredText is get_answer's answer for a question nobody answered.
+func expiredText(m agentMsg) string {
+	if m.Fallback != "" {
+		return "No answer before the question expired; go ahead with your fallback: " + m.Fallback
+	}
+	return "Nobody answered before the question expired."
 }

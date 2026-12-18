@@ -29,6 +29,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -72,9 +73,14 @@ type hookPost struct {
 	Cut      int      `json:"cut,omitempty"`      // detail was cut: this many characters are not shown (Allow is never offered)
 	Rules    []string `json:"rules,omitempty"`    // what "Allow for this session" adds, as rules ("Bash(npm run:*)")
 	Wait     int      `json:"wait,omitempty"`
-	PID      int      `json:"pid,omitempty"`   // the agent's process: whoever started this hook or Orbit mcp (Coding mode)
-	Done     int      `json:"done,omitempty"`  // tool_done of the agent's plan (planProgress): the items finished…
-	Total    int      `json:"total,omitempty"` // … of this many
+	PID      int      `json:"pid,omitempty"`    // the agent's process: whoever started this hook or Orbit mcp (Coding mode)
+	Done     int      `json:"done,omitempty"`   // tool_done of the agent's plan (planProgress): the items finished…
+	Total    int      `json:"total,omitempty"`  // … of this many
+	Branch   string   `json:"branch,omitempty"` // the git branch of Project (gitBranch): the context card
+	App      string   `json:"app,omitempty"`    // the app the agent runs in ("T3 Code"), hookApp
+	Tell     bool     `json:"tell,omitempty"`   // Orbit mcp: the presence note in the answer goes to the agent at once
+	// hookName: the agent's own event name ("PostToolUse"), for context printed back to it (hookContext); never sent
+	hookName string
 }
 
 // hookDeliver is deliverHook (tests replace it).
@@ -110,6 +116,7 @@ func runHook(args []string) (code int) {
 	fs := flag.NewFlagSet("hook", flag.ContinueOnError)
 	wait := fs.Int("wait", 0, "seconds a permission request waits for your answer at most (default: 90 at the PC, 600 away)")
 	remote := fs.String("remote", "", "Orbit runs on this PC of your tailnet (an agent machine paired with orbit agent-pair, PROTOCOL 46)")
+	wake := fs.Bool("wake", false, "Claude Code's Stop (an asyncRewake hook): wait for a late answer to its Orbit question and wake it (exit 2)")
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: Orbit hook [claude|codex|gemini|cursor|opencode] [--wait S] [--remote PC]   (the agent's hook event: JSON on stdin)\n"+
 			"       Orbit hook copilot [--remote PC] <event>  (a GitHub Copilot CLI hook: JSON on stdin)\n"+
@@ -161,13 +168,19 @@ func runHook(args []string) (code int) {
 			suggestions = h.Suggestions
 		}
 	}
+	printed := false // the agent reads one JSON object: Orbit's context (or decision) replaces the plain answer
 	if extra != nil {
-		defer func() { os.Stdout.Write(append(extra, '\n')) }()
+		defer func() {
+			if !printed {
+				os.Stdout.Write(append(extra, '\n'))
+			}
+		}()
 	}
 	if !ok {
 		return 0
 	}
 	ev.Wait = max(*wait, 0)
+	ev.Branch, ev.App = gitBranch(ev.Project), hookApp(os.Getenv)
 	if *remote == "" { // a pid means nothing on another machine
 		ev.PID = os.Getppid()
 	}
@@ -181,7 +194,14 @@ func runHook(args []string) (code int) {
 		}
 	}
 	if out := hookDeliver(ctx, o, ev, suggestions); out != nil {
+		printed = true
 		os.Stdout.Write(append(out, '\n'))
+	}
+	if *wake && ev.Event == "stop" && *remote == "" {
+		if text := hookWake(ctx, o, os.Getppid()); text != "" {
+			fmt.Fprintln(os.Stderr, text) // Claude Code shows it to Claude as a system reminder
+			return 2                      // asyncRewake: wakes the idle session
+		}
 	}
 	return 0
 }
@@ -217,7 +237,7 @@ func parseClaudeHook(b []byte) (claudeHook, error) {
 
 // claudeEvent maps a Claude Code hook event to Orbit's; false = nothing to tell Orbit.
 func claudeEvent(h claudeHook) (hookPost, bool) {
-	ev := hookPost{Agent: "Claude Code", Session: h.SessionID, Project: h.Cwd}
+	ev := hookPost{Agent: "Claude Code", Session: h.SessionID, Project: h.Cwd, hookName: h.Event}
 	if strings.TrimSpace(h.SessionID) == "" {
 		return ev, false
 	}
@@ -470,6 +490,11 @@ func ruleTexts(entries []map[string]any) []string {
 // permissionDecision is what the hook prints for an answer (Claude Code's PermissionRequest output); nil = no
 // decision, Claude asks in its terminal.
 func permissionDecision(m agentMsg, suggestions []json.RawMessage) []byte {
+	if m.State == "expired" && m.Fallback != "" { // the safe default: nobody answered while the user was away
+		d := map[string]any{"behavior": "deny", "message": "No answer from the user in Orbit before the question expired; go ahead with your fallback: " + m.Fallback + "."}
+		b, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PermissionRequest", "decision": d}})
+		return b
+	}
 	if m.State != "answered" {
 		return nil
 	}
@@ -488,8 +513,14 @@ func permissionDecision(m agentMsg, suggestions []json.RawMessage) []byte {
 			by = " (on " + m.AnsweredBy + ")"
 		}
 		d = map[string]any{"behavior": "deny", "message": "The user denied this in Orbit" + by + ". Don't retry it; ask what to do instead if you're unsure."}
-	default:
+	case server.PermTerminal, "":
 		return nil
+	default: // typed on the call or the island: not an Allow, so a Deny that carries the user's words
+		by := ""
+		if m.AnsweredBy != "" {
+			by = " on " + m.AnsweredBy
+		}
+		d = map[string]any{"behavior": "deny", "message": "The user didn't allow this. They wrote" + by + " in Orbit: " + strconv.Quote(m.Answer)}
 	}
 	b, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PermissionRequest", "decision": d}})
 	return b
@@ -506,6 +537,11 @@ func deliverHook(ctx context.Context, o *mcpOrbit, ev hookPost, suggestions []js
 	if ev.Event == "stop" || ev.Event == "needs" { // news may ask Orbit to connect (the user approves once): async hooks
 		st, b, err = o.call(ctx, "the hook", http.MethodPost, "/api/x/v1/agent/hook?wait=12", ev)
 	} else if tok := o.loadToken(); tok != "" { // the rest only once connected, and never waits for an approval
+		if hookContextEvents[ev.hookName] != nil { // the agent waits for this one (a synchronous hook): never long
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, hookContextWait)
+			defer cancel()
+		}
 		st, b, err = o.do(ctx, http.MethodPost, "/api/x/v1/agent/hook", tok, ev)
 	} else {
 		return nil
@@ -517,13 +553,50 @@ func deliverHook(ctx context.Context, o *mcpOrbit, ev hookPost, suggestions []js
 		log.Print("This Orbit is too old for agent hooks. Update Orbit.")
 	case st != http.StatusOK:
 		log.Print(refusal(st, b))
+	default:
+		return hookContext(ev.hookName, b)
 	}
 	return nil
 }
 
+// hookContextEvents are the events whose output Orbit uses to tell the agent that the user left the PC or came back
+// (hookAnswer.Presence), each with the stdout that carries the text into the agent's context after the tool ran.
+// Only synchronous hooks: an async hook's output arrives on the next turn at the earliest, too late for "the user
+// just left". Claude Code and Codex: PostToolUse's additionalContext; Gemini CLI: AfterTool's; Cursor: postToolUse's
+// additional_context; Copilot CLI: postToolUse's additionalContext. OpenCode's plugin API documents no such output:
+// it hears it in Orbit's MCP answers instead (mcp_session.go presenceNote).
+var hookContextEvents = map[string]func(note string) any{
+	"PostToolUse": func(n string) any {
+		return map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PostToolUse", "additionalContext": n}}
+	},
+	"gemini:AfterTool": func(n string) any {
+		return map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "AfterTool", "additionalContext": n}}
+	},
+	"cursor:postToolUse":  func(n string) any { return map[string]any{"additional_context": n} },
+	"copilot:postToolUse": func(n string) any { return map[string]any{"additionalContext": n} },
+}
+
+// hookContextWait: the most a synchronous PostToolUse hook keeps the agent waiting for Orbit.
+const hookContextWait = 2 * time.Second
+
+// hookContext is the hook's stdout for Orbit's answer b: the presence news as context for the agent, nil = none.
+func hookContext(event string, b []byte) []byte {
+	shape := hookContextEvents[event]
+	if shape == nil {
+		return nil
+	}
+	var a hookAnswer
+	if json.Unmarshal(b, &a) != nil || strings.TrimSpace(a.Presence) == "" {
+		return nil
+	}
+	out, _ := json.Marshal(shape(a.Presence))
+	return out
+}
+
 // hookAnswer is POST /api/x/v1/agent/hook's answer (the part the hook uses).
 type hookAnswer struct {
-	Message *agentMsg `json:"message"`
+	Message  *agentMsg `json:"message"`
+	Presence string    `json:"presence"` // the user left the PC or came back: context for the agent
 }
 
 // askPermission posts the request and waits for the answer until the question expires; nil = no decision.
@@ -609,4 +682,40 @@ func hookExe() string {
 		exe = p
 	}
 	return exe
+}
+
+// hookWakeFor: how long Claude Code's Stop hook waits in the background for a late answer (its timeout is longer).
+var hookWakeFor = 30 * time.Minute
+
+// hookWake waits for the answer to an Orbit question of agent process pid that the agent stopped waiting for, and
+// returns what Claude is told; "" = nothing to wait for, or no answer in time.
+func hookWake(ctx context.Context, o *mcpOrbit, pid int) string {
+	tok := o.loadToken()
+	if tok == "" || pid <= 0 {
+		return ""
+	}
+	until := time.Now().Add(hookWakeFor)
+	for time.Now().Before(until) && ctx.Err() == nil {
+		st, b, err := o.do(ctx, http.MethodGet, fmt.Sprintf("/api/x/v1/agent/wake?pid=%d&wait=25", pid), tok, nil)
+		if err != nil || st != http.StatusOK {
+			return "" // an older Orbit (404), or Orbit stopped: nothing to wake with
+		}
+		var a struct{ State, Title, Answer, By string }
+		if json.Unmarshal(b, &a) != nil {
+			return ""
+		}
+		switch a.State {
+		case "answered":
+			by := ""
+			if a.By != "" {
+				by = " on " + a.By
+			}
+			return fmt.Sprintf("Orbit: the user answered your question %q%s: %s", a.Title, by, a.Answer)
+		case "open":
+			continue
+		default:
+			return ""
+		}
+	}
+	return ""
 }

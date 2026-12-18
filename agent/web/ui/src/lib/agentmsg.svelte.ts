@@ -289,7 +289,7 @@ export async function forgetSession(id: string) {
 }
 
 // ---- settings (Settings → AI agents) ----
-export type Questions = 'auto' | 'orbit'; // who asks the agents' questions: Forge when installed (auto), or always Orbit
+export type Questions = 'auto' | 'orbit'; // kept for the settings API; Orbit always asks the questions now
 // How often agents may call, all of them together (docs/NOTES.md 6; the numbers are the agent's, agentcalls.go)
 export type Pace = 'rarely' | 'normal' | 'often';
 export const PACES: { id: Pace; label: string; burst: number; burstMins: number; hour: number; day: number }[] = [
@@ -312,10 +312,31 @@ export interface AgentSettings {
   gaming: Gaming; // gaming mode: agents stay quiet, only priority calls ring
   quietNow: boolean; quietUntil?: string; gamingNow: boolean; // read-only: what is on right now
   known: string[]; // read-only: the agents that wrote, newest first
+  ladder: Record<string, Ladder>; // how far each urgency may go: "" = every agent, else one agent's (it wins)
+  presencePush: boolean; // agents hear when the user leaves the PC and comes back
+  digestAt: string; // the daily digest: "HH:MM" or "off"
+}
+export type Step = 'island' | 'notify' | 'ring';
+export type Ladder = { low?: Step; normal?: Step; urgent?: Step };
+export const STEPS: { id: Step; label: string }[] = [
+  { id: 'island', label: 'Island only' }, { id: 'notify', label: 'Up to a notification' }, { id: 'ring', label: 'Up to a ring' },
+];
+export const URGENCIES: { id: keyof Ladder; label: string; what: string }[] = [
+  { id: 'low', label: 'Low', what: 'news and reports' }, { id: 'normal', label: 'Normal', what: 'questions and warnings' }, { id: 'urgent', label: 'Urgent', what: 'calls' },
+];
+const step = (v: unknown): Step | undefined => (v === 'island' || v === 'notify' || v === 'ring' ? v : undefined);
+export function normLadder(r: any): Record<string, Ladder> {
+  const out: Record<string, Ladder> = { '': {} };
+  if (r && typeof r === 'object') for (const [k, l] of Object.entries(r as Record<string, any>)) {
+    const v: Ladder = {};
+    for (const u of ['low', 'normal', 'urgent'] as const) { const s = step(l?.[u]); if (s) v[u] = s; }
+    out[k] = v;
+  }
+  return out;
 }
 export type Gaming = { auto: boolean; on: boolean; until?: string };
 export type GamingPatch = { auto?: boolean; on?: boolean; hours?: number };
-export type AgentSettingsPatch = Partial<Pick<AgentSettings, 'calls' | 'priority' | 'bypass' | 'pace' | 'questions' | 'quiet' | 'muted' | 'fullPage' | 'quietPriority' | 'readNotifications'>> & { gaming?: GamingPatch };
+export type AgentSettingsPatch = Partial<Pick<AgentSettings, 'calls' | 'priority' | 'bypass' | 'pace' | 'questions' | 'quiet' | 'muted' | 'fullPage' | 'quietPriority' | 'readNotifications' | 'ladder' | 'presencePush' | 'digestAt'>> & { gaming?: GamingPatch };
 const names = (v: unknown) => (Array.isArray(v) ? v.filter((n): n is string => typeof n === 'string' && !!n.trim()) : []);
 // normSettings: an older Orbit sends only the call members: no quiet time, nobody muted, no gaming mode.
 export const normSettings = (r: any): AgentSettings => ({
@@ -325,6 +346,8 @@ export const normSettings = (r: any): AgentSettings => ({
   readNotifications: r?.readNotifications === true,
   gaming: { auto: r?.gaming?.auto === true, on: r?.gaming?.on === true, until: time(r?.gaming?.until) || undefined },
   quietNow: r?.quietNow === true, quietUntil: time(r?.quietUntil) || undefined, gamingNow: r?.gamingNow === true, known: names(r?.known),
+  ladder: normLadder(r?.ladder), presencePush: r?.presencePush !== false,
+  digestAt: r?.digestAt === 'off' || /^\d\d:\d\d$/.test(r?.digestAt ?? '') ? r.digestAt : '08:00',
 });
 export const agentSettings = async () => normSettings(await api('/api/agent/settings', { timeout: 8000 }));
 export const putAgentSettings = async (s: AgentSettingsPatch) => normSettings(await api('/api/agent/settings', { method: 'PUT', body: s }));

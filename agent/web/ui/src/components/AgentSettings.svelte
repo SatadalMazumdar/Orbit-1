@@ -7,7 +7,9 @@
   import Icon from './Icon.svelte';
   import QuietRows from './QuietRows.svelte';
   import RemoteAgents from './RemoteAgents.svelte'; // agents on other machines, PROTOCOL 46
-  import { PACES, agentLink, agentSettings, answerAgentLink, calibratePresence, loadAgentLink, paceLine, presence, putAgentSettings, revokeAgentLink, type AgentSettings, type AgentSettingsPatch, type DeskPrint, type Pace, type Presence, type Questions } from '../lib/agentmsg.svelte';
+  import { STEPS, URGENCIES, type Ladder, type Step } from '../lib/agentmsg.svelte';
+  import { api, post } from '../lib/api';
+  import { PACES, agentLink, agentSettings, answerAgentLink, calibratePresence, loadAgentLink, paceLine, presence, putAgentSettings, revokeAgentLink, type AgentSettings, type AgentSettingsPatch, type DeskPrint, type Pace, type Presence } from '../lib/agentmsg.svelte';
   import { isMuted, muteList, toggleMute } from '../lib/quiet';
   import { featureOn } from '../lib/features.svelte';
   import { loadUsage, nothingCounted, usageCells, type UsagePeriod } from '../lib/usage';
@@ -40,7 +42,6 @@
     linkBusy = true;
     try { await f(); toast(msg); } catch (e) { toast((e as Error).message, { error: true }); } finally { linkBusy = false; }
   }
-  const QUESTIONS: { id: Questions; label: string }[] = [{ id: 'auto', label: 'Forge when installed' }, { id: 'orbit', label: 'Always Orbit' }];
   // At my PC? (docs/PRESENCE.md): agents put things on this screen while you're here and call your phone when you're away.
   let pres = $state<Presence | null>(null), desk = $state<DeskPrint | null>(null), calBusy = $state(false);
   const loadPresence = () => presence().then((r) => { pres = r.presence; desk = Object.values(r.desk)[0] || null; }).catch(() => { /* an older Orbit */ });
@@ -58,6 +59,30 @@
   const hm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   // phone notifications for agents (docs/PROTOCOL.md 40): only while Phone notifications is on
   const notifsOn = $derived(featureOn('notifications'));
+  // the escalation ladder (docs/NOTES.md 6): every agent's steps, and one agent's that win over them
+  let ladderAgent = $state('');
+  const ladderOf = (k: string): Ladder => ag?.ladder[k] || {};
+  function setStep(agent: string, u: keyof Ladder, v: string) {
+    if (!ag) return;
+    const next = { ...ag.ladder, [agent]: { ...ladderOf(agent), [u]: v || undefined } };
+    setAgent({ ladder: next }, `${agent || 'Every agent'}: ${URGENCIES.find((x) => x.id === u)?.label.toLowerCase()} ${v ? `goes ${STEPS.find((x) => x.id === v)?.label.toLowerCase()}` : 'follows every agent'}`);
+  }
+  const ladderNames = $derived(ag ? [...new Set([...Object.keys(ag.ladder).filter((k) => k), ...ag.known])] : []);
+  // the agents' own hooks (docs/NOTES.md 5.1): the ones found here, connected only on Connect
+  type Hooked = { id: string; name: string; connected: boolean };
+  let hooks = $state<Hooked[]>([]), hookBusy = $state('');
+  const loadHooks = () => api<{ agents: Hooked[] }>('/api/setup/agents').then((r) => (hooks = r.agents || [])).catch(() => {});
+  onMount(loadHooks);
+  async function connectHook(a: Hooked) {
+    hookBusy = a.id;
+    try {
+      const r = (await post<{ results: { ok: boolean; message: string }[] }>('/api/setup/agents', { agents: [a.id] })).results[0];
+      toast(r?.ok ? `${a.name} connected` : r?.message || 'Not connected', r?.ok ? {} : { error: true });
+      await loadHooks();
+    } catch (e) { toast((e as Error).message, { error: true }); } finally { hookBusy = ''; }
+  }
+  // the daily digest (docs/NOTES.md 6.1): its time, or off
+  const digestOn = $derived(!!ag && ag.digestAt !== 'off');
   // what Claude cost Orbit here (PROTOCOL 49.21): today, 7 and 30 days; null while loading or on an older Orbit
   let usage = $state<UsagePeriod[] | null>(null), usageFailed = $state(false);
   onMount(() => { loadUsage().then((u) => (usage = u)).catch(() => (usageFailed = true)); });
@@ -78,6 +103,17 @@
     {:else if agentLink.v.connected}
       <button type="button" class="btn sm press" disabled={linkBusy} onclick={() => linkDo(revokeAgentLink, 'Access revoked')}>Revoke access</button>
     {/if}</div>
+  {#if hooks.length}
+    <div class="row col" id="s-n-hooks"><Icon name="plug" /><span class="grow">Agent hooks
+      <small>With Orbit’s hooks, an agent’s permission prompts and finished tasks reach the island and your phone. Orbit adds them to the agent’s settings file and keeps a copy of the old one.</small></span>
+      <ul class="ml" aria-label="Agents found on this PC">
+        {#each hooks as a (a.id)}
+          <li><span class="grow">{a.name}</span>
+            {#if a.connected}<small class="ok">Connected</small>
+            {:else}<button type="button" class="btn sm press" disabled={!!hookBusy} onclick={() => connectHook(a)}>{hookBusy === a.id ? 'Connecting…' : 'Connect'}</button>{/if}</li>
+        {/each}
+      </ul></div>
+  {/if}
   <RemoteAgents />
 </div>
 
@@ -100,10 +136,6 @@
     <small>{desk ? `Benchmark: ${Math.round(desk.mean)} dBm${desk.bt ? ', Bluetooth reachable' : ''}.` : 'No benchmark yet.'}{pres ? ` Now: ${pres.atPC ? 'at the PC' : 'away'} (${pres.reason}).` : ''}</small></span>
     <button type="button" class="btn sm press" disabled={calBusy} onclick={calibrate}>{calBusy ? 'Measuring…' : desk ? 'Measure again' : 'Take benchmark'}</button></div>
   {#if ag}
-    <div class="row" id="s-n-questions"><Icon name="help" /><span class="grow">Questions from AI agents<small>{ag.questions === 'orbit' ? 'Orbit asks you every agent’s questions, even when Forge is installed.' : 'With Forge installed, agents ask through Forge. Orbit still sends their news and calls.'}</small></span>
-      <select class="input sel" aria-label="Questions from AI agents" value={ag.questions} disabled={agBusy} onchange={(e) => { const q = (e.currentTarget as HTMLSelectElement).value as Questions; setAgent({ questions: q }, q === 'orbit' ? 'Orbit asks every question' : 'Questions go through Forge when installed'); }}>
-        {#each QUESTIONS as q (q.id)}<option value={q.id}>{q.label}</option>{/each}
-      </select></div>
     <div class="row" id="s-n-calls"><Icon name="call" /><span class="grow">Agents can call me<small>An agent can call your phones with a question, like an incoming call.</small><small>A question rings at most twice. News rings as a normal call.</small></span>
       <button type="button" class="switch" role="switch" aria-checked={ag.calls} aria-label="Agents can call me" disabled={agBusy} onclick={() => ag && setAgent({ calls: !ag.calls }, ag.calls ? 'Agents can’t call you' : 'Agents can call you')}></button></div>
     <div class="row" id="s-n-pace" class:off={!ag.calls}><Icon name="clock" /><span class="grow">How often agents may call<small>{paceLine(ag.pace)}</small>{#if !ag.calls}<small>Turn on “Agents can call me” first.</small>{/if}</span>
@@ -114,6 +146,26 @@
       <button type="button" class="switch" role="switch" aria-checked={ag.calls && ag.priority} aria-label="Ring through Silent" disabled={agBusy || !ag.calls} onclick={() => ag && setAgent({ priority: !ag.priority }, ag.priority ? 'Agent calls respect Silent' : 'Agent calls ring through Silent')}></button></div>
     <div class="row" id="s-n-bypass" class:off={!ag.calls}><Icon name="bell" /><span class="grow">Alarm mode<small>The agent can call again every 2 minutes until you answer, 5 times at most. With “Ring through Silent” on, it rings as an alarm.</small>{#if !ag.calls}<small>Turn on “Agents can call me” first.</small>{/if}</span>
       <button type="button" class="switch" role="switch" aria-checked={ag.calls && ag.bypass} aria-label="Alarm mode" disabled={agBusy || !ag.calls} onclick={() => ag && setAgent({ bypass: !ag.bypass }, ag.bypass ? 'Alarm mode off' : 'Alarm mode on')}></button></div>
+    <div class="row col" id="s-n-ladder"><Icon name="bell" /><span class="grow">How far agents go
+      <small>The island on {host.here} first, then a notification on your devices, then a ring. Pick the highest step for each urgency.</small>
+      <small>Up to a ring is how Orbit works out of the box. Quiet time, gaming mode and muted agents still hold everything back.</small></span>
+      <div class="lad">
+        <label class="lad-who">For
+          <select class="input sel" aria-label="Which agent" bind:value={ladderAgent}>
+            <option value="">Every agent</option>
+            {#each ladderNames as n (n)}<option value={n}>{n}</option>{/each}
+          </select></label>
+        {#each URGENCIES as u (u.id)}
+          <label class="lad-row"><span>{u.label}<small>{u.what}</small></span>
+            <select class="input sel" aria-label={`${u.label}: how far`} disabled={agBusy} value={ladderOf(ladderAgent)[u.id] || ''}
+              onchange={(e) => setStep(ladderAgent, u.id, (e.currentTarget as HTMLSelectElement).value as Step | '')}>
+              {#if ladderAgent}<option value="">Same as every agent</option>{:else}<option value="">Up to a ring (default)</option>{/if}
+              {#each STEPS as s (s.id)}{#if ladderAgent || s.id !== 'ring'}<option value={s.id}>{s.label}</option>{/if}{/each}
+            </select></label>
+        {/each}
+      </div></div>
+    <div class="row" id="s-n-presence-push"><Icon name="users" /><span class="grow">Tell agents when I step away<small>When you leave {host.here} or come back, agents hear it, so they can save questions for one call while you’re away.</small><small>Claude Code hears it as it works; other agents with the next Orbit answer they get.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={ag.presencePush} aria-label="Tell agents when I step away" disabled={agBusy} onclick={() => ag && setAgent({ presencePush: !ag.presencePush }, ag.presencePush ? 'Agents aren’t told when you step away' : 'Agents hear when you step away')}></button></div>
     <div class="row" id="s-n-fullpage"><Icon name="app_window" /><span class="grow">Open alerts and calls over everything<small>An agent’s alert or call opens Orbit on top of your work.</small><small>Off (recommended): it shows on the island and as a notification. Questions always stay on the island.</small></span>
       <button type="button" class="switch" role="switch" aria-checked={ag.fullPage} aria-label="Open alerts and calls over everything" disabled={agBusy} onclick={() => ag && setAgent({ fullPage: !ag.fullPage }, ag.fullPage ? 'Alerts and calls stay on the island' : 'Alerts and calls open over everything')}></button></div>
   {/if}
@@ -159,6 +211,18 @@
   </div>
 {/if}
 
+{#if ag}
+  <h3 class="label">Daily digest</h3>
+  <div class="group">
+    <div class="row" id="s-n-digest"><Icon name="calendar" /><span class="grow">Daily digest
+      <small>Once a day, Orbit reads the reports your routines and agents left in Orbit Notes (Agents/Reports) and sends you one summary: what needs you first.</small>
+      <small>{digestOn ? `Every day at ${ag.digestAt}, when there is something to tell.` : 'Off.'}</small></span>
+      {#if digestOn}<input class="input sel" type="time" aria-label="Digest time" value={ag.digestAt} disabled={agBusy}
+        onchange={(e) => { const v = (e.currentTarget as HTMLInputElement).value; if (v) setAgent({ digestAt: v }, `Digest at ${v}`); }} />{/if}
+      <button type="button" class="switch" role="switch" aria-checked={digestOn} aria-label="Daily digest" disabled={agBusy} onclick={() => ag && setAgent({ digestAt: digestOn ? 'off' : '08:00' }, digestOn ? 'Daily digest off' : 'Daily digest at 08:00')}></button></div>
+  </div>
+{/if}
+
 <h3 class="label">Usage</h3>
 <div class="group">
   <div class="row col" id="s-n-usage"><Icon name="gauge" /><span class="grow">Claude on this PC
@@ -192,6 +256,11 @@
   .ml li { display: flex; align-items: center; gap: 10px; padding: 6px 0 6px 32px; font-size: 13px; }
   .ml .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .none { flex: 1 1 100%; padding-left: 32px; color: var(--muted); }
+  .ok { color: var(--live); }
+  .lad { flex: 1 1 100%; display: grid; gap: 6px; padding-left: 32px; font-size: 13px; }
+  .lad-who, .lad-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .lad-row span { display: grid; }
+  .lad-row small { color: var(--muted); font-size: 12px; }
   .cmd { overflow-wrap: anywhere; user-select: all; font-size: 12px; }
   .use { flex: 1 1 100%; display: grid; gap: 2px; padding-left: 32px; font-size: 13px; }
   .use-row { display: grid; grid-template-columns: minmax(90px, 1.2fr) repeat(4, minmax(64px, 1fr)); gap: 8px; padding: 4px 0; align-items: baseline; }

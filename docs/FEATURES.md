@@ -551,8 +551,6 @@ Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57
   the island, if you let agents pause it; `power_hogs` lists the busiest processes; `kill_process` ends a process
   the agent started itself at once (Windows checks who is calling) and asks you Kill / Don't kill for anything else.
   Hooks and MCP tell Orbit the agent's process, so its children are never taken for orphans ([PROTOCOL.md](PROTOCOL.md) 53.7) [PC]
-- Orbit and Forge are separate apps. With Forge installed, agents ask their questions through Forge's `ask` and
-  Orbit's `ask` is not offered; "Questions from AI agents: Always Orbit" keeps them in Orbit [PC]
 - Agent calls (`call_me`) are priority calls: they ring through Silent and Do Not Disturb; "Ring through Silent"
   off makes them normal calls [All]
 - How often agents may call: Rarely, Normal or Often (Settings → AI agents), all agents together, with a day cap; a
@@ -673,8 +671,9 @@ Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57
   screen → Music screen; PROTOCOL 58) [PC]
 - Desktop clock (Windows, off by default): for one screen, the clock on the desktop itself, behind every window and
   above the wallpaper, in a corner or over the whole desktop, on one display or all of them; with the music screen
-  on, what's playing and the bars too. Drawn by Orbit (no web view): once a minute when it's only the
-  clock, and it rests while windows cover it, a game or film is full screen, or battery saver is on. It comes back by
+  on, what's playing and the bars too. It is the control screen's own page, in a WebView2 window per display, with
+  the control screen's theme, face and music mode; a corner panel shows the desk clock. A tap works on it but never
+  takes the keyboard. Its page stops drawing while windows cover it or a game or film is full screen. It comes back by
   itself after Explorer restarts or displays change (Settings → Control screen → Desktop clock; PROTOCOL 58.6) [PC]
 - Turn Orbit off: Settings → Privacy mode & pause → "Until I turn it on", the tray or menu bar, or Quick search. Like
   a pause with no end: nothing reaches or leaves the PC, the microphone is free, AI agents' messages wait in the
@@ -804,10 +803,10 @@ the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same relea
   the agents' questions with Answer, what Orbit's own "Needs you" says (a power action about to run, something left
   behind, a low battery) and the apps with a notification waiting (with notifications for suggestions on); then a
   row of six apps: the ones you pinned (up to six), and in the places left, the apps you are most likely to open next;
-  then the dock: Orbit, All apps and the search bar, from the thumb's corner. Text and icons follow the wallpaper
+  then the dock: All apps and the search bar, from the thumb's corner. Text and icons follow the wallpaper
   (dark text on a light one). The Home button always returns here; Back never leaves the home screen. A pull down
   opens the notification shade; a long press opens the launcher's settings [Phone]
-- **Right or left hand** (launcher settings, right until you choose): the dock reads Orbit, All apps, search bar from
+- **Right or left hand** (launcher settings, right until you choose): the dock reads All apps, search bar from
   the thumb's corner and mirrors for the other hand; the search bar's own button sits at its thumb end, the app
   drawer's buttons and letter strip and the glance page lean to that side. Every target is at least 48 dp, most 56
   [Phone]

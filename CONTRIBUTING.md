@@ -3,7 +3,8 @@
 Thanks for helping. Bug reports, fixes, docs and translations are all welcome. Security problems go through a
 private advisory, never a public issue: see [SECURITY.md](SECURITY.md).
 
-Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Who decides what, and how:
+[GOVERNANCE.md](GOVERNANCE.md). A question rather than a change: [SUPPORT.md](SUPPORT.md).
 
 By contributing you agree that your contribution is licensed under the project's license, the GNU General Public
 License v3.0 or later ([LICENSE](LICENSE)), with the additional terms in [NOTICE.md](NOTICE.md) (credit to Orbit's
@@ -68,6 +69,9 @@ platform code, and `cd agent/web/ui && npm run check` (svelte-check).
 - A change to the protocol updates [docs/PROTOCOL.md](docs/PROTOCOL.md) in the same pull request.
 - Anything Orbit changes on a user's computer (files, registry, firewall, autostart, permissions) must be listed in
   [docs/TRANSPARENCY.md](docs/TRANSPARENCY.md).
+- A change to what Orbit keeps or sends updates [PRIVACY.md](PRIVACY.md) and, where it applies,
+  [docs/DATA-DELETION.md](docs/DATA-DELETION.md), the Play Data safety notes in
+  [docs/PLAY_DECLARATION.md](docs/PLAY_DECLARATION.md) and Apple's answers in [docs/APP_PRIVACY.md](docs/APP_PRIVACY.md).
 - A new dependency must be GPL-3.0-compatible; add it to [docs/DEPENDENCY_LICENSES.md](docs/DEPENDENCY_LICENSES.md)
   (and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the desktop agent). The agent embeds a copy of
   `THIRD_PARTY_NOTICES.md` and `LICENSE` (Settings → About → Open-source licences): after changing either, run

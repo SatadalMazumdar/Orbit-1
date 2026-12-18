@@ -1,5 +1,7 @@
 # Google Play permissions declaration (draft)
 
+*Last updated: 18 December 2026*
+
 > **DRAFT for the maintainer to review before submitting.** Written from the code on this branch
 > (`android/app/src/main/AndroidManifest.xml`, `android/app/src/play/AndroidManifest.xml`,
 > `android/app/src/main/java/dev/orbit/app/ui/Disclosure.kt`). Check every answer against the current Play Console
@@ -120,9 +122,8 @@ after an accessory disconnects.
 
 **Video:** one per type: start the feature, show the notification, stop it.
 
-The manifest's `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` text for `OrbitService` still describes phone-to-phone control
-(sound mode, Do Not Disturb, flashlight from another phone), which was removed. Update that text before
-submitting (see "Open items").
+The manifest's `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` text for `OrbitService` already says that one phone never controls
+another; paste it as it is.
 
 ## Notification access (NotificationListenerService)
 
@@ -194,7 +195,7 @@ permission is denied (check `NotificationManager.canUseFullScreenIntent()` handl
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Settings → "Unrestricted battery", so find-my-phone and sends arrive while the phone sleeps | Restricted by Play policy: confirm the use case is acceptable or open the system battery settings page instead of the direct request |
 | `ACCESS_NOTIFICATION_POLICY` | Do Not Disturb set from the user's own PC (PC-only since phone-to-phone control was removed) | Normal permission; the user allows it in Android's Do Not Disturb access page |
 | `REQUEST_COMPANION_RUN_IN_BACKGROUND`, `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE` | Bluetooth tags picked in the system's Companion Device dialog (left-behind, last seen); Orbit never scans | |
-| `BLUETOOTH_CONNECT` | Battery of connected earbuds, ringing a tag, a "within Bluetooth range" check for a paired PC | Asked when the user adds a Bluetooth device or tag, or turns on left-behind alerts; not part of Calls & SMS. No data transport over Bluetooth |
+| `BLUETOOTH_CONNECT` | Battery of connected earbuds, ringing a tag, a "within Bluetooth range" check for a paired PC, and the Bluetooth link to a paired PC (RFCOMM: calls, texts, notifications and clipboard when there is no network) | Asked when the user adds a Bluetooth device or tag, or turns on left-behind alerts; not part of Calls & SMS. The Bluetooth link carries the same data as the Wi-Fi link, only to bonded, paired devices |
 | `SYSTEM_ALERT_WINDOW` | Shared mouse and keyboard: while the user's own PC's mouse is on the phone, a small mouse pointer is drawn where it is (Android draws none for it); never focusable or touchable, gone when the mouse leaves | Never requested in the app: the user's PC grants it over adb (Wireless debugging, which the user turned on and paired) with `appops set`. Nothing is read through it |
 | `dev.orbit.permission.DECK` (Orbit's own, `signature`) | Guards the provider Orbit Launcher reads its deck from (shortcuts, what is playing, Home, agents' questions). Android grants it only to an app signed with Orbit's key, and the provider checks the caller's signature again | Not a platform permission and never asked for; no other app can hold it. Orbit Launcher is a separate app with its own listing, if it goes to Play |
 | `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`, `VIBRATE`, `POST_NOTIFICATIONS` | Restart the background connection; ring with the screen off (≤ 30 s); notifications | Normal |
@@ -202,31 +203,38 @@ permission is denied (check `NotificationManager.canUseFullScreenIntent()` handl
 ## Data safety form (notes for the maintainer)
 
 - Data types handled: SMS, call log, contacts, approximate and precise location, notification content (app
-  activity / messages), audio, camera, photos and videos (screenshots, and "Share photos with <PC>"; both opt-in), calendar (opt-in), device identifiers needed
-  for pairing.
+  activity / messages), audio, camera, photos and videos (screenshots, and "Share photos with <PC>"; both opt-in),
+  calendar (opt-in), device identifiers needed for pairing. Also: files and documents (files the user sends),
+  clipboard text and Orbit Notes (other user-generated content; the phone keeps an offline copy of the notes), the
+  screen as video and the focused text field (Control from your PC), what's playing in media apps, the Wi-Fi name,
+  the phone's addresses, battery and the names and batteries of its Bluetooth accessories (device or other IDs), and,
+  only for a PC that controls the phone over Wireless debugging, the names of installed apps that have a launcher
+  icon (installed apps).
 - All of it is sent only to the user's own paired devices, end-to-end over Tailscale (WireGuard) or the home network
   (TLS 1.3, key pinned at pairing). There is no server, analytics, ads SDK or crash reporting service.
 - Play counts data "collected" when it leaves the device, even to the user's own devices; decide with Google's
   current guidance whether a direct device-to-device transfer counts. Mark: encrypted in transit; not shared with
   third parties; user can request deletion (unpair / uninstall removes it).
 - Privacy policy URL: <https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md> ([PRIVACY.md](../PRIVACY.md)).
+- Data deletion: Play asks for a page on how users delete their data and account. Orbit has no account; use
+  <https://github.com/pyANSH/Orbit/blob/main/docs/DATA-DELETION.md> ([DATA-DELETION.md](DATA-DELETION.md)).
+- Nothing goes to the developer or to a third party: no Orbit server, no analytics, ads or crash reporting SDK. The
+  app links only open-source libraries that run on the phone (AndroidX, Jetpack Compose, CameraX, ZXing core,
+  kotlinx); the build refuses Play services, ML Kit and Firebase (`android/build.gradle.kts`).
 
 ## Open items for the maintainer
 
-1. Update the `OrbitService` specialUse subtype text and the `ACCESS_NOTIFICATION_POLICY` comment in
-   `AndroidManifest.xml`: they still mention phone-to-phone control (sound mode, Do Not Disturb, flashlight,
-   location requests from another phone), removed in "Android: no phone-to-phone control".
-2. Reviewers need a way to test without a PC: a demo video for each declaration, or a review build of the
+1. Reviewers need a way to test without a PC: a demo video for each declaration, or a review build of the
    desktop agent plus a test Tailscale account.
-3. Privacy policy URL: enter <https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md> in the Play Console.
-4. Decide `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` and `USE_FULL_SCREEN_INTENT` against current policy.
-5. Accessibility API policy for "Control from your PC" (`control.ControlService`, kept in the `play` flavour): fill in
+2. Privacy policy URL: enter <https://github.com/pyANSH/Orbit/blob/main/PRIVACY.md> in the Play Console.
+3. Decide `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` and `USE_FULL_SCREEN_INTENT` against current policy.
+4. Accessibility API policy for "Control from your PC" (`control.ControlService`, kept in the `play` flavour): fill in
    the Accessibility declaration (core feature: controlling the phone from the user's own PC; not an accessibility
    tool), record the video above, and add one line to the store listing that the app uses the Accessibility API for
    that. Play reviews these by hand and has rejected remote-control uses before; if it refuses, the `play` flavour can
    drop the service from its manifest (`tools:node="remove"`) and keep the adb way only, which the GitHub build still
    has both of.
-6. Photo and video permissions policy (`READ_MEDIA_IMAGES` / `READ_MEDIA_VIDEO`): Play allows them only for apps whose
+5. Photo and video permissions policy (`READ_MEDIA_IMAGES` / `READ_MEDIA_VIDEO`): Play allows them only for apps whose
    core use needs broad access, and asks for a declaration form. "Share photos with <PC>" (browse the phone's
    gallery from the user's own PC, PROTOCOL 45) is the argument; if Play refuses, the Play build can leave the
    feature (and `READ_MEDIA_VIDEO`) out and keep screenshots only, which the GitHub build still has.

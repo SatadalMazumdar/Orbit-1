@@ -34,7 +34,19 @@ data class AgentCallBody(
     val ring: Int = 1,
     /** The PC writes down a spoken answer (`POST /api/agent/messages/{id}/speech`, [AgentSpeech]). */
     val speech: Boolean = false,
+    /** Calls from other agents waiting behind this one: each rings once this call ends (the PC's batching). */
+    val waiting: Int = 0,
+    /** The context card: the agent's folder (its name only), git branch, app ("T3 Code"), one-line summary, the command. */
+    val project: String = "",
+    val branch: String = "",
+    val app: String = "",
+    val summary: String = "",
+    val command: String = "",
+    /** What the agent does if nobody answers before [expires]. */
+    val fallback: String = "",
 ) {
+    /** "api · feat/billing · T3 Code", "" when there's no context. */
+    val where: String get() = listOf(project, branch, app).filter { it.isNotBlank() }.joinToString(" · ")
     /** Rings through Silent / Do Not Disturb. */
     val breaksThrough: Boolean get() = priority || alarm
     val expiresAt: Instant? get() = Times.parse(expires)
@@ -172,7 +184,8 @@ object AgentCalls {
      * The call as the screen shows it while the phone is securely locked: who asks, from which PC, the one-line
      * question and the answers to pick; the reason and the details wait for the unlock.
      */
-    fun onLockScreen(call: AgentCallBody): AgentCallBody = call.copy(reason = "", body = "")
+    fun onLockScreen(call: AgentCallBody): AgentCallBody =
+        call.copy(reason = "", body = "", branch = "", summary = "", command = "", fallback = "")
 
     /** The notification's lock-screen version (when Android hides sensitive content there): who asks, nothing else. */
     fun lockScreenText(call: AgentCallBody): String = "${call.agent.ifBlank { "An agent" }} is asking you something"

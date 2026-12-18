@@ -200,13 +200,33 @@ type AgentPrefs struct {
 	FullPage bool `json:"fullPage,omitempty"`
 	// QuietPriorityOff: priority calls don't break through the quiet hours, a pause or gaming mode either.
 	QuietPriorityOff bool `json:"quietPriorityOff,omitempty"`
-	// Questions: who asks the user the questions of AI agents. "" (auto): Forge when it is installed on this
-	// computer, else Orbit; QuestionsOrbit: always Orbit (`Orbit mcp` reads it, docs/PROTOCOL.md 40).
+	// Questions: who asked the user the questions of AI agents while Orbit worked with Forge. Orbit always asks them
+	// now; the setting is kept (and still answered by the API) so saved settings and older clients keep working.
 	Questions string `json:"questions,omitempty"`
 	// ReadNotifications: Orbit's MCP on this PC may read the phone notifications Orbit mirrored, cleaned of numbers,
 	// codes, e-mail addresses and links (GET /api/x/v1/notifications, docs/PROTOCOL.md 40). Off by default.
 	ReadNotifications bool `json:"readNotifications,omitempty"`
+	// Ladder: how far each urgency of an agent's messages may go (docs/NOTES.md 6, "escalation ladder"). Key "" =
+	// every agent; an agent's name (as shown, any case) = that agent, and it wins. Missing = today's behaviour.
+	Ladder map[string]Ladder `json:"ladder,omitempty"`
+	// PresencePushOff: agents aren't told when the user leaves the PC or comes back (presence push).
+	PresencePushOff bool `json:"presencePushOff,omitempty"`
 }
+
+// Ladder is the highest step per urgency: LadderIsland, LadderNotify or LadderRing ("" = LadderRing, the default).
+// Low: alerts and reports of level info or success. Normal: questions, and warn or error alerts. Urgent: calls.
+type Ladder struct {
+	Low    string `json:"low,omitempty"`
+	Normal string `json:"normal,omitempty"`
+	Urgent string `json:"urgent,omitempty"`
+}
+
+// The steps of a Ladder, lowest first.
+const (
+	LadderIsland = "island" // the island card on this PC, nothing else
+	LadderNotify = "notify" // + notifications: this PC's and the paired devices'
+	LadderRing   = "ring"   // + a call rings the phones (today's behaviour)
+)
 
 // QuestionsOrbit is AgentPrefs.Questions "always Orbit".
 const QuestionsOrbit = "orbit"
@@ -274,6 +294,9 @@ type Vault struct {
 	// ChecklistDays: how long a new checklist is kept ("Keep checklists for", docs/NOTES.md 8): days, 0 = until
 	// deleted; nil = the default, 7
 	ChecklistDays *int `json:"checklistDays,omitempty"`
+	// DigestAt: when the daily digest of agent reports goes out (docs/NOTES.md 6.1): "HH:MM" local time, "off" =
+	// never; "" = the default, 08:00
+	DigestAt string `json:"digestAt,omitempty"`
 }
 
 // ChecklistDayChoices are the values "Keep checklists for" offers (0 = until I delete them).
