@@ -6,148 +6,111 @@ package platform
 
 import (
 	"fmt"
+	"log"
+	"path/filepath"
 	"runtime"
-	"strings"
+	"slices"
 	"sync"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 
-	"orbit/internal/music"
+	"orbit/internal/webview2/edge"
 )
 
-// The desktop clock's windows (deskclock.go, PROTOCOL 58.6). One thread owns a hidden top-level host window (it
-// hears Explorer restart: "TaskbarCreated", and display changes) and one window per display, top-level at the bottom of the
-// windows (above the wallpaper and the icons, like Rainmeter's "On desktop"; in front while the desktop is). Each child is drawn region by region (clock, now playing, captions, bars), each
-// region into its own small DIB (pillCanvas) blitted onto the window: the background is a plain GDI fill, so a
-// 4K desktop doesn't need a 4K back buffer. Clock only, a region is drawn once a minute; the music mode runs a 33 ms
-// timer, only while music plays and the window can be seen.
+// The desktop clock's windows (deskclock.go, PROTOCOL 58.6): the control screen's page in borderless WebView2
+// windows on the desktop. One thread owns a hidden host window (it hears Explorer restart: "TaskbarCreated", and
+// display changes) and one window per display. Each is top-level, a tool window (no taskbar button, not in
+// Alt+Tab), at the bottom of the windows: above the wallpaper and the icons, like Rainmeter's "On desktop" skins,
+// and in front only while the desktop itself is (Win+D). A tap works on the page but never activates the window
+// (WS_EX_NOACTIVATE, WM_MOUSEACTIVATE → MA_NOACTIVATE), so the keyboard stays with the app in front and the window
+// stays at the bottom (WM_WINDOWPOSCHANGING).
+//
+// The page is the control screen's (the same launch URL kind, PROTOCOL 55: a control session, one per display, see
+// server/deskclock.go), in the same WebView2 profile and so the same browser process as the Orbit window and the
+// control screen. While a window is covered, or a full-screen app is in front on its display, its page is hidden
+// (ICoreWebView2Controller.IsVisible false): it stops drawing, as in a minimised window, until the desktop shows
+// again.
 
 const (
 	dkClass     = "OrbitDeskClock"
 	dkHostClass = "OrbitDeskClockHost"
+	dkTitle     = "Orbit desktop clock"
 
-	dkWmUpdate   = 0x8000 + 71 // WM_APP+71: options or the music's state changed
-	dkWmClose    = 0x0010
-	dkWmDestroy  = 0x0002
-	dkWmPaint    = 0x000F
-	dkWmErase    = 0x0014
-	dkWmTimer    = 0x0113
-	dkWmHit      = 0x0084
-	dkWmDisplay  = 0x007E
-	dkWmDpi      = 0x02E0
-	dkWmMouseAct = 0x0021
-	dkWmPosing   = 0x0046      // WM_WINDOWPOSCHANGING
-	dkHtTransp   = ^uintptr(0) // HTTRANSPARENT (-1)
+	dkWmUpdate = 0x8000 + 71 // WM_APP+71: wParam dkOpSync (the options changed) or dkOpReload (fresh launch URLs)
+	dkOpSync   = 1
+	dkOpReload = 2
 
-	dkWsPopup     = 0x80000000
-	dkWsChild     = 0x40000000
-	dkWsVisible   = 0x10000000
-	dkWsClipSibs  = 0x04000000
-	dkWsExTool    = 0x00000080
-	dkWsExNoAct   = 0x08000000
-	dkWsExLayered = 0x00080000
-	dkWsExTransp  = 0x00000020
-	dkGwlStyle    = ^uintptr(15) // -16
-	dkLwaAlpha    = 0x2
+	dkWmPosing     = 0x0046 // WM_WINDOWPOSCHANGING
+	dkHwndBottom   = 1
+	dkEvForeground = 0x0003 // EVENT_SYSTEM_FOREGROUND
 
-	dkSwpNoActivate = 0x0010
-	dkSwpShow       = 0x0040
-	dkSwpNoSize     = 0x0001
-	dkSwpNoMove     = 0x0002
-	dkSwpNoZOrder   = 0x0004
-	dkHwndBottom    = 1
-	dkEvForeground  = 0x0003 // EVENT_SYSTEM_FOREGROUND
-
-	dkTimerClock   = 1
-	dkTimerAnim    = 2
-	dkTimerCheck   = 3
-	dkTimerRebuild = 4
-
-	dkFrame      = 33 * time.Millisecond
-	dkThemeFade  = 1500 * time.Millisecond
-	dkCheckAnim  = 2 * time.Second        // coverage, battery saver and the desktop's health while animating
-	dkCheckIdle  = 5 * time.Second        // the desktop's health otherwise
-	dkFadeFor    = 320 * time.Millisecond // a caption word fades and rises in
-	dkGlideFor   = 450 * time.Millisecond // a new caption line glides up
-	dkMaxSeenIDs = 400
+	dkTimerCheck  = 3
+	dkTimerResync = 4
+	dkCheckEvery  = 2 * time.Second // coverage, and the windows still being there
 )
 
 var (
-	dkGetParent          = user32.NewProc("GetParent")
-	dkFindWindowEx       = user32.NewProc("FindWindowExW")
 	dkGetForeground      = user32.NewProc("GetForegroundWindow")
 	dkSetWindowRgn       = user32.NewProc("SetWindowRgn")
 	dkCreateRoundRectRgn = gdi32.NewProc("CreateRoundRectRgn")
-	dkKillTimer          = user32.NewProc("KillTimer")
 	dkIsWindow           = user32.NewProc("IsWindow")
 	dkSetWinEventHook    = user32.NewProc("SetWinEventHook")
 	dkUnhookWinEvent     = user32.NewProc("UnhookWinEvent")
 	dkIsIconic           = user32.NewProc("IsIconic")
 )
 
-// dkRegion is one part of a window, drawn into its own buffer.
-type dkRegion struct {
-	kind string // clock, nowplaying, captions, bars
-	r    deskBox
-	c    pillCanvas
-}
-
+// dkWin is one display's window (window thread only).
 type dkWin struct {
-	hwnd    uintptr
-	mon     ControlDisplay
-	x, y    int // screen position
-	w, h    int
-	corner  bool
-	regions []*dkRegion
-	layout  string // the layout the regions were made for
-	fonts   map[[2]int]uintptr
-	bgShown uint32 // the background last filled (0x01000000: none yet)
+	hwnd      uintptr
+	mon       ControlDisplay
+	x, y      int // screen position
+	w, h      int
+	corner    bool
+	view      *edge.Chromium // nil until embedded (or when WebView2 failed)
+	embedding bool
+	hidden    string // why its page is hidden now ("" it shows): covered or fullscreen
 }
 
 var dk struct {
 	sync.Mutex
 	running bool
 	host    uintptr
+	closing bool // the host window is going: a ShowDeskClock now starts it again once it's gone
+	again   bool
 	opts    DeskClockOptions
-	music   *DeskMusic
+	launch  func(key string) string
+	reload  map[string]bool // displays whose page loads again at a fresh launch URL
 	stat    DeskClockStat
 	// window thread only
 	wins         []*dkWin
-	target       deskTarget
+	keep         []*edge.Chromium // native code held pointers into the last ones; reachable until the next ones
 	tbCreated    uintptr
 	desktopFront bool // the desktop is the foreground window (Win+D): the clock is in front, not at the bottom
-	animating    bool
-	paused       string
-	mood         string
-	themeFrom    deskTheme
-	themeTo      deskTheme
-	themeAt      time.Time
-	seen         map[int]time.Time
-	capLine      int       // the current caption line's id
-	capAt        time.Time // when it became the current one
-	hour12       bool
-	hour12At     time.Time
+	syncing      bool // dkSync is embedding a WebView2 (it pumps messages): a sync or close that comes waits
+	syncAgain    bool
+	closeReq     bool
 }
 
-// DeskClockSupported: this PC can show the desktop clock.
-func DeskClockSupported() bool { return true }
+// DeskClockSupported: this PC can show the desktop clock (WebView2 is installed).
+func DeskClockSupported() bool { return ControlSupported() }
 
-// ShowDeskClock shows the desktop clock with o, or changes how the one showing looks.
-func ShowDeskClock(o DeskClockOptions) {
+// ShowDeskClock shows the desktop clock with o, or moves the one showing. launch gives a fresh launch URL for the
+// page on the display named key (a display's device name), once per page load.
+func ShowDeskClock(o DeskClockOptions, launch func(key string) string) {
 	dk.Lock()
 	defer dk.Unlock()
-	dk.opts = o
-	if !dk.running {
-		dk.running = true
+	dk.opts, dk.launch = o, launch
+	switch {
+	case !dk.running:
+		dk.running, dk.closing, dk.again = true, false, false
 		dk.stat = DeskClockStat{}
 		go dkThread()
-		return
-	}
-	if dk.host != 0 {
-		procPostMessageW.Call(dk.host, dkWmUpdate, 1, 0)
+	case dk.closing:
+		dk.again = true
+	case dk.host != 0:
+		procPostMessageW.Call(dk.host, dkWmUpdate, dkOpSync, 0)
 	}
 }
 
@@ -155,12 +118,27 @@ func ShowDeskClock(o DeskClockOptions) {
 func HideDeskClock() {
 	dk.Lock()
 	defer dk.Unlock()
+	dk.again = false
 	if dk.host != 0 {
-		procPostMessageW.Call(dk.host, dkWmClose, 0, 0)
+		procPostMessageW.Call(dk.host, wmClose, 0, 0)
 	}
 }
 
-// DeskClockShown: it is on the desktop (or finding it).
+// ResetDeskClock loads the page on display key again at a fresh launch URL (its session is gone).
+func ResetDeskClock(key string) {
+	dk.Lock()
+	defer dk.Unlock()
+	if dk.host == 0 {
+		return
+	}
+	if dk.reload == nil {
+		dk.reload = map[string]bool{}
+	}
+	dk.reload[key] = true
+	procPostMessageW.Call(dk.host, dkWmUpdate, dkOpReload, 0)
+}
+
+// DeskClockShown: it is on the desktop (or getting there).
 func DeskClockShown() bool {
 	dk.Lock()
 	defer dk.Unlock()
@@ -177,29 +155,17 @@ func DeskClockStatus() DeskClockStat {
 	return s
 }
 
-// SetDeskMusic gives the music mode what to draw (nil: nothing plays). Cheap: the window reads it on its next frame.
-func SetDeskMusic(m *DeskMusic) {
-	dk.Lock()
-	defer dk.Unlock()
-	was := dk.music != nil
-	if m != nil {
-		cp := *m
-		cp.Lines = append([]music.Line(nil), m.Lines...)
-		dk.music = &cp
-	} else {
-		dk.music = nil
-	}
-	if was != (m != nil) && dk.host != 0 {
-		procPostMessageW.Call(dk.host, dkWmUpdate, 0, 0)
-	}
-}
-
 var registerDkClasses = sync.OnceValue(func() error {
+	cursor, _, _ := procLoadCursorW.Call(0, 32512) // IDC_ARROW
+	brush, _, _ := procCreateSolidBrush.Call(bgColorRef)
 	for _, c := range []struct {
 		name string
 		proc func(hwnd, msg, wp, lp uintptr) uintptr
 	}{{dkClass, dkProc}, {dkHostClass, dkHostProc}} {
 		wc := wndClassEx{WndProc: windows.NewCallback(c.proc), Instance: moduleHandle(), ClassName: wstr(c.name)}
+		if c.name == dkClass {
+			wc.Cursor, wc.Background = windows.Handle(cursor), windows.Handle(brush)
+		}
 		wc.Size = uint32(unsafe.Sizeof(wc))
 		if r, _, e := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); r == 0 && e != windows.ERROR_CLASS_ALREADY_EXISTS {
 			return fmt.Errorf("RegisterClassEx %s: %w", c.name, e)
@@ -209,18 +175,33 @@ var registerDkClasses = sync.OnceValue(func() error {
 })
 
 func dkThread() {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	defer func() {
+	runtime.LockOSThread() // never unlocked: the thread (with its COM apartment) ends with this goroutine
+	comErr := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED)
+	for {
+		dkRun()
 		dk.Lock()
-		dk.running, dk.host = false, 0
+		dk.host, dk.closing = 0, false
+		dk.stat.Windows, dk.stat.Monitors, dk.stat.Hidden, dk.stat.Paused = 0, nil, 0, ""
+		if !dk.again {
+			dk.running = false
+			dk.Unlock()
+			break
+		}
+		dk.again = false
 		dk.Unlock()
-	}()
+	}
+	if comErr == nil {
+		windows.CoUninitialize()
+	}
+}
+
+// dkRun shows the desktop clock and returns when it is closed.
+func dkRun() {
 	if err := registerDkClasses(); err != nil {
 		dkFail(err.Error())
 		return
 	}
-	host, _, e := procCreateWindowExW.Call(dkWsExTool, uintptr(unsafe.Pointer(wstr(dkHostClass))), 0, dkWsPopup,
+	host, _, e := procCreateWindowExW.Call(wsExToolWindow, uintptr(unsafe.Pointer(wstr(dkHostClass))), 0, wsPopup,
 		0, 0, 0, 0, 0, 0, uintptr(moduleHandle()), 0)
 	if host == 0 {
 		dkFail(fmt.Sprintf("CreateWindowEx: %v", e))
@@ -230,10 +211,10 @@ func dkThread() {
 	dk.Lock()
 	dk.host = host
 	dk.Unlock()
-	dk.seen = map[int]time.Time{}
-	dk.themeFrom, dk.themeTo = themeFor(""), themeFor("")
+	dk.syncing, dk.syncAgain, dk.closeReq, dk.desktopFront = false, false, false, false
 	hook, _, _ := dkSetWinEventHook.Call(dkEvForeground, dkEvForeground, 0, dkForegroundCB(), 0, 0, 0) // out of context
-	dkBuild(host)
+	procSetTimer.Call(host, dkTimerCheck, uintptr(dkCheckEvery.Milliseconds()), 0)
+	dkSync(host)
 	messageLoop()
 	if hook != 0 {
 		dkUnhookWinEvent.Call(hook)
@@ -247,132 +228,212 @@ func dkFail(why string) {
 	dk.Unlock()
 }
 
-// dkBuild makes a window on each display the options name: top-level, at the bottom of the windows, above the
-// wallpaper and the icons (as Rainmeter's "On desktop" skins). Nothing of Explorer's is touched, so a wallpaper
-// change, Explorer redrawing or another wallpaper app can't hide it.
-func dkBuild(host uintptr) {
-	dkDestroyWins()
-	t := deskTarget{layer: "bottom"}
-	dk.target = t
+// dkSync puts a window on each display the options name: the ones already there move to their place, new displays
+// get a window (and a page), displays no longer named lose theirs. Nothing of Explorer's is touched, so a wallpaper
+// change, Explorer restarting or another wallpaper app can't hide it.
+func dkSync(host uintptr) {
+	if dk.syncing { // a WebView2 is being made (Embed pumps messages): once it's done
+		dk.syncAgain = true
+		return
+	}
+	dk.syncing = true
+	defer func() {
+		dk.syncing = false
+		switch {
+		case dk.closeReq:
+			procPostMessageW.Call(host, wmClose, 0, 0)
+		case dk.syncAgain:
+			dk.syncAgain = false
+			procPostMessageW.Call(host, dkWmUpdate, dkOpSync, 0)
+		}
+	}()
 	dk.Lock()
 	o := dk.opts
-	dk.stat.Error, dk.stat.Layer = "", t.layer
-	dk.stat.Rebuilds++
+	dk.stat.Error, dk.stat.Layer = "", "bottom"
 	dk.Unlock()
 	mons := deskMonitors(ControlDisplays(), o.Monitor)
-	var ids []string
+	want := map[string]ControlDisplay{}
 	for _, m := range mons {
-		if w := dkCreate(m, o, t); w != nil {
-			dk.wins = append(dk.wins, w)
-			ids = append(ids, m.ID)
+		want[m.ID] = m
+	}
+	// displays no longer named: their windows go
+	kept := dk.wins[:0]
+	for _, w := range dk.wins {
+		if _, ok := want[w.mon.ID]; ok {
+			kept = append(kept, w)
+		} else {
+			dkDestroy(w)
 		}
 	}
+	dk.wins = kept
+	have := map[string]*dkWin{}
+	for _, w := range dk.wins {
+		have[w.mon.ID] = w
+	}
+	var made []*edge.Chromium
+	for _, m := range mons {
+		if w := have[m.ID]; w != nil {
+			dkPlace(w, m, o)
+			continue
+		}
+		w := dkCreate(m, o)
+		if w == nil {
+			continue
+		}
+		dk.wins = append(dk.wins, w)
+		dkEmbed(w)
+		if w.view == nil { // no WebView2: no empty window on the desktop either
+			dk.wins = slices.DeleteFunc(dk.wins, func(x *dkWin) bool { return x == w })
+			dkDestroy(w)
+		} else {
+			made = append(made, w.view)
+		}
+		if dk.closeReq {
+			break
+		}
+	}
+	if len(made) > 0 {
+		dk.keep = made
+	}
 	dk.Lock()
-	dk.stat.Windows, dk.stat.Monitors = len(dk.wins), ids
+	dk.stat.Rebuilds++
+	dk.stat.Windows, dk.stat.Monitors = len(dk.wins), nil
+	for _, w := range dk.wins {
+		dk.stat.Monitors = append(dk.stat.Monitors, w.mon.ID)
+	}
 	if len(mons) == 0 {
 		dk.stat.Error = "Its display isn't connected"
 	}
 	dk.Unlock()
-	dkPlan(host)
-	for _, w := range dk.wins {
-		dkPaint(w, true)
+	dkCheck()
+}
+
+// dkCreate makes the window for display m (hidden; dkPlace shows it).
+func dkCreate(m ControlDisplay, o DeskClockOptions) *dkWin {
+	hwnd, _, e := procCreateWindowExW.Call(wsExToolWindow|wsExNoActivate,
+		uintptr(unsafe.Pointer(wstr(dkClass))), uintptr(unsafe.Pointer(wstr(dkTitle))), wsPopup,
+		0, 0, 640, 480, 0, 0, uintptr(moduleHandle()), 0)
+	if hwnd == 0 {
+		dkFail(fmt.Sprintf("CreateWindowEx: %v", e))
+		return nil
+	}
+	w := &dkWin{hwnd: hwnd}
+	dkPlace(w, m, o)
+	return w
+}
+
+// dkPlace puts w where the options say on display m, at the bottom of the windows (in front while the desktop is),
+// a corner panel with rounded corners.
+func dkPlace(w *dkWin, m ControlDisplay, o DeskClockOptions) {
+	x, y, ww, h := deskRect(m, o.Place, o.Size)
+	corner := o.Place != "full" && o.Place != ""
+	moved := ww != w.w || h != w.h || corner != w.corner
+	w.mon, w.x, w.y, w.w, w.h, w.corner = m, x, y, ww, h, corner
+	after := uintptr(dkHwndBottom)
+	if dk.desktopFront {
+		after = 0 // HWND_TOP
+	}
+	procSetWindowPos.Call(w.hwnd, after, uintptr(x), uintptr(y), uintptr(ww), uintptr(h), swpNoActivate|swpShowWindow)
+	if moved {
+		var rgn uintptr
+		if corner {
+			r := max(h/16, 10)
+			rgn, _, _ = dkCreateRoundRectRgn.Call(0, 0, uintptr(ww+1), uintptr(h+1), uintptr(r*2), uintptr(r*2))
+		}
+		dkSetWindowRgn.Call(w.hwnd, rgn, 1) // the window owns rgn now (0: none)
+	}
+	if w.view != nil && !w.embedding {
+		w.view.Resize()
+		w.view.NotifyParentWindowPositionChanged()
 	}
 }
 
-func dkCreate(m ControlDisplay, o DeskClockOptions, t deskTarget) *dkWin {
-	x, y, w, h := deskRect(m, o.Place, o.Size)
-	ex := uintptr(dkWsExTool | dkWsExNoAct | dkWsExTransp | dkWsExLayered) // layered + transparent: clicks go through
-	hwnd, _, _ := procCreateWindowExW.Call(ex, uintptr(unsafe.Pointer(wstr(dkClass))), 0, dkWsPopup,
-		uintptr(x), uintptr(y), uintptr(w), uintptr(h), 0, 0, uintptr(moduleHandle()), 0)
-	if hwnd == 0 {
-		return nil
+// dkEmbed starts WebView2 in w and loads the page.
+func dkEmbed(w *dkWin) {
+	dk.Lock()
+	launch := dk.launch
+	dk.Unlock()
+	if launch == nil {
+		return
 	}
-	procSetLayeredWindowAttributes.Call(hwnd, 0, 255, dkLwaAlpha)
-	after := uintptr(dkHwndBottom)
-	if dk.desktopFront {
-		after = 0
+	url := launch(w.mon.ID)
+	webView2Env()                  // once: another window's thread may be creating its WebView2 right now
+	navOrigin.Store(originOf(url)) // the dashboard's origin (the same as the Orbit window's)
+	c := edge.NewChromium()
+	c.DataPath = filepath.Join(DataDir(), "WebView2") // the Orbit window's profile: one browser process for them all
+	w.embedding = true
+	ok := func() (ok bool) {
+		defer func() {
+			if r := recover(); r != nil { // go-webview2 dereferences nil if creation is interrupted
+				log.Printf("desktop clock: webview2: %v", r)
+				ok = false
+			}
+		}()
+		return c.Embed(w.hwnd)
+	}()
+	w.embedding = false
+	if !ok {
+		dkFail("WebView2 didn't start")
+		return
 	}
-	procSetWindowPos.Call(hwnd, after, uintptr(x), uintptr(y), uintptr(w), uintptr(h), dkSwpNoActivate|dkSwpShow)
-	win := &dkWin{hwnd: hwnd, mon: m, x: x, y: y, w: w, h: h, corner: o.Place != "full" && o.Place != "",
-		fonts: map[[2]int]uintptr{}, bgShown: 0x01000000}
-	if win.corner {
-		r := int32(max(h/10, 12))
-		rgn, _, _ := dkCreateRoundRectRgn.Call(0, 0, uintptr(w+1), uintptr(h+1), uintptr(r*2), uintptr(r*2))
-		dkSetWindowRgn.Call(hwnd, rgn, 1) // the window owns rgn now
+	w.view = c
+	guardWebView(c)
+	c.Resize()
+	c.Navigate(url) // no Focus(): the window never takes the keyboard
+}
+
+// dkReload loads the pages asked for again at fresh launch URLs.
+func dkReload() {
+	dk.Lock()
+	keys, launch := dk.reload, dk.launch
+	dk.reload = nil
+	dk.Unlock()
+	if launch == nil {
+		return
 	}
-	return win
+	for _, w := range dk.wins {
+		if (keys[w.mon.ID] || keys[""]) && w.view != nil && !w.embedding {
+			if u := launch(w.mon.ID); u != "" {
+				w.view.Navigate(u)
+			}
+		}
+	}
+}
+
+func dkDestroy(w *dkWin) {
+	if w.view != nil && !w.embedding {
+		closeController(w.view) // free WebView2 before the window goes
+	}
+	w.view = nil
+	procDestroyWindow.Call(w.hwnd)
 }
 
 func dkDestroyWins() {
 	for _, w := range dk.wins {
-		for _, r := range w.regions {
-			r.c.free()
-		}
-		for _, f := range w.fonts {
-			procDeleteObject.Call(f)
-		}
-		procDestroyWindow.Call(w.hwnd)
+		dkDestroy(w)
 	}
 	dk.wins = nil
 }
 
-func dkSchedule(host uintptr, id uintptr, d time.Duration) {
-	procSetTimer.Call(host, id, uintptr(max(d.Milliseconds(), 1)), 0)
-}
-
-// dkPlan starts or stops the animation and sets the clock's next tick.
-func dkPlan(host uintptr) {
-	dk.Lock()
-	o, m := dk.opts, dk.music
-	dk.Unlock()
-	anim := o.Music && m != nil && len(dk.wins) > 0 && dk.paused == ""
-	if anim != dk.animating {
-		dk.animating = anim
-		if anim {
-			dkSchedule(host, dkTimerAnim, dkFrame)
-		} else {
-			dkKillTimer.Call(host, dkTimerAnim)
-		}
-	}
-	check := dkCheckIdle
-	if o.Music && m != nil || dk.paused != "" {
-		check = dkCheckAnim
-	}
-	dkSchedule(host, dkTimerCheck, check)
-	now := time.Now()
-	next := now.Truncate(time.Minute).Add(time.Minute)
-	if o.Seconds {
-		next = now.Truncate(time.Second).Add(time.Second)
-	}
-	dkSchedule(host, dkTimerClock, next.Sub(now)+5*time.Millisecond)
-	dk.Lock()
-	dk.stat.Animated, dk.stat.Paused = anim, dk.paused
-	dk.Unlock()
-}
-
-// dkHealthy: the windows are still in the desktop layer (Explorer restarts take it away).
+// dkHealthy: the windows are all still there.
 func dkHealthy() bool {
-	if dk.target.layer == "" {
-		return false
-	}
 	for _, w := range dk.wins {
 		if r, _, _ := dkIsWindow.Call(w.hwnd); r == 0 {
 			return false
 		}
 	}
-	dkRestack()
 	return true
 }
 
-// dkRestack keeps the clock's windows at the bottom of the windows, or in front while the desktop itself is
-// in front (Win+D, Show desktop), so they show there too.
+// dkRestack keeps the clock's windows at the bottom of the windows, or in front while the desktop itself is in front
+// (Win+D, Show desktop), so they show there too.
 func dkRestack() {
 	after := uintptr(dkHwndBottom)
 	if dk.desktopFront {
 		after = 0 // HWND_TOP
 	}
 	for _, w := range dk.wins {
-		procSetWindowPos.Call(w.hwnd, after, 0, 0, 0, 0, dkSwpNoActivate|dkSwpNoMove|dkSwpNoSize)
+		procSetWindowPos.Call(w.hwnd, after, 0, 0, 0, 0, swpNoActivate|swpNoMove|swpNoSize)
 	}
 }
 
@@ -383,54 +444,67 @@ func dkForeground(hook, event, hwnd uintptr, obj, child int32, thread, at uint32
 	if front != dk.desktopFront {
 		dk.desktopFront = front
 		dkRestack()
+		dkCheck()
 	}
 	return 0
 }
 
 var dkForegroundCB = sync.OnceValue(func() uintptr { return windows.NewCallback(dkForeground) })
 
-// dkSnap runs on the window thread when asked (the probe's snapshots).
-var dkSnap func()
-
-// dkNoPause keeps the animation running whatever covers it (the probe's measurements).
+// dkNoPause keeps every page showing whatever covers it (the probe's measurements).
 var dkNoPause bool
 
-// dkPausedWhy is why the animation should rest: battery saver, a full-screen app, or every window covered.
-func dkPausedWhy() string {
-	if dkNoPause {
-		return ""
+// dkCheck hides the page of each window that can't be seen (covered, or a full-screen app in front on its display)
+// and shows it again when it can.
+func dkCheck() {
+	var tops []uintptr
+	var fg uintptr
+	if !dkNoPause && !dk.desktopFront {
+		tops, _ = topWindows()
+		fg, _, _ = dkGetForeground.Call()
 	}
-	var ps systemPowerStatus
-	if r, _, _ := procGetSystemPowerStatus.Call(uintptr(unsafe.Pointer(&ps))); r != 0 && ps.SystemStatusFlag == 1 {
-		return "saver"
-	}
-	tops, _ := topWindows()
-	fg, _, _ := dkGetForeground.Call()
-	covered := 0
+	hidden, why := 0, ""
 	for _, w := range dk.wins {
-		why := dkCoveredBy(tops, fg, w)
-		if why == "fullscreen" {
-			return why
+		now := ""
+		if tops != nil {
+			now = dkCoveredBy(tops, fg, w)
 		}
-		if why != "" {
-			covered++
+		if now != w.hidden && w.view != nil && !w.embedding {
+			if now != "" {
+				w.view.Hide() // the page rests like a minimised window's
+			} else {
+				w.view.Show()
+			}
+		}
+		w.hidden = now
+		if now != "" {
+			hidden++
+			why = now
 		}
 	}
-	if covered > 0 && covered == len(dk.wins) {
-		return "covered"
+	dk.Lock()
+	dk.stat.Hidden, dk.stat.Paused = hidden, ""
+	if hidden > 0 && hidden == len(dk.wins) {
+		dk.stat.Paused = why
 	}
-	return ""
+	dk.Unlock()
 }
 
-// dkCoveredBy: a window in front covers all of w ("covered"), or the foreground window fills w's display
-// ("fullscreen").
+// dkCoveredBy: the foreground window fills w's display ("fullscreen"), or a window in front covers all of w
+// ("covered").
 func dkCoveredBy(tops []uintptr, fg uintptr, w *dkWin) string {
 	mine := rect{int32(w.x), int32(w.y), int32(w.x + w.w), int32(w.y + w.h)}
 	mon := rect{int32(w.mon.X), int32(w.mon.Y), int32(w.mon.X + w.mon.W), int32(w.mon.Y + w.mon.H)}
 	for _, h := range tops {
+		if h == w.hwnd {
+			break // the clock itself: nothing behind it covers it
+		}
 		c := windowClass(h)
-		if c == "Progman" || c == "WorkerW" || c == dkClass {
-			break // the desktop or the clock itself: nothing behind it covers us
+		if c == "Progman" || c == "WorkerW" {
+			break // the desktop
+		}
+		if c == dkClass {
+			continue // the clock on another display
 		}
 		if v, _, _ := procIsWindowVisible.Call(h); v == 0 {
 			continue
@@ -455,60 +529,49 @@ func dkCoveredBy(tops []uintptr, fg uintptr, w *dkWin) string {
 func dkHostProc(hwnd, msg, wp, lp uintptr) uintptr {
 	switch {
 	case msg == dkWmUpdate:
-		if wp == 2 && dkSnap != nil { // the probe's snapshot, on this thread
-			dkSnap()
-			return 0
-		}
-		if wp == 1 { // the options changed: the windows may go elsewhere
-			dkBuild(hwnd)
-			return 0
-		}
-		dkPlan(hwnd)
-		for _, w := range dk.wins {
-			dkPaint(w, false)
+		switch wp {
+		case dkOpSync:
+			dkSync(hwnd)
+		case dkOpReload:
+			dkReload()
 		}
 		return 0
-	case msg == dkWmTimer:
+	case msg == wmTimer:
 		switch wp {
-		case dkTimerAnim:
-			for _, w := range dk.wins {
-				dkPaint(w, false)
-			}
-		case dkTimerClock:
-			if dk.paused != "covered" && dk.paused != "fullscreen" {
-				for _, w := range dk.wins {
-					dkPaint(w, false)
-				}
-			}
-			dkPlan(hwnd)
 		case dkTimerCheck:
-			if !dkHealthy() {
-				dkBuild(hwnd)
+			if dk.syncing {
 				return 0
 			}
-			why := dkPausedWhy()
-			if why != dk.paused {
-				dk.paused = why
-				if why == "" {
-					for _, w := range dk.wins {
-						dkPaint(w, true)
-					}
-				}
+			if !dkHealthy() { // a window went (it shouldn't): make them again
+				dkDestroyWins()
+				dkSync(hwnd)
+				return 0
 			}
-			dkPlan(hwnd)
-		case dkTimerRebuild:
-			dkKillTimer.Call(hwnd, dkTimerRebuild)
-			dkBuild(hwnd)
+			dkRestack()
+			dkCheck()
+		case dkTimerResync:
+			procKillTimer.Call(hwnd, dkTimerResync)
+			dkSync(hwnd)
 		}
 		return 0
-	case msg == dkWmDisplay || msg == dkWmDpi || (dk.tbCreated != 0 && msg == dk.tbCreated):
-		// Explorer came back or the displays changed: find the desktop again once it settled
-		dkSchedule(hwnd, dkTimerRebuild, 1500*time.Millisecond)
+	case msg == wmDisplayChange || msg == wmDpiChanged || (dk.tbCreated != 0 && msg == dk.tbCreated):
+		// Explorer came back or the displays changed: place the windows again once it settled
+		procSetTimer.Call(hwnd, dkTimerResync, 1500, 0)
 		return 0
-	case msg == dkWmClose:
+	case msg == wmClose:
+		if dk.syncing { // a WebView2 is starting: close once it's up
+			dk.closeReq = true
+			return 0
+		}
+		procKillTimer.Call(hwnd, dkTimerCheck)
+		procKillTimer.Call(hwnd, dkTimerResync)
+		dk.Lock()
+		dk.closing = true
+		dk.Unlock()
+		dkDestroyWins()
 		procDestroyWindow.Call(hwnd)
 		return 0
-	case msg == dkWmDestroy:
+	case msg == wmDestroy:
 		procPostQuitMessage.Call(0)
 		return 0
 	}
@@ -516,448 +579,37 @@ func dkHostProc(hwnd, msg, wp, lp uintptr) uintptr {
 	return r
 }
 
+func dkWinOf(hwnd uintptr) *dkWin {
+	for _, w := range dk.wins {
+		if w.hwnd == hwnd {
+			return w
+		}
+	}
+	return nil
+}
+
 func dkProc(hwnd, msg, wp, lp uintptr) uintptr {
 	switch msg {
-	case dkWmHit:
-		return dkHtTransp
-	case dkWmMouseAct:
-		return 3 // MA_NOACTIVATE
-	case dkWmPosing: // stays at the bottom whatever raises it (a click on the desktop, Explorer)
-		if wp := *(**windowPos)(unsafe.Pointer(&lp)); wp != nil && !dk.desktopFront {
-			wp.insertAfter = dkHwndBottom
-			wp.flags &^= dkSwpNoZOrder
+	case wmMouseActivate:
+		return maNoActivate // a tap leaves the keyboard (and the z-order) where it was
+	case dkWmPosing: // stays at the bottom whatever raises it (a click, Explorer)
+		if p := *(**windowPos)(unsafe.Pointer(&lp)); p != nil && !dk.desktopFront {
+			p.insertAfter = dkHwndBottom
+			p.flags &^= swpNoZOrder
 		}
 		return 0
-	case dkWmErase:
-		return 1
-	case dkWmPaint:
-		var ps paintStruct
-		procBeginPaint.Call(hwnd, uintptr(unsafe.Pointer(&ps)))
-		procEndPaint.Call(hwnd, uintptr(unsafe.Pointer(&ps)))
-		for _, w := range dk.wins {
-			if w.hwnd == hwnd {
-				dkPaint(w, true)
-			}
+	case wmSize:
+		if w := dkWinOf(hwnd); w != nil && w.view != nil && !w.embedding {
+			w.view.Resize()
 		}
 		return 0
+	case wmMove:
+		if w := dkWinOf(hwnd); w != nil && w.view != nil && !w.embedding {
+			w.view.NotifyParentWindowPositionChanged()
+		}
 	}
 	r, _, _ := procDefWindowProcW.Call(hwnd, msg, wp, lp)
 	return r
-}
-
-// ---- drawing -----------------------------------------------------------------------------------------------------
-
-func (w *dkWin) font(px, weight int) uintptr {
-	k := [2]int{px, weight}
-	if f, ok := w.fonts[k]; ok {
-		return f
-	}
-	if len(w.fonts) > 24 { // sizes follow the text: don't keep every one
-		for kk, f := range w.fonts {
-			procDeleteObject.Call(f)
-			delete(w.fonts, kk)
-		}
-	}
-	f, _, _ := procCreateFontW.Call(uintptr(-int32(px)), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, 0, 0, 5, 0,
-		uintptr(unsafe.Pointer(wstr("Segoe UI Variable Display"))))
-	w.fonts[k] = f
-	return f
-}
-
-func dkTextWidth(dc, font uintptr, s string) int {
-	if s == "" {
-		return 0
-	}
-	procSelectObject.Call(dc, font)
-	u := windows.StringToUTF16(s)
-	var sz struct{ CX, CY int32 }
-	procGetTextExtentPoint32W.Call(dc, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)-1), uintptr(unsafe.Pointer(&sz)))
-	return int(sz.CX)
-}
-
-// dkTheme is the theme now, with the mood's cross-fade.
-func dkTheme(mood string, now time.Time) deskTheme {
-	if mood != dk.mood {
-		cur := lerpTheme(dk.themeFrom, dk.themeTo, float64(now.Sub(dk.themeAt))/float64(dkThemeFade))
-		dk.themeFrom, dk.themeTo, dk.themeAt, dk.mood = cur, themeFor(mood), now, mood
-	}
-	return lerpTheme(dk.themeFrom, dk.themeTo, float64(now.Sub(dk.themeAt))/float64(dkThemeFade))
-}
-
-func dkHour12(o DeskClockOptions, now time.Time) bool {
-	if o.Hour12 != nil {
-		return *o.Hour12
-	}
-	if now.Sub(dk.hour12At) > 10*time.Minute || now.Before(dk.hour12At) {
-		dk.hour12At = now
-		dk.hour12 = false
-		if k, err := registry.OpenKey(registry.CURRENT_USER, `Control Panel\International`, registry.QUERY_VALUE); err == nil {
-			f, _, _ := k.GetStringValue("sShortTime")
-			k.Close()
-			dk.hour12 = strings.Contains(f, "h")
-		}
-	}
-	return dk.hour12
-}
-
-// dkPaint draws w's regions; full also refills the background.
-func dkPaint(w *dkWin, full bool) {
-	dk.Lock()
-	o := dk.opts
-	var m *DeskMusic
-	if o.Music && dk.music != nil {
-		mm := *dk.music
-		m = &mm
-	}
-	dk.stat.Paints++
-	dk.Unlock()
-	now := time.Now()
-	mood := ""
-	var roles []string
-	if m != nil {
-		mood = m.Mood
-		if r, ok := m.Roles[w.mon.ID]; ok {
-			roles = r
-		}
-	}
-	th := dkTheme(mood, now)
-	playing := m != nil
-	key := fmt.Sprintf("%v %v %v %dx%d", w.corner, playing, roles, w.w, w.h)
-	if key != w.layout {
-		for _, r := range w.regions {
-			r.c.free()
-		}
-		w.regions = w.regions[:0]
-		for _, b := range deskLayout(w.w, w.h, w.corner, playing, roles) {
-			w.regions = append(w.regions, &dkRegion{kind: b.kind, r: b})
-		}
-		w.layout = key
-		full = true
-	}
-	dc, _, _ := procGetDC.Call(w.hwnd)
-	if dc == 0 {
-		return
-	}
-	defer procReleaseDC.Call(w.hwnd, dc)
-	if full || th.bg != w.bgShown {
-		br, _, _ := procCreateSolidBrush.Call(colorRef(th.bg))
-		r := rect{0, 0, int32(w.w), int32(w.h)}
-		procFillRect.Call(dc, uintptr(unsafe.Pointer(&r)), br)
-		procDeleteObject.Call(br)
-		w.bgShown = th.bg
-	}
-	if m != nil {
-		dkSeen(m, now)
-	}
-	for _, rg := range w.regions {
-		if !rg.c.ensure(int32(rg.r.W), int32(rg.r.H)) {
-			continue
-		}
-		px := rg.c.begin()
-		for i := range px {
-			px[i] = th.bg
-		}
-		switch rg.kind {
-		case "clock":
-			dkDrawClock(w, rg, th, o, now)
-		case "nowplaying":
-			dkDrawNowPlaying(w, rg, th, m)
-		case "captions":
-			dkDrawCaptions(w, rg, px, th, m, now)
-		case "bars":
-			dkDrawBars(rg, px, th, m)
-		}
-		procGdiFlush.Call()
-		procBitBlt.Call(dc, uintptr(rg.r.X), uintptr(rg.r.Y), uintptr(rg.r.W), uintptr(rg.r.H), rg.c.mem, 0, 0, 0x00CC0020) // SRCCOPY
-	}
-}
-
-// dkSeen notes when each caption word first came, for the reveal.
-func dkSeen(m *DeskMusic, now time.Time) {
-	live := map[int]bool{}
-	for _, l := range m.Lines {
-		for _, wd := range l.Words {
-			live[wd.ID] = true
-			if _, ok := dk.seen[wd.ID]; !ok {
-				dk.seen[wd.ID] = now
-			}
-		}
-	}
-	if len(dk.seen) > dkMaxSeenIDs {
-		for id := range dk.seen {
-			if !live[id] {
-				delete(dk.seen, id)
-			}
-		}
-	}
-}
-
-func dkText(rg *dkRegion, font uintptr, col uint32, s string, x, y, wd, ht int, flags uintptr) {
-	procSetBkMode.Call(rg.c.mem, 1)
-	drawText(rg.c.mem, font, col, s, rect{int32(x), int32(y), int32(x + wd), int32(y + ht)}, flags)
-}
-
-const (
-	dkDtCenter   = 0x1
-	dkDtRight    = 0x2
-	dkDtVCenter  = 0x4
-	dkDtSingle   = 0x20
-	dkDtNoPrefix = 0x800
-	dkDtEllipsis = 0x8000
-	dkDtLine     = dkDtSingle | dkDtVCenter | dkDtNoPrefix | dkDtEllipsis
-)
-
-func dkDrawClock(w *dkWin, rg *dkRegion, th deskTheme, o DeskClockOptions, now time.Time) {
-	h12 := dkHour12(o, now)
-	layout := "15:04"
-	if h12 {
-		layout = "3:04"
-	}
-	if o.Seconds {
-		layout += ":05"
-	}
-	t := now.Format(layout)
-	date := winDateFormat(now, "dddd, d MMMM")
-	if date == "" {
-		date = now.Format("Monday, 2 January")
-	}
-	W, H := rg.r.W, rg.r.H
-	small := H < 140 || rg.r.compact
-	timeH := int(float64(H) * 0.62)
-	if small {
-		timeH = int(float64(H) * 0.7)
-	}
-	// fit the width: digits are about 0.55 em wide in this face
-	timeH = min(timeH, int(float64(W)*0.92/(0.56*float64(len(t)))))
-	weight := 200
-	if small {
-		weight = 300
-	}
-	f := w.font(timeH, weight)
-	if small && rg.r.align == "left" {
-		dkText(rg, f, th.text, t, 0, 0, W, H, dkDtLine)
-		if h12 {
-			x := dkTextWidth(rg.c.mem, f, t) + timeH/8
-			dkText(rg, w.font(timeH/3, 500), th.muted, now.Format("PM"), x, 0, W-x, H, dkDtLine)
-		}
-		return
-	}
-	dateH := max(timeH/6, 12)
-	top := (H - timeH - dateH - dateH/2) / 2
-	dkText(rg, f, th.text, t, 0, top, W, timeH, dkDtLine|dkDtCenter)
-	dkText(rg, w.font(dateH, 400), th.muted, date, 0, top+timeH+dateH/3, W, dateH+dateH/2, dkDtLine|dkDtCenter)
-}
-
-func dkDrawNowPlaying(w *dkWin, rg *dkRegion, th deskTheme, m *DeskMusic) {
-	if m == nil {
-		return
-	}
-	W, H := rg.r.W, rg.r.H
-	flags := uintptr(dkDtLine)
-	if rg.r.align != "left" {
-		flags |= dkDtCenter
-	}
-	if m.Artist == "" {
-		dkText(rg, w.font(int(float64(H)*0.55), 650), th.text, m.Title, 0, 0, W, H, flags)
-		return
-	}
-	tH := int(float64(H) * 0.46)
-	dkText(rg, w.font(tH, 650), th.text, m.Title, 0, 0, W, tH+tH/3, flags)
-	dkText(rg, w.font(int(float64(H)*0.3), 400), th.accent, m.Artist, 0, tH+tH/3, W, H-tH-tH/3, flags)
-}
-
-// dkDrawCaptions lays the captions out like a lyrics view: the current line big and bold (wrapped onto at most two
-// rows, centered), the line before it smaller and dimmed above. A new line glides in from below while the one before
-// it slides up and dims; each word fades and rises in as it comes (a featured line's by its delay, a plain line's as
-// it arrives). A featured line is bigger, runs from the text colour into the accent across its words, has a soft
-// halo and a glow bar under what is revealed, and lifts on the beat. The corner panel's region shows one line.
-func dkDrawCaptions(w *dkWin, rg *dkRegion, px []uint32, th deskTheme, m *DeskMusic, now time.Time) {
-	if m == nil {
-		return
-	}
-	cur, prev := captionPair(m.Lines)
-	if cur == nil {
-		return
-	}
-	if cur.ID != dk.capLine {
-		dk.capLine, dk.capAt = cur.ID, now
-	}
-	glide := capEase(float64(now.Sub(dk.capAt)) / float64(dkGlideFor)) // 0 as the line comes, 1 settled
-	W, H := rg.r.W, rg.r.H
-	compact := rg.r.compact
-	if compact {
-		prev = nil
-	}
-	// sizes: the current line's row, the previous line's (smaller), at most two rows of the current one
-	rowH := max(int(float64(H)*0.2), 12)
-	if cur.Featured {
-		rowH = max(int(float64(H)*0.25), 12)
-	}
-	if compact {
-		rowH = max(int(float64(H)*0.42), 11)
-	}
-	weight := 700
-	if cur.Featured {
-		weight = max(th.weight, 760)
-	}
-	maxRows := 2
-	var f uintptr
-	var widths []int
-	var gap int
-	var rows [][2]int
-	for {
-		f = w.font(rowH, weight)
-		gap = dkTextWidth(rg.c.mem, f, " ")
-		widths = widths[:0]
-		for _, wd := range cur.Words {
-			widths = append(widths, dkTextWidth(rg.c.mem, f, wd.Text))
-		}
-		rows = wrapWords(widths, gap, W*92/100)
-		if len(rows) <= maxRows || rowH <= 12 {
-			break
-		}
-		rowH = max(rowH*88/100, 12) // too long: a size down until it fits
-	}
-	lineH := rowH * 6 / 5
-	blockH := lineH * len(rows)
-	// the current block sits with its bottom at 78% of the region (centered in the corner panel's), rising as it comes
-	bottom := H * 78 / 100
-	if compact {
-		bottom = (H + blockH) / 2
-	}
-	rise := int((1 - glide) * float64(lineH) * 0.6)
-	bounce := 0
-	if cur.Featured {
-		bounce = int(m.Pulse * th.bounce * float64(rowH) * 0.08)
-	}
-	top := bottom - blockH + rise - bounce
-	if prev != nil {
-		ph := max(rowH*11/20, 11)
-		pf := w.font(ph, 600)
-		// the previous line: slides from where the current one was up to its place, dimming as it goes
-		py := top - ph*3/2 - int((1-glide)*float64(ph))
-		col := mix(th.text, mix(th.bg, th.muted, 0.8), glide)
-		dkText(rg, pf, col, lineString(prev.Words), 0, max(py, 0), W, ph*3/2, dkDtLine|dkDtCenter)
-	}
-	// the words: each fades and rises in from when it appears
-	n := len(cur.Words)
-	shownW := 0
-	for ri, r := range rows {
-		x := (W - rowWidth(widths, gap, r)) / 2
-		y := top + ri*lineH
-		for i := r[0]; i < r[1]; i++ {
-			wd := cur.Words[i]
-			at, ok := dk.seen[wd.ID]
-			if !ok {
-				break
-			}
-			appear := at
-			if cur.Featured {
-				appear = at.Add(time.Duration(wd.Delay) * time.Millisecond)
-			}
-			if now.Before(appear) {
-				break
-			}
-			k := capEase(float64(now.Sub(appear)) / float64(dkFadeFor))
-			col := th.text
-			if cur.Featured && n > 1 {
-				col = mix(th.text, th.accent, 0.6*float64(i)/float64(n-1))
-			}
-			wy := y + int((1-k)*float64(rowH)*0.25)
-			if cur.Featured && !compact { // a soft halo: the word in a faint accent, a little around it
-				halo := mix(th.bg, th.accent, 0.22*k)
-				d := max(rowH/24, 1)
-				for _, o := range [4][2]int{{-d, 0}, {d, 0}, {0, -d}, {0, d}} {
-					dkText(rg, f, halo, wd.Text, x+o[0], wy+o[1], widths[i]+gap, lineH, dkDtSingle|dkDtNoPrefix)
-				}
-			}
-			dkText(rg, f, mix(th.bg, col, k), wd.Text, x, wy, widths[i]+gap, lineH, dkDtSingle|dkDtNoPrefix)
-			if ri == len(rows)-1 {
-				shownW = x + widths[i] - (W-rowWidth(widths, gap, r))/2
-			}
-			x += widths[i] + gap
-		}
-	}
-	// featured: a glow bar under the last row, as wide as what is revealed of it
-	if cur.Featured && !compact && shownW > 0 {
-		last := rows[len(rows)-1]
-		x0 := (W - rowWidth(widths, gap, last)) / 2
-		gy := float64(top + blockH + rowH/8)
-		rg.c.fillBar(px, float64(x0), float64(x0+shownW), gy, max(float64(rowH)/16, 3), mix(th.bg, th.accent, 0.45+0.35*m.Pulse))
-	}
-	dkApprox(w, rg, th, m)
-}
-
-func dkApprox(w *dkWin, rg *dkRegion, th deskTheme, m *DeskMusic) {
-	if !m.Approx || rg.r.compact {
-		return
-	}
-	h := max(rg.r.H/14, 11)
-	dkText(rg, w.font(h, 500), th.muted, "≈ approximate (Orbit's speech model)", 0, rg.r.H-h*3/2, rg.r.W-h, h*3/2, dkDtLine|dkDtRight)
-}
-
-func sum(v []int) int {
-	s := 0
-	for _, x := range v {
-		s += x
-	}
-	return s
-}
-
-// lineString is a plain line's text: its words as they came, no reveal.
-func lineString(ws []music.Word) string {
-	parts := make([]string, len(ws))
-	for i, w := range ws {
-		parts[i] = w.Text
-	}
-	return strings.Join(parts, " ")
-}
-
-// dkDrawBars draws the spectrum as segmented bars, the bass in the middle, mirrored out to the trebles.
-func dkDrawBars(rg *dkRegion, px []uint32, th deskTheme, m *DeskMusic) {
-	if m == nil {
-		return
-	}
-	W, H := rg.r.W, rg.r.H
-	n := 2 * music.NumBands
-	slot := float64(W) / float64(n)
-	bw := max(int(slot*0.68), 2)
-	segs := 14
-	if rg.r.compact {
-		segs = 6
-	}
-	segH := float64(H) / float64(segs)
-	gapY := max(int(segH*0.22), 1)
-	for i := 0; i < n; i++ {
-		b := i - music.NumBands // mirrored: the middle is the lowest band
-		if b < 0 {
-			b = -b - 1
-		}
-		v := float64(m.Bands[b]) / 255
-		v = min(1, v*(0.9+0.25*m.Pulse*th.bounce))
-		lit := int(v*float64(segs) + 0.5)
-		x0 := int(float64(i)*slot + (slot-float64(bw))/2)
-		for s := 0; s < segs; s++ {
-			y1 := H - int(float64(s)*segH)
-			y0 := H - int(float64(s+1)*segH) + gapY
-			col := mix(th.accent, th.accent2, float64(s)/float64(segs-1))
-			if s >= lit {
-				col = mix(th.bg, th.panel, 0.9) // the unlit segment, barely there
-			}
-			fillBox(px, int(rg.c.bw), int(rg.c.bh), x0, y0, x0+bw, y1, col)
-		}
-	}
-}
-
-// fillBox fills a rectangle of px (w×h) with col.
-func fillBox(px []uint32, w, h, x0, y0, x1, y1 int, col uint32) {
-	x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, w), min(y1, h)
-	for y := y0; y < y1; y++ {
-		row := px[y*w+x0 : y*w+x1]
-		for i := range row {
-			row[i] = col
-		}
-	}
 }
 
 // windowPos is WINDOWPOS.

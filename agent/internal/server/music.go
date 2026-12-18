@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -24,7 +23,7 @@ import (
 // from the system audio (audio.StartLoopback → music.Analyzer: 16 bands 30 times a second, the beat, tempo, mood)
 // and captioned (Windows Live Captions, else a browser's Live Caption, read through UI Automation; else Orbit's own
 // light speech model on the same audio, marked approximate). The control screen draws it through
-// GET /api/app/music/stream; the desktop clock natively (platform.SetDeskMusic). Captions and audio are shown,
+// GET /api/app/music/stream, and so does the desktop clock (the same page, deskclock.go). Captions and audio are shown,
 // never stored, logged or sent anywhere: the last few lines live in memory until the music stops.
 //
 //	GET  /api/app/music (local) → musicView
@@ -32,8 +31,6 @@ import (
 //	POST /api/app/music (local) {op:"livecaptions"} → {ok}: opens Windows Live Captions, minimised
 //	GET  /api/app/music/stream (local) → Server-Sent Events: "f" frames {b:[16], l, p, beat} ~30 a second while
 //	     music plays, "s" the state (musicState) when it changes
-//	GET  /api/app/deskclock (local) → deskClockView
-//	PUT  /api/app/deskclock (local) {enabled?, monitor?, place?, size?, seconds?, hour12?, music?} → deskClockView
 
 // The parts the music screen uses, as variables so tests can fake them.
 var (
@@ -43,11 +40,6 @@ var (
 	musicStartLC      = platform.StartLiveCaptions
 	musicLCInstalled  = platform.LiveCaptionsInstalled
 	musicLCRunning    = platform.LiveCaptionsRunning
-	musicDeskShow     = platform.ShowDeskClock
-	musicDeskHide     = platform.HideDeskClock
-	musicDeskStatus   = platform.DeskClockStatus
-	musicDeskMusic    = platform.SetDeskMusic
-	musicDeskSupport  = platform.DeskClockSupported
 	musicWatchEvery   = 2 * time.Second
 	musicStopAfter    = 8 * time.Second // paused or stopped this long ends the run
 	musicCaptionEvery = 120 * time.Millisecond
@@ -62,8 +54,6 @@ func init() {
 		s.mux.Handle("PUT /api/app/music", s.localOnly(s.putMusic))
 		s.mux.Handle("POST /api/app/music", s.localOnly(s.postMusic))
 		s.mux.Handle("GET /api/app/music/stream", s.localOnly(s.musicStream))
-		s.mux.Handle("GET /api/app/deskclock", s.localOnly(s.getDeskClock))
-		s.mux.Handle("PUT /api/app/deskclock", s.localOnly(s.putDeskClock))
 	})
 }
 
@@ -129,7 +119,6 @@ type musicHub struct {
 	mood    music.MoodTracker
 	feat    music.Features
 	trackID string
-	desk    bool // the desktop clock shows the music (kept here: the frames don't read the config)
 }
 
 var musicOf sync.Map // *Server → *musicHub
@@ -145,16 +134,11 @@ func (s *Server) musicHub() *musicHub {
 // StartMusic starts watching for music when the music screen or the desktop clock is on (cmd/orbit, after Start;
 // and whenever their settings change).
 func (s *Server) StartMusic() {
+	s.syncDeskClock()
 	c := s.cfg.Get()
 	h := s.musicHub()
-	if c.DeskClock.Enabled && musicDeskSupport() {
-		musicDeskShow(s.deskOptions(c))
-	} else {
-		musicDeskHide()
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.desk = c.DeskClock.Enabled && !c.DeskClock.NoMusic && c.Music.Enabled
 	want := c.Music.Enabled && musicSupported() && !s.opt.Demo // the demo's player plays nothing to hear
 	switch {
 	case want && h.watch == nil:
@@ -182,12 +166,6 @@ func (s *Server) musicStopped() {
 	if done != nil {
 		<-done
 	}
-}
-
-func (s *Server) deskOptions(c config.Config) platform.DeskClockOptions {
-	d := c.DeskClock
-	return platform.DeskClockOptions{Monitor: d.Monitor, Place: d.PlaceOr(), Size: d.SizeOr(), Seconds: d.Seconds,
-		Hour12: d.Hour12, Music: c.Music.Enabled && !d.NoMusic}
 }
 
 // musicWatch follows now playing every 2 s: music that plays starts a run, music paused or stopped for 8 s ends it.
@@ -295,11 +273,10 @@ func (s *Server) musicEnd() {
 	h.trackID = ""
 	h.mood.Reset()
 	h.mu.Unlock()
-	musicDeskMusic(nil)
 	s.musicPublish()
 }
 
-// musicAnalyse turns the audio into frames (to the stream and the desktop clock) and the mood every 2 s.
+// musicAnalyse turns the audio into frames (to the stream) and the mood every 2 s.
 func (s *Server) musicAnalyse(r *musicRun) {
 	defer r.done.Done()
 	h := s.musicHub()
@@ -316,7 +293,6 @@ func (s *Server) musicAnalyse(r *musicRun) {
 			}
 		}
 		h.mu.Unlock()
-		s.musicDesk(fr)
 	}
 	for {
 		select {
@@ -516,34 +492,17 @@ func (sp *musicSpeech) close() {
 	sp.v.release()
 }
 
-// ---- roles across the screens and the desktop clock -------------------------------------------------------------
+// ---- roles across the screens -----------------------------------------------------------------------------------
 
-// musicSurfaces are the screens that show the music, in the order roles go to them: the control screen (when it's
-// open and its music mode is on) first, then the desktop clock's displays left to right (not the control screen's).
+// musicSurfaces are the screens that show the music, in the order roles go to them: the control page ("control"),
+// when the control screen or the desktop clock shows it and its music mode is on. The desktop clock's windows show
+// the same page, so they share its roles.
 func (s *Server) musicSurfaces() []string {
 	c := s.cfg.Get()
-	var out []string
-	ctl := ""
-	if c.Music.Control != "off" && controlShown() {
-		ctl = c.ControlScreen.Monitor
-		out = append(out, "control")
+	if c.Music.Control != "off" && (controlShown() || deskShown()) {
+		return []string{"control"}
 	}
-	if c.DeskClock.Enabled && !c.DeskClock.NoMusic {
-		st := musicDeskStatus()
-		ds := controlDisplays()
-		x := map[string]int{}
-		for _, d := range ds {
-			x[d.ID] = d.X
-		}
-		mons := slices.Clone(st.Monitors)
-		sort.SliceStable(mons, func(i, j int) bool { return x[mons[i]] < x[mons[j]] })
-		for _, m := range mons {
-			if m != ctl {
-				out = append(out, m)
-			}
-		}
-	}
-	return out
+	return nil
 }
 
 func musicRolesFor(surfaces []string) map[string][]string {
@@ -552,23 +511,6 @@ func musicRolesFor(surfaces []string) map[string][]string {
 		out[surfaces[i]] = r
 	}
 	return out
-}
-
-// musicDesk hands the desktop clock the frame with the state.
-func (s *Server) musicDesk(fr musicFrame) {
-	h := s.musicHub()
-	h.mu.Lock()
-	st, desk := h.state, h.desk
-	h.mu.Unlock()
-	if !desk {
-		return
-	}
-	if !st.Playing {
-		musicDeskMusic(nil)
-		return
-	}
-	musicDeskMusic(&platform.DeskMusic{Title: st.Title, Artist: st.Artist, Mood: st.Mood, Lines: st.Lines,
-		Approx: st.Approx, Bands: fr.B, Pulse: fr.P, Roles: st.Roles})
 }
 
 // musicPublish sends the state to the streams (with the roles worked out again).
@@ -763,102 +705,4 @@ func (s *Server) musicStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-}
-
-type deskClockView struct {
-	Supported bool                      `json:"supported"`
-	Enabled   bool                      `json:"enabled"`
-	Monitor   string                    `json:"monitor"`
-	Place     string                    `json:"place"`
-	Size      string                    `json:"size"`
-	Seconds   bool                      `json:"seconds"`
-	Hour12    *bool                     `json:"hour12"`
-	Music     bool                      `json:"music"`
-	Displays  []platform.ControlDisplay `json:"displays"`
-	Status    platform.DeskClockStat    `json:"status"`
-}
-
-func (s *Server) deskClockView() deskClockView {
-	d := s.cfg.Get().DeskClock
-	ds := controlDisplays()
-	if ds == nil {
-		ds = []platform.ControlDisplay{}
-	}
-	st := musicDeskStatus()
-	if st.Monitors == nil {
-		st.Monitors = []string{}
-	}
-	return deskClockView{Supported: musicDeskSupport(), Enabled: d.Enabled, Monitor: d.Monitor, Place: d.PlaceOr(),
-		Size: d.SizeOr(), Seconds: d.Seconds, Hour12: d.Hour12, Music: !d.NoMusic, Displays: ds, Status: st}
-}
-
-func (s *Server) getDeskClock(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.deskClockView())
-}
-
-func (s *Server) putDeskClock(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Enabled *bool           `json:"enabled"`
-		Monitor *string         `json:"monitor"`
-		Place   *string         `json:"place"`
-		Size    *string         `json:"size"`
-		Seconds *bool           `json:"seconds"`
-		Hour12  json.RawMessage `json:"hour12"` // absent: unchanged; null: as the region has it
-		Music   *bool           `json:"music"`
-	}
-	if !decode(w, r, &in) {
-		return
-	}
-	var h12 *bool
-	if len(in.Hour12) > 0 && string(in.Hour12) != "null" {
-		var b bool
-		if json.Unmarshal(in.Hour12, &b) != nil {
-			writeErr(w, http.StatusBadRequest, "hour12: true, false or null")
-			return
-		}
-		h12 = &b
-	}
-	_, err := s.cfg.Update(func(c *config.Config) error {
-		d := &c.DeskClock
-		if in.Enabled != nil {
-			if *in.Enabled && !musicDeskSupport() {
-				return errors.New("The desktop clock needs Windows")
-			}
-			d.Enabled = *in.Enabled
-		}
-		if in.Monitor != nil {
-			if !config.ValidControlMonitor(*in.Monitor) {
-				return errors.New("monitor: a display's name, \"all\" or \"\"")
-			}
-			d.Monitor = *in.Monitor
-		}
-		if in.Place != nil {
-			if !slices.Contains(config.DeskPlaces, *in.Place) {
-				return errors.New("place: full, top-left, top-right, bottom-left or bottom-right")
-			}
-			d.Place = *in.Place
-		}
-		if in.Size != nil {
-			if !slices.Contains(config.DeskSizes, *in.Size) {
-				return errors.New("size: small, medium or large")
-			}
-			d.Size = *in.Size
-		}
-		if in.Seconds != nil {
-			d.Seconds = *in.Seconds
-		}
-		if len(in.Hour12) > 0 {
-			d.Hour12 = h12
-		}
-		if in.Music != nil {
-			d.NoMusic = !*in.Music
-		}
-		return nil
-	})
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	s.StartMusic()
-	writeJSON(w, http.StatusOK, s.deskClockView())
 }

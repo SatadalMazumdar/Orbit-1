@@ -30,9 +30,11 @@ import (
 //	     urgent}: the open screen plays that alert once (controlView's try: the level and a count that goes up).
 //	     controlView also has the agents' sessions and quiet (controlagents.go) and film (something is full screen).
 //	GET  /api/app/control/window → {"off"}: go dark (the PC idle; not while something is full screen, app lock off).
-//	POST /api/app/control/window {op} → {"ok":true}: "close" closes it; "reset" loads the page again at a fresh launch
-//	     URL (its session is gone). These two also work for a control page whose session is gone or locked
-//	     (launcherGate: this PC, the dashboard origin, this OS user): they only close or reload this PC's own window.
+//	POST /api/app/control/window {op, desk?} → {"ok":true}: "close" closes it; "reset" loads the page again at a fresh
+//	     launch URL (its session is gone). With desk (the desktop clock's page on that display, PROTOCOL 58.6):
+//	     "close" turns the desktop clock off, "reset" loads that display's page again. These two also work for a
+//	     control page whose session is gone or locked (launcherGate: this PC, the dashboard origin, this OS user):
+//	     they only close or reload this PC's own windows.
 //
 // The page's session follows the Orbit window's unlock and its expiry slides, like the quick launcher's (session.go).
 
@@ -171,15 +173,24 @@ func (s *Server) putControl(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) postControlWindow(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Op string `json:"op"`
+		Op   string `json:"op"`
+		Desk string `json:"desk"` // the desktop clock's page on this display (PROTOCOL 58.6), not the control screen
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	switch in.Op {
-	case "close":
+	if !config.ValidControlMonitor(in.Desk) {
+		writeErr(w, http.StatusBadRequest, "bad desk")
+		return
+	}
+	switch {
+	case in.Op == "close" && in.Desk != "":
+		s.closeDeskClock()
+	case in.Op == "close":
 		closeControl()
-	case "reset":
+	case in.Op == "reset" && in.Desk != "":
+		deskReset(in.Desk)
+	case in.Op == "reset":
 		resetControl()
 	default:
 		writeErr(w, http.StatusBadRequest, `op must be "close" or "reset"`)

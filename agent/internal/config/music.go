@@ -5,7 +5,7 @@ package config
 import "slices"
 
 // Music is the music screen (PROTOCOL 58, Windows): while music plays, captions, a visualizer and a mood theme on
-// the control screen and the desktop clock. Off until turned on. Never synced.
+// the control screen's page (the control screen and the desktop clock). Off until turned on. Never synced.
 type Music struct {
 	Enabled bool `json:"enabled,omitempty"`
 	// Captions: "" (auto: a browser's Live Caption, else Windows Live Captions, else Orbit's own speech model),
@@ -39,16 +39,13 @@ func (m *Music) fix() (changed bool) {
 	return changed
 }
 
-// DeskClock is the desktop clock (PROTOCOL 58.6, Windows): the desk clock on the desktop itself, behind the windows.
-// Off until turned on. Never synced.
+// DeskClock is the desktop clock (PROTOCOL 58.6, Windows): the control screen's page on the desktop itself, behind
+// the windows (its clock and music mode are the control screen's settings). Off until turned on. Never synced.
 type DeskClock struct {
 	Enabled bool   `json:"enabled,omitempty"`
 	Monitor string `json:"monitor,omitempty"` // "" the main display, "all", or a display's device name
 	Place   string `json:"place,omitempty"`   // "" (top-right), full, top-left, top-right, bottom-left, bottom-right
 	Size    string `json:"size,omitempty"`    // "" (medium), small, large
-	Seconds bool   `json:"seconds,omitempty"`
-	Hour12  *bool  `json:"hour12,omitempty"`
-	NoMusic bool   `json:"noMusic,omitempty"` // the music mode stays off on the desktop
 }
 
 // DeskPlaces and DeskSizes are the values DeskClock takes.

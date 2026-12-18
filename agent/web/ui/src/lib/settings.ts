@@ -60,7 +60,7 @@ export const groupLabel = (id: string, h: { Here: string }) => (id === 'pc' ? h.
 // says host.win), so a Mac's and Linux's index leave them out and search doesn't offer them. Nothing else is left out of
 // any computer's index (test/settings.test.ts pins this list; test/pagerows.test.ts checks the markup's Windows-only rows).
 export const WIN_ONLY = new Set(['control-display', 'control-open', 'control-startup', 'music', 'music-on', 'music-captions', 'music-lc', 'music-lc-auto',
-  'music-speech', 'music-mood', 'music-control', 'deskclock', 'deskclock-on', 'deskclock-place', 'deskclock-size', 'deskclock-display', 'deskclock-seconds', 'deskclock-music', 'n-gaming-auto', 'i-status', 'i-listen', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
+  'music-speech', 'music-mood', 'music-control', 'deskclock', 'deskclock-on', 'deskclock-place', 'deskclock-size', 'deskclock-display', 'n-gaming-auto', 'i-status', 'i-listen', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
   'voice-claude-wsldir', 'voice-record-shots']);
 
 export function settingsItems(h: SettingsHost): SettingsItem[] {
@@ -110,13 +110,11 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'control', label: 'Orbit’s speech model as music captions backup', anchor: 'music-speech', words: 'speech model voice approximate captions lyrics fallback backup whisper' },
     { cat: 'control', label: 'Music mood theme', anchor: 'music-mood', words: 'mood theme calm sad melancholy upbeat pop energetic edm party colours' },
     { cat: 'control', label: 'Music takes over the control screen', anchor: 'music-control', words: 'music take over control screen roles screens captions bars now playing' },
-    { cat: 'control', label: 'Desktop clock', anchor: 'deskclock', words: 'desktop clock widget wallpaper desktop behind windows single screen one monitor' },
-    { cat: 'control', label: 'Show the clock on the desktop', anchor: 'deskclock-on', words: 'desktop clock widget wallpaper show on desktop behind windows' },
+    { cat: 'control', label: 'Desktop clock', anchor: 'deskclock', words: 'desktop clock widget wallpaper desktop behind windows single screen one monitor control screen' },
+    { cat: 'control', label: 'Show the clock on the desktop', anchor: 'deskclock-on', words: 'desktop clock widget wallpaper show on desktop behind windows control screen' },
     { cat: 'control', label: 'Desktop clock place', anchor: 'deskclock-place', words: 'desktop clock corner top left right bottom whole desktop full' },
     { cat: 'control', label: 'Desktop clock size', anchor: 'deskclock-size', words: 'desktop clock size small medium large' },
     { cat: 'control', label: 'Desktop clock display', anchor: 'deskclock-display', words: 'desktop clock display monitor every all main' },
-    { cat: 'control', label: 'Desktop clock seconds', anchor: 'deskclock-seconds', words: 'desktop clock seconds' },
-    { cat: 'control', label: 'Music on the desktop', anchor: 'deskclock-music', words: 'desktop clock music captions bars now playing' },
     { cat: 'control', label: 'Control screen theme', anchor: 'control-theme', words: 'control screen theme colours colors look graphite midnight aurora ember violet forest glass terminal dot matrix flip night paper' },
     { cat: 'control', label: 'Control screen accent colour', anchor: 'control-accent', words: 'control screen accent colour color highlight' },
     { cat: 'control', label: 'Control screen clock', anchor: 'control-clock', words: 'control screen clock style seconds 12 24 hour digital thin mono dot matrix flip time' },

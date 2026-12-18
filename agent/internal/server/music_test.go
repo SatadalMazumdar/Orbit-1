@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"orbit/internal/audio"
+	"orbit/internal/auth"
 	"orbit/internal/music"
 	"orbit/internal/platform"
 	"orbit/internal/registry"
@@ -33,20 +34,22 @@ type fakeMusic struct {
 	captions []string // what the source shows, one per read (the last repeats)
 	reads    int
 	desk     *platform.DeskClockOptions
+	deskURL  string
 	deskHid  int
-	deskSeen int
+	deskRes  []string
+	deskOn   bool
 }
 
 func withFakeMusic(t *testing.T) *fakeMusic {
 	t.Helper()
 	f := &fakeMusic{}
-	lb, rc, su, sl, li, lr, ds, dh, dst, dm, dsu, we, ce, me, mn := musicLoopback, musicCaptions, musicSupported, musicStartLC,
-		musicLCInstalled, musicLCRunning, musicDeskShow, musicDeskHide, musicDeskStatus, musicDeskMusic, musicDeskSupport,
+	lb, rc, su, sl, li, lr, ds, dh, dr, dsh, dst, dsu, we, ce, me, mn := musicLoopback, musicCaptions, musicSupported, musicStartLC,
+		musicLCInstalled, musicLCRunning, deskShow, deskHide, deskReset, deskShown, deskStatus, deskSupport,
 		musicWatchEvery, musicCaptionEvery, musicMoodEvery, mediaNow
 	t.Cleanup(func() {
-		musicLoopback, musicCaptions, musicSupported, musicStartLC, musicLCInstalled, musicLCRunning, musicDeskShow,
-			musicDeskHide, musicDeskStatus, musicDeskMusic, musicDeskSupport, musicWatchEvery, musicCaptionEvery,
-			musicMoodEvery, mediaNow = lb, rc, su, sl, li, lr, ds, dh, dst, dm, dsu, we, ce, me, mn
+		musicLoopback, musicCaptions, musicSupported, musicStartLC, musicLCInstalled, musicLCRunning, deskShow,
+			deskHide, deskReset, deskShown, deskStatus, deskSupport, musicWatchEvery, musicCaptionEvery,
+			musicMoodEvery, mediaNow = lb, rc, su, sl, li, lr, ds, dh, dr, dsh, dst, dsu, we, ce, me, mn
 	})
 	musicLoopback = func(on func([]byte)) (audio.Stream, error) {
 		st := &musicFakeStream{done: make(chan struct{})}
@@ -88,18 +91,18 @@ func withFakeMusic(t *testing.T) *fakeMusic {
 	musicStartLC = func(bool) error { return nil }
 	musicLCInstalled = func() bool { return true }
 	musicLCRunning = func() bool { return true }
-	musicDeskSupport = func() bool { return true }
-	musicDeskShow = func(o platform.DeskClockOptions) { f.mu.Lock(); f.desk = &o; f.mu.Unlock() }
-	musicDeskHide = func() { f.mu.Lock(); f.deskHid++; f.mu.Unlock() }
-	musicDeskStatus = func() platform.DeskClockStat {
-		return platform.DeskClockStat{Shown: true, Monitors: []string{`\\.\DISPLAY2`, `\\.\DISPLAY1`}}
+	deskSupport = func() bool { return true }
+	deskShow = func(o platform.DeskClockOptions, launch func(string) string) {
+		u := launch(`\\.\DISPLAY2`)
+		f.mu.Lock()
+		f.desk, f.deskURL, f.deskOn = &o, u, true
+		f.mu.Unlock()
 	}
-	musicDeskMusic = func(m *platform.DeskMusic) {
-		if m != nil {
-			f.mu.Lock()
-			f.deskSeen++
-			f.mu.Unlock()
-		}
+	deskHide = func() { f.mu.Lock(); f.deskHid++; f.deskOn = false; f.mu.Unlock() }
+	deskReset = func(key string) { f.mu.Lock(); f.deskRes = append(f.deskRes, key); f.mu.Unlock() }
+	deskShown = func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.deskOn }
+	deskStatus = func() platform.DeskClockStat {
+		return platform.DeskClockStat{Shown: true, Monitors: []string{`\\.\DISPLAY2`, `\\.\DISPLAY1`}}
 	}
 	musicWatchEvery, musicCaptionEvery, musicMoodEvery = 20*time.Millisecond, 10*time.Millisecond, 50*time.Millisecond
 	mediaNow = func(string) (*platform.MediaInfo, error) {
@@ -156,30 +159,78 @@ func TestDeskClockRoutes(t *testing.T) {
 	e := newEnv(t, func(*Options, *registry.Options) {})
 	var v deskClockView
 	json.Unmarshal(e.req("GET", "/api/app/deskclock", local, testKey, "").Body.Bytes(), &v)
-	if !v.Supported || v.Enabled || v.Place != "top-right" || v.Size != "medium" || !v.Music || len(v.Displays) != 2 {
+	if !v.Supported || v.Enabled || v.Place != "top-right" || v.Size != "medium" || len(v.Displays) != 2 {
 		t.Fatalf("defaults: %+v", v)
 	}
-	for _, bad := range []string{`{"place":"middle"}`, `{"size":"huge"}`, `{"hour12":"yes"}`} {
+	for _, bad := range []string{`{"place":"middle"}`, `{"size":"huge"}`} {
 		if w := e.req("PUT", "/api/app/deskclock", local, testKey, bad); w.Code != 400 {
 			t.Errorf("%s: %d", bad, w.Code)
 		}
 	}
-	w := e.req("PUT", "/api/app/deskclock", local, testKey, `{"enabled":true,"place":"full","monitor":"all","seconds":true,"hour12":true}`)
+	w := e.req("PUT", "/api/app/deskclock", local, testKey, `{"enabled":true,"place":"full","monitor":"all"}`)
 	if w.Code != 200 {
 		t.Fatalf("enable: %d %s", w.Code, w.Body)
 	}
 	f.mu.Lock()
-	d := f.desk
+	d, u := f.desk, f.deskURL
 	f.mu.Unlock()
-	if d == nil || d.Place != "full" || d.Monitor != "all" || !d.Seconds || d.Hour12 == nil || !*d.Hour12 || d.Music {
-		t.Fatalf("shown with %+v (music stays off while the music screen is)", d)
+	if d == nil || d.Place != "full" || d.Monitor != "all" {
+		t.Fatalf("shown with %+v", d)
 	}
-	w = e.req("PUT", "/api/app/deskclock", local, testKey, `{"hour12":null,"enabled":false}`)
-	if c := e.cfg.Get().DeskClock; w.Code != 200 || c.Hour12 != nil || c.Enabled {
+	// the page: the control page, with a launch token of its own and the display it's on
+	if !strings.Contains(u, "#launch=") || !strings.HasSuffix(u, "&control=1&desk=%5C%5C.%5CDISPLAY2") {
+		t.Fatalf("url %q", u)
+	}
+	w = e.req("PUT", "/api/app/deskclock", local, testKey, `{"enabled":false}`)
+	if c := e.cfg.Get().DeskClock; w.Code != 200 || c.Enabled {
 		t.Fatalf("off: %d %+v", w.Code, c)
 	}
 	if f.deskHid == 0 {
 		t.Fatal("not hidden")
+	}
+}
+
+// The desktop clock's pages and the control screen each keep a session of their own: one page's launch never ends
+// another's session.
+func TestDeskClockSessions(t *testing.T) {
+	withFakeControl(t)
+	withFakeMusic(t)
+	e := newEnv(t, func(*Options, *registry.Options) {})
+	open := func(u string) string { _, ck := exchangeLaunch(t, e, u); return ck }
+	ctl := open(e.srv.ControlURL())
+	d1 := open(e.srv.DeskClockURL(`\\.\DISPLAY1`))
+	d2 := open(e.srv.DeskClockURL(`\\.\DISPLAY2`))
+	d1b := open(e.srv.DeskClockURL(`\\.\DISPLAY1`)) // that page loaded again: it replaces only its own
+	e.srv.authMu.Lock()
+	defer e.srv.authMu.Unlock()
+	for i, c := range []string{ctl, d2, d1b} {
+		if e.srv.sessions[auth.HashToken(c)] == nil {
+			t.Errorf("session %d gone", i)
+		}
+	}
+	if e.srv.sessions[auth.HashToken(d1)] != nil {
+		t.Error("the display's earlier page kept its session")
+	}
+}
+
+func TestDeskClockWindowOps(t *testing.T) {
+	withFakeControl(t)
+	f := withFakeMusic(t)
+	e := newEnv(t, func(*Options, *registry.Options) {})
+	e.req("PUT", "/api/app/deskclock", local, testKey, `{"enabled":true}`)
+	if w := e.req("POST", "/api/app/control/window", local, testKey, `{"op":"reset","desk":"\\\\.\\DISPLAY2"}`); w.Code != 200 {
+		t.Fatalf("reset: %d %s", w.Code, w.Body)
+	}
+	if w := e.req("POST", "/api/app/control/window", local, testKey, `{"op":"close","desk":"\\\\.\\DISPLAY2"}`); w.Code != 200 {
+		t.Fatalf("close: %d %s", w.Code, w.Body)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.deskRes) != 1 || f.deskRes[0] != `\\.\DISPLAY2` {
+		t.Errorf("reset %v", f.deskRes)
+	}
+	if e.cfg.Get().DeskClock.Enabled || f.deskOn {
+		t.Error("close left the desktop clock on")
 	}
 }
 
@@ -221,15 +272,9 @@ func TestMusicRun(t *testing.T) {
 	if len(st.Lines) < 3 || !last.Featured || len(last.Why) == 0 || last.Why[0] != music.WhyHook {
 		t.Errorf("lines %+v: the repeated line should be featured as the hook", st.Lines)
 	}
-	// roles: no control screen open, two desktop displays: left gets the captions
-	if r := st.Roles[`\\.\DISPLAY1`]; len(r) == 0 || r[0] != music.RoleCaptions {
+	// roles: no control screen open, the desktop clock shows the control page: it has them all
+	if r := st.Roles["control"]; len(r) != 3 {
 		t.Errorf("roles %v", st.Roles)
-	}
-	f.mu.Lock()
-	seen := f.deskSeen
-	f.mu.Unlock()
-	if seen == 0 {
-		t.Error("the desktop clock got no music")
 	}
 	cancel()
 	<-streamed

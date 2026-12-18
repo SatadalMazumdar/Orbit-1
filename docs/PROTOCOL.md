@@ -7316,7 +7316,8 @@ PUT  /api/app/control (local) {enabled?, monitor?, label?, layout?} → the same
      field, and nothing saved, when it isn't valid), or null for the default one again; left out: unchanged
 POST /api/app/control {op:"open", monitor?, label?} → {ok}; 400 without a display, 501 without WebView2
 POST /api/app/control/window {op:"close"} | {op:"reset"} → {ok}   (no session needed: this PC, the dashboard origin,
-     this OS user; it only closes or reloads this PC's own window)
+     this OS user; it only closes or reloads this PC's own window). With desk (the desktop clock's page, 58.6):
+     close turns the desktop clock off, reset loads that display's page again
 GET /api/app/control/window → {off}   (same gate): off once the PC has had no input for 5 min (the idle relock's
      wait). The page goes black over everything, lock screen included; with the app lock on, the control session locks
      and stays locked, not following the Orbit window's unlock, until its own PIN. A tap wakes it (30 s grace).
@@ -7725,11 +7726,12 @@ Not in this version: the iPhone app, parameters, and a saved command as a step o
 ## 58. The music screen and the desktop clock (after v5.2, Windows, off by default)
 
 While this PC plays music: the words as they are sung, bars that move with the sound, and a theme for the song's
-mood, on the control screen (55) and on a clock drawn on the desktop itself. Settings → Control screen → Music screen
-and Desktop clock (`MusicSettings.svelte`). Config `music {enabled, captions, speech, startLiveCaptions, mood,
-control}` and `deskClock {enabled, monitor, place, size, seconds, hour12, noMusic}`; not synced. Agent:
-`server/music.go`, `internal/music` (analysis, mood, captions; pure Go), `platform/captions_windows.go`,
-`platform/deskclock*.go`; page: `components/control/CtlMusic.svelte`, `lib/music.ts`, `lib/music.svelte.ts`.
+mood, on the control screen's page (55): the control screen, and the desktop clock that shows that page on the desktop
+itself. Settings → Control screen → Music screen and Desktop clock (`MusicSettings.svelte`). Config `music {enabled,
+captions, speech, startLiveCaptions, mood, control}` and `deskClock {enabled, monitor, place, size}`; not synced.
+Agent: `server/music.go`, `server/deskclock.go`, `internal/music` (analysis, mood, captions; pure Go),
+`platform/captions_windows.go`, `platform/deskclock*.go`; page: `components/control/CtlMusic.svelte`,
+`lib/music.ts`, `lib/music.svelte.ts`.
 
 What it never does: keep or send what it hears. The audio is looked at in 43 ms windows and dropped; the captions'
 last four lines (and, for repeats, the last 40 lines of the track as words) live in memory until the music stops or
@@ -7832,10 +7834,9 @@ cross-fade over 1.5 s.
 
 ### 58.5 Screens and roles
 
-The screens that show the music, in order: the control screen (when it's open and `music.control` isn't `off`), then
-the desktop clock's displays left to right (not the control screen's). Their roles (`music.Roles`): one screen shows
-everything; two: the first the captions and what's playing, the second the visualizer; three: captions, visualizer,
-now playing; a fourth and more the visualizer too.
+The screens that show the music: the control page (`control`), when the control screen is open or the desktop clock
+shows (58.6) and `music.control` isn't `off`. The desktop clock's windows show that page, so they share its roles:
+all of them (`music.Roles` of one screen: captions, visualizer and now playing).
 
 The control screen's music mode (`CtlMusic`) takes the whole screen while music plays and the state gives it roles,
 nobody has tapped it for 20 s, and no takeover (55.2) is on: captions as a lyrics view (the current line large and
@@ -7849,42 +7850,49 @@ or line motion, no pulse, and the bars only where they are the screen's one role
 
 ### 58.6 The desktop clock
 
-For a PC without a spare screen: the desk clock on the desktop, behind every window and above the wallpaper,
-drawn by Orbit itself: no WebView. GDI into small DIBs (one per region: clock, now playing, captions, bars; the
-anti-aliased shapes of the islands' pill engine) blitted onto a child window; the background is a plain GDI fill, so
-a 4K desktop needs no 4K back buffer. The captions region reads like the control screen's lyrics view: the current
-line big and bold (at most two rows, a size down until it fits), the line before it smaller and dimmed above; a new
-line glides up, words fade and rise in, a featured line is bigger, runs into the accent with a soft halo and a glow
-bar, and lifts on the beat.
+For a PC without a spare screen: the control screen's page (55, the same one "Show the control screen in this window"
+shows: `#control=1`) on the desktop, behind every window and above the wallpaper, in a borderless WebView2 window.
+Its clock, desk clock (55.5), theme and music mode (58.5) are the control screen's layout and settings; a corner
+panel is smaller than 800 × 480, so it shows the desk clock (55.5) there. Earlier versions drew their own clock and
+music with GDI; that is gone, with its `seconds`, `hour12` and `music` settings.
 
 ```
-GET /api/app/deskclock (local) → {supported, enabled, monitor, place, size, seconds, hour12, music, displays,
-    status {shown, windows, monitors, layer, animated, paused?, paints, rebuilds, error?}}
-PUT /api/app/deskclock (local) {enabled?, monitor?, place?, size?, seconds?, hour12?, music?} → the same
+GET /api/app/deskclock (local) → {supported, enabled, monitor, place, size, displays,
+    status {shown, windows, monitors, layer, hidden, paused?, rebuilds, error?}}
+PUT /api/app/deskclock (local) {enabled?, monitor?, place?, size?} → the same
     monitor: "" the main display, "all", or a display's device name; place: full, top-left, top-right (default),
-    bottom-left, bottom-right; size: small (18% of the display's width), medium (24%), large (32%), at least 280 px;
-    hour12: null as the region has it; music: the music mode on the desktop (needs music.enabled)
+    bottom-left, bottom-right; size: small (18% of the display's width), medium (24%), large (32%), at least 280 px,
+    the panel 0.42 as tall as wide, with rounded corners; supported: Windows with WebView2
 ```
+
+The page: each window opens `Server.DeskClockURL(display)`, a launch URL of the control screen's kind (55) with
+`&control=1&desk=<display>` in the fragment, which the page keeps after the boot (`boot.ts deskOf`). Its session is a
+control screen session (it follows the Orbit window's unlock, its expiry slides, it locks with the control screen when
+the PC goes idle) but one per display: a page that loads again replaces only its own display's session, never the
+control screen's or another display's. The windows use the Orbit window's WebView2 profile and environment
+(`DataDir\WebView2`, the same browser arguments), so they share its browser process; the cookie jar is shared too, as
+the control screen's is. `POST /api/app/control/window {op, desk}` (55): `close` with `desk` turns the desktop clock
+off (`deskClock.enabled` false); `reset` with `desk` loads that display's page again at a fresh launch URL.
 
 Where it goes: one top-level window per display (`all`), kept at the bottom of the windows: right above the desktop,
-so above the wallpaper and the icons, as Rainmeter's "On desktop" skins (`layer` "bottom"). Layered at full opacity,
-`WS_EX_TRANSPARENT`, tool windows that are never activated and let the mouse through (`HTTRANSPARENT`). Anything that
-would raise one (`WM_WINDOWPOSCHANGING`) puts it back at `HWND_BOTTOM`. While the desktop itself is the foreground
-window (Win+D, Show desktop: a `WorkerW` or Progman in front, heard through `EVENT_SYSTEM_FOREGROUND`) the windows
-come to the top so they show over it, and go back to the bottom with the next window. Nothing of Explorer's is
-touched: earlier versions sent Progman `0x052C` and went inside its desktop layer, where a wallpaper change could
-bring the wallpaper's `WorkerW` in front of the clock, and each `0x052C` made Explorer redraw the wallpaper (a stutter,
-and a new accent colour when Windows picks it from the wallpaper).
+so above the wallpaper and the icons, as Rainmeter's "On desktop" skins (`layer` "bottom"). Tool windows (no taskbar
+button, not in Alt+Tab), no frame, never activated (`WS_EX_NOACTIVATE`, `WM_MOUSEACTIVATE` → `MA_NOACTIVATE`): a tap
+works on the page but leaves the keyboard with the app in front, and anything that would raise one
+(`WM_WINDOWPOSCHANGING`) puts it back at `HWND_BOTTOM`. While the desktop itself is the foreground window (Win+D, Show
+desktop: a `WorkerW` or Progman in front, heard through `EVENT_SYSTEM_FOREGROUND`) the windows come to the top so they
+show over it, and go back to the bottom with the next window. Nothing of Explorer's is touched: earlier versions sent
+Progman `0x052C` and went inside its desktop layer, where a wallpaper change could bring the wallpaper's `WorkerW` in
+front of the clock, and each `0x052C` made Explorer redraw the wallpaper.
 
 A hidden top-level host window on the same thread hears Explorer restart (`TaskbarCreated`) and display changes
-(`WM_DISPLAYCHANGE`, `WM_DPICHANGED`) and builds the windows again 1.5 s later; every 5 s (2 s while animating) it
-checks they still exist, else it builds them again (`rebuilds`), and puts them back at the bottom.
+(`WM_DISPLAYCHANGE`, `WM_DPICHANGED`) and places the windows again 1.5 s later: a display that stays keeps its window
+and page (moved and resized), a new one gets a window, a display no longer named loses its window. Changing `place`,
+`size` or `monitor` does the same, so it never loads a page it already has. Every 2 s it checks the windows still
+exist (else it makes them again: `rebuilds`) and puts them back at the bottom.
 
-Power: clock only, it draws once a minute (a second with `seconds`), on a timer aimed at the next minute, and nothing
-in between. The music mode draws at 30 frames a second only while music plays, and rests (`paused`) while every
-window of it is covered by a window in front (visible, not minimised or cloaked, containing it), while the window in
-front fills its display (`fullscreen`), or while battery saver is on (`saver`); clock ticks continue. Measured on the
-test PC (26H2, Ryzen laptop, three displays) in a test process: clock only, 0.00% of a core over 10 s and +1.5 MB
-private memory; the corner panel with music at 30 fps, about 4% of a core and +13 MB (Go heap included); the whole
-1920 × 1080 desktop with music, about 11% of a core and +21 MB. A covered or full-screen desktop costs nothing more
-than the clock.
+Power: the page is the control screen's (its own timers: the clock ticks on the second, on the minute in Orbit power
+saver). Every 2 s the host looks at the windows in front: a window whose clock is covered by a window in front
+(visible, not minimised or cloaked, containing it) or whose display the foreground window fills (`fullscreen`) gets
+its page hidden (`ICoreWebView2Controller.IsVisible` false: it stops drawing, as in a minimised window) until it can
+be seen again; `hidden` counts them, `paused` says why when all are. The desktop coming in front (Win+D) shows them
+at once.
