@@ -202,3 +202,21 @@ func TestWrapWords(t *testing.T) {
 		t.Fatal("capEase")
 	}
 }
+
+func TestDeskAboveWallpaper(t *testing.T) {
+	kids := func(cs ...deskWindow) []deskWindow { return cs }
+	icons, wall := deskWindow{hwnd: 1, class: "SHELLDLL_DefView"}, deskWindow{hwnd: 2, class: "WorkerW"}
+	a, b := deskWindow{hwnd: 10, class: "OrbitDeskClock"}, deskWindow{hwnd: 11, class: "OrbitDeskClock"}
+	if !deskAboveWallpaper(kids(icons, a, b, wall), []uintptr{10, 11}) {
+		t.Fatal("clock in front of the wallpaper is fine")
+	}
+	if deskAboveWallpaper(kids(icons, wall, a, b), []uintptr{10, 11}) {
+		t.Fatal("wallpaper in front of the clock must be fixed")
+	}
+	if deskAboveWallpaper(kids(icons, a, wall, b), []uintptr{10, 11}) {
+		t.Fatal("one window behind the wallpaper must be fixed")
+	}
+	if !deskAboveWallpaper(kids(icons, a), []uintptr{10}) {
+		t.Fatal("no wallpaper WorkerW: nothing to fix")
+	}
+}

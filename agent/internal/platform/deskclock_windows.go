@@ -54,6 +54,8 @@ const (
 
 	dkSwpNoActivate = 0x0010
 	dkSwpShow       = 0x0040
+	dkSwpNoSize     = 0x0001
+	dkSwpNoMove     = 0x0002
 	dkSmtoNormal    = 0
 
 	dkTimerClock   = 1
@@ -65,6 +67,7 @@ const (
 	dkThemeFade  = 1500 * time.Millisecond
 	dkCheckAnim  = 2 * time.Second        // coverage, battery saver and the desktop's health while animating
 	dkCheckIdle  = 5 * time.Second        // the desktop's health otherwise
+	dkSpawnEvery = time.Minute            // 0x052C at most this often
 	dkSpawnMsg   = 0x052C                 // Progman: split a WorkerW off behind the icons
 	dkFadeFor    = 320 * time.Millisecond // a caption word fades and rises in
 	dkGlideFor   = 450 * time.Millisecond // a new caption line glides up
@@ -114,6 +117,7 @@ var dk struct {
 	wins      []*dkWin
 	target    deskTarget
 	tbCreated uintptr
+	spawned   time.Time // 0x052C last sent to Progman
 	animating bool
 	paused    string
 	mood      string
@@ -268,10 +272,16 @@ func dkBuild(host uintptr) {
 		dkSchedule(host, dkTimerCheck, dkCheckIdle)
 		return
 	}
-	var res uintptr
-	procSendMessageTimeoutW.Call(progman, dkSpawnMsg, 0xD, 0x1, dkSmtoNormal, 1000, uintptr(unsafe.Pointer(&res)))
-	procSendMessageTimeoutW.Call(progman, dkSpawnMsg, 0, 0, dkSmtoNormal, 1000, uintptr(unsafe.Pointer(&res)))
+	// 0x052C makes Explorer redraw the wallpaper (a stutter, and Windows picks the accent colour again when it
+	// follows the wallpaper): sent only when the layer isn't there yet, and at most once a minute
 	t, ok := pickDeskLayer(dkDesktop())
+	if !ok && time.Since(dk.spawned) >= dkSpawnEvery {
+		dk.spawned = time.Now()
+		var res uintptr
+		procSendMessageTimeoutW.Call(progman, dkSpawnMsg, 0xD, 0x1, dkSmtoNormal, 1000, uintptr(unsafe.Pointer(&res)))
+		procSendMessageTimeoutW.Call(progman, dkSpawnMsg, 0, 0, dkSmtoNormal, 1000, uintptr(unsafe.Pointer(&res)))
+		t, ok = pickDeskLayer(dkDesktop())
+	}
 	if !ok {
 		dkFail("Couldn't find the desktop's wallpaper layer")
 		dkSchedule(host, dkTimerCheck, dkCheckIdle)
@@ -393,7 +403,35 @@ func dkHealthy() bool {
 			return false
 		}
 	}
+	dkRestack()
 	return true
+}
+
+// dkRestack puts the clock's windows back just below the icons when the wallpaper's WorkerW came in front of them
+// (Progman's layer only: in a WorkerW of its own nothing else is in front).
+func dkRestack() {
+	if dk.target.layer != "progman" || dk.target.below == 0 || len(dk.wins) == 0 {
+		return
+	}
+	var kids []deskWindow
+	for _, w := range dkDesktop() {
+		if w.hwnd == dk.target.parent {
+			kids = w.children
+		}
+	}
+	mine := make([]uintptr, 0, len(dk.wins))
+	for _, w := range dk.wins {
+		mine = append(mine, w.hwnd)
+	}
+	if deskAboveWallpaper(kids, mine) {
+		return
+	}
+	for _, w := range dk.wins {
+		procSetWindowPos.Call(w.hwnd, dk.target.below, 0, 0, 0, 0, dkSwpNoActivate|dkSwpNoMove|dkSwpNoSize)
+	}
+	dk.Lock()
+	dk.stat.Restacks++
+	dk.Unlock()
 }
 
 // dkSnap runs on the window thread when asked (the probe's snapshots).

@@ -56,6 +56,7 @@ type DeskClockStat struct {
 	Paused   string   `json:"paused,omitempty"` // why the animation is paused: covered, fullscreen, saver
 	Paints   uint64   `json:"paints"`           // frames drawn since it opened
 	Rebuilds int      `json:"rebuilds"`         // times it found the desktop again (Explorer restarted, displays changed)
+	Restacks int      `json:"restacks"`         // times the wallpaper came in front and the clock was put back above it
 	Error    string   `json:"error,omitempty"`  // why it isn't on the desktop
 }
 
@@ -114,6 +115,23 @@ func pickDeskLayer(tops []deskWindow) (t deskTarget, ok bool) {
 		}
 	}
 	return deskTarget{}, false
+}
+
+// deskAboveWallpaper: in Progman's children (front to back), each of the clock's windows comes before the
+// wallpaper's WorkerW. Explorer (or a wallpaper app) can bring that WorkerW forward when the wallpaper changes, which
+// leaves the clock drawn but hidden behind it.
+func deskAboveWallpaper(children []deskWindow, mine []uintptr) bool {
+	left := len(mine)
+	for _, c := range children {
+		if slices.Contains(mine, c.hwnd) {
+			left--
+			continue
+		}
+		if c.class == "WorkerW" {
+			return left == 0
+		}
+	}
+	return true
 }
 
 // deskRect is where the clock goes on a display with rectangle d (virtual-screen pixels): all of it, or a corner
