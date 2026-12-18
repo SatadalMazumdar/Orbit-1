@@ -673,8 +673,9 @@ Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57
   screen → Music screen; PROTOCOL 58) [PC]
 - Desktop clock (Windows, off by default): for one screen, the clock on the desktop itself, behind every window and
   above the wallpaper, in a corner or over the whole desktop, on one display or all of them; with the music screen
-  on, what's playing and the bars too. Drawn by Orbit (no web view): once a minute when it's only the
-  clock, and it rests while windows cover it, a game or film is full screen, or battery saver is on. It comes back by
+  on, what's playing and the bars too. It is the control screen's own page, in a WebView2 window per display, with
+  the control screen's theme, face and music mode; a corner panel shows the desk clock. A tap works on it but never
+  takes the keyboard. Its page stops drawing while windows cover it or a game or film is full screen. It comes back by
   itself after Explorer restarts or displays change (Settings → Control screen → Desktop clock; PROTOCOL 58.6) [PC]
 - Turn Orbit off: Settings → Privacy mode & pause → "Until I turn it on", the tray or menu bar, or Quick search. Like
   a pause with no end: nothing reaches or leaves the PC, the microphone is free, AI agents' messages wait in the

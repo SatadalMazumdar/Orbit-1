@@ -1,5 +1,7 @@
 # What Orbit does on your PC
 
+*Last updated: 18 December 2026*
+
 Orbit is a remote for **your own** devices. Because it can lock, sleep or shut down a PC, sync the clipboard and
 (optionally) share the screen, it uses Windows features that malware also uses. This page lists every one of them,
 why Orbit needs it, where you can see it, and how to undo it. If Orbit ever does something on your PC that is not on
@@ -255,6 +257,8 @@ out only to:
 
 | Connection | When | What |
 |---|---|---|
+| HTTPS to **GitHub** (`github.com/k2-fsa/sherpa-onnx` releases) | Only when you turn on voice commands or Dictation, or install another speech model or the natural voice | A plain download of the speech runtime (Windows, Mac; the Linux package carries its own) and the models, each checked against a SHA-256 built into Orbit. Nothing of yours is sent; GitHub sees the download |
+| HTTPS to **a music player's cover address** (Linux) | When a player names its cover by a web address (`mpris:artUrl`, as Spotify does) and the song changes | One GET for the picture, at most 4 s, as the player itself would. Covers that are local files are read from disk |
 | HTTPS to the **push relay your iPhone registered** (PROTOCOL 44) | Only with Settings → Labs → *iPhone push* on (off by default) and a paired iPhone that registered for push, when an AI agent's question comes in while you're away from the PC, an agent calls, or this PC sends that iPhone a link, text, file or Find my phone | One signed `POST /v1/push` per message and phone (two more tries if the relay is down). It carries an address, the kind (alert or call) and the message sealed to your iPhone's key: the relay can't read it and never learns which PC sent it. The per-phone signing key is encrypted like pairing tokens. Turn the switch off, or unpair the iPhone |
 | **Home: your cameras and smart devices** on your home network (PROTOCOL 54) | Only with the *Home* feature on (off by default), and only at the private addresses you added or that answered discovery | ONVIF (HTTP) and RTSP to each camera at the address you typed (every address a camera answers with is forced back to that one); TCP 6668 to Tuya devices; LAN discovery: listening on UDP 6666, 6667 and 7000 for Tuya broadcasts for 6 s when you sync, and one WS-Discovery probe to 239.255.255.250:3702 when you press *Find cameras*. Camera passwords and device keys are sealed with DPAPI (your user only) in `Home\secrets.bin` |
 | HTTPS to **Tuya's cloud** (`openapi.tuyain.com` for India, or the region you pick) | Only with *Home* on and a Tuya cloud project you set up: when you save it, sync devices, a device can't be reached on your network, or a battery sensor is read (every 20 s, only while a sensor is armed or a routine needs it) | Requests signed with your project's Access Secret (never sent itself): the device list and models of the Smart Life account you linked to your project, device states and commands. Tuya sees which devices are read or switched and when |
@@ -263,10 +267,15 @@ out only to:
 | **Home: your Home Assistant** (PROTOCOL 54.9) at the address you typed (your home network, this PC, or your own https domain) | Only with *Home* on and Home Assistant set up: one WebSocket kept open while Home runs, REST requests when you sync or switch something | Your long-lived access token (sealed with DPAPI in `Home\secrets.bin`, sent only to that address); the states of your entities and the services you call. Plain http only to home-network addresses; Orbit never follows a redirect and never connects to link-local or cloud metadata addresses. Home Assistant's own integrations (Matter, Zigbee, clouds) are Home Assistant's business, not Orbit's |
 | HTTPS to **Google** (`accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`) | Only with *Home* → Google Drive on and signed in with your own OAuth client | Sign-in in your browser (PKCE, a loopback address on this PC); then camera clips uploaded to an "Orbit Cameras" folder of your Drive, and clips there older than your limit deleted. Scope `drive.file`: Orbit sees only files it made. The refresh token is sealed with DPAPI in `Home\secrets.bin`. *Sign out* forgets it |
 
-Orbit has no server of its own, no analytics and no telemetry. It talks to your own devices, to the push relay of
-your iPhone (only with the *iPhone push* preview on), to Tuya's cloud, Google Drive and Signify's Hue discovery
-service (only with *Home* on and set up or asked for by you) and, for links you open, to your browser. The relay forwards sealed messages to Apple's push service; it is open source
+Orbit has no server of its own, no analytics and no telemetry. It talks to your own devices, to GitHub for the
+speech downloads you turn on, to the push relay of your iPhone (only with the *iPhone push* preview on), to Tuya's
+cloud, Google Drive, your Home Assistant and Signify's Hue discovery service (only with *Home* on and set up or asked
+for by you), to a music player's cover address on Linux and, for links you open, to your browser. Claude Code, and
+any other AI agent you connect, makes its own connections to its provider; Orbit calls no AI service itself. The relay forwards sealed messages to Apple's push service; it is open source
 (`agent/cmd/orbit-relay`) and you can run your own ([spikes/IOS-PUSH.md](spikes/IOS-PUSH.md)).
+
+> TODO(owner): say whether the maintainer runs a relay for the official iPhone app, and at which address. The
+> relay's own comment says it does; IOS-PUSH.md lists it as a decision to make. Update PRIVACY.md to match.
 
 ## Android app: what leaves the phone
 
@@ -294,6 +303,10 @@ The iPhone app's **What leaves this device** page (Permissions and privacy) list
 |---|---|---|
 | Battery, requests to run actions, text and links you send | While the app is open | Only the PCs and Macs you paired: over your Wi-Fi to the PC's private address with TLS 1.3, only after the PC proved the key it showed at pairing (Settings → *Home network*, on by default; no Wi-Fi name is read, no broadcast is sent), or over Tailscale (WireGuard) if you added it for away from home |
 | Camera frames | Only while the pairing scanner is open | Nowhere: the code is read on the iPhone (AVFoundation) and only an `orbit://pair` link is used |
+| The camera's video | Only when a PC asks for the iPhone's camera and you allow it, while Orbit is open, until Stop | That PC (PROTOCOL 29) |
+| Calendar: your next 24 hours of events | Only with Calendar on (off by default) and calendar access allowed, while Orbit is open | Your paired PCs (PROTOCOL 25.1) |
+| New screenshots | Only with *Screenshots to your PCs* on (off by default) and photo access allowed, while Orbit is open | The one PC you chose (PROTOCOL 29.2) |
+| Clipboard text | Only with clipboard sync on, while Orbit is open, when the clipboard changed; never text another app marked concealed | Your paired PCs (PROTOCOL 15). iOS asks before Orbit reads it, unless you allowed pasting from other apps |
 | Crash reports | Only if you share analytics with app developers, or in TestFlight | Apple passes them to the developer; Orbit adds nothing |
 | Links | Only when tapped | Your browser |
 
