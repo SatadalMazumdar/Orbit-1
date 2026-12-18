@@ -143,10 +143,14 @@ func shareFilesNames(names []string) string {
 // top-level ones.
 func (s *Server) shareFilesSend(ctx context.Context, dev model.Device, paths []string, limit, each int64, drag bool) (n int, total int64, names []string, err error) {
 	files, total, err := walkClip(paths)
+	var dirs []clipEntry
+	if err == nil {
+		dirs = walkClipDirs(paths, files) // empty folders go too: no file would bring them
+	}
 	switch {
 	case err != nil:
 		return 0, 0, nil, err
-	case len(files) == 0:
+	case len(files) == 0 && len(dirs) == 0:
 		return 0, 0, nil, errors.New("there is no file in what was copied")
 	case total > limit:
 		return 0, 0, nil, errShareBig{total, len(files)}
@@ -158,7 +162,18 @@ func (s *Server) shareFilesSend(ctx context.Context, dev model.Device, paths []s
 	}
 	batch := config.RandomHex(8)
 	goos := crossOS(dev.OS) // each file as that system has its own (crossfs.go)
-	sent := make([]clipEntry, 0, len(files))
+	sent := make([]clipEntry, 0, len(files)+len(dirs))
+	for _, d := range dirs {
+		rel := crossRelTo(d.Rel, goos)
+		q := url.Values{"batch": {batch}, "rel": {rel}, "dir": {"1"}}
+		if platform.FileHidden(d.abs) {
+			q.Set("h", "1")
+		}
+		if err := s.shareFilesCall(ctx, dev, "/file", q, http.NoBody, 0); err != nil {
+			return 0, 0, nil, err
+		}
+		sent = append(sent, clipEntry{Rel: rel})
+	}
 	for _, f := range files {
 		fh, err := os.Open(f.abs)
 		if err != nil {

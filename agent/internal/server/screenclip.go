@@ -198,6 +198,42 @@ func walkClip(paths []string) ([]clipEntry, int64, error) {
 	return out, total, nil
 }
 
+// walkClipDirs lists the folders among paths that walkClip found no file under: the empty ones, which no file
+// would bring along. Paths relative like walkClip's.
+func walkClipDirs(paths []string, files []clipEntry) []clipEntry {
+	has := map[string]bool{} // every folder a listed file lies in
+	for _, f := range files {
+		for d := path.Dir(f.Rel); d != "." && d != "/" && !has[d]; d = path.Dir(d) {
+			has[d] = true
+		}
+	}
+	var out []clipEntry
+	for _, root := range paths {
+		base := filepath.Dir(root)
+		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
+				return nil
+			}
+			if p != root && crossJunk(d.Name(), true) {
+				return fs.SkipDir
+			}
+			rel, rerr := filepath.Rel(base, p)
+			if rerr != nil {
+				return nil
+			}
+			if rel = filepath.ToSlash(rel); has[rel] {
+				return nil
+			}
+			if len(out) >= clipMaxFiles {
+				return fs.SkipAll
+			}
+			out = append(out, clipEntry{Rel: rel, abs: p})
+			return nil
+		})
+	}
+	return out
+}
+
 func (s *Server) clipFileOut(w http.ResponseWriter, r *http.Request) {
 	tok, aerr := s.clipSession(r)
 	if aerr != nil {
@@ -296,6 +332,17 @@ func (s *Server) clipStage(w http.ResponseWriter, r *http.Request) {
 		pruneClipDir(s.now())
 	}
 	dst := filepath.Join(dir, rel)
+	if q.Get("dir") == "1" { // a folder no file lies in (sharefiles.go): files bring theirs along
+		if err := os.MkdirAll(dst, 0o700); err != nil {
+			writeErr(w, http.StatusInternalServerError, "couldn't create the folder")
+			return
+		}
+		if q.Get("h") == "1" {
+			platform.SetFileHidden(dst)
+		}
+		ok(w)
+		return
+	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		writeErr(w, http.StatusInternalServerError, "couldn't create the staging folder")
 		return

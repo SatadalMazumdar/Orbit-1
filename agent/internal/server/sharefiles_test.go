@@ -99,6 +99,25 @@ func TestShareFilesFollowTheMouse(t *testing.T) {
 		t.Fatalf("the same copy went twice (%d more calls)", calls.Load()-n)
 	}
 
+	// An empty folder, and one inside a folder with files, arrive as folders.
+	os.MkdirAll(filepath.Join(src, "New folder"), 0o700)
+	os.MkdirAll(filepath.Join(src, "folder", "empty"), 0o700)
+	put = nil
+	if n, _, names, err := e.srv.shareFilesSend(context.Background(), dev, []string{filepath.Join(src, "New folder"), filepath.Join(src, "folder")},
+		shareFilesAuto, maxClipFile, false); err != nil || n != 1 || len(names) != 2 || len(put) != 2 {
+		t.Fatalf("with empty folders: %d file(s), %q, %v; on the clipboard %q", n, names, err, put)
+	}
+	for _, d := range []string{put[0], filepath.Join(put[1], "empty"), filepath.Join(put[1], "sub")} {
+		if fi, err := os.Stat(d); err != nil || !fi.IsDir() {
+			t.Errorf("%s didn't arrive as a folder: %v", d, err)
+		}
+	}
+	if filepath.Base(put[0]) != "New folder" {
+		t.Errorf("the empty folder arrived as %q", put[0])
+	}
+	os.RemoveAll(filepath.Join(src, "New folder"))
+	os.RemoveAll(filepath.Join(src, "folder", "empty"))
+
 	// More than a crossing carries stays here.
 	var big errShareBig
 	if _, _, _, err := e.srv.shareFilesSend(context.Background(), dev, copied, 6, maxClipFile, false); !errors.As(err, &big) || big.total != 5+int64(len(beta)) || big.n != 2 {

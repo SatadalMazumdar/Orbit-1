@@ -16,8 +16,8 @@ import (
 // Files dragged on another PC came back with this Mac's mouse (PROTOCOL 51.9, the way back), and the button that
 // drags them is still held here. AppKit only starts a drag from a view its own mouse press went to, so:
 //
-//  1. ShareDragHere puts a small panel nobody sees (2% black: still hit-tested) under the pointer, and posts a press
-//     of the left button there. The person's button is already down, so the press only starts the drag: it comes up
+//  1. ShareDragHere puts a panel nobody sees (2% black: still hit-tested) round the pointer, waits until the window
+//     server knows it, and posts a press of the left button there. The person's button is already down, so the press only starts the drag: it comes up
 //     when their button does.
 //  2. The panel's view starts a drag session with the files (as Finder drags them: file URLs) at that press and
 //     steps aside. From here macOS runs the drag, with its image and the copy badge, following the hand, until the
@@ -27,10 +27,18 @@ import (
 // Only a copy is offered: the files are this Mac's staged copies, and the originals are on the other PC.
 
 const (
-	shareHereHalf = 64.0                    // the panel reaches this far round the pointer, points (a moving hand stays on it)
-	shareHereArm  = 1500 * time.Millisecond // the posted press has this long to reach the panel
-	shareHereKeep = 3 * time.Second         // the panel stays this long after the button came up
+	// The panel reaches this far round the pointer, points. Big: the window server takes a new window in only after
+	// some milliseconds, and the hand that drags moves on meanwhile.
+	shareHereHalf = 400.0
+	// A press posted sooner than this after the panel came up falls through to what lies below (measured on
+	// macOS 27: always at 0 ms, sometimes at 10 ms, never from 20 ms on).
+	shareHereSettle = 80 * time.Millisecond
+	shareHereArm    = 1500 * time.Millisecond // the posted press has this long to reach the panel
+	shareHereKeep   = 3 * time.Second         // the panel stays this long after the button came up
 )
+
+// shareHereHeld: the left button is physically held (a test has no hand).
+var shareHereHeld = func() bool { return ms.buttonState(hidSystemState, 0) }
 
 var shareHere struct {
 	busy    atomic.Bool
@@ -38,6 +46,7 @@ var shareHere struct {
 	paths   []string
 	started chan struct{} // closed when the drag session began
 	began   bool
+	why     string // the press reached the panel, and why no drag began
 }
 
 var shareHereClasses = sync.OnceFunc(func() {
@@ -81,10 +90,12 @@ func shareHereStart(view, ev ID) {
 		items = append(items, item)
 	}
 	if len(items) == 0 {
+		shareHere.why = "none of the files could be made into something to drag"
 		return
 	}
 	session := cocoa.Send(view, "beginDraggingSessionWithItems:event:source:", cocoa.Array(items...), ev, view)
 	if session == 0 {
+		shareHere.why = "macOS began no drag at the press"
 		return
 	}
 	cocoa.Send(session, "setAnimatesToStartingPositionsOnCancelOrFail:", false)
@@ -106,7 +117,7 @@ func ShareDragHere(paths []string) error {
 	if err := loadShare(); err != nil {
 		return err
 	}
-	if !ms.buttonState(hidSystemState, 0) {
+	if !shareHereHeld() {
 		return errors.New("the button came up before the files arrived")
 	}
 	if !shareHere.busy.CompareAndSwap(false, true) {
@@ -114,7 +125,7 @@ func ShareDragHere(paths []string) error {
 	}
 	started := make(chan struct{})
 	shareHere.mu.Lock()
-	shareHere.paths, shareHere.started, shareHere.began = paths, started, false
+	shareHere.paths, shareHere.started, shareHere.began, shareHere.why = paths, started, false, ""
 	shareHere.mu.Unlock()
 
 	var panel ID
@@ -160,7 +171,12 @@ func ShareDragHere(paths []string) error {
 		return errors.New("the files' panel couldn't be made")
 	}
 
-	// The press that starts the drag, where the pointer is (over the panel).
+	// The press that starts the drag, where the pointer is by then (over the panel).
+	time.Sleep(shareHereSettle)
+	if !shareHereHeld() {
+		done()
+		return errors.New("the button came up before the files arrived")
+	}
 	if p, ok := pointerLocation(); ok {
 		if ev := cg.mouseEv(0, evLeftDown, p, 0); ev != 0 {
 			cg.setInt(ev, fieldClickState, 1)
@@ -171,11 +187,17 @@ func ShareDragHere(paths []string) error {
 	select {
 	case <-started:
 	case <-time.After(shareHereArm):
+		shareHere.mu.Lock()
+		why := shareHere.why
+		shareHere.mu.Unlock()
 		done()
+		if why != "" {
+			return errors.New(why)
+		}
 		return errors.New("the press didn't reach the files' panel")
 	}
 	go func() {
-		for end := time.Now().Add(30 * time.Minute); ms.buttonState(hidSystemState, 0) && time.Now().Before(end); {
+		for end := time.Now().Add(30 * time.Minute); shareHereHeld() && time.Now().Before(end); {
 			time.Sleep(50 * time.Millisecond)
 		}
 		time.Sleep(shareHereKeep)
