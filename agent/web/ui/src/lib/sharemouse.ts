@@ -23,7 +23,9 @@ export type Via = 'app' | 'adb';
 // free: another PC, which lies on the plane instead of on one side (lib below, "the plane"): displays are its
 // displays from the top left of the box round them (this PC's pixels; tile is that box), spot is where that top left
 // lies on this PC's desktop (missing: not placed).
-export interface ShareDevice { id: string; name: string; kind: 'pc' | 'phone'; os: string; tile: Size; state: ShareState; place?: Place; via?: Via; why?: Via; free?: boolean; displays?: Rect[]; spot?: Point }
+// sound: this PC plays that PC's sound (missing: it doesn't): how that goes now.
+export type SoundState = 'playing' | 'waiting' | 'offline' | 'refused' | 'cant' | 'update' | 'nooutput';
+export interface ShareDevice { id: string; name: string; kind: 'pc' | 'phone'; os: string; tile: Size; state: ShareState; place?: Place; via?: Via; why?: Via; free?: boolean; displays?: Rect[]; spot?: Point; sound?: SoundState }
 // how the mouse leaves this PC (SHAREX-CONTRACT 3): pushed off a side ("edge"), or Ctrl+Alt and an arrow key ("keys",
 // where the system doesn't let Orbit see the pointer reach a side). A need: something the person must allow first;
 // "open" = the agent opens the system page (POST /api/sharemouse/fix), "copy" = a command line to run.
@@ -41,6 +43,21 @@ export type Refusal = 'overlap' | 'inner' | 'unknown' | 'bad';
 
 export const EDGES: Edge[] = ['right', 'left', 'top', 'bottom']; // the order the first free spot tries
 const STATES: ShareState[] = ['ready', 'offline', 'setup', 'update', 'ask', 'refused'];
+const SOUNDS: SoundState[] = ['playing', 'waiting', 'offline', 'refused', 'cant', 'update', 'nooutput'];
+
+// soundLine: what the page says under "Play <PC>'s sound here".
+export function soundLine(d: ShareDevice, here: string): string {
+  switch (d.sound) {
+    case undefined: return `What ${d.name} plays is heard on ${here}, through whatever ${here} plays on. ${d.name} stays silent meanwhile.`;
+    case 'playing': return `Playing now. ${d.name}'s own speakers are muted.`;
+    case 'offline': return `Starts when ${d.name} is online.`;
+    case 'refused': return `${d.name} said no. Allow it there, on the question it shows or under Devices, then turn this off and on.`;
+    case 'cant': return `${d.name} can't share what it plays right now.`;
+    case 'update': return `${d.name} needs a newer Orbit for this.`;
+    case 'nooutput': return `${here} has nothing to play sound on.`;
+    default: return `Connecting to ${d.name}.`;
+  }
+}
 export const BACK_KEY = 'Ctrl+Alt+Esc'; // fixed in this version (contract 1); GET says it as "back"
 
 // ---- what the agent sends ----
@@ -68,6 +85,7 @@ export function normShare(v: unknown): Share {
       tile, state: STATES.includes(d.state) ? d.state : 'offline', ...(place && !free ? { place } : {}),
       ...(free ? { free, displays: displays.length ? displays : [{ x: 0, y: 0, ...tile }] } : {}), ...(spot ? { spot } : {}),
       ...(d.kind === 'phone' && isVia(d.via) ? { via: d.via } : {}), ...(d.kind === 'phone' && d.state === 'setup' && isVia(d.why) ? { why: d.why } : {}),
+      ...(d.kind !== 'phone' && SOUNDS.includes(d.sound) ? { sound: d.sound } : {}),
     };
   });
   // a need without words or a way to act on it is left out (an "open" one the page can't open, a "copy" with no command)

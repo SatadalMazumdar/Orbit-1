@@ -80,6 +80,9 @@ type shareLine struct {
 	Off  bool        `json:"off,omitempty"`
 	Why  string      `json:"why,omitempty"`
 	Text *string     `json:"text,omitempty"`
+	// enter: the left button is held and drags files (sharedrag.go); leave: it comes home held on the files it drags
+	// here; drag (back): with ok, the left button held here drags files, without, not any more.
+	Drag bool `json:"drag,omitempty"`
 }
 
 func encodeLine(l shareLine) []byte {
@@ -90,8 +93,9 @@ func encodeLine(l shareLine) []byte {
 // ---- the sharing PC: one link per placed PC -----------------------------------------------------------------
 
 type pcLink struct {
-	s   *Server
-	dev model.Device
+	s     *Server
+	dev   model.Device
+	peerV atomic.Int32 // the other PC's "hello" version (shareHelloDrag and up: it takes dragged files)
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -232,6 +236,7 @@ func (l *pcLink) connect(ctx context.Context) bool {
 		l.setState("update")
 		return false
 	}
+	l.peerV.Store(int32(hello.V))
 	if hello.W >= 16 && hello.H >= 16 {
 		l.desk.Store(&sharemouse.Size{W: hello.W, H: hello.H})
 		l.s.shareSetSize(l.dev.ID, sharemouse.Size{W: hello.W, H: hello.H}, sharemouse.Size{W: hello.LW, H: hello.LH})
@@ -329,6 +334,8 @@ func (l *pcLink) handle(m shareLine) {
 		if m.Why == "ask" {
 			l.setState("ask")
 		}
+	case "drag":
+		l.s.shareAwayDrag(l.dev, m.OK)
 	case "clip":
 		l.mu.Lock()
 		f := l.clipFor[m.N]
@@ -440,6 +447,33 @@ func (l *pcLink) send(m shareLine) {
 func (l *pcLink) knock() { l.send(shareLine{T: "knock"}) }
 
 func (l *pcLink) Enter(pos sharemouse.FPoint) bool {
+	if !l.enter(false) {
+		return false
+	}
+	go func() {
+		if l.s.shareFilesOut(l.dev) { // copied files go as files; their names aren't the clipboard
+			return
+		}
+		if text, ok := l.s.shareClipOut(); ok {
+			l.send(shareLine{T: "clip", Text: &text})
+		}
+	}()
+	return true
+}
+
+// EnterDrag is Enter with the left button held on files (sharemouse.DragTaker): the other PC is told so, the drag
+// ends here, and the files go after the mouse (sharedrag.go).
+func (l *pcLink) EnterDrag(pos sharemouse.FPoint) bool {
+	paths := l.s.shareDragPaths()
+	if len(paths) == 0 || l.peerV.Load() < shareHelloDrag || !l.enter(true) {
+		return false
+	}
+	go l.s.shareDragOut(l.dev, paths)
+	return true
+}
+
+// enter tells the other PC the mouse arrives; drag: holding files with the left button.
+func (l *pcLink) enter(drag bool) bool {
 	l.mu.Lock()
 	ready := l.st == "ready" && l.out != nil
 	l.mu.Unlock()
@@ -451,16 +485,11 @@ func (l *pcLink) Enter(pos sharemouse.FPoint) bool {
 	l.wheels.Store(0)
 	l.lastPong.Store(l.s.now().UnixNano())
 	l.entered.Store(true)
-	l.send(shareLine{T: "enter"})
+	l.send(shareLine{T: "enter", Drag: drag, V: shareHelloDragBack})
 	select {
 	case l.wake <- struct{}{}:
 	default:
 	}
-	go func() {
-		if text, ok := l.s.shareClipOut(); ok {
-			l.send(shareLine{T: "clip", Text: &text})
-		}
-	}()
 	return true
 }
 
@@ -528,6 +557,17 @@ func (l *pcLink) Leave(held []sharemouse.Key, buttons uint8) {
 	}
 	l.mu.Unlock()
 	l.send(shareLine{T: "clipget", N: n})
+}
+
+// LeaveDrag is Leave with the left button coming home held on files it drags there (sharemouse.DragBacker): that
+// PC ends its drag and sends the files, which are held under the mouse here when they arrive (sharedrag.go).
+func (l *pcLink) LeaveDrag(held []sharemouse.Key) {
+	for i := len(held) - 1; i >= 0; i-- {
+		l.Key(held[i], true)
+	}
+	l.s.shareDragBackWait(l.dev.ID)
+	l.send(shareLine{T: "leave", Drag: true})
+	l.entered.Store(false)
 }
 
 func (l *pcLink) Alive(now time.Time) (bool, string) {
@@ -617,6 +657,11 @@ type shareInSession struct {
 	fineY     float64
 	zoom      float64 // a pinch not turned into notches of Ctrl + the wheel yet
 	lastHeard time.Time
+	drag      shareDragIn  // files that PC's mouse brought along (sharedrag.go)
+	out       shareDragOut // files dragged here that may go back with that PC's mouse (sharedrag.go)
+	backV     int          // the "enter" version: shareHelloDragBack and up takes dragged files back
+
+	imu sync.Mutex // injecting pointer input: a drag's own presses and that PC's positions never interleave
 
 	dmu      sync.Mutex // this PC's desktop as last looked at (every position needs it: not asked for each one)
 	deskAt   time.Time
@@ -740,7 +785,7 @@ func (s *Server) shareIn(w http.ResponseWriter, r *http.Request) {
 	}
 	lg := logicalSize(mons, size)
 	ds, dsc := deskSays(mons)
-	in.write(shareLine{T: "hello", V: 1, W: size.W, H: size.H, LW: lg.W, LH: lg.H, DS: ds, DSc: dsc, Consent: consent})
+	in.write(shareLine{T: "hello", V: shareHelloDrag, W: size.W, H: size.H, LW: lg.W, LH: lg.H, DS: ds, DSc: dsc, Consent: consent})
 	if m, ok := s.shareSpotLine(p.DeviceID); ok { // where that PC lies here, as a person arranged it
 		in.write(m)
 	}
@@ -783,7 +828,7 @@ func (s *Server) shareIn(w http.ResponseWriter, r *http.Request) {
 			in.mu.Unlock()
 			// Positions that piled up behind this one (a slow moment here, a burst from the network): only the newest
 			// is worth moving the pointer to, as long as the buttons are the same. Anything else keeps its order.
-			for m.T == "pos" {
+			for m.T == "pos" && !in.dragWaits() { // (where a waiting drag's button comes up is worth every position)
 				var next shareLine
 				select {
 				case next, ok = <-lines:
@@ -812,7 +857,7 @@ func (s *Server) shareIn(w http.ResponseWriter, r *http.Request) {
 			in.mu.Unlock()
 			if silent && in.entered.Load() {
 				logf("sharemouse: %s's mouse went quiet: let go", p.Name)
-				in.leave()
+				in.leave(false)
 			}
 			if !s.cfg.Get().ShareMouse.Accept || s.paused() {
 				why = "this PC takes no mouse now (turned off, or Orbit is paused)"
@@ -857,15 +902,26 @@ func (in *shareInSession) handle(m shareLine) bool {
 		switch why := in.mayEnter(); why {
 		case "":
 			in.cantSent.Store(false)
+			in.dragArrive(m.Drag)
+			in.mu.Lock()
+			in.backV = m.V
+			in.mu.Unlock()
 			in.write(shareLine{T: "in"})
-			logf("sharemouse: %s's mouse arrived", in.p.Name)
+			if m.Drag {
+				logf("sharemouse: %s's mouse arrived, holding files", in.p.Name)
+			} else {
+				logf("sharemouse: %s's mouse arrived", in.p.Name)
+			}
 			s.sharePublish()
 		default:
 			in.write(shareLine{T: "no", Why: why})
 		}
 	case "pos":
 		if in.entered.Load() {
+			in.imu.Lock()
 			in.inject(in.pos(m.X, m.Y, uint8(m.B&7)))
+			in.imu.Unlock()
+			in.dragOutSee(m.X, m.Y, uint8(m.B&7))
 		}
 	case "wheel":
 		if in.entered.Load() && finite(m.DX) && finite(m.DY) {
@@ -884,7 +940,7 @@ func (in *shareInSession) handle(m shareLine) bool {
 			in.inject(nil, evs)
 		}
 	case "leave":
-		in.leave()
+		in.leave(m.Drag)
 	case "spot":
 		s.shareSpotHeard(in.p.DeviceID, in.p.Name, m)
 	case "clip":
@@ -897,7 +953,9 @@ func (in *shareInSession) handle(m shareLine) bool {
 		}
 	case "clipget":
 		reply := shareLine{T: "clip", N: m.N}
-		if s.clipAllowed(in.p.DeviceID, false) && !s.opt.Demo {
+		if dev, known := s.reg.Device(in.p.DeviceID); known && shareHasFiles() {
+			go s.shareFilesOut(dev) // files copied here follow the mouse back (sharefiles.go)
+		} else if s.clipAllowed(in.p.DeviceID, false) && !s.opt.Demo {
 			if text, sensitive, err := s.opt.Desktop.ClipboardSnapshot(); err == nil && !sensitive && text != "" && len(text) <= maxClipboard {
 				reply.Text = &text
 			}
@@ -943,6 +1001,7 @@ func (in *shareInSession) pos(x, y int, b uint8) (*platform.Monitor, []platform.
 	m, fx, fy := monitorAt(mons, o.X+x, o.Y+y)
 	in.mu.Lock()
 	defer in.mu.Unlock()
+	b = in.drag.button(o.X+x, o.Y+y, b, in.s.now())
 	evs := []platform.InputEvent{{Kind: "move", X: fx, Y: fy}}
 	for _, bt := range shareButtons {
 		switch was, now := in.buttons&bt.bit != 0, b&bt.bit != 0; {
@@ -1029,13 +1088,22 @@ func (in *shareInSession) inject(m *platform.Monitor, evs []platform.InputEvent)
 	}
 }
 
-// leave releases every key and button the sharing PC still holds here.
-func (in *shareInSession) leave() {
+// leave releases every key and button the sharing PC still holds here. back: its left button went home held on
+// files it drags here, which go after it.
+func (in *shareInSession) leave(back bool) {
 	if !in.entered.Swap(false) {
 		return
 	}
 	in.mu.Lock()
 	var evs []platform.InputEvent
+	out := in.out
+	in.out = shareDragOut{}
+	goBack := back && len(out.paths) > 0
+	if in.drag.on || goBack { // files still under the mouse: Esc ends the drag, so the button coming up drops them nowhere
+		esc := platform.Key{VK: sharemouse.VKEscape}
+		evs = append(evs, platform.InputEvent{Kind: "vk", Keys: []platform.Key{esc}}, platform.InputEvent{Kind: "vk", Keys: []platform.Key{esc}, Up: true})
+	}
+	in.drag = shareDragIn{}
 	for i := len(in.held) - 1; i >= 0; i-- {
 		k := in.held[i]
 		evs = append(evs, platform.InputEvent{Kind: "vk", Keys: []platform.Key{k}, Scan: in.scans[k.VK], Up: true})
@@ -1051,6 +1119,16 @@ func (in *shareInSession) leave() {
 		if _, _, mons := in.s.desktop(); len(mons) > 0 {
 			in.s.opt.Screen.Input(mons[0], evs)
 		}
+	}
+	if out.probe != nil {
+		out.probe.Close()
+	}
+	if goBack {
+		if dev, known := in.s.reg.Device(in.p.DeviceID); known {
+			go in.s.shareDragOut(dev, out.paths)
+		}
+	} else if back {
+		logf("sharemouse: %s's mouse went home holding files, but none are known here", in.p.Name)
 	}
 	st := in.s.smState()
 	st.mu.Lock()
@@ -1068,7 +1146,7 @@ func (in *shareInSession) leave() {
 
 // shareInEnd: the request ended for any reason: release everything it held.
 func (s *Server) shareInEnd(in *shareInSession) {
-	in.leave()
+	in.leave(false)
 	st := s.smState()
 	st.mu.Lock()
 	if st.ins[in.p.DeviceID] == in {
@@ -1088,6 +1166,6 @@ func (s *Server) shareInEndAll() {
 	st.mu.Unlock()
 	for _, in := range all {
 		in.cancel()
-		in.leave()
+		in.leave(false)
 	}
 }

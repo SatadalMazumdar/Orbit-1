@@ -24,11 +24,11 @@
   import PhoneControl from './PhoneControl.svelte';
   import { DIFF, stateOf } from '../lib/phonecontrol';
   import { pc, watchPhoneControl } from '../lib/phonecontrol.svelte';
-  import { dragDone, fixNeed, loadShare, moveScreen, setDevices, setOption, sm } from '../lib/sharemouse.svelte';
+  import { dragDone, fixNeed, loadShare, moveScreen, setDevices, setOption, setSound, sm } from '../lib/sharemouse.svelte';
   import { host } from '../lib/session.svelte';
   import { toast } from '../lib/ui.svelte';
   import {
-    EDGES, SIDE_WORD, backKeys, jumpKeys, capRect, deviceLabel, fitCaps, stateWords, firstFree, firstSpot, fromPx, isPlaced, landing, nudge, nudgeSpot, placeAt, screenOf, settle, settleScreen, sides, spotOnSide, tileRect, toPx, touchOf, vertical, view, whereOf, withPlace, withSpot,
+    EDGES, SIDE_WORD, backKeys, jumpKeys, capRect, deviceLabel, fitCaps, stateWords, firstFree, firstSpot, fromPx, isPlaced, landing, nudge, nudgeSpot, placeAt, screenOf, settle, settleScreen, sides, soundLine, spotOnSide, tileRect, toPx, touchOf, vertical, view, whereOf, withPlace, withSpot,
     type Edge, type Place, type Point, type Rect, type Screen, type ShareDevice, type View,
   } from '../lib/sharemouse';
   import { openSheet, reduced } from '../lib/ui.svelte';
@@ -281,7 +281,7 @@
   </div>
 
   <h3 class="label" id="s-share-arrange">Where your devices are</h3>
-  <p class="hint sub">{share.devices.length ? 'Drag your devices to where they are around your screen.' : 'Your screen, as Orbit sees it.'}{#if share.arrange} Drag one of {host.here}’s own screens to move it too: the display moves for real, as in the system’s display settings.{/if}</p>
+  <p class="hint sub">{share.devices.length ? 'Drag your devices to where they are around your screen.' : 'Your screen, as Orbit sees it.'}{#if share.arrange}{' '}Drag one of {host.here}’s own screens to move it too: the display moves for real, as in the system’s display settings.{/if}</p>
   <div class="arr" class:dragging={!!drag?.moved} bind:this={box} bind:clientWidth={boxW} style:height={v ? `${v.h}px` : '0'}>
     {#if v && v.scale > 0}
       {#each share.screens as s (s.index)}
@@ -400,8 +400,13 @@
 
   <div class="group">
     <div class="row" id="s-share-clip"><Icon name="clipboard" /><span class="grow">Copy and paste across devices
-      <small>Copy on one device and paste on the one the mouse is on.</small></span>
+      <small>Copy on one device and paste on the one the mouse is on. Between two PCs this carries files too, and a file dragged from a Mac to the side of its screen goes on to the PC there.</small></span>
       <button type="button" class="switch" role="switch" aria-checked={share.clipboard} aria-label="Copy and paste across devices" onclick={() => setOption('clipboard', !share.clipboard)}></button></div>
+    {#each share.devices.filter((d) => d.kind === 'pc') as d (d.id)}
+      <div class="row" id={`s-share-sound-${d.id}`}><Icon name="speaker" /><span class="grow">Play {d.name}’s sound on {host.here}
+        <small>{soundLine(d, host.here)}</small></span>
+        <button type="button" class="switch" role="switch" aria-checked={!!d.sound} aria-label={`Play ${d.name}’s sound on ${host.here}`} onclick={() => setSound(d.id, !d.sound)}></button></div>
+    {/each}
   </div>
   {@render accept()}
 {/if}

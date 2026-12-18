@@ -406,6 +406,9 @@ type shareDeviceJSON struct {
 	Free     bool            `json:"free,omitempty"`
 	Displays []shareRectJSON `json:"displays,omitempty"`
 	Spot     *sharePointJSON `json:"spot,omitempty"`
+	// Sound: this PC plays that PC's sound (pcsound.go): "playing", "waiting", "offline", "refused", "cant",
+	// "update" or "nooutput". Missing: not asked for.
+	Sound string `json:"sound,omitempty"`
 }
 
 type smView struct {
@@ -477,6 +480,9 @@ func (s *Server) smView() smView {
 			}
 			b := sharemouse.Box(rects)
 			j.Free, j.Tile, j.Displays = true, shareSizeJSON{b.W, b.H}, []shareRectJSON{}
+			if slices.Contains(cfg.ShareMouse.Sound, d.dev.ID) {
+				j.Sound = nonEmpty(s.pcSoundState(d.dev.ID), soundWaiting)
+			}
 			for _, r := range rects {
 				j.Displays = append(j.Displays, shareRectJSON{r.X - b.X, r.Y - b.Y, r.W, r.H})
 			}
@@ -520,6 +526,7 @@ func (s *Server) putShareMouse(w http.ResponseWriter, r *http.Request) {
 		Places    *[]sharemouse.Place `json:"places"`
 		Spots     *[]shareSpotJSON    `json:"spots"`
 		Screens   *[]sharePointAt     `json:"screens"`
+		Sound     *[]string           `json:"sound"` // the PCs whose sound plays here (pcsound.go)
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxSharePut)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -600,6 +607,9 @@ func (s *Server) putShareMouse(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Accept != nil {
 			c.ShareMouse.Accept = *in.Accept
+		}
+		if in.Sound != nil {
+			c.ShareMouse.Sound = s.pcSoundCheck(*in.Sound)
 		}
 		if in.Places != nil {
 			c.ShareMouse.Places = places
@@ -903,6 +913,7 @@ func (s *Server) shareWatcher(ctx context.Context) {
 	defer timer.Stop()
 	var buf []sharemouse.Event
 	near := false
+	var drags shareDragWatch
 	for {
 		select {
 		case <-ctx.Done():
@@ -950,6 +961,10 @@ func (s *Server) shareWatcher(ctx context.Context) {
 		}
 		near = nowNear
 		sample := sharemouse.Sample{Pos: p, Buttons: buttons}
+		if paths := drags.sample(buttons, near, s.now()); len(paths) > 0 { // the held button drags files (sharedrag.go)
+			sample.Drag = true
+			s.shareDragSeen(paths)
+		}
 		if near {
 			st.m.SetBlocked(s.shareBlockedNow(true))
 			if raw != nil {
@@ -1123,6 +1138,21 @@ func (o osSink) WheelFine(dx, dy float64) {
 		return
 	}
 	o.Sink.Wheel(dx, dy)
+}
+
+// EnterDrag is Enter with files under the held button, for a sink that takes them (sharemouse.DragTaker); any other
+// refuses, and the mouse stays here as it does with any held button.
+func (o osSink) EnterDrag(pos sharemouse.FPoint) bool {
+	dt, ok := o.Sink.(sharemouse.DragTaker)
+	if !ok {
+		return false
+	}
+	platform.ShareTargetOS(o.os)
+	if !dt.EnterDrag(pos) {
+		platform.ShareTargetOS("")
+		return false
+	}
+	return true
 }
 
 func (o osSink) Enter(pos sharemouse.FPoint) bool {

@@ -135,6 +135,9 @@ type ShareMouse struct {
 	Accept    bool         `json:"accept"`
 	Places    []SharePlace `json:"places,omitempty"`
 	Spots     []ShareSpot  `json:"spots,omitempty"`
+	// Sound: the PCs whose sound plays on this one while they are online (server/pcsound.go). Each mutes its own
+	// speakers meanwhile.
+	Sound []string `json:"sound,omitempty"`
 }
 
 // ShareSpot is where another PC's desktop lies beside this one's: its origin (the top left of its primary display)
@@ -808,7 +811,7 @@ func Memory(c Config) *Store {
 		c.Island = defaults().Island
 		c.Island.newLook()
 	}
-	if sm := c.ShareMouse; !sm.On && !sm.Clipboard && !sm.Accept && sm.Places == nil && sm.Spots == nil {
+	if sm := c.ShareMouse; !sm.On && !sm.Clipboard && !sm.Accept && sm.Places == nil && sm.Spots == nil && sm.Sound == nil {
 		c.ShareMouse = defaults().ShareMouse
 	}
 	c.fillDefaults(false)
@@ -1121,6 +1124,7 @@ func (c Config) clone() Config {
 	out.PCShots.Targets = slices.Clone(c.PCShots.Targets)
 	out.ShareMouse.Places = slices.Clone(c.ShareMouse.Places)
 	out.ShareMouse.Spots = slices.Clone(c.ShareMouse.Spots)
+	out.ShareMouse.Sound = slices.Clone(c.ShareMouse.Sound)
 	if c.Island.SnoozeUntil != nil {
 		u := *c.Island.SnoozeUntil
 		out.Island.SnoozeUntil = &u

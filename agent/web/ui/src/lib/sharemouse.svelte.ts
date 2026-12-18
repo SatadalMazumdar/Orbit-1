@@ -84,6 +84,18 @@ export async function fixNeed(id: string) {
   }
 }
 
+// setSound: play PC id's sound on this PC, or stop (PUT "sound": every PC whose sound plays here).
+export function setSound(id: string, on: boolean) {
+  if (!sm.share) return;
+  const devices = sm.share.devices.map((d): ShareDevice => {
+    if (d.id !== id) return d;
+    const { sound: _, ...rest } = d;
+    return on ? { ...rest, sound: 'waiting' } : rest;
+  });
+  sm.share = { ...sm.share, devices };
+  put({ sound: devices.filter((d) => d.sound).map((d) => d.id) });
+}
+
 // setOption: "clipboard" or "accept".
 export function setOption(k: 'clipboard' | 'accept', v: boolean) {
   if (!sm.share) return;
