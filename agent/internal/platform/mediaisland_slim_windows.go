@@ -106,9 +106,6 @@ func mediaTarget(c *pillCanvas, px []uint32, t miTarget, hot bool, lk islandLook
 		font = mfIconBig
 		bg, fg = listenColors(strings.TrimPrefix(t.act, actListen), t.side, t.tile, hot, lk)
 	}
-	if mw.busy == t.act {
-		bg, fg = mix(bg, lk.body0, 0.5), mix(fg, lk.body0, 0.45)
-	}
 	if t.tile {
 		return mediaTile(c, px, r, t, bg, fg, glyph, spin, hot, lk, now)
 	}
@@ -302,7 +299,7 @@ func mediaFloatLayout(W, H int32) {
 		btn, bh, pad = s(scFloatTileW), s(scFloatTileH), s(6)
 	}
 	cw := cols*btn + max(cols-1, 0)*gap // the shortcuts' columns
-	switch { // … and the group's column after them
+	switch {                            // … and the group's column after them
 	case len(mediaListenSlots()) == 0:
 	case cols > 0:
 		cw += s(mListenSep) + btn
@@ -353,7 +350,7 @@ func mediaSideRender(lk islandLook, now time.Time, ca float64) {
 	}
 	px := c.begin()
 	rad := float64(min(sh, 2*pxAt(mFloatPad, mw.dpi)+pxAt(mFloatBtn, mw.dpi))) / 2 // a row's capsule ends, two rows or one
-	if mediaTilesOn() { // tiles sit in a rounded box, not a capsule
+	if mediaTilesOn() {                                                            // tiles sit in a rounded box, not a capsule
 		rad = s(scTileRad + 6)
 	}
 	fw, fh := float64(sw), float64(sh)

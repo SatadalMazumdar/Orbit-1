@@ -73,8 +73,8 @@ export const appTitle = (app: string, phone: string) => `${app} — ${phone}`;
 // ---- a window id: [A-Za-z0-9_-]{4,32}, made by the native window (B) or by the page for the in-page viewer ----
 export const WIN_RE = /^[A-Za-z0-9_-]{4,32}$/;
 export function newWin(rand: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))): string {
-  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  return [...rand(12)].map((b) => abc[b % abc.length]).join('');
+  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'; // 64: each byte's low 6 bits, unbiased
+  return [...rand(12)].map((b) => abc[b & 63]).join('');
 }
 
 // ---- where the viewer is: the native window's fragment (lib/boot.ts popoutOf) and the in-page sheet's arg ----

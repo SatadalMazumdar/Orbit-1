@@ -5,8 +5,7 @@ package main
 // `Orbit mcp`: an MCP server on stdin/stdout (newline-delimited JSON-RPC 2.0) so AI agents on this computer —
 // Claude Code, T3 Code, Codex… — can tell the user something through the running Orbit (docs/PROTOCOL.md 40): the
 // first call asks Orbit to connect (the user clicks Allow once), the token is kept in <ConfigDir>/mcp.json, and the
-// tools use /api/x/v1. When Forge is installed, questions go through Forge's own `ask` (mcp_forge.go). Only JSON-RPC
-// is written to stdout; logs go to stderr. It runs before any GUI, single-instance, pipe or log-file setup (main.go).
+// tools use /api/x/v1. Only JSON-RPC is written to stdout; logs go to stderr. It runs before any GUI, single-instance, pipe or log-file setup (main.go).
 
 import (
 	"bufio"
@@ -42,20 +41,13 @@ const (
 	mcpLatest = "2025-06-18"
 )
 
-// mcpInstructions is the server's "instructions"; forge: questions go through Forge (mcp_forge.go).
-func mcpInstructions(forge bool) string {
+// mcpInstructions is the server's "instructions".
+func mcpInstructions() string {
 	ask := "ask a question when you're blocked on the user's decision (they answer from any device), "
 	call := "call_me rings their phones with a question (new, or one they didn't answer) — only when you're blocked and " +
 		"it can't wait for a message; it is a priority call (through Silent and Do Not Disturb) unless you set priority " +
 		"false, so keep that for when waiting costs something real. Orbit enforces the limits: when a call doesn't ring, " +
 		"the question still reaches the user; wait for the answer with get_answer."
-	if forge {
-		ask = "Questions, decisions and approvals go through Forge's `ask` tool (Forge is installed on this computer), " +
-			"not Orbit. "
-		call = "call_me rings their phones (a priority call, through Silent and Do Not Disturb, unless you set priority " +
-			"false): use it only when Forge's ask says you may escalate, or for an emergency. Orbit enforces the limits: " +
-			"when a call doesn't ring, wait for the answer with get_answer."
-	}
 	return "Orbit shows notifications on the user's phones and computers. Call notify with one short " +
 		"sentence when a long-running task finishes or fails, or when you need the user and they may have stepped away. " +
 		"Don't notify for routine progress. island shows a small card on this computer's " +
@@ -189,12 +181,12 @@ func (s *mcpServer) handle(line []byte) {
 			"protocolVersion": pv,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "orbit", "version": version},
-			"instructions":    mcpInstructions(s.orbit.forgeAsks()) + s.orbit.remoteInstructions(),
+			"instructions":    mcpInstructions() + s.orbit.remoteInstructions(),
 		}, nil)
 	case "ping":
 		s.reply(m.ID, struct{}{}, nil)
 	case "tools/list":
-		s.reply(m.ID, map[string]any{"tools": mcpToolsFor(s.orbit.forgeAsks())}, nil)
+		s.reply(m.ID, map[string]any{"tools": mcpTools}, nil)
 	case "tools/call":
 		ctx, cancel := context.WithCancel(context.Background())
 		key := string(m.ID)
@@ -293,17 +285,15 @@ func (s *mcpServer) callTool(ctx context.Context, params json.RawMessage) (any, 
 	} else {
 		s.track("working")
 	}
-	switch {
-	case forgeQuestion(p.Name, p.Arguments) && s.orbit.forgeAsks(): // mcp_forge.go
-		err = errForgeAsks
-	default:
-		text, err = s.runTool(ctx, p.Name, p.Arguments)
-	}
+	text, err = s.runTool(ctx, p.Name, p.Arguments)
 	if err != nil {
 		if e, ok := err.(*rpcError); ok {
 			return nil, e
 		}
 		text = err.Error()
+	}
+	if note := s.presenceNote(ctx); note != "" { // presence push for agents whose hooks can't take context
+		text += "\n\n" + note
 	}
 	return map[string]any{"content": []map[string]string{{"type": "text", "text": text}}, "isError": err != nil}, nil
 }
@@ -444,8 +434,6 @@ type mcpOrbit struct {
 	token   string
 	flow    *mcpFlow // the one connect flow running
 	unheard error    // how a flow ended that no tool call was waiting for (told once)
-
-	forge forgeCheck // whether Forge asks the questions (mcp_forge.go)
 
 	remote *remoteTarget // --remote: Orbit on another PC of the tailnet, with this machine's agent token (remote.go)
 }

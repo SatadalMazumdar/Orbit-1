@@ -68,6 +68,13 @@
       "volume": 40
      },
      "film": "auto"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
     }
    }
   },
@@ -182,6 +189,13 @@
       "volume": 40
      },
      "film": "auto"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
     }
    }
   },
@@ -300,6 +314,13 @@
       "volume": 40
      },
      "film": "auto"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
     }
    }
   },
@@ -399,6 +420,13 @@
       "volume": 40
      },
      "film": "auto"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
     }
    }
   },
@@ -484,6 +512,13 @@
       "volume": 40
      },
      "film": "auto"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
     }
    }
   },
@@ -583,6 +618,13 @@
       "volume": 40
      },
      "film": "auto"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
     }
    }
   },
@@ -682,6 +724,13 @@
       "volume": 40
      },
      "film": "auto"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
     }
    }
   },
@@ -757,6 +806,13 @@
       "volume": 40
      },
      "film": "auto"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
     }
    }
   },
@@ -856,6 +912,13 @@
       "volume": 40
      },
      "film": "auto"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
     }
    }
   },
@@ -987,6 +1050,13 @@
       "volume": 70
      },
      "film": "on"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
     }
    }
   },
@@ -1067,6 +1137,13 @@
       "volume": 0
      },
      "film": "auto"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
     }
    }
   },
@@ -1152,6 +1229,13 @@
       "volume": 40
      },
      "film": "off"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
     }
    }
   },
@@ -1225,6 +1309,13 @@
       "volume": 40
      },
      "film": "auto"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
     }
    }
   },
@@ -1299,6 +1390,178 @@
       "volume": 40
      },
      "film": "auto"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
+    }
+   }
+  },
+  {
+   "name": "the desk clock on, its night hours left out",
+   "in": {
+    "desk": {
+     "on": true
+    }
+   },
+   "out": {
+    "version": 2,
+    "name": "",
+    "theme": "orbit",
+    "colors": {},
+    "glow": true,
+    "density": "comfortable",
+    "columns": [
+     {
+      "width": 46,
+      "blocks": [
+       "agents",
+       "media"
+      ]
+     },
+     {
+      "width": 34,
+      "blocks": [
+       "shortcuts",
+       "home"
+      ]
+     },
+     {
+      "width": 20,
+      "blocks": [
+       "voice",
+       "volume",
+       "phones",
+       "notifications"
+      ]
+     }
+    ],
+    "portrait": [],
+    "idle": {
+     "after": 60
+    },
+    "takeover": {
+     "calls": true,
+     "agents": true,
+     "notifications": true,
+     "seconds": 8
+    },
+    "clock": {
+     "seconds": false,
+     "hour12": null,
+     "style": "theme"
+    },
+    "alerts": {
+     "edge": {
+      "done": true,
+      "turn": true,
+      "caution": true,
+      "urgent": true,
+      "size": "medium"
+     },
+     "sound": {
+      "done": true,
+      "turn": true,
+      "caution": true,
+      "urgent": true,
+      "set": "mallet",
+      "volume": 40
+     },
+     "film": "auto"
+    },
+    "desk": {
+     "on": true,
+     "night": {
+      "from": 22,
+      "to": 7
+     }
+    }
+   }
+  },
+  {
+   "name": "the desk clock's night: the same hour twice (never dims)",
+   "in": {
+    "desk": {
+     "night": {
+      "from": 0,
+      "to": 0
+     }
+    }
+   },
+   "out": {
+    "version": 2,
+    "name": "",
+    "theme": "orbit",
+    "colors": {},
+    "glow": true,
+    "density": "comfortable",
+    "columns": [
+     {
+      "width": 46,
+      "blocks": [
+       "agents",
+       "media"
+      ]
+     },
+     {
+      "width": 34,
+      "blocks": [
+       "shortcuts",
+       "home"
+      ]
+     },
+     {
+      "width": 20,
+      "blocks": [
+       "voice",
+       "volume",
+       "phones",
+       "notifications"
+      ]
+     }
+    ],
+    "portrait": [],
+    "idle": {
+     "after": 60
+    },
+    "takeover": {
+     "calls": true,
+     "agents": true,
+     "notifications": true,
+     "seconds": 8
+    },
+    "clock": {
+     "seconds": false,
+     "hour12": null,
+     "style": "theme"
+    },
+    "alerts": {
+     "edge": {
+      "done": true,
+      "turn": true,
+      "caution": true,
+      "urgent": true,
+      "size": "medium"
+     },
+     "sound": {
+      "done": true,
+      "turn": true,
+      "caution": true,
+      "urgent": true,
+      "set": "mallet",
+      "volume": 40
+     },
+     "film": "auto"
+    },
+    "desk": {
+     "on": false,
+     "night": {
+      "from": 0,
+      "to": 0
+     }
     }
    }
   }
@@ -1589,6 +1852,28 @@
     }
    },
    "error": "takeover.seconds: whole seconds from 3 to 60"
+  },
+  {
+   "name": "the desk clock's night past 23",
+   "in": {
+    "desk": {
+     "night": {
+      "from": 24
+     }
+    }
+   },
+   "error": "desk.night.from: a whole hour from 0 to 23"
+  },
+  {
+   "name": "the desk clock's night under 0",
+   "in": {
+    "desk": {
+     "night": {
+      "to": -1
+     }
+    }
+   },
+   "error": "desk.night.to: a whole hour from 0 to 23"
   }
  ],
  "kind": [
@@ -1641,6 +1926,26 @@
     "density": 2
    },
    "field": "density"
+  },
+  {
+   "name": "desk.on as text",
+   "in": {
+    "desk": {
+     "on": "yes"
+    }
+   },
+   "field": "desk.on"
+  },
+  {
+   "name": "desk.night.from as half an hour",
+   "in": {
+    "desk": {
+     "night": {
+      "from": 1.5
+     }
+    }
+   },
+   "field": "desk.night.from"
   }
  ]
 }

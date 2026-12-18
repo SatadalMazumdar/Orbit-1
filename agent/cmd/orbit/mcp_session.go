@@ -9,8 +9,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -105,4 +107,50 @@ func (s *mcpServer) trackPost(ctx context.Context, event string) {
 		t.off = true
 		t.mu.Unlock()
 	}
+}
+
+// mcpTellWait bounds the presence check after a tool: a tool's answer is never held up long for it.
+const mcpTellWait = 1500 * time.Millisecond
+
+// mcpClaudeHooked: Claude Code with Orbit's hooks hears presence from its PostToolUse hook already (tests replace it).
+var mcpClaudeHooked = func() bool { return agentConnected("claude") }
+
+// presenceNote asks Orbit, after a tool ran, whether the user left the PC or came back since this session was last
+// told, and returns the note for the agent ("" = nothing new). This is presence push for agents whose hooks can't
+// put text in the agent's context (docs/NOTES.md 6): it rides on Orbit's own tool answers. Claude Code with Orbit's
+// hooks is told by its hook instead (never twice); nothing before Orbit is connected or on another machine.
+func (s *mcpServer) presenceNote(ctx context.Context) string {
+	if s.orbit.remote != nil || s.orbit.loadToken() == "" {
+		return ""
+	}
+	s.mu.Lock()
+	client := s.client
+	s.mu.Unlock()
+	if strings.Contains(strings.ToLower(client), "claude") && mcpClaudeHooked() {
+		return ""
+	}
+	t := &s.tracked
+	t.mu.Lock()
+	if t.off {
+		t.mu.Unlock()
+		return ""
+	}
+	if t.id == "" {
+		t.id = "mcp-" + config.RandomHex(6)
+	}
+	id := t.id
+	t.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, mcpTellWait)
+	defer cancel()
+	cwd, _ := os.Getwd()
+	body := hookPost{Event: "working", Agent: s.title(""), Session: id, Project: cwd, Source: "mcp", Silent: true, Tell: true}
+	st, b, err := s.orbit.do(ctx, http.MethodPost, "/api/x/v1/agent/hook", s.orbit.loadToken(), body)
+	if err != nil || st != http.StatusOK {
+		return ""
+	}
+	var a hookAnswer
+	if json.Unmarshal(b, &a) != nil {
+		return ""
+	}
+	return a.Presence
 }

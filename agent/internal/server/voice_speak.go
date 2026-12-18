@@ -327,7 +327,7 @@ func (v *voiceState) naturalView() naturalView {
 // installNatural downloads the natural voice (and the runtime, if listening hasn't yet), in the background.
 func (s *Server) installNatural(w http.ResponseWriter, r *http.Request) {
 	if !naturalSupported() {
-		writeErr(w, http.StatusBadRequest, "the natural voice needs Windows or a Mac")
+		writeErr(w, http.StatusBadRequest, "the natural voice needs Windows, a Mac or Linux")
 		return
 	}
 	t := &s.voice().talk

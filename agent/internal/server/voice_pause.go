@@ -334,7 +334,7 @@ func (v *voiceState) controls() {
 // (PROTOCOL 49.22), where nothing waits for the word.
 func (v *voiceState) voiceListens() bool {
 	c := v.s.cfg.Get().Voice
-	return c.Enabled && c.Live() && voiceSupported() && voice.Installed(voiceDir()) && !v.gameRest()
+	return c.Enabled && c.Live() && voiceSupported() && voice.Installed(voiceDir()) && !v.rests()
 }
 
 // voiceControls is voice commands' card: Pause or Resume, and Turn off.

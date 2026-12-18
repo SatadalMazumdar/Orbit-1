@@ -113,6 +113,16 @@ internal enum class Disclosure(
             "screen works, all without Wireless debugging. It does nothing unless a paired PC is controlling this phone, " +
             "and a notification then shows which one, with Stop.",
         "Android's Settings → Accessibility → Control from your PC, or Orbit's Settings → Permissions → Control from your PC.",
+    ),
+    /** Not sensitive data: the battery exemption ("Unrestricted"), explained the same way in first-run setup. */
+    BATTERY(
+        "Stay connected in the background",
+        R.drawable.ic_settings,
+        "Nothing new: no data is read. This only asks Android not to put Orbit to sleep (battery usage “Unrestricted”).",
+        "Without it, Android may pause Orbit when the screen is off, so calls from your PC or an agent, " +
+            "notifications and files can arrive late or not at all. Orbit stays light on battery: it only keeps its " +
+            "connection to your own devices open.",
+        "Android's Settings → Apps → Orbit → Battery, or Orbit's Settings → Permissions.",
     );
 
     companion object {
@@ -120,6 +130,8 @@ internal enum class Disclosure(
         const val NOTIFICATION_ACCESS_PAGE = "dev.orbit.disclosure.NOTIFICATION_ACCESS"
         /** Not an Android permission: Android's Accessibility page for "Control from your PC", gated like one. */
         const val CONTROL_PAGE = "dev.orbit.disclosure.CONTROL"
+        /** Not an Android permission: the battery exemption page ("Unrestricted"), explained like one. */
+        const val BATTERY_PAGE = "dev.orbit.disclosure.BATTERY"
 
         @SuppressLint("InlinedApi")
         fun of(permission: String): Disclosure? = when (permission) {
@@ -130,12 +142,15 @@ internal enum class Disclosure(
             Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_CONTACTS -> CALLS
             NOTIFICATION_ACCESS_PAGE -> NOTIFICATION_ACCESS
             CONTROL_PAGE -> CONTROL
+            BATTERY_PAGE -> BATTERY
             else -> null
         }
 
         fun allowed(context: Context, permission: String): Boolean = when (permission) {
             NOTIFICATION_ACCESS_PAGE -> OrbitNotificationListener.isEnabled(context)
             CONTROL_PAGE -> dev.orbit.app.control.ControlState.isOn(context)
+            BATTERY_PAGE -> context.getSystemService(android.os.PowerManager::class.java)
+                ?.isIgnoringBatteryOptimizations(context.packageName) == true
             else -> granted(context, permission)
         }
 
@@ -178,6 +193,10 @@ internal class DisclosureGate(private val context: Context) {
         request(arrayOf(Disclosure.CONTROL_PAGE)) {
             if (it.isEmpty()) declined() else { opened(); dev.orbit.app.control.ControlState.openSettings(context) }
         }
+
+    /** Android's battery exemption ("Unrestricted"), after its explanation; [declined] on "Not now". */
+    fun openBattery(declined: () -> Unit = {}, opened: () -> Unit = {}) =
+        request(arrayOf(Disclosure.BATTERY_PAGE)) { if (it.isEmpty()) declined() else { opened(); requestUnrestricted(context) } }
 
     internal fun answer(ok: Boolean) {
         val p = pending.firstOrNull() ?: return

@@ -130,6 +130,9 @@ func (m *meetRec) startShots(v *voiceState, r *meetRun) {
 	m.stopShot = cancel
 	m.mu.Unlock()
 	first, every := recShotFirst, recShotEvery
+	if r.lean { // Orbit power saver: fewer screenshots (orbitsaver.go)
+		every *= saverShotFactor
+	}
 	m.shotDone.Add(1)
 	go func() {
 		defer m.shotDone.Done()

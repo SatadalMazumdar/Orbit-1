@@ -16,7 +16,8 @@ export const KIND_LABEL: Record<string, string> = {
 const NET: Record<string, string> = { wifi: 'Wi-Fi', ethernet: 'Ethernet', cellular: 'Cellular', vpn: 'VPN' };
 const VIA: Record<string, string> = { lan: 'home network', bt: 'Bluetooth' };
 
-// Action id → [label, icon]. Parked actions (power saver, walk-away, charge limit…) are not here on purpose.
+// Action id → [label, icon]. Parked actions (walk-away, charge limit…) are not here on purpose. power_saver_on/off are
+// Orbit power saver's old ids (PROTOCOL 18): a step or trigger made with them shows under the new name.
 export const ACT: Record<string, [string, string]> = {
   wake: ['Wake', 'wake'], shutdown: ['Shut down', 'power'], restart: ['Restart', 'restart'], sleep: ['Sleep', 'sleep'],
   lock: ['Lock', 'lock'], hibernate: ['Hibernate', 'hibernate'], logoff: ['Sign out', 'logout'], screen_off: ['Screen off', 'screen_off'],
@@ -28,6 +29,8 @@ export const ACT: Record<string, [string, string]> = {
   find: ['Find', 'radar'], screenshot: ['Screenshot', 'camera'], // PROTOCOL 31.2
   gaming_on: ['Gaming mode on', 'gamepad'], gaming_off: ['Gaming mode off', 'gamepad'], // PROTOCOL 18.1
   coding_on: ['Coding mode on', 'leaf'], coding_off: ['Coding mode off', 'leaf'], // PROTOCOL 53
+  orbit_saver_on: ['Orbit power saver on', 'eco'], orbit_saver_off: ['Orbit power saver off', 'eco'], // PROTOCOL 18
+  power_saver_on: ['Orbit power saver on', 'eco'], power_saver_off: ['Orbit power saver off', 'eco'],
 };
 // Extra words the palette matches for an action.
 export const ALIAS: Record<string, string> = {
@@ -35,7 +38,7 @@ export const ALIAS: Record<string, string> = {
   ring: 'find locate beep where', ring_stop: 'stop ringing', screen_off: 'display off monitor off', logoff: 'log off logout sign out',
   play_pause: 'pause play music media', mute: 'silence quiet', volume_down: 'quieter', volume_up: 'louder',
   screen: 'remote desktop view control share screen', send_clip: 'clipboard paste copy link to', send_file: 'upload share transfer',
-  keep_awake_on: 'caffeine awake', coding_on: 'coding mode eco save power agents', coding_off: 'coding mode eco save power', lock: 'lock', screenshot: 'screenshot screen shot capture grab snap picture print screen', mirror: 'mirror phone screen android adb scrcpy view control cast',
+  keep_awake_on: 'caffeine awake', coding_on: 'coding mode agents low power', coding_off: 'coding mode', orbit_saver_on: 'orbit power saver eco save power battery saver energy low power', orbit_saver_off: 'orbit power saver eco save power battery saver energy', lock: 'lock', screenshot: 'screenshot screen shot capture grab snap picture print screen', mirror: 'mirror phone screen android adb scrcpy view control cast',
 };
 const PEND: Record<string, string> = { shutdown: 'shuts down', restart: 'restarts', sleep: 'sleeps', hibernate: 'hibernates', lock: 'locks', logoff: 'signs out' };
 

@@ -29,7 +29,7 @@ class FeaturesTest {
         val android = Features.parse(json(), Features.ANDROID).associateBy { it.id }
         val ios = Features.parse(json(), Features.IOS).associateBy { it.id }
         assertEquals("Clipboard sync", android.getValue(Features.CLIPBOARD).name)
-        assertEquals("Phone microphone", ios.getValue(Features.PHONE_MIC).name)
+        assertEquals("Phone microphone and camera", ios.getValue(Features.PHONE_MIC).name)
         assertNull(ios[Features.CALLS], "calls aren't an iPhone feature")
         assertNull(android[Features.PUSH], "push is the iPhone's")
     }

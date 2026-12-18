@@ -19,6 +19,10 @@ body {
   font: var(--fs-body)/1.45 var(--font); font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; overflow-x: hidden;
 }
+/* The control screen and its desk clock fit any display, a 240 px wide panel standing included. */
+body:has(main.ctl) { min-width: 0; }
+/* the desktop clock's window is see-through: nothing of the page's own behind the control screen */
+html:has(main.ctl.ondesk), :root[data-palette]:has(main.ctl.ondesk) body, html:has(main.ctl.ondesk) body { background: transparent; }
 button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
 button:disabled { cursor: default; }
@@ -121,6 +125,14 @@ select.input { appearance: none; padding-right: 28px; background-image: none; }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 120ms !important; }
 }
+
+/* Orbit power saver (PROTOCOL 18, lib/saver.svelte.ts): no motion, no transitions, no blur, no smooth scrolling. */
+:root[data-saver] *, :root[data-saver] *::before, :root[data-saver] *::after {
+  animation: none !important; transition: none !important; scroll-behavior: auto !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+}
+:root[data-saver] { --dur-snappy: 0ms; --dur-smooth: 0ms; --dur-bouncy: 0ms; --press-scale: 1; }
+:root[data-saver]::view-transition-group(*), :root[data-saver]::view-transition-old(*), :root[data-saver]::view-transition-new(*) { animation: none !important; }
 
 /* Loops (charging orbit, sweep, equalizer) stop while the window is hidden: idle CPU ~0. */
 :root[data-vis='hidden'] *, :root[data-vis='hidden'] *::before, :root[data-vis='hidden'] *::after { animation-play-state: paused !important; }

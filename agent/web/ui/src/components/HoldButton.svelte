@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script lang="ts">
   // Hold to confirm (only where Undo is impossible: sign out, hibernate, unpair, some shortcuts): press and hold
-  // for 600 ms with the pointer, or hold Enter/Space. A short press explains itself instead of running.
+  // for 600 ms with the pointer, or hold Enter/Space. A short press explains itself instead of running. The pointer is
+  // captured: something that appears over the button while it's held (a screen waking up) doesn't cancel the hold.
   import type { Snippet } from 'svelte';
   import { toast } from '../lib/ui.svelte';
   import { holdHint } from '../lib/core';
@@ -32,7 +33,7 @@
 </script>
 
 <button type="button" class="{cls} hold press" class:holding {disabled} style:--hold={`${ms}ms`} aria-label={holdHint(label)}
-  title={holdHint(label)} onpointerdown={(e) => { if (e.button === 0) start(); }} onpointerup={() => end()}
+  title={holdHint(label)} onpointerdown={(e) => { if (e.button === 0) { (e.currentTarget as Element).setPointerCapture?.(e.pointerId); start(); } }} onpointerup={() => end()}
   onpointerleave={() => end(false)} onpointercancel={() => end(false)} onkeydown={key} onkeyup={key}
   oncontextmenu={(e) => e.preventDefault()}>
   <i class="fill" aria-hidden="true"></i>{@render children()}

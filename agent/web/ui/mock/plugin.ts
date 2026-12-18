@@ -14,6 +14,8 @@ import { commandsMock } from './commands.ts'; // Commands (PROTOCOL 57)
 import { homeMock } from './home.ts'; // Home: smart devices and cameras (PROTOCOL 54)
 import { homePageMock } from './homepage.ts'; // the window's first page: routines, device scenes for screenshots
 import { controlMock } from './control.ts'; // the control screen (PROTOCOL 55), its takeovers and resting clock
+import { musicMock } from './music.ts'; // the music screen's stream (PROTOCOL 58): ORBIT_MOCK_MUSIC=upbeat …
+import { musicSettingsMock } from './musicsettings.ts'; // the Music screen settings and the desktop clock (PROTOCOL 58)
 import { MOCK_QR, connections, demo, scene, setupMock, type Dev } from './demo.ts';
 import { readFileSync } from 'node:fs';
 const featuresData = JSON.parse(readFileSync(new URL('../src/lib/shared/features.json', import.meta.url), 'utf8')); // Settings → Features
@@ -23,6 +25,10 @@ const islandLook = JSON.parse(readFileSync(new URL('../test/islandlook.fixture.j
 export function orbitMock(): Plugin {
   const st = demo();
   // ORBIT_MOCK_PHONE_OFF=1: the second phone turned Orbit off (PROTOCOL 11.1): offline, Off, nothing to ring
+  // Home's "Set up Orbit" bar (docs/ONBOARDING.md 5): ORBIT_MOCK_BAR=new (setup done, the bar from the start), half
+  // (five features decided), later (put away: the count chip), done (finished). Unset: first-run setup, then the bar.
+  const mb = process.env.ORBIT_MOCK_BAR || '';
+  if (mb) Object.assign(st.config as Record<string, unknown>, { onboarded: true, ...(mb === 'new' ? {} : { setupBar: mb === 'done' ? { done: true } : mb === 'later' ? { later: true, seen: ['find', 'clipboard'] } : { seen: ['find', 'clipboard', 'files', 'notifications', 'calls'] } }) });
   if (process.env.ORBIT_MOCK_PHONE_OFF === '1') for (const d of st.devices as any[]) if (d.id === 'android-9b1c4e7f20a35d68') Object.assign(d, { online: false, off: true, battery: undefined, actions: [] });
   const subs = new Set<ServerResponse>();
   const send = (res: ServerResponse, type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -95,7 +101,9 @@ export function orbitMock(): Plugin {
   if (process.env.ORBIT_MOCK_COMMANDS === 'new') featOff.add('commands'); // never turned on
   const cmdm = commandsMock(() => !featOff.has('commands'), (on) => { if (on) featOff.delete('commands'); else featOff.add('commands'); publish('config', { offFeatures: [...featOff] }); }); // Commands (PROTOCOL 57)
   const home = homeMock(() => publish('home', { changed: true })); // Home (PROTOCOL 54); ORBIT_MOCK_OFF=home turns it off
+  const musm = musicMock(process.env.ORBIT_MOCK_MUSIC); // the music screen (PROTOCOL 58), off unless set
   const ctlm = controlMock(publish, (n) => { st.notifs = [n, ...st.notifs]; }, { devices: () => st.devices, changed: () => pubDevices() }, (b) => am('/api/dev/agentmsg', 'POST', b, { setHeader() {}, end() {} } as never)); // the control screen (PROTOCOL 55)
+  const musset = musicSettingsMock(); // ORBIT_MOCK_MUSIC_SET=playing|none|off
   const sharem = shareMock(publish, () => !featOff.has('sharemouse'), ctrlm.phoneShare); // its switch is the feature's (ORBIT_MOCK_OFF=sharemouse: off)
   const voiceMock: Record<string, any> = {
     enabled: true, mic: 'mic1', micName: 'Headset microphone', aliases: [], mid: true, model: 'light', downloadBytes: 0, prompts: [], commands: [],
@@ -136,7 +144,7 @@ export function orbitMock(): Plugin {
     transformIndexHtml(html) {
       // ORBIT_MOCK_OS words the page for that host (darwin, linux); setup done is the PC's, like the agent's boot JSON
       const boot = Buffer.from(JSON.stringify({ id: st.selfId, port: 17800, version: '3.0.0-dev', os: process.env.ORBIT_MOCK_OS || undefined,
-        onboarded: st.config.onboarded === true || undefined })).toString('base64');
+        onboarded: st.config.onboarded === true || undefined, setupBar: (st.config as Record<string, unknown>).setupBar })).toString('base64');
       // the dev server injects <style> tags: drop the CSP meta here only (the build keeps it)
       return html.replace('__ORBIT_BOOT__', boot).replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '');
     },
@@ -152,10 +160,12 @@ export function orbitMock(): Plugin {
           req.on('close', () => { subs.delete(res); clearInterval(ka); });
           return;
         }
+        if (musm(p, res)) return; // the music screen's stream (PROTOCOL 58)
         if (p === '/api/vault/upload' || p === '/api/vault/import') { await vm(p, m, url, {}, req, res); return; } // raw bytes, not JSON
         const b = m === 'GET' || m === 'DELETE' ? {} : await body(req);
         if (await vm(p, m, url, b, req, res)) return; // Orbit Notes
         if (am(p, m, b, res)) return; // agent messages
+        if (musset(p, m, b, res)) return; // the music screen settings and the desktop clock (PROTOCOL 58)
         if (ctlm(p, m, b, res)) return; // the control screen (PROTOCOL 55); POST /api/mock/notify, /api/mock/media
         if (p.startsWith('/api/voice/meeting') && featOff.has('meetings')) return json(res, 403, { error: 'module off' }); // Settings → Features
         if (meetm(p, m, url, b, res)) return; // the Meetings page (PROTOCOL 49.9)

@@ -42,8 +42,11 @@
   import { applyTheme, sysAccent, themeOf, watchSystemAccent } from './lib/theme.svelte'; // PROTOCOL 34
   import { closeCustomise, closeDevice, closeSheet, guide, markDone, openDevice, openGuide, openPalette, openSheet, runUndo, setOnboarded, ui } from './lib/ui.svelte';
   import { featureOn } from './lib/features.svelte'; // Settings → Features
+  import { applySaver } from './lib/saver.svelte'; // Orbit power saver (PROTOCOL 18)
+  import { saverOf } from './lib/saver';
   import { isMeetingPath, meetingsHere } from './lib/meetings'; // the Meetings page (PROTOCOL 49.9)
   import { host } from './lib/session.svelte';
+  $effect(() => applySaver(saverOf(byId(selfId())))); // this PC's Orbit power saver: the dashboard goes easy too
 
   const dev = $derived(ui.device ? byId(ui.device) : ui.wide ? devices().find((d) => isSelf(d, selfId())) : undefined);
   const overlay = $derived(!!ui.sheet || ui.palette || ui.notifs || agents.inbox || agents.queue.length > 0);
@@ -126,9 +129,11 @@
 
   // The control screen (PROTOCOL 55) stays open for days: when its session is gone, the agent loads it again at a fresh
   // launch URL (POST /api/app/control/window {op:"reset"} needs no session), after a pause so a broken agent isn't hammered.
+  // The desktop clock's page (PROTOCOL 58.6) names its display, so only that window loads again.
   $effect(() => {
-    if (!session.control || session.view !== 'dead') return;
-    const t = setTimeout(() => post('/api/app/control/window', { op: 'reset' }, { raw: true }).catch(() => {}), 5000);
+    if (!session.control || session.deskHere || session.view !== 'dead') return;
+    const body = session.desk ? { op: 'reset', desk: session.desk } : { op: 'reset' };
+    const t = setTimeout(() => post('/api/app/control/window', body, { raw: true }).catch(() => {}), 5000);
     return () => clearTimeout(t);
   });
 
@@ -252,7 +257,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-{#if session.control}<CtlOff />{/if}
+{#if session.control && !session.desk}<CtlOff />{/if}<!-- the desktop clock never goes black: the wallpaper shows through it -->
 {#if lnch}
   <Launcher />
 {:else if session.control && session.view === 'app'}

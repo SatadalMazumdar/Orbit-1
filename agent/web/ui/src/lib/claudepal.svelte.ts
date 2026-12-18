@@ -4,6 +4,7 @@
 // opens, and what each row runs. The shortcut actions show their outcome on the island; the rest toast here.
 import { api } from './api';
 import { claudeRows, runClaudeKey, type ClaudeRow } from './claudekeys';
+import { featureIds } from './features';
 import { getChat, stopChat } from './claudechat';
 import { whereBody, wslOf } from './claudewhere';
 import { host } from './session.svelte';
@@ -11,9 +12,9 @@ import { toast } from './ui.svelte';
 
 const st = $state<{ lang: '' | 'en' | 'hi-en'; where: '' | 'wsl' | null; wsl: boolean }>({ lang: '', where: null, wsl: false });
 
-// loadClaudePal reads what the rows need (nothing on Linux, where there are none).
+// loadClaudePal reads what the rows need (nothing where Ask Claude isn't, lib/shared/features.json: there are none).
 export async function loadClaudePal() {
-  if (host.os === 'linux') return;
+  if (!featureIds(host.os).has('claude')) return;
   try {
     const v = await api<any>('/api/voice', { timeout: 6000 });
     st.lang = v?.language === 'hi-en' ? 'hi-en' : 'en';

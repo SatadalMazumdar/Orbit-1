@@ -16,6 +16,7 @@
   import PairCode from '../PairCode.svelte';
   import CheckRow from './CheckRow.svelte';
   import FirstPerms from './FirstPerms.svelte';
+  import SetupAgents from './SetupAgents.svelte';
   import { isPhone } from '../../lib/devices';
   import { featuresHere, offOf } from '../../lib/features';
   import { loadFeatures, setFeatures } from '../../lib/features.svelte';
@@ -247,6 +248,7 @@
           {/if}
         </div>
         <FirstPerms missingOnly bind:missing need={(id) => rowNeeded(id, choice)} />
+        <SetupAgents />
         <div class="away card">
           {#if awayOnHere}
             <div class="arow" id="setup-away"><Icon name="globe" size={16} /><span class="at">Away from home: on</span></div>

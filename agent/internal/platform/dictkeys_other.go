@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//go:build !windows
+//go:build !windows && !darwin && !linux
 
 package platform
 
-// Dictation's shortcuts and typing (dictkeys.go) are Windows only for now: a Mac needs a key monitor for presses and
-// releases and the Accessibility permission to type, neither of which Orbit uses yet.
+// Dictation's shortcuts and typing (dictkeys.go) are on Windows, the Mac (dictkeys_darwin.go) and Linux
+// (dictkeys_linux.go) only.
 
 var DictKeys []DictKey
 

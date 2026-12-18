@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
   import { fmtMs, mediaPos, safeArt, seekTo } from '../lib/core';
+  import { saver } from '../lib/saver.svelte'; // Orbit power saver (PROTOCOL 18)
   import { isSelf, nameOf } from '../lib/devices';
   import { api, enc } from '../lib/api';
   import { extra, live, media, selfId } from '../lib/store.svelte';
@@ -15,7 +16,7 @@
 
   const m = $derived(d.media || {});
   const playing = $derived(m.state === 'playing');
-  const art = $derived(safeArt(m.art));
+  const art = $derived(saver.on ? '' : safeArt(m.art)); // Orbit power saver: no cover art
   const dur = $derived(Number(m.durationMs) || 0);
   // position: extrapolated from the sample while playing (server clock), ticking once a second
   const pos = $derived.by(() => { void extra.tick; return mediaPos(m, Date.now() - live.skew); });
@@ -56,7 +57,7 @@
   aria-label={`${title}${m.artist ? ` by ${m.artist}` : ''} on ${nameOf(d)}, ${playing ? 'playing' : 'paused'}`}>
   <span class="art">
     {#if art}<img src={art} alt="" draggable="false" />{:else}<Icon name="music" size={big ? 30 : 18} />{/if}
-    {#if playing && !big}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>{/if}
+    {#if playing && !big && !saver.on}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>{/if}
   </span>
   <div class="tx">
     <b>{title}</b>

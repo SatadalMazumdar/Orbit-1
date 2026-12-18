@@ -112,13 +112,14 @@ func init() {
 // ---- state ------------------------------------------------------------------------------------------------
 
 type voiceStatus struct {
-	Supported  bool         `json:"supported"` // Windows and macOS
+	Supported  bool         `json:"supported"` // Windows, macOS and Linux (voice.Supported)
 	Installed  bool         `json:"installed"`
 	Installing bool         `json:"installing"`
 	Progress   float64      `json:"progress,omitempty"` // 0..1 while installing
 	Listening  bool         `json:"listening"`
 	MicMissing bool         `json:"micMissing,omitempty"` // the chosen microphone isn't connected
 	Gaming     bool         `json:"gaming,omitempty"`     // off for gaming mode until it ends (gaming.go)
+	Saver      bool         `json:"saver,omitempty"`      // paused by Orbit power saver until it's off (orbitsaver.go)
 	Paused     bool         `json:"paused,omitempty"`     // paused from the island until resumed or a restart (voice_pause.go)
 	Error      string       `json:"error,omitempty"`
 	Last       *voiceHeard  `json:"last,omitempty"`
@@ -175,11 +176,12 @@ func voicePoke(ch chan struct{}) {
 }
 
 func (v *voiceState) status() voiceStatus {
-	rest := v.gameRest()
+	rest, saver := v.gameRest(), v.saverRest()
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	st := v.st
 	st.Gaming = rest
+	st.Saver = saver && !rest
 	st.Supported = voice.Supported()
 	if !st.Installing {
 		st.Installed = voice.Installed(voiceDir())
@@ -271,7 +273,7 @@ func (v *voiceState) manage(ctx context.Context) {
 	for {
 		c := v.s.cfg.Get().Voice
 		key := c.Key()
-		rest := v.gameRest() // gaming mode: nothing listens or stays loaded (gaming.go)
+		rest := v.rests() // gaming mode or Orbit power saver: nothing listens or stays loaded (gaming.go, orbitsaver.go)
 		switch {
 		case key != "" && (rest || !voice.Installed(voiceDir()) || v.micHeld() || v.s.isOff()): // paused (voice_pause.go) or Orbit off (PROTOCOL 48.2): the microphone is let go
 			key = ""
@@ -1073,7 +1075,7 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 			}
 			claudeWhereSet(&v.Claude, cl.Where, cl.Distro, cl.WSLDir)
 			if cl.Enabled != nil && *cl.Enabled && !voice.Supported() { // only turning it on (other fields are kept)
-				bad = "asking Claude needs Windows or a Mac"
+				bad = "asking Claude needs Windows, a Mac or Linux"
 				return errors.New(bad)
 			}
 		}
@@ -1125,7 +1127,7 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 			return errors.New(bad)
 		}
 		if v.Enabled && !voice.Supported() {
-			bad = "voice commands need Windows or a Mac"
+			bad = "voice commands need Windows, a Mac or Linux"
 			return errors.New(bad)
 		}
 		c.Voice = v
@@ -1145,7 +1147,7 @@ func (s *Server) putVoice(w http.ResponseWriter, r *http.Request) {
 func (s *Server) installVoice(w http.ResponseWriter, r *http.Request) {
 	v := s.voice()
 	if !voice.Supported() {
-		writeErr(w, http.StatusBadRequest, "voice commands need Windows or a Mac")
+		writeErr(w, http.StatusBadRequest, "voice commands need Windows, a Mac or Linux")
 		return
 	}
 	v.mu.Lock()

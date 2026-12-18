@@ -78,6 +78,22 @@ type AgentMsg struct {
 	Session    string    `json:"session,omitempty"`  // the agent session it came from, as AgentSession.ID (agenthook.go; MCP: PROTOCOL 42.4)
 	Tool       string    `json:"tool,omitempty"`     // a permission request: the tool it asks for (only these have one)
 	Review     bool      `json:"review,omitempty"`   // … whose input the title doesn't show whole: Allow only after reading the body
+	Queued     bool      `json:"queued,omitempty"`   // a call waiting for another agent's call to end before it rings (agentbatch.go)
+	Repeat     bool      `json:"repeat,omitempty"`   // a permission request for a tool allowed once already this session: "Allow for this session" is first
+	// The context card (the call screen, the island): where the agent works and what it wants to run. Project is the
+	// folder's name only, never its path; Branch its git branch; App where the agent runs ("T3 Code"); Summary one
+	// line of what it is about; Command the command or file it asks for.
+	Project string `json:"project,omitempty"`
+	Branch  string `json:"branch,omitempty"`
+	App     string `json:"app,omitempty"`
+	Summary string `json:"summary,omitempty"`
+	Command string `json:"command,omitempty"`
+	// Fallback: what the agent does if nobody answers before the question expires (shown on the call). On expiry
+	// get_answer tells it to go ahead with it; a permission question's hook denies with it.
+	Fallback  string `json:"fallback,omitempty"`
+	pid       int    // questions from this PC's Orbit mcp: the agent's process (its parent), to wake it (agentwake.go)
+	delivered bool   // the agent read the answer (get_answer, or a wake)
+	askedCall bool   // a call was asked for (the escalation ladder: urgent), even if it didn't ring
 }
 
 type agentMsgs struct {
@@ -112,6 +128,10 @@ func (s *Server) agentLocked() *agentMsgs {
 		}
 		a.wake = map[string]chan struct{}{}
 		s.agentCallsLoadLocked()
+		if slices.ContainsFunc(a.list, func(m *AgentMsg) bool { return m.Queued && m.State == "open" }) {
+			s.callsWaiting.Store(true)
+			go s.agentRingNext() // calls left waiting when Orbit stopped (agentbatch.go)
+		}
 	}
 	now := s.now()
 	for _, m := range a.list {
@@ -137,8 +157,13 @@ func (s *Server) agentStopRing(m *AgentMsg) {
 	if m == nil || m.Call == "" || s.opt.Demo {
 		return
 	}
-	for _, d := range s.phones() {
-		s.send(s.newMsg(model.MsgAgentCallEnd, d.ID, map[string]string{"id": m.ID, "state": m.State, "pc": s.cfg.ID()}))
+	if !m.Queued { // a waiting call never rang
+		for _, d := range s.phones() {
+			s.send(s.newMsg(model.MsgAgentCallEnd, d.ID, map[string]string{"id": m.ID, "state": m.State, "pc": s.cfg.ID()}))
+		}
+	}
+	if m.State != "open" && s.callsWaiting.Load() { // the call is over: the next agent's call, if one waits
+		s.agentRingNext()
 	}
 }
 
@@ -175,6 +200,7 @@ func init() {
 		s.mux.Handle("POST /api/x/v1/agent/messages", s.linkAuth(s.linkAgentPost)) // Orbit's MCP server (agentlink.go)
 		s.mux.Handle("GET /api/x/v1/agent/messages/{id}", s.linkAuth(s.linkAgentGet))
 		s.mux.Handle("POST /api/x/v1/agent/messages/{id}/call", s.linkAuth(s.linkAgentCall))
+		s.mux.Handle("GET /api/x/v1/agent/wake", s.linkAuth(s.linkAgentWake)) // agentwake.go
 		s.mux.Handle("GET /api/agent/settings", s.localOnly(s.agentGetSettings))
 		s.mux.Handle("PUT /api/agent/settings", s.localOnly(s.agentPutSettings))
 		s.mux.Handle("GET /api/agent/messages", s.dev(auth.PermNotify, s.agentList))
@@ -208,6 +234,11 @@ func (s *Server) linkAgentPost(w http.ResponseWriter, r *http.Request) {
 		Reason    string   `json:"reason"`   // why it calls
 		News      bool     `json:"news"`     // with call: news, nothing to answer but OK (reach_me while the user is away)
 		Session   string   `json:"session"`  // the posting session's id (Orbit mcp's "mcp-…"), as in its hook events
+		Fallback  string   `json:"fallback"` // questions: what the agent does if nobody answers in time
+		Project   string   `json:"project"`  // questions: the agent's folder (only its name is kept), its git branch, its app
+		Branch    string   `json:"branch"`
+		App       string   `json:"app"`
+		PID       int      `json:"pid"` // questions from this PC: the agent's process (Orbit mcp's parent), to wake it
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2*agentMaxBody)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -239,12 +270,19 @@ func (s *Server) linkAgentPost(w http.ResponseWriter, r *http.Request) {
 				m.Options = append(m.Options, o)
 			}
 		}
-		m.AllowText = len(m.Options) == 0 || in.AllowText != nil && *in.AllowText
+		// A typed answer is on unless the agent turns it off (allowText false with options): the call screen and the
+		// island always offer "Type an answer" next to the buttons.
+		m.AllowText = len(m.Options) == 0 || in.AllowText == nil || *in.AllowText
 		wait := agentDefaultWait
 		if in.Timeout > 0 {
 			wait = min(time.Duration(in.Timeout)*time.Second, agentMaxWait)
 		}
 		m.State, m.Expires = "open", m.Created.Add(wait)
+		m.Project, m.Branch, m.App = projectName(in.Project), platform.CleanDisplay(in.Branch, 80), platform.CleanDisplay(in.App, 40)
+		m.Fallback = platform.CleanDisplay(in.Fallback, 140)
+		if in.PID > 0 && onThisPC(r) && caller.ext == linkID {
+			m.pid = in.PID
+		}
 	default:
 		writeErr(w, http.StatusBadRequest, `kind must be "alert", "question" or "report"`)
 		return
@@ -272,7 +310,7 @@ func (s *Server) linkAgentPost(w http.ResponseWriter, r *http.Request) {
 	if !s.linkRate(w, r, "notify", linkRateNotify) { // before a call takes its place in the budget
 		return
 	}
-	m.Ext, m.News = caller.ext, in.News
+	m.Ext, m.News, m.askedCall = caller.ext, in.News, call
 	if sid := platform.CleanDisplay(in.Session, 100); sid != "" { // the same key as the session's (linkAgentHook)
 		m.Session = caller.ext + ":" + sid
 	}
@@ -288,9 +326,13 @@ func (s *Server) linkAgentPost(w http.ResponseWriter, r *http.Request) {
 	view := agentPostView{}
 	s.amsg.mu.Lock()
 	a := s.agentLocked()
+	queued := false
 	if call {
 		err := s.agentCallCheck(m, priority, m.Created)
-		if err == nil {
+		if err == nil && !hushed && s.agentRingingLocked(m.ID, m.Created) != nil { // one ring at a time: it waits its turn
+			s.agentQueueLocked(m, priority, in.Reason, m.Created)
+			call, queued = false, true
+		} else if err == nil {
 			s.agentMarkCallLocked(m, priority, in.Reason, m.Created)
 		} else {
 			call = false // delivered without the call: the answer says why
@@ -312,12 +354,14 @@ func (s *Server) linkAgentPost(w http.ResponseWriter, r *http.Request) {
 	if call && hushed { // a priority call through the quiet time: the ring alone, nothing else shows
 		s.agentRing(out)
 	} else {
-		view.DND = s.agentAnnounce(&out, in.Devices == "all")
+		view.DND = s.agentAnnounce(&out, in.Devices == "all" && !queued) // a waiting call reaches the phones when it rings
 		if call {
 			s.agentRing(out)
 		}
 	}
-	if call {
+	if queued {
+		logf("agents: %s's call waits for the one ringing (%s)", out.Agent, out.ID)
+	} else if call {
 		logf("agents: %s called directly (%s, %s)", out.Agent, out.ID, out.Call)
 	} else if view.NotCalled != "" {
 		logf("agents: %s's call didn't ring (%s): %s", out.Agent, out.ID, view.NotCalled)
@@ -378,8 +422,12 @@ func (s *Server) agentAnnounce(m *AgentMsg, all bool) (dnd bool) {
 	}
 	verb := map[string]string{"alert": "", "question": "asks: ", "report": "report: "}[m.Kind]
 	text := cleanText(strings.Join(strings.Fields(m.Body), " "), 200)
-	dnd = s.dndOn() && m.Kind != "question" // a question still pops up during Do Not Disturb
-	if !dnd {
+	dnd = s.dndOn() && m.Kind != "question"                       // a question still pops up during Do Not Disturb
+	islandOnly := s.agentStep(m.Agent, urgencyOf(m)) < stepNotify // the ladder: the island card, no notification anywhere
+	if islandOnly {
+		all = false
+	}
+	if !dnd && !islandOnly {
 		title := verb + m.Title
 		if m.Kind == "question" {
 			title = "Urgent · " + title
@@ -388,7 +436,7 @@ func (s *Server) agentAnnounce(m *AgentMsg, all bool) (dnd bool) {
 	}
 	// iPhones can't poll while suspended: a question reaches them by push when the user is away from this PC (a
 	// call pushes in agentRing). Off unless Labs → iPhone push is on (iospush.go).
-	if m.Kind == "question" && m.Call == "" && s.userIdle() >= agentAwayAfter {
+	if m.Kind == "question" && m.Call == "" && !islandOnly && s.userIdle() >= agentAwayAfter {
 		s.agentPush("question", *m)
 	}
 	if m.Kind != "report" && !dnd {
@@ -421,6 +469,9 @@ func (s *Server) agentCard(m *AgentMsg) {
 			if m.Call == "priority" {
 				card.Accent = "danger"
 			}
+		}
+		if w := msgWhere(m); w != "" { // the context card: folder · branch · app
+			card.Title += " · " + w
 		}
 		card.Until = time.Now().Add(m.Expires.Sub(s.now())) // on the island's clock
 		for i, o := range m.Options {
@@ -533,6 +584,9 @@ func (s *Server) linkAgentGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if m.State != "open" || wait == 0 {
+			if m.State == "answered" {
+				m.delivered = true // the agent has it: an idle agent isn't woken with it again (agentwake.go)
+			}
 			out := *m
 			s.amsg.mu.Unlock()
 			writeJSON(w, http.StatusOK, out)
@@ -727,6 +781,10 @@ func (s *Server) agentCallCheck(m *AgentMsg, priority bool, now time.Time) error
 		return callRefusal{why: "That question isn't yours."}
 	case m.State != "open":
 		return callRefusal{why: "That question is " + m.State + "."}
+	case m.Call == "" && ladderFor(cfg.Agents, m.Agent, urgencyUrgent) < stepRing:
+		m.askedCall = true
+		return callRefusal{why: "The user's settings keep " + cmpOrStr(m.Agent, "this agent") + "'s urgent questions to " +
+			ladderWords(ladderFor(cfg.Agents, m.Agent, urgencyUrgent)) + " (Settings → AI agents → How far agents go), so it doesn't ring. The question is open: wait with get_answer."}
 	case hushed && s.isOff():
 		return callQuiet{why + ", so nothing rings. The question is in the inbox."}
 	case hushed && until.IsZero():
@@ -757,7 +815,7 @@ func (s *Server) agentMarkCallLocked(m *AgentMsg, priority bool, reason string, 
 	if r := cleanText(reason, 200); r != "" {
 		m.CallReason = r
 	}
-	m.RangAt, m.Urgent, m.Read = now, true, false
+	m.RangAt, m.Urgent, m.Read, m.Queued = now, true, false, false
 	m.Rings++
 	if (priority || m.Call == "priority") && !c.PriorityOff && !m.News {
 		m.Call, m.Level = "priority", "error"
@@ -816,6 +874,15 @@ func (s *Server) linkAgentCall(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, out)
 		return
 	}
+	if m.Queued || m.Call == "" && s.agentRingingLocked(m.ID, now) != nil { // another agent's call is ringing: this one waits its turn
+		s.agentQueueLocked(m, priority, in.Reason, now)
+		s.agentSaveLocked()
+		out := *m
+		s.amsg.mu.Unlock()
+		logf("agents: %s's call waits for the one ringing (%s)", out.Agent, out.ID)
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
 	s.agentMarkCallLocked(m, priority, in.Reason, now)
 	s.agentSaveLocked()
 	out := *m
@@ -847,7 +914,9 @@ func (s *Server) agentRing(m AgentMsg) {
 	cfg := s.cfg.Get()
 	body := map[string]any{"id": m.ID, "pc": cfg.ID, "pcName": cfg.Name, "agent": m.Agent, "title": m.Title, "body": m.Body,
 		"reason": m.CallReason, "options": m.Options, "allowText": m.AllowText, "priority": m.Call == "priority", "alarm": m.Alarm,
-		"ring": max(m.Rings, 1), "expires": m.Expires, "speech": s.agentSpeechReady(), "news": m.News}
+		"ring": max(m.Rings, 1), "expires": m.Expires, "speech": s.agentSpeechReady(), "news": m.News,
+		"waiting": s.agentWaiting(), // calls from other agents that ring after this one (agentbatch.go)
+		"project": m.Project, "branch": m.Branch, "app": m.App, "summary": m.Summary, "command": m.Command, "fallback": m.Fallback}
 	for _, d := range s.phones() {
 		s.sendFor(s.newMsg(model.MsgAgentCall, d.ID, body), 30*time.Minute)
 	}
@@ -862,16 +931,19 @@ func (s *Server) agentGetSettings(w http.ResponseWriter, r *http.Request) {
 // pause together (no "until" = not paused).
 func (s *Server) agentPutSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Calls         *bool         `json:"calls"`
-		Priority      *bool         `json:"priority"`
-		Bypass        *bool         `json:"bypass"`
-		Pace          *string       `json:"pace"` // rarely | normal | often
-		Questions     *string       `json:"questions"`
-		Quiet         *config.Quiet `json:"quiet"`
-		Muted         *[]string     `json:"muted"`
-		FullPage      *bool         `json:"fullPage"`
-		QuietPriority *bool         `json:"quietPriority"`
-		ReadNotifs    *bool         `json:"readNotifications"`
+		Calls         *bool                     `json:"calls"`
+		Priority      *bool                     `json:"priority"`
+		Bypass        *bool                     `json:"bypass"`
+		Pace          *string                   `json:"pace"` // rarely | normal | often
+		Questions     *string                   `json:"questions"`
+		Quiet         *config.Quiet             `json:"quiet"`
+		Muted         *[]string                 `json:"muted"`
+		FullPage      *bool                     `json:"fullPage"`
+		QuietPriority *bool                     `json:"quietPriority"`
+		ReadNotifs    *bool                     `json:"readNotifications"`
+		Ladder        *map[string]config.Ladder `json:"ladder"`       // replaces the whole ladder; {} = today's behaviour
+		PresencePush  *bool                     `json:"presencePush"` // agents hear when the user leaves the PC
+		DigestAt      *string                   `json:"digestAt"`     // "HH:MM" or "off"
 		Gaming        *struct {
 			Auto  *bool   `json:"auto"`
 			On    *bool   `json:"on"`    // false = off now; true = on for Hours (default 3)
@@ -908,6 +980,22 @@ func (s *Server) agentPutSettings(w http.ResponseWriter, r *http.Request) {
 	if q := in.Questions; q != nil && *q != "auto" && *q != config.QuestionsOrbit {
 		writeErr(w, http.StatusBadRequest, `questions must be "auto" or "orbit"`)
 		return
+	}
+	var ladder map[string]config.Ladder
+	if in.Ladder != nil {
+		var msg string
+		if ladder, msg = cleanLadder(*in.Ladder); msg != "" {
+			writeErr(w, http.StatusBadRequest, msg)
+			return
+		}
+	}
+	if d := in.DigestAt; d != nil {
+		if *d = strings.TrimSpace(*d); *d != "off" {
+			if _, err := time.Parse("15:04", *d); err != nil {
+				writeErr(w, http.StatusBadRequest, `digestAt is a time like "08:00", or "off"`)
+				return
+			}
+		}
 	}
 	var muted []string
 	if in.Muted != nil {
@@ -954,6 +1042,18 @@ func (s *Server) agentPutSettings(w http.ResponseWriter, r *http.Request) {
 		if in.ReadNotifs != nil {
 			c.Agents.ReadNotifications = *in.ReadNotifs
 		}
+		if in.Ladder != nil {
+			c.Agents.Ladder = ladder
+		}
+		if in.PresencePush != nil {
+			c.Agents.PresencePushOff = !*in.PresencePush
+		}
+		if d := in.DigestAt; d != nil {
+			c.Vault.DigestAt = *d
+			if *d == digestDefault {
+				c.Vault.DigestAt = ""
+			}
+		}
 		if g := in.Gaming; g != nil {
 			if g.Auto != nil {
 				c.Agents.Gaming.Auto = *g.Auto
@@ -970,4 +1070,15 @@ func (s *Server) agentPutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.agentQuietEnd() // the quiet time may have ended or moved
 	writeJSON(w, http.StatusOK, s.agentSettings(c))
+}
+
+// msgWhere: a question's context in one line, "api · feat/billing · T3 Code" ("" when it has none).
+func msgWhere(m *AgentMsg) string {
+	var parts []string
+	for _, p := range []string{m.Project, m.Branch, m.App} {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	return strings.Join(parts, " · ")
 }

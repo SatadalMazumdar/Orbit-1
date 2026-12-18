@@ -41,9 +41,9 @@ var (
 const (
 	mediaIslandEvery = 2 * time.Second  // re-evaluated at least this often (snooze ends, the clock)
 	mediaControlWait = 10 * time.Second // a control button's request
-	// macPressTTL: a press from the Mac island waits in a phone's inbox this long, so one that snapped back (its
-	// pending press ran out) can't fire later. The Windows island's and the dashboard's keep ringTTL (PROTOCOL 22.2).
-	macPressTTL = 10 * time.Second
+	// islandPressTTL: a press from the Mac or Windows island waits in a phone's inbox this long, so one that snapped
+	// back (its pending press ran out) can't fire later. The dashboard's keep ringTTL (PROTOCOL 22.2).
+	islandPressTTL = 10 * time.Second
 )
 
 // islandTracker remembers, per device, when its media last started playing, so the newest play-start wins.
@@ -347,7 +347,7 @@ type pressTTLKey struct{}
 
 // mediaIslandControl runs an island button the way the dashboard's media buttons do: this PC's session directly,
 // other PCs (relayed), phones (media_control) and phone-link phones through POST /api/devices/{id}/media as this
-// PC's own session. The Mac island sends play or pause (what its ⏯ shows), the Windows island play_pause.
+// PC's own session. Both islands send play or pause (what their ⏯ shows); play_pause is still accepted.
 func (s *Server) mediaIslandControl(id, action string) error {
 	if !slices.Contains([]string{model.MediaPrevious, model.MediaPlayPause, model.MediaPlay, model.MediaPause, model.MediaNext}, action) {
 		return errors.New("unknown media action")
@@ -361,8 +361,8 @@ func (s *Server) mediaIslandControl(id, action string) error {
 	}
 	body, _ := json.Marshal(req)
 	ctx := auth.WithPeer(context.Background(), s.localPeer())
-	if goos == "darwin" {
-		ctx = context.WithValue(ctx, pressTTLKey{}, macPressTTL)
+	if goos == "darwin" || goos == "windows" {
+		ctx = context.WithValue(ctx, pressTTLKey{}, islandPressTTL)
 	}
 	ctx, cancel := context.WithTimeout(ctx, mediaControlWait)
 	defer cancel()

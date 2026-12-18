@@ -4,6 +4,8 @@
   // lib/homelook.ts): Right now (the glance: one sentence chosen from the state, lib/glance.ts), At a glance, Needs
   // you, Shortcuts, Devices (this computer, phones, computers, accessories inside their host) and Routines. A look
   // decides how they are drawn and whether some stand in a second column once the page is wide enough.
+  // After first-run setup, "Set up Orbit" (homepage/SetupBar.svelte) walks the features at the top until it is done or
+  // put away; "10 of 14 features on" for this computer brings it back (lib/setupbar.ts).
   import { onMount } from 'svelte';
   import { fade } from 'svelte/transition';
   import Header from './Header.svelte';
@@ -19,10 +21,11 @@
   import Glance from './homepage/Glance.svelte';
   import Needs from './homepage/Needs.svelte';
   import OtherDevices from './homepage/OtherDevices.svelte';
+  import SetupBar from './homepage/SetupBar.svelte';
   import Stats from './homepage/Stats.svelte';
   import { agents, waiting } from '../lib/agentmsg.svelte';
   import { away, answerHome, watchAway } from '../lib/away.svelte'; // 5.1 home first
-  import { featureOn } from '../lib/features.svelte';
+  import { featureOn, offNow } from '../lib/features.svelte';
   import { glance, stats } from '../lib/glance';
   import { deviceGroups } from '../lib/homedevices';
   import { ASK_WHY, askLine } from '../lib/homefirst';
@@ -30,12 +33,20 @@
   import { home } from '../lib/homelook.svelte';
   import { routineLog, watchRoutines } from '../lib/routinelog.svelte';
   import { recentRuns, showCard } from '../lib/routines';
+  import { barShows, barSteps, countHere, countLine, firstOpen } from '../lib/setupbar';
+  import { bar, loadBar, openBar } from '../lib/setupbar.svelte';
   import { host } from '../lib/session.svelte';
   import { allowLan, conn, devices, extra, live, mods, now, selfId } from '../lib/store.svelte';
-  import { openCustomise, reduced } from '../lib/ui.svelte';
+  import { guide, openCustomise, openSheet, reduced } from '../lib/ui.svelte';
 
   let lanBusy = $state(false), askBusy = $state(false), pw = $state(0);
-  onMount(() => { watchAway(); });
+  // "Set up Orbit": every shown feature here in the groups' order, and this computer's count
+  const steps = $derived(barSteps(host.os));
+  onMount(() => { watchAway(); loadBar(() => steps); });
+  const barOn = $derived(bar.open || barShows(guide.onboarded, bar.state, bar.loaded));
+  const count = $derived(countHere(host.os, offNow()));
+  // the chip: back to the first feature not decided yet; with every one decided, Settings → Features
+  const chip = () => (firstOpen(steps, bar.state.seen) < steps.length ? openBar(steps) : openSheet('settings', 'features'));
   const ms = (n: number) => (reduced() ? 0 : n);
   const auto = $derived(featureOn('automation'));
   $effect(() => { if (auto) return watchRoutines(); }); // the glance says what just ran even while the Routines section is off
@@ -114,6 +125,11 @@
       <button type="button" class="btn sm primary press" disabled={lanBusy} onclick={async () => { lanBusy = true; await allowLan(); lanBusy = false; }}>Allow</button>
     </section>
   {/if}
+  {#if barOn}
+    <SetupBar {steps} />
+  {:else if guide.onboarded && bar.loaded && count.of > 0}<!-- not before the bar's state is read: no chip in its place for a moment -->
+    <p class="fc"><button type="button" class="chip press" onclick={chip} title={firstOpen(steps, bar.state.seen) < steps.length ? 'Set up Orbit' : 'Settings → Features'}><Icon name="toggle" size={14} /><span>{countLine(count)}</span><Icon name="chevron_right" size={14} /></button></p>
+  {/if}
   <!-- each card goes with its feature (Settings → Features, lib/features.ts FEATURE_UI) -->
   {#if featureOn('files')}<Transfers />{/if}<!-- file transfers, PROTOCOL 43 -->
 
@@ -165,6 +181,10 @@
   .lan h2 { font-size: 14px; font-weight: 600; }
   .lan p { font-size: var(--fs-meta); color: var(--muted); margin-top: 2px; }
   .li { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--raised); color: var(--live); }
+  .fc { display: flex; min-width: 0; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 8px 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+  .chip span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .chip:hover { background: var(--surface); color: var(--text); }
   .devs { min-width: 0; scroll-margin-top: 16px; }
   .dh { font-size: var(--fs-meta); margin-bottom: 8px; scroll-margin-top: 16px; }
   /* the grouped styles name their own groups: "Devices" stays for screen readers and the keyboard's landmark */

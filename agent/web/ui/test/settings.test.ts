@@ -35,12 +35,12 @@ describe('the sidebar', () => {
     expect(sidebar(H)).toEqual([
       ['', ['Features']],
       ['Devices', ['Add a phone or PC', 'Paired devices', 'Connections']],
-      ['This PC', ['General', 'Control screen', 'Appearance', 'Privacy mode & pause', 'Lock Orbit', 'Permissions']],
+      ['This PC', ['General', 'Control screen', 'Appearance', 'Privacy mode & pause', 'Orbit power saver', 'Lock Orbit', 'Permissions']],
       ['', ['About']],
     ]);
   });
   test('a Mac says This Mac', () => {
-    expect(sidebar(M)[2]).toEqual(['This Mac', ['General', 'Appearance', 'Privacy mode & pause', 'Lock Orbit', 'Permissions']]);
+    expect(sidebar(M)[2]).toEqual(['This Mac', ['General', 'Control screen', 'Appearance', 'Privacy mode & pause', 'Orbit power saver', 'Lock Orbit', 'Permissions']]);
     expect(sidebar(M).map(([g]) => g)).not.toContain('More');
   });
   test('Linux: the island’s section still has rows there, so More holds it', () => {
@@ -74,7 +74,7 @@ describe('deep links', () => {
   });
   test('rows that moved still open where they live now', () => {
     for (const [to, cat] of [['i-share', 'privacy'], ['n-dir', 'notes'], ['n-sync', 'notes'], ['n-ai', 'ai'], ['n-link', 'ai'], ['n-remote', 'ai'],
-      ['n-questions', 'ai'], ['n-gaming', 'ai'], ['n-muted', 'ai'], ['n-quiet', 'ai'], ['screen-view', 'screen']]) expect(catOf(to, win), to).toBe(cat);
+      ['n-gaming', 'ai'], ['n-muted', 'ai'], ['n-quiet', 'ai'], ['screen-view', 'screen']]) expect(catOf(to, win), to).toBe(cat);
   });
   test('the new rows', () => {
     for (const [to, cat] of [['privacy', 'privacy'], ['privacy-mode', 'privacy'], ['privacy-auto', 'privacy'], ['pause', 'privacy'],
@@ -250,12 +250,11 @@ describe('no hidden rows', () => {
     expect(Object.keys(settings).filter((k) => /TRIM|LEFT_?OUT|HIDDEN|OMIT/i.test(k))).toEqual([]);
   });
   test('the Windows-only rows, exactly', () => {
-    expect([...WIN_ONLY].sort()).toEqual(['control', 'control-accent', 'control-alerts', 'control-blocks', 'control-clock', 'control-density', 'control-display', 'control-edge',
-      'control-film', 'control-idle', 'control-layout', 'control-open', 'control-portrait', 'control-preview', 'control-sound', 'control-startup',
-      'control-takeover', 'control-theme',
-      'i-batt', 'i-listen', 'i-status', 'n-gaming-auto', 'screen-admin', 'voice-claude-distro', 'voice-claude-where', 'voice-claude-wsldir',
-      'voice-dictate', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-copy', 'voice-dictate-hold', 'voice-dictate-language',
-      'voice-dictate-pointer', 'voice-dictate-speech', 'voice-dictate-toggle', 'voice-dictate-words', 'voice-record-shots']);
+    expect([...WIN_ONLY].sort()).toEqual(['control-display', 'control-open', 'control-startup',
+      'deskclock', 'deskclock-display', 'deskclock-on', 'deskclock-place', 'deskclock-size',
+      'i-batt', 'i-listen', 'i-status', 'music', 'music-control', 'music-mood', 'music-on',
+      'n-gaming-auto', 'screen-admin', 'voice-claude-distro', 'voice-claude-where', 'voice-claude-wsldir',
+      'voice-record-shots']);
   });
   test('a Mac and Linux list every row but those (the Features page lists each computer’s own features)', () => {
     const own = (a?: string) => !!a && !a.startsWith('feature-') && !a.startsWith('part-');

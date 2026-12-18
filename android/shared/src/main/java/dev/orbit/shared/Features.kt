@@ -171,6 +171,27 @@ object Features {
         }
     }
 
+    /**
+     * How many of a PC's shown features are on, as (on, total): [on] and [off] are the feature ids that PC listed
+     * (its live config's `onFeatures` / `offFeatures`, every id it has). A shown feature counts when a group lists it and
+     * the PC has any of its parts; it is on while any of them is on there. Null when the PC listed nothing or the file
+     * has no shown features (then the phone shows no count for it).
+     */
+    fun pcCount(json: String?, on: Set<String>?, off: Set<String>?): Pair<Int, Int>? {
+        if (on == null || off == null) return null
+        val file = shownFile(json) ?: return null
+        val grouped = file.featureGroups.flatMapTo(HashSet()) { it.features }
+        var n = 0
+        var total = 0
+        file.shownFeatures.distinctBy { it.id }.filter { it.id in grouped }.forEach { s ->
+            val parts = s.parts.filter { it in on || it in off }
+            if (parts.isEmpty()) return@forEach
+            total++
+            if (parts.any { it in on }) n++
+        }
+        return if (total == 0) null else n to total
+    }
+
     /** A shown feature is on while any of its parts here is on ([off]: the parts that are off). */
     fun isOn(f: ShownFeature, off: Set<String>): Boolean = f.parts.any { it !in off }
 

@@ -8,9 +8,14 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.orbit.launcher.apps.DrawerMode
 import dev.orbit.launcher.apps.History
+import dev.orbit.launcher.home.Hand
+import dev.orbit.launcher.home.SearchTarget
 import dev.orbit.launcher.apps.HistoryCodec
 import dev.orbit.launcher.apps.Suggest
+import dev.orbit.launcher.routine.RoutineCodec
+import dev.orbit.launcher.routine.RoutineSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,6 +45,12 @@ class PrefsStore private constructor(private val app: Context) {
                 suggestNotes = p[SUGGEST_NOTES] ?: false,
                 hidden = PrefsCodec.hidden(p[HIDDEN]),
                 history = HistoryCodec.decode(p[HISTORY], p[USAGE]),
+                routine = RoutineCodec.decode(p[ROUTINE]),
+                placeSalt = p[PLACE_SALT].orEmpty(),
+                hand = Hand.of(p[HAND]),
+                search = SearchTarget.of(p[SEARCH]),
+                drawer = DrawerMode.of(p[DRAWER]),
+                meeting = p[MEETING] ?: true,
                 loaded = true,
             )
         }
@@ -54,6 +65,10 @@ class PrefsStore private constructor(private val app: Context) {
     fun setFavourites(list: List<String>) = write { it[FAVOURITES] = PrefsCodec.favourites(list.take(PrefsCodec.MAX_FAVOURITES)) }
     fun setClock(style: ClockStyle) = write { it[CLOCK] = style.id }
     fun dismissHomeHint() = write { it[HOME_HINT] = true }
+    fun setHand(hand: Hand) = write { it[HAND] = hand.id }
+    fun setSearch(target: SearchTarget) = write { it[SEARCH] = target.id }
+    fun setDrawer(mode: DrawerMode) = write { it[DRAWER] = mode.id }
+    fun setMeeting(on: Boolean) = write { it[MEETING] = on }
 
     fun setSuggest(on: Boolean) = write { it[SUGGEST] = on }
     fun setSuggestNotes(on: Boolean) = write { it[SUGGEST_NOTES] = on }
@@ -69,8 +84,19 @@ class PrefsStore private constructor(private val app: Context) {
         Suggest.launched(h, key, minutes, Suggest.slot(java.time.LocalDateTime.now()))
     }
 
-    /** Forgets apps that are not installed any more ([installed] keys). Writes only when that changes something. */
-    fun pruneHistory(installed: Set<String>) = history { _, h -> Suggest.prune(h, installed) }
+    /** Forgets apps that are not installed any more ([installed] keys), and what is older than 60 days. Writes only when that changes something. */
+    fun pruneHistory(installed: Set<String>) = history { _, h -> Suggest.recent(Suggest.prune(h, installed), System.currentTimeMillis() / 60_000L) }
+
+    /** Changes the Routines settings, read and written in one step. */
+    fun setRoutine(change: (RoutineSettings) -> RoutineSettings) = write { p -> p[ROUTINE] = RoutineCodec.encode(change(RoutineCodec.decode(p[ROUTINE]))) }
+
+    /** Makes the salt for Wi-Fi ids, once: 32 random bytes from Android's secure generator. */
+    fun ensurePlaceSalt() = write { p ->
+        if (p[PLACE_SALT].isNullOrEmpty()) {
+            val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+            p[PLACE_SALT] = bytes.joinToString("") { "%02x".format(it) }
+        }
+    }
 
     /** "Clear suggestion history": every counter, habit and sequence. The apps kept out of suggestions stay kept out. */
     fun clearHistory() = write { it[HISTORY] = HistoryCodec.encode(History()); it.remove(USAGE) }
@@ -93,6 +119,12 @@ class PrefsStore private constructor(private val app: Context) {
         private val SUGGEST_NOTES = booleanPreferencesKey("suggest_notes")
         private val HIDDEN = stringPreferencesKey("hidden")
         private val HISTORY = stringPreferencesKey("history")
+        private val ROUTINE = stringPreferencesKey("routine")
+        private val PLACE_SALT = stringPreferencesKey("place_salt")
+        private val HAND = stringPreferencesKey("hand")
+        private val SEARCH = stringPreferencesKey("search")
+        private val DRAWER = stringPreferencesKey("drawer")
+        private val MEETING = booleanPreferencesKey("meeting")
 
         @Volatile private var instance: PrefsStore? = null
         fun get(context: Context): PrefsStore = instance ?: synchronized(this) {

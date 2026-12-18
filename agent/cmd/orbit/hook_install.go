@@ -42,7 +42,8 @@ var claudeHookEvents = []hookEventSpec{
 	{"SessionStart", true, 30},
 	{"UserPromptSubmit", true, 30},
 	{"PermissionRequest", false, 660}, // waits up to 10 min (+ slack) for the answer when the user is away
-	{"PostToolUse", true, 30},         // the tool ran: a question about it was answered in the terminal
+	{"PostToolUse", false, 5},         // the tool ran: a question about it was answered in the terminal; synchronous so
+	// Orbit can tell Claude at once that the user left the PC or came back (additionalContext, hookContextWait)
 	{"PostToolUseFailure", true, 30},
 	{"Notification", true, 30},
 	{"Stop", true, 30},
@@ -69,11 +70,11 @@ type hookTarget struct {
 }
 
 var hookTargets = map[string]*hookTarget{
-	"claude": {agent: "claude", events: claudeHookEvents, entry: commandEntry, after: " Start a new Claude Code session (or run /hooks) to use them."},
+	"claude": {agent: "claude", events: claudeHookEvents, entry: claudeEntry, after: " Start a new Claude Code session (or run /hooks) to use them."},
 	"codex": {agent: "codex", entry: commandEntry, events: []hookEventSpec{
 		{"SessionStart", true, 30}, {"UserPromptSubmit", true, 30},
-		{"PermissionRequest", false, 660}, // runs only when Codex would ask you
-		{"PostToolUse", true, 30}, {"Stop", true, 30},
+		{"PermissionRequest", false, 660},             // runs only when Codex would ask you
+		{"PostToolUse", false, 5}, {"Stop", true, 30}, // PostToolUse waits (≤ 2 s): it tells the agent the user left (presence push)
 		{"SessionEnd", false, 3}, // Codex: 1 s by default, 3 s at most
 	}, after: " Codex runs new hooks only once you trust them: open /hooks in Codex and trust Orbit's."},
 	"gemini": {agent: "gemini", matcher: "*", entry: geminiEntry, events: []hookEventSpec{ // milliseconds; Gemini waits for every hook
@@ -88,6 +89,21 @@ var hookTargets = map[string]*hookTarget{
 		{"sessionStart", false, 10}, {"userPromptSubmitted", false, 10}, {"postToolUse", false, 10}, {"postToolUseFailure", false, 10},
 		{"notification", false, 30}, {"agentStop", false, 30}, {"errorOccurred", false, 30}, {"sessionEnd", false, 10},
 	}, after: " Start a new Copilot CLI session to use them."},
+}
+
+// claudeWakeTimeout: Claude Code's Stop hook waits in the background (hookWakeFor) for a late answer; its timeout.
+const claudeWakeTimeout = 1860
+
+// claudeEntry is commandEntry, but Stop also waits for a late answer to an Orbit question and wakes the idle
+// session with it: `--wake`, asyncRewake (exit 2 wakes Claude). async stays too: a Claude Code without asyncRewake
+// keeps it in the background and ignores the exit code.
+func claudeEntry(c hookCmd, e hookEventSpec) *jsonObj {
+	if e.name != "Stop" {
+		return commandEntry(c, e)
+	}
+	h := orbitHookEntry(c.line+" --wake", true, claudeWakeTimeout)
+	h.set("asyncRewake", true)
+	return h
 }
 
 // commandEntry is a Claude-style command hook (Claude Code, Codex).

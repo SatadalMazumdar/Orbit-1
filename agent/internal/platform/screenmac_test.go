@@ -2,7 +2,10 @@
 
 package platform
 
-import "testing"
+import (
+	"image"
+	"testing"
+)
 
 func TestMacKeys(t *testing.T) {
 	cases := []struct {
@@ -142,5 +145,29 @@ func TestMacDrawArrow(t *testing.T) {
 	rgba := frameToRGBA(nil, Frame{Pix: []byte{1, 2, 3, 0, 9, 9, 9, 9}, Stride: 8, W: 1, H: 1, BGRA: true})
 	if [4]byte(rgba) != [4]byte{3, 2, 1, 0xFF} || len(rgba) != 4 {
 		t.Errorf("rgba %v", rgba)
+	}
+}
+
+func TestMacRectPixels(t *testing.T) {
+	// a Retina main display (1440×900 points, 2880×1800 px) with a 1920×1080 display on its right
+	l := newMacLayout([]macDisp{
+		{B: macRect{W: 1440, H: 900}, PixW: 2880, PixH: 1800},
+		{B: macRect{X: 1440, W: 1920, H: 1080}, PixW: 1920, PixH: 1080},
+	})
+	cases := []struct {
+		r    macRect
+		want image.Rectangle
+	}{
+		{macRect{X: 100, Y: 50, W: 400, H: 300}, image.Rect(200, 100, 1000, 700)},
+		{macRect{X: 1500, Y: 20, W: 800, H: 600}, image.Rect(2880+60, 20, 2880+860, 620)},
+		{macRect{X: 1300, Y: 0, W: 400, H: 100}, image.Rect(2880-140, 0, 2880+260, 100)}, // mostly on the right one
+	}
+	for _, c := range cases {
+		if got := macRectPixels(l, c.r); got != c.want {
+			t.Errorf("macRectPixels(%v) = %v, want %v", c.r, got, c.want)
+		}
+	}
+	if got := macRectPixels(macLayout{}, macRect{W: 10, H: 10}); !got.Empty() {
+		t.Errorf("no displays: %v", got)
 	}
 }

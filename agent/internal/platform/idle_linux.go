@@ -8,6 +8,7 @@ package platform
 // (KDE and others), then xprintidle on X11, then logind's session IdleHint. 0 (present) when nothing knows.
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,8 +70,8 @@ func idleFrom(src string) (time.Duration, bool) {
 		if err != nil {
 			return 0, false
 		}
-		ms, err := strconv.ParseUint(strings.TrimSpace(out), 10, 64)
-		if err != nil {
+		ms, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+		if err != nil || ms < 0 || ms > math.MaxInt64/int64(time.Millisecond) {
 			return 0, false
 		}
 		return time.Duration(ms) * time.Millisecond, true

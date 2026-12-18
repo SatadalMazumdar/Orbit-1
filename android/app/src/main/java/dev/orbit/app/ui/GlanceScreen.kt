@@ -216,9 +216,24 @@ fun GlanceScreen(data: HomeData, cb: HomeCallbacks, radial: RadialState, banner:
         else if (!dev.orbit.shared.Meetings.offered(on, notesOn, dev.orbit.shared.Meetings.any(notes.entries), dev.orbit.shared.Meetings.records(data.state.devices))) null
         else MeetingsHome(dev.orbit.shared.Meetings.list(notes.entries, emptyMap(), System.currentTimeMillis()).firstOrNull()?.title)
     }
+    // Set up Orbit (SetupBar.kt) and the features-on counts: this phone's under the header, each PC's on its card.
+    val featureGroups = remember { loadFeatureGroups(context) }
+    val setupSteps = remember(featureGroups) { SetupSteps.steps(featureGroups) }
+    val partsOff = rememberFeaturesOff(data.settings)
+    val setup = rememberSetupBar(setupSteps)
+    val phoneCount = remember(setupSteps, partsOff) { SetupSteps.count(setupSteps, partsOff) }
+    val repoF = remember { dev.orbit.app.data.OrbitRepository.get(context) }
+    val pcOnF by repoF.pcFeaturesOn.collectAsStateWithLifecycle()
+    val pcOffF by repoF.pcFeaturesOff.collectAsStateWithLifecycle()
+    val pcCounts = remember(pcOnF, pcOffF) {
+        val json = featuresJson(context)
+        pcOnF.keys.mapNotNull { id ->
+            dev.orbit.shared.Features.pcCount(json, pcOnF[id], pcOffF[id])?.let { (on, total) -> id to SetupSteps.countLabel(on, total) }
+        }.toMap()
+    }
     val routines = rememberHomeRoutines(data, g, layout, featuresOff)
     val commands = rememberHomeCommands(data, g, layout)
-    val home = HomeParts(g, data, cb, tiles, notes, layout, meetings, checklists.gone, routines, commands)
+    val home = HomeParts(g, data, cb, tiles, notes, layout, meetings, checklists.gone, routines, commands, pcCounts)
     val shown = home.shown()
     val rows = HomeLayout.rows(shown, skin.board)
     val scrollTo: (String) -> Unit = { key -> scope.launch { list.scrollToKey(key, reduced) } }
@@ -246,6 +261,15 @@ fun GlanceScreen(data: HomeData, cb: HomeCallbacks, radial: RadialState, banner:
                         banner?.invoke()
                         if (g.noPcs) PairCard(cb.scan, cb.address)
                         g.problem?.let { ProblemCard(it, data.retrying, cb.refresh, cb.connections) }
+                    }
+                }
+                if (setupSteps.isNotEmpty() && cb.featureSet != null) item("setup") {
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+                        if (setup.shown) SetupBar(setup, setupSteps, partsOff, cb.featureSet, Modifier.padding(bottom = 4.dp))
+                        FeaturesCount(SetupSteps.countLabel(phoneCount.first, phoneCount.second), onClick = {
+                            if (!setup.reopen(setupSteps)) cb.features(null)
+                            else scrollTo("setup")
+                        })
                     }
                 }
                 rows.forEachIndexed { i, row ->
@@ -370,8 +394,13 @@ private class HomeParts(
     val routines: HomeRoutines? = null,
     /** Saved commands (PROTOCOL 57); null or no rows = not shown. */
     val commands: HomeCommands? = null,
+    /** Each PC's "20 of 24 features on" (its live config's feature lists); a PC that didn't say has none. */
+    val pcCounts: Map<String, String> = emptyMap(),
 ) {
     val state = data.state
+
+    /** A device's line on Home: how it's connected, then a PC's features-on count when it said. */
+    fun line(d: Device): String = meta(d, state) + (pcCounts[d.id]?.let { " · $it" } ?: "")
     /** The cards and rings: every device but this phone, accessories last. */
     val top: List<Device> = HomeGlance.topDevices(state.visible, state.selfId)
 
@@ -415,8 +444,8 @@ private class HomeParts(
                 val hero = g.hero
                 when {
                     hero == null -> if (style == HomeStyle.COMPACT) SkeletonRows(1) else SkeletonTile()
-                    style == HomeStyle.COMPACT -> PcRow(hero, meta(hero, state), data, cb)
-                    else -> HeroCard(hero, meta(hero, state), data, cb)
+                    style == HomeStyle.COMPACT -> PcRow(hero, line(hero), data, cb)
+                    else -> HeroCard(hero, line(hero), data, cb)
                 }
             }
             HomeBlock.Shortcuts -> {
@@ -523,7 +552,7 @@ private class HomeParts(
                 if (i > 0) RowLine(skin.pad + skin.ring + 14.dp)
                 key(d.id) {
                     DeviceRow(
-                        d, meta(d, state), data.signals[d.id],
+                        d, line(d), data.signals[d.id],
                         tileNotice(d, d.id in g.leftBehind, onCancel = { cb.cancelPending(d) }, onWithMe = { cb.withMe(d) }),
                         isSelf = d.id == state.selfId, cb = tiles,
                     )

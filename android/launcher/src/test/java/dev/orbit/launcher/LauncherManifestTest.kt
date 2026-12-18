@@ -24,13 +24,17 @@ class LauncherManifestTest {
                 Deck.PERMISSION,                               // the deck link with the Orbit app (signature level)
                 "android.permission.EXPAND_STATUS_BAR",        // pull down for the notification shade
                 "android.permission.REQUEST_DELETE_PACKAGES",  // Android's own uninstall question, from an app's menu
+                "android.permission.ACCESS_NETWORK_STATE",     // Routines: which marked Wi-Fi this is, as a salted hash (normal, no prompt)
+                "android.permission.PACKAGE_USAGE_STATS",      // Routines: "Learn from all app use", off until the user gives usage access
+                "android.permission.READ_CALENDAR",            // home's next meeting, asked for only from a tap on its line
             ),
             asked,
         )
     }
 
     @Test fun itCannotGoOnlineOrSeeEveryPackage() {
-        listOf("INTERNET", "ACCESS_NETWORK_STATE", "QUERY_ALL_PACKAGES", "PACKAGE_USAGE_STATS", "READ_EXTERNAL_STORAGE", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE")
+        listOf("INTERNET", "QUERY_ALL_PACKAGES", "READ_EXTERNAL_STORAGE", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE", "LOCATION", "ACTIVITY_RECOGNITION",
+            "ACCESS_WIFI_STATE", "NEARBY_WIFI_DEVICES", "BODY_SENSORS", "HIGH_SAMPLING_RATE_SENSORS", "BLUETOOTH", "RECEIVE_BOOT_COMPLETED", "WAKE_LOCK")
             .forEach { assertFalse(xml.contains(it), "$it is in the launcher's manifest") }
         assertFalse(xml.contains("usesCleartextTraffic"))
     }
@@ -100,7 +104,10 @@ class LauncherManifestTest {
         assertTrue(deck.any { it.name == "DeckClient.kt" })
         deck.forEach { file ->
             val code = file.readText()
-            listOf("Suggest", "History", "NoteSignals", "AppNotes", "NotesListener", "PrefsStore").forEach { assertFalse(code.contains(it), "$it in ${file.name}") }
+            listOf("Suggest", "History", "NoteSignals", "AppNotes", "NotesListener", "PrefsStore",
+                // Routines: the moments, the activity log, "Not now", places, walking, headphones, imported app use
+                "launcher.routine", "Routine", "Moment", "ActivityLog", "ActivityCodec", "ActivityState", "Cell(", "NotNow", "PlaceId", "Place(", "Sensing",
+                "Walking", "Headphones", "UsageAccess", "UsageFold", "UseEvent").forEach { assertFalse(code.contains(it), "$it in ${file.name}") }
         }
     }
 }

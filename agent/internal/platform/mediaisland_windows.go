@@ -199,8 +199,8 @@ var mi struct {
 	pos     *IslandPos
 	holdPos time.Time // a drop's position wins over the agent's until then (it is being saved)
 	m       mediaMachine
-	done    []string // finished controls' errors ("" = ok)
-	scDone  []scDone // finished shortcuts
+	done    []pressDone // finished controls (their pending press, docs/wayfinder/island-smoothness/SPEC.md 3.3)
+	scDone  []scDone    // finished shortcuts
 }
 
 // scDone is a shortcut that finished (err "" = it worked).
@@ -418,7 +418,7 @@ var mw struct {
 	sc                   shortcutUI
 	listen               IslandListen // the Listen and Record group (SetIslandListen)
 	lc                   listenClicks // a click on Listen waiting to see whether a second makes it a double click
-	out                  pillCanvas // the frame on its shadow (what goes on screen), shM device px around the card
+	out                  pillCanvas   // the frame on its shadow (what goes on screen), shM device px around the card
 	shM                  int32
 	targets              []miTarget
 	hover                int // target under the mouse, -1 = none
@@ -428,7 +428,7 @@ var mw struct {
 	title                string // the window title last set
 	timerMs              uint32
 	pollMs               uint32
-	busy                 string
+	pending              pressModel // the pending presses on item (SPEC 3.3): shown at once, no spinner
 	err                  string
 	errAt                time.Time
 	under                []uint32 // the frame before its content (the content fades over it)
@@ -495,7 +495,7 @@ func runMediaIsland() {
 	mediaApplyTheme()
 	mw.curW, mw.curH, mw.alpha, mw.toW, mw.toH, mw.toA, mw.prog, mw.springOn = 0, 0, 0, 0, 0, 0, 1, false
 	mw.shown, mw.destroyAt, mw.animating, mw.callHidden, mw.down, mw.dragging, mw.swiping = false, false, false, false, false, false, false
-	mw.busy, mw.err, mw.item, mw.swipe, mw.zoneIn, mw.quiet, mw.dwell = "", "", nil, 0, false, false, edgeDwell{}
+	mw.pending, mw.err, mw.item, mw.swipe, mw.zoneIn, mw.quiet, mw.dwell = pressModel{}, "", nil, 0, false, false, edgeDwell{}
 	mw.sc.disarm()
 	mw.quietAt = time.Time{}
 	mw.mons = islandMonitors()
@@ -605,19 +605,26 @@ func mediaRefresh() {
 	if mini != nil { // the last one is kept: the pill fades out with its text when the timer ends
 		mw.mini = mini
 	}
-	for _, e := range done {
-		mw.busy = ""
-		if e != "" {
-			mw.err, mw.errAt = e, now
+	for _, d := range done {
+		mediaSend(mi.host, mw.pending.done(now, d.id, d.err != "")) // the device's next command, which waited
+		if d.err != "" {
+			mw.err, mw.errAt = d.err, now
 		}
 	}
 	if mw.err != "" && now.Sub(mw.errAt) >= mediaErrShow {
 		mw.err = ""
 	}
+	mw.pending.feed(now, item)
+	if pn := mw.pending.next(now); pn > 0 && (next == 0 || pn < next) {
+		next = pn // a pending press running out shows the real state
+	}
 	switch {
 	case item != nil:
 		if mw.item == nil || mw.item.DeviceID != item.DeviceID || mw.item.Start != item.Start {
 			mw.err = ""
+		}
+		if shown, _ := mw.pending.show(now); shown != nil {
+			item = shown // the reading with the pending presses on top
 		}
 		mw.item = item
 		if item.Art != mw.artSrc {
@@ -2144,25 +2151,43 @@ func mediaClick(t miTarget) {
 	case mediaSetting(t.act, host):
 		return
 	}
-	if host == nil || host.Control == nil || it == nil || mw.busy != "" {
+	if host == nil || host.Control == nil || it == nil {
 		return
 	}
-	id := it.DeviceID
-	mw.busy, mw.err = t.act, ""
-	mediaFrame()
-	act := t.act
-	go func() {
-		msg := ""
-		if err := host.Control(id, act); err != nil {
-			msg = CleanDisplay(err.Error(), 120)
-		}
-		mi.Lock()
-		mi.done = append(mi.done, msg)
-		if mi.hwnd != 0 {
-			procPostMessageW.Call(mi.hwnd, wmMediaUpdate, 0, 0)
-		}
-		mi.Unlock()
-	}()
+	// ⏮ ⏯ ⏭ show at once as a pending press; the command goes out in order with the device's others (pressModel)
+	// and its result comes back through mi.done. ⏯ sends what it shows: play or pause.
+	cmds := mw.pending.press(now, t.act)
+	mw.err = ""
+	mediaSend(host, cmds)
+	mediaRefresh()
+}
+
+// pressDone is a returned island command: its pending press's id and its error ("" = ok).
+type pressDone struct {
+	id  int
+	err string
+}
+
+// mediaSend runs the commands, each on its own goroutine; mediaRefresh hands the result to the press model, which
+// starts the device's next one.
+func mediaSend(host *MediaIslandHost, cmds []pressCmd) {
+	if host == nil || host.Control == nil {
+		return
+	}
+	for _, c := range cmds {
+		go func() {
+			msg := ""
+			if err := host.Control(c.dev, c.act); err != nil {
+				msg = CleanDisplay(err.Error(), 120)
+			}
+			mi.Lock()
+			mi.done = append(mi.done, pressDone{c.id, msg})
+			if mi.hwnd != 0 {
+				procPostMessageW.Call(mi.hwnd, wmMediaUpdate, 0, 0)
+			}
+			mi.Unlock()
+		}()
+	}
 }
 
 // mediaShortcutClick is a click on a shortcut's button: it runs (or a Hold shortcut arms, shortcutUI.click).

@@ -10,7 +10,8 @@ import (
 )
 
 // No elevated screen helper here (PROTOCOL 48.4): not Windows, or the Store build (its package can't register a
-// SYSTEM task).
+// SYSTEM task; an optional, separately installed helper is designed in docs/WINDOWS-STORE.md, "Optional Store
+// helper").
 
 func ScreenAdminSupported() bool { return false }
 func ScreenAdminInstalled() bool { return false }

@@ -42,10 +42,16 @@ object Actions {
     const val VOLUME_SET = "volume_set"
     const val MUTE_ON = "mute_on"
     const val MUTE_OFF = "mute_off"
-    /** v1.5 (PROTOCOL 18): device-sheet toggle. */
+    /**
+     * v1.5 (PROTOCOL 18): the old ids. Agents from 6.x take them as Orbit power saver; older agents switch the system's
+     * power plan with them. Sent only to a PC that doesn't offer [ORBIT_SAVER_ON].
+     */
     const val POWER_SAVER_ON = "power_saver_on"
     const val POWER_SAVER_OFF = "power_saver_off"
-    /** v2 UX, client-side only: power saver toggle (on/off from the device's known state, see [Quick.saverAction]). */
+    /** PROTOCOL 18: Orbit power saver, Orbit's own low-resource mode on that PC; not grid tiles. */
+    const val ORBIT_SAVER_ON = "orbit_saver_on"
+    const val ORBIT_SAVER_OFF = "orbit_saver_off"
+    /** v2 UX, client-side only: Orbit power saver toggle (on/off from the device's known state, see [Quick.saverAction]). */
     const val POWER_SAVER = "power_saver"
     /** PROTOCOL 18.1: gaming mode on (for 3 hours) / off; not grid tiles. */
     const val GAMING_ON = "gaming_on"
@@ -96,9 +102,11 @@ object Actions {
         ActionInfo(VOLUME_SET, "Volume", R.drawable.ic_volume_up),
         ActionInfo(MUTE_ON, "Mute", R.drawable.ic_mute),
         ActionInfo(MUTE_OFF, "Unmute", R.drawable.ic_volume_up),
-        ActionInfo(POWER_SAVER_ON, "Power saver on", R.drawable.ic_battery_low),
-        ActionInfo(POWER_SAVER_OFF, "Power saver off", R.drawable.ic_battery_full),
-        ActionInfo(POWER_SAVER, "Power saver", R.drawable.ic_battery_low),
+        ActionInfo(POWER_SAVER_ON, "Orbit power saver on", R.drawable.ic_battery_low),
+        ActionInfo(POWER_SAVER_OFF, "Orbit power saver off", R.drawable.ic_battery_full),
+        ActionInfo(ORBIT_SAVER_ON, "Orbit power saver on", R.drawable.ic_battery_low),
+        ActionInfo(ORBIT_SAVER_OFF, "Orbit power saver off", R.drawable.ic_battery_full),
+        ActionInfo(POWER_SAVER, "Orbit power saver", R.drawable.ic_battery_low),
         ActionInfo(GAMING_ON, "Gaming mode on", R.drawable.ic_gamepad),
         ActionInfo(GAMING_OFF, "Gaming mode off", R.drawable.ic_gamepad),
         ActionInfo(GAMING, "Gaming mode", R.drawable.ic_gamepad),

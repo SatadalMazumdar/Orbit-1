@@ -188,6 +188,9 @@ private fun OrbitRoot(vm: MainViewModel) {
     val contacts by vm.contacts.collectAsStateWithLifecycle()
     val labsScreen by vm.labsScreen.collectAsStateWithLifecycle()
     val pcOff by vm.repo.pcFeaturesOff.collectAsStateWithLifecycle()
+    // Set up Orbit on Home turns features on with the Features page's switch; remembered here, above the routes, so a
+    // disclosure or permission prompt it starts outlives a move to another screen.
+    val featureSet = rememberFeatureSetter(vm)
 
     var route by rememberSaveable { mutableStateOf(HOME) }
     var paletteOpen by rememberSaveable { mutableStateOf(false) }
@@ -515,6 +518,8 @@ private fun OrbitRoot(vm: MainViewModel) {
                                 note = { route = HOME_NOTE + it },
                                 meetings = { route = MEETINGS },
                                 turnOff = { askOff = true },
+                                features = { page -> route = SETTINGS; settingsFocus = page ?: SettingsCats.FEATURES },
+                                featureSet = featureSet,
                             ),
                             radial, btBanner, homeMemory,
                         )

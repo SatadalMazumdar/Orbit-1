@@ -250,3 +250,13 @@ func TestVoiceCallSetting(t *testing.T) {
 		t.Fatalf("asked about %q", asked[0])
 	}
 }
+
+// A Mac's program names (WindowProcess, macOS): the call apps under their macOS executables.
+func TestCallAppMac(t *testing.T) {
+	for exe, want := range map[string]string{"zoom.us": "Zoom", "Google Chrome": "Chrome", "Microsoft Teams": "Teams",
+		"MSTeams": "Teams", "Slack": "Slack", "Microsoft Edge": "Edge", "Brave Browser": "Brave", "firefox": "Firefox"} {
+		if got := callApp(exe); got != want {
+			t.Errorf("callApp(%q) = %q, want %q", exe, got, want)
+		}
+	}
+}

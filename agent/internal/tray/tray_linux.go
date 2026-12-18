@@ -97,6 +97,7 @@ func onReady(h Handler) {
 	find := systray.AddMenuItem("Find my phone", "Ring every phone")
 	sendTo := systray.AddMenuItem("Send clipboard to", "")
 	sendClip := sendTo.AddSubMenuItem("All phones", "Send this computer's clipboard text to your phones")
+	saver := addSaver(h)
 	systray.AddSeparator()
 	power := systray.AddMenuItem(powerLabel(offNow), "Orbit stops syncing and showing anything until you turn it on")
 	if h.OnPower == nil {
@@ -149,6 +150,8 @@ func onReady(h Handler) {
 				call(h.OnSleep)
 			case <-power.ClickedCh:
 				call(h.OnPower)
+			case <-saver:
+				call(h.OnSaver)
 			case <-find.ClickedCh:
 				call(h.OnFindPhone)
 			case <-sendClip.ClickedCh:

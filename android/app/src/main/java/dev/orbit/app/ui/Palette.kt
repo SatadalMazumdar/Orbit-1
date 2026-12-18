@@ -58,7 +58,7 @@ val SettingsEntries: List<SettingEntry> = listOf(
     SettingEntry("features", "Features", listOf("features", "turn on", "turn off", "switches")),
     SettingEntry("quick", "Shortcuts", listOf("pin", "quick", "favourites", "scenes")),
     SettingEntry("permissions", "Permissions", listOf("allow", "grant", "access", "location", "microphone", "camera", "sms", "notification access", "battery")),
-    SettingEntry("phone", "General", listOf("this phone", "name", "report", "wifi name", "background", "battery", "widget")),
+    SettingEntry("phone", "General", listOf("this phone", "name", "report", "wifi name", "background", "battery", "widget", "power saver", "eco")),
     SettingEntry("pcs", "Paired devices", listOf("unpair", "computers", "phones", "trust", "hidden")),
     // Each feature's page (Settings → Features → its row): what used to be Calls & notifications, Sync & automation,
     // Clipboard & screenshots, Battery & left-behind alerts, Calendar and AI agent calls.

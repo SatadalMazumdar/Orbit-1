@@ -31,7 +31,7 @@ class SettingsRowsTest {
         assertEquals(
             mapOf(
                 SettingsCats.ORBIT_OFF to 1, SettingsCats.FEATURES to 1,
-                SettingsCats.GENERAL to 7, SettingsCats.LOOK to 3, SettingsCats.LOCK to 2, SettingsCats.PERMS to 1,
+                SettingsCats.GENERAL to 9, SettingsCats.LOOK to 3, SettingsCats.LOCK to 2, SettingsCats.PERMS to 1,
                 SettingsCats.PAIR to 3, SettingsCats.PAIRED to 4,
                 SettingsCats.CONN to 3, SettingsCats.ABOUT to 6,
                 page(Features.CALLS) to 3, page(Features.NOTIFICATIONS) to 5, page(Features.REMOTE) to 1,
@@ -43,7 +43,7 @@ class SettingsRowsTest {
             ),
             counts,
         )
-        assertEquals(64, SettingsCats.ITEMS.size)
+        assertEquals(66, SettingsCats.ITEMS.size)
     }
 
     // A title the code hides must be indexed (a typo would always show).

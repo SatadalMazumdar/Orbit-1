@@ -44,7 +44,7 @@ func ParseSDP(s string) (SDP, error) {
 				cur = nil
 				continue
 			}
-			pt, _ := strconv.Atoi(f[3])
+			pt, _ := strconv.ParseUint(f[3], 10, 8)
 			out.Media = append(out.Media, SDPMedia{Kind: f[0], Payload: uint8(pt), Fmtp: map[string]string{}})
 			cur = &out.Media[len(out.Media)-1]
 		case k == 'a' && strings.HasPrefix(v, "control:"):
@@ -55,7 +55,7 @@ func ParseSDP(s string) (SDP, error) {
 			}
 		case k == 'a' && strings.HasPrefix(v, "rtpmap:") && cur != nil:
 			pt, rest, _ := strings.Cut(v[7:], " ")
-			if n, _ := strconv.Atoi(pt); uint8(n) != cur.Payload {
+			if n, err := strconv.ParseUint(pt, 10, 8); err != nil || uint8(n) != cur.Payload {
 				continue
 			}
 			enc, rate, _ := strings.Cut(strings.TrimSpace(rest), "/")

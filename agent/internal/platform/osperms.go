@@ -6,7 +6,7 @@ package platform
 // Recording, Notifications, Automation, Bluetooth, Local Network; Windows: microphone for desktop apps,
 // notifications) and whether the OS grants it now (Settings → Permissions, the first page of first-run setup).
 type OSPerm struct {
-	ID      string `json:"id"`      // accessibility | screen | notifications | automation | bluetooth | localnet | mic
+	ID      string `json:"id"`      // accessibility | screen | notifications | automation | bluetooth | localnet | mic | fulldisk
 	Label   string `json:"label"`   // as System Settings names it
 	Why     string `json:"why"`     // what it enables, one short line
 	Granted bool   `json:"granted"` // false: Orbit asks once per run; the user turns it on in System Settings

@@ -463,6 +463,8 @@ private fun BlockView(
             Panel { BackgroundPanel(vm, settings) }
             SectionLabel("Widget devices")
             Panel { WidgetDevices(vm, state, settings) }
+            SectionLabel("Orbit power saver")
+            Panel { PhoneSaverRows(vm) }
         }
         Block.LOOK -> {
             val prefs = remember { UiPrefs.get(context) }
@@ -613,6 +615,29 @@ private fun BlockView(
                 SettingRow("Run setup again", "Connect to your PC and allow the basics, again", onRunSetup, icon = R.drawable.ic_restart)
             }
         }
+    }
+}
+
+/**
+ * Orbit power saver on this phone (PROTOCOL 18, PhoneSaver): refresh less often, no moving animations. Also on with
+ * Android's Battery Saver (when it follows it) or while a paired PC has its Orbit power saver on.
+ */
+@Composable
+private fun PhoneSaverRows(vm: MainViewModel) {
+    val context = LocalContext.current
+    val prefs = remember { UiPrefs.get(context) }
+    val own by prefs.saver.collectAsStateWithLifecycle()
+    val follow by prefs.saverFollow.collectAsStateWithLifecycle()
+    val state by vm.repo.state.collectAsStateWithLifecycle()
+    val pm = remember { context.getSystemService(android.os.PowerManager::class.java) }
+    val why = dev.orbit.shared.PhoneSaver.why(own, follow, pm?.isPowerSaveMode == true, state.devices)
+    LaunchedEffect(own, follow, state.devices) { vm.repo.saverNow() }
+    SettingRow("Orbit power saver", dev.orbit.shared.PhoneSaver.text(why), { prefs.setSaver(!own) }) {
+        OrbitSwitch(own) { prefs.setSaver(it) }
+    }
+    Divider()
+    SettingRow("With Battery Saver", "Turns on with Android's Battery Saver", { prefs.setSaverFollow(!follow) }) {
+        OrbitSwitch(follow) { prefs.setSaverFollow(it) }
     }
 }
 

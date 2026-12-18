@@ -268,6 +268,12 @@ class AnswerSpeaker(
 fun SpeakAnswer(
     pcId: String, pcName: String, msgId: String, pcSpeech: Boolean, options: List<String>, allowText: Boolean,
     enabled: Boolean, onPickUp: () -> Unit, onHeard: (Outcome) -> Unit,
+    /** Each new value starts listening, as a tap on Speak does (the call screen's own Speak button). */
+    start: Int = 0,
+    /** false: no Speak button of its own while idle (the caller has one); listening, writing and notes still show. */
+    button: Boolean = true,
+    /** Whether speaking can be offered at all (the PC writes it down, or this phone can). */
+    onAvailable: (Boolean) -> Unit = {},
 ) {
     val c = Orbit.colors
     val context = LocalContext.current
@@ -284,6 +290,7 @@ fun SpeakAnswer(
         denied = !ok
         if (ok) via?.let { speaker.start(it) }
     }
+    LaunchedEffect(via) { onAvailable(via != null) }
     if (via == null && !st.busy) return
 
     fun micGranted() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -292,6 +299,7 @@ fun SpeakAnswer(
         onPickUp()
         if (micGranted()) { denied = false; speaker.start(v) } else explain = true
     }
+    LaunchedEffect(start) { if (start > 0) tap() }
     // Android's prompt doesn't show over the lock screen (the call screen): unlock first.
     fun askMic() {
         explain = false
@@ -348,6 +356,7 @@ fun SpeakAnswer(
                 PrimaryButton("Writing it down…", {}, Modifier.weight(1f), enabled = false, busy = true)
                 GhostButton("Cancel", speaker::cancel, Modifier.weight(1f))
             }
+            !button -> {}
             else -> GhostButton(if (st.phase == Phase.Ready) "Speak again" else "Speak", ::tap, Modifier.fillMaxWidth(),
                 icon = R.drawable.ic_mic, enabled = enabled && via != null)
         }

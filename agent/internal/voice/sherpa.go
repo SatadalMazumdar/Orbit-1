@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//go:build windows || darwin
+//go:build windows || darwin || linux
 
 package voice
 
@@ -15,10 +15,10 @@ import (
 )
 
 // The sherpa-onnx C API (c-api.h, v2.0.3), called through its library (no cgo): the DLLs on Windows
-// (sherpa_dll_windows.go), the dylibs on a Mac (sherpa_dylib_darwin.go). The version is pinned by the download's
-// SHA-256 (install.go), so the struct layouts below can't drift: they were read off c-api.h with a C compiler's
-// offsetof. The structs hold only pointers, int32 and float, so the offsets are the same on Windows x64 and on a
-// Mac's arm64 and x86-64 (checked against the same header with an LP64 compiler).
+// (sherpa_dll_windows.go), the dylibs on a Mac (sherpa_dylib_darwin.go), the .so files on Linux (sherpa_linux.go).
+// The version is pinned by the download's SHA-256 (install.go), so the struct layouts below can't drift: they were
+// read off c-api.h with a C compiler's offsetof. The structs hold only pointers, int32 and float, so the offsets are the same on Windows x64 and on a
+// Mac's and Linux's arm64 and x86-64 (checked against the same header with an LP64 compiler).
 
 var sherpa struct {
 	once sync.Once

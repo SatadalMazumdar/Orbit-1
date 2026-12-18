@@ -206,9 +206,9 @@ describe('the Commands page', () => {
     const hits = searchPages(q, settingsItems(WIN), hereOf(WIN));
     expect(hits.map((h) => h.page), q).toContain('feature:commands');
   });
-  test('it is a feature of the three desktops, off until turned on, and turning it on opens the page that says what it means', () => {
+  test('it is a feature of the three desktops and the iPhone, off until turned on, and turning it on opens the page that says what it means', () => {
     const f = FEATURES.find((x) => x.id === 'commands')!;
-    expect(f.on).toEqual(['win', 'mac', 'linux']);
+    expect(f.on).toEqual(['win', 'mac', 'linux', 'ios']); // the iPhone runs the PCs' saved commands
     expect(FEATURE_UI.commands).toEqual({ setup: 'cmd-on', master: 'cmd-on' });
     expect(ALL_ICONS[FEATURE_ICON.commands]).toBeTruthy();
     const go = readFileSync(new URL('../../../internal/server/features.go', import.meta.url), 'utf8');

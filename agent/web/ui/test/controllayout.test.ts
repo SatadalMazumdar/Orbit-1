@@ -47,7 +47,7 @@ describe('checkLayout', () => {
       [{ clock: { hour12: 'yes' } }, 'clock.hour12:'],
     ];
     // version 2: a file of today (an older one would first get the agents block: migrateLayout)
-    for (const [v, want] of cases) expect(err(isObj(v) ? { version: 2, ...v } : v), JSON.stringify(v)).toMatch(new RegExp(`^${want.replace(/[[\]().]/g, '\\$&')}`));
+    for (const [v, want] of cases) expect(err(isObj(v) ? { version: 2, ...v } : v), JSON.stringify(v)).toMatch(new RegExp(`^${want.replace(/[\\[\]().]/g, '\\$&')}`));
   });
   test('unknown keys are ignored; colours are kept in lower case; widths rounded', () => {
     const r = checkLayout({ version: 2, _about: 'x', later: 1, colors: { accent: '#FF8A4C' }, columns: [{ width: 33.3333, blocks: ['clock'], note: 'x' }] });

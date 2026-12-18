@@ -22,6 +22,7 @@ import (
 	"orbit/internal/codingmode"
 	"orbit/internal/config"
 	"orbit/internal/model"
+	"orbit/internal/orbitsaver"
 	"orbit/internal/platform"
 )
 
@@ -289,7 +290,7 @@ func (s *Server) codingWatch(ctx context.Context, now time.Time, cfg codingmode.
 	if typing {
 		cs.lastTyped = now
 	}
-	sample := cfg.Watchdog.Enabled && now.Sub(cs.lastSample) >= codingmode.SampleEvery
+	sample := cfg.Watchdog.Enabled && now.Sub(cs.lastSample) >= orbitsaver.Interval(orbitsaver.ScanHogs, codingmode.SampleEvery, s.saverOn())
 	if sample {
 		cs.lastSample = now
 	}

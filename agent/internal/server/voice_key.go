@@ -198,6 +198,8 @@ func (v *voiceState) keyWhyNot() string {
 		return v.s.pausedWord()
 	case v.gameRest():
 		return "Gaming mode: voice is off"
+	case v.saverRest():
+		return saverVoiceText
 	case training:
 		return "Try again once voice training is done"
 	case c.Mic == "":
@@ -516,7 +518,7 @@ func (s *Server) putVoiceKey(w http.ResponseWriter, r *http.Request) {
 		case "voice":
 			switch {
 			case !s.keySupported():
-				writeErr(w, http.StatusBadRequest, "Voice from the shortcut needs Windows or a Mac")
+				writeErr(w, http.StatusBadRequest, "Voice from the shortcut needs Windows, a Mac or Linux")
 				return
 			case cur.Mic == "":
 				writeErr(w, http.StatusBadRequest, dictNoMic)
@@ -529,7 +531,7 @@ func (s *Server) putVoiceKey(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if in.Fallback != nil && *in.Fallback && !voiceSupported() {
-		writeErr(w, http.StatusBadRequest, "Claude needs Windows or a Mac")
+		writeErr(w, http.StatusBadRequest, "Claude needs Windows, a Mac or Linux")
 		return
 	}
 	for _, m := range []*string{in.FallbackModel, in.MeetModel} {
@@ -611,7 +613,7 @@ func (s *Server) postVoiceKeyNow(w http.ResponseWriter, r *http.Request) {
 	switch in.Op {
 	case "listen": // the microphone button
 		if !s.keySupported() {
-			writeErr(w, http.StatusBadRequest, "Voice needs Windows or a Mac")
+			writeErr(w, http.StatusBadRequest, "Voice needs Windows, a Mac or Linux")
 			return
 		}
 		if _, why := v.keyStart(); why != "" {

@@ -141,7 +141,7 @@ func parseColour(code string, v any) (HSV, bool) {
 		return HSV{H: max(0, min(360, int(math.Round(x.H)))), S: pct(x.S), V: pct(x.V)}, true
 	}
 	hex := func(part string) (float64, bool) {
-		n, err := strconv.ParseUint(part, 16, 32)
+		n, err := strconv.ParseUint(part, 16, 16) // at most 4 hex digits
 		return float64(n), err == nil
 	}
 	var h, sat, val float64
