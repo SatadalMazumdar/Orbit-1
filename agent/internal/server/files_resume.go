@@ -43,7 +43,16 @@ const (
 
 // ---- SHA-256 beside uploads -------------------------------------------------------------------------------
 
-func (s *Server) shaPath(id string) string { return filepath.Join(s.filesDir(), "."+id+".sha256") }
+// idFile is the file named pre+id+ext beside the uploads ("" when id isn't a file id: nothing outside the folder).
+func (s *Server) idFile(pre, id, ext string) string {
+	name := plainName(pre + id + ext)
+	if !validFileID(id) || name == "" {
+		return ""
+	}
+	return filepath.Join(s.filesDir(), name)
+}
+
+func (s *Server) shaPath(id string) string { return s.idFile(".", id, ".sha256") }
 
 func (s *Server) writeSHA(id, sum string) {
 	if validSHA(sum) {
@@ -103,7 +112,7 @@ type fileRef struct {
 	FileID string `json:"fid,omitempty"` // the file's identity (device+inode, volume+file index; fileid_*.go)
 }
 
-func (s *Server) refPath(id string) string { return filepath.Join(s.filesDir(), id+".ref") }
+func (s *Server) refPath(id string) string { return s.idFile("", id, ".ref") }
 
 func (s *Server) readRef(id string) (fileRef, bool) {
 	var r fileRef
@@ -214,7 +223,7 @@ type fileACL struct {
 	To    []string `json:"to,omitempty"`
 }
 
-func (s *Server) aclPath(id string) string { return filepath.Join(s.filesDir(), "."+id+".acl") }
+func (s *Server) aclPath(id string) string { return s.idFile(".", id, ".acl") }
 
 var aclMu sync.Mutex
 

@@ -705,7 +705,9 @@ const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input'
 function parseHTML(html: string): El[] {
   const top = new El('ROOT', '', ''), stack: { el: El; text: string[] }[] = [{ el: top, text: [] }];
   const attr = (a: string, n: string) => new RegExp(`\\s${n}="([^"]*)"`).exec(a)?.[1] ?? '';
-  for (const m of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(\/?)([a-zA-Z][\w:-]*)((?:\s+[^\s=>\/]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g)) {
+  let h = html;
+  for (let was = ''; was !== h;) { was = h; h = h.replace(/<!--[\s\S]*?-->/g, ''); } // till none is left
+  for (const m of h.matchAll(/<(\/?)([a-zA-Z][\w:-]*)((?:\s+[^\s=>\/]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g)) {
     if (m[5] !== undefined) { for (const s of stack) s.text.push(m[5]); continue; }
     const [, close, tag, attrs, self] = m;
     if (close) {

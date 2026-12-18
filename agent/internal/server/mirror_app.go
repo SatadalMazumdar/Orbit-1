@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -231,7 +232,7 @@ func ctrlViewerLine(c *ctrlConn, l string) {
 			return "0"
 		}
 		v, err := strconv.ParseFloat(f[i], 64)
-		if err != nil {
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) { // NaN and Inf aren't JSON
 			return "0"
 		}
 		return strconv.FormatFloat(v, 'f', -1, 64)

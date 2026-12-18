@@ -78,7 +78,7 @@ describe('the window', () => {
   test('title, window ids', () => {
     expect(appTitle('YouTube', 'Pixel 8')).toBe('YouTube — Pixel 8');
     const w = newWin();
-    expect(w).toMatch(/^[A-Za-z0-9]{12}$/);
+    expect(w).toMatch(/^[A-Za-z0-9_-]{12}$/);
     expect(newWin(() => new Uint8Array(12))).toBe('AAAAAAAAAAAA');
   });
   test('the fragment and the sheet arg: dev, pkg and win, checked', () => {
