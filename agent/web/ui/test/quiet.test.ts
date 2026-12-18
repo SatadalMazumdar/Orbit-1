@@ -83,7 +83,16 @@ describe('agent settings', () => {
       calls: true, priority: true, bypass: false, questions: 'auto', pace: 'normal',
       quiet: { hours: false, from: '22:00', to: '07:00' }, muted: [], fullPage: false, quietPriority: true, readNotifications: false,
       gaming: { auto: false, on: false, until: undefined }, quietNow: false, quietUntil: undefined, gamingNow: false, known: [],
+      ladder: { '': {} }, presencePush: true, digestAt: '08:00',
     });
+  });
+  test('the ladder, presence push and the digest time: only known steps, a time or off', () => {
+    const s = normSettings({ ladder: { '': { urgent: 'notify', low: 'loud' }, Codex: { low: 'island' } }, presencePush: false, digestAt: 'off' });
+    expect(s.ladder).toEqual({ '': { urgent: 'notify' }, Codex: { low: 'island' } });
+    expect(s.presencePush).toBe(false);
+    expect(s.digestAt).toBe('off');
+    expect(normSettings({ digestAt: '7am' }).digestAt).toBe('08:00');
+    expect(normSettings({ digestAt: '06:45' }).digestAt).toBe('06:45');
   });
   test('how often agents may call: rarely, normal or often, and its numbers in a line', () => {
     expect(normSettings({ pace: 'rarely' }).pace).toBe('rarely');

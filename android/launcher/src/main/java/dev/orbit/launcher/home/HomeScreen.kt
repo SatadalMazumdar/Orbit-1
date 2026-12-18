@@ -250,24 +250,21 @@ fun HomePage(
                 }
                 Gap(h = 12.dp)
             }
-            Dock(extras, onApps, onOrbit, Modifier.widthIn(max = 560.dp).fillMaxWidth().align(if (ThumbLayout.onLeft(extras.hand)) Alignment.Start else Alignment.End))
+            Dock(extras, onApps, Modifier.widthIn(max = 560.dp).fillMaxWidth().align(if (ThumbLayout.onLeft(extras.hand)) Alignment.Start else Alignment.End))
             Gap(h = 18.dp)
         }
     }
 }
 
-/** The bottom row, from the thumb's corner: Orbit, All apps, then the search bar reaching across ([ThumbLayout.dock]). */
+/** The bottom row, from the thumb's corner: All apps, then the search bar reaching across ([ThumbLayout.dock]). No Orbit button: Orbit is an app on the home screen like the others. */
 @Composable
-private fun Dock(extras: HomeExtras, onApps: () -> Unit, onOrbit: (() -> Unit)?, modifier: Modifier) {
+private fun Dock(extras: HomeExtras, onApps: () -> Unit, modifier: Modifier) {
     val c = Orbit.colors
     val left = ThumbLayout.onLeft(extras.hand)
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ThumbLayout.dock(extras.hand, orbit = onOrbit != null).forEach { item ->
+        ThumbLayout.dock(extras.hand, orbit = false).forEach { item ->
             when (item) {
-                DockItem.Orbit -> Box(
-                    Modifier.size(56.dp).pressable(onClick = { onOrbit?.invoke() }).glass(CircleShape).semantics { role = Role.Button; contentDescription = "Open Orbit" },
-                    contentAlignment = Alignment.Center,
-                ) { Glyph(R.drawable.ic_orbit, c.text, 22.dp) }
+                DockItem.Orbit -> {}
                 DockItem.Apps -> Box(
                     Modifier.size(56.dp).pressable(onClick = onApps).glass(CircleShape).semantics { role = Role.Button; contentDescription = "All apps" },
                     contentAlignment = Alignment.Center,

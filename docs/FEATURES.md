@@ -551,8 +551,6 @@ Off until you turn it on in Settings → Features ([PROTOCOL.md](PROTOCOL.md) 57
   the island, if you let agents pause it; `power_hogs` lists the busiest processes; `kill_process` ends a process
   the agent started itself at once (Windows checks who is calling) and asks you Kill / Don't kill for anything else.
   Hooks and MCP tell Orbit the agent's process, so its children are never taken for orphans ([PROTOCOL.md](PROTOCOL.md) 53.7) [PC]
-- Orbit and Forge are separate apps. With Forge installed, agents ask their questions through Forge's `ask` and
-  Orbit's `ask` is not offered; "Questions from AI agents: Always Orbit" keeps them in Orbit [PC]
 - Agent calls (`call_me`) are priority calls: they ring through Silent and Do Not Disturb; "Ring through Silent"
   off makes them normal calls [All]
 - How often agents may call: Rarely, Normal or Often (Settings → AI agents), all agents together, with a day cap; a
@@ -805,10 +803,10 @@ the pressing ([PROTOCOL.md](PROTOCOL.md) 56). Both must come from the same relea
   the agents' questions with Answer, what Orbit's own "Needs you" says (a power action about to run, something left
   behind, a low battery) and the apps with a notification waiting (with notifications for suggestions on); then a
   row of six apps: the ones you pinned (up to six), and in the places left, the apps you are most likely to open next;
-  then the dock: Orbit, All apps and the search bar, from the thumb's corner. Text and icons follow the wallpaper
+  then the dock: All apps and the search bar, from the thumb's corner. Text and icons follow the wallpaper
   (dark text on a light one). The Home button always returns here; Back never leaves the home screen. A pull down
   opens the notification shade; a long press opens the launcher's settings [Phone]
-- **Right or left hand** (launcher settings, right until you choose): the dock reads Orbit, All apps, search bar from
+- **Right or left hand** (launcher settings, right until you choose): the dock reads All apps, search bar from
   the thumb's corner and mirrors for the other hand; the search bar's own button sits at its thumb end, the app
   drawer's buttons and letter strip and the glance page lean to that side. Every target is at least 48 dp, most 56
   [Phone]

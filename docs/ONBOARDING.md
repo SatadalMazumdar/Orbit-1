@@ -95,8 +95,10 @@ two pages.
    `PermFeatures.firstRun` in `:shared`):
    - **Notifications** (Android 13+ only; before that they are on unless turned off in Android's settings), one line
      saying what for;
-   - **Stay connected in the background** (the battery-optimisation exemption, Android's own dialog), marked
-     **Recommended**, one line saying what for;
+   - **Stay connected in the background** (the battery-optimisation exemption, Android's own dialog, “Unrestricted”),
+     marked **Recommended**, one line saying what for. Its Allow first shows a “Before you allow” screen (Disclosure
+     `BATTERY`: nothing is read, why calls and notifications need it, where to turn it off). On Android 13+ it follows
+     the Notifications prompt by itself, so both are one guided flow; “Not now” skips it;
    - each with its own **Allow** and a tick once allowed; both can be skipped. There is no **Allow all**;
    - under them one quiet line, “Orbit asks for anything else only when you turn on a feature that needs it.”, then
      the privacy line, the same words on Android, iPhone and Mac: “Your data stays on your own devices: on your home

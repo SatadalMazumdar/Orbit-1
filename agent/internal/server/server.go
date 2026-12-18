@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -56,6 +57,9 @@ type Options struct {
 	Port     int // the port actually served (boot JSON, Host check, pairing)
 	DryRun   bool
 	Demo     bool
+	// AgentHooks finds the AI agents on this PC and connects their hooks for first-run setup (setup_agents.go);
+	// nil = none offered.
+	AgentHooks *AgentHooks
 	// RunCommand starts a saved command (PROTOCOL 57); nil = runcmd.Start, the real thing (tests give a pretend one).
 	RunCommand func(c config.SavedCommand, out io.Writer) (runcmd.Proc, error)
 
@@ -135,30 +139,33 @@ type Server struct {
 	seq     int
 	pending map[int]func() bool // stop funcs of scheduled actions (cancel stops them)
 
-	seen    seenSet
-	inbox   inboxes
-	feedMu  sync.Mutex
-	feed    []model.FeedItem // newest first
-	nacts   notifActs        // dashboard presses waiting for the phone's answer (PROTOCOL 47)
-	sms     smsCache
-	cts     contactsCache
-	calls   callBook
-	clip    clipState
-	guard   lockGuard
-	pres    presenceState
-	pw      powerState
-	links   linkStore    // shared links waiting for the toast's Open button
-	media   mediaState   // now playing cache, demo player (media.go)
-	btLinks btLinks      // open RFCOMM links (diagnostics)
-	events  eventHub     // live event stream (events.go)
-	vlt     vaultState   // Orbit Notes (vault.go, vault_sync.go)
-	amsg    agentMsgs    // what AI agents ask and report (agentmsg.go)
-	ctlTry  controlTry   // the control screen's alert tries (controlagents.go)
-	ipush   iosPush      // iPhone push through a relay, a preview (iospush.go)
-	replay  actionReplay // retried actions run once (v3_dedupe.go)
-	devFeed devicesFeed  // "devices" events (v3_devices.go)
-	sync    syncState    // media / Do Not Disturb sync (sync.go)
-	ra      raState      // agents on other machines: pairing code, last use (remoteagents.go, PROTOCOL 46)
+	seen         seenSet
+	inbox        inboxes
+	feedMu       sync.Mutex
+	feed         []model.FeedItem // newest first
+	nacts        notifActs        // dashboard presses waiting for the phone's answer (PROTOCOL 47)
+	sms          smsCache
+	cts          contactsCache
+	calls        callBook
+	clip         clipState
+	guard        lockGuard
+	pres         presenceState
+	pw           powerState
+	links        linkStore    // shared links waiting for the toast's Open button
+	media        mediaState   // now playing cache, demo player (media.go)
+	btLinks      btLinks      // open RFCOMM links (diagnostics)
+	events       eventHub     // live event stream (events.go)
+	vlt          vaultState   // Orbit Notes (vault.go, vault_sync.go)
+	amsg         agentMsgs    // what AI agents ask and report (agentmsg.go)
+	digestDay    atomic.Value // the local date (2006-01-02) today's digest was handled on (digest.go)
+	digestTried  atomic.Value // time.Time: when Orbit last looked for reports to digest (digest.go)
+	callsWaiting atomic.Bool  // an agent's call may be waiting behind another's (agentbatch.go)
+	ctlTry       controlTry   // the control screen's alert tries (controlagents.go)
+	ipush        iosPush      // iPhone push through a relay, a preview (iospush.go)
+	replay       actionReplay // retried actions run once (v3_dedupe.go)
+	devFeed      devicesFeed  // "devices" events (v3_devices.go)
+	sync         syncState    // media / Do Not Disturb sync (sync.go)
+	ra           raState      // agents on other machines: pairing code, last use (remoteagents.go, PROTOCOL 46)
 
 	feedSeen time.Time // the dashboard has shown the feed up to here (POST /api/notifications/seen); under feedMu
 	intent   intent    // what the window opens next (tray "Notifications")
@@ -634,6 +641,7 @@ func (s *Server) Start(addr string) error {
 		go s.watchAdminOpen(ctx)  // admin mode's helper left without a password by 5.1.0 (screen_admin.go)
 		go s.watchVault(ctx)      // Orbit Notes sync, docs/NOTES.md 4 (vault_sync.go)
 		go s.watchChecklists(ctx) // expired checklists to the trash, docs/NOTES.md 8 (checklists.go)
+		go s.watchDigest(ctx)     // the daily digest of agent reports, docs/NOTES.md 6.1 (digest.go)
 		// resumed receives and the offline queue, PROTOCOL 43 (transfers.go)
 		go s.transfersLoop(ctx)
 	} else {

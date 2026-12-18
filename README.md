@@ -292,10 +292,6 @@ agents, and gaming mode (by hand or during full-screen games) keep everything in
 call rings through, if you allow it. Calls are priority calls: they ring through Silent and Do Not Disturb, a few an
 hour at most.
 
-Orbit and Forge are separate apps. When Forge is installed on the same computer, agents ask you their questions
-through Forge's own `ask` tool, and Orbit keeps the notifications, reports, notes and calls. *Questions from AI
-agents: Always Orbit* keeps the questions in Orbit.
-
 Details: [docs/NOTES.md](docs/NOTES.md), [docs/PRESENCE.md](docs/PRESENCE.md). What changed in each release:
 [CHANGELOG.md](CHANGELOG.md).
 

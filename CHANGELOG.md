@@ -10,6 +10,16 @@ you turn it on in Settings → Features. Your PC talks to the devices; your phon
 
 ### What you will notice
 
+- **AI agents (5.1.5).** The phone's call screen scrolls whole and keeps a red **Decline**, **Type** and **Speak**
+  (check and edit what was heard before it goes) always in reach; a typed answer works next to the buttons too. Calls
+  and the island show the project folder, git branch, a one-line summary and the command. Agents can say what they
+  will do if nobody answers (`fallback`); a permission asked while you're away is denied with a safe default when it
+  runs out. Settings → AI agents gains *How far agents go* (island, notification or ring, per agent and urgency), *Tell
+  agents when I step away* and the daily digest time. Codex, Gemini CLI, Cursor and Copilot CLI now hear when you
+  leave the PC, like Claude Code; other agents hear it in Orbit's answers. A late answer from your phone wakes an idle
+  Claude Code session. First-run setup offers to connect the agents it finds, Orbit's hooks update themselves at
+  start, and agents running in T3 Code are labelled so.
+- **Orbit Launcher:** no Orbit button next to the search bar; open Orbit from its icon like any app.
 - **Orbit power saver (all PCs and Android).** One switch makes Orbit use as little as it can: the voice model
   unloads and voice commands pause ("Paused by Orbit power saver"), clocks lose their seconds, nothing animates or
   blurs, polls and scans slow down, cover art and screenshots to the phone stop. Meetings and recordings still record

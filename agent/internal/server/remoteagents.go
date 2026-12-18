@@ -54,7 +54,7 @@ type raCode struct {
 }
 
 // raRoutes are the /api/x/v1 routes an agent on another machine may use (besides the vault, raRoute). Not: connect,
-// the agent config (Forge on this PC is no help to another machine), the desk benchmark.
+// the agent config (kept for older `Orbit mcp` builds on this PC), the desk benchmark.
 var raRoutes = map[string]bool{
 	"GET /api/x/v1/me":                         true,
 	"POST /api/x/v1/notify":                    true,
