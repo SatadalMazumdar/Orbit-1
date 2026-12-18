@@ -66,6 +66,10 @@ var ms struct {
 	cgsSetProp func(cid, target int32, key, value uintptr) int32
 	cfString   func(alloc uintptr, s string, encoding uint32) uintptr
 
+	// After a warp macOS drops the real mouse's movement for a quarter of a second (the "local events suppression
+	// interval"), which the hand feels as a pointer that sticks where it landed. nil where macOS lacks it.
+	suppress func(seconds float64) int32 // CGSetLocalEventsSuppressionInterval
+
 	listenPreflight func() bool // CGPreflightListenEventAccess (macOS 10.15+; nil before: no such permission)
 	listenRequest   func() bool // CGRequestListenEventAccess
 	secureInput     func() bool // IsSecureEventInputEnabled (Carbon)
@@ -109,6 +113,9 @@ func loadShare() error {
 		need(&ms.rlRemove, cf, "CFRunLoopRemoveSource")
 		need(&ms.rlRunIn, cf, "CFRunLoopRunInMode")
 		need(&ms.portInval, cf, "CFMachPortInvalidate")
+		if !cocoa.Func(&ms.suppress, g, "CGSetLocalEventsSuppressionInterval") {
+			ms.suppress = nil
+		}
 		if !cocoa.Func(&ms.session, g, "CGSessionCopyCurrentDictionary") {
 			ms.session = nil
 		}
@@ -431,10 +438,37 @@ func SetPointer(p image.Point) {
 	if !ok {
 		return
 	}
+	if ms.suppress != nil {
+		ms.suppress(0) // the hand is in the middle of a movement: the pointer follows it from the first event on
+	}
 	ms.warp(pt)
 	if s := macShare.cur.Load(); s == nil || s.quit.Load() {
 		macCursorHome()
 		ms.associate(1)
+		go macHomeWatch(pt)
+	}
+}
+
+// macHomeWatch says when a pointer put at at was slow to move again. A hand in the middle of a swipe is followed
+// within about 15 ms; a longer wait is a hand that paused, or macOS holding the pointer still after the warp.
+func macHomeWatch(at macPoint) {
+	const (
+		slow = 150 * time.Millisecond
+		look = 1500 * time.Millisecond
+	)
+	start := time.Now()
+	for time.Since(start) < look {
+		time.Sleep(4 * time.Millisecond)
+		p, ok := pointerLocation()
+		if !ok {
+			return
+		}
+		if math.Abs(p.X-at.X) >= 1 || math.Abs(p.Y-at.Y) >= 1 {
+			if el := time.Since(start); el >= slow {
+				log.Printf("sharemouse: back home the pointer first moved after %d ms (a hand still moving is followed in about 15 ms)", el.Milliseconds())
+			}
+			return
+		}
 	}
 }
 
