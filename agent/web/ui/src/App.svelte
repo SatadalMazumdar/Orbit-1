@@ -257,7 +257,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-{#if session.control}<CtlOff />{/if}
+{#if session.control && !session.desk}<CtlOff />{/if}<!-- the desktop clock never goes black: the wallpaper shows through it -->
 {#if lnch}
   <Launcher />
 {:else if session.control && session.view === 'app'}

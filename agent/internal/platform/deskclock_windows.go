@@ -157,7 +157,7 @@ func DeskClockStatus() DeskClockStat {
 
 var registerDkClasses = sync.OnceValue(func() error {
 	cursor, _, _ := procLoadCursorW.Call(0, 32512) // IDC_ARROW
-	brush, _, _ := procCreateSolidBrush.Call(bgColorRef)
+	brush, _, _ := procCreateSolidBrush.Call(0)    // black: DWM's glass (dkGlass) shows the wallpaper where it's black
 	for _, c := range []struct {
 		name string
 		proc func(hwnd, msg, wp, lp uintptr) uintptr
@@ -317,6 +317,7 @@ func dkCreate(m ControlDisplay, o DeskClockOptions) *dkWin {
 		dkFail(fmt.Sprintf("CreateWindowEx: %v", e))
 		return nil
 	}
+	dkGlass(hwnd)
 	w := &dkWin{hwnd: hwnd}
 	dkPlace(w, m, o)
 	return w
@@ -378,6 +379,9 @@ func dkEmbed(w *dkWin) {
 	}
 	w.view = c
 	guardWebView(c)
+	if c2 := c.GetController().GetICoreWebView2Controller2(); c2 != nil {
+		c2.PutDefaultBackgroundColor(edge.COREWEBVIEW2_COLOR{}) // see-through: the page's transparent parts show the wallpaper
+	}
 	c.Resize()
 	c.Navigate(url) // no Focus(): the window never takes the keyboard
 }
@@ -617,4 +621,13 @@ type windowPos struct {
 	hwnd, insertAfter uintptr
 	x, y, cx, cy      int32
 	flags             uint32
+}
+
+var dkDwmExtendFrame = windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmExtendFrameIntoClientArea")
+
+// dkGlass makes the whole window DWM's "sheet of glass": what is drawn black (the class's brush, and WebView2's
+// transparent background over it) shows what's behind, the wallpaper, as Rainmeter's skins do.
+func dkGlass(hwnd uintptr) {
+	m := [4]int32{-1, -1, -1, -1}
+	dkDwmExtendFrame.Call(hwnd, uintptr(unsafe.Pointer(&m)))
 }

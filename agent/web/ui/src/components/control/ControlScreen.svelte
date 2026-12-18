@@ -213,7 +213,7 @@
   {/if}
 {/snippet}
 
-<main class="ctl look-{theme.look.back} tile-{theme.look.tile} corner-{theme.look.corner} font-{theme.look.font}" class:light class:rest class:portrait class:film
+<main class="ctl look-{theme.look.back} tile-{theme.look.tile} corner-{theme.look.corner} font-{theme.look.font}" class:ondesk={!!session.desk} class:light class:rest class:portrait class:film
   aria-label="Control screen" style:--dens={densityScale(layout.density)}
   style:--bg={vars['--bg']} style:--surface={vars['--surface']} style:--raised={vars['--raised']} style:--raised-hover={vars['--raised-hover']}
   style:--line={vars['--line']} style:--text={vars['--text']} style:--muted={vars['--muted']} style:--faint={vars['--faint']}
@@ -281,6 +281,21 @@
     --wash: color-mix(in srgb, var(--text) 7%, transparent);
     --shade: color-mix(in srgb, #3b2a1a 24%, transparent);
   }
+
+  /* on the desktop (the desktop clock, PROTOCOL 58.6): see-through, the wallpaper behind; tiles are tinted glass and
+     the words carry a soft shadow so they read on any wallpaper */
+  .ctl.ondesk {
+    background: transparent;
+    --tile: color-mix(in srgb, #000 38%, transparent);
+    --wash: color-mix(in srgb, #000 40%, transparent);
+    --edge: inset 0 0 0 1px color-mix(in srgb, #fff 12%, transparent);
+    --muted: color-mix(in srgb, var(--text) 88%, transparent);
+    text-shadow: 0 0.05em 0.2em color-mix(in srgb, #000 70%, transparent), 0 0 1.2em color-mix(in srgb, #000 35%, transparent);
+  }
+  .ctl.ondesk.light { text-shadow: 0 0.05em 0.3em color-mix(in srgb, #fff 60%, transparent); }
+  .ctl.ondesk .back { display: none; }
+  .ctl.ondesk :global(.music) { background: transparent; }
+  .ctl.ondesk :global(.music .tint) { display: none; }
 
   /* ---- what lies behind (the theme's look) ---- */
   .back { position: absolute; inset: 0; pointer-events: none; }
