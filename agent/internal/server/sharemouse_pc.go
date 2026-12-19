@@ -1078,7 +1078,7 @@ func (in *shareInSession) inject(m *platform.Monitor, evs []platform.InputEvent)
 		}
 		m = &mons[0]
 	}
-	err := in.s.opt.Screen.Input(*m, evs)
+	err := in.s.shareInput(*m, evs)
 	if err == nil {
 		return
 	}
@@ -1093,6 +1093,15 @@ func (in *shareInSession) inject(m *platform.Monitor, evs []platform.InputEvent)
 		logf("sharemouse: %s's mouse can't work here now (%s)", in.p.Name, why)
 		in.write(shareLine{T: "cant", Why: why})
 	}
+}
+
+// shareInput injects the shared mouse's input. It never stops for a guessed game: the person's own mouse always
+// works here, whatever is in front.
+func (s *Server) shareInput(m platform.Monitor, evs []platform.InputEvent) error {
+	if si, ok := s.opt.Screen.(shareInputter); ok {
+		return si.ShareInput(m, evs)
+	}
+	return s.opt.Screen.Input(m, evs)
 }
 
 // leave releases every key and button the sharing PC still holds here. back: its left button went home held on
@@ -1124,7 +1133,7 @@ func (in *shareInSession) leave(back bool) {
 	in.mu.Unlock()
 	if len(evs) > 0 {
 		if _, _, mons := in.s.desktop(); len(mons) > 0 {
-			in.s.opt.Screen.Input(mons[0], evs)
+			in.s.shareInput(mons[0], evs)
 		}
 	}
 	if out.probe != nil {

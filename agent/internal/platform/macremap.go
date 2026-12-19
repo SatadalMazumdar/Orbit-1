@@ -104,12 +104,15 @@ var macRules = []macRule{
 	{cmd: true, opt: true, shift: shiftHeld, vk: 'V', mods: wCtrl | wShift, key: 'V'},           // paste as plain text
 	{cmd: true, ctrl: true, shift: shiftNot, vk: mkSpace, mods: wWin, key: mkPeriod, win: true}, // emoji
 
-	// Pictures of the screen.
-	{cmd: true, shift: shiftHeld, vk: '3', mods: wWin, key: mkPrtSc, win: true},                  // the whole screen, to a file
-	{cmd: true, shift: shiftHeld, vk: '4', mods: wWin | wShift, key: 'S', win: true},             // a part: pick it
-	{cmd: true, shift: shiftHeld, vk: '5', mods: wWin | wShift, key: 'S', win: true},             // the screenshot tools
-	{cmd: true, ctrl: true, shift: shiftHeld, vk: '3', key: mkPrtSc, win: true},                  // the whole screen, to the clipboard
-	{cmd: true, ctrl: true, shift: shiftHeld, vk: '4', mods: wWin | wShift, key: 'S', win: true}, // a part, to the clipboard
+	// Pictures of the screen. Windows doesn't take Windows+Shift+S from injected keys (it opens Search, as
+	// Windows+S does), so a picture of a part of the screen is an action the PC does itself: the snipping overlay.
+	// It lands on the clipboard and in Pictures\Screenshots. Windows+PrtSc does work, and saves and copies the whole
+	// screen.
+	{cmd: true, shift: shiftHeld, vk: '3', mods: wWin, key: mkPrtSc, win: true},                // the whole screen, to a file
+	{cmd: true, shift: shiftHeld, vk: '4', act: sharemouse.GScreenClip, win: true},             // a part: pick it
+	{cmd: true, shift: shiftHeld, vk: '5', act: sharemouse.GScreenClip, win: true},             // the screenshot tools
+	{cmd: true, ctrl: true, shift: shiftHeld, vk: '3', mods: wWin, key: mkPrtSc, win: true},    // the whole screen, to the clipboard
+	{cmd: true, ctrl: true, shift: shiftHeld, vk: '4', act: sharemouse.GScreenClip, win: true}, // a part, to the clipboard
 
 	// Desktops.
 	{ctrl: true, shift: shiftNot, vk: mkLeft, mods: wCtrl | wWin, key: mkLeft, win: true},   // the desktop to the left
@@ -300,6 +303,9 @@ func (r *macRemap) key(code uint16, k sharemouse.Key, up bool) []macKeyOut {
 		}
 		return []macKeyOut{{K: held.key, Up: true, Real: true}}
 	case isHeld: // the key repeats
+		if held.act == sharemouse.GScreenClip {
+			return nil // one overlay, however long the key is held
+		}
 		if held.act != "" {
 			return []macKeyOut{{G: held.act, Real: true}}
 		}

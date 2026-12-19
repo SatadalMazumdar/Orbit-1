@@ -227,13 +227,14 @@ func TestMacShortcutsOnWindows(t *testing.T) {
 		{up, kBack, fOpt, "-08*"},
 		{fl, kOpt, 0, "-A2*"},
 	})
-	runKeys(t, "Command+Shift+4: Windows+Shift+S", win(), true, []keyStep{
+	runKeys(t, "Command+Shift+4: the snipping overlay, once however long it is held", win(), true, []keyStep{
 		{fl, kCmd, fCmd, ""},
 		{fl, kShift, fCmd | fShift, "+A0*"},
-		{down, k4, fCmd | fShift, "+5B +53*"},
-		{up, k4, fCmd | fShift, "-53*"},
-		{fl, kShift, fCmd, "-A0*"},
-		{fl, kCmd, 0, "-5B*"},
+		{down, k4, fCmd | fShift, "-A0 !screenClip*"},
+		{down, k4, fCmd | fShift, ""}, // the key repeats
+		{up, k4, fCmd | fShift, ""},
+		{fl, kShift, fCmd, ""},
+		{fl, kCmd, 0, ""},
 	})
 	runKeys(t, "Command+Space: the launcher; Command+Q: Alt+F4", win(), true, []keyStep{
 		{fl, kCmd, fCmd, ""},
