@@ -145,6 +145,9 @@ type ShareMouse struct {
 	// Sound: the PCs whose sound plays on this one while they are online (server/pcsound.go). Each mutes its own
 	// speakers meanwhile.
 	Sound []string `json:"sound,omitempty"`
+	// SoundVol: how loud each of those PCs' sound plays here, 0..1 (missing: 1). The volume keys change it while the
+	// mouse is on that PC (server/sharevolume.go); this PC's own volume stays.
+	SoundVol map[string]float64 `json:"soundVol,omitempty"`
 	// MicOff: this PC never lends its microphone to a PC whose sound it plays. Off (the default): a program
 	// recording on such a PC, a call for one, hears this PC's microphone for as long as it records (server/pcmic.go).
 	MicOff bool `json:"micOff,omitempty"`
@@ -865,7 +868,7 @@ func Memory(c Config) *Store {
 		c.Island.newLook()
 	}
 	if sm := c.ShareMouse; !sm.On && !sm.Clipboard && !sm.Accept && sm.Places == nil && sm.Spots == nil && sm.Sound == nil &&
-		!sm.BrightOff && sm.Dim == nil && sm.Admin == nil {
+		!sm.BrightOff && sm.Dim == nil && sm.Admin == nil && sm.SoundVol == nil {
 		c.ShareMouse = defaults().ShareMouse
 	}
 	c.fillDefaults(false)
@@ -1182,6 +1185,7 @@ func (c Config) clone() Config {
 	out.ShareMouse.Spots = slices.Clone(c.ShareMouse.Spots)
 	out.ShareMouse.Sound = slices.Clone(c.ShareMouse.Sound)
 	out.ShareMouse.Dim = maps.Clone(c.ShareMouse.Dim)
+	out.ShareMouse.SoundVol = maps.Clone(c.ShareMouse.SoundVol)
 	out.ShareMouse.Admin = maps.Clone(c.ShareMouse.Admin) // the keys' bytes are never changed in place
 	if c.Island.SnoozeUntil != nil {
 		u := *c.Island.SnoozeUntil

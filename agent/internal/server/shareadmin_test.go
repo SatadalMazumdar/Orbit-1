@@ -174,7 +174,7 @@ func TestShareAdminSetThenUse(t *testing.T) {
 	if len(p.normal.inputs) != 0 {
 		t.Fatalf("the normal way injected %v", p.normal.inputs)
 	}
-	p.pc.srv.shareInEnd(p.in)
+	p.in.adminEnd() // what shareInEnd does for it (the rest of shareInEnd moves the real pointer)
 	if p.in.adminConn() != nil {
 		t.Fatal("the helper connection outlived the session")
 	}

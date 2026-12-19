@@ -498,7 +498,7 @@ func (l *pcLink) enter(drag bool) bool {
 	l.wheels.Store(0)
 	l.lastPong.Store(l.s.now().UnixNano())
 	l.entered.Store(true)
-	l.send(shareLine{T: "enter", Drag: drag, V: shareHelloAdmin})
+	l.send(shareLine{T: "enter", Drag: drag, V: shareHelloVol})
 	select {
 	case l.wake <- struct{}{}:
 	default:
@@ -800,7 +800,7 @@ func (s *Server) shareIn(w http.ResponseWriter, r *http.Request) {
 	}
 	lg := logicalSize(mons, size)
 	ds, dsc := deskSays(mons)
-	in.write(shareLine{T: "hello", V: shareHelloAdmin, W: size.W, H: size.H, LW: lg.W, LH: lg.H, DS: ds, DSc: dsc, Consent: consent})
+	in.write(shareLine{T: "hello", V: shareHelloVol, W: size.W, H: size.H, LW: lg.W, LH: lg.H, DS: ds, DSc: dsc, Consent: consent})
 	if m, ok := s.shareSpotLine(p.DeviceID); ok { // where that PC lies here, as a person arranged it
 		in.write(m)
 	}
@@ -965,6 +965,10 @@ func (in *shareInSession) handle(m shareLine) bool {
 		}
 	case "adminproof":
 		in.adminProofHeard(m)
+	case "vol": // that PC's volume keys changed this PC's sound as it plays there (sharevolume.go)
+		if in.entered.Load() && m.N >= 0 && m.N <= 100 {
+			volumeShow(float64(m.N)/100, m.Off)
+		}
 	case "woke": // that PC sent the packet that woke this one (sharewoke.go)
 		s.shareWokeHeard(in.p.Name)
 	case "leave":
