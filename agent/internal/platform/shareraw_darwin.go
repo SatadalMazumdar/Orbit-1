@@ -24,9 +24,9 @@ import (
 // side decides alone, as before.
 
 const (
-	tapListenOnly        = 1 // kCGEventTapOptionListenOnly
-	macRawMask    uint64 = 1<<evMoved | 1<<evLeftDrag | 1<<evRightDrag | 1<<evOtherDrag
-	macRawRetry          = 5 * time.Second
+	// tapListenOnly (kCGEventTapOptionListenOnly) is dictkeys_darwin.go's.
+	macRawMask  uint64 = 1<<evMoved | 1<<evLeftDrag | 1<<evRightDrag | 1<<evOtherDrag
+	macRawRetry        = 5 * time.Second
 )
 
 type macRaw struct {

@@ -60,19 +60,23 @@ const (
 
 // AgentSession is one agent session Orbit has heard of through hooks or MCP.
 type AgentSession struct {
-	ID       string         `json:"id"`               // orbit-mcp:<the agent's session id>
-	Agent    string         `json:"agent"`            // "Claude Code", "Codex"…
-	Project  string         `json:"project"`          // the folder's name (never the full path)
-	State    string         `json:"state"`            // idle | working | needs | done
-	Detail   string         `json:"detail,omitempty"` // what it needs, or its last words (one line)
-	Source   string         `json:"source"`           // hook | mcp
-	Started  time.Time      `json:"started"`
-	Updated  time.Time      `json:"updated"`
-	Since    time.Time      `json:"since"`              // when State became what it is
-	Progress *AgentProgress `json:"progress,omitempty"` // the agent's own plan, as its last plan tool wrote it
-	Steps    []AgentStep    `json:"steps,omitempty"`    // what it did lately, oldest first (hookMaxSteps, hookStepBytes)
-	PID      int            `json:"-"`                  // the agent's process on this PC (Coding mode; never sent anywhere)
-	asked    time.Time      // the last permission question
+	ID       string          `json:"id"`               // orbit-mcp:<the agent's session id>
+	Agent    string          `json:"agent"`            // "Claude Code", "Codex"…
+	Project  string          `json:"project"`          // the folder's name (never the full path)
+	Branch   string          `json:"branch,omitempty"` // its git branch, as the hook read it
+	App      string          `json:"app,omitempty"`    // the app the agent runs in ("T3 Code")
+	State    string          `json:"state"`            // idle | working | needs | done
+	Detail   string          `json:"detail,omitempty"` // what it needs, or its last words (one line)
+	Source   string          `json:"source"`           // hook | mcp
+	Started  time.Time       `json:"started"`
+	Updated  time.Time       `json:"updated"`
+	Since    time.Time       `json:"since"`              // when State became what it is
+	Progress *AgentProgress  `json:"progress,omitempty"` // the agent's own plan, as its last plan tool wrote it
+	Steps    []AgentStep     `json:"steps,omitempty"`    // what it did lately, oldest first (hookMaxSteps, hookStepBytes)
+	PID      int             `json:"-"`                  // the agent's process on this PC (Coding mode; never sent anywhere)
+	asked    time.Time       // the last permission question
+	told     string          // what this session was last told of the user: "" (nothing yet) | desk | away (hookPresenceNote)
+	once     map[string]bool // tools the user answered "Allow once" for in this session (hookAsk offers the session first)
 }
 
 // AgentProgress is how far a session's plan is: Done of Total items finished (Total 1 to hookPlanMax). Only what
@@ -196,6 +200,11 @@ type hookEvent struct {
 	PID      int      `json:"pid"`      // the agent's process (the hook's or Orbit mcp's parent): Coding mode only
 	Done     int      `json:"done"`     // tool_done: of the agent's plan (its plan tool ran), the items finished…
 	Total    int      `json:"total"`    // … of this many (0: not a plan tool; the progress stays)
+	Branch   string   `json:"branch"`   // the git branch of the working folder (the hook reads it): the context card
+	App      string   `json:"app"`      // the app the agent runs in ("T3 Code"); "" = a terminal or unknown
+	// Tell: the caller hands hookAnswer.Presence to the agent at once (Orbit mcp appends it to a tool's answer), so a
+	// "working" event may carry the presence note too; tool_done always may.
+	Tell bool `json:"tell"`
 }
 
 // hookAnswer is what the endpoint answers.
@@ -205,6 +214,10 @@ type hookAnswer struct {
 	Quiet   bool          `json:"quiet,omitempty"`
 	Until   time.Time     `json:"until,omitzero"`
 	Message *AgentMsg     `json:"message,omitempty"` // permission: the question to wait on
+	// Presence: the user left this PC or came back since the session was last told (tool_done only).
+	// The hook hands it to the agent as context (Claude Code: additionalContext), so an agent can save its
+	// questions for one call while the user is away. Text for the agent, "" = nothing new.
+	Presence string `json:"presence,omitempty"`
 }
 
 // linkAgentHook: POST /api/x/v1/agent/hook (hookEvent) → hookAnswer.
@@ -252,8 +265,20 @@ func (s *Server) linkAgentHook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, hookAnswer{Shown: "none"})
 		return
 	}
-	pid := s.hookAgentPID(r, in.PID) // coding_agents.go
+	pid := s.hookAgentPID(r, in.PID)                                     // coding_agents.go
+	var idle time.Duration                                               // prompt and tool_done: how long this PC has had no input (presence for the agent)
+	told := ""                                                           // … and what the session is told now, "" = nothing new
+	tells := in.Event == "tool_done" || in.Event == "working" && in.Tell // the answer reaches the agent at once
+	if tells {                                                           // (a synchronous PostToolUse, or Orbit mcp's answer)
+		idle = s.userIdle()
+	}
 	sess, prev := s.hookTouch(key, agent, projectName(in.Project), in.Source, now, func(ss *AgentSession) {
+		if b := platform.CleanDisplay(in.Branch, 80); b != "" {
+			ss.Branch = b
+		}
+		if a := platform.CleanDisplay(in.App, 40); a != "" {
+			ss.App = a
+		}
 		if pid > 0 {
 			ss.PID = pid
 		}
@@ -262,6 +287,11 @@ func (s *Server) linkAgentHook(w http.ResponseWriter, r *http.Request) {
 			ss.State, ss.Detail, ss.Progress = "idle", "", nil
 		case "prompt", "working", "tool_done":
 			ss.State, ss.Detail = "working", ""
+			if tells && !s.cfg.Get().Agents.PresencePushOff { // once per change; the first news worth telling is "away"
+				if st := map[bool]string{true: "away", false: "desk"}[idle >= agentAwayAfter]; st != ss.told && (ss.told != "" || st == "away") {
+					ss.told, told = st, st
+				}
+			}
 			switch in.Event {
 			case "prompt": // a new task: the last one's plan is done with
 				ss.addStep(AgentStep{At: now, Kind: "prompt", Text: platform.CleanDisplay(in.Text, hookStepText)})
@@ -280,7 +310,7 @@ func (s *Server) linkAgentHook(w http.ResponseWriter, r *http.Request) {
 			ss.State, ss.Detail = "done", firstLine(in.Text, 100)
 		}
 	})
-	out := hookAnswer{Session: &sess, Shown: "none"}
+	out := hookAnswer{Session: &sess, Shown: "none", Presence: hookPresenceNote(told, s.opt.Now().Add(-idle))}
 	// muted by the name the session started with too: a session can't get around muting by changing its name
 	hushed, _, until := s.agentHush(sess.Agent, caller.name, s.opt.Now())
 	if !hushed && agent != sess.Agent {
@@ -310,6 +340,28 @@ func (s *Server) linkAgentHook(w http.ResponseWriter, r *http.Request) {
 		out.Shown = s.hookStatus(r.Context(), sess, "Finished", sess.Detail, "live")
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// hookPresenceNote is what an agent is told when the user leaves this PC (since: their last input) or comes back.
+func hookPresenceNote(told string, since time.Time) string {
+	switch told {
+	case "away":
+		return "Orbit: the user stepped away from their PC at " + since.Format("15:04") + " (no keyboard or mouse input since). " +
+			"Questions now reach their phone. Group anything that can wait into one question, keep going on work that " +
+			"doesn't need them, and choose safe defaults where you can. Orbit will say when they're back."
+	case "desk":
+		return "Orbit: the user is back at their PC. Questions show on its screen again."
+	}
+	return ""
+}
+
+// hookAllowedOnce: the user allowed tool once already in session key.
+func (s *Server) hookAllowedOnce(key, tool string) bool {
+	l := &s.amsg.live
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	ss := l.sessions[key]
+	return ss != nil && ss.once[tool]
 }
 
 // projectName is the last element of a folder path, Windows or POSIX ("" for none).
@@ -434,12 +486,24 @@ func (s *Server) hookAnswered(m AgentMsg) {
 	l := &s.amsg.live
 	l.mu.Lock()
 	ss := l.sessions[m.Session]
+	if ss != nil && m.Answer == PermAllow && ss.State != "needs" { // remembered even when the session moved on
+		if ss.once == nil {
+			ss.once = map[string]bool{}
+		}
+		ss.once[m.Tool] = true
+	}
 	if ss == nil || ss.State != "needs" {
 		l.mu.Unlock()
 		return
 	}
 	now := s.now()
 	ss.State, ss.Detail, ss.Updated, ss.Since = "working", "", now, now
+	if m.Answer == PermAllow { // asked again for the same tool, "Allow for this session" leads (hookAsk)
+		if ss.once == nil {
+			ss.once = map[string]bool{}
+		}
+		ss.once[m.Tool] = true
+	}
 	list := s.hookListLocked()
 	l.mu.Unlock()
 	s.publishSessions(list)
@@ -588,8 +652,13 @@ func (s *Server) hookAsk(ctx context.Context, key string, ss AgentSession, in ho
 	case review:
 		body.WriteString("\n\nAllow applies to all of the above, not just the line on the island: read it before you allow it.")
 	}
+	repeat := false
 	if cut == 0 && len(rules) > 0 {
-		opts = append(opts, PermSession)
+		if repeat = s.hookAllowedOnce(key, tool); repeat && !hidden { // the same tool again: offer the session first; never answered for them
+			opts = append([]string{PermSession}, opts...)
+		} else {
+			opts = append(opts, PermSession)
+		}
 		body.WriteString("\n\n**Allow for this session** also allows these until the session ends:\n\n" + mdFence(strings.Join(rules, "\n")))
 	}
 	opts = append(opts, PermTerminal)
@@ -622,7 +691,10 @@ func (s *Server) hookAsk(ctx context.Context, key string, ss AgentSession, in ho
 	now := s.now()
 	m := &AgentMsg{ID: config.RandomHex(8), Kind: "question", Agent: ss.Agent, Title: cleanText(title, 4*agentTitleMax),
 		Body: body.String(), Level: "warn", Options: opts, State: "open", Created: now, Expires: now.Add(wait),
-		Device: s.hookDevice(key), Ext: hookExt(key), Session: key, Tool: tool, Review: review, Quiet: hushed, Until: until.UTC()}
+		Device: s.hookDevice(key), Ext: hookExt(key), Session: key, Tool: tool, Review: review, Quiet: hushed, Until: until.UTC(), Repeat: repeat,
+		Project: ss.Project, Branch: ss.Branch, App: ss.App, Summary: platform.CleanDisplay(in.Note, 140), Command: summary,
+		Fallback:  hookFallback(away),
+		AllowText: true} // a typed answer is a Deny that tells the agent what to do instead (permissionDecision)
 	m.Title, m.Body = splitTitle(m.Title, m.Body)
 	s.amsg.mu.Lock()
 	a := s.agentLocked()
@@ -789,17 +861,26 @@ func mdFence(s string) string {
 func (s *Server) agentPermCard(m *AgentMsg, card platform.IslandCard) {
 	card.Kind, card.Accent, card.Sticky = "alert", "warn", true
 	card.Title = m.Agent + " · permission"
+	if w := msgWhere(m); w != "" { // the context card: folder · branch (the command is the text)
+		card.Title = m.Agent + " · " + w
+	}
 	card.Text = strings.TrimSuffix(strings.TrimPrefix(m.Title, "Allow "), "?")
 	card.Until = time.Now().Add(m.Expires.Sub(s.now()))
 	card.Ends = card.Until
 	card.Buttons = nil
-	for _, b := range []struct{ answer, label string }{{PermAllow, "Allow"}, {PermDeny, "Deny"}, {PermTerminal, "Terminal"}} {
+	buttons := []struct{ answer, label string }{{PermAllow, "Allow"}, {PermDeny, "Deny"}, {PermTerminal, "Terminal"}}
+	lead := PermAllow
+	if m.Repeat && !m.Review && slices.Contains(m.Options, PermSession) { // allowed once already: the session leads, Deny a tap away
+		buttons = []struct{ answer, label string }{{PermSession, "Allow for session"}, {PermAllow, "Once"}, {PermDeny, "Deny"}}
+		lead = PermSession
+	}
+	for _, b := range buttons {
 		if b.answer == PermAllow && m.Review { // not all of it is on the card: Allow only on the page that shows it
 			card.Buttons = append(card.Buttons, platform.IslandButton{ID: "open", Label: "Review", Primary: true})
 			continue
 		}
 		if i := slices.Index(m.Options, b.answer); i >= 0 {
-			card.Buttons = append(card.Buttons, platform.IslandButton{ID: "a" + strconv.Itoa(i), Label: b.label, Primary: b.answer == PermAllow})
+			card.Buttons = append(card.Buttons, platform.IslandButton{ID: "a" + strconv.Itoa(i), Label: b.label, Primary: b.answer == lead})
 		}
 	}
 	id, opts := m.ID, slices.Clone(m.Options)
@@ -816,4 +897,16 @@ func (s *Server) agentPermCard(m *AgentMsg, card platform.IslandCard) {
 			_, _ = s.agentSetAnswer(id, opts[i], s.cfg.Get().Name)
 		}
 	})
+}
+
+// hookFallbackText is a permission question's safe default while the user is away: nobody answered in time, so the
+// hook denies it with this and the agent carries on without it. At the PC there is none: the agent asks in its
+// terminal, where the user is.
+const hookFallbackText = "don't run it; carry on with what doesn't need it, and leave it for the user to decide"
+
+func hookFallback(away bool) string {
+	if away {
+		return hookFallbackText
+	}
+	return ""
 }

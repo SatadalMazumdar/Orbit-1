@@ -145,8 +145,19 @@ type Tuya struct {
 	Version  string `json:"version"`
 }
 
+// platformApps and platformProtect are added to the default efficiency lists on this system (a Mac's app names,
+// sys_darwin.go); the Windows names stay first, harmless elsewhere.
+var platformApps, platformProtect []string
+
 // Defaults is the owner's schema with its default values (a fresh copy each call).
 func Defaults() Config {
+	c := defaults()
+	c.Profile.EfficiencyMode.Apps = append(c.Profile.EfficiencyMode.Apps, platformApps...)
+	c.Profile.EfficiencyMode.Protect = append(c.Profile.EfficiencyMode.Protect, platformProtect...)
+	return c
+}
+
+func defaults() Config {
 	return Config{
 		Schedule: Schedule{
 			Mode: ModeAuto,

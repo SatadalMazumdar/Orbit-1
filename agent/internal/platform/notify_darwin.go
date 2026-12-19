@@ -20,7 +20,8 @@ import (
 
 // Notifications on macOS go through the User Notifications framework (Notification Center): the first one asks
 // the user once; buttons become notification actions; a click on the body opens the note's URL or path or calls
-// OnToast. An unbundled binary (development) can't use the framework, so it falls back to `osascript` (no
+// OnToast. A reply box (NoteReply, PROTOCOL 47) is a text-input action (UNTextInputNotificationAction) listed first:
+// its Send calls OnToastReply with the typed text, as a Windows toast's does. An unbundled binary (development) can't use the framework, so it falls back to `osascript` (no
 // buttons, no clicks).
 
 var notes struct {
@@ -111,7 +112,7 @@ func post(c ID, n Note, title, text string) {
 		info["path"] = n.Path
 	}
 	cocoa.Send(content, "setUserInfo:", dict(info))
-	if cat := category(c, n.Buttons); cat != "" {
+	if cat := category(c, n.Buttons, n.Reply); cat != "" {
 		cocoa.Send(content, "setCategoryIdentifier:", cocoa.String(cat))
 	}
 	id := ringNoteID
@@ -123,18 +124,25 @@ func post(c ID, n Note, title, text string) {
 	cocoa.Send(c, "addNotificationRequest:withCompletionHandler:", req, ID(0))
 }
 
-// category returns (registering it first) the category whose actions are buttons; "" for none.
-func category(c ID, buttons []NoteButton) string {
+// category returns (registering it first) the category whose actions are the reply box (first) and buttons; ""
+// for none.
+func category(c ID, buttons []NoteButton, reply *NoteReply) string {
 	var keep []NoteButton
 	for _, b := range buttons {
 		if strings.HasPrefix(b.Args, ToastPrefix) && b.Label != "" {
 			keep = append(keep, b)
 		}
 	}
-	if len(keep) == 0 {
+	if reply != nil && !strings.HasPrefix(reply.Args, ToastReplyPrefix) {
+		reply = nil
+	}
+	if len(keep) == 0 && reply == nil {
 		return ""
 	}
 	h := sha256.New()
+	if reply != nil {
+		h.Write([]byte("reply\x00" + reply.Placeholder + "\x00" + reply.Label + "\x00" + reply.Args + "\x00"))
+	}
 	for _, b := range keep {
 		h.Write([]byte(b.Label + "\x00" + b.Args + "\x00"))
 	}
@@ -143,6 +151,16 @@ func category(c ID, buttons []NoteButton) string {
 		return id
 	}
 	var actions []ID
+	if reply != nil {
+		send := CleanDisplay(reply.Label, 40)
+		if send == "" {
+			send = "Send"
+		}
+		actions = append(actions, cocoa.Send(cocoa.Class("UNTextInputNotificationAction"),
+			"actionWithIdentifier:title:options:textInputButtonTitle:textInputPlaceholder:",
+			cocoa.String(reply.Args), cocoa.String("Reply"), uint64(0), cocoa.String(send),
+			cocoa.String(CleanDisplay(reply.Placeholder, 40))))
+	}
 	for _, b := range keep {
 		actions = append(actions, cocoa.Send(cocoa.Class("UNNotificationAction"), "actionWithIdentifier:title:options:",
 			cocoa.String(b.Args), cocoa.String(CleanDisplay(b.Label, 40)), uint64(0)))
@@ -150,7 +168,7 @@ func category(c ID, buttons []NoteButton) string {
 	cat := cocoa.Send(cocoa.Class("UNNotificationCategory"), "categoryWithIdentifier:actions:intentIdentifiers:options:",
 		cocoa.String(id), cocoa.Array(actions...), cocoa.Array(), uint64(0))
 	notes.categories[id] = cocoa.Retain(cat)
-	if len(notes.categories) > 32 { // bounded: categories differ only by call/phone buttons
+	if len(notes.categories) > 32 { // bounded: categories differ only by call/phone buttons and the reply's item
 		for k, v := range notes.categories {
 			if k != id {
 				cocoa.Release(v)
@@ -180,6 +198,13 @@ func noteDelegateClass() ID {
 			info := cocoa.Send(cocoa.Send(cocoa.Send(cocoa.Send(resp, "notification"), "request"), "content"), "userInfo")
 			get := func(k string) string { return cocoa.GoString(cocoa.Send(info, "objectForKey:", cocoa.String(k))) }
 			switch {
+			case strings.HasPrefix(action, ToastReplyPrefix):
+				// only a text-input response carries typed text; the receiver validates the arguments, like OnToast
+				if cocoa.Get[bool](resp, "isKindOfClass:", cocoa.Class("UNTextInputNotificationResponse")) {
+					if f := OnToastReply; f != nil {
+						go f(action, cocoa.GoString(cocoa.Send(resp, "userText")))
+					}
+				}
 			case strings.HasPrefix(action, ToastPrefix):
 				toast(action)
 			case action != "com.apple.UNNotificationDefaultActionIdentifier":

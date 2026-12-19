@@ -15,6 +15,7 @@ import (
 	"orbit/internal/audio"
 	"orbit/internal/config"
 	"orbit/internal/model"
+	"orbit/internal/orbitsaver"
 	"orbit/internal/platform"
 )
 
@@ -40,17 +41,16 @@ const (
 )
 
 type powerState struct {
-	mu        sync.Mutex
-	pending   *model.Pending
-	stop      func() bool // the agent timer behind pending (nil for shutdown.exe timers)
-	gen       int         // bumped whenever pending is replaced or cleared
-	awake     bool
-	vol       *model.Volume
-	volAt     time.Time
-	demoVol   model.Volume
-	demoSaver bool
-	charge    chargeWatch
-	walk      walkAway
+	mu      sync.Mutex
+	pending *model.Pending
+	stop    func() bool // the agent timer behind pending (nil for shutdown.exe timers)
+	gen     int         // bumped whenever pending is replaced or cleared
+	awake   bool
+	vol     *model.Volume
+	volAt   time.Time
+	demoVol model.Volume
+	charge  chargeWatch
+	walk    walkAway
 }
 
 // delayed schedules action in delaySec (> 0), replacing any earlier delayed action. shutdown/restart use
@@ -157,8 +157,6 @@ func (s *Server) demoApply(req model.ActionRequest, delay int) {
 		s.pw.pending = nil
 	case req.Action == model.ActKeepAwake || req.Action == model.ActAllowSleep:
 		s.pw.awake = req.Action == model.ActKeepAwake
-	case req.Action == model.ActSaverOn || req.Action == model.ActSaverOff:
-		s.pw.demoSaver = req.Action == model.ActSaverOn
 	case req.Action == model.ActVolumeSet:
 		s.pw.demoVol.Level = *req.Value
 	case req.Action == model.ActMuteOn || req.Action == model.ActMuteOff:
@@ -177,14 +175,13 @@ func (s *Server) live(st *model.Status) {
 		st.Pending = &c
 	}
 	st.KeepAwake = s.pw.awake
-	st.PowerSaver = s.pw.demoSaver
 	s.pw.mu.Unlock()
 	st.Upcoming = s.upcomingStatus() // PROTOCOL 26.6 (rules_upcoming.go)
 	if slices.Contains(st.Actions, model.ActVolumeSet) {
 		st.Volume = s.volume(now)
 	}
-	if slices.Contains(st.Actions, model.ActSaverOn) && !s.opt.Demo {
-		st.PowerSaver = s.opt.PowerSaver.Active()
+	if s.saverOn() { // PROTOCOL 18: Orbit power saver; powerSaver for phones and PCs from before it
+		st.OrbitSaver, st.PowerSaver, st.OrbitSaverWhy = true, true, s.opt.Saver.Get().Why
 	}
 	if slices.Contains(st.Actions, model.ActGamingOn) { // PROTOCOL 18.1
 		p := s.cfg.Get().Agents
@@ -197,37 +194,22 @@ func (s *Server) live(st *model.Status) {
 	if slices.Contains(st.Actions, model.ActCodingOn) { // PROTOCOL 53
 		st.CodingMode = s.codingStatus()
 	}
+	c := s.cfg.Get() // PROTOCOL 48.5: what's on here, for other devices' counts
+	st.Features = &model.FeatureState{On: s.onFeatures(c), Off: s.offFeatures(c)}
 	st.Media = s.nowPlaying()   // PROTOCOL 22.1 (media.go)
 	st.DNDState = s.dndStatus() // docs/SYNC.md 4 (sync.go)
 }
 
-// ---- power saver (PROTOCOL 18) ------------------------------------------------------------------------
+// ---- the system's power saver (Coding mode's) ---------------------------------------------------------
 
-// PowerSaver is the power saver button (powersave.Saver; tests replace it). failed names the parts that
-// couldn't be changed; err means nothing could be done.
+// PowerSaver is the system's power saver (powersave.Saver; tests replace it): the power plan, Low Power Mode or
+// power-profiles-daemon's power-saver profile. Only Coding mode switches it now (its own power saver step); Orbit
+// power saver (orbitsaver.go) took the button's place. failed names the parts that couldn't be changed; err means
+// nothing could be done.
 type PowerSaver interface {
 	Active() bool
 	On() (failed []string, err error)
 	Off() (failed []string, err error)
-}
-
-// setPowerSaver switches power saver and returns the result message ("…, couldn't change: power mode").
-func (s *Server) setPowerSaver(on bool) (string, error) {
-	act, f := model.ActSaverOff, s.opt.PowerSaver.Off
-	if on {
-		act, f = model.ActSaverOn, s.opt.PowerSaver.On
-	}
-	failed, err := f()
-	if err != nil {
-		logf("power saver %v: %v (%s)", on, err, strings.Join(failed, ", "))
-		return "", err
-	}
-	msg := Message(act, s.cfg.Name(), "", 0)
-	if len(failed) > 0 {
-		msg += " — couldn't change: " + strings.Join(failed, ", ")
-	}
-	logf("power saver %v (failed: %v)", on, failed)
-	return msg, nil
 }
 
 func (s *Server) volume(now time.Time) *model.Volume {
@@ -268,11 +250,12 @@ func (c *chargeWatch) step(b *model.Battery, limit int) (notify bool) {
 }
 
 func (s *Server) checkCharge() {
+	b := s.opt.Battery()
+	s.saverBattery(b)           // Orbit power saver's battery rule (orbitsaver.go)
 	if !s.featureOn("alerts") { // Battery alerts turned off here (PROTOCOL 48.5)
 		return
 	}
 	cfg := s.cfg.Get()
-	b := s.opt.Battery()
 	s.pw.mu.Lock()
 	notify := s.pw.charge.step(b, cfg.ChargeLimit)
 	s.pw.mu.Unlock()
@@ -325,6 +308,7 @@ func (s *Server) checkWalkAway(ctx context.Context) {
 			return // unknown is not "gone"
 		}
 	}
+	devs = s.walkAwayDistance(ctx, cfg, devs)
 	s.pw.mu.Lock()
 	lock := s.pw.walk.step(cfg, devs, s.opt.Now())
 	s.pw.mu.Unlock()
@@ -341,20 +325,54 @@ func (s *Server) checkWalkAway(ctx context.Context) {
 	}
 }
 
-// watch runs the charge limit and walk-away loops until ctx ends.
+// walkAwayScan is how long each walk-away check listens to BLE advertisements when MinRSSI is set.
+const walkAwayScan = 4 * time.Second
+
+// walkAwayDistance applies MinRSSI: it listens to BLE advertisements for walkAwayScan and, for the picked device
+// when it was heard, sets Connected to "heard at least MinRSSI strong" (median of the scan). Not heard, no BLE
+// radio, or MinRSSI 0: devs is returned as is, and the connection alone decides.
+func (s *Server) walkAwayDistance(ctx context.Context, cfg config.WalkAway, devs []platform.BTDevice) []platform.BTDevice {
+	if cfg.MinRSSI >= 0 || !cfg.Enabled || s.opt.BLERSSI == nil {
+		return devs
+	}
+	i := slices.IndexFunc(devs, func(d platform.BTDevice) bool { return strings.EqualFold(d.Name, strings.TrimSpace(cfg.BtName)) })
+	if i < 0 {
+		return devs
+	}
+	r, err := s.opt.BLERSSI(ctx, walkAwayScan)
+	if err != nil {
+		return devs
+	}
+	m, ok := platform.RSSIMedian(r[platform.BTAddrKey(devs[i].ID)])
+	if !ok {
+		return devs
+	}
+	out := slices.Clone(devs)
+	out[i].Connected = m >= cfg.MinRSSI
+	return out
+}
+
+// watch runs the charge limit (with Orbit power saver's battery rule) and walk-away loops until ctx ends. While Orbit
+// power saver is on both look less often (orbitsaver.Interval).
 func (s *Server) watch(ctx context.Context) {
-	charge := time.NewTicker(chargeEvery)
-	walk := time.NewTicker(walkAwayEvery)
-	defer charge.Stop()
-	defer walk.Stop()
+	tick := time.NewTicker(walkAwayEvery)
+	defer tick.Stop()
 	s.checkCharge()
+	now := time.Now()
+	charged, walked := now, now
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-charge.C:
+		case now = <-tick.C:
+		}
+		on := s.saverOn()
+		if now.Sub(charged) >= orbitsaver.Interval(orbitsaver.ScanBattery, chargeEvery, on)-time.Second {
+			charged = now
 			s.checkCharge()
-		case <-walk.C:
+		}
+		if every := orbitsaver.Interval(orbitsaver.ScanWalkAway, walkAwayEvery, on); now.Sub(walked) >= every-time.Second {
+			walked = now
 			c, cancel := context.WithTimeout(ctx, walkAwayEvery)
 			s.checkWalkAway(c)
 			cancel()

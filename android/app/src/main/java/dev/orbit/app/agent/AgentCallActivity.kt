@@ -17,6 +17,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,9 +97,10 @@ import java.time.Instant
 /**
  * An agent's call, full screen like a phone call (docs/NOTES.md 6, "calls"): over the lock screen, screen on. Who
  * calls and from which PC, why, the question with its details (Markdown shown as plain styled text: nothing of it is
- * ever run), the answers (tapped, typed or spoken: [SpeakAnswer]), the time left, Dismiss. It closes by itself when the
+ * ever run), the answers (tapped, typed or spoken: [SpeakAnswer]; a typed answer is offered even next to the buttons),
+ * the time left, and a dock that never scrolls away: Decline (red), Type, Speak and the leading answer. It closes by itself when the
  * call ends anywhere, rings out unanswered (a quiet "missed call" stays) or expires. On a securely locked phone it shows
- * who calls and the one-line question only ([AgentCalls.onLockScreen]), and an answer or Dismiss goes out only after
+ * who calls and the one-line question only ([AgentCalls.onLockScreen]), and an answer or Decline goes out only after
  * the phone is unlocked.
  */
 class AgentCallActivity : ComponentActivity() {
@@ -201,6 +207,15 @@ class AgentCallActivity : ComponentActivity() {
             }
         }
 
+        val canType = call.allowText || call.options.isEmpty()
+        var typing by rememberSaveable(call.id) { mutableStateOf(call.options.isEmpty()) } // the answer field is open
+        var speakTap by remember(call.id) { mutableIntStateOf(0) }
+        var canSpeak by remember(call.id) { mutableStateOf(false) }
+        val speakOn = call.speech && !call.id.startsWith("test:") // the PC writes it down; else this phone, if it can
+        val primary = pick ?: call.options.firstOrNull()
+
+        // The layout of the /agents page's call: everything above the dock scrolls (who, why, the question, its
+        // details, every answer); the dock stays: Decline (red, always there), Type, Speak and the leading answer.
         Column(Modifier.fillMaxSize().background(c.bg).systemBarsPadding().imePadding()) {
             LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp)) {
                 item("who") {
@@ -209,13 +224,21 @@ class AgentCallActivity : ComponentActivity() {
                             AgentCalls.label(call), style = MaterialTheme.typography.labelLarge, color = tint,
                             modifier = Modifier.clip(PillShape).background(tint.copy(alpha = 0.14f)).padding(horizontal = 14.dp, vertical = 6.dp),
                         )
-                        Spacer(Modifier.height(20.dp))
-                        Avatar(tint, pulsing = a.ringing)
                         Spacer(Modifier.height(16.dp))
+                        Avatar(tint, pulsing = a.ringing)
+                        Spacer(Modifier.height(12.dp))
                         Text(call.agent.ifBlank { "An agent" }, style = MaterialTheme.typography.headlineMedium, color = c.text, textAlign = TextAlign.Center,
                             modifier = Modifier.semantics { heading() })
                         Text("on ${call.pcName.ifBlank { "your PC" }}", style = MaterialTheme.typography.bodyLarge, color = c.muted, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(24.dp))
+                        if (call.waiting > 0) { // one ring for the batch: the others follow once this one is answered
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                if (call.waiting == 1) "1 more agent is waiting" else "${call.waiting} more agents are waiting",
+                                style = MaterialTheme.typography.labelLarge, color = c.text,
+                                modifier = Modifier.clip(PillShape).background(c.surface).padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(20.dp))
                     }
                 }
                 if (shown.reason.isNotBlank()) item("reason") {
@@ -223,6 +246,16 @@ class AgentCallActivity : ComponentActivity() {
                         Glyph(R.drawable.ic_alert, if (call.priority) c.danger else c.warn, 18.dp, Modifier.padding(top = 2.dp))
                         Spacer(Modifier.width(12.dp))
                         Text(shown.reason, style = MaterialTheme.typography.bodyMedium, color = c.text)
+                    }
+                }
+                if (shown.where.isNotBlank() || shown.summary.isNotBlank() || shown.command.isNotBlank()) item("context") {
+                    // The context card: where the agent works and what it wants to run (the folder's name, never its path).
+                    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(CardShape).background(c.surface).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (shown.where.isNotBlank()) Text(shown.where, style = MaterialTheme.typography.labelLarge, color = c.muted)
+                        if (shown.summary.isNotBlank()) Text(shown.summary, style = MaterialTheme.typography.bodyMedium, color = c.text)
+                        if (shown.command.isNotBlank()) Text(shown.command, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = c.text, modifier = Modifier.fillMaxWidth().clip(CardShape).background(c.bg).padding(horizontal = 10.dp, vertical = 8.dp))
                     }
                 }
                 item("title") {
@@ -236,38 +269,76 @@ class AgentCallActivity : ComponentActivity() {
                 markdownItems(blocks, emptyList()) { t ->
                     if (t is MdTarget.Url) runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(t.href))) }
                 }
+                // Every answer, in the scroll: as many as the agent gave, at any font size.
+                if (call.options.isNotEmpty()) item("answers") {
+                    Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Answers", style = MaterialTheme.typography.labelLarge, color = c.muted)
+                        call.options.forEach { o ->
+                            if (o == primary) PrimaryButton(o, { send(o) }, Modifier.fillMaxWidth(), enabled = sending == null, busy = sending == o)
+                            else GhostButton(o, { send(o) }, Modifier.fillMaxWidth(), enabled = sending == null)
+                        }
+                    }
+                }
             }
-            // The answers: always in reach; with many options or a large font they scroll by themselves.
+            // The dock: always on screen, above the keyboard.
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().background(c.bg).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Countdown(call, a.since, now)
+                if (shown.fallback.isNotBlank()) Text( // the agent's safe default when nobody answers in time
+                    "If there's no answer: ${shown.fallback}", style = MaterialTheme.typography.bodySmall, color = c.muted,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+                )
                 problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.bad, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }
-                val primary = pick ?: call.options.firstOrNull()
-                call.options.forEach { o ->
-                    if (o == primary) PrimaryButton(o, { send(o) }, Modifier.fillMaxWidth(), enabled = sending == null, busy = sending == o)
-                    else GhostButton(o, { send(o) }, Modifier.fillMaxWidth(), enabled = sending == null)
-                }
-                if (call.allowText || call.options.isEmpty()) NotesInput(
+                if (canType && typing) NotesInput(
                     // Starting to type picks the call up: it stops ringing, so it isn't "missed" under the user's fingers.
                     text, { text = it; if (a.ringing) AgentCallCenter.silence(this@AgentCallActivity) },
-                    if (call.options.isEmpty()) "Your answer" else "Or write your own answer", R.drawable.ic_edit, single = false, action = ImeAction.Default,
+                    if (call.options.isEmpty()) "Type an answer" else "Type an answer instead", R.drawable.ic_edit, single = false, action = ImeAction.Default,
                     trailing = { IconBtn(R.drawable.ic_send, "Send the answer", { send(text) }, tint = c.text, enabled = text.isNotBlank() && sending == null) },
                 )
-                // Speak: picks the call up (the ringing stops) and puts what was said in the field, or picks an answer.
+                // Speak: listening, then what was heard goes in the answer field to check and edit before it's sent
+                // (or, when it names an answer, that answer is highlighted). Its button is the dock's.
                 SpeakAnswer(
-                    call.pc, call.pcName.ifBlank { "your PC" }, call.id, call.speech && !call.id.startsWith("test:"), call.options,
-                    call.allowText || call.options.isEmpty(), enabled = sending == null,
+                    call.pc, call.pcName.ifBlank { "your PC" }, call.id, speakOn, call.options, canType, enabled = sending == null,
                     onPickUp = { AgentCallCenter.silence(this@AgentCallActivity) },
                     onHeard = { o ->
                         pick = (o as? AgentSpeech.Outcome.Pick)?.option
-                        if (o is AgentSpeech.Outcome.Text) text = o.text
+                        val heard = when (o) { is AgentSpeech.Outcome.Text -> o.text; is AgentSpeech.Outcome.Pick -> o.heard; else -> null }
+                        if (heard != null && canType) { text = heard; typing = true }
                     },
+                    start = speakTap, button = false, onAvailable = { canSpeak = it },
                 )
-                if (a.ringing) GhostButton("Mute", { AgentCallCenter.silence(this@AgentCallActivity) }, Modifier.fillMaxWidth(), icon = R.drawable.ic_bell_off)
-                GhostButton(if (sending == "") "Dismissing…" else "Dismiss", ::dismiss, Modifier.fillMaxWidth(), icon = R.drawable.ic_close, enabled = sending == null, danger = true)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
+                    DockButton(R.drawable.ic_close, if (sending == "") "Declining…" else "Decline", c.danger, androidx.compose.ui.graphics.Color.White,
+                        enabled = sending == null, onClick = ::dismiss)
+                    if (canType && call.options.isNotEmpty()) DockButton(R.drawable.ic_keyboard, if (typing) "Hide" else "Type", c.surface, c.text,
+                        enabled = sending == null, selected = typing) { typing = !typing; if (a.ringing) AgentCallCenter.silence(this@AgentCallActivity) }
+                    if (canSpeak) DockButton(R.drawable.ic_mic, "Speak", c.surface, c.text, enabled = sending == null) { speakTap++ }
+                    if (a.ringing) DockButton(R.drawable.ic_bell_off, "Mute", c.surface, c.text) { AgentCallCenter.silence(this@AgentCallActivity) }
+                    if (primary != null) DockButton(R.drawable.ic_check, primary, c.live, c.bg, enabled = sending == null) { send(primary) }
+                }
             }
+        }
+    }
+
+    /** One of the dock's round buttons, with its label under it (like a phone call's). */
+    @Composable
+    private fun DockButton(
+        icon: Int, label: String, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color,
+        enabled: Boolean = true, selected: Boolean = false, onClick: () -> Unit,
+    ) {
+        val c = Orbit.colors
+        Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.size(60.dp).clip(CircleShape).background(if (selected) c.text else bg)
+                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
+                    .graphicsLayer { alpha = if (enabled) 1f else 0.5f },
+                contentAlignment = Alignment.Center,
+            ) { Glyph(icon, if (selected) c.bg else fg, 26.dp) }
+            Spacer(Modifier.height(6.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = c.text, textAlign = TextAlign.Center, maxLines = 2,
+                overflow = TextOverflow.Ellipsis)
         }
     }
 

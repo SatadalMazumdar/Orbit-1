@@ -585,19 +585,21 @@ SOFTWARE.
 
 ```
 
-## sherpa-onnx, ONNX Runtime, NVIDIA Parakeet and Silero VAD (voice commands, Windows and Mac; downloaded, not bundled)
+## sherpa-onnx, ONNX Runtime, NVIDIA Parakeet and Silero VAD (voice commands; downloaded, bundled only in the Linux packages)
 
 Not part of the Orbit exe or app. When voice commands are turned on, Orbit downloads these from sherpa-onnx's GitHub
-releases (https://github.com/k2-fsa/sherpa-onnx/releases):
+releases (https://github.com/k2-fsa/sherpa-onnx/releases). The Linux `.deb` and AppImage carry the two runtime
+libraries unchanged (`/usr/lib/orbit/sherpa-onnx`, from the same release archives, checked by the same SHA-256) and
+download only the models:
 
-- **sherpa-onnx 2.0.3** (`sherpa-onnx-c-api.dll`; on a Mac `libsherpa-onnx-c-api.dylib`; the build with speech
+- **sherpa-onnx 2.0.3** (`sherpa-onnx-c-api.dll`; on a Mac `libsherpa-onnx-c-api.dylib`; on Linux `libsherpa-onnx-c-api.so`; the build with speech
   generation, shared with the natural voice below). Copyright Xiaomi Corporation and the k2-fsa authors. Licensed
   under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Source:
   https://github.com/k2-fsa/sherpa-onnx.
   The C API library also contains, linked in by sherpa-onnx, kaldi-native-fbank, kaldi-decoder, kaldifst and
   OpenFst, kaldi-hmm-gmm, kaldi-native-io and simple-sentencepiece (Apache License 2.0) and nlohmann/json (MIT
   License). Since sherpa-onnx 2.0 it no longer contains espeak-ng.
-- **ONNX Runtime 1.28.2** (`onnxruntime.dll`; on a Mac `libonnxruntime.dylib`; shipped with sherpa-onnx). Copyright (c) Microsoft Corporation. MIT
+- **ONNX Runtime 1.28.2** (`onnxruntime.dll`; on a Mac `libonnxruntime.dylib`; on Linux `libonnxruntime.so`; shipped with sherpa-onnx). Copyright (c) Microsoft Corporation. MIT
   License. Source: https://github.com/microsoft/onnxruntime.
 - **Parakeet TDT-CTC 110M** (English speech model, sherpa-onnx's 8-bit ONNX export
   `sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8`). By NVIDIA and Suno.ai. Licensed under the Creative Commons

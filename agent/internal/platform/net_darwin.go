@@ -18,7 +18,7 @@ import (
 //
 //	route -n get default                 which interface carries the default route   (15 s, with the result)
 //	networksetup -listallhardwareports   interface → Wi-Fi / Ethernet / … and its MAC  (10 min)
-//	ipconfig getsummary <wifi interface> SSID (macOS 14.4+ shows it only with location access: then "")
+//	ipconfig getsummary <wifi interface> SSID (macOS 14.4+ prints <redacted>: then CoreWLAN, wifi_darwin.go)
 
 const (
 	macNetTTL   = 15 * time.Second
@@ -52,6 +52,9 @@ func Network() model.Network {
 		if n.Type == "wifi" {
 			if out, err := tool(3*time.Second, "/usr/sbin/ipconfig", "getsummary", iface); err == nil {
 				n.SSID = parseSSID(out)
+			}
+			if n.SSID == "" {
+				n.SSID = wifiSSID(iface)
 			}
 		}
 	} else if err != nil && !strings.Contains(err.Error(), "not in table") {

@@ -10,3 +10,7 @@ func FreeHiddenWebViews() {}
 
 // TrimMemory: nothing beyond what the Go runtime gives back (debug.FreeOSMemory, called by the server).
 func TrimMemory() {}
+
+// SuspendHiddenWebViews: only Windows pauses the Orbit window's web view while it is minimised (Orbit power saver);
+// macOS's WKWebView and Linux's WebKitGTK throttle a hidden window's page by themselves.
+func SuspendHiddenWebViews(bool) {}

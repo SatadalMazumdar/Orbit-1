@@ -35,9 +35,10 @@ import kotlinx.coroutines.withContext
 /**
  * One app as the launcher lists it. [key] names its launch activity and the profile it belongs to (an app installed
  * in the personal and the work profile is two entries), and is what favourites and the suggestions' history are stored under. [installed] is when it was first installed (ms).
+ * [category] is Android's category for the app ([android.content.pm.ApplicationInfo.category], -1 for none), as a plain number.
  */
 @Immutable
-data class AppEntry(val key: String, val label: String, val packageName: String, val work: Boolean, val installed: Long = 0)
+data class AppEntry(val key: String, val label: String, val packageName: String, val work: Boolean, val installed: Long = 0, val category: Int = -1)
 
 /**
  * The phone's apps, from Android's own launcher service ([LauncherApps]): every activity an app offers a launcher, in
@@ -105,7 +106,10 @@ class AppRepo private constructor(private val app: Context) {
                     if (component.packageName == app.packageName) continue // the launcher doesn't list itself
                     val key = "${component.flattenToShortString()}#$serial"
                     found[key] = info
-                    list += AppEntry(key, info.label?.toString()?.trim().orEmpty().ifEmpty { component.packageName }, component.packageName, user != me, runCatching { info.firstInstallTime }.getOrDefault(0L))
+                    list += AppEntry(
+                        key, info.label?.toString()?.trim().orEmpty().ifEmpty { component.packageName }, component.packageName, user != me,
+                        runCatching { info.firstInstallTime }.getOrDefault(0L), runCatching { info.applicationInfo.category }.getOrDefault(-1),
+                    )
                 }
             }
             infos = found

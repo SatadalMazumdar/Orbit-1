@@ -154,7 +154,7 @@ func (s *Server) voiceSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !voiceSupported() {
-		writeErr(w, http.StatusBadRequest, "voice commands need Windows or a Mac")
+		writeErr(w, http.StatusBadRequest, "voice commands need Windows, a Mac or Linux")
 		return
 	}
 	from := 0

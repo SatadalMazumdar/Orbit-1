@@ -26,8 +26,10 @@ export interface Device {
   wake?: { mac?: string; broadcast?: string }; actions?: string[]; customActions?: { id: string; label: string; output?: boolean }[];
   via?: string; note?: string; hidden?: boolean; updatedAt?: string; media?: Media;
   volume?: { level: number; muted?: boolean }; keepAwake?: boolean; pending?: { action: string; at: string };
+  orbitSaver?: boolean; orbitSaverWhy?: string; powerSaver?: boolean; // Orbit power saver (PROTOCOL 18); powerSaver = the same, for older clients
   gaming?: boolean; gamingUntil?: string; // gaming mode (PROTOCOL 18.1): gamingUntil = on by hand until then, absent = a full-screen game
   codingMode?: CodingStatus; // Coding mode (PROTOCOL 53): only while the feature is on there
+  features?: { on: string[]; off: string[] }; // a PC's feature switches (PROTOCOL 48.5): absent from a phone or an older PC
   upcoming?: Upcoming[]; // routines about to run on that PC, soonest first (PROTOCOL 26.6)
   // v3 (docs/V3-API.md 3)
   caps?: string[]; trust?: Trust; primary?: string;

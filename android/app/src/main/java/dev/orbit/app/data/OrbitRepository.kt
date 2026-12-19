@@ -184,6 +184,10 @@ class OrbitRepository private constructor(private val app: Context) {
     /** Each PC's features that are off there (its live config's `offFeatures`), once heard while the app is visible. */
     val pcFeaturesOff: StateFlow<Map<String, Set<String>>> = _pcOff.asStateFlow()
 
+    private val _pcOn = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
+    /** Each PC's features that are on there (its live config's `onFeatures`), once heard; none for a PC that doesn't say. */
+    val pcFeaturesOn: StateFlow<Map<String, Set<String>>> = _pcOn.asStateFlow()
+
     private val _homeChanged = MutableSharedFlow<String>(extraBufferCapacity = 16)
     /** A PC whose Home changed (its "home" event, PROTOCOL 54): an open Home screen of that PC refetches. */
     val homeChanged: SharedFlow<String> = _homeChanged.asSharedFlow()
@@ -455,6 +459,7 @@ class OrbitRepository private constructor(private val app: Context) {
 
     private fun applyConfig(agentId: String, c: LiveConfig) {
         c.offFeatures?.let { off -> _pcOff.update { it + (agentId to off) } }
+        c.onFeatures?.let { on -> _pcOn.update { it + (agentId to on) } }
         c.labsScreen?.let { on ->
             if (labsByAgent.put(agentId, on) != on) labsPrefs.edit { putBoolean(agentId, on) }
         }
@@ -570,8 +575,16 @@ class OrbitRepository private constructor(private val app: Context) {
             // report this phone's own status, so it runs less often.
             val paired = settings.snapshot().agents.map { it.id }
             val allLive = paired.isNotEmpty() && _live.value.containsAll(paired)
-            delay(if (allLive) maxOf(intervalMs, LIVE_REFRESH_MS) else intervalMs)
+            // Orbit power saver (PROTOCOL 18): this phone's switch, Battery Saver, or a PC's: refresh less often
+            delay(dev.orbit.shared.PhoneSaver.refreshMs(if (allLive) maxOf(intervalMs, LIVE_REFRESH_MS) else intervalMs, saverNow()))
         }
+    }
+
+    /** Works out Orbit power saver on this phone again (PhoneSaver) from its switches and the PCs' state. */
+    fun saverNow(): Boolean {
+        val prefs = dev.orbit.app.ui.UiPrefs.get(app)
+        val pm = app.getSystemService(android.os.PowerManager::class.java)
+        return dev.orbit.shared.PhoneSaver.update(prefs.saver.value, prefs.saverFollow.value, pm?.isPowerSaveMode == true, _state.value.devices)
     }
 
     /**
@@ -1266,6 +1279,7 @@ class OrbitRepository private constructor(private val app: Context) {
         labsByAgent.remove(id)
         labsPrefs.edit { remove(id) }
         _pcOff.update { it - id }
+        _pcOn.update { it - id }
         _labsScreen.value = labsByAgent.values.any { it }
         removedAt[id] = android.os.SystemClock.elapsedRealtime()
         _state.update { st -> st.copy(devices = st.devices.filterNot { it.id == id || it.parentId == id }).withCounts() }

@@ -37,7 +37,7 @@ func parseShortcutID(id string) (kind, dev, arg string, ok bool) {
 		return "", "", "", false
 	}
 	switch id {
-	case "find", "lockall", "clip", "focus", "privacy", "gaming", "coding": // focus: pause Do Not Disturb (PROTOCOL 25.3); privacy: 48; gaming: 18.1; coding: 53
+	case "find", "lockall", "clip", "focus", "privacy", "gaming", "coding", "saver": // focus: pause Do Not Disturb (PROTOCOL 25.3); privacy: 48; gaming: 18.1; coding: 53; saver: Orbit power saver, 18
 		return id, "", "", true
 	}
 	kind, rest, found := strings.Cut(id, ":")
@@ -208,6 +208,9 @@ func (s *Server) RunHomeShortcut(id string) error {
 		return s.setGaming(!s.cfg.Get().Agents.Gaming.On(s.opt.Now()))
 	case "coding": // PROTOCOL 53: off when on, else on with no end
 		return s.ToggleCoding()
+	case "saver": // PROTOCOL 18: Orbit power saver on or off
+		_, err := s.SaverCommand("toggle")
+		return err
 	case "clip":
 		n, err := s.SendClipboardToPhones()
 		if err == nil && n == 0 {

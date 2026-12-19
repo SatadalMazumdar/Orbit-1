@@ -14,6 +14,22 @@ import (
 	"orbit/internal/config"
 )
 
+// A question with options takes a typed answer too, unless the agent says allowText false (the call screen's
+// "Type an answer").
+func TestAgentTypedAnswerDefault(t *testing.T) {
+	e := vaultEnv(t, nil)
+	tok := connectAgent(t, e)
+	w := e.xreq("POST", "/api/x/v1/agent/messages", tok, `{"kind":"question","title":"Pick one","options":["A","B"]}`)
+	var m AgentMsg
+	json.Unmarshal(w.Body.Bytes(), &m)
+	if w.Code != 200 || !m.AllowText {
+		t.Fatalf("question: %d %s", w.Code, w.Body)
+	}
+	if w := e.req("POST", "/api/agent/messages/"+m.ID+"/answer", local, testKey, `{"answer":"Neither, wait for me"}`); w.Code != 200 {
+		t.Fatalf("typed answer: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestAgentMessages(t *testing.T) {
 	e := vaultEnv(t, nil)
 	tok := connectAgent(t, e)
@@ -36,7 +52,7 @@ func TestAgentMessages(t *testing.T) {
 		t.Fatalf("direct urgent: %d", code)
 	}
 	// a question: the agent waits, the user answers on the dashboard
-	code, q := post(`{"kind":"question","title":"Deploy now?","options":["Yes","No"],"timeout":60}`)
+	code, q := post(`{"kind":"question","title":"Deploy now?","options":["Yes","No"],"allowText":false,"timeout":60}`)
 	if code != 200 || q.State != "open" || q.AllowText {
 		t.Fatalf("question: %d %+v", code, q)
 	}

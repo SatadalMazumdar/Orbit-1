@@ -7,6 +7,7 @@ import { batteryState, own } from './core';
 import { ACT, FIND_HUB_URL, actLabel, canSend, hostLabel, isAcc, isFindHub, isSelf, kindIcon, leftBehind, metaLine, nameOf, pendingText, primaryOf, spotMap } from './devices';
 import { NOT_HOME, NOT_HOME_WHY, notAtHome } from './homefirst';
 import { ringOf } from './ring';
+import { countLine, countOf } from './setupbar';
 import { host as thisHost } from './session.svelte';
 import { byId, extra, media, now, openUrl, ringOfAction, run, selfId, sendDropTo } from './store.svelte';
 import type { Device } from './types';
@@ -30,6 +31,9 @@ export function deviceCell(get: () => Device) {
   const shown = $derived(primary === 'ring' && ringing ? 'ring_stop' : primary);
   const playing = $derived(d.media?.state === 'playing');
   const sendable = $derived(canSend(d, selfId()));
+  // another PC's "9 of 14 features on" (its status says, lib/setupbar.ts countOf); this PC has Home's chip, and a
+  // phone or an older PC says nothing
+  const cnt = $derived(self || acc ? null : countOf(d));
   let drop = $state(false);
   const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types || [])].includes('Files');
 
@@ -52,6 +56,8 @@ export function deviceCell(get: () => Device) {
     get where() { return metaLine(d, now(), hostLabel(host, selfId(), thisHost.here)); },
     /** what it plays right now: "Hey Jude · The Beatles", '' when nothing plays */
     get playing() { const m = d.media; return playing && m && (m.title || m.app) ? [m.title || m.app, m.artist].filter(Boolean).join(' · ') : ''; },
+    /** "9 of 14 features on" for another PC that says, '' otherwise */
+    get feats() { return cnt ? countLine(cnt) : ''; },
     get warn() { return !!pend || !!lost; },
     get pending() { return !!pend; },
     get lost() { return !!lost; },
@@ -66,7 +72,7 @@ export function deviceCell(get: () => Device) {
     get busy() { return rs === 'busy'; },
     get actionOff() { return (rs === 'busy' && shown !== 'ring_stop') || notHome; },
     /** for screen readers: "Pixel 8, online, battery 81%, Home · 34 ms" */
-    get label() { return `${nameOf(d)}${self ? `, ${thisHost.here}` : ''}, ${ring.label}${base ? `, ${base}` : ''}`; },
+    get label() { return `${nameOf(d)}${self ? `, ${thisHost.here}` : ''}, ${ring.label}${base ? `, ${base}` : ''}${cnt ? `, ${countLine(cnt)}` : ''}`; },
     get here() { return thisHost.here; },
     tap(ev?: Event) {
       ev?.stopPropagation();

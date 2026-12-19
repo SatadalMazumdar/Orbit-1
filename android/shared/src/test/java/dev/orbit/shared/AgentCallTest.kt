@@ -167,6 +167,19 @@ class AgentCallTest {
         assertEquals(CallSound.Alarm, alarm.sound)
     }
 
+    /** The context card: folder · branch · app in one line; a locked phone keeps the folder and the app, not the branch or the command. */
+    @Test fun theContextCardAndTheLockScreen() {
+        val c = call().copy(project = "api", branch = "feat/billing", app = "T3 Code", summary = "Adds a column", command = "npm run db:migrate",
+            fallback = "skip the migration")
+        assertEquals("api · feat/billing · T3 Code", c.where)
+        assertEquals("api", call().copy(project = "api").where)
+        val locked = AgentCalls.onLockScreen(c)
+        assertEquals("api · T3 Code", locked.where)
+        assertEquals("", locked.command)
+        assertEquals("", locked.summary)
+        assertEquals("", locked.fallback)
+    }
+
     /** Audit 5.1.0 mobile 2: a securely locked phone shows who asks and the question, not the details; answers wait for the unlock. */
     @Test fun theLockScreenShowsOnlyWhoAsksAndTheQuestion() {
         val c = call()

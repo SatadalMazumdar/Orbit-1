@@ -301,7 +301,7 @@ func NowPlaying(artKey string) (*MediaInfo, error) {
 		return nil, nil
 	}
 	n := *cur
-	if n.Key() != artKey {
+	if artKey != ArtSkip && n.Key() != artKey {
 		n.ArtRead = true
 		if !macMedia.artOK || macMedia.artK != n.Key() {
 			macMedia.artK, macMedia.art, macMedia.artOK = n.Key(), readArt(app), true

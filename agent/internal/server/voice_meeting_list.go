@@ -372,7 +372,7 @@ func (v *voiceState) meetDeleteOf(w http.ResponseWriter, id string) (dir, row st
 		}
 		return dir, "", true
 	}
-	if nd := v.notesDir(); nd != "" && id != "" && id == filepath.Base(id) && !strings.ContainsAny(id, `/\:`) && !strings.HasPrefix(id, ".") {
+	if nd, id := v.notesDir(), plainName(id); nd != "" && id != "" && !strings.HasPrefix(id, ".") {
 		p := filepath.Join(nd, recMeetings, id+".md")
 		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
 			return "", p, true

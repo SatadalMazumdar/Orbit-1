@@ -7,7 +7,7 @@ const md = (s: string, resolve?: (t: string) => string | null) => renderMarkdown
 describe('markdown: safety', () => {
   it('escapes raw HTML everywhere', () => {
     const h = md('<script>alert(1)</script>\n\n# <img src=x onerror=alert(1)>\n\n- <b>x</b>\n\n| <i>a</i> | b |\n|---|---|\n| <svg onload=x> | 2 |');
-    expect(h).not.toMatch(/<script|<img src=x|<b>|<i>|<svg/);
+    expect(h).not.toMatch(/<script|<img src=x|<b>|<i>|<svg/i);
     expect(h).toContain('&lt;script&gt;');
   });
   it('allows only http(s) and mailto links', () => {

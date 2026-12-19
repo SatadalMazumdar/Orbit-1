@@ -25,6 +25,7 @@ import (
 	"orbit/internal/audio"
 	"orbit/internal/config"
 	"orbit/internal/model"
+	"orbit/internal/orbitsaver"
 	"orbit/internal/platform"
 	"orbit/internal/tailscale"
 )
@@ -205,14 +206,14 @@ func (r *Registry) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.stop = cancel
 	if r.opt.Demo {
-		go every(ctx, pollEvery, func(context.Context) { r.loadDemo() })
+		go every(ctx, "", pollEvery, func(context.Context) { r.loadDemo() })
 		return
 	}
-	go every(ctx, accEvery, r.RefreshAccessories)
-	go every(ctx, discoverEvery, r.discover)
-	go every(ctx, pollEvery, r.pollAgents)
-	go every(ctx, probeEvery, r.probeManual)
-	go every(ctx, locEvery, r.RefreshLocation)
+	go every(ctx, orbitsaver.ScanBluetooth, accEvery, r.RefreshAccessories)
+	go every(ctx, orbitsaver.ScanDiscovery, discoverEvery, r.discover)
+	go every(ctx, orbitsaver.ScanDiscovery, pollEvery, r.pollAgents)
+	go every(ctx, orbitsaver.ScanDiscovery, probeEvery, r.probeManual)
+	go every(ctx, orbitsaver.ScanLocation, locEvery, r.RefreshLocation)
 }
 
 // Close stops the loops and writes pending reports.
@@ -227,13 +228,14 @@ func (r *Registry) Close() {
 	r.flushAccMem()
 }
 
-func every(ctx context.Context, d time.Duration, f func(context.Context)) {
+// every runs f now and then every d (scan's longer interval while Orbit power saver is on: orbitsaver.Interval).
+func every(ctx context.Context, scan string, d time.Duration, f func(context.Context)) {
 	f(ctx)
-	t := time.NewTicker(d)
-	defer t.Stop()
 	for {
+		t := time.NewTimer(orbitsaver.Interval(scan, d, orbitsaver.Active()))
 		select {
 		case <-ctx.Done():
+			t.Stop()
 			return
 		case <-t.C:
 			f(ctx)

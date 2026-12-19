@@ -118,7 +118,7 @@ func TestAgentHookPermissionAtPC(t *testing.T) {
 	if m == nil || m.State != "open" || m.Tool != "Bash" || m.Session != "orbit-mcp:s1" || a.Shown != "island" {
 		t.Fatalf("permission: %+v %+v", a, m)
 	}
-	if m.Title != "Allow Bash: rm -rf node_modules?" || strings.Join(m.Options, "|") != "Allow once|Deny|Allow for this session|Ask in terminal" || m.AllowText {
+	if m.Title != "Allow Bash: rm -rf node_modules?" || strings.Join(m.Options, "|") != "Allow once|Deny|Allow for this session|Ask in terminal" || !m.AllowText {
 		t.Fatalf("question: %q %q", m.Title, m.Options)
 	}
 	if !strings.Contains(m.Body, "````\nrm -rf node_modules\n``` [x](http://evil)\n````") || !strings.Contains(m.Body, `orbit wants to use **Bash**`) ||
@@ -129,7 +129,7 @@ func TestAgentHookPermissionAtPC(t *testing.T) {
 		t.Fatalf("waits %v at the PC", d)
 	}
 	c := h.card("agent:" + m.ID)
-	if c == nil || c.Title != "Claude Code · permission" || c.Text != "Bash: rm -rf node_modules" || len(c.Buttons) != 3 ||
+	if c == nil || c.Title != "Claude Code · orbit" || c.Text != "Bash: rm -rf node_modules" || len(c.Buttons) != 3 ||
 		c.Buttons[0].Label != "Allow" || c.Buttons[1].Label != "Deny" || c.Buttons[2].Label != "Terminal" || c.Buttons[2].ID != "a3" {
 		t.Fatalf("card: %+v", c)
 	}

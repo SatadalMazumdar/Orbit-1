@@ -3,11 +3,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Every permission below says why Orbit Launcher holds it. There are three, none of them asks the user
-         anything, and none lets the launcher go online: it has NO INTERNET permission, and
-         LauncherManifestTest fails when this list changes without the test being told. One special access can be
-         given on top, by the user, in Android's settings: notification access (see the service below). There is no
-         usage access (PACKAGE_USAGE_STATS): suggestions count what is opened from the launcher itself. -->
+    <!-- Every permission below says why Orbit Launcher holds it. There are six; only the calendar is ever asked for
+         at runtime, and only from a tap on home's meeting line. None lets the launcher go online: it has NO INTERNET permission, and
+         LauncherManifestTest fails when this list changes without the test being told. Two special accesses can be
+         given on top, by the user, in Android's settings, both off until the user turns them on: notification
+         access (see the service below) and usage access (PACKAGE_USAGE_STATS, below). No location permission, no
+         activity recognition, no background service or receiver for Routines: they look at the phone only while
+         the launcher is on screen. -->
 
     <!-- The deck link (PROTOCOL 56): read Orbit's deck (shortcuts, media, Home, agent questions) from the Orbit app
          on this phone and send deck presses to it. Signature level: Android gives it only because this app and
@@ -18,6 +20,22 @@
     <!-- "Uninstall" in an app's long-press menu opens Android's own "uninstall this app?" question; Android only
          shows that question to apps that declare this. Nothing is removed without the user's yes there. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Routines: "Use this Wi-Fi as Home / Work / Study place". A normal permission, granted at install. While the
+         launcher is on screen it reads how the Wi-Fi network is set up (gateway, address range, DHCP server, search
+         domains, DNS servers) and keeps only a salted hash of that, never the network's name, a location or anything
+         that leaves the phone. No location permission: the Wi-Fi's name isn't read. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Routines, "Learn from all app use" (off by default): usage access, which only the user can give, in
+         Android's usage access page. While the launcher is on screen it reads which app came to the front when, to
+         count opens per hour in the activity log on this phone (60 days at most). Nothing is sent anywhere (no
+         INTERNET). With the switch off, or the access taken back, nothing is read. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <!-- Home's next meeting (on until turned off in settings): the phone's calendar, read while home is on screen,
+         for the one meeting on now or next. Android asks only when the meeting line is tapped; without it the line
+         just offers to show the meeting. Nothing read is kept or sent anywhere (no INTERNET). -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
 
     <!-- The deck link's permission, with the very definition the Orbit app declares, so either app may be installed
          first (DeckLinkTest in :app compares the two). -->

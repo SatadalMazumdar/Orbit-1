@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /// <reference types="vitest/config" />
-// Orbit dashboard build. Output goes to ../static, which agent/web/embed.go embeds into Orbit.exe, so `go build`
-// never needs Node. `npm run dev` serves the UI with a mock agent (mock/demo.ts) for design work.
+// Orbit dashboard build. Output goes to ../static (git-ignored build output, rebuilt by build.sh), which
+// agent/web/embed.go embeds into the binary. Without a build the agent still compiles and serves a "dashboard
+// missing" page: static/.gitkeep keeps the embed pattern valid, and keepDir puts it back after emptyOutDir. `npm run dev` serves the UI with a mock agent (mock/demo.ts) for design work.
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { writeFileSync } from 'node:fs';
 import { orbitMock } from './mock/plugin.ts';
+
+const keepDir = { name: 'orbit-keep-static', closeBundle: () => writeFileSync(new URL('../static/.gitkeep', import.meta.url), '') };
 
 export default defineConfig(({ command }) => ({
   base: '/',
-  plugins: [svelte(), command === 'serve' && !process.env.VITEST ? orbitMock() : null],
+  plugins: [svelte(), keepDir, command === 'serve' && !process.env.VITEST ? orbitMock() : null],
   build: {
     outDir: '../static',
     emptyOutDir: true,

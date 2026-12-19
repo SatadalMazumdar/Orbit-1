@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The control screen's fit check over the whole matrix (test/control/overflow.matrix.mjs runs it over every size, theme and state): every display size (landscape,
-// portrait, the 2560 × 720 strip, a display turned while the screen is open), every theme, 0 to 9 agents, every
+// portrait, the desk clock's small panels, the 2560 × 720 strip, a display turned while the screen is open), every theme, 0 to 9 agents, every
 // clock face with seconds on a 12- and a 24-hour clock, and the resting clock. Each case sets the mock's state
 // (npm run dev's mock: PUT /api/app/control, POST /api/mock/agents) and runs overflow.check.js in the page, which
 // lists every element that leaves the display or what clips it, every cut text not marked as cut on purpose, and
@@ -26,6 +26,9 @@ const api = async (method, path, body) => {
 
 const LAND = ['800x480', '1024x600', '1280x800', '1536x864', '1920x1080', '2560x720'];
 const PORT = ['480x800', '600x1024', '800x1280', '1080x1920', '720x2560'];
+// the desk clock (PROTOCOL 55.5): the small panels that get it by themselves (lying, standing, square), and two larger
+// displays with desk.on
+const DESK = ['320x240', '480x320', '240x320', '320x480', '480x480', '720x720', '1024x600', '600x1024'];
 const THEMES = ['orbit', 'graphite', 'midnight', 'aurora', 'ember', 'violet', 'forest', 'glass', 'terminal', 'dots', 'flip', 'night', 'paper'];
 const FACES = ['digital', 'thin', 'mono', 'dots', 'flip'];
 const AGENTS = [0, 1, 3, 6, 9];
@@ -39,6 +42,13 @@ for (const size of [...LAND, ...PORT]) {
   for (const [i, style] of FACES.entries()) for (const hour12 of [true, false]) if (!quick || i % 2 === 0)
     cases.push({ size, layout: { ...OWNER, theme: 'aurora', clock: { seconds: true, hour12, style } }, n: 3 });
   for (const style of quick ? ['digital'] : FACES) cases.push({ size, layout: { theme: 'graphite', idle: { after: 1 }, clock: { seconds: true, hour12: true, style } }, n: 3, rest: true });
+}
+
+for (const size of DESK) {
+  const desk = size === '1024x600' || size === '600x1024' ? { desk: { on: true } } : {};
+  for (const [i, theme] of THEMES.entries()) if (!quick || i % 4 === 0) cases.push({ size, layout: { ...desk, theme, clock: { seconds: true, hour12: true } }, n: AGENTS[i % AGENTS.length] });
+  for (const [i, style] of FACES.entries()) for (const hour12 of [true, false]) if (!quick || i % 2 === 0)
+    cases.push({ size, layout: { ...desk, theme: 'aurora', clock: { seconds: true, hour12, style } }, n: 3 });
 }
 
 const port = 9800 + Math.floor(Math.random() * 150);

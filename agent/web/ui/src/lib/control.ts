@@ -25,7 +25,8 @@ export const openControl = (d?: ControlDisplay) => post('/api/app/control', d ? 
 // controlOff: GET /api/app/control/window — the PC has had no input for a while, so the screen goes dark (and, with
 // the app lock, locks). Raw: it needs no session, so a locked page still goes dark.
 export const controlOff = () => api<{ off: boolean }>('/api/app/control/window', { raw: true });
-export const closeControl = () => post('/api/app/control/window', { op: 'close' }, { raw: true });
+// desk: the desktop clock's page on that display (PROTOCOL 58.6): closing it turns the desktop clock off
+export const closeControl = (desk = '') => post('/api/app/control/window', desk ? { op: 'close', desk } : { op: 'close' }, { raw: true });
 export const runControlShortcut = (id: string) => post('/api/app/control', { op: 'shortcut', id }, { timeout: 65000 });
 // tryControl: Settings' "Try it": the open control screen shows and sounds this level once (it reads it within 2 s).
 export const tryControl = (level: Level) => post('/api/app/control', { op: 'try', level });

@@ -18,13 +18,25 @@
   // the agents' state as a row of dots under it; urgent wakes it. Calls, agents' questions and new notifications take
   // the whole screen over (CtlTakeover). The page moves a few px every other minute (lib/control.ts shift) so a
   // display that shows it all day keeps no ghost of it.
+  //
+  // The desk clock (PROTOCOL 55.5, CtlDesk, lib/controldesk.ts): the layout's desk.on, or a display too small for the
+  // controls (under 800 × 480; 480 × 800 standing), makes the clock the screen, with the date, the next event, what
+  // plays, the agents' dots and the batteries around it as they fit, dimmed to the Night theme's red in its night
+  // hours. A tap brings the controls for idle.after seconds where they fit, else a row of the few that matter. In
+  // the Orbit window itself (a Mac or Linux PC: session.deskHere) closing it comes back to the dashboard.
+  //
+  // The music mode (PROTOCOL 58.5, CtlMusic, lib/music.ts): while this PC plays music and the music screen gives
+  // this screen roles, the visualizer and what plays take it over, in the mood's theme. A tap gives the
+  // controls back for MUSIC_AWAY_S; a takeover (a call, a question) still comes first.
   import { onMount, untrack } from 'svelte';
   import CtlAgents from './CtlAgents.svelte';
   import CtlClock from './CtlClock.svelte';
   import CtlDeck from './CtlDeck.svelte';
+  import CtlDesk from './CtlDesk.svelte';
   import CtlEdge from './CtlEdge.svelte';
   import CtlIdle from './CtlIdle.svelte';
   import CtlMedia from './CtlMedia.svelte';
+  import CtlMusic from './CtlMusic.svelte';
   import CtlNotifs from './CtlNotifs.svelte';
   import CtlPhones from './CtlPhones.svelte';
   import CtlStatus from './CtlStatus.svelte';
@@ -34,7 +46,9 @@
   import CtlVolume from './CtlVolume.svelte';
   import { agents } from '../../lib/agentmsg.svelte';
   import { clockOptions, clockParts, closeControl, isLight, restLine, restShift, shift } from '../../lib/control';
-  import { ctl, watchControl } from '../../lib/control.svelte';
+  import { ctl, leaveDeskHere, watchControl } from '../../lib/control.svelte';
+  import { AWAKE_S, MINI_MS, deskShows, fullFits, nightNow } from '../../lib/controldesk';
+  import { session } from '../../lib/session.svelte';
   import { agentsLeast, attention, cards, normMonitor, sessionOf, type Ringing } from '../../lib/controlagents';
   import { filmNow, sources } from '../../lib/controlalert';
   import { GIVE, giveWay } from '../../lib/controlfit';
@@ -47,39 +61,53 @@
   import { comingUp } from '../../lib/rules';
   import { byId, live, now, players, selfId } from '../../lib/store.svelte';
   import { reduced } from '../../lib/ui.svelte';
+  import { saver } from '../../lib/saver.svelte'; // Orbit power saver: a still clock, changed once a minute
+  import { noSeconds, tickMs } from '../../lib/saver';
+  import { MUSIC_AWAY_S } from '../../lib/music';
+  import { music, watchMusic } from '../../lib/music.svelte';
   import type { Call } from '../../lib/types';
 
   let t = $state(new Date());
   let portrait = $state(false);
   onMount(() => {
     const stop = watchControl();
+    const stopMusic = watchMusic();
     loadPrivacy(); // Privacy mode hides what notifications and agents say (the stream keeps it fresh)
-    const i = setInterval(() => (t = new Date()), 1000);
+    // the clock's tick, on the second (on the minute while Orbit power saver is on: the face shows no seconds then)
+    let i = 0;
+    const step = () => { t = new Date(); const ms = tickMs(saver.on); i = window.setTimeout(step, ms - (Date.now() % ms) + 5); };
+    step();
     // a display that is turned while the screen is open: the arrangement follows at once
     const mq = matchMedia('(max-aspect-ratio: 1/1)');
     const turn = () => (portrait = mq.matches);
     turn();
     mq.addEventListener('change', turn);
-    return () => { clearInterval(i); stop(); mq.removeEventListener('change', turn); };
+    return () => { clearTimeout(i); stop(); stopMusic(); mq.removeEventListener('change', turn); };
   });
 
+  let vw = $state(globalThis.innerWidth || 0), vh = $state(globalThis.innerHeight || 0);
   const layout = $derived(ctl.layout);
-  const theme = $derived(themeOf(layout.theme));
-  const vars = $derived(themeVars(layout));
+  // the desk clock: the layout's, or the display's when the controls don't fit it (lib/controldesk.ts)
+  const fits = $derived(fullFits(vw, vh));
+  const deskOn = $derived(deskShows(layout.desk.on, vw, vh));
+  // night: the desk clock in the Night theme's dim red during the layout's night hours
+  const night = $derived(deskOn && nightNow(layout.desk.night, t.getHours()));
+  const theme = $derived(themeOf(night ? 'night' : layout.theme));
+  const vars = $derived(themeVars(night ? { theme: 'night', colors: {} } : layout));
   const light = $derived(vars['--bg'] ? isLight(vars['--bg']) : !!theme.light);
   const cols = $derived(layout.columns.map((c) => columnParts(c)));
   const order = $derived(portraitOrder(layout));
   const face = $derived(clockFace(layout));
   const has = (b: Block) => hasBlock(layout, b, portrait);
 
-  const fmt = $derived(new Intl.DateTimeFormat([], clockOptions(layout.clock)));
+  const fmt = $derived(new Intl.DateTimeFormat([], noSeconds(clockOptions(layout.clock), saver.on)));
   const clock = $derived(clockParts(fmt.formatToParts(t)));
   // the small clock on top never carries the seconds: they would only move the line about
   const small = $derived(clockParts(new Intl.DateTimeFormat([], clockOptions({ ...layout.clock, seconds: false })).formatToParts(t)));
   const date = $derived(t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }));
   const minute = $derived(Math.floor(t.getTime() / 60000));
   const move = $derived(shift(minute));
-  const art = $derived(layout.glow ? safeArt(players()[0]?.media?.art) : '');
+  const art = $derived(layout.glow && !night ? safeArt(players()[0]?.media?.art) : '');
 
   // ---- the agents and the alerts ----
   const hidden = $derived(!!priv.v?.on);
@@ -108,7 +136,23 @@
   // ---- resting: the clock alone after idle.after seconds untouched; a touch or the pointer wakes it ----
   let lastTouch = $state(Date.now()), taken = $state(false), guard = $state(false), guardT = 0;
   let px = NaN, py = NaN;
-  const rest = $derived(resting(layout.idle.after, lastTouch, nowMs, taken));
+  const rest = $derived(!deskOn && resting(layout.idle.after, lastTouch, nowMs, taken));
+  // the desk clock shows unless a tap woke the controls (where they fit) within idle.after (AWAKE_S when never);
+  // where they don't fit, a tap brings the row of controls for MINI_MS
+  let wokeAt = $state(0), miniUntil = $state(0);
+  const desk = $derived(deskOn && !taken && (!fits || !wokeAt || resting(layout.idle.after || AWAKE_S, lastTouch, nowMs, false)));
+  const mini = $derived(desk && nowMs < miniUntil);
+  // the music mode: music plays, this screen has roles, nothing takes the screen over, no tap for MUSIC_AWAY_S
+  // not on the desktop clock (58.6): there the wallpaper shows through and the music would sit over the controls
+  const musicOn = $derived(!session.desk && music.state.playing && !!music.state.control?.length && !taken && resting(MUSIC_AWAY_S, lastTouch, nowMs, false));
+  function deskWake(e: PointerEvent) {
+    if (!fits) { miniUntil = mini ? 0 : Date.now() + MINI_MS; t = new Date(); return; } // a second tap puts the row away
+    wokeAt = lastTouch = Date.now();
+    e.preventDefault();
+    guard = true; clearTimeout(guardT); guardT = window.setTimeout(() => (guard = false), 900);
+  }
+  const deskMini = () => { miniUntil = Date.now() + MINI_MS; };
+  const at = $derived((d: Date) => new Intl.DateTimeFormat([], clockOptions({ ...layout.clock, seconds: false })).format(d));
   const next = $derived(comingUp(byId(selfId())?.upcoming, now())[0]);
   const line = $derived(rest ? restLine(players()[0]?.media, next) : null);
   // a takeover counts as a touch: when it leaves, the layout shows for idle.after again
@@ -118,7 +162,8 @@
   function touch(e: Event) {
     if (e.type === 'pointerdown') { unlockSound(); seen(Date.now(), ctx); }
     // the tap that wakes the screen only wakes it: the veil stays until that tap is over
-    if (rest && e.type === 'pointerdown') { guard = true; clearTimeout(guardT); guardT = window.setTimeout(() => (guard = false), 900); }
+    // (a hold on a button, the close one, is that button's: it must not be covered while held)
+    if (rest && e.type === 'pointerdown' && !(e.target as Element | null)?.closest?.('.hold')) { guard = true; clearTimeout(guardT); guardT = window.setTimeout(() => (guard = false), 900); }
     const n = Date.now();
     if (e.type === 'pointermove') {
       // a pointer that only lies on the screen doesn't keep it awake (the browser sends a move when what is under
@@ -135,7 +180,9 @@
   // what the resting clock shows of the agents: a dot each (their level's colour when they need you) and one line
   const restAgents = $derived(list.length ? { dots: list.slice(0, 16).map((c) => ({ id: c.id, state: c.state, mark: mon.marks.get(c.id) || null })), text: att.level === 'quiet' ? att.sub || 'All quiet' : `${att.text}${att.sub ? ` · ${att.sub}` : ''}` } : null);
 
-  const close = () => { closeControl().catch(() => {}); };
+  // the desk clock's agents: the same dots, and only the headline (a chip has a line's width at most)
+  const deskAgents = $derived(restAgents && { dots: restAgents.dots, text: att.level === 'quiet' ? att.sub || 'All quiet' : att.text });
+  const close = () => { if (session.deskHere) leaveDeskHere(); else closeControl(session.desk).catch(() => {}); };
   function key(e: KeyboardEvent) { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close(); } }
   // what gives way first when a column is too short (lib/controlfit.ts)
   const give = (b: Block | 'deck') => GIVE[b];
@@ -150,7 +197,7 @@
   const fitKey = $derived(`${portrait}|${JSON.stringify(layout.columns)}|${order.join()}|${list.length}|${agentsEmpty}|${layout.density}`);
 </script>
 
-<svelte:window onkeydown={key} onpointermovecapture={touch} onpointerdowncapture={touch} onwheelcapture={touch} onkeydowncapture={touch} />
+<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} onkeydown={key} onpointermovecapture={touch} onpointerdowncapture={touch} onwheelcapture={touch} onkeydowncapture={touch} />
 
 {#snippet block(b: Block, tall: boolean)}
   {#if b === 'agents'}<CtlAgents {list} now={nowMs} marks={mon.marks} {hidden} {light} {tall} bind:empty={agentsEmpty} />
@@ -168,7 +215,7 @@
   {/if}
 {/snippet}
 
-<main class="ctl look-{theme.look.back} tile-{theme.look.tile} corner-{theme.look.corner} font-{theme.look.font}" class:light class:rest class:portrait class:film
+<main class="ctl look-{theme.look.back} tile-{theme.look.tile} corner-{theme.look.corner} font-{theme.look.font}" class:ondesk={!!session.desk} class:light class:rest class:portrait class:film
   aria-label="Control screen" style:--dens={densityScale(layout.density)}
   style:--bg={vars['--bg']} style:--surface={vars['--surface']} style:--raised={vars['--raised']} style:--raised-hover={vars['--raised-hover']}
   style:--line={vars['--line']} style:--text={vars['--text']} style:--muted={vars['--muted']} style:--faint={vars['--faint']}
@@ -176,7 +223,7 @@
   style:--m1={theme.look.mesh?.[0]} style:--m2={theme.look.mesh?.[1]}>
   {#if theme.look.back !== 'plain'}<div class="back" aria-hidden="true" data-fit="skip"></div>{/if}
   {#if art}<img class="glow" src={art} alt="" draggable="false" data-fit="skip" />{/if}
-  <div class="frame" class:away={rest} inert={rest} style:--sx={`${move[0]}px`} style:--sy={`${move[1]}px`}>
+  <div class="frame" class:away={rest || desk} inert={rest || desk} style:--sx={`${move[0]}px`} style:--sy={`${move[1]}px`}>
     <CtlTop {att} ask={oldestAsk} time={small.time} period={small.period} {date} clock={!has('clock')} status={!has('status')} {light} onclose={close} />
     {#if portrait}
       <div class="stack" use:giveWay={fitKey}>
@@ -201,12 +248,17 @@
       </div>
     {/if}
   </div>
+  {#if desk}
+    <CtlDesk time={clock.time} period={clock.period} {date} {face} {at} now={nowMs} agents={deskAgents} {light} {night} {mini} {hidden}
+      move={restShift(minute)} onwake={deskWake} onclose={close} onmini={deskMini} />
+  {/if}
   {#if rest}
     <CtlIdle time={clock.time} period={clock.period} {date} {line} {face} agents={restAgents} {light} move={restShift(minute)} ms={fadeMs()} />
   {/if}
   {#if rest || guard}
     <button type="button" class="veil" tabindex="-1" aria-label="Show the controls" onpointerup={veilUp} onclick={veilUp}></button>
   {/if}
+  {#if musicOn}<CtlMusic reduced={reduced()} onaway={() => (lastTouch = Date.now())} />{/if}
   <CtlTakeover {layout} now={nowMs} bind:taken />
   <CtlEdge edge={mon.edge} dim={mon.dim} size={layout.alerts.edge.size} {light} />
 </main>
@@ -231,6 +283,19 @@
     --wash: color-mix(in srgb, var(--text) 7%, transparent);
     --shade: color-mix(in srgb, #3b2a1a 24%, transparent);
   }
+
+  /* on the desktop (the desktop clock, PROTOCOL 58.6): see-through, the wallpaper behind; tiles are tinted glass and
+     the words carry a soft shadow so they read on any wallpaper */
+  .ctl.ondesk {
+    background: transparent;
+    --tile: color-mix(in srgb, #000 38%, transparent);
+    --wash: color-mix(in srgb, #000 40%, transparent);
+    --edge: inset 0 0 0 1px color-mix(in srgb, #fff 12%, transparent);
+    --muted: color-mix(in srgb, var(--text) 88%, transparent);
+    text-shadow: 0 0.05em 0.2em color-mix(in srgb, #000 70%, transparent), 0 0 1.2em color-mix(in srgb, #000 35%, transparent);
+  }
+  .ctl.ondesk.light { text-shadow: 0 0.05em 0.3em color-mix(in srgb, #fff 60%, transparent); }
+  .ctl.ondesk .back { display: none; }
 
   /* ---- what lies behind (the theme's look) ---- */
   .back { position: absolute; inset: 0; pointer-events: none; }

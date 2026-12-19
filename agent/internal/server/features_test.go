@@ -450,3 +450,44 @@ func TestShownFeatures(t *testing.T) {
 		}
 	}
 }
+
+// Other devices learn what is on here from GET /api/status "features" (Home's "9 of 14 features on" on their tile).
+func TestStatusCarriesFeatures(t *testing.T) {
+	e := newEnv(t, nil)
+	e.req("PUT", "/api/features", local, testKey, `{"id":"files","on":false}`)
+	var st model.Status
+	if w := e.req("GET", "/api/status", tsPeer, testKey, ""); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &st) != nil || st.Features == nil {
+		t.Fatalf("status: %d %s", w.Code, w.Body)
+	}
+	if !slices.Contains(st.Features.Off, "files") || slices.Contains(st.Features.On, "files") || len(st.Features.On)+len(st.Features.Off) != len(features) {
+		t.Errorf("features %+v", st.Features)
+	}
+}
+
+// Home's "Set up Orbit" bar is remembered by the PC (config "setupBar"), only from this PC's dashboard, its decided
+// features cleaned.
+func TestSetupBarRemembered(t *testing.T) {
+	e := newEnv(t, nil)
+	if w := e.req("PUT", "/api/config", local, testKey, `{"setupBar":{"later":true,"seen":["files","files","Bad id","calls",""]}}`); w.Code != 200 {
+		t.Fatalf("PUT setupBar: %d %s", w.Code, w.Body)
+	}
+	if b := e.cfg.Get().SetupBar; !b.Later || b.Done || !slices.Equal(b.Seen, []string{"files", "calls"}) {
+		t.Errorf("setupBar %+v", b)
+	}
+	if w := e.req("PUT", "/api/config", local, testKey, `{"name":"Desk"}`); w.Code != 200 || !e.cfg.Get().SetupBar.Later {
+		t.Error("another setting cleared setupBar")
+	}
+	var c struct {
+		SetupBar config.SetupBar `json:"setupBar"`
+	}
+	if w := e.req("GET", "/api/config", local, testKey, ""); json.Unmarshal(w.Body.Bytes(), &c) != nil || !c.SetupBar.Later {
+		t.Errorf("GET /api/config: %s", w.Body)
+	}
+	e.req("PUT", "/api/config", local, testKey, `{"setupBar":{"done":true}}`)
+	if b := e.cfg.Get().SetupBar; !b.Done || b.Later || b.Seen != nil {
+		t.Errorf("done %+v", b)
+	}
+	if w := e.req("PUT", "/api/config", tsPeer, testKey, `{"setupBar":{}}`); w.Code == 200 || !e.cfg.Get().SetupBar.Done {
+		t.Errorf("a paired device changed setupBar: %d", w.Code)
+	}
+}

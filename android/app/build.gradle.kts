@@ -135,3 +135,9 @@ dependencies {
     implementation(libs.fragment.ktx)
     testImplementation(kotlin("test"))
 }
+
+// The tests read the dashboard's shared feature list (agent/web/ui/src/lib/shared/features.json): a change to it
+// reruns them instead of reusing an up-to-date result.
+tasks.withType<Test>().configureEach {
+    inputs.file(rootProject.file("../agent/web/ui/src/lib/shared/features.json")).withPathSensitivity(PathSensitivity.NONE)
+}

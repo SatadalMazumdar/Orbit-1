@@ -98,6 +98,9 @@ type Config struct {
 	// Onboarded: setup (the dashboard's first-run pages) was finished on this PC. Kept here, not in the browser, so
 	// every Orbit window and browser on this PC knows (boot JSON "onboarded", PUT /api/config).
 	Onboarded bool `json:"onboarded,omitempty"`
+	// SetupBar: Home's "Set up Orbit" bar after setup (docs/ONBOARDING.md 5), kept here so it survives restarts and
+	// every window and browser on this PC follows it (GET and PUT /api/config "setupBar"). Never synced.
+	SetupBar SetupBar `json:"setupBar,omitzero"`
 	// CodingOn: the feature "coding" (Settings → Features), off until turned on. CodingMode is its settings
 	// (internal/codingmode; validated on every load and save, each bad value back to its default).
 	CodingOn   bool              `json:"codingOn,omitempty"`
@@ -108,6 +111,10 @@ type Config struct {
 	// ControlScreen: a full-screen page of controls on a second (small) display (PROTOCOL 55, controlscreen.go).
 	// Never synced.
 	ControlScreen ControlScreen `json:"controlScreen,omitzero"`
+	// Music: a visualizer, what's playing and mood themes while music plays (PROTOCOL 58, music.go). Never synced.
+	Music Music `json:"music,omitzero"`
+	// DeskClock: the control screen's page on the desktop behind the windows (PROTOCOL 58.6, deskclock.go). Never synced.
+	DeskClock DeskClock `json:"deskClock,omitzero"`
 	// RunCommands: commands saved on this PC that an allowed phone can start by id (PROTOCOL 57, runcommands.go).
 	// Written only by this PC's own dashboard. Never synced.
 	RunCommands RunCommands `json:"runCommands,omitzero"`
@@ -218,13 +225,33 @@ type AgentPrefs struct {
 	FullPage bool `json:"fullPage,omitempty"`
 	// QuietPriorityOff: priority calls don't break through the quiet hours, a pause or gaming mode either.
 	QuietPriorityOff bool `json:"quietPriorityOff,omitempty"`
-	// Questions: who asks the user the questions of AI agents. "" (auto): Forge when it is installed on this
-	// computer, else Orbit; QuestionsOrbit: always Orbit (`Orbit mcp` reads it, docs/PROTOCOL.md 40).
+	// Questions: who asked the user the questions of AI agents while Orbit worked with Forge. Orbit always asks them
+	// now; the setting is kept (and still answered by the API) so saved settings and older clients keep working.
 	Questions string `json:"questions,omitempty"`
 	// ReadNotifications: Orbit's MCP on this PC may read the phone notifications Orbit mirrored, cleaned of numbers,
 	// codes, e-mail addresses and links (GET /api/x/v1/notifications, docs/PROTOCOL.md 40). Off by default.
 	ReadNotifications bool `json:"readNotifications,omitempty"`
+	// Ladder: how far each urgency of an agent's messages may go (docs/NOTES.md 6, "escalation ladder"). Key "" =
+	// every agent; an agent's name (as shown, any case) = that agent, and it wins. Missing = today's behaviour.
+	Ladder map[string]Ladder `json:"ladder,omitempty"`
+	// PresencePushOff: agents aren't told when the user leaves the PC or comes back (presence push).
+	PresencePushOff bool `json:"presencePushOff,omitempty"`
 }
+
+// Ladder is the highest step per urgency: LadderIsland, LadderNotify or LadderRing ("" = LadderRing, the default).
+// Low: alerts and reports of level info or success. Normal: questions, and warn or error alerts. Urgent: calls.
+type Ladder struct {
+	Low    string `json:"low,omitempty"`
+	Normal string `json:"normal,omitempty"`
+	Urgent string `json:"urgent,omitempty"`
+}
+
+// The steps of a Ladder, lowest first.
+const (
+	LadderIsland = "island" // the island card on this PC, nothing else
+	LadderNotify = "notify" // + notifications: this PC's and the paired devices'
+	LadderRing   = "ring"   // + a call rings the phones (today's behaviour)
+)
 
 // QuestionsOrbit is AgentPrefs.Questions "always Orbit".
 const QuestionsOrbit = "orbit"
@@ -292,6 +319,9 @@ type Vault struct {
 	// ChecklistDays: how long a new checklist is kept ("Keep checklists for", docs/NOTES.md 8): days, 0 = until
 	// deleted; nil = the default, 7
 	ChecklistDays *int `json:"checklistDays,omitempty"`
+	// DigestAt: when the daily digest of agent reports goes out (docs/NOTES.md 6.1): "HH:MM" local time, "off" =
+	// never; "" = the default, 08:00
+	DigestAt string `json:"digestAt,omitempty"`
 }
 
 // ChecklistDayChoices are the values "Keep checklists for" offers (0 = until I delete them).
@@ -582,11 +612,14 @@ func (c Config) Device(id string) (Device, bool) {
 }
 
 // WalkAway locks this PC when the Bluetooth device named BtName (paired here) has been disconnected for
-// GraceSec after being connected.
+// GraceSec after being connected. With MinRSSI (dBm, e.g. -75; 0 = off) distance counts too: while the device's
+// BLE advertisements are heard weaker than MinRSSI it counts as gone even if still connected, and heard at least
+// that strong it counts as present even when not connected (docs/PROTOCOL.md 16).
 type WalkAway struct {
 	Enabled  bool   `json:"enabled"`
 	BtName   string `json:"btName"`
 	GraceSec int    `json:"graceSec"`
+	MinRSSI  int    `json:"minRssi,omitempty"`
 }
 
 // Grace is GraceSec as a duration, defaulting to 60 s.
@@ -1014,6 +1047,8 @@ func (c *Config) fillDefaults(created bool) (changed bool) {
 	set(c.Agents.Questions != "" && c.Agents.Questions != QuestionsOrbit, func() { c.Agents.Questions = "" })
 	set(c.fixCoding(), func() {})
 	set(c.ControlScreen.fix(), func() {}) // PROTOCOL 55
+	set(c.Music.fix(), func() {})         // PROTOCOL 58
+	set(c.DeskClock.fix(), func() {})     // PROTOCOL 58.6
 	set(c.RunCommands.fix(), func() {})   // PROTOCOL 57
 	set(c.AdbPath != "" && !adb.ValidConfigPath(c.AdbPath, runtime.GOOS), func() { c.AdbPath = "" })
 	for id, ep := range c.Adb {
@@ -1218,3 +1253,16 @@ func RandomHex(n int) string {
 	}
 	return hex.EncodeToString(b)
 }
+
+// SetupBar is Home's "Set up Orbit" bar (docs/ONBOARDING.md 5). Done: finished with Done, it never opens by itself
+// again (Home's count chip still opens it). Later: put away with Later, until the chip opens it. Seen: the shown
+// features (lib/shared/features.json "shownFeatures") already decided there, so it resumes at the first one that
+// isn't (at most MaxSetupSeen).
+type SetupBar struct {
+	Done  bool     `json:"done,omitempty"`
+	Later bool     `json:"later,omitempty"`
+	Seen  []string `json:"seen,omitempty"`
+}
+
+// MaxSetupSeen caps SetupBar.Seen.
+const MaxSetupSeen = 64

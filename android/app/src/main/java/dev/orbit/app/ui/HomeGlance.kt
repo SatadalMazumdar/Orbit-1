@@ -124,6 +124,21 @@ object HomeGlance {
         return b.level.takeIf { d.id != selfId && here && !b.charging && it in 1..LOW_BATTERY && d.id !in leftBehind }
     }
 
+    /**
+     * "Needs you" for Orbit Launcher's deck link (PROTOCOL 56.3): everything but the agents' questions (the snapshot
+     * carries those itself), in the words of Home's own cards. [clock] writes a time of day.
+     */
+    fun deckNeeds(attention: List<Attention>, clock: (java.time.Instant) -> String): List<dev.orbit.shared.DeckNeed> = attention.mapNotNull { a ->
+        when (a) {
+            is Attention.Questions -> null
+            is Attention.Pending -> a.device.pending?.let { p ->
+                dev.orbit.shared.DeckNeed("pending", "${a.device.name}: ${Actions.pendingVerb(p.action).lowercase()}" + (p.atInstant?.let { " at " + clock(it) } ?: ""))
+            }
+            is Attention.LeftBehind -> dev.orbit.shared.DeckNeed("left", "${a.device.name} left behind?")
+            is Attention.LowBattery -> dev.orbit.shared.DeckNeed("battery", "${a.device.name} is at ${a.level}%")
+        }
+    }
+
     /** The line under the status when something needs the user (tap scrolls to "Needs you"); null = nothing does. */
     fun needsYou(attention: List<Attention>): String? = when (val n = attention.size) {
         0 -> null

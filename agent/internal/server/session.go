@@ -36,6 +36,9 @@ type session struct {
 	// control: the control screen's session (PROTOCOL 55, controlscreen.go): like the launcher's — one at most, it follows
 	// the Orbit window's unlock and its expiry slides — since that page stays open for days.
 	control bool
+	// desk: the desktop clock's page on this display (control is set too, PROTOCOL 58.6): one control session per
+	// display, so the desktop clock's pages and the control screen never replace each other's.
+	desk string
 	// held: the control screen was locked because the PC went idle (controlIdle): it stays locked, not following the
 	// Orbit window's unlock, until the PIN is given on it.
 	held bool
@@ -57,8 +60,9 @@ const (
 type launch struct {
 	exp      time.Time
 	unlocked bool
-	launcher bool // opens the quick launcher's session (LauncherURL)
-	control  bool // opens the control screen's session (ControlURL, PROTOCOL 55)
+	launcher bool   // opens the quick launcher's session (LauncherURL)
+	control  bool   // opens the control screen's session (ControlURL, PROTOCOL 55)
+	desk     string // … for the desktop clock's page on this display (DeskClockURL, PROTOCOL 58.6)
 }
 
 // LaunchURL is the dashboard URL with a fresh one-time launch token in the fragment (never sent to servers,
@@ -158,21 +162,21 @@ func (s *Server) postSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if l.launcher || l.control { // one launcher (control screen) window, one session: a reloaded page replaces the last one
 		for h, ss := range s.sessions {
-			if ss.launcher && l.launcher || ss.control && l.control {
+			if ss.launcher && l.launcher || ss.control && l.control && ss.desk == l.desk {
 				delete(s.sessions, h)
 			}
 		}
 		locked = locked && !s.mainUnlockedLocked(now)
 	}
 	s.pruneSessionsLocked(now)
-	s.sessions[auth.HashToken(tok)] = &session{exp: now.Add(sessionTTL), used: now, unlocked: !locked, launcher: l.launcher, control: l.control}
+	s.sessions[auth.HashToken(tok)] = &session{exp: now.Add(sessionTTL), used: now, unlocked: !locked, launcher: l.launcher, control: l.control, desk: l.desk}
 	s.authMu.Unlock()
 	maxAge := int(sessionTTL.Seconds())
 	if l.launcher || l.control {
 		maxAge = 0 // a browser-session cookie: its server expiry slides (checkSession), the web view's life bounds it
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: tok, Path: "/", MaxAge: maxAge,
-		HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "locked": locked, "lock": cfg.Lock.Mode})
 }
 

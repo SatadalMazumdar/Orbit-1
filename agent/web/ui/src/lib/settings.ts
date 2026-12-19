@@ -31,6 +31,8 @@ export const CATS: SettingsCat[] = [
   { id: 'control', label: 'Control screen', icon: 'monitor', group: 'pc', words: 'control screen second monitor display small screen side screen agent monitor agents dashboard panel kiosk stream deck edge light alerts' },
   { id: 'look', label: 'Appearance', icon: 'sun', group: 'pc', words: 'look theme colour color' },
   { id: 'privacy', label: 'Privacy mode & pause', icon: 'hide', group: 'pc', words: 'private screen share sharing presenting meeting pause break' },
+  // Orbit power saver (PROTOCOL 18, SaverSettings.svelte): Orbit's own low-resource mode
+  { id: 'saver', label: 'Orbit power saver', icon: 'eco', group: 'pc', words: 'power saver eco save power battery saver energy low power' },
   { id: 'lock', label: 'Lock Orbit', icon: 'lock', group: 'pc', words: 'security app lock' },
   { id: 'perms', label: 'Permissions', icon: 'shield', group: 'pc', words: 'privacy access allow' },
   { id: 'pair', label: 'Add a phone or PC', icon: 'qr', group: 'devices', words: 'add a phone pair device new pc computer code qr' },
@@ -57,10 +59,8 @@ export const groupLabel = (id: string, h: { Here: string }) => (id === 'pc' ? h.
 // Settings only Windows has: their rows are drawn only there (the agent supports them on Windows only, or the markup
 // says host.win), so a Mac's and Linux's index leave them out and search doesn't offer them. Nothing else is left out of
 // any computer's index (test/settings.test.ts pins this list; test/pagerows.test.ts checks the markup's Windows-only rows).
-export const WIN_ONLY = new Set(['control', 'control-display', 'control-open', 'control-startup', 'control-theme', 'control-idle', 'control-layout',
-  'control-preview', 'control-accent', 'control-clock', 'control-density', 'control-blocks', 'control-portrait', 'control-takeover', 'control-alerts', 'control-sound', 'control-edge', 'control-film', 'n-gaming-auto', 'i-status', 'i-listen', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
-  'voice-claude-wsldir', 'voice-record-shots', 'voice-dictate', 'voice-dictate-hold', 'voice-dictate-toggle', 'voice-dictate-speech',
-  'voice-dictate-language', 'voice-dictate-clean', 'voice-dictate-clean-model', 'voice-dictate-copy', 'voice-dictate-pointer', 'voice-dictate-words']);
+export const WIN_ONLY = new Set(['control-display', 'control-open', 'control-startup', 'music', 'music-on', 'music-mood', 'music-control', 'deskclock', 'deskclock-on', 'deskclock-place', 'deskclock-size', 'deskclock-display', 'n-gaming-auto', 'i-status', 'i-listen', 'i-batt', 'screen-admin', 'voice-claude-where', 'voice-claude-distro',
+  'voice-claude-wsldir', 'voice-record-shots']);
 
 export function settingsItems(h: SettingsHost): SettingsItem[] {
   const all = allItems(h);
@@ -90,12 +90,26 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'general', label: h.login, anchor: 'login', words: 'autostart startup boot login' },
     { cat: 'general', label: 'Quick search', anchor: 'quick', words: 'hotkey shortcut launcher global keyboard', feat: 'quick-search' },
     { cat: 'general', label: 'What the quick search shortcut opens', anchor: 'quick-opens', words: 'voice listen speak microphone mic sentence launcher shortcut search box', feat: 'quick-search' },
-    // the control screen (PROTOCOL 55, ControlScreenSettings.svelte): its own page; Windows only (WIN_ONLY)
+    // the control screen (PROTOCOL 55, ControlScreenSettings.svelte): its own page. Its own window on a display you pick is
+    // Windows only (WIN_ONLY); every computer shows it in its Orbit window and as the desk clock (55.5)
     { cat: 'control', label: 'Control screen', anchor: 'control', words: 'control screen second monitor display small screen side screen dashboard panel kiosk stream deck agent monitor' },
     { cat: 'control', label: 'Control screen display', anchor: 'control-display', words: 'control screen monitor display pick second small side' },
     { cat: 'control', label: 'Open the control screen', anchor: 'control-open', words: 'control screen open now close' },
     { cat: 'control', label: 'Open the control screen when Orbit starts', anchor: 'control-startup', words: 'control screen startup start boot login always' },
+    { cat: 'control', label: 'Show the control screen in this window', anchor: 'control-here', words: 'control screen desk clock this window full screen here mac linux laptop old tablet' },
     { cat: 'control', label: 'Control screen preview', anchor: 'control-preview', words: 'control screen preview look layout picture' },
+    { cat: 'control', label: 'Desk clock', anchor: 'control-desk', words: 'desk clock bedside alarm clock small screen display panel big time clock only old tablet phone 3.5 5 7 inch' },
+    { cat: 'control', label: 'Desk clock dims at night', anchor: 'control-night', words: 'desk clock night dim red bedroom hours sleep' },
+    // the music screen and the desktop clock (PROTOCOL 58, MusicSettings.svelte): Windows only
+    { cat: 'control', label: 'Music screen', anchor: 'music', words: 'music screen songs visualizer bars spectrum equalizer now playing cover art mood theme party' },
+    { cat: 'control', label: 'Music screen on or off', anchor: 'music-on', words: 'music screen on off songs visualizer equalizer bars now playing mood colours' },
+    { cat: 'control', label: 'Music mood theme', anchor: 'music-mood', words: 'mood theme calm sad melancholy upbeat pop energetic edm party colours' },
+    { cat: 'control', label: 'Music takes over the control screen', anchor: 'music-control', words: 'music take over control screen roles screens equalizer bars now playing' },
+    { cat: 'control', label: 'Desktop clock', anchor: 'deskclock', words: 'desktop clock widget wallpaper desktop behind windows single screen one monitor control screen' },
+    { cat: 'control', label: 'Show the clock on the desktop', anchor: 'deskclock-on', words: 'desktop clock widget wallpaper show on desktop behind windows control screen' },
+    { cat: 'control', label: 'Desktop clock place', anchor: 'deskclock-place', words: 'desktop clock corner top left right bottom whole desktop full' },
+    { cat: 'control', label: 'Desktop clock size', anchor: 'deskclock-size', words: 'desktop clock size small medium large' },
+    { cat: 'control', label: 'Desktop clock display', anchor: 'deskclock-display', words: 'desktop clock display monitor every all main' },
     { cat: 'control', label: 'Control screen theme', anchor: 'control-theme', words: 'control screen theme colours colors look graphite midnight aurora ember violet forest glass terminal dot matrix flip night paper' },
     { cat: 'control', label: 'Control screen accent colour', anchor: 'control-accent', words: 'control screen accent colour color highlight' },
     { cat: 'control', label: 'Control screen clock', anchor: 'control-clock', words: 'control screen clock style seconds 12 24 hour digital thin mono dot matrix flip time' },
@@ -115,6 +129,10 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'privacy', label: 'Turn on while I share my screen', anchor: 'privacy-auto', words: 'automatic auto screen share sharing zoom teams meet presenting' },
     { cat: 'privacy', label: 'Pause Orbit', anchor: 'pause', words: 'pause break off stop resume hours' },
     { cat: 'privacy', label: 'Show the island in screen shares', anchor: 'i-share', words: 'hide island screen share sharing screenshots', feat: 'island' },
+    { cat: 'saver', label: 'Orbit power saver', anchor: 'saver', words: 'power saver eco save power battery saver energy low power quiet voice' },
+    { cat: 'saver', label: 'Turn on by itself on battery', anchor: 'saver-auto', words: 'power saver automatic auto battery low charger percent' },
+    { cat: 'saver', label: 'What Orbit power saver turns down', anchor: 'saver-list', words: 'power saver voice meetings recordings shots scans clock seconds animations blur refresh media cover art' },
+    { cat: 'saver', label: 'Waiting for Orbit power saver to end', anchor: 'saver-waiting', words: 'power saver queue meetings recordings transcript notes later' },
     { cat: 'lock', label: 'Lock Orbit', anchor: 'lock', words: `pin password ${h.hello}` },
     { cat: 'perms', label: 'Permissions', words: 'allow ask deny accessibility screen recording microphone notifications' },
     { cat: 'perms', label: `${os} permissions`, anchor: 'perms-os', words: 'system os' },
@@ -186,9 +204,12 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'ai', label: 'Agents on other machines', anchor: 'n-remote', words: 'remote server vm cloud laptop raspberry pi ssh tailscale agent-pair mcp claude codex agents', feat: 'agents' },
     { cat: 'ai', label: 'Let AI agents read phone notifications', anchor: 'n-read-notifs', words: 'phone notifications read whatsapp messages missed codes numbers privacy mcp claude codex agents', feat: 'agents' },
     { cat: 'ai', label: 'At my PC or away', anchor: 'n-presence', words: 'presence desk benchmark wifi bluetooth idle here', feat: 'agents' },
-    { cat: 'ai', label: 'Questions from AI agents', anchor: 'n-questions', words: 'ask questions agents mcp claude codex forge', feat: 'agents' },
     { cat: 'ai', label: 'Agents can call me', anchor: 'n-calls', words: 'call ring phone agents', feat: 'agents' },
     { cat: 'ai', label: 'How often agents may call', anchor: 'n-pace', words: 'pace often rarely normal limit budget calls per hour day ring phone agents', feat: 'agents' },
+    { cat: 'ai', label: 'How far agents go', anchor: 'n-ladder', words: 'escalation ladder urgency low normal urgent island notification ring per agent', feat: 'agents' },
+    { cat: 'ai', label: 'Tell agents when I step away', anchor: 'n-presence-push', words: 'presence push away desk tell agents context', feat: 'agents' },
+    { cat: 'ai', label: 'Daily digest', anchor: 'n-digest', words: 'digest daily summary routines reports morning time off', feat: 'agents' },
+    { cat: 'ai', label: 'Agent hooks', anchor: 'n-hooks', words: 'hooks connect claude code codex cursor gemini opencode permission prompts', feat: 'agents' },
     { cat: 'ai', label: 'Ring through Silent', anchor: 'n-priority', words: 'priority break through silent do not disturb dnd', feat: 'agents' },
     { cat: 'ai', label: 'Alarm mode', anchor: 'n-bypass', words: 'alarm bypass repeat', feat: 'agents' },
     { cat: 'ai', label: 'Open alerts and calls over everything', anchor: 'n-fullpage', words: 'full page alert call window interrupt agents mcp', feat: 'agents' },
@@ -273,7 +294,7 @@ function allItems(h: SettingsHost): SettingsItem[] {
     { cat: 'integrations', label: 'Turn on when', anchor: 'cm-autoon', words: 'coding mode auto on idle outside cheap hours', feat: 'coding' },
     { cat: 'integrations', label: 'Idle time before it turns on', anchor: 'cm-idle', words: 'coding mode idle minutes away', feat: 'coding' },
     { cat: 'integrations', label: 'Turn off when I’m back', anchor: 'cm-exit', words: 'coding mode exit user active come back mouse keyboard', feat: 'coding' },
-    { cat: 'integrations', label: 'Power saver', anchor: 'cm-saver', words: 'coding mode power saver battery saver energy plan', feat: 'coding' },
+    { cat: 'integrations', label: 'System power saver', anchor: 'cm-saver', words: 'coding mode power saver power plan low power mode energy saver', feat: 'coding' },
     { cat: 'integrations', label: 'Keep the PC awake', anchor: 'cm-awake', words: 'coding mode keep awake sleep agents running', feat: 'coding' },
     { cat: 'integrations', label: 'Screen off after', anchor: 'cm-screen', words: 'coding mode screen display timeout monitor off minutes', feat: 'coding' },
     { cat: 'integrations', label: 'CPU boost', anchor: 'cm-boost', words: 'coding mode turbo boost processor performance', feat: 'coding' },
@@ -403,8 +424,7 @@ export function sectionGone(cat: string, items: SettingsItem[], here: Set<string
   if (ROWS_ONLY.has(cat) && !its.length) return true;
   return cat !== 'features' && its.length > 0 && its.every((i) => homeOf(i, here) !== cat);
 }
-// ROWS_ONLY: sections that are there only through their rows: a computer without any (a Mac has no control screen,
-// WIN_ONLY) doesn't list them.
+// ROWS_ONLY: sections that are there only through their rows: a computer without any doesn't list them.
 export const ROWS_ONLY = new Set(['control']);
 // heirs: the feature pages a section's settings went to (shown features' ids), in index order.
 export const heirs = (cat: string, items: SettingsItem[], here: Set<string>) =>
@@ -480,6 +500,7 @@ export const PARTS: SettingsPart[] = [
   { cat: 'look', key: 'look', feats: [''] },
   { cat: 'privacy', key: 'privacy', feats: [''] },
   { cat: 'privacy', key: 'islandShare', feats: ['island'] },
+  { cat: 'saver', key: 'SaverSettings', feats: [''] },
   { cat: 'lock', key: 'lock', feats: [''] },
   { cat: 'perms', key: 'PermsSettings', feats: [''] },
   { cat: 'pair', key: 'pair', feats: [''] },

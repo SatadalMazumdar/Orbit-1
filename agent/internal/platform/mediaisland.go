@@ -1047,6 +1047,7 @@ var islandGlyphs = map[string]rune{
 	"puzzle":  0xEA86, // integrations
 	"package": 0xE7B8,
 	"record":  0xE7C8, // a meeting being recorded (the timer pill draws its own solid dot)
+	"eco":     0xE83F, // Orbit power saver (Segoe has no sprout: its battery)
 }
 
 const islandGlyphDefault = 0xE945 // a lightning bolt: an icon the island doesn't know
@@ -1085,7 +1086,7 @@ var islandSymbols = map[string]string{
 	"ethernet": "network", "cellular": "antenna.radiowaves.left.and.right", "radar": "dot.radiowaves.left.and.right",
 	"calendar": "calendar", "video": "video.fill", "info": "info.circle.fill", "alert": "exclamationmark.triangle.fill",
 	"focus": "moon.circle.fill", "puzzle": "puzzlepiece.fill", "package": "shippingbox.fill",
-	"record": "record.circle.fill",
+	"record": "record.circle.fill", "eco": "leaf.arrow.triangle.circlepath",
 }
 
 const islandSymbolDefault = "bolt.fill"
@@ -1963,8 +1964,8 @@ func mediaPos(it *MediaIslandItem, now time.Time) int64 {
 // ---- the pending press -------------------------------------------------------------------------------------
 
 // A pending press (GLOSSARY.md) is a press of ⏮, ⏯ or ⏭ that the island already shows but the device hasn't
-// confirmed yet (docs/wayfinder/island-smoothness/SPEC.md 3.3). pressModel is its pure state; the Mac island is
-// its only user (the Windows island keeps its spinner and toggle):
+// confirmed yet (docs/wayfinder/island-smoothness/SPEC.md 3.3). pressModel is its pure state; the Mac and Windows
+// islands both use it (Windows since its parity port: no more spinner and toggle):
 //
 //	feed(now, item)        // every reading of what plays
 //	press(now, button)     // a click on ⏮ ⏯ ⏭ (or a middle click: ⏯); returns the commands to start now

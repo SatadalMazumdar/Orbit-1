@@ -164,8 +164,11 @@ func TestPermissionDecision(t *testing.T) {
 		{agentMsg{State: "answered", Answer: server.PermDeny, AnsweredBy: "Pixel"},
 			`{"hookSpecificOutput":{"decision":{"behavior":"deny","message":"The user denied this in Orbit (on Pixel). Don't retry it; ask what to do instead if you're unsure."},"hookEventName":"PermissionRequest"}}`},
 		{agentMsg{State: "answered", Answer: server.PermTerminal}, ``},
-		{agentMsg{State: "answered", Answer: "something typed"}, ``},
+		{agentMsg{State: "answered", Answer: "use pnpm instead", AnsweredBy: "Pixel"}, // typed: a Deny with the user's words
+			`{"hookSpecificOutput":{"decision":{"behavior":"deny","message":"The user didn't allow this. They wrote on Pixel in Orbit: \"use pnpm instead\""},"hookEventName":"PermissionRequest"}}`},
 		{agentMsg{State: "expired"}, ``},
+		{agentMsg{State: "expired", Fallback: "don't run it"}, // nobody answered while away: the safe default
+			`{"hookSpecificOutput":{"decision":{"behavior":"deny","message":"No answer from the user in Orbit before the question expired; go ahead with your fallback: don't run it."},"hookEventName":"PermissionRequest"}}`},
 		{agentMsg{State: "dismissed"}, ``},
 	} {
 		if got := string(permissionDecision(c.m, sugg)); got != c.want {
@@ -364,7 +367,8 @@ func TestWriteClaudeSettings(t *testing.T) {
 		t.Fatalf("mode: %v", st.Mode())
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(b), "{\n  \"model\": \"opus\",\n  \"hooks\": {") || strings.Count(string(b), `"/usr/bin/orbit hook"`) != len(claudeHookEvents) {
+	if !strings.HasPrefix(string(b), "{\n  \"model\": \"opus\",\n  \"hooks\": {") || strings.Count(string(b), `"/usr/bin/orbit hook"`) != len(claudeHookEvents)-1 ||
+		strings.Count(string(b), `"/usr/bin/orbit hook --wake"`) != 1 || !strings.Contains(string(b), `"asyncRewake": true`) {
 		t.Fatalf("written: %s", b)
 	}
 	// again: nothing written, no second backup
@@ -471,5 +475,62 @@ func TestHookInstallWSL(t *testing.T) {
 	var out bytes.Buffer
 	if code := runHookInstall("install", []string{"claude", "--write", "--exe", "/usr/bin/orbit", "--settings", path}, &out); code != 0 {
 		t.Fatal(code)
+	}
+}
+
+func TestHookContext(t *testing.T) {
+	ans := []byte(`{"presence":"Orbit: the user is back at their PC."}`)
+	got := string(hookContext("PostToolUse", ans))
+	want := `{"hookSpecificOutput":{"additionalContext":"Orbit: the user is back at their PC.","hookEventName":"PostToolUse"}}`
+	if got != want {
+		t.Fatalf("PostToolUse: %s", got)
+	}
+	if out := hookContext("PostToolUse", []byte(`{"presence":""}`)); out != nil {
+		t.Fatalf("nothing new printed %s", out)
+	}
+	if out := hookContext("Stop", ans); out != nil {
+		t.Fatalf("Stop can't carry context: %s", out)
+	}
+	if ev, ok := claudeEvent(claudeHook{Event: "PostToolUse", SessionID: "s", ToolName: "Bash"}); !ok || ev.hookName != "PostToolUse" {
+		t.Fatalf("event name not kept: %+v", ev)
+	}
+	// the other agents: each one's own output for text after a tool result
+	for _, c := range []struct{ src, event, in, want string }{
+		{"codex", "PostToolUse", `{"hook_event_name":"PostToolUse","session_id":"s","tool_name":"shell","cwd":"/p"}`,
+			`{"hookSpecificOutput":{"additionalContext":"Orbit: the user is back at their PC.","hookEventName":"PostToolUse"}}`},
+		{"gemini", "gemini:AfterTool", `{"hook_event_name":"AfterTool","session_id":"s","tool_name":"run_shell_command","cwd":"/p"}`,
+			`{"hookSpecificOutput":{"additionalContext":"Orbit: the user is back at their PC.","hookEventName":"AfterTool"}}`},
+		{"cursor", "cursor:postToolUse", `{"hook_event_name":"postToolUse","conversation_id":"s","tool_name":"Shell","cwd":"/p"}`,
+			`{"additional_context":"Orbit: the user is back at their PC."}`},
+		{"copilot", "copilot:postToolUse", `{"hook_event_name":"postToolUse","sessionId":"s","toolName":"bash","cwd":"/p"}`,
+			`{"additionalContext":"Orbit: the user is back at their PC."}`},
+	} {
+		var ev hookPost
+		switch c.src {
+		case "codex":
+			ev, _ = codexHookEvent([]byte(c.in))
+		case "gemini":
+			ev, _ = geminiEvent([]byte(c.in))
+		case "cursor":
+			ev, _ = cursorEvent([]byte(c.in))
+		case "copilot":
+			ev, _ = copilotEvent("", []byte(c.in))
+		}
+		if ev.hookName != c.event || ev.Event != "tool_done" {
+			t.Fatalf("%s: %+v", c.src, ev)
+		}
+		if got := string(hookContext(ev.hookName, ans)); got != c.want {
+			t.Fatalf("%s: %s", c.src, got)
+		}
+	}
+}
+
+// get_answer on an expired question: go ahead with the fallback when the agent gave one.
+func TestExpiredText(t *testing.T) {
+	if got := expiredText(agentMsg{Fallback: "skip the migration"}); got != "No answer before the question expired; go ahead with your fallback: skip the migration" {
+		t.Fatal(got)
+	}
+	if got := expiredText(agentMsg{}); got != "Nobody answered before the question expired." {
+		t.Fatal(got)
 	}
 }

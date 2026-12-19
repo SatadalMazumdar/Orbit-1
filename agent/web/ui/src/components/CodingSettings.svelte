@@ -3,7 +3,8 @@
   // Settings → Coding mode (feature "coding", PROTOCOL 53): every setting of codingMode in config.json, saved one
   // change at a time (PUT /api/coding with the changed fields; the agent checks them and names what it set back,
   // problems). Test for 5 minutes, Preview changes, Recent activity and Reset to defaults. This PC's dashboard only.
-  // On a Mac only the schedule, keeping awake and the screen work: the rest shows "Windows only".
+  // On a Mac CPU boost, the highest CPU speed, elevation and the GPU limit show "Windows only" (macOS has no such
+  // settings, and no GPU use per program without root); the rest works (power saver is Low Power Mode).
   import { onDestroy, onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import MeterSavings from './MeterSavings.svelte';
@@ -206,8 +207,8 @@
 
   <h3 class="label">What it changes</h3>
   <div class="group">
-    <div class="row" id="s-cm-saver" class:off={mac}><Icon name="battery" /><span class="grow">Power saver{@render winOnly()}<small>Back as it was when Coding mode ends.</small></span>
-      <button type="button" class="switch" role="switch" aria-checked={c.profile.powerSaver} aria-label="Power saver" disabled={busy || mac} onclick={() => flip('profile.powerSaver', c.profile.powerSaver, 'Power saver')}></button></div>
+    <div class="row" id="s-cm-saver"><Icon name="battery" /><span class="grow">System power saver<small>{mac ? 'Low Power Mode. ' : 'The power plan and energy saver. '}Back as it was when Coding mode ends.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={c.profile.powerSaver} aria-label="System power saver" disabled={busy} onclick={() => flip('profile.powerSaver', c.profile.powerSaver, 'Power saver')}></button></div>
     <div class="row" id="s-cm-awake"><Icon name="coffee" /><span class="grow">Keep the PC awake<small>So agents keep running. The screen can still turn off.</small></span>
       <button type="button" class="switch" role="switch" aria-checked={c.profile.keepAwake} aria-label="Keep the PC awake" disabled={busy} onclick={() => flip('profile.keepAwake', c.profile.keepAwake, 'Keep awake')}></button></div>
     <div class="row" id="s-cm-screen"><Icon name="screen_off" /><span class="grow">Screen off after<small>0 leaves the screen as it is. {limitText('screenOffAfterMinutes')} min.</small></span>
@@ -220,12 +221,12 @@
       <input class="input n" type="number" min="30" max="100" value={c.profile.cpuMaxPercent} disabled={busy || mac} aria-label="Highest CPU speed, percent" onchange={(e) => num('profile.cpuMaxPercent', 'cpuMaxPercent', e, 'Highest CPU speed')} /><small class="u">%</small></div>
     <div class="row" id="s-cm-elevate" class:off={mac}><Icon name="shield" /><span class="grow">Ask for elevation when needed{@render winOnly()}<small>Some PCs only allow CPU limits with admin rights. Orbit asks once each time.</small></span>
       <button type="button" class="switch" role="switch" aria-checked={(c.profile.elevate || 'ask') === 'ask'} aria-label="Ask for elevation when needed" disabled={busy || mac} onclick={() => set('profile.elevate', (c.profile.elevate || 'ask') === 'ask' ? 'never' : 'ask', 'Admin rights')}></button></div>
-    <div class="row" id="s-cm-eff" class:off={mac}><Icon name="leaf" /><span class="grow">Efficiency mode for busy apps{@render winOnly()}<small>Slows down the apps below while Coding mode is on.</small></span>
-      <button type="button" class="switch" role="switch" aria-checked={c.profile.efficiencyMode.enabled} aria-label="Efficiency mode for busy apps" disabled={busy || mac} onclick={() => flip('profile.efficiencyMode.enabled', c.profile.efficiencyMode.enabled, 'Efficiency mode')}></button></div>
-    <div class="row col" id="s-cm-eff-apps" class:off={mac || !c.profile.efficiencyMode.enabled}><Icon name="app_window" /><span class="grow">Apps to slow down{@render winOnly()}<small>Program names. * matches anything.</small></span>
-      {@render chips('profile.efficiencyMode.apps', c.profile.efficiencyMode.apps, 'Apps to slow down', 'chrome.exe', mac)}</div>
-    <div class="row col" id="s-cm-protect" class:off={mac}><Icon name="shield" /><span class="grow">Never slow down{@render winOnly()}<small>Never slowed down or closed, even if on the list above. Closed only when left behind.</small></span>
-      {@render chips('profile.efficiencyMode.protect', c.profile.efficiencyMode.protect, 'Never slow down', 'node.exe', mac)}</div>
+    <div class="row" id="s-cm-eff"><Icon name="leaf" /><span class="grow">Efficiency mode for busy apps<small>Slows down the apps below while Coding mode is on.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={c.profile.efficiencyMode.enabled} aria-label="Efficiency mode for busy apps" disabled={busy} onclick={() => flip('profile.efficiencyMode.enabled', c.profile.efficiencyMode.enabled, 'Efficiency mode')}></button></div>
+    <div class="row col" id="s-cm-eff-apps" class:off={!c.profile.efficiencyMode.enabled}><Icon name="app_window" /><span class="grow">Apps to slow down<small>Program names. * matches anything.</small></span>
+      {@render chips('profile.efficiencyMode.apps', c.profile.efficiencyMode.apps, 'Apps to slow down', 'chrome.exe')}</div>
+    <div class="row col" id="s-cm-protect"><Icon name="shield" /><span class="grow">Never slow down<small>Never slowed down or closed, even if on the list above. Closed only when left behind.</small></span>
+      {@render chips('profile.efficiencyMode.protect', c.profile.efficiencyMode.protect, 'Never slow down', 'node.exe')}</div>
   </div>
 
   <h3 class="label">Agents</h3>
@@ -238,67 +239,67 @@
 
   <h3 class="label">Power hogs</h3>
   <div class="group">
-    <div class="row" id="s-cm-watchdog" class:off={mac}><Icon name="radar" /><span class="grow">Power hog watchdog{@render winOnly()}<small>Tells you when a program keeps the CPU or GPU busy. Runs even when Coding mode is off.</small></span>
-      <button type="button" class="switch" role="switch" aria-checked={c.watchdog.enabled} aria-label="Power hog watchdog" disabled={busy || mac} onclick={() => flip('watchdog.enabled', c.watchdog.enabled, 'Watchdog')}></button></div>
-    {#if c.watchdog.enabled || mac}
-      <div class="row col" id="s-cm-limits" class:off={mac}><Icon name="gauge" /><span class="grow">When a program is a hog{@render winOnly()}<small>Over the CPU or GPU limit for this long.</small></span>
+    <div class="row" id="s-cm-watchdog"><Icon name="radar" /><span class="grow">Power hog watchdog<small>Tells you when a program keeps the CPU or GPU busy. Runs even when Coding mode is off.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={c.watchdog.enabled} aria-label="Power hog watchdog" disabled={busy} onclick={() => flip('watchdog.enabled', c.watchdog.enabled, 'Watchdog')}></button></div>
+    {#if c.watchdog.enabled}
+      <div class="row col" id="s-cm-limits"><Icon name="gauge" /><span class="grow">When a program is a hog<small>Over the CPU or GPU limit for this long.</small></span>
         <div class="nums">
-          <label>CPU<input class="input n" type="number" min="1" max="100" value={c.watchdog.cpuPercent} disabled={busy || mac} onchange={(e) => num('watchdog.cpuPercent', 'cpuPercent', e, 'CPU limit')} />%</label>
+          <label>CPU<input class="input n" type="number" min="1" max="100" value={c.watchdog.cpuPercent} disabled={busy} onchange={(e) => num('watchdog.cpuPercent', 'cpuPercent', e, 'CPU limit')} />%</label>
           <label>GPU<input class="input n" type="number" min="1" max="100" value={c.watchdog.gpuPercent} disabled={busy || mac} onchange={(e) => num('watchdog.gpuPercent', 'gpuPercent', e, 'GPU limit')} />%</label>
-          <label>for<input class="input n" type="number" min="1" max="240" value={c.watchdog.sustainedMinutes} disabled={busy || mac} onchange={(e) => num('watchdog.sustainedMinutes', 'sustainedMinutes', e, 'Minutes over the limit')} />min</label>
+          <label>for<input class="input n" type="number" min="1" max="240" value={c.watchdog.sustainedMinutes} disabled={busy} onchange={(e) => num('watchdog.sustainedMinutes', 'sustainedMinutes', e, 'Minutes over the limit')} />min</label>
         </div></div>
-      <div class="row" id="s-cm-wd-away" class:off={mac}><Icon name="home" /><span class="grow">Watch only when I’m away{@render winOnly()}<small>Uses At my PC or away from Settings → AI agents.</small></span>
-        <button type="button" class="switch" role="switch" aria-checked={c.watchdog.onlyWhenAway} aria-label="Watch only when I’m away" disabled={busy || mac} onclick={() => flip('watchdog.onlyWhenAway', c.watchdog.onlyWhenAway, 'Only when away')}></button></div>
-      <div class="row" id="s-cm-notify" class:off={mac}><Icon name="bell" /><span class="grow">Tell me on{@render winOnly()}</span>
+      <div class="row" id="s-cm-wd-away"><Icon name="home" /><span class="grow">Watch only when I’m away<small>Uses At my PC or away from Settings → AI agents.</small></span>
+        <button type="button" class="switch" role="switch" aria-checked={c.watchdog.onlyWhenAway} aria-label="Watch only when I’m away" disabled={busy} onclick={() => flip('watchdog.onlyWhenAway', c.watchdog.onlyWhenAway, 'Only when away')}></button></div>
+      <div class="row" id="s-cm-notify"><Icon name="bell" /><span class="grow">Tell me on</span>
         <div class="seg" role="group" aria-label="Tell me on">
           {#each [['island', 'Island'], ['phones', 'Phones']] as [id, label] (id)}
             {@const on = c.watchdog.notify.includes(id)}
-            <button type="button" aria-pressed={on} disabled={busy || mac} onclick={() => set('watchdog.notify', on ? c.watchdog.notify.filter((x) => x !== id) : [...c.watchdog.notify, id], `${label} ${on ? 'off' : 'on'}`)}>{label}</button>
+            <button type="button" aria-pressed={on} disabled={busy} onclick={() => set('watchdog.notify', on ? c.watchdog.notify.filter((x) => x !== id) : [...c.watchdog.notify, id], `${label} ${on ? 'off' : 'on'}`)}>{label}</button>
           {/each}
         </div></div>
-      <div class="row" id="s-cm-watts" class:off={mac}><Icon name="plug" /><span class="grow">Watts at full CPU load{@render winOnly()}<small>To guess what each program uses. {limitText('cpuFullLoadWatts')} W.</small></span>
-        <input class="input n" type="number" min="1" max="2000" value={c.watchdog.cpuFullLoadWatts} disabled={busy || mac} aria-label="Watts at full CPU load" onchange={(e) => num('watchdog.cpuFullLoadWatts', 'cpuFullLoadWatts', e, 'Watts at full CPU load', false)} /><small class="u">W</small></div>
-      <div class="row col" id="s-cm-ignore" class:off={mac}><Icon name="hide" /><span class="grow">Programs the watchdog ignores{@render winOnly()}</span>
-        {@render chips('watchdog.ignoreList', c.watchdog.ignoreList, 'Programs the watchdog ignores', 'ffmpeg.exe', mac)}</div>
+      <div class="row" id="s-cm-watts"><Icon name="plug" /><span class="grow">Watts at full CPU load<small>To guess what each program uses. {limitText('cpuFullLoadWatts')} W.</small></span>
+        <input class="input n" type="number" min="1" max="2000" value={c.watchdog.cpuFullLoadWatts} disabled={busy} aria-label="Watts at full CPU load" onchange={(e) => num('watchdog.cpuFullLoadWatts', 'cpuFullLoadWatts', e, 'Watts at full CPU load', false)} /><small class="u">W</small></div>
+      <div class="row col" id="s-cm-ignore"><Icon name="hide" /><span class="grow">Programs the watchdog ignores</span>
+        {@render chips('watchdog.ignoreList', c.watchdog.ignoreList, 'Programs the watchdog ignores', 'ffmpeg.exe')}</div>
     {/if}
   </div>
 
-  {#if c.watchdog.enabled || mac}
+  {#if c.watchdog.enabled}
     <h3 class="label">Auto-kill</h3>
     <div class="group">
-      <div class="row" id="s-cm-autokill" class:off={mac}><Icon name="alert" /><span class="grow"><b>Auto-kill</b>{@render winOnly()}<small>In automatic mode, a hog is slowed down, then closed after a warning you can stop.</small></span>
-        <button type="button" class="switch" role="switch" aria-checked={c.watchdog.autoKill.enabled} aria-label="Auto-kill" disabled={busy || mac} onclick={() => flip('watchdog.autoKill.enabled', c.watchdog.autoKill.enabled, 'Auto-kill')}></button></div>
-      {#if c.watchdog.autoKill.enabled || mac}
+      <div class="row" id="s-cm-autokill"><Icon name="alert" /><span class="grow"><b>Auto-kill</b><small>In automatic mode, a hog is slowed down, then closed after a warning you can stop.</small></span>
+        <button type="button" class="switch" role="switch" aria-checked={c.watchdog.autoKill.enabled} aria-label="Auto-kill" disabled={busy} onclick={() => flip('watchdog.autoKill.enabled', c.watchdog.autoKill.enabled, 'Auto-kill')}></button></div>
+      {#if c.watchdog.autoKill.enabled}
         {@const k = c.watchdog.autoKill}
-        <div class="row col" id="s-cm-ak-when" class:off={mac}><Icon name="clock" /><span class="grow">When auto-kill runs{@render winOnly()}</span>
+        <div class="row col" id="s-cm-ak-when"><Icon name="clock" /><span class="grow">When auto-kill runs</span>
           <div class="checks">
-            <label><button type="button" class="switch" role="switch" aria-checked={k.onlyInAutoMode} aria-label="Only in automatic mode" disabled={busy || mac} onclick={() => flip('watchdog.autoKill.onlyInAutoMode', k.onlyInAutoMode, 'Only in automatic mode')}></button>Only in automatic mode</label>
-            <label><button type="button" class="switch" role="switch" aria-checked={k.onlyWhenAway} aria-label="Only when I’m away" disabled={busy || mac} onclick={() => flip('watchdog.autoKill.onlyWhenAway', k.onlyWhenAway, 'Only when away')}></button>Only when I’m away</label>
+            <label><button type="button" class="switch" role="switch" aria-checked={k.onlyInAutoMode} aria-label="Only in automatic mode" disabled={busy} onclick={() => flip('watchdog.autoKill.onlyInAutoMode', k.onlyInAutoMode, 'Only in automatic mode')}></button>Only in automatic mode</label>
+            <label><button type="button" class="switch" role="switch" aria-checked={k.onlyWhenAway} aria-label="Only when I’m away" disabled={busy} onclick={() => flip('watchdog.autoKill.onlyWhenAway', k.onlyWhenAway, 'Only when away')}></button>Only when I’m away</label>
           </div></div>
-        <div class="row col" id="s-cm-ak-times" class:off={mac}><Icon name="timer" /><span class="grow">Auto-kill timing{@render winOnly()}<small>Slow it down first, then warn, then give it time to close.</small></span>
+        <div class="row col" id="s-cm-ak-times"><Icon name="timer" /><span class="grow">Auto-kill timing<small>Slow it down first, then warn, then give it time to close.</small></span>
           <div class="nums">
-            <label>Slow down for<input class="input n" type="number" min="1" max="60" value={k.throttleFirstMinutes} disabled={busy || mac} onchange={(e) => num('watchdog.autoKill.throttleFirstMinutes', 'throttleFirstMinutes', e, 'Slow down first for')} />min</label>
-            <label>Warn for<input class="input n" type="number" min="10" max="600" value={k.warningSeconds} disabled={busy || mac} onchange={(e) => num('watchdog.autoKill.warningSeconds', 'warningSeconds', e, 'Warning time')} />s</label>
-            <label>Time to close<input class="input n" type="number" min="1" max="120" value={k.graceSeconds} disabled={busy || mac} onchange={(e) => num('watchdog.autoKill.graceSeconds', 'graceSeconds', e, 'Time to close')} />s</label>
+            <label>Slow down for<input class="input n" type="number" min="1" max="60" value={k.throttleFirstMinutes} disabled={busy} onchange={(e) => num('watchdog.autoKill.throttleFirstMinutes', 'throttleFirstMinutes', e, 'Slow down first for')} />min</label>
+            <label>Warn for<input class="input n" type="number" min="10" max="600" value={k.warningSeconds} disabled={busy} onchange={(e) => num('watchdog.autoKill.warningSeconds', 'warningSeconds', e, 'Warning time')} />s</label>
+            <label>Time to close<input class="input n" type="number" min="1" max="120" value={k.graceSeconds} disabled={busy} onchange={(e) => num('watchdog.autoKill.graceSeconds', 'graceSeconds', e, 'Time to close')} />s</label>
           </div></div>
-        <div class="row" id="s-cm-ak-max" class:off={mac}><Icon name="gauge" /><span class="grow">Closes per hour{@render winOnly()}<small>After that, Orbit only asks. {limitText('maxKillsPerHour')}.</small></span>
-          <input class="input n" type="number" min="0" max="20" value={k.maxKillsPerHour} disabled={busy || mac} aria-label="Closes per hour" onchange={(e) => num('watchdog.autoKill.maxKillsPerHour', 'maxKillsPerHour', e, 'Closes per hour')} /></div>
-        <div class="row" id="s-cm-ak-orphans" class:off={mac}><Icon name="terminal" /><span class="grow">Close programs left behind{@render winOnly()}<small>A protected program, like node.exe, whose terminal or agent is gone.</small></span>
-          <button type="button" class="switch" role="switch" aria-checked={k.killOrphansOfProtected} aria-label="Close programs left behind" disabled={busy || mac} onclick={() => flip('watchdog.autoKill.killOrphansOfProtected', k.killOrphansOfProtected, 'Closing programs left behind')}></button></div>
-        <div class="row col" id="s-cm-neverkill" class:off={mac}><Icon name="shield" /><span class="grow">Never close{@render winOnly()}<small>Orbit, system programs and the app in front are never closed anyway.</small></span>
-          {@render chips('watchdog.autoKill.neverKill', k.neverKill, 'Never close', 'blender.exe', mac)}</div>
+        <div class="row" id="s-cm-ak-max"><Icon name="gauge" /><span class="grow">Closes per hour<small>After that, Orbit only asks. {limitText('maxKillsPerHour')}.</small></span>
+          <input class="input n" type="number" min="0" max="20" value={k.maxKillsPerHour} disabled={busy} aria-label="Closes per hour" onchange={(e) => num('watchdog.autoKill.maxKillsPerHour', 'maxKillsPerHour', e, 'Closes per hour')} /></div>
+        <div class="row" id="s-cm-ak-orphans"><Icon name="terminal" /><span class="grow">Close programs left behind<small>A protected program, like node.exe, whose terminal or agent is gone.</small></span>
+          <button type="button" class="switch" role="switch" aria-checked={k.killOrphansOfProtected} aria-label="Close programs left behind" disabled={busy} onclick={() => flip('watchdog.autoKill.killOrphansOfProtected', k.killOrphansOfProtected, 'Closing programs left behind')}></button></div>
+        <div class="row col" id="s-cm-neverkill"><Icon name="shield" /><span class="grow">Never close<small>Orbit, system programs and the app in front are never closed anyway.</small></span>
+          {@render chips('watchdog.autoKill.neverKill', k.neverKill, 'Never close', 'blender.exe')}</div>
       {/if}
     </div>
   {/if}
 
   <h3 class="label">More</h3>
   <div class="group">
-    <div class="row col" id="s-cm-sleep" class:off={mac}><Icon name="sleep" /><span class="grow">Sleep at night{@render winOnly()}<small>Puts the PC to sleep after a long idle time.</small></span>
-      <button type="button" class="switch" role="switch" aria-checked={c.nightSleep.enabled} aria-label="Sleep at night" disabled={busy || mac} onclick={() => flip('nightSleep.enabled', c.nightSleep.enabled, 'Sleep at night')}></button>
+    <div class="row col" id="s-cm-sleep"><Icon name="sleep" /><span class="grow">Sleep at night<small>Puts the PC to sleep after a long idle time.</small></span>
+      <button type="button" class="switch" role="switch" aria-checked={c.nightSleep.enabled} aria-label="Sleep at night" disabled={busy} onclick={() => flip('nightSleep.enabled', c.nightSleep.enabled, 'Sleep at night')}></button>
       {#if c.nightSleep.enabled}
         <div class="nums">
-          <label>After<input class="input n" type="number" min="1" max="720" value={c.nightSleep.afterIdleMinutes} disabled={busy || mac} onchange={(e) => num('nightSleep.afterIdleMinutes', 'afterIdleMinutes', e, 'Sleep after')} />min idle</label>
-          <label><button type="button" class="switch" role="switch" aria-checked={c.nightSleep.onlyWhenNoAgentRunning} aria-label="Only when no agent is running" disabled={busy || mac} onclick={() => flip('nightSleep.onlyWhenNoAgentRunning', c.nightSleep.onlyWhenNoAgentRunning, 'Only when no agent runs')}></button>Only when no agent is running</label>
+          <label>After<input class="input n" type="number" min="1" max="720" value={c.nightSleep.afterIdleMinutes} disabled={busy} onchange={(e) => num('nightSleep.afterIdleMinutes', 'afterIdleMinutes', e, 'Sleep after')} />min idle</label>
+          <label><button type="button" class="switch" role="switch" aria-checked={c.nightSleep.onlyWhenNoAgentRunning} aria-label="Only when no agent is running" disabled={busy} onclick={() => flip('nightSleep.onlyWhenNoAgentRunning', c.nightSleep.onlyWhenNoAgentRunning, 'Only when no agent runs')}></button>Only when no agent is running</label>
         </div>
       {/if}</div>
     <div class="row col" id="s-cm-meter"><Icon name="plug" /><span class="grow">Power meter<small>{c.meter.enabled ? 'Reads the plug every 30 s and counts today’s units and cost.' : 'Not set up. With a smart plug, Orbit shows watts and today’s cost.'}</small>

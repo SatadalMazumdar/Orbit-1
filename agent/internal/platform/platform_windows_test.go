@@ -182,11 +182,11 @@ func ipnet(s string) net.IPNet {
 
 func TestBroadcast(t *testing.T) {
 	for in, want := range map[string]string{
-		"192.168.1.45/24": "192.168.1.255",
-		"10.1.2.3/16":     "10.1.255.255",
-		"172.16.5.4/20":   "172.16.15.255",
+		"192.168.1.45/24":  "192.168.1.255",
+		"10.1.2.3/16":      "10.1.255.255",
+		"172.16.5.4/20":    "172.16.15.255",
 		"100.64.100.16/32": "",
-		"10.0.0.1/31":     "",
+		"10.0.0.1/31":      "",
 	} {
 		if got := broadcast(ipnet(in)); got != want {
 			t.Errorf("broadcast(%s) = %q, want %q", in, got, want)
@@ -282,7 +282,6 @@ func TestRuleMatches(t *testing.T) {
 		t.Error("empty exe must not match")
 	}
 }
-
 
 func TestRSSIQuality(t *testing.T) {
 	for dbm, want := range map[int32]int{-50: 100, -40: 100, -75: 50, -100: 0, -110: 0, 0: 0} {

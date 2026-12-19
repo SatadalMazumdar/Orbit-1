@@ -144,7 +144,7 @@ func NowPlaying(artKey string) (np *MediaInfo, err error) {
 		}
 		n.CanSeek = n.CanSeek && n.Duration > 0
 		n.App = mediaAppName(n.AUMID)
-		if props != nil && n.Key() != artKey {
+		if props != nil && artKey != ArtSkip && n.Key() != artKey {
 			n.ArtRead = true
 			if raw := thumbnail(props); len(raw) > 0 {
 				if art, err := ArtDataURI(raw); err == nil {

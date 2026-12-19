@@ -4,6 +4,7 @@ import { DELAYABLE, UNDOABLE, UNDO_DELAY, acts, isAcc, isSelf, unpaired } from '
 import type { Device, Scene, SceneStep } from './types';
 
 export const DESTRUCTIVE_STEPS = new Set(['shutdown', 'restart', 'logoff', 'hibernate']);
+// power_saver_on/off: Orbit power saver's old ids, offered as orbit_saver_on/off (PROTOCOL 18; one row, not two)
 const SKIP = new Set(['screen', 'call', 'sms', 'cancel', 'ring_stop', 'power_saver_on', 'power_saver_off']);
 
 // A scene can be undone when every destructive step is a delayed shutdown/restart (Undo = cancel on those devices).

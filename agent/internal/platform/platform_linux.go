@@ -38,8 +38,6 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
-
-	"orbit/internal/model"
 )
 
 // toolWait bounds every system tool Orbit runs and waits for.
@@ -174,10 +172,6 @@ func Uptime() time.Duration {
 	}
 	return time.Since(started)
 }
-
-// Location: Linux has no location service Orbit can rely on (GeoClue needs a network provider Ubuntu no longer
-// ships a working default for), so a laptop reports none; nearby phones still place it (registry).
-func Location(ctx context.Context) (*model.Location, error) { return nil, nil }
 
 // ---- processes ------------------------------------------------------------------------------------------------
 
@@ -325,7 +319,5 @@ func MarkDownloaded(path string) error {
 
 func InstalledVersion() string                                                 { return "" }
 func RemoveReplacedExes()                                                      {}
-func HelloAvailable() bool                                                     { return false }
-func VerifyUser(message string) (bool, error)                                  { return false, ErrUnsupported }
 func SetWindowMode(screen bool)                                                {}
 func ShowCalls(calls []PopupCall, act func(phoneID, action string) error) bool { return false }

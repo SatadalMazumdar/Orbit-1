@@ -20,10 +20,12 @@ import (
 //     pixel size. A Monitor's X/Y are its origin in the pixel desktop (macPixelOrigins, macshare.go: the
 //     displays' pixels laid out as macOS arranges them in points), Width/Height its pixels, like the physical
 //     pixels of the Windows build;
-//   - capture: CGDisplayCreateImage (deprecated since macOS 14 but present; CGWindowListCreateImage of the display's
-//     bounds when it is missing or fails) drawn — scaled, colour-matched to sRGB — into a BGRA bitmap context the
-//     grabber owns; the pointer is drawn in (Quartz leaves it out). Needs Screen Recording access: the first stream
-//     without it asks once per run (CGRequestScreenCaptureAccess) and fails with a clear error;
+//   - capture: a ScreenCaptureKit stream of the display (capture_darwin.go: scaled, sRGB, the pointer drawn in by
+//     macOS, frames only when the screen changes). Fallback when ScreenCaptureKit can't start: CGDisplayCreateImage
+//     (retired in macOS 15's SDK, still present at run time; CGWindowListCreateImage of the display's bounds when it
+//     is missing or fails) drawn — scaled, colour-matched to sRGB — into a BGRA bitmap context the grabber owns, the
+//     pointer drawn in by Orbit (Quartz leaves it out). Needs Screen Recording access: the first stream without it
+//     asks once per run (CGRequestScreenCaptureAccess) and fails with a clear error;
 //   - input: CGEvents posted at the HID tap (mouse, scroll via the non-variadic CGEventCreateScrollWheelEvent2,
 //     keys by macOS key code, text as Unicode), volume/media keys as system-defined NSEvents. Needs Accessibility
 //     access (the prompt is the one Lock uses, actions_darwin.go): without it macOS drops posted events silently, so
@@ -273,7 +275,7 @@ type cgGrabber struct {
 	rgba   *image.RGBA
 }
 
-// OpenScreen prepares capturing m at scale (0 < scale <= 1).
+// OpenScreen prepares capturing m at scale (0 < scale <= 1): through ScreenCaptureKit, else Quartz.
 func OpenScreen(m Monitor, scale float64) (Grabber, error) {
 	if m.Width <= 0 || m.Height <= 0 || scale <= 0 || scale > 1 {
 		return nil, errors.New("invalid monitor or scale")
@@ -281,6 +283,16 @@ func OpenScreen(m Monitor, scale float64) (Grabber, error) {
 	if err := loadCG(); err != nil {
 		return nil, err
 	}
+	g, err := openSCKScreen(m, scale)
+	if err == nil || errors.Is(err, errNoRecording) || errors.Is(err, errDisplayGone) {
+		return g, err
+	}
+	logScreenFallback(err)
+	return openCGScreen(m, scale)
+}
+
+// openCGScreen is the Quartz capture (CGDisplayCreateImage), for when ScreenCaptureKit can't start.
+func openCGScreen(m Monitor, scale float64) (Grabber, error) {
 	if cg.createImage == nil && cg.listImage == nil {
 		return nil, errors.New("this macOS has no screen capture function Orbit can use")
 	}
@@ -293,7 +305,7 @@ func OpenScreen(m Monitor, scale float64) (Grabber, error) {
 	}
 	d, ok := displayOf(m, ds)
 	if !ok {
-		return nil, errors.New("that display is gone")
+		return nil, errDisplayGone
 	}
 	g := &cgGrabber{m: m, id: d.id, bounds: d.bounds,
 		w: max(1, int(math.Round(float64(m.Width)*scale))), h: max(1, int(math.Round(float64(m.Height)*scale)))}

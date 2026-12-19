@@ -84,11 +84,19 @@ func PairedBluetooth(ctx context.Context) ([]BTDevice, error) {
 }
 
 // Accessories lists every Bluetooth device paired with this Mac, connected or not, with its kind (name, then
-// class of device) and IOBluetooth's last access time. No battery: macOS has no public API for the battery of
-// Bluetooth accessories, so none is reported rather than a guess. No ring: audio.Ring is Windows only.
+// class of device) and IOBluetooth's last access time. A connected accessory's battery is what macOS shows for it
+// (btbattery_darwin.go: ioreg, system_profiler); one macOS doesn't report has none, rather than a guess. No ring:
+// audio.Ring is Windows only.
 func Accessories(ctx context.Context) []model.Accessory {
 	devs, err := btScan(ctx)
 	btLog(ctx, err)
+	var levels map[string]int
+	for _, d := range devs {
+		if d.connected {
+			levels = btBatteries()
+			break
+		}
+	}
 	out := make([]model.Accessory, 0, len(devs))
 	for _, d := range devs {
 		name := cleanBTName(d.name)
@@ -98,6 +106,9 @@ func Accessories(ctx context.Context) []model.Accessory {
 		a := model.Accessory{ID: d.id, Name: name, Kind: guessKind(name, d.class, 0), Connected: d.connected}
 		if d.lastSeen != nil && !d.connected {
 			a.LastConnected = d.lastSeen
+		}
+		if n, ok := levels[d.id]; ok && d.connected {
+			a.Battery = &model.Battery{Level: n}
 		}
 		out = append(out, a)
 	}

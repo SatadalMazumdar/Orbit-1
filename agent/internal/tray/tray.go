@@ -13,6 +13,7 @@
 //	SetRing(ico []byte, line string) // the battery ring as the icon and its tooltip line (nil = Orbit's icon; Windows)
 //	SetOff(off bool) // "Turn Orbit off" becomes "Turn Orbit on" while Orbit is off (PROTOCOL 48.2)
 //	SetCoding(shown, on bool) // the "Coding mode" items show (the feature is on) and its check (PROTOCOL 53; Windows, macOS)
+//	SetSaver(on bool) // "Orbit power saver"'s check (PROTOCOL 18)
 //	Quit()
 package tray
 
@@ -34,6 +35,7 @@ type Handler struct {
 	OnPower         func()          // "Turn Orbit off" / "Turn Orbit on" (PROTOCOL 48.2); nil = no item
 	OnCoding        func()          // "Coding mode" (a check item): on with no end, or off (PROTOCOL 53); nil = no items
 	OnCodingFor     func()          // "Coding mode for 2 hours"
+	OnSaver         func()          // "Orbit power saver" (a check item): on or off (PROTOCOL 18); nil = no item
 	Autostart       func() bool
 	SetAutostart    func(bool) error
 	OnQuit          func() // "Quit Orbit": core shuts the server down; Run returns afterwards

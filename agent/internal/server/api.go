@@ -241,6 +241,8 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		Theme   *themePut  `json:"theme"`   // PROTOCOL 34 (theme.go)
 		// setup finished (the dashboard's first-run pages): remembered by this PC for every window and browser
 		Onboarded *bool `json:"onboarded"`
+		// Home's "Set up Orbit" bar (docs/ONBOARDING.md 5): the whole object, replaced; seen is cleaned (cleanSeen)
+		SetupBar *config.SetupBar `json:"setupBar"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -327,6 +329,9 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		case wa.GraceSec < config.MinGraceSec || wa.GraceSec > config.MaxGraceSec:
 			writeErr(w, http.StatusBadRequest, "graceSec must be between 10 and 3600")
 			return
+		case wa.MinRSSI != 0 && (wa.MinRSSI < -110 || wa.MinRSSI > -30):
+			writeErr(w, http.StatusBadRequest, "minRssi must be 0 (off) or between -110 and -30 dBm")
+			return
 		}
 	}
 	if in.Name != nil {
@@ -412,6 +417,9 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		setBool(&c.LANAuto, in.LANAuto)
 		setBool(&c.LeftHomeNotice, in.LeftHomeNotice)
 		setBool(&c.Onboarded, in.Onboarded)
+		if b := in.SetupBar; b != nil {
+			c.SetupBar = config.SetupBar{Done: b.Done, Later: b.Later, Seen: cleanSeen(b.Seen)}
+		}
 		in.Island.apply(&c.Island)
 		in.DND.apply(&c.DND)                    // PROTOCOL 25.3
 		in.Popups.apply(&c.Popups, s.opt.Now()) // PROTOCOL 33
@@ -447,6 +455,24 @@ func setBool(dst, v *bool) {
 	if v != nil {
 		*dst = *v
 	}
+}
+
+// cleanSeen keeps the setup bar's decided features that look like feature ids (lowercase letters, digits and "-", at
+// most 40), each once, at most config.MaxSetupSeen; nil when none.
+func cleanSeen(ids []string) []string {
+	var out []string
+	for _, id := range ids {
+		if len(out) == config.MaxSetupSeen {
+			break
+		}
+		if id == "" || len(id) > 40 || slices.Contains(out, id) || strings.ContainsFunc(id, func(r rune) bool {
+			return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-')
+		}) {
+			continue
+		}
+		out = append(out, id)
+	}
+	return out
 }
 
 func validName(n string) bool { return n != "" && utf8.RuneCountInString(n) <= 64 }

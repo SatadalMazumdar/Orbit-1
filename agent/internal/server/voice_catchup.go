@@ -851,6 +851,9 @@ func (v *voiceState) notesShowLine(title, line string) {
 
 // ---- Read again from the sound --------------------------------------------------------------------------------
 
+// errNoSound: a recording's audio was swept (or never written).
+var errNoSound = errors.New("Its sound isn't there any more")
+
 // catchAgain reads the recording in dir again from its sound (one with audio, not being recorded, no pass running).
 func (v *voiceState) catchAgain(dir string) error {
 	switch {
@@ -872,7 +875,7 @@ func (v *voiceState) catchAgain(dir string) error {
 		}
 	}
 	if secs == 0 {
-		return errors.New("Its sound isn't there any more")
+		return errNoSound
 	}
 	j := &catchJob{dir: dir, again: true, model: v.s.cfg.Get().Voice.MeetSpeech(), t: voice.Transcript{All: true}}
 	j.d, j.had = v.catchDone(dir, mk)
@@ -1258,7 +1261,7 @@ func recHasSound(dir string) bool {
 
 // recDirOf is Orbit's recording named id among the folders of recordings ("" = none such): never a path from outside.
 func (v *voiceState) recDirOf(id string) string {
-	if id == "" || id != filepath.Base(id) || id == "." || id == ".." || strings.ContainsAny(id, `/\:`) {
+	if id = plainName(id); id == "" {
 		return ""
 	}
 	for _, base := range v.recBases() {
@@ -1293,7 +1296,7 @@ func (s *Server) voiceMeetingAgain(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "That recording isn't there, or its sound was deleted")
 		return
 	case !meetSupported():
-		writeErr(w, http.StatusBadRequest, "Reading a recording needs Windows or a Mac")
+		writeErr(w, http.StatusBadRequest, "Reading a recording needs Windows, a Mac or Linux")
 		return
 	}
 	if err := v.catchAgain(dir); err != nil {

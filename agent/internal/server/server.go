@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	"orbit/internal/codingmode"
 	"orbit/internal/config"
 	"orbit/internal/model"
+	"orbit/internal/orbitsaver"
 	"orbit/internal/platform"
 	"orbit/internal/powersave"
 	"orbit/internal/registry"
@@ -55,6 +57,9 @@ type Options struct {
 	Port     int // the port actually served (boot JSON, Host check, pairing)
 	DryRun   bool
 	Demo     bool
+	// AgentHooks finds the AI agents on this PC and connects their hooks for first-run setup (setup_agents.go);
+	// nil = none offered.
+	AgentHooks *AgentHooks
 	// RunCommand starts a saved command (PROTOCOL 57); nil = runcmd.Start, the real thing (tests give a pretend one).
 	RunCommand func(c config.SavedCommand, out io.Writer) (runcmd.Proc, error)
 
@@ -84,13 +89,17 @@ type Options struct {
 	VerifyUser     func(message string) (bool, error)                     // Windows Hello; default platform.VerifyUser
 	Volume         VolumeControl                                          // default playback device (default: audio package)
 	KeepAwake      func(on bool) error                                    // default platform.SetKeepAwake
-	PowerSaver     PowerSaver                                             // power saver button (default: powersave, ConfigDir)
+	PowerSaver     PowerSaver                                             // the system's power saver, Coding mode's (default: powersave, ConfigDir)
+	Saver          *orbitsaver.Store                                      // Orbit power saver (default: ConfigDir\orbit-saver.json; in memory in tests and demo)
+	SaverQueue     *orbitsaver.Queue                                      // its deferral queue (default: DataDir\orbit-saver-queue.json; in memory in tests and demo)
 	Coding         *codingmode.Engine                                     // Coding mode (default: this PC's, coding-state.json)
 	Battery        func() *model.Battery                                  // charge limit; default platform.Battery
 	Bluetooth      func(ctx context.Context) ([]platform.BTDevice, error) // walk-away lock; default platform.PairedBluetooth
 	Ringer         AccessoryRinger                                        // rings this PC's audio accessories (default: audio package)
 	OSPerms        func() []platform.OSPerm                               // macOS / Windows privacy permissions; default platform.OSPerms
 	OpenOSPerm     func(id string) error                                  // their System Settings pane; default platform.OpenOSPerm
+	// BLE advertisement RSSI (presence, walk-away distance); default platform.BLERSSI
+	BLERSSI func(ctx context.Context, d time.Duration) (map[string][]int, error)
 
 	// Security v2 (PROTOCOL 19), injectable for tests.
 	WhoIs        func(ctx context.Context, ip netip.Addr) (*auth.Identity, error) // default: tailscale whois
@@ -130,30 +139,33 @@ type Server struct {
 	seq     int
 	pending map[int]func() bool // stop funcs of scheduled actions (cancel stops them)
 
-	seen    seenSet
-	inbox   inboxes
-	feedMu  sync.Mutex
-	feed    []model.FeedItem // newest first
-	nacts   notifActs        // dashboard presses waiting for the phone's answer (PROTOCOL 47)
-	sms     smsCache
-	cts     contactsCache
-	calls   callBook
-	clip    clipState
-	guard   lockGuard
-	pres    presenceState
-	pw      powerState
-	links   linkStore    // shared links waiting for the toast's Open button
-	media   mediaState   // now playing cache, demo player (media.go)
-	btLinks btLinks      // open RFCOMM links (diagnostics)
-	events  eventHub     // live event stream (events.go)
-	vlt     vaultState   // Orbit Notes (vault.go, vault_sync.go)
-	amsg    agentMsgs    // what AI agents ask and report (agentmsg.go)
-	ctlTry  controlTry   // the control screen's alert tries (controlagents.go)
-	ipush   iosPush      // iPhone push through a relay, a preview (iospush.go)
-	replay  actionReplay // retried actions run once (v3_dedupe.go)
-	devFeed devicesFeed  // "devices" events (v3_devices.go)
-	sync    syncState    // media / Do Not Disturb sync (sync.go)
-	ra      raState      // agents on other machines: pairing code, last use (remoteagents.go, PROTOCOL 46)
+	seen         seenSet
+	inbox        inboxes
+	feedMu       sync.Mutex
+	feed         []model.FeedItem // newest first
+	nacts        notifActs        // dashboard presses waiting for the phone's answer (PROTOCOL 47)
+	sms          smsCache
+	cts          contactsCache
+	calls        callBook
+	clip         clipState
+	guard        lockGuard
+	pres         presenceState
+	pw           powerState
+	links        linkStore    // shared links waiting for the toast's Open button
+	media        mediaState   // now playing cache, demo player (media.go)
+	btLinks      btLinks      // open RFCOMM links (diagnostics)
+	events       eventHub     // live event stream (events.go)
+	vlt          vaultState   // Orbit Notes (vault.go, vault_sync.go)
+	amsg         agentMsgs    // what AI agents ask and report (agentmsg.go)
+	digestDay    atomic.Value // the local date (2006-01-02) today's digest was handled on (digest.go)
+	digestTried  atomic.Value // time.Time: when Orbit last looked for reports to digest (digest.go)
+	callsWaiting atomic.Bool  // an agent's call may be waiting behind another's (agentbatch.go)
+	ctlTry       controlTry   // the control screen's alert tries (controlagents.go)
+	ipush        iosPush      // iPhone push through a relay, a preview (iospush.go)
+	replay       actionReplay // retried actions run once (v3_dedupe.go)
+	devFeed      devicesFeed  // "devices" events (v3_devices.go)
+	sync         syncState    // media / Do Not Disturb sync (sync.go)
+	ra           raState      // agents on other machines: pairing code, last use (remoteagents.go, PROTOCOL 46)
 
 	feedSeen time.Time // the dashboard has shown the feed up to here (POST /api/notifications/seen); under feedMu
 	intent   intent    // what the window opens next (tray "Notifications")
@@ -244,11 +256,27 @@ func New(opt Options) *Server {
 	if opt.PowerSaver == nil {
 		opt.PowerSaver = &powersave.Saver{}
 	}
+	if opt.Saver == nil { // PROTOCOL 18
+		if opt.Demo || testing.Testing() {
+			opt.Saver = orbitsaver.Open("", false)
+		} else {
+			opt.Saver = orbitsaver.Open(orbitsaver.DefaultPath(platform.ConfigDir()), true)
+		}
+	}
+	if opt.SaverQueue == nil {
+		opt.SaverQueue = &orbitsaver.Queue{}
+		if !opt.Demo && !testing.Testing() {
+			opt.SaverQueue.Path = orbitsaver.DefaultQueuePath(platform.DataDir())
+		}
+	}
 	if opt.Battery == nil {
 		opt.Battery = platform.Battery
 	}
 	if opt.Bluetooth == nil {
 		opt.Bluetooth = platform.PairedBluetooth
+	}
+	if opt.BLERSSI == nil {
+		opt.BLERSSI = platform.BLERSSI
 	}
 	if opt.Ringer == nil {
 		opt.Ringer = audioRinger{}
@@ -347,6 +375,7 @@ func New(opt Options) *Server {
 	}
 	s.static = http.FileServerFS(sub)
 	s.routes()
+	s.opt.Saver.Watch(s.saverChanged) // Orbit power saver: what it stops or lets come back (orbitsaver.go)
 	return s
 }
 
@@ -609,12 +638,14 @@ func (s *Server) Start(addr string) error {
 		s.usageStart(ctx)         // what Orbit spends, counted: PROTOCOL 49.21 (usage.go)
 		s.startVoice(ctx)         // voice commands, PROTOCOL 49 (voice.go)
 		go s.watchGaming(ctx)     // what gaming mode turns off (gaming.go)
+		go s.saverDrainLater(ctx) // what Orbit power saver left for later, once it's off (orbitsaver.go)
 		go s.watchCoding(ctx)     // Coding mode and its watchdog, PROTOCOL 53 (coding.go)
 		go s.watchMeter(ctx)      // Coding mode's power meter (coding_meter.go)
 		go s.watchHome(ctx)       // Home: smart devices and cameras, PROTOCOL 54 (home.go)
 		go s.watchAdminOpen(ctx)  // admin mode's helper left without a password by 5.1.0 (screen_admin.go)
 		go s.watchVault(ctx)      // Orbit Notes sync, docs/NOTES.md 4 (vault_sync.go)
 		go s.watchChecklists(ctx) // expired checklists to the trash, docs/NOTES.md 8 (checklists.go)
+		go s.watchDigest(ctx)     // the daily digest of agent reports, docs/NOTES.md 6.1 (digest.go)
 		// resumed receives and the offline queue, PROTOCOL 43 (transfers.go)
 		go s.transfersLoop(ctx)
 	} else {
@@ -730,7 +761,12 @@ func (s *Server) indexPage(w http.ResponseWriter, r *http.Request) {
 			Lock    string `json:"lock,omitempty"`
 			Change  bool   `json:"mustChangePin,omitempty"` // a PIN shorter than 6 digits must be replaced
 			Setup   bool   `json:"onboarded,omitempty"`     // setup was finished on this PC (in any window or browser)
+			// Home's "Set up Orbit" bar (docs/ONBOARDING.md 5), so it shows at Home's first paint, not after a request
+			Bar *config.SetupBar `json:"setupBar,omitempty"`
 		}{ID: cfg.ID, Port: s.opt.Port, Version: s.opt.Version, OS: goos, Setup: cfg.Onboarded}
+		if sb := cfg.SetupBar; sb.Done || sb.Later || len(sb.Seen) > 0 {
+			b.Bar = &sb
+		}
 		if s.opt.Demo {
 			b.OS = "windows"
 		}

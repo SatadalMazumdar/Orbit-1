@@ -1,5 +1,4 @@
 node_modules/
-dist/
 .env
 .env.*
 !.env.example
@@ -9,7 +8,12 @@ dist/
 agent/cmd/orbit/rsrc_*.syso
 
 # generated binaries and demo media (rebuilt by build.sh / demo scripts)
+agent/orbit
 agent/orbit.exe
+agent/Orbit.exe
+# dashboard build output (agent/web/ui → vite build); .gitkeep keeps go:embed valid on a fresh clone
+agent/web/static/*
+!agent/web/static/.gitkeep
 demo/clips/
 demo/build/
 demo/*.mp4

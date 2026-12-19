@@ -145,7 +145,7 @@ func pcShotsClip(c config.Config) bool { return runtime.GOOS == "windows" && pcS
 // syncPCShots runs the folder watchers while the setting is on and a target is paired.
 func (s *Server) syncPCShots() {
 	cfg := s.cfg.Get()
-	want := pcShotsOn(cfg) && !s.opt.Demo
+	want := pcShotsOn(cfg) && !s.opt.Demo && !s.saverOn() // Orbit power saver: none sent by themselves (orbitsaver.go)
 	st := s.pcs()
 	st.mu.Lock()
 	defer st.mu.Unlock()

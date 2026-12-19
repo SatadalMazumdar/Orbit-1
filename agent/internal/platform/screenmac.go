@@ -2,7 +2,10 @@
 
 package platform
 
-import "math"
+import (
+	"image"
+	"math"
+)
 
 // Pure parts of macOS screen control (PROTOCOL 15, screen_darwin.go), untagged so Linux tests cover them: the
 // Windows virtual-key → macOS key code table, move/rel coordinate mapping into Quartz's global points, and the
@@ -152,4 +155,18 @@ func frameToRGBA(dst []byte, f Frame) []byte {
 		}
 	}
 	return dst
+}
+
+// macRectPixels maps a rectangle in global points (a window's frame) to the pixel desktop of layout l, at the scale
+// of the display holding its centre (a window across two displays takes the one it is mostly on); empty when l has
+// no display.
+func macRectPixels(l macLayout, r macRect) image.Rectangle {
+	i := l.display(macPoint{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	if i < 0 {
+		return image.Rectangle{}
+	}
+	d, o := l.ds[i], l.o[i]
+	px := func(v, origin, scale float64, base int) int { return base + int(math.Round((v-origin)*scale)) }
+	return image.Rect(px(r.X, d.B.X, d.scaleX(), o.X), px(r.Y, d.B.Y, d.scaleY(), o.Y),
+		px(r.X+r.W, d.B.X, d.scaleX(), o.X), px(r.Y+r.H, d.B.Y, d.scaleY(), o.Y))
 }

@@ -20,7 +20,7 @@ import (
 
 // Dictation (PROTOCOL 49.18): hold a shortcut (or press one, then again), speak, and the words are typed into the app
 // that has the keyboard, like Wispr Flow does, offline and free. Settings → Voice → Dictation, off by default, a
-// setting of this PC; Windows only for now (platform/dictkeys.go watches the keys and types).
+// setting of this PC; Windows and the Mac (platform/dictkeys.go watches the keys and types).
 //
 //   - Hold to dictate: listening starts at the press; at the release the words are typed. A press shorter than
 //     dictTap types nothing, and neither does one another key joins within dictJoin (Win+Ctrl+D is Windows').
@@ -82,6 +82,7 @@ const (
 	dictCantType   = "Couldn’t type it here"
 	dictKeysHeld   = "Let go of the keys to type: copy it instead"
 	dictAdminTitle = "Can’t type into a window run as administrator"
+	dictNoAccess   = "Allow Orbit in Accessibility to type: copy it instead"
 	dictIslandTill = "Click where the text should go, then dictate again"
 )
 
@@ -101,8 +102,19 @@ var (
 	pointerSupported           = func() bool { return platform.PointerSupported }
 )
 
-// dictSuggest are the one-click suggestions under the pickers (never defaults): what the owner asked for.
+// dictSuggest are the one-click suggestions under the pickers (never defaults): what the owner asked for; a Mac has
+// its own (platform.MacDictSuggest).
 var dictSuggest = map[string]string{dictHold: "ctrl+win", dictToggle: "ctrl+space"}
+
+func dictSuggestions() map[string]string {
+	switch goos {
+	case "darwin":
+		return platform.MacDictSuggest
+	case "linux": // no Ctrl+Space on Linux (platform/dictkeys_linux.go)
+		return map[string]string{dictHold: "ctrl+win", dictToggle: "ctrl+shift+win"}
+	}
+	return dictSuggest
+}
 
 func init() {
 	extraRoutes = append(extraRoutes, func(s *Server) {
@@ -260,6 +272,9 @@ func dictKeyErr(role string, c config.VoiceDictation, err error) string {
 	if errors.Is(err, platform.ErrHotkeyTaken) {
 		return name + " is used by another app"
 	}
+	if errors.Is(err, platform.ErrDictAccess) {
+		return name + " needs Accessibility: turn Orbit on in System Settings → Privacy & Security → Accessibility"
+	}
 	return "Couldn’t set up " + name
 }
 
@@ -311,6 +326,8 @@ func (v *voiceState) dictWhyNot() string {
 		return v.s.pausedWord()
 	case v.gameRest():
 		return "Gaming mode: voice is off"
+	case v.saverRest():
+		return saverVoiceText
 	case training:
 		return "Dictate again once voice training is done"
 	case c.Mic == "":
@@ -939,6 +956,8 @@ func (v *voiceState) dictDeliver(text string) bool {
 				title = dictAdminTitle
 			case errors.Is(err, platform.ErrTypeIsland):
 				title = dictIslandTill
+			case errors.Is(err, platform.ErrDictAccess):
+				title = dictNoAccess
 			}
 			v.dictCopyCard(title, string(rs[i:]))
 			return false
@@ -962,7 +981,7 @@ func dictModsUp() bool {
 
 // dictView is Dictation's settings and what they need here.
 type dictView struct {
-	Supported  bool               `json:"supported"` // this OS has Dictation (Windows)
+	Supported  bool               `json:"supported"` // this OS has Dictation (Windows, a Mac, Linux: dictKeys)
 	On         bool               `json:"on"`
 	Hold       string             `json:"hold"`   // the preset id ("" = none)
 	Toggle     string             `json:"toggle"` // the same
@@ -1003,7 +1022,7 @@ func (s *Server) dictView() dictView {
 		keys = []platform.DictKey{}
 	}
 	dv := dictView{Supported: voiceSupported() && len(keys) > 0, On: c.Dictation.On, Hold: c.Dictation.Hold, Toggle: c.Dictation.Toggle,
-		Keys: keys, Suggest: dictSuggest, Mic: c.Mic != "", Installed: st.Installed, Installing: st.Installing,
+		Keys: keys, Suggest: dictSuggestions(), Mic: c.Mic != "", Installed: st.Installed, Installing: st.Installing,
 		Download: voice.DownloadSize(), Progress: st.Progress, Language: c.Dictation.Language,
 		Hindi: slices.Contains(config.SpeechHindiModels, c.DictSpeech()), Speech: c.Dictation.Speech, Commands: c.Speech(),
 		SpeechCanBe: dictSpeechModels()}
@@ -1051,7 +1070,7 @@ func (s *Server) putDictation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.dictView().Supported {
-		writeErr(w, http.StatusBadRequest, "Dictation needs Windows for now")
+		writeErr(w, http.StatusBadRequest, "Dictation needs Windows, a Mac or Linux")
 		return
 	}
 	for _, id := range []*string{in.Hold, in.Toggle} {

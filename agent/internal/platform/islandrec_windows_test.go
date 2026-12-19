@@ -26,7 +26,7 @@ func miniSetup(d testLook, dpi uint32, dark bool, m IslandMini) (W, H int32) {
 	p.Look = d.Look
 	mw.dpi, mw.sysDark, mw.anim, mw.fontDPI, mw.prefs = dpi, dark, true, 0, p
 	mediaApplyTheme()
-	mw.item, mw.hover, mw.busy, mw.err, mw.cards, mw.batts = nil, -1, "", "", nil, nil
+	mw.item, mw.hover, mw.pending, mw.err, mw.cards, mw.batts = nil, -1, pressModel{}, "", nil, nil
 	mw.shortcuts, mw.row, mw.more, mw.sc, mw.inside = nil, nil, nil, shortcutUI{}, false
 	mw.mini = &m
 	mediaSetArt("")

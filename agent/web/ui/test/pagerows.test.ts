@@ -110,7 +110,7 @@ describe('deep links land', () => {
     return [...out].sort();
   };
   test('the callers are the ones checked here', () => {
-    expect(callers()).toEqual(['conn', 'features', 'hm-devices', 'island', 'lock', 'modules', 'n-gaming-auto', 'pair', 'paired', 'pause', 'perms', 'privacy', 'screen-view', 'voice-claude', 'voice-meeting']);
+    expect(callers()).toEqual(['conn', 'features', 'hm-devices', 'island', 'lock', 'modules', 'n-gaming-auto', 'pair', 'paired', 'pause', 'perms', 'privacy', 'saver', 'screen-view', 'voice-claude', 'voice-meeting']);
   });
   // Where each lands now that a feature's settings are on its page (lib/settings.ts placeOf): an old section that's
   // gone opens the feature page that took its rows, or the Features list when they went to several.
@@ -118,7 +118,7 @@ describe('deep links land', () => {
     const lands = Object.fromEntries(callers().map((to) => [to, placeOf(to, win, here).page]));
     expect(lands).toEqual({
       conn: 'conn', features: 'features', 'hm-devices': 'feature:home', island: 'feature:island', lock: 'lock', modules: 'features', 'n-gaming-auto': 'feature:agents', pair: 'pair',
-      paired: 'paired', pause: 'privacy', perms: 'perms', privacy: 'privacy', 'screen-view': 'feature:screen', 'voice-claude': 'feature:voice', 'voice-meeting': 'feature:meetings',
+      paired: 'paired', pause: 'privacy', perms: 'perms', privacy: 'privacy', saver: 'saver', 'screen-view': 'feature:screen', 'voice-claude': 'feature:voice', 'voice-meeting': 'feature:meetings',
     });
   });
   // The links no literal names: the rows a feature's setup opens
@@ -490,12 +490,13 @@ describe('one switch per page', () => {
 // the control screen gained its theme, idle clock and layout file (General, 3 rows). 5.1 had left out 18 rows (the
 // island's look and timing, one agents row, five voice and three meeting rows); they are back (Island 9, AI agents 1,
 // Voice 5, Meetings 3). The control screen then moved to a page of its own in This PC with its look,
-// alerts, blocks and takeover (18 rows).
+// alerts, blocks and takeover (18 rows), and gained the desk clock, its night and "in this window" (3 rows). The music
+// screen's captions left it (4 rows: the source, Live Captions' status and its auto start, the speech model backup).
 const COUNTS = {
-  features: 19, general: 3, control: 18, look: 2, privacy: 3, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
+  features: 19, general: 3, control: 30, look: 2, privacy: 3, saver: 4, lock: 1, perms: 2, pair: 3, paired: 2, conn: 5, about: 7,
   'feature:clipboard': 3, 'feature:files': 3, 'feature:notifications': 11, 'feature:find': 3, 'feature:media': 2, 'feature:remote': 9,
   'feature:screen': 5, 'feature:voice': 42, 'feature:automation': 5, 'feature:calls': 1, 'feature:island': 16, 'feature:quick-search': 2,
-  'feature:notes': 4, 'feature:meetings': 18, 'feature:agents': 19,
+  'feature:notes': 4, 'feature:meetings': 18, 'feature:agents': 22,
   'feature:downloads': 1, 'feature:coding': 33, 'feature:home': 13, 'feature:commands': 4,
 };
 describe('feature pages: what moved (Windows)', () => {
@@ -512,9 +513,9 @@ describe('feature pages: what moved (Windows)', () => {
     const stay = win.filter((i) => homeOf(i, here) === i.cat);
     const left = Object.fromEntries(CATS.filter((c) => c.id !== 'features' && !sectionGone(c.id, win, here)).map((c) => [c.id, stay.filter((i) => i.cat === c.id && i.anchor).map((i) => i.anchor).join(' ')]));
     expect(left).toEqual({
-      general: 'name type login', look: 'theme colour', privacy: 'privacy-mode privacy-auto pause', lock: 'lock', perms: 'perms-os perms-devices',
+      general: 'name type login', look: 'theme colour', privacy: 'privacy-mode privacy-auto pause', saver: 'saver saver-auto saver-list saver-waiting', lock: 'lock', perms: 'perms-os perms-devices',
       pair: 'pair agents agents-lan', paired: 'paired paired hidden', conn: 'c-lan c-ts c-bt c-full c-trust',
-      control: 'control control-display control-open control-startup control-preview control-theme control-accent control-clock control-density control-blocks control-portrait control-idle control-takeover control-alerts control-sound control-edge control-film control-layout',
+      control: 'control control-display control-open control-startup control-here control-preview control-desk control-night music music-on music-mood music-control deskclock deskclock-on deskclock-place deskclock-size deskclock-display control-theme control-accent control-clock control-density control-blocks control-portrait control-idle control-takeover control-alerts control-sound control-edge control-film control-layout',
       about: 'version guide setup keys log licences privacy-page',
     });
   });
@@ -549,7 +550,9 @@ describe('feature pages: what moved (Windows)', () => {
   });
   test('Linux keeps the rows of features it doesn’t have where they were', () => {
     const lh = hereOf(LINUX);
-    expect(lh.has('island') || lh.has('voice')).toBe(false);
+    expect(lh.has('island') || lh.has('coding')).toBe(false);
+    expect(['voice', 'dictation', 'meetings', 'claude', 'quick-search'].filter((id) => !lh.has(id))).toEqual([]); // and has what it has
+    expect(linux.map((i) => i.anchor)).toContain('voice-dictate'); // Dictation's rows are in Linux's search too
     expect(sectionGone('island', linux, lh)).toBe(false);
     expect(sectionGone('integrations', linux, lh)).toBe(false);
     expect(placeOf('island', linux, lh).page).toBe('island');
@@ -702,7 +705,9 @@ const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input'
 function parseHTML(html: string): El[] {
   const top = new El('ROOT', '', ''), stack: { el: El; text: string[] }[] = [{ el: top, text: [] }];
   const attr = (a: string, n: string) => new RegExp(`\\s${n}="([^"]*)"`).exec(a)?.[1] ?? '';
-  for (const m of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(\/?)([a-zA-Z][\w:-]*)((?:\s+[^\s=>\/]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g)) {
+  let h = html;
+  for (let was = ''; was !== h;) { was = h; h = h.replace(/<!--[\s\S]*?-->/g, ''); } // till none is left
+  for (const m of h.matchAll(/<(\/?)([a-zA-Z][\w:-]*)((?:\s+[^\s=>\/]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g)) {
     if (m[5] !== undefined) { for (const s of stack) s.text.push(m[5]); continue; }
     const [, close, tag, attrs, self] = m;
     if (close) {
