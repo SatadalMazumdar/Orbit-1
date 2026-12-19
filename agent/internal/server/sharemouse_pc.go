@@ -84,6 +84,12 @@ type shareLine struct {
 	// enter: the left button is held and drags files (sharedrag.go); leave: it comes home held on the files it drags
 	// here; drag (back): with ok, the left button held here drags files, without, not any more.
 	Drag bool `json:"drag,omitempty"`
+	// The admin helper's password, proved by the sharing PC (shareadmin.go).
+	Salt  []byte `json:"salt,omitempty"`
+	It    int    `json:"it,omitempty"`
+	Nonce []byte `json:"nonce,omitempty"`
+	Proof []byte `json:"proof,omitempty"`
+	Left  int    `json:"left,omitempty"`
 }
 
 func encodeLine(l shareLine) []byte {
@@ -118,6 +124,7 @@ type pcLink struct {
 	wheels   atomic.Int64           // the same for scrolling
 	refusal  atomic.Pointer[string] // why the device said no to this visit
 	lastPong atomic.Int64
+	adm      shareAdminOut // the admin password being set up for that PC (shareadmin.go)
 }
 
 func newPCLink(parent context.Context, s *Server, dev model.Device) *pcLink {
@@ -338,6 +345,10 @@ func (l *pcLink) handle(m shareLine) {
 		}
 	case "drag":
 		l.s.shareAwayDrag(l.dev, m.OK)
+	case "adminask": // (deriving a key takes a moment: never on the reading goroutine)
+		go l.adminAsked(m)
+	case "adminres":
+		l.adminResult(m)
 	case "clip":
 		l.mu.Lock()
 		f := l.clipFor[m.N]
@@ -487,7 +498,7 @@ func (l *pcLink) enter(drag bool) bool {
 	l.wheels.Store(0)
 	l.lastPong.Store(l.s.now().UnixNano())
 	l.entered.Store(true)
-	l.send(shareLine{T: "enter", Drag: drag, V: shareHelloDragBack})
+	l.send(shareLine{T: "enter", Drag: drag, V: shareHelloAdmin})
 	select {
 	case l.wake <- struct{}{}:
 	default:
@@ -638,7 +649,9 @@ type shareInSession struct {
 	replaced atomic.Bool // a newer link from the same PC took this one's place
 	s        *Server
 	p        *auth.Peer
+	ctx      context.Context
 	cancel   context.CancelFunc
+	adm      shareAdminIn // the admin helper, for UAC prompts and admin windows (shareadmin.go)
 
 	wmu sync.Mutex // one line at a time
 	w   io.Writer
@@ -764,7 +777,7 @@ func (s *Server) shareIn(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	in := &shareInSession{s: s, p: p, cancel: cancel, w: w, rc: rc, scans: map[uint16]uint16{}, lastHeard: s.now()}
+	in := &shareInSession{s: s, p: p, ctx: ctx, cancel: cancel, w: w, rc: rc, scans: map[uint16]uint16{}, lastHeard: s.now()}
 	in.granted.Store(p.Can(auth.PermScreenControl) == auth.Allow)
 	st := s.smState()
 	st.mu.Lock()
@@ -787,7 +800,7 @@ func (s *Server) shareIn(w http.ResponseWriter, r *http.Request) {
 	}
 	lg := logicalSize(mons, size)
 	ds, dsc := deskSays(mons)
-	in.write(shareLine{T: "hello", V: shareHelloWoke, W: size.W, H: size.H, LW: lg.W, LH: lg.H, DS: ds, DSc: dsc, Consent: consent})
+	in.write(shareLine{T: "hello", V: shareHelloAdmin, W: size.W, H: size.H, LW: lg.W, LH: lg.H, DS: ds, DSc: dsc, Consent: consent})
 	if m, ok := s.shareSpotLine(p.DeviceID); ok { // where that PC lies here, as a person arranged it
 		in.write(m)
 	}
@@ -908,6 +921,7 @@ func (in *shareInSession) handle(m shareLine) bool {
 			in.mu.Lock()
 			in.backV = m.V
 			in.mu.Unlock()
+			in.adminStart(0, false) // ready before a UAC prompt comes up (shareadmin.go): nothing when it can't be
 			in.write(shareLine{T: "in"})
 			if m.Drag {
 				logf("sharemouse: %s's mouse arrived, holding files", in.p.Name)
@@ -945,6 +959,12 @@ func (in *shareInSession) handle(m shareLine) bool {
 		if in.entered.Load() {
 			s.brightQueue(m.N, in.p.Name)
 		}
+	case "adminset": // the person typed this PC's admin password there (shareadmin.go)
+		if m.N > 0 && !in.adminStart(m.N, true) {
+			in.write(shareLine{T: "adminres", N: m.N, Why: "helper"})
+		}
+	case "adminproof":
+		in.adminProofHeard(m)
 	case "woke": // that PC sent the packet that woke this one (sharewoke.go)
 		s.shareWokeHeard(in.p.Name)
 	case "leave":
@@ -1104,17 +1124,25 @@ func (in *shareInSession) inject(m *platform.Monitor, evs []platform.InputEvent)
 		}
 		m = &mons[0]
 	}
-	err := in.s.shareInput(*m, evs)
-	if err == nil {
+	held, err := in.send(*m, evs, true)
+	if err == nil || held {
 		return
 	}
 	why := "error"
+	if shareNeedsAdmin() {
+		logf("sharemouse: input for %s's mouse failed with an admin prompt or window in front: %v", in.p.Name, err)
+	}
 	switch {
 	case errors.Is(err, platform.ErrInputBlocked):
 		why = "locked"
 	case errors.Is(err, platform.ErrPointerHeld):
 		why = "game"
 	}
+	in.cantNow(why)
+}
+
+// cantNow tells the sharing PC (once a visit) that its mouse can't work here, which takes it home.
+func (in *shareInSession) cantNow(why string) {
 	if in.cantSent.CompareAndSwap(false, true) {
 		logf("sharemouse: %s's mouse can't work here now (%s)", in.p.Name, why)
 		in.write(shareLine{T: "cant", Why: why})
@@ -1172,7 +1200,7 @@ func (in *shareInSession) leave(back bool) {
 	in.mu.Unlock()
 	if len(evs) > 0 {
 		if _, _, mons := in.s.desktop(); len(mons) > 0 {
-			in.s.shareInput(mons[0], evs)
+			in.send(mons[0], evs, false) // (a UAC prompt in front: through the admin helper)
 		}
 	}
 	if out.probe != nil {
@@ -1202,6 +1230,7 @@ func (in *shareInSession) leave(back bool) {
 // shareInEnd: the request ended for any reason: release everything it held.
 func (s *Server) shareInEnd(in *shareInSession) {
 	in.leave(false)
+	in.adminEnd()
 	st := s.smState()
 	st.mu.Lock()
 	if st.ins[in.p.DeviceID] == in {

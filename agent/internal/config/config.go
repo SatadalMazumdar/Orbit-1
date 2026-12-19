@@ -154,6 +154,17 @@ type ShareMouse struct {
 	// Dim: the screens whose picture Orbit makes darker because their backlight can't be reached, and how far
 	// (platform.BrightResult.Key → 0..1). Such dimming ends with the process, so it is put back at the start.
 	Dim map[string]float64 `json:"dim,omitempty"`
+	// Admin: for each Windows PC (device id), the key its admin password makes (PBKDF2 with that PC's salt and
+	// iterations), typed once on this PC. With it this PC answers that PC's admin helper, and its mouse and keyboard
+	// work on UAC prompts and windows run as administrator there (server/shareadmin.go). Only the key is kept.
+	Admin map[string]ShareAdminKey `json:"admin,omitempty"`
+}
+
+// ShareAdminKey is a Windows PC's admin password as its helper checks it: PBKDF2-HMAC-SHA256(password, Salt, Iter).
+type ShareAdminKey struct {
+	Salt []byte `json:"salt"`
+	Iter int    `json:"iter"`
+	Key  []byte `json:"key"`
 }
 
 // ShareSpot is where another PC's desktop lies beside this one's: its origin (the top left of its primary display)
@@ -854,7 +865,7 @@ func Memory(c Config) *Store {
 		c.Island.newLook()
 	}
 	if sm := c.ShareMouse; !sm.On && !sm.Clipboard && !sm.Accept && sm.Places == nil && sm.Spots == nil && sm.Sound == nil &&
-		!sm.BrightOff && sm.Dim == nil {
+		!sm.BrightOff && sm.Dim == nil && sm.Admin == nil {
 		c.ShareMouse = defaults().ShareMouse
 	}
 	c.fillDefaults(false)
@@ -1171,6 +1182,7 @@ func (c Config) clone() Config {
 	out.ShareMouse.Spots = slices.Clone(c.ShareMouse.Spots)
 	out.ShareMouse.Sound = slices.Clone(c.ShareMouse.Sound)
 	out.ShareMouse.Dim = maps.Clone(c.ShareMouse.Dim)
+	out.ShareMouse.Admin = maps.Clone(c.ShareMouse.Admin) // the keys' bytes are never changed in place
 	if c.Island.SnoozeUntil != nil {
 		u := *c.Island.SnoozeUntil
 		out.Island.SnoozeUntil = &u
